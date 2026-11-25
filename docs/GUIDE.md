@@ -52,6 +52,22 @@ Three words you will meet everywhere:
 - The desktop app needs no Node of its own: it carries its runtime. What still needs Node on the machine is what you
   start with it — MCP servers started with `npx`, coding agents installed with npm.
 - A Linux server with no desktop installs Filament with one command and no root: see [Filament on a server](server.md).
+- A Windows PC with no desktop app (a host) installs Filament for Windows hosts the same way, in PowerShell and with no
+  administrator: `irm https://github.com/invertibleMatrix/filament/releases/latest/download/install.ps1 | iex`. It goes
+  into `%LOCALAPPDATA%\filament\<version>`, behind the junction `current`, with the version before kept for a roll back
+  (one a run was stopped partway through removing goes at the next run), and `current\bin` on your PATH, so a new window or SSH session runs it as `filament`. It takes install.sh's options from
+  the environment (`FILAMENT_VERSION`, `FILAMENT_NO_ENGINE`, `FILAMENT_RELEASES_URL`, `FILAMENT_NO_MODIFY_PATH`): to go
+  back to the version kept, `$env:FILAMENT_VERSION='1.2.3'; irm … | iex` with its number. Run as
+  `powershell -c "irm … | iex"` (a script's or an SSH session's way), its exit code says whether it installed; typed into
+  a PowerShell, that window stays open and `$LASTEXITCODE` says it. To run it at boot with no one logged in, and again
+  after a crash, run `filament service install` once as an administrator (below). The desktop app's **Set up over SSH…**
+  does all of it from your laptop; [A Windows host](server.md#10-a-windows-host) says the rest (its firewall, update,
+  uninstall).
+- A Mac with Apple silicon (macOS 13.5 or newer) kept as a server installs Filament for servers with install.sh's same
+  line, into the same `~/.local` folders, and `filament service install` runs it under launchd: its LaunchAgent, and
+  the one `sudo` line it says for its LaunchDaemon, which starts it at boot with no one logged in. It shares its data
+  folder and port with the Filament app on that Mac, so one of them runs at a time. [A Mac](server.md#11-a-mac) says
+  the rest (sleep, FileVault, macOS's firewall, update, uninstall).
 
 ### Start it
 
@@ -129,17 +145,17 @@ did not type.
 |---|---|
 | `filament` or `npm start` | Run the server (default command `start`). |
 | `filament setup` | Set Filament up at a terminal, a step at a time, each one skippable: start Filament if none runs; connect and sign in the coding agents you have (Claude Code, Codex…); add a provider's API key, typed as stars; memory on or off and the cheap side model it learns with — and why it wants one; then where it stands, and the harness opened, paired as `filament open` pairs it. |
-| `filament status` | Whether Filament runs, where and since when, how many models can answer, the keys (masked at a terminal; to an agent's shell or a script only `set`), the coding agents and who each is signed in as, and memory. |
+| `filament status` | Whether Filament runs, where and since when, how many models can answer, the keys (masked at a terminal; to an agent's shell or a script only `set`), the coding agents and who each is signed in as, and memory. `--json` also says its ways in over https as they stand: `network` (asked for, the port it listens on, why not) and `tailnet` (asked for, served, why not). |
 | `filament keys` · `keys add [provider]` · `keys test <id>` · `keys remove <id>` | Your providers' keys. `add` asks which provider (or takes its id: `anthropic`, `openai`, `openrouter`…), its plan where it has several (`--plan`), and the key, typed as stars — or reads it from stdin with `--key-stdin`; a key is never taken from the command line, which a shell's history keeps. It then asks the provider whether the key works (`--no-test` skips that). `remove` asks first (`--yes` does not). |
 | `filament agents` · `agents connect <id>` · `agents sign-in <id>` · `agents check <id>` · `agents sign-out <id>` · `agents install <id>` · `agents off <id>` · `agents detect` | Your coding agents. `sign-in` opens the agent's page in your browser and waits for it (a code to type there, where it has one), or gives you the line to run in a terminal and checks once you press Enter; `--way` picks a sign-in where it has several, and a key's way (`--way api-key`) asks for the key, typed as stars, or takes it piped in with `--key-stdin`; `--no-open` only prints the page's address. Over SSH, or on a server with no display, it opens nothing and prints the page: for Codex pick ChatGPT on another device (`--way chatgpt-code`) and type its code in any browser; Claude Code's line runs in another SSH terminal. |
 | `filament models` | The models a chat can run on, each as the message box takes it. |
 | `filament memory` · `memory on` · `memory off` · `memory model <name or auto>` | Memory, and the model it learns with. |
 | `filament chats` · `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | Your newest chats; send one its message (a new chat where `--chat` names none), the reply printed as it comes. The message may come on stdin, and goes as typed, past the questions a send can ask in the harness. Where the agent asks you something — a permission, a question, a sub-agent's call — at a terminal it is asked there, its answers numbered, and the turn goes on; with no terminal (or a form of several questions) the command says so and ends (exit 4), naming the ask's id: answer it in the harness, where the turn waits, or by `POST /api/sessions/<chat>/asks/<ask>/answer`. Ctrl+C stops watching; the turn goes on. |
 | `filament settings get <path>` · `settings set <path> <value>` | One setting by its path, as Settings' rows name it (`agentLoop.permissions`, `memory.enabled`…). A credential is never set here. |
-| `filament open [console] [--no-open]` · `filament stop [--force]` · `filament restart [--force]` | Open the harness (or the console) in your browser, paired by a one-time link as this computer's own browser: Settings › Remote access lists its pairing, which a later one takes the place of, and Filament answers it as this computer, from here or an SSH tunnel's other end alone. The link opens at 127.0.0.1, and the page moves on to this Filament's own name under localhost (`http://filament-….localhost:<port>`) to pair there, so the browser's cookie goes to no other port of this computer; a browser that cannot open that name (Safari) is told so and pairs nothing. `--no-open` says the link instead, for a browser at a tunnel's other end (open it at the tunnel's own address and port). While the Filament app runs here, its tray's **Open in browser** does it, and `filament open` opens the pairing page, which asks for a code from the app's Settings › Remote access; with `--machine`, that machine's page asks for a code. `filament status` says the harness by `filament open`, and `filament setup` opens it so. Stop Filament once no turn runs (`--force`: now). The Filament app's is quit with the app — which asks where a turn runs —, as the app starts its Filament again whenever it stops by itself. `restart` stops it where something starts it again — the app, or systemd — and refuses one started by hand. Under systemd both go through `systemctl --user`, so systemd does not start again what was stopped. |
-| `filament service install` · `service status` · `service logs` · `service uninstall` | On a Linux server: run Filament under systemd's user manager — started at boot, and again 3 s after it ends by itself. `install` writes `~/.config/systemd/user/filament.service` (no root) running the installed Filament by its stable path (`~/.local/share/filament/current`, so an update starts at the next restart) on this data folder, with `--port` where given; a Filament run by hand is stopped first, once no turn runs. Starting at boot with no one logged in needs lingering — `loginctl enable-linger $USER`, which it checks and says. `status` (`--json`) says whether it runs and starts at boot, what it runs, lingering and its log's last lines; `logs` follows the log (journalctl). Refused on macOS and Windows (the Filament app starts at logon) and where there is no systemd user manager (WSL without systemd, a container). |
+| `filament open [console] [--no-open]` · `filament stop [--force]` · `filament restart [--force]` | Open the harness (or the console) in your browser, paired by a one-time link as this computer's own browser: Settings › Remote access lists its pairing, which a later one takes the place of, and Filament answers it as this computer, from here or an SSH tunnel's other end alone. The link opens at 127.0.0.1, and the page moves on to this Filament's own name under localhost (`http://filament-….localhost:<port>`) to pair there, so the browser's cookie goes to no other port of this computer; a browser that cannot open that name (Safari) is told so and pairs nothing. `--no-open` says the link instead, for a browser at a tunnel's other end (open it at the tunnel's own address and port). While the Filament app runs here, its tray's **Open in browser** does it, and `filament open` opens the pairing page, which asks for a code from the app's Settings › Remote access; with `--machine`, that machine's page asks for a code. `filament status` says the harness by `filament open`, and `filament setup` opens it so. Stop Filament once no turn runs (`--force`: now). The Filament app's is quit with the app — which asks where a turn runs —, as the app starts its Filament again whenever it stops by itself. `restart` stops it where something starts it again — the app, systemd, or a Windows host's scheduled task — and refuses one started by hand. Under systemd both go through `systemctl --user`, and under the task through its runner's stop file, so neither starts again what was stopped. |
+| `filament service install` · `service status` · `service logs` · `service uninstall` | On a Linux server: run Filament under systemd's user manager — started at boot, and again 3 s after it ends by itself. `install` writes `~/.config/systemd/user/filament.service` (no root) running the installed Filament by its stable path (`~/.local/share/filament/current`, so an update starts at the next restart) on this data folder, with `--port` where given; a Filament run by hand is stopped first, once no turn runs. Starting at boot with no one logged in needs lingering — `loginctl enable-linger $USER`, which it checks and says. `status` (`--json`) says whether it runs and starts at boot, what it runs, lingering and its log's last lines; `logs` follows the log (journalctl). Refused where there is no systemd user manager (WSL without systemd, a container). On a Windows host installed by `install.ps1`: Task Scheduler's task `\Filament\Filament`, registered from `<data folder>\service\task.xml` to start at boot with no one logged in, as you without your password (S4U: it reaches no network share, and Credential Manager is closed to it). Registering and removing it takes an administrator: a PowerShell opened as administrator, or SSH as one. Its runner starts Filament again 3 s after it ends by itself, less and less often where it ends as it starts; its log is `<data folder>\service\server.log`, which `logs` follows. `status --json` has Linux's keys. One task a machine: a task another data folder's is refused. With it installed, `filament start`, `stop` and `restart` go through it. On a Mac installed by `install.sh`: launchd's LaunchAgent `~/Library/LaunchAgents/com.filamentdev.server.plist` (no root), its runner starting Filament as a Windows host's does, at login; `install` writes its LaunchDaemon beside the runner's files and says the one `sudo` line that installs it, which starts Filament at boot with no one logged in. `status --json` has Linux's keys, `linger` saying whether the LaunchDaemon is installed, and `bootLine` its `sudo` line where the one installed is none or another. `filament start`, `stop` and `restart` go through its runner, with no `sudo`. With the app, on a Mac or a Windows PC, the Filament app starts at logon. |
 | `filament pair [--view]` | On the machine Filament runs on — its own Filament, whatever `FILAMENT_MACHINE` says: a code good for five minutes and one claim, with a link for each address the network's listener answers at (Settings › Remote access › Reach this machine on my network) and the tailnet's where Filament is served there — what Settings › Remote access makes. Reached another way, an SSH tunnel say, there is no link: `connect` takes the address and the code. A link on the network comes with the certificate's fingerprint, which the browser's warning must show; a tailnet link has none. While the Filament app runs there, the code is made in the app instead (Settings › Remote access › Pair with a code › Make a code). The device it pairs drives this Filament as you do; `--view` pairs one that reads alone (see [Remote access](#remote-access-this-filament-from-another-machine)). |
-| `filament update [--check \| --version <v> \| --back] [--force \| --wait]` | On a Linux server installed by `install.sh`: the newest release of the kind installed, its SHA-512 checked, `current` pointed at it, and the Filament systemd runs restarted on it once no turn runs (`--force`: now; `--wait`: wait for the turn). `--check` only says whether one is out, `--version` takes that release and `--back` goes to the version kept before. A version that does not come up is left for the one before ([Filament on a server](server.md#7-update-and-roll-back)). |
+| `filament update [--check \| --version <v> \| --back] [--force \| --wait]` | On a Linux server or a Mac installed by `install.sh`, or a Windows host installed by `install.ps1`: the newest release of the kind installed, its SHA-512 checked, `current` pointed at it, and the Filament its service runs (systemd, a Windows host's scheduled task, or a Mac's launchd) restarted on it once no turn runs (`--force`: now; `--wait`: wait for the turn). `--check` only says whether one is out, `--version` takes that release and `--back` goes to the version kept before. A version that does not come up is left for the one before ([Filament on a server](server.md#7-update-and-roll-back)). |
 | `filament connect <link>` · `connect <address> <code> [--fingerprint <SHA-256>] [--name <this device>]` | On another machine: connect its command line to the Filament the link names. That Filament is asked who it is first, the code claimed, and the device's token kept in this machine's data folder (`remotes.json`, yours alone to read), never printed. Over https it trusts the certificate the link names, or `--fingerprint`, and no other; an address with no scheme is https, and plain http goes to an address on the machine itself alone. Connected to that machine already, the device it had signs out there; one that says a kept machine's id from another address takes its place only where the two are shown to be one machine: the kept address, asked with the token kept for it, lists the device just claimed, or, where it no longer answers as itself, the new address lists the device kept for it. The token just claimed goes to the address it was claimed at alone. Else two machines may say one id, the device just claimed signs out, and `filament disconnect` comes first. |
 | `--machine <name>` · `--url <address>` | Send any command to a machine `connect` connected (`FILAMENT_MACHINE` does the same): `filament status --machine Workstation`. Its token goes only to the machine it was paired with — another answering at that address is refused (exit 3) — and a device revoked there is said so, with how to connect again. `setup` and `pair` run on their own machine, `stop` quits no other machine's app, and `chat` needs no inbound key there — with no `--folder`, it works in that machine's newest chat's folder. `open` says the browser pairs on its own. |
 | `filament machines` · `filament disconnect <machine>` | The machines this command line is connected to, and beside them the agents' devices the desktop app keeps (`agent` in the `as` column); sign out of one there, and forget it. `disconnect`, as `--machine`, names your own device for a machine: the agents' device goes by Revoke on this machine's card in that machine's Settings › Remote access, or, while it does not answer, by **Forget** on the line *What this machine may do on <machine>* in the app's. |
@@ -158,7 +174,7 @@ did not type.
 | `npm run acp-schema` | Pin ACP's schema again from the one the installed Claude Code agent carries, after an agent update (a test says when it is due). |
 | `npm run app` | Open the harness as its own window (Edge/Chrome app mode, Windows). `-- -Page /` opens the console instead. |
 | `npm run desktop` | The desktop app, from the checkout (`npm install` once first: Electron is a development dependency). `--data-dir`, `--port` as the server takes them; `--hidden` starts in the tray; `--quit` quits a running app (see [The desktop app](#the-desktop-app)). |
-| `npm run test:desktop` | Drive the desktop app on throwaway folders and ports with a fake model (Windows). `-- --built [exe]` drives the built app instead (`dist\windows\<version>\win-unpacked\Filament.exe` unless named); `-- --desk` drives the desk alone — another machine paired as Full, its chats in the list and in place, an ask answered from Needs you, Run on and Bring back; `-- --owner` the windows' owner session alone; `-- --artifacts` an artifact opened under its own pass alone. |
+| `npm run test:desktop` | Drive the desktop app on throwaway folders and ports with a fake model (Windows). `-- --built [exe]` drives the built app instead (`dist\windows\<version>\win-unpacked\Filament.exe` unless named); `-- --desk` drives the desk alone — another machine paired as Full, its chats in the list and in place, an ask answered from Needs you, Run on and Bring back; `-- --owner` the windows' owner session alone; `-- --artifacts` an artifact opened under its own pass alone; `-- --browser` the agent's browser alone — a page it drives in the app, its Browser pane, Take over, Pop out, and the page live in a paired browser's pane. |
 | `npm run engine:bundle` | Build the memory engine bundle for this machine into `vendor/memory-engine` (about 500 MB to download, once per engine version): the engine the installer carries and a checkout installs from, offline. The one place Filament's engine is ever downloaded. |
 | `npm run dist:win` | Build the desktop app and its installer (`npm install` once first, and `npm run engine:bundle`: it refuses without the bundle, and checks the copy in the app it built), into `dist\windows\<version>\` — the version `package.json` says; a version built again replaces its folder, another gets its own: `win-unpacked\Filament.exe`, which runs from there, and `Filament-<version>-setup-x64.exe`, a per-user installer (no administrator), not signed — Windows asks before it runs it. Run over an installed Filament, it upgrades it in place (see [The desktop app](#the-desktop-app)). |
 | `npm run reset` | A clean slate. It keeps how Filament is reached and what it reaches: the server's host, port, inbound keys and admin token, your upstreams and routes, `secret.key` (so their keys still open), the saved model lists, the token calibration and the installed engine. Every other setting returns to its default; memory and its backups, the runs, the usage, every generation of the logs, the agents' session state, and the browser profiles of the desktop app (`desktop`: its sign-ins and cookies, its window places, its notifications setting) and of the app window (`app-profile`) are wiped. It stops the Filament serving this data folder first and asks for `reset` to be typed; while the desktop app runs on the data folder, or the app window is open, it stops before anything changes and says to quit the app or close the window first; everything wiped, the old `config.json` included, moves into `<dataDir>/reset-backups/<stamp>/` (`--no-backup` deletes it instead). |
@@ -204,7 +220,8 @@ the chats, the agents and the terminal run where Filament runs, and the other ma
   Filament's own, made the first time and kept in the data folder's `lan-tls` folder: no authority vouches for it, so
   the other machine's browser warns once. Before you go on past the warning, open the certificate's details there and
   compare its SHA-256 fingerprint with the one Certificate shows here; another fingerprint means something else
-  answered. It is renewed a month before its 825 days run out, with the same key, while Filament runs too: the machines and command lines
+  answered. It is renewed a month before its 825 days run out, with the same key, while Filament runs too (a key file
+  that is deleted while it runs is written again from the key it listens with): the machines and command lines
   paired here learned that key at their connections, and go on (one that never connected while the old certificate
   stood pairs again); a browser warns once more. **Certificate key › New key…** makes a new key (only for
   one that may have been copied): every machine and command line paired over the network then pairs again. On Windows the row says what Windows Firewall lets through, and Allow makes a rule for its ports — on Private
@@ -244,13 +261,18 @@ A browser on this computer — `filament open`, the tray's **Open in browser** �
 under localhost (`filament-` and twelve letters, `.localhost`, made once and kept in the data folder's `machine.json`),
 so its cookie is that name's alone: a browser sends 127.0.0.1's cookies to every port of it, a server an agent runs
 there among them. Its link opens at 127.0.0.1, which every browser opens, and the page moves on to the name where the
-browser opens it (it loads Filament's own picture there to tell), a link opened on a pairing page already there too;
-one that cannot (Safari) is told so — open the link in Chrome, Firefox or Edge, or use the app — and pairs nothing,
-taking the code of any later link off the address as well. `machine.json` is made readable by your account alone each
-time Filament reads it (not on Windows). Filament holds its port at both of this computer's loopback addresses,
+browser opens it (it loads Filament's own picture there to tell), a link opened on a pairing page already there too —
+the newest link's code alone, where two are opened in turn; one that cannot (Safari) is told so — open the link in
+Chrome, Firefox or Edge, or use the app — and pairs nothing, taking the code of any later link off the address as
+well. Where the name does not answer within five seconds (a busy computer), the page says so and pairs nothing; open
+the link again. `machine.json` is made readable by your account alone each time Filament reads it, whatever it holds,
+and so is a copy set aside because it did not read (not on Windows). Filament holds its port at both of this computer's loopback addresses,
 127.0.0.1 and [::1], since a browser may reach the name over either; where another program holds the other one at that
 port, no browser here is paired until it lets go — the app's Open in browser and `filament open` say so, and
-`filament doctor` names it. Filament's pages and artifacts answer at that name as at 127.0.0.1. There, and there alone, the
+`filament doctor` names it — and a browser here paired before is let go as Filament starts, since its cookie may reach
+that program: pair it again once the address is free. A code asked for while Filament starts waits until it knows
+whose that address is. A `server.host` of another `127.x` address holds neither, and `filament doctor` says so.
+Filament's pages and artifacts answer at that name as at 127.0.0.1. There, and there alone, the
 browser is this computer's owner: it does what this computer does, but press while the Filament app runs (answer an
 ask, Always allow — those come from the app's window). Its code is refused at 127.0.0.1, and its cookie or token
 anywhere but that name is no one's. A pairing made at 127.0.0.1 lets nothing in, and goes for good once that browser
@@ -319,24 +341,42 @@ over SSH and claims its code through the tunnel ([Filament on a server](server.m
 the window holds it, the tunnel's port on this computer reaches that Filament for every program here, not the window
 alone, as the sheet says.
 
-**Setting a machine up over SSH.** A Linux machine you reach with SSH that has no Filament yet — a server, a cloud
-VM — is set up from the app: Settings › Remote access › **Set up over SSH…** (or **Set it up over SSH…** under the
+**Setting a machine up over SSH.** A Linux machine, a Windows host (x64, with Windows' own OpenSSH Server) or a Mac with
+Apple silicon (macOS 13.5 or newer, with Remote Login on) you reach with SSH that has no Filament yet — a server, a cloud VM — is set up from the app: Settings › Remote access › **Set up over SSH…** (or **Set it up over SSH…** under the
 Add sheet's fields, which takes the `ssh://` host typed there). Type `user@host` or a Host of your SSH config and
 **Set up**: the sheet runs each step there over SSH, with your keys and your SSH config, and says each as it goes —
 *Reach it over SSH* (what the machine is, and what Filament's installer needs that it lacks), *Install Filament* (this
-app's version; an app that is a build of its own offers the newest release instead), *Run it as a service* (systemd,
-at boot), *Its coding agents and memory* (each agent installed there connected, memory on; their sign-ins are that
+app's version; where that release has no build for the machine — an app that is a build of its own, or an arm64
+machine and a release with x64's alone — the newest release is offered instead), *Run it as a service* (systemd,
+at boot; on a Windows host, Task Scheduler's task, at boot with no one logged in; on a Mac, launchd's LaunchAgent),
+*Its coding agents and memory* (each agent installed there connected, memory on; their sign-ins are that
 machine's own Settings › Coding agents), *A way in over https* (shared on your tailnet where Tailscale runs there,
-else its network listener on), and *Pair this window with it* (a code made there over SSH and claimed here, at the
+else its network listener on — said as it stands there: one asked for that does not listen, or that Tailscale does not
+serve, is said with why, and the pairing goes through an SSH tunnel until it does), and *Pair this window with it* (a code made there over SSH and claimed here, at the
 tailnet's address, then the network's, else through an SSH tunnel; its SSH way is kept after its https one). A host
 key ssh does not know is yours to check: ssh asks in a terminal on the sheet, with its fingerprint, and the step goes
 on once you answer. A host key that is not the one your known_hosts holds is refused, and nothing is sent: where the
 machine was set up anew, check its key, then remove the old one (`ssh-keygen -R <host>`). A machine that asks for a password gets this computer's key instead — **Run in a terminal** adds
-it there, the password typed once. What only `sudo` may do — lingering, so Filament starts at boot with no one logged
+it there, the password typed once; a key that could not be written is said so in the terminal, and the setup goes on
+only once it is in. A machine no step has looked at yet says nothing of its system, so both ways are offered: Linux's
+or a Mac's, and a Windows host's. What only `sudo` may do — lingering, so Filament starts at boot with no one logged
 in; Tailscale's operator; the firewall's ports — is said under its step with its line to copy and **Run in a
-terminal**. A coding agent that does not connect there is said, and the setup goes on. A step that failed says why,
-with **Retry**. Setting up a machine again does only what is missing: one set up already says *Nothing to do*. One
+terminal**. Where lingering cannot be read there, its line is said all the same. The firewall's line comes on every
+setup while ufw is on there, as its rules are root's to read. A coding agent that does not connect
+there is said, and the setup goes on. A step that failed says why, with **Retry**. Setting up a machine again does
+only what is missing: one set up already, with no line left for you to run, says *Nothing to do*. One
 paired through its SSH tunnel stays so; remove it from the window first for a setup to try its https ways again.
+On a Windows host every step runs in its PowerShell, as Windows' OpenSSH starts it: install.ps1 installs Filament in
+`%LOCALAPPDATA%\filament`, and what only an administrator may do — Windows Firewall's rule for Filament's two ports —
+is said under its step with its line, for an administrator's PowerShell there, until a rule named Filament lets them
+in. This computer's key is added there by its PowerShell: an administrator's to
+`C:\ProgramData\ssh\administrators_authorized_keys`, the file Windows' OpenSSH reads for them, with its access set to
+Administrators and SYSTEM alone as OpenSSH requires; another user's to `.ssh\authorized_keys` in their profile.
+On a Mac install.sh installs Filament in `~/.local/share/filament`, as on Linux, and launchd's LaunchAgent runs it,
+started as its user logs in: its LaunchDaemon, which starts it at boot with no one logged in, is said under its step
+with its `sudo` line until it is installed. Where macOS's firewall is on, its line lets Filament's Node in, on every
+setup while it is on (each update's Node is a program of its own to it). Tailscale is found where its app or Homebrew
+put it, and a Mac names no Tailscale operator.
 
 Once another machine is kept, the top bar shows the machine you are looking
 at left of **Changes**: its dot (connected, reconnecting or offline), its icon in its colour, its name, and a count of
@@ -370,7 +410,9 @@ that failed is left out of Update all machines until it runs another version, an
 too old for this app to open has the same as a button on its page; once it is updated, its own page opens there. Nothing
 goes to an older version than a machine runs; where an update installed there waits to restart, no other version goes
 there, and the row says so: `filament restart` there starts the one installed. It updates Filament for servers run by its
-systemd service (`filament service install`); the Filament app on another computer updates itself, and says so. A
+service (`filament service install`): systemd's on a Linux server, the scheduled task on a Windows host, where the update
+runs apart from Filament and its task's runner starts the new version; the Filament app on another computer updates
+itself, and says so. A
 server on Filament 0.9.85 or older, which has no update route, is updated over SSH where this window keeps an SSH way to it — the
 `filament` install.sh installed there, else the one on its PATH; refused while a turn runs there, which its row says:
 the new version is installed, and asking again once the turn ends restarts it on it —, else at its terminal with
@@ -448,7 +490,9 @@ branch line says the folder did not answer; nothing else on that machine waits o
 share is not asked until it answers, and one on another disk is read at once; one folder that hangs on a drive that
 answers — a link to a share gone offline — is that folder's alone. A chat's Changes, branch, places and files there,
 and a turn's changes, say the folder does not answer, and are read again once it does; a turn sent there says it
-cannot reach the folder, and the folder browser leaves out a drive that does not answer.
+cannot reach the folder, and the folder browser leaves out a drive, or a link among a folder's entries, that does not
+answer. A turn in a folder found gone is refused as gone. A watcher whose place is on a drive or share that does not
+answer says so on its row, and is looked for again each minute until it answers.
 
 **A chat alone.** A Filament's page opened with `?only=chat` in its address (`http://127.0.0.1:20300/ui/harness.html?only=chat#/task/<chat>`)
 shows that chat alone — its header, its transcript, its box and its panes, no left bar — as another machine's window
@@ -690,8 +734,10 @@ providers that have a key, none ticked; the ones you tick go to that machine as 
 reaches it, each added there as it is set here — or its key set anew where that machine has it already at the same
 address, by its name or as its one provider there that holds no key, or only one copied from a machine. One of that
 name at another address, several at that address, or one there under another name whose key was set at that machine,
-is left as it is, and said. There the key is sealed as its own, and Settings › Providers says it was copied from this
-machine, and the day, until a key is set there. Copy keys needs the app's own Filament: one it attached to, started
+is left as it is, and said; so is a second key ticked for the provider there that one copy has given a key already.
+There the key is sealed as its own, and Settings › Providers says it was copied from this machine, and the day (this
+computer's), until a key is set there. The sign-ins line stays as switching Agents, Full control or the browser on or
+off; a look that could not read them takes it away. Copy keys needs the app's own Filament: one it attached to, started
 before the app, hands it no key. Your keys travel only when you copy them: this
 machine's secret.key, its sign-ins and its memory never go, and only the app may ask this machine for a key that way
 — never a page, a device, the command line or a program here.
@@ -1968,6 +2014,12 @@ service — the app shows that one, its windows this computer's owner there as i
 tray is greyed (*started elsewhere*), and Quit leaves it running; where another program holds the port, or a Filament
 of another data folder, it says so and starts nothing.
 
+One Filament runs per data folder. A start takes the folder's `filament.lock` before it opens anything there, and a
+second start while the first still opens memory (before it answers) or runs is refused in words, exit 6, never racing
+it on the folder's files. The app waits for that one, up to five minutes, and shows it once it answers; `npm run app`
+waits for it too. A lock whose process is gone (Filament was killed) is taken over by the next start; where the words
+name a process that is no Filament, delete the file they name.
+
 **Other machines.** The app's window shows your other machines' Filament beside this one: their chats in this
 computer's left bar, what they ask answered from Now, a chat started on one (Run on) and its changes brought back, and
 their Filament set up and updated from here ([Remote access](#remote-access-this-filament-from-another-machine),
@@ -2068,12 +2120,16 @@ and its own browser profile under the data folder (`app-profile`, which `npm run
 browsing. It is the same page the browser tab shows, served by the same running server — there is nothing packaged or
 copied, so a fix in the tree is live in that window on the next reload (Ctrl+R). The window opens at the one-time link
 `filament open --no-open` makes, so it is paired as this computer's own at Filament's own name, and its profile keeps
-the pairing: a window paired already goes straight on, its link's code left to run out unused. Where no link can be
+the pairing: a window paired already goes straight on, its link's code left to run out unused. Such links for a browser
+on this computer push out only one another, never a code made in Settings › Remote access for another machine. Where no link can be
 made (the Filament app holds its key, which makes links with its tray's Open in browser alone), the window opens at
 Filament's own name all the same: one paired already goes straight on, and one not yet paired asks for a code from
 Settings › Remote access, which pairs it at that name. The launcher finds a running Filament where its
 `listening.json` says, else at its config's port, by its `/health`, which answers without the owner key, and starts one
-only where none answers (`-NoStart` waits instead). `-Page /` opens the console and `-Page ui/<page>.html` another
+only where none answers (`-NoStart` waits instead), for the data folder it names, known by its full path whatever its
+case. It waits up to three minutes for it to answer (`-WaitSeconds`), a line every ten seconds while it does — a first
+start installs memory's engine — and opens no window where none answers by then, since one at `127.0.0.1` with no link
+would sit at the pairing page. `-Page /` opens the console and `-Page ui/<page>.html` another
 page, once paired; `-Browser chrome` prefers Chrome; `-SharedProfile` uses the browser's normal profile, paired as its
 own device.
 
@@ -2149,7 +2205,7 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
 | `GET /api/remote-work`, `GET /api/remote-work/places?folder=`, `POST /api/remote-work`, `POST /api/remote-work/<id>/chat`, `POST /api/remote-work/<id>/check`, `POST /api/remote-work/<id>/back`, `DELETE /api/remote-work/<id>` | Run on, from this machine: `places` says where a chat in the folder may run — the folder in git (`here`), each machine kept for this Filament's agents (whether it answers and takes a chat of yours in a copy, its CPUs and load, memory, models and clones of the repository, what its grants let this Filament read), and the one it went to last (`last`). `{ machine, folder }` sends the folder's repository — uncommitted work and files in no commit with it, what stays here as a sub-agent's copy leaves it — to a machine kept for this Filament's agents, whose **Run on** or **Agents** is on there, and has it placed there for a chat of yours (`work.cwd`, where your device there starts it). The first send of a repository to a machine answers 409 with `ask` (the files, those in no commit, what stays here, and how many files Git LFS keeps, whose content stays here); the same body with `allow: { ask }`, that ask's `id`, sends it — its size is measured before any bundle is built, and it names the first 200 files in no commit and counts them all —, and a later send asks again only for a new file in no commit, or for LFS. `…/chat` `{ chat }` names the chat started there; `…/check` `{ seen? }` looks at what it changed there that the folder has not taken — the files, how each would come in, those that would stop it and the capture (`at`), nothing written; kept on the record as `waiting`, with `seen`, the chat's newest moment there the desk saw —; `…/back` brings what it changed into the folder as uncommitted edits, from where the last bring back left it — a file both sides changed stops it, nothing written (409 `conflicts` and `at`, the capture they came with), until `choices` by path (`yours`, `its`, `both`) or `overlap` (`markers`, `mine`) names a way with that `at` — changed there since, it says `moved` with what stops it now, nothing written; a file the folder will not take says so in `error`, nothing written and no choice to make (`partial` and `stuck`, the files to check by hand, where it could not all be put back); put back there as it went, the folder goes back too; 410 once its copy there went, or the folder here; 409 with `kind: "runs"` while a turn of its chat still runs there. A send or a bring back runs while its call stays open: one closed stops it. `DELETE` forgets it here, and its copy there stays that machine's to clear. Sends and bring backs are presses. |
 | `POST /api/remote/agent-device` | A full device makes its own machine's agents a device here: `{ device, machine, token }`, the token this once, its grant off. A second one replaces the first. |
 | `/api/transfers/*` | Another machine's agents' device alone: its folders sent here as bundles and placed as copies (`POST /api/transfers/place`, `for: "person"` a copy for a chat of yours its app starts, Run on), and what a chat changed in a copy captured to go back. |
-| `GET /api/update`, `POST /api/update` | This Filament's version and whether this machine updates itself (installed by `install.sh`); `{ version }` installs that release and restarts once no turn runs, as another machine's desk asks (202; 409 where this machine does not update itself, an update runs already, an installed one waits for its restart, or the version runs here already or is older than the one that runs; 400 for a version that is none; 502 where systemd does not start it). The person's alone, and a press. |
+| `GET /api/update`, `POST /api/update` | This Filament's version and whether this machine updates itself (installed by `install.sh` and run by systemd, or by `install.ps1` and run by its scheduled task); `{ version }` installs that release and restarts once no turn runs, as another machine's desk asks (202; 409 where this machine does not update itself, an update runs already, an installed one waits for its restart, or the version runs here already or is older than the one that runs; 400 for a version that is none; 502 where systemd, or a Windows host, does not start it). The person's alone, and a press. |
 | `POST /api/exec`, `GET /api/exec/<id>`, `POST /api/exec/<id>/stop`, `POST /api/exec/<id>/answer` | A command run here and followed: a press, or another machine's agents' as their grant and fence let them; 413 above 32 KB of words, 429 past 8 at once from one caller or 32 in all. |
 | `POST /api/artifacts/<name>/pass` | An artifact's address for Open in browser, Copy link or a link in a chat, under a pass of its own (`{ still: true }`: its still preview's, which writes nothing) where this computer's programs need the owner key; as it is otherwise. |
 | `GET /.well-known/filament` | This machine's id and name, its version, and the wire it speaks with the oldest it still speaks (`protocol`, `protocolLowest`), to anyone: what the pairing page, `filament connect` and another machine's app ask before a code or a token is sent. |
@@ -2181,8 +2237,11 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
   is taken over plain http from another machine: what plain http carries, anyone on the network reads. The certificate
   renews itself a month before its 825 days run out, with the same key, and the command lines, apps and agents paired
   over it take the renewal. Filament looks once a day while it runs, and serves a renewed certificate from the next
-  connection on, cutting none that is open; **Certificate key › New key…** makes a new key, and every machine and command line paired
-  over the network then pairs again.
+  connection on, cutting none that is open. While it runs it never makes a key of its own accord: a key file that is
+  deleted or no longer reads is written again from the key it listens with, said in the log. A renewal that fails is
+  said in the log and tried again the next day, the listener serving the certificate it has meanwhile.
+  **Certificate key › New key…** makes a new key, and every machine and command line paired over the network then
+  pairs again.
 - **Inbound keys** protect the model endpoints and are compared in constant time. Rotate them from Settings. The model endpoints and MCP answer only to a Host header that names this machine, as the console does (421 in the client's own error shape): a client that calls Filament by another name — a reverse proxy's, a LAN host name, Docker's `host.docker.internal` — needs it in `server.allowedHosts`.
 - **A client keeps to its own conversation**: `x-filament-chain`, which names a Filament session, is Filament's own header, and a client's is dropped (said on the record). **A client keeps to its own project's memory** unless it sends the owner key or the admin token — a client on this
 computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing, related memory, `@mem`, a coding agent's memory tools and `/mcp/memory` reach that project's sessions, the one it stands in and the claims that hold in every project. The project is the folder the request names.
@@ -2288,7 +2347,9 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   Where no app started this Filament — a server, Filament started on its own (`filament start`), one the app attached
   to — there is no press key: an answer or a setting goes through from any caller Filament knows (the owner key, a
   window's session, a pairing, the admin token). The owner key holds there too, and an app that attaches to a running
-  Filament gives its windows their owner session before it opens them.
+  Filament gives its windows their owner session before it opens them. It waits a few seconds at most: where that Filament
+  answers late, the windows open all the same, and one that loaded the pairing page meanwhile takes its own page as the
+  session lands. A session asked for that got no answer is asked for again at the app's next call.
   The key guards Filament's door, not its files. A command you allowed runs as your account: it can write Filament's
   own files in its data folder — the configuration, the devices it knows, a chat's settings — and start Filament
   again, and no key stands in its way. What the key stops is a call to the admin API that would answer for you, let
@@ -2305,7 +2366,10 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   start of Filament — by the key itself, never by a session — and kept in the app's memory alone: the app adds it to
   its windows' own calls to Filament's address and port (the `x-filament-owner-session` header), never a cookie, which
   a browser sends to every port of this computer's address. A server an agent runs on another port, an image a model
-  wrote into a chat, an artifact's frame and anything it holds or opens get none, and the pages themselves cannot read it. It
+  wrote into a chat, an artifact's frame and anything it holds or opens get none, and the pages themselves cannot read it.
+  Only the app's own windows carry it — those it makes, and those Filament's own page opens (its console, its pages) —:
+  a window an artifact opened at Filament's address, and any window that one opens, gets none whoever loads it again, the
+  app after a failed load or a crash, or your Ctrl+R. It
   counts over this computer's own address
   alone: a request a proxy hands on that carries it is judged without it, as any request from another machine is, and
   said once in the log. It is taken out of
@@ -2515,8 +2579,9 @@ longer kept is "Filament (its own calls)".
 | 403 on a call from a script, saying Filament answers a program on this computer by its owner key | Under `server.loopbackTrust` `token`, its default, a program here needs Filament's owner key. | Send the contents of `owner.key` in the data folder as the `x-filament-owner` header on every call (it is made anew at each start), or use the `filament` command line. |
 | 403 or 415 on an admin call from a script that sends the owner key | Mutating admin calls need `application/json` and, from a browser, the console's own origin. | Send JSON; run scripts without an `Origin` header. |
 | "This browser cannot open <machine>'s own name for Filament" | The browser cannot open a name under `.localhost` (Safari cannot). | Open the link in Chrome, Firefox or Edge, or use the Filament app. |
+| "<machine> did not answer at its own name for Filament in time" | Filament did not answer at its own name within five seconds: the computer is busy, or the browser is slow to open the name. | Open the link again in a moment; where it comes back each time, open it in Chrome, Firefox or Edge, or use the Filament app. |
 | "The Filament at … did not take the owner key in …" | The `filament` command line reads another data folder than the one that Filament runs from. | `--data-dir` names the folder it runs from. |
-| `filament doctor` says another program holds Filament's port at this computer's other loopback address | A program answers Filament's port at `[::1]` or `127.0.0.1`, whichever Filament could not take; no browser here pairs while it does. | Stop that program, or set `server.port` to a free port and restart Filament. |
+| `filament doctor` says another program holds Filament's port at this computer's other loopback address | A program answers Filament's port at `[::1]` or `127.0.0.1`, whichever Filament could not take; no browser here pairs while it does, and one paired before was let go as Filament started (Settings › Remote access lists it revoked). | Stop that program, or set `server.port` to a free port and restart Filament. |
 | "no route matches" | No route's pattern fits the model name. | Check the Routes page's "Try a model name" box; add or reorder a route. |
 | The agent replies, but a note says "… is not a model X offers" | The name after the prefix is not one of the agent's ids. | Use a name from the cheat sheet or `/v1/models`. |
 | Your tool loses the connection and reconnects a few seconds later, repeatedly | Filament was restarted while the chat was flowing through it (a code update, or the app's Restart); the app brings it back within seconds. | Restart when nothing is in flight; a restart waits for in-flight turns (up to 20 s). |
@@ -4543,8 +4608,9 @@ A command still running when Filament stops is stopped with it.
 **Coming back later.** A chat's agent comes back to it by itself with `come_back`: it sets a time, a minute to a day
 out, and a note on what to check or do then (a deploy to settle, a CI run, a usage limit that resets). Once the time
 has passed, Filament starts a turn of the agent's in that chat with its note. Where a turn of the agent's still runs
-then, Filament's own agent gets the note at its next step, and a coding agent in a turn of its own as that turn ends.
-One per chat: a new one replaces the one set before. While it waits, the status capsule says **Comes back** at its
+then, Filament's own agent gets the note at its next step, and a coding agent in a turn of its own as that turn ends
+— or at once, in that turn, where it waits on its sub-agents or its team's workers, as a command's end and a watch's
+lines reach it there too. One per chat: a new one replaces the one set before. While it waits, the status capsule says **Comes back** at its
 time, with "tomorrow" after a time on the next day, and its popover has **Cancel**. The time is Filament's clock's: a
 computer that sleeps through it comes back to the chat within a minute of waking. Your Stop drops it, and a restart of
 Filament keeps it: one whose time came meanwhile comes as Filament starts, by the rules of *What a chat was owed comes
@@ -5675,11 +5741,12 @@ an artifact's page opens under a pass too. Filament's page is given one for ever
 key, window session or pairing, and the frames it shows carry it — a card, a pane, the Artifacts page —; a page's load
 trades it for a pass of that artifact's alone: the address moves to `<name>.art.localhost:20300/~<pass>/` as it loads,
 and the page reads and writes its own data alone. An address that leaves Filament's page — Open in browser, Copy link,
-a link to one in a chat's words, the Browser pane's Open in your browser — is asked for as it leaves and carries that
-artifact's pass alone (a still preview's leaves as one, writing nothing); the chat's own browser opens one under a pass
-too, and tells the chat its address without it. A switch between **Any program** and the owner key moves the
-addresses Filament's open pages give at once; a page already open in a frame goes on as it loaded until it is opened
-again.
+a link to one in a chat's words and its right-click, the Browser pane's Open in your browser — is asked for as it
+leaves and carries that artifact's pass alone (a still preview's leaves as one, writing nothing); a right-click on such
+a link shows Filament's own Open in browser and Copy link, never the browser's, which would copy it with no pass. The
+chat's own browser opens one under a pass too, and tells the chat its address without it. A switch between **Any
+program** and the owner key, or Filament started again (a pass of its new run), moves the addresses Filament's open
+pages give at once, and the artifacts open in their frames load again at them; Filament's log shows a pass as `~…`.
 Its origin stays its own, so `localStorage`, `sessionStorage` and cookies are a page's own; an address from the top,
 a script's too, reaches its own file. A pass here works on this computer alone: one given by the owner key or a
 window's session ends when Filament restarts, one given to a browser paired here or to a device ends with its revoke,
@@ -5795,7 +5862,8 @@ of the harness's over the pane puts the page away for as long as it shows, a pic
 browser tab, or driving another machine's Filament (from the app's machines menu, a paired device) whose pages this app
 does not hold, the pane shows the page live as the app on that machine — or, with no app there, Chrome on that machine — casts it, a few frames a second, while the pane is on your screen (a tab behind, or Settings over
 the panes, stops it until you are back): once you **Take over**, your clicks — double and triple ones too —, scrolling,
-keys and paste reach the page where you put them. A view-only device sees none of the chat's browser: a page there may
+keys and paste reach the page where you put them, even while the app on that machine shows the page small in its own
+window. A view-only device sees none of the chat's browser: a page there may
 show what someone signs in with, so its pane says so and asks for nothing. Where the app on that machine is too old
 to cast, the pane shows a picture of the page every 2 seconds instead; with neither an app nor Chrome on that machine,
 there is no page to show, and the pane says so.
@@ -6234,7 +6302,7 @@ is a **thread**; a team is a row with its workers under it.
   words, answers and figures, and a change that still waits for Apply. Besides those thirty it keeps every thread whose
   change waits for Apply, or whose mark as applied can still be undone — they never take a place from the newest. A
   mark can be undone for a day after it was made, while its helper has not worked since; past that its thread is one of
-  the thirty again, and Clean up may let its hold go. A thread that was working when Filament stopped reads *cut off*, with the work it had done; the main agent hears what its run's log shows of it, after a crash too.
+  the thirty again, and Clean up may let its hold go. A thread that was working when Filament stopped reads *cut off*, with the work it had done; the main agent hears what its run's log shows of it, after a crash too. One that a stop, yours or an agent's, had not yet reached reads *stopped*: that stop is its end, and the main agent is told so, never asked to launch it anew.
   Its conversation stays as well — its calls and what they returned, each message kept once in the archive, encrypted
   when the archive is — so your next message in a kept thread, the main agent's follow-up or a Retry goes on in it,
   as if Filament had never stopped. A thread a restart cut, one that began as a copy of your agent, or one whose

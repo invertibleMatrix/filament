@@ -1,10 +1,11 @@
 // @ts-check
 // `filament update` (the remote plan's sv-update): Filament for servers, as install.sh installed it — each version in a
 // folder of its own under one folder (~/.local/share/filament, or $XDG_DATA_HOME/filament), `current` the link to the
-// one that runs — updated where it is. The newest release of the repository its build-info.json names (or --version's),
-// the tarball of the kind installed — with the memory engine, or without — for the machine its build is for (x64 or
-// arm64), checked by the SHA-512 that machine's latest-server*.yml gives, unpacked beside the version that runs and
-// renamed into place, then `current` moved to it in one rename.
+// one that runs —, or install.ps1 on a Windows host (%LOCALAPPDATA%\filament, `current` a junction, bin\filament.cmd its
+// launcher), updated where it is. The newest release of the repository its build-info.json names (or --version's),
+// the tarball of the kind installed — with the memory engine, or without — for the machine its build is for (Linux x64
+// or arm64, Windows x64, a Mac with Apple silicon), checked by the SHA-512 that machine's latest-server*.yml gives,
+// unpacked beside the version that runs and renamed into place, then `current` moved to it in one rename.
 // systemd's Filament restarts on it once no turn runs (filament restart's own way: --force does not wait, and restarts
 // one that does not answer too; --wait asks again until nothing runs, where it would be refused, and watches a start of
 // systemd's own meanwhile as a restart's); one started by hand is told to start again. The version current points at
@@ -12,10 +13,12 @@
 // points current at it again; older ones are removed, as install.sh removes them — one that cannot be is said. Nothing
 // is half done: a download, a checksum, a glibc or an unpack that fails leaves current and the versions as they were,
 // and the folder it worked in goes. A version systemd starts that does not come up is left for the one before: current
-// pointed back, that one started, said in one line with what stands. Before a version starts on the data folder
-// another wrote, the update says which stores' files it does not read and what it does with them (`sayUnread`). A
-// checkout updates with git pull; the Filament app updates itself.
-import { spawnSync } from "node:child_process";
+// pointed back, that one started, said in one line with what stands. On a Windows host its scheduled task's runner does
+// what systemd does here (service.js), and on a Mac launchd's, and its restart says "service". Before a version starts
+// on the data folder another wrote, the update says which stores' files it does not read and what it does with them
+// (`sayUnread`). A checkout updates with git pull; the Filament app updates itself.
+import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -25,11 +28,27 @@ import { fetchInstaller, isNewer, lookForUpdate, serverAsset, serverTarball } fr
 import { CliError, EXIT, clientAt, connect, whereFilament } from "./client.js";
 import { processRuns } from "./listening.js";
 import { ownerHeaders } from "../services/owner.js";
-import { UNIT, onPath, runTool, tools, underSystemd, upWords } from "./service.js";
+import { UNIT, mainPid, onMac, onPath, onWindows, runTool, serviceNow, serviceSupervisor, tools, underSystemd, upWords } from "./service.js";
 import { pause } from "./flows.js";
+import { SUPERVISOR as TASK_SUPERVISOR } from "./service-task.js";
 
 /** The file at a server build's top that says what it is (scripts/dist-server.mjs MARKER). */
 const MARKER = "build-info.json";
+
+/** Whether the build for `target` is a Windows host's. @param {string} [target] */
+const forWindows = (target = "") => target.startsWith("win32-");
+
+/** A build's launcher in its bin folder, by the machine it is for: filament.cmd on Windows (scripts/dist-server.mjs layoutOf). @param {string} [target] */
+const launcherOf = (target) => (forWindows(target) ? "filament.cmd" : "filament");
+
+/**
+ * The installer of the server builds for `windows` or Linux, and the one command that runs it from `repo`'s releases.
+ * @param {boolean} windows @param {string} repo  owner/repo
+ */
+const installerOf = (windows, repo) =>
+  windows
+    ? { name: "install.ps1", run: `irm https://github.com/${repo}/releases/latest/download/install.ps1 | iex` }
+    : { name: "install.sh", run: `curl -fsSL https://github.com/${repo}/releases/latest/download/install.sh | sh` };
 
 /** How long the look at the releases waits on GitHub. */
 const LOOK_MS = 30_000;
@@ -122,7 +141,10 @@ const undone = (step) => {
 };
 
 /** Whether the folder `dir` is the build of the tarball `name`: its build-info.json names that file (install.sh's built_from). @param {string} dir @param {string} name */
-const builtFrom = (dir, name) => !isLink(dir) && buildOf(dir)?.file === name && existsSync(join(dir, "bin", "filament"));
+const builtFrom = (dir, name) => {
+  const build = buildOf(dir);
+  return !isLink(dir) && build?.file === name && existsSync(join(dir, "bin", launcherOf(build.target)));
+};
 
 /**
  * The install this Filament is: its version's folder, the folder of its versions (`base`), its version, its kind, the
@@ -138,7 +160,7 @@ function installOf(root, { moved = false } = {}) {
   if (build?.kind !== "server") {
     if (isCheckout(dir)) throw new CliError(`This Filament runs from a checkout (${dir}): git pull updates it, then filament restart.`, EXIT.failed);
     if (process.versions.electron || existsSync(join(dir, "desktop", "main.js"))) throw new CliError("The Filament app updates itself: Settings › About's Check now, or its tray's Check for updates.", EXIT.failed);
-    throw new CliError(`This Filament (${dir}) is no server build: filament update updates Filament for servers, as install.sh installs it.`, EXIT.failed);
+    throw new CliError(`This Filament (${dir}) is no server build: filament update updates Filament for servers, as ${installerOf(process.platform === "win32", "").name} installs it.`, EXIT.failed);
   }
   const owner = String(build.releases?.owner || ""),
     repo = String(build.releases?.repo || "");
@@ -147,11 +169,10 @@ function installOf(root, { moved = false } = {}) {
     version = basename(dir);
   const at = isLink(join(base, "current")) ? realOf(join(base, "current")) : null;
   const ours = !!at && (at === realOf(dir) || (moved && dirname(at) === realOf(base) && buildOf(at)?.kind === "server"));
-  if (build.version !== version || !ours)
-    throw new CliError(
-      `This Filament for servers (${dir}) is not where install.sh installs it — a version's folder, with current beside it pointing at it: install.sh installs one (curl -fsSL https://github.com/${named ? `${owner}/${repo}` : "invertibleMatrix/filament"}/releases/latest/download/install.sh | sh), which filament update then updates.`,
-      EXIT.failed,
-    );
+  if (build.version !== version || !ours) {
+    const by = installerOf(forWindows(build.target), named ? `${owner}/${repo}` : "invertibleMatrix/filament");
+    throw new CliError(`This Filament for servers (${dir}) is not where ${by.name} installs it — a version's folder, with current beside it pointing at it: ${by.name} installs one (${by.run}), which filament update then updates.`, EXIT.failed);
+  }
   if (!named) throw new CliError(`This build's ${MARKER} names no GitHub repository its releases are published to: there is nowhere to look for an update.`, EXIT.failed);
   return { dir, base, version, pointed: basename(/** @type {string} */ (at)), engine: build.engine !== false, target: String(build.target || ""), owner, repo };
 }
@@ -232,11 +253,16 @@ function sweepLinks(base) {
  */
 const stands = (base, from, e) => (e?.gone ? `current is gone — the link it was could not be made again (${e.gone}): make it with mklink /J "${join(base, "current")}" "${join(base, from)}"` : `it still points at ${from}`);
 
+/** A folder renamed aside in `base` to be removed (install.ps1 names its own alike), which a run cut short may leave. */
+const ASIDE = /^\.prune-[0-9a-f]{8}$/;
+
 /**
  * current moved from `before` to `version`: every other version's folder removed — a folder named as a version that
  * holds a server build's build-info.json, as install.sh's prune — and said, older or newer: `--back` goes to the one
- * before, the one other kept (`keptOf`). One that cannot be removed is said, and
- * the rest goes on: current has moved, and the restart is still to come. → the versions removed.
+ * before, the one other kept (`keptOf`). Each is renamed aside first: Windows renames no folder a running Filament has a
+ * file open in, so one still running there (started by hand, never restarted) is kept whole, said, never half removed.
+ * One that cannot be removed is said, and the rest goes on: current has moved, and the restart is still to come. What
+ * a run cut short left aside goes too. → the versions removed.
  * @param {string} base @param {string} version @param {string} before @param {(s: string) => void} say
  */
 function prune(base, version, before, say) {
@@ -244,11 +270,22 @@ function prune(base, version, before, say) {
   const removed = [];
   for (const n of readdirSync(base).sort()) {
     const d = join(base, n);
+    if (ASIDE.test(n) && !isLink(d)) {
+      undone(() => rmSync(d, { recursive: true, force: true }));
+      continue;
+    }
     if (n === version || n === before || !isVersion(n) || isLink(d) || !existsSync(join(d, MARKER))) continue;
+    const gone = join(base, `.prune-${randomBytes(4).toString("hex")}`);
     try {
-      rmSync(d, { recursive: true, force: true });
+      renameSync(d, gone);
     } catch (e) {
-      say(`Filament ${n} could not be removed (${whyNot(e)}): remove ${d} by hand.`);
+      say(`Filament ${n} is kept, in use (${whyNot(e)}): a Filament still runs from it, or a program has a file in it open. An update to another version removes it.`);
+      continue;
+    }
+    try {
+      rmSync(gone, { recursive: true, force: true });
+    } catch (e) {
+      say(`Filament ${n} could not be all removed (${whyNot(e)}): remove ${gone} by hand.`);
       continue;
     }
     removed.push(n);
@@ -304,10 +341,10 @@ async function putInPlace(r, { base, version: from }, update, say) {
     rmSync(file, { force: true });
     const top = join(unpack, update.name.replace(/\.tar\.gz$/, ""));
     const build = buildOf(top);
-    if (build?.kind !== "server" || build.version !== update.version || !existsSync(join(top, "bin", "filament"))) throw refuse(`${update.name} holds no Filament ${update.version} for servers to run`);
+    if (build?.kind !== "server" || build.version !== update.version || !existsSync(join(top, "bin", launcherOf(build.target)))) throw refuse(`${update.name} holds no Filament ${update.version} for servers to run`);
     // node-pty binds to the glibc it was built on: on an older one Filament starts, and no terminal does. The one that
-    // runs here does: it stays.
-    const glibc = here.glibc();
+    // runs here does: it stays. A Linux build's alone: a Mac's and a Windows host's have none.
+    const glibc = String(build.target || "").startsWith("linux-") ? here.glibc() : null;
     const built = /^\d+\.\d+/.exec(String(build.glibc || ""))?.[0];
     if (glibc && built && older(glibc, built)) throw refuse(`it was built on glibc ${built}, and this machine has ${glibc} — Filament would start, but no terminal would open`);
     // The version's folder comes in by one rename, from beside it: a half one is never at its path. One there that is
@@ -437,14 +474,20 @@ async function sayUnread(dataDir, dir, to, from, say) {
 }
 
 /**
- * The process systemd's unit runs Filament as: its pid, 0 where it runs none or no systemd is here, null where systemd
- * could not say. @param {AbortSignal} [signal] @returns {Promise<number | null>}
+ * The process the service runs Filament as (service.js `mainPid`: systemd's unit's, or the runner's of Windows' task or
+ * a Mac's launchd): its pid, 0 where it runs none or no systemd is here, null where systemd could not say.
+ * @param {AbortSignal | undefined} signal @param {string} dataDir @returns {Promise<number | null>}
  */
-async function unitPid(signal) {
-  if (!onPath("systemctl")) return 0;
-  const p = await runTool("systemctl", ["--user", "show", UNIT, "-p", "MainPID", "--value"], signal);
-  return p.code === 0 ? Number(p.out) || 0 : null;
+async function unitPid(signal, dataDir) {
+  if (!onWindows() && !onMac() && !onPath("systemctl")) return 0;
+  return mainPid(signal, dataDir);
 }
+
+/** The service that runs Filament here, in words. */
+const serviceWords = () => (onWindows() ? "its scheduled task" : onMac() ? "launchd" : "systemd");
+
+/** The command that restarts the service's Filament at once, cutting what runs: the runner's own, or systemctl's. */
+const restartNow = () => (onWindows() || onMac() ? "filament restart --force" : `systemctl --user restart ${UNIT}`);
 
 /**
  * Filament restarted on the version current points at now, where something starts it again: systemd's, by filament
@@ -455,7 +498,7 @@ async function unitPid(signal) {
  * another version than `version` answers, current stays and that is said. What `version` does not read of the data
  * folder is said first (`sayUnread`). → how it went.
  * @param {import("./commands.js").Run} r @param {{ base: string, version: string, from: string }} to @param {(s: string) => void} say
- * @returns {Promise<"systemd" | "by-hand" | "not-running">}
+ * @returns {Promise<"systemd" | "service" | "by-hand" | "not-running">}
  */
 async function restartOn(r, { base, version, from }, say) {
   try {
@@ -479,7 +522,7 @@ async function restartOn(r, { base, version, from }, say) {
     if (e?.code === EXIT.interrupted) throw e;
   }
   if (!client) {
-    const pid = await unitPid(r.signal);
+    const pid = await unitPid(r.signal, r.dataDir);
     if (pid === 0) {
       say(`No Filament answers now: it runs ${version} at its next start.`);
       return "not-running";
@@ -489,16 +532,16 @@ async function restartOn(r, { base, version, from }, say) {
     const mute =
       pid === null
         ? `no Filament answered at ${url} within ${ANSWER_MS / 1000} seconds, and systemd could not say whether its unit runs`
-        : `systemd runs a Filament (process ${pid}) that did not answer at ${url} within ${ANSWER_MS / 1000} seconds`;
+        : `${serviceWords()} runs a Filament (process ${pid}) that did not answer at ${url} within ${ANSWER_MS / 1000} seconds`;
     if (r.flags.force !== true)
-      throw new CliError(`Filament ${version} is installed, and current points at it; ${mute}, so ${pid === null ? "nothing is restarted" : "it goes on"} — systemctl --user restart ${UNIT} starts ${version} now, and cuts what runs.`, EXIT.failed);
+      throw new CliError(`Filament ${version} is installed, and current points at it; ${mute}, so ${pid === null ? "nothing is restarted" : "it goes on"} — ${restartNow()} starts ${version} now, and cuts what runs.`, EXIT.failed);
     say(`${mute}: --force restarts it.`);
     // --force restarts the unit at once and asks nothing of Filament: its answer once it runs again is waited for at
     // the data folder's address.
     await restart(ownClientOf(r.dataDir));
-    return "systemd";
+    return serviceSupervisor();
   }
-  if (client.state?.supervisor === "systemd") {
+  if (client.state?.supervisor === serviceSupervisor()) {
     /** The Filament asked to stop once idle: the one that answered last. */
     let runs = client;
     /** Its process, as systemd said it once it refused (--wait): a start of systemd's own is another. */
@@ -506,7 +549,7 @@ async function restartOn(r, { base, version, from }, say) {
     for (let told = false; ; ) {
       try {
         await restart(runs);
-        return "systemd";
+        return serviceSupervisor();
       } catch (/** @type {any} */ e) {
         if (e?.code !== EXIT.busy) throw e;
         if (r.flags.wait !== true)
@@ -515,7 +558,7 @@ async function restartOn(r, { base, version, from }, say) {
         if (!told) say(`Filament ${version} is installed, and current points at it; the Filament that runs (${runs.version}) goes on while it works — ${e.message}: it restarts on ${version} once nothing runs.`);
         told = true;
         // Where systemd could not say, the process it said last stands: none is taken for a start of its own.
-        old = (await unitPid(r.signal)) ?? old;
+        old = (await unitPid(r.signal, r.dataDir)) ?? old;
       }
       await pause(here.idleMs, r.signal);
       /** @type {import("./client.js").Client | "not-running" | null} */
@@ -531,7 +574,7 @@ async function restartOn(r, { base, version, from }, say) {
         return "not-running";
       }
       // Started again meanwhile — systemd's, after a crash or someone's restart — on the version current points at.
-      if (now.version === version) return "systemd";
+      if (now.version === version) return serviceSupervisor();
       runs = now;
     }
   }
@@ -564,19 +607,6 @@ async function goBack(r, { base, version, from }, why) {
 }
 
 /**
- * The unit's main process (0: none) and systemd's word on it — `ActiveState`: active; activating while it starts again
- * after one ended; failed once it ended too often; inactive once stopped; "" where systemd cannot say.
- * @param {AbortSignal} [signal] @returns {Promise<{ pid: number, active: string }>}
- */
-async function unitNow(signal) {
-  if (!onPath("systemctl")) return { pid: 0, active: "" };
-  const p = await runTool("systemctl", ["--user", "show", UNIT, "-p", "MainPID", "-p", "ActiveState"], signal);
-  if (p.code !== 0) return { pid: 0, active: "" };
-  const v = Object.fromEntries(p.out.split("\n").map((l) => /** @type {[string, string]} */ (l.trim().split("=", 2))));
-  return { pid: Number(v.MainPID) || 0, active: String(v.ActiveState || "") };
-}
-
-/**
  * --wait, where no Filament answered while it waited: systemd's unit watched for up to `tools.upMs`, as a restart's
  * Filament is (service.js `upOf`). One that answers is handed back; one stopped is "not-running", which runs `version`
  * at its next start. A start of systemd's own meanwhile — `version`, which current points at, after the one that ran
@@ -595,11 +625,12 @@ async function cameBack(r, to, old) {
   for (const end = Date.now() + tools.upMs; Date.now() < end; ) {
     try {
       const c = await connect(r.dataDir, { timeoutMs: ANSWER_MS, signal: r.signal });
-      if (c.state?.supervisor === "systemd") return c;
+      if (c.state?.supervisor === serviceSupervisor()) return c;
     } catch (/** @type {any} */ e) {
       if (e?.code === EXIT.interrupted || r.signal?.aborted) throw e;
     }
-    const u = await unitNow(r.signal);
+    // The unit's main process (0: none) and the service's word on it (service.js `serviceNow`).
+    const u = await serviceNow(r.signal, r.dataDir);
     // One systemd cannot say is watched on, never taken for one that stopped: what it last said stands.
     if (u.active) {
       heard = true;
@@ -613,19 +644,22 @@ async function cameBack(r, to, old) {
   }
   if (!heard && !started)
     throw new CliError(
-      `Filament ${to.version} is installed, and current points at it; no Filament answered at ${whereFilament(r.dataDir).url} within ${tools.upMs / 1000} seconds, and systemd could not say whether its unit runs — filament service status says where it stands, and systemctl --user restart ${UNIT} starts ${to.version}.`,
+      `Filament ${to.version} is installed, and current points at it; no Filament answered at ${whereFilament(r.dataDir).url} within ${tools.upMs / 1000} seconds, and systemd could not say whether its unit runs — filament service status says where it stands, and ${restartNow()} starts ${to.version}.`,
       EXIT.failed,
     );
   if (started || !pid) throw await goBack(r, to, upWords(!pid));
   throw new CliError(
-    `Filament ${to.version} is installed, and current points at it; systemd runs a Filament (process ${pid}) that did not answer at ${whereFilament(r.dataDir).url} within ${tools.upMs / 1000} seconds, so it goes on — systemctl --user restart ${UNIT} starts ${to.version} now, and cuts what runs.`,
+    `Filament ${to.version} is installed, and current points at it; ${serviceWords()} runs a Filament (process ${pid}) that did not answer at ${whereFilament(r.dataDir).url} within ${tools.upMs / 1000} seconds, so it goes on — ${restartNow()} starts ${to.version} now, and cuts what runs.`,
     EXIT.failed,
   );
 }
 
 /** The version kept beside `version` to go back to: the newest other version's folder holding a server build. @param {string} base @param {string} version */
 function keptOf(base, version) {
-  const kept = readdirSync(base).filter((n) => n !== version && isVersion(n) && !isLink(join(base, n)) && buildOf(join(base, n))?.kind === "server" && existsSync(join(base, n, "bin", "filament")));
+  const kept = readdirSync(base).filter((n) => {
+    const build = isVersion(n) && n !== version && !isLink(join(base, n)) ? buildOf(join(base, n)) : null;
+    return build?.kind === "server" && existsSync(join(base, n, "bin", launcherOf(build.target)));
+  });
   return kept.sort((a, b) => (isNewer(a, b) ? -1 : isNewer(b, a) ? 1 : 0))[0] || null;
 }
 
@@ -693,7 +727,7 @@ async function updating(r, said) {
     } catch (/** @type {any} */ e) {
       if (e?.code === EXIT.interrupted) throw e;
     }
-    if (!runs || runs.state?.supervisor !== "systemd" || !runs.version || runs.version === installed) return false;
+    if (!runs || runs.state?.supervisor !== serviceSupervisor() || !runs.version || runs.version === installed) return false;
     say(`Filament ${installed} is installed, and current points at it; the Filament that runs is ${runs.version}: it restarts on ${installed}.`);
     const restart = await restartOn(r, { base, version: installed, from: runs.version }, say);
     report({ result: "restarted", from: runs.version, version: installed, restart });
@@ -765,6 +799,32 @@ export const UPDATE_SCRIPT = 'f=$1; shift; "$@" >"$f.json" 2>"$f.log"; echo $? >
  */
 export const unexpanded = (w) => w.replace(/\$/g, "$$$$");
 
+/**
+ * What a Windows host's update runs, by Node (`node -e`): what `UPDATE_SCRIPT` does by sh — the command after `$1` run
+ * with its answer kept beside it (`.json`, `.log`, `.code`).
+ */
+export const UPDATE_RUNNER = [
+  'const { spawnSync } = require("node:child_process");',
+  'const fs = require("node:fs");',
+  "const [f, cmd, ...args] = process.argv.slice(1);",
+  'const out = fs.openSync(`${f}.json`, "w");',
+  'const err = fs.openSync(`${f}.log`, "w");',
+  'const r = spawnSync(cmd, args, { stdio: ["ignore", out, err], windowsHide: true });',
+  'if (r.error) fs.writeSync(err, String(r.error.message));',
+  'fs.writeFileSync(`${f}.code`, String(r.status ?? 1));',
+].join("\n");
+
+/**
+ * A program started apart from this Filament, as a Windows host's or a Mac's update runs: detached (a session of its
+ * own on a Mac), no console, nothing of it held here, so the restart it makes ends this process and never it. → its
+ * pid. @param {string} file @param {string[]} args
+ */
+const launchApart = (file, args) => {
+  const child = spawn(file, args, { detached: true, stdio: "ignore", windowsHide: true });
+  child.unref();
+  return child.pid || 0;
+};
+
 /** The most of an update's words `state` says. */
 const WORDS_MAX = 4000;
 
@@ -780,13 +840,21 @@ const WORDS_MAX = 4000;
  * s3d): `filament update [--version <v>] --wait --json` run by systemd in a unit of its own (`UPDATE_UNIT`), never as a
  * child of this Filament, which systemd's restart takes down with its own unit (its KillMode). The update waits until no
  * turn runs to restart (--wait), and goes back to the version before where the new one does not come up, as it does
- * when typed there. `can`: whether it can here — a server build install.sh installed, run by systemd, systemd-run on
- * the PATH —, and why not in words. `state`: whether one runs, and how the last one went (`<dataDir>/update/last.*`).
- * `start`: one started → the version asked; refused in words with a status (`{ status, message }`).
- * @param {{ dataDir: string, supervisor: string | null, root?: () => string, run?: typeof runTool, now?: () => number }} o
- *   `root`: this Filament's folder (`here.root`), `run`: how systemd's tools are run
+ * when typed there. On a Windows host run by its scheduled task, and a Mac run by launchd, the update is a process apart
+ * (`UPDATE_RUNNER`), its pid kept with its start. `can`: whether it can here — a server build install.sh (or install.ps1)
+ * installed, run by systemd with systemd-run on the PATH, or by the runner of the Windows task or a Mac's launchd —, and
+ * why not in words. `state`: whether one runs, and
+ * how the last one went (`<dataDir>/update/last.*`). `start`: one started → the version asked; refused in words with a
+ * status (`{ status, message }`).
+ * @param {{ dataDir: string, supervisor: string | null, root?: () => string, run?: typeof runTool, now?: () => number, launch?: (file: string, args: string[]) => number }} o
+ *   `root`: this Filament's folder (`here.root`), `run`: how systemd's tools are run, `launch`: how a Windows host's
+ *   or a Mac's update is started apart (→ its pid)
  */
-export function createSelfUpdate({ dataDir, supervisor, root = () => here.root, run = runTool, now = Date.now }) {
+export function createSelfUpdate({ dataDir, supervisor, root = () => here.root, run = runTool, now = Date.now, launch = launchApart }) {
+  // A Windows host's (s3f7) or a Mac's (s3e4): the runner of its scheduled task or launchd runs this Filament, and no
+  // unit holds the update — it runs apart from this Filament instead (`launch`: a session of its own on a Mac, which
+  // launchd's end of the job's process group does not reach), and outlives the restart, which ends this process alone.
+  const windows = supervisor === TASK_SUPERVISOR;
   const dir = join(dataDir, "update");
   const at = (/** @type {string} */ ext) => join(dir, `last.${ext}`);
   /** @param {number} status @param {string} message */
@@ -802,8 +870,9 @@ export function createSelfUpdate({ dataDir, supervisor, root = () => here.root, 
       return { can: false, why: String(e?.message || e), version: null };
     }
     const version = install.version;
+    if (windows) return { can: true, why: null, version };
     if (supervisor !== "systemd")
-      return { can: false, why: `Filament ${version} here was started by hand, not by its systemd service: filament update there updates it (filament service install runs it under systemd).`, version };
+      return { can: false, why: `Filament ${version} here was started by hand, not by its service: filament update there updates it (filament service install runs it under systemd, a Windows host's scheduled task, or a Mac's launchd).`, version };
     if (!onPath("systemd-run")) return { can: false, why: "There is no systemd-run on this machine's PATH to update Filament with: filament update there updates it.", version };
     return { can: true, why: null, version };
   };
@@ -836,8 +905,20 @@ export function createSelfUpdate({ dataDir, supervisor, root = () => here.root, 
       words: words.length > WORDS_MAX ? `…${words.slice(-WORDS_MAX)}` : words,
     };
   };
-  /** Whether its unit runs now. */
-  const running = async () => /^(active|activating|reloading)$/.test((await run("systemctl", ["--user", "is-active", UPDATE_UNIT])).out.trim());
+  /**
+   * Whether its unit runs now; on a Windows host or a Mac, whether the process it started runs, its exit code not kept yet.
+   */
+  const running = async () => {
+    if (windows) {
+      if (read("code") !== null) return false;
+      let pid = 0;
+      try {
+        pid = Number(JSON.parse(read("started") || "null")?.pid) || 0;
+      } catch {}
+      return pid > 0 && processRuns(pid);
+    }
+    return /^(active|activating|reloading)$/.test((await run("systemctl", ["--user", "is-active", UPDATE_UNIT])).out.trim());
+  };
   return {
     can,
     /** @returns {Promise<{ running: boolean, last: LastUpdate | null }>} */
@@ -863,14 +944,29 @@ export function createSelfUpdate({ dataDir, supervisor, root = () => here.root, 
       mkdirSync(dir, { recursive: true });
       for (const ext of ["code", "json", "log"]) rmSync(at(ext), { force: true });
       writeFileSync(at("started"), JSON.stringify({ version: asked, at: now() }));
-      const cli = join(installOf(root(), { moved: true }).base, "current", "bin", "filament");
+      const base = installOf(root(), { moved: true }).base;
+      const words = ["--data-dir", dataDir, "update", ...(asked ? ["--version", asked] : []), "--wait", "--json"];
+      if (windows) {
+        // The build current points at, its own Node and filament.js: what the runner starts next.
+        const node = onMac() ? join(base, "current", "node", "bin", "node") : join(base, "current", "node", "node.exe");
+        let pid = 0;
+        try {
+          pid = launch(node, ["-e", UPDATE_RUNNER, join(dir, "last"), node, join(base, "current", "bin", "filament.js"), ...words]);
+        } catch (/** @type {any} */ e) {
+          rmSync(at("started"), { force: true });
+          throw refusal(502, `The update could not be started: ${e?.message || e}`);
+        }
+        writeFileSync(at("started"), JSON.stringify({ version: asked, at: now(), pid }));
+        return { ok: true, version: asked };
+      }
+      const cli = join(base, "current", "bin", "filament");
       const p = await run("systemd-run", [
         "--user",
         "--collect",
         "--quiet",
         `--unit=${UPDATE_UNIT}`,
         "--",
-        ...["/bin/sh", "-c", UPDATE_SCRIPT, "sh", join(dir, "last"), cli, "--data-dir", dataDir, "update", ...(asked ? ["--version", asked] : []), "--wait", "--json"].map(unexpanded),
+        ...["/bin/sh", "-c", UPDATE_SCRIPT, "sh", join(dir, "last"), cli, ...words].map(unexpanded),
       ]);
       if (p.code !== 0) {
         rmSync(at("started"), { force: true });

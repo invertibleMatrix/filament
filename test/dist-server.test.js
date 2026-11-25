@@ -24,6 +24,7 @@ import {
   FEED,
   feedOf,
   LAUNCHER,
+  LAUNCHER_CMD,
   MARKER,
   productionPackages,
   glibcWords,
@@ -191,6 +192,10 @@ test("the production packages are package-lock.json's not marked dev — this ch
   const keep = ptyKeeps("linux-x64");
   for (const n of ["node_modules/node-pty/lib/index.js", "node_modules/node-pty/build/Release/pty.node", "node_modules/node-pty/prebuilds/linux-x64/pty.node", "node_modules/node-pty/package.json", "node_modules/other/src/x.js"]) assert.ok(keep(n), n);
   for (const n of ["node_modules/node-pty/src/unix/pty.cc", "node_modules/node-pty/deps/winpty", "node_modules/node-pty/third_party/conpty", "node_modules/node-pty/scripts/post-install.js", "node_modules/node-pty/prebuilds/darwin-arm64", "node_modules/node-pty/build/Release/obj.target/pty/src/unix/pty.o"]) assert.ok(!keep(n), n);
+  // A Windows host's: its prebuilt binaries, never their debug symbols (the hunt on s3f1).
+  const win = ptyKeeps("win32-x64");
+  for (const n of ["node_modules/node-pty/prebuilds/win32-x64/pty.node", "node_modules/node-pty/prebuilds/win32-x64/conpty.node", "node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe"]) assert.ok(win(n), n);
+  for (const n of ["node_modules/node-pty/prebuilds/win32-x64/pty.pdb", "node_modules/node-pty/prebuilds/win32-x64/conpty.pdb", "node_modules/node-pty/build/Release/pty.PDB", "node_modules/node-pty/prebuilds/win32-arm64/pty.node"]) assert.ok(!win(n), n);
   assert.deepEqual(sharedLibs({ node_shared: true, node_shared_openssl: "true", node_shared_zlib: false, node_use_openssl: true }), ["libnode", "openssl"]);
   assert.deepEqual(sharedLibs(NODEJS_ORG), [], "nodejs.org's Node leans on no library of the machine");
 });
@@ -229,6 +234,8 @@ function checkoutAt(root, version = "1.2.3") {
     "node_modules/node-pty/deps/x.c": "a source",
     "node_modules/node-pty/scripts/post-install.js": "a script",
     "node_modules/node-pty/prebuilds/darwin-arm64/pty.node": "a Mac's",
+    "node_modules/node-pty/prebuilds/win32-x64/pty.node": "Windows' prebuilt",
+    "node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe": "Windows' console host",
     "node_modules/node-pty/node_modules/inner/index.js": "inner",
     "node_modules/node-addon-api/package.json": JSON.stringify({ name: "node-addon-api" }),
     "node_modules/electron/package.json": JSON.stringify({ name: "electron" }),
@@ -409,6 +416,107 @@ test("dist:server: dist/server/<version>/ holds the tarball — Node, bin, src, 
   }
 });
 
+// (fails before, s3f: yes — Windows x64 was refused: no server build was made there, so no Windows PC could be a host)
+test("dist:server on Windows x64: its tarballs carry node\\node.exe with its LICENSE and bin\\filament.cmd, node-pty's Windows binaries and the win32-x64 engine; their feed is latest-server-win32-x64.yml; no glibc said", async () => {
+  const at = tmp();
+  try {
+    const root = checkoutAt(join(at, "checkout"));
+    const exe = join(at, "node-v24-win-x64", "node.exe");
+    mkdirSync(dirname(exe), { recursive: true });
+    writeFileSync(exe, "MZ a Node");
+    writeFileSync(join(dirname(exe), "LICENSE"), "Node's license");
+    /** @type {string[]} */
+    const said = [];
+    /** @type {string[]} */
+    const platforms = [];
+    /** @type {string[]} */
+    const smoked = [];
+    const io = {
+      machine: "win32-x64", root, vendor: join(root, "vendor", "memory-engine"), node: { path: exe, version: "v24.11.0", variables: {} }, glibc: () => null, facts: FACTS,
+      ptyHelpers: (/** @type {string} */ _root, /** @type {string} */ platform) => (platforms.push(platform), []),
+      check: async () => WHOLE, smoke: async (/** @type {any} */ o) => (smoked.push(o.target), ""),
+      log: (/** @type {string} */ l) => said.push(l), error: (/** @type {string} */ l) => said.push(`! ${l}`),
+    };
+    assert.equal(await distServer(io), 0, said.join("\n"));
+    assert.deepEqual(platforms, ["win32"], "node-pty's helpers made runnable as Windows' are (none to make)");
+    assert.deepEqual(smoked, ["win32-x64", "win32-x64"]);
+    const out = serverDir(root, "1.2.3");
+    const feed = join(out, "latest-server-win32-x64.yml");
+    assert.deepEqual(readdirSync(out).sort(), ["filament-server-1.2.3-win32-x64-no-engine.tar.gz", "filament-server-1.2.3-win32-x64.tar.gz", "latest-server-win32-x64.yml"]);
+    const file = join(out, "filament-server-1.2.3-win32-x64.tar.gz");
+    assert.equal(shaIn(readFileSync(feed, "utf8"), "filament-server-1.2.3-win32-x64.tar.gz"), sha512Of(file));
+    const into = join(at, "unpacked");
+    mkdirSync(into);
+    assert.equal(untar(file, into), "");
+    const top = join(into, "filament-server-1.2.3-win32-x64");
+    const inside = filesUnder(top);
+    for (const f of ["bin/filament.cmd", "bin/filament.js", "node/node.exe", "node/LICENSE", "node_modules/node-pty/prebuilds/win32-x64/pty.node", "node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe", "vendor/memory-engine/win32-x64/uv.exe"])
+      assert.ok(inside.includes(f), f);
+    for (const f of ["bin/filament", "node/bin/", "node_modules/node-pty/prebuilds/darwin-arm64/", "vendor/memory-engine/linux-x64/"]) assert.ok(!inside.includes(f), `no ${f}`);
+    assert.equal(readFileSync(join(top, "bin", "filament.cmd"), "utf8"), LAUNCHER_CMD);
+    assert.match(LAUNCHER_CMD, /^"%~dp0\.\.\\node\\node\.exe" "%~dp0filament\.js" %\*\r$/m, "the launcher runs the command line by the Node inside");
+    assert.ok(!/[^\r]\n/.test(LAUNCHER_CMD), "each of its lines ended as cmd reads them");
+    assert.equal(readFileSync(join(top, "node", "LICENSE"), "utf8"), "Node's license", "nodejs.org's LICENSE, from beside node.exe");
+    const marker = JSON.parse(readFileSync(join(top, MARKER), "utf8"));
+    assert.deepEqual([marker.target, marker.feed, marker.glibc], ["win32-x64", "latest-server-win32-x64.yml", null]);
+    assert.match(said.at(-3) || "", /— scripts\/install\.ps1 installs it, or tar\.exe -xzf it where it is to live, then filament-server-1\.2\.3-win32-x64\\bin\\filament\.cmd start\.$/);
+    assert.equal(said.at(-1), `Its update file: ${feed} — a release of invertibleMatrix/filament offers them to servers with the tarballs beside it.`);
+    assert.ok(!said.some((l) => /glibc/.test(l)), "no glibc said of a Windows build");
+  } finally {
+    rmSync(at, { recursive: true, force: true });
+  }
+});
+
+// (fails before, s3e1: yes — a Mac was refused: no server build was made there, so no Mac could be a host)
+test("dist:server on a Mac with Apple silicon: its tarballs carry node/bin/node with its LICENSE and bin/filament, node-pty's darwin-arm64 prebuilds with its helper, and the darwin-arm64 engine; their feed is latest-server-darwin-arm64.yml; no glibc said", async () => {
+  const at = tmp();
+  try {
+    const root = checkoutAt(join(at, "checkout"));
+    // node-pty as npm ci leaves it on a Mac: its prebuilt binary and helper, nothing built.
+    rmSync(join(root, "node_modules", "node-pty", "build"), { recursive: true });
+    writeFileSync(join(root, "node_modules", "node-pty", "prebuilds", "darwin-arm64", "spawn-helper"), "a Mac's helper");
+    mkdirSync(join(root, "vendor", "memory-engine", "darwin-arm64"), { recursive: true });
+    writeFileSync(join(root, "vendor", "memory-engine", "darwin-arm64", "uv"), "a Mac's uv");
+    /** @type {string[]} */
+    const said = [];
+    /** @type {string[]} */
+    const platforms = [];
+    /** @type {string[]} */
+    const smoked = [];
+    const io = {
+      machine: "darwin-arm64", root, vendor: join(root, "vendor", "memory-engine"), node: nodeAt(at), glibc: () => null, facts: FACTS,
+      ptyHelpers: (/** @type {string} */ _root, /** @type {string} */ platform) => (platforms.push(platform), []),
+      check: async () => WHOLE, smoke: async (/** @type {any} */ o) => (smoked.push(o.target), ""),
+      log: (/** @type {string} */ l) => said.push(l), error: (/** @type {string} */ l) => said.push(`! ${l}`),
+    };
+    assert.equal(await distServer(io), 0, said.join("\n"));
+    assert.deepEqual(platforms, ["darwin"], "node-pty's helper made runnable as a Mac's");
+    assert.deepEqual(smoked, ["darwin-arm64", "darwin-arm64"]);
+    const out = serverDir(root, "1.2.3");
+    const feed = join(out, "latest-server-darwin-arm64.yml");
+    assert.deepEqual(readdirSync(out).sort(), ["filament-server-1.2.3-darwin-arm64-no-engine.tar.gz", "filament-server-1.2.3-darwin-arm64.tar.gz", "latest-server-darwin-arm64.yml"]);
+    const file = join(out, "filament-server-1.2.3-darwin-arm64.tar.gz");
+    assert.equal(shaIn(readFileSync(feed, "utf8"), "filament-server-1.2.3-darwin-arm64.tar.gz"), sha512Of(file));
+    const into = join(at, "unpacked");
+    mkdirSync(into);
+    assert.equal(untar(file, into), "");
+    const top = join(into, "filament-server-1.2.3-darwin-arm64");
+    const inside = filesUnder(top);
+    for (const f of ["bin/filament", "bin/filament.js", "node/bin/node", "node/LICENSE", "node_modules/node-pty/prebuilds/darwin-arm64/pty.node", "node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper", "vendor/memory-engine/darwin-arm64/uv"])
+      assert.ok(inside.includes(f), f);
+    for (const f of ["bin/filament.cmd", "node/node.exe", "node_modules/node-pty/build/", "node_modules/node-pty/prebuilds/win32-x64/", "vendor/memory-engine/linux-x64/", "vendor/memory-engine/win32-x64/"]) assert.ok(!inside.includes(f), `no ${f}`);
+    assert.equal(readFileSync(join(top, "bin", "filament"), "utf8"), LAUNCHER);
+    assert.equal(readFileSync(join(top, "node", "LICENSE"), "utf8"), "Node's license", "nodejs.org's LICENSE, from a folder up from bin/node");
+    const marker = JSON.parse(readFileSync(join(top, MARKER), "utf8"));
+    assert.deepEqual([marker.target, marker.feed, marker.glibc], ["darwin-arm64", "latest-server-darwin-arm64.yml", null]);
+    assert.match(said.at(-2) || "", /— tar -xzf it where it is to live, then filament-server-1\.2\.3-darwin-arm64-no-engine\/bin\/filament start\.$/);
+    assert.equal(said.at(-1), `Its update file: ${feed} — a release of invertibleMatrix/filament offers them to servers with the tarballs beside it.`);
+    assert.ok(!said.some((l) => /glibc/.test(l)), "no glibc said of a Mac's build");
+  } finally {
+    rmSync(at, { recursive: true, force: true });
+  }
+});
+
 test("dist:server packs of a git checkout's src, docs, starters and sidecar only what git tracks — a developer's .env, config.json, logs and screenshots stay out; a .git git can't list, or none, is refused", async () => {
   const at = tmp();
   try {
@@ -468,8 +576,8 @@ test("dist:server refuses, in words and with nothing made: another machine, a fl
       log: () => {}, error: (/** @type {string} */ l) => said.push(l),
     };
     const nothing = () => assert.ok(!existsSync(join(root, "dist")), "nothing made");
-    assert.equal(await distServer({ ...io, machine: "win32-x64" }), 1);
-    assert.equal(said.at(-1), "Filament's server build is for linux-x64 and linux-arm64, each built on the machine it is for: the memory engine's bundle is built there, and npm ci builds node-pty there, so no machine builds another's. This machine is win32-x64; build it on Linux x64 or arm64 (WSL on Windows).");
+    assert.equal(await distServer({ ...io, machine: "darwin-x64" }), 1);
+    assert.equal(said.at(-1), "Filament's server build is for linux-x64, linux-arm64, win32-x64 and darwin-arm64, each built on the machine it is for: the memory engine's bundle is built there, and npm ci builds node-pty there, so no machine builds another's. This machine is darwin-x64; build it on Linux x64 or arm64, on Windows x64, or on a Mac with Apple silicon.");
     assert.equal(await distServer({ ...io, args: ["--publish"] }), 2);
     assert.equal(said.at(-1), "npm run dist:server takes --no-engine alone (a tarball without the memory engine), not --publish.");
     assert.equal(await distServer({ ...io, check: async () => ({ ok: false, why: "none here" }) }), 1);
@@ -573,5 +681,5 @@ test("dist:server is the script, run by its real path (source contract)", () => 
   const src = readFileSync(join(ROOT, "scripts", "dist-server.mjs"), "utf8");
   assert.match(src, /^if \(isMain\(import\.meta\.url\)\) process\.exitCode = await distServer\(\{ args: process\.argv\.slice\(2\) \}\);$/m);
   // the smoke test's Filament starts with no bundle to install its engine from (serverEnv), and its own is tried apart
-  assert.match(src, /return await serverAnswers\(\{ command: join\(dir, "bin", "filament"\), [^\n]*env: serverEnv\(at\)/);
+  assert.match(src, /return await serverAnswers\(\{ \.\.\.started, [^\n]*env: serverEnv\(at\)/);
 });

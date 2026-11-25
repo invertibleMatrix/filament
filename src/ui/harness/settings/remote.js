@@ -30,7 +30,7 @@ import { openSshSetup } from "../ssh-setup.js";
 export const SEARCH_ROWS = Object.freeze([
   { label: "This machine", words: "name hostname remote access" },
   { label: "This device", words: "sign out remote" },
-  { path: "server.loopbackTrust", label: "Programs on this computer", words: "loopback trust owner key token legacy local programs scripts other accounts security" },
+  { label: "Programs on this computer", words: "server.loopbackTrust loopback trust owner key token legacy local programs scripts other accounts security" },
   { label: "Calls without the owner key", words: "owner key token programs scripts curl command line api security local this computer" },
   { path: "server.lan.enabled", label: "Reach this machine on my network", words: "lan local network https tls wifi remote access listen" },
   { path: "server.lan.port", label: "Port", words: "network lan https port" },
@@ -763,8 +763,9 @@ export function renderRemote(body, cb = {}, io = {}) {
    * A machine's row as the app answered it, in its place: what the answer does not carry — its browser switch and its
    * link, beside Agents', Models' and Forget's answers — kept as it stood. @param {any} got
    */
-  // Its coding agents' line is the answer's alone: one that could not read them leaves none standing from before.
-  const tookThere = (got) => void (got?.id && (there = (there || []).map((y) => (y.id === got.id ? { ...y, ...got, agents: got.agents } : y))));
+  // Its coding agents' line is the answer's where it read them: one that could not (`agents` null) leaves none standing
+  // from before; one that never asked (a switch's, a browser's) leaves the line as it stood (the hunt on s3c).
+  const tookThere = (got) => void (got?.id && (there = (there || []).map((y) => (y.id === got.id ? { ...y, ...got, agents: "agents" in got ? got.agents : y.agents } : y))));
   /**
    * This Filament's upstream of a machine's models removed here, where there is one: null where none is left, else why
    * it stays, in words (a route of the person's that names it). @param {any} x

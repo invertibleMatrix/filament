@@ -22,6 +22,12 @@ import { pageLabelOf } from "../services/machine.js";
 /** The answer as JSON, where `--json` asks it. @param {Run} r @param {any} value */
 const json = (r, value) => (r.flags.json === true ? (r.out(JSON.stringify(value, null, 2)), true) : false);
 
+/** What a Filament's state says started it where its service runs it: systemd's unit, or the runner of a Windows host's scheduled task or a Mac's launchd. */
+const SERVICES = ["systemd", "service"];
+
+/** The service a supervisor names, in words: the runner's by the system its state says it runs on. @param {unknown} by @param {any} [state] */
+const serviceName = (by, state) => (by !== "service" ? "systemd" : /^mac/i.test(String(state?.system?.os || "")) ? "launchd" : "its scheduled task");
+
 /**
  * The folder a chat sent to another machine with no --folder works in: its newest chat's there — this computer's own
  * folder means nothing on that one (the hunt of p1-cli). None there yet: --folder is asked for.
@@ -144,11 +150,14 @@ export async function statusOf(client, { shown = false } = {}) {
   const device = client.state?.device || null;
   /** @param {string} path */
   const read = (path) => (device?.scope === "view" ? client.get(path).catch(() => null) : client.get(path));
-  const [start, ups, agents, accounts] = await Promise.all([
+  const [start, ups, agents, accounts, lan, tail] = await Promise.all([
     read("/start"),
     read("/upstreams"),
     client.get("/coding-agents").catch(() => null),
     client.get("/agent-accounts").catch(() => null),
+    // Its ways in over https, a full device's to read: the network listener (its firewall not read) and the tailnet's share.
+    client.get("/remote/lan?firewall=0").catch(() => null),
+    client.get("/remote/tailscale").catch(() => null),
   ]);
   /** @type {any[]} */
   const keys = (ups?.upstreams || []).filter((/** @type {any} */ u) => !u.agent);
@@ -171,6 +180,9 @@ export async function statusOf(client, { shown = false } = {}) {
     // The model it works with where no chat is named, never the setting ("" is no model): none, with why.
     memory: { on: !!start?.memory?.enabled, installed: !!start?.memory?.installed, model: start?.memory?.learnsWith || null, chosen: !!start?.memory?.chosen, whyNone: start?.memory?.whyNone || null },
     firstRun: start?.connected?.ok === false,
+    // Asked for, and as it stands: the port the network listener listens on, whether Tailscale serves it, or why not.
+    network: lan ? { on: lan.on === true, listening: Number(lan.listening?.port) || null, error: lan.error || null } : null,
+    tailnet: tail ? { on: tail.on === true, served: !!tail.listening, error: tail.error || tail.enable || null } : null,
     // What a view-only device does not read: the models, keys and memory lines say nothing then.
     unread: device?.scope === "view" && !start,
   };
@@ -681,10 +693,10 @@ export const COMMANDS = [
         r.out("Asked the Filament app to quit: it asks you first where a turn runs.");
         return;
       }
-      // systemd starts its Filament again 3 s after it ends by itself (filament service install): stopped through
-      // systemctl, on its own machine.
-      if (client.state?.supervisor === "systemd") {
-        if (client.remote) throw new CliError(`systemd runs the Filament on ${client.remote.name}, and starts it again when it stops: run filament stop there (or filament service uninstall).`, EXIT.failed);
+      // systemd, or a Windows host's scheduled task or a Mac's launchd, starts its Filament again 3 s after it ends by
+      // itself (filament service install): stopped through systemctl or the runner, on its own machine.
+      if (SERVICES.includes(client.state?.supervisor)) {
+        if (client.remote) throw new CliError(`${serviceName(client.state?.supervisor, client.state)} runs the Filament on ${client.remote.name}, and starts it again when it stops: run filament stop there (or filament service uninstall).`, EXIT.failed);
         return underSystemd(r, client, "stop");
       }
       /** @type {any} */
@@ -695,7 +707,7 @@ export const COMMANDS = [
   {
     name: "restart",
     usage: "restart [--force]",
-    summary: "Restart Filament — once no turn runs, unless --force — where something starts it again: the Filament app, or systemd",
+    summary: "Restart Filament — once no turn runs, unless --force — where something starts it again: the Filament app, or its service",
     async run(r) {
       /** @type {Awaited<ReturnType<typeof ready>>["client"]} */
       let client;
@@ -708,19 +720,21 @@ export const COMMANDS = [
         throw e;
       }
       const by = client.state?.supervisor;
-      if (by === "systemd" && !client.remote) return underSystemd(r, client, "restart");
-      if (by !== "desktop" && by !== "systemd") throw new CliError("Nothing starts this Filament again once it stops — it was started by hand: filament stop, then filament start (on a Linux server, filament service install runs it under systemd, which does).", EXIT.failed);
-      // The app, or another machine's systemd, starts it again once it ends: asked to stop, as Settings › About's Restart.
+      if (SERVICES.includes(by) && !client.remote) return underSystemd(r, client, "restart");
+      if (by !== "desktop" && !SERVICES.includes(by))
+        throw new CliError("Nothing starts this Filament again once it stops — it was started by hand: filament stop, then filament start (filament service install runs it as a service, which does: under systemd on a Linux server, a scheduled task on a Windows host, launchd on a Mac).", EXIT.failed);
+      // The app, or another machine's service, starts it again once it ends: asked to stop, as Settings › About's Restart.
       /** @type {any} */
       const done = await client.post("/shutdown", r.flags.force === true ? {} : { ifIdle: true });
-      r.out(`Filament is restarting: ${by === "desktop" ? "the Filament app" : "systemd"} starts it again in a few seconds${done?.inflight ? ` (${done.note})` : ""}.`);
+      r.out(`Filament is restarting: ${by === "desktop" ? "the Filament app" : serviceName(by, client.state)} starts it again in a few seconds${done?.inflight ? ` (${done.note})` : ""}.`);
     },
   },
   {
     name: "service",
     usage: "service [status | install | uninstall | logs]",
-    summary: "Run Filament as a systemd service on a Linux server: started at boot, and again after a crash",
+    summary: "Run Filament as a service on a Linux server, a Windows host or a Mac: started at boot, and again after a crash",
     more: [
+      "On a Linux server:",
       "filament service install    write Filament's systemd user unit (~/.config/systemd/user/filament.service) and start it:",
       "                            at boot where lingering is on (it says how to turn it on), and again 3 s after it ends by",
       "                            itself. It runs the installed Filament by its stable path, so an update starts at the next",
@@ -729,30 +743,41 @@ export const COMMANDS = [
       "filament service status     whether it runs and starts at boot, what it runs, lingering, and its log's last lines",
       "filament service logs       its log as it comes (journalctl -f), until Ctrl+C",
       "filament service uninstall  stop it — once no turn runs, unless --force — and remove its unit",
-      "With its unit installed, filament start, stop and restart go through systemctl. Linux with systemd alone: on",
-      "macOS and Windows the Filament app runs Filament, and starts it at logon.",
+      "With its unit installed, filament start, stop and restart go through systemctl.",
+      "On a Windows host (install.ps1's Filament), the same commands run Task Scheduler's task \\Filament\\Filament: started",
+      "at boot with no one logged in, as you without your password (S4U: no network shares, no Credential Manager), its",
+      "runner starting Filament again 3 s after it ends by itself. Registering and removing it takes an administrator",
+      "(a PowerShell opened as administrator, or SSH as one). Its log is <data folder>\\service\\server.log, which",
+      "filament service logs follows. With its task installed, filament start, stop and restart go through its runner.",
+      "On a Mac (install.sh's Filament), the same commands run launchd's LaunchAgent (~/Library/LaunchAgents/",
+      "com.filamentdev.server.plist): started as you log in, its runner starting Filament again 3 s after it ends by",
+      "itself. To start it at boot with no one logged in, install says the one sudo line that installs its LaunchDaemon.",
+      "Its log is <data folder>/service/server.log, which filament service logs follows. With it installed, filament",
+      "start, stop and restart go through its runner.",
+      "On a Mac or a Windows PC with the app, the Filament app runs Filament, and starts it at logon.",
     ].join("\n"),
     run: (r) => runService(r),
   },
   {
     name: "update",
     usage: "update [--check | --version <v> | --back] [--force | --wait]",
-    summary: "Update Filament for servers, as install.sh installed it, to the newest release — or go back to the version before",
+    summary: "Update Filament for servers, as install.sh or install.ps1 installed it, to the newest release — or go back to the version before",
     more: [
-      "filament update                the newest release, of the kind installed (with the memory engine, or without):",
-      "                               downloaded, checked by the SHA-512 its latest-server.yml gives and unpacked beside",
-      "                               the version that runs; current then points at it, and the Filament systemd runs",
-      "                               restarts on it once no turn runs (--force: now). One started by hand is told to",
-      "                               start again",
+      "filament update                the newest release, of the kind installed (with the memory engine, or without) and",
+      "                               for the machine its build is for: downloaded, checked by the SHA-512 its feed gives",
+      "                               (latest-server.yml; arm64's, a Windows host's latest-server-win32-x64.yml) and",
+      "                               unpacked beside the version that runs; current then points at it, and the Filament",
+      "                               its service runs (systemd; a Windows host's scheduled task) restarts on it once no",
+      "                               turn runs (--force: now). One started by hand is told to start again",
       "filament update --check        only say whether a newer one is out",
       "filament update --version <v>  that release, older or newer — one kept beside is pointed at again, nothing downloaded",
       "filament update --back         current back to the version kept before, restarted the same way",
       "filament update --wait         the restart waits until no turn runs, asking again every few seconds, where it",
       "                               would be refused (exit 5) — another machine's desk updates it so",
-      "The version before is kept and older ones removed, as install.sh does. A download, a checksum or an unpack that",
+      "The version before is kept and older ones removed, as its installer does. A download, a checksum or an unpack that",
       "fails changes nothing; nor does a release built on a newer glibc than this machine's. A version that does not",
-      "come up under systemd is left for the one before: current points back at it, and it is started again. A checkout",
-      "updates with git pull; the Filament app updates itself.",
+      "come up under its service is left for the one before: current points back at it, and it is started again. A",
+      "checkout updates with git pull; the Filament app updates itself.",
     ].join("\n"),
     run: (r) => runUpdate(r),
   },
