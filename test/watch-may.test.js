@@ -452,7 +452,8 @@ describe("a watcher's turn in the chat that proposed it, on a real Filament: a c
     const ran = await runNow(reads);
     assert.deepEqual([ran.status, ran.chain], [200, reads.chat], JSON.stringify(ran));
     await until(() => (reads.of()?.last?.state !== "running" && reads.of()?.last) || null, "its run ended with its turn", { timeoutMs: 30_000 });
-    assert.deepEqual([reads.of()?.last?.state, reads.of()?.last?.said], ["done", "permbash: reject"], JSON.stringify(reads.of()?.last));
+    // The refusal says why to the agent (dc29afeb8): the turn's read-only switch, not the chat's Auto.
+    assert.deepEqual([reads.of()?.last?.state, reads.of()?.last?.said], ["done", "permbash: reject (this session's read-only mode)"], JSON.stringify(reads.of()?.last));
     const works = await woken("coder/fake-a", "~permbash", { writes: true });
     await runNow(works);
     await until(() => (works.of()?.last?.state !== "running" && works.of()?.last) || null, "its run ended with its turn", { timeoutMs: 30_000 });
