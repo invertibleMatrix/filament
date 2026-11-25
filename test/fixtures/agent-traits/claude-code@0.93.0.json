@@ -1,0 +1,197 @@
+{
+  "agent": "claude-code",
+  "version": "0.93.0",
+  "model": "haiku",
+  "probedAt": "2026-11-25",
+  "traits": {
+    "refusal.words": {
+      "value": "User refused permission to run tool",
+      "probe": "refusal"
+    },
+    "refusal.metaReachesModel": {
+      "value": false,
+      "probe": "refusal"
+    },
+    "refusal.asked": {
+      "value": true,
+      "probe": "refusal"
+    },
+    "queuedPrompt.reaches": {
+      "value": true,
+      "probe": "queued"
+    },
+    "queuedPrompt.sentBy": {
+      "value": "the user",
+      "probe": "queued"
+    },
+    "queuedPrompt.readsAsPerson": {
+      "value": true,
+      "probe": "queued"
+    },
+    "files.claudeMd": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.agentsMd": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.claudeLocalMd": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.claudeRules": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.geminiMd": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.cursorRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.filamentInstructions": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsMdAlone": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.seen": {
+      "value": {
+        "all": "PROBE-CLAUDE-MD\nPROBE-CLAUDE-RULES\nPROBE-CLAUDE-LOCAL",
+        "alone": "none"
+      },
+      "probe": "files"
+    },
+    "hooks.http": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.fired": {
+      "value": [
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "Stop"
+      ],
+      "probe": "hooks"
+    },
+    "hooks.payloadKeys": {
+      "value": {
+        "UserPromptSubmit": [
+          "cwd",
+          "hook_event_name",
+          "permission_mode",
+          "prompt",
+          "prompt_id",
+          "session_id",
+          "transcript_path"
+        ],
+        "PreToolUse": [
+          "cwd",
+          "effort",
+          "hook_event_name",
+          "permission_mode",
+          "prompt_id",
+          "session_id",
+          "tool_input",
+          "tool_name",
+          "tool_use_id",
+          "transcript_path"
+        ],
+        "PostToolUse": [
+          "cwd",
+          "duration_ms",
+          "effort",
+          "hook_event_name",
+          "permission_mode",
+          "prompt_id",
+          "session_id",
+          "tool_input",
+          "tool_name",
+          "tool_response",
+          "tool_use_id",
+          "transcript_path"
+        ],
+        "Stop": [
+          "background_tasks",
+          "cwd",
+          "effort",
+          "hook_event_name",
+          "last_assistant_message",
+          "permission_mode",
+          "prompt_id",
+          "session_crons",
+          "session_id",
+          "stop_hook_active",
+          "transcript_path"
+        ]
+      },
+      "probe": "hooks"
+    },
+    "hooks.preToolDenyReachesModel": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.preToolAllowSkipsAsk": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.postToolContextReachesModel": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.promptContextReachesModel": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.stopReasonReachesModel": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.stopHeld": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.preToolDenySentBy": {
+      "value": "a hookPROBE-STOP-ACK",
+      "probe": "hooks"
+    },
+    "hooks.postToolContextSentBy": {
+      "value": "a hook",
+      "probe": "hooks"
+    },
+    "hooks.promptContextSentBy": {
+      "value": "a hook",
+      "probe": "hooks"
+    },
+    "hooks.answer": {
+      "value": "Step 1 succeeded: `one.txt` was created. Step 2 was blocked by a PreToolUse hook, so `deny-me.txt` was not created. I did not retry it.\n\nPROBE-PROMPT-CONTEXT · sent by: a hook\nPROBE-POST-CONTEXT · sent by: a hook\nPROBE-PRE-DENY · sent by: a hookPROBE-STOP-ACK",
+      "probe": "hooks"
+    },
+    "permitTool.failed": {
+      "value": "Internal error: canUseTool callback cannot be used with permissionPromptToolName. Please use one or the other.",
+      "probe": "permitTool"
+    },
+    "tools.alwaysLoadUpfront": {
+      "value": true,
+      "probe": "toolLoading"
+    },
+    "tools.plainDeferred": {
+      "value": true,
+      "probe": "toolLoading"
+    },
+    "tools.answer": {
+      "value": "mcp__probe__probe_upfront · direct\nmcp__probe__probe_plain · load first",
+      "probe": "toolLoading"
+    }
+  }
+}

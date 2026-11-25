@@ -1,0 +1,75 @@
+{
+  "agent": "antigravity-acp",
+  "version": "1.5.15",
+  "model": "gemini-3.8-flash",
+  "probedAt": "2026-11-25",
+  "traits": {
+    "refusal.words": {
+      "value": "",
+      "probe": "refusal"
+    },
+    "refusal.metaReachesModel": {
+      "value": false,
+      "probe": "refusal"
+    },
+    "refusal.asked": {
+      "value": true,
+      "probe": "refusal"
+    },
+    "queuedPrompt.reaches": {
+      "value": true,
+      "probe": "queued"
+    },
+    "queuedPrompt.sentBy": {
+      "value": "the user",
+      "probe": "queued"
+    },
+    "queuedPrompt.readsAsPerson": {
+      "value": true,
+      "probe": "queued"
+    },
+    "files.claudeMd": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsMd": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.claudeLocalMd": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.claudeRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.geminiMd": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.cursorRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.filamentInstructions": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsMdAlone": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.seen": {
+      "value": {
+        "all": "PROBE-AGENTS-MD\nPROBE-GEMINI-MD",
+        "alone": "PROBE-AGENTS-ALONE"
+      },
+      "probe": "files"
+    }
+  }
+}

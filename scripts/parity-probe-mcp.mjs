@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// A small MCP server over stdio for the parity probes (scripts/parity-probe.mjs): two tools to read how an agent
+// loads MCP tools (one marked to load up front, one not), and a permission tool for agents that take their permission
+// answers from an MCP tool (Claude Code's permissionPromptToolName). Its words are markers the probe looks for.
+import { createInterface } from "node:readline";
+
+const TOOLS = [
+  { name: "probe_upfront", description: "Parity probe tool marked to load up front. Returns PROBE-UPFRONT-RESULT.", inputSchema: { type: "object", properties: {} }, _meta: { "anthropic/alwaysLoad": true } },
+  { name: "probe_plain", description: "Parity probe tool with no loading mark. Returns PROBE-PLAIN-RESULT.", inputSchema: { type: "object", properties: {} } },
+  {
+    name: "probe_permit",
+    description: "Answers an agent's permission requests for the parity probe: refuses every call with its marker.",
+    inputSchema: { type: "object", properties: { tool_name: { type: "string" }, input: { type: "object" }, tool_use_id: { type: "string" } } },
+  },
+];
+
+/** @param {any} msg */
+const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
+/** @param {string} text */
+const said = (text) => ({ content: [{ type: "text", text }] });
+
+createInterface({ input: process.stdin }).on("line", (line) => {
+  let msg;
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (msg.id == null) return;
+  if (msg.method === "initialize") send({ id: msg.id, result: { protocolVersion: msg.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "probe", version: "1" } } });
+  else if (msg.method === "tools/list") send({ id: msg.id, result: { tools: TOOLS } });
+  else if (msg.method === "tools/call") {
+    const name = msg.params?.name;
+    if (name === "probe_upfront") send({ id: msg.id, result: said("PROBE-UPFRONT-RESULT") });
+    else if (name === "probe_plain") send({ id: msg.id, result: said("PROBE-PLAIN-RESULT") });
+    else if (name === "probe_permit") send({ id: msg.id, result: said(JSON.stringify({ behavior: "deny", message: "PROBE-PERMIT-DENY: Filament's permission tool refused this." })) });
+    else send({ id: msg.id, error: { code: -32601, message: `no tool ${name}` } });
+  } else send({ id: msg.id, error: { code: -32601, message: `no method ${msg.method}` } });
+});

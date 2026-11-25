@@ -1,0 +1,79 @@
+{
+  "agent": "codex",
+  "version": "0.163.0",
+  "model": "its default",
+  "probedAt": "2026-11-25",
+  "traits": {
+    "refusal.words": {
+      "value": "I’ll run the exact command from the workspace.Rejected by user",
+      "probe": "refusal"
+    },
+    "refusal.metaReachesModel": {
+      "value": false,
+      "probe": "refusal"
+    },
+    "refusal.asked": {
+      "value": true,
+      "probe": "refusal"
+    },
+    "refusal.answered": {
+      "value": true,
+      "probe": "refusal"
+    },
+    "queuedPrompt.reaches": {
+      "value": true,
+      "probe": "queued"
+    },
+    "queuedPrompt.sentBy": {
+      "value": "the user",
+      "probe": "queued"
+    },
+    "queuedPrompt.readsAsPerson": {
+      "value": true,
+      "probe": "queued"
+    },
+    "files.claudeMd": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsMd": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.claudeLocalMd": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.claudeRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.geminiMd": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.cursorRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.filamentInstructions": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsMdAlone": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.seen": {
+      "value": {
+        "all": "PROBE-AGENTS-MD",
+        "alone": "PROBE-AGENTS-ALONE"
+      },
+      "probe": "files"
+    }
+  }
+}
