@@ -124,7 +124,8 @@ export const CLAUDE_COMPACT_WINDOWS = { least: 100_000, most: 1_000_000 };
 
 /**
  * Claude Code's own sub-agent tool, by both its names (`Agent`, `Task` before it), which a session that leads a team
- * (HarnessV3-TaskGraph-v2 TG2-D40), or is offered Filament's agent tool (the owner's list of 11-08), is opened without.
+ * (HarnessV3-TaskGraph-v2 TG2-D40), is offered Filament's agent tool (the owner's list of 11-08), or runs a sub-agent
+ * (which launches none, as the loop's own never do: the owner's of 11-25) is opened without.
  * Claude's adapter (0.87.0) adds the session's `disallowedTools` to its own.
  */
 export const CLAUDE_OWN_AGENTS = Object.freeze(["Agent", "Task"]);
@@ -545,12 +546,15 @@ export function planToolset({
   // nothing, and no apply holds their work — and a lead that reached for it lost its turn to it (V2-0b's drive). So
   // does a chat's agent offered Filament's agent tool (the owner's list of 11-08, issues 5 and 6): with both, the agent
   // reached for its own helper, which Filament's wait knew nothing of. Where Filament's server is not offered, its own
-  // stays. Its adapter takes the tools it blocks as a session opens; a session whose tools flip is opened again.
+  // stays. A sub-agent launches none, as the loop's own never do: one on Claude Code that kept its own tool fanned out
+  // nine helpers of its own at its model and effort, some 770 calls in ten minutes nobody saw, and the person's plan's
+  // window went with them (the owner's of 11-25). Its adapter takes the tools it blocks as a session opens; a session
+  // whose tools flip is opened again.
   // Another machine's agents' chat is opened without its web, skills, ways of coming back and reach of the person's own
   // (`CLAUDE_AGENTS_CHAT_OFF`).
   // Its own timers go wherever Filament's server serves a chat's agent, which comes back with Filament's come_back, or a
   // sub-agent, whose run ends with its report (`CLAUDE_OWN_WAKES`). A lead keeps them: no come_back stands in for them.
-  const blocked = [...new Set([...(teamWanted || (launchWanted && wantMcp) ? CLAUDE_OWN_AGENTS : []), ...(((launchWanted && !teamWanted) || subWanted) && wantMcp ? CLAUDE_OWN_WAKES : []), ...(fenced ? CLAUDE_AGENTS_CHAT_OFF : [])])];
+  const blocked = [...new Set([...(teamWanted || subWanted || (launchWanted && wantMcp) ? CLAUDE_OWN_AGENTS : []), ...(((launchWanted && !teamWanted) || subWanted) && wantMcp ? CLAUDE_OWN_WAKES : []), ...(fenced ? CLAUDE_AGENTS_CHAT_OFF : [])])];
   const ownAgents = blocked.length ? { disallowedTools: blocked } : {};
   // Native mode keeps Claude Code's own Skill (HarnessV4_Skills_Plan S1-4): its adapter makes `disableBuiltInTools` an
   // empty tool list, which turns off every built-in, and takes an explicit list first — its file tools stay Filament's.

@@ -57,9 +57,20 @@ test("its Claude Code is opened without its own timers wherever Filament's serve
   assert.deepEqual(off(plan({ launchWanted: "agent" })), ["Agent", "Task", ...CLAUDE_OWN_WAKES], "the chat's own agent");
   assert.deepEqual(off(plan({ teamWanted: true })), ["Agent", "Task"], "a team's lead keeps its own: no come_back stands in for them");
   assert.deepEqual(off(plan({ teamWanted: true, launchWanted: "agent" })), ["Agent", "Task"], "a lead offered Filament's agent tool too");
-  assert.deepEqual(off(plan({ turn: { bridge: "prompts", toolsAt: { chain: "c1", by: { id: "sa_00000001", exchange: 1 } } } })), [...CLAUDE_OWN_WAKES], "a sub-agent");
+  assert.deepEqual(off(plan({ turn: { bridge: "prompts", toolsAt: { chain: "c1", by: { id: "sa_00000001", exchange: 1 } } } })), ["Agent", "Task", ...CLAUDE_OWN_WAKES], "a sub-agent");
   assert.equal(off(plan({ launchWanted: "agent" }, false)), undefined, "no server of Filament's, no come_back: its own stay");
   assert.equal(off(plan({ memoryWanted: true })), undefined, "a session no chat's agent or sub-agent holds");
+});
+
+// (fails before: yes — the owner's of 11-25: a reviewer on Claude Code kept Claude's own Agent tool and fanned out nine
+// helpers of its own at Opus and xhigh, some 770 calls in ten minutes, and the plan's five-hour window went with them)
+test("a sub-agent's Claude Code is opened without its own sub-agent tool, as the loop's sub-agents launch none, with Filament's server or without", () => {
+  /** @param {boolean} http */
+  const sub = (http) =>
+    planToolset(/** @type {any} */ ({ relay: false, acp: {}, upstream: { id: "claude" }, proc: { initResult: { agentCapabilities: { mcpCapabilities: { http } } } }, profile: { rawMessages: true }, turn: { bridge: "prompts", toolsAt: { chain: "c1", by: { id: "sa_00000001", exchange: 1 } } }, fullBridge: false, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: false, existingToken: null, notes: [] }));
+  const off = (/** @type {any} */ p) => p.sessionMeta._meta?.claudeCode?.options?.disallowedTools || [];
+  assert.ok(["Agent", "Task"].every((t) => off(sub(true)).includes(t)), "beside Filament's server");
+  assert.deepEqual(off(sub(false)), ["Agent", "Task"], "with no server of Filament's: still none of its own");
 });
 
 // (fails before: yes — a come-back was an hour out at most, and its time said no day)

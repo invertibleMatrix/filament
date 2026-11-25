@@ -29,7 +29,7 @@ const allow = async () => ({ asked: false });
 
 // (fails before: yes — a sub-agent's session was offered no background_command, and its Claude Code kept its own
 // background tasks)
-test("a sub-agent's session is offered background_command, named as it connects, and its Claude Code is opened with its own background tasks off; its own Agent tool stays", () => {
+test("a sub-agent's session is offered background_command, named as it connects, and its Claude Code is opened with its own background tasks and sub-agent tool off", () => {
   const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null, commands: createBackgroundCommands() });
   const by = { id: "sa_00000001", exchange: 1, name: "Builder" };
   const listed = tools.list({ cwd: "/w", upstream: "cli", turn: null, graph: false, chain: "c1", by }).find((t) => t.name === BACKGROUND_COMMAND) || null;
@@ -41,7 +41,7 @@ test("a sub-agent's session is offered background_command, named as it connects,
   assert.deepEqual([sub.wantMcp, sub.mcpServers.map((s) => s.name)], [true, ["filament"]], "Filament's server carries the tool, whatever else the sub-agent goes without");
   const options = /** @type {any} */ (sub.sessionMeta)._meta?.claudeCode?.options;
   assert.deepEqual(options?.env, { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" });
-  assert.deepEqual(options?.disallowedTools, ["CronCreate", "CronDelete", "CronList", "ScheduleWakeup"], "Filament gives a sub-agent no agent tool: Claude's own stays; its timers go (x50)");
+  assert.deepEqual(options?.disallowedTools, ["Agent", "Task", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup"], "a sub-agent launches none, as the loop's own never do (the owner's of 11-25); its timers go (x50)");
   assert.equal(/** @type {any} */ (plan({ toolsAt: { chain: "c1" } }).sessionMeta)._meta?.claudeCode?.options?.env, undefined, "a session no sub-agent's keeps them");
 });
 
