@@ -503,8 +503,9 @@ export async function startApp({
       fetch(url + path, { method: "POST", headers: { "content-type": "application/json", ...headers, ...houseAuth() }, body: JSON.stringify(body) }),
     records: async (limit = 50) => (await (await api(`/api/requests?limit=${limit}`)).json()).requests,
     record: async (id) => (await api(`/api/requests/${id}`)).json(),
-    async stop() {
-      await app.stop();
+    /** @param {{ drainMs?: number }} [opts] How long the stop waits for turns still at work (the app's own default). */
+    async stop(opts) {
+      await app.stop(opts);
       if (memory) delete process.env.FILAMENT_MEMORY_SIDECAR;
       if (keep) return;
       // A dir that will not go throws (an archive handle the test left open is the usual cause): never a silent leak.

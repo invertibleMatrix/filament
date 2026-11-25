@@ -1403,7 +1403,7 @@ const keepsItsPlace = (it, pitfall) => NEVER_FADES.has(it.kind) || it.kind === "
 const weighed = (/** @type {number} */ relevance, /** @type {number} */ confidence) => relevance * (0.5 + 0.5 * confidence);
 /** The ids a memory may have been shown by (`i<n>`, its engine row's): what the injections log may hold for it. @param {any} item */
 const shownRefs = (item) => [itemRef(item.id), ...(item.memory_id ? [item.memory_id, `e:${item.memory_id}`] : [])];
-const EVIDENCE_HEAD = "Words from past sessions (quotes, not checked facts):";
+export const EVIDENCE_HEAD = "Words from past sessions (quotes, not checked facts):";
 /** The turn's recalled claims, under words that say what they are: leads from the past, checked before they are used. */
 export const RELATED_HEAD = "Related memory for this message (Filament; claims from past sessions, not the source of truth — check each against the code and the system now before acting on it):";
 // How long a session that was shown a memory still hears that it was retired (M1-7).

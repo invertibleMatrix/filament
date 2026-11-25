@@ -186,7 +186,7 @@ export const CONTRACT = Object.freeze([
   { id: "GR-01", area: "turn", critical: true, what: "With every task done: weigh what was done against the goal, add what is missing, or close the graph.", when: "in the tasks tool's answer, and at the next turn's start", channels: ["tool-answer", ...AT_START], framing: "filament", source: [{ file: "src/core/task-graph.js", words: "weigh what was done against" }], was: ["F1"] },
   { id: "GR-02", area: "turn", what: "The task graph's and checklist's answers: progress, what is next, refusals that change nothing.", when: "as the tool answers", channels: ["tool-answer"], framing: "filament", source: [{ file: "src/core/task-graph.js", words: "Nothing of this call changed" }], was: ["F2", "F3", "F4", "F5", "F6", "F10", "F14"] },
   { id: "GR-03", area: "turn", what: "Ready tasks that may run side by side, and the person's card for it.", when: "as the tool answers", channels: ["tool-answer"], framing: "filament", source: [{ file: "src/core/task-graph.js", words: "side by side" }], was: ["F8"] },
-  { id: "GR-04", area: "turn", what: "A task's check runs and its verdict comes back; a failed one reopens the task.", when: "when the task is marked done", channels: ["tool-answer", "wake", ...MID_TURN], framing: "filament", source: [{ file: "src/app/agent/run-check.js", words: "Filament ran the check in a copy of the folder" }], was: ["F7", "F11", "F12"] },
+  { id: "GR-04", area: "turn", what: "A task's check runs and its verdict comes back; a failed one reopens the task.", when: "when the task is marked done", channels: ["wake", "turn-end", ...MID_TURN], framing: "filament", source: [{ file: "src/app/agent/run-check.js", words: "Filament ran the check in a copy of the folder" }], was: ["F7", "F11", "F12"] },
   { id: "GR-05", area: "turn", what: "Waiting with its own task to do: do it now, or give it to a sub-agent.", when: "as wait answers", channels: ["tool-answer"], framing: "filament", source: [{ file: "src/core/task-graph.js", words: "as your own work: no sub-a" }], was: ["F13"] },
 
   // ── Wakes ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -215,7 +215,6 @@ export const CONTRACT = Object.freeze([
   { id: "MM-03", area: "memory", what: "Memory's reminders at a call: a pitfall, an open thread on the file it touches.", when: "at the call", channels: MID_TURN, framing: "filament", source: [{ file: "src/services/memory/brain.js", words: "open thread on" }], by: ["k3"], was: ["MM4"] },
   { id: "MM-04", area: "memory", what: "The goal's change or close, told.", when: "at the turn's start", channels: AT_START, framing: "filament", source: [{ file: "src/services/memory/goal.js", words: "The session's goal" }], was: ["MM5"] },
   { id: "MM-05", area: "memory", what: "Memory's tools answer in memory's words: the quote's outcome, the person's own threads asked about.", when: "as the tool answers", channels: ["tool-answer"], framing: "filament", source: [{ file: "src/app/memory-tools.js", words: "quote" }], was: ["MM6"] },
-  { id: "MM-06", area: "memory", what: "Allowed the same call many times: confirm it as a rule on the Memory page.", when: "after the allows", channels: ["tool-answer", "message"], framing: "filament", source: [{ file: "src/services/memory/permissions.js", words: "You have allowed" }], was: ["MM7"] },
   { id: "MM-07", area: "memory", what: "A sub-agent's memory brief: errata, rules, dossier, open threads.", when: "as the sub-agent opens", channels: ["system", "message"], framing: "filament", source: [{ file: "src/services/memory/brain.js", words: "brief" }], sessions: ["subagent", "task"], was: ["MM8"] },
 ]);
 
@@ -226,6 +225,7 @@ export const CONTRACT = Object.freeze([
 export const FOLDED = Object.freeze({
   X1: "Filament's words framed as Filament's: the framing every item carries, checked item by item.",
   X2: "Mid-turn words reach the agent at its next step: the `when` of every mid-turn item.",
+  MM7: "The same call allowed many times: confirming it as a rule is the person's to do on the Memory page, so Filament says it to them (on the reply, or as a card for a coding agent's turn), and no agent's model needs it.",
 });
 
 /** @param {ContractItem} item */

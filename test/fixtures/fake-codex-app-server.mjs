@@ -37,6 +37,8 @@
 //   ~limits          an update of the plan's windows, then words
 //   ~account-change  another account signs in (account/updated); words once Filament has read its windows
 //   ~crash           words, then the app-server exits (code 3)
+//   ~waitfor <file>  words, then nothing until the file is there; then the turn ends (the parity harness's restart cuts
+//                    one, and the turn that goes on with it ends once the harness says so)
 //   ~lastwords       words, then, once FAKE_CODEX_EXIT_GATE (a file) is there, its last words and the turn's end, and
 //                    the app-server exits (code 3): a test holds its output meanwhile, so Node says it exited before
 //                    that is read (the bug report's X4)
@@ -132,8 +134,9 @@ const notify = (method, params) => send({ method, params });
 /**
  * `FAKE_CODEX_SEEN`: a JSONL file of what Codex was handed, for the parity harness (src/core/parity/harness.js): what a
  * thread opened with (`open`: its developer instructions, the tools Filament's server listed), each prompt (`prompt`,
- * `running` where it came into a running turn), each approval's answer (`permission`) and each answer of Filament's tools
- * (`answer`). @param {string} what @param {string} threadId @param {Record<string, unknown>} [extra]
+ * `running` where it came into a running turn), each approval's answer (`permission`), each answer to a question it put
+ * to the person (`question`: `~ask`'s) and each answer of Filament's tools (`answer`). @param {string} what
+ * @param {string} threadId @param {Record<string, unknown>} [extra]
  */
 const seen = (what, threadId, extra = {}) => env.FAKE_CODEX_SEEN && appendFileSync(env.FAKE_CODEX_SEEN, JSON.stringify({ what, sessionId: threadId, ...extra }) + "\n");
 /**
@@ -163,6 +166,7 @@ const ask = (method, params) =>
     const id = nextId++;
     waiting.set(id, (/** @type {any} */ m) => {
       if (/requestApproval$/.test(method)) seen("permission", params?.threadId, { title: params?.command ?? method, outcome: m?.result?.decision ?? null, meta: null });
+      if (/requestUserInput$/.test(method)) seen("question", params?.threadId, { asked: (params?.questions || []).map((/** @type {any} */ q) => q.question).join("\n"), answer: m?.result ?? (m?.error ? { error: m.error.code } : null) });
       resolve(m);
     });
     send({ id, method, params });
@@ -664,6 +668,13 @@ async function play(threadId, turnId, text) {
   if (script === "crash") {
     await say(threadId, turnId, "Starting…");
     process.exit(3);
+  }
+  if (script === "waitfor") {
+    const file = /~waitfor (\S+)/.exec(text)?.[1] || "";
+    await say(threadId, turnId, "Waiting…");
+    while (!existsSync(file)) await tick();
+    await say(threadId, turnId, "Waited.");
+    return end(threadId, turnId, "completed");
   }
   const holds = /~holds (\d+)/.exec(text);
   usage(threadId, turnId, holds ? Number(holds[1]) : 900, 0, 12);

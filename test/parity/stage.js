@@ -12,6 +12,7 @@ import { CONTEXT_HEAD, UPDATE_HEAD } from "../../src/adapters/agents/context.js"
 import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
 import { FORK_SUMMARY_INSTRUCTION } from "../../src/app/sessions/compactor.js";
 import { projectIdOf } from "../../src/core/project-id.js";
+import { EVIDENCE_HEAD } from "../../src/services/memory/brain.js";
 import { newGoal } from "../../src/services/memory/goal.js";
 import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp } from "../helpers/app.js";
 import { removeDirs, until } from "../helpers/wait.js";
@@ -76,6 +77,23 @@ function plantPlugin(home) {
 export const systemOf = (body) => (Array.isArray(body?.system) ? body.system.map((/** @type {any} */ b) => b?.text ?? "").join("\n") : String(body?.system || ""));
 /** A message's text blocks. @param {any} m @returns {string[]} */
 const textsOf = (m) => (typeof m?.content === "string" ? [m.content] : (m?.content || []).filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => String(b.text)));
+/**
+ * Words with memory's quotes from past sessions taken out: the stage's other chats are past sessions to memory, and a
+ * quote of what another step brought about arrived in no turn of this one's. @param {string} text
+ */
+const unquoted = (text) => {
+  for (let at = text.indexOf(EVIDENCE_HEAD); at >= 0; at = text.indexOf(EVIDENCE_HEAD, at)) {
+    const rest = text.slice(at).split("\n");
+    let n = 1;
+    while (n < rest.length && rest[n].startsWith("- [")) n++;
+    text = text.slice(0, at) + rest.slice(n).join("\n");
+  }
+  return text;
+};
+/** A step's observations, their words past memory's quotes. @param {Observation[]} out */
+const withoutQuotes = (out) => out.map((o) => (o.text == null ? o : { ...o, text: unquoted(o.text) }));
+/** A message as a request holds it, past the cache marks that move from request to request. @param {any} m */
+const asHeld = (m) => JSON.stringify(m, (k, v) => (k === "cache_control" ? undefined : v));
 /** A tool result's words. @param {any} b */
 const resultText = (b) => (typeof b.content === "string" ? b.content : (b.content || []).map((/** @type {any} */ c) => c?.text ?? "").join(""));
 
@@ -136,7 +154,8 @@ export async function openStage() {
   git("add", "-A");
   git("commit", "-q", "-m", "The stage's project");
   // Each coding agent's gates: the files a scripted turn of its fake waits for before its next step (`gate`) —
-  // Claude's `~queue` calls (q1, q2, end), Codex's and Antigravity's next call (tick), Cursor's `~steps` (step).
+  // Claude's `~queue` calls (q1, q2, end), Codex's and Antigravity's next call (tick), Cursor's `~steps` (step), and
+  // Cursor's and the ACP agent's `~mcpgate` call of Filament's tools (mcp).
   const gateOf = (/** @type {string} */ agent) => join(root, "gates", agent);
   for (const a of ["claude-code", "codex", "cursor", "antigravity", "acp"]) mkdirSync(gateOf(a), { recursive: true });
   // The person's home stands in while the stage runs: its marketplace holds the plugin a chat turns on.
@@ -161,6 +180,8 @@ export async function openStage() {
   });
   const cursorProgram = programNamed(root, "cursor-agent");
   const agyProgram = programNamed(root, "agy");
+  /** How far ahead the clock runs that what is still open for a chat's agent is weighed by (`stillOpenAhead`). */
+  let ahead = 0;
   /** One Filament on the stage: the first, or the next after a restart, on the same data folder. @param {string} [dataDir] */
   const startFilament = (dataDir) =>
     startApp({
@@ -168,17 +189,19 @@ export async function openStage() {
       summarizer: "",
       keep: true,
       ...(dataDir ? { dataDir } : {}),
-      // A minute of an idle check-in's wait is this long here, so a check-in comes within a step.
-      overrides: { idleWakeMinuteMs: 400 },
+      // A minute of an idle check-in's wait is this long here, so a check-in comes within a step; what is still open is
+      // weighed by a clock a step may run ahead.
+      overrides: { idleWakeMinuteMs: 400, stillOpenNow: () => Date.now() + ahead },
       configure: (cfg) => {
         const at = { cwdDefault: projDir, permissions: "allow-all", hints: false };
         cfg.upstreams = [
-          { id: "claude", name: "Claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code") }), ...at } },
+          { id: "claude", name: "Claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code") }), ...at } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex") }, cwdDefault: projDir, permissions: "allow-all" } },
-          { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step") }), ...at } },
+          { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step"), FAKE_ACP_MCP_GATE: join(gateOf("cursor"), "mcp") }), ...at } },
           { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity") }), ...at } },
-          { id: "acp", name: "Some agent", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("acp", { FAKE_ACP_TICK_DIR: gateOf("acp") }), ...at } },
-          { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "brain-model": { input: 1, output: 1, contextTokens: 200000 } } },
+          { id: "acp", name: "Some agent", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("acp", { FAKE_ACP_TICK_DIR: gateOf("acp"), FAKE_ACP_MCP_GATE: join(gateOf("acp"), "mcp") }), ...at } },
+          // `brain-plain` takes no tools, as some models a person runs the loop on: a turn on it is offered none.
+          { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "brain-model": { input: 1, output: 1, contextTokens: 200000 }, "brain-plain": { input: 1, output: 1, contextTokens: 200000, tools: false } } },
         ];
         cfg.routes = [
           ...["claude", "codex", "cursor", "agy", "acp"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
@@ -304,13 +327,21 @@ export async function openStage() {
     gate: (agent, name = "tick") => writeFileSync(join(gateOf(agent), name), ""),
     /** The stage's project, as git runs in it. */
     git,
-    /** Filament stopped and started again on its data folder, as the person's machine restarts it; the wakes it owed delivered. */
+    /**
+     * Filament stopped and started again on its data folder, as the person's machine restarts it; the wakes it owed
+     * delivered. Its stop waits a second, not twenty, for turns still at work before it ends them.
+     */
     async restart() {
       const dataDir = shim.dataDir;
-      await shim.stop();
+      await shim.stop({ drainMs: 1000 });
       shim = await startFilament(dataDir);
       await /** @type {any} */ (shim.app).owedWokenAtStart;
     },
+    /**
+     * The clock what is still open for a chat's agent is weighed by (agent/still-open.js) runs `ms` ahead from now on, 0
+     * setting it right: a long wait inside a turn, in no time. @param {number} ms
+     */
+    stillOpenAhead: (ms) => void (ahead = ms),
     /** A change to a chat's settings, as the page makes one. @param {string} id @param {any} patch */
     async patch(id, patch) {
       const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch } });
@@ -369,10 +400,13 @@ export async function openStage() {
           add({ step, boundary: "options", session, facts: { offered: (c.body.tools || []).map((/** @type {any} */ t) => t.name), upfront: (c.body.tools || []).map((/** @type {any} */ t) => t.name), descriptions: Object.fromEntries((c.body.tools || []).map((/** @type {any} */ t) => [t.name, String(t.description || "")])) } });
           // Each conversation: the chat's, and each sub-agent's by the task it was opened with.
           const conversation = session === "main" ? "main" : `${session}|${JSON.stringify(messages[0]?.content ?? "").slice(0, 400)}`;
-          // What this request adds: past what the conversation's last one held, or all of it where a compaction rewrote it.
-          const before = held.get(conversation);
-          held.set(conversation, messages.length);
-          const fresh = (before ?? 0) <= messages.length ? messages.slice(before ?? 0) : messages;
+          // What this request adds: past what the conversation's last one held, or all of it where a compaction rewrote
+          // what it held — fewer messages, or others in their place.
+          const last = held.get(conversation);
+          const before = last?.n;
+          const kept = !!last && last.n <= messages.length && asHeld(messages[0]) === last.first && asHeld(messages[last.n - 1]) === last.last;
+          held.set(conversation, { n: messages.length, first: asHeld(messages[0]), last: asHeld(messages.at(-1)) });
+          const fresh = !last ? messages : kept ? messages.slice(last.n) : messages;
           const at = up.received.indexOf(c);
           const wake = how.wakeFrom;
           const woke = !!wake && at >= wake.up && !turnStarts.some((t) => t >= wake.up && t <= at);
@@ -387,7 +421,7 @@ export async function openStage() {
             for (const t of textsOf(m)) add({ step, boundary: results.length ? "round" : !opening ? "turn-end" : woke && session === "main" ? "own-turn" : "prompt", text: t, session });
           }
         }
-        return out;
+        return withoutQuotes(out);
       }
       const main = new Set((how.main || []).filter(Boolean));
       const all = lines(seenOf(agent));
@@ -418,8 +452,10 @@ export async function openStage() {
           else for (const p of promptParts(String(l.text))) out.push({ step, boundary: p.boundary !== "prompt" ? p.boundary : keeps ? "turn-end" : woke && session === "main" ? "own-turn" : "prompt", text: p.text, session });
         } else if (l.what === "permission") out.push({ step, boundary: "permission", text: [l.title, JSON.stringify(l.outcome), l.meta ? JSON.stringify(l.meta) : ""].join("\n"), session });
         else if (l.what === "answer") out.push({ step, boundary: "tool-answer", text: String(l.text), session });
+        // The person's answer to a question the agent put to them: its question tool's answer, in the agent's terms.
+        else if (l.what === "question") out.push({ step, boundary: "tool-answer", text: `${l.asked}\n${JSON.stringify(l.answer)}`, session });
       }
-      return out;
+      return withoutQuotes(out);
     },
     /**
      * The chat's goal, as the person sets it, with no rounds of its own. @param {string} id

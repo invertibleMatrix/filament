@@ -399,8 +399,9 @@ const callViaStdio = (server, name, args, signal) => new Promise((resolve) => {
 const connectMcp = async (su) => { if (su?.mcpStdio) { const got = await viaStdio(su.mcpStdio); su.mcpVia = "stdio"; su.mcpInit = got.find((m) => m.id === 1)?.result ? 200 : 0; su.mcpSaid = got.find((m) => m.id === 1)?.result?.instructions ?? null; su.mcpList = got.find((m) => m.id === 2)?.result?.tools || []; su.mcpTools = su.mcpList.length; return; } if (!su?.mcpUrl) return; try { const r = await postJson(su.mcpUrl, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "1" } } })); su.mcpInit = r.status; try { su.mcpSaid = JSON.parse(r.text).result?.instructions ?? null; } catch {} const l = await postJson(su.mcpUrl, JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })); su.mcpList = JSON.parse(l.text).result?.tools || []; su.mcpTools = su.mcpList.length; } catch { su.mcpInit = 0; } };
 // `FAKE_ACP_SEEN`: a JSONL file of what the agent's program was handed, for the parity harness (src/core/parity/
 // harness.js): what a session opened with (`open`: its system-prompt append, Claude's options, the tools Filament's
-// server listed), each prompt (`prompt`, `running` where one came while a turn ran), each permission answer
-// (`permission`) and each answer of Filament's tools (`answer`).
+// server listed), each prompt (`prompt`, `running` where one came while a turn ran, `resumes` where it carries a
+// cancelled `~steps` turn on), each permission answer (`permission`), each answer to a question it put to the person
+// (`question`: `~elicit`'s form, `~cursorask`'s questions) and each answer of Filament's tools (`answer`).
 const seen = (what, sessionId, extra = {}) => process.env.FAKE_ACP_SEEN && appendFileSync(process.env.FAKE_ACP_SEEN, JSON.stringify({ what, sessionId, ...extra }) + "\n");
 /** A tool's parameters' descriptions by their path (`tasks[].goal` for a property of an array's items). */
 const paramsOf = (schema, at = "", out = {}) => { for (const [k, v] of Object.entries(schema?.properties || {})) { const p = at ? `${at}.${k}` : k; if (typeof v?.description === "string") out[p] = v.description; paramsOf(v, p, out); if (v?.items) paramsOf(v.items, `${p}[]`, out); } return out; };
@@ -1595,6 +1596,7 @@ async function handle(m) {
         } },
       });
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "q_ask", status: "completed" });
+      seen("question", sessionId, { asked: "Which database?", answer: r?.__error ? { error: r.__error.code } : r });
       return heard(`elicit: ${JSON.stringify(r?.__error ? { error: r.__error.code } : r)}`);
     }
     if (/~link\b/i.test(text)) {
@@ -1619,6 +1621,7 @@ async function handle(m) {
       ];
       notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "c_ask", title: "Ask Question", kind: "other", status: "pending", rawInput: { _toolName: "askQuestion", title: "Setup", questions } });
       const r = await askClient("cursor/ask_question", { toolCallId: "c_ask", title: "Setup", questions });
+      if (r?.__error?.code !== -32601) seen("question", sessionId, { asked: "Setup", answer: r?.__error ? { error: r.__error.code } : r });
       if (r?.__error?.code !== -32601) return heard(`cursor-ask: ${r?.__error ? `error ${r.__error.code}` : JSON.stringify(r?.outcome)}`);
       const chosen = [];
       for (const q of questions.filter((x) => !x.allowMultiple)) {
