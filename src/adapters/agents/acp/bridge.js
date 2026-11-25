@@ -28,11 +28,11 @@ import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabe
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
 import { SessionMap, givenAgain, resumedConversation, newConversation } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
-import { claudeCompactWindow, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, planToolset, noteToolset, withSettingsHeaders } from "./toolset.js";
+import { claudeCompactWindow, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, planToolset, noteToolset, withinBudget, withSettingsHeaders } from "./toolset.js";
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { applySessionSettings, askingMode } from "./configure.js";
-import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, steerPrompt, told, unheard } from "./prompt.js";
+import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, modeAhead, modeBlocks, steerPrompt, told, unheard } from "./prompt.js";
 import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR_ANSWERS, isProgressFrame, ledgerSpend, readingOf, growth, serverNames } from "./updates.js";
 import { createNextStep, nextStepPrompt } from "./next-step.js";
 import { createQueued } from "./queued.js";
@@ -1893,6 +1893,19 @@ export class AcpBridge extends TurnBridge {
         const chosen = d.outcome.outcome === "selected" ? options.find((o) => o?.optionId === d.outcome.optionId) : null;
         if (chosen ? /^reject/i.test(String(chosen.kind || "")) : !asked) kept = asked ? { how: "declined", why: "" } : { how: "refused", why: policyRefused(policy) };
       }
+      // Kept from running with no reject chosen: ACP's `cancelled` says the whole prompt turn was
+      // cancelled, and an agent that follows it ends its turn there (the owner's of 11-25, on Read-only). A refusal or a
+      // no takes the agent's reject for this once where it offers one (a policy that wanted an allow it didn't offer) —
+      // never its always, which would refuse the kind for the rest of the session whatever the mode becomes —, and is
+      // the request failing where it offers none, in words its agent can hand its model; a question nobody answered
+      // stays a cancel, as does a request the agent withdrew.
+      const keptBack = !!kept && kept.how !== "stopped" && d.outcome.outcome === "cancelled" && !signal?.aborted;
+      const reject = keptBack ? options.find((o) => /^reject_once$/i.test(String(o?.kind || ""))) : null;
+      if (reject) d = { outcome: { outcome: "selected", optionId: reject.optionId } };
+      const failing = keptBack && !reject;
+      // A reject says why in its `_meta` (ACP's answer has no words of its own), for an agent that reads them.
+      if (kept?.how === "refused" && kept.why && d.outcome.outcome === "selected") d = { ...d, _meta: { filament: { refused: kept.why.replace(/,\s*$/, "") } } };
+      if (failing) how = `${how}; no reject offered, so the request fails rather than cancel the turn`;
       this.log("info", `[acp] permission (${how}) ${title} -> ${d.outcome.optionId || d.outcome.outcome}`);
       this.permissionLog.push({
         at: Date.now(),
@@ -1920,6 +1933,8 @@ export class AcpBridge extends TurnBridge {
       );
       const end = kept;
       if (end && callId) this.#toTurn(params.sessionId, (read, from) => read.notRun(callId, end.how, end.why, from));
+      if (failing && end)
+        throw Object.assign(new Error(end.how === "declined" ? "Not run: the person declined it." : `Not run: ${end.why || "Filament"} refused it.`), { code: -32000 });
       return d;
     };
     p.onRequest("session/request_permission", (/** @type {any} */ params, /** @type {{ signal: AbortSignal }} */ ctx) => this.#answering(params?.sessionId, () => permission(params, ctx)));
@@ -3193,8 +3208,11 @@ export class AcpBridge extends TurnBridge {
     // (configure.js `setAgain`), and what follows — `/compact`, Filament's summary — is prompted on it.
     const ranOn = { modelId: conv.modelId, effort: conv.effort };
     // What the record on disk leaves out is given again before the agent reaches it: the upstream's own servers, from
-    // the configuration, and a new token for Filament's own.
-    givenAgain(conv, configuredMcpServers(upstream.acp || {}));
+    // the configuration, and a new token for Filament's own — within what its agent keeps of their tools, where the
+    // session opened fitted to it (toolset.js `withinBudget`).
+    const configured = configuredMcpServers(upstream.acp || {});
+    const budget = typeof conv.toolsBudget === "number" ? readProfile(proc.initResult, confirmedOf(upstream)).mcpBudget : null;
+    givenAgain(conv, withinBudget(configured, budget, { title: agentTitle(upstream) }).servers);
     // And the person's own headers its settings carried, which the record keeps none of, as their settings read now:
     // Filament's ask after them where its model calls go to Filament's door now — known by Filament's places, else by
     // the address its own server was given the session at.
@@ -3537,7 +3555,7 @@ export class AcpBridge extends TurnBridge {
       if (c.mcpToken === token)
         return { ...this.#mcpAt(c, token, this.turns.get(c.sessionId) || null), listed, settled: async () => this.#mcpAt(c, token, (await this.#turnFor(c.sessionId)) || null) };
     const p = this.pendingMcp.get(token);
-    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), emit: null, listed };
+    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, budget: p.budget ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), emit: null, listed };
     return null;
   }
   /**
@@ -3579,6 +3597,9 @@ export class AcpBridge extends TurnBridge {
       flow: c.toolsFlow === true || this.pendingMcp.get(token)?.flow === true,
       browser: c.toolsBrowser === true || this.pendingMcp.get(token)?.browser === true,
       skills: c.toolsSkills === true || this.pendingMcp.get(token)?.skills === true,
+      // What Filament's own tools are fitted to, for an agent that keeps only so much of its servers' tools (toolset.js
+      // `withinBudget`): as the session opened, or the turn opening it.
+      budget: c.toolsBudget ?? this.pendingMcp.get(token)?.budget ?? null,
       // The sub-agent, and a card without the Space, as its newest turn says them, or the turn opening the session where
       // none runs yet — not that alone, which the sweep lets go of 30 minutes on, a longer turn's calls left as nobody's
       // (the bug hunt of 11-08).
@@ -4320,7 +4341,10 @@ export class AcpBridge extends TurnBridge {
     // `CLAUDE_OWN_AGENTS`), as it declared on starting, or its process started without (own-agents.js): the words and
     // the tools say the same from its first turn.
     const ownHeld = can.rawMessages === true || proc.ownOff === true;
-    const opening = standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld);
+    // The chat's Read-only mode stands in its context (prompt.js `modeBlocks`): the switch where a harness chat's turn
+    // has one, else the upstream's policy. A refusal of it is no answer of the person's to stop for.
+    const sessionMode = () => this.modeNow(turn) ?? (this.policyOf(this.latestAcp.get(upstream.id) || acp, upstream.id) === "read-only" ? "read-only" : null);
+    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...(context ? modeBlocks(sessionMode()) : [])];
     // What the session opens with besides its folder and its servers: Filament's `_meta`, and the folders it may read
     // (`additionalDirectories`, OV-D23), which every open carries whole — a load or resume without them has none.
     const sessionMeta = {
@@ -4413,13 +4437,14 @@ export class AcpBridge extends TurnBridge {
       conv.toolsFlow = wantMcp && flowWanted;
       conv.toolsBrowser = wantMcp && browserWanted;
       conv.toolsSkills = wantMcp && skillsWanted;
+      conv.toolsBudget = wantMcp ? plan.budget : null;
       conv.toolsSpace = wantMcp && spaceWanted;
       conv.toolsMcp = mcpKey;
       conv.toolsDirs = dirsKey;
       if (can.systemPrompt && !keptPrompt) openedWith(conv.given, opening);
     }
     const has = givenTools({ graph: conv.toolsGraph === true, launch: !!conv.toolsLaunch, team: conv.toolsTeam === true, skills: conv.toolsSkills === true });
-    const standing = standingFor(context, has, ownHeld);
+    const standing = [...standingFor(context, has, ownHeld), ...(context ? modeBlocks(sessionMode()) : [])];
     const recall = promptFor(context, has, seeded);
     const update = context ? contextUpdate(conv.given, standing) : null;
     const commands = await this.#commandsFor({ proc, conv, upstream, words: last.text, was: commandsWas, offeredNow, signal, notes, onEvent });
@@ -4445,6 +4470,13 @@ export class AcpBridge extends TurnBridge {
     // The agent's own command leaves the seed for the next prompt, with the rest the session is owed (the bug report's
     // L20).
     if (command) seeded = false;
+    // A session Filament gives no context hears its Read-only mode ahead of the person's words (prompt.js `modeAhead`);
+    // never ahead of the agent's own command, which goes as typed.
+    const moded = command || context ? null : modeAhead(conv, sessionMode());
+    if (moded) {
+      promptText = `${moded.words}\n\n---\n${promptText}`;
+      notes.push(`acp: ${moded.said ? "told the agent this chat runs Read-only, and that its refusals are no answer of the person's" : "told the agent this chat no longer runs Read-only"}`);
+    }
     const given = givenRecord({ opened: offeredNow && can.systemPrompt && !keptPrompt ? opening : null, update: command ? null : update, recall: command ? [] : recall.filter((b) => !heldIds.includes(b.id)), held: command ? [] : heldIds });
     if (given && givenSays(given)) notes.push(givenNote("acp", given, can.systemPromptAt === "antigravity" ? "Antigravity's system prompt" : "Claude's system prompt"));
 
@@ -4791,6 +4823,7 @@ export class AcpBridge extends TurnBridge {
       // it (AC-R4).
       if (update && !command) said(conv.given, standing, update, reader.compacted());
       if (steered && !reader.compacted()) conv.steerSaid = true;
+      if (moded && !reader.compacted()) conv.modeSaid = moded.said;
       conv.turns++;
       this.#used(conv);
       return out;

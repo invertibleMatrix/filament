@@ -17,6 +17,48 @@ export const DEFAULT_STEERING_PROMPT =
   SCHEMAS?.UPSTREAM?.acp?.steeringPrompt?.default ||
   "Tool routing: prefer the Filament tools (Read, Write, Edit, Bash, Glob, Grep) over your built-in equivalents; they are rendered natively in the person's editor.";
 
+/**
+ * The chat's Read-only mode, as its agent is told it ahead of a prompt. ACP's answer to a permission request carries
+ * no words, and an agent may hand its model a refusal as the person's no ("rejected by user"): GLM's model, told so,
+ * ended its turn at each (the owner's of 11-25).
+ */
+export const READ_ONLY_WORDS =
+  "This chat runs in Read-only mode: Filament refuses every edit, and every command that could change anything, and such a refusal reaches you as a rejected or failed call. It is the chat's setting, not the person's answer: don't stop for it. Carry on with what reads, and end by saying what you would change.";
+/**
+ * The same for an outside client's session, which runs under the upstream's read-only permission policy: that refuses
+ * every command, one that only reads too (turn-bridge.js `choosePermission`).
+ */
+export const READ_ONLY_POLICY_WORDS =
+  "This session runs under Filament's read-only permission policy: Filament refuses every edit and every command, one that only reads too, and such a refusal reaches you as a rejected or failed call. It is the policy, not the person's answer: don't stop for it. Carry on with your own tools that read files, and end by saying what you would change.";
+/** The same chat no longer Read-only, for an agent told it was. */
+export const READ_ONLY_LIFTED_WORDS = "This chat no longer runs in Read-only mode: edits and commands run as its mode now allows.";
+/** The block of Filament's context that says it. */
+export const MODE_BLOCK = "mode";
+
+/**
+ * The chat's Read-only mode as a block of Filament's context for the session, beside the rest that stands: in the
+ * agent's system channel where the session opens in it, else ahead of the prompt once, again after its agent compacted,
+ * and its end said once the mode is lifted (context.js). None in any other mode.
+ * @param {string | null | undefined} mode  the session's switch, or the policy
+ * @returns {import("../context.js").ContextBlock[]}
+ */
+export const modeBlocks = (mode) =>
+  mode === "read-only" ? [{ id: MODE_BLOCK, text: `<filament-context kind="mode">\n${READ_ONLY_WORDS}\n</filament-context>`, gone: READ_ONLY_LIFTED_WORDS }] : [];
+
+/**
+ * For a session Filament gives no context (an outside client's): what a prompt says of its mode ahead of the person's
+ * words, and what the session has heard once it goes out (`modeSaid`): Read-only once its session runs in it, and its
+ * end once it no longer does — again after its agent
+ * compacted, whose summary may have dropped it (context.js `agentCompacted`). Null where it has heard as much.
+ * @param {{ modeSaid?: string | null }} conv @param {string | null | undefined} mode  the session's switch, or the policy
+ * @returns {{ words: string, said: string | null } | null}
+ */
+export function modeAhead(conv, mode) {
+  const told = conv.modeSaid ?? null;
+  if (mode === "read-only") return told === "read-only" ? null : { words: READ_ONLY_POLICY_WORDS, said: "read-only" };
+  return told === "read-only" ? { words: READ_ONLY_LIFTED_WORDS, said: null } : null;
+}
+
 // The messages of the client's history `keep` takes by the person's turn each is in, counted up to it. A turn is the
 // person's: tool results answering the agent's own calls are none (`isUserTurn`).
 function byTurn(history, keep) {

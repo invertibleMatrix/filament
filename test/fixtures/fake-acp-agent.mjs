@@ -1631,7 +1631,7 @@ async function handle(m) {
     if (/~permnoreject\b/i.test(text)) {
       notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "pn1", title: "Edit README.md", kind: "edit", status: "pending" });
       const r = await askClient("session/request_permission", { sessionId, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }], toolCall: { toolCallId: "pn1", status: "pending", title: "Edit README.md", kind: "edit" } });
-      return heard(`permnoreject: ${r?.outcome?.outcome}`);
+      return heard(`permnoreject: ${r?.__error ? `failed: ${r.__error.message}` : r?.outcome?.outcome}`);
     }
     if (/~oddask\b/i.test(text)) {
       notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "c_odd", title: "Ask Question", kind: "other", status: "pending", rawInput: { _toolName: "askQuestion", title: "Odd" } });
@@ -1758,7 +1758,8 @@ async function handle(m) {
         notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `perm${which}: ${chosen}${words}` } });
         return write({ jsonrpc: "2.0", id: active, result: { stopReason: "end_turn" } });
       }
-      let said = `perm${which}: ${chosen}`;
+      // The reason a refusal names in its `_meta`, where Filament gives one.
+      let said = `perm${which}: ${chosen}${r?._meta?.filament?.refused ? ` (${r._meta.filament.refused})` : ""}`;
       for (const [i, next] of then.map((c) => c.trim()).filter(Boolean).entries()) {
         const more = { toolCallId: `cb${i + 2}`, kind: "execute", title: "Run it", rawInput: { command: next, description: "Run it" } };
         notify(sessionId, { sessionUpdate: "tool_call", ...more, status: "pending", _meta: { claudeCode: { toolName: "Bash" } } });

@@ -222,7 +222,7 @@ describe("the page's wiring", () => {
     const src = (/** @type {string} */ p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
     const store = src("ui/harness/lib/subagents.js");
     assert.match(store, /envelopes = sealedOf\(r\?\.envelopes\);/);
-    assert.match(store, /msg\?\.type === "subagent-envelopes"\) && chainId && msg\.chainId === chainId\) soon\(\);/);
+    assert.match(store, /msg\?\.type === "subagent-envelopes" \|\| msg\?\.type === "subagent-read"\) && chainId && msg\.chainId === chainId\) soon\(\);/);
     assert.match(store, /sealed: \(n\) => \(known \? envelopes\.some\(\(e\) => e\.n === Number\(n\)\) : null\),/);
     assert.match(src("http/admin/sessions.js"), /envelopes: reg\.envelopes \? reg\.envelopes\(r\.params\.id\) : \[\],/);
     assert.match(src("app/agent/subagents.js"), /const envelopesMoved = \(chainId\) => events\.publish\("subagents", \{ type: "subagent-envelopes", chainId \}\);/);

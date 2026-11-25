@@ -223,9 +223,10 @@
  * card without the Space, as the turn opening the session says them before any turn is the session's.
  * `settled`: the same once the turn the call is for is known, the one the session's own requests find (the bug
  * report's P1). `listed`: told the names the server listed at the address, Filament's own hand for the session's
- * permission requests (turn-bridge.js `loopCalls`).
+ * permission requests (turn-bridge.js `loopCalls`). `budget`: the bytes Filament's own tools are fitted to, for an
+ * agent that keeps only so much of its servers' tools (core/tool-budget.js); none where it keeps them all.
  * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null,
- *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean,
+ *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, budget?: number | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],
  *   askPerson?: AgentToolCtx["askPerson"], rulesAsk?: AgentToolCtx["rulesAsk"],

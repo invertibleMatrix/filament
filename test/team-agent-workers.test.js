@@ -797,7 +797,8 @@ test("a plain session's sub-agent on a coding agent: nobody can approve its comm
   const t = await turn(id, "clean it with a sub-agent");
   assert.equal(t.text, "AGENT HEARD THE SUB-AGENT");
   const [sa] = await subagentsOf(id);
-  assert.deepEqual([sa.engine, sa.team, sa.status, sa.exchanges[0].report], ["acp", null, "done", "permbash: reject"]);
+  // The reject says why in its `_meta`, which the fixture repeats.
+  assert.deepEqual([sa.engine, sa.team, sa.status, sa.exchanges[0].report], ["acp", null, "done", "permbash: reject (edit mode, where a sub-agent has nobody to ask)"]);
   const run = await runOf(String(sa.runId));
   assert.deepEqual([run.kind, run.parentId], ["subagent", t.id]);
   // (fails before: yes — the record said "the person declined" of a question nobody was put; found by E15 step 1's

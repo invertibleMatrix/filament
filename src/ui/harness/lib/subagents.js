@@ -237,9 +237,10 @@ export function contextGauge(p) {
 /**
  * `delivery`: where the report went once the exchange ended — the agent call's result, the main agent by itself,
  * nowhere yet (the developer's to send), sent on by the developer, back to the worker, Filament's check of it having
- * failed, or to the turn whose person's message it weighed. `description`: what it was asked, in a line.
+ * failed, or to the turn whose person's message it weighed. `description`: what it was asked, in a line. `unread`: its
+ * report waits for the main agent still, queued, in its running turn or sealed.
  * @typedef {{ prompt: string, description: string, by: "agent" | "owner" | "command" | "self", runId: string | null, status: string, startedAt: number,
- *   endedAt: number | null, delivery: "tool" | "auto" | "held" | "sent" | "back" | "weighed" | null, report?: string, error?: string | null,
+ *   endedAt: number | null, delivery: "tool" | "auto" | "held" | "sent" | "back" | "weighed" | null, unread?: true, report?: string, error?: string | null,
  *   rounds?: number, toolCalls?: number, tokensIn?: number, tokensOut?: number, spentUsd?: number, ms?: number,
  *   failure?: { head?: string, more?: string } | null, handed?: { source: string, files: number | null },
  *   pictures?: string[], files?: string[],
@@ -855,10 +856,10 @@ export function createSubagentStore() {
       load();
     }, SETTLE_MS);
   };
-  // A sub-agent's state moved, the session's turn opened or closed (the cache's source changed), or its sealed
-  // envelopes moved (EN5).
+  // A sub-agent's state moved, the session's turn opened or closed (the cache's source changed), its sealed envelopes
+  // moved (EN5), or its main agent read reports.
   onBus((msg) => {
-    if ((msg?.type === "subagent" || msg?.type === "subagent-cache" || msg?.type === "subagent-envelopes") && chainId && msg.chainId === chainId) soon();
+    if ((msg?.type === "subagent" || msg?.type === "subagent-cache" || msg?.type === "subagent-envelopes" || msg?.type === "subagent-read") && chainId && msg.chainId === chainId) soon();
     else if (mergeProgress(rows, chainId, msg)) emit();
   });
 

@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { h } from "../src/ui/lib/dom.js";
 import { askLineWords, createAskLine } from "../src/ui/harness/composer/ask-line.js";
-import { agentCardRow, cardFacts, cardState, firstLine, liveLine } from "../src/ui/harness/conversation/agent-card.js";
+import { agentCardRow, cardFacts, cardState, firstLine, liveLine, reachedAgent } from "../src/ui/harness/conversation/agent-card.js";
 import { subagentMarkRow } from "../src/ui/harness/conversation/subagent-marks.js";
 import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
 import { answerFact, cardMarksOf, copyFact, handedWords, mayFact, modelFact, nearestCards, seesFact, seesWords } from "../src/ui/harness/lib/agent-cards.js";
@@ -591,6 +591,46 @@ describe("a saved agent's card in the chat", () => {
         assert.ok(readFileSync(new URL(f, import.meta.url), "utf8").includes("follow: (row, onChange, gone) => followStore(row, onChange, gone)"), f);
     } finally {
       row.remove();
+      chipActions.cardClosed = null;
+    }
+  });
+
+  // (fails before: yes — the owner's of 11-25: "when i fire an agent like bug hunter or some manual and if it's result is
+  // reached to agent either by envelop tool or by pressing send to main agent button then this pill should be removed
+  // from chat because it is just a clutter at that point")
+  test("a card whose answer reached the main agent leaves the chat by itself, once: never while it waits sealed or queued, nor one kept for you", () => {
+    /** @type {Map<string, string>} */
+    const kept = new Map();
+    const closed = createClosedCards({ get: (k) => kept.get(k) ?? null, set: (k, v) => void kept.set(k, v) });
+    chipActions.cardClosed = { has: (id, x) => closed.has("ch_1", id, x), close: (id, x) => closed.close("ch_1", id, x), handedOn: (id, x) => closed.closeOnce("ch_1", id, x) };
+    try {
+      /** @param {any} x */
+      const ended = (x) => working({ status: "done", exchanges: [{ status: "done", startedAt: 1_000, endedAt: 10_000, report: "Fail…", ...x }], progress: null });
+      page.marks = { dispatch: sent() };
+      page.row = ended({ delivery: "auto", unread: true });
+      const { row, repaint } = drawn(sent(), 600_000);
+      assert.equal(row.className, "ask-card is-done", "sealed, or queued for its next turn: it waits for the agent, and stands");
+      page.row = ended({ delivery: "held" });
+      repaint();
+      assert.equal(row.className, "ask-card is-done", "kept for you: yours to send");
+      page.row = ended({ delivery: "sent", unread: true });
+      repaint();
+      assert.equal(row.className, "ask-card is-done", "sent on, not read yet");
+      page.row = ended({ delivery: "sent" });
+      repaint();
+      assert.equal(row.className, "ask-card is-done hidden", "read: off the chat");
+      assert.equal(closed.count("ch_1"), 1, "the chat menu's Show brings it back");
+      closed.reopen("ch_1");
+      repaint();
+      assert.equal(row.className, "ask-card is-done", "brought back, it stays");
+      assert.equal(createClosedCards({ get: (k) => kept.get(k) ?? null, set: () => {} }).closeOnce("ch_1", "sa_1", 0), false, "after a reload too");
+      assert.deepEqual([reachedAgent(ended({ delivery: "auto" }), 0), reachedAgent(ended({ delivery: "tool" }), 0), reachedAgent(working(), 0), reachedAgent(null, 0)], [true, false, false, false], "the main agent's own call's answer is its call's card");
+      // The page closes it unseen, and reads the list again as the main agent reads reports.
+      const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+      assert.ok(app.includes("handedOn: (id, exchange) => closedCards.closeOnce(chatOf(state.currentId)?.chainId, id, exchange),"));
+      const store = readFileSync(new URL("../src/ui/harness/lib/subagents.js", import.meta.url), "utf8");
+      assert.ok(store.includes(`msg?.type === "subagent-read"`));
+    } finally {
       chipActions.cardClosed = null;
     }
   });

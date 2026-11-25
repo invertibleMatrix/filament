@@ -37,6 +37,7 @@ export function codexProfile(version) {
     steering: has("turn/steer"),
     promptSteers: false,
     googleQuota: false,
+    mcpBudget: null,
     cancelKeepsWork: false,
     cachedInInput: false,
     promptQueueing: false,

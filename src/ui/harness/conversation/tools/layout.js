@@ -84,7 +84,8 @@ export function toolRow(o) {
  *  (`visualWords`, VS-D51). An envelope's card (HarnessV4_Envelopes_Plan EN5) reads how it stands in the chat now
  *  (`envelopeState`: still sealed, as the store says, and the later turn that opened it) and opens whoever sent it — a
  *  team's chat beside this one (`openTeam`), a flow (`openFlow`), else the sub-agent. An agent's card the person
- *  hid stays off the chat, its answer seen (`cardClosed`, HarnessV4_Tasks_Logs E37); one whose agent runs again stands
+ *  hid stays off the chat, its answer seen (`cardClosed`, HarnessV4_Tasks_Logs E37), and one whose answer reached the
+ *  main agent leaves it by itself, once (`handedOn`); one whose agent runs again stands
  *  and says so at each paint, and once its row has left the document (`standing`). A sub-agent on another machine
  *  opens its chat there (`openOnMachine`: in place beside the left bar where the desktop app can, else on that
  *  machine's whole page; null where the page opens no other machine's). With nothing set
@@ -106,7 +107,7 @@ export function toolRow(o) {
  *   cardAnswer: ((id: string, exchange: number) => Promise<string>) | null,
  *   cardOpen: { get: (id: string, exchange: number) => boolean, set: (id: string, exchange: number, open: boolean) => void } | null,
  *   cardClosed: { has: (id: string, exchange: number) => boolean, close: (id: string, exchange: number) => void,
- *     standing?: (row: HTMLElement, id: string, exchange: number, on: boolean) => void } | null,
+ *     standing?: (row: HTMLElement, id: string, exchange: number, on: boolean) => void, handedOn?: (id: string, exchange: number) => boolean } | null,
  *   stopSubagent: ((id: string) => void) | null,
  *   askAgain: ((id: string, tag: string, question: string) => void) | null,
  *   outsideClient: (() => string | null) | null,

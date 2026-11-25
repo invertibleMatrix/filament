@@ -3,12 +3,16 @@
 // button that will remove that from the transcript"), by chat: kept by this browser — how the person looks at a chat,
 // not what happened in it (E37-D1) — so a closed card stays off the chat after a reload, and the chat menu brings a
 // chat's back. Read once and kept in memory: a card asks at each paint, and a running agent's cards paint often. A closed
-// card whose agent runs again stands while it runs, and is not counted hidden meanwhile.
+// card whose agent runs again stands while it runs, and is not counted hidden meanwhile. A card whose answer reached the
+// main agent leaves the chat by itself, once (the owner's of 11-25: "it is just a clutter at that point"): one the chat
+// menu brought back stays.
 
 /** The chats whose closed cards are kept, the last closed in last; and the cards a chat keeps. */
 export const CLOSED_CHATS_MAX = 100;
 export const CLOSED_PER_CHAT_MAX = 500;
 const KEY = "closedCards";
+/** The cards that left the chat by themselves, their answer the main agent's (`closeOnce`): by chat, as `KEY`. */
+const ONCE_KEY = "closedCardsOnce";
 
 /**
  * @param {{ get: (k: string) => string | null, set: (k: string, v: string) => void }} store
@@ -27,6 +31,27 @@ export function createClosedCards(store) {
     return byChat;
   };
   const save = () => store.set(KEY, JSON.stringify(Object.fromEntries(load())));
+  /** @type {Map<string, string[]> | null} chat → the cards that left it by themselves, oldest chat first */
+  let onceByChat = null;
+  const loadOnce = () => {
+    if (onceByChat) return onceByChat;
+    onceByChat = new Map();
+    try {
+      const j = JSON.parse(store.get(ONCE_KEY) || "{}");
+      if (j && typeof j === "object" && !Array.isArray(j))
+        for (const [chat, keys] of Object.entries(j)) if (Array.isArray(keys)) onceByChat.set(chat, keys.map(String));
+    } catch {}
+    return onceByChat;
+  };
+  /** A key put last in a chat's list of `all`, the chat moved to the end, both bounded. @param {Map<string, string[]>} all @param {string} chat @param {string} key */
+  const putIn = (all, chat, key) => {
+    const keys = (all.get(chat) || []).filter((k) => k !== key);
+    keys.push(key);
+    // The chat moves to the end: the chats closed in longest ago go first.
+    all.delete(chat);
+    all.set(chat, keys.slice(-CLOSED_PER_CHAT_MAX));
+    while (all.size > CLOSED_CHATS_MAX) all.delete(/** @type {string} */ (all.keys().next().value));
+  };
   /** @param {string} id @param {number} exchange */
   const keyOf = (id, exchange) => `${id}:${Number(exchange) || 0}`;
   /**
@@ -65,14 +90,20 @@ export function createClosedCards(store) {
     /** The card leaves the chat. @param {string | null | undefined} chat @param {string} id @param {number} exchange */
     close(chat, id, exchange) {
       if (!chat) return;
-      const all = load();
-      const keys = (all.get(chat) || []).filter((k) => k !== keyOf(id, exchange));
-      keys.push(keyOf(id, exchange));
-      // The chat moves to the end: the chats closed in longest ago go first.
-      all.delete(chat);
-      all.set(chat, keys.slice(-CLOSED_PER_CHAT_MAX));
-      while (all.size > CLOSED_CHATS_MAX) all.delete(/** @type {string} */ (all.keys().next().value));
+      putIn(load(), chat, keyOf(id, exchange));
       save();
+    },
+    /**
+     * The card leaves the chat by itself, as `close` takes it off, the first time it is asked: never again once the
+     * chat menu brought it back. Whether it left now. @param {string | null | undefined} chat @param {string} id @param {number} exchange
+     */
+    closeOnce(chat, id, exchange) {
+      if (!chat || loadOnce().get(chat)?.includes(keyOf(id, exchange))) return false;
+      putIn(loadOnce(), chat, keyOf(id, exchange));
+      store.set(ONCE_KEY, JSON.stringify(Object.fromEntries(loadOnce())));
+      putIn(load(), chat, keyOf(id, exchange));
+      save();
+      return true;
     },
     /** The chat's closed cards come back; how many did. @param {string | null | undefined} chat */
     reopen(chat) {

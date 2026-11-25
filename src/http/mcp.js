@@ -8,6 +8,7 @@ import { readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { globToRegExp } from "../core/path-glob.js";
 import { canonicalOf } from "../core/tool-vocab.js";
+import { fitTools } from "../core/tool-budget.js";
 import { WRITING_REFUSAL } from "../adapters/agents/turn-bridge.js";
 import { runHand, ENV_WORDS, RESULT_BUDGET_BYTES } from "../adapters/tools/hands.js";
 import { filamentBelow, keptBelow, resolveInside } from "../adapters/tools/fs-fence.js";
@@ -292,7 +293,17 @@ export class McpToolServer {
       // The hands only when the agent's built-in tools are off or steered; Filament's own tools as the session has them.
       // What this address listed is Filament's own hand for the agent's permission requests (turn-bridge `loopCalls`):
       // a server's name is the agent's config's to give, this address only Filament's.
-      case "tools/list": { const tools = [...(ctx.native === false ? [] : MCP_TOOLS), ...(this.tools ? this.tools.list(toolCtxOf(ctx)).map(listed) : [])]; ctx.listed?.(tools.map((t) => t.name)); return { tools }; }
+      case "tools/list": {
+        const whole = [...(ctx.native === false ? [] : MCP_TOOLS), ...(this.tools ? this.tools.list(toolCtxOf(ctx)).map(listed) : [])];
+        // An agent that keeps only so much of its servers' tools (Antigravity: the rest go unseen) is given them all,
+        // the largest shortened as far as they need be to fit Filament's share (core/tool-budget.js `fitTools`).
+        const fit = typeof ctx.budget === "number" && ctx.budget > 0 ? fitTools(whole, ctx.budget) : null;
+        if (fit?.shortened.length)
+          this.log(fit.over ? "warn" : "info", `[mcp] tools/list fitted to ${ctx.budget.toLocaleString("en-US")} bytes (${fit.bytes.toLocaleString("en-US")}): shortened ${fit.shortened.join(", ")}${fit.over ? " — still over, the agent may leave some out" : ""}`);
+        const tools = fit ? fit.tools : whole;
+        ctx.listed?.(tools.map((t) => t.name));
+        return { tools };
+      }
       case "tools/call": {
         const name = m.params?.name; const args = m.params?.arguments || {};
         // The session writes Filament's summary (HarnessV3-ACP AC5-4): it reads only, so no tool runs for it. Its tools

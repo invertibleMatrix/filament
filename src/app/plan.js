@@ -24,7 +24,9 @@ import {
   shapeResponses,
   applyFastParams,
   applyToolStream,
+  sessionHeaderFor,
 } from "../core/shaping.js";
+import { upstreamSessionOf } from "../core/conversation.js";
 import { capsAt, flexParse } from "../core/model-caps.js";
 import { openaiToAnthropicRequest, anthropicToOpenaiRequest } from "../core/wire/translate.js";
 import { chatToResponsesRequest } from "../core/wire/responses.js";
@@ -151,6 +153,10 @@ export function plan(
       );
     }
   }
+  // The request's session, where its provider routes and caches by one (OpenCode Go's `x-opencode-session`, issue #2).
+  const sessionName = sessionHeaderFor(upstreamBaseUrl(upstream));
+  const session = sessionName ? { name: sessionName, ...upstreamSessionOf(inboundHeaders, responsesBody || body, sessionName) } : null;
+  if (session) shaped.changes.push(`${session.name}: ${session.id} (${session.from})`);
   const headers = shapeHeaders({
     rules,
     inbound: inboundHeaders,
@@ -159,6 +165,7 @@ export function plan(
     auth: authHeaders(upstream, upstreamFormat),
     requestId,
     extraBetas: /** @type {any} */ (shaped).extraBetas || [],
+    session,
   });
   return {
     upstream,

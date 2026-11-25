@@ -1114,12 +1114,13 @@ test("P2: a sub-agent's permission prompt, on its own session, is its turn's: th
 });
 
 // (fails before: yes — the bug hunt of 10-30, AGT-1: under ask with nobody to ask, an agent that offered only to always
-// allow it was handed its "always", and the reply said its prompts were allowed once)
+// allow it was handed its "always", and the reply said its prompts were allowed once; and since 11-25 its refusal is
+// the agent's own reject, with Filament's why, not a cancel that ends the agent's turn)
 test("ask with nobody to ask allows once alone: an agent that offers only to always allow it is refused, and nothing says it was allowed once", async () => {
   const sys = `Working directory: ${projDir}`;
   const r = await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": `p2a-${Math.random().toString(36).slice(2, 8)}` }, body: JSON.stringify({ model: "ask/fake-a", max_tokens: 100, system: sys, messages: [{ role: "user", content: "~permalways" }] }) }).then((x) => x.json());
   const t = r.content.map((b) => b.text || "").join("");
-  assert.match(t, /permalways: cancelled/, t.slice(-300));
+  assert.match(t, /permalways: reject \(the \S+ permission policy/, t.slice(-300));
   assert.doesNotMatch(t, /allowed once/, t.slice(-300));
   const rec = app.usage.list(1)[0];
   assert.equal((rec.notes || []).some((n) => n.kind === "permissions-unanswerable"), false, JSON.stringify(rec.notes));

@@ -18,6 +18,8 @@ import { startApp, parseSse } from "./helpers/app.js";
 import { applySessionSettings } from "../src/adapters/agents/acp/configure.js";
 import { loopCalls, optionFor } from "../src/adapters/agents/turn-bridge.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
+import { modeAhead, modeBlocks, READ_ONLY_LIFTED_WORDS, READ_ONLY_POLICY_WORDS, READ_ONLY_WORDS } from "../src/adapters/agents/acp/prompt.js";
+import { agentCompacted, contextState, contextUpdate, said } from "../src/adapters/agents/context.js";
 import { ALWAYS_ALLOW_WORDS } from "../src/adapters/agents/asks.js";
 import { climbsOut, createAgentPermits, linkedIn, namesOutside, strayWords } from "../src/app/agent-permits.js";
 import { resolveInside } from "../src/adapters/tools/fs-fence.js";
@@ -132,13 +134,46 @@ describe("a coding agent's requests answered by the session's switch (HarnessV3-
     assert.equal((await runEvents(auto.runId)).some((e) => e.type === "ask"), false, "nobody was asked");
     const id = await session("coder/fake-a", "read-only");
     const ro = await turn(id, "~permbash");
-    assert.match(await words(ro.res), /permbash: reject/);
+    // (fails before: yes — the reject said no why, and the agent's model was never told the chat runs Read-only: GLM's,
+    // handed "rejected by user", ended its turn at each refusal, the owner's of 11-25)
+    assert.match(await words(ro.res), /permbash: reject \(this session's read-only mode\)/, "the reject says why in its _meta");
     const end = await endOf(ro.runId, "cb1");
     assert.deepEqual([end.ok, end.refused, end.reason], [false, true, "this session's read-only mode"]);
     assert.deepEqual(await judged(ro.runId), ["permission: coder asked to run `rm -rf build` — refused (read-only mode)"]);
+    // Its mode stands in Filament's context for the session, given once.
+    const told = async (/** @type {string} */ runId) => ((await record(runId)).changes || []).filter((/** @type {string} */ c) => c.startsWith("acp: Filament's context") && /\bmode\b/.test(c));
+    assert.equal((await told(ro.runId)).length, 1, "the mode given with the session's context");
     const reads = await turn(id, "~permbash ls");
     assert.match(await words(reads.res), /permbash: allow-once/, "a command that only reads runs even in Read-only");
     assert.deepEqual(await judged(reads.runId), ["permission: coder asked to run `ls` — ran without asking: it only reads"]);
+    assert.deepEqual(await told(reads.runId), [], "said once a session");
+  });
+
+  test("Read-only stands in a session's context: said once, its end said once it is lifted, and said again after a compaction", () => {
+    const state = contextState();
+    const first = contextUpdate(state, modeBlocks("read-only"));
+    assert.ok(first?.whole && first.text.includes(READ_ONLY_WORDS), first?.text);
+    said(state, modeBlocks("read-only"), /** @type {any} */ (first));
+    assert.equal(contextUpdate(state, modeBlocks("read-only")), null, "said once");
+    assert.deepEqual(modeBlocks("auto"), [], "no block in another mode");
+    const lifted = contextUpdate(state, modeBlocks("auto"));
+    assert.ok(lifted?.text.includes(READ_ONLY_LIFTED_WORDS), lifted?.text);
+    const conv = { given: state };
+    agentCompacted(conv);
+    assert.ok(contextUpdate(state, modeBlocks("read-only"))?.text.includes(READ_ONLY_WORDS), "its summary may have dropped it");
+  });
+
+  test("a prompt of an outside client's says Read-only once its session runs in it, and its end once it no longer does; a compaction says it again", () => {
+    /** @type {{ modeSaid?: string | null }} */
+    const conv = {};
+    assert.deepEqual(modeAhead(conv, "ask"), null, "never told, nothing to say");
+    const ro = modeAhead(conv, "read-only");
+    assert.deepEqual(ro, { words: READ_ONLY_POLICY_WORDS, said: "read-only" }, "the policy's words: it refuses a command that only reads too");
+    conv.modeSaid = ro?.said;
+    assert.equal(modeAhead(conv, "read-only"), null);
+    assert.deepEqual(modeAhead(conv, "auto"), { words: READ_ONLY_LIFTED_WORDS, said: null });
+    agentCompacted(conv);
+    assert.deepEqual(modeAhead(conv, "read-only")?.said, "read-only", "its summary may have dropped it");
   });
 
   test("under Ask, the loop's card: Allow runs it once; Deny keeps it from running, its words beside the answer", async () => {

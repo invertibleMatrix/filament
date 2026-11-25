@@ -3835,10 +3835,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * A sub-agent for the surfaces. The list's form clips each prompt and report for the cards; the whole form (one
    * sub-agent's viewer) carries them entire, with the context its first message opened with. `head`: the page's list,
    * each clipped to HEAD_CHARS, and an exchange whose words were clipped says so (`promptHead`, `reportHead`: a head, not the whole — never `subagent-end`'s `reportCut`, a cut at CARD_CHARS).
-   * @param {Subagent} sa @param {{ whole?: boolean, leads?: string | null, head?: boolean }} [o]  `leads`: the team that
-   *   leads its session now (`leadsNow`), read once for a list
+   * @param {Subagent} sa @param {{ whole?: boolean, leads?: string | null, head?: boolean, unread?: Set<string> | null }} [o]  `leads`: the team that
+   *   leads its session now (`leadsNow`), read once for a list; `unread`: the reports its main agent has not read
+   *   (`reportsUnread`), read once for a list
    */
-  const publicOf = (sa, { whole = false, leads = leadsNow(sa.chainId), head = false } = {}) => {
+  const publicOf = (sa, { whole = false, leads = leadsNow(sa.chainId), head = false, unread = null } = {}) => {
     const last = sa.exchanges.at(-1) || null;
     const chars = whole ? Infinity : head ? HEAD_CHARS : CARD_CHARS;
     return {
@@ -3939,7 +3940,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       startedAt: sa.startedAt,
       endedAt: last?.endedAt ?? null,
       runId: last?.runId ?? null,
-      exchanges: sa.exchanges.map((x) => ({
+      exchanges: sa.exchanges.map((x, i) => ({
+        // Its report waits for the main agent still — queued for its next turn, in its running turn's inbox, or sealed —
+        // so its card stands in the chat until the agent read it (`reportsUnread`).
+        ...(unread?.has(`${sa.id}:${i}`) || unread?.has(`${sa.id}:*`) ? { unread: /** @type {const} */ (true) } : {}),
         // A head is the card's own words cut again: the same as the whole prompt cut there.
         prompt: whole ? redactSecrets(x.prompt) : head ? cut(cardPrompt(x), HEAD_CHARS) : cardPrompt(x),
         ...(head && cardPrompt(x).length > HEAD_CHARS ? { promptHead: true } : {}),
@@ -4447,6 +4451,18 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   };
   /** The key of the next result handed in (`hand`). */
   let handedSeq = 0;
+  /**
+   * The reports a session's main agent has not read, each as `<agent>:<exchange>`: those queued for its next turn, in its
+   * running turn's inbox, and those sealed — one kept before its exchange was, as `<agent>:*`, every exchange of its
+   * agent's. @param {string} chainId @returns {Set<string>}
+   */
+  const reportsUnread = (chainId) => {
+    const c = chains.get(chainId);
+    const waiting = c ? [...c.queue, ...(c.turn && !c.turn.closed ? c.turn.inbox : []), ...c.sealed] : [];
+    return new Set(waiting.filter((d) => d.from).map((d) => `${d.from}:${Number.isInteger(d.exchange) ? d.exchange : "*"}`));
+  };
+  /** A running turn read reports whole, or put back ones it never read: the page's cards read the list again. @param {string} chainId */
+  const reportsRead = (chainId) => events.publish("subagents", { type: "subagent-read", chainId });
   /** The session's sealed envelopes moved — one sealed, opened, or sealed again: the page's cards read them again (EN5). @param {string} chainId */
   const envelopesMoved = (chainId) => events.publish("subagents", { type: "subagent-envelopes", chainId });
   /** A sealed result as its line and the list name it. @param {Delivery} d @returns {Envelope} */
@@ -9619,6 +9635,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             for (const t of out) if (t.kind === "envelope") t.text = envelopeLine(envelopeView(/** @type {Delivery} */ (sealedNow.find((d) => d.envelope === t.envelope))), c.sealed.length);
             if (due.length || opened.length || sealedNow.length) persist(chainId);
             if (sealedNow.length || opened.length) envelopesMoved(chainId);
+            if (due.some((d) => !seals(d) && d.from)) reportsRead(chainId);
             // A look at the workers still running rides behind the reports: one that reported is not in it (TG2-D14).
             const look = live.looks?.due() ? live.looks.take() : null;
             if (look) {
@@ -9644,6 +9661,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             live.inbox.unshift(...kept);
             persist(chainId);
             if (reopened.length) envelopesMoved(chainId);
+            if (kept.some((d) => d.from)) reportsRead(chainId);
           },
           open: ({ count = 1, all = false } = {}) => {
             const n = all ? c.sealed.length : Math.max(1, Math.floor(Number(count) || 1));
@@ -9894,6 +9912,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (!c || !sent.length) return;
       c.queue = c.queue.filter((d) => !sent.includes(d));
       persist(chainId);
+      if (sent.some((d) => d.from)) reportsRead(chainId);
     },
     /**
      * The letters a turn's start is about to take as told (`openTurn`, the inbox's `fresh`): each one sealed that still
@@ -9928,6 +9947,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         owed += 1;
       }
       if (back.length || owed) persist(chainId);
+      if (back.some((d) => d.from)) reportsRead(chainId);
     },
     /** How many reports wait for the session's next turn. @param {string} chainId */
     queued: (chainId) => chainState(chainId).queue.length,
@@ -10318,7 +10338,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     list: (chainId, { head = false } = {}) => {
       recall(chainId);
       const leads = leadsNow(chainId);
-      return [...subs.values()].filter((s) => s.chainId === chainId).map((s) => publicOf(s, { leads, head })).reverse();
+      const unread = reportsUnread(chainId);
+      return [...subs.values()].filter((s) => s.chainId === chainId).map((s) => publicOf(s, { leads, head, unread })).reverse();
     },
     /**
      * A session's sub-agents still open for its main agent, the oldest first, as a summary's "still open" says them

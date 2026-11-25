@@ -18,17 +18,18 @@ const reply = (content, id = null) => ({ ok: true, status: 200, json: { content,
 /**
  * A registry whose host is scripted: each launch is served as turn.js serves one — attach, then finish before the
  * reply — with the report `serve` gives. `store`: what the session keeps of its messages, shared by registries made on
- * it, as a restart's next process reads them; `envelopes`: the session's `subagents.envelopes`.
+ * it, as a restart's next process reads them; `envelopes`: the session's `subagents.envelopes`; `published`: what it
+ * tells the page, as it tells it.
  * @param {(o: { body: any, n: number }) => Promise<{ report: string, spentUsd?: number }> | { report: string, spentUsd?: number }} serve
- * @param {{ store?: Map<string, any[]>, envelopes?: string }} [o]
+ * @param {{ store?: Map<string, any[]>, envelopes?: string, published?: any[] }} [o]
  */
-function scripted(serve, { store = new Map(), envelopes } = {}) {
+function scripted(serve, { store = new Map(), envelopes, published = [] } = {}) {
   let n = 0;
   /** @type {ReturnType<typeof createSubagentRegistry>} */
   const registry = createSubagentRegistry({
     config: () => ({ agentLoop: {} }),
     log: () => {},
-    events: { publish: () => {} },
+    events: { publish: (/** @type {string} */ _topic, /** @type {any} */ m) => void published.push(m) },
     runs: null,
     now: Date.now,
     context: {
@@ -110,6 +111,35 @@ test("a loop at work takes its background sub-agents' reports sealed: a line eac
   assert.deepEqual(door.inbox.open({ all: true }).map((t) => t.envelope), [2]);
   assert.deepEqual([door.inbox.open().length, door.inbox.sealed().length], [0, 0]);
   door.close();
+});
+
+// (fails before: yes — the list said nothing of whether the main agent had read a report, so its card stood in the chat
+// after the agent had it, "just a clutter at that point", the owner's of 11-25)
+test("the list says which reports the main agent has not read: in its turn's inbox or sealed; a take or an open reads them, and the page is told", async () => {
+  /** @type {any[]} */
+  const published = [];
+  const { registry } = scripted(byPrompt, { published });
+  const door = openDoor(registry);
+  const one = await background(registry, door, "First");
+  /** @param {string} id */
+  const ex = (id) => registry.list("c1").find((/** @type {any} */ s) => s.id === id)?.exchanges[0];
+  assert.deepEqual([ex(one)?.delivery, ex(one)?.unread], ["auto", true], "in the running turn's inbox");
+  door.inbox.take({ seal: true });
+  assert.equal(ex(one)?.unread, true, "sealed");
+  door.inbox.open();
+  assert.equal(ex(one)?.unread, undefined, "opened from its envelope");
+  door.close();
+  const whole = scripted(byPrompt, { envelopes: "whole", published });
+  const door2 = openDoor(whole.registry);
+  const two = await background(whole.registry, door2, "Second");
+  published.length = 0;
+  const [t] = door2.inbox.take({ seal: true });
+  assert.equal(t.kind, "report", "taken whole");
+  assert.equal(whole.registry.list("c1").find((/** @type {any} */ s) => s.id === two)?.exchanges[0].unread, undefined);
+  assert.ok(published.some((m) => m?.type === "subagent-read" && m.chainId === "c1"), JSON.stringify(published));
+  door2.inbox.back([t]);
+  assert.equal(whole.registry.list("c1").find((/** @type {any} */ s) => s.id === two)?.exchanges[0].unread, true, "a take its agent never heard waits again");
+  door2.close();
 });
 
 test("the list of the sealed ones, a line each, for a turn's start and after a compaction", () => {

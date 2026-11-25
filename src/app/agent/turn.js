@@ -55,7 +55,7 @@ import { requestWasAborted } from "../../services/health.js";
 import { eventJson, followRunEvents } from "../../services/runs.js";
 import { calibFactor } from "../../services/token-calib.js";
 import { writingMs } from "../../services/daily-usage.js";
-import { clientConversationId, chainRefOf, CHAIN_HEADER, shellSessionOf } from "../../core/conversation.js";
+import { clientConversationId, chainRefOf, CHAIN_HEADER, SESSION_HEADER, shellSessionOf } from "../../core/conversation.js";
 import { sendJson, replyLocally } from "../pipeline/respond.js";
 import { readRules, rulesFrom } from "./rules.js";
 import { keptNow } from "./chat-always.js";
@@ -711,6 +711,9 @@ export function createAgentLoopTurn(deps) {
     // MCP servers are the session's own, kept warm under the session's key.
     const poolKey = chainRef ? `chain:${chainRef}` : conversationId || `nosession:${rec.id}`;
     const sessionKey = host ? `subagent:${host.id}` : poolKey;
+    // The session its model calls name, where it is one that lasts (core/conversation.js `SESSION_HEADER`).
+    /** @type {Record<string, string>} */
+    const sessionNamed = host || chainRef || conversationId ? { [SESSION_HEADER]: sessionKey } : {};
     const pendKey = `${sessionKey}|agent`;
     // Resume: the newest user message answers the parked question or permission, in the folder the question was asked
     // in — a header that names another does not move a half-finished round. The mode is the one in force at each call
@@ -1559,6 +1562,7 @@ export function createAgentLoopTurn(deps) {
       "x-filament-memory": "tools",
       ...(conversationId ? { "x-filament-conversation": conversationId } : {}),
       ...(chainRef ? { [CHAIN_HEADER]: chainRef } : {}),
+      ...sessionNamed,
     };
     /** The turn's model calls as they are made — a sub-agent's run that throws still reports what it spent. @type {string[]} */
     const tickIds = [];
@@ -2097,6 +2101,7 @@ export function createAgentLoopTurn(deps) {
       "x-filament-memory": "tools",
       ...(conversationId ? { "x-filament-conversation": conversationId } : {}),
       ...(chainRef ? { [CHAIN_HEADER]: chainRef } : {}),
+      ...sessionNamed,
       "x-filament-subagent-of": "owner",
       ...asBackground,
       ...theirsSaid,

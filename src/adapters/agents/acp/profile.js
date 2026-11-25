@@ -18,6 +18,7 @@ import { versionFrom } from "../../../core/util.js";
  *   steering: boolean,
  *   promptSteers: boolean,
  *   googleQuota: boolean,
+ *   mcpBudget: number | null,
  *   cancelKeepsWork: boolean,
  *   cachedInInput: boolean,
  *   promptQueueing: boolean,
@@ -118,11 +119,12 @@ function ownWay(m) {
  * (`cachedInInput`: updates.js `readUsage` takes it out), and the version from which a prompt sent while its turn runs
  * takes the turn over, the running prompt answered at once and its work going on under the new one (`promptSteers`,
  * read live on agy 1.5.14), and the version from which its plan's quota is read from Google's quota service with its
- * own sign-in (`googleQuota`, agy 1.5: adapters/agents/agy-quota.js). `compactWindow`: its sessions take the chat's
+ * own sign-in (`googleQuota`, agy 1.5: adapters/agents/agy-quota.js), and what it keeps of its MCP servers' tools, in
+ * bytes (`mcpBudget`, agy 1.5: core/tool-budget.js; null where it keeps them all). `compactWindow`: its sessions take the chat's
  * compaction line as Claude Code's auto-compact window (`COMPACT_WINDOW_FROM`); `sessionEnv`: its sessions take
  * variables of their own (`SESSION_ENV_FROM`).
  * @param {any} init
- * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null }} [confirmed]
+ * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, mcpBudget?: { bytes: number, from: string } | null }} [confirmed]
  * @returns {AgentProfile}
  */
 /**
@@ -180,6 +182,7 @@ export function readProfile(init, confirmed = {}) {
     steering: init?._meta?.steering?.supported === true,
     promptSteers: versionFrom(info?.version, confirmed.promptSteersFrom),
     googleQuota: versionFrom(info?.version, confirmed.googleQuotaFrom),
+    mcpBudget: confirmed.mcpBudget && versionFrom(info?.version, confirmed.mcpBudget.from) ? confirmed.mcpBudget.bytes : null,
     cancelKeepsWork: confirmed.cancelKeepsWork === true,
     cachedInInput: confirmed.cachedInInput === true,
     promptQueueing: caps._meta?.claudeCode?.promptQueueing === true || caps._meta?.qoder?.promptQueueing === true,

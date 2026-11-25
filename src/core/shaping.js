@@ -510,6 +510,18 @@ export function applyToolStream(body, baseUrl, changes) {
   return true;
 }
 
+/** OpenCode's addresses (Go and Zen): the hosts that route and cache each conversation by its session. */
+const SESSION_HOSTS = /^https?:\/\/([a-z0-9-]+\.)*opencode\.ai(?=[/:]|$)/i;
+
+/**
+ * The header a provider needs a request's session on, at its own address alone: OpenCode Go refuses a request without
+ * `x-opencode-session` (HTTP 400, "cannot be routed efficiently": issue #2). Null for any other server.
+ * @param {string} baseUrl  the upstream's address
+ */
+export function sessionHeaderFor(baseUrl) {
+  return SESSION_HOSTS.test(String(baseUrl || "")) ? "x-opencode-session" : null;
+}
+
 // ---------------------------------------------------------------------------------------------------
 // OpenAI Chat Completions format
 // ---------------------------------------------------------------------------------------------------
@@ -601,8 +613,10 @@ export function shapeResponses({ body: input, rules, requested, upstreamModel, c
   return { body, changes, fast, flex, ...streamInfo };
 }
 
-// Header composition for the outbound request. `inbound` is a plain lower-cased header map.
-export function shapeHeaders({ rules, inbound, format, upstreamHeaders, auth, requestId, extraBetas = [] }) {
+// Header composition for the outbound request. `inbound` is a plain lower-cased header map. `session`: the request's
+// session on the header its provider needs it on (`sessionHeaderFor`), under the rules' and the upstream's own headers.
+/** @param {{ rules: any, inbound: any, format: any, upstreamHeaders: any, auth: any, requestId: any, extraBetas?: any[], session?: { name: string, id: string } | null }} o */
+export function shapeHeaders({ rules, inbound, format, upstreamHeaders, auth, requestId, extraBetas = [], session = null }) {
   const h = {};
   h["content-type"] = "application/json";
   h["accept"] = "text/event-stream, application/json";
@@ -640,6 +654,7 @@ export function shapeHeaders({ rules, inbound, format, upstreamHeaders, auth, re
   } else if (identity === "custom" && rules.headers.userAgent) h["user-agent"] = rules.headers.userAgent;
   else h["user-agent"] = "filament/0.1";
   if (requestId) h["x-filament-request-id"] = requestId;
+  if (session?.name && session.id) h[session.name] = session.id;
   for (const [k, v] of Object.entries(rules.headers.set || {})) h[k.toLowerCase()] = String(v);
   for (const [k, v] of Object.entries(upstreamHeaders || {})) h[k.toLowerCase()] = String(v);
   for (const [k, v] of Object.entries(auth || {})) h[k.toLowerCase()] = v;

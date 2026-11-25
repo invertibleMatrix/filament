@@ -52,6 +52,18 @@ export function firstLine(text) {
 }
 
 /**
+ * Whether an ended exchange's answer reached the main agent (the owner's of 11-25: its card in the chat is "just a
+ * clutter at that point"): it went to the agent by itself or the person sent it on, and the agent read it — taken into
+ * a turn whole, or opened from its envelope. One still queued for its next turn, or sealed, waits; one the main agent's
+ * own call took, or that the person keeps, is no such answer.
+ * @param {import("../lib/subagents.js").SubagentRow | null} row @param {number} exchange
+ */
+export function reachedAgent(row, exchange) {
+  const x = row?.exchanges?.[Number(exchange) || 0];
+  return !!x && x.status !== "running" && (x.delivery === "auto" || x.delivery === "sent") && x.unread !== true;
+}
+
+/**
  * What a running agent is doing, in a line: a worker's question to its lead is its lead's (HarnessV3-TaskGraph-v2
  * TG2-D49), and so is its plan (TG2-D50). @param {import("../lib/subagents.js").SubagentProgress | null | undefined} p
  */
@@ -351,6 +363,8 @@ function frame({ id, exchange, name, tag, who, question, pictures = [], files = 
     if (!touched && opened?.get() === true) open = true;
     const known = chipActions.subagentRow?.(id) || null;
     const s = from.state(known);
+    // Its answer reached the main agent: the card leaves the chat by itself, once (`reachedAgent`).
+    if (s.phase !== "running" && reachedAgent(known, exchange)) chipActions.cardClosed?.handedOn?.(id, exchange);
     // Closed, once the agent ended: one that runs again shows whatever was said of it before — once the session's list
     // says it runs. Before the list answers (the chat shown again), a closed card reads as starting for want of word,
     // and stays closed.

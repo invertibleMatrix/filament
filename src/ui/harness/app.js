@@ -17,7 +17,7 @@ import { applyWords } from "./lib/stream.js";
 import { TAB_ID, acting, whenShown, writerClaim } from "./lib/tab.js";
 import { createWaitingQueue, waitingStore, waitingOwes, holderFromView, waitingToast, MOVE_WINDOW } from "./waiting.js";
 import { settingsFollower } from "./live-topic.js";
-import { state, chatOf, putChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, startModel, applySessionView, onSessionView, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork } from "./state.js";
+import { state, chatOf, putChat, parkedNewChat, newChatId,recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, startModel, applySessionView, onSessionView, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork } from "./state.js";
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
@@ -2258,13 +2258,13 @@ function openTour() {
     // Kept by the step's name: a step put in before it moves no tour left there (`stepAt`).
     onStep: (_i, id) => prefs.set("welcomeStep", id),
     onDone: () => void welcomeSeen(),
-    // A chat not sent yet takes the model the tour set: a new one starts, as Ctrl+N's.
+    // A chat not sent yet takes the model the tour set: a new one starts on it, never one set up before the tour.
     onExample: (text) => {
-      if (!chatOf(state.currentId)?.chainId) { pushNextAddress = true; newChat(); leaveScreen(); }
+      if (!chatOf(state.currentId)?.chainId) { pushNextAddress = true; newChat({ model: newChatModel() }); leaveScreen(); }
       composer.fill(text);
       composer.focus?.();
     },
-    onStart: () => { pushNextAddress = true; newChat(); leaveScreen(); composer.focus?.(); },
+    onStart: () => { pushNextAddress = true; newChat({ model: newChatModel() }); leaveScreen(); composer.focus?.(); },
     // Your work's folder: a chat starts in it, as Open folder…'s does — the screen under the tour left only as it
     // closes (Start your first chat): a new address now would close every overlay, the tour with them.
     pickFolder: (path) => (path ? Promise.resolve(path) : pickProjectFolder()).then((p) => { if (p) { pushNextAddress = true; newChat({ cwd: p }); } return p || null; }),
@@ -3303,6 +3303,8 @@ const composer = createComposer(shell.dock, {
         chat.pickedPerm = value === null ? null : String(value);
         if (value === null) showStanding(chat);
       }
+      // The model picked is the chat's, as its chip shows it, so the chat shown again starts on it.
+      if (path === "model.name") chat.model = composer.modelName() || chat.model;
       transcript.startChanged();
       return;
     }
@@ -3818,6 +3820,8 @@ chipActions.cardClosed = {
     views.side.seen(id, exchange);
   },
   standing: (row, id, exchange, on) => closedCards.standing(chatOf(state.currentId)?.chainId, row, id, exchange, on),
+  // Its answer reached the main agent: the card leaves the chat once, unseen still — the Agents tab keeps counting it.
+  handedOn: (id, exchange) => closedCards.closeOnce(chatOf(state.currentId)?.chainId, id, exchange),
 };
 
 /**
@@ -4846,7 +4850,7 @@ function newChatIn(cwd, lane, model = null) {
  */
 function startOnTask(project, task, cwd, from = null, model = null) {
   pushNextAddress = true;
-  const chat = newChat({ cwd, ...(model ? { model } : {}) });
+  const chat = newChat({ cwd, fresh: true, ...(model ? { model } : {}) });
   chat.spaceTask = { project, id: task.id };
   if (from) chat.from = from;
   const words = task.line ? `${task.title}\n\n${task.line}` : task.title;
@@ -4881,7 +4885,7 @@ async function boxTaskFiles(project, task, still) {
  */
 function startWithWords(cwd, words, lane = false, from = null, model = null) {
   pushNextAddress = true;
-  const chat = newChat({ cwd, ...(model ? { model } : {}), ...(lane ? { worksIn: typeof lane === "string" ? givenWorktreeChoice(cwd, lane) : newWorktreeChoice(cwd, words) } : {}) });
+  const chat = newChat({ cwd, fresh: true, ...(model ? { model } : {}), ...(lane ? { worksIn: typeof lane === "string" ? givenWorktreeChoice(cwd, lane) : newWorktreeChoice(cwd, words) } : {}) });
   if (from) chat.from = from;
   saveDraft(chat, words);
   composer.setDraft(words);
@@ -6966,11 +6970,12 @@ async function makeSession(chat, model, permissions, effort, title) {
 const newChatModel = () => (newChatModelPref() ? startModel(state.models) : "") || composer.modelName?.() || lastModel() || "";
 
 /**
- * @param {{ cwd?: string | null, model?: string | null, worksIn?: any, held?: Record<string, any> | null }} [opts]
+ * @param {{ cwd?: string | null, model?: string | null, worksIn?: any, held?: Record<string, any> | null, fresh?: boolean }} [opts]
  *   `worksIn`: where the chat works, chosen before its Start draws (works-in.js; the Space's New lane…);
- *   `held`: the changes its Start holds from the first (Reproduce…'s, HarnessV4_Space_Plan S7-D2)
+ *   `held`: the changes its Start holds from the first (Reproduce…'s, HarnessV4_Space_Plan S7-D2); `fresh`: a chat of its
+ *   own, never one set up and left (a Space's task or words, which the chat takes)
  */
-function newChat({ cwd = null, model = null, worksIn = null, held = null } = {}) {
+function newChat({ cwd = null, model = null, worksIn = null, held = null, fresh = false } = {}) {
   // A chat started with no folder named (New task, its shortcut, the left bar's New) opens in the project's own folder,
   // on whatever branch that folder is on — never in the worktree the chat shown before worked in, which the chooser
   // still holds and names by its project (the owner's of 11-08: "by default when Works in This folder is selected it
@@ -6986,6 +6991,14 @@ function newChat({ cwd = null, model = null, worksIn = null, held = null } = {})
   if (into && into !== folderIn.value.trim()) {
     folderIn.value = into;
     folderIn.dispatchEvent(new Event("input"));
+  }
+  // A new chat left before its first send in this folder is shown again, as it was set up (state.js `parkedNewChat`);
+  // a start that names its own model, place or held changes, or takes a Space's task or words, is a chat of its own.
+  const parked = fresh || model || worksIn || held ? null : parkedNewChat(state.chats.values(), (cwd ?? folderIn.value).trim());
+  if (parked) {
+    selectChat(parked.id);
+    sidebar.drawOpen();
+    return parked;
   }
   const chat = putChat({
     id: newChatId(),

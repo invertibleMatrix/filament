@@ -182,7 +182,9 @@ describe("an agent's questions to the person (HarnessV3-ACP AC2-4)", () => {
   test("a call an outside client's policy refused ends refused; what can't be drawn is said", async () => {
     const refused = await shim.post("/v1/messages", { model: "refuser/fake-a", max_tokens: 100, messages: [{ role: "user", content: "~permnoreject" }] }, { "x-session-id": "policy-noreject" });
     const refusedRun = String(refused.headers.get("x-filament-request-id"));
-    assert.match((await refused.json()).content.map((/** @type {any} */ b) => b.text || "").join(""), /permnoreject: cancelled/);
+    // (fails before: yes — answered `cancelled`, which ACP says cancels the agent's whole turn: a refusal where the agent
+    // offers no reject is the request failing, in words)
+    assert.match((await refused.json()).content.map((/** @type {any} */ b) => b.text || "").join(""), /permnoreject: failed: Not run: the \S+ permission policy refused it\./);
     assert.ok((await runEvents(refusedRun)).some((e) => e.type === "tool-end" && e.refused === true), "the call ends refused, never left running");
     const odd = await turn(await session("plain/fake-a"), "~oddask");
     assert.match(await words(odd.res), /oddask: \{"outcome":"skipped".*\} decline/);

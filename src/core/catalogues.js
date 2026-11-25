@@ -53,6 +53,10 @@
  *   once done, as read live on agy 1.5.14
  * @property {string} [googleQuotaFrom]  the version from which its plan's quota is read from Google's quota service with
  *   its own Google sign-in (`googleQuota`, adapters/agents/agy-quota.js), as read live on agy 1.5.14
+ * @property {{ bytes: number, from: string }} [mcpBudget]  what it keeps of its MCP servers' tools, from a version on
+ *   (`mcpBudget`, core/tool-budget.js): one budget for every server's tools, in bytes as it measures them, filled
+ *   smallest first, the rest left out of its prompt without a word — read live on agy 1.5.15 (the owner's chat of
+ *   11-25: 57,834 bytes kept, the next tool to 60,006 left out). Filament's own tools are fitted to it first
  * @property {boolean} [cachedInInput]  the input tokens it reports for a prompt are the whole prompt, what it read
  *   from its cache among them, as its records showed (the owner's chat of 11-11: a second prompt twenty seconds after
  *   a first of 17,096 said 17,273 input and 15,217 cached): its input beside the cache is what is left of them
@@ -216,6 +220,9 @@ export const KNOWN_AGENTS = [
     cachedInInput: true,
     promptSteersFrom: "1.5.0",
     googleQuotaFrom: "1.5.0",
+    // Under the 57,834 bytes seen kept, for what a byte's count may differ by: where a version before 1.5.15 takes more,
+    // Filament's tools are only shortened sooner than they need be.
+    mcpBudget: { bytes: 56_000, from: "1.5.0" },
     account: "Your Google account (or a Gemini API key)",
     guide: {
       context: "Fixed per model, as Antigravity says it.",
@@ -539,10 +546,10 @@ function folderVars(u) {
  * it shows its thinking (`thinkingDisplayFrom`, AC-R2), whether the input it reports holds what it read from its
  * cache (`cachedInInput`), and the version from which a prompt sent while its turn runs takes the turn over
  * (`promptSteersFrom`, the program it runs now's: never the one it ran until an update), and the version from which
- * its plan's quota is Google's to read with its sign-in (`googleQuotaFrom`, the same program's) — an agent over ACP
- * that the catalogue knows, by its command.
+ * its plan's quota is Google's to read with its sign-in (`googleQuotaFrom`, the same program's), and what it keeps of
+ * its MCP servers' tools (`mcpBudget`, the same program's) — an agent over ACP that the catalogue knows, by its command.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null }}
+ * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, mcpBudget: { bytes: number, from: string } | null }}
  */
 export function confirmedOf(u) {
   const known = (u?.type || "acp") === "acp" ? KNOWN_AGENTS.find((a) => a.id === agentKey(u)) : null;
@@ -553,6 +560,7 @@ export function confirmedOf(u) {
     cachedInInput: known?.cachedInInput === true,
     promptSteersFrom: (now && now.promptSteersFrom) || null,
     googleQuotaFrom: (now && now.googleQuotaFrom) || null,
+    mcpBudget: (now && now.mcpBudget) || null,
   };
 }
 /**

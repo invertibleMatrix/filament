@@ -123,11 +123,16 @@ function kept(c) {
     toolsFlow: c.toolsFlow === true,
     toolsBrowser: c.toolsBrowser === true,
     toolsSkills: c.toolsSkills === true,
+    // What Filament's own tools were fitted to, for an agent that keeps only so much of its servers' (toolset.js
+    // `withinBudget`): a session reopened after a restart lists them as it opened.
+    ...(typeof c.toolsBudget === "number" ? { toolsBudget: c.toolsBudget } : {}),
     // Whether its chat's project had its Space as it opened (the owner's of 11-08, h3).
     toolsSpace: c.toolsSpace === true,
     toolsMcp: c.opened?.chat?.length ? "" : String(c.toolsMcp || ""),
     toolsDirs: String(c.toolsDirs || ""),
     steerSaid: c.steerSaid,
+    // The chat's mode as the session last heard it, Read-only or none (prompt.js `modeAhead`).
+    ...(c.modeSaid ? { modeSaid: c.modeSaid } : {}),
     // What the session has heard of the chat, and whether it is still owed its seed (the bug report's L20, L21): a
     // session reopened after a restart catches up on what it missed since, and no more.
     seenUserTurns: c.seenUserTurns,

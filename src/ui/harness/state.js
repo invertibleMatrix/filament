@@ -445,3 +445,22 @@ export function putChat(c) {
   state.chats.set(chat.id, chat);
   return chat;
 }
+
+/**
+ * A new chat set up and left before its first send, in the folder a New chat opens in: shown again rather than another
+ * made beside it, so its choices — its model, Works in, the Start's held changes, its mode — stand as the person left
+ * them (the owner's of 11-25: they reset on coming back from another chat, its words alone kept, by their folder). One
+ * started on a Space's task, or handed from one, is that task's. The one shown last where several wait; null for none.
+ * @param {Iterable<Chat>} chats @param {string} cwd
+ * @returns {Chat | null}
+ */
+export function parkedNewChat(chats, cwd) {
+  /** @type {Chat | null} */
+  let best = null;
+  for (const c of chats) {
+    if (!c || c.kind !== "new" || c.chainId || c.making || c.load || c.forkedFrom || c.live || c.spaceTask || c.from) continue;
+    if ((c.turns || []).length || placeOf(c.cwd) !== placeOf(cwd)) continue;
+    if (!best || (Number(c.shownAt) || 0) > (Number(best.shownAt) || 0)) best = c;
+  }
+  return best;
+}

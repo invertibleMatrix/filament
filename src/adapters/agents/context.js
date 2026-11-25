@@ -156,12 +156,14 @@ export function compacted(state) {
 
 /**
  * An agent session compacted its own context (HarnessV3-ACP AC4-1, AC-R4): Filament's context said ahead of its prompts
- * is said again, and so is steering, said once per session — the summary may have dropped either.
- * @param {{ given?: ContextState | null, steerSaid?: boolean }} conv
+ * is said again, and so are steering and the chat's Read-only mode, said once per session — the summary may have dropped
+ * any of them.
+ * @param {{ given?: ContextState | null, steerSaid?: boolean, modeSaid?: string | null }} conv
  */
 export function agentCompacted(conv) {
   if (conv.given) compacted(conv.given);
   conv.steerSaid = false;
+  conv.modeSaid = null;
 }
 
 /**

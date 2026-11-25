@@ -49,6 +49,7 @@ describe("an agent's profile (AC0-1)", () => {
       steering: true,
       promptSteers: false,
       googleQuota: false,
+      mcpBudget: null,
       cancelKeepsWork: false,
       cachedInInput: false,
       promptQueueing: true,

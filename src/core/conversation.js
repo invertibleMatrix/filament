@@ -37,6 +37,54 @@ export const CHAIN_HEADER = "x-filament-chain";
 export function chainRefOf(headers) {
   return String(headers?.[CHAIN_HEADER] || "").trim();
 }
+// The session one of Filament's own loops names on its model calls: the chat's (its chain, or the client's
+// conversation) or, for a sub-agent, the sub-agent's own, so a team's workers and its lead are each a session of their
+// own. A house-only header (services/house.js): a client's conversation is its own.
+export const SESSION_HEADER = "x-filament-loop-session";
+/**
+ * The session a request belongs to, as a provider that routes and caches by it is told (OpenCode Go's
+ * `x-opencode-session`, issue #2): the client's own id for that provider as it sent it; else, hashed, the most specific
+ * session the request names — a sub-agent's or a chat's (`SESSION_HEADER`), the chain, the client's conversation,
+ * Claude Code's and Codex's session ids; else a fingerprint of its first user message. The same chat gives the same id
+ * on every call and after a restart; a sub-agent's differs from its chat's. `from` says which it took.
+ * @param {Record<string, any> | null | undefined} headers  lower-cased names
+ * @param {any} body  the client's request body (`messages`, or a Responses body's `input`)
+ * @param {string} [own]  the provider's own header, passed on as the client sent it
+ * @returns {{ id: string, from: string }}
+ */
+export function upstreamSessionOf(headers, body, own = "") {
+  const theirs = own ? String(headers?.[own] || "").trim() : "";
+  if (theirs) return { id: theirs.slice(0, 200), from: "the client's own" };
+  /** @type {[string, string][]} */
+  const named = [
+    [SESSION_HEADER, "Filament's session"],
+    [CHAIN_HEADER, "the chain"],
+    ...CONVERSATION_HEADERS.map((h) => /** @type {[string, string]} */ ([h, "the client's conversation"])),
+    ["x-claude-code-session-id", "Claude Code's session"],
+    ["session_id", "Codex's session"],
+  ];
+  for (const [h, from] of named) {
+    const v = String(headers?.[h] || "").trim();
+    if (v) return { id: sessionUuid(`${h}\n${v}`), from };
+  }
+  const list = Array.isArray(body?.messages) ? body.messages : Array.isArray(body?.input) ? body.input : [];
+  const first = typeof body?.input === "string" ? body.input : wordsOf(list.find((m) => m?.role === "user")?.content);
+  return { id: sessionUuid(`first:${first.slice(0, 4000)}`), from: "its first message" };
+}
+/**
+ * A message's words as the client wrote them: its text, block by block, without memory's blocks — which Filament puts
+ * in the newest message, the first on a chat's first call alone — or a cache mark a client moves from call to call.
+ * @param {unknown} content
+ */
+function wordsOf(content) {
+  const parts = typeof content === "string" ? [content] : Array.isArray(content) ? content.map((b) => (typeof b?.text === "string" ? b.text : "")) : [];
+  return parts.join("\n").replace(/<filament-memory\b[\s\S]*?<\/filament-memory>/g, "").trim();
+}
+/** A stable id in a UUID's shape, from what names the session. @param {string} what */
+function sessionUuid(what) {
+  const h = createHash("sha256").update(`filament-session\n${what}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 /**
  * A client's word that Filament adds nothing of its own to its request (proxy-twice, FabeleHelper's of 11-11): a coding
  * agent Filament launched, whose model calls come back through Filament's door where the person's own settings point
