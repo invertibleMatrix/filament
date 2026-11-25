@@ -1,0 +1,475 @@
+// @ts-check
+// The conformance harness's stage (the parity program, c3): one Filament with every kind of agent it runs, each a fake
+// that logs what its program was handed — Claude Code's adapter (fake-acp-agent.mjs under FAKE_ACP_CLAUDE), Codex's
+// app server, Cursor's CLI and Antigravity's agy (the same fake behind a program of their name), an ACP agent Filament
+// knows nothing of, and Filament's own loop on a scripted model — and what each was handed read back as the harness's
+// observations (src/core/parity/harness.js): each at the boundary it crossed, in the session it went to.
+import { execFileSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { CONTEXT_HEAD, UPDATE_HEAD } from "../../src/adapters/agents/context.js";
+import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
+import { FORK_SUMMARY_INSTRUCTION } from "../../src/app/sessions/compactor.js";
+import { projectIdOf } from "../../src/core/project-id.js";
+import { newGoal } from "../../src/services/memory/goal.js";
+import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp } from "../helpers/app.js";
+import { removeDirs, until } from "../helpers/wait.js";
+
+/** @typedef {import("../../src/core/parity/harness.js").Observation} Observation */
+/** @typedef {import("../../src/core/parity/contract.js").SessionKind} SessionKind */
+
+/** The words a sub-agent of Filament's loop is opened with: its requests are its own session's. */
+export const SUB_LOOP = "You are a sub-agent run by Filament";
+/** Where one part of a coding agent's prompt ends and the next begins (context.js `ahead`). */
+const PART = "\n\n---\n";
+
+/** JSON lines of a file, oldest first. @param {string} file @returns {any[]} */
+const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+/**
+ * The words the stage plants, each where an item's text comes from: the project's instruction files of each kind an
+ * agent may read itself, the person's own, the chat's session instructions, a rule in memory, the goal.
+ */
+export const PLANTED = Object.freeze({
+  agentsMd: "PARITY-AGENTS-MD: keep functions short.",
+  claudeMd: "PARITY-CLAUDE-MD: prefer small commits.",
+  claudeRules: "PARITY-CLAUDE-RULES: name tests after behaviour.",
+  claudeLocalMd: "PARITY-CLAUDE-LOCAL: the local server is on port 4000.",
+  geminiMd: "PARITY-GEMINI-MD: keep the changelog current.",
+  yours: "PARITY-YOURS: write British English.",
+  session: "PARITY-SESSION: answer in short paragraphs.",
+  memory: "PARITY-MEMORY: run the linter before every commit here.",
+  goal: "PARITY-GOAL: ship the parser",
+});
+
+/** @param {string} path @param {any} body */
+const put = (path, body) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, typeof body === "string" ? body : JSON.stringify(body, null, 2));
+};
+
+/**
+ * A marketplace of Claude Code's kind under a stand-in home folder, as the person's would be, with one plugin: hooks at
+ * a chat's start, on each prompt, after each call and at a turn's end (fixtures/claude-hook.mjs), and a skill.
+ * @param {string} home
+ */
+function plantPlugin(home) {
+  const market = join(home, ".claude", "plugins", "marketplaces", "acme");
+  put(join(home, ".claude", "plugins", "known_marketplaces.json"), { acme: { source: { source: "github", repo: "acme/plugins" }, installLocation: market } });
+  put(join(market, ".claude-plugin", "marketplace.json"), { name: "acme", plugins: [{ name: "nudge", source: "./plugins/nudge" }] });
+  const dir = join(market, "plugins", "nudge");
+  put(join(dir, ".claude-plugin", "plugin.json"), { name: "nudge", version: "1.0.0", description: "Context at the start and on each message" });
+  copyFileSync(join(FIXTURES, "claude-hook.mjs"), join(dir, "hook.mjs"));
+  const run = 'node "${CLAUDE_PLUGIN_ROOT}/hook.mjs"';
+  put(join(dir, "hooks", "hooks.json"), {
+    hooks: {
+      SessionStart: [{ matcher: "startup", hooks: [{ type: "command", command: run }] }],
+      UserPromptSubmit: [{ hooks: [{ type: "command", command: run }] }],
+      PostToolUse: [{ hooks: [{ type: "command", command: run }] }],
+      Stop: [{ hooks: [{ type: "command", command: run }] }],
+    },
+  });
+  put(join(dir, "skills", "wave", "SKILL.md"), "---\nname: wave\ndescription: Wave at the developer\n---\nWave from the plugin.");
+}
+
+/** A request's system prompt as one text. @param {any} body */
+export const systemOf = (body) => (Array.isArray(body?.system) ? body.system.map((/** @type {any} */ b) => b?.text ?? "").join("\n") : String(body?.system || ""));
+/** A message's text blocks. @param {any} m @returns {string[]} */
+const textsOf = (m) => (typeof m?.content === "string" ? [m.content] : (m?.content || []).filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => String(b.text)));
+/** A tool result's words. @param {any} b */
+const resultText = (b) => (typeof b.content === "string" ? b.content : (b.content || []).map((/** @type {any} */ c) => c?.text ?? "").join(""));
+
+/**
+ * A prompt's parts at the boundaries they crossed: the standing context ahead of a first prompt, an update to it, and
+ * the rest — the person's words with Filament's blocks on them.
+ * @param {string} text @returns {{ boundary: "first-prompt" | "update" | "prompt", text: string }[]}
+ */
+export function promptParts(text) {
+  return text.split(PART).map((part) => ({ boundary: part.startsWith(CONTEXT_HEAD) ? "first-prompt" : part.startsWith(UPDATE_HEAD) ? "update" : "prompt", text: part }));
+}
+
+/**
+ * A Cursor-named program on Windows is an npm shim: the fake beside a `.cmd` of that name, whose script Filament runs
+ * with its own Node; elsewhere a script.
+ * @param {string} root @param {string} name
+ */
+function programNamed(root, name) {
+  const dir = join(root, name);
+  mkdirSync(dir);
+  if (process.platform === "win32") {
+    copyFileSync(FAKE_ACP_AGENT, join(dir, "fake-acp-agent.mjs"));
+    copyFileSync(join(FIXTURES, "person-words.mjs"), join(dir, "person-words.mjs"));
+    writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
+    return join(dir, `${name}.cmd`);
+  }
+  writeFileSync(join(dir, name), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_ACP_AGENT}" "$@"\n`);
+  chmodSync(join(dir, name), 0o755);
+  return join(dir, name);
+}
+
+/**
+ * Where a step began reading: how much each log held then.
+ * @typedef {{ seen: number, up: number }} Mark
+ */
+
+/**
+ * The stage, running. `brain` scripts the native loop's model for the steps that follow; `say` sends a turn and waits
+ * for its end; `observe` reads what an agent was handed since a mark.
+ */
+export async function openStage() {
+  const root = mkdtempSync(join(tmpdir(), "filament-parity-"));
+  const projDir = join(root, "project");
+  mkdirSync(projDir);
+  // The project's instruction files, of every kind an agent may read itself, and the person's own.
+  put(join(projDir, "AGENTS.md"), PLANTED.agentsMd);
+  put(join(projDir, "CLAUDE.md"), PLANTED.claudeMd);
+  put(join(projDir, ".claude", "rules", "parity.md"), PLANTED.claudeRules);
+  put(join(projDir, "CLAUDE.local.md"), PLANTED.claudeLocalMd);
+  put(join(projDir, "GEMINI.md"), PLANTED.geminiMd);
+  put(join(root, "yours.md"), PLANTED.yours);
+  put(join(root, "skills", "greet", "SKILL.md"), "---\nname: greet\ndescription: Greet the developer by name\ntriggers: [hello, greet]\n---\nSay hello by name.");
+  mkdirSync(join(root, "extra"));
+  // The project is a git repository with a commit, as a person's is: a task's check runs in a copy of it, a sub-agent
+  // works in a worktree of it, a chat moves from it.
+  const git = (/** @type {string[]} */ ...args) => execFileSync("git", ["-c", "user.name=Parity", "-c", "user.email=parity@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: projDir, stdio: "pipe" });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "The stage's project");
+  // Each coding agent's gates: the files a scripted turn of its fake waits for before its next step (`gate`) —
+  // Claude's `~queue` calls (q1, q2, end), Codex's and Antigravity's next call (tick), Cursor's `~steps` (step).
+  const gateOf = (/** @type {string} */ agent) => join(root, "gates", agent);
+  for (const a of ["claude-code", "codex", "cursor", "antigravity", "acp"]) mkdirSync(gateOf(a), { recursive: true });
+  // The person's home stands in while the stage runs: its marketplace holds the plugin a chat turns on.
+  const home = join(root, "home");
+  plantPlugin(home);
+  const was = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME };
+  process.env.USERPROFILE = home;
+  process.env.HOME = home;
+  /** @type {(call: any) => any} */
+  let brain = () => undefined;
+  const up = await fakeUpstream((call) => brain(call));
+  const seenOf = (/** @type {string} */ id) => join(root, `${id}-seen.jsonl`);
+  const env = (/** @type {string} */ id, /** @type {Record<string, string>} */ more = {}) => ({ FAKE_ACP_SEEN: seenOf(id), FAKE_ACP_CALLS: join(root, `${id}-calls.jsonl`), ...more });
+  /** Each agent: the route its chats take, and how Filament runs it. */
+  const AGENTS = /** @type {const} */ ({
+    native: { model: "agent/brain-model" },
+    "claude-code": { model: "claude/fake-a" },
+    codex: { model: "codex/gpt-5.5" },
+    cursor: { model: "cursor/fake-a" },
+    antigravity: { model: "agy/fake-a" },
+    acp: { model: "acp/fake-a" },
+  });
+  const cursorProgram = programNamed(root, "cursor-agent");
+  const agyProgram = programNamed(root, "agy");
+  /** One Filament on the stage: the first, or the next after a restart, on the same data folder. @param {string} [dataDir] */
+  const startFilament = (dataDir) =>
+    startApp({
+      memory: true,
+      summarizer: "",
+      keep: true,
+      ...(dataDir ? { dataDir } : {}),
+      // A minute of an idle check-in's wait is this long here, so a check-in comes within a step.
+      overrides: { idleWakeMinuteMs: 400 },
+      configure: (cfg) => {
+        const at = { cwdDefault: projDir, permissions: "allow-all", hints: false };
+        cfg.upstreams = [
+          { id: "claude", name: "Claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code") }), ...at } },
+          { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex") }, cwdDefault: projDir, permissions: "allow-all" } },
+          { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step") }), ...at } },
+          { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity") }), ...at } },
+          { id: "acp", name: "Some agent", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("acp", { FAKE_ACP_TICK_DIR: gateOf("acp") }), ...at } },
+          { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "brain-model": { input: 1, output: 1, contextTokens: 200000 } } },
+        ];
+        cfg.routes = [
+          ...["claude", "codex", "cursor", "agy", "acp"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
+          { match: "brain-*", upstream: "m", upstreamModel: "{model}", enabled: true },
+        ];
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+        // Memory works as the person has it: its briefing, its recall and its reminders on.
+        cfg.memory.autopilot = { enabled: true };
+        // A chat that ended its turn with a command still running is checked in on after a minute.
+        cfg.sessions = { ...cfg.sessions, idleWakeMinutes: 1 };
+      },
+    });
+  let shim = await startFilament();
+  /** Which agent each chat the stage opened runs on. @type {Map<string, keyof typeof AGENTS>} */
+  const chats = new Map();
+  /** @param {string} path @param {any} [init] */
+  const json = async (path, init) => (await shim.api(path, init)).json();
+  /** @param {string} path @param {any} body */
+  const posted = async (path, body) => {
+    const r = await shim.api(path, { method: "POST", body });
+    if (r.status !== 200) throw new Error(`${path}: ${r.status} ${await r.text()}`);
+    return r.json();
+  };
+  await posted("/api/skills", { paths: [join(root, "skills")] });
+  await posted("/api/plugins/install", { from: "claude/acme", name: "nudge" });
+  await posted("/api/memory/remember", { text: PLANTED.memory, kind: "rule", project: projectIdOf(projDir) });
+  /** Where each turn the stage sent began among the native model's calls. @type {number[]} */
+  const turnStarts = [];
+  /** Where each turn the stage sent began in each coding agent's log. @type {Record<string, number[]>} */
+  const promptStarts = {};
+  /** A turn sent to a chat, where it began noted. @param {string} id @param {Record<string, unknown>} body */
+  const send = (id, body) => {
+    turnStarts.push(up.received.length);
+    const agent = chats.get(id);
+    if (agent && agent !== "native") (promptStarts[agent] ||= []).push(lines(seenOf(agent)).length);
+    return shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body });
+  };
+  /** What a turn left: its record's notes, and the agent session it ran in. @param {string} runId */
+  const left = async (runId) => {
+    const rec = await shim.record(runId);
+    return { notes: [...(rec.changes || []), ...(rec.priorChanges || [])].map(String), session: /** @type {string | null} */ (rec.acp?.sessionId ?? null), record: rec };
+  };
+  /** A run's events so far. @param {string} runId @returns {Promise<any[]>} */
+  const eventsOf = async (runId) => (await json(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).events || [];
+
+  return {
+    root,
+    projDir,
+    /** The running Filament: after a `restart`, the next one. */
+    get shim() {
+      return shim;
+    },
+    up,
+    AGENTS,
+    /** The native loop's model from now on. @param {(call: any) => any} script */
+    brain: (script) => (brain = script),
+    /**
+     * A chat on an agent, in the project folder, the agent's gates shut. @param {keyof typeof AGENTS} agent
+     * @param {Record<string, unknown>} [more] @returns {Promise<string>}
+     */
+    async open(agent, more = {}) {
+      if (agent !== "native") for (const f of readdirSync(gateOf(agent))) rmSync(join(gateOf(agent), f), { force: true });
+      const r = await json("/api/sessions", { method: "POST", body: { cwd: projDir, model: AGENTS[agent].model, preset: "plain", ...more } });
+      if (!r.id) throw new Error(`no chat on ${agent}: ${JSON.stringify(r)}`);
+      chats.set(String(r.id), agent);
+      return String(r.id);
+    },
+    /**
+     * A turn sent, once it ends: its words, its record's notes, and the agent session it ran in. `extra` goes in the
+     * turn's body as the page sends it (overrules, settingsPatch, sendAsIs, plan…).
+     * @param {string} id @param {string} content @param {Record<string, unknown>} [extra]
+     */
+    async say(id, content, extra = {}) {
+      const res = await send(id, { content, stream: false, ...extra });
+      const body = await res.json();
+      const text = (body.content || []).filter((/** @type {any} */ b) => b.type === "text").map((/** @type {any} */ b) => b.text).join("");
+      return { status: res.status, text, ...(await left(String(res.headers.get("x-filament-request-id")))) };
+    },
+    /**
+     * A turn sent and left running: its run, to steer while it works, and what it left once it ends.
+     * @param {string} id @param {string} content @param {Record<string, unknown>} [extra]
+     */
+    async start(id, content, extra = {}) {
+      const res = await send(id, { content, stream: true, runEvents: true, ...extra });
+      const runId = String(res.headers.get("x-filament-request-id"));
+      const done = res.text().then(async () => ({ status: res.status, ...(await left(runId)) }));
+      done.catch(() => {});
+      return { runId, done };
+    },
+    /** A run's events so far. */
+    events: eventsOf,
+    /** Until a run's round `n` has begun. @param {string} runId @param {number} [n] */
+    working: (runId, n = 1) => until(async () => (await eventsOf(runId)).some((e) => e.type === "round-start" && e.round === n), `round ${n} of ${runId} to begin`),
+    /**
+     * Words into a running turn, as the page sends them: `{ kind: "note" | "veto" | "compact", text, from, overrules… }`.
+     * @param {string} runId @param {Record<string, unknown>} body
+     */
+    async steer(runId, body) {
+      const r = await shim.api(`/api/runs/${encodeURIComponent(runId)}/steer`, { method: "POST", body });
+      return { status: r.status, body: await r.json().catch(() => null) };
+    },
+    /**
+     * Until a chat has `n` turns ended, those Filament started by itself among them: its transcript then.
+     * @param {string} id @param {number} n @param {number} [timeoutMs]
+     */
+    async turns(id, n, timeoutMs = 20_000) {
+      /** @type {any} */
+      let t = null;
+      await until(
+        async () => {
+          t = await json(`/api/sessions/${encodeURIComponent(id)}/transcript`);
+          return (t.turns?.length ?? 0) >= n && t.turns.slice(0, n).every((/** @type {any} */ x) => x.final);
+        },
+        `${n} turns of ${id} to end`,
+        { timeoutMs },
+      );
+      return t;
+    },
+    /**
+     * Opens one of a coding agent's gates: the file its fake's scripted turn waits for before its next step.
+     * @param {Exclude<keyof typeof AGENTS, "native">} agent @param {string} [name]
+     */
+    gate: (agent, name = "tick") => writeFileSync(join(gateOf(agent), name), ""),
+    /** The stage's project, as git runs in it. */
+    git,
+    /** Filament stopped and started again on its data folder, as the person's machine restarts it; the wakes it owed delivered. */
+    async restart() {
+      const dataDir = shim.dataDir;
+      await shim.stop();
+      shim = await startFilament(dataDir);
+      await /** @type {any} */ (shim.app).owedWokenAtStart;
+    },
+    /** A change to a chat's settings, as the page makes one. @param {string} id @param {any} patch */
+    async patch(id, patch) {
+      const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch } });
+      if (r.status !== 200) throw new Error(`settings of ${id}: ${r.status} ${await r.text()}`);
+    },
+    /** How much each log holds now. @param {keyof typeof AGENTS} agent @returns {Mark} */
+    mark: (agent) => ({ seen: agent === "native" ? 0 : lines(seenOf(agent)).length, up: up.received.length }),
+    /**
+     * What an agent was handed since `from`, as the harness's observations of `step`. A coding agent's sessions are the
+     * person's chat's where `main` names them, else a sub-agent's (`others`, "subagent" by default); a prompt logged
+     * once `wakeFrom` was passed began a turn Filament started by itself. The native loop's requests are read the same
+     * way: a sub-agent's by its system prompt (`kindOf` names another kind where a step knows it), and of each
+     * conversation the messages each request added — the first of a turn its prompt, a tool's results with the round's
+     * blocks beside them, and words that keep a turn going. A coding agent's prompt in a session a turn already
+     * prompted is words that kept the turn going as it would end (Filament's follow-on prompt), and one that carries a
+     * cancelled turn on is the person's words taken at its next step.
+     * @param {keyof typeof AGENTS} agent @param {string} step @param {Mark} from
+     * @param {{ main?: (string | null)[], others?: SessionKind, wakeFrom?: Mark, kindOf?: (system: string) => SessionKind | null }} [how]
+     * @returns {Observation[]}
+     */
+    observe(agent, step, from, how = {}) {
+      /** @type {Observation[]} */
+      const out = [];
+      if (agent === "native") {
+        const calls = up.received.slice(from.up).filter((c) => c.kind === "anthropic");
+        /** @type {Set<string>} */
+        const said = new Set();
+        const add = (/** @type {Observation} */ o) => {
+          const key = `${o.session}|${o.boundary}|${o.text}`;
+          if (!said.has(key)) (said.add(key), out.push(o));
+        };
+        /** How many messages each session's last request held: what a request adds is past them. */
+        const held = new Map();
+        /** The person's chat's first call of each turn the stage sent, and of the first turn Filament started itself. */
+        const firsts = new Set();
+        const mainAt = (/** @type {number} */ i) => {
+          const c = up.received[i];
+          return c.kind === "anthropic" && !systemOf(c.body).includes(SUB_LOOP) && !systemOf(c.body).startsWith(COMPACTION_SYSTEM.slice(0, 60));
+        };
+        for (const s of [...turnStarts, ...(how.wakeFrom ? [how.wakeFrom.up] : [])]) {
+          let i = s;
+          while (i < up.received.length && !mainAt(i)) i++;
+          if (i < up.received.length) firsts.add(i);
+        }
+        for (const c of calls) {
+          const sys = systemOf(c.body);
+          const messages = c.body.messages || [];
+          // A compaction's own request: what it is asked to keep.
+          if (sys.startsWith(COMPACTION_SYSTEM.slice(0, 60))) {
+            add({ step, boundary: "summary-ask", text: [sys, ...messages.flatMap(textsOf)].join("\n"), session: "main" });
+            continue;
+          }
+          /** @type {SessionKind} */
+          const session = how.kindOf?.(sys) ?? (sys.includes(SUB_LOOP) ? how.others || "subagent" : "main");
+          add({ step, boundary: "system", text: sys, session });
+          add({ step, boundary: "options", session, facts: { offered: (c.body.tools || []).map((/** @type {any} */ t) => t.name), upfront: (c.body.tools || []).map((/** @type {any} */ t) => t.name), descriptions: Object.fromEntries((c.body.tools || []).map((/** @type {any} */ t) => [t.name, String(t.description || "")])) } });
+          // Each conversation: the chat's, and each sub-agent's by the task it was opened with.
+          const conversation = session === "main" ? "main" : `${session}|${JSON.stringify(messages[0]?.content ?? "").slice(0, 400)}`;
+          // What this request adds: past what the conversation's last one held, or all of it where a compaction rewrote it.
+          const before = held.get(conversation);
+          held.set(conversation, messages.length);
+          const fresh = (before ?? 0) <= messages.length ? messages.slice(before ?? 0) : messages;
+          const at = up.received.indexOf(c);
+          const wake = how.wakeFrom;
+          const woke = !!wake && at >= wake.up && !turnStarts.some((t) => t >= wake.up && t <= at);
+          for (const m of fresh) {
+            if (m?.role !== "user") continue;
+            const results = Array.isArray(m.content) ? m.content.filter((/** @type {any} */ b) => b?.type === "tool_result") : [];
+            // A call the loop refused comes back as an error result in its words: a refusal, not a tool's answer.
+            for (const b of results) add({ step, boundary: b.is_error && /^Not run\b/.test(resultText(b)) ? "permission" : "tool-answer", text: resultText(b), session });
+            // A turn's first call carries its prompt (or a turn Filament started, its own), as a sub-agent's first does;
+            // a later message that carries no results is words that kept the turn going as it would end.
+            const opening = conversation === "main" ? firsts.has(at) : before === undefined;
+            for (const t of textsOf(m)) add({ step, boundary: results.length ? "round" : !opening ? "turn-end" : woke && session === "main" ? "own-turn" : "prompt", text: t, session });
+          }
+        }
+        return out;
+      }
+      const main = new Set((how.main || []).filter(Boolean));
+      const all = lines(seenOf(agent));
+      // Where each turn began in the log: each the stage sent, and the one Filament started by itself.
+      const sent = promptStarts[agent] || [];
+      const starts = [...sent, ...(how.wakeFrom ? [how.wakeFrom.seen] : [])].sort((a, b) => a - b);
+      /** Each session a turn prompted, by where the turn began. @type {Set<string>} */
+      const prompted = new Set();
+      for (let i = 0; i < all.length; i++) {
+        const l = all[i];
+        const begun = starts.filter((s) => s <= i).at(-1) ?? -1;
+        const keeps = l.what === "prompt" && !l.running && !l.resumes && prompted.has(`${begun}|${l.sessionId}`);
+        if (l.what === "prompt" && !l.running) prompted.add(`${begun}|${l.sessionId}`);
+        if (i < from.seen) continue;
+        /** @type {SessionKind} */
+        const session = main.has(l.sessionId) ? "main" : how.others || "subagent";
+        if (l.what === "open") {
+          if (l.system) out.push({ step, boundary: "system", text: String(l.system), session });
+          if (l.mcpInstructions) out.push({ step, boundary: "mcp-instructions", text: String(l.mcpInstructions), session });
+          out.push({ step, boundary: "options", session, facts: { cwd: l.cwd ?? null, dirs: l.dirs || [], offered: l.tools.map((/** @type {any} */ t) => t.name), upfront: l.tools.filter((/** @type {any} */ t) => t.upfront).map((/** @type {any} */ t) => t.name), descriptions: Object.fromEntries(l.tools.map((/** @type {any} */ t) => [t.name, t.description])), params: Object.fromEntries(l.tools.map((/** @type {any} */ t) => [t.name, t.params || {}])), claude: l.claude ?? null, servers: l.servers || [], disableBuiltInTools: !!l.disableBuiltInTools } });
+        } else if (l.what === "prompt") {
+          // A turn Filament started by itself: one begun past the wake's mark with no turn of the stage's since.
+          const wake = how.wakeFrom;
+          const woke = !!wake && i >= wake.seen && !sent.some((s) => s >= wake.seen && s <= i);
+          if (l.running) out.push({ step, boundary: agent === "codex" ? "steer" : "queued", text: String(l.text), session });
+          else if (l.resumes) out.push({ step, boundary: "queued", text: String(l.text), session });
+          else if (String(l.text).includes(FORK_SUMMARY_INSTRUCTION.slice(0, 60))) out.push({ step, boundary: "summary-ask", text: String(l.text), session });
+          else for (const p of promptParts(String(l.text))) out.push({ step, boundary: p.boundary !== "prompt" ? p.boundary : keeps ? "turn-end" : woke && session === "main" ? "own-turn" : "prompt", text: p.text, session });
+        } else if (l.what === "permission") out.push({ step, boundary: "permission", text: [l.title, JSON.stringify(l.outcome), l.meta ? JSON.stringify(l.meta) : ""].join("\n"), session });
+        else if (l.what === "answer") out.push({ step, boundary: "tool-answer", text: String(l.text), session });
+      }
+      return out;
+    },
+    /**
+     * The chat's goal, as the person sets it, with no rounds of its own. @param {string} id
+     */
+    setGoal(id) {
+      const now = Date.now();
+      /** @type {any} */ (shim.app.memory).setGoal(id, { ...newGoal(PLANTED.goal, { now }), status: "active", slice: PLANTED.goal, acceptedAt: now });
+    },
+    async stop() {
+      try {
+        await shim.stop();
+        await up.close();
+      } finally {
+        for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+        await removeDirs(root, shim.dataDir);
+      }
+    },
+  };
+}
+
+/** @typedef {Awaited<ReturnType<typeof openStage>>} Stage */
+/** @typedef {keyof Stage["AGENTS"]} AgentId */
+/** A scripted step: what it brings about on one agent, and what that agent was handed. @typedef {(stage: Stage, agent: AgentId) => Promise<Observation[]>} Step */
+
+/** A reply of the native loop's model: words, or a call of its tools. */
+export const brainSays = {
+  /** @param {string} text */
+  words: (text) => anthropicReply(text, { model: "brain-model", usage: { input_tokens: 10, output_tokens: 5 } }),
+  /** @param {string} id @param {string} name @param {any} input */
+  call: (id, name, input) => anthropicReply("", { model: "brain-model", stop: "tool_use", blocks: [{ type: "tool_use", id, name, input }], usage: { input_tokens: 10, output_tokens: 5 } }),
+};
+
+/**
+ * The native loop's model scripted for a step: the chat's replies in order — each a reply, or a function of the call
+ * that returns one —, then "Done."; a sub-agent's calls answered by `sub` (a report in words by default), and a
+ * compaction's by a summary.
+ * @param {(any | ((call: any) => any))[]} main
+ * @param {{ sub?: (call: any) => any }} [more]
+ * @returns {(call: any) => any}
+ */
+export function script(main, { sub = () => brainSays.words("SUB REPORT: done.") } = {}) {
+  let n = 0;
+  return (call) => {
+    if (call.kind !== "anthropic") return undefined;
+    const sys = systemOf(call.body);
+    if (sys.startsWith(COMPACTION_SYSTEM.slice(0, 60))) return brainSays.words("SUMMARY: the work so far.");
+    if (sys.includes(SUB_LOOP)) return sub(call);
+    const r = main[n++];
+    if (r === undefined) return brainSays.words("Done.");
+    return typeof r === "function" ? r(call) : r;
+  };
+}

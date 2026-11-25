@@ -1,0 +1,247 @@
+// @ts-check
+// The conformance harness's judge (the parity program, c3): an item of the core contract is met for an agent when its
+// words reached that agent's model on a channel the contract allows, framed as it requires, in the session it is for.
+// A scripted session per agent (test/parity-harness.test.js) logs where Filament handed words to the agent's program —
+// its boundaries — and the agent's recorded traits (traits.js) say what the program does with each: a queued prompt
+// read as the person's, a permission answer's words dropped, a hook's context said as a hook's. Nothing here assumes
+// what an agent does; an agent nobody probed is read by what its protocol alone guarantees, and the result says so.
+import { CONTRACT } from "./contract.js";
+import { trait } from "./traits.js";
+
+/** @typedef {import("./contract.js").ContractItem} ContractItem */
+/** @typedef {import("./contract.js").Channel} Channel */
+/** @typedef {import("./contract.js").Framing} Framing */
+/** @typedef {import("./contract.js").SessionKind} SessionKind */
+/** @typedef {import("./traits.js").TraitRecord} TraitRecord */
+
+/**
+ * The agents the harness plays: Filament's own loop, and each kind of coding agent it runs. `traits` names the agent's
+ * records in test/fixtures/agent-traits (null: none kept, so its protocol's guarantees alone).
+ * @type {ReadonlyArray<{ id: string, name: string, traits: string | null }>}
+ */
+export const AGENTS = Object.freeze([
+  { id: "native", name: "Filament's own loop", traits: null },
+  { id: "claude-code", name: "Claude Code", traits: "claude-code" },
+  { id: "codex", name: "Codex", traits: "codex" },
+  { id: "cursor", name: "Cursor's CLI", traits: "cursor" },
+  { id: "antigravity", name: "Antigravity", traits: "antigravity-acp" },
+  { id: "acp", name: "Any other ACP agent", traits: null },
+]);
+
+/**
+ * Where Filament hands words to an agent's program, as the fakes log it. The native loop's program is Filament itself,
+ * so its boundaries are the parts of its model request.
+ */
+export const BOUNDARIES = Object.freeze({
+  system: "the standing context a session opens with, in the agent's own system channel (the native loop's system prompt)",
+  "first-prompt": "the standing context ahead of the first prompt, for an agent with no system channel",
+  update: "what changed in the standing context, ahead of the next prompt",
+  prompt: "Filament's blocks on the person's message as a turn starts",
+  queued: "a prompt queued at the agent while it works",
+  steer: "words steered into the agent's running turn (Codex's turn/steer)",
+  "tool-tail": "words at the end of Filament's next tool answer to the agent",
+  "tool-answer": "a tool's own answer",
+  permission: "the answer to the agent's permission ask, with Filament's words beside it",
+  hook: "an answer to one of the agent's own hooks",
+  round: "the native loop's block between its model's steps",
+  "turn-end": "the native loop's words that keep a turn going as it would end",
+  "own-turn": "the prompt of a turn Filament started by itself",
+  "summary-ask": "what Filament asks a compaction to keep",
+  "mcp-instructions": "the instructions Filament's MCP server answers its initialize with, which an agent's own program may put before its model",
+  options:"what a session opens with besides words: the tools offered, held back and loaded up front, its settings",
+});
+
+/** @typedef {keyof typeof BOUNDARIES} Boundary */
+
+/**
+ * What was seen at a boundary in one step of the scripted session. `by: "agent"` marks what the agent's own program
+ * puts before its model (an instruction file it reads itself), recorded from its traits, not sent by Filament.
+ * @typedef {object} Observation
+ * @property {string} step The scripted step it was seen in.
+ * @property {Boundary} boundary
+ * @property {string} [text] The words handed over.
+ * @property {SessionKind} [session] The session it went to (default: the person's own chat).
+ * @property {"filament" | "agent"} [by]
+ * @property {string} [event] The hook a `hook` boundary answered (PreToolUse, PostToolUse, UserPromptSubmit, Stop).
+ * @property {Record<string, unknown>} [facts] What an `options` boundary carried, by name.
+ */
+
+/**
+ * The hooks a `hook` boundary can answer: the channel each answer's words ride, and the trait saying they reach the
+ * model. A pre-tool hook's refusal is a refused call's words; a stop hook's reason keeps the turn going.
+ * @type {Readonly<Record<string, { channel: Channel, reaches: string }>>}
+ */
+const HOOKS = Object.freeze({
+  PreToolUse: { channel: "refusal", reaches: "hooks.preToolDenyReachesModel" },
+  PostToolUse: { channel: "hook-context", reaches: "hooks.postToolContextReachesModel" },
+  UserPromptSubmit: { channel: "hook-context", reaches: "hooks.promptContextReachesModel" },
+  Stop: { channel: "turn-end", reaches: "hooks.stopReasonReachesModel" },
+});
+
+/**
+ * How an agent's model reads what was handed at a boundary: the contract's channel, the framing it arrives in, and
+ * whether Filament's words reach the model at all (`why` where they do not).
+ * @typedef {{ channel: Channel, framing: Framing, reaches: boolean, why?: string }} Reading
+ */
+
+/**
+ * What an agent's program does with a boundary, from its traits. The native loop's program is Filament: each boundary
+ * reads as itself. A trait no probe recorded is read as the protocol's guarantee alone: a prompt is the person's
+ * message, and a permission answer carries no words of the client's to the model.
+ * @param {Boundary} boundary
+ * @param {{ native: boolean, record: TraitRecord | null, event?: string }} who
+ * @returns {Reading}
+ */
+export function readingOf(boundary, { native, record, event }) {
+  const as = (/** @type {Channel} */ channel, /** @type {Framing} */ framing = "filament") => ({ channel, framing, reaches: true });
+  const dropped = (/** @type {Channel} */ channel, /** @type {string} */ why) => ({ channel, framing: /** @type {Framing} */ ("filament"), reaches: false, why });
+  switch (boundary) {
+    case "system":
+      return as("system");
+    case "first-prompt":
+    case "update":
+      return as("context-update");
+    case "prompt":
+      return as("message");
+    case "queued":
+    case "steer": {
+      if (native) return as("round");
+      // A prompt that reaches the agent mid-turn is its person's next message unless a probe saw it said otherwise.
+      const sentBy = trait(record, "queuedPrompt.sentBy", "the user");
+      return as("queued-prompt", sentBy === "the user" ? "person" : "filament");
+    }
+    case "tool-tail":
+    case "tool-answer":
+      return as("tool-answer");
+    case "permission":
+      if (native || trait(record, "refusal.metaReachesModel", false) === true) return as("refusal");
+      return dropped("refusal", record ? `${record.agent}@${record.version} gives its model its own words for a refusal, not Filament's` : "ACP carries no words of the client's on a refusal to the model");
+    case "hook": {
+      const hook = HOOKS[event || ""];
+      if (!hook) throw new Error(`a hook boundary names its hook: ${event}`);
+      const of = record ? `${record.agent}@${record.version}` : "";
+      if (trait(record, "hooks.http", false) !== true) return dropped(hook.channel, of ? `no probe saw ${of} call a hook of Filament's` : "ACP has no hooks");
+      if (trait(record, hook.reaches, false) !== true) return dropped(hook.channel, `no probe saw ${of} give its model what its ${event} hook said`);
+      return as(hook.channel);
+    }
+    case "round":
+      return as("round");
+    case "turn-end":
+      return as("turn-end");
+    case "own-turn":
+      return as("wake");
+    case "summary-ask":
+      return as("summary", "none");
+    case "mcp-instructions":
+      if (trait(record, "mcp.instructionsReachModel", false) === true) return as("system");
+      return dropped("system", record ? `no probe saw ${record.agent}@${record.version} give its model an MCP server's instructions` : "ACP leaves an MCP server's instructions to the agent");
+    case "options":
+      return as("tool-list", "none");
+  }
+  throw new Error(`no reading for the boundary ${boundary}`);
+}
+
+/**
+ * How the harness finds an item in what was observed: the step that brings it about, and either the words that show
+ * it arrived (`marker`: any of them, as Filament words an item one way for its own loop and another for a coding
+ * agent) or a test of what the step's observations hold (tool lists, settings). `own` names the trait that says the
+ * agent's own program gives its model the item, where Filament need not. `na` gives the reason an item has no meaning
+ * for an agent, or null.
+ * @typedef {object} Probe
+ * @property {string} step
+ * @property {Marker} [marker]
+ * @property {Marker[]} [every] Words that must each arrive, each as a marker does: an item of several parts.
+ * @property {(seen: Observation[], ctx: JudgeContext) => { met: boolean, why: string }} [test]
+ * @property {string} [own]
+ * @property {(ctx: JudgeContext) => string | null} [na]
+ */
+
+/**
+ * @typedef {object} JudgeContext
+ * @property {string} agent One of AGENTS' ids.
+ * @property {TraitRecord | null} record The agent's traits, or null where none were kept.
+ * @property {Record<string, Observation[]>} [all] What every agent was handed, by agent: a probe's test sees each one's
+ *   observations of its own step, the reference an item "as the native loop has it" is held to among them.
+ */
+
+/** @typedef {{ result: "met" | "not met" | "na", why: string, channel?: Channel }} Result */
+/** Words that show an item arrived: any of a list. @typedef {string | RegExp | (string | RegExp)[]} Marker */
+
+/** @param {Marker} marker @param {string} text @returns {boolean} */
+const holds = (marker, text) => (Array.isArray(marker) ? marker.some((m) => holds(m, text)) : typeof marker === "string" ? text.includes(marker) : marker.test(text));
+
+/**
+ * One item's result for an agent. Met where an observation of the probe's step, in a session the item is for, carries
+ * its marker on a boundary the agent reads as an allowed channel, framed as the item asks, Filament's words reaching
+ * the model; or where the probe's test holds. Otherwise not met, with what was seen instead.
+ * @param {ContractItem} item
+ * @param {Probe} probe
+ * @param {Observation[]} observations Everything the scripted session saw, every step.
+ * @param {JudgeContext} ctx
+ * @returns {Result}
+ */
+export function judge(item, probe, observations, ctx) {
+  const na = probe.na?.(ctx);
+  if (na) return { result: "na", why: na };
+  const sessions = item.sessions || ["main"];
+  const seen = observations.filter((o) => o.step === probe.step && sessions.includes(o.session || "main"));
+  if (probe.test) {
+    const all = Object.fromEntries(Object.entries(ctx.all || {}).map(([a, os]) => [a, os.filter((o) => o.step === probe.step)]));
+    const { met, why } = probe.test(seen, { ...ctx, all });
+    return { result: met ? "met" : "not met", why };
+  }
+  const markers = probe.every || (probe.marker ? [probe.marker] : []);
+  if (!markers.length) throw new Error(`${item.id}: a probe needs a marker or a test`);
+  const native = ctx.agent === "native";
+  if (!native && probe.own && trait(ctx.record, probe.own, false) === true) return { result: "met", why: `by its own program (${probe.own})`, channel: "system" };
+  const unprobed = !native && probe.own && trait(ctx.record, probe.own) === undefined ? `; no probe recorded whether its own program gives it (${probe.own})` : "";
+  const found = markers.map((m) => arrived(item, m, seen, native, { ...ctx, step: probe.step }));
+  const missing = found.map((f, i) => (f.result === "met" ? null : markers.length > 1 ? `${String(markers[i])}: ${f.why}` : f.why)).filter(Boolean);
+  if (!missing.length) return { ...found[0], why: [...new Set(found.map((f) => f.why))].join("; ") };
+  return { result: "not met", why: `${missing.join("; ")}${unprobed}` };
+}
+
+/**
+ * Whether one marker arrived: on an observation that carries it, read by the agent as an allowed channel, framed as the
+ * item asks; else what was seen of it instead.
+ * @param {ContractItem} item @param {Marker} marker @param {Observation[]} seen @param {boolean} native
+ * @param {JudgeContext & { step: string }} ctx
+ * @returns {Result}
+ */
+function arrived(item, marker, seen, native, ctx) {
+  /** @type {string[]} */
+  const instead = [];
+  for (const o of seen) {
+    if (!holds(marker, o.text || "")) continue;
+    const r = readingOf(o.boundary, { native, record: ctx.record, event: o.event });
+    if (!r.reaches) instead.push(`at ${o.boundary}, but ${r.why}`);
+    else if (!item.channels.includes(r.channel)) instead.push(`on ${r.channel}, which it may not ride`);
+    // The native loop frames each of its blocks itself — Filament's bracketed, the developer's named as theirs.
+    else if (!native && item.framing !== "none" && r.framing !== item.framing) instead.push(`on ${r.channel}, read as the ${r.framing}'s`);
+    else return { result: "met", why: `on ${r.channel}${o.by === "agent" ? ", read by the agent itself" : ""}`, channel: r.channel };
+  }
+  if (instead.length) return { result: "not met", why: `sent ${[...new Set(instead)].join("; ")}` };
+  return { result: "not met", why: seen.length ? "never sent" : `nothing seen in step ${ctx.step}` };
+}
+
+/**
+ * Every item of the contract judged for one agent. Every item needs a probe: one missing is a fault of the harness,
+ * never a silent pass.
+ * @param {Record<string, Probe>} probes
+ * @param {Observation[]} observations
+ * @param {JudgeContext} ctx `all`: what every agent was handed, every step, which each probe's test reads for its
+ *   own step
+ * @returns {Record<string, Result>}
+ */
+export function judgeAll(probes, observations, ctx) {
+  const unknown = Object.keys(probes).filter((id) => !CONTRACT.some((i) => i.id === id));
+  if (unknown.length) throw new Error(`probes for no contract item: ${unknown.join(", ")}`);
+  /** @type {Record<string, Result>} */
+  const out = {};
+  for (const item of CONTRACT) {
+    const probe = probes[item.id];
+    if (!probe) throw new Error(`${item.id} has no probe`);
+    out[item.id] = judge(item, probe, observations, ctx);
+  }
+  return out;
+}

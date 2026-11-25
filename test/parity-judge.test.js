@@ -1,0 +1,78 @@
+// @ts-check
+// The conformance harness's judge (src/core/parity/harness.js) on made-up observations: how each agent's program reads
+// what Filament hands it, from its recorded traits; an item met only on an allowed channel, framed as it asks, in the
+// step and session it is for; and every item needing a probe.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { CONTRACT } from "../src/core/parity/contract.js";
+import { AGENTS, BOUNDARIES, judge, judgeAll, readingOf } from "../src/core/parity/harness.js";
+import { traitsOf } from "../src/core/parity/traits.js";
+
+const claude = traitsOf("claude-code");
+const codex = traitsOf("codex");
+const item = (/** @type {string} */ id) => /** @type {import("../src/core/parity/contract.js").ContractItem} */ (CONTRACT.find((i) => i.id === id));
+
+test("the six agents, each named once; every boundary has a reading", () => {
+  assert.deepEqual(AGENTS.map((a) => a.id), ["native", "claude-code", "codex", "cursor", "antigravity", "acp"]);
+  for (const b of /** @type {(keyof typeof BOUNDARIES)[]} */ (Object.keys(BOUNDARIES))) {
+    const r = readingOf(b, { native: true, record: null, event: "PostToolUse" });
+    assert.ok(r.channel, b);
+  }
+});
+
+test("each agent's program reads a boundary as its traits say, and an unprobed one by its protocol alone", () => {
+  // The native loop: its program is Filament.
+  assert.deepEqual(readingOf("queued", { native: true, record: null }), { channel: "round", framing: "filament", reaches: true });
+  assert.equal(readingOf("permission", { native: true, record: null }).reaches, true);
+  // Claude: a queued prompt reads as the person's; a permission answer's words never reach; a hook's do.
+  assert.deepEqual(readingOf("queued", { native: false, record: claude }), { channel: "queued-prompt", framing: "person", reaches: true });
+  const refused = readingOf("permission", { native: false, record: claude });
+  assert.equal(refused.reaches, false);
+  assert.match(String(refused.why), /^claude-code@0\.93\.0 gives its model its own words/);
+  assert.deepEqual(readingOf("hook", { native: false, record: claude, event: "PreToolUse" }), { channel: "refusal", framing: "filament", reaches: true });
+  assert.deepEqual(readingOf("hook", { native: false, record: claude, event: "Stop" }), { channel: "turn-end", framing: "filament", reaches: true });
+  // Codex: a steer reads as the person's; no probe saw it call a hook.
+  assert.equal(readingOf("steer", { native: false, record: codex }).framing, "person");
+  assert.match(String(readingOf("hook", { native: false, record: codex, event: "PostToolUse" }).why), /no probe saw codex@/);
+  // No record: ACP's guarantees.
+  assert.equal(readingOf("queued", { native: false, record: null }).framing, "person");
+  assert.equal(readingOf("permission", { native: false, record: null }).why, "ACP carries no words of the client's on a refusal to the model");
+  assert.equal(readingOf("hook", { native: false, record: null, event: "Stop" }).why, "ACP has no hooks");
+  assert.throws(() => readingOf("hook", { native: false, record: claude }), /names its hook/);
+});
+
+test("an item is met on an allowed channel, framed as it asks, in its step and its session; otherwise what was seen instead", () => {
+  const ctx = { agent: "claude-code", record: claude };
+  const probe = { step: "mid", marker: "MARK" };
+  // MT-06 (a background command ended) may ride a round, a tool's answer or a hook's context, as Filament's.
+  assert.deepEqual(judge(item("MT-06"), probe, [{ step: "mid", boundary: "tool-tail", text: "x MARK y" }], ctx), { result: "met", why: "on tool-answer", channel: "tool-answer" });
+  assert.deepEqual(judge(item("MT-06"), probe, [{ step: "mid", boundary: "queued", text: "MARK" }], ctx), { result: "not met", why: "sent on queued-prompt, which it may not ride" });
+  // MT-18 (the person's message mid-task) may be queued: it is the person's.
+  assert.equal(judge(item("MT-18"), probe, [{ step: "mid", boundary: "queued", text: "MARK" }], ctx).result, "met");
+  // TL-17 (a refusal in Filament's words): a permission answer's words never reach Claude's model; a hook's do.
+  assert.match(judge(item("TL-17"), probe, [{ step: "mid", boundary: "permission", text: "MARK" }], ctx).why, /^sent at permission, but claude-code@0\.93\.0 gives its model its own words/);
+  assert.equal(judge(item("TL-17"), probe, [{ step: "mid", boundary: "hook", event: "PreToolUse", text: "MARK" }], ctx).result, "met");
+  // Another step's words, or the same words where nothing carries the marker.
+  assert.deepEqual(judge(item("MT-06"), probe, [{ step: "other", boundary: "tool-tail", text: "MARK" }], ctx), { result: "not met", why: "nothing seen in step mid" });
+  assert.deepEqual(judge(item("MT-06"), probe, [{ step: "mid", boundary: "tool-tail", text: "other" }], ctx), { result: "not met", why: "never sent" });
+  // SS-27 is a sub-agent's: the person's own chat does not count.
+  assert.equal(judge(item("SS-27"), { step: "open", marker: "MARK" }, [{ step: "open", boundary: "system", text: "MARK" }], ctx).result, "not met");
+  assert.equal(judge(item("SS-27"), { step: "open", marker: "MARK" }, [{ step: "open", boundary: "system", text: "MARK", session: "subagent" }], ctx).result, "met");
+  // An instruction file the agent reads itself.
+  assert.deepEqual(judge(item("SS-19"), { step: "open", marker: "MARK" }, [{ step: "open", boundary: "system", text: "MARK", by: "agent" }], ctx), { result: "met", why: "on system, read by the agent itself", channel: "system" });
+  // Not applicable, and a test of what the step saw.
+  assert.deepEqual(judge(item("TL-08"), { step: "open", na: () => "no tools of its own" }, [], ctx), { result: "na", why: "no tools of its own" });
+  const held = { step: "open", test: (/** @type {any[]} */ seen) => ({ met: seen.some((o) => /** @type {any} */ (o.facts)?.heldBack?.includes("Agent")), why: "Agent held back" }) };
+  assert.equal(judge(item("TL-08"), held, [{ step: "open", boundary: "options", facts: { heldBack: ["Agent"] } }], ctx).result, "met");
+  assert.throws(() => judge(item("TL-08"), { step: "open" }, [], ctx), /needs a marker or a test/);
+});
+
+test("every item needs a probe, and a probe names an item", () => {
+  const ctx = { agent: "native", record: null };
+  const all = Object.fromEntries(CONTRACT.map((i) => [i.id, { step: "s", marker: "M" }]));
+  const results = judgeAll(all, [{ step: "s", boundary: "round", text: "M" }], ctx);
+  assert.equal(Object.keys(results).length, CONTRACT.length);
+  const { ["SS-01"]: _, ...missing } = all;
+  assert.throws(() => judgeAll(missing, [], ctx), /SS-01 has no probe/);
+  assert.throws(() => judgeAll({ ...all, "XX-01": { step: "s", marker: "M" } }, [], ctx), /probes for no contract item: XX-01/);
+});

@@ -129,11 +129,42 @@ const running = new Map();
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
 /** @param {string} method @param {any} params */
 const notify = (method, params) => send({ method, params });
+/**
+ * `FAKE_CODEX_SEEN`: a JSONL file of what Codex was handed, for the parity harness (src/core/parity/harness.js): what a
+ * thread opened with (`open`: its developer instructions, the tools Filament's server listed), each prompt (`prompt`,
+ * `running` where it came into a running turn), each approval's answer (`permission`) and each answer of Filament's tools
+ * (`answer`). @param {string} what @param {string} threadId @param {Record<string, unknown>} [extra]
+ */
+const seen = (what, threadId, extra = {}) => env.FAKE_CODEX_SEEN && appendFileSync(env.FAKE_CODEX_SEEN, JSON.stringify({ what, sessionId: threadId, ...extra }) + "\n");
+/**
+ * A tool's parameters' descriptions by their path (`tasks[].goal` for a property of an array's items).
+ * @param {any} schema @param {string} [at] @param {Record<string, string>} [out] @returns {Record<string, string>}
+ */
+const paramsOf = (schema, at = "", out = {}) => {
+  for (const [k, v] of Object.entries(schema?.properties || {})) {
+    const p = at ? `${at}.${k}` : k;
+    if (typeof v?.description === "string") out[p] = v.description;
+    paramsOf(v, p, out);
+    if (v?.items) paramsOf(v.items, `${p}[]`, out);
+  }
+  return out;
+};
+/** Filament's tools as a thread's server lists them: none where nothing is logged. @param {string | null} url */
+const listedAt = async (url) => {
+  if (!url || !env.FAKE_CODEX_SEEN) return [];
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 8, method: "tools/list" }) })
+    .then((x) => x.json())
+    .catch(() => null);
+  return (r?.result?.tools || []).map((/** @type {any} */ t) => ({ name: t.name, upfront: t._meta?.["anthropic/alwaysLoad"] === true, description: t.description || "", params: paramsOf(t.inputSchema) }));
+};
 /** A request of the fake's own, answered by Filament. @param {string} method @param {any} params */
 const ask = (method, params) =>
   new Promise((resolve) => {
     const id = nextId++;
-    waiting.set(id, resolve);
+    waiting.set(id, (/** @type {any} */ m) => {
+      if (/requestApproval$/.test(method)) seen("permission", params?.threadId, { title: params?.command ?? method, outcome: m?.result?.decision ?? null, meta: null });
+      resolve(m);
+    });
     send({ id, method, params });
   });
 const tick = () => new Promise((r) => setTimeout(r, 5));
@@ -293,6 +324,7 @@ async function mcpCall(threadId, turnId, text) {
     : { error: { message: "no MCP server" } };
   const words = (r.result?.content || []).map((/** @type {any} */ c) => c.text).join("");
   const answer = r.error ? `mcperr:${r.error.message}` : `mcp:${r.result?.isError ? "error:" : ""}${words}`;
+  seen("answer", threadId, { tool: asked[1], text: words, error: r.error?.message ?? null });
   const done = r.error || r.result?.isError ? { status: "failed", error: { message: r.error?.message || words } } : { status: "completed", result: { content: r.result.content, structuredContent: null } };
   notify("item/completed", { threadId, turnId, item: { ...item, ...done, durationMs: 5 } });
   await say(threadId, turnId, answer);
@@ -738,6 +770,7 @@ async function handle(msg) {
       if (env.FAKE_CODEX_SLOW_START_MS) await new Promise((r) => setTimeout(r, Number(env.FAKE_CODEX_SLOW_START_MS)));
       const id = randomUUID();
       threads.set(id, { id, cwd: p.cwd, name: null, parent: null, mcpUrl: p.config?.["mcp_servers.filament"]?.url || null });
+      seen("open", id, { cwd: p.cwd ?? null, system: p.developerInstructions ?? null, servers: Object.keys(p.config || {}).filter((k) => /^mcp_servers\.[^.]+$/.test(k)).map((k) => k.slice(12)), tools: await listedAt(threads.get(id)?.mcpUrl ?? null) });
       reply({ thread: { id, cwd: p.cwd }, model: env.FAKE_CODEX_THREAD_MODEL || p.model || "gpt-6-astra", sandbox: sandboxOf(p.sandbox), approvalPolicy: p.approvalPolicy, cwd: p.cwd });
       return notify("thread/started", { thread: { id, cwd: p.cwd, parentThreadId: null } });
     }
@@ -774,6 +807,7 @@ async function handle(msg) {
       const turnId = `turn_${randomUUID().slice(0, 8)}`;
       const text = personWords((p.input || []).filter((/** @type {any} */ i) => i.type === "text").map((/** @type {any} */ i) => i.text).join("\n"));
       const busy = running.get(p.threadId);
+      seen("prompt", p.threadId, { text: (p.input || []).filter((/** @type {any} */ i) => i.type === "text").map((/** @type {any} */ i) => i.text).join("\n"), running: !!busy });
       if (busy) {
         reply({ turn: { id: turnId, status: "inProgress", items: [] } });
         return busy.onSteer?.(text);
@@ -790,6 +824,7 @@ async function handle(msg) {
       if (!turn || turn.id !== p.expectedTurnId) return refuse(-32600, turn ? `expected active turn id ${p.expectedTurnId} but found ${turn.id}` : "no active turn to steer");
       if (turn.review) return send({ id: msg.id, error: { code: -32600, message: "cannot steer a review turn", data: { codexErrorInfo: { activeTurnNotSteerable: { turnKind: "review" } } } } });
       const words = (p.input || []).filter((/** @type {any} */ i) => i.type === "text").map((/** @type {any} */ i) => i.text).join("\n");
+      seen("prompt", p.threadId, { text: words, running: true });
       const pictures = (p.input || []).filter((/** @type {any} */ i) => i.type === "image" && /^data:image\/[a-z]+;base64,/.test(String(i.url || ""))).length;
       reply({ turnId: turn.id });
       return turn.onSteer?.(words, pictures);

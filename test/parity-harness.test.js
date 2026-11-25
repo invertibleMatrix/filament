@@ -1,0 +1,92 @@
+// @ts-check
+// The conformance harness (the parity program, c3): every agent Filament runs goes through the same scripted steps on
+// the stage (test/parity/stage.js), and every item of the core contract is judged from what reached it
+// (src/core/parity/harness.js). Each part of the harness (test/parity/<part>.js) gives its steps and the probes of the
+// items they bring about. PARITY_RESULTS names a file the results are written to (scripts/parity.mjs reads it);
+// PARITY_PARTS and PARITY_AGENTS (comma lists) run some parts or agents alone, while a part is written.
+import "./helpers/clean-env.js";
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { CONTRACT } from "../src/core/parity/contract.js";
+import { AGENTS, judge, judgeAll } from "../src/core/parity/harness.js";
+import { traitsOf } from "../src/core/parity/traits.js";
+import { openStage } from "./parity/stage.js";
+
+/** @typedef {import("../src/core/parity/harness.js").Observation} Observation */
+/** @typedef {import("../src/core/parity/harness.js").Probe} Probe */
+/** @typedef {import("../src/core/parity/harness.js").Result} Result */
+/** @typedef {import("./parity/stage.js").Stage} Stage */
+/** @typedef {{ STEPS: Record<string, import("./parity/stage.js").Step>, probes: (stage: Stage) => Record<string, Probe> }} Part */
+
+/** The harness's parts, in the order they run: the session's start, a turn's start and end, mid-turn, memory, wakes. */
+const PARTS = ["start", "turns", "midturn", "memory", "wakes"];
+const list = (/** @type {string | undefined} */ v) => (v || "").split(",").map((s) => s.trim()).filter(Boolean);
+const onlyParts = list(process.env.PARITY_PARTS);
+const onlyAgents = list(process.env.PARITY_AGENTS);
+const whole = !onlyParts.length && !onlyAgents.length;
+
+/** @type {Stage} */
+let stage;
+before(async () => {
+  stage = await openStage();
+});
+after(async () => {
+  await stage?.stop();
+});
+
+test("every agent through every step; every item judged", { timeout: 1_800_000 }, async () => {
+  /** @type {[string, Part][]} */
+  const parts = await Promise.all(PARTS.filter((p) => !onlyParts.length || onlyParts.includes(p)).map(async (p) => /** @type {[string, Part]} */ ([p, await import(`./parity/${p}.js`)])));
+  /** @type {Record<string, import("./parity/stage.js").Step>} */
+  const steps = {};
+  /** @type {Record<string, Probe>} */
+  const probes = {};
+  for (const [name, part] of parts) {
+    for (const [s, step] of Object.entries(part.STEPS)) {
+      if (s in steps) throw new Error(`the step ${s} of ${name} is another part's too`);
+      steps[s] = step;
+    }
+    Object.assign(probes, part.probes(stage));
+  }
+  for (const [id, p] of Object.entries(probes)) if (!(p.step in steps)) throw new Error(`${id}'s probe names no step of the harness: ${p.step}`);
+  const agents = AGENTS.filter((a) => !onlyAgents.length || onlyAgents.includes(a.id));
+  /** @type {Record<string, Observation[]>} */
+  const all = {};
+  /** A step that threw on an agent: a fault of the harness, said beside every item it brings about. @type {Record<string, Record<string, string>>} */
+  const failed = {};
+  for (const agent of agents) {
+    const id = /** @type {import("./parity/stage.js").AgentId} */ (agent.id);
+    all[id] = [];
+    failed[id] = {};
+    for (const [name, step] of Object.entries(steps)) {
+      try {
+        all[id].push(...(await step(stage, id)));
+      } catch (e) {
+        failed[id][name] = e instanceof Error ? e.stack || e.message : String(e);
+      }
+    }
+  }
+  /** @type {Record<string, Record<string, Result>>} */
+  const results = {};
+  for (const agent of agents) {
+    const record = agent.traits ? traitsOf(agent.traits) : null;
+    const ctx = { agent: agent.id, record, all };
+    /** @type {Record<string, Result>} */
+    const judged = whole ? judgeAll(probes, all[agent.id], ctx) : Object.fromEntries(CONTRACT.filter((i) => i.id in probes).map((i) => [i.id, judge(i, probes[i.id], all[agent.id], ctx)]));
+    for (const [id, r] of Object.entries(judged)) {
+      const fault = failed[agent.id][probes[id].step];
+      if (fault && r.result !== "met") judged[id] = { result: "not met", why: `the step ${probes[id].step} failed: ${fault.split("\n")[0]}` };
+    }
+    results[agent.id] = judged;
+  }
+  const ids = CONTRACT.map((i) => i.id).filter((id) => id in probes);
+  const mark = (/** @type {string} */ r) => (r === "met" ? "✓" : r === "na" ? "–" : "✗");
+  console.log(`\n${"item".padEnd(7)}${agents.map((a) => a.id.slice(0, 11).padEnd(12)).join("")}`);
+  for (const id of ids) console.log(`${id.padEnd(7)}${agents.map((a) => mark(results[a.id][id].result).padEnd(12)).join("")}`);
+  for (const id of ids) for (const a of agents) if (results[a.id][id].result !== "met") console.log(`  ${id} ${a.id}: ${results[a.id][id].why}`);
+  if (process.env.PARITY_RESULTS) writeFileSync(process.env.PARITY_RESULTS, JSON.stringify(results, null, 2));
+  const faults = Object.entries(failed).flatMap(([a, f]) => Object.entries(f).map(([s, e]) => `${a}, step ${s}: ${e}`));
+  assert.deepEqual(faults, [], "every step runs through on every agent");
+  assert.ok(ids.length > 0);
+});
