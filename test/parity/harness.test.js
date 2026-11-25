@@ -1,23 +1,25 @@
 // @ts-check
 // The conformance harness (the parity program, c3): every agent Filament runs goes through the same scripted steps on
-// the stage (test/parity/stage.js), and every item of the core contract is judged from what reached it
-// (src/core/parity/harness.js). Each part of the harness (test/parity/<part>.js) gives its steps and the probes of the
-// items they bring about. PARITY_RESULTS names a file the results are written to (scripts/parity.mjs reads it);
-// PARITY_PARTS and PARITY_AGENTS (comma lists) run some parts or agents alone, while a part is written.
-import "./helpers/clean-env.js";
+// the stage (stage.js), and every item of the core contract is judged from what reached it (src/core/parity/
+// harness.js). Each part of the harness (<part>.js beside it) gives its steps and the probes of the items they bring
+// about. It runs minutes, so it stands outside `npm test`'s files: `npm run parity` (scripts/parity.mjs) runs it, scores
+// it and holds it to the baseline. PARITY_RESULTS names the file the results are written to; PARITY_PARTS and
+// PARITY_AGENTS (comma lists) run some parts or agents alone. Each agent's start and each step goes to stderr as a
+// `parity:` line, the run's progress.
+import "../helpers/clean-env.js";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { CONTRACT } from "../src/core/parity/contract.js";
-import { AGENTS, judge, judgeAll } from "../src/core/parity/harness.js";
-import { traitsOf } from "../src/core/parity/traits.js";
-import { openStage } from "./parity/stage.js";
+import { CONTRACT } from "../../src/core/parity/contract.js";
+import { AGENTS, judge, judgeAll } from "../../src/core/parity/harness.js";
+import { traitsOf } from "../../src/core/parity/traits.js";
+import { openStage } from "./stage.js";
 
-/** @typedef {import("../src/core/parity/harness.js").Observation} Observation */
-/** @typedef {import("../src/core/parity/harness.js").Probe} Probe */
-/** @typedef {import("../src/core/parity/harness.js").Result} Result */
-/** @typedef {import("./parity/stage.js").Stage} Stage */
-/** @typedef {{ STEPS: Record<string, import("./parity/stage.js").Step>, probes: (stage: Stage) => Record<string, Probe> }} Part */
+/** @typedef {import("../../src/core/parity/harness.js").Observation} Observation */
+/** @typedef {import("../../src/core/parity/harness.js").Probe} Probe */
+/** @typedef {import("../../src/core/parity/harness.js").Result} Result */
+/** @typedef {import("./stage.js").Stage} Stage */
+/** @typedef {{ STEPS: Record<string, import("./stage.js").Step>, probes: (stage: Stage) => Record<string, Probe> }} Part */
 
 /** The harness's parts, in the order they run: the session's start, a turn's start and end, mid-turn, memory, wakes. */
 const PARTS = ["start", "turns", "midturn", "memory", "wakes"];
@@ -37,8 +39,8 @@ after(async () => {
 
 test("every agent through every step; every item judged", { timeout: 1_800_000 }, async () => {
   /** @type {[string, Part][]} */
-  const parts = await Promise.all(PARTS.filter((p) => !onlyParts.length || onlyParts.includes(p)).map(async (p) => /** @type {[string, Part]} */ ([p, await import(`./parity/${p}.js`)])));
-  /** @type {Record<string, import("./parity/stage.js").Step>} */
+  const parts = await Promise.all(PARTS.filter((p) => !onlyParts.length || onlyParts.includes(p)).map(async (p) => /** @type {[string, Part]} */ ([p, await import(`./${p}.js`)])));
+  /** @type {Record<string, import("./stage.js").Step>} */
   const steps = {};
   /** @type {Record<string, Probe>} */
   const probes = {};
@@ -55,11 +57,14 @@ test("every agent through every step; every item judged", { timeout: 1_800_000 }
   const all = {};
   /** A step that threw on an agent: a fault of the harness, said beside every item it brings about. @type {Record<string, Record<string, string>>} */
   const failed = {};
-  for (const agent of agents) {
-    const id = /** @type {import("./parity/stage.js").AgentId} */ (agent.id);
+  const names = Object.keys(steps);
+  for (const [n, agent] of agents.entries()) {
+    const id = /** @type {import("./stage.js").AgentId} */ (agent.id);
     all[id] = [];
     failed[id] = {};
-    for (const [name, step] of Object.entries(steps)) {
+    process.stderr.write(`parity: ${agent.name} (${n + 1} of ${agents.length}), ${names.length} steps\n`);
+    for (const [k, [name, step]] of Object.entries(steps).entries()) {
+      process.stderr.write(`parity: ${id} step ${k + 1}/${names.length} ${name}\n`);
       try {
         all[id].push(...(await step(stage, id)));
       } catch (e) {

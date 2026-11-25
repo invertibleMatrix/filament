@@ -1,7 +1,7 @@
 // @ts-check
 // The conformance harness's judge (the parity program, c3): an item of the core contract is met for an agent when its
 // words reached that agent's model on a channel the contract allows, framed as it requires, in the session it is for.
-// A scripted session per agent (test/parity-harness.test.js) logs where Filament handed words to the agent's program —
+// A scripted session per agent (test/parity/harness.test.js) logs where Filament handed words to the agent's program —
 // its boundaries — and the agent's recorded traits (traits.js) say what the program does with each: a queued prompt
 // read as the person's, a permission answer's words dropped, a hook's context said as a hook's. Nothing here assumes
 // what an agent does; an agent nobody probed is read by what its protocol alone guarantees, and the result says so.
