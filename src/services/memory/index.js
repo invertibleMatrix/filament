@@ -261,6 +261,12 @@ export class MemoryService {
    * @type {Map<string, { chain: string, n: number | null, alongside: boolean, window: string }>}
    */
   #turnsRunning = new Map();
+  /**
+   * The requests still running a turn as Filament's stop ends what runs (`cutAtStop`), each by its record's id: the stop
+   * cuts their turns, whose running marks their records' closes leave (`turnStopped`).
+   * @type {Set<string>}
+   */
+  #cutAtStop = new Set();
   constructor({
     getConfig,
     dataDir,
@@ -1380,15 +1386,17 @@ export class MemoryService {
    * (null where the archive holds no turn of it) and whether the request failed. A request that failed ends its turn at
    * once, and the client's retry goes on with that turn (`archive.beginTurn`), so its end is said again under the same
    * number. A request that came alongside ends none while a loop of its window waits on its tools (`archive.loopWaits`)
-   * — Claude Code's /btw while a tool runs: the loop's leg that goes on from the tool ends it.
+   * — Claude Code's /btw while a tool runs: the loop's leg that goes on from the tool ends it. A request Filament's stop
+   * cut (`cutAtStop`) that did not finish leaves the mark: its turn is one the restart cut.
    * @param {any} rec
    */
   turnStopped(rec) {
     const ran = rec?.id != null ? this.#turnsRunning.get(String(rec.id)) : undefined;
     if (rec?.id != null) this.#turnsRunning.delete(String(rec.id));
+    const cut = rec?.id != null && this.#cutAtStop.delete(String(rec.id)) && (rec.status !== "ok" || !!rec.error);
     const a = this.archive;
     const turnId = rec?.memory?.turnId;
-    if (a && turnId != null)
+    if (a && turnId != null && !cut)
       try {
         if (a.turnMeta(turnId)?.running != null) a.mergeTurnMeta(turnId, { running: undefined });
       } catch (e) {
@@ -1400,6 +1408,17 @@ export class MemoryService {
       } catch (/** @type {any} */ e) {
         this.log("warn", `memory: the end of a client's turn could not be told for ${ran.chain} (${e?.message || e})`);
       }
+  }
+
+  /**
+   * Filament's stop ends what still runs (server.js `stop`, its drain over): the requests running a turn now are cut by
+   * it. Each one's record, closing as the stop ends its agent's process or fails its turn, leaves the turn's running mark
+   * (`turnStopped`), as it does where the archive closed first: whichever comes first, the next start reads the turn as
+   * one the restart cut (`cutOffBefore`) and goes on with it (resume-cut.js `stoppedTurns`), never as one that failed
+   * with no mark. One that finished meanwhile lets its mark go, as any does.
+   */
+  cutAtStop() {
+    for (const id of this.#turnsRunning.keys()) this.#cutAtStop.add(id);
   }
 
   /**

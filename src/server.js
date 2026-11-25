@@ -3967,6 +3967,16 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         // event loop for ~18 ms every 1.5 s under load), so exiting without waiting could cut the last write and lose
         // usage data. Bounded by a race, because a hung filesystem must never stop the proxy from shutting down.
         const finish = async () => {
+          // The turns still running are the stop's to cut from here, before any agent closes: each keeps the mark a
+          // restart reads, whether its agent's exit or memory's close comes first (memory `cutAtStop`), and its chat is
+          // noted for the next start beside those the stop noted as it began — a turn a coding agent began by itself
+          // during the drain among them, which no door refused (`noteAtStop`).
+          memory.cutAtStop();
+          try {
+            noteAtStop(sessions.running());
+          } catch (/** @type {any} */ e) {
+            log("warn", `sessions: the turns the stop cuts could not be noted (${e?.message || e})`);
+          }
           // A sign-in under way stops first: Cursor's waiting on its page, Codex's in an app-server about to close.
           await Promise.race([logins.stopAll(), new Promise((r) => setTimeout(r, 3000).unref())]);
           // So does an agent's install: its folder is deleted at the next start.
