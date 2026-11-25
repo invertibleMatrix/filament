@@ -8,7 +8,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { firstSentence, fitTools, keepSmallest, shareBudget, shortenTool, toolBytes } from "../src/core/tool-budget.js";
+import { firstSentence, fitTools, keepSmallest, shareBudget, shortenTool, toolBytes, toolGuide } from "../src/core/tool-budget.js";
 import { allowanceFilter, ALLOWANCE_VAR } from "../src/adapters/agents/acp/mcp-allowance.js";
 import { ALLOWANCE_SCRIPT, withinBudget } from "../src/adapters/agents/acp/toolset.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
@@ -68,6 +68,19 @@ describe("Filament's own tools fitted to their share", () => {
     const tight = fitTools([agent, small], 10);
     assert.equal(tight.over, true);
     assert.deepEqual(tight.tools.map((t) => t.name), ["agent", "checklist"], "none left out: a shortened tool beats one never seen");
+  });
+  // (fails before: yes — the owner's of 11-25: beside GitHub, agent, tasks and artifact lost every parameter's words,
+  // which no longer reached the agent anywhere)
+  test("what a shortened tool said, in full: its own words, then each parameter's by its path", () => {
+    const tasks = {
+      name: "tasks",
+      description: "The graph. Kept across turns.",
+      inputSchema: { type: "object", properties: { action: { type: "string", description: "add: new tasks. done: a finished one." }, tasks: { type: "array", items: { type: "object", properties: { goal: { description: "What must be true. Said whole." }, id: { type: "string" } } } } } },
+    };
+    const guide = toolGuide([agent, tasks, small], ["tasks"]);
+    assert.equal(guide, "## tasks\nThe graph. Kept across turns.\n- `action`: add: new tasks. done: a finished one.\n- `tasks[].goal`: What must be true. Said whole.");
+    assert.equal(toolGuide([agent, tasks], []), "", "none shortened, none said");
+    assert.match(toolGuide([agent], ["agent"]), /^## agent\nLaunch a sub-agent\. It works on its own and reports back\.\n- `prompt`: The whole task\. Say what/);
   });
 });
 
@@ -165,6 +178,19 @@ describe("Antigravity's session given its servers within its budget", () => {
     const fitted = await listOf(1500);
     assert.deepEqual(fitted.map((/** @type {any} */ t) => t.name), ["tasks", "wait"]);
     assert.equal(fitted[0].inputSchema.properties.action.description, "What to do.");
+  });
+  // (fails before: yes — the shortened words went nowhere: the agent saw only the first sentence of each)
+  test("the server says what the session's list shortens, in full, for its context; nothing where it shortens none", () => {
+    const big = { name: "tasks", description: "The graph. More.", inputSchema: { type: "object", properties: { action: { type: "string", description: `What to do. ${"Long words. ".repeat(400)}` } } } };
+    const tools = { list: () => [big, sized("wait", 600)], has: () => false, teamsOn: () => true };
+    const guideAt = (/** @type {number | null} */ budget) =>
+      new McpToolServer({ bridge: { contextForMcpToken: (/** @type {string} */ t) => (t === "tok" ? { conv: null, turn: null, cwd: "/w", upstream: { id: "agy" }, native: false, chain: null, turnId: null, graph: true, budget } : null) }, tools: /** @type {any} */ (tools) });
+    const guide = guideAt(1500).guideFor("tok");
+    assert.equal(guide, toolGuide([big], ["tasks"]));
+    assert.ok(guide?.includes(big.inputSchema.properties.action.description.trim()), "the parameter's words whole");
+    assert.equal(guideAt(100_000).guideFor("tok"), null, "whole where they fit");
+    assert.equal(guideAt(null).guideFor("tok"), null, "no budget, no guide");
+    assert.equal(guideAt(1500).guideFor("gone"), null, "no session behind the token");
   });
 });
 

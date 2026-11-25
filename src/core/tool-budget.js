@@ -105,6 +105,34 @@ export function fitTools(tools, allowance) {
 }
 
 /**
+ * What the tools `names` say in full, for a list that shortened them (`fitTools`): each tool's own words, then each
+ * parameter's, named by its path (`tasks[].goal` for a property of an array's items). The agent reads them in the
+ * session's context, which no tool budget counts, so a shortened tool loses nothing it said (the owner's of 11-25: a
+ * tool cut to its first sentence may be misread).
+ * @param {readonly { name: string, description?: string, inputSchema?: any }[]} tools @param {readonly string[]} names
+ */
+export function toolGuide(tools, names) {
+  const wanted = new Set(names);
+  return tools
+    .filter((t) => wanted.has(t.name))
+    .map((t) => [`## ${t.name}`, String(t.description ?? "").trim(), ...paramLines(t.inputSchema, "")].filter(Boolean).join("\n"))
+    .join("\n\n");
+}
+/** Each property's words in a schema, a line each, by its path. @param {any} schema @param {string} at @returns {string[]} */
+function paramLines(schema, at) {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return [];
+  const out = [];
+  for (const [name, p] of Object.entries(schema.properties && typeof schema.properties === "object" ? schema.properties : {})) {
+    const path = at ? `${at}.${name}` : name;
+    if (typeof p?.description === "string" && p.description.trim()) out.push(`- \`${path}\`: ${p.description.trim()}`);
+    out.push(...paramLines(p, path));
+  }
+  if (schema.items) out.push(...paramLines(schema.items, `${at}[]`));
+  for (const k of ["anyOf", "oneOf", "allOf"]) if (Array.isArray(schema[k])) for (const s of schema[k]) out.push(...paramLines(s, at));
+  return out;
+}
+
+/**
  * Another server's tools kept within an allowance as the agent itself would fill it, smallest first, in the server's
  * own order. `left`: the names of those left out.
  * @template {{ name: string, description?: string, inputSchema?: any }} T

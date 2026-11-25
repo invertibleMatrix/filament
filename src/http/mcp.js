@@ -8,7 +8,7 @@ import { readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { globToRegExp } from "../core/path-glob.js";
 import { canonicalOf } from "../core/tool-vocab.js";
-import { fitTools } from "../core/tool-budget.js";
+import { fitTools, toolGuide } from "../core/tool-budget.js";
 import { WRITING_REFUSAL } from "../adapters/agents/turn-bridge.js";
 import { runHand, ENV_WORDS, RESULT_BUDGET_BYTES } from "../adapters/tools/hands.js";
 import { filamentBelow, keptBelow, resolveInside } from "../adapters/tools/fs-fence.js";
@@ -286,6 +286,26 @@ export class McpToolServer {
     return serverInstructions({ ...ctx, cli: this.cli, space: names.has(SPACE), beside: ctx.beside === true && names.has(BESIDE_TEAM), thread: ctx.thread === true && names.has(THREAD), flow: ctx.flow === true && names.has(FLOW_NAME), teams: this.tools?.teamsOn?.() !== false, background: names.has(BACKGROUND_COMMAND), comeBack: names.has(COME_BACK) });
   }
 
+  // The session's list: Filament's own tools, and the hands where it takes them. An agent that keeps only so much of its
+  // servers' tools (Antigravity: the rest go unseen) is given them all, the largest shortened as far as they need be to
+  // fit Filament's share (core/tool-budget.js `fitTools`); what they say in full stands in the session's context
+  // (`guideFor`).
+  #fitted(ctx) {
+    const whole = [...(ctx.native === false ? [] : MCP_TOOLS), ...(this.tools ? this.tools.list(toolCtxOf(ctx)).map(listed) : [])];
+    return { whole, fit: typeof ctx.budget === "number" && ctx.budget > 0 ? fitTools(whole, ctx.budget) : null };
+  }
+  /**
+   * What the tools the session's list shortens say in full (core/tool-budget.js `toolGuide`), for its context: the
+   * bridge asks it as the session opens, before its agent lists them. Null where the list shortens none.
+   * @param {string | null | undefined} token @returns {string | null}
+   */
+  guideFor(token) {
+    const ctx = token ? this.contextFor(token) : null;
+    if (!ctx || !(typeof ctx.budget === "number" && ctx.budget > 0)) return null;
+    const { whole, fit } = this.#fitted(ctx);
+    return fit?.shortened.length ? toolGuide(whole, fit.shortened) : null;
+  }
+
   async #dispatch(m, ctx, sink = {}, hungUp = null) {
     switch (m.method) {
       case "initialize": return { protocolVersion: typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : "2025-03-26", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "filament", version: VERSION }, instructions: this.#instructions(ctx) };
@@ -294,10 +314,7 @@ export class McpToolServer {
       // What this address listed is Filament's own hand for the agent's permission requests (turn-bridge `loopCalls`):
       // a server's name is the agent's config's to give, this address only Filament's.
       case "tools/list": {
-        const whole = [...(ctx.native === false ? [] : MCP_TOOLS), ...(this.tools ? this.tools.list(toolCtxOf(ctx)).map(listed) : [])];
-        // An agent that keeps only so much of its servers' tools (Antigravity: the rest go unseen) is given them all,
-        // the largest shortened as far as they need be to fit Filament's share (core/tool-budget.js `fitTools`).
-        const fit = typeof ctx.budget === "number" && ctx.budget > 0 ? fitTools(whole, ctx.budget) : null;
+        const { whole, fit } = this.#fitted(ctx);
         if (fit?.shortened.length)
           this.log(fit.over ? "warn" : "info", `[mcp] tools/list fitted to ${ctx.budget.toLocaleString("en-US")} bytes (${fit.bytes.toLocaleString("en-US")}): shortened ${fit.shortened.join(", ")}${fit.over ? " — still over, the agent may leave some out" : ""}`);
         const tools = fit ? fit.tools : whole;

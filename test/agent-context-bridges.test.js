@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { FIXTURES } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
+import { guideBlocks, TOOLS_GUIDE_BLOCK, TOOLS_GUIDE_GONE } from "../src/adapters/agents/acp/prompt.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
 import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
 import { TurnBridge } from "../src/adapters/agents/turn-bridge.js";
@@ -154,6 +155,37 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     assert.equal(reopened?.sessionId, first.out.sessionId, "the same session, opened again in the other model's process");
     assert.deepEqual([reopened.agySystem, reopened.system], [open.agySystem, undefined], "the words it was opened with, in its own channel");
     assert.equal(sent().at(-1), `${UPDATE_HEAD}\n\n${block("briefing", "B2")}\n\n---\non another model\n\n${RECALL}`, "the briefing that changed, ahead of the prompt");
+  });
+
+  // (fails before: yes — the owner's of 11-25: Filament's tools shortened to Antigravity's budget said their first
+  // sentence alone, and what they left out reached the agent nowhere)
+  test("what Filament's shortened tools say in full stands in the session's context: in its system channel as it opens, a change ahead of the prompt, its end said", async () => {
+    const up = upstream("guideish", { FAKE_ACP_AGY_PROMPT: "1", FAKE_ACP_SESSION_CAPS: "resume,close" });
+    const calls = () => lines(join(dir, "guideish-calls.jsonl"));
+    const sent = () => lines(join(dir, "guideish-prompts.jsonl")).map((p) => p.prompt);
+    let guide = /** @type {string | null} */ ("## tasks\nThe graph, in full.");
+    /** @type {string[]} */
+    const asked = [];
+    bridge.toolGuideFor = (token) => (asked.push(token), guide);
+    try {
+      const first = await turn(up, "hello", { chat: "guide" });
+      const [open] = calls().filter((c) => c.method === "session/new");
+      const block1 = guideBlocks(guide)[0];
+      assert.equal(open.agySystem, standingText([...first.context.standing, block1]), "the guide in Antigravity's system prompt as the session opens");
+      assert.ok(asked.length > 0 && asked.every((t) => /^[0-9a-f]{24}$/.test(t)), `asked by the session's MCP token: ${asked.join(", ")}`);
+      assert.equal(sent().at(-1), `hello\n\n${RECALL}`, "nothing ahead: its system prompt has it");
+      assert.deepEqual(first.out.given.system, ["briefing", TOOLS_GUIDE_BLOCK]);
+      await turn(up, "again", { chat: "guide" });
+      assert.equal(sent().at(-1), `again\n\n${RECALL}`, "said once");
+      guide = "## tasks\nThe graph, otherwise.";
+      await turn(up, "changed", { chat: "guide" });
+      assert.equal(sent().at(-1), `${UPDATE_HEAD}\n\n${guideBlocks(guide)[0].text}\n\n---\nchanged\n\n${RECALL}`, "the guide that changed, ahead of the prompt");
+      guide = null;
+      await turn(up, "whole", { chat: "guide" });
+      assert.ok(sent().at(-1).startsWith(`${UPDATE_HEAD}\n\n`) && sent().at(-1).includes(TOOLS_GUIDE_GONE), sent().at(-1));
+    } finally {
+      bridge.toolGuideFor = () => null;
+    }
   });
 
   // (fails before: yes — the cache audit's sa_e6d289ec: every open again wrote Claude's system prompt from the context

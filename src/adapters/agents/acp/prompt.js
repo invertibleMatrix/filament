@@ -45,6 +45,24 @@ export const MODE_BLOCK = "mode";
 export const modeBlocks = (mode) =>
   mode === "read-only" ? [{ id: MODE_BLOCK, text: `<filament-context kind="mode">\n${READ_ONLY_WORDS}\n</filament-context>`, gone: READ_ONLY_LIFTED_WORDS }] : [];
 
+/** The block of Filament's context that says its shortened tools in full. */
+export const TOOLS_GUIDE_BLOCK = "tools";
+/** The words ahead of it. */
+export const TOOLS_GUIDE_HEAD =
+  "Your client keeps only so much of its MCP servers' tools, so Filament lists these tools of its own shortened: their schemas keep each name and parameter, and what each says in full is here. Read a tool's words here before you call it.";
+/** What the session is told once its tools are listed whole again. */
+export const TOOLS_GUIDE_GONE = "Filament's tools are listed whole again: each says what it does in its own words.";
+
+/**
+ * What Filament's own tools say in full where its server lists them shortened to fit the agent's budget (http/mcp.js
+ * `guideFor`), as a block of the context that stands for the session: in the agent's system channel where the session
+ * opens in it, else ahead of the prompt once, and again after its agent compacted. None where nothing is shortened.
+ * @param {string | null | undefined} guide
+ * @returns {import("../context.js").ContextBlock[]}
+ */
+export const guideBlocks = (guide) =>
+  guide ? [{ id: TOOLS_GUIDE_BLOCK, text: `<filament-context kind="tools">\n${TOOLS_GUIDE_HEAD}\n\n${guide}\n</filament-context>`, gone: TOOLS_GUIDE_GONE }] : [];
+
 /**
  * For a session Filament gives no context (an outside client's): what a prompt says of its mode ahead of the person's
  * words, and what the session has heard once it goes out (`modeSaid`): Read-only once its session runs in it, and its

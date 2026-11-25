@@ -32,7 +32,7 @@ import { claudeCompactWindow, claudeLaunchEnv, claudeSessionHeaders, claudeSetti
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { applySessionSettings, askingMode } from "./configure.js";
-import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, modeAhead, modeBlocks, steerPrompt, told, unheard } from "./prompt.js";
+import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, guideBlocks, modeAhead, modeBlocks, steerPrompt, told, unheard } from "./prompt.js";
 import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR_ANSWERS, isProgressFrame, ledgerSpend, readingOf, growth, serverNames } from "./updates.js";
 import { createNextStep, nextStepPrompt } from "./next-step.js";
 import { createQueued } from "./queued.js";
@@ -614,6 +614,11 @@ export class AcpBridge extends TurnBridge {
     this.pendingMcp = new Map(); // MCP token -> { cwd, upstream, at } while the agent is still opening the session (Claude Code connects to the toolset during session/new)
     /** @type {Map<string, Set<string>>} MCP token -> the tools Filament's server listed at its address: Filament's own hand (`loopCalls`) */
     this.ownListed = new Map();
+    /**
+     * What the tools Filament's server lists shortened at an MCP token say in full (http/mcp.js `guideFor`), for the
+     * session's context: the server sets it. @type {(token: string) => string | null}
+     */
+    this.toolGuideFor = () => null;
     this.accounts = new Map(); // upstream id -> { identity, windows, extra, at }: the account its agent last said (AC3-6)
     this.usageEveryMs = USAGE_EVERY_MS; // how long the plan's usage, read last, stands before `/usage` is asked again
     this.usageRetryMs = USAGE_RETRY_MS; // how long an ask that read nothing stands before the next
@@ -3598,8 +3603,9 @@ export class AcpBridge extends TurnBridge {
       browser: c.toolsBrowser === true || this.pendingMcp.get(token)?.browser === true,
       skills: c.toolsSkills === true || this.pendingMcp.get(token)?.skills === true,
       // What Filament's own tools are fitted to, for an agent that keeps only so much of its servers' tools (toolset.js
-      // `withinBudget`): as the session opened, or the turn opening it.
-      budget: c.toolsBudget ?? this.pendingMcp.get(token)?.budget ?? null,
+      // `withinBudget`): as the turn opening it plans, which may share it otherwise than the open before, else as the
+      // session opened.
+      budget: this.pendingMcp.has(token) ? (this.pendingMcp.get(token)?.budget ?? null) : (c.toolsBudget ?? null),
       // The sub-agent, and a card without the Space, as its newest turn says them, or the turn opening the session where
       // none runs yet — not that alone, which the sweep lets go of 30 minutes on, a longer turn's calls left as nobody's
       // (the bug hunt of 11-08).
@@ -4344,7 +4350,10 @@ export class AcpBridge extends TurnBridge {
     // The chat's Read-only mode stands in its context (prompt.js `modeBlocks`): the switch where a harness chat's turn
     // has one, else the upstream's policy. A refusal of it is no answer of the person's to stop for.
     const sessionMode = () => this.modeNow(turn) ?? (this.policyOf(this.latestAcp.get(upstream.id) || acp, upstream.id) === "read-only" ? "read-only" : null);
-    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...(context ? modeBlocks(sessionMode()) : [])];
+    // What Filament's tools say in full where its server lists them shortened to the agent's budget (prompt.js
+    // `guideBlocks`): asked of the server as the session opens, before its agent lists them, and as it stands after.
+    const guided = (/** @type {string | null | undefined} */ token) => (context && token ? guideBlocks(this.toolGuideFor(token)) : []);
+    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(wantMcp ? guided(mcpToken) : [])];
     // What the session opens with besides its folder and its servers: Filament's `_meta`, and the folders it may read
     // (`additionalDirectories`, OV-D23), which every open carries whole — a load or resume without them has none.
     const sessionMeta = {
@@ -4444,7 +4453,7 @@ export class AcpBridge extends TurnBridge {
       if (can.systemPrompt && !keptPrompt) openedWith(conv.given, opening);
     }
     const has = givenTools({ graph: conv.toolsGraph === true, launch: !!conv.toolsLaunch, team: conv.toolsTeam === true, skills: conv.toolsSkills === true });
-    const standing = [...standingFor(context, has, ownHeld), ...(context ? modeBlocks(sessionMode()) : [])];
+    const standing = [...standingFor(context, has, ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...guided(conv.mcpToken)];
     const recall = promptFor(context, has, seeded);
     const update = context ? contextUpdate(conv.given, standing) : null;
     const commands = await this.#commandsFor({ proc, conv, upstream, words: last.text, was: commandsWas, offeredNow, signal, notes, onEvent });

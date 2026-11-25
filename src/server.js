@@ -991,6 +991,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   sdkBridge.agentTools = agentTools;
   codexBridge.agentTools = agentTools;
   mcp.contextFor = (token) => bridge.contextForMcpToken(token) || codexBridge.contextForMcpToken(token);
+  // What Filament's tools say in full where an ACP agent's budget shortens them (Antigravity's), for its context.
+  bridge.toolGuideFor = (token) => mcp.guideFor(token);
   // The admin routes that look across the agents (their status, a process killed, a conversation forgotten).
   const agentBridges = [bridge, codexBridge, sdkBridge];
   // Each coding agent's account and its plan's windows, as the agents say them (HarnessV3-ACP AC3-6): every bridge
