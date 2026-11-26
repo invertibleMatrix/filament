@@ -54,15 +54,33 @@ describe("where a skill is on (places)", () => {
     // A Space of yours: on in Work, on in the project it shows.
     places.turn("books", { place: "project:p1", on: true });
     assert.deepEqual(places.at("books", "project:api"), { place: "project:api", label: "api", on: true, here: false, from: "project:p1" });
-    assert.deepEqual(places.onAt("chat:c1"), ["pdf", "books"]);
-    assert.deepEqual(places.everywhere(), { pdf: [{ place: "all", label: "all chats", on: true }], books: [{ place: "project:p1", label: "Work", on: true }] });
+    assert.deepEqual(places.onAt("chat:c1"), ["filament-skill", "pdf", "books"]);
+    const shipped = { "filament-skill": [{ place: "all", label: "all chats", on: true }] };
+    assert.deepEqual(places.everywhere(), { ...shipped, pdf: [{ place: "all", label: "all chats", on: true }], books: [{ place: "project:p1", label: "Work", on: true }] });
     places.forget("Books");
-    assert.deepEqual(places.everywhere(), { pdf: [{ place: "all", label: "all chats", on: true }] });
+    assert.deepEqual(places.everywhere(), { ...shipped, pdf: [{ place: "all", label: "all chats", on: true }] });
     assert.throws(() => places.turn("pdf", { place: "all", on: "yes" }), /on: true, false, or null/);
     // Back to what it inherits: the chat's own word goes.
     places.turn("pdf", { place: "chat:c1", on: false });
     assert.deepEqual(places.turn("pdf", { place: "chat:c1", on: null }), { place: "chat:c1", label: "this chat", on: true, here: false, from: "all" });
     assert.throws(() => places.at("pdf", "nowhere"), /say the place/);
+  });
+
+  // (fails before: yes — the owner's word of 11-26: filament-skill on by default; nothing turned a skill on beneath
+  // your defaults, so its switch for all chats read off and turning it off wrote nothing that stayed)
+  test("filament-skill: on from Filament everywhere; off for all chats stays off, a project and a chat follow; on again, from Filament", () => {
+    const { st, places } = fakes();
+    assert.deepEqual(places.at("filament-skill", "all"), { place: "all", label: "all chats", on: true, here: false, from: "filament" });
+    assert.deepEqual(places.at("filament-skill", "chat:c1"), { place: "chat:c1", label: "this chat", on: true, here: false, from: "filament" });
+    assert.deepEqual(places.turn("filament-skill", { place: "all", on: false }), { place: "all", label: "all chats", on: false, here: true, from: null });
+    assert.deepEqual(st.defaults, { "skills.on": [{ name: "filament-skill", enabled: false }] }, "its off is written, so it stays");
+    assert.equal(places.at("filament-skill", "project:api").on, false);
+    assert.deepEqual(places.onAt("chat:c1"), []);
+    assert.deepEqual(places.everywhere(), { "filament-skill": [{ place: "all", label: "all chats", on: false }] });
+    assert.deepEqual(places.turn("filament-skill", { place: "chat:c1", on: true }), { place: "chat:c1", label: "this chat", on: true, here: true, from: null });
+    assert.deepEqual(st.chats.c1, { "skills.on": [{ name: "filament-skill", enabled: true }] }, "on over your defaults' off says so");
+    assert.deepEqual(places.turn("filament-skill", { place: "all", on: true }), { place: "all", label: "all chats", on: true, here: false, from: "filament" });
+    assert.deepEqual(st.defaults, {}, "back to Filament's own word");
   });
 });
 
@@ -139,7 +157,8 @@ describe("Library › Skills through Filament", () => {
     systems.length = 0;
     // What the chat sends ahead changed: the message asks first (the owner's of 11-06), and goes sent as it is.
     await (await shim.api(`/api/sessions/${encodeURIComponent(created.id)}/turns`, { method: "POST", body: { content: "again", stream: false, sendAsIs: true } })).json();
-    assert.ok(!systems[0].includes("# Skills"), "off in the chat");
+    assert.ok(!systems[0].includes("- books —"), "off in the chat");
+    assert.match(systems[0], /# Skills\n.*\n- filament-skill — /s, "Filament's own index stays, on from Filament");
 
     // Removed: off everywhere, its folder left as it was.
     const gone = await (await shim.api("/api/skills/books", { method: "DELETE" })).json();

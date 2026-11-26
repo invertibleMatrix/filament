@@ -1,44 +1,130 @@
 ---
 name: filament-setup
-description: Help a person set Filament up, or find what is missing, with Filament's own command line — status, models, coding agents and their sign-in, API keys, memory and its model. Load it when they ask how to connect a key or an agent, why no model answers, or to check their setup.
+description: Set Filament up, or find what is missing, with its own command line and Settings — status, models, API keys, coding agents (Claude Code, Codex, Cursor, Qoder, Antigravity) and their accounts and sign-in, memory's model, settings by path, the desktop app, where things live, exit codes and troubleshooting. Load it when the person asks how to connect a key or an agent, why no model answers, how to change a setting, or to check their setup.
 ---
 
-# Setting Filament up with its command line
+# Setting Filament up
 
-Filament names its command line (`… --help`) in your Environment section — or, for a coding agent (Claude Code, Codex…),
-in what Filament's server tells you as it connects. Every command below is that line with the command after it;
-`filament` stands for it here.
+Filament names its command line (`… --help`) in your Environment section — or, for a coding agent (Claude Code,
+Codex…), in what Filament's server tells you as it connects. Every command below is that line with the command after
+it; `filament` stands for it here.
 
-## In five lines
+## In seven lines
 
 1. Look first: `filament status` says what runs, what answers, which keys and coding agents are set up, and memory.
 2. A key is the person's to type. Never ask for one in the chat, never put one on a command line: they run
-   `filament keys add <provider>` in a terminal of their own, which shows each character as a star.
+   `filament keys add <provider>` in a terminal of their own (it shows stars), or Settings › Providers › **Add a
+   provider**.
 3. A sign-in is the person's too: `filament agents sign-in <id>` opens their browser, or gives them a line to run.
 4. Change nothing the person did not ask for. Say the command, what it will do, and let them say yes.
-5. Read the exit code: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs the person, 5 busy.
+5. Read the exit code: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs the person (a terminal, a
+   browser), 5 busy (a turn runs), 6 another Filament of this data folder starts or runs, 130 stopped.
+6. Never run `filament stop`, `restart` or `update`, and never start a second Filament: your own turn runs inside this
+   one (each is refused with exit 5, or cuts your turn with `--force`). Tell the person the command instead.
+7. While the desktop app runs, a change that lets agents do more unasked (Full access, a rule, a root folder, keys)
+   is refused from a shell (403): it needs the person's press in the app. Say where the switch is.
 
 ## What each command is for
 
-| Ask | Command | Reads only? |
+| Ask | Command | Changes nothing? |
 | --- | --- | --- |
-| Where it stands | `filament status` (`--json` for the fields) | yes |
-| The models a chat can run on | `filament models` | yes |
-| The coding agents here, each account and who it is signed in as | `filament agents` | yes |
-| The providers with a key (masked) | `filament keys` | yes |
-| Memory, and the model it learns with | `filament memory` | yes |
+| Where it stands | `filament status [--json]` | yes |
+| The models a chat can run on | `filament models [--json]` | yes |
+| The coding agents, each account and who it is signed in as | `filament agents [list]` | yes |
+| The providers with a key (masked) | `filament keys [list]` | yes |
+| Memory, and the model it learns with | `filament memory [show]` | yes |
+| The newest chats | `filament chats [--json]` | yes |
 | One setting | `filament settings get <path>` | yes |
-| A provider's key | `filament keys add <provider>` — the person runs it | no |
+| Everything checked: config, the running server, every agent | `filament doctor` (`--turn` runs one real word per agent and costs a little; `--agent <id>`) | yes |
+| The data folder and config file | `filament where` | yes |
+| A provider's key | `filament keys add [provider] [--plan <id>] [--prefix <name>] [--no-test]` — the person runs it | no |
 | Is that key right | `filament keys test <id>` | no — it calls the provider |
-| Connect a coding agent | `filament agents connect <id>`, then `filament agents sign-in <id>` | no |
-| Memory on, its model | `filament memory on`, `filament memory model <name, auto or off>` | no |
+| Remove a key | `filament keys remove <id> [--also]` (asks; `--also` takes its routes) | no |
+| Find, install, connect a coding agent | `filament agents detect`, `agents install <id>`, `agents connect <id>` | no |
+| Sign an agent in, check, out | `filament agents sign-in <id> [--account <name>] [--way <id>] [--no-open]`, `agents check <id>`, `agents sign-out <id>` | no |
+| An agent off | `filament agents off <id>` | no |
+| Memory on or off, its model | `filament memory on`, `memory off`, `memory model <name, auto or off>` | no |
 | A setting changed | `filament settings set <path> <value>` | no |
+| Open the harness in a browser, paired | `filament open [console] [--no-open]` | no |
+| Send a chat a message | `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | no |
 | The whole walk-through | `filament setup` — the person runs it, at a terminal | no |
+| The inbound key other tools use | `filament print-key` (masked; whole only with `--reveal` at the person's terminal) | yes |
 
-In Edit mode the read-only ones run without asking — as Filament's line names them, unless it gives a `--data-dir`. The others ask the person first, and should. What these print never holds a key: a key shows as `set`.
+Your shell runs only these without asking, and only with `--json` or `--help` as flags: `status`, `models`, `chats`,
+`agents [list]`, `keys [list]`, `memory [show]`, `settings get <path>`, `help`, `--version`. Every other command, and
+any other flag (`--machine`, `--data-dir`), asks the person first, and should. Nothing these print holds a key: a key
+shows as `set`, or masked.
 
-`filament chat` ends with exit 4 where the agent it drives asks the person something: the question waits in the
-harness (`filament open`), not here.
+Another machine's Filament: `--machine <name>` after `filament connect` (skill **filament-machines**). A server's
+`service` and `update`: skill **filament-servers**.
+
+## Settings by path
+
+`filament settings get|set <path> <value>` reaches the sections `server`, `agentLoop`, `observability`, `alerts`,
+`memory`, `ui`, `telemetry` and `experimental`, and `sessions.resumeAfterRestart`, `sessions.idleWakeMinutes`,
+`sessions.commitTrailer`. A value is true, false, a number, JSON or words. A credential is never set here, and a host
+or port change takes effect at the next restart.
+
+- **New chats' permission mode** is Settings › Permissions › **New chats start in** (Read-only, Ask before changes,
+  Edit automatically — the default —, Full access); it writes your defaults' `loop.permissions`, which
+  `settings set` does not reach.
+- Settings pages and their paths (the harness's gear): **Providers** (failover *Use backups when a provider fails*),
+  **Coding agents**, **Permissions**, **Instructions**, **Language servers**, **Context**, **Memory** (its model
+  `memory.models.summarizer`, `memory.folder`), **Connect other apps** (`server.host`, `server.port`,
+  `server.requireAuth`, `server.allowedHosts`, the inbound keys), **Remote access** (`server.lan.*`,
+  `server.tailscale.*`, `server.loopbackTrust`), **Agent loop** (`agentLoop.roots`, `agentLoop.readerModel`,
+  `agentLoop.envPass` — variables passed to commands —, `agentLoop.subagents.workspace`, `sessions.resumeAfterRestart`,
+  `sessions.idleWakeMinutes`, `sessions.commitTrailer`), **Data and privacy** (`observability.storeBodies`, alerts
+  such as `alerts.dailyCostUsd`, which only warns, `telemetry.enabled`), **Experimental** (`experimental.nameChats`,
+  `experimental.parallelizeTasks`, `experimental.cursorSdk`, `experimental.teams`, and **Use memory**), **About**.
+- New chats' pages have *Applies to*: all chats, a Space or a project. Saved agents, teams, skills and connectors are
+  in the **Library**, not Settings.
+- Experimental's switches, telemetry and memory on or off are the person's choices: change them only when asked.
+
+## Coding agents
+
+| Agent | Install | Its own sign-in | Model names |
+| --- | --- | --- | --- |
+| Claude Code | `npm i -g @agentclientprotocol/claude-agent-acp` (needs Claude Code) | `claude auth login` | `claude-code/<model>` (`sonnet`, `opus`, `opus[1m]`, `haiku`) |
+| Codex | `npm i -g @openai/codex` | `codex login` | `codex/<model>[-<effort>]` |
+| Cursor | its installer from cursor.com | `agent login` | `cursor/<id>` |
+| Qoder CLI | `npm i -g @qoder-ai/qodercli` | `qodercli login` | `qoder/<model>` |
+| Antigravity | **Install** on its card (Filament downloads it) | the card's sign-in | `antigravity/<model>` |
+
+- Claude Code, Codex and Cursor are on where their command line is found; Qoder starts off until **Connect**.
+  `filament agents detect` looks again. Gemini CLI is retired in favour of Antigravity.
+- A subscription (Claude Pro/Max, ChatGPT Plus/Pro/Team) works only through its own agent: sign the agent in and use
+  `claude-code/…` or `codex/…`. A pay-per-token API key goes on a provider instead.
+- **Accounts**: an agent can keep several (Settings › Coding agents › **Add account**); `--account <name>` picks one.
+  An account **Turned off** is the person's choice — its sign-in is kept, no chat runs on it —, never a sign-in
+  missing: leave it off, and sign in none they did not ask for.
+- Filament gives each agent its own tools (task graph, memory, the agent tool, Space…) over MCP, and turns off the
+  agent's own sub-agents where the chat has Filament's agent tool.
+- Each chat is one agent session, kept across restarts; `/sessions` and `/resume <id or words>` find one again.
+- Effort: Claude Code's effort option, Codex's `-<effort>` suffix (`codex/<model>-high`), Cursor's words in the model
+  name (`-xhigh`, `-fast`). A million-token window: the `[1m]` variant.
+
+## The desktop app
+
+- It runs Filament as its child and shows the harness in a window; closing the window leaves Filament in the tray.
+  **Quit** asks while a turn runs; **Restart** is refused while one runs; a Filament that ended by itself is started
+  again within seconds.
+- Where a Filament of the same data folder already runs, the app attaches to it: Restart is greyed and Quit leaves
+  it running.
+- Tray menu: Show the card, Open Filament, **Open in browser** (paired), Open the dashboard, a row per kept machine,
+  Restart Filament, Update / Restart to update, Start at logon, Notifications, Check for updates, Quit.
+- Updates: the app looks a minute after start and every 6 hours; nothing downloads before **Update**; Settings ›
+  About › Updates › **Check now**. It updates itself: `filament update` is for servers.
+
+## Where things live
+
+- Data folder: Windows `%APPDATA%\Filament`; a Mac and Linux `~/.config/filament` (or `$XDG_CONFIG_HOME/filament`); a
+  git checkout uses `Filament-dev` on port 20301. `--data-dir` or `FILAMENT_DATA_DIR` names another. One Filament per
+  data folder (a second start: exit 6).
+- In it: `config.json` (secrets in it encrypted, `enc:v1:`), `secret.key` (never shared; moved with config.json),
+  `requests.jsonl` (the request log), `owner.key` and `listening.json` while it runs, `devices.json`, `remotes.json`,
+  `desktop\server.log` (what the app's Filament printed).
+- Filament listens on `http://127.0.0.1:20300`. Node 22.13 or newer runs it from a checkout; the app carries its own.
 
 ## Common cases
 
@@ -47,12 +133,18 @@ harness (`filament open`), not here.
 - **A key was added and chats fail**: `filament keys test <id>` asks the provider; its words say why (a 401 is a
   wrong key; a 429 a plan's limit).
 - **A coding agent says not signed in**: `filament agents sign-in <id>`; `filament agents check <id>` reads it again
-  after a sign-in in another terminal. An agent can have several accounts (Settings › Coding agents): `--account <name>`
-  picks one. An account that says **off** is the person's choice — Filament does not use it —, never a sign-in missing:
-  leave it off, and sign in none they did not ask for.
-- **Memory learns with nothing**: `filament memory` says why; `filament memory model <name>` sets the model it
-  learns with, first for every memory call. Not set (`auto`), it takes each chat's compaction model, else the chat's own.
-- **Exit 3**: no Filament answers where the command looked. You run inside it, so this means the command found
-  another data folder: use the line Filament gave you, with its `--data-dir` if it has one.
+  after a sign-in in another terminal. Codex "not logged in": `codex login`, or the sign-in above.
+- **Memory learns with nothing**: `filament memory` says why; `filament memory model <name>` sets the model it learns
+  with. Not set (`auto`), it takes each chat's compaction model, else the chat's own.
+- **Exit 3, or "did not take the owner key"**: the command found another data folder; use the line Filament gave
+  you, with its `--data-dir` if it has one.
+- **A tool gets 401**: it sends a wrong or old inbound key (`filament print-key`; the four keys before the newest
+  still work). **421 "does not name this machine"**: `filament open`, or add the host to `server.allowedHosts`.
+  **403 "owner key"** to a script: it must send the owner key; the `filament` command line does.
+- **A coding agent works in the home folder**: no project folder reached it; start the chat in a folder.
+- **It will not start**: "secret.key … not valid" — restore it from a backup; "config.json is not valid JSON" — fix
+  the `config.json.broken-<time>` copy, or remove config.json.
+- **Safari cannot open the paired link**: use Chrome, Firefox, Edge or the app.
 
-Never run `filament stop`, and never start a second Filament: your own turn runs inside this one.
+`filament chat` ends with exit 4 where the agent it drives asks the person something with no terminal: the question
+waits in the harness (`filament open`), not here.

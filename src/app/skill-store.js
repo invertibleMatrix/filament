@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseSkillFile } from "./agent/skills.js";
 import { removeTree } from "./plugins.js";
-import { SKILL_NAME_RE } from "../services/session-settings.js";
+import { SKILL_NAME_RE, SKILLS_ON_SHIPPED } from "../services/session-settings.js";
 import { git as runGit } from "../adapters/git/snapshot.js";
 import { DEVICE } from "../adapters/tools/read-only-commands.js";
 import { resolvedPath } from "../adapters/tools/fs-fence.js";
@@ -607,7 +607,8 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
       for (const e of on) {
         const s = typeof e?.name === "string" ? every.get(e.name.toLowerCase()) : undefined;
         if (s) yours.push({ name: s.name, path: join(s.path, "SKILL.md") });
-        else if (typeof e?.name === "string") gone.push(e.name);
+        // One Filament turns on itself and does not ship here is nobody's to miss.
+        else if (typeof e?.name === "string" && !SKILLS_ON_SHIPPED.some((x) => x.name.toLowerCase() === e.name.toLowerCase())) gone.push(e.name);
       }
       const taken = new Set(yours.map((y) => y.name.toLowerCase()));
       const library = views.filter((s) => !taken.has(s.name.toLowerCase())).map((s) => ({ name: s.name, path: join(s.path, "SKILL.md"), description: s.description }));

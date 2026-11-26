@@ -86,10 +86,11 @@ test("each run reaches this machine's commit and prints it; a commit not pushed 
   assert.match(same, /Held back here as well: a secret's file git does not track \(by\s+its name, or a private key by its first lines\), a file over 100 MB, and a link that leads out of the folder\./);
   assert.match(RUN_EVERYWHERE_LINE, new RegExp(`load the skill ${meta.name} with the skill tool`));
   const guide = readFileSync(join(import.meta.dirname, "..", "docs", "GUIDE.md"), "utf8");
-  assert.match(guide, /\*run-everywhere\*\. Like every skill Filament ships it is on nowhere until you turn it on/);
+  assert.match(guide, /\*run-everywhere\*\. Like every skill Filament ships but its index it is on nowhere until you turn it on/);
   const shipped = readdirSync(SHIPPED, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
-  const said = /Filament ships (\w+) skills, on nowhere until you turn them on:([^]*?)\*\*Memory\*\*/.exec(guide);
+  const said = /Filament ships (\w+) skills\. One, \*\*filament-skill\*\*, is on in every chat[^]*?\*\*Memory\*\*/.exec(guide);
   assert.ok(said, "the GUIDE lists the skills Filament ships");
-  assert.equal(said[1], ["", "one", "two", "three", "four", "five"][shipped.length], `as many as ship: ${shipped.join(", ")}`);
-  for (const name of shipped) assert.ok(said[2].includes(`**${name}**`), `the GUIDE names ${name}`);
+  const words = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen"];
+  assert.equal(said[1], words[shipped.length], `as many as ship: ${shipped.join(", ")}`);
+  for (const name of shipped) assert.ok(said[0].includes(`**${name}**`), `the GUIDE names ${name}`);
 });

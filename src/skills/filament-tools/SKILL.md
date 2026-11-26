@@ -1,0 +1,135 @@
+---
+name: filament-tools
+description: The hands Filament gives an agent — its loop's tools and what coding agents (Claude Code, Codex, Cursor) get over Filament's MCP server — the shell on each system, the environment a command sees, the folder fence, background commands, coming back later (come_back), files, images and PDFs, language servers, connectors (MCP) and plugins, skills, pictures the agent draws, artifacts, the agent's browser, and what the agent is told. Load it when the person asks what an agent can do in Filament, why a tool or variable is missing, how to add a connector, plugin or skill, or how pictures, artifacts or the browser work.
+---
+
+# The hands Filament gives an agent
+
+## In seven lines
+
+1. Filament's own loop has file hands (`read`, `write`, `edit`, `grep`, `glob`), a shell (`bash`, `powershell` on
+   Windows, `bash_background`), `lsp`, the web, connectors, and Filament's own tools.
+2. A coding agent keeps its own hands and gets Filament's own tools over MCP (Claude Code sees
+   `mcp__filament__<tool>`): the graph, the checklist, memory, `agent`, `background_command`, `come_back`, `skill`,
+   `space`, `artifact`, `show_visual`, `browser`, and the rest.
+3. Commands get a filtered environment: a missing variable is added by name in Settings › Agent loop › **Variables
+   passed to commands** (`agentLoop.envPass`), never pasted into a command.
+4. A long command goes to the background; its end is told to the agent once. Wait on it, don't poll it.
+5. `come_back` (60 s to a day) brings the agent back to its chat with a note, through restarts.
+6. Connectors load on demand: one `mcp` tool finds, loads and calls their tools.
+7. Each of these can be switched off for a chat on the Start's Tools card (`loop.tools.<name>`; the browser is
+   `plugins.browser`).
+
+## The loop's tools
+
+| Tool | Key fields |
+| --- | --- |
+| `read` | `path`, `offset`, `limit`, `pages` (a PDF, 20 pages a call); images come back as images (up to 3.75 MB); notebooks as cells |
+| `write` | `path`, `content`: only a file read in this chat and unchanged since |
+| `edit` | `path`, `edits[{oldText, newText, replaceAll}]` |
+| `bash` / `powershell` | `command`, `timeout` (120 s default, 600 at most; past it, the command goes on in the background) |
+| `bash_background` | `command`, `grace`, `watch` (a pattern whose lines are told) |
+| `bash_output` / `bash_kill` | `id`; `wait`, `until` (a pattern, up to 5 minutes) |
+| `grep` / `glob` | ripgrep's fields; `pattern`, `path`, `sort` |
+| `lsp` | `action` (definition, references, hover, symbols, diagnostics…), `path`, `line`, `symbol` |
+| `ask` | `question`, 2–4 `options` (the recommendation first) |
+| `web_fetch` / `web_search` | `url` (24 KB, no private addresses) / `query` or `queries` |
+| `delegate_read` | `paths`, `question`: a cheaper model reads for it |
+| `mcp`, `mcp_resources` | connectors: find, load, call; resources: list, read |
+| `skill` | `name`, `action` (load, list, read, find) |
+
+Then Filament's own: `plan` (the checklist), `tasks`, `agent`, `wait`, `envelope`, `thread`, `team`, `flow`, `space`,
+`artifact`, `visual_guide`, `show_visual`, `browser`, `come_back`, `run_check`, `filament_recall`, memory's tools.
+Agents, plans and teams: skill **filament-agents**; memory: **filament-memory**; the Space: **filament-spaces**.
+
+## The shell, the environment, the fence
+
+- `bash` is Git Bash on Windows (cmd.exe without Git for Windows), `/bin/bash` elsewhere; `powershell` is pwsh where
+  installed, else Windows PowerShell 5.1. A rule on `bash` speaks for `powershell` and `bash_background` too. A stopped
+  command stops everything it started.
+- Passed to commands: PATH, home and system folders, locale, proxies and certificates, the ssh agent, `GIT_*`,
+  `npm_config_*`, toolchains' homes. Never: names that read like secrets, addresses with a password, `FILAMENT_*`,
+  anything unknown (`ANTHROPIC_API_KEY`, `GITHUB_TOKEN`). A coding agent's own shell is its own.
+- The file hands stay inside the chat's folder (and folders added to it); a write outside asks in Edit automatically
+  and Ask before changes. Under Full access the fence is off. `bash` is not fenced: it runs with the person's rights.
+- Commands that only read run unasked in every mode; a `$` variable makes one ask.
+
+## Background commands
+
+- `bash_background` returns at once; `bash_output` reads what it printed. An end not read is told once, at the next
+  step or in a turn Filament starts for it. A `bash` past its timeout moves to the background (stopped an hour after
+  it started); the person's **Run in background** on a running card does the same.
+- A coding agent's `background_command` (`command`, `description`; `id` alone for its output so far; `stop: true`;
+  `list: true`) hands its end back whole: exit code, time, the last lines and the log's path. `machine` and `cwd` run
+  it on another machine.
+- The person sees "Working · 1 command"; the capsule's **Commands** lists each with **Stop**.
+- An agent idle while its command runs gets a check-in after 5 minutes (`sessions.idleWakeMinutes`, Settings › Agent
+  loop › **Check in on an idle agent after**; 0 turns it off), then 10, 20, 40, hourly.
+
+## Coming back later
+
+`come_back`: `seconds` (60 to 86,400), `note`, or `cancel`. One per chat; a new one replaces it. The capsule says
+**Comes back** with **Cancel**. Stop drops it; a restart keeps it (one due meanwhile arrives late and says so). The
+chat's **Come back later** switch (`loop.tools.come_back`). A sub-agent, a lead and another machine's agents have
+none.
+
+## Files, images, PDFs
+
+- A picture the person sends over 3.75 MB is made smaller; a message's attachments total at most 64 MB
+  (`server.maxBodyBytes`); a long chat's pictures and files go within 24 MB a request, the newest whole.
+- An attached PDF: a Claude model on an Anthropic-format provider reads it itself (100 pages); other models and coding
+  agents get its text through `pdftotext`.
+
+## Language servers
+
+`lsp` uses the servers installed here (typescript-language-server, pyright or pylsp, gopls, rust-analyzer, clangd), a
+plugin's, or the person's own (`lsp.servers`); Settings › Language servers lists them with switches. After a write or
+an edit, up to 20 errors join the result.
+
+## Connectors and plugins
+
+- **Library › Plugins & Connectors**, with *Applies to* (all chats, a Space, a project). **Add connector** lists
+  marketplaces on this computer; or add one by hand (a command or URL, or pasted JSON) with **Test**; **Import from
+  other apps** reads Claude Desktop's, Cursor's and Codex's. Sign-ins and keys are kept sealed.
+- Setting `plugins.mcp`: `{name, command, args, env}` or `{name, url, headers}`; tools are `mcp__<name>__<tool>`.
+  On demand (the default) costs one line per server; **Always loaded** sends its tools whole.
+- **What this project uses…**: a short note per server that guides the agent.
+- **Plugins** bundle MCP servers, skills, agents and hooks: **Add a marketplace…**, **Add from this computer**; turned on
+  per place (`plugins.on`). Their hooks stay off until **Run its hooks**. **Check for updates**, **Uninstall…**.
+
+## Skills
+
+- Library › Skills: **Add skills…** (a folder or git), **New skill…**, **Craft it in a chat…** (`/craft`). A skill is
+  on per place (all chats, a project, a chat); one on is a line in every agent's instructions, and the agent loads it
+  with `skill`. `$name` in a message has the agent load it for that message.
+- Filament ships its own, on nowhere but **filament-skill** (on everywhere unless turned off): it lists the others.
+
+## Pictures, artifacts, the browser
+
+- **Pictures**: `visual_guide` (`kinds`: diagram, chart, mockup, interactive) once, then `show_visual` (`title`,
+  `code`: SVG or HTML). The frame reaches only a few CDNs; a button in it fills the box, never sends. Switch:
+  **Visuals** (`loop.tools.show_visual`).
+- **Artifacts**: `artifact` (`guide`, `publish`, `read`, `list`, `read_db`, `write_db`). Types: page, doc, slides,
+  dashboard, design, app. Each lives at its own address (`<name>.art.localhost`), every version kept, listed in
+  Library › Artifacts; only the person deletes one. A page reaches nothing of Filament's; it keeps entries in
+  `filament.db`. From a paired device it opens on port 20344 with a pass.
+- **The browser**: `browser` with `action` (navigate, snapshot, click, type, press, select, scroll, screenshot, text,
+  console, network, evaluate, wait, tabs, resize, batch). Looking runs; acting asks once per site in Edit
+  automatically, is refused in Read-only, runs in Full access. The Browser pane: **Take over**, **Give back**. It is the
+  desktop app's browser of whoever sent the newest message, else headless Chrome (`FILAMENT_CHROME`). It never opens
+  Filament's own addresses, downloads or app links. Switch: `plugins.browser`.
+
+## What the agent is told
+
+The loop's prompt: how you work, your tools, care with actions, talking with the developer, your context window, the
+task graph where on, then the environment (date, model, OS, shell, tools on the PATH, Filament's address, git state),
+frozen at the start. Settings › Prompts shows it whole.
+
+## Common questions
+
+- **"My build can't see NPM_TOKEN or a proxy"**: add its name to Variables passed to commands.
+- **"Why did my tests go to the background?"**: past the timeout; the end is told when it comes.
+- **"Stop a command"**: Commands › **Stop**, or `bash_kill` / `background_command {id, stop: true}`.
+- **"The agent doesn't see a connector's tools"**: they load on demand; **Always loaded** sends them whole; a server
+  that needs a sign-in is left out until signed in.
+- **"The browser does nothing on my server"**: install Chromium, or set `FILAMENT_CHROME`.

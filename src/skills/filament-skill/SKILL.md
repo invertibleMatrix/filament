@@ -1,0 +1,45 @@
+---
+name: filament-skill
+description: The index of Filament's own skills, which say how every part of Filament works and how to drive it — setup and the command line, chats and permission modes, memory, sub-agents, teams and the task graph, an agent's tools, Spaces and routines, other machines and the desk, servers, and the model proxy. Load it whenever something about Filament is unclear to you, the person asks how a Filament feature works or why it behaves as it does, or something in Filament needs setting up or changing; then load the skill it names for that part. Never guess how Filament works.
+---
+
+# Filament's own skills
+
+You run inside Filament: the harness the person works with you through. When something about Filament is unclear,
+the person asks about a feature, or something needs configuring, read the skill below for that part with the skill
+tool (`skill`, its name) before you answer or act. They were checked against Filament's code; what you remember of
+Filament may be older.
+
+## Which skill
+
+| The question is about | Load |
+| --- | --- |
+| Installing, starting, the command line and its exit codes, API keys, coding agents and their accounts and sign-in, models, settings by path, the desktop app, where things live, why no model answers | **filament-setup** |
+| Chats: the left bar, starting a chat, worktrees, the permission modes and their asks, every chat command, Changes and rewind, context and compaction | **filament-chats** |
+| Long-term memory: what it keeps, its tools, turning it off, correcting or forgetting, its model | **filament-memory** |
+| Sub-agents (builder, reviewer), saved agents, applying their changes, the card before a builder starts, teams, envelopes and letters, threads, flows, the task graph and checklist | **filament-agents** |
+| An agent's tools: the shell and its environment, background commands, come_back, files and PDFs, language servers, connectors (MCP), plugins, skills, pictures, artifacts, the browser | **filament-tools** |
+| A project's Space: the board, What happened, apps and dashboards, drafts, Home, routines, watchers | **filament-spaces** |
+| Other machines: pairing, the ways in (network, Tailscale, SSH), devices, the owner key, the desk, Run on and Bring back, agents and models on another machine, grants | **filament-machines** |
+| A server, a cloud VM, a Windows host or a Mac run with no one at it: install, service, update, set up over SSH | **filament-servers** |
+| Filament as a model proxy for other tools: connecting Claude Code, Codex or an SDK, model names, routes, upstreams, failover, the console, endpoints, cost | **filament-proxy** |
+| One check run on every machine at once, with one table of what passed where | **run-everywhere** |
+| Changing Filament's own code, or hunting a regression in it | **filament_regression** |
+
+A question that spans parts: load each skill it needs. A skill's words name the exact commands, settings paths,
+labels and tool fields; use them as written.
+
+## Always
+
+1. A key, a password, a sign-in, a `sudo` line, an administrator's prompt and a press in the app are the person's.
+   Say exactly what to type or press and where; never ask for a secret in the chat, never put one on a command line.
+2. Change only what the person asked for. Say the command or setting, what it will do, and let them say yes.
+3. Look before changing: `filament status`, `filament settings get <path>`, `filament models` only read.
+4. Never stop, restart or update the Filament you run in: your own turn runs inside it.
+5. Where Filament refuses something from a shell while its app runs (a grant, a looser mode, a pairing code), it
+   needs the person's own press: say where the switch is, and do not work around it.
+6. When a skill and what you see disagree, trust what you see (the command's help, the page, the error's words), and
+   say so.
+
+Filament's command line is the one your Environment section (or Filament's server, for a coding agent) names;
+`filament <command> --help` and `filament help <command>` say more about each command.

@@ -410,8 +410,8 @@ that failed is left out of Update all machines until it runs another version, an
 too old for this app to open has the same as a button on its page; once it is updated, its own page opens there. Nothing
 goes to an older version than a machine runs; where an update installed there waits to restart, no other version goes
 there, and the row says so: `filament restart` there starts the one installed. It updates Filament for servers run by its
-service (`filament service install`): systemd's on a Linux server, the scheduled task on a Windows host, where the update
-runs apart from Filament and its task's runner starts the new version; the Filament app on another computer updates
+service (`filament service install`): systemd's on a Linux server, the scheduled task on a Windows host and launchd's
+on a Mac, where the update runs apart from Filament and its runner starts the new version; the Filament app on another computer updates
 itself, and says so. A
 server on Filament 0.9.85 or older, which has no update route, is updated over SSH where this window keeps an SSH way to it — the
 `filament` install.sh installed there, else the one on its PATH; refused while a turn runs there, which its row says:
@@ -967,8 +967,8 @@ is unsure. One without a clone of the project gets a `cwd` from you, or no
 run: your agent does not clone a repository there unasked.
 
 **One check on every machine.** *Run the tests on all my machines* — Filament ships a skill for it,
-*run-everywhere*. Like every skill Filament ships it is on nowhere until you turn it on (Library › Skills), so your
-agent learns of it where it lists your machines: `list_machines` ends by naming it, and the agent loads it with its
+*run-everywhere*. Like every skill Filament ships but its index it is on nowhere until you turn it on (Library › Skills), so your
+agent learns of it where it lists your machines, and from the index, *filament-skill*: `list_machines` ends by naming it, and the agent loads it with its
 skill tool before the runs, which turns nothing on. Tag `$run-everywhere` in your message to have it loaded at once,
 or turn it on where you want every agent to know it. It tells your agent to:
 
@@ -3185,8 +3185,8 @@ page), with where it came from (*Claude Code's*, *Codex's*, *imported*, *from gi
 its description in one line, **Copy $pdf** where the row is pointed at, its switch for the place, **↺** where the
 place has its own word, and **⋯** with Open, Update (a skill from git) and **Remove from Filament…** (a folder read
 where it stands keeps its files; one Filament copied or made goes). **How skills work**, open on your first visit,
-says the two ways in two cards. The search is there once you have skills of your own. A skill is off until a place turns it on: on for all
-chats, it can be off in one project and on again in one chat. A plugin's skills are listed under it, on wherever the
+says the two ways in two cards. The search is there once you have skills of your own. A skill is off until a place turns it on (all but **filament-skill**, which
+Filament turns on itself): on for all chats, it can be off in one project and on again in one chat. A plugin's skills are listed under it, on wherever the
 plugin is. **Add skills…** lists what your coding agents keep on this computer, each ticked to add, and takes a folder
 or a git address (`owner/repo` too); what it adds is on nowhere — a tag loads it, and its switch turns it on. A skill's
 own page shows where it came from, where it is always on (**Change…**), what it costs every request, and its files
@@ -3220,11 +3220,24 @@ your message, and a skill that names others has the agent load those too where t
 nothing on, so the agent's instructions stay the same words from turn to turn and what the provider caches holds. A
 model that takes no tools can load none: there a tagged skill is sent whole on your message. A
 Space's **⋯** › **Skills…** opens the page with that place picked, and Settings › Instructions links
-here. Filament ships three skills, on nowhere until you turn them on: **filament_regression** — how to work on a
-codebase: read before deciding, a plan with its reasons, a failing test before the fix, the gates, a drive against the
-real thing, an as-built record, honest status —, **filament-setup**, which has an agent help you set Filament up
-with its command line, a key and a sign-in always yours to type, and **run-everywhere**, one check on every machine
-paired for your agents with one table of what passed where (its agent learns of it as it lists your machines). **Memory** is what memory
+here. Filament ships twelve skills. One, **filament-skill**, is on in every chat unless you turn it off — Filament
+turns it on beneath your defaults, so its switch for all chats says *from Filament*, and turned off at all chats, a
+project or a chat it stays off there. It is the index of the rest: whenever something about Filament is unclear to
+an agent, you ask how a part of Filament works, or something in it needs setting up, the agent reads it and loads the
+skill it names for that part, written from Filament's own code, so it never guesses. The other eleven are on nowhere
+until you turn them on, and the index loads them on demand: **filament-setup** (install, the command line and its
+exit codes, keys, coding agents and their accounts, settings by path, the desktop app; a key and a sign-in always
+yours to type), **filament-chats** (the left bar, the Start, worktrees, the permission modes, every chat command,
+rewind, context and compaction), **filament-memory**, **filament-agents** (sub-agents, saved agents, teams, envelopes
+and letters, threads, flows, the task graph), **filament-tools** (the shell and its environment, background commands,
+come_back, connectors, plugins, skills, pictures, artifacts, the browser), **filament-spaces** (the board, apps,
+drafts, routines, watchers), **filament-machines** (pairing, the ways in, devices, the desk, Run on and Bring back,
+what one machine lets another do), **filament-servers** (install, service, update and set up over SSH on Linux, a
+Windows host or a Mac), **filament-proxy** (connecting other tools, model names, routes, failover, the console),
+**filament_regression** — how to work on a codebase: read before deciding, a plan with its reasons, a failing test
+before the fix, the gates, a drive against the real thing, an as-built record, honest status —, and
+**run-everywhere**, one check on every machine paired for your agents with one table of what passed where (its agent
+learns of it as it lists your machines). **Memory** is what memory
 holds, by workspace: its claims, the dossier and its questions; a chat's memory widget opens it on the chat's
 folder. A standing memory's wand, **Add to a skill…**, puts its words into a skill made in Filament, under the
 section its kind belongs in (a rule under Rules, a how-to under How to work as its own steps, a fact under Facts): you

@@ -1,0 +1,114 @@
+// @ts-check
+// Filament's own skills (the owner's word of 11-26): filament-skill, an index on in every chat, and one skill per part
+// of Filament that an agent loads from it on demand, so it configures, controls and explains Filament without guessing.
+// These tests hold the skills to what Filament is: each skill the index names ships, each command, setting path, agent
+// field and Space action a skill names exists, so a command renamed or a setting moved fails here, not in a person's
+// chat.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { parseSkillFile } from "../src/app/agent/skills.js";
+import { COMMANDS } from "../src/cli/commands.js";
+import { fieldLeaf } from "../src/app/config-fields.js";
+import { CONFIG_SCHEMA } from "../src/core/schema.js";
+import { KNOBS, SKILLS_ON_SHIPPED } from "../src/services/session-settings.js";
+import { loopToolArgs } from "../src/app/agent/tools.js";
+import { SPACE_ACTIONS } from "../src/app/agent/space.js";
+
+const SHIPPED = join(import.meta.dirname, "..", "src", "skills");
+const names = readdirSync(SHIPPED, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+/** @param {string} name */
+const skillOf = (name) => parseSkillFile(readFileSync(join(SHIPPED, name, "SKILL.md"), "utf8"));
+/** The skills this work wrote: the index and the parts it names. */
+const OURS = names.filter((n) => n.startsWith("filament-"));
+/** Every `code` span of a skill's body. @param {string} body */
+const spans = (body) => [...body.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
+
+// (fails before: yes — Filament shipped no index, and no skill but filament-setup said how any part of it works)
+test("the index ships, is on from Filament, and names every skill Filament ships; each skill it names ships", () => {
+  assert.deepEqual(SKILLS_ON_SHIPPED.map((s) => s.name), ["filament-skill"]);
+  const { meta, body } = skillOf("filament-skill");
+  assert.equal(meta.name, "filament-skill");
+  assert.match(String(meta.description), /Load it whenever something about Filament is unclear to you/);
+  assert.equal(meta.triggers, undefined, "loaded by its description and its line, never by the person's words");
+  const named = [...body.matchAll(/\*\*([A-Za-z0-9_-]+)\*\*/g)].map((m) => m[1]).filter((n) => n.startsWith("filament") || n === "run-everywhere");
+  for (const n of named) assert.ok(names.includes(n), `the index names ${n}, which ships`);
+  for (const n of names.filter((x) => x !== "filament-skill")) assert.ok(named.includes(n), `the index names ${n}`);
+});
+
+test("each skill Filament ships: its folder's name, a description that says when to load it, no trigger words, a page an agent reads at once", () => {
+  for (const name of OURS) {
+    const { meta, body } = skillOf(name);
+    assert.equal(meta.name, name);
+    assert.match(String(meta.description), /Load it (when|whenever)/, `${name} says when to load it`);
+    assert.equal(meta.triggers, undefined, `${name} has no trigger words`);
+    assert.ok(body.length > 1500 && body.length < 20000, `${name}: ${body.length} characters`);
+    assert.doesNotMatch(body, /[​-‍⁠﻿]/, `${name} holds no invisible characters`);
+  }
+});
+
+test("every `filament <command>` a skill names is a command, and its subcommand one the command takes", () => {
+  const own = new Set(["start", "print-key", "where", "doctor", "help"]);
+  /** @type {Map<string, string>} */
+  const usage = new Map(COMMANDS.map((c) => [c.name, `${c.usage} ${c.more || ""}`]));
+  let seen = 0;
+  for (const name of OURS)
+    for (const span of spans(skillOf(name).body)) {
+      const m = /^filament\s+(\S+)(?:\s+(\S+))?/.exec(span);
+      if (!m || m[1].startsWith("<") || m[1].startsWith("-")) continue;
+      seen++;
+      assert.ok(own.has(m[1]) || usage.has(m[1]), `${name}: \`${span}\` names a command`);
+      const sub = m[2];
+      if (!sub || !usage.has(m[1]) || /^[-<[]/.test(sub) || /[A-Z]/.test(sub)) continue;
+      for (const word of sub.split("|")) if (/^[a-z][a-z-]*$/.test(word) && ["service", "update", "keys", "agents", "memory", "devices", "settings", "workspace"].includes(m[1])) assert.ok(String(usage.get(m[1])).includes(word), `${name}: \`${span}\`: ${m[1]} takes ${word}`);
+    }
+  assert.ok(seen > 60, `the skills name commands: ${seen}`);
+});
+
+/** Whether the configuration's schema has a setting at a dotted path. @param {string} path */
+function inSchema(path) {
+  try {
+    fieldLeaf(path);
+    return true;
+  } catch (e) {
+    if (/holds credentials/.test(String(/** @type {any} */ (e).message))) return true;
+  }
+  /** @type {any} */
+  let node = CONFIG_SCHEMA;
+  for (const k of path.split(".")) node = node && typeof node === "object" ? node[k] : undefined;
+  return !!node;
+}
+
+/** Whether a chat's settings have a knob at a dotted path, or one it sits in (`loop.tools.come_back`). @param {string} path */
+function inKnobs(path) {
+  const keys = path.split(".");
+  for (let i = keys.length; i > 0; i--) if (Object.hasOwn(KNOBS, keys.slice(0, i).join("."))) return true;
+  return false;
+}
+
+test("every setting path a skill names is a setting: Filament's configuration or a chat's knob", () => {
+  const FILE = /\.(json|jsonl|key|db|log|lock|yml|sh|ps1|js|mjs|md|plist|service|toml|ipynb|exe|com|localhost|internal|net|io|zip)$/;
+  let seen = 0;
+  for (const name of OURS)
+    for (const span of spans(skillOf(name).body)) {
+      if (!/^[a-z][A-Za-z]*(\.[A-Za-z_]+)+$/.test(span) || FILE.test(span)) continue;
+      seen++;
+      assert.ok(inSchema(span) || inKnobs(span), `${name}: \`${span}\` is a setting`);
+    }
+  assert.ok(seen > 40, `the skills name settings: ${seen}`);
+});
+
+test("the agent tool's fields filament-agents lists are the tool's, and filament-spaces' actions the space tool's", () => {
+  const agent = /** @type {any} */ (loopToolArgs({ machines: true }).find((t) => t.name === "agent"));
+  const body = skillOf("filament-agents").body;
+  const table = body.slice(body.indexOf("| Field |"), body.indexOf("\n\n", body.indexOf("| Field |")));
+  const fields = [...table.matchAll(/^\| ([^|]+)\|/gm)].flatMap((m) => [...m[1].matchAll(/`([a-z_]+)`/g)].map((x) => x[1]));
+  assert.ok(fields.length > 15, fields.join(", "));
+  for (const f of fields) assert.ok(f in agent.input_schema.properties, `the agent tool takes ${f}`);
+  const spaces = skillOf("filament-spaces").body;
+  const rows = spaces.slice(spaces.indexOf("| Action |"), spaces.indexOf("\n\n", spaces.indexOf("| Action |")));
+  const actions = [...rows.matchAll(/^\| ([^|]+)\|/gm)].flatMap((m) => [...m[1].matchAll(/`([a-z]+)`/g)].map((x) => x[1]));
+  assert.ok(actions.length >= 12, actions.join(", "));
+  for (const a of actions) assert.ok(SPACE_ACTIONS.includes(a), `the space tool takes ${a}`);
+});
