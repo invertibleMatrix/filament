@@ -509,6 +509,7 @@ Alerts: Filament comes to find you when something needs attention (a banner on e
 
 The harness page's own choices that hold for this data folder, in the app and in a browser alike.
 
+| `ui.newChatModel` | string | `` | The model new chats start on (Settings › General › New chats start on). | Empty: each browser's message box starts on the model it used last. A model named: every new chat starts on it while the picker offers it, on every device and from `filament chat` alike; a chat's own picker still changes it for that chat. |
 
 ### ui.welcome
 

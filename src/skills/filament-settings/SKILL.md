@@ -1,6 +1,6 @@
 ---
 name: filament-settings
-description: Every page of Filament's Settings (the gear at the left bar's foot), row by row — what each row does, the setting path behind it, where a change reaches (this browser, every new chat, a project, a Space, one chat, Filament itself), and how to change it from a chat (`/set`) or the command line (`filament settings set`). Load it when the person asks where a setting is, what a row in Settings does, how to change a default or one chat's setting, or why a setting did not take.
+description: Every page of Filament's Settings (the gear at the left bar's foot), row by row — what each row does, the setting path behind it, where a change reaches (this browser, every new chat, a project, a Space, one chat, Filament itself), and how to change it from a chat (`/set`) or the command line (`filament set` for a chat, a project or the defaults, `filament settings set` for Filament's own). Load it when the person asks where a setting is, what a row in Settings does, how to change a default or one chat's setting, or why a setting did not take.
 ---
 
 # Settings, page by page
@@ -9,11 +9,13 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
 
 1. Settings is the gear at the left bar's foot. Its search (the field at the top) finds a row by its name, its words,
    a setting path or a value, and lights it.
-2. **Basics** (General, Appearance, Keyboard shortcuts) are this browser's own; nothing else reads them.
+2. **Basics** (General, Appearance, Keyboard shortcuts) are this browser's own, but for **New chats start on**, which is
+   the data folder's.
 3. **New chats** pages (Permissions, Instructions, Language servers, Context, Memory) hold what a chat takes where it
    chose nothing of its own. **Applies to** at the top picks the place: all chats, a Space, or one project.
 4. A chat's own value: `/set <path> <value>` in that chat, `/unset <path>`, `/settings <path>` to see where a value
-   comes from. A chat's sheets (its Overview, its context ring, the Start board) change the same values.
+   comes from; from a shell, `filament set <path> <value>` with `--chat <id>`, `--project <folder>` or `--defaults`.
+   A chat's sheets (its Overview, its context ring, the Start board) change the same values.
 5. **Filament** pages hold Filament's own configuration; `filament settings set <path> <value>` sets the same fields
    (server, agentLoop, observability, alerts, memory, ui, telemetry, experimental, and `sessions.resumeAfterRestart`,
    `sessions.idleWakeMinutes`, `sessions.commitTrailer`); `filament settings get <path>` reads any.
@@ -26,7 +28,7 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
 | Page › Row | What it does |
 | --- | --- |
 | General › **Welcome tour** | Opens Filament's first steps again |
-| General › **New chats start on** | The model a new chat starts with: the last used, or one picked |
+| General › **New chats start on** | The model a new chat starts with: the last used, or one picked. Not this browser's: kept for the data folder (`ui.newChatModel`), so every device and `filament chat` start on it |
 | General › **When a chat finishes**, **When a chat fails**, **When a chat needs your answer**, **Notification sound** | Notifications while the tab is out of sight; in the desktop app, its own **Notifications** switch (the tray's) |
 | General › **Send with** | Enter, or Ctrl+Enter (⌘+Enter) |
 | General › **A message while the agent works** | Steer it now (into the running turn) or wait for the turn's end (the queue) |
@@ -140,17 +142,26 @@ the Prompts page (`agentLoop.systemPrompt`), Rules, Routes and Upstreams.
 
 ## Change one for the person
 
-1. Find the row above. Read first: `/settings <path>` in a chat, or `filament settings get <path>`.
-2. One chat: `/set <path> <value>` in it (or its sheet). Every new chat: the New chats page, All chats. A project:
-   that page with **Applies to** on the project.
+1. Find the row above. Read first: `/settings <path>` in a chat, `filament settings get <path>` for Filament's own,
+   or `filament settings show --defaults` (`--chat <id>`, `--project <folder>`) for what a chat takes there.
+2. One chat: `/set <path> <value>` in it (or its sheet), or `filament set <path> <value> --chat <id>` from a shell
+   (`filament chats` lists the ids; it takes at the chat's next turn). Every chat that chose nothing:
+   the New chats page under All chats, or `filament set <path> <value> --defaults`. A project: the page with
+   **Applies to** on it, or `--project <folder>`, which takes only the repository's own settings (`privacy.learn`,
+   `privacy.index`) and says so for the rest. `--unset` in place of the value goes back to the layers below.
 3. Filament's own: the page, or `filament settings set <path> <value>`. Say what it will do first; one refused while the
    app runs is the person's press on that page.
-4. A key, a password or a sign-in: say where the person types it (the provider's page, the console's Settings), never
+4. The model new chats start on: `filament set model.name <model> --defaults` (`filament models` lists the names),
+   kept for the data folder as General's row is.
+5. A key, a password or a sign-in: say where the person types it (the provider's page, the console's Settings), never
    ask for it in the chat.
 
 ## Common questions
 
-- **"Where do I change the model new chats start on?"** General › **New chats start on**.
+- **"Where do I change the model new chats start on?"** General › **New chats start on**, or
+  `filament set model.name <model> --defaults`; every device and `filament chat` start on it.
+- **"Think harder in every chat."** `filament set model.effort high --defaults`. A chat started in the app takes the
+  effort its message box shows, the one picked there last; where none was picked, it takes this one.
 - **"Make every new chat start in Edit automatically."** Permissions › **New chats start in**, All chats
   (`loop.permissions` `edit`); one chat: the shield chip by the model.
 - **"Stop asking me about npm test."** **Always allow** on its ask; the rules list under **What it may and may not do**.

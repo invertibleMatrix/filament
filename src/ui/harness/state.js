@@ -4,6 +4,7 @@
 // localStorage. A chat's shape is the one the transcript renders; `live` is what a streaming reply fills. The
 // conversation itself lives on the server (the session's archive chain); a chat here is a view onto it.
 import { store } from "../lib/store.js";
+import { api } from "./lib/api.js";
 
 /** @typedef {object} Chat
  * @property {string} id  the chat's own id on this page (a session gets its chain id at creation; the chat keeps its own)
@@ -262,11 +263,47 @@ export function forgetFolder(folder) {
 export const lastModel = () => store.get(MODEL_KEY) || "";
 /** @param {string} m */
 export const rememberModel = (m) => store.set(MODEL_KEY, String(m || ""));
-/** "New chats start on" (Settings › General, HarnessV4_Settings_Plan HS-D16): a model chosen there, or "" for the one
- *  used last — today's way, the default. */
-export const newChatModelPref = () => store.get(NEW_CHAT_MODEL_KEY) || "";
-/** @param {string} m  "" goes back to the one used last */
-export const setNewChatModelPref = (m) => store.set(NEW_CHAT_MODEL_KEY, String(m || ""));
+/** "New chats start on" (Settings › General, HarnessV4_Settings_Plan HS-D16): the data folder's (`ui.newChatModel`),
+ *  so every device, the app and the command line start on the one model — a model chosen, or "" for the one used last,
+ *  the default. A browser's own choice, kept before the data folder held one, counts until the page carries it there
+ *  (`carryNewChatModel`). */
+export const newChatModelPref = () => String(state.config?.ui?.newChatModel || "") || store.get(NEW_CHAT_MODEL_KEY) || "";
+/** The page's copy of the configuration with "New chats start on" as kept. @param {string} name */
+const keptNewChatModel = (name) => {
+  state.config = { ...(state.config || {}), ui: { ...(state.config?.ui || {}), newChatModel: name } };
+};
+/**
+ * "New chats start on" chosen: kept for the data folder, and this browser's own choice let go. It never throws: what
+ * the server refused (a view-only device's page writes no setting) comes back, the page's copy as it was.
+ * @param {string} m  "" goes back to the one used last
+ * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
+ */
+export async function setNewChatModelPref(m) {
+  const name = String(m || "");
+  const was = String(state.config?.ui?.newChatModel || "");
+  const own = store.get(NEW_CHAT_MODEL_KEY) || "";
+  keptNewChatModel(name);
+  store.set(NEW_CHAT_MODEL_KEY, "");
+  try {
+    await api("/config/fields", { method: "PATCH", body: { set: { "ui.newChatModel": name } } });
+    return { ok: true };
+  } catch (/** @type {any} */ e) {
+    keptNewChatModel(was);
+    store.set(NEW_CHAT_MODEL_KEY, own);
+    return { ok: false, error: String(e?.message || e) };
+  }
+}
+/**
+ * A browser's own "New chats start on", kept before the data folder held one, carried there once the page has read the
+ * configuration: one the data folder holds already wins, and this browser's is let go. A carry the server refuses
+ * leaves the browser's own in place, where it still counts for this browser.
+ */
+export async function carryNewChatModel() {
+  const own = store.get(NEW_CHAT_MODEL_KEY) || "";
+  if (!own) return;
+  if (state.config?.ui?.newChatModel) return void store.set(NEW_CHAT_MODEL_KEY, "");
+  await setNewChatModelPref(own);
+}
 /**
  * The model a new chat starts on: the one chosen for new chats while the picker offers it, else the one used last
  * (HC-90, HC-91). Before the catalogue is read, a chosen model is taken at its word.

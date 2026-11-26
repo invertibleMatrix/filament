@@ -35,6 +35,7 @@ it; `filament` stands for it here.
 | Memory, and the model it learns with | `filament memory [show]` | yes |
 | The newest chats | `filament chats [--json]` | yes |
 | One setting | `filament settings get <path>` | yes |
+| What a chat, a project's chats or every new chat runs with, and where each value comes from | `filament settings show --chat <id>`, `--project <folder>` or `--defaults` (`--all`, or a setting after `show`) | yes |
 | Everything checked: config, the running server, every agent | `filament doctor` (`--turn` runs one real word per agent and costs a little; `--agent <id>`) | yes, once the data folder exists (see below) |
 | The data folder and config file | `filament where` | yes, once the data folder exists (see below) |
 | A provider's key | `filament keys add [provider] [--plan <id>] [--prefix <name>] [--no-test]` — the person runs it | no |
@@ -45,6 +46,7 @@ it; `filament` stands for it here.
 | An agent off | `filament agents off <id>` | no |
 | Memory on or off, its model | `filament memory on`, `memory off`, `memory model <name, auto or off>` | no |
 | A setting changed | `filament settings set <path> <value>` | no |
+| A chat's setting, a project's or every new chat's (effort, mode, the model new chats start on) | `filament set <setting> <value> --chat <id>`, `--project <folder>` or `--defaults`; `--unset` for the layers below | no |
 | Open the harness in a browser, paired | `filament open [console] [--no-open]` | no |
 | Send a chat a message | `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | no |
 | The whole walk-through | `filament setup` — the person runs it, at a terminal | no |
@@ -131,8 +133,9 @@ or port change takes effect at the next restart.
   (`experimental.cursorSdk`), then `npm install -g @cursor/sdk` (or the card's Install), the console's Settings ›
   Templates › **Cursor through the official SDK**, a Cursor API key, **Test**. The CLI route (`cursor/…`) needs none of
   this.
-- **The model new chats start on** is Settings › General › **New chats start on** (this browser's); one chat's model is
-  its composer's chip.
+- **The model new chats start on** is Settings › General › **New chats start on**, kept for the data folder (every
+  device and `filament chat` start on it), or `filament set model.name <model> --defaults`; one chat's model is its
+  composer's chip.
 
 ### Why an agent's turn failed
 

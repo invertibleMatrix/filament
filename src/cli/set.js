@@ -1,0 +1,170 @@
+// @ts-check
+// `filament set` and `filament settings show` (x81a): a chat's settings as its own `/set` and `/settings` say them —
+// one chat's, a project's, or your defaults for every chat — through the routes Settings' pages write with
+// (`PATCH /sessions/:id/settings`, `POST /projects/:id/settings`, `PATCH /defaults/settings`), so what lets an agent do
+// more unasked is the person's press there while the desktop app runs (http/admin/press.js `asksLess`), as it is for
+// the page. The model new chats start on is the data folder's `ui.newChatModel`: `set model.name <model> --defaults`
+// keeps it there.
+import { isAbsolute, resolve } from "node:path";
+import { CliError, EXIT } from "./client.js";
+import { flagValue } from "./flows.js";
+import { KNOBS, formatKnobText, knobByName, parseKnobText, scopeOf } from "../services/session-settings.js";
+
+export const SET_USAGE = "set <setting> <value> | set <setting> --unset — with --chat <id>, --project <folder | name | id> or --defaults";
+export const SHOW_USAGE = "settings show --chat <id> | --project <folder | name | id> | --defaults [<setting or prefix>] [--all]";
+
+/** A chat's own words for its commands, as the command line says them. @param {string} s */
+export const cliWords = (s) =>
+  String(s)
+    .replace(/\/unset (\S+)/g, "filament set $1 --unset")
+    .replace(/\/set /g, "filament set ")
+    .replace(/\/settings all lists every setting/g, "filament settings show --defaults --all lists every setting");
+
+/**
+ * The setting a typed name means, as a chat's `/set` reads it: the dotted name, or a unique ending of it.
+ * @param {string} name @returns {string}
+ */
+export function settingOf(name) {
+  const found = knobByName(name);
+  if ("path" in found) return found.path;
+  if ("candidates" in found && found.candidates.length) throw new CliError(`"${name}" names more than one setting: ${found.candidates.join(", ")} — say the whole dotted name`, EXIT.usage);
+  const near = "suggestions" in found && found.suggestions.length ? ` Did you mean ${found.suggestions[0]}?` : "";
+  throw new CliError(`no setting "${name}".${near} filament settings show --defaults --all lists every setting`, EXIT.usage);
+}
+
+/**
+ * @typedef {{ kind: "chat" | "project" | "defaults", route: string, write: "patch" | "post", words: string, takes: string }} Place
+ *   `words`: the place in a sentence; `takes`: when its change takes
+ */
+
+/**
+ * The place `--chat`, `--project` or `--defaults` names: exactly one. A project is found by its id, its name (one alone
+ * of that name), or a folder of it — this computer's path, or the other machine's, as Filament there knows it.
+ * @param {any} client @param {Record<string, string | true>} flags @param {string} usage
+ * @returns {Promise<Place>}
+ */
+export async function placeOf(client, flags, usage) {
+  const chat = flagValue(flags, "chat");
+  const project = flagValue(flags, "project");
+  const defaults = flags.defaults === true;
+  if ([!!chat, !!project, defaults].filter(Boolean).length !== 1 || flags.chat === true || flags.project === true)
+    throw new CliError(`say where, once: --chat <id> (one chat), --project <folder | name | id> (a project's chats) or --defaults (every chat that has not chosen its own) — usage: filament ${usage}`, EXIT.usage);
+  if (chat) return { kind: "chat", route: `/sessions/${encodeURIComponent(chat)}/settings`, write: "patch", words: `chat ${chat}`, takes: "Its next turn uses it." };
+  if (defaults) return { kind: "defaults", route: "/defaults/settings", write: "patch", words: "your defaults", takes: "Every chat that has not chosen its own takes it from its next request." };
+  const p = await projectOf(client, project);
+  return { kind: "project", route: `/projects/${encodeURIComponent(p.id)}/settings`, write: "post", words: `the project ${p.name || p.id}`, takes: "Its chats that have not chosen their own take it from their next request." };
+}
+
+/**
+ * A project by its id, its name, or a folder of it. @param {any} client @param {string} given
+ * @returns {Promise<{ id: string, name: string }>}
+ */
+async function projectOf(client, given) {
+  /** @type {any[]} */
+  const all = (await client.get("/memory/projects")).projects || [];
+  const byId = all.find((p) => String(p.id) === given);
+  if (byId) return { id: String(byId.id), name: String(byId.name || "") };
+  const byName = all.filter((p) => String(p.name || "").toLowerCase() === given.toLowerCase());
+  if (byName.length === 1) return { id: String(byName[0].id), name: String(byName[0].name || "") };
+  if (byName.length > 1) throw new CliError(`${byName.length} projects are named "${given}": name one by its folder or its id (${byName.map((p) => p.id).join(", ")})`, EXIT.usage);
+  // A folder: this computer's, resolved here; another machine's, as its path there.
+  const folder = client.remote ? given : resolve(given);
+  if (client.remote && !isAbsolute(given) && !/^[A-Za-z]:[\\/]/.test(given)) throw new CliError(`no project named "${given}" on ${client.remote.name}: name it by its id, its name, or its folder's whole path there`, EXIT.usage);
+  /** @type {any} */
+  const found = ((await client.post("/memory/projects/of", { paths: [folder] })).projects || [])[0];
+  if (!found?.known) throw new CliError(`no project at ${folder}: filament settings show lists none there yet — a chat started in that folder makes it`, EXIT.usage);
+  return { id: String(found.id), name: String(found.name || "") };
+}
+
+/** A value as a chat's `/settings` says it, or "not set" for none. @param {string} path @param {any} v */
+const shown = (path, v) => (v === undefined ? "not set" : formatKnobText(path, v));
+
+/**
+ * `filament set`: one setting written to one place, or unset there. → the lines to say.
+ * @param {any} client @param {{ words: string[], flags: Record<string, string | true> }} r
+ * @returns {Promise<{ lines: string[], json: any }>}
+ */
+export async function runSet(client, r) {
+  const [name, ...rest] = r.words;
+  const unset = r.flags.unset === true;
+  if (!name || (!unset && !rest.length) || (unset && rest.length)) throw new CliError(`usage: filament ${SET_USAGE}`, EXIT.usage);
+  const path = settingOf(name);
+  const place = await placeOf(client, r.flags, SET_USAGE);
+  // A new chat's model is no chat's setting: the data folder's `ui.newChatModel`, which every device starts on.
+  if (path === "model.name" && place.kind === "defaults") return newChatModel(client, unset ? "" : rest.join(" ").trim());
+  if (scopeOf(path) === "session" && place.kind !== "chat")
+    throw new CliError(`${path} belongs to one chat: set it with --chat <id>`, EXIT.usage);
+  /** @type {any} */
+  let change;
+  if (unset) change = { unset: [path] };
+  else {
+    const parsed = parseKnobText(path, rest.join(" "));
+    if ("error" in parsed) throw new CliError(cliWords(parsed.error), EXIT.usage);
+    change = { patch: { [path]: parsed.value } };
+  }
+  /** @type {any} */
+  const done = await client[place.write](place.route, change);
+  /** @type {{ path: string, from: any, to: any }[]} */
+  const changes = Array.isArray(done?.changes) ? done.changes : [];
+  const c = changes.find((x) => x.path === path);
+  const now = done?.flat && path in done.flat ? done.flat[path] : undefined;
+  const lines = !c
+    ? [unset ? `${path} is not set for ${place.words}; nothing was written.` : `${path} is already ${shown(path, change.patch[path])} for ${place.words}; nothing was written.`]
+    : unset
+      ? [`${path} is no longer set for ${place.words} (it was ${shown(path, c.from)})${now !== undefined ? `: it follows the layers below again, ${shown(path, now)}` : ""}.`, place.takes]
+      : [`${path} is ${shown(path, c.to)} for ${place.words} (it was ${shown(path, c.from)}).`, place.takes];
+  return { lines, json: { place: place.kind, setting: path, changed: !!c, ...(c ? { from: c.from ?? null, to: c.to ?? null } : {}) } };
+}
+
+/**
+ * The model new chats start on, kept for the data folder; "" for the one each message box used last. A name the
+ * catalogue does not offer is kept, and said: new chats take the one used last until it is offered.
+ * @param {any} client @param {string} model
+ */
+async function newChatModel(client, model) {
+  /** @type {any} */
+  const done = await client.patch("/config/fields", { set: { "ui.newChatModel": model } });
+  if (!model) return { lines: ["New chats start on the model each message box used last."], json: { place: "defaults", setting: "ui.newChatModel", to: "", changes: done?.changes || [] } };
+  /** @type {any[]} */
+  const offered = (await client.get("/models?all=1").catch(() => null))?.models || [];
+  const there = !offered.length || offered.some((m) => String(m?.id ?? m) === model);
+  return {
+    lines: [`New chats start on ${model}, on every device and from filament chat; a chat's own picker still changes it for that chat.`, ...(there ? [] : [`${model} is not offered now (filament models lists what is): new chats take the model used last until it is.`])],
+    json: { place: "defaults", setting: "ui.newChatModel", to: model, offered: there },
+  };
+}
+
+/** Where a value comes from, in a few words, as each place's document names it. @param {string | undefined} s */
+const fromWords = (s) =>
+  s === "session" ? "this chat" : s === "project" ? "its project" : s === "space" ? "its Space" : s === "global" || s === "yours" ? "your defaults" : s === "dashboard" ? "the console's rules" : "Filament's default";
+
+/**
+ * `filament settings show`: what holds in one place, each value with where it comes from — what is not Filament's
+ * default, every setting with `--all`, or those a name or prefix names.
+ * @param {any} client @param {{ words: string[], flags: Record<string, string | true> }} r
+ * @returns {Promise<{ lines: string[], json: any }>}
+ */
+export async function runShow(client, r) {
+  const place = await placeOf(client, r.flags, SHOW_USAGE);
+  /** @type {any} */
+  const doc = await client.get(place.route);
+  const flat = (place.kind === "project" ? doc?.resolved?.flat : doc?.flat) || {};
+  const sources = (place.kind === "project" ? doc?.resolved?.sources : doc?.sources) || {};
+  const ask = String(r.words[0] || "").trim();
+  const exact = ask ? knobByName(ask) : null;
+  const prefix = ask && !(exact && "path" in exact) ? ask.toLowerCase() : "";
+  const all = r.flags.all === true;
+  const rows = Object.keys(KNOBS)
+    .filter((path) => path in flat)
+    .filter((path) => (exact && "path" in exact ? path === exact.path : prefix ? path.toLowerCase().startsWith(prefix) : all || (sources[path] && sources[path] !== "default")))
+    .map((path) => ({ path, value: flat[path] ?? null, from: String(sources[path] || "default") }));
+  const head = place.kind === "defaults" && !ask && !all ? "Your defaults, where they are not Filament's own" : `${place.words[0].toUpperCase()}${place.words.slice(1)}${ask ? ` (${ask})` : all ? ", every setting" : ", where it is not Filament's default"}`;
+  const lines = rows.length
+    ? [`${head}:`, ...rows.map((x) => `  ${x.path} = ${shown(x.path, x.value)} · ${fromWords(x.from)}`), `Change one: filament ${place.kind === "chat" ? `set <setting> <value> --chat ${flagValue(r.flags, "chat")}` : place.kind === "project" ? `set <setting> <value> --project ${flagValue(r.flags, "project")}` : "set <setting> <value> --defaults"}`]
+    : [ask ? `No setting of ${place.words} is named ${ask}: filament ${SHOW_USAGE.replace(" [<setting or prefix>] [--all]", " --all")} lists them all.` : `Nothing is set for ${place.words}: it runs on Filament's defaults. --all lists every setting.`];
+  if (place.kind === "defaults" && !ask) {
+    const model = String(client.state?.config?.ui?.newChatModel || "");
+    lines.push(`New chats start on ${model || "the model each message box used last"} (ui.newChatModel; filament set model.name <model> --defaults changes it).`);
+  }
+  return { lines, json: { place: place.kind, settings: rows } };
+}

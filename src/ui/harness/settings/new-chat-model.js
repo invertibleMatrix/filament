@@ -1,8 +1,8 @@
 // @ts-check
 // "New chats start on" (HarnessV4_Settings_Plan HS-D16, HC-90, HC-91), under Settings › General's New chats (the
-// owner's settings cleanup of 11-09): a preference of this browser's — the model you used last, or one chosen here
-// while the picker offers it. The picker lists what the composer's lists. Built with an injected `h`, `api`, model
-// picker and preference, so it runs on the fake DOM.
+// owner's settings cleanup of 11-09): the data folder's (`ui.newChatModel`, state.js) — the model you used last, or one
+// chosen here while the picker offers it, on every device and from the command line alike. The picker lists what the
+// composer's lists. Built with an injected `h`, `api`, model picker and preference, so it runs on the fake DOM.
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { createModelSelect } from "../composer/model.js";
@@ -14,7 +14,7 @@ export const NEW_CHAT_ROW = "New chats start on";
 /**
  * @param {{ onToast?: (msg: string, kind?: string) => void }} [cb]
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, modelSelect?: typeof createModelSelect,
- *   pref?: { get: () => string, set: (m: string) => void, last: () => string } }} [io]
+ *   pref?: { get: () => string, set: (m: string) => unknown, last: () => string } }} [io]
  * @returns {{ el: HTMLElement, ready: Promise<void> }}
  */
 export function newChatModelCard(cb = {}, io = {}) {
@@ -29,12 +29,21 @@ export function newChatModelCard(cb = {}, io = {}) {
   /** @type {any[]} */
   let families = [];
 
+  /** A choice kept for the data folder; one the server refused is said, and the card shows what stands. @param {string} name */
+  const keep = (name) => {
+    const r = /** @type {any} */ (pref.set(name));
+    if (r && typeof r.then === "function")
+      void r.then((/** @type {any} */ done) => {
+        if (done && done.ok === false) { toast(`New chats start on was not kept: ${done.error}`, "err"); paint(); }
+      });
+  };
+
   function paint() {
     const chosen = pref.get();
     const offered = !chosen || !models.length || models.some((x) => String(x?.id ?? x) === chosen);
     const pick = pickModel({
-      onChange: (name) => { pref.set(name); toast(`New chats start on ${name}; a chat's own picker changes it for that chat`); paint(); },
-      onUseDefault: () => { pref.set(""); toast("New chats start on the model you used last"); paint(); },
+      onChange: (name) => { keep(name); toast(`New chats start on ${name}; a chat's own picker changes it for that chat`); paint(); },
+      onUseDefault: () => { keep(""); toast("New chats start on the model you used last"); paint(); },
       defaultDesc: "Start on the model you used last",
     });
     pick.setModels(models);

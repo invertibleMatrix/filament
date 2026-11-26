@@ -11,6 +11,7 @@ import { runSetup } from "./setup.js";
 import { runService, startUnit, underSystemd } from "./service.js";
 import { runUpdate } from "./update.js";
 import { pageLabelOf } from "../services/machine.js";
+import { SET_USAGE, SHOW_USAGE, runSet, runShow } from "./set.js";
 
 /**
  * What a command is given: the words after its name, the flags, the data folder, the terminal, and where it writes —
@@ -504,7 +505,7 @@ export const COMMANDS = [
     name: "chat",
     usage: "chat [--chat <id>] [--model <name>] [--folder <path>] <message>",
     summary: "Send a chat its message and print the reply as it comes (a new chat where --chat names none)",
-    more: "A new chat runs in --folder (this folder where none is given) on --model (filament models lists them). The reply prints as it comes; what the agent runs is said on stderr. The message is the words after the flags, or stdin where there are none. Its chat's id is said at the end: --chat <id> goes on with it. A chat whose turn runs refuses (exit 5). Where the agent asks you something — a permission, a question — at a terminal it is asked here, its answers numbered, and the turn goes on; with no terminal the command says so and ends (exit 4), naming the ask: answer it in the harness (filament open), where the turn waits, or by its id (POST /api/sessions/<chat>/asks/<ask>/answer).",
+    more: "A new chat runs in --folder (this folder where none is given) on --model (filament models lists them), else on the model new chats start on where one is chosen (filament set model.name <model> --defaults). The reply prints as it comes; what the agent runs is said on stderr. The message is the words after the flags, or stdin where there are none. Its chat's id is said at the end: --chat <id> goes on with it. A chat whose turn runs refuses (exit 5). Where the agent asks you something — a permission, a question — at a terminal it is asked here, its answers numbered, and the turn goes on; with no terminal the command says so and ends (exit 4), naming the ask: answer it in the harness (filament open), where the turn waits, or by its id (POST /api/sessions/<chat>/asks/<ask>/answer).",
     async run(r) {
       const { client } = await ready(r);
       let content = r.words.join(" ").trim();
@@ -512,8 +513,10 @@ export const COMMANDS = [
       need(content, "chat [--chat <id>] [--model <name>] [--folder <path>] <message>");
       let id = flagValue(r.flags, "chat");
       if (!id) {
+        // With no --model, the model new chats start on (Settings › General, `ui.newChatModel`), where one is chosen.
+        const model = flagValue(r.flags, "model") || String(client.state?.config?.ui?.newChatModel || "");
         /** @type {any} */
-        const made = await client.post("/sessions", { cwd: flagValue(r.flags, "folder") || (client.remote ? await folderThere(client) : process.cwd()), ...(flagValue(r.flags, "model") ? { model: flagValue(r.flags, "model") } : {}) });
+        const made = await client.post("/sessions", { cwd: flagValue(r.flags, "folder") || (client.remote ? await folderThere(client) : process.cwd()), ...(model ? { model } : {}) });
         id = String(made.id);
       }
       const chat = `/sessions/${encodeURIComponent(id)}`;
@@ -647,13 +650,41 @@ export const COMMANDS = [
     },
   },
   {
+    name: "set",
+    usage: SET_USAGE,
+    summary: "Change a setting of one chat, of a project's chats, or your defaults for every chat (model.effort, loop.permissions…), as a chat's /set does",
+    more: [
+      "The setting is named as a chat's /set names it: its dotted name, or an ending of it alone (effort for model.effort).",
+      "filament set model.effort high --defaults         every chat that has not chosen its own, from its next request",
+      "filament set loop.permissions ask --chat <id>      one chat, from its next turn (filament chats lists their ids)",
+      "filament set privacy.learn off --project <folder>  a project's chats; a project holds only its repository's own",
+      "                                                    settings (privacy.learn, privacy.index…), and says so",
+      "filament set model.name <model> --defaults         the model new chats start on, on every device (ui.newChatModel)",
+      "filament set model.effort --unset --chat <id>      back to what the layers below say",
+      "filament settings show --defaults | --chat <id> | --project <p>  what holds there, each with where it comes from",
+      "A value is typed as /set takes it: on or off, a number, a word, JSON for a list. A change that lets agents do more",
+      "unasked (a looser mode, fewer commands refused, the second look off) is refused here while the desktop app runs:",
+      "it is the person's press there.",
+    ].join("\n"),
+    async run(r) {
+      const { client } = await ready(r);
+      const done = await runSet(client, r);
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
+    },
+  },
+  {
     name: "settings",
-    usage: "settings get <path> | settings set <path> <value>",
-    summary: "Read or change one of Filament's settings by its path (agentLoop.permissions, memory.enabled…)",
-    more: "settings set takes the fields of server, agentLoop, observability, alerts, memory, ui, telemetry and experimental, and sessions.resumeAfterRestart, sessions.idleWakeMinutes and sessions.commitTrailer; settings get reads any path, a credential masked. A value is true, false, a number, JSON, or words. A change that lets agents do more (a looser mode, a root folder, a way in) is refused here while the desktop app runs: it is the person's press there. A credential is never set here: the console's Settings seals it.",
+    usage: "settings get <path> | settings set <path> <value> | settings show (--chat <id> | --project <p> | --defaults)",
+    summary: "Read or change one of Filament's settings by its path (agentLoop.permissions, memory.enabled…); show a chat's, a project's or your defaults'",
+    more: "settings set takes the fields of server, agentLoop, observability, alerts, memory, ui, telemetry and experimental, and sessions.resumeAfterRestart, sessions.idleWakeMinutes and sessions.commitTrailer; settings get reads any path, a credential masked. A value is true, false, a number, JSON, or words. A change that lets agents do more (a looser mode, a root folder, a way in) is refused here while the desktop app runs: it is the person's press there. A credential is never set here: the console's Settings seals it. settings show --chat <id>, --project <folder | name | id> or --defaults lists the settings a chat's /settings lists, there: what is not Filament's default, a setting or a prefix named after show, or every one with --all, each with where it comes from; filament set changes one.",
     async run(r) {
       const [sub, path, ...rest] = r.words;
       const { client } = await ready(r);
+      if (sub === "show") {
+        const done = await runShow(client, { words: r.words.slice(1), flags: r.flags });
+        if (!json(r, done.json)) r.out(done.lines.join("\n"));
+        return;
+      }
       if (sub === "get") {
         need(path, "settings get <path>");
         // Its masked secrets left out: no part of a key or a token, whoever reads it (the review of 9fc83b83a).
@@ -672,7 +703,7 @@ export const COMMANDS = [
         r.out([...(done.changes || [`${path} set`]), ...(done.restartNeeded ? ["It takes once Filament starts again."] : [])].join("\n"));
         return;
       }
-      throw new CliError("usage: filament settings get <path> | settings set <path> <value>", EXIT.usage);
+      throw new CliError(`usage: filament settings get <path> | settings set <path> <value> | ${SHOW_USAGE}`, EXIT.usage);
     },
   },
   {

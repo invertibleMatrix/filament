@@ -15,7 +15,7 @@ Filament may be older.
 | The question is about | Load |
 | --- | --- |
 | Installing, starting, the command line and its exit codes, API keys, coding agents and their accounts and sign-in (Settings › Coding agents step by step, Antigravity, Cursor's SDK), an agent's own `acp` settings, why an agent's turn failed, models, settings by path, the desktop app, where things live, why no model answers | **filament-setup** |
-| Settings page by page: where a row is, what it does, the setting path behind it, where a change reaches (this browser, new chats, a project, one chat, Filament), `/set` and `filament settings set` | **filament-settings** |
+| Settings page by page: where a row is, what it does, the setting path behind it, where a change reaches (this browser, new chats, a project, one chat, Filament), `/set`, `filament set` and `filament settings set` | **filament-settings** |
 | Chats: the left bar, starting a chat, worktrees, the permission modes and their asks, every chat command, a running turn (steer, stop, the queue), archiving, the panes, Changes and rewind, context and compaction | **filament-chats** |
 | Long-term memory: what it keeps, its tools, turning it off, correcting or forgetting, its model, Settings › Memory and the console's memory settings, backups and restoring, importing chats from other agents, the engine | **filament-memory** |
 | Sub-agents (builder, reviewer), saved agents and making one step by step with its models, applying their changes, the card before a builder starts, envelopes and letters, threads, the task graph and checklist | **filament-agents** |
@@ -37,7 +37,8 @@ labels and tool fields; use them as written.
 1. A key, a password, a sign-in, a `sudo` line, an administrator's prompt and a press in the app are the person's.
    Say exactly what to type or press and where; never ask for a secret in the chat, never put one on a command line.
 2. Change only what the person asked for. Say the command or setting, what it will do, and let them say yes.
-3. Look before changing: `filament status`, `filament settings get <path>`, `filament models` only read.
+3. Look before changing: `filament status`, `filament settings get <path>`, `filament settings show --defaults`,
+   `filament models` only read.
 4. Never stop, restart or update the Filament you run in: your own turn runs inside it.
 5. Where Filament refuses something from a shell while its app runs (a grant, a looser mode, a pairing code), it
    needs the person's own press: say where the switch is, and do not work around it.

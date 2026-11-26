@@ -17,7 +17,7 @@ import { applyWords } from "./lib/stream.js";
 import { TAB_ID, acting, whenShown, writerClaim } from "./lib/tab.js";
 import { createWaitingQueue, waitingStore, waitingOwes, holderFromView, waitingToast, MOVE_WINDOW } from "./waiting.js";
 import { settingsFollower } from "./live-topic.js";
-import { state, chatOf, putChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, startModel, applySessionView, onSessionView, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork } from "./state.js";
+import { state, chatOf, putChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, carryNewChatModel, startModel, applySessionView, onSessionView, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork } from "./state.js";
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
@@ -9684,6 +9684,11 @@ async function boot() {
     state.platform = String(st.platform || "");
     heardDevice(st);
     teamsSwitched();
+    // "New chats start on" is the data folder's (state.js): the chat the page opened on, unborn and its model untouched
+    // since, starts on it once the configuration says it; a browser's own choice from before is carried there.
+    const chosen = startModel(state.models);
+    if (chosen && composer.modelName() === (model || "") && chosen !== model && !chatOf(state.currentId)?.chainId) composer.setModel(chosen);
+    if (!viewOnlyPage()) void carryNewChatModel();
   };
   /**
    * /api/state read again after a read that failed, a second and then twice as long each time to half a minute, until

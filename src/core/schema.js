@@ -1887,6 +1887,12 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
   memory: MEMORY,
   alerts: ALERTS,
   ui: group("The harness page's own choices that hold for this data folder, in the app and in a browser alike.", {
+    newChatModel: p(
+      "string",
+      "",
+      "The model new chats start on (Settings › General › New chats start on).",
+      "Empty: each browser's message box starts on the model it used last. A model named: every new chat starts on it while the picker offers it, on every device and from `filament chat` alike; a chat's own picker still changes it for that chat.",
+    ),
     welcome: group("The welcome tour: ten steps that set Filament up and show what it does.", {
       seen: p(
         "boolean",
