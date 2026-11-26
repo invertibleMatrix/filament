@@ -23,7 +23,7 @@ import { disabledTools } from "../src/app/agent/turn.js";
 import { KNOBS } from "../src/services/session-settings.js";
 import { cardOf } from "../src/core/tool-vocab.js";
 import { capsuleWords, createStatusCapsule, createStatusPanel } from "../src/ui/harness/conversation/status-panel.js";
-import { cancelTitle, cancelledWords, comeBackIn, comeBackInShort, comeBackRow } from "../src/ui/harness/lib/come-back.js";
+import { cancelTitle, cancelledWords, comeBackClock, comeBackIn, comeBackInShort, comeBackRow } from "../src/ui/harness/lib/come-back.js";
 import { nowRows } from "../src/ui/harness/lib/now.js";
 import { TOOL_GROUPS } from "../src/ui/harness/conversation/start-board.js";
 import { familyPatch, toolFamilies } from "../src/ui/harness/widgets/overview-setup.js";
@@ -500,7 +500,8 @@ describe("the come-back seen and cancelled: the page (the Designer's of 10-27)",
       const c = createStatusCapsule({ onOpenPlan: () => {}, onGoal: () => {}, onCancelComeBack: () => did.push("cancel") });
       const el = /** @type {any} */ (c.el);
       const soon = { at: Date.now() + 18 * 60_000 + 20_000, note: `Check the deploy's status page, then ${"x".repeat(100)}` };
-      const clock = messageTimeLabel(soon.at);
+      // As the capsule says it: one past midnight says "tomorrow" (t-clock-midnight).
+      const clock = comeBackClock(soon);
       c.set({ turn: { phase: "ended", startedAt: null, round: 0, error: "" }, comeBack: soon });
       assert.deepEqual([el.classList.contains("hidden"), el.classList.contains("is-later"), el.getAttribute("aria-label")], [false, true, `Comes back, ${clock}`]);
       assert.equal(el.getAttribute("title"), `The turn is over; Filament goes on here by itself at ${clock}, with the agent's note`);
