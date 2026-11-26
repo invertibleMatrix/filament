@@ -200,3 +200,7 @@ older machine opens its whole page instead of a chat alone.
 | `filament disconnect <machine>`, `filament devices revoke <device>`, `filament devices rename <device> <name>` | no |
 | `filament open [console] [--no-open]` (pairs this computer's browser) | no |
 | any command with `--machine <name>` or `--url <address>` (or `FILAMENT_MACHINE`): run on that machine's Filament | as the command |
+
+Reads only is not runs unasked: of these, your shell runs only `filament status` unasked, and only with `--json` or
+`--help` as flags. `machines`, `devices` and `--machine` ask the person first, as every command outside that list does
+(skill **filament-setup**).

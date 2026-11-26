@@ -1253,7 +1253,8 @@ export function resolveSettings({ global = {}, space = {}, project = {}, session
  * built. The permission mode is included as a behavioral boundary marker even though it shapes no bytes (the prompt
  * and the tools are mode-invariant; the gate enforces the mode at call time). A knob at its default of null counts for
  * nothing: a knob added later moves no chat's hash, where each drew a "Settings changed" row with no change in every
- * chat after the update that brought it (the review of fe6b8d579).
+ * chat after the update that brought it (the review of fe6b8d579). So do the skills Filament turns on itself
+ * (`SKILLS_ON_SHIPPED`) while they are on: `skills.on` hashes as your own list, and only one turned off says so.
  * @param {Record<string, any>} flat
  */
 export function settingsHash(flat) {
@@ -1262,6 +1263,14 @@ export function settingsHash(flat) {
     if (path.startsWith("display.") || KNOBS[path].turns === false) continue;
     if (KNOBS[path].phase > BUILT_PHASE) continue;
     if (flat[path] == null && KNOBS[path].default === null) continue;
+    if (path === SKILLS_ON && Array.isArray(flat[path])) {
+      const list = /** @type {{ name?: unknown }[]} */ (flat[path]);
+      const named = (/** @type {{ name?: unknown }} */ e, /** @type {string} */ name) => typeof e?.name === "string" && e.name.toLowerCase() === name.toLowerCase();
+      parts.push(`${path}=${JSON.stringify(list.filter((e) => !SKILLS_ON_SHIPPED.some((x) => named(e, x.name))))}`);
+      const off = SKILLS_ON_SHIPPED.filter((x) => !list.some((e) => named(e, x.name))).map((x) => x.name);
+      if (off.length) parts.push(`${path}.shippedOff=${JSON.stringify(off)}`);
+      continue;
+    }
     parts.push(`${path}=${JSON.stringify(flat[path] ?? null)}`);
   }
   return shortHash(parts.join("\n"), 16);

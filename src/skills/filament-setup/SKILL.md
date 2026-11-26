@@ -35,8 +35,8 @@ it; `filament` stands for it here.
 | Memory, and the model it learns with | `filament memory [show]` | yes |
 | The newest chats | `filament chats [--json]` | yes |
 | One setting | `filament settings get <path>` | yes |
-| Everything checked: config, the running server, every agent | `filament doctor` (`--turn` runs one real word per agent and costs a little; `--agent <id>`) | yes |
-| The data folder and config file | `filament where` | yes |
+| Everything checked: config, the running server, every agent | `filament doctor` (`--turn` runs one real word per agent and costs a little; `--agent <id>`) | yes, once the data folder exists (see below) |
+| The data folder and config file | `filament where` | yes, once the data folder exists (see below) |
 | A provider's key | `filament keys add [provider] [--plan <id>] [--prefix <name>] [--no-test]` — the person runs it | no |
 | Is that key right | `filament keys test <id>` | no — it calls the provider |
 | Remove a key | `filament keys remove <id> [--also]` (asks; `--also` takes its routes) | no |
@@ -48,7 +48,12 @@ it; `filament` stands for it here.
 | Open the harness in a browser, paired | `filament open [console] [--no-open]` | no |
 | Send a chat a message | `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | no |
 | The whole walk-through | `filament setup` — the person runs it, at a terminal | no |
-| The inbound key other tools use | `filament print-key` (masked; whole only with `--reveal` at the person's terminal) | yes |
+| The inbound key other tools use | `filament print-key` (masked; whole only with `--reveal` at the person's terminal) | yes, once the data folder exists (see below) |
+
+`where`, `doctor` and `print-key` read the data folder themselves, not the running Filament: where it has no
+`config.json` they make the folder, a `config.json` with a new inbound key, and `secret.key`. With `--data-dir` or
+`FILAMENT_DATA_DIR` naming a folder that does not exist yet, that is a new Filament's folder, so run them there only
+when that is what the person wants.
 
 Your shell runs only these without asking, and only with `--json` or `--help` as flags: `status`, `models`, `chats`,
 `agents [list]`, `keys [list]`, `memory [show]`, `settings get <path>`, `help`, `--version`. Every other command, and

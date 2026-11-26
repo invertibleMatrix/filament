@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { parseSkillFile } from "../src/app/agent/skills.js";
+import { parseSkillFile, skillLines } from "../src/app/agent/skills.js";
 import { COMMANDS } from "../src/cli/commands.js";
 import { fieldLeaf } from "../src/app/config-fields.js";
 import { CONFIG_SCHEMA } from "../src/core/schema.js";
@@ -35,6 +35,15 @@ test("the index ships, is on from Filament, and names every skill Filament ships
   const named = [...body.matchAll(/\*\*([A-Za-z0-9_-]+)\*\*/g)].map((m) => m[1]).filter((n) => n.startsWith("filament") || n === "run-everywhere");
   for (const n of named) assert.ok(names.includes(n), `the index names ${n}, which ships`);
   for (const n of names.filter((x) => x !== "filament-skill")) assert.ok(named.includes(n), `the index names ${n}`);
+});
+
+// (fails before: yes — the review of 263db2d93: the line cut the description at its first sentence, the list of parts,
+// and the words that say when to load it never reached the agent)
+test("the index's line in every chat says when to load it, whole", () => {
+  const { meta } = skillOf("filament-skill");
+  const skill = /** @type {import("../src/app/agent/skills.js").Skill} */ ({ name: "filament-skill", description: String(meta.description), triggers: [], path: "", folder: "", body: "", chars: 0, plugin: "", kind: "skill" });
+  const [line] = skillLines([skill]);
+  assert.equal(line, "- filament-skill — Load it whenever something about Filament is unclear to you, the person asks how a part of it works, or something in Filament needs setting up or changing.");
 });
 
 test("each skill Filament ships: its folder's name, a description that says when to load it, no trigger words, a page an agent reads at once", () => {

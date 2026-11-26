@@ -848,8 +848,9 @@ describe("through the app", () => {
   // (fails before: yes — an agent with no system channel was told nothing of Filament's tool, nor of a change to it)
   test("an agent with no system channel reads the words ahead of its first prompt, and again when they change", async () => {
     // The task graph's words (always on) first, then the agent tool's (HarnessV4_AgentTools_Plan AT-D1), then Filament's
-    // co-author line, on as it ships (the owner's of 11-10).
-    const id = await newSession({ subagents: { pool: [{ model: "m-1", seats: 4 }] } }, "plain-1");
+    // co-author line, on as it ships (the owner's of 11-10). Filament's skill index, on as it ships too, is turned off
+    // here: its line is filament-skills.test.js's to hold.
+    const id = await newSession({ subagents: { pool: [{ model: "m-1", seats: 4 }] }, skills: { on: [{ name: "filament-skill", enabled: false }] } }, "plain-1");
     await whole(id, "plain first");
     const first = /** @type {any} */ (promptWith("plain first"));
     assert.equal(first.prompt, `${CONTEXT_HEAD}\n\n<filament-context kind="tasks">\n${CODER_GRAPH_TEXT}\n</filament-context>\n\n${PARALLEL_OFF}\n\n${launchWords({ asks: [] })}\n\n${CODER_TRAILER_TEXT}\n\n---\nplain first`);
