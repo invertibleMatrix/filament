@@ -7793,7 +7793,8 @@ the same page as Settings (a project holds none of these). A chat follows your d
     hour, by its route; a coding agent's an hour at the most.
   - **After an update** — *Ask me* (the default) or *Send as it is*. A message sent once what the chat sends ahead of
     its history changed — Filament updated, an MCP server connected, removed or changed, a tool, a skill, web or the
-    browser switched — asks first: see the card below.
+    browser switched — asks first: see the card below. In a coding agent's chat, a switch that opens its session again
+    asks: a tool its session is opened without, the browser, memory's tools, and the skill tool coming or going.
 - **How it makes room**
   - **The way** — *One summary* unless you choose *Instant fold* (every finished turn but the newest folds to your
     words, the model's and one line per tool call, with no model call). Its ▾ lists each with what it would leave now —

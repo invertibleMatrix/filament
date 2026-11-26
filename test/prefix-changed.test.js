@@ -6,7 +6,7 @@
 // agent's session that goes on can keep what it already loaded in its old form. Send as it is goes on, and the chat keeps the new print.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_ACP_AGENT, startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
@@ -201,5 +201,33 @@ describe("a coding agent's session", () => {
     assert.deepEqual((asked.body?.errorBody?.resumeQuestion ?? asked.body?.resumeQuestion)?.changes, [UPDATED], "the person's next message asks");
     assert.equal((await send(id, "two", true)).status, 200);
     assert.equal(archive().getChain(id).meta.letters?.alone, 0, "the person's own message: from none again");
+  });
+
+  // (fails before: yes — k19: the browser switched on opened the agent's session again with Filament's browser tools,
+  // its prompt cache written anew, and nobody was asked)
+  test("the browser switched on asks before the next message; Send as it is opens the session again with it, and the message after goes unasked", async () => {
+    const created = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "ag/fake-a", preset: "plain" } });
+    const id = String((await created.json()).id);
+    assert.equal((await send(id, "one ~holds 5000")).status, 200);
+    /** What the chat's session holds of what its print weighs, as its bridge keeps it. */
+    const holds = () => {
+      const c = /** @type {any} */ ([...shim.app.acp.convs.values()].find((x) => x.sessionId && x.toolsChain === id) || null);
+      return ["browser", "skill"].filter((n) => (n === "browser" ? c?.toolsBrowser : c?.toolsSkills) === true);
+    };
+    const first = archive().getChain(id).meta.agentPrintSent?.gives;
+    assert.deepEqual(first, holds(), "the print says what the session holds");
+    const set = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { plugins: { browser: !first.includes("browser") } } } });
+    assert.equal(set.status, 200, await set.clone().text());
+    const said = first.includes("browser") ? "the browser switched off" : "the browser switched on";
+    const asked = await send(id, "two");
+    assert.equal(asked.status, 409, JSON.stringify(asked.body));
+    assert.deepEqual((asked.body?.errorBody?.resumeQuestion ?? asked.body?.resumeQuestion)?.changes, [said]);
+    assert.equal((await send(id, "two", true)).status, 200);
+    assert.deepEqual(archive().getChain(id).meta.agentPrintSent.gives, holds(), "the chat keeps the print it sent, as its session holds it now");
+    assert.notDeepEqual(holds(), first);
+    const calls = readFileSync(join(root, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    const opens = calls.filter((c) => /^session\/(new|load|resume)$/.test(String(c.method || c.kind || "")));
+    assert.ok(opens.length >= 2 && /load|resume/.test(String(opens.at(-1)?.method || opens.at(-1)?.kind)), `its session opened again: ${JSON.stringify(opens.map((c) => c.method || c.kind))}`);
+    assert.equal((await send(id, "three")).status, 200, "nothing changed since: no question");
   });
 });

@@ -172,11 +172,13 @@ const FILAMENT_STANDS_IN = new Set(["Read", "Write", "Edit", "Bash", "Grep", "Gl
  * (app/acp-turn.js `toolsAt` — the checklist with the graph, the visuals, the artifact tool, the project's Space, the
  * team, flow and thread tools), and, where its adapter holds its own back (`holds`: Claude's, `rawMessages`), those
  * `CLAUDE_HELD_FOR` names. `bash_background` moves none: Filament's agent tool, its team's or a sub-agent's run, one of
- * which every harness chat's agent is given, keeps its background shells off already (`CLAUDE_OFF.background`).
+ * which every harness chat's agent is given, keeps its background shells off already (`CLAUDE_OFF.background`). And
+ * what of Filament's the session is given whose coming or going opens it again (k19, prefix.js `AGENT_GIVES`): the
+ * browser, memory's tools and the skill tool (the bridge's `switched`).
  * @param {boolean} holds @returns {readonly string[]}
  */
 export const acpSessionSwitches = (holds) => (holds ? ACP_HELD_SWITCHES : ACP_SWITCHES);
-const ACP_SWITCHES = Object.freeze(["plan", "show_visual", "artifact", "space", "team", "flow", "thread"]);
+const ACP_SWITCHES = Object.freeze(["plan", "show_visual", "artifact", "space", "team", "flow", "thread", "browser", "memory", "skill"]);
 const ACP_HELD_SWITCHES = Object.freeze([...ACP_SWITCHES, ...Object.keys(CLAUDE_HELD_FOR).filter((n) => !ACP_SWITCHES.includes(n))]);
 /**
  * The variables that switch Claude Code's own ways off where Filament's tools stand in for them (the owner's list of

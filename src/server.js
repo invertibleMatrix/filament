@@ -2120,11 +2120,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // `CLAUDE_HELD_FOR`) — Claude Code's: as it declared on starting (`rawMessages`, kept across restarts); before it ever
     // started here, as its program is Claude Code's, the one adapter that does, so a chat's first print weighs its flips
     // too. Cursor's SDK takes Filament's tools with every message: none.
+    // One that declared it can open no session again (neither session/load nor session/resume) keeps its session
+    // whatever moved, saying so, and opens none: nothing asks.
     agentReopensOn: (id) => {
       const u = (config.get().upstreams || []).find((x) => x.id === id);
       if (u?.type === "codex") return CODEX_SESSION_SWITCHES;
       if (u?.type !== "acp") return [];
       const declared = bridge.profiles.all()[id];
+      if (declared?.sessions && !declared.sessions.load && !declared.sessions.resume) return [];
       return acpSessionSwitches(declared ? declared.rawMessages === true : agentKey(u) === "claude-code");
     },
     // What the plugins and skills on at a chat's place bring (HarnessV4_SpacesPlugins_Plan B3, HarnessV4_Skills_Plan

@@ -1808,7 +1808,17 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const key = agent ? "agentPrintSent" : "prefixSent";
     const newest = Math.max(0, ...compactions.map((/** @type {any} */ k) => Number(k?.id) || 0));
     const doc = pluginsIn(eff, { project: chain.project_id, chat: chain.id, cwd: cwdOf(chain) });
-    const now = agentUp ? agentPrint(doc, { reopens: agentReopensOn?.(agentUp) || [] }) : loopPrint(doc);
+    // Whether memory gives the chat's agent its tools, as its turn judges it (k19): memory on with its tools, and the
+    // chat not left out — its own `memory.tools` is the document's, which the print reads.
+    const cfg = config.get();
+    const memoryGives = () => {
+      try {
+        return !!memory?.enabled?.() && cfg.memory?.autopilot?.tools !== false && !memory.chatLeftOut?.(chain.id);
+      } catch {
+        return false;
+      }
+    };
+    const now = agentUp ? agentPrint(doc, { reopens: agentReopensOn?.(agentUp) || [], memory: memoryGives(), upstream: findUpstream(cfg, agentUp) || null, cwd: cwdOf(chain) }) : loopPrint(doc);
     const was = chain.meta?.[key] || null;
     const changes = agent || Number(was?.head ?? 0) === newest ? printChanges(was, now) : [];
     return { key, now, was, newest, changes };

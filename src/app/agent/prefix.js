@@ -9,7 +9,7 @@ import { shortHash as sha } from "../../core/hash.js";
 import { loopToolArgs } from "./tools.js";
 import { PROMPT_VERSION, systemPromptFor } from "./prompt.js";
 import { browserOffered } from "./browser-tool.js";
-import { SKILL_TOOL, loadSkills } from "./skills.js";
+import { SKILL_TOOL, agentSkillFolders, loadSkills, skillsForAgent } from "./skills.js";
 import { DOOR_TOOL } from "../../core/mcp-door.js";
 import { MCP_RESOURCES_TOOL } from "./mcp-resources.js";
 import { LOOP_TOOL_NAMES, mcpServerProblem } from "../../services/session-settings.js";
@@ -22,8 +22,9 @@ import { CONTEXT_HEAD } from "../../adapters/agents/context.js";
  * A chat's print: `build` the build's words and tools; `mcp` each MCP server by name, its shape; `off` the tools it
  * switched off; `skills` each skill listed by name, its description; `skillTool` whether the skill tool is offered;
  * `web` the web hands on; `browser` whether the browser is. A coding agent's: `opens` the switches it turned off whose
- * flip changes what the agent's session opens with (`agentPrint`); a print kept before k13 has none.
- * @typedef {{ v: 1, build: string, mcp: Record<string, string>, off: string[], skills: Record<string, string>, skillTool: boolean, web: string[], browser: boolean, opens?: string[] }} LoopPrint
+ * flip changes what the agent's session opens with (`agentPrint`); a print kept before k13 has none. `gives` what of
+ * Filament's its session is given whose coming or going opens it again (`AGENT_GIVES`); one kept before k19 has none.
+ * @typedef {{ v: 1, build: string, mcp: Record<string, string>, off: string[], skills: Record<string, string>, skillTool: boolean, web: string[], browser: boolean, opens?: string[], gives?: string[] }} LoopPrint
  */
 
 /** @type {string | null} */
@@ -78,19 +79,47 @@ const mcpOf = (doc) => {
 };
 
 /**
- * A coding agent's print: the build's tools and words for it, the chat's MCP servers it is given, and the switches it
- * turned off whose flip opens its session again (`opens`): a flip asks first, as a server connected does. Which those
- * are is its bridge's to say (`reopens`: acp/toolset.js `acpSessionSwitches`, codex/bridge.js
- * `CODEX_SESSION_SWITCHES`; none for an agent that takes Filament's tools with every message). Its skills and its
- * browser are the session's to say as it opens, not the build's: they stay out.
- * @param {any} doc @param {{ reopens?: readonly string[] }} [o]
+ * What of Filament's a coding agent's session is given, besides the loop's switches, whose coming or going opens it
+ * again (k19), by the name its bridge's list says it by (acp/toolset.js `acpSessionSwitches`, codex/bridge.js
+ * `CODEX_SESSION_SWITCHES`): the browser (`plugins.browser`, `loop.tools.browser`), memory's tools (memory on, its
+ * tools on, `memory.tools`, the chat not left out) and Filament's skill tool (skills for the agent, less its own
+ * folders'), each judged as a turn judges it (app/acp-turn.js `toolsAt`).
+ */
+export const AGENT_GIVES = Object.freeze(["browser", "memory", "skill"]);
+
+/**
+ * A coding agent's print: the build's tools and words for it, the chat's MCP servers it is given, the switches it
+ * turned off whose flip opens its session again (`opens`), and what of Filament's it is given whose coming or going
+ * does (`gives`, `AGENT_GIVES`): a flip asks first, as a server connected does. Which those are is its bridge's to say
+ * (`reopens`; none for an agent that takes Filament's tools with every message). `memory`: whether memory gives the
+ * chat its tools, which the settings document alone does not say; `upstream` and `cwd`: the agent and the folder its
+ * own skill folders are read for. The skills it is offered by name are said as its session goes on, not the build's:
+ * they stay out.
+ * @param {any} doc @param {{ reopens?: readonly string[], memory?: boolean, upstream?: any, cwd?: string }} [o]
  * @returns {LoopPrint}
  */
-export function agentPrint(doc, { reopens = [] } = {}) {
+export function agentPrint(doc, { reopens = [], memory = false, upstream = null, cwd = "" } = {}) {
   const tools = doc?.loop?.tools;
   const opens = tools && typeof tools === "object" ? LOOP_TOOL_NAMES.filter((n) => tools[n] === false && reopens.includes(n)) : [];
-  return { v: 1, build: agentBuildPrint(), mcp: mcpOf(doc), off: [], skills: {}, skillTool: false, web: [], browser: false, opens: [...opens].sort() };
+  /** @type {Record<string, () => boolean>} */
+  const given = {
+    browser: () => !!browserOffered(doc, tools?.browser === false ? ["browser"] : []),
+    memory: () => memory && doc?.memory?.tools !== false,
+    skill: () => {
+      try {
+        const s = skillsForAgent(loadSkills(doc || {}), agentSkillFolders(upstream, cwd));
+        return s.skills.length + s.library.length > 0;
+      } catch {
+        return false;
+      }
+    },
+  };
+  const gives = AGENT_GIVES.filter((n) => reopens.includes(n) && given[n]());
+  return { v: 1, build: agentBuildPrint(), mcp: mcpOf(doc), off: [], skills: {}, skillTool: false, web: [], browser: false, opens: [...opens].sort(), gives };
 }
+
+/** What a print's `gives` names are said as. */
+const GIVES_WORDS = Object.freeze({ browser: ["the browser switched on", "the browser switched off"], memory: ["memory's tools switched on", "memory's tools switched off"], skill: ["the skill tool offered", "the skill tool no longer offered"] });
 
 /**
  * The print of what a chat's loop sends ahead of its history, from its effective settings document.
@@ -150,5 +179,11 @@ export function printChanges(was, now) {
   if (webOn.length) out.push(`web ${webOn.join(" and ")} switched on`);
   if (webOff.length) out.push(`web ${webOff.join(" and ")} switched off`);
   if (was.browser !== now.browser) out.push(`the browser switched ${now.browser ? "on" : "off"}`);
+  // What a coding agent's session is given, where the print it last sent kept it (`gives`, k19).
+  if (Array.isArray(was.gives) && Array.isArray(now.gives)) {
+    const wasGives = was.gives;
+    const nowGives = now.gives;
+    for (const n of AGENT_GIVES) if (wasGives.includes(n) !== nowGives.includes(n)) out.push(GIVES_WORDS[n][nowGives.includes(n) ? 0 : 1]);
+  }
   return out;
 }

@@ -5,6 +5,8 @@
 // the card never comes for nothing; what changed is said in words.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { agentBuildPrint, agentPrint, buildPrint, loopPrint, printChanges } from "../src/app/agent/prefix.js";
 import { buildAgentTools } from "../src/app/agent-tools.js";
 import { acpSessionSwitches } from "../src/adapters/agents/acp/toolset.js";
@@ -78,5 +80,41 @@ describe("a coding agent's print", () => {
     const old = /** @type {any} */ ({ ...agentPrint(doc()) });
     delete old.opens;
     assert.deepEqual(printChanges(old, agentPrint(bash, claude)), []);
+  });
+
+  // (fails before: yes — k19, the k13 reviewer's finding 7: the browser, memory's tools and the skill tool each open a
+  // coding agent's session again as they come or go, its prompt cache written anew, and no card asked first)
+  test("the browser, memory's tools and the skill tool, whose coming or going opens its session again, are in it where its bridge says so, and a flip asks", () => {
+    const library = { library: [{ name: "greet", path: join(tmpdir(), "library", "greet"), description: "Greet the person." }] };
+    for (const reopens of [acpSessionSwitches(true), acpSessionSwitches(false), CODEX_SESSION_SWITCHES]) {
+      const at = { reopens, memory: true };
+      const base = agentPrint(doc(), at);
+      assert.deepEqual(base.gives, ["memory"], "memory on gives its tools; no browser, no skills");
+      // The browser: its plugin switched on, and off again by the chat's tool switch.
+      const plugins = { ...doc().plugins, browser: true };
+      const browser = agentPrint(doc({ plugins }), at);
+      assert.deepEqual(browser.gives, ["browser", "memory"]);
+      assert.deepEqual(printChanges(base, browser), ["the browser switched on"]);
+      assert.deepEqual(printChanges(browser, agentPrint(doc({ plugins, loop: { tools: { browser: false } } }), at)), ["the browser switched off"]);
+      // Memory's tools: the chat's own switch, and memory's as a whole.
+      assert.deepEqual(printChanges(base, agentPrint(doc({ memory: { tools: false } }), at)), ["memory's tools switched off"]);
+      assert.deepEqual(printChanges(agentPrint(doc(), { reopens }), base), ["memory's tools switched on"]);
+      // The skill tool: offered where the chat has skills for the agent.
+      const skills = agentPrint(doc({ skills: library }), at);
+      assert.deepEqual(skills.gives, ["memory", "skill"]);
+      assert.deepEqual(printChanges(base, skills), ["the skill tool offered"]);
+      assert.deepEqual(printChanges(skills, base), ["the skill tool no longer offered"]);
+    }
+    // Cursor's SDK takes Filament's tools with every message: nothing opens again, and nothing asks.
+    const sdk = agentPrint(doc({ plugins: { ...doc().plugins, browser: true }, memory: { tools: false } }), { memory: true });
+    assert.deepEqual(sdk.gives, []);
+    assert.deepEqual(printChanges(agentPrint(doc(), { memory: true }), sdk), []);
+    // A print kept before k19 says nothing of them: brought up to date without a card.
+    const old = /** @type {any} */ ({ ...agentPrint(doc(), { reopens: acpSessionSwitches(true), memory: true }) });
+    delete old.gives;
+    assert.deepEqual(printChanges(old, agentPrint(doc({ plugins: { ...doc().plugins, browser: true } }), { reopens: acpSessionSwitches(true), memory: true })), []);
+    // A skill in a folder the agent reads by itself is its own skill tool's: Filament's offers none for it.
+    const own = { library: [{ name: "greet", path: join(tmpdir(), "work", ".claude", "skills", "greet") }] };
+    assert.deepEqual(agentPrint(doc({ skills: own }), { reopens: acpSessionSwitches(true), upstream: { type: "acp", acp: { command: "claude-agent-acp" } }, cwd: join(tmpdir(), "work") }).gives, []);
   });
 });
