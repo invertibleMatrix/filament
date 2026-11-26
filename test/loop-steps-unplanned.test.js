@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { runAgentTurn, UNPLANNED_LINE } from "../src/app/agent/loop.js";
 import { FORK_REFUSALS, SUBAGENT_OFF, toolSetFor } from "../src/app/agent/tools.js";
+import { STALE_MARK } from "../src/core/drift.js";
 
 /** @param {string} id @param {string} name @param {any} input */
 const toolUse = (id, name, input) => ({ type: "tool_use", id, name, input });
@@ -186,4 +187,24 @@ test("a turn that pauses between its writes counts on from the files it changed 
   assert.deepEqual(lined(third.results), ["w2"], "b.txt is the turn's second file, a pause between them");
   const fourth = await turn([], { ...base, resume: { paused: third.out.pause, answer: "", allow: true } });
   assert.deepEqual(lined(fourth.results), [], "said once a turn, a pause between");
+});
+
+// (fails before: yes — the review of n4: a turn that paused for a permission began its drift watch again, so in Ask mode,
+// where each write pauses, a checklist left standing was never told, and one told was told again after an Allow)
+test("a turn that pauses between its writes counts its checklist's stale files on: the line comes on the third, once", async () => {
+  const rounds = [[planCall("p1", ["doing", "pending"])], [write("w1", "a.txt")], [write("w2", "b.txt")], [write("w3", "c.txt")], [write("w4", "d.txt")]];
+  let n = 0;
+  const base = { modeNow: () => "ask", graph: null, tools: toolSetFor({ delegateRead: false }), call: async () => reply(rounds[n++] || [{ type: "text", text: "Done." }]) };
+  /** The calls whose result says the list stood still. @param {Record<string, string>} results */
+  const stale = (results) => Object.keys(results).filter((id) => results[id].includes(STALE_MARK));
+  /** @type {any} */
+  let at = await turn([], base);
+  /** @type {string[]} */
+  const told = [];
+  for (let i = 0; i < 6 && at.out.status === "paused"; i++) {
+    at = await turn([], { ...base, resume: { paused: at.out.pause, answer: "", allow: true } });
+    told.push(...stale(at.results));
+  }
+  assert.equal(at.out.status, "done");
+  assert.deepEqual(told, ["w3"], "the third file, across three pauses; not again after the fourth");
 });

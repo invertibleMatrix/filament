@@ -7099,6 +7099,11 @@ So does a todo list of its own that an earlier turn left open, for as long as th
 not after the agent compacted its own context, in a fresh session (after Filament's summary of the chat), or for
 another agent the chat moved to — none of those holds that list.
 Cursor's CLI, which takes words only once a step ended, is asked at the end of Filament's next tool answer to it.
+A checklist left standing — items still doing or pending while the agent's own edits change three different files and
+the list never moves — is pointed out on the result of the edit that changes the third: tick what is done, or clean the
+list where it no longer matches the work. It is said once until the list moves; the list moves when the agent sends
+it again or a tasks call changes its graph, and a pause for your answer is no move. Reading changes no file, so a long
+look around never trips it. For now only Filament's own agent hears it; coding agents do not yet.
 
 **Steps and their sub-tasks.** A big plan starts as a few high-level steps, and each step's sub-tasks are added as the
 work reaches it: a task given `under: "s1"` is a sub-task of step `s1`, one level deep. A sub-task starts after its

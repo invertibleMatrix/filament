@@ -13,6 +13,7 @@ import { keepComeBack, peekShellExits } from "../../src/adapters/tools/hands.js"
 import { PROMPT } from "../../src/app/agent/prompt.js";
 import { WAITS_LONG_MS } from "../../src/app/agent/still-open.js";
 import { QUIET_MARK } from "../../src/core/quiet.js";
+import { STALE_MARK } from "../../src/core/drift.js";
 import { FIXTURES, anthropicReply } from "../helpers/app.js";
 import { gate, until } from "../helpers/wait.js";
 import { brainSays, script, systemOf } from "./stage.js";
@@ -539,15 +540,15 @@ export const STEPS = {
     const session = agent === "native" ? (await turn(stage, id, "look around")).session : await nextStep(stage, agent, id, "~threefails");
     return stage.observe(agent, "mt-23", from, { main: [session] });
   },
-  // A checklist left stale while other work goes on: its first item still doing, its second pending, as both files are
-  // written. Nothing in Filament says anything of it yet (task n4).
+  // A checklist left stale while other work goes on: its first item still doing, its second pending, as three files are
+  // written (core/drift.js STALE_FILES). A coding agent's edits are told it once its turn hears the sign (k11).
   async "mt-24"(stage, agent) {
     const items = [{ text: "Write a.txt", status: "doing" }, { text: "Write b.txt", status: "pending" }];
-    stage.brain(script([brainSays.call("p1", "plan", { items }), brainSays.call("w1", "write", { path: "mt24/a.txt", content: "a\n" }), brainSays.call("w2", "write", { path: "mt24/b.txt", content: "b\n" }), brainSays.call("r1", "read", { path: "AGENTS.md" })]));
+    stage.brain(script([brainSays.call("p1", "plan", { items }), ...["a", "b", "c"].map((f, i) => brainSays.call(`w${i + 1}`, "write", { path: `mt24/${f}.txt`, content: `${f}\n` })), brainSays.call("r1", "read", { path: "AGENTS.md" })]));
     const from = stage.mark(agent);
     const id = await stage.open(agent);
     if (agent !== "native") await turn(stage, id, `~mcpcall checklist ${JSON.stringify({ items })}`);
-    const session = agent === "native" ? (await turn(stage, id, "write a.txt and b.txt")).session : await nextStep(stage, agent, id, "~twoedits");
+    const session = agent === "native" ? (await turn(stage, id, "write a.txt, b.txt and c.txt")).session : await nextStep(stage, agent, id, "~twoedits");
     return stage.observe(agent, "mt-24", from, { main: [session] });
   },
   // The person's post-tool hook on the agent's read: what it says rides the call's result.
@@ -596,5 +597,5 @@ export const probes = (stage) => (void stage, {
   // A stretch of steps with no words to the person (core/quiet.js); Claude Code's own program says it to its model in
   // its own words (its silent-turn reminder), where a probe recorded it.
   "MT-23": { step: "mt-23", marker: QUIET_MARK, own: "context.silentTurnReminder" },
-  "MT-24": { step: "mt-24", test: () => ({ met: false, why: "nothing in Filament says it yet (task n4 writes the words)" }) },
+  "MT-24": { step: "mt-24", marker: STALE_MARK },
 });

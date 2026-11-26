@@ -75,7 +75,7 @@ import { FILAMENT, holdsLook, lookOf, paceWords, tidyLooks, whoseStop, withoutLo
 import { REPORT_ASK, REPORT_IN, readReport, stepsRefused } from "../../core/task-graph.js";
 import { headChars } from "../../core/text.js";
 import { failureLine, keptRounds, saidOf, worded } from "../../core/failure.js";
-import { changedSecond, driftChanged, failedAgain, failingLine, newDriftState, outsideLine } from "../../core/drift.js";
+import { changedSecond, driftChanged, driftKept, failedAgain, failingLine, listMoved, listStale, newDriftState, outsideLine, staleListLine } from "../../core/drift.js";
 import { PIN_STOPPED } from "../../core/web-pins.js";
 import { WATCHER, guideBlocks, isGuideBlock } from "../../core/watchers.js";
 
@@ -134,9 +134,11 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {string[]} [subagentWrote]  the waiting reply's agent calls whose sub-agent wrote, so the resumed round is
  *   snapshotted like a write's
  * @property {boolean} [wrote]  the turn wrote to the working tree before it paused: its end runs what a write calls for
+ *   (`loop.verify.afterEdits`)
  * @property {import("../../core/quiet.js").QuietState} [quiet]  the stretch of its steps with no words to the person
  *   (core/quiet.js): a permission's answer is none of the person's words, and the resumed turn goes on counting
- *   (`loop.verify.afterEdits`)
+ * @property {import("../../core/drift.js").DriftKept} [drift]  what its drift watch counted (core/drift.js): a pause
+ *   moves no file and no checklist, and the resumed turn goes on counting
  * @property {string[]} [unread]  the files it wrote and had not read back: its end still asks for them
  *   (`loop.verify.readBackBeforeDone`)
  * @property {string[]} [changed]  the files its writes and edits changed before it paused, the first two: the resumed
@@ -237,7 +239,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   `movable` hands a running command's way to the background on (HarnessV4_Four_Plan E21); `mayAct`, a browser
  *   batch's later steps judged on the page each acts on, as its call was (HarnessV4_Browser_Plan BR2); `remote`,
  *   bash_background's start on another machine (`machines`)
- * @property {{ apply: (input: any) => { ok: true, text: string, view: any, changed: boolean, media?: any[], more?: Promise<string> } | { ok: false, error: string }, open: () => string | null, hasOpen?: (() => boolean) | null, begin?: (() => string | null) | null, nudges?: (() => string | null) | null, where?: ((o?: { back?: boolean }) => string | null) | null, onTask?: (() => string | null) | null, ownWork?: (() => string | null) | null, outside?: ((file: string, folder: string) => { path: string, tasks: { id: string, name: string, writes: string[] }[] } | null) | null, soFar?: ((input: any) => Promise<string | null>) | null, plan?: ((items: { text: string, status: string }[], task?: string) => { text: string, view: any, changed: boolean, more?: Promise<string> }) | null, stepsRefusal?: ((task: string) => string | null) | null } | null} [graph]
+ * @property {{ apply: (input: any) => { ok: true, text: string, view: any, changed: boolean, media?: any[], more?: Promise<string> } | { ok: false, error: string }, open: () => string | null, hasOpen?: (() => boolean) | null, checklistOpen?: (() => number) | null, begin?: (() => string | null) | null, nudges?: (() => string | null) | null, where?: ((o?: { back?: boolean }) => string | null) | null, onTask?: (() => string | null) | null, ownWork?: (() => string | null) | null, outside?: ((file: string, folder: string) => { path: string, tasks: { id: string, name: string, writes: string[] }[] } | null) | null, soFar?: ((input: any) => Promise<string | null>) | null, plan?: ((items: { text: string, status: string }[], task?: string) => { text: string, view: any, changed: boolean, more?: Promise<string> }) | null, stepsRefusal?: ((task: string) => string | null) | null } | null} [graph]
  *   the session's task graph (HarnessV3-TaskGraph), behind the `tasks` tool: `apply` runs one
  *   call against it and keeps what changed — the words the model reads, the view the page draws, or the refusal's
  *   words, and `more`, what git read of what its done tasks changed (E41 P2 case 11), to wait for — `open` is the graph
@@ -247,7 +249,8 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   summary (`back`), `onTask` the line behind what lands while a task of the agent's own runs (E41 P1 case 7; null
  *   with none), and `ownWork` the agent's own running tasks, which a wait with no sub-agent running names (E41 P5's
  *   measure; null with none); `plan` puts the agent's checklist on it, and `stepsRefusal` says why a checklist may not
- *   name a task as the one its items are the steps of (null where it may), both null for a lead's; null when it is off
+ *   name a task as the one its items are the steps of (null where it may), and `checklistOpen` counts its items doing
+ *   or pending as the graph keeps them (task-graph.js `checklistOpen`), all three null for a lead's; null when it is off
  * @property {import("./visuals.js").FileVisual | null} [visuals]  where a visual the agent draws is kept, whole, on the turn
  *   it was drawn in (HarnessV4_Visuals_Plan VS-D9) — null where nothing would show it, and show_visual is not offered
  * @property {{ store: import("../../services/artifacts.js").ArtifactStore, at: import("./artifacts.js").ArtifactAt } | null} [artifacts]
@@ -718,7 +721,7 @@ async function loopTurn(a, ctl) {
    *  second is where `UNPLANNED_LINE` is judged, once a turn. @type {Set<string>} */
   const changedFiles = new Set(a.resume?.paused.changed || []);
   /** The turn's drift watch (core/drift.js): the command that failed in a row with nothing changed between. */
-  const drift = newDriftState();
+  const drift = newDriftState(a.resume?.paused.drift);
   /** The files written or edited whose result was written before the language server spoke of them, by file: as the
    *  agent named it, the call (its name, id and round), and its errors once they come (`errorsAfter`) — null where it
    *  said nothing of them. A later write of the file stands for it.
@@ -1613,7 +1616,7 @@ async function loopTurn(a, ctl) {
   const parked = (kind, pending, remaining, results) => {
     mailbox?.unweigh?.("the turn paused for your answer before its fork weighed it");
     if (mailbox) heard = [...heard, ...mailbox.read((m) => m.kind === "note")];
-    return { kind, convo, results, pending, remaining, round, plan, root, readerModel, heard, baseLen, workFrom: convo.length - 1, subagentWrote: [...subagentWrote], wrote: wroteThisTurn, unread: unreadWrites(), changed: [...changedFiles], supervise: reads, quiet: quiet.state() };
+    return { kind, convo, results, pending, remaining, round, plan, root, readerModel, heard, baseLen, workFrom: convo.length - 1, subagentWrote: [...subagentWrote], wrote: wroteThisTurn, unread: unreadWrites(), changed: [...changedFiles], supervise: reads, quiet: quiet.state(), drift: driftKept(drift) };
   };
   /**
    * The pause `admit` asked for, parked: a permission's always-allow (HarnessV3-Views V3) or the chat's own (d-allow),
@@ -2067,6 +2070,24 @@ async function loopTurn(a, ctl) {
     if (!path || !changedSecond(changedFiles, fileKey(root, path))) return false;
     return offered.has("plan") && offered.has("tasks") && !notCallable?.plan && !notCallable?.tasks && !plan && !livePlan(planIn(convo)) && !(a.graph?.hasOpen ? a.graph.hasOpen() : a.graph?.open());
   };
+  /**
+   * Whether the write or the edit that changed `path` finds the agent's checklist standing still, with work open on it,
+   * while STALE_FILES files changed since it last moved (core/drift.js, d-stale): the files and how many items are open,
+   * or null. Only an agent that may call the plan tool keeps a checklist. Where its list is on the graph, the graph
+   * counts its items as they stand, a tasks call's moves among them; elsewhere — a lead's list, the graph off — the list
+   * is the turn's, else one the conversation holds still open.
+   * @param {string} path  as the call named it
+   */
+  const staleAt = (path) => {
+    if (!path || !offered.has("plan") || notCallable?.plan) return null;
+    let open = 0;
+    const stale = listStale(drift, fileKey(root, path), path, () => {
+      if (a.graph?.checklistOpen) return (open = a.graph.checklistOpen());
+      const list = plan || livePlan(planIn(convo));
+      return (open = list ? list.filter((it) => it.status === "doing" || it.status === "pending").length : 0);
+    });
+    return stale ? { files: [...drift.sinceList.values()], open } : null;
+  };
   /** One tool call that passed the gate. @param {any} u @param {boolean} [learnedNow]  it runs on a learned permission */
   const runOne = async (u, learnedNow = false) => {
     toolCalls++;
@@ -2120,6 +2141,8 @@ async function loopTurn(a, ctl) {
         const refused = task ? (a.graph?.stepsRefusal ? a.graph.stepsRefusal(task) : stepsRefused()) : null;
         if (refused) throw new Error(refused);
         plan = list;
+        // A list sent moves the checklist, the same list sent again too: the agent looked at it (core/drift.js, d-stale).
+        listMoved(drift);
         emit({ type: "plan", round, items: list });
         out = `Plan recorded: ${list.length} item${list.length === 1 ? "" : "s"} (${list.filter((p) => p.status === "done").length} done).`;
         // With the session's graph on, the agent's checklist is on it (HarnessV3-TaskGraph-v2 V2-5): its words follow,
@@ -2137,6 +2160,9 @@ async function loopTurn(a, ctl) {
         const r = graph.apply(u.input);
         if (!r.ok) throw new Error(r.error);
         if (r.changed) emit({ type: "graph", round, graph: r.view });
+        // A call that changed the graph moved what its checklist stands on, whatever word named its action; one that only
+        // looked did not (core/drift.js, d-stale).
+        if (r.changed) listMoved(drift);
         // What the folder changed while a task it marked done ran (E41 P2 case 11), once git has read it.
         const changedWords = r.more ? await r.more : "";
         // An agent that reads along is shown, with one task, what its sub-agent has changed so far (TG2-D33).
@@ -2419,6 +2445,9 @@ async function loopTurn(a, ctl) {
     if (ok && (u.name === "write" || u.name === "edit")) written.set(String(input.path || input.file_path || ""), toolCalls);
     // The file counted as the hand left it: a post-tool hook that withholds the result does not undo the change.
     const unplanned = ok && (u.name === "write" || u.name === "edit") && unplannedAt(String(input.path || input.file_path || ""));
+    // A file changed while the checklist stands still counts toward a stale one (core/drift.js, d-stale; the list moves
+    // with the plan and tasks calls, above). A command on another machine changes no file here.
+    const stale =ok && (u.name === "write" || u.name === "edit") && !there ? staleAt(String(input.path || input.file_path || "")) : null;
     if (ok && u.name === "read") readAt.set(String(input.path || input.file_path || ""), toolCalls);
     // A command that failed in a row with nothing changed between (core/drift.js, d-fails). One sent to the background or
     // cut by the stop ran to no end of its own; it, anything else that changes or runs, and a sub-agent's change applied
@@ -2459,7 +2488,7 @@ async function loopTurn(a, ctl) {
     // the provider cached; then a command that failed again with nothing changed, or a file changed outside the writes.
     // Ahead of them all, what is still open where a change waited long in the turn with nothing said of it, once.
     const reminded = reminders && (isHandTool(u.name) || isWebTool(u.name) || isMcpTool(u.name)) ? reminders(u.name, input) : [];
-    const drifted = [failing ? failingLine(failing, "loop") : "", strayed ? outsideLine(strayed, "loop") : ""].filter(Boolean).join("\n\n");
+    const drifted = [failing ? failingLine(failing, "loop") : "", strayed ? outsideLine(strayed, "loop") : "", stale ? staleListLine(stale, "loop") : ""].filter(Boolean).join("\n\n");
     const waited = openWaited?.() || null;
     const atCall = compose("action", checkpointReader, { open: waited?.text || "", memory: reminded.map((p) => p.line).join("\n\n"), unplanned: unplanned ? UNPLANNED_LINE : "", drift: drifted });
     for (const b of atCall.blocks) out += `\n\n${b.text}`;
@@ -2472,6 +2501,7 @@ async function loopTurn(a, ctl) {
     if (unplanned) notes.push(`agent: ${u.name} changed a second file with neither a checklist nor a task graph — Filament asked for one on its result`);
     if (failing) notes.push(`agent: \`${failing}\` failed a third time in a row, and nothing Filament saw changed between them — Filament said so on its result`);
     if (strayed) notes.push(`agent: ${u.name} changed ${strayed.path} outside every open task's writes while on ${strayed.tasks.map((t) => t.id).join(", ")} — Filament said so on its result`);
+    if (stale) notes.push(`agent: the checklist stood still, ${stale.open} item${stale.open === 1 ? "" : "s"} open, while ${stale.files.length} files changed — Filament asked on ${u.name}'s result to tick or clean it`);
     const preview = previewOf(out);
     // The pictures the model got, kept beside the run files so the call's card shows them (HarnessV4_Tasks U9): named on
     // the event, never their bytes. A withheld result handed none.

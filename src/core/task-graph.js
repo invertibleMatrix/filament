@@ -6859,6 +6859,20 @@ export const openGraphText = (graph, crew, kept = null, where = null, { done = f
 export const hasOpenTasks = (graph) => !!graph && !graph.closed && graph.tasks.some((t) => isOpen(t) || t.state === "checking");
 
 /**
+ * How many items of the agent's checklist on the graph are doing or pending (core/drift.js, d-stale): the steps of the
+ * task that holds them while it is open (`stepsHolder`), else the tasks its checklist made or took that run, wait or are
+ * paused, none blocked — what the turn's own copy of the list cannot say once a tasks call moved them. 0 for a closed
+ * graph, or none.
+ * @param {Graph | null | undefined} graph
+ */
+export function checklistOpen(graph) {
+  if (!graph || graph.closed) return 0;
+  const holder = stepsHolder(graph);
+  if (holder && isOpen(holder)) return (holder.list || []).filter((s) => s.status === "doing" || s.status === "pending").length;
+  return graph.tasks.filter((t) => !!t.checklist && !t.blocked && (t.state === "running" || t.state === "waiting" || t.state === "paused")).length;
+}
+
+/**
  * How much of each checkpoint "Where you are" gives (E41 P1, GX-D10): at a turn's start, a few lines' worth — it goes
  * with every turn; after a compaction, much more — the summary may have lost the rest. Past it the words are named, to
  * be read whole.

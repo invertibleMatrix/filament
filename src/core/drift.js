@@ -5,6 +5,11 @@
 
 /** How many failed runs of the same command in a row, with nothing changed between, make it a sign. */
 export const FAILS_AGAIN = 3;
+/**
+ * How many files the agent's own edits change while its checklist, with work still open on it, stands still, before
+ * that is a sign (d-stale): files, never steps — a long stretch of reading moves no file (the owner's of 11-10).
+ */
+export const STALE_FILES = 3;
 
 /**
  * What a turn's drift watch remembers.
@@ -12,10 +17,31 @@ export const FAILS_AGAIN = 3;
  * @property {string} command  the command that failed last, as it is counted (`runKey`); "" once anything changed since
  * @property {number} fails  its failed runs in a row
  * @property {Set<string>} said  the commands it was told of, each once a turn
+ * @property {Map<string, string>} sinceList  the files its edits changed since its checklist last moved, by key, each as
+ *   its call named it
+ * @property {boolean} staleTold  told its checklist stood still, since the list last moved
  */
 
-/** @returns {DriftState} */
-export const newDriftState = () => ({ command: "", fails: 0, said: new Set() });
+/**
+ * A drift watch as plain data, for a turn that pauses to go on from (`driftKept`, `newDriftState`).
+ * @typedef {{ command: string, fails: number, said: string[], sinceList: [string, string][], staleTold: boolean }} DriftKept
+ */
+
+/**
+ * A turn's drift watch: a new one, or one going on from where a paused turn left it (`driftKept`) — a permission's
+ * answer moves no file and no checklist, and runs no command of its own.
+ * @param {Partial<DriftKept> | null} [from] @returns {DriftState}
+ */
+export const newDriftState = (from = null) => ({
+  command: typeof from?.command === "string" ? from.command : "",
+  fails: Number.isFinite(from?.fails) && Number(from?.fails) > 0 ? Math.floor(Number(from?.fails)) : 0,
+  said: new Set(Array.isArray(from?.said) ? from.said.map(String) : []),
+  sinceList: new Map(Array.isArray(from?.sinceList) ? from.sinceList.filter((e) => Array.isArray(e) && e.length === 2).map(([k, p]) => /** @type {[string, string]} */ ([String(k), String(p)])) : []),
+  staleTold: from?.staleTold === true,
+});
+
+/** A drift watch as plain data (`DriftKept`). @param {DriftState} state @returns {DriftKept} */
+export const driftKept = (state) => ({ command: state.command, fails: state.fails, said: [...state.said], sinceList: [...state.sinceList], staleTold: state.staleTold });
 
 /** A command as it is counted: its words, their blanks as one. @param {unknown} command */
 const commandKey = (command) => String(command ?? "").trim().replace(/\s+/g, " ");
@@ -90,6 +116,45 @@ export const changedSecond = (changed, key) => {
   const had = changed.size;
   changed.add(key);
   return changed.size > had && changed.size === 2;
+};
+
+/**
+ * The agent's checklist moved — a list sent, a task ticked (d-stale): the files count from it again, and a list that
+ * stands still again may be told again.
+ * @param {DriftState} state
+ */
+export const listMoved = (state) => {
+  state.sinceList.clear();
+  state.staleTold = false;
+};
+
+/**
+ * A file the agent's own edit changed (d-stale): whether its checklist has stood still, with work open on it, while
+ * STALE_FILES files changed — true once until the list moves. A file changed again is no new one. `open`: how many of
+ * the list's items are doing or pending, asked only once the files reach the count; 0 where there is no list.
+ * @param {DriftState} state @param {string} key  one key a file, however its call spelled it @param {string} path  as the call named it
+ * @param {() => number} open
+ */
+export function listStale(state, key, path, open) {
+  if (!key) return false;
+  if (!state.sinceList.has(key)) state.sinceList.set(key, path);
+  if (state.staleTold || state.sinceList.size < STALE_FILES || !(open() > 0)) return false;
+  state.staleTold = true;
+  return true;
+}
+
+/** Words every stale checklist's line holds: what a reader looks for. */
+export const STALE_MARK = "Tick what is done, or clean the list";
+
+/**
+ * The line for a checklist that stood still while files changed (`listStale`), in the reader's brackets: the files it
+ * names, the first three, and how many of its items are still doing or pending.
+ * @param {{ files: readonly string[], open: number }} o @param {"loop" | "coding"} kind
+ */
+export const staleListLine = ({ files, open }, kind) => {
+  const named = `${files.slice(0, 3).join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}`;
+  const words = `Filament: your checklist has not moved while you changed ${files.length} files (${named}), and ${open} of its items ${open === 1 ? "is" : "are"} still doing or pending. ${STALE_MARK} where it no longer matches the work; where it does, go on.`;
+  return kind === "loop" ? `(${words})` : `[${words}]`;
 };
 
 /** A task's name as a line names it: its first 80 characters. @param {string} name */

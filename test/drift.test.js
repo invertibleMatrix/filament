@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { changedSecond, driftChanged, failedAgain, failingLine, newDriftState, outsideLine } from "../src/core/drift.js";
+import { STALE_FILES, changedSecond, driftChanged, driftKept, failedAgain, failingLine, listMoved, listStale, newDriftState, outsideLine, staleListLine } from "../src/core/drift.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { changesWhatFailed, leadToolSetFor, toolSetFor } from "../src/app/agent/tools.js";
@@ -296,4 +296,108 @@ test("a turn's end leaves the planner's running tasks idle only where nothing is
   assert.ok(!where().includes(IDLE), "once said, the mark goes");
   r.runner.turnEnded("c1");
   assert.ok(!where().includes(IDLE), "once a task");
+});
+
+// (fails before: yes — n4, the parity contract's MT-24: a checklist left with work open while files changed under it was
+// said to nobody; Claude Code reminds its own model of a list gone stale)
+test("a checklist that stands still, work open on it, while three files change is a sign once, until the list moves", () => {
+  const s = newDriftState();
+  const open = () => 2;
+  assert.equal(STALE_FILES, 3);
+  assert.deepEqual([listStale(s, "a", "a.txt", open), listStale(s, "a", "./a.txt", open), listStale(s, "b", "b.txt", open), listStale(s, "c", "c.txt", open)], [false, false, false, true], "a file changed again is no new one");
+  assert.deepEqual([...s.sinceList.values()], ["a.txt", "b.txt", "c.txt"], "each as its call first named it");
+  assert.equal(listStale(s, "d", "d.txt", open), false, "once until the list moves");
+  listMoved(s);
+  assert.deepEqual(["e", "f", "g"].map((k) => listStale(s, k, `${k}.txt`, open)), [false, false, true], "it moved: counted again");
+  // No work open on it, or no list: never — asked only once the files reach the count.
+  const t = newDriftState();
+  let asked = 0;
+  assert.deepEqual(["a", "b", "c", "d"].map((k) => listStale(t, k, k, () => (asked++, 0))), [false, false, false, false]);
+  assert.equal(asked, 2);
+  assert.equal(
+    staleListLine({ files: ["a.txt", "b.txt", "c.txt", "d.txt"], open: 1 }, "loop"),
+    "(Filament: your checklist has not moved while you changed 4 files (a.txt, b.txt, c.txt and 1 more), and 1 of its items is still doing or pending. Tick what is done, or clean the list where it no longer matches the work; where it does, go on.)",
+  );
+  assert.match(staleListLine({ files: ["a", "b", "c"], open: 2 }, "coding"), /^\[Filament: .* 2 of its items are still doing or pending\..*\]$/);
+});
+
+// (fails before: yes — the same, on the loop)
+test("the loop: a checklist left with work open while three files change carries the line on the third's result, once; one kept current, all done, or a stretch of reading carries none", async () => {
+  const plan = (/** @type {string[]} */ statuses) => ["plan", { items: statuses.map((status, i) => ({ text: `Write ${"abcd"[i]}.txt`, status })) }];
+  const w = (/** @type {string} */ f) => ["write", { path: f, content: "x\n" }];
+  const never = () => false;
+  const MARK = "your checklist has not moved";
+  const stale = await loopTurn({ calls: [[plan(["doing", "pending", "pending"])], [w("a.txt")], [w("b.txt")], [w("c.txt")], [w("d.txt")]], fails: never });
+  assert.equal(stale.out.status, "done", JSON.stringify(stale.out.notes));
+  assert.ok(!stale.result(4).includes(MARK), stale.result(4));
+  assert.ok(stale.result(5).endsWith(staleListLine({ files: ["a.txt", "b.txt", "c.txt"], open: 3 }, "loop")), stale.result(5));
+  assert.ok(!stale.result(6).includes(MARK), "once");
+  assert.ok(stale.out.notes.includes("agent: the checklist stood still, 3 items open, while 3 files changed — Filament asked on write's result to tick or clean it"), stale.out.notes.join("\n"));
+  // Kept current: each item ticked as its file is written.
+  const kept = await loopTurn({ calls: [[plan(["doing", "pending", "pending"])], [w("a.txt")], [plan(["done", "doing", "pending"])], [w("b.txt")], [plan(["done", "done", "doing"])], [w("c.txt")], [w("d.txt")]], fails: never });
+  assert.ok(!JSON.stringify(kept.sent).includes(MARK), "a list that moves between the files is no stale one");
+  // All done: no work open on it, whatever changes after.
+  const done = await loopTurn({ calls: [[plan(["done", "done"])], [w("a.txt")], [w("b.txt")], [w("c.txt")], [w("d.txt")]], fails: never });
+  assert.ok(!JSON.stringify(done.sent).includes(MARK));
+  // A long stretch of reading moves no file.
+  const reading = await loopTurn({ calls: [[plan(["doing", "pending"])], ...Array.from({ length: 12 }, () => [["read", { path: "src/a.js" }]])], fails: never });
+  assert.ok(!JSON.stringify(reading.sent).includes(MARK));
+});
+
+// (fails before: yes — the review of n4: with the graph on, the count came from the turn's own copy of the list, which a
+// tasks call's ticks never reach, and a move was read by the action's word, not by what the call changed)
+test("the loop, its checklist on the graph: a tick through the tasks tool, in any of its words, moves the list, a look moves none, and the line counts the items as the graph keeps them", async () => {
+  const AGENT = { crew: /** @type {const} */ ("agent") };
+  /** A loop's graph on a runner of its own, as turn.js hands it. */
+  const onGraph = () => {
+    const r = rig();
+    return {
+      apply: (/** @type {any} */ input) => /** @type {any} */ (r.runner.apply("c1", input, AGENT)),
+      open: () => r.runner.open("c1", "agent"),
+      hasOpen: () => r.runner.hasOpen("c1"),
+      plan: (/** @type {any[]} */ items, /** @type {string | undefined} */ task) => r.runner.plan("c1", items, task ? { task } : undefined),
+      checklistOpen: () => r.runner.checklistOpen("c1"),
+    };
+  };
+  const tools = toolSetFor({ delegateRead: false, graph: true });
+  const plan = (/** @type {string[]} */ statuses) => ["plan", { items: statuses.map((status, i) => ({ text: `Write ${"abc"[i]}`, status })) }];
+  const w = (/** @type {string} */ f) => ["write", { path: f, content: "x\n" }];
+  const never = () => false;
+  const MARK = "your checklist has not moved";
+  // "complete" is the graph's word for done: p1 ticks, the list moved, and three files after it the graph's two open
+  // items are said, not the three the turn's copy still shows.
+  const ticked = await loopTurn({ calls: [[plan(["doing", "pending", "pending"])], [w("a.txt")], [w("b.txt")], [["tasks", { action: "complete", id: "p1", summary: "a written" }]], [w("c.txt")], [w("d.txt")], [w("e.txt")]], fails: never, graph: onGraph(), tools });
+  for (const n of [2, 3, 4, 5, 6, 7]) assert.ok(!ticked.result(n).includes(MARK), `two files, then a tick: nothing yet — ${n}: ${ticked.result(n)}`);
+  assert.ok(!ticked.result(5).startsWith("Error"), ticked.result(5));
+  assert.ok(ticked.result(8).endsWith(staleListLine({ files: ["c.txt", "d.txt", "e.txt"], open: 2 }, "loop")), ticked.result(8));
+  // A call that only looks moves nothing.
+  const looked = await loopTurn({ calls: [[plan(["doing", "pending"])], [w("a.txt")], [w("b.txt")], [["tasks", { action: "show" }]], [w("c.txt")]], fails: never, graph: onGraph(), tools });
+  assert.ok(looked.result(6).endsWith(staleListLine({ files: ["a.txt", "b.txt", "c.txt"], open: 2 }, "loop")), looked.result(6));
+  // Every item ticked through the tasks tool: the graph holds none open, whatever the turn's copy says.
+  const allTicked = await loopTurn({ calls: [[plan(["doing", "pending"])], [["tasks", { action: "done", id: "p1", summary: "a written" }]], [["tasks", { action: "finish", id: "p2", summary: "b written" }]], [w("a.txt")], [w("b.txt")], [w("c.txt")]], fails: never, graph: onGraph(), tools });
+  assert.ok(!JSON.stringify(allTicked.sent).includes(MARK), allTicked.result(4));
+});
+
+// (fails before: no — a guard the review of n4 asked for, its design said: a single item at work that spans three files
+// is told once — the line asks nothing where the list still matches the work)
+test("one item at work across three files is told once, and asked only to tick or clean where the list no longer matches", async () => {
+  const one = await loopTurn({ calls: [[["plan", { items: [{ text: "Fix the parser", status: "doing" }] }]], ...["src/parser.js", "test/parser.test.js", "docs/parser.md", "src/lexer.js"].map((f) => [["write", { path: f, content: "x\n" }]])], fails: () => false });
+  assert.ok(one.result(5).endsWith(staleListLine({ files: ["src/parser.js", "test/parser.test.js", "docs/parser.md"], open: 1 }, "loop")), one.result(5));
+  assert.match(one.result(5), /where it does, go on\.\)$/);
+  assert.ok(!one.result(6).includes("your checklist has not moved"), "once");
+});
+
+test("a drift watch kept as plain data goes on where it was: a paused turn's count, its commands told, and its told mark", () => {
+  const s = newDriftState();
+  const open = () => 1;
+  listStale(s, "a", "a.txt", open);
+  listStale(s, "b", "b.txt", open);
+  failedAgain(s, "npm test", true);
+  const kept = JSON.parse(JSON.stringify(driftKept(s)));
+  const back = newDriftState(kept);
+  assert.equal(listStale(back, "c", "c.txt", open), true, "the third file, across the pause");
+  assert.deepEqual([...back.sinceList.values()], ["a.txt", "b.txt", "c.txt"]);
+  assert.equal(listStale(newDriftState(JSON.parse(JSON.stringify(driftKept(back)))), "d", "d.txt", open), false, "told stays told");
+  assert.deepEqual([failedAgain(back, "npm test", true), failedAgain(back, "npm test", true)], [false, true], "the failed runs count on too");
+  assert.deepEqual(driftKept(newDriftState(/** @type {any} */ ({ fails: -2, said: "x", sinceList: [["k"]], staleTold: "yes" }))), { command: "", fails: 0, said: [], sinceList: [], staleTold: false }, "what is not its shape is none of it");
 });
