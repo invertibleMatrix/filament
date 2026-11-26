@@ -5,7 +5,7 @@
 // of HarnessV4_Four_Plan E21), or with the person's next message after a Stop. Never sealed (BG-D2): the agent that
 // started a command almost always needs its output, and an envelope would only add a round trip. Filament's own loop
 // has bash_background for the same work.
-import { ENV_WORDS, TIMED_OUT_CEILING_MS, onShellsChange, runningShells, runningShellsOf, shellNow, startCommandShell, stopShell, tellLater } from "../../adapters/tools/hands.js";
+import { ENV_WORDS, TIMED_OUT_CEILING_MS, onShellsChange, runningShells, runningShellsOf, shellNow, startCommandShell, stopShell, tellLater, watchCommand, watchPattern, watchShown } from "../../adapters/tools/hands.js";
 import { SHELL } from "../../adapters/tools/shell.js";
 import { redactSecrets } from "../../core/redact.js";
 import { listed } from "../../core/text.js";
@@ -29,6 +29,7 @@ export const BACKGROUND_COMMAND_TOOL = Object.freeze({
     properties: {
       command: { type: "string", description: `The command to start, as ${SHELL.name} runs it.` },
       description: { type: "string", description: "What it does, in a few words." },
+      watch: { type: "string", description: "With command: a regular expression; each new line of its output that matches it (a server's ready line, a failing test) is told to you as it comes, while it runs, the way its end is." },
       id: { type: "string", description: "A command you started: alone, its output so far; with stop: true, stops it (its result then never comes)." },
       stop: { type: "boolean", description: "With id: stop the command. Its result then never comes." },
       list: { type: "boolean", description: "true, alone: this chat's commands still running, each with its id." },
@@ -333,6 +334,17 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
       if (args?.list === true) return id || command.trim() || args?.stop === true ? { text: "Not run: list goes alone — no command, id or stop with it.", isError: true } : { text: listText(chain, owner.agent) };
       if (id && command.trim()) return { text: "Not run: give command to start one, or id to read or stop one — not both.", isError: true };
       if (args?.stop === true && !id) return { text: "Not run: stop needs the id of the command to stop.", isError: true };
+      /** Its watch (MT-06): a pattern that does not compile is refused before anything starts. @type {RegExp | null} */
+      let watch = null;
+      try {
+        watch = watchPattern(args?.watch);
+      } catch (/** @type {any} */ e) {
+        return { text: `Not run: ${String(e?.message || e)}.`, isError: true };
+      }
+      if (watch && !command.trim()) return { text: "Not run: watch goes with command — it is set as the command starts.", isError: true };
+      // A watch's lines are told as a shell's are, to whoever hears the chat's own: a sub-agent's run hears only its
+      // commands' ends (`attendCommands`), so its lines would reach the session's agent instead.
+      if (watch && owner.agent !== null) return { text: `Not run: a sub-agent's command takes no watch — start it without watch, and read its output with ${BACKGROUND_COMMAND}({ id }).`, isError: true };
       if (id) return args?.stop === true ? stopOne(id, owner) : readOne(id, owner);
       if (!command.trim()) return { text: "Not run: command is required — the command to start in the background.", isError: true };
       if (!ctx.cwd) return { text: "Not run: Filament does not know this session's folder, so it has nowhere to run the command.", isError: true };
@@ -356,6 +368,18 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
           return { text: `Not run: ${String(e?.message || e)}.`, isError: true };
         }
       }
+      /**
+       * The lines its watch caught that an answer shows whole — its start's, or its end's, which `endWatch` told them
+       * ahead of — are read there: not told again (the review of MT-06: an agent woken for a turn of its own to hear a
+       * line its command's end had shown it). A redraw (a bare \r) may have hidden one: those stay told.
+       * @param {import("../../adapters/tools/hands.js").ShellNow} shown
+       */
+      const shownWhole = (shown) => {
+        if (!watch || /\r(?!\n)/.test(shown.out) || !tailOf(shown.out, shown.produced).whole) return;
+        try {
+          watchShown(shown.id, owner);
+        } catch {}
+      };
       // An end that comes before the start answers is the start's answer (case 8); after it, it is delivered.
       /** @type {import("../../adapters/tools/hands.js").ShellNow | null} */
       let early = null;
@@ -363,7 +387,10 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
       /** @param {import("../../adapters/tools/hands.js").ShellNow} end */
       const onEnd = (end) => {
         if (starting) early = end;
-        else deliver(chain, owner, end);
+        else {
+          shownWhole(end);
+          deliver(chain, owner, end);
+        }
       };
       /** @type {import("../../adapters/tools/hands.js").ShellNow} */
       let s;
@@ -390,19 +417,27 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
         const said = String(e?.message || e);
         return { text: machine ? (/^Not run\b/.test(said) ? said : `Not run: ${said}`) : `Not run: the command could not start (${said}).`, isError: true };
       }
+      // Each line tested as the agent reads its output, colour codes gone (`tailOf`): a start here sets it before any output
+      // can land, and what one there printed as it was kept here is watched as it is set.
+      if (watch) watchCommand(s.id, owner, watch, (t) => t.replace(ESCAPES, ""));
       const until = Date.now() + graceMs;
       while (!early && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
       starting = false;
-      if (early) return { text: endText(early) };
+      if (early) {
+        shownWhole(early);
+        return { text: endText(early) };
+      }
       log("info", `background commands: ${s.id} started in ${chain}${s.machine ? ` on ${s.machine}` : ""}`);
       let now = s;
       try {
         now = shellNow(s.id, owner);
       } catch {}
+      shownWhole(now);
       const on = s.machine ? ` on ${s.machine}` : "";
+      const watching = watch ? ` Each new line of its output that matches /${watch.source}/ is told to you as it comes, the same way.` : "";
       return {
         text: [
-          `Started background command ${s.id}${on}: \`${shown(command)}\`, in ${s.cwd}.${s.machine ? ` Filament on ${s.machine} stops it ${tookWords(TIMED_OUT_CEILING_MS)} after it started there.` : ""}${waits() ? ` It waits for the person's press on this chat's permission card before it runs there: their Allow runs it, and their Deny, or a wait that is cut, ends it in words.` : ""} Go on with your work: when it ends, its result reaches you whole — beside the result of your next tool call while your turn runs, or as a message from Filament once your turn has ended. Don't sleep or poll for it.`,
+          `Started background command ${s.id}${on}: \`${shown(command)}\`, in ${s.cwd}.${s.machine ? ` Filament on ${s.machine} stops it ${tookWords(TIMED_OUT_CEILING_MS)} after it started there.` : ""}${waits() ? ` It waits for the person's press on this chat's permission card before it runs there: their Allow runs it, and their Deny, or a wait that is cut, ends it in words.` : ""} Go on with your work: when it ends, its result reaches you whole — beside the result of your next tool call while your turn runs, or as a message from Filament once your turn has ended.${watching} Don't sleep or poll for it.`,
           `Its output so far: ${BACKGROUND_COMMAND}({ id: "${s.id}" }). Stop it: ${BACKGROUND_COMMAND}({ id: "${s.id}", stop: true }).`,
           ...(tailOf(now.out, now.produced).text.trim() ? outputLines(now, " so far") : []),
         ].join("\n"),

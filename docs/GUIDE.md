@@ -4612,6 +4612,12 @@ call, or with the one as its turn would end, which keeps it going (queued at its
 keep its hooks out); once its turn has ended, the chat goes on by itself, as for any background command above, and
 after your Stop it rides with your next message. The chat draws
 the end as a background shell's row. The call is judged as a `bash` command by the chat's permission switch.
+With `watch`, a regular expression, each new line of its output that matches it — a server's ready line, a failing
+test — reaches the agent as it comes, while the command runs on, as a watch on the bash tool's background commands
+does: Claude Code with Filament's hook after its next call, another coding agent when its turn ends, or at once where
+it waits on its sub-agents. A pattern that does not compile is refused before anything starts; lines are matched as the
+agent reads the output, colour codes gone; and the lines its start's answer or its end already showed whole are not
+told again. A sub-agent's command takes no watch: its run hears only its commands' ends.
 `background_command` with the id alone shows the output so far, and with `stop: true` stops it, so that no result comes.
 A command still running when Filament stops is stopped with it.
 

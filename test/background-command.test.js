@@ -15,7 +15,7 @@ import { createLeadTurn } from "../src/app/agent-lead.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { CODER_WAIT_TOOL } from "../src/app/agent/tools.js";
 import { serverInstructions } from "../src/http/mcp.js";
-import { until } from "./helpers/wait.js";
+import { scaledMs, until } from "./helpers/wait.js";
 
 after(async () => {
   await disposeBackgroundShells();
@@ -274,6 +274,93 @@ test("an end within the start's first moment is the start's answer, and nothing 
   assert.match(r.text, /^\[Filament: your background command bg_\w+ ended — `node -e .+` exited with code 4 after \d+ s\.\]\nIts output:\nno such file$/, r.text);
   await new Promise((r2) => setTimeout(r2, 300));
   assert.equal(ends.length, 0);
+});
+
+// (fails before: yes — k3's MT-06: a coding agent's command took no watch, so a line it waited for reached it only with
+// the command's end, or never, for a server that runs on)
+test("watch: each new line of its output that matches is told as it comes, as the chat's background news, while the command runs on; its end goes as before", async () => {
+  const { ends, registry } = fakeRegistry(true);
+  const commands = createBackgroundCommands({ registry: () => registry, graceMs: 50 });
+  const owner = { session: "c-watch", agent: null };
+  const gate = `filament-watch-gate-${process.pid}-${Date.now()}`;
+  try {
+    const r = await call(commands, { command: node(`setTimeout(()=>console.log('compiling'),300);setTimeout(()=>console.log('server ready on 3000'),400);setInterval(()=>require('fs').existsSync('${gate}')&&process.exit(0),50)`), watch: "ready on \\d+" }, "c-watch");
+    const id = idOf(r.text);
+    assert.ok(r.text.includes("Each new line of its output that matches /ready on \\d+/ is told to you as it comes, the same way."), r.text);
+    const [x] = /** @type {import("../src/adapters/tools/hands.js").ShellExit[]} */ (await until(() => (peekShellExits(owner).length ? peekShellExits(owner) : null), "the watched line, untold", { timeoutMs: 15_000 }));
+    assert.equal(x.kind, "lines");
+    assert.match(x.text, /^\[Filament: background shell bg_\w+ \(node -e .+\) printed a line you watch for \(\/ready on \\d\+\/\):\nserver ready on 3000\]$/, x.text);
+    assert.equal(ends.length, 0, "it runs on");
+    // Told, as a turn's next step tells it; then it ends.
+    tellShellExits(owner, [x.id]);
+    writeFileSync(join(root, gate), "");
+    await until(() => ends.length || null, "its end, at the door", { timeoutMs: 15_000 });
+    assert.equal(ends[0].id, id);
+    assert.deepEqual(peekShellExits(owner), [], "its end is the door's, and nothing else was caught");
+  } finally {
+    rmSync(join(root, gate), { force: true });
+  }
+});
+
+// (fails before: yes — the review of MT-06: the line stayed told beside the end that showed it, and an agent whose turn
+// had taken the end was woken for a turn of its own to hear it again)
+test("watch: a line still untold as the command ends, its end showing its output whole, is told once, by the end", async () => {
+  const { ends, registry } = fakeRegistry(true);
+  const commands = createBackgroundCommands({ registry: () => registry, graceMs: 50 });
+  const owner = { session: "c-watch-end", agent: null };
+  await call(commands, { command: node("setTimeout(()=>console.log('ready'),300);setTimeout(()=>process.exit(0),600)"), watch: "ready" }, "c-watch-end");
+  await until(() => ends.length || null, "its end, at the door", { timeoutMs: 15_000 });
+  assert.match(ends[0].text, /\nIts output:\nready$/, ends[0].text);
+  assert.deepEqual(peekShellExits(owner), [], "the end showed it");
+});
+
+// (fails before: no — a guard: the old code took no watch, so told nothing)
+test("watch: a line its start's answer showed whole is not told again — while it runs, and where it ended at once", async () => {
+  const { ends, registry } = fakeRegistry(true);
+  const owner = { session: "c-watch-shown", agent: null };
+  const commands = createBackgroundCommands({ registry: () => registry, graceMs: scaledMs(3000) });
+  const r = await call(commands, { command: node("console.log('listening');setInterval(()=>{},1000)"), watch: "listening" }, "c-watch-shown");
+  assert.match(r.text, /Its output so far:\nlistening/, r.text);
+  await new Promise((r2) => setTimeout(r2, scaledMs(200)));
+  assert.deepEqual(peekShellExits(owner), [], "shown, so read");
+  await call(commands, { id: idOf(r.text), stop: true }, "c-watch-shown");
+  const quick = createBackgroundCommands({ registry: () => registry, graceMs: 10_000 });
+  const e = await call(quick, { command: node("console.log('listening');process.exit(0)"), watch: "listening" }, "c-watch-shown");
+  assert.match(e.text, /exited with code 0 after \d+ s\.\]\nIts output:\nlistening$/, e.text);
+  await new Promise((r2) => setTimeout(r2, scaledMs(200)));
+  assert.deepEqual(peekShellExits(owner), [], "the end's answer showed it");
+  assert.equal(ends.length, 0);
+});
+
+// (fails before: yes — the review of MT-06: the pattern was tested on the raw output, colour codes in it)
+test("watch: a line is tested and told as the agent reads the output, colour codes gone", async () => {
+  const { registry } = fakeRegistry(true);
+  const commands = createBackgroundCommands({ registry: () => registry, graceMs: 50 });
+  const owner = { session: "c-watch-colour", agent: null };
+  const r = await call(commands, { command: node("setTimeout(()=>console.log('\\x1b[32mServer ready\\x1b[0m'),300);setInterval(()=>{},1000)"), watch: "^Server ready$" }, "c-watch-colour");
+  try {
+    const [x] = /** @type {import("../src/adapters/tools/hands.js").ShellExit[]} */ (await until(() => (peekShellExits(owner).length ? peekShellExits(owner) : null), "the watched line, untold", { timeoutMs: 15_000 }));
+    assert.match(x.text, /:\nServer ready\]$/, JSON.stringify(x.text));
+    tellShellExits(owner, [x.id]);
+  } finally {
+    await call(commands, { id: idOf(r.text), stop: true }, "c-watch-colour");
+  }
+});
+
+// (fails before: yes)
+test("watch: a pattern that does not compile is refused before anything starts; a watch goes with a command alone, and a sub-agent's command takes none", async () => {
+  const { registry } = fakeRegistry(true);
+  const commands = createBackgroundCommands({ registry: () => registry, graceMs: 50 });
+  const bad = await call(commands, { command: node("setInterval(()=>{},1000)"), watch: "(" }, "c-watch-bad");
+  assert.equal(bad.isError, true);
+  assert.match(bad.text, /^Not run: watch is a regular expression, and this one does not compile: /);
+  assert.deepEqual(runningShellsOf("c-watch-bad"), [], "nothing started");
+  const alone = await call(commands, { id: "bg_x", watch: "ready" }, "c-watch-bad");
+  assert.deepEqual(alone, { text: "Not run: watch goes with command — it is set as the command starts.", isError: true });
+  // Its run hears only its commands' ends: a watch's lines would reach the session's agent instead.
+  const sub = await commands.call({ command: node("setInterval(()=>{},1000)"), watch: "ready" }, { chain: "c-watch-bad", cwd: root, permit: allow, agent: "subagent:sa_1" });
+  assert.deepEqual(sub, { text: "Not run: a sub-agent's command takes no watch — start it without watch, and read its output with background_command({ id }).", isError: true });
+  assert.deepEqual(runningShellsOf("c-watch-bad"), [], "nothing started");
 });
 
 // (fails before: yes)

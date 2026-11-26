@@ -2631,7 +2631,22 @@ const watchShell = (id, s, re, redact) => {
     over = true;
     s.watchers.delete(feed);
   };
+  // What it printed before the watch was set — one on another machine is kept here as its first output lands with it
+  // (remote-commands.js `keep`) — is watched too: a start here sets it before any can land.
+  if (s.out) feed(s.out);
 };
+/**
+ * A coding agent's background_command watched as bash_background's `watch` is (MT-06, `watchShell`): its pattern,
+ * refused before anything starts where it does not compile (`watchPattern`), set on the command just started
+ * (`watchCommand`) — each line tested as the agent reads its output (`seen`) —, and the lines an answer showed whole —
+ * its start's, its end's — not told again (`watchShown`).
+ * @param {unknown} src @returns {RegExp | null}
+ */
+export const watchPattern = (src) => (src == null || src === "" ? null : untilRe(src, "watch"));
+/** @param {string} id @param {ShellOwner} owner @param {RegExp} re @param {(text: string) => string} seen */
+export const watchCommand = (id, owner, re, seen) => watchShell(id, shellFor(id, owner), re, seen);
+/** @param {string} id @param {ShellOwner} owner */
+export const watchShown = (id, owner) => unTell(shellFor(id, owner), `${id}:watch`);
 /**
  * Watches `s` for a line that matches `re`: the lines not yet read, then each batch as it lands. A line is tested as
  * the model reads it, redacted; the unfinished last one only once the shell has exited (`end`), when it is finished.
@@ -2724,6 +2739,9 @@ const opBashOutput = async (input, opts = {}) => {
 const opBashKill = async (input, opts = {}) => {
   const s = shellFor(input.id, opts.owner);
   s.stopped = true;
+  // Its stop is nobody's to hear: no line its watch would catch as it ends, as a chat's stop tells none (`stopChatShells`).
+  s.endWatch = null;
+  s.watchers.clear();
   shells.delete(String(input.id));
   sawExit(s, String(input.id));
   shellsChanged(s.owner.session);

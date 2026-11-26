@@ -244,7 +244,7 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     open("end");
     await words(t.res);
     const stops = callsIn(calls).slice(from.c).filter((c) => c.method === "hook" && c.event === "Stop");
-    assert.deepEqual(stops.map((c) => JSON.parse(c.answer)), [{ decision: "block", reason: `A sub-agent's report came in.\n\n${line}` }, {}]);
+    assert.deepEqual(stops.map((c) => JSON.parse(c.answer)), [{ decision: "block", reason: `${line}\n\nA sub-agent's report came in.` }, {}]);
     assert.deepEqual(peekShellExits(owner), [], "told");
     await new Promise((r) => setTimeout(r, 500));
     const turns = /** @type {any[]} */ ((await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript`)).json()).turns || []);

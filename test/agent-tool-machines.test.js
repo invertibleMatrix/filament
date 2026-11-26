@@ -34,7 +34,7 @@ const CODER_LAUNCH_KEY = "084fed08b978af4d";
 // is defined (`BACKGROUND_COMMAND_TOOL`) and its own fields instead.
 const BASH_BACKGROUND_SHA = "d8f77193cf181d430f5ecb7c385b8b739e20d8bac50aee0c5002db20188acffb";
 const BASH_BACKGROUND_KEYS = ["command", "grace", "watch"];
-const BACKGROUND_COMMAND_KEYS = ["command", "description", "id", "stop", "list"];
+const BACKGROUND_COMMAND_KEYS = ["command", "description", "watch", "id", "stop", "list"];
 const COMMAND_MACHINE_KEYS = ["machine", "cwd"];
 /** bash_background as the hands define it. */
 const OWN_BASH_BACKGROUND = /** @type {any} */ (HAND_TOOLS.find((t) => t.name === "bash_background"));

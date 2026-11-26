@@ -926,7 +926,9 @@ export function createAcpTurn(deps) {
       const shells = event === "PostToolUse" || owedWords ? shellsHere : null;
       const news = shells ? peekShellExits(shells) : [];
       const told = shells && news.length ? tellShellExits(shells, news.map((x) => x.id)) : null;
-      const words = [owedWords, news.map((x) => x.text).join("\n")].filter(Boolean).join("\n\n");
+      // The news first, as the loop's step tells its shells' ahead of what reached its door: a command's watched lines and
+      // its end (which waited at the door) in the order they came.
+      const words = [news.map((x) => x.text).join("\n"), owedWords].filter(Boolean).join("\n\n");
       if (shells && told) {
         const heard = () => {
           (rec.priorChanges ||= []).push(`acp: ${newsWords(news)} told to ${agentName} with its next hook`);
@@ -2824,7 +2826,8 @@ export function createAcpTurn(deps) {
           // A sub-agent's agent hears whose each message is, as it does while it works.
           const heardWords = notes.length ? [host ? notes.map(workerNote).join("\n\n") : heardBlock(notes)] : [];
           wakeWent = back ? () => back.heard(true, texts) : null;
-          return [...(back ? [back.text] : []), ...texts, ...items.map((x) => x.text), ...heardWords].join("\n\n");
+          // The background items ahead of the door's, as its hook tells them (`hookSaid`).
+          return [...(back ? [back.text] : []), ...items.map((x) => x.text), ...texts, ...heardWords].join("\n\n");
         }
         back?.keep();
         if (!owes) return null;

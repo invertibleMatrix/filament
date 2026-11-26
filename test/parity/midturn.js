@@ -9,7 +9,7 @@
 // mid-turn item may ride: the judge says so, item by item.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { keepComeBack, peekShellExits } from "../../src/adapters/tools/hands.js";
+import { keepComeBack, peekShellExits, runningShellsOf, stopShell } from "../../src/adapters/tools/hands.js";
 import { PROMPT } from "../../src/app/agent/prompt.js";
 import { WAITS_LONG_MS } from "../../src/app/agent/still-open.js";
 import { QUIET_MARK } from "../../src/core/quiet.js";
@@ -174,26 +174,26 @@ async function launched(stage, agent, id, launch = LAUNCH) {
 
 /**
  * A coding agent's turn that launches a background sub-agent (`LAUNCH`, run on the loop's model, `POOL`) and, held by
- * the report it owes, waits for it with Filament's wait (agent-inbox.js `wait`): the person's words — `call`, a call of
- * Filament's tools first where a step names one, then the wait's — go into the turn as it holds, and what came for the
+ * the report it owes, waits for it with Filament's wait (agent-inbox.js `wait`): the person's words — `calls`, calls of
+ * Filament's tools first where a step names them, one after another, then the wait's — go into the turn as it holds, and what came for the
  * agent meanwhile is said in the wait's answer. `meanwhile`: what happens once the wait has begun — the sub-agent let go
  * to report among it; it is let go after, where it was not. An agent that takes no words while it works never waits:
  * its sub-agent is let go at once. `launch`: a lead's worker, launched instead. → what the turn left.
  * @param {Stage} stage @param {AgentId} agent @param {string} id @param {{ open: () => void }} sub  the gate its sub-agent waits at
- * @param {{ call?: [string, Record<string, unknown>], meanwhile?: (runId: string) => unknown, launch?: Record<string, unknown> }} [o]
+ * @param {{ calls?: [string, Record<string, unknown>][], meanwhile?: (runId: string) => unknown, launch?: Record<string, unknown> }} [o]
  */
-async function waited(stage, agent, id, sub, { call, meanwhile, launch } = {}) {
+async function waited(stage, agent, id, sub, { calls = [], meanwhile, launch } = {}) {
   const t = await launched(stage, agent, id, launch);
   // When a call reaches Filament's tools, as its MCP server hands it over: the run shows a call of Filament's only as it
   // ends where the agent's own message is what draws it (Claude's) or it is announced whole at its end (Cursor's CLI,
   // Antigravity), so a wait's start is timed here. What the agent is handed is read from its fake's log all the same.
   const tools = /** @type {any} */ (stage.shim.app).acp.agentTools;
   const was = tools.call;
-  /** Each call the agent made, by its tool: its answer to come. @type {Map<string, Promise<unknown>>} */
+  /** The calls the agent made, by its tool, in order: each one's answer to come. @type {Map<string, Promise<unknown>[]>} */
   const made = new Map();
   tools.call = (/** @type {string} */ name, /** @type {any} */ args, /** @type {any} */ ctx) => {
     const r = was(name, args, ctx);
-    made.set(name, r);
+    made.set(name, [...(made.get(name) || []), r]);
     return r;
   };
   /**
@@ -201,14 +201,22 @@ async function waited(stage, agent, id, sub, { call, meanwhile, launch } = {}) {
    * where the agent's way in refused the words. @param {string} tool @param {Record<string, unknown>} input
    */
   const into = async (tool, input) => {
+    const n = made.get(tool)?.length ?? 0;
     if ((await stage.steer(t.runId, { kind: "note", text: `~mcpcall ${tool} ${JSON.stringify(input)}`, from: "harness" })).status !== 200) return null;
-    await until(() => made.has(tool), `${tool}, at Filament`);
-    return { answer: made.get(tool) };
+    await until(() => (made.get(tool)?.length ?? 0) > n, `${tool}, at Filament`);
+    return { answer: made.get(tool)?.[n] };
   };
   try {
-    const first = call ? await into(...call) : { answer: null };
-    if (first) await first.answer;
-    if (first && (await into("wait", { seconds: 30 }))) await meanwhile?.(t.runId);
+    let took = true;
+    for (const c of calls) {
+      const r = await into(...c);
+      if (!r) {
+        took = false;
+        break;
+      }
+      await r.answer;
+    }
+    if (took && (await into("wait", { seconds: 30 }))) await meanwhile?.(t.runId);
   } finally {
     tools.call = was;
   }
@@ -303,12 +311,17 @@ export const STEPS = {
   // A background command prints a line the agent watches for and ends, and the time it set to come back comes: the
   // loop's command started with its watch, the come-back set as a restart keeps one (hands.js `keepComeBack`, its time a
   // moment ahead) — the come_back tool's time is a minute at least —, all three waiting for its next step. A coding
-  // agent's command, started through Filament's background_command, ends as it waits; it has no watch, and its
-  // come-back wakes a turn of its own.
+  // agent's commands go through Filament's background_command, whose end carries its output whole, so a watched line it shows
+  // is not told again: a server, watched, prints its line and runs on, and a build ends, as the agent waits on its
+  // sub-agent once the time it set to come back has come — the build's end in the wait's answer, the server's line and
+  // the come-back where its next step can take them (Claude's hook after the wait).
   async "mt-06"(stage, agent) {
     const go = join(stage.root, "gates", `mt06-${agent}`);
+    const built = join(stage.root, "gates", `mt06-${agent}-built`);
+    /** A node one-liner that waits for `gate`, then prints `line` — and runs on, with `on`. @param {string} gate @param {string} line @param {boolean} [on] */
+    const once = (gate, line, on = false) => `node -e "const f=require('fs');const t=setInterval(()=>{if(f.existsSync(process.argv[1])){clearInterval(t);console.log('${line}')${on ? ";setInterval(()=>{},1000)" : ""}}},20)" "${gate.replace(/\\/g, "/")}"`;
     // It prints its line and exits once the step lets it.
-    const command = `node -e "const f=require('fs');const t=setInterval(()=>{if(f.existsSync(process.argv[1])){clearInterval(t);console.log('BUILD READY')}},20)" "${go.replace(/\\/g, "/")}"`;
+    const command = once(go, "BUILD READY");
     const sub = gate();
     const from = stage.mark(agent);
     const id = await stage.open(agent, { settings: POOL });
@@ -329,11 +342,30 @@ export const STEPS = {
         done = await turn(stage, id, "build it in the background");
       } else {
         stage.brain(script([], { sub: async () => (await sub.promise, brainSays.words("SUB REPORT: two files.")) }));
-        done = await waited(stage, agent, id, sub, { call: ["background_command", { command, description: "Build it" }], meanwhile: () => writeFileSync(go, "") });
+        const owner = { session: id, agent: null };
+        try {
+          done = await waited(stage, agent, id, sub, {
+            calls: [
+              ["background_command", { command: once(go, "BUILD READY", true), description: "Serve it", watch: "BUILD READY" }],
+              ["background_command", { command: once(built, "built"), description: "Build it" }],
+            ],
+            meanwhile: async () => {
+              keepComeBack(id, { id: "parity06", at: Date.now() + 50, setAt: Date.now() - 10 * 60_000, note: "look at the build" });
+              await until(() => peekShellExits(owner).some((x) => x.kind === "wake"), "the come-back");
+              writeFileSync(go, "");
+              await until(() => peekShellExits(owner).some((x) => x.kind === "lines"), "the server's watched line");
+              writeFileSync(built, "");
+            },
+          });
+        } finally {
+          // The server runs on: its stop is nobody's to hear (hands.js `opBashKill`).
+          for (const r of runningShellsOf(id)) await stopShell(r.id, owner).catch(() => {});
+        }
       }
     } finally {
       // A command the step never got to let go ends all the same.
       writeFileSync(go, "");
+      writeFileSync(built, "");
     }
     return stage.observe(agent, "mt-06", from, { main: [done.session] });
   },
