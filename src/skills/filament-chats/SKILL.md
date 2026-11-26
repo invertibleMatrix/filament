@@ -1,6 +1,6 @@
 ---
 name: filament-chats
-description: Filament's harness, its chat app — the left bar (Now, Pinned, Projects, the Library), starting a chat (the Start, Works in, worktrees, who runs it), the permission modes and their asks, the composer and every chat command, where a chat works (Changes, Outputs, moving to a worktree, rewind), and the context window and compaction. Load it when the person asks how to start, steer, undo or tidy a chat, why the agent asks or does not ask, what a command does, or how earlier turns are kept.
+description: Filament's harness, its chat app — the left bar (Now, Pinned, Projects, the Library), starting a chat (the Start, Works in, worktrees, who runs it), the permission modes and their asks, the composer and every chat command, a running turn (steer, veto, stop, the queue), archiving, where a chat works (Changes, Outputs, the panes, moving to a worktree, rewind), and the context window and compaction. Load it when the person asks how to start, steer, stop, undo, archive or tidy a chat, why the agent asks or does not ask, what a command does, or how earlier turns are kept.
 ---
 
 # Chats in Filament's harness
@@ -65,6 +65,45 @@ each conversation: its archive is the transcript, and every request is built fro
 - Settings › Permissions › **New chats start in** writes your defaults' `loop.permissions`, over the config's
   `agentLoop.permissions`. While the desktop app runs, Full access from a shell is refused: it needs the person's press.
 - While a team that only reads is in charge, the chip reads Read-only whatever the chat's mode.
+- Picking a mode while a question waits answers it: the action is judged again under the new mode. **Allow** given
+  after the chat went Read-only is refused.
+- The shield chip's menu lists **Remembered rules**: commands always allowed in this chat, then the project's, each in
+  words with **Forget**. There is no rule form: rules are made where the agent asks.
+- The rest of Settings › Permissions (each for all chats or a project): **Learn from approvals**
+  (`loop.learnedPermissions.enabled`; off, it asks every time), **Offered in Memory after**
+  (`loop.learnedPermissions.afterApprovals`), **Folders it may also read** (`loop.addedFolders`, read without asking),
+  **Second look before risky commands** (`loop.secondLook`: deploys, migrations, force pushes, DROP… ask in every mode,
+  with the Reviewer's five lines on the card), **Commands it never runs** (`privacy.bashDeny`), **Text hidden from the
+  model** (`privacy.redact`), **Check after each edit** (`loop.verify.afterEdits`). Skill **filament-settings**.
+
+## While a turn runs
+
+- **Enter** steers: a note the agent reads at its next step. **Ctrl+Enter** vetoes the current direction. The lit
+  **Stop** stops the turn; one that does not stop within seconds offers **Force stop**. Esc never stops anything.
+  Settings › General › **Send with** and **A message while the agent works** change both (with *Wait for the turn's
+  end* a message joins the queue).
+- The ⌄ beside Send: **Interrupt and send**, **Stop and compact** (Compact alone waits for the turn's end), **Weigh
+  aside first** (`/steer-fork`, Filament's loop only; `loop.steerFork` for every message): a fork of the turn sorts a
+  correction, a question or more work (more work becomes *proposed* tasks on the Plan).
+- A message the agent has not read yet keeps **Edit** and **Delete** on its bubble. Pictures go into a running turn;
+  other files, and a message no turn can take, wait in the **queue** over the box and go in order when the turn ends,
+  in another chat too. The queue pauses after a stop, a failure or a question, and says why: **Continue** sends the
+  next.
+- In a coding agent's chat, Enter's message goes as that agent takes one: Claude Code queues it for its next step,
+  Codex takes it into the running turn, Antigravity takes the turn over with it, Cursor's CLI takes it at its next
+  step, Qoder keeps it in the queue until the turn ends. Filament holds it until the agent's next tool call (with
+  **Edit** and **Delete** until then); its bubble says how the agent has it.
+- A command card has **Run in background**; the capsule's **Commands** lists each with **Stop**.
+- A turn runs until the model ends it, the person stops it, or a call fails: no round cap and no clock.
+
+## Archiving
+
+- Right-click a chat › **Archive**; Settings › General › **Auto-archive old chats** (after 3, 7, 14 or 30 days; only
+  finished, unpinned chats with nothing unread); a project's menu › **Archive project**.
+- An archived chat takes no turn Filament starts by itself: a command's end, a report, a letter, a come-back, a
+  check-in and a goal's next round wait for its next turn. An archived project runs no routine or watcher.
+- **Unarchive**: Settings › **Archived chats**, or the chat's right-click once the left bar's filter has *Show
+  archived* on. Writing in an archived chat brings it back too.
 
 ## The composer and its commands
 
@@ -98,6 +137,13 @@ each conversation: its archive is the transcript, and every request is built fro
   in the old folder; **Move back** until a turn runs there.
 - A project's folders: the Space's **⋯** › **Folders and worktrees…** (or the project's menu); **Remove worktree…**
   only where nothing would be lost; Filament's own footprint and **Clean up…** at its foot.
+- **The panes** beside the conversation: Changes, Outputs, Files, Terminal, Run (*Rounds*, *Calls*, *For
+  developers*), Next request (what the next message sends), and an agent's thread (**Open beside**). The header's
+  **Changes** and **Terminal** buttons, the rest in **⋯** with **Layout** (**Grid as they open**, **One column**, **Tabs
+  in one pane**; **Beside**, **Over the chat**, **Auto**) and **Hide panes**. A tile's **⋯**: move, close, **Pop out**,
+  and in the desktop app **In a window of its own**. Each chat keeps its own panes.
+- Keys: Ctrl+Alt+B shows or hides the panes, Ctrl+Shift+D Changes, Ctrl+J the Terminal, Ctrl+Alt+F floats or docks
+  them, F6 moves between the parts, Alt+W closes the pane you are in.
 
 ## Context and compaction
 
@@ -108,6 +154,12 @@ each conversation: its archive is the transcript, and every request is built fro
   turns are kept** for this chat. **Change…** sets a model's window for every chat on it.
 - Past the line, the message waits: *Make room before this message?* — same model, side model, instant fold, or the
   agent's own way; **Compact and send** or **Not now**.
+- **Back after a break** (`context.compaction.resumeQuestion`): a message once the cache went cold (five minutes or an
+  hour, by its route) reads the whole chat again at full price, so the card asks first; *Send as it is* stops it.
+- **After an update** (`context.compaction.changeQuestion`): once what the chat sends ahead of its history changed
+  (Filament updated, a connector, a tool, a skill, the web or the browser switched), the card asks *Update the session
+  before this message?*; **Just send from now on** stops it.
+- **Compact now…** on the ring, or `/compaction`, brings the card up by hand.
 - After a compaction: a row "turns 1–4 compacted · 380k → 41k" with **Show summary** and **Undo** until the next send.
 - Sub-agents compact on their own at 85% of their window. Switching a coding agent's account or model asks first:
   the card lists the forms the new session can carry the turns in and, where a summary would leave the chat smaller,
@@ -122,3 +174,6 @@ each conversation: its archive is the transcript, and every request is built fro
 - **"Where are the edits?"**: Changes, or Outputs for files outside git. Filament never commits.
 - **"I want this off main"**: **Move to a worktree…**, or Works in › A new worktree at the start.
 - **"Go back"**: `/rewind`, or Esc twice in an empty box.
+- **"Stop it now"**: **Stop**, then **Force stop** if it holds; Esc stops nothing.
+- **"My message is stuck over the box"**: the queue paused (a stop, a failure, a question): **Continue**.
+- **"Where did my old chat go?"**: archived (Settings › Archived chats, **Unarchive**).

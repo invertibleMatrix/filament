@@ -166,6 +166,18 @@ test("filament-flows names every action of the flow tool, each field it says, wh
   assert.deepEqual(lim.slice(1).map((n) => Number(n.replace(",", ""))), [FLOW_LIMITS.steps, FLOW_LIMITS.boxes, FLOW_LIMITS.total, FLOW_LIMITS.needs, FLOW_LIMITS.title, FLOW_LIMITS.words, FLOW_LIMITS.why]);
 });
 
+// (fails before: yes — filament-chats said nothing of a running turn's buttons, the queue, archiving or the panes)
+test("filament-chats says a running turn, archiving and the panes by the page's own labels", () => {
+  /** Every page file's text under a folder. @param {string} dir @returns {string[]} */
+  const ui = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? ui(join(dir, d.name)) : d.name.endsWith(".js") ? [readFileSync(join(dir, d.name), "utf8")] : []));
+  const page = ui(join(import.meta.dirname, "..", "src", "ui")).join("\n");
+  const body = skillOf("filament-chats").body.replace(/\s+/g, " ");
+  for (const l of ["Interrupt and send", "Stop and compact", "Weigh aside first", "Force stop", "Run in background", "Remembered rules", "Archive project", "Unarchive", "Show archived", "Compact now…", "Just send from now on", "Send as it is", "Grid as they open", "One column", "Tabs in one pane", "Over the chat", "Hide panes", "Pop out", "In a window of its own"]) {
+    assert.ok(page.includes(`"${l}`), `the page says ${l}`);
+    assert.ok(body.includes(l), `filament-chats says ${l}`);
+  }
+});
+
 // (fails before: yes — no skill said Settings page by page: an agent asked where a row is guessed)
 test("filament-settings names every Settings page, every row its search lists, and the setting behind each schema row", () => {
   const body = skillOf("filament-settings").body.replace(/\s+/g, " ");
