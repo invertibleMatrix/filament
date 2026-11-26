@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runHand, peekShellExits, takeShellExits, attendShells, onShellWake, wakeKindOf, disposeBackgroundShells } from "../src/adapters/tools/hands.js";
+import { runHand, peekShellExits, takeShellExits, tellShellExits, untellShellExits, attendShells, onShellWake, wakeKindOf, disposeBackgroundShells } from "../src/adapters/tools/hands.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 
@@ -153,6 +153,42 @@ test("a sub-agent's watched lines its run never took reach the session's agent i
   assert.equal(lines.length, 1, JSON.stringify(lines));
   assert.match(lines[0].text, /^\[Filament: background shell bg_\w+ \(node -e .+\), started by sub-agent sa_w1, printed a line its watch looks for \(\/\^READY\/\):\nREADY\]$/, lines[0].text);
   takeShellExits(main);
+});
+
+// (fails before: yes — t-native-watch-back: the failed turn's give-back put the old item back over the newer one of the
+// same id, and the line caught since was lost)
+test("a watch's lines a failed turn gives back go ahead of those caught since, as one, once, waking nothing", async () => {
+  const owner = { session: "s-watch-back", agent: null };
+  /** @type {string[]} */
+  const woke = [];
+  const stop = onShellWake((s) => woke.push(s));
+  const cmd = `node -e "const fs=require('fs');const said=new Set();setInterval(()=>{for(const n of ['a','b'])if(!said.has(n)&&fs.existsSync('back-'+n)){said.add(n);console.log('ready '+n)}},20)"`;
+  const leave = attendShells(owner);
+  let left = false;
+  try {
+    await runHand("bash_background", { command: cmd, watch: "^ready", grace: 0.05 }, { root: dir, owner });
+    writeFileSync(join(dir, "back-a"), "");
+    await until(() => peekShellExits(owner).some((x) => x.kind === "lines"), "the first line");
+    // The turn's first request takes it; the next line comes before the turn fails.
+    const told = tellShellExits(owner, peekShellExits(owner).map((x) => x.id));
+    assert.deepEqual(told.items.map((x) => x.kind), ["lines"]);
+    writeFileSync(join(dir, "back-b"), "");
+    await until(() => peekShellExits(owner).some((x) => x.kind === "lines"), "the line caught since");
+    leave();
+    left = true;
+    woke.length = 0;
+    // It failed before its model did any work: what it took is given back — twice over, waiting once.
+    untellShellExits(owner, told);
+    untellShellExits(owner, told);
+    const lines = peekShellExits(owner).filter((x) => x.kind === "lines");
+    assert.equal(lines.length, 1, JSON.stringify(lines));
+    assert.match(lines[0].text, /printed 2 lines you watch for \(\/\^ready\/\):\nready a\nready b\]$/, lines[0].text);
+    assert.deepEqual(woke, [], "the give-back wakes nothing: the waker tries again at its time");
+  } finally {
+    if (!left) leave();
+    stop();
+    takeShellExits(owner);
+  }
 });
 
 // (fails before: yes — every item that rode with a message was said to be a shell's exit)

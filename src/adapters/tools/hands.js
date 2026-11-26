@@ -1868,19 +1868,42 @@ export const tellShellExits = (owner, ids) => {
   return { items: had.filter((x) => ids.includes(x.id)), lost };
 };
 /**
+ * An untold item's way back where the turn that took it fails (`untellShellExits`): a watch's lines go back to the watch
+ * (`WatchItem.restore`), which tells them again ahead of the lines it caught since, as one — put back by its id, the
+ * item would replace the newer one, and those lines were lost. Kept beside the item, never on it: the chat keeps the
+ * item for a restart (`untoldOf`). @type {WeakMap<UntoldItem, () => void>}
+ */
+const restoreOf = new WeakMap();
+/** The items a failed turn gave back (`untellShellExits`): each is given back once, however often it is handed in. @type {WeakSet<UntoldItem>} */
+const givenBack = new WeakSet();
+/** Whether a watch tells its lines again as a failed turn gives them back: that wakes nothing (`untellShellExits`). */
+let givingBack = false;
+/**
  * What `tellShellExits` took waits untold again: the turn that carried it failed before its model did any work, so the
  * model's history keeps nothing of it (the owner's of 11-11: "delivery is at least once") — ahead of what came since,
- * each by its id, so one given back twice waits once, with what the cap had let go to be said again. Heard as every
- * change is (`onUntoldChange`), so the chat keeps it for a restart. It wakes nothing: the waker tries again at its time
- * (sessions/wake.js `ended`). @param {ShellOwner} owner @param {{ items: readonly UntoldItem[], lost: number }} told
+ * each once, however often it is given back, with what the cap had let go to be said again. A watch's lines go back to
+ * the watch (`restoreOf`), which tells them again to whoever hears it now, ahead of the lines it caught since, as one;
+ * told here, that item takes its place among the rest. Heard as every change is (`onUntoldChange`), so the chat keeps
+ * it for a restart. It wakes nothing: the waker tries again at its time (sessions/wake.js `ended`).
+ * @param {ShellOwner} owner @param {{ items: readonly UntoldItem[], lost: number }} told
  */
 export const untellShellExits = (owner, { items, lost }) => {
-  if (!items.length) return;
+  const fresh = items.filter((x) => !givenBack.has(x));
+  if (!fresh.length) return;
+  for (const x of fresh) givenBack.add(x);
   const k = ownerKey(owner);
-  const ids = new Set(items.map((x) => x.id));
+  // What the cap had let go was said with the first of them.
+  if (lost && fresh[0] === items[0]) untoldLost.set(k, (untoldLost.get(k) || 0) + lost);
+  givingBack = true;
+  try {
+    for (const x of fresh) restoreOf.get(x)?.();
+  } finally {
+    givingBack = false;
+  }
   const waits = untold.get(k) || [];
-  if (lost && !waits.some((x) => ids.has(x.id))) untoldLost.set(k, (untoldLost.get(k) || 0) + lost);
-  untold.set(k, withinMax([...items.map((x) => ({ ...x })), ...waits.filter((x) => !ids.has(x.id))], k));
+  const back = fresh.flatMap((x) => (restoreOf.has(x) ? waits.filter((y) => y.id === x.id) : [{ ...x }]));
+  const ids = new Set(back.map((x) => x.id));
+  if (back.length) untold.set(k, withinMax([...back, ...waits.filter((x) => !ids.has(x.id))], k));
 };
 /** The exits `owner` is to be told of, told now: what a loop takes at a round boundary. @param {ShellOwner} owner */
 export const takeShellExits = (owner) => {
@@ -2191,13 +2214,18 @@ export const stopShell = async (id, owner) => {
  * item (`quiet`) so no later look takes it for one that wakes. `now: false`: no turn now, but it wakes the chat as any
  * other does when the waker looks — a come-back that came while Filament was down, which the start's sweep wakes.
  * `capped: false`: no newer item puts it past UNTOLD_MAX (`withinMax`) — what a restart says of every command it ended.
- * @param {ShellOwner} owner @param {{ id: string, command: string, code: number | null, text: string, kind?: UntoldKind }} end
+ * `restore`: a watch's way to take its lines back where the turn that takes them fails (`restoreOf`).
+ * @param {ShellOwner} owner @param {{ id: string, command: string, code: number | null, text: string, kind?: UntoldKind, restore?: () => void }} end
  * @param {{ wake?: boolean, now?: boolean, capped?: boolean }} [o]
  */
-export const tellLater = (owner, { id, command, code, text, kind = "exit" }, { wake = true, now = true, capped = true } = {}) => {
+export const tellLater = (owner, { id, command, code, text, kind = "exit", restore }, { wake = true, now = true, capped = true } = {}) => {
   const k = ownerKey(toldTo(owner));
-  untold.set(k, withinMax([...(untold.get(k) || []).filter((x) => x.id !== id), { id, command, code, agent: owner.agent, text, kind, ...(capped ? {} : { capped }), ...(wake ? {} : { quiet: true }) }], k));
-  if (wake && now && !attending.has(k)) wakeChat(owner.session);
+  /** @type {UntoldItem} */
+  const item = { id, command, code, agent: owner.agent, text, kind, ...(capped ? {} : { capped }), ...(wake ? {} : { quiet: true }) };
+  if (restore) restoreOf.set(item, restore);
+  untold.set(k, withinMax([...(untold.get(k) || []).filter((x) => x.id !== id), item], k));
+  // Told again as a failed turn gives it back, it wakes nothing, as nothing else given back does (`untellShellExits`).
+  if (wake && now && !givingBack && !attending.has(k)) wakeChat(owner.session);
 };
 /**
  * The chats' come-backs (agent/come-back.js, as Claude Code's scheduled wakeup: the owner's word of 10-27), by session:
@@ -2578,9 +2606,9 @@ const WATCH_LINE_CHARS = 400;
  * while that one still waits —, its words as `words` says them to whoever hears them: null for the agent that set the
  * watch, else that sub-agent, named (its run is over, and the session's agent hears them); `waits`, whether the item
  * told before still waits unheard; `drop`, an answer showed its lines whole, so it is not told (`watchShown`). An item
- * one took never reached its agent (its turn failed: agent-inbox.js `unheard`): its `restore` hands its lines back to
- * the watch, ahead of those caught since, and the watch tells them again as one item — the watch keeps one item untold
- * at a time, so none is lost to another of the same id.
+ * one took never reached its agent (its turn failed: agent-inbox.js `unheard`, `untellShellExits`): its `restore` hands
+ * its lines back to the watch, ahead of those caught since, and the watch tells them again as one item — the watch keeps
+ * one item untold at a time, so none is lost to another of the same id.
  * @typedef {{ id: string, command: string, words: (by: string | null) => string, restore: () => void }} WatchItem
  * @typedef {{ tell: (item: WatchItem) => void, waits: (id: string) => boolean, drop: (id: string) => void }} WatchHearer
  */
@@ -2605,7 +2633,7 @@ const watchShell = (id, s, re, redact, { hearer = null, words = { noun: "backgro
   const command = headChars(s.command.replace(/\s+/g, " ").trim(), 80);
   /** The shells' own telling: to whoever is told of the shell's ends now (`toldTo`). @type {WatchHearer} */
   const shells = {
-    tell: (x) => tellLater(s.owner, { id: x.id, command: x.command, code: null, text: x.words(toldTo(s.owner).agent === s.owner.agent ? null : s.owner.agent), kind: "lines" }),
+    tell: (x) => tellLater(s.owner, { id: x.id, command: x.command, code: null, text: x.words(toldTo(s.owner).agent === s.owner.agent ? null : s.owner.agent), kind: "lines", restore: x.restore }),
     waits: (x) => stillUntold(s.owner, x),
     drop: (x) => unTell(s, x),
   };
