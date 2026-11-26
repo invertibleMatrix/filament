@@ -701,25 +701,49 @@ function folderLines(f) {
 }
 
 /**
+ * The section's first line: when it was captured, and how to read what it says as it stands now — the time by `now`.
+ * @param {EnvironmentFacts} f @param {string} now
+ */
+const capturedLine = (f, now) => {
+  const c = f.clock;
+  return `Captured when this session started: ${c.weekday} ${c.date}, ${c.time} (${[c.zone, c.offset].filter(Boolean).join(", ")}). None of it updates: for the time now, ${now}; for the folder's state now, ask git.`;
+};
+/** @param {EnvironmentFacts} f */
+const systemLine = (f) => `- System: ${f.system.name} (${f.system.kernel}, ${f.system.arch})${f.system.locale ? `; locale ${f.system.locale}` : ""}`;
+/** @param {EnvironmentFacts} f */
+function pathLines(f) {
+  const unread = f.path.unread || 0;
+  if (unread) return [`- On PATH: ${f.path.on.length ? f.path.on.join(", ") : "none of the common tools"}, in the folders read (${unreadFolders(unread)} did not answer in time)`];
+  return f.path.on.length ? [`- On PATH: ${f.path.on.join(", ")}`] : [];
+}
+
+/**
  * The section as the prompt carries it. `model` and `window` are the turn's (they change only with the model, which
  * starts a new cache anyway — SP-D4); everything else is the frozen capture.
  * @param {EnvironmentFacts} f
  * @param {{ model?: string, window?: number }} [live]
  */
 export function environmentText(f, { model = "", window = 0 } = {}) {
-  const c = f.clock;
-  const lines = [
-    `Captured when this session started: ${c.weekday} ${c.date}, ${c.time} (${[c.zone, c.offset].filter(Boolean).join(", ")}). None of it updates: for the time now, run ${nowCommand(f.shell)}; for the folder's state now, ask git.`,
-  ];
+  const lines = [capturedLine(f, `run ${nowCommand(f.shell)}`)];
   if (model) lines.push(`- Model: ${model}, through Filament${window ? `; context window ${Math.round(window).toLocaleString("en-US")} tokens` : ""}`);
-  lines.push(`- System: ${f.system.name} (${f.system.kernel}, ${f.system.arch})${f.system.locale ? `; locale ${f.system.locale}` : ""}`);
+  lines.push(systemLine(f));
   lines.push(...shellLines(f));
-  const unread = f.path.unread || 0;
-  if (unread) lines.push(`- On PATH: ${f.path.on.length ? f.path.on.join(", ") : "none of the common tools"}, in the folders read (${unreadFolders(unread)} did not answer in time)`);
-  else if (f.path.on.length) lines.push(`- On PATH: ${f.path.on.join(", ")}`);
+  lines.push(...pathLines(f));
   if (f.harness.command) lines.push(`- Filament, the harness you run in: ${f.harness.command}${f.harness.listen ? ` on ${f.harness.listen}` : ""}. ${NEVER_STOP}${f.harness.cli ? ` Its command line: \`${f.harness.cli} --help\` — status, models, keys, coding agents, memory, settings.` : ""}`);
   lines.push(...folderLines(f));
   return `# Environment\n${lines.join("\n")}`;
+}
+
+/**
+ * The section for a coding agent whose own program says less of where it works (SS-16, catalogues.js
+ * `agentOwnContext`): the same frozen capture, less what is not its to read. Its shell is its own program's, so the
+ * lines on Filament's bash and powershell tools are left out, and the time now is its shell's to tell; its model is its
+ * own program's to name, and the window it measures; Filament's own line reaches it with Filament's tools (http/mcp.js),
+ * and never to stop Filament with the working rules (prompt.js `coderStop`).
+ * @param {EnvironmentFacts} f
+ */
+export function coderEnvironmentText(f) {
+  return `# Environment\n${[capturedLine(f, "ask your shell"), systemLine(f), ...pathLines(f), ...folderLines(f)].join("\n")}`;
 }
 
 /**

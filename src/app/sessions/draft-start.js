@@ -12,14 +12,14 @@ import { sessionWindowFor } from "../../core/model-families.js";
 import { findRoute, findUpstream } from "../../core/routing.js";
 import { teamRow } from "../../core/roster.js";
 import { foldedTeamWords } from "../../core/folded-teams.js";
-import { agentLaunchEnv, agentOwnAsk, agentOwnInstructions, nativeCapable } from "../../core/catalogues.js";
+import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, nativeCapable } from "../../core/catalogues.js";
 import { agentEnv } from "../../adapters/agents/agent-process.js";
 import { BRIEFING_TOKENS, isAgentUpstream } from "../../core/schema.js";
 import { harnessRunsLoop, engineProblem } from "../engine.js";
 import { loopSystem } from "../agent/system.js";
-import { environmentSummary } from "../agent/environment.js";
+import { coderEnvironmentText, environmentSummary } from "../agent/environment.js";
 import { instructionsBlock, ownReads } from "../agent/instructions.js";
-import { instructionsBlocks, workBlock } from "../agent-context.js";
+import { careBlock, environmentBlock, instructionsBlocks, workBlock } from "../agent-context.js";
 import { addedFoldersOf, loopConfig, disabledTools, parseAgentModel } from "../agent/turn.js";
 import { ENVELOPE_TOOL, TEAM_WAIT_OWN_TOOL, TEAM_WAIT_TOOL, leadToolsOf, loopToolArgs } from "../agent/tools.js";
 import { SPACE } from "../agent/space.js";
@@ -259,8 +259,17 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
   const agentUp = agent ? upstreamOf(cfg, engine.model) : null;
   const agentInstr = agent && cwd ? instructionsBlock(eff, cwd, { own: ownReads(agentOwnInstructions(agentUp, agentEnv(agentLaunchEnv(agentUp), agentUp?.acp?.envRemove).env)) }) : null;
   const shownInstr = sys?.instr || agentInstr;
-  // A coding agent's prompt is its own program's: what Filament adds to it is the loop's working rules, in its seat's words.
-  const workTokens = agent ? estimateTokens(workBlock(agentLead ? "lead" : "main", agentOwnAsk(agentUp)).text) : 0;
+  // A coding agent's prompt is its own program's: what Filament adds to it is the loop's working rules, in its seat's
+  // words, and what its own program leaves out — care with actions, the environment as captured (catalogues.js
+  // `agentOwnContext`, s4-standing), as acp-turn.js gives them.
+  const seat = agentLead ? "lead" : "main";
+  const ownSays = agent ? agentOwnContext(agentUp) : null;
+  const workTokens =
+    agent && ownSays
+      ? estimateTokens(
+          [workBlock(seat, agentOwnAsk(agentUp)).text, ...(ownSays.care ? [] : [careBlock(seat).text]), ...(!ownSays.environment && environment ? [environmentBlock(coderEnvironmentText(environment)).text] : [])].join("\n\n"),
+        )
+      : 0;
   const tools = [...own, ...memTools, ...recall];
   const toolTokens = tools.length ? estimateTokens(JSON.stringify(tools)) : 0;
   const parts = [

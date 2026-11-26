@@ -25,6 +25,8 @@ import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { isMemoryTool } from "../src/app/memory-tools.js";
 import { applyTasks } from "../src/core/task-graph.js";
 import { McpToolServer } from "../src/http/mcp.js";
+import { ADDED_GONE, ADDED_WORDS } from "../src/core/added-folders.js";
+import { READ_ONLY_TEXT } from "../src/core/mode-words.js";
 
 const quiet = () => {};
 const MCP_BASE = "http://127.0.0.1:9";
@@ -582,6 +584,31 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     await turn(up, "~compact", { briefing: "B2", graph: true }, true);
     await turn(up, "go on", { briefing: "B2", graph: true }, true);
     assert.match(said("cx"), /^Filament's context for this session changed since your last message:\n\n<filament-memory kind="briefing">\nB2\n[\s\S]*<filament-context kind="tasks">[\s\S]*\n---\ngo on/, "said again after Codex compacted");
+  });
+
+  // (fails before: yes — s4-standing, SS-29 and SS-02: a Codex thread never heard that its chat runs in Read-only mode, nor
+  // the folders the chat adds for reading, which no field of a thread takes)
+  test("the thread opens with the chat's Read-only mode and its added folders in its developer instructions; a folder added later goes ahead of the next prompt", async () => {
+    const base = upstream("cxdirs");
+    const up = { ...base, acp: { ...base.acp, permissions: "read-only" } };
+    /** @param {string} text @param {string[]} dirs */
+    const run = (text, dirs) => {
+      const { body, context } = prepared(text);
+      return bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: "dirs", onEvent: () => {}, mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_d", turn: "t_d", dirs } });
+    };
+    const notes = join(dir, "notes");
+    await run("hello", [notes]);
+    const [start] = heard("cxdirs", "thread/start");
+    const dev = String(start.params.developerInstructions);
+    assert.ok(dev.includes(READ_ONLY_TEXT), dev);
+    assert.ok(dev.includes(`<filament-context kind="folders">\n${ADDED_WORDS} ${notes}.\n</filament-context>`), dev);
+    assert.equal(said("cxdirs"), `hello\n\n${RECALL}`, "what it opened with is not said again");
+    const more = join(dir, "more");
+    await run("again", [notes, more]);
+    assert.equal(heard("cxdirs", "thread/resume").length, 0, "the same thread");
+    assert.ok(said("cxdirs").startsWith(`${UPDATE_HEAD}\n\n<filament-context kind="folders">\n${ADDED_WORDS} ${notes}, ${more}.\n</filament-context>\n\n---\nagain`), said("cxdirs"));
+    await run("none", []);
+    assert.ok(said("cxdirs").includes(ADDED_GONE), said("cxdirs"));
   });
 
   // (fails before: yes — the bug hunt of 11-08: once its thread had opened, a call's place was read off the thread

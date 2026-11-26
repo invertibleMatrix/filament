@@ -1097,6 +1097,17 @@ export function coderRules({ part = false, lead = false, ask = null } = {}) {
     .join("\n");
 }
 
+/**
+ * The loop's care with actions for a coding agent whose own program gives none (SS-14, catalogues.js `agentOwnContext`),
+ * in the lines its own prompt reads for the same seat: a sub-agent's or a worker's part does nothing hard to undo unless
+ * its task says to, and a lead answers for its workers besides. Its git line asks a commit in the repository's own
+ * style alone: Filament's co-author line is its own block, there while the switch is on (agent-context.js `TRAILER_BLOCK`).
+ * @param {{ part?: boolean, lead?: boolean }} [o]
+ */
+export function coderCare({ part = false, lead = false } = {}) {
+  return [PROMPT.headCare, lead && PROMPT.leadCare, PROMPT.careLook, part ? PROMPT.subagentCareAsk : PROMPT.careAsk, PROMPT.care].filter(Boolean).join("\n");
+}
+
 /** How a line of `PROMPT.lead` begins that a lead reading along gets other words for. */
 const LEAD_WATCH = "- wait answers with your workers still running";
 /**

@@ -88,6 +88,14 @@
  * @property {string} [ownAsk]  its own tool for a question to the person, which Filament puts on the page as its ask, as
  *   the parity probe saw its program have it (scripts/parity-probe.mjs `ownTools`): the loop's line on when to ask names
  *   it in its standing context (`agentOwnAsk`). An agent with none here is told no such line
+ * @property {OwnContext} [ownContext]  what its own program's prompt tells its model of the session, as the parity probe
+ *   saw it (scripts/parity-probe.mjs `context`, kept in test/fixtures/agent-traits): Filament's standing context gives
+ *   it the rest (`agentOwnContext`). An agent with none here is given it all
+ */
+/**
+ * @typedef {object} OwnContext
+ * @property {boolean} [care]  care with actions: what is hard to undo, git's safe ways (the probe's `careWithActions`)
+ * @property {boolean} [environment]  the environment whole: date, system, model and the folder's git state
  */
 /**
  * @typedef {object} OwnInstructions
@@ -139,6 +147,8 @@ export const KNOWN_AGENTS = [
     cancelKeepsWork: true,
     // Probed on 2026.09.10-fd3934a: CLAUDE.md, CLAUDE.local.md and AGENTS.md, alone or together.
     ownInstructions: { files: ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"] },
+    // Probed on 2026.09.10-fd3934a: care with actions; of the environment its folder, date and system, not its model or git.
+    ownContext: { care: true, environment: false },
     account: "Your Cursor subscription (Cursor login)",
     guide: {
       context:
@@ -253,6 +263,10 @@ export const KNOWN_AGENTS = [
     mcpBudget: { bytes: 56_000, from: "1.5.0" },
     // Probed on 1.5.15: AGENTS.md and GEMINI.md, not CLAUDE.md.
     ownInstructions: { files: ["AGENTS.md", "GEMINI.md"] },
+    // Probed on 1.5.15: its ask_question, which reaches Filament as ACP's elicitation form, Filament's ask on the page.
+    ownAsk: "ask_question",
+    // Probed on 1.5.15: no care with actions; of the environment its system, date and model, never git.
+    ownContext: { care: false, environment: false },
     account: "Your Google account (or a Gemini API key)",
     guide: {
       context: "Fixed per model, as Antigravity says it.",
@@ -290,6 +304,8 @@ export const KNOWN_AGENTS = [
     ownInstructions: { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], below: ["CLAUDE.md"], home: { folder: "~/.claude", files: ["CLAUDE.md"] }, imports: true, again: ["load", "compact"] },
     // Probed on 0.93.0: its AskUserQuestion, which its adapter sends as an elicitation form, Filament's ask on the page.
     ownAsk: "AskUserQuestion",
+    // Probed on 0.93.0: care with actions, and the environment whole.
+    ownContext: { care: true, environment: true },
     status: { cmd: "claude", args: ["auth", "status"], parse: "claude" },
     account: "Your Claude Pro/Max subscription (Claude Code login) or an ANTHROPIC_API_KEY",
     guide: {
@@ -324,6 +340,12 @@ export const KNOWN_AGENTS = [
     // Probed on 0.163.0: AGENTS.md alone; as Codex's documentation says, the AGENTS.md of each folder from its
     // repository's top down, and its account folder's.
     ownInstructions: { files: ["AGENTS.md"], up: ["AGENTS.md"], home: { folder: "~/.codex", files: ["AGENTS.md"] } },
+    // Probed on 0.163.0: its request_user_input, which its app-server asks as `item/tool/requestUserInput`, Filament's ask
+    // on the page.
+    ownAsk: "request_user_input",
+    // Probed on 0.163.0: what is destructive said, never force-pushing; of the environment its date and system, not its
+    // model or git.
+    ownContext: { care: false, environment: false },
     status: { cmd: "codex", args: ["login", "status"], parse: "codex" },
     account: "Your ChatGPT Plus/Pro/Team plan (codex login) or an OpenAI API key",
     guide: {
@@ -646,6 +668,16 @@ export function agentOwnInstructions(u, env = {}) {
 export function agentOwnAsk(u) {
   if (u?.type === "cursor-sdk") return null;
   return currentAgent(u)?.ownAsk || null;
+}
+/**
+ * What an upstream's agent's own prompt tells its model of the session (`ownContext`), each false where the catalogue
+ * says none: no probe saw it, and Cursor's SDK route is not its CLI.
+ * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
+ * @returns {{ care: boolean, environment: boolean }}
+ */
+export function agentOwnContext(u) {
+  const own = u?.type === "cursor-sdk" ? null : currentAgent(u)?.ownContext;
+  return { care: own?.care === true, environment: own?.environment === true };
 }
 /**
  * The environment an upstream's agent starts with: its own variables, and its account's folder as the variable its CLI

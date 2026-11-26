@@ -692,7 +692,7 @@ export function planToolset({
   const dirs = wantDirs.length && profile?.sessions?.additionalDirectories ? [...wantDirs] : [];
   if (dirs.length) chatWords.push(`acp: ${title} is given the chat's added folder${dirs.length === 1 ? "" : "s"} to read: ${dirs.join(", ")}`);
   else if (wantDirs.length)
-    chatWords.push(`acp: ${title} takes no added folders (sessionCapabilities.additionalDirectories), so the chat's are not given: it reads them only as its own rules let it`);
+    chatWords.push(`acp: ${title} takes no added folders (sessionCapabilities.additionalDirectories), so the chat's are named in its context instead (SS-02): it reads them only as its own rules let it`);
 
   const mcpToken = existingToken || randomBytes(12).toString("hex");
   // Steering under `off` is refused (`toolsetMode`), and the record says why, rather than quietly doing something the

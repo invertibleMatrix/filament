@@ -15,7 +15,7 @@ import { liftMemoryBlocks, memoryBlock } from "../services/memory/brain.js";
 import { GOAL_BLOCK_KIND } from "../services/memory/goal.js";
 import { LAUNCH_BLOCK, LAUNCH_GONE, launchWords } from "./agent-launch.js";
 import { ROLE_BLOCK } from "./agent-worker.js";
-import { PROMPT, coderRules } from "./agent/prompt.js";
+import { PROMPT, coderCare, coderRules } from "./agent/prompt.js";
 import { INSTRUCTIONS_HEADS } from "./agent/instructions.js";
 import { noteOf } from "../services/mcp-servers.js";
 import { FILAMENT_TRAILER } from "../core/schema.js";
@@ -138,6 +138,33 @@ const WORK_GONE = "Filament's working rules no longer stand for this session.";
  */
 export const workBlock = (who, ask = null) => ({ id: WORK_BLOCK, text: `<filament-context kind="${WORK_BLOCK}">\n${coderRules({ part: who === "part", lead: who === "lead", ask })}\n</filament-context>`, gone: WORK_GONE });
 
+/** The standing block of the loop's care with actions (SS-14). */
+export const CARE_BLOCK = "care";
+/** What an agent is told when it leaves its session. */
+const CARE_GONE = "Filament's care with actions no longer stands for this session: its own program's rules hold.";
+
+/**
+ * The loop's care with actions for a coding agent whose own program gives none (catalogues.js `agentOwnContext`), one
+ * standing block after the working rules, worded for its seat (prompt.js `coderCare`).
+ * @param {"main" | "part" | "lead"} who
+ * @returns {ContextBlock}
+ */
+export const careBlock = (who) => ({ id: CARE_BLOCK, text: `<filament-context kind="${CARE_BLOCK}">\n${coderCare({ part: who === "part", lead: who === "lead" })}\n</filament-context>`, gone: CARE_GONE });
+
+/** The standing block of the session's environment (SS-16). */
+export const ENVIRONMENT_BLOCK = "environment";
+/** What an agent is told when it leaves its session. */
+const ENVIRONMENT_GONE = "The environment Filament captured no longer stands for this session: ask the machine and git what holds.";
+
+/**
+ * The session's environment for a coding agent whose own program says less of it (catalogues.js `agentOwnContext`): the
+ * capture frozen as its chat began (environment.js `coderEnvironmentText`), one standing block ahead of the
+ * instructions, where the loop's system prompt has its section.
+ * @param {string} text
+ * @returns {ContextBlock}
+ */
+export const environmentBlock = (text) => ({ id: ENVIRONMENT_BLOCK, text: `<filament-context kind="${ENVIRONMENT_BLOCK}">\n${text}\n</filament-context>`, gone: ENVIRONMENT_GONE });
+
 /** The standing blocks of the chat's instructions (the parity plan's k5), one a file and one the session's text. */
 export const INSTRUCTIONS_BLOCK = "instructions";
 
@@ -231,7 +258,9 @@ function goneOf(kind) {
  * `moved`: the chat moved to another place since its agent's last turn (core/move-note.js), said with this prompt.
  * `servers`: the chat's MCP servers, whose notes — what of each the place uses — stand as one block (`usesBlock`).
  * `work`: the loop's working rules stand for a harness chat's agent (`workBlock`), after its part, worded for its seat;
- * `ask`, the agent's own question tool, which a main agent's name.
+ * `ask`, the agent's own question tool, which a main agent's name. `care`: its own program gives no care with actions,
+ * so the loop's stands after the rules, for the same seat (`careBlock`, SS-14). `environment`: the environment its own
+ * program does not say, as captured when its chat began (`environmentBlock`, SS-16), ahead of the instructions.
  * `instructions`: the chat's instruction files and session text, less what the agent's own program reads, a block a
  * part (`instructionsBlocks`), ahead of the skills as the loop's system prompt has them. `own`: what that program
  * reads, where the catalogue says, which a bridge writes them against as the session's agent read them (context.js
@@ -246,11 +275,12 @@ function goneOf(kind) {
  *   launch?: import("./agent/tools.js").LaunchOffer | null, parallel?: boolean, moved?: string | null, servers?: readonly Record<string, any>[] | null,
  *   skills?: { skills: readonly import("./agent/skills.js").Skill[], plugins: readonly import("./agent/skills.js").PluginSet[] } | null,
  *   instructions?: import("./agent/instructions.js").InstructionsBlock | null, work?: "main" | "part" | "lead" | null, ask?: string | null,
+ *   care?: boolean, environment?: string | null,
  *   own?: Omit<import("../adapters/agents/context.js").OwnReading, "at" | "count"> | null,
  *   briefing?: string | null, goal?: string | null, hooksSaid?: string }} o
  * @returns {AgentContext}
  */
-export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, briefing = null, goal = null, hooksSaid = "" }) {
+export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, care = false, environment = null, briefing = null, goal = null, hooksSaid = "" }) {
   const lifted = liftMemoryBlocks(format, body);
   /** @type {[string, string][]} */
   const inForce = [];
@@ -264,6 +294,7 @@ export function agentContext({ format, body, graph, trailer = false, role = null
   const standing = [
     ...(role ? [{ id: ROLE_BLOCK, text: role, ...(roleGone ? { gone: roleGone } : {}) }] : []),
     ...(work ? [workBlock(work, ask)] : []),
+    ...(work && care ? [careBlock(work)] : []),
     ...system.map((b) => ({ id: b.kind, text: memoryBlock(b.kind, b.text), gone: goneOf(b.kind) })),
   ];
   if (graph) standing.push({ id: GRAPH_TOOL, text: `<filament-context kind="tasks">\n${lead ? PROMPT.leadGraph : CODER_GRAPH_TEXT}\n</filament-context>`, gone: GRAPH_GONE, tool: GRAPH_TOOL });
@@ -273,6 +304,7 @@ export function agentContext({ format, body, graph, trailer = false, role = null
   if (trailer) standing.push({ id: TRAILER_BLOCK, text: CODER_TRAILER_TEXT, gone: TRAILER_GONE });
   const uses = usesBlock(servers);
   if (uses) standing.push(uses);
+  if (environment) standing.push(environmentBlock(environment));
   const ownAt = standing.length;
   const told = instructionsBlocks(instructions);
   standing.push(...told);

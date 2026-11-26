@@ -5644,10 +5644,19 @@ names only what changed is merged into it, and a cancelled item leaves it. The c
 prompt is whole, with its kind and the model it ran on. An image it generates, like one Codex generates, is a card with
 the picture, opened whole in a pane beside the chat from its chip; one saved outside the task's folder is named, not shown.
 
-Filament's working rules tell Claude Code when to ask, as they tell Filament's own agent: with AskUserQuestion, when the
-decision is genuinely yours (direction, risk, taste), with its recommendation, and the choices with its recommendation
-first. A sub-agent on Claude Code has no AskUserQuestion, as Filament's own sub-agents have no ask: nobody answers it
-mid-task, so it puts what is open in its report.
+Filament's working rules tell a coding agent when to ask, as they tell Filament's own agent: with its own question tool
+(Claude Code's AskUserQuestion, Codex's request_user_input, Antigravity's ask_question), when the decision is genuinely
+yours (direction, risk, taste), with its recommendation, and the choices with its recommendation first. A sub-agent has
+none of them, as Filament's own sub-agents have no ask: nobody answers it mid-task, so it puts what is open in its report.
+
+What an agent's own program leaves out as its session starts, Filament says beside its working rules, as its own agent's
+prompt has it: care with actions (what is hard to undo, git's safe ways, never a force-push) to Codex and Antigravity,
+and the environment Filament captured as the chat began (the date and time, the system, the tools on PATH, the folder's
+git state and project files) to Codex, Antigravity and Cursor's CLI. Claude Code's own program says both. The environment
+is captured once a chat and kept with it, so it reads the same at every turn and after a restart: ask the agent to check
+git or the clock for what holds now. A Read-only chat's Codex hears so as its thread opens, and again after it compacts.
+The folders you add for reading (Settings › Permissions, **Folders it may also read**) reach Claude Code and Antigravity
+as their sessions' own added folders; Codex and Cursor's CLI, which take none, are told them in words.
 
 When the agent asks you something (Claude Code's AskUserQuestion, Cursor's questions or a plan it proposes, Codex
 asking for input, an MCP server's form, or a link to open), the question stands over the composer and the agent waits

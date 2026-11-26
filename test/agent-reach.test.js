@@ -17,6 +17,7 @@ import { systemPromptFor } from "../src/app/agent/prompt.js";
 import { planToolset } from "../src/adapters/agents/acp/toolset.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { confirmedOf } from "../src/core/catalogues.js";
+import { ADDED_WORDS } from "../src/core/added-folders.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
 import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
@@ -135,7 +136,7 @@ describe("one list for every engine (OV-D15, OV-D16)", () => {
     assert.match(takes.chatWords.join("\n"), /is given the chat's added folders to read: \/x\/notes, \/x\/more$/m);
     const none = plan(init({ resume: {} }), { dirs: ["/x/notes"] });
     assert.deepEqual(none.dirs, []);
-    assert.match(none.chatWords.join("\n"), /takes no added folders \(sessionCapabilities\.additionalDirectories\), so the chat's are not given: it reads them only as its own rules let it/);
+    assert.match(none.chatWords.join("\n"), /takes no added folders \(sessionCapabilities\.additionalDirectories\), so the chat's are named in its context instead \(SS-02\): it reads them only as its own rules let it/);
     const stdio = plan(init({}, { http: false, sse: false }), { mcp: CHAT });
     assert.deepEqual(stdio.mcpServers.map((/** @type {any} */ s) => s.name), ["files"]);
     assert.match(stdio.chatWords.join("\n"), /the chat's server web is not given to .*: it is reached over HTTP/);
@@ -229,6 +230,8 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
   const olderCalls = join(root, "older-calls.jsonl");
   /** What reached claudeish's model: each prompt among it. */
   const claudeishSeen = join(root, "claudeish-seen.jsonl");
+  /** What reached older's model. */
+  const olderSeen = join(root, "older-seen.jsonl");
   /** @type {(call: any) => any} */
   let brain = () => undefined;
   /** The chat's servers: a real stdio server, and one over HTTP no one answers at. */
@@ -247,7 +250,7 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
         cfg.upstreams = [
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           { id: "claudeish", name: "claudeish", type: "acp", acp: acp({ FAKE_ACP_CALLS: calls, FAKE_ACP_SEEN: claudeishSeen, FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_SESSION_CAPS: "additionalDirectories,resume", FAKE_ACP_MCP_CAPS: "http" }) },
-          { id: "older", name: "older", type: "acp", acp: acp({ FAKE_ACP_CALLS: olderCalls, FAKE_ACP_NO_LOAD: "1" }) },
+          { id: "older", name: "older", type: "acp", acp: acp({ FAKE_ACP_CALLS: olderCalls, FAKE_ACP_SEEN: olderSeen, FAKE_ACP_NO_LOAD: "1" }) },
         ];
         cfg.routes = [
           { match: "brain-*", upstream: "m", upstreamModel: "{model}", enabled: true },
@@ -379,6 +382,7 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
     assert.ok(same(opened.dirs[0], realpathSync.native(added)), opened.dirs[0]);
     assert.ok(first.changes.includes("mcp: the chat's MCP servers given to claudeish: files (stdio), web (http)"), first.changes.join("\n"));
     assert.ok(first.changes.some((c) => /^acp: claudeish is given the chat's added folder to read: /.test(c)), first.changes.join("\n"));
+    assert.ok(![...prompted(), JSON.stringify(opened)].some((p) => p.includes('<filament-context kind=\\"folders\\">') || p.includes('<filament-context kind="folders">')), "opened with them, it is not told them again in words");
     assert.deepEqual(secretsIn(first.rec), [], "the turn's record");
     const file = join(shim.dataDir, "acp-sessions.json");
     const kept = JSON.parse(String(await until(() => (existsSync(file) && readFileSync(file, "utf8").includes('"toolsMcp"') ? readFileSync(file, "utf8") : null), "the sessions' record on disk")));
@@ -469,15 +473,18 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
     }
   });
 
-  // (fails before: yes — the same; an agent that cannot reopen said nothing of a list it kept)
-  test("an agent that takes no added folders is told so; one that cannot open its session again keeps its list and says so once", async () => {
+  // (fails before: yes — the same; an agent that cannot reopen said nothing of a list it kept. s4-standing, SS-02: an agent
+  // that takes no added folders was never told them)
+  test("an agent that takes no added folders is told them in its context; one that cannot open its session again keeps its list and says so once", async () => {
     const id = await session("older/fake-a", { plugins: { mcp: [FILES] }, loop: { addedFolders: [added] } });
     const first = await turn(id, "hello");
     const opened = opens(olderCalls).at(-1);
     assert.equal(opened?.method, "session/new");
     assert.deepEqual(opened.servers, ["files:stdio"]);
     assert.equal(opened.dirs, undefined);
-    assert.ok(first.changes.some((c) => /^acp: older takes no added folders \(sessionCapabilities\.additionalDirectories\)/.test(c)), first.changes.join("\n"));
+    assert.ok(first.changes.some((c) => /^acp: older takes no added folders \(sessionCapabilities\.additionalDirectories\), so the chat's are named in its context instead/.test(c)), first.changes.join("\n"));
+    const heard = sent(olderSeen).filter((c) => c.what === "prompt").map((c) => String(c.text)).join("\n");
+    assert.ok(heard.includes(`<filament-context kind="folders">\n${ADDED_WORDS} ${added}.\n</filament-context>`), heard);
     await change(id, { plugins: { mcp: [FILES, WEB] } });
     const moved = await turn(id, "moved", false, true);
     const said = "acp: the chat's own MCP servers or added folders changed, and older cannot open its session again (session/load or session/resume): it keeps what it opened with until a new session";

@@ -30,7 +30,8 @@ import { ClientToolset } from "../client-bridge.js";
 import { determineCwd, extractAttachments, findSession } from "../acp/bridge.js";
 import { filamentsDoor } from "../acp/toolset.js";
 import { modelLabels, typedName } from "../acp/negotiate.js";
-import { countTaken, missedTurns, recounted, seenWithin, told } from "../acp/prompt.js";
+import { countTaken, missedTurns, modeBlocks, recounted, seenWithin, told } from "../acp/prompt.js";
+import { addedBlocks } from "../../../core/added-folders.js";
 import { COMPACTED_WORDS, EARLIER_WORDS, compactionOf, earlierTriesOf, lineOf, moveFor, seenOf } from "../compactions.js";
 import { idleDropOp, idleStep } from "../idle.js";
 import { CodexProcess, codexProfile } from "./app-server.js";
@@ -1940,7 +1941,14 @@ export class CodexBridge extends TurnBridge {
     const ownHeld = wantMcp && (teamWanted || !!launchWanted);
     // The standing context (AC4-1) goes in the developer instructions at every open, after the client's own: the chat's
     // instruction files as they stand now (k5b) — what a thread loaded again read otherwise is said ahead of its prompt.
-    const opening = standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld);
+    // The chat's Read-only mode stands in it, as for an ACP agent (acp/prompt.js `modeBlocks`, SS-29): the switch where a
+    // harness chat's turn has one, else the upstream's policy — so a refusal it brings is no answer of the person's, and
+    // Codex's compaction of its thread leaves it in place (CP-06). So do the chat's added folders, which a thread takes no
+    // other way (SS-02, core/added-folders.js): its sandbox bounds what it writes, not what it reads. A change goes ahead
+    // of the next prompt (below).
+    const sessionMode = () => this.modeNow(turn) ?? (this.policyOf(acp, upstream.id) === "read-only" ? "read-only" : null);
+    const ownBlocks = () => (context ? [...modeBlocks(sessionMode()), ...addedBlocks(turn.toolsAt?.dirs || [])] : []);
+    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...ownBlocks()];
     const readsBy = switched === "read-only" && process.platform === "win32" ? READS_ON_WINDOWS : "";
     const devText = [sysText, standingText(opening), readsBy].filter(Boolean).join("\n\n");
     const settings = { approvalPolicy: want.approvalPolicy, sandbox: want.sandbox, ...(sel.model ? { model: sel.model } : {}), ...(devText ? { developerInstructions: devText } : {}) };
@@ -2136,8 +2144,8 @@ export class CodexBridge extends TurnBridge {
       notes.push(...chat.words);
       conv.fenced = fenced;
       if (fenced) notes.push("codex: the MCP servers of the person's own Codex config are off: the thread is another machine's agents' chat");
-      // The chat's added folders (OV-D23) need nothing given: Codex's sandbox reads anywhere, and Filament's judge of
-      // its commands takes them as readable.
+      // The chat's added folders (OV-D23) take no field of a thread: Codex's sandbox reads anywhere, Filament's judge of
+      // its commands takes them as readable, and its standing context names them (SS-02, `ownBlocks`).
       if (turn.toolsAt?.dirs?.length) notes.push(`codex: the chat's added folders are readable to Codex as they stand: its sandbox reads anywhere, and Filament's judge of its commands takes ${turn.toolsAt.dirs.join(", ")} as readable`);
       if (mcpToken) {
         notes.push(`codex: Filament's MCP server given to the thread: ${[memoryWanted ? "memory's tools" : "", conv.toolsGraph ? "the task graph's" : "", conv.toolsReport ? "the task's report" : "", conv.toolsAsksLead ? "ask_lead" : "", conv.toolsTeam ? "the team's" : "", conv.toolsLaunch && !conv.toolsTeam ? "Filament's agent tool" : "", conv.toolsVisuals ? "the visual tools" : "", conv.toolsArtifacts ? "the artifact tool" : ""].filter(Boolean).join(" and ")}`);
@@ -2159,7 +2167,7 @@ export class CodexBridge extends TurnBridge {
     readingFor(conv, context);
     const has = givenTools({ graph: conv?.toolsGraph === true, launch: !!conv?.toolsLaunch, team: conv?.toolsTeam === true, skills: conv?.toolsSkills === true });
     // In the words for its own sub-agents as the thread holds them, on or off (`CODEX_OWN_AGENTS_OFF`).
-    const standing = standingFor(context, has, ownOffIn(conv.opened), conv.given);
+    const standing = [...standingFor(context, has, ownOffIn(conv.opened), conv.given), ...ownBlocks()];
     const update = context ? contextUpdate(conv.given, standing) : null;
     // A thread already loaded keeps the settings it was opened with: a policy, or a switch, changed since goes with
     // this turn.

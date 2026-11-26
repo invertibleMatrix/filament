@@ -13,7 +13,8 @@ import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { liftMemoryBlocks } from "../src/services/memory/brain.js";
 import { agentContext, CODER_GRAPH_TEXT } from "../src/app/agent-context.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
-import { agentOwnAsk } from "../src/core/catalogues.js";
+import { agentOwnAsk, agentOwnContext } from "../src/core/catalogues.js";
+import { coderEnvironmentText, environmentText } from "../src/app/agent/environment.js";
 import {
   CONTEXT_HEAD,
   UPDATE_HEAD,
@@ -115,6 +116,59 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     assert.ok(PROMPT.ask.startsWith("Use ask when the decision is genuinely the developer's — direction, risk, taste — and include your recommendation; when the answer is one of a few, give them as options, your recommendation first. "));
     assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing[0].text.includes("when the decision is genuinely"), "none without a question tool to name");
     for (const who of /** @type {const} */ (["part", "lead"])) assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: who, ask }).standing.some((b) => b.text.includes("when the decision is genuinely")), `${who}: nobody it asks mid-task`);
+    // Codex's and Antigravity's own, as their probes saw them (s4-standing, SS-08).
+    assert.equal(agentOwnAsk({ type: "codex", acp: { command: "codex" } }), "request_user_input");
+    assert.equal(agentOwnAsk({ type: "acp", acp: { command: "agy" } }), "ask_question");
+  });
+
+  // (fails before: yes — s4-standing, SS-14 and SS-16: Codex and Antigravity, whose own programs give neither, never heard
+  // the loop's care with actions nor the environment Filament captured)
+  test("care with actions and the environment stand where the agent's own program gives neither, as its catalogue says the probe saw it", () => {
+    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "claude-agent-acp" } }), { care: true, environment: true }, "Claude Code's own program says both");
+    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "agent" } }), { care: true, environment: false }, "Cursor's CLI says care alone");
+    assert.deepEqual(agentOwnContext({ type: "codex", acp: { command: "codex" } }), { care: false, environment: false });
+    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "agy" } }), { care: false, environment: false });
+    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "some-agent" } }), { care: false, environment: false }, "an agent no probe saw is given both");
+    const body = { system: "Be brief.", messages: [{ role: "user", content: "hi" }] };
+    const env = "# Environment\nCaptured when this session started: Friday 2026-11-27, 10:00 (UTC, +00:00).";
+    const main = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main", trailer: true, care: true, environment: env, instructions: /** @type {any} */ ({ sections: [{ kind: "project", file: "AGENTS.md", text: "Rules." }] }) });
+    assert.deepEqual(main.standing.map((b) => b.id), ["work", "care", "commits", "environment", "instructions:project:AGENTS.md"], "care after the rules; the environment ahead of the instructions, as the loop's prompt has them");
+    const care = main.standing[1].text;
+    assert.equal(care, `<filament-context kind="care">\n${PROMPT.headCare}\n${PROMPT.careLook}\n${PROMPT.careAsk}\n${PROMPT.care}\n</filament-context>`, "the loop's own lines: one source");
+    assert.match(care, /never force-push/);
+    assert.ok(!care.includes("Co-authored-by"), "Filament's co-author line is its own block");
+    assert.equal(main.standing[3].text, `<filament-context kind="environment">\n${env}\n</filament-context>`);
+    assert.match(String(main.standing[1].gone), /care with actions no longer stands/);
+    const part = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "part", care: true });
+    assert.ok(part.standing[1].text.includes(PROMPT.subagentCareAsk) && !part.standing[1].text.includes(PROMPT.careAsk), "a part does nothing hard to undo unless its task says to");
+    const lead = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "lead", care: true });
+    assert.ok(lead.standing[1].text.includes(PROMPT.leadCare), "a lead answers for its workers");
+    assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing.map((b) => b.id), ["work"], "none where its own program gives them");
+    assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, care: true }).standing, [], "none where the turn is no harness chat's");
+  });
+
+  // (fails before: yes — s4-standing, SS-16: the coding agent's environment)
+  test("a coding agent's environment is the loop's capture less Filament's own shell tools and harness line; the loop's bytes are unchanged", () => {
+    const f = /** @type {any} */ ({
+      v: 1,
+      root: "C:\\proj",
+      clock: { weekday: "Friday", date: "2026-11-27", time: "10:00", zone: "Europe/London", offset: "+00:00" },
+      system: { name: "Windows 11 Pro", kernel: "10.0.26200", arch: "x64", locale: "en-GB" },
+      shell: { kind: "git-bash", file: "C:\\Program Files\\Git\\bin\\bash.exe", name: "Git Bash" },
+      powershell: { name: "PowerShell 7", file: "pwsh.exe", kind: "pwsh" },
+      path: { platform: "win32", on: ["node", "git"], unixOn: [], unixOff: [], unread: 0 },
+      harness: { command: "filament", listen: "127.0.0.1:7777", cli: "filament" },
+      git: { repo: "C:/proj", branch: "main", changed: 0, status: [], commits: [{ short: "abc1234", subject: "First" }] },
+      project: null,
+    });
+    const coder = coderEnvironmentText(f);
+    assert.equal(
+      coder,
+      "# Environment\nCaptured when this session started: Friday 2026-11-27, 10:00 (Europe/London, +00:00). None of it updates: for the time now, ask your shell; for the folder's state now, ask git.\n- System: Windows 11 Pro (10.0.26200, x64); locale en-GB\n- On PATH: node, git\n- Working folder: C:\\proj — a git repository, branch main\n- Git status at start: clean\n- Recent commits:\n  abc1234 First",
+    );
+    const loop = environmentText(f, { model: "m", window: 1000 });
+    assert.ok(loop.startsWith("# Environment\nCaptured when this session started: Friday 2026-11-27, 10:00 (Europe/London, +00:00). None of it updates: for the time now, run date; for the folder's state now, ask git.\n- Model: m, through Filament; context window 1,000 tokens\n- System: Windows 11 Pro (10.0.26200, x64); locale en-GB\n- Shell: the bash tool runs Git Bash"), loop);
+    assert.match(loop, /\n- PowerShell: the powershell tool runs PowerShell 7 \(pwsh\.exe\)[^\n]*\n- On PATH: node, git\n- Filament, the harness you run in: filament on 127\.0\.0\.1:7777\./);
   });
 
   // (fails before: yes — t417: the agent stood on the goal the system prompt keeps until the chat's next compaction, and

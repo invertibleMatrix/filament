@@ -34,7 +34,7 @@ import { sendJson } from "./pipeline/respond.js";
 import { createAgentReply } from "./acp-wire.js";
 import { createTurnCollector } from "./acp-collect.js";
 import { WRITING_KINDS, createAgentRun } from "./agent-run.js";
-import { EMPTY_REPLY_LINE, addedFoldersOf, disabledTools, fencedAdded, fencedFolderWords, folderRefusalOf, folderVerdict, loopConfig, projectPermissions, sessionMode, worktreeReadsOf } from "./agent/turn.js";
+import { EMPTY_REPLY_LINE, addedFoldersOf, disabledTools, fencedAdded, fencedFolderWords, folderRefusalOf, folderVerdict, loopConfig, projectPermissions, realFolder, sessionMode, worktreeReadsOf } from "./agent/turn.js";
 import { asksFirst, ruleFor, rulesFrom } from "./agent/rules.js";
 import { coderForkPrompt, coderSteerGate, weighAside } from "./agent/steer-fork.js";
 import { keptNow } from "./agent/chat-always.js";
@@ -50,7 +50,8 @@ import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
 import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
-import { agentLaunchEnv, agentOwnAsk, agentOwnInstructions } from "../core/catalogues.js";
+import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions } from "../core/catalogues.js";
+import { coderEnvironmentText, createEnvironmentKeeper } from "./agent/environment.js";
 import { agentEnv } from "../adapters/agents/agent-process.js";
 import { agentOwnPlugins, leftWords, ownPluginsOf, readsOwnPlugins, samePlugins, withoutPlugins } from "./agent-plugins.js";
 import { watchParts } from "./agent/team-tools.js";
@@ -278,6 +279,12 @@ export function createAcpTurn(deps) {
    * restart keeps them as it keeps that the compaction is still unsaid, and a sub-agent's run has its own.
    */
   const skillsBack = createSkillsBack({ archive: () => memory.archive });
+  /**
+   * The environment of each session whose agent's own program says less of it (SS-16), captured on its first turn and
+   * then the same bytes every turn, as the loop's (agent/turn.js): a chat's agent's kept on its chain, shared with the
+   * loop's should the chat move between them; a sub-agent's held here for its run's folder.
+   */
+  const environments = deps.environment ? createEnvironmentKeeper({ capture: deps.environment }) : null;
   /**
    * The files each chat's coding agent read or wrote with its own tools, as Filament saw them then, by the chat's chain
    * (c-news): those that changed since are named at its next turn's start, as the loop's are told (hands.js sightings).
@@ -638,6 +645,22 @@ export function createAcpTurn(deps) {
       mem?.sit?.composed && !ownCall && workCwd && Array.isArray(mem?.sit?.settings?.instructions?.files)
         ? mem.sit.settings.instructions.files.map(String).filter((/** @type {string} */ n) => !(agentReads?.below || []).includes(n))
         : [];
+    // What the agent's own program tells its model of the session, as the catalogue says the probe saw it (SS-14, SS-16):
+    // Filament gives a harness chat's agent the rest, as it gives the working rules — the loop's care with actions, and
+    // the environment captured as the chat began, kept on its chain so its bytes hold across turns and restarts.
+    const ownSays = agentOwnContext(upstream);
+    const envChain = !host && memChain && memory.archive?.mergeMeta ? memChain : null;
+    const envFacts =
+      mem?.sit?.composed && !ownCall && !ownSays.environment && environments && workCwd
+        ? await environments.forSession({
+            // A client that names no conversation keeps no session: its turn is its own.
+            key: conversationId ?? `turn:${rec.id}`,
+            // As the loop and the New Task board name it (turn.js `realFolder`), so the chain's capture is one for all.
+            root: realFolder(workCwd),
+            stored: envChain ? memory.archive?.metaOf?.(envChain, ["environment"])?.environment : null,
+            store: envChain ? (facts) => memory.archive?.mergeMeta?.(envChain, { environment: facts }) : null,
+          })
+        : null;
     const context = agentContext({
       format,
       body,
@@ -647,6 +670,8 @@ export function createAcpTurn(deps) {
       work: mem?.sit?.composed && !ownCall ? (host ? "part" : leadTeam ? "lead" : "main") : null,
       // The agent's own question tool, which the main agent's rules name as the loop's say when to ask (k4, SS-08).
       ask: agentOwnAsk(upstream),
+      care: !ownSays.care,
+      environment: envFacts ? coderEnvironmentText(envFacts) : null,
       instructions: agentInstructions,
       own: ownReading,
       // Its lines name the models its members run on, each as its launch resolves it (HarnessV3-TaskGraph-v2 TG2-D47).
