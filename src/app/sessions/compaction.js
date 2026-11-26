@@ -19,6 +19,11 @@ export const SUMMARY_ESTIMATE_CEILING = 20_000;
 export const COMPACTION_SYSTEM =
   "You write compaction summaries for a coding assistant's conversation: a later model continues the work from your summary alone, so it must carry every fact, path, decision and open question the conversation established. No preamble, no commentary about summarizing.";
 
+/** What every summary keeps of the person's own words on how to work: each, word for word (CP-02). */
+const RULES_KEPT = "every rule, constraint, preference and correction the user gave on how to work, word for word: a later model keeps to them.";
+/** How every summary names the next step: with the person's newest request quoted (CP-03). */
+const REQUEST_KEPT = "with that request quoted word for word so the work does not drift from it";
+
 /**
  * What a compaction summary holds and how it is written (HarnessV3-AtHome AH-D9 a): the shape Claude Code's own
  * compaction keeps a long task alive with, in our words. Notes come first, in an `<analysis>` block the writer thinks
@@ -34,12 +39,20 @@ export const SUMMARY_SHAPE = [
   "3. Files and code: each file read, written or changed, why it matters and what changed in it, with the code a later model will need quoted.",
   "4. Errors and fixes: each error met, how it was fixed, and what the user said about it.",
   "5. Problem solving: what was worked out, and what is still being worked out.",
-  "6. The user's messages: every message the user wrote, tool results aside, each in a line or two and in order. They show how the request moved. Then every rule, constraint, preference and correction the user gave on how to work, word for word: a later model keeps to them.",
+  `6. The user's messages: every message the user wrote, tool results aside, each in a line or two and in order. They show how the request moved. Then ${RULES_KEPT}`,
   "7. Pending tasks: what the user asked for that is not done yet.",
   "8. Current work: exactly what was being done just before this point: the files, the code, the last step taken.",
-  "9. Next step: the step that follows directly from the current work, if the user's newest request calls for one, with that request quoted word for word so the work does not drift from it. With nothing left to do, say so.",
+  `9. Next step: the step that follows directly from the current work, if the user's newest request calls for one, ${REQUEST_KEPT}. With nothing left to do, say so.`,
   'Write plainly. A heading with nothing under it says "None."',
 ].join("\n");
+
+/**
+ * What Filament asks of a summary a coding agent writes by itself, in its own shape (k7): the two things every summary
+ * of Filament's keeps word for word, which the agent's own shape does not ask for. Claude Code's own compaction hears
+ * them as Filament's answer to its PreCompact hook (http/agent-hooks.js `PRE_COMPACT_ANSWER`), after any words the
+ * person's Compact gave it.
+ */
+export const SUMMARY_KEEPS = `Whatever else the summary holds, it keeps ${RULES_KEPT} Where the user's newest request calls for a next step, the summary names it ${REQUEST_KEPT}.`;
 
 /**
  * The prompt the compaction model receives over a transcript (HarnessV2 §6.8 step 2): the conversation in its own

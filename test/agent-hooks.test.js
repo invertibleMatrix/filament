@@ -16,7 +16,8 @@ import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, parseSse, startApp } from
 import { gate, removeDirs, until } from "./helpers/wait.js";
 import { SLEEP_REFUSAL } from "../src/app/agent/tools.js";
 import { objectionPictures } from "../src/core/refusal-words.js";
-import { createAgentHookDoor, HOOK_ANSWER_MS } from "../src/http/agent-hooks.js";
+import { createAgentHookDoor, HOOK_ANSWER_MS, PRE_COMPACT_ANSWER } from "../src/http/agent-hooks.js";
+import { SUMMARY_KEEPS, SUMMARY_SHAPE } from "../src/app/sessions/compaction.js";
 import { pathShown } from "../src/http/front-door.js";
 import { HOOK_EVENTS, HOOK_TIMEOUT_S, HOOK_WORK_S, LiveTurn, hookAddress, hookTimeoutS } from "../src/adapters/agents/turn-bridge.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
@@ -97,7 +98,7 @@ describe("the door, over HTTP", () => {
     assert.equal(notJson.status, 400);
     assert.equal(heard.length, 1, "none of those reached the turn");
     assert.equal(faults.length, 1, "the one past the cap is said on the turn's record");
-    assert.match(faults[0], /^the agent's PostToolUse hook was answered \{\} \(carry on\): its payload was past/);
+    assert.match(faults[0], /^the agent's PostToolUse hook was answered 413 \(carry on\): its payload was past/);
 
     // A handle that throws, or answers no object: carry on, said on the turn's record.
     answer = async () => {
@@ -126,6 +127,43 @@ describe("the door, over HTTP", () => {
     const r = await fetch(`http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (server.address()).port}/`, { method: "POST", body: "{}" });
     assert.deepEqual([r.status, await r.json()], [200, {}]);
     assert.deepEqual(said, ["the agent's Stop hook was answered {} (carry on): Filament's answer took past 0.05 s"]);
+  });
+
+  // Claude Code takes the body of an HTTP hook's answer to PreCompact, whole, as its summary's added instructions
+  // (claude-agent-sdk 0.3.300's `newCustomInstructions`): every answer to one carries what every summary of Filament's
+  // keeps — the turn's, the door's own where no turn runs (an agent that compacts while idle), and on a fault.
+  // (fails before: yes — PreCompact was answered {}, so Claude's own summary was asked "{}" and none of Filament's asks,
+  // k7)
+  test("a PreCompact hook is answered with the summary's asks: from a running turn, with none running, and on a fault; other events still carry on with {}", async () => {
+    const said = /** @type {string[]} */ ([]);
+    /** @type {any} */
+    let ctx = null;
+    const door = createAgentHookDoor({ contextFor: () => ctx, server: () => ({ maxBodyBytes: 1_000_000 }), answerMs: 50 });
+    const server = http.createServer((req, res) => void door(req, res, "tok", String(req.url).slice(1)));
+    await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
+    closing.push(() => new Promise((r) => server.close(() => r(undefined))));
+    const at = `http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (server.address()).port}`;
+    const post = async (/** @type {string} */ event) => {
+      const r = await fetch(`${at}/${event}`, { method: "POST", body: JSON.stringify({ hook_event_name: event, trigger: "auto", custom_instructions: null }) });
+      return /** @type {[number, string]} */ ([r.status, await r.text()]);
+    };
+    const asks = JSON.stringify(PRE_COMPACT_ANSWER);
+    assert.equal(PRE_COMPACT_ANSWER.reason, SUMMARY_KEEPS);
+    assert.match(SUMMARY_KEEPS, /every rule, constraint, preference and correction the user gave on how to work, word for word/);
+    assert.match(SUMMARY_KEEPS, /with that request quoted word for word/);
+    const base = { conv: null, cwd: "", upstream: null, native: false, chain: null, turnId: null, graph: false, emit: null, hookFault: (/** @type {string} */ why) => void said.push(why) };
+    ctx = { ...base, turn: { done: false }, hookAnswer: async () => ({}) };
+    assert.deepEqual(await post("PreCompact"), [200, asks], "the turn ran the person's hooks and said nothing: the asks");
+    assert.deepEqual(await post("Stop"), [200, "{}"], "another event: carry on");
+    ctx = { ...base, turn: { done: true }, hookAnswer: null };
+    assert.deepEqual(await post("PreCompact"), [200, asks], "no turn running: the asks all the same");
+    ctx = { ...base, turn: { done: false }, hookAnswer: () => new Promise(() => {}) };
+    assert.deepEqual(await post("PreCompact"), [200, asks], "a handle past its time: the asks");
+    assert.deepEqual(said, ["the agent's PreCompact hook was answered with the summary's asks alone (carry on): Filament's answer took past 0.05 s"]);
+    // The summary's own shape says both in the same words, its text as it was before they were shared.
+    const lines = SUMMARY_SHAPE.split("\n");
+    assert.equal(lines[7], "6. The user's messages: every message the user wrote, tool results aside, each in a line or two and in order. They show how the request moved. Then every rule, constraint, preference and correction the user gave on how to work, word for word: a later model keeps to them.");
+    assert.equal(lines[10], "9. Next step: the step that follows directly from the current work, if the user's newest request calls for one, with that request quoted word for word so the work does not drift from it. With nothing left to do, say so.");
   });
 
   test("the log says a hook's path by its door, never by its token", () => {

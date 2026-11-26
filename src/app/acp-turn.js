@@ -1272,7 +1272,8 @@ export function createAcpTurn(deps) {
         }
         if (event === "PostToolUse" || event === "Stop") return (await hookSaid(event, payload, o)) ?? {};
         // Before it compacts its context, the person's pre-compact hooks run (k8), as the loop runs them before it folds
-        // its work: told, never a block — it compacts once they ran.
+        // its work: told, never a block — it compacts once they ran, its summary asked what every summary of Filament's
+        // is, which the door says over this answer (http/agent-hooks.js `carryOn`, k7).
         if (event === "PreCompact" && personHooks && callHooksOn() && hooksFor(mem?.sit?.settings, "pre-compact", { trigger: payload?.trigger === "manual" ? "manual" : "auto" }).length) {
           o.holding?.();
           heardHooks(await personHooks.preCompact(payload?.trigger === "manual" ? "manual" : "auto", run.agent?.round() ?? 0));

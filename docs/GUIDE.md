@@ -4981,7 +4981,9 @@ name: a project's or a chat's server joins yours, one of the same name replaces 
 inherited server off, or back on, for that place alone. Each row says where its server comes from, what it runs and
 how its last test went; ⋯ tests, edits or removes it. A change reaches each chat from its next message, and Filament's
 own agent is told on that message which servers' tools went or came, so it does not go on naming a server it
-no longer has. A chat's servers connect side by side as its turn starts. One that does not answer is not waited for,
+no longer has. So is a coding agent whose session Filament opens again with the chat's servers as they are now (Claude
+Code, Cursor's CLI and the other ACP agents), once, after your words; one that cannot open its session again keeps
+its servers until a new session, and is told nothing. A chat's servers connect side by side as its turn starts. One that does not answer is not waited for,
 and later turns — every chat's and agent's — do not wait for it again while it is asked again in the background:
 after 30 seconds, then twice as long each time it still does not answer, up to 5 minutes. A server that answered
 before keeps its tools in the turn as it last listed them, so the request the provider caches does not change, and a
@@ -7903,6 +7905,11 @@ Then and Back after a break; under How it makes room, its way; and under Advance
 - **The way.** With nothing set, the agent compacts its own way where it has one (Claude Code, Codex), and the chat
   goes on in the same session. Else it writes Filament's summary while its cache is warm. Else Filament compacts its own
   copy and the agent starts a fresh session from it. The row lets you choose one of the three.
+- **What its own summary keeps.** Claude Code's own summary is asked what every summary of Filament's is: every rule,
+  constraint, preference and correction you gave on how to work, word for word, and your newest request quoted where
+  it calls for a next step. Filament says it when Claude Code is about to compact (its PreCompact hook), after any words
+  you gave Compact, whether a turn runs or not — wherever Filament's hooks reach Claude Code. Your own Claude settings
+  can keep them out (`disableAllHooks`, or hooks only from managed settings); the turn's note says so where they may.
 - **A cold cache.** A message sent once the agent's cache has gone cold (one hour after its last turn ended) waits,
   whatever the session holds, and the card asks: send it as it is, or let the agent compact first. **Just send from
   now on**, under More ways, stops the question (switch it back in **How earlier turns are kept › Back after a

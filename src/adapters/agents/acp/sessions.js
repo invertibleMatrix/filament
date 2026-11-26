@@ -132,6 +132,11 @@ function kept(c) {
     toolsSpace: c.toolsSpace === true,
     toolsMcp: c.opened?.chat?.length ? "" : String(c.toolsMcp || ""),
     toolsDirs: String(c.toolsDirs || ""),
+    // The chat's own servers by name alone, as the session holds them and as its conversation last went by them (the
+    // bridge's TS-04 note): a session opened again after a restart with the same is told nothing; opened again from
+    // this record outside a turn, it holds none of them (`keptOpened`), and the chat's next turn says so where they went.
+    ...(Array.isArray(c.toolsMcpNames) ? { toolsMcpNames: c.toolsMcpNames.map(String) } : {}),
+    ...(Array.isArray(c.mcpHeard) ? { mcpHeard: c.mcpHeard.map(String) } : {}),
     steerSaid: c.steerSaid,
     // The chat's mode as the session last heard it, Read-only or none (prompt.js `modeAhead`).
     ...(c.modeSaid ? { modeSaid: c.modeSaid } : {}),

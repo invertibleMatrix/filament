@@ -467,6 +467,27 @@ const stopHook = async (s, sessionId, onBlock) => {
     onBlock(String(answer.reason || ""));
   }
 };
+// FAKE_ACP_COMPACT_HOOK: before Claude compacts its own context (`~compact`, `/compact`), the hook its session's settings
+// give (`settings.hooks.PreCompact`), its payload as Claude Code posts it; its summary is then asked with the answer's
+// body, whole, after the words its `/compact` was given — as Claude Code takes an HTTP hook's answer to PreCompact
+// (`newCustomInstructions`, read from claude-agent-sdk 0.3.300): a body that is no JSON object is a failed hook, a
+// decision to block is no words. FAKE_ACP_CALLS records the answer (`hook`), FAKE_ACP_SEEN the words as what reached
+// the model. → the words, "" for none.
+const preCompactHook = async (s, sessionId, trigger, told = "") => {
+  const url = process.env.FAKE_ACP_COMPACT_HOOK && !hooksOff(s) ? s.hooks?.PreCompact?.[0]?.hooks?.[0]?.url : null;
+  if (!url) return "";
+  try {
+    const r = await postJson(url, JSON.stringify({ session_id: sessionId, hook_event_name: "PreCompact", cwd: s.cwd, trigger, custom_instructions: told || null }));
+    call("hook", sessionId, { event: "PreCompact", status: r.status, answer: r.text });
+    const body = String(r.text || "").trim();
+    if (r.status < 200 || r.status > 299 || !body.startsWith("{") || JSON.parse(body)?.decision === "block") return "";
+    seen("hook", sessionId, { event: "PreCompact", text: body });
+    return body;
+  } catch (e) {
+    call("hook", sessionId, { event: "PreCompact", error: String(e?.message || e) });
+    return "";
+  }
+};
 /** Whether a Claude turn of these words runs its Stop hook as it ends: `~stophook`, or every one under FAKE_ACP_STOP_HOOK. @param {string} text */
 const stopsHooked = (text) => !!process.env.FAKE_ACP_CLAUDE && (/~stophook\b/i.test(text) || !!process.env.FAKE_ACP_STOP_HOOK);
 if (process.env.FAKE_ACP_ARGV) appendFileSync(process.env.FAKE_ACP_ARGV, JSON.stringify(process.argv.slice(2)) + "\n");
@@ -746,6 +767,7 @@ async function handle(m) {
     if (process.env.FAKE_ACP_OWN_COMPACT && /^\/compact\b/.test(text)) {
       const told = text.replace(/^\/compact\s*/, "");
       call("own compact", sessionId, { told });
+      await preCompactHook(s, sessionId, "manual", told);
       const own = compacting(sessionId, "u_own", raw, true);
       own.start();
       const gate = process.env.FAKE_ACP_OWN_COMPACT_GATE;
@@ -859,6 +881,7 @@ async function handle(m) {
     if (/~compact\b/i.test(text)) {
       say(sessionId, "agent_message_chunk", "Reading.", "m1");
       asst("m1", [{ type: "text", text: "Reading." }]);
+      if (claude) await preCompactHook(s, sessionId, "auto");
       const auto = compacting(sessionId, "u_c1", raw, false);
       auto.start();
       auto.end({ pre: 180000, post: 31000, ms: 42000, summary: "Kept: the reading so far." });

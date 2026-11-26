@@ -31,6 +31,7 @@ import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } f
 import { claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, planToolset, noteToolset, withinBudget, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
 import { chatKeyOf } from "../chat-servers.js";
+import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
 import { applySessionSettings, askingMode } from "./configure.js";
 import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, guideBlocks, modeAhead, modeBlocks, steerPrompt, told, unheard } from "./prompt.js";
 import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR_ANSWERS, isProgressFrame, ledgerSpend, readingOf, growth, serverNames } from "./updates.js";
@@ -3271,6 +3272,9 @@ export class AcpBridge extends TurnBridge {
     delete conv.lost;
     this.#sessionOp(upstream, method, conv.sessionId);
     conv.procKey = proc.key;
+    // The chat's own servers it holds from here (TS-04): none after a restart, whose record kept none of them
+    // (`keptOpened`) — the chat's next turn opens it again with them, or tells it the ones that went.
+    conv.toolsMcpNames = Array.isArray(conv.opened.chat) ? [...conv.opened.chat] : [];
     // Its query goes on from what its transcript saved, where it was open in no process here (`#heardRun`).
     Object.assign(conv, { openedAs: "reopened", openedAt: Date.now(), runOf: "", queryFrom: from === proc.key && !lost ? "" : "saved", modelUnproven: true });
     this.#countFromSaved(proc, conv);
@@ -4664,11 +4668,21 @@ export class AcpBridge extends TurnBridge {
       conv.toolsSpace = wantMcp && spaceWanted;
       conv.toolsMcp = mcpKey;
       conv.toolsDirs = dirsKey;
+      // The chat's own servers the session holds now, by name, and those its conversation last went by (TS-04): a
+      // session opened again with others, or one that begins from Filament's copy of the chat — after the one the chat
+      // let go of above (`left`), too — is told at its next prompt (`mcpChangeNote` below). One resumed by its id holds
+      // its own history, and one the chat never held before has none: each goes by what it opened with.
+      conv.toolsMcpNames = chatNames;
+      conv.mcpHeard ??= resumed ? chatNames : ((prior ?? left)?.mcpHeard ?? chatNames);
       if (can.systemPrompt && !keptPrompt) openedWith(conv.given, opening);
     }
     const has = givenTools({ graph: conv.toolsGraph === true, launch: !!conv.toolsLaunch, team: conv.toolsTeam === true, skills: conv.toolsSkills === true });
     const standing = [...standingFor(context, has, ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...guided(conv.mcpToken)];
-    const recall = promptFor(context, has, seeded);
+    // The chat's MCP servers changed since the conversation last went by them (TS-04): the loop's note, after the
+    // person's words as the loop puts it, until a prompt that carries it goes out. Only a harness chat's session holds
+    // the chat's servers, and only it is given Filament's context. Claude Code names their tools as the loop does.
+    const mcpNote = context && conv.mcpHeard ? mcpChangeNote(conv.mcpHeard, conv.toolsMcpNames || [], [], agentKey(upstream) === "claude-code" ? LOOP_TOOLS_OF : () => "its tools") : null;
+    const recall = [...promptFor(context, has, seeded), ...(mcpNote ? [{ id: MCP_CHANGE_BLOCK, text: mcpNote.text }] : [])];
     const update = context ? contextUpdate(conv.given, standing) : null;
     const commands = await this.#commandsFor({ proc, conv, upstream, words: last.text, was: commandsWas, offeredNow, signal, notes, onEvent });
     let { promptText, userTurns, command, steered, skipped, held: heldIds } = composePrompt({
@@ -4999,6 +5013,10 @@ export class AcpBridge extends TurnBridge {
       // The session has what the prompt carries once it goes out: a turn stopped before this told it nothing, and the
       // next tells it again (the bug report's L21).
       told(conv, { userTurns, command, skipped });
+      if (mcpNote && !command) {
+        conv.mcpHeard = conv.toolsMcpNames || [];
+        notes.push(`acp: told ${agentTitle(upstream)} the chat's MCP servers changed since its last turn (${[mcpNote.gone.length ? `gone: ${mcpNote.gone.join(", ")}` : "", mcpNote.added.length ? `new: ${mcpNote.added.join(", ")}` : ""].filter(Boolean).join("; ")})`);
+      }
       const first = ask([{ type: "text", text: promptText }, ...att.blocks]);
       if (overtaken) overtaken.running = first;
       promptWent(true);

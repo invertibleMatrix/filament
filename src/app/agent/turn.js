@@ -27,6 +27,7 @@ import { loopSystem } from "./system.js";
 import { createEnvironmentKeeper } from "./environment.js";
 import { composition } from "../../core/fold.js";
 import { moveNote, toldPatch } from "../../core/move-note.js";
+import { mcpChangeNote } from "../../core/mcp-change.js";
 import { folderInstructions, instructionsBlock, instructionsChanged } from "./instructions.js";
 import { createInternalCall } from "../internal-call.js";
 import { mediaWeights, readPdfs } from "../pipeline/dispatch/pdfs.js";
@@ -137,33 +138,6 @@ function withNote(messages, note) {
   const m = messages[at];
   const content = typeof m.content === "string" ? [{ type: "text", text: m.content }] : Array.isArray(m.content) ? m.content : [];
   return messages.map((x, i) => (i === at ? { ...m, content: [...content, { type: "text", text: note }] } : x));
-}
-
-/**
- * The note the first turn after a change in a chat's MCP servers carries, on its newest message alone
- * (HarnessV4_Settings_Plan HS-D25): whose tools are gone — switched off or removed, or not
- * answering this turn — and whose are new. Without it a model that called a server's tools earlier goes on claiming
- * them from the conversation. Null when the set is the same.
- * @param {readonly string[]} seen  the servers whose tools the newest turn that ran to its end offered
- * @param {readonly string[]} now  the servers whose tools this turn offers
- * @param {readonly { name: string, conn?: unknown, problem?: string | null }[]} servers  this turn's, connected or not
- * @returns {{ gone: string[], added: string[], text: string } | null}
- */
-export function mcpChangeNote(seen, now, servers) {
-  const gone = seen.filter((n) => !now.includes(n));
-  const added = now.filter((n) => !seen.includes(n));
-  if (!gone.length && !added.length) return null;
-  const tools = (/** @type {string} */ n) => `its tools (mcp__${n}__…)`;
-  const lines = [
-    ...gone.map((n) => {
-      const failed = servers.find((s) => s.name === n && !s.conn);
-      return failed
-        ? `- ${n} did not answer this turn (${String(failed.problem || "no reason given").split("\n")[0].slice(0, 200)}): ${tools(n)} are not offered now.`
-        : `- ${n} was switched off or removed: ${tools(n)} are gone.`;
-    }),
-    ...added.map((n) => `- ${n} was added: ${tools(n)} are offered from this turn.`),
-  ];
-  return { gone, added, text: `[Filament: the MCP servers changed since your last turn. Go by the tools you have now, not by earlier turns:\n${lines.join("\n")}]` };
 }
 
 export const PAUSE_TTL_MS = 6 * 3600_000;

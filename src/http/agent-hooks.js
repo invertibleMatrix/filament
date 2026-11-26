@@ -18,9 +18,25 @@
 // `hookTimeoutS`), never past it. Should the agent hang the hook up meanwhile — its turn cancelled, or its HTTP client
 // giving up —, the handle hears it (`signal`), and hands its question to the agent's own ask. Whether the handle's own
 // answer reached the agent, it hears too (`sent`): what it marks done for that answer waits for it.
+//
+// Carrying on says one thing more before a compaction (k7): what Filament asks of every summary (`PRE_COMPACT_ANSWER`),
+// whoever answers — the turn, or the door where no turn runs (an agent that compacts while idle) or Filament faulted.
 import { sendJson } from "../app/pipeline/respond.js";
+import { SUMMARY_KEEPS } from "../app/sessions/compaction.js";
 import { HOOK_EVENTS, HOOK_TIMEOUT_S, hookTimeoutS } from "../adapters/agents/turn-bridge.js";
 import { readBody } from "./guards.js";
+
+/**
+ * Filament's answer to a PreCompact hook. Claude Code takes the body of an HTTP hook's answer to PreCompact, whole, as
+ * added instructions for the summary it writes (`newCustomInstructions`, read from its program in claude-agent-sdk
+ * 0.3.300), after the words its own `/compact` was given: so the body is the asks every summary of Filament's carries
+ * (compaction.js `SUMMARY_KEEPS`), under `reason`, a key of its answer it acts on only beside a decision, which this
+ * gives none of. An answer of `{}` would reach the summary as the words "{}".
+ */
+export const PRE_COMPACT_ANSWER = Object.freeze({ reason: SUMMARY_KEEPS });
+
+/** What carrying on answers an event: nothing to say, but the summary's asks before a compaction. @param {string} event */
+export const carryOn = (event) => (event === "PreCompact" ? PRE_COMPACT_ANSWER : {});
 
 /** The margin the door keeps under a hook's own time for the way there and back, in seconds. */
 const MARGIN_S = 5;
@@ -51,9 +67,10 @@ export function createAgentHookDoor({ contextFor, server, log = () => {}, answer
    * A fault of Filament's own in answering a hook: said once on the turn's record, and in the log by its event alone
    * (its address holds the session's token).
    * @param {import("../core/ports.js").McpContext | null} ctx @param {string} event @param {string} why
+   * @param {string} [answered]  what the agent was answered in words, where it was not carrying on (`carryOn`)
    */
-  const fault = (ctx, event, why) => {
-    const words = `the agent's ${event} hook was answered {} (carry on): ${why}`;
+  const fault = (ctx, event, why, answered = event === "PreCompact" ? "with the summary's asks alone" : "{}") => {
+    const words = `the agent's ${event} hook was answered ${answered} (carry on): ${why}`;
     log("warn", `[hooks] ${words}`);
     ctx?.hookFault?.(words);
   };
@@ -73,7 +90,7 @@ export function createAgentHookDoor({ contextFor, server, log = () => {}, answer
     } catch (/** @type {any} */ e) {
       if (e?.status !== 413) return void sendJson(res, 400, { error: "the body could not be read" });
       const cap = most >= 1024 * 1024 ? `${Math.round(most / (1024 * 1024))} MB` : `${Math.round(most / 1024)} KB`;
-      fault(contextFor(token), event, `its payload was past ${cap}, so it never reached the turn`);
+      fault(contextFor(token), event, `its payload was past ${cap}, so it never reached the turn`, "413");
       return void sendJson(res, 413, { error: "request body too large" });
     }
     /** @type {unknown} */
@@ -97,7 +114,8 @@ export function createAgentHookDoor({ contextFor, server, log = () => {}, answer
     const sent = new Promise((r) => (wrote = r));
     try {
       const { answer, own } = await answerOf(ctx, event, payload, gone.signal, /** @type {Promise<boolean>} */ (sent));
-      if (!gone.signal.aborted) sendJson(res, 200, answer);
+      // Carrying on, with what the turn said over it.
+      if (!gone.signal.aborted) sendJson(res, 200, { ...carryOn(event), ...answer });
       wrote(own && !gone.signal.aborted);
     } finally {
       res.off("close", hungUp);
@@ -106,7 +124,8 @@ export function createAgentHookDoor({ contextFor, server, log = () => {}, answer
   };
 
   /**
-   * What the running turn answers the hook, `{}` where none runs or it has nothing to say, and on any fault of Filament's.
+   * What the running turn answers the hook, `{}` where none runs or it has nothing to say, and on any fault of Filament's
+   * — each said over carrying on (`carryOn`).
    * Its handle has `answerMs`, or, once it says it holds the hook for the person (`holding`), the event's own time less
    * the margin, from then. `own`: the answer is the handle's.
    * @param {import("../core/ports.js").McpContext | null} ctx @param {string} event @param {unknown} payload

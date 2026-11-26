@@ -227,6 +227,8 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
   /** The session methods each fake agent is sent. */
   const calls = join(root, "claudeish-calls.jsonl");
   const olderCalls = join(root, "older-calls.jsonl");
+  /** What reached claudeish's model: each prompt among it. */
+  const claudeishSeen = join(root, "claudeish-seen.jsonl");
   /** @type {(call: any) => any} */
   let brain = () => undefined;
   /** The chat's servers: a real stdio server, and one over HTTP no one answers at. */
@@ -244,7 +246,7 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
       configure: (cfg) => {
         cfg.upstreams = [
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
-          { id: "claudeish", name: "claudeish", type: "acp", acp: acp({ FAKE_ACP_CALLS: calls, FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_SESSION_CAPS: "additionalDirectories,resume", FAKE_ACP_MCP_CAPS: "http" }) },
+          { id: "claudeish", name: "claudeish", type: "acp", acp: acp({ FAKE_ACP_CALLS: calls, FAKE_ACP_SEEN: claudeishSeen, FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_SESSION_CAPS: "additionalDirectories,resume", FAKE_ACP_MCP_CAPS: "http" }) },
           { id: "older", name: "older", type: "acp", acp: acp({ FAKE_ACP_CALLS: olderCalls, FAKE_ACP_NO_LOAD: "1" }) },
         ];
         cfg.routes = [
@@ -295,6 +297,8 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
   const sent = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
   /** The opens (new, load, resume) a fake agent was sent. @param {string} file */
   const opens = (file) => sent(file).filter((c) => ["session/new", "session/load", "session/resume"].includes(c.method));
+  /** The prompts claudeish's model read, in order. @returns {string[]} */
+  const prompted = () => sent(claudeishSeen).filter((c) => c.what === "prompt").map((c) => String(c.text));
   const text = (/** @type {any[]} */ blocks) => (blocks || []).filter((b) => b?.type === "text").map((b) => b.text).join("");
   /** @param {any} c */
   const resultText = (c) => (typeof c.content === "string" ? c.content : (c.content || []).map((/** @type {any} */ b) => b.text || "").join(""));
@@ -402,14 +406,33 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
     assert.equal(reopened.dirs?.length, 1, "the folders, whole at every open");
     assert.ok(fewer.changes.some((c) => /(resumed|loaded) again: the chat's own MCP servers or added folders changed what it opens with$/.test(c)), fewer.changes.join("\n"));
     assert.notEqual(reopened.mcpUrl, opened.mcpUrl, "at a new address: Claude's adapter keeps a session's query while its servers stay as they were");
+    // (fails before: yes — the session went on with a server's tools gone and was told nothing, so its conversation
+    // went on claiming them: TS-04, k7)
+    const NOTE = "[Filament: the MCP servers changed since your last turn. Go by the tools you have now, not by earlier turns:\n- web was switched off or removed: its tools are gone.]";
+    const told = String(prompted().at(-1));
+    assert.ok(told.includes("fewer") && told.indexOf(NOTE) > told.indexOf("fewer"), `the loop's note, after the person's words: ${told}`);
+    assert.ok(fewer.changes.includes("acp: told claudeish the chat's MCP servers changed since its last turn (gone: web)"), fewer.changes.join("\n"));
+    const keptNames = await until(() => {
+      const c = /** @type {any} */ (Object.values(JSON.parse(readFileSync(file, "utf8")).conversations)).find((x) => x.sessionId === reopened.sessionId);
+      return c?.mcpHeard?.length === 1 ? c : null;
+    }, "the session's record of its servers, heard");
+    assert.deepEqual([keptNames.toolsMcpNames, keptNames.mcpHeard], [["files"], ["files"]], "the servers by name alone, as held and as heard");
+    await turn(id, "still fewer");
+    assert.equal(prompted().at(-1)?.includes("the MCP servers changed"), false, "said once");
 
-    // No folder: opened again, with none.
+    // No folder: opened again, with none — the servers as they were, so nothing is said of them.
     await change(id, { loop: { addedFolders: [] } });
     await turn(id, "no folders");
     const bare = opens(calls).at(-1);
     assert.match(String(bare?.method), /^session\/(resume|load)$/);
     assert.equal(bare.dirs, undefined);
     assert.equal(opens(calls).length, 3);
+    assert.equal(prompted().at(-1)?.includes("the MCP servers changed"), false, "opened again with the same servers: nothing to say");
+
+    // Back to both: the one added is said, with what its tools are.
+    await change(id, { plugins: { mcp: [FILES, WEB] } });
+    await turn(id, "both", false, true);
+    assert.ok(prompted().at(-1)?.includes("- web was added: its tools are offered from this turn.]"), prompted().at(-1));
   });
 
   // (fails before: yes — HC-149: a signed-in server went to a coding agent as written, with no token, so it met a 401;
