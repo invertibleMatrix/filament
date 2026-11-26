@@ -214,6 +214,8 @@ export const COMPACTING_HOLD_MS = 300_000;
 const HAND_OVER_MS = 2_000;
 /** The most coding-agent sessions whose subfolders' told instruction files Filament keeps (`foldersTold`). */
 const FOLDER_SESSIONS = 500;
+/** Claude Code's tools that read or write the file their input names (`file_path`, a notebook's `notebook_path`). */
+const CLAUDE_FILE_TOOLS = new Set(["Read", "Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
 /**
  * The prompt block that names the skills a session is owed where it begins from Filament's copy of the chat (`turn`,
@@ -926,13 +928,22 @@ export function createAcpTurn(deps) {
      * `takeShellExits`); told once that answer reached it, else they wait again, for its next hook, the wake its turn's
      * end makes, or, where that end came first, the chat's next turn. Its Stop takes them only where it keeps the turn
      * going anyway: the loop's turn ends past them too, and they wake the chat — but a turn that goes on tells them at
-     * its boundary. What waits at the turn's door is taken once a hook (`doorOnce`).
+     * its boundary. What waits at the turn's door is taken once a hook (`doorOnce`). The files the chat's agent read that
+     * changed since — the person's edit, a formatter, a command — go with the hook after its next call too (MT-07), as the
+     * loop tells them at its round's boundary, by their names (stale.js `staleNames`: its tools read them again); their
+     * sightings move once that answer reached it, else the next look finds them again. The file the call itself read or
+     * wrote is taken first: its end reaches Filament only after this hook, and its own write is no one else's change.
      * @param {"PostToolUse" | "Stop"} event @param {any} payload
      * @param {import("../adapters/agents/turn-bridge.js").HookHold} [o]
      * @returns {Promise<object | null>}
      */
     const hookSaid = async (event, payload, o = {}) => {
-      if (!hookWords.owes(HOOKED) && !(event === "PostToolUse" && shellsHere && peekShellExits(shellsHere).length)) return null;
+      const seen = event === "PostToolUse" && memChain && !ownCycle && !host ? agentSightings(memChain) : null;
+      const own = seen && CLAUDE_FILE_TOOLS.has(String(payload?.tool_name || "")) ? payload?.tool_input?.file_path || payload?.tool_input?.notebook_path : null;
+      if (seen && typeof own === "string" && own) await sightFile(seen, resolve(workCwd, own));
+      // A look at them goes ahead of the wait for the call's message below, which only a hook with words to say pays.
+      const files = seen?.size ? await newsOf(seen, workCwd) : null;
+      if (!hookWords.owes(HOOKED) && !files?.names && !(event === "PostToolUse" && shellsHere && peekShellExits(shellsHere).length)) return null;
       const call = event === "PostToolUse" ? String(payload?.tool_use_id || "") : "";
       if (call && run.agent && (await run.agent.messageOf(call))?.nested) return null;
       hookNow++;
@@ -942,8 +953,16 @@ export function createAcpTurn(deps) {
       const news = shells ? peekShellExits(shells) : [];
       const told = shells && news.length ? tellShellExits(shells, news.map((x) => x.id)) : null;
       // The news first, as the loop's step tells its shells' ahead of what reached its door: a command's watched lines and
-      // its end (which waited at the door) in the order they came.
-      const words = [news.map((x) => x.text).join("\n"), owedWords].filter(Boolean).join("\n\n");
+      // its end (which waited at the door) in the order they came; then the files that changed, as the loop's results.
+      const words = [news.map((x) => x.text).join("\n"), files?.names, owedWords].filter(Boolean).join("\n\n");
+      if (files?.names) {
+        const moved = () => {
+          files.commit();
+          (rec.priorChanges ||= []).push(`acp: files ${agentName} read changed since — told with its next hook`);
+        };
+        if (o.sent) void o.sent.then((ok) => ok && moved());
+        else moved();
+      }
       if (shells && told) {
         const heard = () => {
           (rec.priorChanges ||= []).push(`acp: ${newsWords(news)} told to ${agentName} with its next hook`);

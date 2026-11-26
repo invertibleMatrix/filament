@@ -4835,7 +4835,10 @@ ripgrep (or a built-in walk where there is none): the matching lines with as man
 the files that match, or a count per file; results come sorted by path and page on with `offset`. `glob` lists by path, or the newest first with `sort: modified`. `write` will not
 overwrite a file the agent has not read in this session, or one that changed after it read it — your edit in the
 editor, a formatter, another agent: the write is refused in words and the agent reads the file again first. Each agent
-keeps its own record of what it read; after a restart, one read lets it write that file again.
+keeps its own record of what it read; after a restart, one read lets it write that file again. A file the agent read
+that changed since is told to it with what changed, at its next step. A coding agent is told such files by name, to
+read again with its own tools: Claude Code with Filament's hook after its next call (its own read or write of a file
+is never taken for someone else's change), the others as their next turn starts.
 
 **An edit's card.** Each `write` and `edit` gets a card with its file and the lines it changed (+N −M). Pressing the
 card opens the change under it, the removed lines red and the added green. Inside a git project the change is git's

@@ -2190,26 +2190,33 @@ async function handle(m) {
       // `~hooklate <call>`: that call's hook before it goes ahead of the model's message that proposed it, which follows
       // 700 ms on, and is hung up unanswered at 300 ms (FAKE_ACP_PRE_HOOK): the call goes on as one its hook never decided.
       const hookLate = (/~hooklate (\w+)/i.exec(text) || [])[1];
+      // `~qedit <file>`: q1 is an Edit of that file of its folder, a line added at its end as it runs — its hook after it
+      // goes ahead of its end, as Claude Code's does, so Filament hears of its own write by the hook first.
+      const qEdit = (/~qedit (\S+)/i.exec(text) || [])[1];
       for (const step of /~queue3\b/i.test(text) ? ["q1", "q2", "q3"] : ["q1", "q2"]) {
         if (compactAt === step) compactNow(`u_ca_${step}`);
-        notify(sessionId, { sessionUpdate: "tool_call", toolCallId: step, title: "Terminal", kind: "execute", status: "pending", rawInput: {}, ...named("Bash") });
-        const proposed = asst.bind(null, `m_q${++n}`, [{ type: "tool_use", id: step, name: "Bash", input: { command: step } }]);
+        const edits = qEdit && step === "q1" ? join(s.cwd, qEdit) : null;
+        const tool = edits ? "Edit" : "Bash";
+        const input = edits ? { file_path: edits, old_string: "", new_string: "a line of its own\n" } : { command: step };
+        notify(sessionId, { sessionUpdate: "tool_call", toolCallId: step, title: edits ? "Edit" : "Terminal", kind: edits ? "edit" : "execute", status: "pending", rawInput: {}, ...named(tool) });
+        const proposed = asst.bind(null, `m_q${++n}`, [{ type: "tool_use", id: step, name: tool, input }]);
         if (hookLate === step) setTimeout(proposed, 700);
         else proposed();
-        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: step, title: `step ${step}`, rawInput: { command: step }, ...named("Bash") });
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: step, title: edits ? `Edit ${qEdit}` : `step ${step}`, rawInput: input, ...(edits ? { locations: [{ path: edits }] } : {}), ...named(tool) });
         // FAKE_ACP_PRE_HOOK: its hook before it goes first; refused there, the step ends failed with the hook's words, its
         // result what the model reads, and the turn goes on to the next.
-        const pre = process.env.FAKE_ACP_PRE_HOOK ? await preToolHook(s, sessionId, { toolCallId: step, name: "Bash", rawInput: { command: step } }, hookLate === step ? { hangUpMs: 300 } : {}) : null;
+        const pre = process.env.FAKE_ACP_PRE_HOOK ? await preToolHook(s, sessionId, { toolCallId: step, name: tool, rawInput: input }, hookLate === step ? { hangUpMs: 300 } : {}) : null;
         if (pre?.decision === "deny") {
-          notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: step, status: "failed", content: [{ type: "content", content: { type: "text", text: pre.reason } }], ...named("Bash") });
+          notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: step, status: "failed", content: [{ type: "content", content: { type: "text", text: pre.reason } }], ...named(tool) });
           res(step, pre.reason);
           continue;
         }
         if (!(await until(step))) return;
         if (compactIn === step) compactNow(`u_ci_${step}`);
+        if (edits) appendFileSync(edits, "a line of its own\n");
         // Its hook after the call runs as the call ends, before its result goes on (k3).
-        await afterHook(s, sessionId, "PostToolUse", { tool_name: "Bash", tool_input: { command: step }, tool_response: { stdout: `${step} done` }, tool_use_id: step });
-        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: step, status: "completed", ...named("Bash") });
+        await afterHook(s, sessionId, "PostToolUse", { tool_name: tool, tool_input: input, tool_response: edits ? { filePath: edits } : { stdout: `${step} done` }, tool_use_id: step });
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: step, status: "completed", ...named(tool) });
         res(step, `${step} done`);
         for (const p of q.waiting.splice(0)) { echo(p.words); write({ jsonrpc: "2.0", id: q.active, result: { stopReason: "end_turn" } }); q.active = p.id; speak(`heard:${p.words} `); }
       }
