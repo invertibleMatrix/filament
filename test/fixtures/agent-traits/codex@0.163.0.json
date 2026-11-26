@@ -374,12 +374,23 @@
           "PreToolUse Bash",
           "PreToolUse Bash",
           "PostToolUse Bash",
+          "PreToolUse apply_patch",
+          "PostToolUse apply_patch",
           "Stop",
           "Stop"
         ],
-        "requests": 4
+        "requests": 5
       },
       "probe": "hooks",
+      "at": "2026-11-27"
+    },
+    "hooks.editCalls": {
+      "value": [
+        "PreToolUse apply_patch",
+        "PostToolUse apply_patch"
+      ],
+      "probe": "hooks",
+      "seen": "its apply_patch inside exec, its hooks handed {\"command\":\"*** Begin Patch\\n*** Add File: probe-edit.txt\\n+PROBE-EDITED\\n*** End Patch\\n\"}; Codex answered: Script completed\nWall time 0.8 seconds\nOutput:\n\n{}",
       "at": "2026-11-27"
     }
   }

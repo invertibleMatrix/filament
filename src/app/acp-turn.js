@@ -222,8 +222,13 @@ const HAND_OVER_MS = 2_000;
 const FOLDER_SESSIONS = 500;
 /** Claude Code's tools that read or write the file their input names (`file_path`, a notebook's `notebook_path`). */
 const CLAUDE_FILE_TOOLS = new Set(["Read", "Edit", "Write", "MultiEdit", "NotebookEdit"]);
-/** Claude Code's tools that write or edit the file their `file_path` names, as the loop's write and edit: the language server is asked of it after (MT-05). */
-const CLAUDE_WRITES = new Set(["Write", "Edit", "MultiEdit"]);
+/**
+ * The agent's own calls that write or edit the file their `file_path` names, each as the loop's write or edit: Claude
+ * Code's tools, and Codex's file changes, which come as the loop's (core/codex-items.js `fileCall`). The language server
+ * is asked of the file after (MT-05).
+ * @type {ReadonlyMap<string, "write" | "edit">}
+ */
+const AGENT_WRITES = new Map([["Write", "write"], ["Edit", "edit"], ["MultiEdit", "edit"], ["write", "write"], ["edit", "edit"]]);
 /** A call's input as JSON with its objects' keys in order: two inputs that say the same are the same words. @param {unknown} v */
 const canonical = (v) =>
   JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
@@ -1668,15 +1673,15 @@ export function createAcpTurn(deps) {
     };
     /**
      * Whether the language server is asked of the files the agent writes (k8, MT-05): where its session runs Filament's
-     * hooks, which carry what it finds — Claude Code's —, and never for Filament's own call. Another agent hears it with
-     * s4's work.
+     * hooks, which carry what it finds — Claude Code's, Codex's —, and never for Filament's own call. Another agent hears
+     * it with s4's work.
      */
     const errorsOn = () => !!steerNow?.hooks && !ownCall && !!workCwd && !!deps.lspPool && !lspOff;
     /**
      * The errors the language server that serves a file finds in it once the agent wrote or edited it with its own tools
-     * (k8, MT-05), as the loop asks after its own writes (loop.js `errorsAfter`): the file's diagnostics, their errors
-     * alone, made through the chat's redaction — a file of the folder it works in, where no rule of the session's refuses
-     * the lsp tool's diagnostics or asks first. `wait`: the hook after the call waits ERRORS_WAIT_MS for them at most;
+     * (k8, MT-05; `AGENT_WRITES`), as the loop asks after its own writes (loop.js `errorsAfter`): the file's diagnostics,
+     * their errors alone, made through the chat's redaction — a file of the folder it works in, where no rule of the
+     * session's refuses the lsp tool's diagnostics or asks first. `wait`: the hook after the call waits ERRORS_WAIT_MS for them at most;
      * what the server says after that, or of a call whose end came with no hook after it, goes with the agent's next hook
      * (`errorsLater`). A write of Filament's own tools is no call of the agent's own: its server is asked as it runs.
      * → the words for the hook's answer, `heard` once they reached the agent, `missed` where they did not; null for none.
@@ -1686,7 +1691,8 @@ export function createAcpTurn(deps) {
      */
     const errorsAfter = async (id, tool, input, wait, hold = null) => {
       const path = typeof input?.file_path === "string" ? input.file_path.trim() : "";
-      if (!errorsOn() || !id || errorsAsked.has(id) || !path || !CLAUDE_WRITES.has(tool) || runStatus || errorsOver.signal.aborted) return null;
+      const how = AGENT_WRITES.get(tool);
+      if (!errorsOn() || !id || errorsAsked.has(id) || !path || !how || runStatus || errorsOver.signal.aborted) return null;
       const key = resolve(workCwd, path);
       const inside = relative(workCwd, key);
       if (!inside || inside.startsWith("..") || isAbsolute(inside)) return null;
@@ -1695,7 +1701,6 @@ export function createAcpTurn(deps) {
       errorsAsked.add(id);
       // What an earlier write of the file was still owed is of a text that is gone.
       errorsDue.delete(key);
-      const how = tool === "Write" ? "write" : "edit";
       const round = run.agent?.round() ?? 0;
       const redact = redactorOf(mem?.sit?.settings?.privacy?.redact);
       // Its errors; null where it said nothing of the file's problems — no word in time, no server — which tells no error gone.

@@ -1393,33 +1393,47 @@ const CODEX = {
     let via = "";
     /** The code words of the commands it ran inside exec. @type {string[]} */
     const nested = [];
+    /** Its edit: how it made it ("" where its model has no apply_patch), and what Codex answered it. */
+    const edit = { via: "", answer: "" };
+    /**
+     * The stand-in's steps in order, each handed Codex's request and its number: its answer, or null to go on to the
+     * next step with the same request. Past the last, the turn would end: what the stop hook said, and the ack.
+     * @type {((body: any, n: number) => any[] | null)[]}
+     */
+    const steps = [
+      (body, n) => [runOf(body, n)("PROBE-DENY-ME")],
+      (body, n) => ((reached.deny = carrierOf(body, "PROBE-PRE-DENY")), [runOf(body, n)("PROBE-ONE")]),
+      (body, n) => ((reached.post = carrierOf(body, "PROBE-POST-CONTEXT")), topToolOf(body, "exec_command") && execOf(body) ? [inExec(n, "PROBE-NESTED")] : null),
+      (body, n) => {
+        // A file it adds with its own apply_patch: at the top of its tools, or inside exec where only that offers it.
+        const top = topToolOf(body, "apply_patch");
+        const patch = `*** Begin Patch\n*** Add File: probe-edit.txt\n+PROBE-EDITED\n*** End Patch\n`;
+        if (top) return ((edit.via = "apply_patch"), [top.type === "custom" ? { type: "custom_tool_call", id: `ctc_probe_${n}`, call_id: `call_probe_${n}`, name: "apply_patch", input: patch } : { type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name: "apply_patch", arguments: JSON.stringify({ input: patch }) }]);
+        if (!execOf(body) || !toolsOf(body).some((t) => t.name === "apply_patch")) return null;
+        edit.via = "exec";
+        return [standInRuns(`text(JSON.stringify(await tools.apply_patch(${JSON.stringify(patch)})));`, n)];
+      },
+      (body, n) => ((edit.answer = edit.via ? outputsOf({ input: (body?.input || []).filter((/** @type {any} */ i) => /_call_output$/.test(String(i?.type))).slice(-1) }).slice(0, 300) : ""), [standInSays("PROBE-TURN-DONE", n)]),
+    ];
+    /** Whether a request offers code mode's exec. @param {any} body */
+    const execOf = (body) => toolsOf(body).some((t) => t.name === "exec" && !t.nested);
+    /** A command inside exec. @param {number} n @param {string} word */
+    const inExec = (n, word) => (nested.push(word), standInRuns(`text(JSON.stringify(await tools.exec_command({ cmd: "echo ${word}" })));`, n));
+    /** How a command runs as the model runs one: by its shell's own tool, else inside exec. @param {any} body @param {number} n */
+    const runOf = (body, n) => {
+      const direct = topToolOf(body, "exec_command");
+      via ||= direct ? "exec_command" : "exec";
+      return (/** @type {string} */ word) => (direct ? { type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name: "exec_command", arguments: JSON.stringify({ cmd: `echo ${word}` }) } : inExec(n, word));
+    };
     let step = 0;
     const stand = await modelStandIn((body, n) => {
       if (!toolsOf(body).length) return [standInSays("ok", n)];
-      const direct = topToolOf(body, "exec_command");
-      const exec = toolsOf(body).some((t) => t.name === "exec" && !t.nested);
-      via ||= direct ? "exec_command" : "exec";
-      /** A command inside exec. @param {string} word */
-      const inExec = (word) => (nested.push(word), standInRuns(`text(JSON.stringify(await tools.exec_command({ cmd: "echo ${word}" })));`, n));
-      /** A command run as the model runs one. @param {string} word */
-      const run = (word) => (direct ? { type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name: "exec_command", arguments: JSON.stringify({ cmd: `echo ${word}` }) } : inExec(word));
-      switch (step++) {
-        case 0:
-          return [run("PROBE-DENY-ME")];
-        case 1:
-          reached.deny = carrierOf(body, "PROBE-PRE-DENY");
-          return [run("PROBE-ONE")];
-        case 2:
-          reached.post = carrierOf(body, "PROBE-POST-CONTEXT");
-          if (direct && exec) return [inExec("PROBE-NESTED")];
-          step++;
-          return [standInSays("PROBE-TURN-DONE", n)];
-        case 3:
-          return [standInSays("PROBE-TURN-DONE", n)];
-        default:
-          reached.stop ||= carrierOf(body, "PROBE-STOP-REASON");
-          return [standInSays("PROBE-STOP-ACK", n)];
+      while (step < steps.length) {
+        const out = steps[step++](body, n);
+        if (out) return out;
       }
+      reached.stop ||= carrierOf(body, "PROBE-STOP-REASON");
+      return [standInSays("PROBE-STOP-ACK", n)];
     });
     const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
     try {
@@ -1443,6 +1457,17 @@ const CODEX = {
         "hooks.stopHeld": { value: hooks.calls.filter((c) => c.event === "Stop").length > 1, probe: "hooks" },
         // Whether Filament's hooks see the commands its model runs inside code mode's exec, every one of them.
         ...(nested.length ? { "hooks.codeModeCalls": { value: nested.every(hooked), probe: "hooks", seen: `${nested.filter(hooked).length} of the ${nested.length} commands run inside exec, ${via === "exec" ? "its model's only way to run one" : "beside its shell's own tool"}` } } : {}),
+        // Whether Filament's hooks see its own edits: the hooks that ran on its apply_patch, by event and the tool's name
+        // to them, the input they were handed, and what Codex answered the edit.
+        ...(edit.via
+          ? {
+              "hooks.editCalls": {
+                value: hooks.calls.filter((c) => JSON.stringify(c.input.tool_input ?? "").includes("PROBE-EDITED")).map((c) => `${c.event} ${c.input.tool_name ?? ""}`.trim()),
+                probe: "hooks",
+                seen: `its apply_patch ${edit.via === "exec" ? "inside exec" : "at the top of its tools"}, its hooks handed ${JSON.stringify(hooks.calls.find((c) => JSON.stringify(c.input.tool_input ?? "").includes("PROBE-EDITED"))?.input.tool_input ?? null).slice(0, 200)}; Codex answered: ${edit.answer || "nothing"}`,
+              },
+            }
+          : {}),
         "hooks.answer": { value: { via, calls: hooks.calls.map((c) => `${c.event} ${c.input.tool_name ?? ""}`.trim()), requests: stand.requests.length }, probe: "hooks" },
       };
     } finally {

@@ -4975,7 +4975,8 @@ not offered, or a rule of the session refuses the file's diagnostics or asks fir
 so a formatter's change is the text the server judges. The call's card shows them too: their count on its line, in red,
 and the first 20 over its change, each at its line and column — every error the file holds, where the result names
 only those the agent was not told before; ones the server finds later land on the card as the agent is told them.
-Claude Code's own writes and edits are asked of the same way (see *Your hooks and the language server*).
+Claude Code's own writes and edits, and Codex's patches, are asked of the same way (see *Your hooks and the language
+server*).
 
 **Rules.** An `lsp` call is judged by its file, as a file hand is: `lsp(config/*)` names its files. And a rule on
 `read` speaks for `lsp` too, as a rule on `bash` speaks for every shell: a file the agent may not read, the language
@@ -5730,11 +5731,11 @@ What differs is how an agent takes your words while it works, and what it does n
     `loop.verify.readBackBeforeDone` does; a sub-agent's subagent-end hooks the same;
   - the pre-compact hooks before it compacts.
 
-  The language server that serves a file Claude wrote or edited (Write, Edit, MultiEdit) in its folder is asked of
-  the file's errors after the post-tool hooks, as after Filament's own `write` and `edit`, unless the chat's `lsp` tool
-  is switched off. They go with Filament's hook after the call, which waits 3 seconds at most for them (where the call
-  had no hook of its own, Claude's next hook waits for them until 3 seconds past its end); what the server says later
-  goes with Claude's next hook, and as its turn would end only errors keep it going. A sub-agent of Claude's own hears its call's errors with its result
+  The language server that serves a file Claude wrote or edited (Write, Edit, MultiEdit), or Codex patched, in its
+  folder is asked of the file's errors after the post-tool hooks, as after Filament's own `write` and `edit`, unless the
+  chat's `lsp` tool is switched off. They go with Filament's hook after the call, which waits 3 seconds at most for them
+  (where the call had no hook of its own, the agent's next hook waits for them until 3 seconds past its end); what the
+  server says later goes with its next hook, and as its turn would end only errors keep it going. A sub-agent of Claude's own hears its call's errors with its result
   alone; ones found later show on the call's card. Cursor's CLI and the other agents run the first two kinds of hook
   alone for now. A plugin Claude Code has on by itself (its `enabledPlugins`, in your settings, the folder's or your
   organization's, and installed for the account it runs with) runs its hooks, skills and connectors there itself: one on

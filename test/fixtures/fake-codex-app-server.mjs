@@ -48,7 +48,8 @@
 //                    ~mcpcall's below); with ~compactfirst, Codex compacts its context before its words; with
 //                    ~twoedits, it changes two files after them; with ~threefails, `npm test` fails three times in a
 //                    row after them — with ~editbetween, a patch of a.txt, then of b.txt, between the runs
-//                    — with ~threefolders, it fails once in each of three folders; with ~onerun, it runs once and passes.
+//                    — with ~threefolders, it fails once in each of three folders; with ~onerun, it runs once and passes;
+//                    with ~readfile <path>, it reads the file with `cat`; with ~editfile <path>, it patches the file.
 //                    Each command with its hooks around it, as Codex runs one (`command`): words its hook after it
 //                    gave the model are heard as steered words are
 //   ~mcpcall <tool> <json>  a call of one of Filament's own tools over the MCP server its thread was given, its answer
@@ -89,7 +90,7 @@
 // `account/rateLimitResetCredit/consume` spends one — its key once, `alreadyRedeemed` again. FAKE_CODEX_CONSUME_LOST=1
 // loses the first one's answer, an error in its place, as a timeout would.
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { personWords } from "./person-words.mjs";
 
@@ -747,6 +748,23 @@ async function play(threadId, turnId, text) {
       }
     /** Whether the turn still runs: a command's hook may have ended it with what it said. */
     const on = () => running.get(threadId)?.id === turnId;
+    // `~readfile <path>`: Codex reads a file with its shell (`cat`, a `read` action naming it); `~editfile <path>`: it
+    // edits one with its apply_patch, which its hooks see as `apply_patch` with the patch as its command (Codex 0.163, the
+    // parity probe's hooks.editCalls), the change completed.
+    for (const [, path] of text.matchAll(/~readfile (\S+)/g))
+      if (on()) await command(threadId, turnId, { type: "commandExecution", id: `rf_${path.replace(/\W/g, "_")}`, command: `cat ${path}`, cwd: ".", status: "completed", commandActions: [{ type: "read", command: `cat ${path}`, name: basename(path), path }], aggregatedOutput: "", exitCode: 0, durationMs: 2 });
+    for (const [, path] of text.matchAll(/~editfile (\S+)/g))
+      if (on()) {
+        const id = `ef_${path.replace(/\W/g, "_")}`;
+        const changes = [{ path, kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-a\n+b\n" }];
+        const patch = `*** Begin Patch\n*** Update File: ${path}\n@@\n-a\n+b\n*** End Patch\n`;
+        const h = await called(threadId, turnId, { id, tool: "apply_patch", input: { command: patch } }, async () => {
+          notify("item/started", { threadId, turnId, item: { type: "fileChange", id, changes, status: "inProgress" } });
+          notify("item/completed", { threadId, turnId, item: { type: "fileChange", id, changes, status: "completed" } });
+          return "";
+        });
+        if (h.context) running.get(threadId)?.onSteer?.(h.context);
+      }
     // `~threefails`: `npm test` fails three times in a row, exit code 1; with `~editbetween`, Codex patches a.txt between
     // the first run and the second and b.txt between the second and the third (apply_patch), each change completed.
     if (/~threefails\b/.test(text))

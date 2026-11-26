@@ -260,6 +260,24 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     assert.deepEqual(ran.map((e) => [e.event, e.tool, e.input?.command, e.result, e.ok]), [["post-tool", "bash", "echo hi", "hooked\n", true]]);
   });
 
+  // (fails before: yes — the language server was asked of Claude Code's edits alone: Codex's file changes, named as the
+  // loop's edit and write, never were; s4-observed)
+  test("the errors the chat's language server finds in a file Codex patched go with the hook after its edit", async () => {
+    fresh();
+    done();
+    writeFileSync(join(folder, "bad.js"), "bad(); // ERROR: bad is not defined\n");
+    const lsp = { servers: [{ name: "fake", command: process.execPath, args: [join(FIXTURES, "fake-lsp.mjs")], extensionToLanguage: { ".js": "javascript" } }] };
+    const from = lines(logs.seen).length;
+    const t = await turn(await session(undefined, { lsp }), "~steer ~editfile bad.js");
+    // Its turn ends at the first words a hook hands it: none would leave it running, so the test says so instead.
+    await until(() => hooksSaid(from).some((s) => s.event === "PostToolUse") || null, "what the server found, with the hook after Codex's edit");
+    const said = await words(t.res);
+    const after = hooksSaid(from).filter((s) => s.event === "PostToolUse");
+    assert.deepEqual(after.map((s) => s.tool), ["apply_patch"], JSON.stringify(hooksSaid(from)));
+    assert.match(after[0].text, /^The language server found an error in bad\.js after your edit's result was written:\nbad\.js:1:\d+: error: bad is not defined/);
+    assert.match(said, /heard:The language server found an error in bad\.js/);
+  });
+
   test("a turn-end hook that blocks keeps Codex's turn going with its words, by its Stop hook, once a turn", async () => {
     fresh();
     done();

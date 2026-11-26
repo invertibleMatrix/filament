@@ -317,7 +317,7 @@ export const STEPS = {
     stage.brain(script([brainSays.call("s1", "lsp", { action: "symbols", path: "mt05/app.js" }), brainSays.call("w1", "write", { path: "mt05/new.js", content: "bad(); // ERROR: bad is not defined\n" })]));
     const from = stage.mark(agent);
     const id = await stage.open(agent, { settings });
-    const session = agent === "native" ? (await turn(stage, id, "write new.js")).session : await nextStep(stage, agent, id, "~editnative mt05/bad.js");
+    const session = agent === "native" ? (await turn(stage, id, "write new.js")).session : await nextStep(stage, agent, id, agent === "codex" ? "~editfile mt05/bad.js" : "~editnative mt05/bad.js");
     return stage.observe(agent, "mt-05", from, { main: [session] });
   },
   // A background command prints a line the agent watches for and ends, and the time it set to come back comes: the
@@ -388,9 +388,9 @@ export const STEPS = {
     stage.brain(script([brainSays.call("r1", "read", { path: "mt07/notes.txt" }), () => (change(), brainSays.call("r2", "read", { path: "mt05/app.js" }))]));
     const from = stage.mark(agent);
     const id = await stage.open(agent);
-    // Codex reads nothing before its next step: its turn is the change alone.
-    const reads = agent === "codex" ? "" : "~readslashed mt07/notes.txt";
-    const session = agent === "native" ? (await turn(stage, id, "read the notes")).session : await nextStep(stage, agent, id, reads, { after: reads ? ["rs1"] : [], between: change });
+    // Codex reads the file with its shell, a command that names what it reads.
+    const reads = agent === "codex" ? "~readfile mt07/notes.txt" : "~readslashed mt07/notes.txt";
+    const session = agent === "native" ? (await turn(stage, id, "read the notes")).session : await nextStep(stage, agent, id, reads, { after: [agent === "codex" ? "rf_mt07_notes_txt" : "rs1"], between: change });
     return stage.observe(agent, "mt-07", from, { main: [session] });
   },
   // The agent's work reaches a subfolder with an instruction file of its own.
@@ -400,7 +400,7 @@ export const STEPS = {
     stage.brain(script([brainSays.call("r1", "read", { path: "mt08/app.js" })]));
     const from = stage.mark(agent);
     const id = await stage.open(agent);
-    const session = agent === "native" ? (await turn(stage, id, "read the ui")).session : await nextStep(stage, agent, id, agent === "codex" ? "" : "~readslashed mt08/app.js");
+    const session = agent === "native" ? (await turn(stage, id, "read the ui")).session : await nextStep(stage, agent, id, agent === "codex" ? "~readfile mt08/app.js" : "~readslashed mt08/app.js");
     return stage.observe(agent, "mt-08", from, { main: [session] });
   },
   // A background sub-agent's report, whole, as the agent waits for it — and Filament's agent tool's answer on the way.
