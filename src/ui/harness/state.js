@@ -265,8 +265,9 @@ export const lastModel = () => store.get(MODEL_KEY) || "";
 export const rememberModel = (m) => store.set(MODEL_KEY, String(m || ""));
 /** "New chats start on" (Settings › General, HarnessV4_Settings_Plan HS-D16): the data folder's (`ui.newChatModel`),
  *  so every device, the app and the command line start on the one model — a model chosen, or "" for the one used last,
- *  the default. A browser's own choice, kept before the data folder held one, counts until the page carries it there
- *  (`carryNewChatModel`). */
+ *  the default. A browser's own choice, kept before the data folder held one, counts for that browser alone while the
+ *  data folder names none (`letGoOwnNewChatModel`): written there it could undo a newer "the one used last" chosen on
+ *  another device, which the data folder cannot tell from none chosen. */
 export const newChatModelPref = () => String(state.config?.ui?.newChatModel || "") || store.get(NEW_CHAT_MODEL_KEY) || "";
 /** The page's copy of the configuration with "New chats start on" as kept. @param {string} name */
 const keptNewChatModel = (name) => {
@@ -294,15 +295,12 @@ export async function setNewChatModelPref(m) {
   }
 }
 /**
- * A browser's own "New chats start on", kept before the data folder held one, carried there once the page has read the
- * configuration: one the data folder holds already wins, and this browser's is let go. A carry the server refuses
- * leaves the browser's own in place, where it still counts for this browser.
+ * A browser's own "New chats start on", kept before the data folder held one, let go once the page has read a
+ * configuration that names a model: the data folder's wins. While it names none, this browser's own still counts here,
+ * and nowhere else; a pick in Settings › General writes the data folder's and lets it go (`setNewChatModelPref`).
  */
-export async function carryNewChatModel() {
-  const own = store.get(NEW_CHAT_MODEL_KEY) || "";
-  if (!own) return;
-  if (state.config?.ui?.newChatModel) return void store.set(NEW_CHAT_MODEL_KEY, "");
-  await setNewChatModelPref(own);
+export function letGoOwnNewChatModel() {
+  if (state.config?.ui?.newChatModel && store.get(NEW_CHAT_MODEL_KEY)) store.set(NEW_CHAT_MODEL_KEY, "");
 }
 /**
  * The model a new chat starts on: the one chosen for new chats while the picker offers it, else the one used last
@@ -313,6 +311,20 @@ export function startModel(models) {
   const chosen = newChatModelPref();
   if (chosen && (!models.length || models.some((x) => String(x?.id ?? x) === chosen))) return chosen;
   return lastModel();
+}
+/**
+ * What the unborn chat the page opened on starts on now, its model still the page's own pick (`picked`), as the
+ * configuration and the catalogue say it now: the model new chats start on, else the one used last; "" where the pick
+ * is one the picker turns out not to offer and nothing stands in its place (the first offered then: `pickFirstModel`);
+ * null to leave it as it is.
+ * @param {readonly any[]} models  the catalogue's rows, or none yet @param {string} picked
+ * @returns {string | null}
+ */
+export function startPickNow(models, picked) {
+  const chosen = startModel(models);
+  if (chosen && chosen !== picked) return chosen;
+  if (!chosen && picked && models.length && !models.some((x) => String(x?.id ?? x) === picked)) return "";
+  return null;
 }
 export const lastSidebarOpen = () => store.get(SIDEBAR_KEY) !== "1";
 /** @param {boolean} on */

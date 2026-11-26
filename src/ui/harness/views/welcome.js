@@ -265,7 +265,7 @@ export function noneSays(data) {
 /**
  * Where new chats start, as Settings › General keeps it (state.js): the model chosen for them, or "" for the one used
  * last; and the effort a new chat starts from (composer/effort.js `lastTuning`), "" its model's own.
- * @typedef {{ get: () => string, set: (m: string) => void, last: () => string, effort: () => string, thinking: () => boolean,
+ * @typedef {{ get: () => string, set: (m: string) => unknown, last: () => string, effort: () => string, thinking: () => boolean,
  *   setEffort: (level: string, thinkingOn?: boolean) => void }} StartPref
  */
 
@@ -869,6 +869,18 @@ export function openWelcome(o, io = {}) {
       const said = m("p", { class: "wel-said", role: "status" });
       const shown = () => pref.get() || pref.last();
       const words = () => (pref.get() ? "Every new chat starts on it." : pref.last() ? "The message box's model now: choose one, and every new chat starts on it." : "None chosen yet: choose one, and every new chat starts on it.");
+      /** A choice kept for the data folder: one the server refused is said where the step says what it did, and the
+       *  row shows what stands. @param {string} name */
+      const keep = (name) => {
+        const r = /** @type {any} */ (pref.set(name));
+        if (r && typeof r.then === "function")
+          void r.then((/** @type {any} */ done) => {
+            if (!done || done.ok !== false) return;
+            row.show(shown(), words(), levelOf(shown()));
+            said.textContent = `New chats start on was not kept: ${done.error}`;
+            modelFact();
+          });
+      };
       const row = makeRow({
         named: "New chats start on",
         // The chip stands at the page's left: the picker opens from its left edge, over the page, not the rail.
@@ -878,13 +890,13 @@ export function openWelcome(o, io = {}) {
         defaultDesc: "Start on the model the message box had last",
         onPick: (picked) => {
           const name = pref.effort() ? atLevel(picked, pref.effort()) : picked;
-          pref.set(name);
+          keep(name);
           row.show(name, words(), levelOf(name));
           said.textContent = `New chats start on ${modelName(name)}.`;
           modelFact();
         },
         onDefault: () => {
-          pref.set("");
+          keep("");
           row.show(shown(), words(), levelOf(shown()));
           said.textContent = "New chats start on the model the message box had last.";
           modelFact();
@@ -900,7 +912,7 @@ export function openWelcome(o, io = {}) {
             pref.setEffort(level, !!level && at?.family.thinking?.via === "setting" && needsThinking(at.family, level));
             // A model that spells its level in its id: the member at that level is where new chats start, and shows its own.
             const name = atLevel(was, level);
-            if (name !== was) pref.set(name);
+            if (name !== was) keep(name);
             if (at?.family.effort?.via === "name") row.show(name, words(), levelOf(name));
             const lv = levelOf(name);
             said.textContent = !level

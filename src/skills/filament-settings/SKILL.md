@@ -159,7 +159,10 @@ the Prompts page (`agentLoop.systemPrompt`), Rules, Routes and Upstreams.
 ## Common questions
 
 - **"Where do I change the model new chats start on?"** General › **New chats start on**, or
-  `filament set model.name <model> --defaults`; every device and `filament chat` start on it.
+  `filament set model.name <model> --defaults`; every device and `filament chat` start on it while the picker offers
+  it (one it does not offer is said: the app takes the one used last, `filament chat` Filament's own pick). A model
+  with a coding agent's mode (`…@<mode>`) is the person's press while the desktop app runs. Say `model.name`, not
+  `model`, which names several settings.
 - **"Think harder in every chat."** `filament set model.effort high --defaults`. A chat started in the app takes the
   effort its message box shows, the one picked there last; where none was picked, it takes this one.
 - **"Make every new chat start in Edit automatically."** Permissions › **New chats start in**, All chats

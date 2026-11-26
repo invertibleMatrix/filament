@@ -29,21 +29,25 @@ export function newChatModelCard(cb = {}, io = {}) {
   /** @type {any[]} */
   let families = [];
 
-  /** A choice kept for the data folder; one the server refused is said, and the card shows what stands. @param {string} name */
-  const keep = (name) => {
+  /**
+   * A choice kept for the data folder, said once the write is in (`said`); one the server refused is said instead, and
+   * the card shows what stands. @param {string} name @param {string} said
+   */
+  const keep = (name, said) => {
     const r = /** @type {any} */ (pref.set(name));
-    if (r && typeof r.then === "function")
-      void r.then((/** @type {any} */ done) => {
-        if (done && done.ok === false) { toast(`New chats start on was not kept: ${done.error}`, "err"); paint(); }
-      });
+    if (!r || typeof r.then !== "function") return void toast(said);
+    void r.then((/** @type {any} */ done) => {
+      if (done && done.ok === false) { toast(`New chats start on was not kept: ${done.error}`, "err"); paint(); }
+      else toast(said);
+    });
   };
 
   function paint() {
     const chosen = pref.get();
     const offered = !chosen || !models.length || models.some((x) => String(x?.id ?? x) === chosen);
     const pick = pickModel({
-      onChange: (name) => { keep(name); toast(`New chats start on ${name}; a chat's own picker changes it for that chat`); paint(); },
-      onUseDefault: () => { keep(""); toast("New chats start on the model you used last"); paint(); },
+      onChange: (name) => { keep(name, `New chats start on ${name}; a chat's own picker changes it for that chat`); paint(); },
+      onUseDefault: () => { keep("", "New chats start on the model you used last"); paint(); },
       defaultDesc: "Start on the model you used last",
     });
     pick.setModels(models);

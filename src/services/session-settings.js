@@ -1016,6 +1016,7 @@ const parallelOn = (cfg) => cfg?.experimental?.parallelizeTasks === true;
  * defaults' list weighed against what held for a new chat until now, the config's own list under it.
  * Or names a mode, or opens a door, in a way the above did not read (the second read of 11-12): a route that gives the
  * names it catches a coding agent's mode, new, changed or left the names of one that stood ahead of it (`modeRoutes`);
+ * the model new chats start on (`ui.newChatModel`) naming a mode, new or changed;
  * the model endpoints asking for no key, a host name added to those a browser may reach Filament under (`doorsOf`);
  * the web hands let reach this computer's own addresses (`reachesPrivate`). A route that names no mode, the key asked
  * for again, a name taken out and that reach switched off are no press. Or gives the person's consent to more agents
@@ -1039,6 +1040,10 @@ export function configAsksLess(was, now) {
   const passed = passedOf(was);
   if (passedOf(now).some((n) => !passed.includes(n))) return true;
   if (keysMove(was, now)) return true;
+  // The model new chats start on (Settings › General) names a mode as your defaults' model.name does: the message
+  // box takes it, and its send carries the app's press.
+  const [startedOn, startsOn] = [String(was?.ui?.newChatModel || ""), String(now?.ui?.newChatModel || "")];
+  if (namesMode(startsOn) && startsOn !== startedOn) return true;
   return [globalLayer, ownDefaults].some((layer) => {
     const [a, b] = [layer(was), layer(now)];
     const named = namesMode(b["model.name"]) && a["model.name"] !== b["model.name"];
@@ -1531,8 +1536,11 @@ export function knobByName(text) {
   const byLower = Object.fromEntries(Object.keys(KNOBS).map((p) => [p.toLowerCase(), p]));
   if (byLower[q]) return { path: byLower[q] };
   const ends = Object.keys(KNOBS).filter((p) => p.toLowerCase().endsWith("." + q));
-  if (ends.length === 1) return { path: ends[0] };
-  if (ends.length > 1) return { candidates: ends.sort() };
+  // A name that is a group of settings too is no one setting: `model` ends context.compaction.model and heads
+  // model.name, model.effort and the rest, and each it could mean is said (the second read of x81a).
+  const under = ends.length ? Object.keys(KNOBS).filter((p) => p.toLowerCase().startsWith(q + ".")) : [];
+  if (ends.length === 1 && !under.length) return { path: ends[0] };
+  if (ends.length) return { candidates: [...ends, ...under].sort() };
   const close = Object.keys(KNOBS)
     .map((p) => ({ p, d: Math.min(editDistance(q, p), editDistance(q, p.split(".").pop() || p)) }))
     .sort((a, b) => a.d - b.d || a.p.localeCompare(b.p));

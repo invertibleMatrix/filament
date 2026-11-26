@@ -1,8 +1,8 @@
 // @ts-check
 // "New chats start on" (x81a) is the data folder's `ui.newChatModel`, so every device, the app and the command line start
 // new chats on one model: the page reads it from the configuration, writes it there and lets this browser's own choice
-// go; a write the server refuses leaves both as they were; and a browser's own choice from before the data folder held
-// one is carried there once, or let go where the data folder holds one already.
+// go; a write the server refuses leaves both as they were; a browser's own choice from before the data folder held one
+// counts for that browser alone until the data folder names one; and one that names a mode is a press.
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
@@ -65,18 +65,29 @@ test("a write the server refuses: said back, and the configuration's copy and th
   assert.equal(kept.get(KEY), "own/model");
 });
 
-test("a browser's own choice is carried to the data folder once; one the data folder holds already wins", async () => {
+// (fails before: yes — the page wrote a browser's own choice to the data folder wherever it named none, undoing a newer
+// "the one used last" another device had chosen, which the data folder cannot tell from none chosen; x81a's second read)
+test("a browser's own choice counts for that browser alone, is never written for every device, and goes once the data folder names one", () => {
   kept.set(KEY, "own/model");
-  await mod.carryNewChatModel();
-  assert.deepEqual(asked.map((a) => a.body?.set), [{ "ui.newChatModel": "own/model" }]);
-  assert.equal(kept.get(KEY), "");
-  asked.length = 0;
-  await mod.carryNewChatModel();
-  assert.equal(asked.length, 0, "nothing more to carry");
-  kept.set(KEY, "stale/model");
+  mod.state.config = { ui: { newChatModel: "" } };
+  mod.letGoOwnNewChatModel();
+  assert.equal(asked.length, 0, "nothing written: another device may have chosen the one used last");
+  assert.equal(kept.get(KEY), "own/model");
+  assert.equal(mod.newChatModelPref(), "own/model", "it still counts in this browser");
   mod.state.config = { ui: { newChatModel: "a/opus" } };
-  await mod.carryNewChatModel();
-  assert.equal(asked.length, 0, "nothing written over the data folder's");
-  assert.equal(kept.get(KEY), "", "and this browser's own let go");
+  mod.letGoOwnNewChatModel();
+  assert.equal(asked.length, 0);
+  assert.equal(kept.get(KEY), "", "the data folder's wins, and this browser's own is let go");
   assert.equal(mod.newChatModelPref(), "a/opus");
+});
+
+// (fails before: yes — a model new chats start on that names a mode was no press, so an agent could set one the page
+// then sent with the app's press; x81a's second read)
+test("the model new chats start on naming a coding agent's mode is weighed as your defaults' model is", async () => {
+  const { configAsksLess } = await import("../src/services/session-settings.js");
+  const at = (/** @type {string} */ m) => ({ ui: { newChatModel: m } });
+  assert.equal(configAsksLess(at(""), at("claude-code/opus@bypassPermissions")), true, "a mode named is a press");
+  assert.equal(configAsksLess(at("claude-code/opus@bypassPermissions"), at("claude-code/opus@bypassPermissions")), false, "the same one again is not");
+  assert.equal(configAsksLess(at(""), at("a/opus")), false, "a plain model is no press");
+  assert.equal(configAsksLess(at("claude-code/opus@bypassPermissions"), at("")), false, "the one used last again is no press");
 });

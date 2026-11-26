@@ -17,7 +17,7 @@ import { applyWords } from "./lib/stream.js";
 import { TAB_ID, acting, whenShown, writerClaim } from "./lib/tab.js";
 import { createWaitingQueue, waitingStore, waitingOwes, holderFromView, waitingToast, MOVE_WINDOW } from "./waiting.js";
 import { settingsFollower } from "./live-topic.js";
-import { state, chatOf, putChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, carryNewChatModel, startModel, applySessionView, onSessionView, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork } from "./state.js";
+import { state, chatOf, putChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork } from "./state.js";
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
@@ -1734,6 +1734,9 @@ onBus((msg) => {
 followEngine(onBus, { read: () => api("/memory/engine"), onSaid: (now) => { state.memoryEngine = now; widgets.paint(); } });
 /** Whether the accounts were read once: a fresh start's model waits for them (`pickFirstModel`). */
 let accountsRead = false;
+/** The model the page itself put on the unborn chat it opened on (`startModel`, `pickFirstModel`): while the message
+ *  box still holds it, the configuration and the catalogue, read later, pick again (`pickStart`). */
+let startPicked = "";
 // The coding agents' accounts and their plans' windows (HarnessV3-ACP AC3-6), read again whenever one moves.
 followAccounts(onBus, { read: () => api("/agent-accounts"), onSaid: (rows) => { state.accounts = rows; accountsRead = true; accountsMoved(); pickFirstModel(); } });
 /**
@@ -1742,11 +1745,24 @@ followAccounts(onBus, { read: () => api("/agent-accounts"), onSaid: (rows) => { 
  * and the accounts are read, so the choice is never a coding agent the picker hides (the owner's of 10-30).
  */
 function pickFirstModel() {
+  pickStart();
   if (composer.modelName() || !accountsRead || !state.models.length) return;
   const name = firstModel(state.models, state.accounts);
   if (!name) return;
   composer.setModel(name);
   rememberModel(baseModelOf(name));
+  if (!chatOf(state.currentId)?.chainId) startPicked = composer.modelName();
+}
+/**
+ * The unborn chat the page opened on, its model still the page's own pick, starts on "New chats start on" as the
+ * configuration and the catalogue say it now: a chosen model the picker turns out not to offer is let go, for the one
+ * used last or else the first the picker offers (`pickFirstModel`).
+ */
+function pickStart() {
+  if (chatOf(state.currentId)?.chainId || composer.modelName() !== startPicked) return;
+  const now = startPickNow(state.models, startPicked);
+  if (now != null) composer.setModel(now);
+  startPicked = composer.modelName();
 }
 
 /**
@@ -9674,6 +9690,7 @@ async function boot() {
       .catch(() => {});
   const model = startModel(state.models);
   if (model) composer.setModel(model);
+  startPicked = composer.modelName();
   // The sessions list paints first and never waits for the rest: a cold model discovery across every upstream took
   // four seconds on the owner's machine (HarnessV2 F16) and the sidebar used to sit behind it. The models land in
   // the composer whenever they arrive; the state and the spend pill likewise.
@@ -9684,11 +9701,11 @@ async function boot() {
     state.platform = String(st.platform || "");
     heardDevice(st);
     teamsSwitched();
-    // "New chats start on" is the data folder's (state.js): the chat the page opened on, unborn and its model untouched
-    // since, starts on it once the configuration says it; a browser's own choice from before is carried there.
-    const chosen = startModel(state.models);
-    if (chosen && composer.modelName() === (model || "") && chosen !== model && !chatOf(state.currentId)?.chainId) composer.setModel(chosen);
-    if (!viewOnlyPage()) void carryNewChatModel();
+    // "New chats start on" is the data folder's (state.js): the chat the page opened on, unborn and its model the
+    // page's own pick since, starts on it once the configuration says it; a browser's own choice from before is let go
+    // where the data folder names one.
+    pickStart();
+    letGoOwnNewChatModel();
   };
   /**
    * /api/state read again after a read that failed, a second and then twice as long each time to half a minute, until

@@ -117,26 +117,73 @@ export async function runSet(client, r) {
 }
 
 /**
+ * Whether the picker offers a model now: the catalogue's rows name it, or the catalogue could not be read (the model is
+ * then taken at its word, as the page takes it before its list lands).
+ * @param {any} client @param {string} model
+ */
+async function offeredNow(client, model) {
+  /** @type {any[]} */
+  const offered = (await client.get("/models?all=1").catch(() => null))?.models || [];
+  return !offered.length || offered.some((m) => String(m?.id ?? m) === model);
+}
+
+/**
+ * The model a new chat from the command line starts on where no --model names one: the data folder's `ui.newChatModel`
+ * while the picker offers it, else none (Filament's own pick, as a chat started with no model has). → the model, and
+ * the one chosen that is not offered now, for a line that says so.
+ * @param {any} client @returns {Promise<{ model: string, notOffered: string }>}
+ */
+export async function newChatModelNow(client) {
+  const chosen = String(client.state?.config?.ui?.newChatModel || "");
+  if (!chosen) return { model: "", notOffered: "" };
+  return (await offeredNow(client, chosen)) ? { model: chosen, notOffered: "" } : { model: "", notOffered: chosen };
+}
+
+/**
  * The model new chats start on, kept for the data folder; "" for the one each message box used last. A name the
  * catalogue does not offer is kept, and said: new chats take the one used last until it is offered.
  * @param {any} client @param {string} model
  */
 async function newChatModel(client, model) {
+  const was = String(client.state?.config?.ui?.newChatModel || "");
   /** @type {any} */
   const done = await client.patch("/config/fields", { set: { "ui.newChatModel": model } });
-  if (!model) return { lines: ["New chats start on the model each message box used last."], json: { place: "defaults", setting: "ui.newChatModel", to: "", changes: done?.changes || [] } };
-  /** @type {any[]} */
-  const offered = (await client.get("/models?all=1").catch(() => null))?.models || [];
-  const there = !offered.length || offered.some((m) => String(m?.id ?? m) === model);
+  const changed = Array.isArray(done?.changes) ? done.changes.length > 0 : was !== model;
+  const there = !model || (await offeredNow(client, model));
+  const json = { place: "defaults", setting: "ui.newChatModel", changed, from: was, to: model, offered: there };
+  if (!model) return { lines: [changed ? `New chats start on the model each message box used last (it was ${was}).` : "New chats start on the model each message box used last already; nothing was written."], json };
   return {
-    lines: [`New chats start on ${model}, on every device and from filament chat; a chat's own picker still changes it for that chat.`, ...(there ? [] : [`${model} is not offered now (filament models lists what is): new chats take the model used last until it is.`])],
-    json: { place: "defaults", setting: "ui.newChatModel", to: model, offered: there },
+    lines: [
+      changed ? `New chats start on ${model}, on every device and from filament chat (it was ${was || "the one used last"}); a chat's own picker still changes it for that chat.` : `New chats start on ${model} already; nothing was written.`,
+      ...(there ? [] : [`${model} is not offered now (filament models lists what is): new chats take the model used last until it is offered.`]),
+    ],
+    json,
   };
 }
 
-/** Where a value comes from, in a few words, as each place's document names it. @param {string | undefined} s */
-const fromWords = (s) =>
-  s === "session" ? "this chat" : s === "project" ? "its project" : s === "space" ? "its Space" : s === "global" || s === "yours" ? "your defaults" : s === "dashboard" ? "the console's rules" : "Filament's default";
+/**
+ * Where a value comes from, in a few words, as each place's document names it. A chat's or a project's "global" is
+ * your defaults or the console's own rules under them, as your defaults' document says (`under`); its "project" is its
+ * project's or its Space's.
+ * @param {string | undefined} s @param {string} [under]  the source your defaults' document gives the setting
+ */
+const fromWords = (s, under) =>
+  s === "session"
+    ? "this chat"
+    : s === "project"
+      ? "its project or its Space"
+      : s === "global"
+        ? under === "dashboard" ? "the console's rules" : "your defaults"
+        : s === "yours"
+          ? "your defaults"
+          : s === "dashboard"
+            ? "the console's rules"
+            : "Filament's default";
+
+/** What a chat's or a project's settings say comes from your defaults' layer, split as your defaults' document splits
+ *  it: yours, or the console's rules. @param {any} client @param {Record<string, string>} sources @param {string} kind */
+const underOf = async (client, sources, kind) =>
+  kind !== "defaults" && Object.values(sources).includes("global") ? ((await client.get("/defaults/settings").catch(() => null))?.sources || {}) : {};
 
 /**
  * `filament settings show`: what holds in one place, each value with where it comes from — what is not Filament's
@@ -152,19 +199,27 @@ export async function runShow(client, r) {
   const sources = (place.kind === "project" ? doc?.resolved?.sources : doc?.sources) || {};
   const ask = String(r.words[0] || "").trim();
   const exact = ask ? knobByName(ask) : null;
-  const prefix = ask && !(exact && "path" in exact) ? ask.toLowerCase() : "";
+  // A name that ends more than one setting (`learn`: memory.learn, privacy.learn) shows each; anything else not a
+  // setting's name is a prefix.
+  const several = exact && "candidates" in exact && exact.candidates.length ? exact.candidates : null;
+  const prefix = ask && !(exact && "path" in exact) && !several ? ask.toLowerCase() : "";
   const all = r.flags.all === true;
+  const under = await underOf(client, sources, place.kind);
   const rows = Object.keys(KNOBS)
     .filter((path) => path in flat)
-    .filter((path) => (exact && "path" in exact ? path === exact.path : prefix ? path.toLowerCase().startsWith(prefix) : all || (sources[path] && sources[path] !== "default")))
+    .filter((path) => (exact && "path" in exact ? path === exact.path : several ? several.includes(path) : prefix ? path.toLowerCase().startsWith(prefix) : all || (sources[path] && sources[path] !== "default")))
     .map((path) => ({ path, value: flat[path] ?? null, from: String(sources[path] || "default") }));
+  // The model new chats start on is the data folder's, said with your defaults: alone where it is the one asked for.
+  const startsOn = place.kind === "defaults" && (!ask || (exact && "path" in exact && exact.path === "model.name") || several?.includes("model.name"));
+  const model = String(client.state?.config?.ui?.newChatModel || "");
+  const startLine = `New chats start on ${model || "the model each message box used last"} (ui.newChatModel; filament set model.name <model> --defaults changes it).`;
   const head = place.kind === "defaults" && !ask && !all ? "Your defaults, where they are not Filament's own" : `${place.words[0].toUpperCase()}${place.words.slice(1)}${ask ? ` (${ask})` : all ? ", every setting" : ", where it is not Filament's default"}`;
   const lines = rows.length
-    ? [`${head}:`, ...rows.map((x) => `  ${x.path} = ${shown(x.path, x.value)} · ${fromWords(x.from)}`), `Change one: filament ${place.kind === "chat" ? `set <setting> <value> --chat ${flagValue(r.flags, "chat")}` : place.kind === "project" ? `set <setting> <value> --project ${flagValue(r.flags, "project")}` : "set <setting> <value> --defaults"}`]
-    : [ask ? `No setting of ${place.words} is named ${ask}: filament ${SHOW_USAGE.replace(" [<setting or prefix>] [--all]", " --all")} lists them all.` : `Nothing is set for ${place.words}: it runs on Filament's defaults. --all lists every setting.`];
-  if (place.kind === "defaults" && !ask) {
-    const model = String(client.state?.config?.ui?.newChatModel || "");
-    lines.push(`New chats start on ${model || "the model each message box used last"} (ui.newChatModel; filament set model.name <model> --defaults changes it).`);
-  }
-  return { lines, json: { place: place.kind, settings: rows } };
+    ? [`${head}:`, ...rows.map((x) => `  ${x.path} = ${shown(x.path, x.value)} · ${fromWords(x.from, under[x.path])}`), `Change one: filament ${place.kind === "chat" ? `set <setting> <value> --chat ${flagValue(r.flags, "chat")}` : place.kind === "project" ? `set <setting> <value> --project ${flagValue(r.flags, "project")}` : "set <setting> <value> --defaults"}`]
+    : startsOn && ask
+      ? []
+      : [ask ? `No setting of ${place.words} is named ${ask}: filament ${SHOW_USAGE.replace(" [<setting or prefix>] [--all]", " --all")} lists them all.` : `Nothing is set for ${place.words}: it runs on Filament's defaults. --all lists every setting.`];
+  if (startsOn) lines.push(startLine);
+  const settings = rows.map((x) => ({ ...x, from: x.from === "global" ? (under[x.path] === "dashboard" ? "dashboard" : "yours") : x.from }));
+  return { lines, json: { place: place.kind, settings, ...(startsOn ? { newChatModel: model } : {}) } };
 }

@@ -90,6 +90,10 @@ describe("filament set and settings show, against a running Filament", () => {
     const own = await run(["set", "display.title", "x", "--defaults"]);
     assert.equal(own.code, EXIT.usage);
     assert.match(own.text, /display\.title belongs to one chat: set it with --chat <id>/);
+    // (fails before: yes — `model` was the compaction's model; the second read of x81a)
+    const model = await run(["set", "model", "brain-model", "--defaults"]);
+    assert.equal(model.code, EXIT.usage, model.text);
+    assert.match(model.text, /"model" names more than one setting: [^\n]*context\.compaction\.model[^\n]*model\.name/);
     assert.equal(parseArgs(["set", "a", "--defaults", "b"], new Set(["defaults"])).words.join(" "), "set a b", "--defaults takes no value");
     assert.equal(cliWords("/settings all lists every setting"), "filament settings show --defaults --all lists every setting");
   });
@@ -107,6 +111,18 @@ describe("filament set and settings show, against a running Filament", () => {
     const shown = await run(["settings", "show", "effort", "--chat", id]);
     assert.equal(shown.code, EXIT.ok, shown.text);
     assert.match(shown.out.join("\n"), new RegExp(`^Chat ${id} \\(effort\\):\\n {2}model\\.effort = low · this chat\\n`));
+    // (fails before: yes — a chat's "global" was "your defaults" whether your defaults or the console's own rules held
+    // it, and a name that ends two settings found neither; the second read of x81a)
+    const rules = await run(["settings", "show", "loop.permissions", "--chat", id]);
+    assert.match(rules.out.join("\n"), /\n {2}loop\.permissions = edit · the console's rules\n/, "the config's own agentLoop.permissions");
+    await run(["set", "context.view.stubChars", "200", "--defaults"]);
+    const yours = await run(["settings", "show", "context.view.stubChars", "--chat", id]);
+    assert.match(yours.out.join("\n"), /\n {2}context\.view\.stubChars = 200 · your defaults\n/);
+    assert.equal(JSON.parse((await run(["settings", "show", "context.view.stubChars", "--chat", id, "--json"])).out.join("\n")).settings[0].from, "yours");
+    await run(["set", "context.view.stubChars", "--unset", "--defaults"]);
+    const both = await run(["settings", "show", "learn", "--chat", id]);
+    assert.equal(both.code, EXIT.ok, both.text);
+    assert.match(both.out.join("\n"), /\n {2}memory\.learn = [^\n]*\n {2}privacy\.learn = /, "each setting the name ends");
     const learn = await run(["set", "privacy.learn", "off", "--project", root]);
     assert.equal(learn.code, EXIT.ok, learn.text);
     assert.match(learn.out[0], /^privacy\.learn is off for the project /);
@@ -130,11 +146,23 @@ describe("filament set and settings show, against a running Filament", () => {
     const chat = await run(["chat", "--folder", root, "say", "hello"]);
     assert.equal(chat.code, EXIT.ok, chat.text);
     assert.equal(chat.written, "MODEL ANSWER\n", "a chat with no --model starts on it");
+    // (fails before: yes — settings show model.name --defaults said no such setting; the second read of x81a)
+    const byName = await run(["settings", "show", "model.name", "--defaults"]);
+    assert.equal(byName.code, EXIT.ok, byName.text);
+    assert.deepEqual(byName.out, ["New chats start on brain-model (ui.newChatModel; filament set model.name <model> --defaults changes it)."]);
+    assert.equal(JSON.parse((await run(["settings", "show", "model.name", "--defaults", "--json"])).out.join("\n")).newChatModel, "brain-model");
+    const again = JSON.parse((await run(["set", "model.name", "brain-model", "--defaults", "--json"])).out.join("\n"));
+    assert.deepEqual(again, { place: "defaults", setting: "ui.newChatModel", changed: false, from: "brain-model", to: "brain-model", offered: true });
     const gone = await run(["set", "model.name", "no-such-model", "--defaults"]);
     assert.equal(gone.code, EXIT.ok, gone.text);
     assert.match(gone.out.join("\n"), /no-such-model is not offered now \(filament models lists what is\)/);
-    const back = await run(["set", "model.name", "--unset", "--defaults"]);
-    assert.deepEqual(back.out, ["New chats start on the model each message box used last."]);
+    // (fails before: yes — filament chat started on a model the picker no longer offered; the second read of x81a)
+    const off = await run(["chat", "--folder", root, "say", "hello"]);
+    assert.match(off.err.join("\n"), /new chats start on no-such-model, which is not offered now/);
+    const made = /** @type {any[]} */ ((await read("/sessions")).sessions || (await read("/sessions")));
+    assert.ok(!JSON.stringify(made).includes("no-such-model"), "no chat was made on it");
+    const back = JSON.parse((await run(["set", "model.name", "--unset", "--defaults", "--json"])).out.join("\n"));
+    assert.deepEqual(back, { place: "defaults", setting: "ui.newChatModel", changed: true, from: "no-such-model", to: "", offered: true }, "a set's shape, and an unset's alike");
     assert.equal((await read("/state")).config?.ui?.newChatModel, "");
   });
 });

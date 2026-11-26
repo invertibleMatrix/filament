@@ -11,7 +11,7 @@ import { runSetup } from "./setup.js";
 import { runService, startUnit, underSystemd } from "./service.js";
 import { runUpdate } from "./update.js";
 import { pageLabelOf } from "../services/machine.js";
-import { SET_USAGE, SHOW_USAGE, runSet, runShow } from "./set.js";
+import { SET_USAGE, SHOW_USAGE, newChatModelNow, runSet, runShow } from "./set.js";
 import { AGENTS_USAGE, TEAMS_USAGE, runAgents, runTeams } from "./library.js";
 
 /**
@@ -514,8 +514,14 @@ export const COMMANDS = [
       need(content, "chat [--chat <id>] [--model <name>] [--folder <path>] <message>");
       let id = flagValue(r.flags, "chat");
       if (!id) {
-        // With no --model, the model new chats start on (Settings › General, `ui.newChatModel`), where one is chosen.
-        const model = flagValue(r.flags, "model") || String(client.state?.config?.ui?.newChatModel || "");
+        // With no --model, the model new chats start on (Settings › General, `ui.newChatModel`), where one is chosen and
+        // the picker offers it; one it does not offer now is said, and Filament picks as for a chat with none.
+        let model = flagValue(r.flags, "model");
+        if (!model) {
+          const start = await newChatModelNow(client);
+          model = start.model;
+          if (start.notOffered) r.err(`(new chats start on ${start.notOffered}, which is not offered now — filament models lists what is; this chat starts on Filament's pick)`);
+        }
         /** @type {any} */
         const made = await client.post("/sessions", { cwd: flagValue(r.flags, "folder") || (client.remote ? await folderThere(client) : process.cwd()), ...(model ? { model } : {}) });
         id = String(made.id);
