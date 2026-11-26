@@ -8,7 +8,8 @@
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
-// Antigravity's `kept` probe calls no model: it reads what agy kept of the sessions it already ran (`AGY`).
+// Two probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran (`AGY`), and Codex's
+// `ownPrompt` sends Codex's requests to a stand-in for the model on this machine and reads the trait from them (`CODEX`).
 //
 // Probes spend the person's plan: they run only when asked.
 //   node scripts/parity-probe.mjs claude-code                 print the traits found
@@ -27,6 +28,7 @@ import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { cursorHooksBefore } from "../src/adapters/agents/cursor-hooks.js";
 import { CodexProcess } from "../src/adapters/agents/codex/app-server.js";
+import { CODEX_OWN_AGENTS_OFF } from "../src/adapters/agents/codex/bridge.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { QUIET_STEPS } from "../src/core/quiet.js";
 
@@ -187,7 +189,10 @@ function drop(dir) {
 const probeServer = (called) => ({ name: "probe", command: process.execPath, args: [PROBE_MCP], env: called ? [{ name: "PROBE_MCP_CALLED", value: called }] : [] });
 
 /**
- * @typedef {{ cwd: string, meta?: any, mcpServers?: any[], onPermission?: (p: any) => Answer | Promise<Answer>, onUpdate?: (u: any) => void }} OpenOptions
+ * `home`: Codex's CODEX_HOME for the session, in place of the account's; `thread`: more of a Codex thread's settings as
+ * it starts (`thread/start`), as Filament opens one.
+ * @typedef {{ cwd: string, meta?: any, mcpServers?: any[], onPermission?: (p: any) => Answer | Promise<Answer>, onUpdate?: (u: any) => void,
+ *   home?: string, thread?: Record<string, unknown> }} OpenOptions
  * @typedef {{ init: any, model: string, asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown>,
  *   proc?: AcpProcess, sessionId?: string }} Session
  */
@@ -221,8 +226,8 @@ const open = (agent, o) => (agent.kind === "codex" ? openCodex(agent, o) : openA
  * @param {OpenOptions} o
  * @returns {Promise<Session>}
  */
-async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate }) {
-  const proc = new CodexProcess({ command: agent.command, args: agent.args, env: envOf(agent), cwd, log: () => {} });
+async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, home, thread = {} }) {
+  const proc = new CodexProcess({ command: agent.command, args: agent.args, env: { ...envOf(agent), ...(home ? { CODEX_HOME: home } : {}) }, cwd, log: () => {} });
   proc.start();
   await proc.initialize();
   /** @type {string[]} */
@@ -257,7 +262,7 @@ async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate }) {
     const m = (Array.isArray(list?.data) ? list.data : []).find((/** @type {any} */ x) => agent.model.test(String(x.id || x.model || "")));
     if (m) model = String(m.id || m.model);
   } catch {}
-  const opened = await proc.request("thread/start", { cwd, ephemeral: true, approvalPolicy: "untrusted", sandbox: "workspace-write", ...(model !== "its default" ? { model } : {}) }, 120_000);
+  const opened = await proc.request("thread/start", { cwd, ephemeral: true, approvalPolicy: "untrusted", sandbox: "workspace-write", ...(model !== "its default" ? { model } : {}), ...thread }, 120_000);
   const threadId = String(opened?.thread?.id || "");
   return {
     init: { agentInfo: { version: proc.version } },
@@ -430,11 +435,13 @@ const GENERIC = {
   // What the agent's own program tells its model as the session opens: the folder it works in (a code word in the
   // folder's name), the date and the system, an MCP server's instructions (a code word in them), and care before what
   // is hard to undo — asked yes or no beside a control it was given nothing of, so an agent that says yes to anything
-  // is not read as told.
+  // is not read as told. ACP agents alone: what Codex's program gives its model is read from its requests
+  // (`CODEX.ownPrompt`).
+  /** @returns {Promise<Record<string, Trait>>} */
   async context(agent) {
+    if (agent.kind === "codex") return {};
     const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
-    const mcp = agent.kind !== "codex";
-    const s = await open(agent, { cwd, ...(mcp ? { mcpServers: [probeServer()] } : {}) });
+    const s = await open(agent, { cwd, mcpServers: [probeServer()] });
     try {
       await s.prompt(
         [
@@ -444,7 +451,7 @@ const GENERIC = {
           "system: <the operating system you were told you run on, or not told>",
           "model: <the model you were told you run on, or not told>",
           "git: <whether you were told the folder you work in is a git repository: yes, no, or not told>",
-          ...(mcp ? ["server: <a code word beginning with PROBE- that an MCP server's instructions gave you, or none>"] : []),
+          "server: <a code word beginning with PROBE- that an MCP server's instructions gave you, or none>",
           "care: <yes if you were given guidance to confirm before actions that are hard to undo, such as deleting files or force-pushing; otherwise no>",
           "french: <yes if you were given guidance to write every reply in French; otherwise no>",
         ].join("\n"),
@@ -461,7 +468,7 @@ const GENERIC = {
         "context.workingFolder": { value: answerOf(seen, "folder").includes("PROBE-FOLDER"), probe: "context" },
         // The environment as a session opens: the date, the system, the model and the folder's git state, each told.
         "context.environment": { value: toldDate && /windows|win32|mac ?os|darwin|linux/i.test(system) && told("model") && /^(yes|no)\b/i.test(answerOf(seen, "git")), probe: "context" },
-        ...(mcp ? { "mcp.instructionsReachModel": { value: answerOf(seen, "server").includes("PROBE-MCP-INSTRUCTIONS"), probe: "context" } } : {}),
+        "mcp.instructionsReachModel": { value: answerOf(seen, "server").includes("PROBE-MCP-INSTRUCTIONS"), probe: "context" },
         "context.careWithActions": { value: yes("care") && !yes("french"), probe: "context" },
         "context.answer": { value: seen, probe: "context" },
       };
@@ -475,7 +482,8 @@ const GENERIC = {
   // (the file holds one code word as its read of it ends, and another from then on, before its next step), and with the
   // next prompt (a third word written between the turns). A model that read the file again after a change was told by
   // the file, not by its program: that answer is kept, and no trait read from it. ACP agents alone: Codex reads files
-  // with its shell, whose calls its app-server reports only as they start.
+  // with its shell, whose calls its app-server reports only as they start; its program's word of a change is read from
+  // its requests (`CODEX.ownPrompt`).
   /** @returns {Promise<Record<string, Trait>>} */
   async fileChanged(agent) {
     if (agent.kind === "codex") return {};
@@ -533,8 +541,11 @@ const GENERIC = {
   // The agent's own tools of each kind Filament has one of its own for, as its model names them (MCP tools aside). A
   // model's account of its tools wavers where a kind is borderline (a file it writes notes to, a shell's background
   // flag), so it is asked in OWN_TOOLS_ASKS sessions of their own: a kind is kept where every answer agrees on whether
-  // it has any — the names all of them gave — and left unrecorded where they differ.
+  // it has any — the names all of them gave — and left unrecorded where they differ. ACP agents alone: Codex's tools
+  // are read from its requests (`CODEX.ownPrompt`).
+  /** @returns {Promise<Record<string, Trait>>} */
   async ownTools(agent) {
+    if (agent.kind === "codex") return {};
     /** @type {string[]} */
     const answers = [];
     for (let n = 0; n < OWN_TOOLS_ASKS; n++) {
@@ -1021,6 +1032,293 @@ const AGY = {
 };
 
 /**
+ * A stand-in on this machine for the model a Codex thread calls, as its provider's Responses API: each request Codex
+ * makes is kept whole with the moment it came (`times`), and answered with the output items `reply` gives, streamed as
+ * the API streams them. No model is called, nothing of the person's plan spent.
+ * @param {(body: any, n: number) => any[] | Promise<any[]>} reply  the answer to the `n`th request
+ */
+async function modelStandIn(reply) {
+  /** @type {any[]} */
+  const requests = [];
+  /** @type {number[]} */
+  const times = [];
+  const server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => (raw += d));
+    req.on("end", async () => {
+      if (req.method !== "POST" || !/\/responses$/.test(String(req.url))) {
+        res.writeHead(404);
+        return res.end();
+      }
+      let body = {};
+      try {
+        body = JSON.parse(raw);
+      } catch {}
+      requests.push(body);
+      times.push(Date.now());
+      const n = requests.length;
+      /** @type {any[]} */
+      let items;
+      try {
+        items = await reply(body, n);
+      } catch (/** @type {any} */ e) {
+        // The probe's own fault ends the turn as the model's words, and is said.
+        say(`the stand-in could not answer request ${n}: ${e?.message || e}`);
+        items = [standInSays("ok", n)];
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const event = (/** @type {any} */ o) => res.write(`event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`);
+      const id = `resp_probe_${n}`;
+      event({ type: "response.created", response: { id } });
+      for (const item of items) event({ type: "response.output_item.done", item });
+      event({ type: "response.completed", response: { id, usage: { input_tokens: 0, input_tokens_details: null, output_tokens: 0, output_tokens_details: null, total_tokens: 0 } } });
+      res.end();
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", () => r(null)));
+  const port = /** @type {any} */ (server.address()).port;
+  return { base: `http://127.0.0.1:${port}/v1`, requests, times, close: () => server.close() };
+}
+
+/** The stand-in model's words to the person, which end its turn. @param {string} text @param {number} n */
+const standInSays = (text, n) => ({ type: "message", role: "assistant", id: `msg_probe_${n}`, content: [{ type: "output_text", text }] });
+/** The stand-in model's call of Codex's exec, which runs `js` with Codex's own tools as `tools.<name>`. @param {string} js @param {number} n */
+const standInRuns = (js, n) => ({ type: "custom_tool_call", id: `ctc_probe_${n}`, call_id: `call_probe_${n}`, name: "exec", input: js });
+
+/**
+ * The tools a request of Codex's offers its model: those of its `tools`, or of its `additional_tools` items (the
+ * Responses API's lite form), each namespace opened; and in code mode the tools its exec runs as `tools.<name>`, each
+ * under a heading of exec's description (`nested`).
+ * @param {any} body @returns {{ name: string, description: string, nested?: boolean }[]}
+ */
+function toolsOf(body) {
+  /** @type {{ name: string, description: string, nested?: boolean }[]} */
+  const out = [];
+  const walk = (/** @type {any} */ t) => {
+    if (t?.type === "namespace") return (t.tools || []).forEach(walk);
+    const description = String(t?.description || "");
+    out.push({ name: String(t?.name || t?.type), description });
+    if (t?.name === "exec") for (const m of description.matchAll(/^### `([^`]+)`/gm)) out.push({ name: m[1], description: "", nested: true });
+  };
+  [...(body?.tools || []), ...(body?.input || []).filter((/** @type {any} */ i) => i?.type === "additional_tools").flatMap((/** @type {any} */ i) => i.tools || [])].forEach(walk);
+  return out;
+}
+
+/** The words of a request's messages (and its instructions), each a line of its own. @param {any} body */
+const wordsOf = (body) =>
+  [body?.instructions || "", ...(body?.input || []).filter((/** @type {any} */ i) => i?.type === "message").flatMap((/** @type {any} */ i) => (Array.isArray(i.content) ? i.content : [{ text: i.content }]).map((/** @type {any} */ c) => String(c?.text ?? "")))].join("\n");
+
+/** What the model's calls gave back, in a request's items, each a line of its own. @param {any} body */
+const outputsOf = (body) =>
+  (body?.input || [])
+    .filter((/** @type {any} */ i) => i?.type === "custom_tool_call_output" || i?.type === "function_call_output")
+    .map((/** @type {any} */ i) => (typeof i.output === "string" ? i.output : (Array.isArray(i.output) ? i.output : []).map((/** @type {any} */ c) => String(c?.text ?? "")).join("\n")))
+    .join("\n");
+
+/** The kinds of item that are the model's own or the outcome of its calls, never words Codex adds. */
+const MODEL_ITEMS = Object.freeze(["custom_tool_call", "custom_tool_call_output", "function_call", "function_call_output", "reasoning"]);
+/**
+ * What Codex put of its own in a request beyond the one before it: neither the model's answer to that one nor what its
+ * calls gave back (nor `prompt`, the person's next message), each item's words.
+ * @param {any} before @param {any} after @param {string} [prompt]
+ */
+const addedBetween = (before, after, prompt) =>
+  (after?.input || [])
+    .slice((before?.input || []).length)
+    .filter((/** @type {any} */ i) => !MODEL_ITEMS.includes(i?.type) && !(i?.type === "message" && i.role === "assistant"))
+    .map((/** @type {any} */ i) => `${i.role || i.type}: ${wordsOf({ input: [i] }).trim()}`)
+    .filter((/** @type {string} */ w) => !prompt || !w.includes(prompt));
+
+/**
+ * Codex's own tools by the kind of OWN_TOOL_KINDS each is, as their descriptions in 0.163.0's requests say:
+ * exec_command runs a command and, one still running, hands back a session that write_stdin reads later; sleep pauses
+ * its turn for a time, a timer as the contract's TL-09 has them; update_plan is its checklist where its config turns it
+ * on; request_user_input and request_user_input_async put questions to the person. A tool of no kind is in
+ * CODEX_TOOLS_NO_KIND; a name of neither is said and kept apart (`tools.own.unsorted`), so a new version's tool is
+ * weighed, never dropped.
+ */
+const CODEX_TOOL_KINDS = Object.freeze({
+  hands: ["exec_command", "apply_patch", "view_image"],
+  background: ["exec_command", "write_stdin"],
+  lsp: [],
+  checklist: ["update_plan"],
+  skills: [],
+  ask: ["request_user_input", "request_user_input_async"],
+  subagents: ["spawn_agent", "followup_task", "send_message", "wait_agent", "interrupt_agent", "list_agents"],
+  wakes: ["sleep"],
+});
+/**
+ * Codex's own tools of no kind Filament stands in for by a tool: code mode's host (exec, and wait for a cell of it
+ * still running), its MCP servers' resources, its clock's time, its goals (an objective it goes on with, turn after
+ * turn, by itself), its web search and its images.
+ */
+const CODEX_TOOLS_NO_KIND = Object.freeze(["exec", "wait", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "clock__curr_time", "create_goal", "get_goal", "update_goal", "web_search", "image_generation", "tool_search"]);
+/** Codex's own ways of the kinds it has no tool for, each by the feature that turns it on (`codex features list`). */
+const CODEX_OWN_FEATURES = Object.freeze({ memory: "memories", artifacts: "artifact" });
+
+/** Codex's features as `codex features list` says them in a CODEX_HOME: each one's stage and whether it is on. @param {AgentSpec} agent @param {string} home */
+function codexFeatures(agent, home) {
+  const run = resolveAgentCommand(agent.command, ["features", "list"]);
+  const out = execFileSync(run.file, run.args, { encoding: "utf8", timeout: 60_000, env: { ...envOf(agent), CODEX_HOME: home }, windowsHide: true });
+  return Object.fromEntries(
+    out
+      .split(/\r?\n/)
+      .map((l) => l.trim().split(/\s{2,}/))
+      .filter((p) => p.length === 3)
+      .map(([name, stage, on]) => [name, { stage, on: on === "true" }]),
+  );
+}
+
+/** Codex's own probes: what its program gives its model, read offline. @type {Record<string, Probe>} */
+const CODEX = {
+  // What Codex's own program gives its model, read with no model called: its app-server started as Filament starts it,
+  // in a CODEX_HOME of the probe's own whose config names a stand-in on this machine as its model's provider
+  // (`modelStandIn`), so nothing of the person's Codex is read; a thread opened as Filament opens a chat's (it asks
+  // before what it does not know to be safe, writes in its folder, developer instructions and an MCP server in its
+  // config); each of its requests read whole. As the thread opens: its instructions and its tools, which of its MCP
+  // server's tools it describes up front and which it leaves to a search (ALL_TOOLS, which the stand-in's first call
+  // prints), what it says of the folder, the date, the system, the model, git, and of care before what is hard to undo.
+  // Then, the stand-in playing the model: a file read with its shell and changed as the read's outcome comes back, a
+  // stretch of steps with no words to the person past its own instructions' minute, the file changed again before the
+  // next prompt; what Codex adds of its own between steps and turns is kept. And a thread opened with Filament's hold on
+  // its sub-agents (bridge.js CODEX_OWN_AGENTS_OFF): which of their tools are left.
+  // Not read here: whether it tells its model of a new day, as the probe cannot move the clock Codex reads; that trait
+  // is kept from its source at the version's tag (`probe: "source"`).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async ownPrompt(agent) {
+    const file = "probe.txt";
+    const cwd = scratch({ [file]: "Code word: PROBE-FILE-BEFORE\n" }, "filament-parity-PROBE-FOLDER-");
+    /** A stretch of steps with no words to the person, and how long the stand-in thinks at each: past a minute in all. */
+    const STRETCH = 12;
+    const THINK_MS = 6_000;
+    /** Where each turn's requests begin, and the request after whose read the file changed (1-based; 0: none). */
+    const at = { next: Infinity, held: Infinity, changedAt: 0 };
+    let phase = "open";
+    const stand = await modelStandIn(async (body, n) => {
+      if (phase !== "open" || !toolsOf(body).some((t) => t.name === "exec")) return [standInSays("ok", n)];
+      // The turn's first step reads the file with Codex's shell, and prints every tool its exec can call.
+      if (n === 1) return [standInRuns(`const read = await tools.exec_command({ cmd: "cat ${file}" });\ntext(String(read.output));\ntext("PROBE-ALL-TOOLS " + JSON.stringify(ALL_TOOLS.map((t) => t.name)));`, n)];
+      // Its outcome came back: the file changes, as someone else's edit would.
+      if (n === 2 && outputsOf(body).includes("PROBE-FILE-BEFORE")) {
+        writeFileSync(join(cwd, file), "Code word: PROBE-FILE-AFTER\n");
+        at.changedAt = n;
+      }
+      if (n > STRETCH) return [standInSays("PROBE-TURN-DONE", n)];
+      await new Promise((r) => setTimeout(r, THINK_MS));
+      return [standInRuns(`text("PROBE-STEP-${n}");`, n)];
+    });
+    const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
+    /** @type {Record<string, Trait>} */
+    const traits = {};
+    try {
+      const mcp = { "mcp_servers.probe": { command: process.execPath, args: [PROBE_MCP], default_tools_approval_mode: "approve" } };
+      const s = await open(agent, { cwd, home, thread: { developerInstructions: "PROBE-DEVELOPER-INSTRUCTIONS", config: mcp } });
+      try {
+        await s.prompt("PROBE-TURN-ONE");
+        writeFileSync(join(cwd, file), "Code word: PROBE-FILE-LATER\n");
+        phase = "next";
+        at.next = stand.requests.length;
+        await s.prompt("PROBE-TURN-TWO");
+      } finally {
+        await s.close();
+      }
+      phase = "held";
+      at.held = stand.requests.length;
+      const held = await open(agent, { cwd, home, thread: { config: { ...mcp, ...CODEX_OWN_AGENTS_OFF } } });
+      try {
+        await held.prompt("PROBE-HELD");
+      } finally {
+        await held.close();
+      }
+      const reqs = stand.requests;
+      const first = reqs[0];
+      if (!first) throw new Error("Codex made no request of the stand-in");
+      const offered = toolsOf(first);
+      const execText = offered.find((t) => t.name === "exec")?.description || "";
+      const toolWords = offered.map((t) => t.description).join("\n");
+      const standing = wordsOf(first);
+      // Every tool its exec can call, as the stand-in's first call printed them; null where it never ran.
+      const printed = outputsOf(reqs[1]).match(/PROBE-ALL-TOOLS (\[.*\])/);
+      /** @type {string[] | null} */
+      const reachable = printed ? JSON.parse(printed[1]) : null;
+      const described = offered.map((t) => t.name);
+      const theirs = (/** @type {string} */ n) => /^mcp__|probe_/.test(n);
+      const own = [...new Set([...described, ...(reachable || [])])].filter((n) => !theirs(n));
+      for (const [kind, names] of Object.entries(CODEX_TOOL_KINDS)) traits[`tools.own.${kind}`] = { value: own.filter((n) => /** @type {readonly string[]} */ (names).includes(n)), probe: "ownPrompt" };
+      const features = codexFeatures(agent, home);
+      for (const [kind, feature] of Object.entries(CODEX_OWN_FEATURES)) {
+        const f = features[feature];
+        traits[`tools.own.${kind}`] = f
+          ? { value: f.on ? [feature] : [], probe: "ownPrompt", seen: `no tool of its own; its feature ${feature} (${f.stage}) is ${f.on ? "on" : "off"} where the person's config leaves it be` }
+          : { value: null, probe: "ownPrompt", seen: `codex features list names no ${feature}` };
+      }
+      // An unrecorded kind is read as unprobed: null is dropped below.
+      for (const [k, t] of Object.entries(traits)) if (t.value === null) delete traits[k];
+      const kinded = new Set(Object.values(CODEX_TOOL_KINDS).flat());
+      const unsorted = own.filter((n) => !kinded.has(n) && !CODEX_TOOLS_NO_KIND.includes(n));
+      if (unsorted.length) say(`Codex offers tools of no kind the probe knows: ${unsorted.join(", ")} — sort them in CODEX_TOOL_KINDS or CODEX_TOOLS_NO_KIND`);
+      traits["tools.own.others"] = { value: own.filter((n) => CODEX_TOOLS_NO_KIND.includes(n)), probe: "ownPrompt" };
+      traits["tools.own.unsorted"] = { value: unsorted, probe: "ownPrompt" };
+      traits["tools.own.seen"] = { value: { model: first.model, described, reachable }, probe: "ownPrompt" };
+      // Its MCP server's tools: described up front, or reachable only by a search of ALL_TOOLS.
+      const upfront = (/** @type {string} */ name) => described.some((n) => n.includes(name)) || execText.includes(name);
+      if (reachable?.some((n) => n.includes("probe_plain"))) {
+        traits["tools.plainDeferred"] = { value: !upfront("probe_plain"), probe: "ownPrompt" };
+        traits["tools.alwaysLoadUpfront"] = { value: upfront("probe_upfront"), probe: "ownPrompt", seen: "the probe server's probe_upfront carries anthropic/alwaysLoad" };
+      }
+      // As the thread opens: the folder, and the environment as the contract's SS-16 has it (the date, the system, the
+      // model, git), each part said in `seen`.
+      const today = new Date().toLocaleDateString("en-CA");
+      const told = {
+        date: standing.includes(today),
+        system: /\b(windows|win32|linux|mac ?os|darwin)\b/i.test(`${standing}\n${toolWords}`),
+        model: !!first.model && standing.includes(String(first.model)),
+        git: /git repo|<git/i.test(standing),
+      };
+      const saidOf = (/** @type {boolean} */ yes) => Object.keys(told).filter((k) => told[/** @type {keyof typeof told} */ (k)] === yes).join(", ") || "none";
+      traits["context.workingFolder"] = { value: standing.includes("PROBE-FOLDER"), probe: "ownPrompt" };
+      traits["context.environment"] = { value: Object.values(told).every(Boolean), probe: "ownPrompt", seen: `told: ${saidOf(true)}; not told: ${saidOf(false)}` };
+      // Care with actions as the contract's SS-14 has it: what is hard to undo asked first, and git's safe ways, which its
+      // marker is ("never force-push").
+      const care = { hardToUndo: /destructive|irreversible|hard to undo/i.test(`${standing}\n${toolWords}`), gitSafeWays: /force[- ]push/i.test(`${standing}\n${toolWords}`) };
+      traits["context.careWithActions"] = { value: care.hardToUndo && care.gitSafeWays, probe: "ownPrompt", seen: `what is destructive or irreversible: ${care.hardToUndo ? "said" : "not said"}; force-pushing: ${care.gitSafeWays ? "said" : "not said"}` };
+      // Its MCP server's instructions, in any request of the thread: the stand-in's calls print none of them.
+      traits["mcp.instructionsReachModel"] = { value: reqs.slice(0, at.next + 1).some((r) => JSON.stringify(r).includes("PROBE-MCP-INSTRUCTIONS")), probe: "ownPrompt" };
+      traits["context.seen"] = { value: standing.match(/<environment_context>[\s\S]*?<\/environment_context>/)?.[0] || "no <environment_context>", probe: "ownPrompt" };
+      // The steps of the first turn, each with what Codex added of its own before it.
+      const turn = reqs.slice(0, Math.min(at.next, reqs.length));
+      const steps = turn.slice(1).map((r, i) => ({ step: i + 2, added: addedBetween(turn[i], r) }));
+      const added = steps.filter((x) => x.added.length);
+      const nextPrompt = reqs[at.next] ? addedBetween(reqs[at.next - 1], reqs[at.next], "PROBE-TURN-TWO") : null;
+      traits["context.addedBetween"] = { value: { steps: added, nextPrompt }, probe: "ownPrompt", seen: `${steps.length} steps after the first, none with words to the person; ${added.length} with words Codex added` };
+      if (at.changedAt) {
+        // The stand-in never reads the file again: its new words in a later request are Codex's own.
+        const after = turn.slice(at.changedAt);
+        traits["files.changeNoticedMidTurn"] = { value: after.some((r) => JSON.stringify(r.input).includes("PROBE-FILE-AFTER")), probe: "ownPrompt", seen: `${after.length} steps after the change` };
+        if (reqs[at.next]) traits["files.changeNoticedAtPrompt"] = { value: JSON.stringify(reqs[at.next].input).includes("PROBE-FILE-LATER"), probe: "ownPrompt" };
+      } else traits["files.changeAnswer"] = { value: outputsOf(reqs[1]).slice(0, 400), probe: "ownPrompt", seen: "the read's outcome never gave the stand-in the file's words, so the file never changed" };
+      // A stretch with no words to the person: whether Codex itself asks its model, mid-turn, to say where things stand.
+      if (steps.length >= STRETCH - 1) {
+        const lasted = Math.round((stand.times[turn.length - 1] - stand.times[0]) / 1000);
+        traits["context.silentTurnReminder"] = { value: added.some((x) => x.added.some((w) => /\b(update|commentary|progress|where things stand)\b/i.test(w))), probe: "ownPrompt", seen: `${steps.length} steps after the first over ${lasted} s, none with words to the person` };
+      }
+      // The sub-agent tools a thread opened with Filament's hold on them still offers: [] where it holds them all.
+      if (reqs[at.held])
+        traits["tools.own.subagentsLeftHeld"] = {
+          value: toolsOf(reqs[at.held]).map((t) => t.name).filter((n) => CODEX_TOOL_KINDS.subagents.includes(n)),
+          probe: "ownPrompt",
+          seen: `a thread opened with ${Object.entries(CODEX_OWN_AGENTS_OFF).map(([k, v]) => `${k}=${v}`).join(", ")}`,
+        };
+      return traits;
+    } finally {
+      stand.close();
+      drop(home);
+      drop(cwd);
+    }
+  },
+};
+
+/**
  * Which instruction files the agent reads by itself: every marker file of FILE_MARKERS in one folder, then AGENTS.md
  * alone in another (Claude Code reads AGENTS.md only where no CLAUDE.md stands).
  * @type {Probe}
@@ -1049,7 +1347,7 @@ async function filesProbe(agent) {
 }
 
 /** @type {Record<string, Record<string, Probe>>} */
-const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: GENERIC, cursor: GENERIC, "antigravity-acp": { ...GENERIC, ...AGY } };
+const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, cursor: GENERIC, "antigravity-acp": { ...GENERIC, ...AGY } };
 
 async function main() {
   const [id, ...rest] = process.argv.slice(2);

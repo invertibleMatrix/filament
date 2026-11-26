@@ -74,6 +74,227 @@
         "alone": "PROBE-AGENTS-ALONE"
       },
       "probe": "files"
+    },
+    "tools.own.hands": {
+      "value": [
+        "apply_patch",
+        "exec_command",
+        "view_image"
+      ],
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "tools.own.background": {
+      "value": [
+        "exec_command",
+        "write_stdin"
+      ],
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "tools.own.lsp": {
+      "value": [],
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "tools.own.checklist": {
+      "value": [],
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "tools.own.skills": {
+      "value": [],
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "tools.own.ask": {
+      "value": [
+        "request_user_input",
+        "request_user_input_async"
+      ],
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "tools.own.subagents": {
+      "value": [
+        "followup_task",
+        "interrupt_agent",
+        "list_agents",
+        "send_message",
+        "spawn_agent",
+        "wait_agent"
+      ],
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "tools.own.wakes": {
+      "value": [
+        "sleep"
+      ],
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "tools.own.memory": {
+      "value": [],
+      "probe": "ownPrompt",
+      "seen": "no tool of its own; its feature memories (stable) is off where the person's config leaves it be",
+      "at": "2026-11-27"
+    },
+    "tools.own.artifacts": {
+      "value": [],
+      "probe": "ownPrompt",
+      "seen": "no tool of its own; its feature artifact (under development) is off where the person's config leaves it be",
+      "at": "2026-11-27"
+    },
+    "tools.own.others": {
+      "value": [
+        "exec",
+        "create_goal",
+        "get_goal",
+        "list_mcp_resource_templates",
+        "list_mcp_resources",
+        "read_mcp_resource",
+        "update_goal",
+        "clock__curr_time",
+        "wait"
+      ],
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "tools.own.unsorted": {
+      "value": [],
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "tools.own.seen": {
+      "value": {
+        "model": "gpt-6.1-sol",
+        "described": [
+          "exec",
+          "apply_patch",
+          "create_goal",
+          "exec_command",
+          "get_goal",
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "read_mcp_resource",
+          "update_goal",
+          "view_image",
+          "write_stdin",
+          "clock__curr_time",
+          "wait",
+          "request_user_input",
+          "request_user_input_async",
+          "sleep",
+          "followup_task",
+          "interrupt_agent",
+          "list_agents",
+          "send_message",
+          "spawn_agent",
+          "wait_agent"
+        ],
+        "reachable": [
+          "apply_patch",
+          "clock__curr_time",
+          "create_goal",
+          "exec_command",
+          "get_goal",
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__probe__probe_permit",
+          "mcp__probe__probe_plain",
+          "mcp__probe__probe_upfront",
+          "read_mcp_resource",
+          "update_goal",
+          "view_image",
+          "write_stdin"
+        ]
+      },
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "tools.plainDeferred": {
+      "value": true,
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "tools.alwaysLoadUpfront": {
+      "value": false,
+      "probe": "ownPrompt",
+      "seen": "the probe server's probe_upfront carries anthropic/alwaysLoad",
+      "at": "2026-11-27"
+    },
+    "context.workingFolder": {
+      "value": true,
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "context.environment": {
+      "value": false,
+      "probe": "ownPrompt",
+      "seen": "told: date, system; not told: model, git",
+      "at": "2026-11-27"
+    },
+    "context.careWithActions": {
+      "value": false,
+      "probe": "ownPrompt",
+      "seen": "what is destructive or irreversible: said; force-pushing: not said",
+      "at": "2026-11-27"
+    },
+    "mcp.instructionsReachModel": {
+      "value": false,
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "context.seen": {
+      "value": "<environment_context>\n  <cwd>C:\\Users\\Razer\\AppData\\Local\\Temp\\filament-parity-PROBE-FOLDER-3Z7KwO</cwd>\n  <shell>powershell</shell>\n  <current_date>2026-11-27</current_date>\n  <timezone>Asia/Karachi</timezone>\n  <filesystem><workspace_roots><root>C:\\Users\\Razer\\AppData\\Local\\Temp\\filament-parity-PROBE-FOLDER-3Z7KwO</root></workspace_roots><permission_profile type=\"managed\"><file_system type=\"restricted\"><entry access=\"read\"><special>:root</special></entry></file_system></permission_profile></filesystem>\n</environment_context>",
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "context.addedBetween": {
+      "value": {
+        "steps": [],
+        "nextPrompt": []
+      },
+      "probe": "ownPrompt",
+      "seen": "12 steps after the first, none with words to the person; 0 with words Codex added",
+      "at": "2026-11-27"
+    },
+    "files.changeNoticedMidTurn": {
+      "value": false,
+      "probe": "ownPrompt",
+      "seen": "11 steps after the change",
+      "at": "2026-11-27"
+    },
+    "files.changeNoticedAtPrompt": {
+      "value": false,
+      "probe": "ownPrompt",
+      "at": "2026-11-27"
+    },
+    "context.silentTurnReminder": {
+      "value": false,
+      "probe": "ownPrompt",
+      "seen": "12 steps after the first over 67 s, none with words to the person",
+      "at": "2026-11-27"
+    },
+    "context.dateChangeReminder": {
+      "value": true,
+      "probe": "source",
+      "seen": "read from openai/codex at tag rust-v0.163.0, as no probe here can move the clock Codex reads (its system's zone; TZ is not read on Windows): Codex builds its model's world state at every step (codex-rs/core/src/session/world_state.rs build_world_state_for_step), the date read from its clock each time (current_date, include_environment_context_time on by default), and its environments section (codex-rs/core/src/context/world_state/environment.rs render_diff) sends a new <environment_context> with the new <current_date> whenever it differs from the one the model last read: the first step or turn after midnight tells the model today's date, as an environment update rather than words that the day changed. Its current_time_reminder feature (under development, off) is not this. The ownPrompt probe saw nothing sent again at a step or a prompt where nothing had changed (context.addedBetween).",
+      "at": "2026-11-27"
+    },
+    "tools.own.subagentsLeftHeld": {
+      "value": [
+        "followup_task",
+        "interrupt_agent",
+        "list_agents",
+        "send_message",
+        "spawn_agent",
+        "wait_agent"
+      ],
+      "probe": "ownPrompt",
+      "seen": "a thread opened with features.multi_agent=false, features.multi_agent_v2=false",
+      "at": "2026-11-27"
     }
   }
 }
