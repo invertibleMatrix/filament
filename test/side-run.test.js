@@ -245,10 +245,10 @@ test("one helper a task: a coding agent's second launch for a task its first wor
   const [first, second] = await Promise.allSettled([call("tu-1", { task: "nowgap" }), call("tu-2", { task: "nowgap" })]);
   assert.equal(first.status, "fulfilled", String(/** @type {any} */ (first).reason));
   assert.equal(second.status, "rejected", "launched at the same time: one takes it");
-  assert.match(String(/** @type {any} */ (second).reason?.message), /^another launch is taking nowgap now — wait for it, or leave task out$|works on nowgap already/);
+  assert.match(String(/** @type {any} */ (second).reason?.message), /^another launch is taking nowgap now — wait for it; another piece of the work takes a task of its own|works on nowgap already/);
   const holder = reg.list("c1").find((/** @type {any} */ s) => s.status === "running")?.id;
   assert.ok(holder, "the first runs");
-  await assert.rejects(call("tu-3", { task: "nowgap" }), { message: `${holder} works on nowgap already — follow up with it (agent_id ${holder}), or leave task out` });
+  await assert.rejects(call("tu-3", { task: "nowgap" }), { message: `${holder} works on nowgap already — follow up with it (agent_id ${holder}); another piece of the work takes a task of its own (tasks add), which its launch names` });
   assert.ok(await call("tu-4", { task: "cbshow" }), "another task is another helper's");
   // Its helper done, the task may have another.
   for (let i = 0; i < 500 && !gates.has(holder); i++) await new Promise((res) => setTimeout(res, 10));

@@ -9414,13 +9414,15 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             const taskWhy = taskId ? (ctx?.taskHelper ? ctx.taskHelper.refusal(chainId, taskId) : "this Filament keeps no task graph here: leave task out") : null;
             if (taskWhy) throw new Error(taskWhy);
             // One helper a task at a time: another still at work on it, or launching, refuses this one; the one at work on
-            // it may be followed up naming it.
+            // it may be followed up naming it. A task's box says who works on it, and its helper's change is the one its
+            // apply reads as the task's: another piece of the work is a task of its own, which its launch names.
             const helpKey = taskId ? `${chainId}\n${taskId}` : "";
+            const split = `another piece of the work takes a task of its own (tasks add), which its launch names`;
             if (helpKey && helping.has(helpKey) && !(followed && helping.get(helpKey) === followed)) {
               const holder = helping.get(helpKey);
               const at = holder ? subs.get(holder) : null;
-              if (!holder) throw new Error(`another launch is taking ${taskId} now — wait for it, or leave task out`);
-              if (at?.status === "running") throw new Error(`${holder} works on ${taskId} already — follow up with it (agent_id ${holder}), or leave task out`);
+              if (!holder) throw new Error(`another launch is taking ${taskId} now — wait for it; ${split}`);
+              if (at?.status === "running") throw new Error(`${holder} works on ${taskId} already — follow up with it (agent_id ${holder}); ${split}`);
               helping.delete(helpKey);
             }
             /**

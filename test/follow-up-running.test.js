@@ -93,11 +93,11 @@ test("a coding agent's follow-up may name a task of its own: the task keeps who 
   ra.attach();
   await until(() => w.registry.get(a.id)?.runId === ra.runId, "its follow-up to attach");
   // Another helper may not take t1 while a works on it, by launch or by follow-up.
-  await assert.rejects(t.call({ prompt: "fix it another way", task: "t1" }), { message: `${a.id} works on t1 already — follow up with it (agent_id ${a.id}), or leave task out` });
+  await assert.rejects(t.call({ prompt: "fix it another way", task: "t1" }), { message: `${a.id} works on t1 already — follow up with it (agent_id ${a.id}); another piece of the work takes a task of its own (tasks add), which its launch names` });
   const b = await launched(w, t, 3, { task: "t2" });
   b.r.finish({ status: "done", report: "DONE" });
   await w.registry.settled(b.id);
-  await assert.rejects(t.call({ agent_id: b.id, prompt: "Help with t1.", task: "t1" }), { message: `${a.id} works on t1 already — follow up with it (agent_id ${a.id}), or leave task out` });
+  await assert.rejects(t.call({ agent_id: b.id, prompt: "Help with t1.", task: "t1" }), { message: `${a.id} works on t1 already — follow up with it (agent_id ${a.id}); another piece of the work takes a task of its own (tasks add), which its launch names` });
   // The one that works on it may be followed up naming it: a message, while it works.
   const told = await t.call({ agent_id: a.id, prompt: "Mind the empty line.", task: "t1" });
   assert.equal(told.ok, true, told.text);
