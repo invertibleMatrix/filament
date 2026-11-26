@@ -62,6 +62,18 @@ export const LSP_TOOL = Object.freeze({
   }),
 });
 
+/**
+ * The same tool as a coding agent is given it among Filament's (k14, the parity contract's TL-07), in the words of the
+ * owner's tool plan of 11-08 for its texts: no em dash. Its writes and edits are its own program's, which say no
+ * file's errors by themselves everywhere: it is not told they do.
+ */
+export const CODER_LSP_TOOL = Object.freeze({
+  name: LSP,
+  description:
+    "Ask the language server that serves a file what it knows of the code. It is surer than grep: it follows imports, types and overloads as the compiler does. action: definition, type_definition, implementation (of an interface or abstract member), references (every use, the definition among them) and hover (type and documentation), each at a place: path, line (1-based, as Read numbers it) and symbol, the name on that line (occurrence picks which, or column instead); symbols, the file's outline; workspace_symbols, the project's names that match query (path: any file of their language); diagnostics, the file's errors and warnings now. Places come back as path:line:column: and the line's text, files as they are on disk in your working folder. The servers are those installed here (TypeScript and JavaScript, Python, Go, Rust, C and C++) and any the developer or a plugin adds; for a file none serves it says so: use grep and read. A server's first question in a folder can take a few seconds.",
+  input_schema: LSP_TOOL.input_schema,
+});
+
 /** The words of the protocol's symbol kinds, by their number less one. */
 const KIND_WORDS = ["file", "module", "namespace", "package", "class", "method", "property", "field", "constructor", "enum", "interface", "function", "variable", "constant", "string", "number", "boolean", "array", "object", "key", "null", "enum member", "struct", "event", "operator", "type parameter"];
 /** @param {unknown} k */

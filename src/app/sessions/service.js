@@ -16,6 +16,7 @@ import { REWIND_WAYS, planFiles, putBack, putForward, rewindNote, roundsFrom } f
 import { resolveRange } from "../hunt-range.js";
 import { isRangeBlock } from "../../core/hunt-range.js";
 import { placeOf } from "../../adapters/git/snapshot.js";
+import { languageServers } from "../../adapters/lsp/servers.js";
 import { AGENT_CACHE_MS, cacheClock, resumeWords, writtenTtlMs, routeCacheTtl, ttlMsOf } from "./cache-clock.js";
 import { handedNote, handedOf, switchWords } from "./switch-question.js";
 import { MOVE_WINDOW, createChatMove, movedBoundary, movedSince } from "./move.js";
@@ -6774,10 +6775,23 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return { ...loadSkills(eff), cwd };
   }
 
+  /**
+   * The language servers a chat's coding agent's lsp tool asks (k14), as its document stands now — the developer's and
+   * its plugins' on, as the loop's turn reads them (adapters/lsp/servers.js). None for a chat with no folder on record.
+   * @param {string} id
+   */
+  function languageServersOf(id) {
+    const chain = chainOf(id);
+    const cwd = cwdOf(chain);
+    if (!cwd) return [];
+    return languageServers(pluginsIn(effectiveOf(chain.id), { project: chain.project_id, chat: chain.id, cwd })?.lsp);
+  }
+
   return {
     recallFor,
     instructionsFor,
     skillsOf,
+    languageServersOf,
     create,
     adoptCopy,
     check,

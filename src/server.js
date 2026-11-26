@@ -85,6 +85,7 @@ import { copiesOf, setCopiesHome, sweepTaskWorktrees, unsavedCopies } from "./ad
 import { routineBranches } from "./adapters/git/footprint.js";
 import { createFootprint, deletedChatsWork } from "./app/git-footprint.js";
 import { runOfBranch, runSlug } from "./core/routines.js";
+import { redactorOf } from "./core/redact.js";
 import { REVIEWER, createSecondLook } from "./app/second-look.js";
 import { createGraphRunner, memoryThreads } from "./app/agent/graph-runner.js";
 import { createGraphNotes, graphNoteSources } from "./app/agent/graph-notes.js";
@@ -939,6 +940,21 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     // A line of what is still open the agent dismissed with its envelope (the owner's of 11-09), made further down.
     dismiss: (chainId, ids) => stillOpen.dismiss(chainId, ids),
+    // A coding agent's lsp tool (k14, TL-07): the servers kept warm for the loop's (made further down), and the chat as
+    // its document says it at the call — its switch, its servers, its own and its plugins', and what its privacy
+    // settings redact. A document that cannot be read gives none: the call is refused, never run unredacted.
+    lsp: {
+      pool: () => deps.lspPool ?? null,
+      at: (chainId) => {
+        if (!deps.sessions) return null;
+        try {
+          const doc = deps.sessions.effectiveOf(chainId);
+          return { on: doc?.loop?.tools?.lsp !== false, servers: deps.sessions.languageServersOf(chainId), redact: redactorOf(doc?.privacy?.redact) };
+        } catch {
+          return null;
+        }
+      },
+    },
   });
   bridge.agentTools = agentTools;
   // Seeding a new agent session from the archive instead of from the client's history: a hook rather than an import,

@@ -39,6 +39,8 @@ import { BACKGROUND_COMMAND_MACHINE_TOOL, BACKGROUND_COMMAND_TOOL } from "./agen
 import { RUN_CHECK_OFF, RUN_CHECK_TOOL } from "./agent/run-check.js";
 import { COME_BACK_OFF, COME_BACK_SWITCHED_OFF, COME_BACK_TOOL, comeBackCall } from "./agent/come-back.js";
 import { SKILL_TOOL, skillAnswer } from "./agent/skills.js";
+import { CODER_LSP_TOOL, LSP, runLsp } from "./agent/lsp-tool.js";
+import { lspSubject } from "../core/tool-vocab.js";
 import { CRAFT_OFF, CRAFT_TOOL, craftAtOf, craftCall } from "./agent/craft-tool.js";
 import { dismissAnswer, dismisses, otherThanDismiss, writesLetter } from "./agent/envelopes.js";
 import { browserArgWords } from "../core/browser.js";
@@ -129,6 +131,17 @@ const RUN_CHECK_DEF = defOf(RUN_CHECK_TOOL);
 const COME_BACK_DEF = defOf(COME_BACK_TOOL);
 /** The skill tool (HarnessV4_Skills_Plan S1-1), as the loop's is: the session's words name it. */
 const SKILL_DEF = defOf(SKILL_TOOL);
+/**
+ * The language server's tool, as the loop's is (the owner's LSP of 11-04; k14, the parity contract's TL-07): what the
+ * server that serves a file knows of it — definitions, references, a file's problems — asked inside the agent's folder.
+ */
+const LSP_DEF = defOf(CODER_LSP_TOOL);
+/** A call to it where the session was given none. */
+const LSP_OFF = "Not run: this session is given no language server tool.";
+/** A call to it after the developer switched it off, in a session given it. */
+const LSP_SWITCHED_OFF = "Not run: the developer switched the lsp tool off for this chat. Use grep and read instead.";
+/** A call to it where the chat's settings could not be read: nothing says what to redact, so nothing is asked. */
+const LSP_UNREAD = "Not run: Filament could not read this chat's settings now. Use grep and read instead.";
 /** The crafter's tool, in a crafter chat alone (agent/craft-tool.js): its first message names it. */
 const CRAFT_DEF = defOf(CRAFT_TOOL);
 /**
@@ -140,7 +153,7 @@ const MEMORY_ORDER = ["search", "grep", "load", "sessions", "remember", "correct
 const memoryOrdered = (defs) => [...defs].sort((a, b) => MEMORY_ORDER.indexOf(a.name) - MEMORY_ORDER.indexOf(b.name));
 /**
  * Every Filament tool a coding agent's session may be offered, as this build defines it, in the order a session's list
- * gives them (`list`): the graph's and the checklist, the chat's recall, a team's, the waits and the envelopes, a command
+ * gives them (`list`): the graph's and the checklist, the chat's recall, the language server's, a team's, the waits and the envelopes, a command
  * in the background, a reviewer's run of its task's check, the skill, memory's, a report, ask_lead, then the visuals, the
  * artifact, the Space, the team and flow tools, the browser and the crafter's tool. What a coding agent's print reads (agent/prefix.js
  * `agentPrint`), so a release that changed none of them moves nothing. A launch's agent tool is the offer's, not the
@@ -150,6 +163,7 @@ export const buildAgentTools = () => [
   TASKS_DEF,
   CHECKLIST_DEF,
   RECALL_DEF,
+  LSP_DEF,
   defOf(TEAM_AGENT_TOOL),
   defOf(WORKER_TOOL),
   TEAM_WAIT_DEF,
@@ -202,7 +216,8 @@ const TURN_NAMES = new Set(/** @type {string[]} */ ([TEAM_AGENT_TOOL.name, WORKE
  *   skills?: ((chain: string, upstream: string, cwd: string) => { skills: import("./agent/skills.js").Skill[], plugins: import("./agent/skills.js").PluginSet[], library?: import("./agent/skills.js").LibrarySkill[] } | null) | null,
  *   craft?: import("./agent/craft-tool.js").CraftDeps | null,
  *   dismiss?: ((chainId: string, ids: readonly unknown[]) => { dismissed: string[], unknown: string[] }) | null,
- *   tails?: ReturnType<typeof import("./agent/tool-tail.js").createToolTails> | null }} deps
+ *   tails?: ReturnType<typeof import("./agent/tool-tail.js").createToolTails> | null,
+ *   lsp?: { pool: () => { server: (spec: import("../adapters/lsp/client.js").LspSpec, root: string) => Promise<import("../adapters/lsp/pool.js").LspAsk> } | null, at: (chainId: string) => { on: boolean, servers: readonly import("../adapters/lsp/servers.js").LspEntry[], redact: ((text: string) => string) | null } | null } | null }} deps
  *   `memoryToolsOn`: whether memory's tools are offered now. `graphs`: the sessions' graph runner, read at each call
  *   (it is built after the bridges). `turns`: the sessions whose coding agent's turn holds a door into the registry now
  *   (agent-inbox.js). `subagents`: the registry, read at each call as the runner is — what a session offers its agent of Filament's sub-agents, whom its lead may ask, a
@@ -226,9 +241,12 @@ const TURN_NAMES = new Set(/** @type {string[]} */ ([TEAM_AGENT_TOOL.name, WORKE
  *   craft tool (agent/craft-tool.js). `dismiss`: a chat's Still open (agent/still-open.js), whose lines its agent's
  *   envelope dismisses. `tails`: what a chat's turn owes its agent at the end of its next answer from Filament
  *   (agent/tool-tail.js): an agent that takes words only once a step ended hears what comes mid-turn there.
+ *   `lsp`: the language servers kept warm (adapters/lsp/pool.js), and a chat as its document says it now: whether its
+ *   switch (`loop.tools.lsp`) is on, its servers, its own and its plugins', and what its privacy settings redact —
+ *   none where the document cannot be read.
  * @returns {import("../core/ports.js").AgentTools}
  */
-export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagents, membersOf, machines = null, artifacts = null, port = () => 0, maxBytes = () => 0, space = null, beside = null, thread = null, flow = null, browsers = () => null, browserOn = () => true, comeBackOn = null, commands = null, skills = null, craft = null, dismiss = null, tails = null }) {
+export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagents, membersOf, machines = null, artifacts = null, port = () => 0, maxBytes = () => 0, space = null, beside = null, thread = null, flow = null, browsers = () => null, browserOn = () => true, comeBackOn = null, commands = null, skills = null, craft = null, dismiss = null, tails = null, lsp = null }) {
   const memoryOn = () => !!memory && memoryToolsOn();
   /**
    * Where a call to the Space stands, or null where the chat has none: a chat of no project (`spaceProjectOf`), or an
@@ -314,6 +332,13 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
    * @param {AgentToolCtx} ctx
    */
   const keepsChecklist = (ctx) => ctx.graph && !!ctx.chain && !ctx.by && !ctx.report && !ctx.asksLead && ctx.checklist !== false;
+  /**
+   * Whether a call's agent asks the language server (k14, TL-07): a harness chat's own agent, its lead or a sub-agent —
+   * each in the folder it works in —, as the loop's agents all are, a server or none. Listed whatever the chat's switch
+   * (`loop.tools.lsp`) says, as come_back is: a session reads its tools once as it opens, so each call asks the switch,
+   * and its flip opens no session again. @param {AgentToolCtx} ctx
+   */
+  const asksLsp = (ctx) => !!lsp && !!ctx.chain && !!ctx.cwd && (!!ctx.launch || !!ctx.team || !!ctx.by);
   /** The chat's skills for the agent a call comes from, or null where the session was given none. @param {AgentToolCtx} ctx */
   const skillsAt = (ctx) => (ctx.skills && ctx.chain && skills ? skills(ctx.chain, ctx.upstream, ctx.cwd) : null);
   /** @type {import("../core/ports.js").AgentTools} */
@@ -331,6 +356,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         ...(ctx.graph && ctx.chain ? [lead ? defOf(lead.tasks) : TASKS_DEF] : []),
         ...(keepsChecklist(ctx) ? [CHECKLIST_DEF] : []),
         ...(ctx.chain && memory?.archive ? [RECALL_DEF] : []),
+        ...(asksLsp(ctx) ? [LSP_DEF] : []),
         // A lead's agent, worker and wait: every lead calls them (the owner's tool plan of 11-08).
         ...(lead ? [defOf(teamAgentToolFor((ctx.chain && subagents()?.asks(ctx.chain)) || [], members)), defOf(ctx.reads ? lead.workerReadsOwn : lead.worker), ctx.reads ? TEAM_WAIT_READS_DEF : TEAM_WAIT_DEF, ENVELOPE_DEF] : []),
         ...(launch ? [defOf(launch), CODER_WAIT_DEF, ENVELOPE_DEF] : []),
@@ -354,7 +380,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       ];
     },
     has: (name) =>
-      isMemoryTool(name) || name === TASKS_DEF.name || name === CHECKLIST_DEF.name || name === REPORT_DEF.name || name === ASK_LEAD_DEF.name || name === VISUAL_GUIDE_DEF.name || name === SHOW_VISUAL_DEF.name || name === ARTIFACT_DEF.name || name === SPACE_DEF.name || name === BESIDE_DEF.name || name === THREAD_DEF.name || name === FLOW_DEF.name || name === BROWSER_DEF.name || name === BACKGROUND_DEF.name || name === RUN_CHECK_DEF.name || name === COME_BACK_DEF.name || name === SKILL_DEF.name || name === CRAFT_DEF.name || TURN_NAMES.has(name),
+      isMemoryTool(name) || name === TASKS_DEF.name || name === CHECKLIST_DEF.name || name === REPORT_DEF.name || name === ASK_LEAD_DEF.name || name === VISUAL_GUIDE_DEF.name || name === SHOW_VISUAL_DEF.name || name === ARTIFACT_DEF.name || name === SPACE_DEF.name || name === BESIDE_DEF.name || name === THREAD_DEF.name || name === FLOW_DEF.name || name === BROWSER_DEF.name || name === BACKGROUND_DEF.name || name === RUN_CHECK_DEF.name || name === COME_BACK_DEF.name || name === SKILL_DEF.name || name === CRAFT_DEF.name || name === LSP_DEF.name || TURN_NAMES.has(name),
     async call(name, args, ctx) {
       if (isRecallTool(name)) {
         if (!ctx.chain || !memory?.archive) return { text: "Not run: recall reads a chat's own record, and this call stands in no chat.", isError: true };
@@ -516,6 +542,29 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         // One of the Library's off here is loaded on demand all the same, turning nothing on (the owner's of 11-07).
         const got = skillAnswer(set.skills, args, set.plugins || null, set.library || []);
         return got.ok ? { text: got.text } : { text: got.text, isError: true };
+      }
+      // What the language server that serves a file knows of it (agent/lsp-tool.js), as the loop's lsp asks it: inside the
+      // folder the agent works in, judged by the session's switch as a read is — read rules that refuse its file refuse it,
+      // and one that asks asks on the card —, its words, an error's too, redacted as the chat redacts a source's.
+      if (name === LSP_DEF.name) {
+        const pool = asksLsp(ctx) ? lsp?.pool() : null;
+        if (!pool || !lsp || !ctx.chain || !ctx.cwd) return { text: LSP_OFF, isError: true };
+        const chat = lsp.at(ctx.chain);
+        if (!chat) return { text: LSP_UNREAD, isError: true };
+        if (!chat.on) return { text: LSP_SWITCHED_OFF, isError: true };
+        if (!ctx.permit) return { text: "Not run: no turn of this chat runs now to judge the call.", isError: true };
+        const input = args && typeof args === "object" ? args : {};
+        try {
+          await ctx.permit([{ name: LSP, input }], `ask the language server: ${lspSubject(input)}`);
+        } catch (/** @type {any} */ e) {
+          return { text: `Not run: ${String(e?.message || e)}.`, isError: true };
+        }
+        const clean = chat.redact || ((/** @type {string} */ t) => t);
+        try {
+          return { text: clean(await runLsp(input, { root: ctx.cwd, servers: chat.servers, pool, signal: ctx.signal || null })) };
+        } catch (/** @type {any} */ e) {
+          return { text: clean(String(e?.message || e)), isError: true };
+        }
       }
       // A skill crafted in a crafter chat (agent/craft-tool.js): made, its books added, looked in, written.
       if (name === CRAFT_DEF.name) {

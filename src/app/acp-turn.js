@@ -3321,10 +3321,11 @@ export function createAcpTurn(deps) {
       // ends the run now.
       hookWords.drop(HOOKED);
       // What the language server would still say of a file comes after the turn's last step, as the loop's; a sub-agent's
-      // own worktree lets go of the servers it started there, before its copy is given back (turn.js `lspLetGo`).
+      // own worktree lets go of the servers it or its agent's lsp tool started there (k14), before its copy is given back
+      // (turn.js `lspLetGo`).
       errorsOver.abort();
       errorsDue.clear();
-      const lspGone = host?.workdir && errorsAsked.size ? deps.lspPool?.close(workCwd).catch(() => {}) : null;
+      const lspGone = host?.workdir ? deps.lspPool?.close(workCwd).catch(() => {}) : null;
       if (!forced) await Promise.all([...atAgent.values(), lspGone]);
       if (runStatus) return;
       sayWaited();

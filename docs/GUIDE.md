@@ -4942,8 +4942,10 @@ abstract member is implemented (`implementation`), every place it is used (`refe
 file's errors and warnings as the server sees them now (`diagnostics`). A place is a file, a line as `read` numbers it
 and the name on that line; places come back as `path:line:column` with the line's text. It follows imports, types and
 overloads as the compiler does, and tells a name from the same word in a comment, where `grep` cannot. It only reads,
-so it runs in every mode, read only too, and every agent of the loop has it — a lead's and a sub-agent's as well. Its
-card's title is the ask — *Definition*, *References*, *Problems* — with the name and its place.
+so it runs in every mode, read only too, and every agent of the loop has it — a lead's and a sub-agent's as well. A
+coding agent in a chat of Filament's (Claude Code, Codex, Cursor, any agent over ACP) has it too, among Filament's tools,
+asked of in the folder it works in and judged by the same rules; switched off, a call says so. Its card's title is the
+ask — *Definition*, *References*, *Problems* — with the name and its place.
 
 **Which server.** Filament bundles none: it uses the ones installed on this computer — `typescript-language-server`
 for TypeScript and JavaScript, `pyright-langserver` or `pylsp` for Python, `gopls`, `rust-analyzer`, `clangd` — and a
