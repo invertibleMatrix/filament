@@ -15,6 +15,7 @@ import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
 import { PLAN_OFFER_WAITS } from "../../src/app/sessions/service.js";
 import { IDLE_AT_END_MARK, REPORT_ASK } from "../../src/core/task-graph.js";
 import { DATE_MARK } from "../../src/core/date-words.js";
+import { trait } from "../../src/core/parity/traits.js";
 import { FIXTURES } from "../helpers/app.js";
 import { until } from "../helpers/wait.js";
 import { SUB_LOOP, brainSays, systemOf } from "./stage.js";
@@ -580,7 +581,16 @@ export const probes = (stage) => (
     "TS-13": { step: "ts-13", marker: DATE_MARK, own: "context.dateChangeReminder" },
     "TS-14": { step: "ts-14", marker: "This turn is read-only" },
     "TE-01": { step: "te-01", marker: "Its report:" },
-    "TE-02": { step: "te-02", marker: "(objection, arrived after your reply)" },
+    // An objection needs a hook of Filament's before the agent's calls, which refuses them with it (k2, MT-19): an agent
+    // with none takes no objection, and the page sends what is typed while it works as a note (app.js `agentTurn`).
+    "TE-02": {
+      step: "te-02",
+      marker: "(objection, arrived after your reply)",
+      na: (ctx) =>
+        ctx.agent === "native" || trait(ctx.record, "hooks.http", false) === true || trait(ctx.record, "hooks.mcpTool", false) === true
+          ? null
+          : `${ctx.record ? `${ctx.record.agent}@${ctx.record.version}` : ctx.agent} takes no objection: no hook of Filament's runs before its calls, so what the person types while it works goes as a note`,
+    },
     "TE-03": { step: "te-03", marker: "now with Filament's envelope tool, or end your turn" },
     "TE-04": { step: "te-04", marker: "[Filament: commands you started in the background still run:" },
     "TE-05": { step: "te-05", marker: REPORT_ASK },

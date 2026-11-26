@@ -733,6 +733,11 @@ export function createAcpTurn(deps) {
     /** The way into the agent's running turn, as its newest prompt's session gave it. @type {Steer | null} */
     let steerNow = null;
     /**
+     * Whether the newest prompt's session ran Filament's hook as its turn would end (the steer's `hooks`, k3): what keeps
+     * its turn going goes with that hook's block (`stopSaid`), else with the prompt its turn's end sends (`owed`).
+     */
+    let endHooked = false;
+    /**
      * The turn's agent as the composer reads it (checkpoint.js `READERS`): the coding agents' row for what it is — a
      * team's lead, a sub-agent, a chat's own agent —, with what the moment alone knows: how words reach its running turn
      * now (`steer`: none before its session is up), whether its session has Filament's envelope tool, and whether it
@@ -1055,7 +1060,8 @@ export function createAcpTurn(deps) {
      * that came as it wrote its last reply (TE-02), theirs, so queued at it, its turn going on with it; the envelopes still
      * sealed (TE-03); a sub-agent's own background commands that still run (TE-04), which its run then waits for (h1);
      * a graph task's report it has not given (TE-05); tasks of its own it would leave running with nothing at work on
-     * them (TE-07); then the person's turn-end hooks (TE-06, k8). Not while its
+     * them (TE-07); then the person's turn-end hooks (TE-06, k8) — the last three as the prompt the turn's end sends says
+     * them to an agent with no such hook (`EndSaid`). Not while its
      * sub-agents still owe their reports: the turn ends, and its wait for them goes first (`owed`, `wakeWith`), as the
      * loop's does. Each is said once that answer reached it (`sent`); else a later hook, or the prompt the turn's end
      * sends (`owed`), says it.
@@ -1154,17 +1160,8 @@ export function createAcpTurn(deps) {
       }
       const reminder = subShells ? null : (doorTurn?.remind?.(sent) ?? null);
       if (reminder) return block(reminder, () => (rec.priorChanges ||= []).push(`acp: the envelopes still sealed went to ${agentName} with its Stop hook`), undefined, false);
-      const left = (subShells?.() || []).filter((s) => !subShellsTold.has(s.id));
-      if (left.length) {
-        for (const s of left) subShellsTold.add(s.id);
-        return block(
-          commandsStillRun(left),
-          () => (rec.priorChanges ||= []).push(`acp: ${agentName}'s background commands still ran as its turn would end (${left.map((s) => s.id).join(", ")}) — told with its Stop hook, once`),
-          () => {
-            for (const s of left) subShellsTold.delete(s.id);
-          },
-        );
-      }
+      const shells = shellsStill("hook");
+      if (shells) return block(shells.text, shells.heard, shells.missed);
       if (host?.task && !taskReport && !reportAsked) {
         reportAsked = true;
         return block(
@@ -1173,45 +1170,82 @@ export function createAcpTurn(deps) {
           () => (reportAsked = false),
         );
       }
-      // Tasks of its own it would leave running with nothing at work on them (TE-07, d-idle), as the loop's: once a turn,
-      // each task once — told so once the block reached it, so the next turn's start says it no more.
+      const said = idleStill("hook") || (callHooksOn() ? await endHooksSay("hook", o.holding) : null);
+      return said ? block(said.text, said.heard, said.missed) : null;
+    };
+    /**
+     * What keeps the agent's turn going as it would end, past the person's late objection, the envelopes still sealed and
+     * a graph task's report, each once and in the loop's order: a sub-agent's own background commands that still run
+     * (TE-04, `shellsStill`), tasks of its own it would leave running with nothing at work on them (TE-07, `idleStill`),
+     * then the person's turn-end hooks and the read-back judgement (TE-06, k8, `endHooksSay`). They go with its Stop hook's
+     * block where its session runs Filament's (`how` "hook", `stopSaid`), else with the prompt its turn's end sends
+     * ("prompt", `owed`), as the loop's next request would carry them. Each is marked as it goes: `heard` once it reached
+     * the agent, `missed` where it did not, which leaves it to its next end.
+     * @typedef {{ text: string, heard: () => void, missed: () => void }} EndSaid
+     */
+    /** How the record says they went. @param {"hook" | "prompt"} how */
+    const endWith = (how) => (how === "hook" ? "with its Stop hook" : "with Filament's prompt as its turn ended");
+    /**
+     * A sub-agent's own background commands that still run (TE-04, h1), each told once a turn: its run waits for them.
+     * @param {"hook" | "prompt"} how @returns {EndSaid | null}
+     */
+    const shellsStill = (how) => {
+      const left = (subShells?.() || []).filter((s) => !subShellsTold.has(s.id));
+      if (!left.length) return null;
+      for (const s of left) subShellsTold.add(s.id);
+      return {
+        text: commandsStillRun(left),
+        heard: () => (rec.priorChanges ||= []).push(`acp: ${agentName}'s background commands still ran as its turn would end (${left.map((s) => s.id).join(", ")}) — told ${endWith(how)}, once`),
+        missed: () => {
+          for (const s of left) subShellsTold.delete(s.id);
+        },
+      };
+    };
+    /**
+     * Tasks of its own it would leave running with nothing at work on them (TE-07, d-idle), as the loop's: once a turn,
+     * each task once — told so once the words reached it, so the next turn's start says it no more.
+     * @param {"hook" | "prompt"} how @returns {EndSaid | null}
+     */
+    const idleStill = (how) => {
       const idle = !idleAsked && !host && !ownCycle && !handedBack && graphOn && graphs && memChain ? graphs.idleAtEnd(memChain, { commands: ownWorkRuns(), comeBack: !!comeBackOf(memChain), reads: heldToReading }) : [];
-      if (idle.length) {
-        idleAsked = true;
-        const ids = idle.map((t) => t.id);
-        return block(
-          idleAtEndLine(idle),
-          () => {
-            graphs?.idleAtEndSaid(String(memChain), ids);
-            (rec.priorChanges ||= []).push(`acp: ${agentName}'s tasks of its own were left running with nothing at work on them as its turn would end (${ids.join(", ")}) — told with its Stop hook, once`);
-          },
-          () => (idleAsked = false),
-        );
-      }
-      // The person's turn-end hooks (k8, TE-06) — a sub-agent's subagent-end — with `loop.verify.afterEdits` where the
-      // turn wrote, and the read-back judgement, after Filament's own gates, as the loop's: a block keeps its turn going
-      // with their words. They run as each of its ends would come, till one blocks — once a turn, as the loop's, so a
-      // hook that never passes cannot spin it; a block that never reached the agent leaves them to its next end. A stop
-      // that came while they ran ends it all the same.
-      if (personHooks && callHooksOn() && !turnEndBlocked) {
-        const round = run.agent?.round() ?? 0;
-        const hooked = host ? hooksFor(mem?.sit?.settings, "subagent-end").length : hooksFor(mem?.sit?.settings, "turn-end", { wroteFiles: wroteNow }).length;
-        if (hooked) o.holding?.();
-        const outcomes = !hooked ? [] : host ? await personHooks.subagentEnd(round) : await personHooks.turnEnd(round, wroteNow);
-        heardHooks(outcomes);
-        if (forced || runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted) return null;
-        const blocks = outcomes.filter((x) => x.verdict === "block");
-        const unread = !host && personHooks.readBackBeforeDone ? unreadWrites() : [];
-        if (blocks.length || unread.length) {
-          turnEndBlocked = true;
-          return block(
-            turnEndSaid(blocks, unread),
-            () => (rec.priorChanges ||= []).push(`acp: ${agentName}'s turn went on with its Stop hook (${[blocks.length ? `${blocks.length} ${host ? "subagent-end" : "turn-end"} hook block${blocks.length === 1 ? "" : "s"}` : "", unread.length ? `${unread.length} file${unread.length === 1 ? "" : "s"} not read back` : ""].filter(Boolean).join(", ")})`),
-            () => (turnEndBlocked = false),
-          );
-        }
-      }
-      return null;
+      if (!idle.length) return null;
+      idleAsked = true;
+      const ids = idle.map((t) => t.id);
+      return {
+        text: idleAtEndLine(idle),
+        heard: () => {
+          graphs?.idleAtEndSaid(String(memChain), ids);
+          (rec.priorChanges ||= []).push(`acp: ${agentName}'s tasks of its own were left running with nothing at work on them as its turn would end (${ids.join(", ")}) — told ${endWith(how)}, once`);
+        },
+        missed: () => (idleAsked = false),
+      };
+    };
+    /**
+     * The person's turn-end hooks (k8, TE-06) — a sub-agent's subagent-end — with `loop.verify.afterEdits` where the turn
+     * wrote, and the read-back judgement, after Filament's own gates, as the loop's: a block keeps its turn going with
+     * their words. They run as each of its ends would come, till one blocks — once a turn, as the loop's, so a hook that
+     * never passes cannot spin it; a block that never reached the agent leaves them to its next end. A stop that came
+     * while they ran ends it all the same.
+     * @param {"hook" | "prompt"} how @param {(() => number) | null} [holding]  the hook door holds the agent's hook meanwhile
+     * @returns {Promise<EndSaid | null>}
+     */
+    const endHooksSay = async (how, holding = null) => {
+      if (!personHooks || turnEndBlocked) return null;
+      const round = run.agent?.round() ?? 0;
+      const hooked = host ? hooksFor(mem?.sit?.settings, "subagent-end").length : hooksFor(mem?.sit?.settings, "turn-end", { wroteFiles: wroteNow }).length;
+      if (hooked) holding?.();
+      const outcomes = !hooked ? [] : host ? await personHooks.subagentEnd(round) : await personHooks.turnEnd(round, wroteNow);
+      heardHooks(outcomes);
+      if (forced || runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted) return null;
+      const blocks = outcomes.filter((x) => x.verdict === "block");
+      const unread = !host && personHooks.readBackBeforeDone ? unreadWrites() : [];
+      if (!blocks.length && !unread.length) return null;
+      turnEndBlocked = true;
+      return {
+        text: turnEndSaid(blocks, unread),
+        heard: () => (rec.priorChanges ||= []).push(`acp: ${agentName}'s turn went on ${endWith(how)} (${[blocks.length ? `${blocks.length} ${host ? "subagent-end" : "turn-end"} hook block${blocks.length === 1 ? "" : "s"}` : "", unread.length ? `${unread.length} file${unread.length === 1 ? "" : "s"} not read back` : ""].filter(Boolean).join(", ")})`),
+        missed: () => (turnEndBlocked = false),
+      };
     };
     /**
      * What `hookSaid` carries of what the turn owes the agent — null where it owes nothing now.
@@ -2023,27 +2057,46 @@ export function createAcpTurn(deps) {
      * What the agent's earlier calls left to say, worked out as Filament's next tool answer to it goes — for an agent whose
      * words ride that answer's end (`tailWords`), as its next hook works it out for one that takes Filament's (`hookOwed`):
      * once the post-tool hooks run at its calls' ends are over and the language server's look at a file it wrote spoke,
-     * or ERRORS_WAIT_MS passed (`workedOut`), the files it read that changed since (c-news, MT-07), then the errors the
-     * server found (MT-05) — owed to the tail ahead of what the answer takes (tool-tail.js `prepare`).
+     * or ERRORS_WAIT_MS passed (`workedOut`), the chat's background news (MT-06: a command's end, the lines a watch
+     * caught, the time it set to come back), the files it read that changed since (c-news, MT-07), then the errors the
+     * server found (MT-05), in the order its hook after a call says them — owed to the tail ahead of what the answer
+     * takes (tool-tail.js `prepare`). The news is told once that answer took it, else it waits again: for the next
+     * answer, the wake its turn's end makes, or the chat's next turn.
      */
     const tailReady = async () => {
-      if (!steerNow?.prompts || steerNow.hooks || !tailWords || runStatus) return;
+      const steer = steerNow;
+      if (!steer?.prompts || steer.hooks || !tailWords || runStatus) return;
+      // Its prompt that ended meanwhile let go of what its tail owed (`steerTo`), and the turn's end of its news: what
+      // this answer would take of them now no answer carries, nor would anything tell it again.
+      const gone = () => steerNow !== steer || forced || !!runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted;
       await workedOut();
-      if (forced || runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted) return;
+      if (gone()) return;
       const seen = memChain && !ownCycle ? agentSightings(memChain) : null;
       const files = seen?.size ? await newsOf(seen, workCwd) : null;
+      if (gone()) return;
       const errors = errorsLater();
-      if (!files?.names && !errors.text) return;
+      const shells = shellsHere;
+      const news = shells ? peekShellExits(shells) : [];
+      const told = shells && news.length ? tellShellExits(shells, news.map((x) => x.id)) : null;
+      if (!news.length && !files?.names && !errors.text) return;
       tailWords.owe({
-        text: [files?.names, errors.text].filter(Boolean).join("\n\n"),
+        text: [news.map((x) => x.text).join("\n"), files?.names, errors.text].filter(Boolean).join("\n\n"),
         said: () => {
+          if (told) {
+            (rec.priorChanges ||= []).push(`acp: ${newsWords(news)} told to ${agentName} with Filament's next tool answer to it`);
+            const ended = news.filter((x) => (x.kind || "exit") === "exit");
+            if (ended.length) events.publish(topic, { round: run.agent?.round() ?? 0, type: "shell-exit", shells: ended.map(({ id, command, code }) => ({ id, command, code })) });
+          }
           if (files?.names) {
             files.commit();
             (rec.priorChanges ||= []).push(`acp: files ${agentName} read changed since — told with Filament's next tool answer to it`);
           }
           errors.heard();
         },
-        dropped: errors.missed,
+        dropped: () => {
+          if (shells && told) untellShellExits(shells, told);
+          errors.missed();
+        },
       });
     };
     if (memChain && !host) deps.toolTails?.prepare(memChain, tailReady);
@@ -2063,6 +2116,7 @@ export function createAcpTurn(deps) {
         hookWords.drop(HOOKED);
         tailWords?.drop();
       }
+      if (steer) endHooked = !!steer.hooks;
       steerNow = steer;
       const moved = moveSteer;
       steerMoved = new Promise((r) => (moveSteer = () => r(undefined)));
@@ -3510,7 +3564,7 @@ export function createAcpTurn(deps) {
       if (!b.text) return null;
       return {
         text: b.text,
-        /** @param {boolean | "after" | "tail" | "hook" | "report" | "reminder"} took  how it went: `hook`, with the agent's next hook (k3); `report` and `reminder`, with the prompt that asks a task's report or reminds of sealed envelopes @param {readonly string[]} behind  what went in behind it */
+        /** @param {boolean | "after" | "tail" | "hook" | "report" | "reminder" | "end"} took  how it went: `hook`, with the agent's next hook (k3); `report` and `reminder`, with the prompt that asks a task's report or reminds of sealed envelopes; `end`, with the one that keeps its turn going (`endPrompt`) @param {readonly string[]} behind  what went in behind it */
         heard: (took, behind) => {
           // It compacted again while this block was on its way: the block is of the compaction before, and what that
           // one may have lost is still to say — at its next step, or its next turn's start (the re-review of 11-11).
@@ -3530,8 +3584,8 @@ export function createAcpTurn(deps) {
                 ? `acp: what comes back after ${agentName}'s compaction rode the end of Filament's next tool answer to it${graphToo}`
                 : took === "hook"
                   ? `acp: what comes back after ${agentName}'s compaction went with its next hook${graphToo}${behind.length ? `, ${fromFilament(behind)} behind it` : ""}`
-                  : took === "report" || took === "reminder"
-                  ? `acp: what comes back after ${agentName}'s compaction went with the prompt that ${took === "report" ? "asked for its task's report" : "reminded it of the envelopes still sealed"}${graphToo}`
+                  : took === "report" || took === "reminder" || took === "end"
+                  ? `acp: what comes back after ${agentName}'s compaction went with the prompt that ${took === "report" ? "asked for its task's report" : took === "reminder" ? "reminded it of the envelopes still sealed" : "kept its turn going as it would end"}${graphToo}`
                   : `acp: what comes back after ${agentName}'s compaction went into its turn${graphToo}${behind.length ? `, ${fromFilament(behind)} behind it` : ""}`,
           );
         },
@@ -3884,6 +3938,11 @@ export function createAcpTurn(deps) {
       // What comes back after its compaction, where nothing took it yet, goes first with either prompt below, as with a
       // wake's: a prompt goes anyway, and the block would else wait for a turn after it — heard once that prompt reached
       // the agent (`wakeWent`).
+      // An agent whose session ran no hook of Filament's as its turn would end hears with this prompt what its Stop hook's
+      // block would have said (`EndSaid`): a sub-agent's commands that still run before its run waits for them.
+      const prompted = !endHooked;
+      const shells = prompted ? shellsStill("prompt") : null;
+      if (shells) return endPrompt(shells);
       if (host?.task && !taskReport && !reportAsked) {
         reportAsked = true;
         (rec.priorChanges ||= []).push(`acp: asked ${agentName} for its task's report — its turn would have ended without one`);
@@ -3891,16 +3950,36 @@ export function createAcpTurn(deps) {
         wakeWent = back ? () => back.heard("report", []) : null;
         return back ? `${back.text}\n\n${REPORT_ASK}` : REPORT_ASK;
       }
-      if (!doorTurn) return null;
-      const woken = await wakeWith(doorTurn);
-      if (woken != null || forced || stopCtl.signal.aborted || clientAbort.signal.aborted) return woken;
-      // Envelopes still sealed as the turn would end: said once (HarnessV4_Envelopes_Plan EN-D5), and the agent may
-      // end all the same. The reminder lists them, so the block before it does not.
-      const reminder = doorTurn.remind?.() ?? null;
-      if (!reminder) return null;
-      const back = backNow(steerNow, { prompt: true, sealed: false });
-      wakeWent = back ? () => back.heard("reminder", []) : null;
-      return back ? `${back.text}\n\n${reminder}` : reminder;
+      if (doorTurn) {
+        const woken = await wakeWith(doorTurn);
+        if (woken != null || forced || stopCtl.signal.aborted || clientAbort.signal.aborted) return woken;
+        // Envelopes still sealed as the turn would end: said once (HarnessV4_Envelopes_Plan EN-D5), and the agent may
+        // end all the same. The reminder lists them, so the block before it does not.
+        const reminder = doorTurn.remind?.() ?? null;
+        if (reminder) {
+          const back = backNow(steerNow, { prompt: true, sealed: false });
+          wakeWent = back ? () => back.heard("reminder", []) : null;
+          return back ? `${back.text}\n\n${reminder}` : reminder;
+        }
+      }
+      if (!prompted) return null;
+      // Then its tasks left running with nothing at work on them, and the person's turn-end hooks, as its Stop hook's
+      // block would say them once its sub-agents owed nothing more.
+      const said = idleStill("prompt") || (await endHooksSay("prompt"));
+      return said && !forced && !stopCtl.signal.aborted && !clientAbort.signal.aborted ? endPrompt(said) : null;
+    };
+    /**
+     * The prompt that keeps the agent's turn going with what its Stop hook's block would have said (`owed`), what comes
+     * back after its compaction ahead of it where nothing took that yet: each heard once the prompt reached the agent.
+     * @param {EndSaid} said
+     */
+    const endPrompt = (said) => {
+      const back = backNow(null, { prompt: true });
+      wakeWent = () => {
+        back?.heard("end", []);
+        said.heard();
+      };
+      return back ? `${back.text}\n\n${said.text}` : said.text;
     };
     /**
      * The reports of Filament's sub-agents into the agent's running turn as they land (AC6-4), where the agent takes
