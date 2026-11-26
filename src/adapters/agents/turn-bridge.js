@@ -1097,14 +1097,23 @@ export class TurnBridge {
     let answer;
     let nobody = false;
     if (asker) {
-      for (;;) {
-        answer = (await asker(form, id, signal)) || endedBy(signal);
-        if (answer.outcome !== "switched" || !again) break;
-        const settled = again();
-        if (settled) {
-          answer = settled;
-          break;
+      try {
+        for (;;) {
+          answer = (await asker(form, id, signal)) || endedBy(signal);
+          if (answer.outcome !== "switched" || !again) break;
+          const settled = again();
+          if (settled) {
+            answer = settled;
+            break;
+          }
         }
+      } catch (e) {
+        // A fault in whoever answers ends the question as nobody answered it, said on the turn's record: the agent waits
+        // on its answer, and its turn with it.
+        const why = e instanceof Error ? e.message : String(e);
+        this.log("warn", `[bridge] answering “${askedOf(form).slice(0, 80)}” failed: ${why}`);
+        say({ type: "note", text: `ask: answering “${askedOf(form).slice(0, 80)}” failed (${why}); it ends unanswered` });
+        answer = unanswered;
       }
     } else if (call) {
       try {

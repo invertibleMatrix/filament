@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
+import { createAgentPermits } from "../src/app/agent-permits.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
@@ -44,4 +45,38 @@ test("a run's prompts number its agent's questions on from each other: no two of
   await prompt("~elicit");
   await prompt("~elicit");
   assert.deepEqual(ids, ["q1", "q2"]);
+});
+
+// (fails before: yes — 11-26, k2's review: a TypeError in the page's asker left an agent's permission waiting with no
+// answer, and its turn ran on for minutes with nothing to end it)
+test("an asker that throws ends its question as nobody answered it: the turn goes on, the ask is closed and the fault on its record", async () => {
+  const upstream = { id: "plain", name: "plain", type: "acp", acp: { command: process.execPath, args: [FAKE], cwdDefault: root, permissions: "allow-all", hints: false } };
+  for (const [text, permits] of /** @type {[string, any][]} */ ([
+    ["~elicit", null],
+    ["~permbash", createAgentPermits({ rules: [], modeNow: () => /** @type {any} */ ("ask"), learned: null })],
+  ])) {
+    /** @type {any[]} */
+    const events = [];
+    const started = Date.now();
+    const r = await bridge.run({
+      upstream,
+      modelId: "fake-a",
+      format: "anthropic",
+      body: { model: "plain/fake-a", max_tokens: 100, messages: [{ role: "user", content: text }] },
+      conversationId: `throws-${text}`,
+      asks: { n: 0 },
+      ...(permits ? { permits } : {}),
+      asker: async () => {
+        throw new TypeError("the page broke");
+      },
+      onEvent: (/** @type {any} */ e) => void events.push(e),
+    });
+    assert.ok(Date.now() - started < 15_000, `${text}: the turn ended`);
+    assert.ok(r, `${text}: it answered`);
+    const asked = events.filter((e) => e.type === "ask").map((e) => e.id);
+    // As nobody's answer ends it (asks.js `nobodyAnswer`): a question skipped, a permission cancelled.
+    assert.deepEqual(events.filter((e) => e.type === "ask-end").map((e) => [e.id, e.outcome]), asked.map((id) => [id, text === "~elicit" ? "skipped" : "cancelled"]), `${text}: every ask closed`);
+    assert.ok(asked.length, `${text}: it asked`);
+    assert.ok(events.some((e) => e.type === "note" && /the page broke/.test(e.text)), `${text}: the fault is on the record`);
+  }
 });
