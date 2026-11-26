@@ -7866,7 +7866,12 @@ Then and Back after a break; under How it makes room, its way; and under Advance
   starts from the summary instead, the card's forms weighed as for any new session. The card lists the forms, fullest first, each with what it weighs in the new window (the
   agent's own prompt and tools counted) and, past the line, that room is made first. On an account switch Whole is
   chosen first where it fits, else the fullest form that fits: the same model on the other account holds as much as
-  before. On a model switch the session's own form is. *Switch and send* sends your message with the form chosen;
+  before. On a model switch the session's own form is. After the forms, where a summary would leave the chat smaller,
+  the card offers one first: **Summary by** the model that answered last (from its cache while it is warm; a coding
+  agent writes it in its own session), and **Summary by** the side model — the compaction model, else memory's —, which
+  writes Filament's summary from its copy, so a summary is there even when the account you left can write nothing, its
+  plan's limit reached. The new side starts from the summary; where no form fits, a summary is chosen first.
+  *Switch and send* sends your message with the form chosen;
   *Dismiss* takes it off the chat and puts it back in the box, with its files. There is no way to stop being asked. Through the API, a turn's `carry` answers
   the question, and `sendAsIs` takes the form it suggests.
 - **Filament's copy stays the agent's size.** Filament keeps its own copy of the chat for those fresh starts. Tool

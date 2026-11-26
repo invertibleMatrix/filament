@@ -108,7 +108,10 @@ each conversation: its archive is the transcript, and every request is built fro
 - Past the line, the message waits: *Make room before this message?* — same model, side model, instant fold, or the
   agent's own way; **Compact and send** or **Not now**.
 - After a compaction: a row "turns 1–4 compacted · 380k → 41k" with **Show summary** and **Undo** until the next send.
-- Sub-agents compact on their own at 85% of their window. Switching a coding agent's account or model asks first.
+- Sub-agents compact on their own at 85% of their window. Switching a coding agent's account or model asks first:
+  the card lists the forms the new session can carry the turns in and, where a summary would leave the chat smaller,
+  **Summary by** the model that answered last, and **Summary by** the side model (`context.compaction.model`, else
+  memory's), written from Filament's copy, which works even when the account left behind has reached its limit.
 - Two windows on one chat: the first writes, the other follows until it types.
 
 ## Common questions

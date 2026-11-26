@@ -2099,9 +2099,10 @@ async function compactAndSend(chat, turn, choice, once, carry) {
 /**
  * A switch's handoff (the owner's of 11-08): the model that answered the chat's last turn writes its summary first —
  * Filament's by the loop's model, from its cache while it is warm; a coding agent's in its own session (the compaction
- * `by: "last"`) —, then the refused message goes past the card, the side switched to starting from the summary. While it
- * is written the turn says so (`makingRoom`), as Compact and send's does; one that could not be written answers the words
- * of why, and the card asks again.
+ * `by: "last"`) —, or the side model writes Filament's summary of its copy (`side`, the owner's of 11-27: the compaction
+ * `once: { writer: "model" }`), then the refused message goes past the card, the side switched to starting from the
+ * summary. While it is written the turn says so (`makingRoom`), as Compact and send's does; one that could not be
+ * written answers the words of why, and the card asks again.
  * @param {any} chat @param {any} turn @param {import("./conversation/interaction.js").Handoff} handoff
  * @returns {Promise<boolean | string>}
  */
@@ -2112,7 +2113,9 @@ async function handoffAndSend(chat, turn, handoff) {
   /** @type {boolean | string} */
   let made = false;
   try {
-    made = await compactNow(chat, { ...(handoff.way === "summary" ? { method: "summary", once: { writer: "session" } } : { way: handoff.way }), by: "last", sending: true });
+    made = handoff.way === "side"
+      ? await compactNow(chat, { method: "summary", once: { writer: "model" }, sending: true })
+      : await compactNow(chat, { ...(handoff.way === "summary" ? { method: "summary", once: { writer: "session" } } : { way: handoff.way }), by: "last", sending: true });
   } finally {
     if (made !== true) {
       turn.makingRoom = 0;
@@ -2766,6 +2769,7 @@ const transcript = createTimeline(shell.convFrame, {
   onSwitch: (chat, turn, form, ask) => {
     if (turnRunsIn(chat)) return false;
     if (form === "handoff" && ask?.switch?.handoff) return handoffAndSend(chat, turn, ask.switch.handoff);
+    if (form === "side" && ask?.switch?.side) return handoffAndSend(chat, turn, ask.switch.side);
     if (form === "send") return sendAsked(chat, turn, { sendAsIs: true });
     return sendAsked(chat, turn, { carry: form });
   },

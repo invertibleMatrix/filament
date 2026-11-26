@@ -810,6 +810,17 @@ describe("the card a switch asks with", () => {
     assert.deepEqual(switchChoices(SWEEP, agent).ways.map((w) => [w.id, w.recommended]), [["plain", false], ["fold+2", false], ["fold", false], ["words", true], ["handoff", false]]);
     assert.equal(switchChoices(SWEEP, { ...agent, usable: 10_000 }).ways.find((w) => w.recommended)?.id, "handoff", "no form fits: the summary first");
 
+    // (fails before: yes — the owner's of 11-27: an account switch whose login that answered last could write nothing
+    // listed no summary at all, though the side model could have written one from Filament's copy)
+    const SIDE = { way: "side", by: "glm-flash", cache: null };
+    const account = { ...SWITCH, handoff: null, side: SIDE };
+    const sideRow = ["side", "Summary by glm-flash first", `the side model reads Filament's copy · ${SWITCH.to.name} starts from the summary`];
+    assert.deepEqual(rowsOf(switchChoices(SWEEP, account)).at(-1), [...sideRow, false], "listed after the forms");
+    assert.match(switchChoices(SWEEP, account).ways.at(-1)?.title || "", /^glm-flash, the side model, writes Filament's summary of its copy; then the message goes$/);
+    assert.equal(switchChoices(SWEEP, { ...account, usable: 10_000 }).ways.find((w) => w.recommended)?.id, "side", "no form fits and no handoff: the side model's summary first");
+    assert.deepEqual(switchChoices(SWEEP, { ...account, usable: 10_000, handoff: { way: "self", by: "ag", cache: WARM } }).ways.slice(-2).map((w) => [w.id, w.recommended]), [["handoff", true], ["side", false]], "beside a handoff, after it, the handoff first");
+    assert.deepEqual(rowsOf(switchChoices(null, { ...LOOP, side: SIDE })).map((r) => r[0]), ["send", "handoff", "side"], "into the loop, after the handoff");
+
     /** @type {any[]} */
     const did = [];
     const ask = /** @type {any} */ (askOf({ switchQuestion: LOOP }, null));
@@ -868,10 +879,11 @@ describe("the card a switch asks with", () => {
     assert.match(timeline, /const askShim = \(c, turn, ask, failed, dismiss\) => \{\s+const notNow = [^\n]+\n\s+return ask\.kind === "switched" \? switchCard\(turn\.error, ask, \{\s+options: cb\.switchOptions \? \(\) => cb\.switchOptions\?\.\(c, ask\) \?\? Promise\.resolve\(null\) : undefined,\s+onSwitch: cb\.onSwitch \? \(form\) => cb\.onSwitch\?\.\(c, turn, form, ask\) : undefined,/);
     assert.match(timeline, /onCompact: cb\.onCompact \? \(choice, once, carry\) => cb\.onCompact\?\.\(c, turn, choice, once, ask\.kind === "lost" \? carry \?\? null : ask\.carry \?\? null\) : undefined,/);
     const app = readFileSync("src/ui/harness/app.js", "utf8");
-    assert.match(app, /onSwitch: \(chat, turn, form, ask\) => \{\s+if \(turnRunsIn\(chat\)\) return false;\s+if \(form === "handoff" && ask\?\.switch\?\.handoff\) return handoffAndSend\(chat, turn, ask\.switch\.handoff\);\s+if \(form === "send"\) return sendAsked\(chat, turn, \{ sendAsIs: true \}\);\s+return sendAsked\(chat, turn, \{ carry: form \}\);/);
+    assert.match(app, /onSwitch: \(chat, turn, form, ask\) => \{\s+if \(turnRunsIn\(chat\)\) return false;\s+if \(form === "handoff" && ask\?\.switch\?\.handoff\) return handoffAndSend\(chat, turn, ask\.switch\.handoff\);\s+if \(form === "side" && ask\?\.switch\?\.side\) return handoffAndSend\(chat, turn, ask\.switch\.side\);\s+if \(form === "send"\) return sendAsked\(chat, turn, \{ sendAsIs: true \}\);\s+return sendAsked\(chat, turn, \{ carry: form \}\);/);
     assert.match(app, /switchOptions: async \(chat, ask\) => \{\s+const s = ask\.switch;\s+if \(sessionChat\(\) !== chat \|\| !chat\.chainId \|\| ask\.kind !== "switched" \|\| !s\) return null;\s+if \(s\.loop\) return switchChoices\(null, s\);\s+return composePreview\(\)\.then\(\(pv\) => switchChoices\(pv, s\)/, "its forms, apart from the card's ways");
-    // The handoff: the compaction as the model that answered last, then the message past the card.
-    assert.match(app, /async function handoffAndSend\(chat, turn, handoff\) \{[^]*?made = await compactNow\(chat, \{ \.\.\.\(handoff\.way === "summary" \? \{ method: "summary", once: \{ writer: "session" \} \} : \{ way: handoff\.way \}\), by: "last", sending: true \}\);[^]*?return await sendAsked\(chat, turn, \{ sendAsIs: true \}\);/);
+    // The handoff: the compaction as the model that answered last — or by the side model, on Filament's copy (the owner's
+    // of 11-27) —, then the message past the card.
+    assert.match(app, /async function handoffAndSend\(chat, turn, handoff\) \{[^]*?made = handoff\.way === "side"\s+\? await compactNow\(chat, \{ method: "summary", once: \{ writer: "model" \}, sending: true \}\)\s+: await compactNow\(chat, \{ \.\.\.\(handoff\.way === "summary" \? \{ method: "summary", once: \{ writer: "session" \} \} : \{ way: handoff\.way \}\), by: "last", sending: true \}\);[^]*?return await sendAsked\(chat, turn, \{ sendAsIs: true \}\);/);
     assert.match(app, /\.\.\.\(onceTurnEnds \? \{ onceTurnEnds: true \} : \{\}\), \.\.\.\(by \? \{ by \} : \{\}\), \.\.\.\(sending \? \{ sending: true \} : \{\}\) \} \}\);/, "the compaction asks the server as the model that answered last, its message to follow");
     assert.match(app, /overrules = \[\], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null \} = \{\}\) \{/);
     assert.match(app, /overrules: overrulesSent\(overrules\),\s+carry,/);

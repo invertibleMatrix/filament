@@ -648,7 +648,8 @@ describe("through the app: a switch into an agent", () => {
     const res = await post({ content: "two", settingsPatch: { model: { name: "ag/fake-big" } } });
     const body = JSON.parse(await res.text());
     assert.equal(res.status, 409, JSON.stringify(body));
-    const { handoff, ...asked } = body.switchQuestion;
+    const { handoff, side, ...asked } = body.switchQuestion;
+    assert.equal(side, null, "the side model is the model that answered last: its summary is offered once, as the handoff");
     assert.deepEqual(asked, {
       from: { upstream: "agent-loop", name: "m-1", model: "m-1" },
       to: { upstream: "ag", name: "ag", model: "fake-big" },
@@ -757,6 +758,32 @@ describe("through the app: a switch into an agent", () => {
       assert.deepEqual([q.from, q.account, q.sameModel, q.suggested], [{ upstream: "ag", name: "ag", model: "fake-big" }, true, true, "plain"]);
       assert.match(body.error, /^You switched accounts: .+ takes over from ag, on the same model \(fake-big\)\./);
       assert.deepEqual((await notesOf(await post({ content: "two", sendAsIs: true }))).map((n) => /carried as (\w+)/.exec(n)?.[1]).filter(Boolean), ["Whole"]);
+    } finally {
+      await put(cfg.upstreams);
+    }
+  });
+
+  // (fails before: yes — the owner's of 11-27: an account switch from a login whose plan's limit was reached offered no
+  // summary but the login's own, which it cannot write, though the side model could have written one from Filament's copy)
+  test("an account switch offers a summary by the side model, from Filament's copy; pressed, that model writes it and the new login starts from it", async () => {
+    const { post, turns } = await session();
+    assert.equal((await post({ content: `one ${"words ".repeat(3000)}`, settingsPatch: { model: { name: "ag/fake-big" } }, sendAsIs: true })).status, 200);
+    const cfg = (await (await shim.api("/api/state")).json()).config;
+    const put = async (/** @type {any[]} */ upstreams) => assert.equal((await shim.api("/api/config", { method: "PUT", body: { ...cfg, upstreams } })).status, 200);
+    await put(cfg.upstreams.map((/** @type {any} */ u) => (u.id === "ag" ? { ...u, enabled: false } : u)));
+    try {
+      const res = await post({ content: "two", settingsPatch: { model: { name: "ag2/fake-big" } } });
+      const body = JSON.parse(await res.text());
+      assert.equal(res.status, 409, JSON.stringify(body));
+      const q = body.switchQuestion;
+      assert.deepEqual(q.side, { way: "side", by: "m-1", cache: null }, `the session's compaction model: ${JSON.stringify(q)}`);
+      assert.match(body.error, /m-1, the side model, can write (a summary of it first|it) from Filament's copy(, for .+ to start from)?\.$/);
+      const calledBefore = up.received.filter((c) => c.kind === "anthropic").length;
+      const made = await shim.api(turns.replace(/\/turns$/, "/compact"), { method: "POST", body: { method: "summary", once: { writer: "model" }, sending: true } });
+      assert.equal(made.status, 200, await made.clone().text());
+      assert.equal(up.received.filter((c) => c.kind === "anthropic").length, calledBefore + 1, "the side model wrote it");
+      assert.equal((await post({ content: "two", sendAsIs: true })).status, 200);
+      assert.ok(String(prompts().at(-1)).includes(SUMMARY), `the new login starts from the summary: ${String(prompts().at(-1)).slice(0, 400)}`);
     } finally {
       await put(cfg.upstreams);
     }
