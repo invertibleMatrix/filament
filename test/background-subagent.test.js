@@ -7,7 +7,7 @@
 // sub-agent named.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
@@ -17,7 +17,7 @@ import { disposeBackgroundShells, disposeSpills, peekShellExits, runningShellsOf
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { serverInstructions } from "../src/http/mcp.js";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
-import { removeDirs, until } from "./helpers/wait.js";
+import { removeDirs, scaledMs, until } from "./helpers/wait.js";
 
 after(async () => {
   await disposeBackgroundShells();
@@ -113,6 +113,229 @@ test("a sub-agent's command stopped by the person, or by the session's agent, wh
     assert.match(heardMain[0], new RegExp(`^\\[Filament: background command ${byMain} \\(\`node -e .+\`\\) was stopped by the session's agent after \\d+ s\\.\\]$`));
   } finally {
     lt.close();
+  }
+});
+
+/** A gate a command waits on: a file in the commands' folder, opened by the test. @param {string} what */
+const gateNamed = (what) => `filament-${what}-${process.pid}-${Date.now()}`;
+/** @param {string} gate */
+const openGate = (gate) => writeFileSync(join(tmpdir(), gate), "");
+/** JS that prints each line once its gate is open, then runs on. @param {[string, string][]} steps  gate, line */
+const printsOn = (steps) =>
+  `const w=(g,f)=>{const t=setInterval(()=>{if(require('fs').existsSync(g)){clearInterval(t);f()}},30)};${steps.map(([g, l]) => `w('${g}',()=>console.log('${l}'));`).join("")}setInterval(()=>{},1000)`;
+/** What a run hears, once something has come. @param {any} lt @param {string} what @returns {Promise<string[]>} */
+const heardBy = (lt, what) =>
+  until(
+    () => {
+      const t = lt.take({});
+      return t.length ? t : null;
+    },
+    what,
+    { timeoutMs: 15_000 },
+  );
+/** Something waits in a run, unheard. @param {any} lt @param {string} what */
+const arrives = (lt, what) => Promise.race([lt.arrival(), new Promise((_, no) => setTimeout(() => no(new Error(`timed out waiting for ${what}`)), 15_000).unref())]);
+
+// (fails before: yes — t-sub-watch: a sub-agent's command took no watch, refused in words, so a server's ready line
+// reached it only as it polled the command's output)
+test("a sub-agent's watch: a caught line goes into its run, drawn as no end; once its run is over, to the session's agent, the sub-agent named — never both", async () => {
+  const commands = createBackgroundCommands({ registry: () => ({ commandEnd: () => ({ ok: false }) }), graceMs: 50 });
+  const owner = { session: "c-sub-watch", agent: "subagent:sa_00000007" };
+  const main = { session: owner.session, agent: null };
+  const ctx = { chain: owner.session, cwd: tmpdir(), permit: allow, agent: owner.agent };
+  const [g1, g2] = [gateNamed("sub-watch-1"), gateNamed("sub-watch-2")];
+  /** @type {any[]} */
+  const emitted = [];
+  /** @type {string[]} */
+  const notes = [];
+  const lt = attendCommands(owner, { emit: (e) => emitted.push(e), note: (text) => notes.push(text) });
+  const r = await commands.call({ command: node(printsOn([[g1, "ready 1"], [g2, "ready 2"]])), watch: "^ready \\d" }, ctx);
+  const id = String(/bg_[0-9a-z]+/.exec(r.text)?.[0] || "");
+  try {
+    assert.ok(r.text.includes("Each new line of its output that matches /^ready \\d/ is told to you as it comes"), r.text);
+    openGate(g1);
+    const heard = await heardBy(lt, "the line, in its run");
+    assert.equal(heard.length, 1, heard.join("\n"));
+    assert.match(heard[0], new RegExp(`^\\[Filament: background command ${id} \\(node -e .+\\) printed a line you watch for \\(/\\^ready \\\\d/\\):\\nready 1\\]$`), heard[0]);
+    assert.deepEqual(emitted, [], "a watch's lines are no end: no shells' row");
+    assert.match(notes.join("\n"), /^agent: the lines a watch caught delivered to the sub-agent, whole$/m, notes.join("\n"));
+    assert.deepEqual([peekShellExits(main), peekShellExits(owner)], [[], []], "its run heard it: nobody else is told");
+    lt.close();
+    openGate(g2);
+    const [x] = /** @type {any[]} */ (await until(() => (peekShellExits(main).length ? peekShellExits(main) : null), "the next line, told to the session's agent", { timeoutMs: 15_000 }));
+    assert.equal(x.kind, "lines");
+    assert.match(x.text, new RegExp(`^\\[Filament: background command ${id} \\(node -e .+\\), started by sub-agent sa_00000007, printed a line its watch looks for \\(/\\^ready \\\\d/\\):\\nready 2\\]$`), x.text);
+    assert.deepEqual(lt.take({}), [], "its run is over: it hears nothing");
+    tellShellExits(main, [x.id]);
+  } finally {
+    lt.close();
+    for (const g of [g1, g2]) rmSync(join(tmpdir(), g), { force: true });
+    await commands.call({ id, stop: true }, { ...ctx, agent: null });
+  }
+});
+
+// (fails before: yes — t-sub-watch)
+test("a sub-agent's watched line its command's end shows whole is heard by the end alone; one its run never heard goes to the session's agent as the run ends", async () => {
+  const commands = createBackgroundCommands({ registry: () => ({ commandEnd: () => ({ ok: false }) }), graceMs: 50 });
+  const owner = { session: "c-sub-watch-end", agent: "subagent:sa_00000008" };
+  const main = { session: owner.session, agent: null };
+  const ctx = { chain: owner.session, cwd: tmpdir(), permit: allow, agent: owner.agent };
+  const [g1, g2, g3] = [gateNamed("sub-end-1"), gateNamed("sub-end-2"), gateNamed("sub-end-3")];
+  /** @type {string[]} */
+  const notes = [];
+  const lt = attendCommands(owner, { emit: () => {}, note: (text) => notes.push(text) });
+  /** @param {string} js */
+  const start = async (js) => String(/bg_[0-9a-z]+/.exec((await commands.call({ command: node(js), watch: "ready" }, ctx)).text)?.[0] || "");
+  let id2 = "";
+  try {
+    const id = await start(`const w=(g,f)=>{const t=setInterval(()=>{if(require('fs').existsSync(g)){clearInterval(t);f()}},30)};w('${g1}',()=>console.log('ready'));w('${g2}',()=>process.exit(0));setInterval(()=>{},1000)`);
+    openGate(g1);
+    // The line comes first, into its run; taken and never heard (its turn failed), it waits there again.
+    const first = await heardBy(lt, "the line, in its run");
+    assert.match(first.join("\n"), /printed a line you watch for \(\/ready\/\):\nready\]$/, first.join("\n"));
+    lt.unheard();
+    openGate(g2);
+    const heard = /** @type {string[]} */ (
+      await until(
+        () => {
+          const t = lt.take({});
+          if (t.some((x) => x.includes(" ended"))) return t;
+          lt.unheard();
+          return null;
+        },
+        "its end, in its run",
+        { timeoutMs: 15_000 },
+      )
+    );
+    assert.equal(heard.length, 1, `the end shows the line whole, so it alone is heard: ${heard.join("\n---\n")}`);
+    assert.match(heard[0], new RegExp(`^\\[Filament: your background command ${id} ended — .+\\nIts output:\\nready$`), heard[0]);
+    id2 = await start(printsOn([[g3, "ready"]]));
+    openGate(g3);
+    await arrives(lt, "the second command's line, in its run");
+    lt.close();
+    const told = peekShellExits(main);
+    assert.deepEqual(told.map((x) => x.id), [`${id2}:watch`], JSON.stringify(told));
+    assert.match(told[0].text, new RegExp(`^\\[Filament: background command ${id2} \\(node -e .+\\), started by sub-agent sa_00000008, printed a line its watch looks for \\(/ready/\\):\\nready\\]$`), told[0].text);
+    assert.match(notes.join("\n"), /^agent: the lines a watch caught never reached the sub-agent \(its run ended first\) and go to the session's agent$/m, notes.join("\n"));
+    tellShellExits(main, [`${id2}:watch`]);
+  } finally {
+    lt.close();
+    for (const g of [g1, g2, g3]) rmSync(join(tmpdir(), g), { force: true });
+    if (id2) await commands.call({ id: id2, stop: true }, { ...ctx, agent: null });
+  }
+});
+
+// (fails before: yes — the t-sub-watch review, finding 3: a line taken and never heard, then put back, met the newer item of
+// the same id, and the older line was lost as the run ended)
+test("a sub-agent's watched lines taken and never heard go back to the watch, ahead of those caught since, as one — in its run and as it ends", async () => {
+  const commands = createBackgroundCommands({ registry: () => ({ commandEnd: () => ({ ok: false }) }), graceMs: 50 });
+  const owner = { session: "c-sub-watch-back", agent: "subagent:sa_00000009" };
+  const main = { session: owner.session, agent: null };
+  const ctx = { chain: owner.session, cwd: tmpdir(), permit: allow, agent: owner.agent };
+  const [g1, g2] = [gateNamed("sub-back-1"), gateNamed("sub-back-2")];
+  const lt = attendCommands(owner, { emit: () => {}, note: () => {} });
+  const id = String(/bg_[0-9a-z]+/.exec((await commands.call({ command: node(printsOn([[g1, "ready a"], [g2, "ready b"]])), watch: "^ready" }, ctx)).text)?.[0] || "");
+  try {
+    openGate(g1);
+    assert.match((await heardBy(lt, "the first line")).join("\n"), /:\nready a\]$/);
+    // Taken, and the next line comes before the turn that took it fails.
+    openGate(g2);
+    await arrives(lt, "the second line");
+    lt.unheard();
+    const both = lt.take({});
+    assert.deepEqual(both.length, 1, both.join("\n---\n"));
+    assert.match(both[0], new RegExp(`^\\[Filament: background command ${id} \\(node -e .+\\) printed 2 lines you watch for \\(/\\^ready/\\):\\nready a\\nready b\\]$`), both[0]);
+    // Never heard again, and its run ends: the session's agent hears both, once.
+    lt.unheard();
+    lt.close();
+    const told = peekShellExits(main);
+    assert.deepEqual(told.map((x) => x.id), [`${id}:watch`], JSON.stringify(told));
+    assert.match(told[0].text, /started by sub-agent sa_00000009, printed 2 lines its watch looks for \(\/\^ready\/\):\nready a\nready b\]$/, told[0].text);
+    tellShellExits(main, [`${id}:watch`]);
+  } finally {
+    lt.close();
+    for (const g of [g1, g2]) rmSync(join(tmpdir(), g), { force: true });
+    await commands.call({ id, stop: true }, { ...ctx, agent: null });
+  }
+});
+
+// (fails before: yes — the t-sub-watch review, finding 2: the session's agent's copy stayed beside the new run's, which
+// said the same line again)
+test("a sub-agent's later run takes up its watch: what the session's agent still waited on of it goes into the run with the next line, and the session's agent is told nothing", async () => {
+  const commands = createBackgroundCommands({ registry: () => ({ commandEnd: () => ({ ok: false }) }), graceMs: 50 });
+  const owner = { session: "c-sub-watch-again", agent: "subagent:sa_0000000a" };
+  const main = { session: owner.session, agent: null };
+  const ctx = { chain: owner.session, cwd: tmpdir(), permit: allow, agent: owner.agent };
+  const [g1, g2] = [gateNamed("sub-again-1"), gateNamed("sub-again-2")];
+  const first = attendCommands(owner, { emit: () => {}, note: () => {} });
+  const id = String(/bg_[0-9a-z]+/.exec((await commands.call({ command: node(printsOn([[g1, "ready 1"], [g2, "ready 2"]])), watch: "^ready" }, ctx)).text)?.[0] || "");
+  first.close();
+  /** @type {any} */
+  let again = null;
+  try {
+    openGate(g1);
+    await until(() => (peekShellExits(main).length ? true : null), "the line, told to the session's agent", { timeoutMs: 15_000 });
+    again = attendCommands(owner, { emit: () => {}, note: () => {} });
+    openGate(g2);
+    const heard = await heardBy(again, "the next line, in the new run");
+    assert.equal(heard.length, 1, heard.join("\n---\n"));
+    assert.match(heard[0], /printed 2 lines you watch for \(\/\^ready\/\):\nready 1\nready 2\]$/, heard[0]);
+    assert.deepEqual(peekShellExits(main), [], "never both");
+  } finally {
+    again?.close();
+    for (const g of [g1, g2]) rmSync(join(tmpdir(), g), { force: true });
+    await commands.call({ id, stop: true }, { ...ctx, agent: null });
+  }
+});
+
+// (fails before: yes — the t-sub-watch review, finding 1: a line caught while the start still answered went into the run
+// at once, where an agent that takes what comes at once took it ahead of the answer that showed it)
+test("a sub-agent's watched line its start's answer shows whole never reaches its run, not even while the start answers", async () => {
+  const commands = createBackgroundCommands({ registry: () => ({ commandEnd: () => ({ ok: false }) }), graceMs: scaledMs(3000) });
+  const owner = { session: "c-sub-watch-start", agent: "subagent:sa_0000000b" };
+  const lt = attendCommands(owner, { emit: () => {}, note: () => {} });
+  /** @type {string[]} */
+  const took = [];
+  let answered = false;
+  const call = commands.call({ command: node("console.log('listening');setInterval(()=>{},1000)"), watch: "listening" }, { chain: owner.session, cwd: tmpdir(), permit: allow, agent: owner.agent });
+  void call.finally(() => (answered = true));
+  while (!answered) {
+    took.push(...lt.take({}));
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  const r = await call;
+  const id = String(/bg_[0-9a-z]+/.exec(r.text)?.[0] || "");
+  try {
+    assert.match(r.text, /Its output so far:\nlistening/, r.text);
+    await new Promise((res) => setTimeout(res, scaledMs(200)));
+    took.push(...lt.take({}));
+    assert.deepEqual(took, [], "the answer showed it");
+  } finally {
+    lt.close();
+    await commands.call({ id, stop: true }, { chain: owner.session, cwd: tmpdir(), permit: allow, agent: null });
+  }
+});
+
+// (fails before: yes — the t-sub-watch review, finding 4: the stop line read "started by sub-agent …,: the pattern", and
+// named bash_output, which a coding agent has not)
+test("a sub-agent's watch stopped for a pattern that takes too long says so to the session's agent in its words, with the lines it caught", async () => {
+  const commands = createBackgroundCommands({ registry: () => ({ commandEnd: () => ({ ok: false }) }), graceMs: 50 });
+  const owner = { session: "c-sub-watch-slow", agent: "subagent:sa_0000000c" };
+  const main = { session: owner.session, agent: null };
+  const ctx = { chain: owner.session, cwd: tmpdir(), permit: allow, agent: owner.agent };
+  const [g1, g2] = [gateNamed("sub-slow-1"), gateNamed("sub-slow-2")];
+  const id = String(/bg_[0-9a-z]+/.exec((await commands.call({ command: node(printsOn([[g1, "aaa"], [g2, `${"a".repeat(40)}!`]])), watch: "^(a+)+$" }, ctx)).text)?.[0] || "");
+  try {
+    openGate(g1);
+    await until(() => (peekShellExits(main).length ? true : null), "the line, told to the session's agent", { timeoutMs: 15_000 });
+    openGate(g2);
+    const text = /** @type {string} */ (await until(() => peekShellExits(main).find((x) => /stopped watching/.test(x.text))?.text || null, "the watch to stop", { timeoutMs: 15_000 }));
+    const named = `background command ${id} \\(node -e .+\\), started by sub-agent sa_0000000c`;
+    assert.match(text, new RegExp(`^\\[Filament: ${named}, printed a line its watch looks for \\(/\\^\\(a\\+\\)\\+\\$/\\):\\naaa\\]\\n\\[Filament: stopped watching ${named}: the pattern /\\^\\(a\\+\\)\\+\\$/ took too long over its output\\. background_command\\(\\{ id: "${id}" \\}\\) reads it\\.\\]$`), text);
+    tellShellExits(main, [`${id}:watch`]);
+  } finally {
+    for (const g of [g1, g2]) rmSync(join(tmpdir(), g), { force: true });
+    await commands.call({ id, stop: true }, { ...ctx, agent: null });
   }
 });
 

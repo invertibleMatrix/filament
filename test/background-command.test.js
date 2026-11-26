@@ -289,7 +289,7 @@ test("watch: each new line of its output that matches is told as it comes, as th
     assert.ok(r.text.includes("Each new line of its output that matches /ready on \\d+/ is told to you as it comes, the same way."), r.text);
     const [x] = /** @type {import("../src/adapters/tools/hands.js").ShellExit[]} */ (await until(() => (peekShellExits(owner).length ? peekShellExits(owner) : null), "the watched line, untold", { timeoutMs: 15_000 }));
     assert.equal(x.kind, "lines");
-    assert.match(x.text, /^\[Filament: background shell bg_\w+ \(node -e .+\) printed a line you watch for \(\/ready on \\d\+\/\):\nserver ready on 3000\]$/, x.text);
+    assert.match(x.text, /^\[Filament: background command bg_\w+ \(node -e .+\) printed a line you watch for \(\/ready on \\d\+\/\):\nserver ready on 3000\]$/, x.text);
     assert.equal(ends.length, 0, "it runs on");
     // Told, as a turn's next step tells it; then it ends.
     tellShellExits(owner, [x.id]);
@@ -348,7 +348,7 @@ test("watch: a line is tested and told as the agent reads the output, colour cod
 });
 
 // (fails before: yes)
-test("watch: a pattern that does not compile is refused before anything starts; a watch goes with a command alone, and a sub-agent's command takes none", async () => {
+test("watch: a pattern that does not compile is refused before anything starts; a watch goes with a command alone", async () => {
   const { registry } = fakeRegistry(true);
   const commands = createBackgroundCommands({ registry: () => registry, graceMs: 50 });
   const bad = await call(commands, { command: node("setInterval(()=>{},1000)"), watch: "(" }, "c-watch-bad");
@@ -357,10 +357,6 @@ test("watch: a pattern that does not compile is refused before anything starts; 
   assert.deepEqual(runningShellsOf("c-watch-bad"), [], "nothing started");
   const alone = await call(commands, { id: "bg_x", watch: "ready" }, "c-watch-bad");
   assert.deepEqual(alone, { text: "Not run: watch goes with command — it is set as the command starts.", isError: true });
-  // Its run hears only its commands' ends: a watch's lines would reach the session's agent instead.
-  const sub = await commands.call({ command: node("setInterval(()=>{},1000)"), watch: "ready" }, { chain: "c-watch-bad", cwd: root, permit: allow, agent: "subagent:sa_1" });
-  assert.deepEqual(sub, { text: "Not run: a sub-agent's command takes no watch — start it without watch, and read its output with background_command({ id }).", isError: true });
-  assert.deepEqual(runningShellsOf("c-watch-bad"), [], "nothing started");
 });
 
 // (fails before: yes)

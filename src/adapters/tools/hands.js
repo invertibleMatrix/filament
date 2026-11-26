@@ -1575,7 +1575,7 @@ const BG_HOLD = 4096;
  */
 /** @type {ShellOwner} */
 const NO_OWNER = Object.freeze({ session: "", agent: null });
-/** @typedef {{ proc: any, stop: () => Promise<void>, out: string, read: number, produced: number, exited: number | null, command: string, cwd: string, startedAt: number, endedAt: number | null, onOutput: ((text: string) => void) | null, watchers: Set<(text: string) => void>, owner: ShellOwner, told: boolean, logPath: string | null, endWatch?: (() => void) | null, ceilinged?: string, machine?: string | null, why?: string, stopped?: boolean }} BackgroundShell  `ceilinged`: stopped at its ceiling, of that span (`runCommand`); `machine`: the machine it runs on, where that is another (`keepRemoteShell`), and `why`: how it ended there, where it did not exit on its own; `stopped`: a stop ended it — its agent's, the person's, its chat's going, Filament's own —, so its exit is no failure of its own */
+/** @typedef {{ proc: any, stop: () => Promise<void>, out: string, read: number, produced: number, exited: number | null, command: string, cwd: string, startedAt: number, endedAt: number | null, onOutput: ((text: string) => void) | null, watchers: Set<(text: string) => void>, owner: ShellOwner, told: boolean, logPath: string | null, endWatch?: (() => void) | null, unwatch?: ((item: string) => void) | null, retell?: (() => void) | null, ceilinged?: string, machine?: string | null, why?: string, stopped?: boolean }} BackgroundShell  `ceilinged`: stopped at its ceiling, of that span (`runCommand`); `machine`: the machine it runs on, where that is another (`keepRemoteShell`), and `why`: how it ended there, where it did not exit on its own; `stopped`: a stop ended it — its agent's, the person's, its chat's going, Filament's own —, so its exit is no failure of its own; `unwatch`: its watch's item was shown whole, so it is not told (`watchShown`); `retell`: its watch's item, untold, is told again to whoever hears it now (`attendShells`) */
 /** @type {Map<string, BackgroundShell>} */
 const shells = new Map();
 let shellSeq = 0;
@@ -1792,6 +1792,9 @@ export const attendShells = (owner) => {
       untoldLost.delete(k);
       if (lost) untoldLost.set(main, (untoldLost.get(main) || 0) + lost);
       untold.set(main, withinMax([...(untold.get(main) || []), ...mine], main));
+      // A watch's lines were in the sub-agent's words ("you watch for"): the session's agent hears them in its own, the
+      // sub-agent named (`watchShell`).
+      for (const x of mine) if (x.kind === "lines") shells.get(x.id.replace(/:watch$/, ""))?.retell?.();
     }
     if (!attending.has(main) && mine.some(wakes)) wakeChat(owner.session);
   };
@@ -2571,28 +2574,91 @@ export const WATCH_KEEP = 50;
 /** A watched line is told cut to this many characters. */
 const WATCH_LINE_CHARS = 400;
 /**
+ * Who hears a watch's lines (`watchShell`): `tell` says its item now — in place of the one told before, by its id,
+ * while that one still waits —, its words as `words` says them to whoever hears them: null for the agent that set the
+ * watch, else that sub-agent, named (its run is over, and the session's agent hears them); `waits`, whether the item
+ * told before still waits unheard; `drop`, an answer showed its lines whole, so it is not told (`watchShown`). An item
+ * one took never reached its agent (its turn failed: agent-inbox.js `unheard`): its `restore` hands its lines back to
+ * the watch, ahead of those caught since, and the watch tells them again as one item — the watch keeps one item untold
+ * at a time, so none is lost to another of the same id.
+ * @typedef {{ id: string, command: string, words: (by: string | null) => string, restore: () => void }} WatchItem
+ * @typedef {{ tell: (item: WatchItem) => void, waits: (id: string) => boolean, drop: (id: string) => void }} WatchHearer
+ */
+/**
+ * A watch's words for the tool that set it: what the shell is called, and how its output is read.
+ * @typedef {{ noun: string, reads: string }} WatchWords
+ */
+/**
  * A background shell watched as Claude Code's Monitor watches a process (the owner's word of 10-27: "Watching a
  * running process: this needs to work like claude as well"): each new line of its output that `re` matches, redacted
  * as the agent reads it, is told to the agent as it comes — at its next step while its turn runs, else in a turn Filament
- * starts by itself (`tellLater`, the waker). Lines that come before they are told join the same item, the newest
- * WATCH_KEEP of them; a pattern that runs too long over a batch ends the watch, said once. The shell's end tests its
- * unfinished last line and ends the watch (`endWatch`).
+ * starts by itself (`tellLater`, the waker), or to whoever `hearer` says over that telling (a coding agent's
+ * sub-agent's run, agent/commands.js). Lines that come before they are told join the same item, the newest WATCH_KEEP of
+ * them; a pattern that runs too long over a batch ends the watch, said once. The shell's end tests its unfinished last
+ * line and ends the watch (`endWatch`).
  * @param {string} id @param {BackgroundShell} s @param {RegExp} re @param {((text: string) => string) | null | undefined} redact
+ * @param {{ hearer?: ((shells: WatchHearer) => WatchHearer) | null, words?: WatchWords }} [o]  `words`: the loop's
+ *   bash_background's where none is given
  */
-const watchShell = (id, s, re, redact) => {
+const watchShell = (id, s, re, redact, { hearer = null, words = { noun: "background shell", reads: "bash_output reads it" } } = {}) => {
   const item = `${id}:watch`;
   const command = headChars(s.command.replace(/\s+/g, " ").trim(), 80);
+  /** The shells' own telling: to whoever is told of the shell's ends now (`toldTo`). @type {WatchHearer} */
+  const shells = {
+    tell: (x) => tellLater(s.owner, { id: x.id, command: x.command, code: null, text: x.words(toldTo(s.owner).agent === s.owner.agent ? null : s.owner.agent), kind: "lines" }),
+    waits: (x) => stillUntold(s.owner, x),
+    drop: (x) => unTell(s, x),
+  };
+  const told = hearer ? hearer(shells) : shells;
+  s.unwatch = (x) => told.drop(x);
   let part = "";
   /** @type {string[]} */
   let lines = [];
   let dropped = 0;
+  /** Which item `lines` are: a new one starts once the one before was taken. */
+  let at = 0;
   let over = false;
-  const caughtText = () => {
+  /** The item told last, while it may wait: what the session's agent is told again in its own words (`retell`). @type {WatchItem | null} */
+  let last = null;
+  /** Its shell, named for whoever hears: a sub-agent's, once its run is over, for the session's agent. @param {string | null} by */
+  const named = (by) => `${words.noun} ${id} (${command})${by ? `, started by sub-agent ${by.replace(/^subagent:/, "")}` : ""}`;
+  /** @param {string | null} by */
+  const caughtText = (by) => {
     const n = lines.length + dropped;
-    const head = `[Filament: background shell ${id} (${command}) printed ${n === 1 ? "a line" : `${n.toLocaleString()} lines`} you watch for (/${re.source}/)${dropped ? `; the newest ${lines.length} are below` : ""}:`;
+    const head = `[Filament: ${named(by)}${by ? "," : ""} printed ${n === 1 ? "a line" : `${n.toLocaleString()} lines`} ${by ? "its watch looks" : "you watch"} for (/${re.source}/)${dropped ? `; the newest ${lines.length} are below` : ""}:`;
     return `${head}\n${lines.join("\n")}]`;
   };
-  const tell = () => tellLater(s.owner, { id: item, command: s.command, code: null, text: caughtText(), kind: "lines" });
+  /** Lines join the item, the newest WATCH_KEEP of them kept, the rest counted. @param {string[]} more */
+  const keep = (more) => {
+    lines.push(...more);
+    if (lines.length > WATCH_KEEP) {
+      dropped += lines.length - WATCH_KEEP;
+      lines = lines.slice(-WATCH_KEEP);
+    }
+  };
+  /** @param {WatchItem} x */
+  const say = (x) => {
+    last = x;
+    told.tell(x);
+  };
+  const tell = () => {
+    const was = { at, lines: [...lines], dropped };
+    say({
+      id: item,
+      command: s.command,
+      words: caughtText,
+      // Lines caught since it was taken started a new item: these go ahead of them, in it.
+      restore: () => {
+        if (was.at !== at) {
+          const since = lines;
+          lines = [...was.lines];
+          dropped = was.dropped + dropped;
+          keep(since);
+        }
+        tell();
+      },
+    });
+  };
   /** @param {string[]} got */
   const take = (got) => {
     if (over || !got.length) return;
@@ -2600,24 +2666,30 @@ const watchShell = (id, s, re, redact) => {
     if (hits === null) {
       over = true;
       s.watchers.delete(feed);
-      const stop = `[Filament: stopped watching background shell ${id} (${command}): the pattern /${re.source}/ took too long over its output. bash_output reads it.]`;
       // The lines caught before, still untold, go with it: the stop replaces none of them (the Hunter's find of 10-27).
-      const caught = lines.length && stillUntold(s.owner, item) ? `${caughtText()}\n` : "";
-      tellLater(s.owner, { id: item, command: s.command, code: null, text: `${caught}${stop}`, kind: "lines" });
+      const caught = lines.length && told.waits(item);
+      /** @type {WatchItem} */
+      const stop = {
+        id: item,
+        command: s.command,
+        words: (by) => `${caught ? `${caughtText(by)}\n` : ""}[Filament: stopped watching ${named(by)}: the pattern /${re.source}/ took too long over its output. ${words.reads}.]`,
+        restore: () => say(stop),
+      };
+      say(stop);
       return;
     }
     if (!hits.length) return;
     // What was told is gone from the list: the next lines start a new item.
-    if (!stillUntold(s.owner, item)) {
+    if (!told.waits(item)) {
       lines = [];
       dropped = 0;
+      at++;
     }
-    lines.push(...hits.map((l) => (l.length > WATCH_LINE_CHARS ? `${l.slice(0, WATCH_LINE_CHARS)}…` : l)));
-    if (lines.length > WATCH_KEEP) {
-      dropped += lines.length - WATCH_KEEP;
-      lines = lines.slice(-WATCH_KEEP);
-    }
+    keep(hits.map((l) => (l.length > WATCH_LINE_CHARS ? `${l.slice(0, WATCH_LINE_CHARS)}…` : l)));
     tell();
+  };
+  s.retell = () => {
+    if (last && told.waits(item)) say(last);
   };
   const feed = (/** @type {string} */ text) => {
     const got = (part + text).split(/\r\n|\r|\n/);
@@ -2643,10 +2715,16 @@ const watchShell = (id, s, re, redact) => {
  * @param {unknown} src @returns {RegExp | null}
  */
 export const watchPattern = (src) => (src == null || src === "" ? null : untilRe(src, "watch"));
-/** @param {string} id @param {ShellOwner} owner @param {RegExp} re @param {(text: string) => string} seen */
-export const watchCommand = (id, owner, re, seen) => watchShell(id, shellFor(id, owner), re, seen);
+/**
+ * @param {string} id @param {ShellOwner} owner @param {RegExp} re @param {(text: string) => string} seen
+ * @param {{ hearer?: ((shells: WatchHearer) => WatchHearer) | null, words: WatchWords }} o
+ */
+export const watchCommand = (id, owner, re, seen, o) => watchShell(id, shellFor(id, owner), re, seen, o);
 /** @param {string} id @param {ShellOwner} owner */
-export const watchShown = (id, owner) => unTell(shellFor(id, owner), `${id}:watch`);
+export const watchShown = (id, owner) => {
+  const s = shellFor(id, owner);
+  (s.unwatch || ((/** @type {string} */ x) => unTell(s, x)))(`${id}:watch`);
+};
 /**
  * Watches `s` for a line that matches `re`: the lines not yet read, then each batch as it lands. A line is tested as
  * the model reads it, redacted; the unfinished last one only once the shell has exited (`end`), when it is finished.

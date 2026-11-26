@@ -147,9 +147,19 @@ const outputLines = (s, sofar, clean = null) => {
  */
 
 /**
- * The sub-agents whose run hears its own commands' ends now (`attendCommands`), by session and sub-agent: each takes an
- * end into that run, `back` its way to the session's agent should the run end before it heard it.
- * @type {Map<string, (end: { id: string, command: string, code: number | null, text: string, back: () => void }) => void>}
+ * What a sub-agent's run hears of its own commands (`attendCommands`): an end, or — `kind` "lines" — the lines a watch on
+ * one caught (MT-06), which come again under the same id as more come, and go back to the watch as they never reached
+ * the agent (`restore`); `back`, its way to the session's agent should the run end before it heard it.
+ * @typedef {{ id: string, command: string, code: number | null, text: string, kind?: "lines", restore?: () => void, back: () => void }} Heard
+ */
+/**
+ * A run's ear (`attendCommands`): `hear` takes an end or a watch's lines into it, `waits` whether a watch's lines it took
+ * still wait unheard, `drop` drops them — an answer showed them whole.
+ * @typedef {{ hear: (end: Heard) => void, waits: (id: string) => boolean, drop: (id: string) => void }} RunEar
+ */
+/**
+ * The sub-agents whose run hears its own commands now (`attendCommands`), by session and sub-agent.
+ * @type {Map<string, RunEar>}
  */
 const hearing = new Map();
 /** @param {import("../../adapters/tools/hands.js").ShellOwner} owner */
@@ -161,7 +171,67 @@ const hearingKey = (owner) => `${owner.session}\n${owner.agent ?? ""}`;
  * with it. Null for the session's agent's own, or a sub-agent whose run is over.
  * @param {import("../../adapters/tools/hands.js").ShellOwner} owner  who started it
  */
-const starterHears = (owner) => (owner.agent !== null ? hearing.get(hearingKey(owner)) || null : null);
+const starterHears = (owner) => (owner.agent !== null ? hearing.get(hearingKey(owner))?.hear || null : null);
+/**
+ * Who hears a command's watch (MT-06), held until its start has answered: a line caught before then may be one the
+ * answer shows whole (`shownWhole`), and an agent that takes what comes at once — one steered as it arrives, a parallel
+ * call's hook — would take it ahead of the answer and read it twice (the t-sub-watch review). Once held no more: a
+ * sub-agent's go into its run while that hears its commands, as their ends do (t-sub-watch); after, to the session's
+ * agent, told as the shells tell it, the sub-agent named, what its run never heard with them. The session's agent's own
+ * are the shells' alone.
+ * @param {import("../../adapters/tools/hands.js").ShellOwner} owner
+ * @returns {{ hearer: (shells: WatchHearer) => WatchHearer, release: () => void }}
+ */
+const watchHearer = (owner) => {
+  /** @type {WatchHearer | null} */
+  let to = null;
+  /** The newest item told while held: it holds every line caught before it (`watchShell`). @type {WatchItem | null} */
+  let held = null;
+  let holding = true;
+  return {
+    hearer(shells) {
+      const ear = () => hearing.get(hearingKey(owner));
+      /** @type {WatchHearer} */
+      const out =
+        owner.agent === null
+          ? shells
+          : {
+              tell(x) {
+                const run = ear();
+                if (!run) return shells.tell(x);
+                // What the session's agent still waits on of this watch — told after an earlier run of the sub-agent — is
+                // in these lines too: this run hears them, and nobody else.
+                shells.drop(x.id);
+                run.hear({ id: x.id, command: x.command, code: null, text: x.words(null), kind: "lines", restore: x.restore, back: () => shells.tell(x) });
+              },
+              waits: (id) => ear()?.waits(id) || shells.waits(id),
+              drop(id) {
+                ear()?.drop(id);
+                shells.drop(id);
+              },
+            };
+      to = out;
+      return {
+        tell(x) {
+          if (holding) held = x;
+          else out.tell(x);
+        },
+        waits: (id) => (holding && held?.id === id) || out.waits(id),
+        drop(id) {
+          if (held?.id === id) held = null;
+          out.drop(id);
+        },
+      };
+    },
+    release() {
+      holding = false;
+      const x = held;
+      held = null;
+      if (x && to) to.tell(x);
+    },
+  };
+};
+/** @typedef {import("../../adapters/tools/hands.js").WatchHearer} WatchHearer @typedef {import("../../adapters/tools/hands.js").WatchItem} WatchItem */
 /** The most of a command its run's wait names it by. */
 const WHY_CHARS = 60;
 /**
@@ -186,7 +256,8 @@ export const commandsStillRun = (list) =>
  * run, as the main agent's goes into the chat's turn — and its run owes them, so it neither ends nor sends its report
  * while one of them still runs, for `heldMs` of waiting at most (COMMANDS_HELD_MS): past it the run lets go of them,
  * which run on — a stop could end a server its launcher wanted —, and the record says so. Once its run is over, what it
- * never heard and every later end go to the session's agent, the sub-agent named (`deliver`).
+ * never heard and every later end go to the session's agent, the sub-agent named (`deliver`). The lines its watches
+ * catch go in the same way (`watchHearer`).
  * @param {import("../../adapters/tools/hands.js").ShellOwner} owner  the sub-agent, `subagent:<id>` of its session
  * @param {{ emit: (evt: any) => void, note: (text: string) => void, heldMs?: number }} o  `emit`: an event on its run;
  *   `note`: the record's line
@@ -194,8 +265,7 @@ export const commandsStillRun = (list) =>
  */
 export function attendCommands(owner, { emit, note, heldMs = COMMANDS_HELD_MS }) {
   const key = hearingKey(owner);
-  /** @typedef {{ id: string, command: string, code: number | null, text: string, back: () => void }} Heard */
-  /** The ends it has not heard, the oldest first. @type {Heard[]} */
+  /** The ends and watched lines it has not heard, the oldest first. @type {Heard[]} */
   const pending = [];
   /** What the newest take handed out, until the next: `unheard` puts it back. @type {Heard[]} */
   let handed = [];
@@ -215,23 +285,39 @@ export function attendCommands(owner, { emit, note, heldMs = COMMANDS_HELD_MS })
   const hear = (end) => {
     // One handed in as its run closed is the session's agent's, as what it never heard is.
     if (closed) return end.back();
-    pending.push(end);
+    // A watch's lines come again as more come, in place of the newest it still waits on (`watchShell`); one put back
+    // unheard (`unheard`) ahead of it keeps what it said.
+    const was = end.kind === "lines" ? pending.findLastIndex((d) => d.id === end.id) : -1;
+    if (was >= 0) pending[was] = end;
+    else pending.push(end);
     ring();
   };
-  hearing.set(key, hear);
+  /** @type {RunEar} */
+  const ear = {
+    hear,
+    waits: (id) => pending.some((d) => d.id === id),
+    drop(id) {
+      for (let i = pending.length - 1; i >= 0; i--) if (pending[i].id === id && pending[i].kind === "lines") pending.splice(i, 1);
+    },
+  };
+  hearing.set(key, ear);
   return {
     call: async (name) => ({ text: `Not run: Filament has no ${name} tool for this session.`, isError: true }),
     take() {
       handed = pending.splice(0);
-      // Drawn as the shells' row (BG-D10), as a main agent's ends are.
-      if (handed.length) {
-        emit({ type: "shell-exit", shells: handed.map((d) => ({ id: d.id, command: d.command, code: d.code })) });
-        note(`agent: ${handed.length === 1 ? "a background command's end" : `${handed.length} background commands' ends`} delivered to the sub-agent, whole`);
-      }
+      const ends = handed.filter((d) => d.kind !== "lines");
+      const lines = handed.length - ends.length;
+      // An end is drawn as the shells' row (BG-D10), as a main agent's ends are; a watch's lines are no end.
+      if (ends.length) emit({ type: "shell-exit", shells: ends.map((d) => ({ id: d.id, command: d.command, code: d.code })) });
+      const said = [ends.length ? (ends.length === 1 ? "a background command's end" : `${ends.length} background commands' ends`) : "", lines ? `the lines ${lines === 1 ? "a watch" : `${lines} watches`} caught` : ""].filter(Boolean);
+      if (said.length) note(`agent: ${said.join(" and ")} delivered to the sub-agent, whole`);
       return handed.map((d) => d.text);
     },
     unheard() {
-      pending.unshift(...handed.splice(0));
+      const back = handed.splice(0);
+      pending.unshift(...back.filter((d) => d.kind !== "lines"));
+      // A watch's lines go back to it, which tells them again ahead of those caught since, as one (hands.js `WatchItem`).
+      for (const d of back) if (d.kind === "lines") d.restore?.();
     },
     owes() {
       if (closed || letGo || !running().length) return null;
@@ -280,12 +366,15 @@ export function attendCommands(owner, { emit, note, heldMs = COMMANDS_HELD_MS })
     close() {
       if (closed) return;
       closed = true;
-      if (hearing.get(key) === hear) hearing.delete(key);
+      if (hearing.get(key) === ear) hearing.delete(key);
       for (const stop of [...owing]) stop();
       // What its run ended before it heard is the session's agent's, as every later end is.
       const back = pending.splice(0);
       for (const d of back) d.back();
-      if (back.length) note(`agent: ${back.length === 1 ? "a background command's end" : `${back.length} background commands' ends`} never reached the sub-agent (its run ended first) and ${back.length === 1 ? "goes" : "go"} to the session's agent`);
+      const ends = back.filter((d) => d.kind !== "lines").length;
+      const lines = back.length - ends;
+      const what = [ends ? (ends === 1 ? "a background command's end" : `${ends} background commands' ends`) : "", lines ? `the lines ${lines === 1 ? "a watch" : `${lines} watches`} caught` : ""].filter(Boolean).join(" and ");
+      if (back.length) note(`agent: ${what} never reached the sub-agent (its run ended first) and ${ends === 1 && !lines ? "goes" : "go"} to the session's agent`);
       ring();
     },
   };
@@ -311,7 +400,7 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
    */
   const deliver = (chain, owner, end, clean) => {
     const command = shown(end.command, clean);
-    const hear = owner.agent !== null ? hearing.get(hearingKey(owner)) : null;
+    const hear = starterHears(owner);
     if (hear) {
       hear({ id: end.id, command, code: end.code, text: endText(end, null, clean), back: () => toSession(chain, owner, end, clean) });
       log("info", `background commands: ${end.id} in ${chain} ended (code ${end.code ?? "none"}) — into ${owner.agent}'s run`);
@@ -363,9 +452,6 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
         return { text: `Not run: ${String(e?.message || e)}.`, isError: true };
       }
       if (watch && !command.trim()) return { text: "Not run: watch goes with command — it is set as the command starts.", isError: true };
-      // A watch's lines are told as a shell's are, to whoever hears the chat's own: a sub-agent's run hears only its
-      // commands' ends (`attendCommands`), so its lines would reach the session's agent instead.
-      if (watch && owner.agent !== null) return { text: `Not run: a sub-agent's command takes no watch — start it without watch, and read its output with ${BACKGROUND_COMMAND}({ id }).`, isError: true };
       if (id) return args?.stop === true ? stopOne(id, owner, clean) : readOne(id, owner, clean);
       if (!command.trim()) return { text: "Not run: command is required — the command to start in the background.", isError: true };
       if (!ctx.cwd) return { text: "Not run: Filament does not know this session's folder, so it has nowhere to run the command.", isError: true };
@@ -439,13 +525,20 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
         return { text: machine ? (/^Not run\b/.test(said) ? said : `Not run: ${said}`) : `Not run: the command could not start (${said}).`, isError: true };
       }
       // Each line tested as the agent reads its output, colour codes gone (`tailOf`): a start here sets it before any output
-      // can land, and what one there printed as it was kept here is watched as it is set.
-      if (watch) watchCommand(s.id, owner, watch, (t) => (clean ? clean(t.replace(ESCAPES, "")) : t.replace(ESCAPES, "")));
+      // can land, and what one there printed as it was kept here is watched as it is set. Its lines are held until the
+      // start has answered, then told — a sub-agent's into its run, as its commands' ends go (`watchHearer`).
+      const heard = watch ? watchHearer(owner) : null;
+      if (watch && heard)
+        watchCommand(s.id, owner, watch, (t) => (clean ? clean(t.replace(ESCAPES, "")) : t.replace(ESCAPES, "")), {
+          hearer: heard.hearer,
+          words: { noun: "background command", reads: `${BACKGROUND_COMMAND}({ id: "${s.id}" }) reads it` },
+        });
       const until = Date.now() + graceMs;
       while (!early && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
       starting = false;
       if (early) {
         shownWhole(early);
+        heard?.release();
         return { text: endText(early, null, clean) };
       }
       log("info", `background commands: ${s.id} started in ${chain}${s.machine ? ` on ${s.machine}` : ""}`);
@@ -454,6 +547,7 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
         now = shellNow(s.id, owner);
       } catch {}
       shownWhole(now);
+      heard?.release();
       const on = s.machine ? ` on ${s.machine}` : "";
       const watching = watch ? ` Each new line of its output that matches /${watch.source}/ is told to you as it comes, the same way.` : "";
       return {

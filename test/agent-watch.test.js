@@ -134,6 +134,27 @@ test("a pattern that takes too long keeps the lines it caught before, the stop a
   takeShellExits(owner);
 });
 
+// (fails before: yes — the t-sub-watch review, finding 5: the lines went to the session's agent as "you watch for", a watch
+// it never set)
+test("a sub-agent's watched lines its run never took reach the session's agent in its own words, the sub-agent named", async () => {
+  const owner = { session: "s-watch-sub", agent: "subagent:sa_w1" };
+  const main = { session: owner.session, agent: null };
+  const cmd = `node -e "const t=setInterval(()=>{if(require('fs').existsSync('sub-ready')){clearInterval(t);console.log('READY')}},20);setInterval(()=>{},1000)"`;
+  const leave = attendShells(owner);
+  try {
+    await runHand("bash_background", { command: cmd, watch: "^READY", grace: 0.05 }, { root: dir, owner });
+    writeFileSync(join(dir, "sub-ready"), "");
+    await until(() => peekShellExits(owner).some((x) => x.kind === "lines"), "the line, the sub-agent's");
+    assert.match(peekShellExits(owner).find((x) => x.kind === "lines")?.text || "", /printed a line you watch for \(\/\^READY\/\):\nREADY\]$/);
+  } finally {
+    leave();
+  }
+  const lines = peekShellExits(main).filter((x) => x.kind === "lines");
+  assert.equal(lines.length, 1, JSON.stringify(lines));
+  assert.match(lines[0].text, /^\[Filament: background shell bg_\w+ \(node -e .+\), started by sub-agent sa_w1, printed a line its watch looks for \(\/\^READY\/\):\nREADY\]$/, lines[0].text);
+  takeShellExits(main);
+});
+
 // (fails before: yes — every item that rode with a message was said to be a shell's exit)
 test("the next message's words tell a watch's lines and a come-back's note apart from a command's end", async () => {
   const { deliveredWords } = await import("../src/ui/harness/conversation/turn.js");

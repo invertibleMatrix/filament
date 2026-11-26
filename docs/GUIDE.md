@@ -4627,7 +4627,8 @@ test — reaches the agent as it comes, while the command runs on, as a watch on
 does: Claude Code with Filament's hook after its next call, another coding agent when its turn ends, or at once where
 it waits on its sub-agents. A pattern that does not compile is refused before anything starts; lines are matched as the
 agent reads the output, colour codes gone; and the lines its start's answer or its end already showed whole are not
-told again. A sub-agent's command takes no watch: its run hears only its commands' ends. Those ends are its run's: it
+told again. A sub-agent's command takes a watch too: its lines go into the sub-agent's run as its commands' ends do,
+and once its run is over, to the chat's agent, the sub-agent named — never to both. Those ends are its run's: it
 neither ends nor sends its report while one of its commands still runs, an hour of waiting at most. A sub-agent on
 Claude Code is told which still run as its turn would end, once each, with Filament's hook, as Filament's own
 sub-agent is told — so it stops one it no longer needs rather than hold its report for it.

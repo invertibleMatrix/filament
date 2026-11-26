@@ -449,6 +449,8 @@ describe("the come-back seen and cancelled: the page (the Designer's of 10-27)",
     assert.deepEqual(wokeLine("[Filament: background shell bg_1 (npm test) exited with code 1 — all of its output was read.]"), { tone: "warn", words: "Background shell bg_1 (npm test) exited with code 1 — all of its output was read.", title: "" });
     const cancelled = "[Filament: the person cancelled the come-back you set for 14:32 (Check the deploy): nothing comes back to this chat now.]";
     assert.equal(wokeWords([cancelled, "[Filament: background shell bg_t (npm run dev) printed a line you watch for (/ready/):\nready on :3000]"]), "Filament went on by itself — a command it watches printed what it watches for");
+    // (fails before: yes — t-sub-watch: a sub-agent's watch, told to the session's agent once its run is over, read as an end)
+    assert.equal(wokeWords(["[Filament: background command bg_s (npm run dev), started by sub-agent sa_1, printed a line its watch looks for (/ready/):\nready on :3000]"]), "Filament went on by itself — a command it watches printed what it watches for");
     assert.equal(wokeWords([cancelled, "[Filament: background shell bg_1 (npm test) exited with code 0.]"]), WOKE_WORDS);
   });
 

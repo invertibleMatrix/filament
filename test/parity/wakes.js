@@ -126,8 +126,8 @@ export const STEPS = {
     await stage.turns(id, 2);
     return seenOf(stage, agent, "wk-01", from, woke, id);
   },
-  // A command that prints the line it watches for after the turn. A coding agent's background_command takes no watch:
-  // its call names one all the same, as the native loop's does, and what comes first is read.
+  // A command that prints the line it watches for after the turn: the native loop's bash_background and a coding agent's
+  // background_command each name the watch, and what comes first is read.
   async "wk-02"(stage, agent) {
     const gate = gateFile(stage, `wk-02-${agent}`);
     const command = readyAt(gate);

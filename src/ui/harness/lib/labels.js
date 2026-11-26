@@ -2075,7 +2075,7 @@ export const wokeWords = (told, reports = 0, letter = false) => {
   const kinds = new Set(
     told
       .filter((x) => !/^\[Filament: the person cancelled the come-back /.test(x))
-      .map((x) => (/ exited with code /.test(x) ? "exit" : /you watch for|stopped watching/.test(x) ? "lines" : /the time you set/.test(x) ? "time" : IDLE_TOLD.test(x) ? "idle" : "exit")),
+      .map((x) => (/ exited with code /.test(x) ? "exit" : /you watch for|its watch looks for|stopped watching/.test(x) ? "lines" : /the time you set/.test(x) ? "time" : IDLE_TOLD.test(x) ? "idle" : "exit")),
   );
   if (reports > 0) kinds.add("reports");
   if (letter) kinds.add("letter");
