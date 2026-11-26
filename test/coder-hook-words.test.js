@@ -164,7 +164,7 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     assert.match(await words(t.res), /done next:\(objection, arrived after your reply\) no, keep the old name $/, "its turn went on with them, as its next prompt");
     assert.deepEqual(queuedIn(calls).slice(from.q), ["(objection, arrived after your reply) no, keep the old name"], "queued as the person's, never in Filament's block");
     const stops = callsIn(calls).slice(from.c).filter((c) => c.method === "hook" && c.event === "Stop");
-    assert.deepEqual(stops.map((c) => JSON.parse(c.answer)), [{}]);
+    assert.deepEqual(stops.map((c) => JSON.parse(c.answer)), [{}, {}], "its turn's, and the one its next prompt's cycle ends with");
     const evs = await runEvents(t.runId);
     assert.ok(evs.some((e) => e.type === "steer-read" && e.ids?.includes(veto) && e.after === true), JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
     assert.ok(!says(evs, "steer-unread", veto), "nothing left for the next message");
@@ -199,9 +199,9 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     assert.ok(!(await notesOf(t.runId)).some((n) => n.startsWith("acp: the developer objected as cc wrote its last reply")));
   });
 
-  // (fails before: no — a guard: the objection's frame, which task of its own it came during, goes with the hook after it
-  // went in, as a note's does; queued with it, its model would read Filament's line as the person's)
-  test("the late objection's frame never rides its words: queued, they are the person's alone", async () => {
+  // (fails before: yes — the review of TE-02, sa_0b27351a: the objection's frame, which task of its own it came during,
+  // was never said; queued with its words, its model would read Filament's line as the person's)
+  test("the late objection's frame goes with the Stop hook its next prompt's cycle ends with, once: queued, its words are the person's alone", async () => {
     fresh();
     const id = await session();
     const graphs = /** @type {any} */ (shim.app).graphs;
@@ -215,8 +215,13 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "veto", text: "no, keep the old name" } });
     assert.equal(r.status, 200, await r.clone().text());
     open("end");
-    await words(t.res);
+    assert.match(await words(t.res), /done next:\(objection, arrived after your reply\) no, keep the old name noted $/, "its model went on with the frame, then ended");
     assert.deepEqual(queuedIn(calls).slice(from.q), ["(objection, arrived after your reply) no, keep the old name"]);
+    const stops = callsIn(calls).slice(from.c).filter((c) => c.method === "hook" && c.event === "Stop").map((c) => JSON.parse(c.answer));
+    assert.equal(stops.length, 3, JSON.stringify(stops));
+    assert.deepEqual([stops[0], stops[2]], [{}, {}], "its turn's Stop takes nothing; the frame is said once");
+    assert.equal(stops[1].decision, "block");
+    assert.ok(stops[1].reason.startsWith('[Filament: this came while you are on t1 "Write the lexer".'), stops[1].reason);
   });
 
   // (fails before: yes — Filament's frame on the person's words rode them in one queued prompt, so Claude's model read

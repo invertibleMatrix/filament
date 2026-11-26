@@ -2227,8 +2227,16 @@ async function handle(m) {
       speak("done ");
       if (!(await until("end"))) return;
       await stopHook(s, sessionId, () => speak("noted "));
-      // What it says from here — the turn's result and answer, and the prompts it runs next — reaches Filament in one
-      // read, as Claude's adapter can send it.
+      // What it says from here — the turn's result and answer, and the first prompt it runs next — reaches Filament in one
+      // read, as Claude's adapter can send it. Each prompt it runs next is a cycle of its own, which ends with its Stop
+      // hook before its result, as Claude Code runs one after every turn of its (`~failqueued`'s, which fails, none).
+      /** @type {{ id: any, words: string }[]} */
+      const next = [];
+      const begin = (p) => {
+        if (!p) return;
+        echo(p.words);
+        speak(`next:${p.words} `);
+      };
       together(() => {
         result();
         write({ jsonrpc: "2.0", id: q.active, result: { stopReason: "end_turn", usage: STEP_USAGE } });
@@ -2238,19 +2246,26 @@ async function handle(m) {
           for (const p of q.waiting.splice(0)) write({ jsonrpc: "2.0", id: p.id, error: { code: -32603, message: "Internal error: The Claude Agent process exited unexpectedly. Please start a new session." } });
           return;
         }
-        for (const p of q.waiting.splice(0)) {
-          echo(p.words);
-          speak(`next:${p.words} `);
-          // Words that say `~failqueued`: their cycle ends in an error, which fails their prompt.
-          if (/~failqueued\b/.test(p.words)) {
+        next.push(...q.waiting.splice(0));
+        begin(next[0]);
+      });
+      for (const [i, p] of next.entries()) {
+        // Words that say `~failqueued`: their cycle ends in an error, which fails their prompt.
+        if (/~failqueued\b/.test(p.words)) {
+          together(() => {
             raw({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["the model's server failed mid-turn"], usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } });
             write({ jsonrpc: "2.0", id: p.id, error: { code: -32603, message: "Internal error: the model's server failed mid-turn", data: { errorKind: "server_error" } } });
-            continue;
-          }
+            begin(next[i + 1]);
+          });
+          continue;
+        }
+        await stopHook(s, sessionId, () => speak("noted "));
+        together(() => {
           result();
           write({ jsonrpc: "2.0", id: p.id, result: { stopReason: "end_turn", usage: STEP_USAGE } });
-        }
-      });
+          begin(next[i + 1]);
+        });
+      }
       return;
     }
     if (/~writefile\b/i.test(text)) { if (clientCaps.fs?.writeTextFile) { const r = await askClient("fs/write_text_file", { sessionId, path: `${s.cwd}/out.txt`, content: "hello from agent" }); notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: r?.__error ? `writeerr:${r.__error.message} ` : "wrote " } }); } else notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "nofs " } }); }
