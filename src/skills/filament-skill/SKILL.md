@@ -1,6 +1,6 @@
 ---
 name: filament-skill
-description: Load it whenever something about Filament is unclear to you, the person asks how a part of it works, or something in Filament needs setting up or changing. It is the index of Filament's own skills, which say how every part of Filament works and how to drive it — setup and the command line, chats and permission modes, memory, sub-agents and the task graph, teams, flows, an agent's tools, Spaces and routines, other machines and the desk, servers, and the model proxy. Then load the skill it names for that part, also when the person asks why Filament behaves as it does. Never guess how Filament works.
+description: Load it whenever something about Filament is unclear to you, the person asks how a part of it works, or something in Filament needs setting up or changing. It is the index of Filament's own skills, which say how every part of Filament works and how to drive it — setup and the command line, every Settings page, chats and permission modes, memory, sub-agents and the task graph, teams, flows, an agent's tools, Spaces and routines, other machines and the desk, servers, and the model proxy. Then load the skill it names for that part, also when the person asks why Filament behaves as it does. Never guess how Filament works.
 ---
 
 # Filament's own skills
@@ -15,6 +15,7 @@ Filament may be older.
 | The question is about | Load |
 | --- | --- |
 | Installing, starting, the command line and its exit codes, API keys, coding agents and their accounts and sign-in, models, settings by path, the desktop app, where things live, why no model answers | **filament-setup** |
+| Settings page by page: where a row is, what it does, the setting path behind it, where a change reaches (this browser, new chats, a project, one chat, Filament), `/set` and `filament settings set` | **filament-settings** |
 | Chats: the left bar, starting a chat, worktrees, the permission modes and their asks, every chat command, Changes and rewind, context and compaction | **filament-chats** |
 | Long-term memory: what it keeps, its tools, turning it off, correcting or forgetting, its model | **filament-memory** |
 | Sub-agents (builder, reviewer), saved agents, applying their changes, the card before a builder starts, envelopes and letters, threads, the task graph and checklist | **filament-agents** |

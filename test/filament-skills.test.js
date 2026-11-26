@@ -23,6 +23,7 @@ import { SHIPPED_TEAMS } from "../src/services/teams.js";
 import { MAY_WORDS, TOOL_WORDS } from "../src/ui/harness/lib/agent-cards.js";
 import { CARD_LIMITS, CARD_VIEWS } from "../src/services/agent-cards.js";
 import { SUBAGENT_VIEW_WORDS } from "../src/core/context-words.js";
+import { PAGE_ROWS, SECTIONS } from "../src/ui/harness/settings/page.js";
 
 const SHIPPED = join(import.meta.dirname, "..", "src", "skills");
 const names = readdirSync(SHIPPED, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -163,6 +164,20 @@ test("filament-flows names every action of the flow tool, each field it says, wh
   const lim = /Limits: (\d+) steps, (\d+) boxes a step, (\d+) boxes in all, (\d+) needs a box; the title (\d+) characters, a box's words ([\d,]+),\s+a step's why (\d+)\./.exec(body);
   assert.ok(lim, "the limits line");
   assert.deepEqual(lim.slice(1).map((n) => Number(n.replace(",", ""))), [FLOW_LIMITS.steps, FLOW_LIMITS.boxes, FLOW_LIMITS.total, FLOW_LIMITS.needs, FLOW_LIMITS.title, FLOW_LIMITS.words, FLOW_LIMITS.why]);
+});
+
+// (fails before: yes — no skill said Settings page by page: an agent asked where a row is guessed)
+test("filament-settings names every Settings page, every row its search lists, and the setting behind each schema row", () => {
+  const body = skillOf("filament-settings").body.replace(/\s+/g, " ");
+  for (const s of SECTIONS) assert.ok(body.includes(s.label), `the skill names the page ${s.label}`);
+  // A project's line in a row's place, and the page's own title: no row of their own to name.
+  const notRows = new Set(["Told and given in every chat", "How earlier turns reach the model"]);
+  for (const [page, rows] of Object.entries(PAGE_ROWS)) {
+    for (const r of /** @type {readonly any[]} */ (rows)) {
+      if (r.path) assert.ok(body.includes(`\`${r.path}\``), `${page}: the skill names ${r.path}`);
+      else if (r.label && !notRows.has(r.label)) assert.ok(body.includes(`**${r.label}**`), `${page}: the skill names the row ${r.label}`);
+    }
+  }
 });
 
 // (fails before: yes — filament-agents said a card's parts in a line, and no step of making one by its labels)

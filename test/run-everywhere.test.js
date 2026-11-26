@@ -90,7 +90,7 @@ test("each run reaches this machine's commit and prints it; a commit not pushed 
   const shipped = readdirSync(SHIPPED, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
   const said = /Filament ships (\w+) skills\. One, \*\*filament-skill\*\*, is on in every chat[^]*?\*\*Memory\*\*/.exec(guide);
   assert.ok(said, "the GUIDE lists the skills Filament ships");
-  const words = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen"];
+  const words = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
   assert.equal(said[1], words[shipped.length], `as many as ship: ${shipped.join(", ")}`);
   for (const name of shipped) assert.ok(said[0].includes(`**${name}**`), `the GUIDE names ${name}`);
 });
