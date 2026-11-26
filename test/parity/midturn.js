@@ -584,7 +584,7 @@ export const STEPS = {
     const from = stage.mark(agent);
     const id = await stage.open(agent);
     if (agent !== "native") await turn(stage, id, `~mcpcall checklist ${JSON.stringify({ items })}`);
-    const session = agent === "native" ? (await turn(stage, id, "write a.txt, b.txt and c.txt")).session : await nextStep(stage, agent, id, "~twoedits");
+    const session = agent === "native" ? (await turn(stage, id, "write a.txt, b.txt and c.txt")).session : await nextStep(stage, agent, id, "~threeedits", { heard: STALE_MARK });
     return stage.observe(agent, "mt-24", from, { main: [session] });
   },
   // The person's post-tool hook on the agent's read: what it says rides the call's result.

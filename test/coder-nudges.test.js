@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { CODER_UNPLANNED_LINE } from "../src/app/agent/tools.js";
-import { failingLine, outsideLine } from "../src/core/drift.js";
+import { STALE_MARK, failingLine, outsideLine } from "../src/core/drift.js";
 import { FAKE_ACP_AGENT, FIXTURES, startApp } from "./helpers/app.js";
 import { projectIdOf } from "../src/core/project-id.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -185,6 +185,76 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     const again = mark();
     await (await begin(id, "~queue ~twoedits")).end();
     assert.deepEqual(since(again), [], "once a task, once it was said");
+  });
+
+  /** A checklist of Filament's with work open on it: one item doing, one pending. */
+  const LEXER_LIST = [{ text: "Read the lexer", status: "doing" }, { text: "Fix the lexer", status: "pending" }];
+  /** What was said of a stale checklist since `m`. @param {{ q: number, h: number }} m */
+  const staleSince = (m) => since(m).filter((w) => w.includes(STALE_MARK));
+
+  // (fails before: yes — k11, the parity contract's MT-24: the loop's agent hears its checklist stood still while three
+  // files changed, and a coding agent heard nothing — Claude Code's own reminder of a stale todo list cannot say it, its
+  // TodoWrite held back for Filament's checklist)
+  test("Claude edits three files while its Filament checklist stands still, work open on it: the line goes with its hook after its next call, once", async () => {
+    const id = await open();
+    await say(id, `~mcpcall checklist ${JSON.stringify({ items: LEXER_LIST })}`);
+    const from = mark();
+    const notes = await (await begin(id, "~queue ~threeedits")).end();
+    const said = since(from);
+    assert.equal(said.length, 1, said.join("\n----\n"));
+    assert.match(said[0], /^\[Filament: your checklist has not moved while you changed 3 files \([^)]*a\.txt, [^)]*b\.txt, [^)]*c\.txt\), and 2 of its items are still doing or pending\. Tick what is done, or clean the list where it no longer matches the work; where it does, go on\.\]$/, said[0]);
+    assert.deepEqual(hooked().slice(from.h), said, "with a hook, never as the person's words");
+    assert.ok(notes.includes("acp: own's checklist stood still while it changed 3 files, 2 of its items still doing or pending — Filament said so, with its next hook"), notes.join("\n"));
+  });
+
+  // (fails before: no — what keeps it quiet: the list moved since, or no work left on it)
+  test("none where the checklist moved after the edits, before the next call, or has no work open on it", async () => {
+    const id = await open();
+    await say(id, `~mcpcall checklist ${JSON.stringify({ items: LEXER_LIST })}`);
+    // The same list sent again after the three edits: the agent looked at it, so the line owed for it goes unsaid.
+    let from = mark();
+    await say(id, `~threeedits ~mcplate ~mcpcall checklist ${JSON.stringify({ items: LEXER_LIST })}`);
+    assert.deepEqual(staleSince(from), [], "the list moved");
+    // A call that moves nothing carries it: the graph shown.
+    from = mark();
+    await say(id, `~threeedits ~mcplate ~mcpcall tasks ${JSON.stringify({ action: "show" })}`);
+    assert.equal(staleSince(from).length, 1, since(from).join("\n----\n"));
+    // Every item done: no work open on it.
+    await say(id, `~mcpcall checklist ${JSON.stringify({ items: LEXER_LIST.map((it) => ({ ...it, status: "done" })) })}`);
+    from = mark();
+    await (await begin(id, "~queue ~threeedits")).end();
+    assert.deepEqual(staleSince(from), [], "all done");
+  });
+
+  // (fails before: yes — the review of k11, sa_5a777f2b: where Filament's words go into the turn at once, the line went as
+  // the call that ticks the list came, before that call moved it) Claude's hooks kept out, they go queued.
+  test("where Filament's words go at once, a checklist call after the three edits that moves the list takes the line with it; a tasks call that moves nothing leaves it for the next step", async () => {
+    const id = await open(held);
+    await say(id, `~mcpcall checklist ${JSON.stringify({ items: LEXER_LIST })}`);
+    /**
+     * A `~queue` turn whose q1 is the call `qcall`, run to q2's step, which holds at its gate: what goes at q1's step and
+     * at q2's is queued by then. q1's gate opens once Filament heard q1 come, its edits before it: the call goes out over
+     * HTTP, its events over the agent's stdio, and a model takes its time to write a call after its edits.
+     * @param {string} qcall
+     */
+    const toSecondStep = async (qcall) => {
+      const t = await begin(id, `~queue ~threeedits ~qcall ${qcall}`);
+      await until(async () => (await events(t.runId)).some((e) => e.type === "tool-start" && e.id === "q1") || null, "q1's step");
+      writeFileSync(join(gates, "q1"), "");
+      await until(async () => (await events(t.runId)).some((e) => e.type === "tool-start" && e.id === "q2") || null, "q2's step");
+      return t;
+    };
+    let from = mark();
+    // The record says the line wherever it went, after the turn's answer too.
+    const ticked = await (await toSecondStep(`checklist ${JSON.stringify({ items: LEXER_LIST })}`)).end();    assert.deepEqual(staleSince(from), [], since(from).join("\n----\n"));
+    assert.ok(!ticked.some((n) => n.includes("checklist stood still")), ticked.join("\n"));
+    from = mark();
+    const shown = await toSecondStep(`tasks ${JSON.stringify({ action: "show" })}`);
+    await until(() => staleSince(from).length || null, "the line, queued at q2's step");
+    const notes = await shown.end();
+    assert.equal(staleSince(from).length, 1, since(from).join("\n----\n"));
+    assert.deepEqual(hooked().slice(from.h), [], "queued, its hooks kept out");
+    assert.ok(notes.includes("acp: own's checklist stood still while it changed 3 files, 2 of its items still doing or pending — Filament said so, at its next step"), notes.join("\n"));
   });
 
   // (fails before: yes — the review of the drift signals, d-fails: a Task sub-agent's events were the sub-agent's alone, so

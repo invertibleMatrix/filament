@@ -73,7 +73,7 @@ import { createLaunchTurn } from "./agent-launch.js";
 import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands, commandsStillRun } from "./agent/commands.js";
 import { createLoopHooks, describeHook, hookContext, hookEvent, hookRefusal, hooksFor, postToolNote, preToolRefusal, preToolRewrite, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
 import { claudeCall, filamentCall, filamentResult, hooksSeeCall } from "../core/plugin-hooks.js";
-import { CODER_CHECKLIST_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, leadLaunchKey, plainSleepSeconds, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS } from "./agent/tools.js";
+import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, leadLaunchKey, plainSleepSeconds, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS } from "./agent/tools.js";
 import { LATE_OBJECTION, objectedWords, objectionPictures } from "../core/refusal-words.js";
 import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } from "./agent/still-open.js";
 import { READERS, compose, textOf, viaOf } from "./agent/checkpoint.js";
@@ -84,7 +84,7 @@ import { livePlan, planIn, reattachBlock, skillLoadOf } from "./sessions/reattac
 import { fileKey } from "../adapters/tools/fs-fence.js";
 import { SIGHTING_AGENTS_LIMIT, attendShells, comeBackOf, createSightingsKeeper, newsWords, onUntoldChange, peekShellExits, peekSightings, runningShellsOf, sightFile, takeShellExits, tellShellExits, untellShellExits, wakeDue } from "../adapters/tools/hands.js";
 import { staleNames } from "./agent/stale.js";
-import { changedSecond, driftChanged, failedAgain, failingLine, newDriftState, outsideLine } from "../core/drift.js";
+import { changedSecond, driftChanged, failedAgain, failingLine, listMoved, listStale, newDriftState, outsideLine, staleListLine } from "../core/drift.js";
 import { isAbsolute, relative, resolve } from "node:path";
 import { redactorOf } from "../core/redact.js";
 import { ERRORS_WAIT_MS, LSP, errorsCarded, errorsLedger, errorsOfDiagnostics, runLsp } from "./agent/lsp-tool.js";
@@ -1979,7 +1979,10 @@ export function createAcpTurn(deps) {
     let turnEndBlocked = false;
     /** The tool and the input each call of the agent's own names, as the newest of its events to say each has them, by its call's id, until it ends: its end may say neither. @type {Map<string, { name: string, input: any }>} */
     const callSaid = new Map();
-    /** The turn's drift watch (core/drift.js, d-fails), as the loop's: the command that failed in a row with nothing changed between. */
+    /**
+     * The turn's drift watch (core/drift.js), as the loop's: the command that failed in a row with nothing changed between
+     * (d-fails), and the files changed since Filament's checklist last moved (d-stale).
+     */
     const drift = newDriftState();
     /** The command each of the agent's own runs names, and the folder where it names one (Codex's `cwd`), by its call's id: counted once it ended, null from then. @type {Map<string, { command: string, where: string } | null>} */
     const runCalls = new Map();
@@ -1993,6 +1996,22 @@ export function createAcpTurn(deps) {
     const strayOwed = [];
     /** The tasks a line owed, or one on its way, names: an edit before it went names none of them again. @type {Set<string>} */
     const strayPending = new Set();
+    /**
+     * Filament's checklist stood still, work open on it, while the agent's own edits changed STALE_FILES files (`staleAt`):
+     * said at its next call too, as the loop says it on the edit's result. A list that moves meanwhile lets it go.
+     * @type {{ files: string[], open: number } | null}
+     */
+    let staleOwed = null;
+    /** The items of the newest list the turn drew with Filament's checklist: a team's lead's, on no graph, is counted by them. @type {{ status: string }[] | null} */
+    let listDrawn = null;
+    /**
+     * The agent's checklist moved — a list sent, the same list again too, or a tasks call that changed the graph it stands
+     * on (core/drift.js, d-stale): the files count from it again, and a line owed for the list as it stood goes unsaid.
+     */
+    const listMovedNow = () => {
+      listMoved(drift);
+      staleOwed = null;
+    };
     /** The turn kept a checklist — Filament's, or the agent's own todo list. */
     let planKept = false;
     /**
@@ -2055,6 +2074,26 @@ export function createAcpTurn(deps) {
     };
     /** Whether the edit that changed `path` changed the turn's second file, its steps kept nowhere (`unplannedNow`). @param {string} path */
     const unplannedAt = (path) => !!path && changedSecond(changedFiles, fileKey(String(workCwd || cwdHint || ""), path)) && unplannedNow();
+    /**
+     * Whether the agent's own edit that changed `path` finds Filament's checklist standing still, with work open on it,
+     * while STALE_FILES files changed since it last moved (core/drift.js, d-stale; the parity contract's MT-24), as the
+     * loop's `staleAt` judges it: the files and how many items are open, or null. Only where the session offers the
+     * checklist — the chat's own agent, its graph on, Filament's tools declared (agent-tools.js `keepsChecklist`) —, whose
+     * list is on the graph, which counts its items as they stand, a tasks call's moves among them; a team's lead's is on
+     * none, and the newest list its turn drew is counted, else the one the chat the request carries holds still open, as
+     * the loop's lead's is. Claude Code's own reminder of a todo list gone stale says none of it: its TodoWrite is held
+     * back for Filament's checklist. @param {string} path  as the call named it
+     */
+    const staleAt = (path) => {
+      if (!path || host || ownCycle || !graphOn || !graphs || !memChain || !declaredOwn()) return null;
+      let open = 0;
+      const stale = listStale(drift, fileKey(String(workCwd || cwdHint || ""), path), path, () => {
+        if (!leadTeam) return (open = graphs.checklistOpen(memChain));
+        const list = listDrawn || livePlan(planIn(Array.isArray(body.messages) ? body.messages : []));
+        return (open = (list || []).filter((it) => it.status === "doing" || it.status === "pending").length);
+      });
+      return stale ? { files: [...drift.sinceList.values()], open } : null;
+    };
     /**
      * Memory at the moment of action (HarnessV3-Memory M5-3, M5-5; checkpoint.js "action"): the pitfalls the agent's own
      * call walks into and the open threads on the files it touches, each its line — as the loop's ride its call's result —,
@@ -2210,7 +2249,21 @@ export function createAcpTurn(deps) {
       const failing = failingOwed;
       failingOwed = "";
       const strays = strayOwed.splice(0);
-      const drifted = [failing ? failingLine(failing, "coding") : "", ...strays.map((o) => outsideLine(o, "coding"))].filter(Boolean).join("\n\n");
+      // Where the words go at once, into the turn, a call of Filament's checklist or tasks tool keeps the stale list's line
+      // owed: the list it may move is said on the turn only as that tool runs, after the call came — its `plan` or `graph`
+      // lets the line go (`listMovedNow`), else the next call carries it. Where they ride its answer or the next hook, they
+      // are judged again as they go (`driftNow`).
+      const ownName = String(ev?.toolName || callSaid.get(String(ev?.id || ""))?.name || "").replace(/^mcp__filament__/, "");
+      const movesList = ownName === CODER_CHECKLIST_TOOL.name || ownName === CODER_TASKS_TOOL.name;
+      const stale = later || !movesList ? staleOwed : null;
+      if (stale) staleOwed = null;      /** Whether the stale list's line went with the rest: judged as they go, a list moved since lets it go (`listMoved`). */
+      let staleWent = false;
+      /** The drift block as it goes, in the loop's order: a stale list's line only while the list still stands still. */
+      const driftNow = () => {
+        staleWent = !!stale && drift.staleTold;
+        return [failing ? failingLine(failing, "coding") : "", ...strays.map((o) => outsideLine(o, "coding")), staleWent && stale ? staleListLine(stale, "coding") : ""].filter(Boolean).join("\n\n");
+      };
+      const drifted = driftNow();
       const memoryText = reminded.map((p) => p.line).join("\n\n");
       const toolName = String(ev?.toolName || ev?.title || "a call");
       /** @param {string} how @param {boolean} asked  whether the unplanned line went */
@@ -2219,6 +2272,7 @@ export function createAcpTurn(deps) {
         if (reminded.length) (rec.priorChanges ||= []).push(`acp: memory reminded ${agentName}'s ${toolName} call of ${reminded.map((p) => p.id).join(", ")}, ${how}`);
         if (failing) (rec.priorChanges ||= []).push(`acp: ${agentName}'s \`${failing}\` failed a third time in a row, and nothing Filament saw changed between them — Filament said so, ${how}`);
         for (const o of strays) (rec.priorChanges ||= []).push(`acp: ${agentName} changed ${o.path} outside every open task's writes while on ${o.tasks.map((t) => t.id).join(", ")} — Filament said so, ${how}`);
+        if (staleWent && stale) (rec.priorChanges ||= []).push(`acp: ${agentName}'s checklist stood still while it changed ${stale.files.length} files, ${stale.open} of its items still doing or pending — Filament said so, ${how}`);
         const told = strays.flatMap((o) => o.tasks.map((t) => t.id));
         if (told.length && graphs && memChain) graphs.outsideSaid(memChain, told);
         for (const t of told) strayPending.delete(t);
@@ -2249,7 +2303,7 @@ export function createAcpTurn(deps) {
             taken = back && doorTurn ? (later.took === "hook" ? doorOnce(doorTurn) : doorTurn.take({ seal: true })) : [];
             asked = unplanned && unplannedNow();
             waits = back ? null : waitedNow();
-            const action = compose("action", reader, { open: waits?.text || "", unplanned: asked ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: drifted });
+            const action = compose("action", reader, { open: waits?.text || "", unplanned: asked ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: driftNow() });
             // A subfolder's notes with the step's results, ahead of the door's and the step's end, as the loop's.
             return [back?.text, folders?.text, ...taken, textOf(action.blocks)].filter(Boolean).join("\n\n");
           },
@@ -2269,6 +2323,7 @@ export function createAcpTurn(deps) {
             remindLost(reminded);
             if (failing) failingOwed ||= failing;
             strayOwed.unshift(...strays);
+            if (stale && drift.staleTold) staleOwed ||= stale;
           },
         });
         return;
@@ -2287,6 +2342,7 @@ export function createAcpTurn(deps) {
         if (unplanned) unplannedOwed = true;
         if (failing) failingOwed ||= failing;
         strayOwed.unshift(...strays);
+        if (stale && drift.staleTold) staleOwed ||= stale;
         if (waits) waitedGoing = false;
       };
       if (!steers || !steer) return void lost();
@@ -2326,8 +2382,7 @@ export function createAcpTurn(deps) {
      * that completed, a command that failed again. A sub-agent's are its own — but for the agent's failed runs (d-fails).
      * @param {any} ev
      */
-    const sawWork = (ev) => {
-      if (ev?.subagent || ev?.parentToolCallId) {
+    const sawWork = (ev) => {      if (ev?.subagent || ev?.parentToolCallId) {
         // A sub-agent's edit, or a command it ran to its end, in the folder the agent's commands run in (Claude's Task
         // works in it) may change what failed there: the count of the agent's failed runs starts again, as at its own.
         const k = String(ev?.kind || "").toLowerCase();
@@ -2341,6 +2396,14 @@ export function createAcpTurn(deps) {
       if (ev?.type === "plan" && Array.isArray(ev.entries)) {
         planKept = true;
         planLive = liveOf(ev.entries);
+      }
+      // Filament's checklist sent — the same list again too: the agent looked at it — or a tasks call that changed the
+      // graph its list stands on, each said on the turn as its tool ran (agent-tools.js: `plan` with its items, `graph`
+      // as it changed): the files count from it again, as the loop's (core/drift.js, d-stale), and a line owed for the
+      // list as it stood goes unsaid.
+      if ((ev?.type === "plan" && Array.isArray(ev.items)) || ev?.type === "graph") {
+        if (ev.type === "plan") listDrawn = ev.items;
+        listMovedNow();
       }
       if (ev?.type !== "tool") return;
       if (ev.phase === "call" && String(ev.toolName || "").replace(/^mcp__filament__/, "") === CODER_CHECKLIST_TOOL.name) planKept = true;
@@ -2428,6 +2491,8 @@ export function createAcpTurn(deps) {
       if (ev.status !== "completed" || !(kind === "edit" || kind === "delete" || kind === "move")) return;
       const named = touched;
       if (named.some((p) => unplannedAt(p))) unplannedOwed = true;
+      // Filament's checklist stood still while its edits changed STALE_FILES files (d-stale): said at its next call.
+      for (const p of named) staleOwed = staleAt(p) || staleOwed;
       // A file it changed outside every open task's writes, while tasks of its own that named writes run (d-writes): said
       // at its next call, as the loop says it on the edit's result — each such task told once, once its line went in.
       if (!host && !ownCycle && graphOn && graphs && memChain)
@@ -3632,7 +3697,12 @@ export function createAcpTurn(deps) {
       // Its check goes to each of its members that changes files (the plan's p6).
       const team = { key: t.key, name: t.name, members: t.members, models: t.models, check: t.check };
       const at = () => run.agent?.round() ?? 0;
-      const emit = (/** @type {any} */ evt) => events.publish(topic, { round: at(), ...evt });
+      // A graph its tasks call changed moves its checklist (core/drift.js, d-stale), as the loop's lead's does: its tasks
+      // go on this door, never on the turn's events.
+      const emit = (/** @type {any} */ evt) => {
+        if (evt?.type === "graph") listMovedNow();
+        events.publish(topic, { round: at(), ...evt });
+      };
       const graph = graphOn && graphs ? graphs : null;
       const { docNow, fixed } = sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: chainId, sit: mem?.sit, header: modeAsked });
       // Its looks at its workers (TG2-D14): the new part only, since its conversation is its own, at the pace the

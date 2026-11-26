@@ -68,6 +68,8 @@ const answersOn = (s) => {
 };
 /** What each prompt of a `~steps` turn spends, in ACP's `usage`. */
 const STEP_USAGE = { inputTokens: 10, outputTokens: 5, totalTokens: 15 };
+/** The files a prompt has the agent edit: `~twoedits` a.txt and b.txt, `~threeedits` c.txt too (core/drift.js STALE_FILES). */
+const editsAsked = (text) => (/~threeedits\b/i.test(text) ? ["a.txt", "b.txt", "c.txt"] : /~twoedits\b/i.test(text) ? ["a.txt", "b.txt"] : []);
 /**
  * A session's model calls spent `add` on `model`: Claude's SDK keeps the running total since the session opened, by
  * model, which each of its results says as its `modelUsage`.
@@ -2005,11 +2007,12 @@ async function handle(m) {
       auto.start();
       auto.end({ pre: 180000, post: 31000, ms: 4000, summary: "Kept: the work so far." });
     }
-    // `~twoedits` outside a `~queue` turn: the agent edits two files of its folder, each a call that completed, before
-    // what follows — a `~mcpcall`, whose answer carries what Filament says at a step to an agent that takes words only
-    // once a step ended (Cursor's CLI).
-    if (/~twoedits\b/i.test(text) && !(claude && /~queue3?\b/i.test(text)))
-      for (const [id, file] of [["te1", "a.txt"], ["te2", "b.txt"]]) {
+    // `~twoedits` (`~threeedits`) outside a `~queue` turn: the agent edits two files (three) of its folder, each a call
+    // that completed, before what follows — a `~mcpcall`, whose answer carries what Filament says at a step to an agent
+    // that takes words only once a step ended (Cursor's CLI).
+    if (!(claude && /~queue3?\b/i.test(text)))
+      for (const [i, file] of editsAsked(text).entries()) {
+        const id = `te${i + 1}`;
         const path = join(s.cwd, file);
         begins(id, "Edit", "edit", "Edit", `Edit ${file}`, { file_path: path, old_string: "a", new_string: "b" }, { path });
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", ...named("Edit") });
@@ -2168,13 +2171,14 @@ async function handle(m) {
         auto.end({ pre: 180000, post: 31000, ms: 4000, summary: "Kept: the work so far." });
       }
       // Each call below is streamed as Claude's adapter streams one (`begins`): its start names no input and no file.
-      // `~twoedits`: Claude edits two files of its folder before its first step, each a call that completed.
-      if (/~twoedits\b/i.test(text))
-        for (const [id, file] of [["qe1", "a.txt"], ["qe2", "b.txt"]]) {
-          const path = join(s.cwd, file);
-          begins(id, "Edit", "edit", "Edit", `Edit ${file}`, { file_path: path, old_string: "a", new_string: "b" }, { path });
-          notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", ...named("Edit") });
-        }
+      // `~twoedits` (`~threeedits`): Claude edits two files (three) of its folder before its first step, each a call that
+      // completed.
+      for (const [i, file] of editsAsked(text).entries()) {
+        const id = `qe${i + 1}`;
+        const path = join(s.cwd, file);
+        begins(id, "Edit", "edit", "Edit", `Edit ${file}`, { file_path: path, old_string: "a", new_string: "b" }, { path });
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", ...named("Edit") });
+      }
       // `~threefails`: Claude runs `npm test` three times before its first step, each failing with exit code 1; with
       // `~editbetween`, it edits a.txt between the second run and the third; with `~subeditbetween`, a Task sub-agent of
       // its edits a.txt there instead, each of the sub-agent's updates naming the Task call it runs under; with
@@ -2220,12 +2224,16 @@ async function handle(m) {
       // `~qedit <file>`: q1 is an Edit of that file of its folder, a line added at its end as it runs — its hook after it
       // goes ahead of its end, as Claude Code's does, so Filament hears of its own write by the hook first.
       const qEdit = (/~qedit (\S+)/i.exec(text) || [])[1];
+      // `~qcall <tool> <json>`: q1 is a call of that tool of Filament's, made over the MCP server its session was given as
+      // it runs, its hook after it then, as `~mcpcall`'s.
+      const qCall = /~qcall (\S+) (\{.*?\})(?=\s|$)/i.exec(text);
       for (const step of /~queue3\b/i.test(text) ? ["q1", "q2", "q3"] : ["q1", "q2"]) {
         if (compactAt === step) compactNow(`u_ca_${step}`);
         const edits = qEdit && step === "q1" ? join(s.cwd, qEdit) : null;
-        const tool = edits ? "Edit" : "Bash";
-        const input = edits ? { file_path: edits, old_string: "", new_string: "a line of its own\n" } : { command: step };
-        notify(sessionId, { sessionUpdate: "tool_call", toolCallId: step, title: edits ? "Edit" : "Terminal", kind: edits ? "edit" : "execute", status: "pending", rawInput: {}, ...named(tool) });
+        const own = qCall && step === "q1" ? { name: qCall[1], args: JSON.parse(qCall[2]) } : null;
+        const tool = edits ? "Edit" : own ? `mcp__filament__${own.name}` : "Bash";
+        const input = edits ? { file_path: edits, old_string: "", new_string: "a line of its own\n" } : own ? own.args : { command: step };
+        notify(sessionId, { sessionUpdate: "tool_call", toolCallId: step, title: edits ? "Edit" : own ? tool : "Terminal", kind: edits ? "edit" : own ? "other" : "execute", status: "pending", rawInput: {}, ...named(tool) });
         const proposed = asst.bind(null, `m_q${++n}`, [{ type: "tool_use", id: step, name: tool, input }]);
         if (hookLate === step) setTimeout(proposed, 700);
         else proposed();
@@ -2241,6 +2249,13 @@ async function handle(m) {
         if (!(await until(step))) return;
         if (compactIn === step) compactNow(`u_ci_${step}`);
         if (edits) appendFileSync(edits, "a line of its own\n");
+        if (own) {
+          const r = s.mcpStdio
+            ? await callViaStdio(s.mcpStdio, own.name, own.args)
+            : s.mcpUrl
+            ? await fetch(s.mcpUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: own.name, arguments: own.args } }) }).then((x) => x.json()).catch((e) => ({ error: { message: e.message } }))
+            : { error: { message: "no MCP server" } };
+          seen("answer", sessionId, { tool: own.name, text: (r.result?.content || []).map((c) => c.text).join(""), error: r.error?.message ?? null });        }
         // Its hook after the call runs as the call ends, before its result goes on (k3).
         await afterHook(s, sessionId, "PostToolUse", { tool_name: tool, tool_input: input, tool_response: edits ? { filePath: edits } : { stdout: `${step} done` }, tool_use_id: step });
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: step, status: "completed", ...named(tool) });
