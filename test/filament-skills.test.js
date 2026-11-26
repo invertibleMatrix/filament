@@ -17,6 +17,9 @@ import { loopToolArgs } from "../src/app/agent/tools.js";
 import { SPACE_ACTIONS } from "../src/app/agent/space.js";
 import { FLOW_ACTIONS, FLOW_BOX_DOES, FLOW_TOOL } from "../src/app/agent/flow-tool.js";
 import { FLOW_LIMITS } from "../src/core/flow.js";
+import { BESIDE_ACTIONS, BESIDE_TOOL } from "../src/app/agent/beside-tool.js";
+import { BESIDE_LIMITS } from "../src/core/beside.js";
+import { SHIPPED_TEAMS } from "../src/services/teams.js";
 
 const SHIPPED = join(import.meta.dirname, "..", "src", "skills");
 const names = readdirSync(SHIPPED, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -157,4 +160,22 @@ test("filament-flows names every action of the flow tool, each field it says, wh
   const lim = /Limits: (\d+) steps, (\d+) boxes a step, (\d+) boxes in all, (\d+) needs a box; the title (\d+) characters, a box's words ([\d,]+),\s+a step's why (\d+)\./.exec(body);
   assert.ok(lim, "the limits line");
   assert.deepEqual(lim.slice(1).map((n) => Number(n.replace(",", ""))), [FLOW_LIMITS.steps, FLOW_LIMITS.boxes, FLOW_LIMITS.total, FLOW_LIMITS.needs, FLOW_LIMITS.title, FLOW_LIMITS.words, FLOW_LIMITS.why]);
+});
+
+// (fails before: yes — teams had four lines in filament-agents, and no skill said how a team is made, sent or what it
+// runs on)
+test("filament-teams names the team tool's actions and every field it takes, its limits, and the teams that ship with their seats", () => {
+  const body = skillOf("filament-teams").body;
+  const table = body.slice(body.indexOf("| Action |"), body.indexOf("\n\n", body.indexOf("| Action |")));
+  assert.deepEqual([...table.matchAll(/^\| `([a-z]+)` \|/gm)].map((m) => m[1]), [...BESIDE_ACTIONS]);
+  const props = BESIDE_TOOL.input_schema.properties;
+  const said = [...table.matchAll(/^\| `[a-z]+` \| (.*)$/gm)].flatMap((m) => [...m[1].matchAll(/`([a-z_]+)`/g)].map((x) => x[1]));
+  for (const f of said) assert.ok(f in props, `the team tool takes ${f}`);
+  for (const f of Object.keys(props).filter((f) => f !== "action")) assert.ok(said.includes(f), `the table says ${f}`);
+  assert.match(table, new RegExp(`\`ask\` \\(what to do, ${BESIDE_LIMITS.ask.toLocaleString("en-US")} characters\\)`));
+  assert.match(table, new RegExp(`\`note\`, ${BESIDE_LIMITS.note} characters`));
+  for (const t of Object.values(SHIPPED_TEAMS)) {
+    assert.ok(body.includes(`**${t.name}**`), `the skill names ${t.name}`);
+    for (const m of t.members) if ("name" in m && m.name) assert.ok(body.includes(m.name), `${t.name}'s seat ${m.name} is said`);
+  }
 });

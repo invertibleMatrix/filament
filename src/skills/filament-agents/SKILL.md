@@ -1,6 +1,6 @@
 ---
 name: filament-agents
-description: Filament's agents beside the main one — builder and reviewer sub-agents, saved agents and their cards, worktrees and applying their changes, models and effort for them, the card that asks before a builder starts (Parallelize tasks), teams, envelopes and letters, threads, and the task graph with its checklist, checks, checkpoints and notes (flows have a skill of their own, filament-flows). Load it when the person asks how to run agents side by side, why a sub-agent did or did not do something, how to plan, or how teams and threads work.
+description: Filament's agents beside the main one — builder and reviewer sub-agents, saved agents and their cards, worktrees and applying their changes, models and effort for them, the card that asks before a builder starts (Parallelize tasks), envelopes and letters, threads, and the task graph with its checklist, checks, checkpoints and notes (teams and flows have skills of their own, filament-teams and filament-flows). Load it when the person asks how to run agents side by side, why a sub-agent did or did not do something, how to plan, or how threads and letters work.
 ---
 
 # Agents beside the main one, and the plan
@@ -67,15 +67,9 @@ description: Filament's agents beside the main one — builder and reviewer sub-
 
 ## Teams (Experimental)
 
-- A **lead** that plans, briefs and checks, and **workers**; both saved agents. Shipped: **Builders** (Scout, Builder,
-  Tester, Reviewer) and **BugHunters** (Hunter, Checker; it fixes nothing).
-- `/team` lists them, `/team <name>` puts one in charge (a gold band: **Back to your agent**), `/team off` gives the
-  chat back. Library › Agents and teams › **New team…** (a name, a lead, at least one worker, up to twelve seats).
-- **On the side**: a team runs in its own chat tied to yours, several at once (the left bar shows three under the
-  chat); `@builders …` opens its brief. Its result always comes to the person; **Hand its result to your agent** and
-  **Check it with BugHunters first** (off unless turned on) send it on too.
-- The main agent's `team` tool (`send`, `status`, `note`) sends only the teams in `subagents.teams` (BugHunters at
-  first) or one the person names, and never reads a result itself.
+A **lead** that plans, briefs and checks, and **workers**, both saved agents; `/team <key>` puts one in charge, and a
+team on the side works in a chat of its own. Making and editing one, the Brief, what it runs on, its result and the
+`team` tool: skill **filament-teams**.
 
 ## Envelopes and letters
 

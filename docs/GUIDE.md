@@ -3225,18 +3225,19 @@ your message, and a skill that names others has the agent load those too where t
 nothing on, so the agent's instructions stay the same words from turn to turn and what the provider caches holds. A
 model that takes no tools can load none: there a tagged skill is sent whole on your message. A
 Space's **⋯** › **Skills…** opens the page with that place picked, and Settings › Instructions links
-here. Filament ships thirteen skills. One, **filament-skill**, is on in every chat unless you turn it off — Filament
+here. Filament ships fourteen skills. One, **filament-skill**, is on in every chat unless you turn it off — Filament
 turns it on beneath your defaults, so its switch for all chats says *from Filament*, and turned off at all chats, a
 project or a chat it stays off there. It is the index of the rest: whenever something about Filament is unclear to
 an agent, you ask how a part of Filament works, or something in it needs setting up, the agent reads it and loads the
-skill it names for that part, written from Filament's own code, so it never guesses. The other twelve are on nowhere
+skill it names for that part, written from Filament's own code, so it never guesses. The other thirteen are on nowhere
 until you turn them on, and the index loads them on demand: **filament-setup** (install, the command line and its
 exit codes, keys, coding agents and their accounts, settings by path, the desktop app; a key and a sign-in always
 yours to type), **filament-chats** (the left bar, the Start, worktrees, the permission modes, every chat command,
-rewind, context and compaction), **filament-memory**, **filament-agents** (sub-agents, saved agents, teams, envelopes
-and letters, threads, the task graph), **filament-flows** (asking for one with `/flow`, drawing and changing a draft,
-boxes, gates and your reviews, Start beside your chat or In place, the flow's worktree, saved flows),
-**filament-tools** (the shell and its environment, background commands,
+rewind, context and compaction), **filament-memory**, **filament-agents** (sub-agents, saved agents, envelopes and
+letters, threads, the task graph), **filament-teams** (a lead and its workers, a team in charge or on the side, its
+Brief, what it runs on, its result, making and editing one), **filament-flows** (asking for one with `/flow`, drawing
+and changing a draft, boxes, gates and your reviews, Start beside your chat or In place, the flow's worktree, saved
+flows), **filament-tools** (the shell and its environment, background commands,
 come_back, connectors, plugins, skills, pictures, artifacts, the browser), **filament-spaces** (the board, apps,
 drafts, routines, watchers), **filament-machines** (pairing, the ways in, devices, the desk, Run on and Bring back,
 what one machine lets another do), **filament-servers** (install, service, update and set up over SSH on Linux, a
@@ -6727,7 +6728,7 @@ chat is untouched — nothing is added to it and its cache stays warm — until 
   running now and any question it waits on — then your words. Filament sends it, so in the team's chat it counts as no
   message of yours: memory quotes none of it, and nothing there reads it as you writing. The record takes at most half the lead's window: where
   the whole would not fit, the older turns are folded the way the composer folds them, and the oldest are left out
-  only where nothing else fits. With **Only your words** in the Brief, its first message is your words alone, and its
+  only where nothing else fits. With **Only what you write here** in the Brief, its first message is your words alone, and its
   card says *fresh: it read only the words*.
 - **BugHunters hunts and checks in one run**, and changes no file. Asked to find bugs, its lead splits the job into
   slices — by the files of its range, else by area — and gives each Hunter one. Each Hunter ends its report with its
