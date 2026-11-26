@@ -24,7 +24,7 @@ import { ADDS_HEADER, ADDS_NOTHING_LINE, conversationKey } from "../../../core/c
 import { agentLaunchEnv, agentTitle, catalogueSignIn, signInAdvice } from "../../../core/catalogues.js";
 import { accountRecord, codexCredits, codexIdentity, codexMain, codexResetCredits, codexWindows, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
 import { LiveTurn, TurnBridge, addressGiven, addressKept, askingPolicy, describeToolCall, isPolicy, mcpAddress, noteUnanswerable, policyRefused } from "../turn-bridge.js";
-import { ENVELOPES_TOOL, ahead, compacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, notHeldIn, openedWith, promptFor, said, standingFor, standingText, stateOf, withPromptBlocks } from "../context.js";
+import { ENVELOPES_TOOL, ahead, compacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, notHeldIn, openedWith, ownRead, promptFor, readingFor, said, standingFor, standingText, stateOf, withPromptBlocks } from "../context.js";
 import { fromCodexQuestion, fromElicitation, toCodexQuestion, toElicitation } from "../asks.js";
 import { ClientToolset } from "../client-bridge.js";
 import { determineCwd, extractAttachments, findSession } from "../acp/bridge.js";
@@ -1815,7 +1815,8 @@ export class CodexBridge extends TurnBridge {
     const wantMcp = !!mcpBase && (memoryWanted || graphWanted || reportWanted || !!asksLeadWanted || teamWanted || !!launchWanted || visualsWanted || artifactsWanted || besideWanted || threadWanted || flowWanted || browserWanted || skillsWanted || spaceWanted);
     // Its own sub-agents off where Filament's agent tool or its team stands in for them (`CODEX_OWN_AGENTS_OFF`).
     const ownHeld = wantMcp && (teamWanted || !!launchWanted);
-    // The standing context (AC4-1) goes in the developer instructions at every open, after the client's own.
+    // The standing context (AC4-1) goes in the developer instructions at every open, after the client's own: the chat's
+    // instruction files as they stand now (k5b) — what a thread loaded again read otherwise is said ahead of its prompt.
     const opening = standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld);
     const readsBy = switched === "read-only" && process.platform === "win32" ? READS_ON_WINDOWS : "";
     const devText = [sysText, standingText(opening), readsBy].filter(Boolean).join("\n\n");
@@ -2020,9 +2021,13 @@ export class CodexBridge extends TurnBridge {
     // too — said twice at worst, never lost.
     conv.given = stateOf(conv.given);
     if (started) openedWith(conv.given, opening);
+    // What Codex read itself of the instruction files (k5b): a new thread read them now; one loaded again keeps what it
+    // read as it started.
+    ownRead(conv.given, context, started ? "new" : opened ? "load" : null);
+    readingFor(conv, context);
     const has = givenTools({ graph: conv?.toolsGraph === true, launch: !!conv?.toolsLaunch, team: conv?.toolsTeam === true, skills: conv?.toolsSkills === true });
     // In the words for its own sub-agents as the thread holds them, on or off (`CODEX_OWN_AGENTS_OFF`).
-    const standing = standingFor(context, has, ownOffIn(conv.opened));
+    const standing = standingFor(context, has, ownOffIn(conv.opened), conv.given);
     const update = context ? contextUpdate(conv.given, standing) : null;
     // A thread already loaded keeps the settings it was opened with: a policy, or a switch, changed since goes with
     // this turn.

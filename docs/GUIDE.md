@@ -8079,7 +8079,10 @@ own. A change reaches every chat that has not chosen its own from its next reque
   folder's CLAUDE.md and what they import with `@path` from inside the folder it works in; Codex AGENTS.md, in its
   folder, each folder above and its account folder; Cursor CLAUDE.md, CLAUDE.local.md and AGENTS.md, and Antigravity
   AGENTS.md and GEMINI.md, in its own folder — and your words, in its context; one edited meanwhile is said again,
-  alone, ahead of its next prompt. Where Filament cannot tell whether the agent reads a file, it gives it: an agent
+  alone, ahead of its next prompt. What an agent reads itself is taken as it read it: Claude Code as each of its
+  processes opens the session and after each compaction of its own, the others as a new session opens. A file it read
+  that is edited since is told as it reads now, once, ahead of its next prompt; one a file of its own imports since
+  stays Filament's to give until it reads them again. Where Filament cannot tell whether the agent reads a file, it gives it: an agent
   Filament has not probed is given every file. A folder below the chat's tells its instruction files as the agent
   first reads or changes a file there, once until a compaction drops them — Filament's agent with that step's results,
   Claude Code with Filament's hook after its next call (the CLAUDE.md there is its own: Claude Code reads it itself),

@@ -44,12 +44,12 @@ import { lookIn } from "./second-look.js";
 import { eventJson, followRunEvents, typedByDeveloper } from "../services/runs.js";
 import { createTurnTree } from "./turn-tree.js";
 import { answerAgentCommand, noteForeignCommand, parseAgentCommand } from "./commands/acp.js";
-import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, nudgesBlock, startBlocks, whereBlock } from "./agent-context.js";
+import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, instructionsBlocks, nudgesBlock, startBlocks, whereBlock } from "./agent-context.js";
 import { lookSecondsOf, mcpServerProblem, readsAlong } from "../services/session-settings.js";
 import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
-import { folderInstructions, instructionsBlock, ownReads } from "./agent/instructions.js";
+import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
 import { agentLaunchEnv, agentOwnAsk, agentOwnInstructions } from "../core/catalogues.js";
 import { agentEnv } from "../adapters/agents/agent-process.js";
 import { watchParts } from "./agent/team-tools.js";
@@ -583,9 +583,18 @@ export function createAcpTurn(deps) {
     // The chat's instruction files (k5): the ones its agent's own program does not read, from the folder it works in. Another
     // machine's agents' chat is told none of the person's own: their files stay theirs, as on the loop's fenced path.
     const agentReads = ownReads(agentOwnInstructions(upstream, agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env), { fenced });
-    const agentInstructions =
-      mem?.sit?.composed && !ownCall && workCwd && mem?.sit?.settings
-        ? instructionsBlock(fenced ? { ...mem.sit.settings, instructions: { ...mem.sit.settings.instructions, userFiles: [] } } : mem.sit.settings, workCwd, { own: agentReads })
+    const instrDoc = mem?.sit?.composed && !ownCall && workCwd && mem?.sit?.settings ? (fenced ? { ...mem.sit.settings, instructions: { ...mem.sit.settings.instructions, userFiles: [] } } : mem.sit.settings) : null;
+    const agentInstructions = instrDoc ? instructionsBlock(instrDoc, workCwd, { own: agentReads }) : null;
+    // What its own program read is pinned with its session (k5b, context.js `ownRead`): the blocks are written here
+    // against what it would read now, and again by its bridge against what it read, where that differs.
+    const ownReading =
+      instrDoc && agentReads && agentInstructions?.pin
+        ? {
+            used: agentInstructions.pin,
+            now: () => ownPin(agentReads, workCwd),
+            blocks: (/** @type {import("../adapters/agents/context.js").OwnPin} */ pin) => instructionsBlocks(instructionsBlock(instrDoc, workCwd, { own: agentReads, pinned: pin })),
+            again: agentReads.again,
+          }
         : null;
     // A subfolder's instruction files (MT-08): the chat's names, less those its own program reads there itself.
     const folderNames =
@@ -602,6 +611,7 @@ export function createAcpTurn(deps) {
       // The agent's own question tool, which the main agent's rules name as the loop's say when to ask (k4, SS-08).
       ask: agentOwnAsk(upstream),
       instructions: agentInstructions,
+      own: ownReading,
       // Its lines name the models its members run on, each as its launch resolves it (HarnessV3-TaskGraph-v2 TG2-D47).
       role: host ? workerWords(host) : leadTeam ? leadWords(leadTeam, { asks: !!offer?.asks.length, supervise: leadReads, held: leadHeld, models: registry?.modelsOf(memChain, leadTeam.members, String(body.model || ""), undefined, leadRows) ?? null }) : null,
       roleGone: leadTeam ? leadGone(leadTeam) : null,

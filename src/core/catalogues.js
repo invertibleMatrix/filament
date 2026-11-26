@@ -100,6 +100,14 @@
  * @property {{ folder: string, files: string[] }} [home]  the files it reads in its account's folder wherever it works:
  *   the folder its `home` variable names, else `folder` (`~` the person's home)
  * @property {boolean} [imports]  it reads the files those name to import (`@path`, as Claude Code does)
+ * @property {OwnAgain[]} [again]  when it reads them again besides as a new session opens, where its program shows it:
+ *   what Filament pins of them is taken again then (adapters/agents/context.js `ownRead`). With none, the pin stands
+ *   until a new session: a change it read already is told again at worst, never one it missed left untold
+ */
+/**
+ * A moment an agent's own program reads its instruction files again: `load`, as it opens a session it held before (in
+ * a process of its own, as Claude Code's adapter opens each); `compact`, as it compacts its own context.
+ * @typedef {"load" | "compact"} OwnAgain
  */
 
 // Shipped as upstreams on a fresh install (the agents on by default enabled when their CLI is present), re-detectable
@@ -276,8 +284,10 @@ export const KNOWN_AGENTS = [
     home: "CLAUDE_CONFIG_DIR",
     // Probed on 0.93.0: CLAUDE.md, CLAUDE.local.md and .claude/rules, not AGENTS.md even alone; as Claude Code's
     // documentation says, the CLAUDE.md and CLAUDE.local.md of each folder above, its account folder's CLAUDE.md, and the
-    // files any of them imports.
-    ownInstructions: { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], below: ["CLAUDE.md"], home: { folder: "~/.claude", files: ["CLAUDE.md"] }, imports: true },
+    // files any of them imports. It reads them once a process, and again after it compacts: its program keeps what it read
+    // in a cache of the process's own, which its compaction and a cleared session empty (Claude Code 2.x as the Agent SDK
+    // ships it), and its adapter opens each session it opens again in a process of its own.
+    ownInstructions: { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], below: ["CLAUDE.md"], home: { folder: "~/.claude", files: ["CLAUDE.md"] }, imports: true, again: ["load", "compact"] },
     // Probed on 0.93.0: its AskUserQuestion, which its adapter sends as an elicitation form, Filament's ask on the page.
     ownAsk: "AskUserQuestion",
     status: { cmd: "claude", args: ["auth", "status"], parse: "claude" },

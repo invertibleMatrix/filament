@@ -11,7 +11,9 @@
 // with the round's results.
 // One source for every agent (the parity plan's k5): a coding agent is given, in its standing context, the chat's files
 // its own program does not read (`own`, from the catalogue: core/catalogues.js `ownInstructions`), so it ends up with
-// what the loop has, none of it twice.
+// what the loop has, none of it twice. What it read itself is pinned as it read it (`ownPin`, kept with its session's
+// context: adapters/agents/context.js `ownRead`): the files left to it are those it read then, and one of them that
+// changed since is told as it reads now, as the loop is told of a file that changed (`instructionsChanged`).
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -32,9 +34,9 @@ export const INSTRUCTIONS_HEADS = Object.freeze({ yours: "# The user's instructi
 /**
  * What a coding agent's own program reads of the instruction files, as `instructionsBlock` takes it (`ownReads`): the
  * names it reads in the chat's folder and those it reads in each folder above it (`up`) and below it as its work reaches
- * there (`below`), the full paths of the files it reads wherever it works (its account folder's), and whether it reads
- * the files they import.
- * @typedef {{ files: readonly string[], up: readonly string[], below: readonly string[], home: readonly string[], imports: boolean }} OwnReads
+ * there (`below`), the full paths of the files it reads wherever it works (its account folder's), whether it reads
+ * the files they import, and when it reads them again besides as a new session opens (`again`).
+ * @typedef {{ files: readonly string[], up: readonly string[], below: readonly string[], home: readonly string[], imports: boolean, again: readonly import("../../core/catalogues.js").OwnAgain[] }} OwnReads
  */
 /**
  * One part of the block, as a coding agent is given it, a part to a standing block: one of the person's own files, one
@@ -59,6 +61,10 @@ export const INSTRUCTIONS_HEADS = Object.freeze({ yours: "# The user's instructi
  * @property {string | null} hash  sha256 of the block, 12 hex characters; null when the block is empty
  * @property {Record<string, { file: string, text: string | null }>} read  every file the block looked for, by its full path:
  *   the name it is told by, and its text as read — null where there was none —; what a chat keeps (`kept`)
+ * @property {import("../../adapters/agents/context.js").OwnPin | null} pin  with `own`: what the agent's own program
+ *   reads, as the files stand now (`ownPin`)
+ * @property {{ file: string, text: string | null }[]} changed  with `own`: the chat's files the agent read itself that
+ *   changed since (`pinned`), each as it reads now, capped as a section is — null for one that is gone
  */
 
 /** A list knob's paths, each a non-empty string. @param {unknown} v @returns {string[]} */
@@ -79,6 +85,8 @@ const capped = (file, text) =>
 
 /** What two files are compared by: their text, line endings aside. @param {string} text */
 const sameKey = (text) => text.replace(/\r\n/g, "\n");
+/** What a pin keeps of a file's text: its hash, line endings aside. @param {string} text */
+const sameOf = (text) => createHash("sha256").update(sameKey(text)).digest("hex").slice(0, 16);
 
 /** A path as two spellings of one file compare: Windows names a file the same in any case. @param {string} p */
 const keyOf = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
@@ -161,20 +169,75 @@ export function ownReads(of, { home = homedir(), fenced = false } = {}) {
   if (!of) return null;
   const at = of.own.home;
   const folder = at && !fenced ? of.folder || yourFilePath(at.folder, home) : null;
-  return { files: [...of.own.files], up: [...(of.own.up || [])], below: [...(of.own.below || [])], home: folder && at ? at.files.map((f) => join(folder, f)) : [], imports: of.own.imports === true };
+  return { files: [...of.own.files], up: [...(of.own.up || [])], below: [...(of.own.below || [])], home: folder && at ? at.files.map((f) => join(folder, f)) : [], imports: of.own.imports === true, again: [...(of.own.again || [])] };
 }
+
+/** Whether a path is `dir` or inside it. @param {string} dir @param {string} abs */
+const inside = (dir, abs) => {
+  const r = relative(dir, abs);
+  return !r.startsWith("..") && !isAbsolute(r);
+};
+
+/**
+ * What a coding agent's own program reads of the instruction files working in `root`, as they stand now: each file
+ * there is, by its full path (`keyOf`), with the name it is told by and its text's hash — its account folder's, the
+ * names it reads in the folders of the walk (`up` above the chat's), and the files those import, where it imports.
+ * @param {OwnReads} own @param {string} root @param {string} [home]
+ * @returns {import("../../adapters/agents/context.js").OwnPin}
+ */
+export function ownPin(own, root, home = homedir()) {
+  const chain = root ? foldersUp(root) : [root];
+  /** A file of the agent's own by a name: from the chat's folder where it is in the walk's top, else from the person's home. @param {string} abs */
+  const nameOf = (abs) => (inside(chain[0] || resolve("."), abs) || !inside(home, abs) ? relative(root ? resolve(root) : resolve("."), abs) : `~/${relative(home, abs)}`).split(sep).join("/");
+  /** @type {import("../../adapters/agents/context.js").OwnPin} */
+  const pin = {};
+  /** The paths looked at, there or not. */
+  const looked = new Set();
+  /** @type {[string, string][]} */
+  let wave = [...own.home.map((abs) => /** @type {[string, string]} */ ([abs, nameOf(abs)]))];
+  for (const [i, folder] of chain.entries()) {
+    const up = chain.length - 1 - i;
+    for (const file of up ? own.up : own.files) {
+      try {
+        wave.push([resolveInside(folder, file), walkedName(up, file)]);
+      } catch {}
+    }
+  }
+  // Claude Code asks before it imports a file outside the folder it works in, and over ACP nobody answers: only those
+  // inside it are counted as read.
+  const work = resolve(root || ".");
+  for (let hop = 0; wave.length; hop++) {
+    /** @type {[string, string][]} */
+    const next = [];
+    for (const [abs, file] of wave) {
+      if (looked.has(keyOf(abs))) continue;
+      looked.add(keyOf(abs));
+      const text = textAt(abs);
+      if (text == null) continue;
+      pin[keyOf(abs)] = { file, hash: sameOf(text) };
+      if (own.imports && hop < IMPORT_HOPS) for (const p of importsOf(text, dirname(abs), home)) if (inside(work, p)) next.push([p, nameOf(p)]);
+    }
+    wave = next;
+  }
+  return pin;
+}
+
+/** A file of the walk by the name it is told by: from the folder `up` folders above the chat's. @param {number} up @param {string} file */
+const walkedName = (up, file) => (up ? `${"../".repeat(up)}${file}` : file);
 
 /**
  * @param {any} doc  the effective settings document
  * @param {string} root  the working folder
- * @param {{ extra?: string[], home?: string, kept?: Record<string, { file: string, text: string | null }> | null, own?: OwnReads | null }} [o]
+ * @param {{ extra?: string[], home?: string, kept?: Record<string, { file: string, text: string | null }> | null, own?: OwnReads | null, pinned?: import("../../adapters/agents/context.js").OwnPin | null }} [o]
  *   `extra`: more sections to ride the block (skills), already formatted; `home`: the folder `~` names in the person's
  *   own paths; `kept`: the files as a chat's prompt was written with them (`read`), told as they were — a file the chat
  *   did not look for is read from disk; `own`: what a coding agent's own program reads, left to it (`theirs`) — and a
- *   file of the chat's that holds what one of those holds is told as the same (`same`)
+ *   file of the chat's that holds what one of those holds is told as the same (`same`); `pinned`: what it read as it
+ *   last read them (`ownPin`), in place of what it would read now — a file of the chat's it read that changed since is
+ *   told as it reads now (`changed`)
  * @returns {InstructionsBlock}
  */
-export function instructionsBlock(doc, root, { extra = [], home = homedir(), kept = null, own = null } = {}) {
+export function instructionsBlock(doc, root, { extra = [], home = homedir(), kept = null, own = null, pinned = null } = {}) {
   const names = pathsOf(doc?.instructions?.files);
   /** @type {InstructionsBlock["read"]} */
   const read = {};
@@ -190,7 +253,7 @@ export function instructionsBlock(doc, root, { extra = [], home = homedir(), kep
   const yoursMissing = [];
   /** @type {InstructionsBlock["same"]} */
   const same = [];
-  /** What each text told was told as. @type {Map<string, string>} */
+  /** What each text told was told as, by its hash (`sameOf`). @type {Map<string, string>} */
   const told = new Map();
   /** @type {InstructionsSection[]} */
   const parted = [];
@@ -199,66 +262,51 @@ export function instructionsBlock(doc, root, { extra = [], home = homedir(), kep
    * @param {string} file @param {string} text @param {"yours" | "above"} [from]
    */
   const section = (file, text, from) => {
-    const was = told.get(sameKey(text));
+    const was = told.get(sameOf(text));
     if (was !== undefined) {
       same.push({ file, as: was });
       return null;
     }
-    told.set(sameKey(text), file);
+    told.set(sameOf(text), file);
     found.push({ file, chars: text.length, truncated: text.length > INSTRUCTIONS_FILE_CAP, ...(from ? { from } : {}) });
     const body = capped(file, text).trimEnd();
     parted.push({ kind: from === "yours" ? "yours" : "project", file, text: body });
     return `## ${file}\n${body}`;
   };
   const chain = root ? foldersUp(root) : [root];
-  /** A file of the walk by the name it is told by: from the folder `up` folders above the chat's. @param {number} up @param {string} file */
-  const walked = (up, file) => (up ? `${"../".repeat(up)}${file}` : file);
-  /** Whether a path is `dir` or inside it. @param {string} dir @param {string} abs */
-  const inside = (dir, abs) => {
-    const r = relative(dir, abs);
-    return !r.startsWith("..") && !isAbsolute(r);
-  };
-  /** A file of the agent's own by a name: from the chat's folder where it is in the walk's top, else from the person's home. @param {string} abs */
-  const nameOf = (abs) => (inside(chain[0] || resolve("."), abs) || !inside(home, abs) ? relative(root ? resolve(root) : resolve("."), abs) : `~/${relative(home, abs)}`).split(sep).join("/");
-  /** The files the agent's own program reads (`own`), by their full paths: what each is named. @type {Map<string, string>} */
-  const theirs = new Map();
-  if (own) {
-    /** @type {[string, string][]} */
-    let wave = [...own.home.map((abs) => /** @type {[string, string]} */ ([abs, nameOf(abs)]))];
-    for (const [i, folder] of chain.entries()) {
-      const up = chain.length - 1 - i;
-      for (const file of up ? own.up : own.files) {
-        try {
-          wave.push([resolveInside(folder, file), walked(up, file)]);
-        } catch {}
-      }
-    }
-    // Claude Code asks before it imports a file outside the folder it works in, and over ACP nobody answers: only those
-    // inside it are counted as read.
-    const work = resolve(root || ".");
-    for (let hop = 0; wave.length; hop++) {
-      /** @type {[string, string][]} */
-      const next = [];
-      for (const [abs, file] of wave) {
-        if (theirs.has(keyOf(abs))) continue;
-        theirs.set(keyOf(abs), file);
-        const text = textAt(abs);
-        if (text == null) continue;
-        // What it reads itself is the text a file of the chat's would be told as the same of.
-        if (!told.has(sameKey(text))) told.set(sameKey(text), file);
-        if (own.imports && hop < IMPORT_HOPS) for (const p of importsOf(text, dirname(abs), home)) if (inside(work, p)) next.push([p, nameOf(p)]);
-      }
-      wave = next;
-    }
-  }
+  // What the agent's own program read (`own`): as it read them (`pinned`), else as they stand now. What it read is the
+  // text a file of the chat's would be told as the same of.
+  const pin = own ? ownPin(own, root, home) : null;
+  const held = own ? (pinned ?? pin) : null;
+  for (const r of Object.values(held || {})) if (!told.has(r.hash)) told.set(r.hash, r.file);
   /** @type {string[]} */
   const left = [];
+  /** @type {InstructionsBlock["changed"]} */
+  const changed = [];
+  /** The paths said changed. */
+  const saidChanged = new Set();
+  /**
+   * A file of the chat's that the agent read itself, by the name it is told by: whether it is there now — left to it —,
+   * and, where it changed since it was read, how it reads now. False for a file it did not read.
+   * @param {string} abs @param {string} file
+   */
+  const theirs = (abs, file) => {
+    const was = held?.[keyOf(abs)];
+    if (!was) return false;
+    const text = textAt(abs);
+    if ((text == null || sameOf(text) !== was.hash) && !saidChanged.has(keyOf(abs))) {
+      saidChanged.add(keyOf(abs));
+      changed.push({ file, text: text == null ? null : capped(file, text).trimEnd() });
+    }
+    if (text != null) left.push(file);
+    return true;
+  };
   /** @type {string[]} */
   const yours = [];
   for (const file of pathsOf(doc?.instructions?.userFiles)) {
     const abs = yourFilePath(file, home);
-    if (theirs.has(keyOf(abs)) && textAt(abs) != null) {
-      left.push(file);
+    if (theirs(abs, file)) {
+      if (textAt(abs) == null) yoursMissing.push(file);
       continue;
     }
     const text = at(abs, file);
@@ -278,18 +326,15 @@ export function instructionsBlock(doc, root, { extra = [], home = homedir(), kep
       let text = null;
       try {
         const abs = resolveInside(folder, file);
-        if (theirs.has(keyOf(abs))) {
-          if (textAt(abs) != null) {
-            seen.add(file);
-            left.push(walked(up, file));
-          }
+        if (theirs(abs, walkedName(up, file))) {
+          if (textAt(abs) != null) seen.add(file);
           continue;
         }
-        text = at(abs, walked(up, file));
+        text = at(abs, walkedName(up, file));
       } catch {}
       if (text == null) continue;
       seen.add(file);
-      const s = up ? section(walked(up, file), text, "above") : section(file, text);
+      const s = up ? section(walkedName(up, file), text, "above") : section(file, text);
       if (s) sections.push(s);
     }
   }
@@ -303,7 +348,7 @@ export function instructionsBlock(doc, root, { extra = [], home = homedir(), kep
   if (session) parts.push(`${INSTRUCTIONS_HEADS.session}\n${sessionText}`);
   for (const x of extra) if (x && String(x).trim()) parts.push(String(x).trim());
   const text = parts.join("\n\n");
-  return { text, files: found, missing, yoursMissing, same, theirs: [...new Set(left)], sections: parted, sessionChars: session.length, hash: text ? createHash("sha256").update(text).digest("hex").slice(0, 12) : null, read };
+  return { text, files: found, missing, yoursMissing, same, theirs: [...new Set(left)], sections: parted, sessionChars: session.length, hash: text ? createHash("sha256").update(text).digest("hex").slice(0, 12) : null, read, pin, changed };
 }
 
 /**

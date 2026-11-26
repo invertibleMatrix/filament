@@ -41,7 +41,7 @@ import { createNextStep, nextStepPrompt } from "./next-step.js";
 import { createQueued } from "./queued.js";
 import { createOpenEnd } from "./open-end.js";
 import { LIST_WAIT_MS, leftRunning, leftRunningWords, startedSince } from "../left-running.js";
-import { ENVELOPES_TOOL, agentCompacted, commandNameOf, contextUpdate, givenNote, givenRecord, givenSays, givenTools, isAgentCommand, openedWith, promptFor, said, standingFor, standingText, stateOf } from "../context.js";
+import { ENVELOPES_TOOL, agentCompacted, commandNameOf, contextUpdate, givenNote, givenRecord, givenSays, givenTools, isAgentCommand, openedWith, ownRead, promptFor, readAgain, readingFor, said, standingFor, standingText, stateOf } from "../context.js";
 import { compactionOf, earlierTriesOf, lineOf, moveFor, owes, seenOf } from "../compactions.js";
 import { idleDropOp } from "../idle.js";
 import { widenFor } from "../../git/worktree.js";
@@ -2524,6 +2524,8 @@ export class AcpBridge extends TurnBridge {
     for (const c of this.convs.values()) {
       if (c.sessionId !== sessionId || c.procKey !== p.key) continue;
       Object.assign(c, { usageSaid: {}, saved: null, queryFrom: "", runOf: "", runAt: null });
+      // A conversation begun anew empties what its agent read of its instruction files: it reads them again (k5b).
+      readAgain(c, "load");
       held = true;
     }
     if (held) this.#totalAnew(p, sessionId);
@@ -3290,6 +3292,8 @@ export class AcpBridge extends TurnBridge {
     delete conv.lost;
     this.#sessionOp(upstream, method, conv.sessionId);
     conv.procKey = proc.key;
+    // Its agent reads its instruction files again as a process of its own opens the session, where it does (k5b).
+    readAgain(conv, "load");
     // The chat's own servers it holds from here (TS-04): none after a restart, whose record kept none of them
     // (`keptOpened`) — the chat's next turn opens it again with them, or tells it the ones that went.
     conv.toolsMcpNames = Array.isArray(conv.opened.chat) ? [...conv.opened.chat] : [];
@@ -4753,6 +4757,8 @@ export class AcpBridge extends TurnBridge {
     const guided = (/** @type {string | null | undefined} */ token) => (context && token ? guideBlocks(this.toolGuideFor(token)) : []);
     // What the person switched off that the session is opened without, named (k13, SS-28): as the session holds them
     // (`conv.toolsOffNamed`), so a session that could not be opened again names none it still has.
+    // The chat's instruction files as the files stand now (k5b): what a session opened again whose agent read them
+    // otherwise holds is said ahead of its prompt (context.js `ownRead`), as the session's open may be a new one.
     const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(plan.offNamed) : []), ...(wantMcp ? guided(mcpToken) : [])];
     // What the session opens with besides its folder and its servers: Filament's `_meta`, and the folders it may read
     // (`additionalDirectories`, OV-D23), which every open carries whole — a load or resume without them has none.
@@ -4867,8 +4873,12 @@ export class AcpBridge extends TurnBridge {
       // said ahead of the prompt. One its agent could not open again keeps the names it opened with.
       conv.toolsOffNamed = plan.offNamed;
     }
+    // What its agent's own program read of the instruction files (k5b): taken as it read them now, where it did — after
+    // what the open gave its system prompt, which a change it reads again in the files leaves unsaid.
+    ownRead(conv.given, context, offeredNow ? (reused ? "load" : "new") : null);
+    readingFor(conv, context);
     const has = givenTools({ graph: conv.toolsGraph === true, launch: !!conv.toolsLaunch, team: conv.toolsTeam === true, skills: conv.toolsSkills === true });
-    const standing = [...standingFor(context, has, ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(conv.toolsOffNamed || []) : []), ...guided(conv.mcpToken)];
+    const standing = [...standingFor(context, has, ownHeld, conv.given), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(conv.toolsOffNamed || []) : []), ...guided(conv.mcpToken)];
     // The chat's MCP servers changed since the conversation last went by them (TS-04): the loop's note, after the
     // person's words as the loop puts it, until a prompt that carries it goes out. Only a harness chat's session holds
     // the chat's servers, and only it is given Filament's context. Claude Code names their tools as the loop does.

@@ -25,6 +25,21 @@ import { estimateTokens } from "../../core/tokens.js";
  *   `whereNudges`) goes with every turn's start, as the loop's does after a summary's head (loop.js `whereHeld`)
  */
 /**
+ * @typedef {Record<string, { file: string, hash: string }>} OwnPin  the instruction files an agent's own program read,
+ *   as it last read them, by full path (lowered where Windows names a file the same in any case): the name each is told
+ *   by, and its text's hash (agent/instructions.js `ownPin`)
+ */
+/**
+ * @typedef {object} OwnReading  the chat's instruction blocks as they hang on what the agent's own program read
+ * @property {OwnPin} used  what the standing blocks were written against: what it would read now, as the turn began
+ * @property {() => OwnPin} now  what it reads, as the files stand at the moment asked
+ * @property {(pin: OwnPin) => ContextBlock[]} blocks  the instruction blocks written against what it read (`pin`)
+ * @property {number} at  where in `standing` the instruction blocks begin
+ * @property {number} count  how many they are
+ * @property {readonly OwnAgain[]} again  when its program reads them again besides as a new session opens
+ */
+/** @typedef {import("../../core/catalogues.js").OwnAgain} OwnAgain */
+/**
  * @typedef {object} AgentContext  what one turn gives the agent: the blocks that stand for the session, and the ones
  *   for its prompt alone
  * @property {ContextBlock[]} standing
@@ -32,12 +47,16 @@ import { estimateTokens } from "../../core/tokens.js";
  * @property {ContextBlock[]} [seeded]  the blocks for its prompt where that prompt opens a new session from Filament's
  *   copy of the chat (the bridge's seed), in place of `prompt`: what is said to a session that goes on may be untrue of
  *   one that begins — that it compacted its context —, and the seed may say the rest already (`promptFor`)
+ * @property {OwnReading} [own]  where the catalogue says what the agent's own program reads of the instruction files:
+ *   the standing blocks of the chat's are written against what it read (`standingFor`)
  */
 /** @typedef {{ hash: string, gone: string }} Had */
 /**
  * @typedef {object} ContextState  what a session has of Filament's context, kept on its conversation
  * @property {Record<string, Had>} sys  what its system channel has carried since it opened
  * @property {Record<string, Had>} said  what was said ahead of its prompts since
+ * @property {OwnPin} [own]  the instruction files its agent's own program read, as it last read them (`ownRead`)
+ * @property {OwnAgain[]} [again]  when that program reads them again besides as a new session opens (`readAgain`)
  */
 /**
  * @typedef {object} ContextUpdate  what a prompt says of the standing context
@@ -97,7 +116,65 @@ export function stateOf(v) {
     Object.fromEntries(
       Object.entries(m && typeof m === "object" ? m : {}).filter(([, x]) => x && typeof x.hash === "string").map(([k, x]) => [k, { hash: x.hash, gone: String(x.gone || "") }]),
     );
-  return { sys: map(v?.sys), said: map(v?.said) };
+  const own = v?.own && typeof v.own === "object" ? pinOf(v.own) : null;
+  const again = Array.isArray(v?.again) ? v.again.filter((/** @type {unknown} */ m) => m === "load" || m === "compact") : [];
+  return { sys: map(v?.sys), said: map(v?.said), ...(own ? { own } : {}), ...(again.length ? { again } : {}) };
+}
+
+/** A pin as it was kept, each file's name and hash. @param {any} v @returns {OwnPin} */
+const pinOf = (v) =>
+  Object.fromEntries(Object.entries(v).filter(([, x]) => x && typeof x.file === "string" && typeof x.hash === "string").map(([k, x]) => [k, { file: x.file, hash: x.hash }]));
+/** What two pins are told apart by: each path's hash. @param {OwnPin} pin */
+const pinKey = (pin) =>
+  Object.entries(pin)
+    .map(([k, x]) => `${k}\n${x.hash}`)
+    .sort()
+    .join("\n");
+
+/**
+ * Whether the agent's own program read its instruction files as its session opened this turn — a new session, or one
+ * it opened again where it reads them at every open (`again` "load") —, or a session kept from before Filament pinned
+ * what it read: where so, what it read is taken now, with when it reads them again (`readAgain`). Otherwise the pin
+ * stands, and the chat's instruction blocks are written against it (`standingFor`): a file it read that changed since
+ * is told as it reads now, and one that imports another since leaves that one Filament's to give, until it reads them
+ * again. A block that told it of a change goes as any block goes, in its own words: what it reads holds now.
+ * @param {ContextState} state @param {AgentContext | null | undefined} context
+ * @param {"new" | "load" | null} opened  how its session opened this turn: none, where it stayed open
+ */
+export function ownRead(state, context, opened) {
+  const own = context?.own;
+  if (!own) return;
+  if (opened === "new" || (opened === "load" && own.again.includes("load")) || !state.own) {
+    state.own = own.now();
+    if (own.again.length) state.again = [...own.again];
+    else delete state.again;
+  }
+}
+
+/** The reading each conversation's newest turn gave, for what its agent reads outside a turn's open. @type {WeakMap<object, OwnReading>} */
+const readings = new WeakMap();
+/**
+ * A turn's conversation, with what its agent's own program reads (`context.own`): its reads outside the turn's open
+ * take the pin anew with it (`readAgain`).
+ * @param {object} conv @param {AgentContext | null | undefined} context
+ */
+export function readingFor(conv, context) {
+  if (context?.own) readings.set(conv, context.own);
+}
+
+/**
+ * The agent's own program read its instruction files again outside a turn's open (`moment`), where it does then
+ * (`again`): its own compaction, a session opened again in a process of its own or its conversation begun anew in one
+ * (`load`). The pin is taken anew where a turn of this Filament's left a way to read them (`readingFor`), else let go:
+ * the next turn takes it as it opens (`ownRead`).
+ * @param {{ given?: ContextState | null }} conv @param {OwnAgain} moment
+ */
+export function readAgain(conv, moment) {
+  const state = conv.given;
+  if (!state?.own || !state.again?.includes(moment)) return;
+  const own = readings.get(conv);
+  if (own) state.own = own.now();
+  else delete state.own;
 }
 
 /**
@@ -111,12 +188,19 @@ export const givenTools = (has) => (tool) =>
 
 /**
  * The standing blocks a session takes: one about a Filament tool stands only where the session was given the tool, in
- * its `held` words where the agent's own sub-agent tool is held back (`held`).
+ * its `held` words where the agent's own sub-agent tool is held back (`held`). The chat's instruction blocks are
+ * written against what the session's agent read itself (`state`'s pin, `ownRead`), where that is not what the turn
+ * wrote them against.
  * @param {AgentContext | null | undefined} context @param {(tool: string) => boolean} given @param {boolean} [held]
+ * @param {ContextState | null} [state]
  * @returns {ContextBlock[]}
  */
-export const standingFor = (context, given, held = false) =>
-  (context?.standing || []).filter((b) => !b.tool || given(b.tool)).map((b) => (held && b.held ? { ...b, text: b.held } : b));
+export function standingFor(context, given, held = false, state = null) {
+  const own = context?.own;
+  let blocks = context?.standing || [];
+  if (own && state?.own && pinKey(state.own) !== pinKey(own.used)) blocks = [...blocks.slice(0, own.at), ...own.blocks(state.own), ...blocks.slice(own.at + own.count)];
+  return blocks.filter((b) => !b.tool || given(b.tool)).map((b) => (held && b.held ? { ...b, text: b.held } : b));
+}
 /**
  * The blocks for one prompt a session takes, by the same rule — those for a session that begins from Filament's copy
  * of the chat where this prompt carries its seed (`seeded`) and the turn gave any. @param {AgentContext | null | undefined} context
@@ -161,11 +245,14 @@ export function compacted(state) {
 /**
  * An agent session compacted its own context (HarnessV3-ACP AC4-1, AC-R4): Filament's context said ahead of its prompts
  * is said again, and so are steering and the chat's Read-only mode, said once per session — the summary may have dropped
- * any of them.
+ * any of them. An agent that reads its instruction files again as it compacts (`again` "compact") read them now.
  * @param {{ given?: ContextState | null, steerSaid?: boolean, modeSaid?: string | null }} conv
  */
 export function agentCompacted(conv) {
-  if (conv.given) compacted(conv.given);
+  if (conv.given) {
+    compacted(conv.given);
+    readAgain(conv, "compact");
+  }
   conv.steerSaid = false;
   conv.modeSaid = null;
 }

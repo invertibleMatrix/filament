@@ -145,19 +145,27 @@ export const INSTRUCTIONS_BLOCK = "instructions";
  * The chat's instructions for a coding agent, a standing block a part (agent/instructions.js `sections`): the person's
  * own files and the project's that its own program does not read, then the session's text — what the loop's system
  * prompt ends with, so both end up with the same. A file that changes is said again, alone, ahead of the next prompt,
- * as the loop is told of one on the person's next message.
+ * as the loop is told of one on the person's next message; so is one the agent read itself that changed since it read
+ * it (`changed`, k5b), until it reads its files again (context.js `ownRead`).
  * @param {import("./agent/instructions.js").InstructionsBlock | null | undefined} block
  * @returns {ContextBlock[]}
  */
 export function instructionsBlocks(block) {
-  return (block?.sections || []).map((s) => ({
-    id: s.kind === "session" ? `${INSTRUCTIONS_BLOCK}:session` : `${INSTRUCTIONS_BLOCK}:${s.kind}:${s.file}`,
-    text: `<filament-context kind="${INSTRUCTIONS_BLOCK}">\n${INSTRUCTIONS_HEADS[s.kind]}${s.file ? `: ${s.file}` : ""}\n${s.text}\n</filament-context>`,
-    gone:
-      s.kind === "session"
-        ? "The session's own instructions no longer stand: what they said no longer holds."
-        : `${s.file} no longer comes from Filament: the file is gone, or you read it another way now. What it said holds only where you still read it.`,
-  }));
+  return [
+    ...(block?.sections || []).map((s) => ({
+      id: s.kind === "session" ? `${INSTRUCTIONS_BLOCK}:session` : `${INSTRUCTIONS_BLOCK}:${s.kind}:${s.file}`,
+      text: `<filament-context kind="${INSTRUCTIONS_BLOCK}">\n${INSTRUCTIONS_HEADS[s.kind]}${s.file ? `: ${s.file}` : ""}\n${s.text}\n</filament-context>`,
+      gone:
+        s.kind === "session"
+          ? "The session's own instructions no longer stand: what they said no longer holds."
+          : `${s.file} no longer comes from Filament: the file is gone, or you read it another way now. What it said holds only where you still read it.`,
+    })),
+    ...(block?.changed || []).map((c) => ({
+      id: `${INSTRUCTIONS_BLOCK}:changed:${c.file}`,
+      text: `<filament-context kind="${INSTRUCTIONS_BLOCK}">\n${c.text == null ? `${c.file} is gone since you last read it yourself: what it said no longer holds.` : `${c.file} changed since you last read it yourself, and this is what holds now. It reads now:\n\n${c.text}`}\n</filament-context>`,
+      gone: `${c.file} reads again as you last read it yourself, or this chat no longer names it: what was said of its change no longer holds.`,
+    })),
+  ];
 }
 
 /** The standing block that names the chat's skills (HarnessV4_Skills_Plan S1-2). */
@@ -225,7 +233,9 @@ function goneOf(kind) {
  * `work`: the loop's working rules stand for a harness chat's agent (`workBlock`), after its part, worded for its seat;
  * `ask`, the agent's own question tool, which a main agent's name.
  * `instructions`: the chat's instruction files and session text, less what the agent's own program reads, a block a
- * part (`instructionsBlocks`), ahead of the skills as the loop's system prompt has them.
+ * part (`instructionsBlocks`), ahead of the skills as the loop's system prompt has them. `own`: what that program
+ * reads, where the catalogue says, which a bridge writes them against as the session's agent read them (context.js
+ * `standingFor`, `ownRead`).
  * `skills`: the chat's skills for this agent, named in one block (`skillsBlock`) where its session has the skill tool;
  * a $<name> in the person's message is the agent's to load with it, the Library's off here too (the owner's of 11-07).
  * `trailer`: Filament's co-author line is on (Settings › Agent loop) — its block asks it of every commit, in place of
@@ -236,10 +246,11 @@ function goneOf(kind) {
  *   launch?: import("./agent/tools.js").LaunchOffer | null, parallel?: boolean, moved?: string | null, servers?: readonly Record<string, any>[] | null,
  *   skills?: { skills: readonly import("./agent/skills.js").Skill[], plugins: readonly import("./agent/skills.js").PluginSet[] } | null,
  *   instructions?: import("./agent/instructions.js").InstructionsBlock | null, work?: "main" | "part" | "lead" | null, ask?: string | null,
+ *   own?: Omit<import("../adapters/agents/context.js").OwnReading, "at" | "count"> | null,
  *   briefing?: string | null, goal?: string | null, hooksSaid?: string }} o
  * @returns {AgentContext}
  */
-export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, work = null, ask = null, briefing = null, goal = null, hooksSaid = "" }) {
+export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, briefing = null, goal = null, hooksSaid = "" }) {
   const lifted = liftMemoryBlocks(format, body);
   /** @type {[string, string][]} */
   const inForce = [];
@@ -262,12 +273,15 @@ export function agentContext({ format, body, graph, trailer = false, role = null
   if (trailer) standing.push({ id: TRAILER_BLOCK, text: CODER_TRAILER_TEXT, gone: TRAILER_GONE });
   const uses = usesBlock(servers);
   if (uses) standing.push(uses);
-  standing.push(...instructionsBlocks(instructions));
+  const ownAt = standing.length;
+  const told = instructionsBlocks(instructions);
+  standing.push(...told);
   const offered = skillsBlock(skills);
   if (offered) standing.push(offered);
   if (hooksSaid) standing.push(hooksSaidBlock(hooksSaid));
   return {
     standing,
     prompt: [...newest.map((b) => ({ id: b.kind, text: memoryBlock(b.kind, b.text) })), ...(moved ? [{ id: MOVED_BLOCK, text: moved }] : [])],
+    ...(own ? { own: { ...own, at: ownAt, count: told.length } } : {}),
   };
 }

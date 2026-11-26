@@ -11,10 +11,10 @@ import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { argSummary } from "../src/app/agent/tools.js";
 import { cardOf } from "../src/core/tool-vocab.js";
-import { instructionsBlock, instructionsChanged, folderInstructions, folderNoteHead, importsOf, ownReads, yourFilesCheck, INSTRUCTIONS_FILE_CAP } from "../src/app/agent/instructions.js";
+import { instructionsBlock, instructionsChanged, folderInstructions, folderNoteHead, importsOf, ownPin, ownReads, yourFilesCheck, INSTRUCTIONS_FILE_CAP } from "../src/app/agent/instructions.js";
 import { agentOwnInstructions } from "../src/core/catalogues.js";
 import { agentContext, instructionsBlocks } from "../src/app/agent-context.js";
-import { contextState, contextUpdate, openedWith } from "../src/adapters/agents/context.js";
+import { agentCompacted, contextState, contextUpdate, openedWith, ownRead, readAgain, readingFor, said, standingFor, stateOf } from "../src/adapters/agents/context.js";
 import { alignEvents, roundNotes, toldWords } from "../src/ui/harness/lib/labels.js";
 import { cardsEl } from "../src/ui/harness/conversation/timeline.js";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -212,7 +212,7 @@ describe("instruction files from your own folder, the folders above and the fold
     const claude = ownReads(agentOwnInstructions({ acp: { command: "claude-agent-acp" } }), { home });
     // (fails before: yes — k3's MT-08: nothing said which files Claude Code reads in a folder below as its work reaches
     // there — its nested CLAUDE.md — so Filament would tell it a subfolder's CLAUDE.md it reads itself)
-    assert.deepEqual(claude, { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], below: ["CLAUDE.md"], home: [join(home, ".claude", "CLAUDE.md")], imports: true });
+    assert.deepEqual(claude, { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], below: ["CLAUDE.md"], home: [join(home, ".claude", "CLAUDE.md")], imports: true, again: ["load", "compact"] });
     assert.deepEqual(ownReads(agentOwnInstructions({ type: "codex", acp: { command: "codex" } }), { home })?.below, [], "Codex's makers name no file it reads below its folder");
     const loop = instructionsBlock(doc, top, { home });
     const given = instructionsBlock(doc, top, { home, own: claude });
@@ -278,6 +278,142 @@ describe("instruction files from your own folder, the folders above and the fold
     // An agent no probe has seen, and Cursor's SDK route, are given every file.
     assert.equal(agentOwnInstructions({ acp: { command: "qodercli" } }), null);
     assert.equal(agentOwnInstructions({ type: "cursor-sdk" }), null);
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  // (fails before: yes — k5b: what the agent read itself was worked out again at every turn, so a CLAUDE.md that gained
+  // `@AGENTS.md` mid-session withdrew AGENTS.md ("no longer comes from Filament") from a Claude that never read it, and a
+  // change to a file the agent read itself was never told: TS-07 unmet for Codex, Cursor and Antigravity)
+  test("what a coding agent read itself is pinned as it read it: a file left to it stays so until it reads them again, and one that changed since is told once", () => {
+    const base = mkdtempSync(join(tmpdir(), "filament-instr-pin-"));
+    const top = join(base, "repo");
+    const home = join(base, "home");
+    mkdirSync(join(top, ".git"), { recursive: true });
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(top, "CLAUDE.md"), "claude rules\n");
+    writeFileSync(join(top, "AGENTS.md"), "agents rules\n");
+    const doc = { instructions: { files: ["AGENTS.md", "CLAUDE.md"] } };
+    /** A turn's context for an agent, as acp-turn writes it. @param {any} own */
+    const turnContext = (own) => {
+      const block = instructionsBlock(doc, top, { home, own });
+      return agentContext({
+        format: "anthropic",
+        body: { messages: [{ role: "user", content: "hi" }] },
+        graph: false,
+        instructions: block,
+        own: { used: /** @type {any} */ (block.pin), now: () => ownPin(own, top, home), blocks: (pin) => instructionsBlocks(instructionsBlock(doc, top, { home, own, pinned: pin })), again: own.again },
+      });
+    };
+    const none = () => false;
+    /**
+     * A turn of a bridge's: the session's open — its system channel given the standing context as the files stand now,
+     * where it is (`sys`: a new session's; one opened again keeps its own) —, then what its agent read, then what goes
+     * ahead of the prompt.
+     * @param {any} state @param {any} context @param {"new" | "load" | null} opened @param {boolean} [sys]
+     */
+    const turnOf = (state, context, opened, sys = opened === "new") => {
+      if (sys) openedWith(state, standingFor(context, none, false));
+      ownRead(state, context, opened);
+      const standing = standingFor(context, none, false, state);
+      const update = contextUpdate(state, standing);
+      if (update) said(state, standing, update);
+      return update;
+    };
+
+    // Claude opens a new session: it reads CLAUDE.md, and Filament gives it AGENTS.md.
+    const claude = /** @type {any} */ (ownReads(agentOwnInstructions({ acp: { command: "claude-agent-acp" } }), { home }));
+    const state = contextState();
+    assert.equal(turnOf(state, turnContext(claude), "new"), null);
+    assert.ok(state.sys["instructions:project:AGENTS.md"], "AGENTS.md went with the session's open");
+    assert.deepEqual(Object.values(state.own || {}).map((r) => r.file), ["CLAUDE.md"]);
+
+    // CLAUDE.md imports AGENTS.md mid-session: Claude has not read either since, so AGENTS.md stays Filament's to give, and
+    // the change to CLAUDE.md is told as it reads now — once.
+    writeFileSync(join(top, "CLAUDE.md"), "claude rules\n@AGENTS.md\n");
+    const changed = turnOf(state, turnContext(claude), null);
+    assert.deepEqual([changed?.added, changed?.removed], [["instructions:changed:CLAUDE.md"], []], "AGENTS.md is not withdrawn");
+    assert.match(changed?.text || "", /CLAUDE\.md changed since you last read it yourself, and this is what holds now\. It reads now:\n\nclaude rules\n@AGENTS\.md\n<\/filament-context>/);
+    assert.equal(turnOf(state, turnContext(claude), null), null, "told once");
+
+    // A restart keeps the pin with the session's state, and says nothing again.
+    const kept = stateOf(JSON.parse(JSON.stringify(state)));
+    assert.deepEqual(kept.own, state.own);
+    assert.equal(turnOf(kept, turnContext(claude), null), null);
+
+    // Claude Code reads its files again as it compacts its own context: now it reads AGENTS.md through the import, and
+    // Filament's AGENTS.md is said gone; what told the change goes unsaid, as Claude read it.
+    const conv = { given: kept };
+    readingFor(conv, turnContext(claude));
+    agentCompacted(conv);
+    const after = turnOf(conv.given, turnContext(claude), null);
+    assert.deepEqual([after?.added, after?.removed], [[], ["instructions:project:AGENTS.md"]]);
+    assert.match(after?.text || "", /AGENTS\.md no longer comes from Filament/);
+    assert.ok(!(after?.text || "").includes("reads again"), "nothing said of the change it read");
+    // And as a process opens its session again (`load`), its system prompt kept as it was, the same.
+    writeFileSync(join(top, "CLAUDE.md"), "claude rules\n");
+    const loaded = turnOf(conv.given, turnContext(claude), "load");
+    assert.deepEqual([loaded?.added, loaded?.removed], [["instructions:project:AGENTS.md"], []], "the import gone, AGENTS.md is Filament's to give again, and nothing is said of CLAUDE.md");
+    // (fails before: yes — the review of k5b) A change told, then the file edited again and the session opened again
+    // outside a turn (Filament's own compaction or summary opens it in a process of its own) after a restart, which left
+    // no way to read the files: the pin is let go, the next turn takes it, and what was told of the change is withdrawn.
+    writeFileSync(join(top, "CLAUDE.md"), "claude rules B\n");
+    assert.match(turnOf(conv.given, turnContext(claude), null)?.text || "", /It reads now:\n\nclaude rules B\n/);
+    writeFileSync(join(top, "CLAUDE.md"), "claude rules C\n");
+    const restarted = { given: stateOf(JSON.parse(JSON.stringify(conv.given))) };
+    assert.deepEqual(restarted.given.again, ["load", "compact"]);
+    readAgain(restarted, "load");
+    assert.equal(restarted.given.own, undefined, "let go: nothing of this Filament's can read them as the agent did");
+    const withdrawn = turnOf(restarted.given, turnContext(claude), null);
+    assert.deepEqual([withdrawn?.added, withdrawn?.removed], [[], ["instructions:changed:CLAUDE.md"]]);
+    assert.match(withdrawn?.text || "", /CLAUDE\.md reads again as you last read it yourself, or this chat no longer names it: what was said of its change no longer holds\./);
+    // With a turn's way to read them, the pin is taken at once.
+    writeFileSync(join(top, "CLAUDE.md"), "claude rules D\n");
+    readingFor(restarted, turnContext(claude));
+    readAgain(restarted, "load");
+    assert.deepEqual(restarted.given.own, ownPin(claude, top, home));
+    // A session the agent held before Filament pinned what it read is taken as it reads now.
+    const unpinned = stateOf({ sys: {}, said: {} });
+    assert.equal(unpinned.own, undefined);
+    turnOf(unpinned, turnContext(claude), null);
+    assert.deepEqual(Object.values(unpinned.own || {}).map((r) => r.file), ["CLAUDE.md"]);
+
+    // Codex reads its AGENTS.md as a thread starts, and a thread loaded again keeps what it read (no `again`): a change
+    // since is told as it reads now (TS-07), a file that reads again as it read it said so, and a new thread reads it anew.
+    const codex = /** @type {any} */ (ownReads(agentOwnInstructions({ type: "codex", acp: { command: "codex" } }), { home }));
+    assert.deepEqual(codex.again, []);
+    const thread = contextState();
+    turnOf(thread, turnContext(codex), "new");
+    // (fails before: yes — the review of k5b: the open was written against the pin, which a new session that took the
+    // old one's place, after a compaction of the chat or a failed resume, never read) A thread whose open writes its
+    // system channel again (Antigravity's, whose append replaces the one it kept) opens with the files as they stand,
+    // and what it read otherwise is said ahead of its prompt.
+    const reopened = contextState();
+    turnOf(reopened, turnContext(codex), "new");
+    writeFileSync(join(top, "AGENTS.md"), "agents rules: answer in French\n");
+    assert.ok(!standingFor(turnContext(codex), none, false).some((b) => b.id.includes("changed")), "the open says no change");
+    assert.deepEqual(turnOf(reopened, turnContext(codex), "load", true)?.added, ["instructions:changed:AGENTS.md"]);
+    // An agent that reads them only as a new session opens keeps its pin when its session opens again outside a turn.
+    const pinned = JSON.stringify(reopened.own);
+    readAgain({ given: reopened }, "load");
+    assert.equal(JSON.stringify(reopened.own), pinned);
+    writeFileSync(join(top, "AGENTS.md"), "agents rules\n");
+    turnOf(thread, turnContext(codex), null);
+    writeFileSync(join(top, "AGENTS.md"), "agents rules: answer in French\n");
+    const told = turnOf(thread, turnContext(codex), "load");
+    assert.deepEqual(told?.added, ["instructions:changed:AGENTS.md"]);
+    assert.match(told?.text || "", /AGENTS\.md changed since you last read it yourself[^]*answer in French/);
+    writeFileSync(join(top, "AGENTS.md"), "agents rules\n");
+    const back = turnOf(thread, turnContext(codex), null);
+    assert.deepEqual(back?.removed, ["instructions:changed:AGENTS.md"]);
+    assert.match(back?.text || "", /AGENTS\.md reads again as you last read it yourself/);
+    writeFileSync(join(top, "AGENTS.md"), "agents rules, rewritten\n");
+    assert.ok(turnOf(thread, turnContext(codex), null)?.added.includes("instructions:changed:AGENTS.md"));
+    const fresh = contextState();
+    assert.equal(turnOf(fresh, turnContext(codex), "new"), null, "a new thread read it as it stands");
+    assert.ok(!Object.keys(fresh.sys).some((id) => id.startsWith("instructions:changed:")));
+    // A file it read that is gone is said gone.
+    rmSync(join(top, "AGENTS.md"));
+    assert.match(turnOf(fresh, turnContext(codex), null)?.text || "", /AGENTS\.md is gone since you last read it yourself: what it said no longer holds\./);
     rmSync(base, { recursive: true, force: true });
   });
 
