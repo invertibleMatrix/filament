@@ -1,0 +1,212 @@
+// @ts-check
+// Filament's words arrive as Filament's (k3): where Claude's session runs Filament's hooks, what Filament says while it
+// works — a note of Filament's own, its words at a call, its frame on the person's words — goes with the hook after its
+// next call (PostToolUse's `additionalContext`), or, as its turn would end, with its Stop hook's block, whose reason its
+// model reads before it goes on. Queued as a prompt, Claude's model reads words as the person's message; the person's
+// own words still go so. Claude-shaped fake: fixtures/fake-acp-agent.mjs `~queue`, which runs the hooks its session's
+// settings give after each step and as its turn would end.
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FAKE_ACP_AGENT, parseSse, startApp } from "./helpers/app.js";
+import { callsIn, hookedIn, queuedIn } from "./helpers/fake-calls.js";
+import { removeDirs, until } from "./helpers/wait.js";
+
+describe("Filament's words reach Claude with its hooks (k3)", () => {
+  /** @type {Awaited<ReturnType<typeof startApp>>} */
+  let shim;
+  const root = mkdtempSync(join(tmpdir(), "filament-hook-words-"));
+  const folder = join(root, "project");
+  /** A folder whose Claude settings keep its hooks out (`disableAllHooks`). */
+  const held = join(root, "held");
+  const calls = join(root, "calls.jsonl");
+  const gates = join(root, "gates");
+  before(async () => {
+    mkdirSync(folder);
+    mkdirSync(gates);
+    mkdirSync(join(held, ".claude"), { recursive: true });
+    writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
+    shim = await startApp({
+      configure: (cfg) => {
+        const env = { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_QUEUE_GATE: gates };
+        cfg.upstreams = [{ id: "cc", name: "cc", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env, cwdDefault: folder, permissions: "allow-all", hints: false } }];
+        cfg.routes = [{ match: "cc/*", upstream: "cc", upstreamModel: "{1}", enabled: true }];
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+      },
+    });
+  });
+  after(async () => {
+    await shim.stop();
+    await removeDirs(root);
+  });
+
+  /** A harness session on Claude, in `cwd`. */
+  const session = async (cwd = folder) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model: "cc/fake-a", preset: "plain" } });
+    assert.equal(r.status, 200, await r.clone().text());
+    return String((await r.json()).id);
+  };
+  /** `~queue`'s gates shut: each test's steps wait for their own. */
+  const fresh = () => {
+    rmSync(gates, { recursive: true, force: true });
+    mkdirSync(gates);
+  };
+  /** Lets a `~queue` turn's step (`q1`, `q2`), its result (`end`) or its failure (`fail`) come. @param {string} g */
+  const open = (g) => writeFileSync(join(gates, g), "");
+  /** A harness turn, as the page sends one. @param {string} id @param {string} content */
+  const turn = async (id, content) => {
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
+    assert.equal(res.status, 200);
+    return { res, runId: String(res.headers.get("x-filament-request-id")) };
+  };
+  /** @param {string} runId @returns {Promise<any[]>} */
+  const runEvents = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
+  /** Until the run's call `id` has begun, or ended. @param {string} runId @param {string} id @param {"tool-start" | "tool-end"} type */
+  const reached = (runId, id, type) => until(async () => (await runEvents(runId)).some((e) => e.type === type && e.id === id) || null, `${id}'s ${type}`);
+  /** Filament's note into the run, as Filament sends one: its id. @param {string} runId @param {string} text */
+  const filamentSays = async (runId, text) => {
+    const r = await shim.api(`/api/runs/${encodeURIComponent(runId)}/steer`, { method: "POST", body: { kind: "note", text, from: "filament" } });
+    assert.equal(r.status, 200, await r.clone().text());
+    return String((await r.json()).message.id);
+  };
+  /** The reply's words. @param {Response} res */
+  const words = async (res) => {
+    let said = "";
+    for (const { event, data } of parseSse(await res.text())) if (event !== "filament_run" && data?.type === "content_block_delta") said += data.delta?.text ?? "";
+    return said;
+  };
+  /** The turn's record's notes, once written. @param {string} runId */
+  const notesOf = async (runId) => {
+    const rec = await until(async () => {
+      const x = await shim.record(runId);
+      return x?.acp?.run ? x : null;
+    }, "the turn's record");
+    return [...(rec.changes || []), ...(rec.priorChanges || [])].map(String);
+  };
+  /** The chat's newest turn as Filament's copy of the conversation keeps it. @param {string} id */
+  const lastTurn = async (id) => /** @type {any} */ (await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript?work=1`)).json()).turns.at(-1);
+  /** A message's blocks of a type. @param {any} m @param {string} type @returns {any[]} */
+  const blocks = (m, type) => (Array.isArray(m?.content) ? m.content.filter((/** @type {any} */ b) => b?.type === type) : []);
+  /** Where the fake's logs stand now. */
+  const mark = () => ({ q: queuedIn(calls).length, h: hookedIn(calls).length, c: callsIn(calls).length });
+  /** Whether the run says `type` of the note. @param {any[]} evs @param {string} type @param {string} id */
+  const says = (evs, type, id) => evs.some((e) => e.type === type && e.ids?.includes(id));
+
+  // (fails before: yes — Filament's note went queued, as a prompt, which Claude's model reads as the person's message)
+  test("Filament's note while Claude works goes with its hook after its next call, never queued as the person's words, and is read once that answer reached it", async () => {
+    fresh();
+    const id = await session();
+    const from = mark();
+    const t = await turn(id, "~queue");
+    await reached(t.runId, "q1", "tool-start");
+    const note = await filamentSays(t.runId, "The build on main went red.");
+    await until(async () => says(await runEvents(t.runId), "steer-sent", note) || null, "the note handed over");
+    for (const g of ["q1", "q2", "end"]) open(g);
+    await words(t.res);
+    assert.deepEqual(hookedIn(calls).slice(from.h), ["The build on main went red."]);
+    assert.deepEqual(queuedIn(calls).slice(from.q), [], "nothing queued");
+    const posted = callsIn(calls).slice(from.c).filter((c) => c.method === "hook");
+    assert.deepEqual(posted.map((c) => c.event), ["PostToolUse", "PostToolUse", "Stop"], "a hook after each step and as its turn would end");
+    assert.equal(posted[1].answer, "{}", "said once");
+    const evs = await runEvents(t.runId);
+    assert.ok(says(evs, "steer-read", note), JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
+    assert.ok(!says(evs, "steer-unread", note));
+    assert.ok((await notesOf(t.runId)).includes("acp: a note of Filament's went to cc with its next hook"));
+    // Its stream never says what a hook gave it: Filament's copy keeps the words beside q1's result, where its model read
+    // them, once.
+    const work = (await lastTurn(id)).work;
+    const q1 = work.find((/** @type {any} */ m) => m.role === "user" && blocks(m, "tool_result").some((b) => b.tool_use_id === "q1"));
+    assert.deepEqual(blocks(q1, "text").map((b) => b.text), ["The build on main went red."], JSON.stringify(work));
+    assert.equal(work.flatMap((/** @type {any} */ m) => blocks(m, "text")).filter((b) => b.text === "The build on main went red.").length, 1);
+  });
+
+  // (fails before: yes — words that came after Claude's last call went queued, and ran as a prompt of their own after its
+  // turn's answer: a cycle of its own, read as the person's)
+  test("what is still owed as Claude would end its turn keeps it going: its Stop hook blocks with Filament's words, and the turn ends at the next", async () => {
+    fresh();
+    const id = await session();
+    const from = mark();
+    const t = await turn(id, "~queue");
+    open("q1");
+    open("q2");
+    await reached(t.runId, "q2", "tool-end");
+    const note = await filamentSays(t.runId, "A sub-agent's report came in.");
+    await until(async () => says(await runEvents(t.runId), "steer-sent", note) || null, "the note handed over");
+    open("end");
+    assert.match(await words(t.res), /done noted $/, "its model went on with them, then ended");
+    const stops = callsIn(calls).slice(from.c).filter((c) => c.method === "hook" && c.event === "Stop");
+    assert.deepEqual(stops.map((c) => JSON.parse(c.answer)), [{ decision: "block", reason: "A sub-agent's report came in." }, {}]);
+    assert.deepEqual(queuedIn(calls).slice(from.q), [], "nothing queued");
+    assert.ok(says(await runEvents(t.runId), "steer-read", note));
+    // Filament's copy keeps the block's words after what its model had said as it would end, as their own message.
+    const all = (await lastTurn(id)).work;
+    const at = all.findIndex((/** @type {any} */ m) => m.role === "user" && blocks(m, "text").some((b) => b.text === "A sub-agent's report came in."));
+    assert.ok(at > 0 && all[at - 1].role === "assistant" && blocks(all[at - 1], "text").some((b) => /done/.test(b.text)), JSON.stringify(all));
+  });
+
+  // (fails before: yes — Filament's frame on the person's words rode them in one queued prompt, so Claude's model read
+  // Filament's words as the person's)
+  test("the person's words go queued, as theirs; Filament's frame on them goes after, with the hook after its next call", async () => {
+    fresh();
+    const id = await session();
+    const graphs = /** @type {any} */ (shim.app).graphs;
+    graphs.apply(id, { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] }, { crew: "agent" });
+    graphs.apply(id, { action: "start", ids: ["t1"] }, { crew: "agent" });
+    const from = mark();
+    const t = await turn(id, "~queue");
+    await reached(t.runId, "q1", "tool-start");
+    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "note", text: "Also fix the docs.", from: "chat" } });
+    assert.equal(r.status, 200, await r.clone().text());
+    open("q1");
+    await until(() => queuedIn(calls).slice(from.q).length || null, "the person's words, queued");
+    open("q2");
+    open("end");
+    await words(t.res);
+    assert.deepEqual(queuedIn(calls).slice(from.q), ["Also fix the docs."], "the person's words alone");
+    const hooked = hookedIn(calls).slice(from.h);
+    assert.equal(hooked.length, 1, hooked.join("\n----\n"));
+    assert.ok(hooked[0].startsWith('[Filament: this came while you are on t1 "Write the lexer".'), hooked[0]);
+    // The frame goes once the words went in: never with the hook of the step they were queued during.
+    const posted = callsIn(calls).slice(from.c).filter((c) => c.method === "hook");
+    assert.equal(posted[0].answer, "{}", "q1's hook: the words were not yet taken");
+    // (fails before: yes — Filament's copy kept only what Claude's stream says, and a hook's words it never says) The
+    // copy keeps the frame where its model read it, once, after the person's words.
+    const said = (await lastTurn(id)).work.flatMap((/** @type {any} */ m) => (m.role === "user" ? blocks(m, "text").map((b) => b.text) : []));
+    assert.deepEqual(said, ["Also fix the docs.", hooked[0]]);
+  });
+
+  // (fails before: no — held: a turn that fails before any hook takes Filament's note hands it back, unread)
+  test("a turn that fails before a hook took Filament's note leaves it unread, for the next message", async () => {
+    fresh();
+    const id = await session();
+    const t = await turn(id, "~queue");
+    await reached(t.runId, "q1", "tool-start");
+    const note = await filamentSays(t.runId, "The deploy finished.");
+    await until(async () => says(await runEvents(t.runId), "steer-sent", note) || null, "the note handed over");
+    open("fail");
+    await words(t.res);
+    const evs = await runEvents(t.runId);
+    assert.ok(says(evs, "steer-unread", note) && !says(evs, "steer-read", note), JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
+    assert.ok((await notesOf(t.runId)).includes("acp: cc's turn ended before a hook of its took a note of Filament's; it goes as the next message"));
+  });
+
+  // (fails before: no — held: where the person's own Claude settings keep its hooks out, Filament's words go as before)
+  test("where the person's Claude settings keep its hooks out, Filament's note goes queued", async () => {
+    fresh();
+    const id = await session(held);
+    const from = mark();
+    const t = await turn(id, "~queue");
+    await reached(t.runId, "q1", "tool-start");
+    await filamentSays(t.runId, "The build on main went red.");
+    open("q1");
+    await until(() => queuedIn(calls).slice(from.q).length || null, "the note, queued");
+    open("q2");
+    open("end");
+    await words(t.res);
+    assert.deepEqual(queuedIn(calls).slice(from.q), ["The build on main went red."]);
+    assert.deepEqual(hookedIn(calls).slice(from.h), []);
+    assert.equal(callsIn(calls).slice(from.c).filter((c) => c.method === "hook").length, 0, "no hook runs");
+  });
+});

@@ -26,6 +26,7 @@ import { LETTER_WAKE_LINE, WAKE_LINE } from "../src/app/sessions/wake.js";
 import { RESUME_LINE } from "../src/app/sessions/resume-cut.js";
 import { goalRoundLine } from "../src/core/goal-drive.js";
 import { PLAN_OFFER_WAITS } from "../src/app/sessions/service.js";
+import { READ_ONLY_TEXT } from "../src/core/mode-words.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { startApp, fakeUpstream, anthropicReply, FAKE_ACP_AGENT } from "./helpers/app.js";
@@ -532,7 +533,8 @@ describe("end to end: plan mode through a real Filament", () => {
     const asked = up.received.find((c) => lastTexts(c.body)[0]?.startsWith("[Filament: the person typed /plan."));
     assert.ok(asked, "the line reached the agent");
     assert.match(lastTexts(asked.body)[0], /\n- Where their words ask for a light plan: .*\n- Parallelize tasks is on, which is their consent: /);
-    assert.equal(lastTexts(asked.body).at(-1), "/plan deep: the parser", "the depth is the agent's to read, in the words");
+    // The depth is the agent's to read, in the words; the turn's Read-only mode follows them (n1, checkpoint.js mode-start).
+    assert.deepEqual(lastTexts(asked.body).slice(-2), ["/plan deep: the parser", READ_ONLY_TEXT]);
     const wrote = up.received.map((c) => resultOf(c.body, "write")).find((x) => x !== null);
     assert.match(String(wrote), /read-only/i, "the write was refused");
     assert.equal(existsSync(join(root, "src", "lexer.js")), false);

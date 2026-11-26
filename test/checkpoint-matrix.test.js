@@ -50,12 +50,15 @@ const MAIN = {
   tick: "answer at-once next now started also-open | tool-answer",
   note: "on-task | message",
 };
+/** A sub-agent's: it has no envelope tool. @param {Record<string, string>} r */
+const sealedOff = (r) => Object.fromEntries(Object.entries(r).map(([m, s]) => [m, s.replace(/ sealed(?=[ |])/, "")]));
 /**
  * A coding agent's, by how words reach its running turn: its commands' ends reach it otherwise than at a turn's start
  * (DIVERGENCE shell-exits-start), its mode in the context that stands for its session (mode-start), and the day and
  * its steps with no words to the person are its own program's to tell (date-change, quiet-steps). A note goes with
- * the developer's words, which are a steer of their own.
- * @param {"steer" | "tool-answer"} mid
+ * the developer's words, which are a steer of their own — or follows them with its next hook, where its session runs
+ * Filament's hooks (k3).
+ * @param {"steer" | "tool-answer" | "hook"} mid
  */
 const coding = (mid) => ({
   ...MAIN,
@@ -63,7 +66,7 @@ const coding = (mid) => ({
   switch: "file-news handover sealed | message",
   "after-compact": `back sealed | ${mid}`,
   action: `still-open memory unplanned drift | ${mid}`,
-  note: "on-task | steer",
+  note: `on-task | ${mid === "hook" ? "hook" : "steer"}`,
 });
 
 test("the composer's rules: each reader's blocks at each moment from every fact, in order, and how they reach it", () => {
@@ -71,12 +74,15 @@ test("the composer's rules: each reader's blocks at each moment from every fact,
   for (const r of [READERS.claude, READERS.codex, READERS.cursorSdk]) assert.deepEqual(row(r), coding("steer"));
   // Cursor's CLI takes words only once a step ended: what comes mid-turn rides Filament's next tool answer to it.
   assert.deepEqual(row(READERS.cursorCli), coding("tool-answer"));
+  // (fails before: yes — k3: Claude's model read Filament's words mid-turn as the person's, queued as a prompt) A session
+  // that runs Filament's hooks after its calls hears them with those hooks.
+  assert.deepEqual(row({ ...READERS.claude, hooks: true }), coding("hook"));
+  assert.deepEqual(row({ ...READERS.codingWorker, hooks: true }), sealedOff(coding("hook")));
   // A coding lead hears its team as it stands after what comes back (team-tools.js `teamNow`); the loop's lead hears
   // which of its workers ended inside what comes back (DIVERGENCE lead-team, lead-ended).
   assert.deepEqual(row(READERS.loopLead), MAIN);
   assert.deepEqual(row(READERS.codingLead), { ...coding("steer"), "after-compact": "back team sealed | steer" });
   // A sub-agent has no envelope tool.
-  const sealedOff = (/** @type {Record<string, string>} */ r) => Object.fromEntries(Object.entries(r).map(([m, s]) => [m, s.replace(/ sealed(?=[ |])/, "")]));
   assert.deepEqual(row(READERS.loopWorker), sealedOff(MAIN));
   assert.deepEqual(row(READERS.codingWorker), sealedOff(coding("steer")));
 });
@@ -249,11 +255,13 @@ test("every way what a loop hears differs from what a coding agent hears, as the
           } else named(m, (d) => d.block === x.id && !d.part && !d.only, `${x.id} heard in another form`);
         }
       }
-  // A reader reached otherwise than a coding agent that takes words while it works is named too (FabeleHelper's of 11-10).
-  for (const m of MOMENTS) {
-    const way = viaOf(m, READERS.cursorCli);
-    if (way !== viaOf(m, READERS.claude)) named(m, (d) => d.via === way, `Cursor CLI reached by ${way}`);
-  }
+  // A reader reached otherwise than a coding agent that takes words while it works is named too (FabeleHelper's of 11-10):
+  // one that takes them only once a step ended, and one whose session runs Filament's hooks after its calls (k3).
+  for (const [reader, who] of /** @type {const} */ ([[READERS.cursorCli, "Cursor CLI"], [{ ...READERS.claude, hooks: true }, "Claude with Filament's hooks"]]))
+    for (const m of MOMENTS) {
+      const way = viaOf(m, reader);
+      if (way !== viaOf(m, READERS.claude)) named(m, (d) => d.via === way, `${who} reached by ${way}`);
+    }
   // DIVERGENCE claims no more than the callers make: each entry is a difference seen.
   for (const d of DIVERGENCE) {
     assert.ok(d.why.length > 40, d.id);

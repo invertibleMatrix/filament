@@ -166,9 +166,11 @@ export const hookAddress = (mcpUrl, event) => `${mcpUrl}/hooks/${event}`;
  * `by`: whose the words are — the person's, or Filament's own or relayed — which a turn cancelled at its next step says
  * ahead of them (acp/next-step.js; the nudge map of 11-10). `vetoes`: the person's objection reaches the agent — its
  * hook before a call, which its session was given, refuses the calls its model proposed with their words, as the loop's
- * veto does (k2, MT-19: app/acp-turn.js `preToolOwn`).
+ * veto does (k2, MT-19: app/acp-turn.js `preToolOwn`). `hooks`: its session was given Filament's hook after each call
+ * and as its turn would end, which its turn answers: Filament's own words go with those (k3, checkpoint.js "hook"),
+ * and the person's alone go the way above.
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true }} Steer
+ * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true }} Steer
  */
 /**
  * What an agent asks to do, as one of the loop's calls (HarnessV3-ACP AC3-2): the loop's tool name and its input.

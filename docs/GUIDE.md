@@ -2848,10 +2848,11 @@ each step. A request with tools of its own is never sent again: its tools are it
 
 **At the moment of action.** What memory knows about a tool call rides on that call's result, before the model's next
 step, both for the harness's own agent and for any client Filament proxies (Claude Code, Codex, Cursor). A coding agent
-a chat runs hears it in its running turn as it takes its next step — once the call has said what it runs or which file
-it touches, which Claude's does a moment after it announces the call —, in one message with anything else Filament says
-then; Cursor's CLI, which takes words only once a step ended, hears it at the end of Filament's next tool answer to
-it, and not at all where it calls none of Filament's tools before its turn ends — by then the call was long past. A
+a chat runs hears it once the call has said what it runs or which file it touches — which Claude's does a moment after
+it announces the call —, in one message with anything else Filament says then: Claude Code from Filament's hook after
+that call or its next, beside the call's result, as Filament's words (queued at its next step where your Claude
+settings keep its hooks out); Codex in its running turn as it takes its next step; Cursor's CLI, which takes words only
+once a step ended, at the end of Filament's next tool answer to it, and not at all where it calls none of Filament's tools before its turn ends — by then the call was long past. A
 reminder that never reached the agent is not counted as said, and comes at the next call that walks into it:
 - **A pitfall:** a memory that says a command goes wrong here ("don't run `npm test` bare, run it with `env -u
   CLAUDECODE`") is said on the very call that would make the mistake, and not on one that already runs it the right
@@ -5609,7 +5610,13 @@ What differs is how an agent takes your words while it works, and what it does n
 
 - **Steering.** While the agent works, **Enter** sends your message the way the agent takes one:
   - Claude Code queues it, as it queues what you type while it works: it goes in at the agent's next step. Nothing
-    is interrupted.
+    is interrupted. What Filament itself says to it while it works — a note of its own, a report it relays, what
+    Filament's own agent hears at a step, and the line it adds to your message (which task of its own the message
+    came during, how to take it up) — goes instead with the hook Filament gives Claude Code after its next call,
+    beside that call's result, or, as its turn would end, with its Stop hook, which keeps the turn going with them:
+    Claude reads them as Filament's, never as yours. Where your own Claude settings keep its hooks out
+    (`disableAllHooks`, managed hooks only, or `allowedHttpHookUrls` naming no address of Filament's), they are
+    queued as your message is.
   - Codex takes it into its running turn.
   - Antigravity (agy 1.5 and later) takes it as a prompt of its own, which takes its running turn over: the turn goes
     on with your message and ends when agy answers it. While agy waits on a question it asked, your message waits for
@@ -7094,8 +7101,9 @@ the graph, which also keeps what the work must have to go on behind each task �
 a compaction never loses. A coding agent keeps the short job on Filament's checklist, whose items are tasks of its own on
 its graph — p1, p2, … — as Filament's own agent's are, each moved by its status, and its ticks answer as that agent's do;
 a team's lead's checklist stays off its graph, and its answer is the list's count alone. An agent whose turn changed a second file with neither a checklist nor a graph with open tasks is asked once,
-at its next step, to put the work's steps on one — Filament's own agent at the end of that edit's result, a coding agent
-in its running turn as it takes its next step, judged again then: a todo list it wrote in between lets the ask go.
+at its next step, to put the work's steps on one — Filament's own agent at the end of that edit's result, Claude Code
+from Filament's hook after its next call, another coding agent in its running turn as it takes its next step, judged
+again then: a todo list it wrote in between lets the ask go.
 So does a todo list of its own that an earlier turn left open, for as long as the same session of the agent goes on:
 not after the agent compacted its own context, in a fresh session (after Filament's summary of the chat), or for
 another agent the chat moved to — none of those holds that list.

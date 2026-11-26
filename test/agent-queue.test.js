@@ -36,9 +36,13 @@ describe("Claude takes what is typed while it works as Claude Code does (Harness
   const projDir = join(root, "project");
   const calls = join(root, "calls.jsonl");
   const gates = join(root, "gates");
+  /** A folder whose Claude settings keep its hooks out (`disableAllHooks`): Filament's own words go queued there too (k3). */
+  const held = join(root, "held");
   before(async () => {
     mkdirSync(projDir);
     mkdirSync(gates);
+    mkdirSync(join(held, ".claude"), { recursive: true });
+    writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
     /** @param {Record<string, string>} env */
     const acp = (env) => ({ command: process.execPath, args: [FAKE_ACP], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_QUEUE_GATE: gates, ...env }, cwdDefault: projDir, permissions: "allow-all", hints: false });
     shim = await startApp({
@@ -68,9 +72,9 @@ describe("Claude takes what is typed while it works as Claude Code does (Harness
   };
   /** Lets a `~queue` turn's step (`q1`, `q2`) or its result (`end`) come. @param {string} step */
   const open = (step) => writeFileSync(join(gates, step), "");
-  /** A harness session on a model. @param {string} model */
-  const session = async (model) => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model, preset: "plain" } });
+  /** A harness session on a model, in `cwd`. @param {string} model */
+  const session = async (model, cwd = projDir) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model, preset: "plain" } });
     assert.equal(r.status, 200, await r.clone().text());
     return String((await r.json()).id);
   };
@@ -210,7 +214,8 @@ describe("Claude takes what is typed while it works as Claude Code does (Harness
   // and the record kept 10/5, the turn's own cycle alone)
   test("words Claude runs after its turn's result, the last of them failing, leave the turn with what every cycle spent", async () => {
     shut();
-    const id = await session("claude/haiku");
+    // Where its hooks are kept out: Filament's own words go queued, as words of their own after its turn's result.
+    const id = await session("claude/haiku", held);
     const { runId, body } = await turn(id, "~queue");
     open("q1");
     open("q2");

@@ -4938,16 +4938,23 @@ export class AcpBridge extends TurnBridge {
       // The person's objection reaches the agent where its session was given Filament's hook before a call, which its
       // turn answers (k2): the calls its model proposed are refused with their words (app/acp-turn.js `preToolOwn`) —
       // not where the person's own settings may keep that hook from it (`hooksOut`): their objection would reach nothing.
-      const vetoes = conv.opened?.sessionMeta?._meta?.claudeCode?.options?.settings?.hooks?.PreToolUse && !plan.hooksOut && typeof turn.toolsAt?.hookAnswer === "function" ? { vetoes: /** @type {const} */ (true) } : {};
+      const given = conv.opened?.sessionMeta?._meta?.claudeCode?.options?.settings?.hooks;
+      const answered = !plan.hooksOut && typeof turn.toolsAt?.hookAnswer === "function";
+      // Filament's own words mid-turn go with its hook after a call and the one as its turn would end, where it was given
+      // both (k3): queued as a prompt, its model reads them as the person's.
+      const hooked = {
+        ...(given?.PreToolUse && answered ? { vetoes: /** @type {const} */ (true) } : {}),
+        ...(given?.PostToolUse && given?.Stop && answered ? { hooks: /** @type {const} */ (true) } : {}),
+      };
       /** @type {import("../turn-bridge.js").Steer | null} */
       const steer = queued
-        ? { at: "queued", send: countTaken(conv, userTurns, afterPrompt(queued.send)), ...(interrupt ? { interrupt } : {}), ...pictures, ...vetoes }
+        ? { at: "queued", send: countTaken(conv, userTurns, afterPrompt(queued.send)), ...(interrupt ? { interrupt } : {}), ...pictures, ...hooked }
         : interrupt
-          ? { at: "live", send: interrupt, ...pictures, ...vetoes }
+          ? { at: "live", send: interrupt, ...pictures, ...hooked }
           : takeOver
-            ? { at: "live", send: takeOver, ...pictures, ...vetoes }
+            ? { at: "live", send: takeOver, ...pictures, ...hooked }
             : next
-            ? { at: "next", send: countTaken(conv, userTurns, afterPrompt((text, _images, by) => next.send(text, by))), ...vetoes }
+            ? { at: "next", send: countTaken(conv, userTurns, afterPrompt((text, _images, by) => next.send(text, by))), ...hooked }
             : null;
       // Who the agent runs as and its plan's windows, as they stand now and again at the end (AC3-6).
       out.account = this.#accountRecord(upstream.id);

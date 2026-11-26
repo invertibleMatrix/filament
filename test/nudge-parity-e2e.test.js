@@ -5,7 +5,7 @@
 // (the fake behind a program named as Cursor's, checkpoint.js `next`) — hears a turn's start, what comes back after its
 // own compaction, a tick of its plan and the unplanned line, each in the blocks' order (checkpoint.js `compose`), and
 // each its own way in: queued at its next step, steered into its turn, or at the end of Filament's next tool answer to
-// it (tool-tail.js). And each line a call's events are read for — the unplanned line, a command that failed again, a
+// it (tool-tail.js) — Claude's with its hook after a call (k3), as Filament's own, never queued as the person's. And each line a call's events are read for — the unplanned line, a command that failed again, a
 // file changed outside every open task's writes, memory's pitfall and its open thread — reaches each of the four, Cursor's
 // SDK too (fixtures/fake-cursor-sdk.mjs, steered live), from calls streamed as that agent streams them (the review of
 // 11-11: Claude's adapter announces a call bare and says its input after; Cursor's SDK writes one out as its model does).
@@ -23,6 +23,7 @@ import { disposeBackgroundShells, disposeSpills, startCommandShell, stopShell } 
 import { SHELL } from "../src/adapters/tools/shell.js";
 import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { hookedIn } from "./helpers/fake-calls.js";
 
 /** A command that runs until it is stopped. */
 const LONG = SHELL.kind === "cmd" ? `node -e "setInterval(()=>{},1000)"` : "sleep 120";
@@ -74,6 +75,8 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
   const prompts = (who) => lines(join(root, `${who}-prompts.jsonl`)).map((p) => String(p.text ?? p.prompt ?? ""));
   /** What Claude was sent while a turn of its ran: the prompts queued at it. */
   const queued = () => lines(join(root, "own-calls.jsonl")).filter((c) => c.method === "queued prompt").map((c) => String(c.words));
+  /** What Filament's answers to Claude's hooks after a call and as its turn would end carried (k3). */
+  const hooked = () => hookedIn(join(root, "own-calls.jsonl"));
   /** Codex's calls of `method`, each its words. @param {"turn/start" | "turn/steer"} method */
   const codex = (method) => lines(join(root, "cx.jsonl")).filter((c) => c.method === method).map((c) => (c.params?.input || []).filter((/** @type {any} */ i) => i.type === "text").map((/** @type {any} */ i) => i.text).join("\n"));
   /** Claude's queue: its steps wait at their gates until `open`. */
@@ -179,22 +182,20 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
 
   // (fails before: no — still-open-retold.test.js holds Claude's and Codex's steer; Cursor's CLI, which takes words only
   // once a step ended, had no test of its own through the app)
-  test("its own compaction mid-turn: the graph and what is still open in one block — queued at Claude's next step, steered into Codex's turn, at the end of Filament's next tool answer to Cursor's CLI", async () => {
+  test("its own compaction mid-turn: the graph and what is still open in one block — with Claude's hook after its next call, steered into Codex's turn, at the end of Filament's next tool answer to Cursor's CLI", async () => {
     const own = await open("own/fake-a");
     await say(own, "one");
     plan(own, LEXER);
     const ownRun = command(own);
-    gates.shut();
-    const from = queued().length;
-    const turn = send(own, "~queue ~compactfirst");
-    await until(() => queued().slice(from).some((w) => w.includes(JUST_NOW)) || null, "what comes back, queued at Claude");
     gates.open();
-    const ownEnd = await turn;
+    const from = { q: queued().length, h: hooked().length };
+    const ownEnd = await send(own, "~queue ~compactfirst");
     assert.equal(ownEnd.status, 200, ownEnd.text);
-    const ownBack = queued().slice(from).filter((w) => w.includes(JUST_NOW));
+    const ownBack = hooked().slice(from.h).filter((w) => w.includes(JUST_NOW));
     assert.equal(ownBack.length, 1, ownBack.join("\n----\n"));
+    assert.ok(!queued().slice(from.q).some((w) => w.includes(JUST_NOW)), "never queued as the person's words");
     holdsBack(ownBack[0], ownRun.id, "own");
-    assert.ok(ownEnd.notes.includes("acp: what comes back after own's compaction went into its turn, its task graph with it"), ownEnd.notes.join("\n"));
+    assert.ok(ownEnd.notes.includes("acp: what comes back after own's compaction went with its next hook, its task graph with it"), ownEnd.notes.join("\n"));
     await stopShell(ownRun.id, { session: own, agent: null });
 
     const cx = await open("cx/gpt-5.5");
@@ -258,18 +259,16 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
   });
 
   // (fails before: no — coder-nudges.test.js holds Claude's; Codex's steer and Cursor's CLI's tool answer had none)
-  test("a second file changed with no plan kept: the unplanned line, once — queued at Claude's next step, steered into Codex's turn, at the end of Filament's next tool answer to Cursor's CLI", async () => {
+  test("a second file changed with no plan kept: the unplanned line, once — with Claude's hook after its next call, steered into Codex's turn, at the end of Filament's next tool answer to Cursor's CLI", async () => {
     const own = await open("own/fake-a");
     await say(own, "one");
-    gates.shut();
-    const from = queued().length;
-    const turn = send(own, "~queue ~twoedits");
-    await until(() => queued().slice(from).includes(CODER_UNPLANNED_LINE) || null, "the line, queued at Claude");
     gates.open();
-    const ownEnd = await turn;
+    const from = { q: queued().length, h: hooked().length };
+    const ownEnd = await send(own, "~queue ~twoedits");
     assert.equal(ownEnd.status, 200, ownEnd.text);
-    assert.deepEqual(queued().slice(from), [CODER_UNPLANNED_LINE]);
-    assert.ok(ownEnd.notes.includes("acp: own changed a second file with neither a checklist nor a task graph — Filament asked it to plan its steps, at its next step"), ownEnd.notes.join("\n"));
+    assert.deepEqual(hooked().slice(from.h), [CODER_UNPLANNED_LINE]);
+    assert.deepEqual(queued().slice(from.q), [], "never as the person's words");
+    assert.ok(ownEnd.notes.includes("acp: own changed a second file with neither a checklist nor a task graph — Filament asked it to plan its steps, with its next hook"), ownEnd.notes.join("\n"));
 
     const cx = await open("cx/gpt-5.5");
     await say(cx, "one");
@@ -373,6 +372,8 @@ describe("each coding agent hears each line a call's events are read for, as it 
   let threadDir = "";
   /** What Claude was sent while a turn of its ran: the prompts queued at it. */
   const queued = () => lines(join(root, "own-calls.jsonl")).filter((c) => c.method === "queued prompt").map((c) => String(c.words));
+  /** What Filament's answers to Claude's hooks after a call and as its turn would end carried (k3). */
+  const hooked = () => hookedIn(join(root, "own-calls.jsonl"));
   /** What was steered into Codex's turns, each its words. */
   const codexSteers = () => lines(join(root, "cx.jsonl")).filter((c) => c.method === "turn/steer").map((c) => (c.params?.input || []).filter((/** @type {any} */ i) => i.type === "text").map((/** @type {any} */ i) => i.text).join("\n"));
   /** What was steered into the runs of Cursor's SDK, each its words and whether the run took them. */
@@ -444,7 +445,7 @@ describe("each coding agent hears each line a call's events are read for, as it 
   const plan = (id, input) => assert.ok(/** @type {any} */ (shim.app).graphs.apply(id, input, { crew: "agent" }).ok);
   /**
    * What each agent heard of `line` in a turn that makes `calls` (a fake's steps) and then one call more, each its own
-   * way in, and its record's notes: Claude queued at its next step (`~queue`), Codex steered into its turn at its next
+   * way in, and its record's notes: Claude with its hook after a call (`~queue`, k3), never queued as the person's, Codex steered into its turn at its next
    * call (a tick), Cursor's CLI at the end of Filament's next tool answer to it (its words back), Cursor's SDK steered
    * into its run at its next call (`~shell`). `last`: the line comes at the calls' own last event, so no call more.
    * @param {keyof typeof MODELS} who @param {string} id @param {string} calls @param {string} line @param {{ last?: boolean }} [o]
@@ -452,15 +453,11 @@ describe("each coding agent hears each line a call's events are read for, as it 
    */
   const hears = async (who, id, calls, line, { last = false } = {}) => {
     if (who === "own") {
-      gates.shut();
-      const from = queued().length;
-      const turn = say(id, `~queue ${calls}`);
-      try {
-        await until(() => queued().slice(from).includes(line) || null, "the line, queued at Claude as its next step began");
-      } finally {
-        gates.open();
-      }
-      return { heard: queued().slice(from), notes: (await turn).notes };
+      gates.open();
+      const from = { q: queued().length, h: hooked().length };
+      const { notes } = await say(id, `~queue ${calls}`);
+      assert.deepEqual(queued().slice(from.q), [], "never as the person's words");
+      return { heard: hooked().slice(from.h), notes };
     }
     if (who === "cx") {
       const from = codexSteers().length;
@@ -490,7 +487,7 @@ describe("each coding agent hears each line a call's events are read for, as it 
     return { heard: sdkSteers().slice(from).map(([text]) => String(text)), notes: await notesOf(String(res.headers.get("x-filament-request-id"))) };
   };
   /** How the record says a line went in, by agent. */
-  const HOW = { own: "at its next step", cx: "at its next step", cli: "with Filament's next tool answer to it", sdk: "at its next step" };
+  const HOW = { own: "with its next hook", cx: "at its next step", cli: "with Filament's next tool answer to it", sdk: "at its next step" };
   /** Each agent as its record names it. */
   const NAMED = { own: "own", cx: "Codex", cli: "Cursor", sdk: "Cursor SDK" };
   const WHO = /** @type {(keyof typeof MODELS)[]} */ (["own", "cx", "cli", "sdk"]);

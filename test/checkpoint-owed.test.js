@@ -18,6 +18,7 @@ import { SHELL } from "../src/adapters/tools/shell.js";
 import { RECALL_AFTER } from "../src/app/agent/still-open.js";
 import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { hookedIn } from "./helpers/fake-calls.js";
 
 after(async () => {
   await disposeBackgroundShells();
@@ -73,8 +74,8 @@ const driver = (app, rootOf, projOf) => {
     json,
     at,
     send,
-    /** A chat on `model`, its compaction model Filament's. @param {string} model @param {Record<string, any>} [settings] */
-    open: async (model, settings = {}) => String((await json("/api/sessions", { method: "POST", body: { cwd: projOf(), model, preset: "plain", settings: { context: { compaction: { model: "m-1", mode: "auto" } }, ...settings } } })).id),
+    /** A chat on `model`, its compaction model Filament's, in `cwd`. @param {string} model @param {Record<string, any>} [settings] */
+    open: async (model, settings = {}, cwd = projOf()) => String((await json("/api/sessions", { method: "POST", body: { cwd, model, preset: "plain", settings: { context: { compaction: { model: "m-1", mode: "auto" } }, ...settings } } })).id),
     /** A turn that must end well. @param {string} id @param {string} content */
     say: async (id, content) => {
       const r = await send(id, content);
@@ -85,6 +86,8 @@ const driver = (app, rootOf, projOf) => {
     prompts: (who) => lines(join(rootOf(), `${who}-prompts.jsonl`)).map((p) => String(p.text ?? p.prompt ?? "")),
     /** What an agent was sent while a turn of its ran: the prompts queued at it. @param {string} who */
     queued: (who) => lines(join(rootOf(), `${who}-calls.jsonl`)).filter((c) => c.method === "queued prompt").map((c) => String(c.words)),
+    /** What Filament's answers to an agent's hooks after a call and as its turn would end carried (k3). @param {string} who */
+    hooked: (who) => hookedIn(join(rootOf(), `${who}-calls.jsonl`)),
     /** What the chat keeps of what its main agent heard of what is still open. @param {string} id */
     heard: (id) => /** @type {any} */ (app().app.memory).archive.metaOf(id, ["openHeard"])?.openHeard,
     /** The chat's task t1, as its graph keeps it. @param {string} id */
@@ -104,7 +107,7 @@ describe("what a checkpoint owes, through the app", () => {
   /** The loop's next request is refused, as a provider refuses one. */
   let refuseNext = false;
   const d = driver(() => shim, () => root, () => projDir);
-  const { at, json, open, send, say, prompts, queued, heard, task, command } = d;
+  const { at, json, open, send, say, prompts, queued, hooked, heard, task, command } = d;
   /** What the model behind Filament's loop was sent: each request's body. */
   const sent = () => up.received.map((c) => c.body);
   /** A queue's steps wait at their gates until `open`. @param {string} dir */
@@ -114,10 +117,13 @@ describe("what a checkpoint owes, through the app", () => {
   });
   const gates = gatesOf("qgate");
   const altGates = gatesOf("agate");
-  /** What comes back after a compaction from here on: queued at the agent's step, or, where its turn ended first, a prompt after it. */
+  /**
+   * What comes back after a compaction from here on: with the agent's hook after a call (k3), queued at its step where
+   * its hooks are kept out, or, where its turn ended first, a prompt after it.
+   */
   const backSince = () => {
-    const [q, p] = [queued("own").length, prompts("own").length];
-    return () => [...new Set([...queued("own").slice(q), ...prompts("own").slice(p)])].filter((w) => w.includes("compacted your context"));
+    const [q, h, p] = [queued("own").length, hooked("own").length, prompts("own").length];
+    return () => [...new Set([...hooked("own").slice(h), ...queued("own").slice(q), ...prompts("own").slice(p)])].filter((w) => w.includes("compacted your context"));
   };
   /**
    * Cursor's CLI as the catalogue knows it, by its program's name (`cursor-agent`): the fake beside a shim of npm's kind
@@ -140,6 +146,9 @@ describe("what a checkpoint owes, through the app", () => {
     root = mkdtempSync(join(tmpdir(), "filament-checkpoint-owed-"));
     projDir = join(root, "project");
     mkdirSync(projDir);
+    // A folder whose Claude settings keep its hooks out (`disableAllHooks`): Filament's words go queued there (k3).
+    mkdirSync(join(root, "held", ".claude"), { recursive: true });
+    writeFileSync(join(root, "held", ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
     mkdirSync(join(root, "qgate"));
     mkdirSync(join(root, "agate"));
     writeFileSync(join(projDir, "a.txt"), "a\n");
@@ -212,10 +221,10 @@ describe("what a checkpoint owes, through the app", () => {
     };
     gates.open();
     // Its own compaction, then two steps: what comes back to it is its own.
-    const [q, p] = [queued("own").length, prompts("own").length];
+    const [q, h, p] = [queued("own").length, hooked("own").length, prompts("own").length];
     const first = await ran("~queue ~compactfirst");
     assert.equal(first.status, "done", JSON.stringify(first));
-    const toldIt = [...queued("own").slice(q), ...prompts("own").slice(p)].filter((w) => w.includes("filament-setup"));
+    const toldIt = [...queued("own").slice(q), ...hooked("own").slice(h), ...prompts("own").slice(p)].filter((w) => w.includes("filament-setup"));
     assert.deepEqual(toldIt, [], "the chat's agent loaded it, not the sub-agent");
     // The chat's agent compacts with no step after; a sub-agent's run compacts before its next turn.
     await say(id, "~compact");
@@ -350,13 +359,14 @@ describe("what a checkpoint owes, through the app", () => {
     await say(id, "one");
     const run = command(id);
     altGates.shut();
-    const from = queued("alt").length;
-    const blocks = () => queued("alt").slice(from).filter((w) => w.includes(JUST_NOW));
+    const from = hooked("alt").length;
+    const blocks = () => hooked("alt").slice(from).filter((w) => w.includes(JUST_NOW));
     const turn = send(id, "~queue ~compactfirst ~compactat q2");
     try {
-      await until(() => blocks().length === 1, "what comes back after its first compaction, queued at its first step");
       altGates.open("q1");
-      await until(() => blocks().length === 2, "what comes back after its second compaction, queued at its second step");
+      await until(() => blocks().length === 1, "what comes back after its first compaction, with its hook after its first step");
+      altGates.open("q2");
+      await until(() => blocks().length === 2, "what comes back after its second compaction, with its hook after its second step");
     } finally {
       altGates.open();
       await turn;
@@ -367,9 +377,10 @@ describe("what a checkpoint owes, through the app", () => {
   });
 
   // (fails before: yes — finding 5: a block's `heard`, run once the agent took it in, cleared what a compaction that came
-  // while the block was on its way had set: nothing said after that one, and its next turn said nothing either)
+  // while the block was on its way had set: nothing said after that one, and its next turn said nothing either) Where
+  // its hooks are kept out, the block goes queued, made as it is sent; with a hook, it is made as the hook goes (k3).
   test("it compacts again while a block is on its way to it: that block's hearing leaves the later compaction to be said, at its next turn's start", async () => {
-    const id = await open("own/fake-a");
+    const id = await open("own/fake-a", {}, join(root, "held"));
     await say(id, "one");
     const run = command(id);
     gates.shut();

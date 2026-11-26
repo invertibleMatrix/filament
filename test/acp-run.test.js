@@ -33,6 +33,8 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
   let shim;
   const root = mkdtempSync(join(tmpdir(), "filament-acp-run-"));
   const projDir = join(root, "project");
+  /** A folder whose Claude settings keep its hooks out (`disableAllHooks`): Filament's words go queued there, as a prompt. */
+  const held = join(root, "held");
   const logs = { claude: join(root, "claude-prompts.jsonl"), slow: join(root, "slow-prompts.jsonl"), slowCalls: join(root, "slow-calls.jsonl"), sdk: join(root, "sdk.jsonl"), deafstuck: join(root, "deafstuck-prompts.jsonl"), deafslow: join(root, "deafslow-prompts.jsonl") };
   /** The fake agent's gates for a turn it will not end: `off`, `~deaf` is no trigger any more; `end`, the deaf turn ends cancelled. */
   const gates = { off: join(root, "deaf-off"), end: join(root, "deaf-end"), unsaved: join(root, "close-unsaved") };
@@ -43,6 +45,8 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
     git("init", "-q");
     git("add", ".");
     git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init");
+    mkdirSync(join(held, ".claude"), { recursive: true });
+    writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
     /** @param {Record<string, string>} env */
     const acp = (env) => ({ command: process.execPath, args: [FAKE], env: { FAKE_ACP_CLAUDE: "1", ...env }, cwdDefault: projDir, permissions: "allow-all", hints: false });
     process.env.FAKE_SDK_LOG = logs.sdk;
@@ -107,9 +111,9 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
     delete process.env.FAKE_SDK_LOG;
     await removeDirs(root);
   });
-  /** A harness session on a model. @param {string} model */
-  const session = async (model) => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model, preset: "plain" } });
+  /** A harness session on a model, in `cwd`. @param {string} model */
+  const session = async (model, cwd = projDir) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model, preset: "plain" } });
     assert.equal(r.status, 200, await r.clone().text());
     return String((await r.json()).id);
   };
@@ -370,7 +374,9 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
    * @param {string} words
    */
   const folded = async (words) => {
-    const res = await turn(await session("claude/haiku"), words);
+    // Where Claude's hooks are kept out: Filament's words go queued, as a prompt Claude folds into its running cycle
+    // (where its hooks run, they go with its next hook instead — coder-hook-words.test.js).
+    const res = await turn(await session("claude/haiku", held), words);
     const runId = String(res.headers.get("x-filament-request-id"));
     const body = res.text();
     await until(async () => (await runEvents(runId)).some((/** @type {any} */ e) => e.type === "tool-start" && e.id === "b_r1"), "Claude's answer to begin");

@@ -5,12 +5,13 @@
 // its agent offered still waits —; over a question it waits and goes once the question is over, after the person's
 // Stop it goes into their next turn; three go for each message of the person's, the fourth is held in Needs you and
 // goes by Send it; a guidance turn's end wakes no watcher of the chat, the person's next does, and each turn reviewed
-// is kept. Each coding agent that takes words while it works reads the same block — Claude's queue, Codex's
-// turn/steer, Cursor's SDK's steer —, and one that takes none gets it as a turn once its own has ended.
+// is kept. Each coding agent that takes words while it works reads the same block — Claude's hook after its next call
+// (its queue where the person's settings keep its hooks out), Codex's turn/steer, Cursor's SDK's steer —, and one that
+// takes none gets it as a turn once its own has ended.
 // (fails before: yes — nothing delivered a watcher's guidance: `guides` was a word on its row)
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -21,6 +22,7 @@ import { STEERING_HEAD } from "../src/app/agent/loop.js";
 import { PLAN_OFFER_WAITS } from "../src/app/sessions/service.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { FAKE_ACP_AGENT, FIXTURES, startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
+import { hookedIn, queuedIn } from "./helpers/fake-calls.js";
 import { gate, removeDirs, scaledMs, until } from "./helpers/wait.js";
 
 const DRIFT = "You drifted: the parser, not the lexer.";
@@ -363,6 +365,7 @@ describe("a watcher's guidance on a real Filament: each coding agent", () => {
     projDir = join(root, "project");
     mkdirSync(projDir);
     mkdirSync(join(root, "hold"));
+    mkdirSync(join(root, "gates"));
     writeFileSync(join(projDir, "notes.txt"), "hello\n");
     Object.assign(logs, { claude: join(root, "claude-calls.jsonl"), plain: join(root, "plain-prompts.jsonl"), codex: join(root, "codex-calls.jsonl"), sdk: join(root, "sdk.jsonl") });
     process.env.FAKE_SDK_LOG = logs.sdk;
@@ -370,8 +373,9 @@ describe("a watcher's guidance on a real Filament: each coding agent", () => {
       memory: true,
       configure: (/** @type {any} */ cfg) => {
         cfg.upstreams = [
-          // Claude's adapter: words sent while it works are queued at it, and go in at its next step.
-          { id: "claude", name: "claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.claude }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          // Claude's adapter: Filament's words while it works go with its hooks, the person's are queued at it and go in at
+          // its next step; a `~queue` turn's steps run until FAKE_ACP_QUEUE_GATE/<step> is there.
+          { id: "claude", name: "claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.claude, FAKE_ACP_QUEUE_GATE: join(root, "gates") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           // A plain ACP agent takes no words while its turn runs; its `~drip` turn runs until the gate's file is there.
           { id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_HOLD_GATE: join(root, "hold"), FAKE_ACP_LOG: logs.plain }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: logs.codex }, cwdDefault: projDir, permissions: "allow-all" } },
@@ -436,20 +440,55 @@ describe("a watcher's guidance on a real Filament: each coding agent", () => {
     return { x, sent, run: t.run, body: t.body };
   };
 
-  test("Claude over ACP: the note is queued at it as the watcher's block, at once, and read once Claude took it", async () => {
-    const g = await guidedAtWork("claude/haiku", "~steerable");
+  // (fails before: yes — the guidance went queued, as a prompt, which Claude's model reads as the person's message)
+  test("Claude over ACP: the note goes as the watcher's block with its hook after its next call, never queued as the person's words, and is read once that answer reached it", async () => {
+    const from = { h: hookedIn(logs.claude).length, q: queuedIn(logs.claude).length };
+    const g = await guidedAtWork("claude/haiku", "~queue");
     assert.deepEqual([g.sent.ok, g.sent.how], [true, "note"], g.sent.text);
+    await until(async () => (await runEvents(g.run)).some((e) => e.type === "steer-sent") || null, "the note handed over");
+    for (const step of ["q1", "q2", "end"]) writeFileSync(join(root, "gates", step), "");
     await g.body;
-    assert.deepEqual(lines(logs.claude).filter((c) => c.method === "queued prompt" || c.method === "_session/steering").map((c) => [c.method, c.words]), [["queued prompt", BLOCK]]);
+    assert.deepEqual(hookedIn(logs.claude).slice(from.h), [BLOCK]);
+    assert.deepEqual(queuedIn(logs.claude).slice(from.q), [], "nothing queued");
     const evs = await runEvents(g.run);
     const steer = evs.find((e) => e.type === "steer");
     assert.deepEqual([steer.kind, steer.from, steer.title, steer.text], ["note", "watcher", "Supervisor", DRIFT], "the run says whose it is, by its title");
     assert.ok(evs.some((e) => e.type === "steer-read" && e.ids.includes(steer.id)), "Claude took it");
     await until(() => kept(g.x)[0]?.[0] === "read" || null, "the note read");
-    // Claude's own conversation keeps the block where it took it — never as the person's bare words.
+    // Filament's copy of Claude's conversation keeps the block where its model read it, beside q1's result — which its
+    // stream never says —, once: never as the person's bare words.
     const t = (await transcript(g.x)).turns.at(-1);
-    assert.ok(t.work.some((/** @type {any} */ m) => m.role === "user" && textOf(m) === BLOCK), JSON.stringify(t.work));
+    /** @param {any} m @param {string} type */
+    const blocks = (m, type) => (Array.isArray(m.content) ? m.content.filter((/** @type {any} */ b) => b?.type === type) : []);
+    const q1 = t.work.findIndex((/** @type {any} */ m) => m.role === "user" && blocks(m, "tool_result").some((b) => b.tool_use_id === "q1"));
+    assert.ok(q1 >= 0, JSON.stringify(t.work));
+    assert.deepEqual(blocks(t.work[q1], "text").map((b) => b.text), [BLOCK], JSON.stringify(t.work[q1]));
+    assert.equal(t.work.flatMap((/** @type {any} */ m) => blocks(m, "text")).filter((b) => b.text.includes(DRIFT)).length, 1, "kept once");
     assert.equal(t.guided, undefined, "the turn is the person's");
+  });
+
+  // (fails before: no — held: where the person's own Claude settings keep its hooks out, the guidance goes as before)
+  test("Claude over ACP, its hooks kept out by the person's settings: the note is queued at it as the watcher's block, at once, and read once Claude took it", async () => {
+    const settings = join(projDir, ".claude");
+    mkdirSync(settings);
+    writeFileSync(join(settings, "settings.local.json"), JSON.stringify({ disableAllHooks: true }));
+    try {
+      const from = lines(logs.claude).length;
+      const g = await guidedAtWork("claude/haiku", "~steerable");
+      assert.deepEqual([g.sent.ok, g.sent.how], [true, "note"], g.sent.text);
+      await g.body;
+      assert.deepEqual(lines(logs.claude).slice(from).filter((c) => c.method === "queued prompt" || c.method === "_session/steering").map((c) => [c.method, c.words]), [["queued prompt", BLOCK]]);
+      const evs = await runEvents(g.run);
+      const steer = evs.find((e) => e.type === "steer");
+      assert.ok(evs.some((e) => e.type === "steer-read" && e.ids.includes(steer.id)), "Claude took it");
+      await until(() => kept(g.x)[0]?.[0] === "read" || null, "the note read");
+      // Claude's own conversation keeps the block where it took it — never as the person's bare words.
+      const t = (await transcript(g.x)).turns.at(-1);
+      assert.ok(t.work.some((/** @type {any} */ m) => m.role === "user" && textOf(m) === BLOCK), JSON.stringify(t.work));
+      assert.equal(t.guided, undefined, "the turn is the person's");
+    } finally {
+      rmSync(settings, { recursive: true, force: true });
+    }
   });
 
   test("Codex: the note goes into its running turn (turn/steer) as the watcher's block", async () => {

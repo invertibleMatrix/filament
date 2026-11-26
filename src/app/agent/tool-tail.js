@@ -2,7 +2,9 @@
 // The tail of Filament's next tool answer (checkpoint.js `viaOf`, "tool-answer"; DIVERGENCE next-tool-answer): an agent
 // that takes words only once a step ended — Cursor's command-line agent, whose steer cancels the step it is on — hears
 // what comes mid-turn after the answer of the next call it makes of Filament's tools. Its turn owes the words here, by
-// its chat; the chat's agent's next answer from Filament takes them; the turn's end lets go of what none took.
+// its chat; the chat's agent's next answer from Filament takes them; the turn's end lets go of what none took. The same
+// queue holds what a turn owes its agent's next hook after a call ("hook", DIVERGENCE next-hook: acp-turn.js), which
+// hears whether its answer reached the agent (`sent`).
 
 /**
  * What a turn owes its agent's next answer: its words — or what makes them as that answer goes, judged then (the review
@@ -27,14 +29,16 @@ export function createToolTails() {
     owes: (chain) => !!owed.get(chain)?.length,
     /**
      * The words owed, taken for an answer that goes now: each `said`, or `dropped` where it came to nothing. "" where
-     * none is.
-     * @param {string} chain
+     * none is. `sent`: whether the answer reached the agent, where the caller hears it — each is said or dropped then.
+     * @param {string} chain @param {Promise<boolean> | null} [sent]
      */
-    take(chain) {
+    take(chain, sent = null) {
       const list = owed.get(chain) || [];
       owed.delete(chain);
       /** @type {string[]} */
       const words = [];
+      /** @type {Owed[]} */
+      const going = [];
       for (const o of list) {
         const text = typeof o.text === "function" ? o.text() : o.text;
         if (!text) {
@@ -42,8 +46,10 @@ export function createToolTails() {
           continue;
         }
         words.push(text);
-        o.said?.();
+        going.push(o);
       }
+      if (sent) void sent.then((ok) => going.forEach((o) => (ok ? o.said?.() : o.dropped?.())));
+      else going.forEach((o) => o.said?.());
       return words.join("\n\n");
     },
     /** The turn ended: what no answer carried is let go, each `dropped`. @param {string} chain */

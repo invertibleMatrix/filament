@@ -413,13 +413,16 @@ const listed = (su) => (su?.mcpList || []).map((t) => ({ name: t.name, upfront: 
 /** What a session opens with besides its folder, as the parity harness reads it. */
 const openedWith = (p, su) => { const o = p?._meta?.claudeCode?.options || {}; return { cwd: p?.cwd ?? null, dirs: p?.additionalDirectories || [], mcpInstructions: su?.mcpSaid ?? null, system: p?._meta?.systemPrompt?.append ?? p?._meta?.antigravity?.systemPrompt?.append ?? null, claude: p?._meta?.claudeCode ? { disallowedTools: o.disallowedTools || [], tools: o.tools ?? null, env: o.env || {}, settings: o.settings || null } : null, disableBuiltInTools: !!p?._meta?.disableBuiltInTools, servers: (p?.mcpServers || []).map((x) => x?.name), tools: listed(su) }; };
 const call = (method, sessionId, extra = {}) => process.env.FAKE_ACP_CALLS && appendFileSync(process.env.FAKE_ACP_CALLS, JSON.stringify({ method, sessionId, pid: process.pid, ...extra }) + "\n");
+// Whether the session folder's own Claude settings turn every hook off (`disableAllHooks`), as Claude Code reads them:
+// then it runs none of the hooks its session's settings give.
+const hooksOff = (s) => [".claude/settings.local.json", ".claude/settings.json"].some((f) => { try { return JSON.parse(readFileSync(join(s.cwd || ".", f), "utf8"))?.disableAllHooks === true; } catch { return false; } });
 // FAKE_ACP_PRE_HOOK: a call of Claude's (`~perm…`) goes first to the hook before it its session's settings give
 // (`settings.hooks.PreToolUse`), its payload as Claude Code 2.1.300 posts it (k2). → its decision where it gives one —
 // allow, or deny with the reason the model reads — else null: the call goes on to its ask. FAKE_ACP_CALLS records each
 // answer (`hook`), and FAKE_ACP_SEEN a deny's words, as what reached the model. `hangUpMs`: the hook is hung up
 // unanswered after so long, as Claude's HTTP client may give up on a long one — an error it goes on past, to its ask.
 const preToolHook = async (s, sessionId, tc, { hangUpMs = 0 } = {}) => {
-  const url = s.hooks?.PreToolUse?.[0]?.hooks?.[0]?.url;
+  const url = hooksOff(s) ? null : s.hooks?.PreToolUse?.[0]?.hooks?.[0]?.url;
   if (!url) return null;
   try {
     const r = await postJson(url, JSON.stringify({ session_id: sessionId, hook_event_name: "PreToolUse", cwd: s.cwd, permission_mode: s.mode || "default", tool_name: tc.name, tool_input: tc.rawInput, tool_use_id: tc.toolCallId }), hangUpMs ? AbortSignal.timeout(hangUpMs) : undefined);
@@ -433,6 +436,34 @@ const preToolHook = async (s, sessionId, tc, { hangUpMs = 0 } = {}) => {
   } catch (e) {
     call("hook", sessionId, { event: "PreToolUse", error: String(e?.message || e) });
     return null;
+  }
+};
+// The hook its session's settings give after a call (`settings.hooks.PostToolUse`) or as its turn would end (`Stop`),
+// its payload as Claude Code posts it (k3) — wherever they are given, as Claude Code runs every hook it is given.
+// FAKE_ACP_CALLS records each answer (`hook`); FAKE_ACP_SEEN what of it reached the model: a PostToolUse answer's
+// `additionalContext`, a Stop's `reason` where it blocks. → the answer, parsed; null where none is given or it failed.
+const afterHook = async (s, sessionId, event, payload) => {
+  const url = hooksOff(s) ? null : s.hooks?.[event]?.[0]?.hooks?.[0]?.url;
+  if (!url) return null;
+  try {
+    const r = await postJson(url, JSON.stringify({ session_id: sessionId, hook_event_name: event, cwd: s.cwd, permission_mode: s.mode || "default", ...payload }));
+    call("hook", sessionId, { event, status: r.status, answer: r.text });
+    const answer = JSON.parse(r.text || "{}");
+    const text = event === "Stop" ? (answer?.decision === "block" ? String(answer.reason || "") : "") : String(answer?.hookSpecificOutput?.additionalContext || "");
+    if (text) seen("hook", sessionId, { event, text });
+    return answer;
+  } catch (e) {
+    call("hook", sessionId, { event, error: String(e?.message || e) });
+    return null;
+  }
+};
+// As its turn would end: its Stop hook, and while that blocks, the reason its model read and a reply to it before the
+// hook is asked again (`stop_hook_active`), as Claude Code goes on; at most five times, as a guard on the fake alone.
+const stopHook = async (s, sessionId, onBlock) => {
+  for (let i = 0; i < 5; i++) {
+    const answer = await afterHook(s, sessionId, "Stop", { stop_hook_active: i > 0, last_assistant_message: "done" });
+    if (answer?.decision !== "block") return;
+    onBlock(String(answer.reason || ""));
   }
 };
 if (process.env.FAKE_ACP_ARGV) appendFileSync(process.env.FAKE_ACP_ARGV, JSON.stringify(process.argv.slice(2)) + "\n");
@@ -1817,11 +1848,15 @@ async function handle(m) {
       if (chosen === "allow-once" || (which === "exit" && /^exit-plan-/.test(String(chosen)))) ran();
       if (which === "enter" && chosen === "allow-once") notify(sessionId, { sessionUpdate: "current_mode_update", currentModeId: "plan" });
       if (taking) {
+        // Where its session runs Filament's hooks (k3), what Filament says to it comes with its Stop hook as its turn
+        // would end — a refused call runs no hook after it; the host's queued words (a principal's) are waited for where
+        // none came so.
+        let words = "";
+        if (s.hooks?.Stop && !hooksOff(s)) await stopHook(s, sessionId, (reason) => (words += ` heard:${reason}`));
         const until = Date.now() + 3000;
-        while ((chosen === "reject" || chosen === "hook-deny") && !taking.length && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
+        while (!words && (chosen === "reject" || chosen === "hook-deny") && !taking.length && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
         s.queueing = null;
         let active = m.id;
-        let words = "";
         for (const p of taking.splice(0)) {
           raw({ type: "user", parent_tool_use_id: null, isReplay: true, message: { role: "user", content: [{ type: "text", text: p.words }] } });
           write({ jsonrpc: "2.0", id: active, result: { stopReason: "end_turn" } });
@@ -1998,6 +2033,8 @@ async function handle(m) {
       if (drop?.signal.aborted) { notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: callId, status: "failed" }); return void write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "cancelled" } }); }
       const answer = r.error ? `mcperr:${r.error.message}` : `mcp:${r.result?.isError ? "error:" : ""}${(r.result?.content || []).map((c) => c.text).join("")}`;
       seen("answer", sessionId, { tool: mcpCall[1], text: (r.result?.content || []).map((c) => c.text).join(""), error: r.error?.message ?? null });
+      // Claude's hook after the call runs as the call ends, before its result goes on (k3).
+      if (claude) await afterHook(s, sessionId, "PostToolUse", { tool_name: `mcp__filament__${mcpCall[1]}`, tool_input: JSON.parse(mcpCall[2]), tool_response: r.result?.content || [], tool_use_id: callId });
       if (rawCall) res(callId, answer);
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: callId, status: r.error || r.result?.isError ? "failed" : "completed" });
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${answer} ` } });
@@ -2141,12 +2178,15 @@ async function handle(m) {
         }
         if (!(await until(step))) return;
         if (compactIn === step) compactNow(`u_ci_${step}`);
+        // Its hook after the call runs as the call ends, before its result goes on (k3).
+        await afterHook(s, sessionId, "PostToolUse", { tool_name: "Bash", tool_input: { command: step }, tool_response: { stdout: `${step} done` }, tool_use_id: step });
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: step, status: "completed", ...named("Bash") });
         res(step, `${step} done`);
         for (const p of q.waiting.splice(0)) { echo(p.words); write({ jsonrpc: "2.0", id: q.active, result: { stopReason: "end_turn" } }); q.active = p.id; speak(`heard:${p.words} `); }
       }
       speak("done ");
       if (!(await until("end"))) return;
+      await stopHook(s, sessionId, () => speak("noted "));
       // What it says from here — the turn's result and answer, and the prompts it runs next — reaches Filament in one
       // read, as Claude's adapter can send it.
       together(() => {

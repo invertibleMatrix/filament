@@ -1286,11 +1286,12 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
   /** Calls over MCP that wait to see whose call they came in (`callIsOwn`). @type {{ name: string, found: (own: boolean | null) => void }[]} */
   const asking = [];
   /**
-   * Words the agent took while its turn ran, kept where it took them, with the pictures that went with them.
-   * @param {string} text @param {import("../services/runs.js").SteerImage[]} [images]
+   * Words the agent took while its turn ran, kept where it took them (`at`, the place in its own conversation), with the
+   * pictures that went with them.
+   * @param {string} text @param {import("../services/runs.js").SteerImage[]} [images] @param {number} [at]
    */
-  const took = (text, images = []) => {
-    steers.push({ round, at: rawThread.length, text: String(text), ...(images.length ? { images } : {}) });
+  const took = (text, images = [], at = rawThread.length) => {
+    steers.push({ round, at, text: String(text), ...(images.length ? { images } : {}) });
     steeredFrom = lastItem;
   };
 
@@ -1515,6 +1516,16 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
       if (closing) return;
       took(text, images);
       if (after) go("planning", "words queued at the agent ran as its next prompt", { woke: true });
+    },
+    /**
+     * Filament's words its agent read from a hook of its own (k3), which its stream never says: the archive keeps them
+     * where it read them — beside the result of the call its hook after a call ran for (`call`), else after what it has
+     * said so far, as its Stop hook's block goes. @param {string} text @param {string | null} call
+     */
+    hooked(text, call) {
+      if (closing) return;
+      const i = call ? rawThread.findIndex((m) => m.role === "assistant" && m.content.some((/** @type {any} */ b) => b?.type === "tool_use" && String(b.id) === call)) : -1;
+      took(text, [], i >= 0 ? i + 1 : rawThread.length);
     },
     /** The agent's newest model call of its own, its prompt as counted; null where it counted none by itself. */
     lastModelCall: () => lastModelCall,

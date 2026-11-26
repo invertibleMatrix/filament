@@ -23,6 +23,7 @@ import { cancelComeBack, comeBackLater, comeBackOf, disposeBackgroundShells, dis
 import { SHELL } from "../src/adapters/tools/shell.js";
 import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { hookedIn } from "./helpers/fake-calls.js";
 
 // An agent that takes no MCP server over HTTP stands for one Filament's tools don't reach: with the relay off, as
 // FILAMENT_MCP_RELAY=off keeps it (the review of 11-10 gave such an agent the relay where it works).
@@ -484,6 +485,8 @@ describe("through the app", () => {
   const deafPrompts = () => lines(join(root, "deaf-prompts.jsonl"));
   /** What the coding agent was sent while a turn of its ran: the prompts queued at it. */
   const queued = () => lines(join(root, "own-calls.jsonl")).filter((c) => c.method === "queued prompt").map((c) => String(c.words));
+  /** What Filament's answers to the coding agent's hooks after a call and as its turn would end carried (k3). */
+  const hooked = () => hookedIn(join(root, "own-calls.jsonl"));
   /** What the model behind Filament's loop and its summaries was sent: each request's body. */
   const sent = () => up.received.map((c) => c.body);
   before(async () => {
@@ -630,19 +633,20 @@ describe("through the app", () => {
     await stopShell(run.id, { session: id, agent: null });
   });
 
-  // (fails before: yes — the same review: the words were steered at once, whether or not a step of the agent's followed)
-  test("Claude compacts and goes on to a tool step: the list goes in at that step — taken in its turn, never a cycle of its own", async () => {
+  // (fails before: yes — the same review: the words were steered at once, whether or not a step of the agent's followed;
+  // and k3's: they went queued, which Claude's model reads as the person's)
+  test("Claude compacts and goes on to a tool step: the list goes with its hook after that step — taken in its turn, never a cycle of its own", async () => {
     const id = await open("own/fake-a");
     await say(id, "one");
     const run = command(id);
-    const turn = send(id, "~queue ~compactfirst");
-    await until(() => queued().some((w) => w.includes(JUST_NOW) && w.includes(`- background command ${run.id}: `)), "the list, queued at Claude once its first step started");
+    const from = { q: queued().length, h: hooked().length };
     for (const f of ["q1", "q2", "end"]) writeFileSync(join(root, "qgate", f), "");
-    const { status, text, notes } = await turn;
+    const { status, text, notes } = await send(id, "~queue ~compactfirst");
     assert.equal(status, 200, text);
-    assert.ok(text.includes(`heard:[Filament: ${JUST_NOW}`), "folded in at its next step");
+    assert.equal(hooked().slice(from.h).filter((w) => w.includes(JUST_NOW) && w.includes(`- background command ${run.id}: `)).length, 1, hooked().slice(from.h).join("\n----\n"));
+    assert.ok(!queued().slice(from.q).some((w) => w.includes(JUST_NOW)), "never queued as the person's words");
     assert.ok(!text.includes(`next:[Filament: ${JUST_NOW}`), "no cycle of its own");
-    assert.ok(notes.includes("acp: what comes back after own's compaction went into its turn"), notes.join("\n"));
+    assert.ok(notes.includes("acp: what comes back after own's compaction went with its next hook"), notes.join("\n"));
     assert.deepEqual(heard(id), { keys: [`command:${run.id}`] });
     await stopShell(run.id, { session: id, agent: null });
   });
@@ -656,22 +660,19 @@ describe("through the app", () => {
     const added = await say(id, `~mcpcall tasks ${JSON.stringify({ action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Write the parser" }] })}`);
     assert.match(added.text, /Added t1\./, added.text);
     const run = command(id);
-    // The queue's steps wait at their gates again: an earlier test opened them.
-    for (const f of ["q1", "q2", "end"]) rmSync(join(root, "qgate", f), { force: true });
-    const from = queued().length;
-    const mine = () => queued().slice(from);
-    const turn = send(id, "~queue ~compactfirst");
-    await until(() => mine().some((w) => w.includes(JUST_NOW)), "what comes back, queued at Claude once its first step started");
     for (const f of ["q1", "q2", "end"]) writeFileSync(join(root, "qgate", f), "");
-    const { status, text, notes } = await turn;
+    const from = { q: queued().length, h: hooked().length };
+    const mine = () => [...queued().slice(from.q), ...hooked().slice(from.h)];
+    const { status, text, notes } = await send(id, "~queue ~compactfirst");
     assert.equal(status, 200, text);
+    assert.deepEqual(queued().slice(from.q), [], "never queued as the person's words");
     const back = mine().filter((w) => w.includes("compacted your context"));
     assert.equal(back.length, 1, back.join("\n----\n"));
     assert.ok(back[0].startsWith(`[Filament: ${JUST_NOW}, and its summary may have left out what stands: here are the task graph as it stands, and what is still open. What is open is as it stands now: `), back[0]);
     assert.match(back[0], /\n\n<tasks>\n[^]*Ship the parser[^]*\[Filament: where you are — [^]*\n<\/tasks>\n\n<open>\n- background command /);
     assert.ok(back[0].endsWith(`</open>\n${RECALL_AFTER}`), back[0]);
     assert.ok(!mine().some((w) => w.startsWith("[Filament: where you are")), "where it stands said once, in the block");
-    assert.ok(notes.includes("acp: what comes back after own's compaction went into its turn, its task graph with it"), notes.join("\n"));
+    assert.ok(notes.includes("acp: what comes back after own's compaction went with its next hook, its task graph with it"), notes.join("\n"));
     assert.deepEqual(heard(id), { keys: [`command:${run.id}`] });
 
     // No step after it: its next turn's first prompt carries the block, where it stands in it alone.
@@ -690,10 +691,13 @@ describe("through the app", () => {
     const id = await open("own/fake-a");
     await say(id, `~rawmcp ~mcpcall skill ${JSON.stringify({ name: "filament-setup" })}`);
     await say(id, `~rawmcp ~mcpcall skill ${JSON.stringify({ name: "run-everywhere" })}`);
-    /** What comes back after a compaction in a turn: queued at its step, or, where the turn ended first, a prompt after it. */
+    /**
+     * What comes back after a compaction in a turn: with its hook after a call (k3), queued at its step where its hooks
+     * are kept out, or, where the turn ended first, a prompt after it.
+     */
     const backSince = () => {
-      const [q, p] = [queued().length, prompts().length];
-      return () => [...new Set([...queued().slice(q), ...prompts().slice(p).map((x) => String(x.text ?? x.prompt))])].filter((w) => w.includes("compacted your context"));
+      const [q, h, p] = [queued().length, hooked().length, prompts().length];
+      return () => [...new Set([...hooked().slice(h), ...queued().slice(q), ...prompts().slice(p).map((x) => String(x.text ?? x.prompt))])].filter((w) => w.includes("compacted your context"));
     };
     // It compacts, and its next call loads one of them again: what comes back names the other alone.
     const first = backSince();
@@ -1974,38 +1978,39 @@ describe("through the app", () => {
     }
   });
 
-  // (fails before: yes — the same gap, a coding agent's: nothing at its steps said what waited)
-  test("Claude: a change that waits a long while in one turn — the list goes in at its next step, once", async () => {
+  // (fails before: yes — the same gap, a coding agent's: nothing at its steps said what waited; and k3's: it went queued,
+  // which Claude's model reads as the person's)
+  test("Claude: a change that waits a long while in one turn — the list goes with its hook after its next call, once", async () => {
     const id = await open("own/fake-a");
     await say(id, "one");
     const giveBack = waitingChange(id);
     const gate = (/** @type {string} */ f) => writeFileSync(join(root, "qgate", f), "");
     for (const f of ["q1", "q2", "q3", "end"]) rmSync(join(root, "qgate", f), { force: true });
     try {
-      const from = queued().length;
+      const from = { q: queued().length, h: hooked().length };
       const res = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "~queue3", stream: true, runEvents: true } });
       const runId = String(res.headers.get("x-filament-request-id"));
       const body = res.text();
       const events = async () => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
       await until(async () => (await events()).some((/** @type {any} */ e) => e.type === "tool-start" && e.id === "q1") || null, "its first step");
-      assert.deepEqual(queued().slice(from), [], "its first step: the turn had just begun");
       shift = WAITS_LONG_MS;
       gate("q1");
-      await until(() => queued().slice(from).some((w) => w.includes(LONG_WAIT)) || null, "the list, queued at Claude as its next step began");
       gate("q2");
+      await until(() => hooked().slice(from.h).some((w) => w.includes(LONG_WAIT)) || null, "the list, with its hook after its next call");
       await until(async () => (await events()).some((/** @type {any} */ e) => e.type === "tool-start" && e.id === "q3") || null, "its third step");
       gate("q3");
       gate("end");
       await body;
-      const said = queued().slice(from);
+      const said = hooked().slice(from.h);
       assert.equal(said.length, 1, said.join("\n----\n"));
       assert.ok(said[0].startsWith(LONG_WAIT) && said[0].includes(LONG_LINE), said[0]);
+      assert.deepEqual(queued().slice(from.q), [], "never queued as the person's words");
       const rec = await until(async () => {
         const x = await shim.record(runId);
         return x?.acp?.run ? x : null;
       }, "the turn's record");
       const notes = [...(rec.changes || []), ...(rec.priorChanges || [])].map(String);
-      assert.ok(notes.includes("acp: what is still open, said to own at its next step — a sub-agent's change waited long in its turn with nothing said of it"), notes.join("\n"));
+      assert.ok(notes.includes("acp: what is still open, said to own with its next hook — a sub-agent's change waited long in its turn with nothing said of it"), notes.join("\n"));
       assert.deepEqual(heard(id), { keys: ["agent:sa_long:waits"] });
     } finally {
       for (const f of ["q1", "q2", "q3", "end"]) gate(f);

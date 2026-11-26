@@ -35,6 +35,7 @@ import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { houseAuth } from "../src/services/house.js";
 import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { hookedIn } from "./helpers/fake-calls.js";
 
 const FAKE_CODEX = join(FIXTURES, "fake-codex-app-server.mjs");
 const FAKE_SDK = pathToFileURL(join(FIXTURES, "fake-cursor-sdk.mjs")).href;
@@ -566,12 +567,13 @@ test("a Builder on a coding agent is held to its worktree: it is told the folder
     "[Filament: your worktree is W:/t. It holds the project's files at the same paths as the developer's folder, P:/proj: where the conversation above or your brief names a file there, the one you read, change and run things on is at the same path under your worktree. Your own tools take full paths: a change to a file outside your worktree is refused (the system temp folder aside, for scratch files of your own), and so is a read or a command in the developer's folder.]",
   );
   // The write was refused, whatever the session's mode or rules: nobody was asked. Its agent heard only a no: the
-  // word that says where the same file is came from Filament, queued at the agent, which took it at its next step.
+  // word that says where the same file is came from Filament, with its hook as its turn would end (k3), as Filament's.
   const stray = `${slashed(folder)}/stray.txt`;
   const word = strayWords({ path: stray }, built.cwd, folder);
   assert.ok(word.includes(`The same file is ${join(built.cwd, "stray.txt")} `), word);
   assert.equal(sa.exchanges[0].report, `permwrite: reject heard:${workerNote({ text: word, from: SHIM })}`);
-  assert.deepEqual(lines(join(logs, "calls.jsonl")).filter((c) => String(c.words).includes("stray.txt")).map((c) => [c.method, c.words]), [["queued prompt", workerNote({ text: word, from: SHIM })]], "said once");
+  assert.deepEqual(hookedIn(join(logs, "calls.jsonl")).filter((w) => w.includes("stray.txt")), [workerNote({ text: word, from: SHIM })], "said once");
+  assert.deepEqual(lines(join(logs, "calls.jsonl")).filter((c) => c.method === "queued prompt" && String(c.words).includes("stray.txt")), [], "never queued as a principal's words");
   const rec = await (await shim.api(`/api/requests/${encodeURIComponent(sa.exchanges[0].runId)}`)).json();
   const judged = [...new Set([...((rec.request || rec).priorChanges || []), ...((rec.request || rec).changes || [])].filter((/** @type {string} */ c) => c.startsWith("permission: ")).map(slashed))];
   // (The scripted agent titles every write "Write notes.md"; the file it asked for is the one the refusal names.)
@@ -594,7 +596,8 @@ test("a Builder on a coding agent whose lead reviews its plan: Filament's note i
   assert.ok(slashed(built.text).startsWith(`${SUBAGENT_NOTES.workerWorktree}\n${slashed(SUBAGENT_NOTES.agentWorktree(built.cwd, folder))}\n${SUBAGENT_NOTES.planReview}\nYour task: Write before its plan`), built.text);
   // It asked twice and was refused twice, nobody asked; the hold's words came from Filament, once.
   assert.equal(sa.exchanges[0].report, `permwrite: reject heard:${workerNote({ text: PLAN_HELD, from: SHIM })}`);
-  assert.deepEqual(lines(join(logs, "calls.jsonl")).filter((c) => String(c.words).includes("Not run: your lead reviews your plan")).map((c) => [c.method, c.words]), [["queued prompt", workerNote({ text: PLAN_HELD, from: SHIM })]], "said once");
+  assert.deepEqual(hookedIn(join(logs, "calls.jsonl")).filter((w) => w.includes("Not run: your lead reviews your plan")), [workerNote({ text: PLAN_HELD, from: SHIM })], "said once, with its hook (k3)");
+  assert.deepEqual(lines(join(logs, "calls.jsonl")).filter((c) => c.method === "queued prompt" && String(c.words).includes("Not run: your lead reviews your plan")), [], "never queued as a principal's words");
   const rec = await (await shim.api(`/api/requests/${encodeURIComponent(sa.exchanges[0].runId)}`)).json();
   const all = (rec.request || rec).changes?.length ? (rec.request || rec).changes : (rec.request || rec).priorChanges || [];
   const refused = "permission: cli asked to write notes.md — refused: its plan waits for its lead's review (plan_review)";
@@ -616,7 +619,8 @@ test("a Builder on a coding agent whose command writes a file in the developer's
   const word = strayWords({ command }, built.cwd, folder);
   // It asked twice and was refused twice; the word, the same both times, was said to it once.
   assert.equal(sa.exchanges[0].report, `permbash: reject heard:${workerNote({ text: word, from: SHIM })}`);
-  assert.deepEqual(lines(join(logs, "calls.jsonl")).filter((c) => String(c.words).includes("Filament refused your command")).map((c) => [c.method, c.words]), [["queued prompt", workerNote({ text: word, from: SHIM })]], "said once");
+  assert.deepEqual(hookedIn(join(logs, "calls.jsonl")).filter((w) => w.includes("Filament refused your command")), [workerNote({ text: word, from: SHIM })], "said once, with its hook (k3)");
+  assert.deepEqual(lines(join(logs, "calls.jsonl")).filter((c) => c.method === "queued prompt" && String(c.words).includes("Filament refused your command")), [], "never queued as a principal's words");
   const rec = await (await shim.api(`/api/requests/${encodeURIComponent(sa.exchanges[0].runId)}`)).json();
   const all = (rec.request || rec).changes?.length ? (rec.request || rec).changes : (rec.request || rec).priorChanges || [];
   const judged = all.filter((/** @type {string} */ c) => c.startsWith("permission: "));

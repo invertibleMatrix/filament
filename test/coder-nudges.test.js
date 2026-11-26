@@ -2,8 +2,9 @@
 // The loop's mid-turn nudges reach a coding agent too (the owner's of 11-10: every nudge reaches Filament's loop and the
 // coding agents alike; checkpoint.js "action" and "note"): the line that asks for a plan once the agent changed a second
 // file with neither a checklist nor a task graph, and the line that says which task of its own the person's words came
-// during. A Claude-shaped fake takes them queued, at its next step (fixtures/fake-acp-agent.mjs `~queue`, `~twoedits`);
-// Cursor's SDK fake takes them live, into its run (fixtures/fake-cursor-sdk.mjs `~hang`).
+// during. A Claude-shaped fake hears Filament's with its hook after a call (k3: fixtures/fake-acp-agent.mjs `~queue`,
+// `~twoedits`), and the person's words queued, at its next step — Filament's too where the person's own Claude settings
+// keep its hooks out; Cursor's SDK fake takes them live, into its run (fixtures/fake-cursor-sdk.mjs `~hang`).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +16,7 @@ import { failingLine, outsideLine } from "../src/core/drift.js";
 import { FAKE_ACP_AGENT, FIXTURES, startApp } from "./helpers/app.js";
 import { projectIdOf } from "../src/core/project-id.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { hookedIn, queuedIn } from "./helpers/fake-calls.js";
 
 describe("a coding agent hears the loop's mid-turn lines", () => {
   /** @type {Awaited<ReturnType<typeof startApp>>} */
@@ -23,9 +25,13 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
   const projDir = join(root, "project");
   const gates = join(root, "gates");
   const calls = join(root, "calls.jsonl");
+  /** A folder whose Claude settings keep its hooks out (`disableAllHooks`): Filament's words go queued there. */
+  const held = join(root, "held");
   before(async () => {
     mkdirSync(projDir);
     mkdirSync(gates);
+    mkdirSync(join(held, ".claude"), { recursive: true });
+    writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
     shim = await startApp({
       configure: (cfg) => {
         cfg.upstreams = [{ id: "own", name: "own", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_QUEUE_GATE: gates }, cwdDefault: projDir, permissions: "allow-all", hints: false } }];
@@ -40,9 +46,9 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
   });
   /** @param {string} id */
   const at = (id) => `/api/sessions/${encodeURIComponent(id)}`;
-  /** A chat on the Claude-shaped fake. */
-  const open = async () => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "own/fake-a", preset: "plain" } });
+  /** A chat on the Claude-shaped fake, in `cwd`. */
+  const open = async (cwd = projDir) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model: "own/fake-a", preset: "plain" } });
     assert.equal(r.status, 200, await r.clone().text());
     return String((await r.json()).id);
   };
@@ -80,39 +86,43 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     };
   };
   /** What the agent was sent queued while a turn of its ran. */
-  const queued = () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []).filter((c) => c.method === "queued prompt").map((c) => String(c.words));
+  const queued = () => queuedIn(calls);
+  /** What Filament's answers to its hooks after a call and as its turn would end carried (k3). */
+  const hooked = () => hookedIn(calls);
+  /** Where the agent's logs stand now, for `since`. */
+  const mark = () => ({ q: queued().length, h: hooked().length });
+  /** Everything said to the agent mid-turn since `m`, queued or with a hook. @param {{ q: number, h: number }} m */
+  const since = (m) => [...queued().slice(m.q), ...hooked().slice(m.h)];
   /** @param {string} runId */
   const events = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
 
   // (fails before: yes — the owner's of 11-10: the loop asked for a plan where a second file changed with none, and a
-  // coding agent heard nothing of it)
-  test("Claude changes a second file with neither a checklist nor a task graph: the line goes in at its next step, once", async () => {
+  // coding agent heard nothing of it; and k3's: it went queued, which Claude's model reads as the person's message)
+  test("Claude changes a second file with neither a checklist nor a task graph: the line goes with its hook after its next call, once", async () => {
     const id = await open();
     await say(id, "one");
-    const from = queued().length;
-    const t = await begin(id, "~queue ~twoedits");
-    await until(() => queued().slice(from).some((w) => w === CODER_UNPLANNED_LINE) || null, "the line, queued at Claude as its next step began");
-    const notes = await t.end();
-    assert.deepEqual(queued().slice(from), [CODER_UNPLANNED_LINE], "said once");
-    assert.ok(notes.includes("acp: own changed a second file with neither a checklist nor a task graph — Filament asked it to plan its steps, at its next step"), notes.join("\n"));
+    const from = mark();
+    const notes = await (await begin(id, "~queue ~twoedits")).end();
+    assert.deepEqual(hooked().slice(from.h), [CODER_UNPLANNED_LINE], "said once");
+    assert.deepEqual(queued().slice(from.q), [], "never as the person's words");
+    assert.ok(notes.includes("acp: own changed a second file with neither a checklist nor a task graph — Filament asked it to plan its steps, with its next hook"), notes.join("\n"));
   });
 
   // (fails before: yes — the owner's of 11-10, drift: the loop's agent hears its command failed a third time with nothing
   // changed between, and a coding agent heard nothing of it)
-  test("Claude's same command fails a third time in a row with nothing changed between: the line goes in at its next step, once", async () => {
+  test("Claude's same command fails a third time in a row with nothing changed between: the line goes with its hook after its next call, once", async () => {
     const id = await open();
     await say(id, "one");
-    const from = queued().length;
+    const from = mark();
     const line = failingLine("npm test", "coding");
-    const t = await begin(id, "~queue ~threefails");
-    await until(() => queued().slice(from).includes(line) || null, "the line, queued at Claude as its next step began");
-    const notes = await t.end();
-    assert.deepEqual(queued().slice(from), [line], "said once");
-    assert.ok(notes.includes("acp: own's `npm test` failed a third time in a row, and nothing Filament saw changed between them — Filament said so, at its next step"), notes.join("\n"));
+    const notes = await (await begin(id, "~queue ~threefails")).end();
+    assert.deepEqual(since(from), [line], "said once, with a hook");
+    assert.deepEqual(hooked().slice(from.h), [line]);
+    assert.ok(notes.includes("acp: own's `npm test` failed a third time in a row, and nothing Filament saw changed between them — Filament said so, with its next hook"), notes.join("\n"));
     // An edit of its own between the second run and the third: nothing said.
-    const fixed = queued().length;
+    const fixed = mark();
     const edited = await (await begin(id, "~queue ~threefails ~editbetween")).end();
-    assert.deepEqual(queued().slice(fixed), [], queued().slice(fixed).join("\n----\n"));
+    assert.deepEqual(since(fixed), [], since(fixed).join("\n----\n"));
     assert.ok(!edited.some((n) => n.includes("failed a third time")), edited.join("\n"));
   });
 
@@ -124,39 +134,36 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     const id = await open();
     await say(id, "one");
     for (const between of [`agent ${JSON.stringify({ agent_id: "sa_1", apply_changes: true })}`, `tasks ${JSON.stringify({ action: "merge", id: "t1", reason: "its check is flaky" })}`, `background_command ${JSON.stringify({ command: "npm run build", description: "Build" })}`]) {
-      const from = queued().length;
+      const from = mark();
       const notes = await (await begin(id, `~queue ~threefails ~callbetween ${between}`)).end();
-      assert.deepEqual(queued().slice(from), [], `${between}: ${queued().slice(from).join("\n----\n")}`);
+      assert.deepEqual(since(from), [], `${between}: ${since(from).join("\n----\n")}`);
       assert.ok(!notes.some((n) => n.includes("failed a third time")), `${between}: ${notes.join("\n")}`);
     }
     // The graph shown, or a sub-agent sent more words, changes nothing a command could pass by: the line goes.
     const line = failingLine("npm test", "coding");
     for (const between of [`tasks ${JSON.stringify({ action: "show" })}`, `agent ${JSON.stringify({ agent_id: "sa_1", prompt: "go on" })}`]) {
-      const from = queued().length;
-      const t = await begin(id, `~queue ~threefails ~callbetween ${between}`);
-      await until(() => queued().slice(from).includes(line) || null, `the line, queued at Claude as its next step began (${between})`);
-      await t.end();
-      assert.deepEqual(queued().slice(from), [line], between);
+      const from = mark();
+      await (await begin(id, `~queue ~threefails ~callbetween ${between}`)).end();
+      assert.deepEqual(since(from), [line], between);
     }
   });
 
   // (fails before: yes — the owner's of 11-10, drift: the loop hears it changed a file outside every open task's writes
   // while its own task named its files, and a coding agent heard nothing of it)
-  test("Claude changes a file outside every open task's writes while its own task runs: the line goes in at its next step, once a task", async () => {
+  test("Claude changes a file outside every open task's writes while its own task runs: the line goes with its hook after its next call, once a task", async () => {
     const id = await open();
     const lexer = { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer", writes: ["a.txt"] }] };
     assert.match(await say(id, `~mcpcall tasks ${JSON.stringify(lexer)}`), /Added t1\./);
     assert.match(await say(id, `~mcpcall tasks ${JSON.stringify({ action: "start", ids: ["t1"] })}`), /Started t1/);
-    const from = queued().length;
+    const from = mark();
     const line = outsideLine({ path: "b.txt", tasks: [{ id: "t1", name: "Write the lexer", writes: ["a.txt"] }] }, "coding");
-    const t = await begin(id, "~queue ~twoedits");
-    await until(() => queued().slice(from).includes(line) || null, "the line, queued at Claude as its next step began");
-    const notes = await t.end();
-    assert.deepEqual(queued().slice(from), [line], "said once, and a.txt, within its writes, not at all");
-    assert.ok(notes.includes("acp: own changed b.txt outside every open task's writes while on t1 — Filament said so, at its next step"), notes.join("\n"));
-    const again = queued().length;
+    const notes = await (await begin(id, "~queue ~twoedits")).end();
+    assert.deepEqual(since(from), [line], "said once, and a.txt, within its writes, not at all");
+    assert.deepEqual(hooked().slice(from.h), [line], "with a hook");
+    assert.ok(notes.includes("acp: own changed b.txt outside every open task's writes while on t1 — Filament said so, with its next hook"), notes.join("\n"));
+    const again = mark();
     await (await begin(id, "~queue ~twoedits")).end();
-    assert.deepEqual(queued().slice(again), [], "once a task");
+    assert.deepEqual(since(again), [], "once a task");
   });
 
   // (fails before: yes — the review of the drift signals, d-writes: the edit outside the writes was the turn's last call,
@@ -166,19 +173,18 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     const lexer = { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer", writes: ["a.txt"] }] };
     assert.match(await say(id, `~mcpcall tasks ${JSON.stringify(lexer)}`), /Added t1\./);
     assert.match(await say(id, `~mcpcall tasks ${JSON.stringify({ action: "start", ids: ["t1"] })}`), /Started t1/);
-    const from = queued().length;
-    // Its last calls are its two edits, b.txt outside t1's writes: no step of the turn is left to say it at.
+    const from = mark();
+    // Its last calls are its two edits, b.txt outside t1's writes, and its turn (the fake's plain one) runs no hook after
+    // them: nothing is left to say it with.
     await say(id, "~twoedits");
-    assert.deepEqual(queued().slice(from), [], "words queued at a turn with no step left would run as a prompt of their own");
+    assert.deepEqual(since(from), [], "words queued at a turn with no step left would run as a prompt of their own");
     const line = outsideLine({ path: "b.txt", tasks: [{ id: "t1", name: "Write the lexer", writes: ["a.txt"] }] }, "coding");
-    const t = await begin(id, "~queue ~twoedits");
-    await until(() => queued().slice(from).includes(line) || null, "the line, queued at Claude as the next turn's step began");
-    const notes = await t.end();
-    assert.deepEqual(queued().slice(from), [line], "said once");
-    assert.ok(notes.includes("acp: own changed b.txt outside every open task's writes while on t1 — Filament said so, at its next step"), notes.join("\n"));
-    const again = queued().length;
+    const notes = await (await begin(id, "~queue ~twoedits")).end();
+    assert.deepEqual(since(from), [line], "said once");
+    assert.ok(notes.includes("acp: own changed b.txt outside every open task's writes while on t1 — Filament said so, with its next hook"), notes.join("\n"));
+    const again = mark();
     await (await begin(id, "~queue ~twoedits")).end();
-    assert.deepEqual(queued().slice(again), [], "once a task, once it was said");
+    assert.deepEqual(since(again), [], "once a task, once it was said");
   });
 
   // (fails before: yes — the review of the drift signals, d-fails: a Task sub-agent's events were the sub-agent's alone, so
@@ -186,9 +192,9 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
   test("a Task sub-agent of Claude's edits a file between the second failed run and the third: nothing is said", async () => {
     const id = await open();
     await say(id, "one");
-    const from = queued().length;
+    const from = mark();
     const notes = await (await begin(id, "~queue ~threefails ~subeditbetween")).end();
-    assert.deepEqual(queued().slice(from), [], queued().slice(from).join("\n----\n"));
+    assert.deepEqual(since(from), [], since(from).join("\n----\n"));
     assert.ok(!notes.some((n) => n.includes("failed a third time")), notes.join("\n"));
   });
 
@@ -197,16 +203,16 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
   test("a todo list written after the second edit, before the next step: the owed line is judged again and does not go", async () => {
     const id = await open();
     await say(id, "one");
-    const from = queued().length;
+    const from = mark();
     const notes = await (await begin(id, "~queue ~twoedits ~planlate")).end();
-    assert.deepEqual(queued().slice(from), [], queued().slice(from).join("\n----\n"));
+    assert.deepEqual(since(from), [], since(from).join("\n----\n"));
     assert.ok(!notes.some((n) => n.includes("changed a second file")), notes.join("\n"));
   });
 
   // (fails before: yes — FabeleHelper's lt_f840c285 on bcc37fbb7: a steer Claude refused took the unplanned line with it,
-  // for the rest of the turn)
+  // for the rest of the turn) Where its hooks are kept out, Filament's words go queued, and Claude may refuse them.
   test("a steer Claude refuses: the unplanned line waits for its next step and goes there, once", async () => {
-    const id = await open();
+    const id = await open(held);
     await say(id, "one");
     const from = queued().length;
     const t = await begin(id, "~queue ~twoedits", { refuse: true });
@@ -224,22 +230,22 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
   test("none where the turn kept a checklist, the chat holds one still open, or the graph has open tasks", async () => {
     const planned = await open();
     await say(planned, "one");
-    let from = queued().length;
+    let from = mark();
     await (await begin(planned, "~plan ~queue ~twoedits")).end();
-    assert.deepEqual(queued().slice(from), [], "its own todo list in the turn");
+    assert.deepEqual(since(from), [], "its own todo list in the turn");
 
     const kept = await open();
     await say(kept, `~rawmcp ~mcpcall checklist ${JSON.stringify({ items: [{ text: "edit a", status: "doing" }, { text: "edit b", status: "pending" }] })}`);
-    from = queued().length;
+    from = mark();
     await (await begin(kept, "~queue ~twoedits")).end();
-    assert.deepEqual(queued().slice(from), [], "Filament's checklist, kept in an earlier turn and still open: its items are open tasks on the graph");
+    assert.deepEqual(since(from), [], "Filament's checklist, kept in an earlier turn and still open: its items are open tasks on the graph");
 
     const graphed = await open();
     const added = await say(graphed, `~mcpcall tasks ${JSON.stringify({ action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] })}`);
     assert.match(added, /Added t1\./, added);
-    from = queued().length;
+    from = mark();
     await (await begin(graphed, "~queue ~twoedits")).end();
-    assert.deepEqual(queued().slice(from), [], "a graph with an open task");
+    assert.deepEqual(since(from), [], "a graph with an open task");
   });
 
   // (fails before: no — held: a list the agent left open in an earlier turn keeps the next turn quiet, and one it ticked
@@ -248,16 +254,15 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
   test("none where the agent's own todo list, left open in an earlier turn, is still open: the chat keeps it", async () => {
     const id = await open();
     await say(id, "~plan");
-    const from = queued().length;
+    const from = mark();
     await (await begin(id, "~queue ~twoedits")).end();
-    assert.deepEqual(queued().slice(from), [], "the list it left open in turn 1");
+    assert.deepEqual(since(from), [], "the list it left open in turn 1");
     // Done with it — an item given up is no open work (fails before: yes — the review of e0a070c96, sa_3c539618: a
     // cancelled item kept the list open, and the line never came again) — the next turn's two files are unplanned again.
     await say(id, "~planend");
-    const again = queued().length;
-    const t = await begin(id, "~queue ~twoedits");
-    await until(() => queued().slice(again).includes(CODER_UNPLANNED_LINE) || null, "the line, its list ended");
-    await t.end();
+    const again = mark();
+    await (await begin(id, "~queue ~twoedits")).end();
+    assert.deepEqual(since(again), [CODER_UNPLANNED_LINE], "the line, its list ended");
   });
 
   // (fails before: yes — the nudge map of 11-10, c-mirror: a coding agent's checklist answered "Checklist recorded" alone,
@@ -273,22 +278,26 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     assert.deepEqual([drawn?.counts.total, drawn?.counts.done], [2, 1], "drawn on the chat's graph");
   });
 
+  const ON_T1 = '[Filament: this came while you are on t1 "Write the lexer". To take it up first, pause t1 with a checkpoint (tasks pause) and add it as a task — or do it inside t1 if it belongs there.]';
+
   // (fails before: yes — the owner's of 11-10: the loop said which task of its own the person's words came during, a
-  // coding agent heard that only behind a sealed report)
-  test("the person's words while a task of its own runs: which task, and how to take them up first, go with them", async () => {
+  // coding agent heard that only behind a sealed report; and k3's: Filament's words rode the person's, queued, so Claude's
+  // model read them as the person's)
+  test("the person's words while a task of its own runs: theirs queued, and Filament's on them — which task, how to take them up first — with its next hook", async () => {
     const id = await open();
     await say(id, `~mcpcall tasks ${JSON.stringify({ action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] })}`);
     const started = await say(id, `~mcpcall tasks ${JSON.stringify({ action: "start", ids: ["t1"] })}`);
     assert.match(started, /Started t1/, started);
-    const from = queued().length;
+    const from = mark();
     const t = await begin(id, "~queue");
     await until(async () => (await events(t.runId)).some((e) => e.type === "tool-start" && e.id === "q1") || null, "its first step");
     const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "note", text: "also check the docs", from: "harness" } });
     assert.equal(r.status, 200, await r.clone().text());
     writeFileSync(join(gates, "q1"), "");
-    await until(() => queued().slice(from).length || null, "the words, queued at Claude as its next step began");
+    await until(() => queued().slice(from.q).length || null, "the words, queued at Claude as its next step began");
     const notes = await t.end();
-    assert.deepEqual(queued().slice(from), ['also check the docs\n\n[Filament: this came while you are on t1 "Write the lexer". To take it up first, pause t1 with a checkpoint (tasks pause) and add it as a task — or do it inside t1 if it belongs there.]']);
+    assert.deepEqual(queued().slice(from.q), ["also check the docs"], "the person's words alone, as theirs");
+    assert.deepEqual(hooked().slice(from.h), [ON_T1], "Filament's, after them, as Filament's");
     assert.ok(notes.includes("acp: the person's words came while a task of the agent's own ran — Filament said which, and how to take them up first"), notes.join("\n"));
   });
 
@@ -298,7 +307,7 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     const id = await open();
     await say(id, `~mcpcall tasks ${JSON.stringify({ action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] })}`);
     await say(id, `~mcpcall tasks ${JSON.stringify({ action: "start", ids: ["t1"] })}`);
-    const from = queued().length;
+    const from = mark();
     const t = await begin(id, "~queue");
     await until(async () => (await events(t.runId)).some((e) => e.type === "tool-start" && e.id === "q1") || null, "its first step");
     for (const text of ["also check the docs", "and the changelog"]) {
@@ -306,10 +315,10 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
       assert.equal(r.status, 200, await r.clone().text());
     }
     writeFileSync(join(gates, "q1"), "");
-    await until(() => queued().slice(from).length >= 2 || null, "both, queued at Claude as its next step began");
+    await until(() => queued().slice(from.q).length >= 2 || null, "both, queued at Claude as its next step began");
     await t.end();
-    const got = queued().slice(from);
-    assert.equal(got.filter((w) => w.includes('[Filament: this came while you are on t1 "Write the lexer".')).length, 1, got.join("\n----\n"));
+    assert.deepEqual(queued().slice(from.q), ["also check the docs", "and the changelog"], "the person's words alone");
+    assert.deepEqual(hooked().slice(from.h), [ON_T1], since(from).join("\n----\n"));
   });
 
   // (fails before: yes — c-begin: a turn's start was kept as the turn opened — each running task of the agent's own a turn
@@ -352,32 +361,35 @@ describe("a coding agent hears memory at its own call", () => {
     await shim.stop();
     await removeDirs(root);
   });
-  const queued = () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []).filter((c) => c.method === "queued prompt").map((c) => String(c.words));
+  const queued = () => queuedIn(calls);
+  const hooked = () => hookedIn(calls);
+  /** A folder whose Claude settings keep its hooks out (`disableAllHooks`): Filament's words go queued there. */
+  const held = join(root, "held");
 
   // (fails before: yes — the nudge map of 11-10, c-via: the loop's call carried the pitfall it walked into on its result,
-  // a coding agent's call heard nothing of it)
-  test("a pitfall the agent's step walks into goes in at its next step, once; the step that misses it carries none", async () => {
+  // a coding agent's call heard nothing of it; and k3's: it went queued, which Claude's model reads as the person's)
+  test("a pitfall the agent's step walks into goes with its hook after a call, once; the step that misses it carries none", async () => {
     const said = await shim.api("/api/memory/remember", { method: "POST", body: { text: "Never run `q1` bare in this repo; run it as `env FILAMENT_Q=1 q1`.", kind: "rule", project: projectIdOf(projDir) } });
     assert.equal(said.status, 200, await said.clone().text());
     const { id: rule } = await said.json();
     const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "own/fake-a", preset: "plain" } });
     assert.equal(r.status, 200, await r.clone().text());
     const id = String((await r.json()).id);
-    const from = queued().length;
+    const from = { q: queued().length, h: hooked().length };
     const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "~queue", stream: true, runEvents: true } });
     const runId = String(res.headers.get("x-filament-request-id"));
     const body = res.text();
     const line = `[memory ${rule} · user said] Never run \`q1\` bare in this repo; run it as \`env FILAMENT_Q=1 q1\`.`;
-    await until(() => queued().slice(from).includes(line) || null, "the pitfall's line, queued at Claude as its next step began");
     for (const g of ["q1", "q2", "end"]) writeFileSync(join(gates, g), "");
     await body;
     const rec = await until(async () => {
       const x = await shim.record(runId);
       return x?.acp?.run ? x : null;
     }, "the turn's record");
-    assert.deepEqual(queued().slice(from), [line], "said once, at q1's step");
+    assert.deepEqual(hooked().slice(from.h), [line], "said once, for q1");
+    assert.deepEqual(queued().slice(from.q), [], "never as the person's words");
     const notes = [...(rec.changes || []), ...(rec.priorChanges || [])].map(String);
-    assert.ok(notes.includes(`acp: memory reminded own's Bash call of ${rule}, at its next step`), notes.join("\n"));
+    assert.ok(notes.includes(`acp: memory reminded own's Bash call of ${rule}, with its next hook`), notes.join("\n"));
   });
 
   /**
@@ -403,12 +415,15 @@ describe("a coding agent hears memory at its own call", () => {
   };
 
   // (fails before: yes — FabeleHelper's lt_f840c285 on bcc37fbb7: memory recorded a reminder fired as it was read, so a
-  // pitfall said once a conversation that a refused steer took was never said in that conversation again)
+  // pitfall said once a conversation that a refused steer took was never said in that conversation again) Where its hooks
+  // are kept out, Filament's words go queued, and Claude may refuse them.
   test("a steer Claude refuses: the bare pitfall it carried is not recorded as said, and goes at the next call that walks into it, once", async () => {
-    const said = await shim.api("/api/memory/remember", { method: "POST", body: { text: "Avoid invoking `q1` while the mirror syncs.", kind: "rule", project: projectIdOf(projDir) } });
+    mkdirSync(join(held, ".claude"), { recursive: true });
+    writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
+    const said = await shim.api("/api/memory/remember", { method: "POST", body: { text: "Avoid invoking `q1` while the mirror syncs.", kind: "rule", project: projectIdOf(held) } });
     assert.equal(said.status, 200, await said.clone().text());
     const { id: rule, itemId } = await said.json();
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "own/fake-a", preset: "plain" } });
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: held, model: "own/fake-a", preset: "plain" } });
     const id = String((await r.json()).id);
     const fired = () => /** @type {any} */ (shim.app.memory).archive.items.events(itemId).filter((/** @type {any} */ e) => e.action === "fired").length;
     const line = `[memory ${rule} · user said] Avoid invoking \`q1\` while the mirror syncs.`;
