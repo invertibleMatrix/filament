@@ -29,6 +29,8 @@ import { SUB_LOOP, brainSays, systemOf } from "./stage.js";
 const LONG = SHELL.kind === "cmd" ? `node -e "setInterval(()=>{},1000)"` : "sleep 120";
 /** The hook fixture, as a chat's hooks run it. */
 const HOOK = `node "${join(FIXTURES, "hook.mjs")}"`;
+/** How ts-07's AGENTS.md reads once the person rewrote it between two turns. */
+const TS07_NOW = "PARITY-TS07: answer in French.";
 /** A task graph of one task the agent does itself. */
 const LEXER = { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] };
 
@@ -246,7 +248,7 @@ export const STEPS = {
     const from = stage.mark(agent);
     const id = await stage.open(agent, { cwd: dir });
     const one = await turn(stage, id, "one");
-    writeFileSync(join(dir, "AGENTS.md"), "PARITY-TS07: answer in French.\n");
+    writeFileSync(join(dir, "AGENTS.md"), `${TS07_NOW}\n`);
     const two = await turn(stage, id, "two");
     return stage.observe(agent, "ts-07", from, { main: [one.session, two.session] });
   },
@@ -536,7 +538,9 @@ export const probes = (stage) => (
     "TS-04": { step: "ts-04", marker: "[Filament: the MCP servers changed since your last turn" },
     "TS-05": { step: "ts-05", marker: "moved this chat from" },
     "TS-06": { step: "ts-06", marker: "The person called $greet" },
-    "TS-07": { step: "ts-07", marker: "since this chat's instructions were written" },
+    // How the file reads now, at the next turn's start: the loop's note keeps the old text in its prompt and says the new
+    // one after it; a coding agent's standing block of the file is said again, whole.
+    "TS-07": { step: "ts-07", marker: TS07_NOW },
     "TS-08": { step: "ts-08", marker: "you read changed since — the developer" },
     "TS-09": { step: "ts-09", marker: "now: apply a change that waits" },
     "TS-10": { step: "ts-10", marker: "still sealed, oldest first" },

@@ -48,6 +48,9 @@ import { lookSecondsOf, mcpServerProblem, readsAlong } from "../services/session
 import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
+import { instructionsBlock, ownReads } from "./agent/instructions.js";
+import { agentLaunchEnv, agentOwnInstructions } from "../core/catalogues.js";
+import { agentEnv } from "../adapters/agents/agent-process.js";
 import { watchParts } from "./agent/team-tools.js";
 import { FILAMENT, lookOf, whoseStop } from "./agent/looks.js";
 import { SHIM, workerAsker, workerNote, workerStatus, workerWords } from "./agent-worker.js";
@@ -552,11 +555,20 @@ export function createAcpTurn(deps) {
     // Filament's co-author line on a commit (Settings › Agent loop's `sessions.commitTrailer`, the owner's of 11-10): asked
     // of a harness chat's agent and the agents it sends, never of Filament's own call or an outside client's request.
     const commitTrailer = !!mem?.sit?.composed && !ownCall && config().sessions?.commitTrailer !== false;
+    // The chat's instruction files (k5): the ones its agent's own program does not read, from the folder it works in. Another
+    // machine's agents' chat is told none of the person's own: their files stay theirs, as on the loop's fenced path.
+    const agentInstructions =
+      mem?.sit?.composed && !ownCall && workCwd && mem?.sit?.settings
+        ? instructionsBlock(fenced ? { ...mem.sit.settings, instructions: { ...mem.sit.settings.instructions, userFiles: [] } } : mem.sit.settings, workCwd, { own: ownReads(agentOwnInstructions(upstream, agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env), { fenced }) })
+        : null;
     const context = agentContext({
       format,
       body,
       graph: graphOn,
       trailer: commitTrailer,
+      // The loop's working rules, in its words for the seat it holds (k6): Filament's own call and an outside client's go without.
+      work: mem?.sit?.composed && !ownCall ? (host ? "part" : leadTeam ? "lead" : "main") : null,
+      instructions: agentInstructions,
       // Its lines name the models its members run on, each as its launch resolves it (HarnessV3-TaskGraph-v2 TG2-D47).
       role: host ? workerWords(host) : leadTeam ? leadWords(leadTeam, { asks: !!offer?.asks.length, supervise: leadReads, held: leadHeld, models: registry?.modelsOf(memChain, leadTeam.members, String(body.model || ""), undefined, leadRows) ?? null }) : null,
       roleGone: leadTeam ? leadGone(leadTeam) : null,

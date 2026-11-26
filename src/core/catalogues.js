@@ -82,6 +82,19 @@
  *   replaced itself would no longer be the one its receipt names (adapters/agents/agy-feed.js `AGY_ENV`)
  * @property {{ version: string, why: string }} [minVersion]  the version below which Filament's install of it is told
  *   to update, and why (app/coding-agents.js `outdated`)
+ * @property {OwnInstructions} [ownInstructions]  the instruction files its own program reads, as the parity probe saw it
+ *   read them (scripts/parity-probe.mjs `files`, kept in test/fixtures/agent-traits): Filament gives it the chat's
+ *   others in its standing context (`agentOwnInstructions`). An agent with none here is given them all
+ */
+/**
+ * @typedef {object} OwnInstructions
+ * @property {string[]} files  the names it reads in its working folder, as `instructions.files` names them (a folder of
+ *   rules among them: `.claude/rules`)
+ * @property {string[]} [up]  those it also reads in each folder above, up to its repository's top, where its makers say
+ *   so: what no probe or documentation says it reads there is given it, as a file told twice costs less than one lost
+ * @property {{ folder: string, files: string[] }} [home]  the files it reads in its account's folder wherever it works:
+ *   the folder its `home` variable names, else `folder` (`~` the person's home)
+ * @property {boolean} [imports]  it reads the files those name to import (`@path`, as Claude Code does)
  */
 
 // Shipped as upstreams on a fresh install (the agents on by default enabled when their CLI is present), re-detectable
@@ -111,6 +124,8 @@ export const KNOWN_AGENTS = [
     signIn: ["agent", "login"],
     status: { cmd: "agent", args: ["status", "--format", "json"], parse: "cursor" },
     cancelKeepsWork: true,
+    // Probed on 2026.09.10-fd3934a: CLAUDE.md, CLAUDE.local.md and AGENTS.md, alone or together.
+    ownInstructions: { files: ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"] },
     account: "Your Cursor subscription (Cursor login)",
     guide: {
       context:
@@ -223,6 +238,8 @@ export const KNOWN_AGENTS = [
     // Under the 57,834 bytes seen kept, for what a byte's count may differ by: where a version before 1.5.15 takes more,
     // Filament's tools are only shortened sooner than they need be.
     mcpBudget: { bytes: 56_000, from: "1.5.0" },
+    // Probed on 1.5.15: AGENTS.md and GEMINI.md, not CLAUDE.md.
+    ownInstructions: { files: ["AGENTS.md", "GEMINI.md"] },
     account: "Your Google account (or a Gemini API key)",
     guide: {
       context: "Fixed per model, as Antigravity says it.",
@@ -252,6 +269,10 @@ export const KNOWN_AGENTS = [
     login: "claude auth login",
     signIn: ["claude", "auth", "login"],
     home: "CLAUDE_CONFIG_DIR",
+    // Probed on 0.93.0: CLAUDE.md, CLAUDE.local.md and .claude/rules, not AGENTS.md even alone; as Claude Code's
+    // documentation says, the CLAUDE.md and CLAUDE.local.md of each folder above, its account folder's CLAUDE.md, and the
+    // files any of them imports.
+    ownInstructions: { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], home: { folder: "~/.claude", files: ["CLAUDE.md"] }, imports: true },
     status: { cmd: "claude", args: ["auth", "status"], parse: "claude" },
     account: "Your Claude Pro/Max subscription (Claude Code login) or an ANTHROPIC_API_KEY",
     guide: {
@@ -283,6 +304,9 @@ export const KNOWN_AGENTS = [
     login: "codex login",
     signIn: ["codex", "login"],
     home: "CODEX_HOME",
+    // Probed on 0.163.0: AGENTS.md alone; as Codex's documentation says, the AGENTS.md of each folder from its
+    // repository's top down, and its account folder's.
+    ownInstructions: { files: ["AGENTS.md"], up: ["AGENTS.md"], home: { folder: "~/.codex", files: ["AGENTS.md"] } },
     status: { cmd: "codex", args: ["login", "status"], parse: "codex" },
     account: "Your ChatGPT Plus/Pro/Team plan (codex login) or an OpenAI API key",
     guide: {
@@ -574,6 +598,27 @@ export function agentHomeVar(u) {
   if (u?.type === "cursor-sdk") return null;
   const agent = agentKey(u);
   return KNOWN_AGENTS.find((a) => a.id === agent)?.home || null;
+}
+/**
+ * The instruction files an upstream's agent reads itself (`ownInstructions`), with its account's folder where it starts
+ * with one named (`folder`: the variable its CLI reads, as `env` and its own variables set it), for the files it reads
+ * there. Null for an agent the catalogue says none of: no probe saw what its program reads, and Cursor's SDK route is
+ * not its CLI.
+ * @param {{ type?: string, acp?: { command?: string, env?: Record<string, unknown>, home?: string } } | null | undefined} u
+ * @param {Record<string, unknown>} [env]  the environment its process starts with, as the bridge starts it (agent-process.js
+ *   `agentEnv`: Filament's own less what its upstream removes, its own variables over it); a name matches in any case on
+ *   Windows, as the process reads it
+ * @returns {{ own: OwnInstructions, folder: string | null } | null}
+ */
+export function agentOwnInstructions(u, env = {}) {
+  if (u?.type === "cursor-sdk") return null;
+  const own = currentAgent(u)?.ownInstructions;
+  if (!own) return null;
+  const name = agentHomeVar(u);
+  const all = { ...env, ...agentLaunchEnv(u) };
+  const key = name ? (process.platform === "win32" ? Object.keys(all).findLast((k) => k.toUpperCase() === name.toUpperCase()) : name) : null;
+  const set = key ? all[key] : null;
+  return { own, folder: typeof set === "string" && set.trim() ? set.trim() : null };
 }
 /**
  * The environment an upstream's agent starts with: its own variables, and its account's folder as the variable its CLI

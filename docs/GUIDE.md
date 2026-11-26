@@ -4528,16 +4528,17 @@ The cards, each with its value at its head's end ("9 tools", "On · 3 memories",
 - **Compaction**: how room is made when the chat is full — **Makes room by** (one summary or an instant fold; a
   coding agent's way in its chat), **The line**, **Summaries written by**, and **Ask before making room**.
 - **Instructions**: the instruction files found in the folder and the defaults that were not found. **Also tell it…**
-  adds text for this task to the end of the system prompt.
+  adds text for this task to the end of the system prompt. For a coding agent the card names the files its own program
+  reads itself ("Claude Code reads it itself") beside those Filament gives it.
 
 The **↺** at the end of Starts from drops everything held for this task. There is no settings form to fill in before you start: the cards hold what matters for a first message,
 and anything else can be set after it (`/set`, or the session's widgets).
 
 A coding agent builds its own context, and every card still shows. What it does not read is greyed, with
 why: the loop's switches for what its own tools do — files, commands, the web's fetch and search, questions and plans
-(with its client bridge native, Filament's Read, Write, Edit, Bash, Glob and Grep stand in for its own) —, the
-instruction files (it reads its own) and **Also tell it…** (it rides Filament's loop's prompt). What reaches it
-works as for the loop: the permission mode, memory, the
+(with its client bridge native, Filament's Read, Write, Edit, Bash, Glob and Grep stand in for its own). What reaches it
+works as for the loop: the permission mode, memory, the instruction files and **Also tell it…** — each file its own
+program does not read is given in its context, so it ends up with the loop's set, none of it twice —, the
 chat's skills, memory's and its team's tools, the switches of what Filament hands it under **From Filament** — the
 browser, pictures, artifacts, the Space, teams and flows —, the MCP servers, the agents Filament launches for it, and its
 compaction, whose row is its own way to make room. The
@@ -7978,7 +7979,13 @@ own. A change reaches every chat that has not chosen its own from its next reque
   which folders, the hooks (one a line, `post-tool(edit) npm run lint`; a line that is not a hook is named and nothing
   is kept), and whether the agent may read web pages and search the web. A chat keeps its instruction files as its
   prompt was written with them until its next compaction: one edited meanwhile is told on your next message, once, so
-  what the provider caches holds.
+  what the provider caches holds. A coding agent is given the files its own program does not read — Claude Code reads
+  CLAUDE.md, CLAUDE.local.md, .claude/rules, the CLAUDE.md and CLAUDE.local.md of each folder above, its account
+  folder's CLAUDE.md and what they import with `@path` from inside the folder it works in; Codex AGENTS.md, in its
+  folder, each folder above and its account folder; Cursor CLAUDE.md, CLAUDE.local.md and AGENTS.md, and Antigravity
+  AGENTS.md and GEMINI.md, in its own folder — and your words, in its context; one edited meanwhile is said again,
+  alone, ahead of its next prompt. Where Filament cannot tell whether the agent reads a file, it gives it: an agent
+  Filament has not probed is given every file.
 - **Context**: how earlier turns reach the model (see *Your defaults* under Context, above).
 - **Memory**: memory is on in every chat, every part of it, and no row here turns it or a part off (its one off
   switch is Settings › Experimental's). Under a project: **Leave this project out of memory** — its folder goes into

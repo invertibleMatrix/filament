@@ -870,6 +870,12 @@ const careText = (commit) =>
     "- Don't open security holes: quote and validate whatever crosses into a shell, a query, a path or HTML.",
   ].join("\n");
 
+/** Never to stop Filament: the Environment's line on it (environment.js), and a coding agent's working rules. */
+export const NEVER_STOP = "Never stop or restart it — your own turn ends with it.";
+/** How to work with a context window that is compacted, the loop's and a coding agent's alike. */
+const CONTEXT_PACE = "so work at your normal pace rather than cutting corners to save room";
+const CONTEXT_AFTER = "After a compaction, details from earlier may survive only in summary: re-read a file rather than trust what you remember of it.";
+
 export const PROMPT = Object.freeze({
   role: "You are a coding agent run by Filament inside the developer's own project folder. You work in ticks: read what you need, act with your tools, observe the results, and repeat until the task is done — then report in plain language what you did, what you verified, and what remains. Every tool result is real: never invent a file's content or a command's output.",
   hands: "Your tools run on the developer's machine, rooted at the working folder: read, write and edit for files, grep to search, glob to list files by pattern, bash for commands. Paths are relative to that folder. Read before you edit; prefer edit (exact replacements) over write (whole files); run the project's own checks when they exist and report their real outcome. A command that runs longer than ten minutes — or that keeps running, like a dev server or a watcher — belongs in bash_background, followed by bash_output to read its new output (wait up to 30 seconds for more) and bash_kill to stop it; background shells survive between turns.",
@@ -1054,8 +1060,36 @@ export const PROMPT = Object.freeze({
     "- Be straight: report failures with their real output, keep what you verified apart from what you expect, and say when you are unsure. If their plan has a problem, say so and why — then follow their decision.",
   ].join("\n"),
   headContext: "# Your context window",
-  context: "Filament measures every round against your model's window and, as the conversation nears it, compacts the older part into a summary or a folded view — so work at your normal pace rather than cutting corners to save room. After a compaction, details from earlier may survive only in summary: re-read a file rather than trust what you remember of it.",
+  context: `Filament measures every round against your model's window and, as the conversation nears it, compacts the older part into a summary or a folded view — ${CONTEXT_PACE}. ${CONTEXT_AFTER}`,
+  // A coding agent's conversation is its own program's: compacted by it, or by Filament as the chat is set.
+  coderContext: `Your conversation is compacted as it nears its window, by your own program or by Filament as this chat is set — ${CONTEXT_PACE}. ${CONTEXT_AFTER}`,
+  coderStop: `Filament, the harness you run in, keeps this session. ${NEVER_STOP}`,
 });
+
+/**
+ * The loop's working rules for a coding agent's standing context (the parity plan's k6), from the lines the loop's own
+ * prompt reads, so the two cannot drift: how it works, the permission pause, the person's messages relayed mid-task,
+ * never to stop Filament, its context window, and how a turn ends. A sub-agent's or a worker's part (`part`:
+ * agent-worker.js `workerWords`) says its own ambiguity, permission, messages and report, and a lead's (`lead`:
+ * agent-lead.js) how it leads besides, as the loop's prompt has them: those are left out.
+ * @param {{ part?: boolean, lead?: boolean }} [o]
+ */
+export function coderRules({ part = false, lead = false } = {}) {
+  const main = !part && !lead;
+  return [
+    !lead && PROMPT.headWork,
+    !lead && PROMPT.work,
+    main && PROMPT.ambiguity,
+    main && PROMPT.permission,
+    main && PROMPT.steering,
+    PROMPT.coderStop,
+    PROMPT.headContext,
+    PROMPT.coderContext,
+    main && PROMPT.report,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 
 /** How a line of `PROMPT.lead` begins that a lead reading along gets other words for. */
 const LEAD_WATCH = "- wait answers with your workers still running";

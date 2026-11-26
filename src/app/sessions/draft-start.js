@@ -12,12 +12,14 @@ import { sessionWindowFor } from "../../core/model-families.js";
 import { findRoute, findUpstream } from "../../core/routing.js";
 import { teamRow } from "../../core/roster.js";
 import { foldedTeamWords } from "../../core/folded-teams.js";
-import { nativeCapable } from "../../core/catalogues.js";
+import { agentLaunchEnv, agentOwnInstructions, nativeCapable } from "../../core/catalogues.js";
+import { agentEnv } from "../../adapters/agents/agent-process.js";
 import { BRIEFING_TOKENS, isAgentUpstream } from "../../core/schema.js";
 import { harnessRunsLoop, engineProblem } from "../engine.js";
 import { loopSystem } from "../agent/system.js";
 import { environmentSummary } from "../agent/environment.js";
-import { instructionsBlock } from "../agent/instructions.js";
+import { instructionsBlock, ownReads } from "../agent/instructions.js";
+import { instructionsBlocks, workBlock } from "../agent-context.js";
 import { addedFoldersOf, loopConfig, disabledTools, parseAgentModel } from "../agent/turn.js";
 import { ENVELOPE_TOOL, TEAM_WAIT_OWN_TOOL, TEAM_WAIT_TOOL, leadToolsOf, loopToolArgs } from "../agent/tools.js";
 import { SPACE } from "../agent/space.js";
@@ -83,10 +85,15 @@ function soloEngine(cfg, name) {
  * @param {any} cfg @param {string | null | undefined} name
  */
 function nativeHands(cfg, name) {
+  const up = upstreamOf(cfg, name);
+  return !!up && up.acp?.clientBridge === "native" && nativeCapable(up.acp, up);
+}
+
+/** The upstream a model name's route reaches, or null. @param {any} cfg @param {string | null | undefined} name */
+function upstreamOf(cfg, name) {
   const n = String(name || "").trim();
   const route = n ? findRoute(cfg, parseModelSuffix(n, cfg.rules).base) || findRoute(cfg, n) : null;
-  const up = route ? findUpstream(cfg, route.upstream) : null;
-  return !!up && up.acp?.clientBridge === "native" && nativeCapable(up.acp, up);
+  return route ? findUpstream(cfg, route.upstream) : null;
 }
 
 /**
@@ -247,11 +254,18 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
     } catch {}
   }
 
+  // A coding agent's: the chat's files its own program does not read, and the session's text, in its standing context
+  // (acp-turn.js); those it reads itself are named. Another machine's agents' chat never starts here.
+  const agentUp = agent ? upstreamOf(cfg, engine.model) : null;
+  const agentInstr = agent && cwd ? instructionsBlock(eff, cwd, { own: ownReads(agentOwnInstructions(agentUp, agentEnv(agentLaunchEnv(agentUp), agentUp?.acp?.envRemove).env)) }) : null;
+  const shownInstr = sys?.instr || agentInstr;
+  // A coding agent's prompt is its own program's: what Filament adds to it is the loop's working rules, in its seat's words.
+  const workTokens = agent ? estimateTokens(workBlock(agentLead ? "lead" : "main").text) : 0;
   const tools = [...own, ...memTools, ...recall];
   const toolTokens = tools.length ? estimateTokens(JSON.stringify(tools)) : 0;
   const parts = [
-    { id: "prompt", tokens: Math.max(0, systemTokens - blockTokens) },
-    { id: "instructions", tokens: Math.min(plainTokens, blockTokens) },
+    { id: "prompt", tokens: Math.max(0, systemTokens - blockTokens) + workTokens },
+    { id: "instructions", tokens: agentInstr ? estimateTokens(instructionsBlocks(agentInstr).map((b) => b.text).join("\n\n")) : Math.min(plainTokens, blockTokens) },
     { id: "skills", tokens: Math.max(0, blockTokens - plainTokens) },
     { id: "tools", tokens: toolTokens },
     { id: "memory", tokens: briefingUpTo + recallUpTo, upTo: true },
@@ -280,8 +294,9 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
     loopFixed: sys ? systemTokens + estimateTokens(JSON.stringify(own)) : 0,
     // What the prompt's Environment tells the agent, in the board's few words (null when the loop sends none).
     environment: sys?.environment ? environmentSummary(environment) : null,
-    instructions: sys?.instr
-      ? { files: sys.instr.files.map((f) => ({ file: f.file, chars: f.chars, truncated: !!f.truncated, ...(f.from ? { from: f.from } : {}) })), missing: sys.instr.missing, sessionChars: sys.instr.sessionChars || 0 }
+    // `theirs`: a coding agent's, the files its own program reads.
+    instructions: shownInstr
+      ? { files: shownInstr.files.map((f) => ({ file: f.file, chars: f.chars, truncated: !!f.truncated, ...(f.from ? { from: f.from } : {}) })), missing: shownInstr.missing, sessionChars: shownInstr.sessionChars || 0, ...(agentInstr ? { theirs: agentInstr.theirs } : {}) }
       : { files: [], missing: [], sessionChars: 0 },
     // The skills on here: the loop's prompt lists them, a coding agent's skill tool offers them; plain chat takes none,
     // and its card still names those on here, greyed, so none reads as none on.

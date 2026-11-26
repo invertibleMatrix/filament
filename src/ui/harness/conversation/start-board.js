@@ -342,13 +342,12 @@ export function headWords(d, o) {
       : roomWords(method)?.name || methodName(method, { keepWhole: flat["context.compaction.keepWhole"] }),
   };
 
-  const files = d?.instructions?.files || [];
+  // A coding agent's: those its own program reads first, then those Filament gives it — the loop's set between them.
+  const files = [...(d?.instructions?.theirs || []), ...(d?.instructions?.files || []).map((/** @type {any} */ f) => f.file)];
   const extra = String(o.held["instructions.session"] ?? flat["instructions.session"] ?? "").trim();
-  const instructions = loop
-    ? { value: files.length ? `${files[0].file}${files.length > 1 ? ` +${files.length - 1}` : ""}` : "No file", sub: extra ? "+ your words" : "+ nothing extra" }
-    : coder
-      ? { value: `${who}'s own`, sub: "it reads its own files", dim: true, why: `${who} reads its own instruction files; Filament's ride its loop's prompt` }
-      : { value: "None", sub: "plain chat", dim: true, why: plainWhy };
+  const instructions = loop || coder
+    ? { value: files.length ? `${files[0]}${files.length > 1 ? ` +${files.length - 1}` : ""}` : "No file", sub: extra ? "+ your words" : "+ nothing extra" }
+    : { value: "None", sub: "plain chat", dim: true, why: plainWhy };
 
   return { memory, tools, subagents, skills, compaction, instructions };
 }
@@ -1060,26 +1059,31 @@ export function createStartBoard(io, o = {}) {
   const paintInstructions = () => {
     const e = engine();
     const loop = loopBuilds(e);
+    const coder = e.kind === "agent";
     const ins = d?.instructions || { files: [], missing: [] };
     const part = (d?.parts || []).find((/** @type {any} */ p) => p.id === "instructions")?.tokens || 0;
+    const theirs = coder ? ins.theirs || [] : [];
     const files = [
-      (ins.files || []).length
-        ? group(mk, ...ins.files.map((/** @type {any} */ f) => row(mk, { icon: "fileText", label: f.file, value: `${f.chars.toLocaleString()} characters${f.truncated ? ", cut" : ""}` })))
-        : note(mk, d?.outside ? "Pick a project to see its instruction files." : loop ? "No instruction file in this folder or above it." : "The loop's instruction files: AGENTS.md, CLAUDE.md and those your settings name."),
+      (ins.files || []).length || theirs.length
+        ? group(mk,
+          // A coding agent reads some itself; Filament gives it the rest in its context (acp-turn.js).
+          ...theirs.map((/** @type {string} */ f) => row(mk, { icon: "fileText", label: f, value: `${cap(whoIn())} reads it itself` })),
+          ...(ins.files || []).map((/** @type {any} */ f) => row(mk, { icon: "fileText", label: f.file, value: `${f.chars.toLocaleString()} characters${f.truncated ? ", cut" : ""}` })))
+        : note(mk, d?.outside ? "Pick a project to see its instruction files." : loop || coder ? "No instruction file in this folder or above it." : "The loop's instruction files: AGENTS.md, CLAUDE.md and those your settings name."),
       (ins.missing || []).length ? note(mk, `Looked for, not found: ${ins.missing.join(", ")}`) : null,
       // A folder below the chat's tells its own as the agent works there (the Designer's answer of 10-27).
       loop ? note(mk, "Folders below: told when the agent first works there.") : null,
-      part ? note(mk, `${tok(part)} tokens at the end of the system prompt.`) : null,
+      part ? note(mk, coder ? `${tok(part)} tokens in Filament's context for it.` : `${tok(part)} tokens at the end of the system prompt.`) : null,
     ];
     instrHead.replaceChildren(head(mk, { icon: "scrollText", title: "Instructions", sub: "What it must always follow", trailing: tag("instructions") }));
     extraTitle.replaceChildren(ownTitle("Also tell it…", dropper(["instructions.session"])));
-    // The files and the box ride Filament's loop's prompt; another engine never reads them (D8).
+    // The files and the box reach the loop and a coding agent alike; plain chat never reads them (D8).
     instrBody.replaceChildren(...kids([
-      loop ? files : dim(e.kind === "agent" ? `${cap(whoIn())} reads its own instruction files, as it does outside Filament.` : `${engineWords(e)}: instructions ride the loop's prompt.`, ...files),
+      loop || coder ? files : dim(`${engineWords(e)}: instructions ride the loop's prompt.`, ...files),
     ]));
-    extra.disabled = !loop;
-    extraWhy.replaceChildren(...kids([loop ? null : `It rides Filament's loop's prompt, which ${e.kind === "agent" ? whoIn() : "plain chat"} doesn't read.`]));
-    extraWhy.classList.toggle("hidden", loop);
+    extra.disabled = !loop && !coder;
+    extraWhy.replaceChildren(...kids([loop || coder ? null : "It rides Filament's loop's prompt, which plain chat doesn't read."]));
+    extraWhy.classList.toggle("hidden", loop || coder);
     // The box shows the start's own text until the developer types; it is never rewritten under the caret.
     if (typeof document === "undefined" || document.activeElement !== extra) {
       const held = io.held()["instructions.session"];

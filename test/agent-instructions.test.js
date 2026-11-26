@@ -6,12 +6,15 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { argSummary } from "../src/app/agent/tools.js";
 import { cardOf } from "../src/core/tool-vocab.js";
-import { instructionsBlock, folderInstructions, folderNoteHead, yourFilesCheck, INSTRUCTIONS_FILE_CAP } from "../src/app/agent/instructions.js";
+import { instructionsBlock, instructionsChanged, folderInstructions, folderNoteHead, importsOf, ownReads, yourFilesCheck, INSTRUCTIONS_FILE_CAP } from "../src/app/agent/instructions.js";
+import { agentOwnInstructions } from "../src/core/catalogues.js";
+import { agentContext, instructionsBlocks } from "../src/app/agent-context.js";
+import { contextState, contextUpdate, openedWith } from "../src/adapters/agents/context.js";
 import { alignEvents, roundNotes, toldWords } from "../src/ui/harness/lib/labels.js";
 import { cardsEl } from "../src/ui/harness/conversation/timeline.js";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -188,6 +191,107 @@ describe("instruction files from your own folder, the folders above and the fold
     // The settings row's lines: each of yours there or not, sizes only; Claude Code's own offered where it is.
     assert.deepEqual(yourFilesCheck(["~/.claude/CLAUDE.md", "~/nope.md"], home), { files: [{ path: "~/.claude/CLAUDE.md", found: true, chars: 5 }, { path: "~/nope.md", found: false }], offer: { path: "~/.claude/CLAUDE.md", chars: 5 } });
     assert.equal(yourFilesCheck([], join(base, "nobody")).offer, null);
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  // (fails before: yes — a coding agent was given none of the chat's instruction files: Claude never heard AGENTS.md or
+  // .filament/instructions.md, nor the person's own files or the session's text)
+  test("a coding agent is given the chat's files its own program does not read, a block each, so it ends up with what the loop has, none of it twice; a change is said alone", () => {
+    const base = mkdtempSync(join(tmpdir(), "filament-instr-own-"));
+    const top = join(base, "repo");
+    const home = join(base, "home");
+    mkdirSync(join(top, ".git"), { recursive: true });
+    mkdirSync(join(top, ".filament"), { recursive: true });
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    writeFileSync(join(top, "CLAUDE.md"), "claude rules\n");
+    writeFileSync(join(top, "AGENTS.md"), "agents rules\n");
+    writeFileSync(join(top, ".filament", "instructions.md"), "filament rules\n");
+    writeFileSync(join(home, ".claude", "CLAUDE.md"), "mine for claude\n");
+    writeFileSync(join(home, "notes.md"), "mine for all\n");
+    const doc = { instructions: { files: ["AGENTS.md", "CLAUDE.md", ".filament/instructions.md"], userFiles: ["~/.claude/CLAUDE.md", "~/notes.md"], session: "Answer briefly." } };
+    const claude = ownReads(agentOwnInstructions({ acp: { command: "claude-agent-acp" } }), { home });
+    assert.deepEqual(claude, { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], home: [join(home, ".claude", "CLAUDE.md")], imports: true });
+    const loop = instructionsBlock(doc, top, { home });
+    const given = instructionsBlock(doc, top, { home, own: claude });
+    assert.deepEqual(loop.files.map((f) => f.file), ["~/.claude/CLAUDE.md", "~/notes.md", "AGENTS.md", "CLAUDE.md", ".filament/instructions.md"]);
+    assert.deepEqual(given.files.map((f) => f.file), ["~/notes.md", "AGENTS.md", ".filament/instructions.md"], "what Claude Code does not read itself");
+    assert.deepEqual(given.theirs, ["~/.claude/CLAUDE.md", "CLAUDE.md"]);
+    assert.deepEqual([...given.files.map((f) => f.file), ...given.theirs].sort(), loop.files.map((f) => f.file).sort(), "between them, the loop's set: none missing, none twice");
+    assert.deepEqual(given.missing, []);
+    const blocks = instructionsBlocks(given);
+    assert.deepEqual(blocks.map((b) => b.id), ["instructions:yours:~/notes.md", "instructions:project:AGENTS.md", "instructions:project:.filament/instructions.md", "instructions:session"]);
+    assert.equal(blocks[1].text, '<filament-context kind="instructions">\n# Project instructions: AGENTS.md\nagents rules\n</filament-context>');
+    assert.equal(blocks[3].text, '<filament-context kind="instructions">\n# Session instructions\nAnswer briefly.\n</filament-context>');
+    // They stand in the session's context ahead of the skills, as the loop's system prompt has them.
+    const context = () => agentContext({ format: "anthropic", body: { messages: [{ role: "user", content: "hi" }] }, graph: false, instructions: instructionsBlock(doc, top, { home, own: claude }) });
+    const opened = context().standing;
+    assert.deepEqual(opened.map((b) => b.id), blocks.map((b) => b.id));
+    const state = contextState();
+    openedWith(state, opened);
+    assert.equal(contextUpdate(state, context().standing), null, "the same files say nothing again");
+    // A file that changes mid-session is said again alone, ahead of the next prompt; one that goes is said gone.
+    writeFileSync(join(top, "AGENTS.md"), "agents rules, changed\n");
+    rmSync(join(home, "notes.md"));
+    const update = contextUpdate(state, context().standing);
+    assert.deepEqual([update?.added, update?.removed], [["instructions:project:AGENTS.md"], ["instructions:yours:~/notes.md"]]);
+    assert.match(update?.text || "", /# Project instructions: AGENTS\.md\nagents rules, changed\n/);
+    assert.match(update?.text || "", /~\/notes\.md no longer comes from Filament/);
+    assert.ok(!(update?.text || "").includes("filament rules"), "what did not change is not said again");
+    // The loop hears the same change on the person's next message (`instructionsChanged`).
+    assert.match(instructionsChanged(loop.read, instructionsBlock(doc, top, { home }).read, {}).find((c) => c.path === join(top, "AGENTS.md"))?.text || "", /AGENTS\.md changed since this chat's instructions were written/);
+    writeFileSync(join(home, "notes.md"), "mine for all\n");
+
+    // A CLAUDE.md that imports AGENTS.md (Claude Code's `@path`) gives Claude AGENTS.md already: it is not given twice.
+    writeFileSync(join(top, "CLAUDE.md"), "claude rules\n@AGENTS.md\n");
+    assert.deepEqual(instructionsBlock(doc, top, { home, own: claude }).theirs, ["~/.claude/CLAUDE.md", "AGENTS.md", "CLAUDE.md"]);
+    // An agent that imports nothing is given it, and a file that says what one it reads says is told as the same.
+    writeFileSync(join(top, "AGENTS.md"), "claude rules\r\n@AGENTS.md\n");
+    const codex = instructionsBlock(doc, top, { home, own: ownReads(agentOwnInstructions({ type: "codex", acp: { command: "codex" } }), { home }) });
+    assert.deepEqual(codex.theirs, ["AGENTS.md"]);
+    assert.deepEqual(codex.same, [{ file: "CLAUDE.md", as: "AGENTS.md" }]);
+    assert.deepEqual(codex.files.map((f) => f.file), ["~/.claude/CLAUDE.md", "~/notes.md", ".filament/instructions.md"]);
+    // An account's own folder is where its program reads its own file; another machine's agents' chat reads none of yours.
+    assert.deepEqual(ownReads(agentOwnInstructions({ acp: { command: "claude-agent-acp", home: join(base, "work") } }), { home })?.home, [join(base, "work", "CLAUDE.md")]);
+    assert.deepEqual(ownReads(agentOwnInstructions({ acp: { command: "claude-agent-acp" } }), { home, fenced: true })?.home, []);
+    // (fails before: yes — the review of k5: the folder was read from Filament's own environment, by its exact name) The
+    // folder as the process starts with it: a name in another case on Windows, where the process reads it so.
+    const named = process.platform === "win32" ? "claude_config_dir" : "CLAUDE_CONFIG_DIR";
+    assert.equal(agentOwnInstructions({ acp: { command: "claude-agent-acp" } }, { [named]: join(base, "set") })?.folder, join(base, "set"));
+
+    // (fails before: yes — the review of k5) A chat working below its repository's top: the agent's own names above it
+    // are left to it only where its makers say it reads them there, and an import from outside the folder it works in
+    // is not counted — Claude Code asks before it reads one, and over ACP nobody answers.
+    rmSync(join(top, "AGENTS.md"));
+    writeFileSync(join(top, "AGENTS.md"), "agents rules\n");
+    writeFileSync(join(top, "CLAUDE.md"), "claude rules\n@AGENTS.md\n");
+    mkdirSync(join(top, "pkg"));
+    const below = { instructions: { files: ["AGENTS.md", "CLAUDE.md"] } };
+    const inPkg = instructionsBlock(below, join(top, "pkg"), { home, own: claude });
+    assert.deepEqual(inPkg.theirs, ["../CLAUDE.md"], "Claude Code reads a CLAUDE.md above it");
+    assert.deepEqual(inPkg.files.map((f) => f.file), ["../AGENTS.md"], "the AGENTS.md it imports from outside its folder is told");
+    const cursor = instructionsBlock(below, join(top, "pkg"), { home, own: ownReads(agentOwnInstructions({ acp: { command: "cursor-agent" } }), { home }) });
+    assert.deepEqual(cursor.theirs, [], "no probe saw Cursor read a folder above its own");
+    assert.deepEqual(cursor.files.map((f) => f.file), ["../AGENTS.md", "../CLAUDE.md"]);
+    // An agent no probe has seen, and Cursor's SDK route, are given every file.
+    assert.equal(agentOwnInstructions({ acp: { command: "qodercli" } }), null);
+    assert.equal(agentOwnInstructions({ type: "cursor-sdk" }), null);
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  test("importsOf: @path at a line's start or after a space, from the file's folder or ~/, outside code, of files there are", () => {
+    const base = mkdtempSync(join(tmpdir(), "filament-instr-imports-"));
+    const home = join(base, "home");
+    mkdirSync(join(base, "docs"), { recursive: true });
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(base, "AGENTS.md"), "a");
+    writeFileSync(join(base, "docs", "style.md"), "s");
+    writeFileSync(join(home, "mine.md"), "m");
+    const text = ["@AGENTS.md", "See @docs/style.md and @~/mine.md.", "mail me@example.com, @nobody", "`@docs/style.md` in a span", "```", "@AGENTS.md in a fence", "```", "@~/mine.md"].join("\n");
+    assert.deepEqual(importsOf(text, base, home), [join(base, "AGENTS.md"), join(base, "docs", "style.md"), join(home, "mine.md")]);
+    // (fails before: yes — the review of k5) Where Markdown leaves a doubt, no import is counted: a span of two
+    // backticks, an indented line, a comment, a fence in a quote, a fence an info string does not close.
+    const doubts = ["``@AGENTS.md`` in a span", "    @AGENTS.md indented", "<!-- @AGENTS.md", "-->", "> ```", "> @AGENTS.md", "> ```", "```md", "```js", "@AGENTS.md still in the fence", "```", `@${join(base, "docs", "style.md").split(sep).join("/")}`].join("\n");
+    assert.deepEqual(importsOf(doubts, base, home), [join(base, "docs", "style.md")], "and a full path is named as the file it is");
     rmSync(base, { recursive: true, force: true });
   });
 

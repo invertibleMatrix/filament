@@ -312,7 +312,7 @@ export function systemRoutes(a) {
         // The instructions slot is real bytes when a folder can stand in for a session's working folder: the first
         // allowlisted agent root, read with the document's default file list and the same cap the turn applies.
         const folder = (Array.isArray(cfg.agentLoop?.roots) ? cfg.agentLoop.roots : []).map(String).find((f) => f.trim()) || null;
-        let instr = /** @type {import("../../app/agent/instructions.js").InstructionsBlock} */ ({ files: [], missing: [], yoursMissing: [], same: [], text: "", hash: null, sessionChars: 0, read: {} });
+        let instr = /** @type {import("../../app/agent/instructions.js").InstructionsBlock} */ ({ files: [], missing: [], yoursMissing: [], same: [], theirs: [], sections: [], text: "", hash: null, sessionChars: 0, read: {} });
         if (folder) {
           try {
             instr = instructionsBlock({ instructions: { files: KNOBS["instructions.files"].default } }, folder);

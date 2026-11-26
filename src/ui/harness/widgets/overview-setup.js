@@ -367,8 +367,9 @@ export function rulesWidget(ctx) {
       const skills = Array.isArray(flat(ctx, "skills.on")) ? flat(ctx, "skills.on").length : 0;
       // Words and lists change on the sheet (the tile's press); what is on or off changes here.
       return [
-        setRow(mk, ctx, { label: "Also tell it", paths: ["instructions.session"], value: extra ? `“${extra.length > 40 ? `${extra.slice(0, 39)}…` : extra}”` : "nothing yet", dim: !!c }),
-        setRow(mk, ctx, { label: "Project files it reads", paths: ["instructions.files"], value: c ? `${c} reads its own` : fileWords, dim: !!c }),
+        // A coding agent is told both too: the files its own program does not read, and the words (acp-turn.js).
+        setRow(mk, ctx, { label: "Also tell it", paths: ["instructions.session"], value: extra ? `“${extra.length > 40 ? `${extra.slice(0, 39)}…` : extra}”` : "nothing yet" }),
+        setRow(mk, ctx, { label: "Project files it reads", paths: ["instructions.files"], value: fileWords }),
         // Every agent takes the chat's skills: a coding agent through Filament's skill tool (HarnessV4_Skills_Plan S1-1);
         // which are on is Library › Skills' to say, for all chats, a project or this chat.
         setRow(mk, ctx, { label: "Skills", paths: ["skills.on"], value: skills ? `${skills} on` : "none on" }),

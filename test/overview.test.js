@@ -622,12 +622,12 @@ describe("Overview changed in place (the design pass of 10-24, UX4)", () => {
     const some = world();
     some.ctx.view().settings.flat["skills.on"] = [{ name: "pdf" }, { name: "deploy" }];
     assert.match(rows(tileOf(some.ctx, "rules", "L"))[2], /^Skills\|2 on/);
-    // A coding agent takes the chat's skills through Filament's skill tool (HarnessV4_Skills_Plan S1-1): its row is
-    // live, where its instruction files are its own.
-    // (fails before: yes — the row was greyed for every coding agent)
+    // A coding agent takes the chat's skills through Filament's skill tool (HarnessV4_Skills_Plan S1-1), and the chat's
+    // instruction files and words in its context (the parity plan's k5): its rows are live.
+    // (fails before: yes — the rows were greyed for every coding agent)
     const coder = world({ coder: true });
     const crules = all(tileOf(coder.ctx, "rules", "L").el, "ov-set");
-    assert.deepEqual(crules.map((r) => [textOf(r).split("|")[0], r.attrs.class.includes("is-dim")]).filter(([l]) => l === "Skills" || l === "Project files it reads"), [["Project files it reads", true], ["Skills", false]]);
+    assert.deepEqual(crules.map((r) => [textOf(r).split("|")[0], r.attrs.class.includes("is-dim")]).filter(([l]) => ["Also tell it", "Skills", "Project files it reads"].includes(l)), [["Also tell it", false], ["Project files it reads", false], ["Skills", false]]);
   });
 
   test("a family's chip on What it may do switches it in place — the loop's tools as a whole object, the web's and the browser's own switches; greyed where Filament's loop does not run the tools", () => {

@@ -256,14 +256,17 @@ test("every engine has every card (D8): what it does not read is greyed under th
   // Its client bridge native: Filament's six hands do its files and commands, and the card says so.
   board.paint(answer({ engine: { kind: "agent", model: "agent/claude" }, tools: { offered: [], off: [], adds: [], hands: "native", memory: 0, recall: false, mcp: [] } }));
   assert.match(textOf(card("tools")), /Files and commands: Filament's Read, Write, Edit, Bash, Glob and Grep, in place of Claude Code's own \(its client bridge is native\)/);
-  // Skills reach it through Filament's skill tool (HarnessV4_Skills_Plan S1-1): nothing greyed; the instruction files
-  // greyed, and the box off with why.
+  // Skills reach it through Filament's skill tool (HarnessV4_Skills_Plan S1-1), and the instruction files and the box
+  // in its context (the parity plan's k5): nothing greyed; the files it reads itself named so.
+  // (fails before: yes — the instruction files were greyed and the box off, said to ride the loop's prompt alone)
   assert.match(textOf(card("skills")), /Claude Code loads these with Filament's skill tool, and the skills of its own folders with its own\./);
   assert.equal(dimOf("skills").length, 0, "nothing of the card is greyed for a coding agent");
-  assert.match(textOf(card("instructions")), /Claude Code reads its own instruction files, as it does outside Filament\./);
+  board.paint(answer({ engine: { kind: "agent", model: "agent/claude" }, instructions: { files: [{ file: "AGENTS.md", chars: 1200, truncated: false }], missing: [], sessionChars: 0, theirs: ["CLAUDE.md"] } }));
+  assert.equal(dimOf("instructions").length, 0);
+  assert.match(textOf(card("instructions")), /CLAUDE\.md\|Claude Code reads it itself\|AGENTS\.md\|1,200 characters/);
   const box = allWith(card("instructions"), "nt-extra")[0];
-  assert.equal(box.disabled, true);
-  assert.match(textOf(card("instructions")), /It rides Filament's loop's prompt, which Claude Code doesn't read\./);
+  assert.equal(box.disabled, false);
+  assert.doesNotMatch(textOf(card("instructions")), /rides Filament's loop's prompt/);
   // Compaction: its own way.
   assert.match(textOf(card("compaction")), /Makes room by\|.*\|Suggested/);
   assert.match(textOf(card("context")), /agent\/claude is a coding agent/);
@@ -565,7 +568,10 @@ test("headWords for a coding agent and for plain chat: what does not apply is gr
   assert.deepEqual(coder.tools, { value: "Claude Code's own", sub: "+ 8 tools, 1 server from Filament" });
   // (fails before: yes — the owner's of 11-06: "Named at each launch", where a launch that names none runs on the chat's model)
   assert.deepEqual([coder.subagents.value, coder.compaction.sub], ["Brain Model", "The suggested way"]);
-  assert.deepEqual(coder.instructions, { value: "Claude Code's own", sub: "it reads its own files", dim: true, why: "Claude Code reads its own instruction files; Filament's ride its loop's prompt" });
+  // (fails before: yes — the parity plan's k5: the card was greyed as its own, though Filament gives it what it does not read)
+  assert.deepEqual(coder.instructions, { value: "AGENTS.md", sub: "+ nothing extra" });
+  const named = wordsOf(answer({ engine: { kind: "agent", model: "claude-code" }, instructions: { files: [{ file: "AGENTS.md", chars: 10, truncated: false }], missing: [], sessionChars: 0, theirs: ["CLAUDE.md"] } }), { who: "Claude Code" });
+  assert.deepEqual(named.instructions, { value: "CLAUDE.md +1", sub: "+ nothing extra" }, "what it reads itself, then what Filament gives it");
   assert.deepEqual(coder.skills, { value: "2 on", sub: "through Filament's skill tool" }, "its skill tool offers them");
   const way = (/** @type {string} */ id) => wordsOf(answer({ engine: { kind: "agent", model: "claude-code" }, flat: { ...answer().flat, "context.compaction.agent": id } }), { who: "Claude Code" }).compaction.sub;
   assert.deepEqual(["own", "self", "ours"].map(way), ["Claude Code's own way", "Claude Code writes the summary", "Filament's copy"]);
@@ -893,7 +899,7 @@ test("the host asks with the first send's own body (NT-D6) plus the draft, keeps
   // (fails before: yes — the design pass of 10-24: a chat started in a folder left the chooser where it was, so the
   // board weighed the chooser's folder while the send used the chat's)
   // A chat with no folder named takes its project's own first (the owner's of 11-08; new-chat-menu-fold.test.js).
-  assert.match(app, /function newChat\(\{ cwd = null, model = null, worksIn = null, held = null \} = \{\}\) \{\n(?:  \/\/[^\n]*\n)+  const carried = [^\n]*\n  const placed = [^\n]*\n  if \(cwd == null\) cwd = placed \?\? null;\n(?:  \/\/[^\n]*\n)+  const into = String\(cwd \?\? ""\)\.trim\(\);\n  if \(into && into !== folderIn\.value\.trim\(\)\) \{\n    folderIn\.value = into;\n    folderIn\.dispatchEvent\(new Event\("input"\)\);/, "a chat started in a folder moves the chooser there");
+  assert.match(app, /function newChat\(\{ cwd = null, model = null, worksIn = null, held = null, fresh = false \} = \{\}\) \{\n(?:  \/\/[^\n]*\n)+  const carried = [^\n]*\n  const placed = [^\n]*\n  if \(cwd == null\) cwd = placed \?\? null;\n(?:  \/\/[^\n]*\n)+  const into = String\(cwd \?\? ""\)\.trim\(\);\n  if \(into && into !== folderIn\.value\.trim\(\)\) \{\n    folderIn\.value = into;\n    folderIn\.dispatchEvent\(new Event\("input"\)\);/, "a chat started in a folder moves the chooser there");
   assert.match(app, /onHeldChange: \(\) => transcript\.startChanged\(\)/);
   assert.match(app, /if \(!chatOf\(state\.currentId\)\?\.chainId\) transcript\.startChanged\(\);/, "the draft's estimate moves the board of an unborn chat only");
   const composer = read("src/ui/harness/composer/composer.js");

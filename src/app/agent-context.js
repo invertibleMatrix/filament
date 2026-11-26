@@ -15,7 +15,8 @@ import { liftMemoryBlocks, memoryBlock } from "../services/memory/brain.js";
 import { GOAL_BLOCK_KIND } from "../services/memory/goal.js";
 import { LAUNCH_BLOCK, LAUNCH_GONE, launchWords } from "./agent-launch.js";
 import { ROLE_BLOCK } from "./agent-worker.js";
-import { PROMPT } from "./agent/prompt.js";
+import { PROMPT, coderRules } from "./agent/prompt.js";
+import { INSTRUCTIONS_HEADS } from "./agent/instructions.js";
 import { noteOf } from "../services/mcp-servers.js";
 import { FILAMENT_TRAILER } from "../core/schema.js";
 
@@ -123,6 +124,41 @@ export function usesBlock(servers) {
   return { id: USES_BLOCK, text: `<filament-context kind="uses">\nThis project uses only these parts of its services: ${said.join("; ")}. Keep to them unless the person asks for more.\n</filament-context>`, gone: USES_GONE };
 }
 
+/** The standing block of the loop's working rules (the parity plan's k6). */
+export const WORK_BLOCK = "work";
+/** What an agent is told when they leave its session. */
+const WORK_GONE = "Filament's working rules no longer stand for this session.";
+
+/**
+ * The loop's working rules for a coding agent, one standing block, in the lines its own prompt reads (prompt.js
+ * `coderRules`): a harness chat's main agent whole; a sub-agent's or a worker's, and a lead's, less what their part says.
+ * @param {"main" | "part" | "lead"} who
+ * @returns {ContextBlock}
+ */
+export const workBlock = (who) => ({ id: WORK_BLOCK, text: `<filament-context kind="${WORK_BLOCK}">\n${coderRules({ part: who === "part", lead: who === "lead" })}\n</filament-context>`, gone: WORK_GONE });
+
+/** The standing blocks of the chat's instructions (the parity plan's k5), one a file and one the session's text. */
+export const INSTRUCTIONS_BLOCK = "instructions";
+
+/**
+ * The chat's instructions for a coding agent, a standing block a part (agent/instructions.js `sections`): the person's
+ * own files and the project's that its own program does not read, then the session's text — what the loop's system
+ * prompt ends with, so both end up with the same. A file that changes is said again, alone, ahead of the next prompt,
+ * as the loop is told of one on the person's next message.
+ * @param {import("./agent/instructions.js").InstructionsBlock | null | undefined} block
+ * @returns {ContextBlock[]}
+ */
+export function instructionsBlocks(block) {
+  return (block?.sections || []).map((s) => ({
+    id: s.kind === "session" ? `${INSTRUCTIONS_BLOCK}:session` : `${INSTRUCTIONS_BLOCK}:${s.kind}:${s.file}`,
+    text: `<filament-context kind="${INSTRUCTIONS_BLOCK}">\n${INSTRUCTIONS_HEADS[s.kind]}${s.file ? `: ${s.file}` : ""}\n${s.text}\n</filament-context>`,
+    gone:
+      s.kind === "session"
+        ? "The session's own instructions no longer stand: what they said no longer holds."
+        : `${s.file} no longer comes from Filament: the file is gone, or you read it another way now. What it said holds only where you still read it.`,
+  }));
+}
+
 /** The standing block that names the chat's skills (HarnessV4_Skills_Plan S1-2). */
 export const SKILLS_BLOCK = "skills";
 /** What an agent is told when the chat offers no skills any more. */
@@ -170,6 +206,9 @@ function goneOf(kind) {
  * wherever the session has Filament's agent tool, graph or none (the owner's of 11-14); a flip says it again whole.
  * `moved`: the chat moved to another place since its agent's last turn (core/move-note.js), said with this prompt.
  * `servers`: the chat's MCP servers, whose notes — what of each the place uses — stand as one block (`usesBlock`).
+ * `work`: the loop's working rules stand for a harness chat's agent (`workBlock`), after its part, worded for its seat.
+ * `instructions`: the chat's instruction files and session text, less what the agent's own program reads, a block a
+ * part (`instructionsBlocks`), ahead of the skills as the loop's system prompt has them.
  * `skills`: the chat's skills for this agent, named in one block (`skillsBlock`) where its session has the skill tool;
  * a $<name> in the person's message is the agent's to load with it, the Library's off here too (the owner's of 11-07).
  * `trailer`: Filament's co-author line is on (Settings › Agent loop) — its block asks it of every commit, in place of
@@ -177,10 +216,11 @@ function goneOf(kind) {
  * @param {{ format: string, body: any, graph: boolean, trailer?: boolean, role?: string | null, roleGone?: string | null, lead?: boolean,
  *   launch?: import("./agent/tools.js").LaunchOffer | null, parallel?: boolean, moved?: string | null, servers?: readonly Record<string, any>[] | null,
  *   skills?: { skills: readonly import("./agent/skills.js").Skill[], plugins: readonly import("./agent/skills.js").PluginSet[] } | null,
+ *   instructions?: import("./agent/instructions.js").InstructionsBlock | null, work?: "main" | "part" | "lead" | null,
  *   briefing?: string | null, goal?: string | null }} o
  * @returns {AgentContext}
  */
-export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, briefing = null, goal = null }) {
+export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, work = null, briefing = null, goal = null }) {
   const lifted = liftMemoryBlocks(format, body);
   /** @type {[string, string][]} */
   const inForce = [];
@@ -191,7 +231,11 @@ export function agentContext({ format, body, graph, trailer = false, role = null
   const system = [...mine(lifted.system), ...inForce.filter(([, text]) => text).map(([kind, text]) => ({ kind, text }))];
   const newest = mine(lifted.newest);
   /** @type {ContextBlock[]} */
-  const standing = [...(role ? [{ id: ROLE_BLOCK, text: role, ...(roleGone ? { gone: roleGone } : {}) }] : []), ...system.map((b) => ({ id: b.kind, text: memoryBlock(b.kind, b.text), gone: goneOf(b.kind) }))];
+  const standing = [
+    ...(role ? [{ id: ROLE_BLOCK, text: role, ...(roleGone ? { gone: roleGone } : {}) }] : []),
+    ...(work ? [workBlock(work)] : []),
+    ...system.map((b) => ({ id: b.kind, text: memoryBlock(b.kind, b.text), gone: goneOf(b.kind) })),
+  ];
   if (graph) standing.push({ id: GRAPH_TOOL, text: `<filament-context kind="tasks">\n${lead ? PROMPT.leadGraph : CODER_GRAPH_TEXT}\n</filament-context>`, gone: GRAPH_GONE, tool: GRAPH_TOOL });
   if (graph && parallel && launch && !lead) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_TEXT}\n</filament-context>`, gone: PARALLEL_GONE, tool: GRAPH_TOOL });
   else if (!parallel && launch && !lead) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_OFF_TEXT}\n</filament-context>`, gone: PARALLEL_OFF_GONE, tool: LAUNCH_TOOL });
@@ -199,6 +243,7 @@ export function agentContext({ format, body, graph, trailer = false, role = null
   if (trailer) standing.push({ id: TRAILER_BLOCK, text: CODER_TRAILER_TEXT, gone: TRAILER_GONE });
   const uses = usesBlock(servers);
   if (uses) standing.push(uses);
+  standing.push(...instructionsBlocks(instructions));
   const offered = skillsBlock(skills);
   if (offered) standing.push(offered);
   return {

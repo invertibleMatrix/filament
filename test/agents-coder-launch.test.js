@@ -16,7 +16,7 @@ import { pathToFileURL } from "node:url";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
 import { CONTEXT_HEAD, GRAPH_TOOL, LAUNCH_TOOL, UPDATE_HEAD, givenTools, standingFor, standingText } from "../src/adapters/agents/context.js";
 import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
-import { agentContext, CODER_GRAPH_TEXT, CODER_PARALLEL_OFF_TEXT, CODER_TRAILER_TEXT, PARALLEL_BLOCK } from "../src/app/agent-context.js";
+import { agentContext, CODER_GRAPH_TEXT, CODER_PARALLEL_OFF_TEXT, CODER_TRAILER_TEXT, PARALLEL_BLOCK, workBlock } from "../src/app/agent-context.js";
 import { MCP_PATIENCE_MS, createAgentTurns, heldFor } from "../src/app/agent-inbox.js";
 import { LAUNCH_BLOCK, LAUNCH_GONE, createLaunchTurn, launchWords } from "../src/app/agent-launch.js";
 import { heardBlock, leadWords } from "../src/app/agent-lead.js";
@@ -847,12 +847,12 @@ describe("through the app", () => {
 
   // (fails before: yes — an agent with no system channel was told nothing of Filament's tool, nor of a change to it)
   test("an agent with no system channel reads the words ahead of its first prompt, and again when they change", async () => {
-    // The task graph's words (always on) first, then the agent tool's (HarnessV4_AgentTools_Plan AT-D1), then Filament's
-    // co-author line, on as it ships (the owner's of 11-10).
+    // The loop's working rules (the parity plan's k6), the task graph's words (always on), then the agent tool's
+    // (HarnessV4_AgentTools_Plan AT-D1), then Filament's co-author line, on as it ships (the owner's of 11-10).
     const id = await newSession({ subagents: { pool: [{ model: "m-1", seats: 4 }] } }, "plain-1");
     await whole(id, "plain first");
     const first = /** @type {any} */ (promptWith("plain first"));
-    assert.equal(first.prompt, `${CONTEXT_HEAD}\n\n<filament-context kind="tasks">\n${CODER_GRAPH_TEXT}\n</filament-context>\n\n${PARALLEL_OFF}\n\n${launchWords({ asks: [] })}\n\n${CODER_TRAILER_TEXT}\n\n---\nplain first`);
+    assert.equal(first.prompt, `${CONTEXT_HEAD}\n\n${workBlock("main").text}\n\n<filament-context kind="tasks">\n${CODER_GRAPH_TEXT}\n</filament-context>\n\n${PARALLEL_OFF}\n\n${launchWords({ asks: [] })}\n\n${CODER_TRAILER_TEXT}\n\n---\nplain first`);
     assert.ok((await toolsAt(first.mcpUrl)).some((/** @type {any} */ x) => x.name === "agent"));
     const patch = async (/** @type {any} */ subagents) => assert.equal((await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { subagents } } })).status, 200);
     await patch({ pool: [{ model: "", seats: 4 }] });

@@ -19,6 +19,7 @@ import { git } from "../../adapters/git/snapshot.js";
 import { parsePorcelainV2, BASE_NAMES } from "../../adapters/git/inspect.js";
 import { cut } from "../../core/text.js";
 import { LOCKFILES } from "../../core/package-managers.js";
+import { NEVER_STOP } from "./prompt.js";
 
 /**
  * The facts' shape version: a stored capture of another version is captured again, not rendered wrong. 2: the shell's
@@ -716,7 +717,7 @@ export function environmentText(f, { model = "", window = 0 } = {}) {
   const unread = f.path.unread || 0;
   if (unread) lines.push(`- On PATH: ${f.path.on.length ? f.path.on.join(", ") : "none of the common tools"}, in the folders read (${unreadFolders(unread)} did not answer in time)`);
   else if (f.path.on.length) lines.push(`- On PATH: ${f.path.on.join(", ")}`);
-  if (f.harness.command) lines.push(`- Filament, the harness you run in: ${f.harness.command}${f.harness.listen ? ` on ${f.harness.listen}` : ""}. Never stop or restart it — your own turn ends with it.${f.harness.cli ? ` Its command line: \`${f.harness.cli} --help\` — status, models, keys, coding agents, memory, settings.` : ""}`);
+  if (f.harness.command) lines.push(`- Filament, the harness you run in: ${f.harness.command}${f.harness.listen ? ` on ${f.harness.listen}` : ""}. ${NEVER_STOP}${f.harness.cli ? ` Its command line: \`${f.harness.cli} --help\` — status, models, keys, coding agents, memory, settings.` : ""}`);
   lines.push(...folderLines(f));
   return `# Environment\n${lines.join("\n")}`;
 }

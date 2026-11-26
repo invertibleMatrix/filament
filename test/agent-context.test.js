@@ -79,6 +79,28 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     assert.deepEqual(none.standing.map((b) => b.id), ["briefing", "goal"]);
   });
 
+  // (fails before: yes — the parity plan's k6: a coding agent never heard how Filament wants work done, the permission
+  // pause, messages relayed mid-task, its context window, how a turn ends, nor never to stop Filament)
+  test("the loop's working rules stand for a harness chat's agent, in its own prompt's lines; a part's and a lead's less what their seat says", () => {
+    const body = { system: "Be brief.", messages: [{ role: "user", content: "hi" }] };
+    const main = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" });
+    assert.deepEqual(main.standing.map((b) => b.id), ["work"]);
+    const text = main.standing[0].text;
+    for (const line of [PROMPT.headWork, PROMPT.work, PROMPT.ambiguity, PROMPT.permission, PROMPT.steering, PROMPT.headContext, PROMPT.report]) assert.ok(text.includes(line), line.slice(0, 40));
+    assert.match(text, /^<filament-context kind="work">\n# How you work\n/);
+    assert.match(text, /\nFilament, the harness you run in, keeps this session\. Never stop or restart it — your own turn ends with it\.\n# Your context window\nYour conversation is compacted as it nears its window, by your own program or by Filament as this chat is set — so work at your normal pace rather than cutting corners to save room\. After a compaction, details from earlier may survive only in summary: re-read a file rather than trust what you remember of it\.\n/);
+    // The loop's own lines are the same words: one source.
+    assert.ok(PROMPT.context.endsWith("— so work at your normal pace rather than cutting corners to save room. After a compaction, details from earlier may survive only in summary: re-read a file rather than trust what you remember of it."));
+    const part = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, role: "<filament-context kind=\"role\">\nA part.\n</filament-context>", work: "part" });
+    assert.deepEqual(part.standing.map((b) => b.id), ["role", "work"], "after its part");
+    for (const line of [PROMPT.ambiguity, PROMPT.permission, PROMPT.steering, PROMPT.report]) assert.ok(!part.standing[1].text.includes(line), `its part says its own: ${line.slice(0, 30)}`);
+    assert.ok(part.standing[1].text.includes(PROMPT.work));
+    const lead = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "lead" });
+    assert.ok(!lead.standing[0].text.includes(PROMPT.headWork), "a lead's own words say how it leads");
+    assert.match(lead.standing[0].text, /Never stop or restart it/);
+    assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false }).standing, [], "none where the turn is no harness chat's");
+  });
+
   // (fails before: yes — t417: the agent stood on the goal the system prompt keeps until the chat's next compaction, and
   // was handed a change said on the person's message once, in its prompt)
   test("the goal in force stands in place of the goal memory's blocks carry: the system prompt's pin and a change said on the message", () => {

@@ -9,6 +9,9 @@
 // above it up to the top of its repository, outermost first; a file the same as one told before it is told once. A
 // folder below the chat's is told its files when the agent first reads or changes a file there (`folderInstructions`),
 // with the round's results.
+// One source for every agent (the parity plan's k5): a coding agent is given, in its standing context, the chat's files
+// its own program does not read (`own`, from the catalogue: core/catalogues.js `ownInstructions`), so it ends up with
+// what the loop has, none of it twice.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -21,6 +24,22 @@ export const INSTRUCTIONS_SESSION_CAP = 12_000;
 export const FOLDER_NOTES_CAP = 48_000;
 /** How many folders up the walk to a repository's top looks before the chat's folder stands alone. */
 const UP_LIMIT = 64;
+/** How many imports deep a chain of `@path` is followed, as Claude Code's documentation says it follows them. */
+const IMPORT_HOPS = 5;
+/** Each part's heading, the loop's and a coding agent's alike (agent-context.js `instructionsBlocks`). */
+export const INSTRUCTIONS_HEADS = Object.freeze({ yours: "# The user's instructions for every project", project: "# Project instructions", session: "# Session instructions" });
+
+/**
+ * What a coding agent's own program reads of the instruction files, as `instructionsBlock` takes it (`ownReads`): the
+ * names it reads in the chat's folder and those it reads in each folder above it (`up`), the full paths of the files it
+ * reads wherever it works (its account folder's), and whether it reads the files they import.
+ * @typedef {{ files: readonly string[], up: readonly string[], home: readonly string[], imports: boolean }} OwnReads
+ */
+/**
+ * One part of the block, as a coding agent is given it, a part to a standing block: one of the person's own files, one
+ * of the project's, or the session's text (`file` "").
+ * @typedef {{ kind: "yours" | "project" | "session", file: string, text: string }} InstructionsSection
+ */
 
 /**
  * @typedef {object} InstructionsBlock
@@ -30,7 +49,11 @@ const UP_LIMIT = 64;
  *   (`"above"`, named from it: ../AGENTS.md), then the chat's folder's own
  * @property {string[]} missing  listed files found in no folder of the walk (or unreadable, or outside it)
  * @property {string[]} yoursMissing  the person's own files not found
- * @property {{ file: string, as: string }[]} same  files told once: each holds what `as`, told before it, holds
+ * @property {{ file: string, as: string }[]} same  files told once: each holds what `as`, told before it, holds — or,
+ *   with `own`, what a file the agent's own program reads holds
+ * @property {string[]} theirs  with `own`: the chat's files the agent's own program reads, by name or as a file it reads
+ *   imports them, left to it
+ * @property {InstructionsSection[]} sections  what the block tells, part by part
  * @property {number} sessionChars
  * @property {string | null} hash  sha256 of the block, 12 hex characters; null when the block is empty
  * @property {Record<string, { file: string, text: string | null }>} read  every file the block looked for, by its full path:
@@ -91,15 +114,66 @@ export function foldersUp(root) {
 }
 
 /**
+ * The files an instruction file names to import, as Claude Code reads one: `@path` at a line's start or after a space,
+ * outside code, from the file's own folder (`~/` from the person's home). Full paths, of files there are. Where
+ * Markdown leaves a doubt the import is not counted — a file counted here is one Filament leaves to the agent, and one
+ * told twice costs less than one lost: an indented line, a code span of any number of backticks, a fenced block (in a
+ * quote too, closed only by a bare fence as long), an HTML comment.
+ * @param {string} text @param {string} dir  the importing file's folder @param {string} home
+ * @returns {string[]}
+ */
+export function importsOf(text, dir, home) {
+  /** @type {string[]} */
+  const out = [];
+  let fence = "";
+  for (const raw of text.replace(/<!--[\s\S]*?(?:-->|$)/g, " ").split(/\r?\n/)) {
+    const line = raw.replace(/^\s*(?:>\s?)+/, "");
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1] || "";
+    if (fence) {
+      if (mark && mark[0] === fence[0] && mark.length >= fence.length && !line.trim().slice(mark.length).trim()) fence = "";
+      continue;
+    }
+    if (mark) {
+      fence = mark;
+      continue;
+    }
+    if (/^(?: {4}|\t)/.test(raw)) continue;
+    for (const m of line.replace(/(`+)[\s\S]*?\1|`+/g, " ").matchAll(/(?:^|\s)@(\S+)/g)) {
+      const p = m[1];
+      const abs = /^~[\\/]/.test(p) ? join(home, p.slice(2)) : resolve(dir, p);
+      if (textAt(abs) != null) out.push(abs);
+    }
+  }
+  return out;
+}
+
+/**
+ * What an agent's own program reads, from the catalogue's word for its agent (core/catalogues.js `agentOwnInstructions`):
+ * the files it reads in its account's folder at their full paths — none counted in another machine's agents' chat
+ * (`fenced`), whose blocks tell none of the person's own files, so nothing of theirs is left to the agent there. Null
+ * for an agent the catalogue says nothing of: it is given every file.
+ * @param {{ own: import("../../core/catalogues.js").OwnInstructions, folder: string | null } | null} of
+ * @param {{ home?: string, fenced?: boolean }} [o]
+ * @returns {OwnReads | null}
+ */
+export function ownReads(of, { home = homedir(), fenced = false } = {}) {
+  if (!of) return null;
+  const at = of.own.home;
+  const folder = at && !fenced ? of.folder || yourFilePath(at.folder, home) : null;
+  return { files: [...of.own.files], up: [...(of.own.up || [])], home: folder && at ? at.files.map((f) => join(folder, f)) : [], imports: of.own.imports === true };
+}
+
+/**
  * @param {any} doc  the effective settings document
  * @param {string} root  the working folder
- * @param {{ extra?: string[], home?: string, kept?: Record<string, { file: string, text: string | null }> | null }} [o]
+ * @param {{ extra?: string[], home?: string, kept?: Record<string, { file: string, text: string | null }> | null, own?: OwnReads | null }} [o]
  *   `extra`: more sections to ride the block (skills), already formatted; `home`: the folder `~` names in the person's
  *   own paths; `kept`: the files as a chat's prompt was written with them (`read`), told as they were — a file the chat
- *   did not look for is read from disk
+ *   did not look for is read from disk; `own`: what a coding agent's own program reads, left to it (`theirs`) — and a
+ *   file of the chat's that holds what one of those holds is told as the same (`same`)
  * @returns {InstructionsBlock}
  */
-export function instructionsBlock(doc, root, { extra = [], home = homedir(), kept = null } = {}) {
+export function instructionsBlock(doc, root, { extra = [], home = homedir(), kept = null, own = null } = {}) {
   const names = pathsOf(doc?.instructions?.files);
   /** @type {InstructionsBlock["read"]} */
   const read = {};
@@ -117,7 +191,12 @@ export function instructionsBlock(doc, root, { extra = [], home = homedir(), kep
   const same = [];
   /** What each text told was told as. @type {Map<string, string>} */
   const told = new Map();
-  /** A file's section, or null where a file told before it holds the same. @param {string} file @param {string} text @param {"yours" | "above"} [from] */
+  /** @type {InstructionsSection[]} */
+  const parted = [];
+  /**
+   * A file's section, or null where a file told before it holds the same.
+   * @param {string} file @param {string} text @param {"yours" | "above"} [from]
+   */
   const section = (file, text, from) => {
     const was = told.get(sameKey(text));
     if (was !== undefined) {
@@ -126,12 +205,62 @@ export function instructionsBlock(doc, root, { extra = [], home = homedir(), kep
     }
     told.set(sameKey(text), file);
     found.push({ file, chars: text.length, truncated: text.length > INSTRUCTIONS_FILE_CAP, ...(from ? { from } : {}) });
-    return `## ${file}\n${capped(file, text).trimEnd()}`;
+    const body = capped(file, text).trimEnd();
+    parted.push({ kind: from === "yours" ? "yours" : "project", file, text: body });
+    return `## ${file}\n${body}`;
   };
+  const chain = root ? foldersUp(root) : [root];
+  /** A file of the walk by the name it is told by: from the folder `up` folders above the chat's. @param {number} up @param {string} file */
+  const walked = (up, file) => (up ? `${"../".repeat(up)}${file}` : file);
+  /** Whether a path is `dir` or inside it. @param {string} dir @param {string} abs */
+  const inside = (dir, abs) => {
+    const r = relative(dir, abs);
+    return !r.startsWith("..") && !isAbsolute(r);
+  };
+  /** A file of the agent's own by a name: from the chat's folder where it is in the walk's top, else from the person's home. @param {string} abs */
+  const nameOf = (abs) => (inside(chain[0] || resolve("."), abs) || !inside(home, abs) ? relative(root ? resolve(root) : resolve("."), abs) : `~/${relative(home, abs)}`).split(sep).join("/");
+  /** The files the agent's own program reads (`own`), by their full paths: what each is named. @type {Map<string, string>} */
+  const theirs = new Map();
+  if (own) {
+    /** @type {[string, string][]} */
+    let wave = [...own.home.map((abs) => /** @type {[string, string]} */ ([abs, nameOf(abs)]))];
+    for (const [i, folder] of chain.entries()) {
+      const up = chain.length - 1 - i;
+      for (const file of up ? own.up : own.files) {
+        try {
+          wave.push([resolveInside(folder, file), walked(up, file)]);
+        } catch {}
+      }
+    }
+    // Claude Code asks before it imports a file outside the folder it works in, and over ACP nobody answers: only those
+    // inside it are counted as read.
+    const work = resolve(root || ".");
+    for (let hop = 0; wave.length; hop++) {
+      /** @type {[string, string][]} */
+      const next = [];
+      for (const [abs, file] of wave) {
+        if (theirs.has(keyOf(abs))) continue;
+        theirs.set(keyOf(abs), file);
+        const text = textAt(abs);
+        if (text == null) continue;
+        // What it reads itself is the text a file of the chat's would be told as the same of.
+        if (!told.has(sameKey(text))) told.set(sameKey(text), file);
+        if (own.imports && hop < IMPORT_HOPS) for (const p of importsOf(text, dirname(abs), home)) if (inside(work, p)) next.push([p, nameOf(p)]);
+      }
+      wave = next;
+    }
+  }
+  /** @type {string[]} */
+  const left = [];
   /** @type {string[]} */
   const yours = [];
   for (const file of pathsOf(doc?.instructions?.userFiles)) {
-    const text = at(yourFilePath(file, home), file);
+    const abs = yourFilePath(file, home);
+    if (theirs.has(keyOf(abs)) && textAt(abs) != null) {
+      left.push(file);
+      continue;
+    }
+    const text = at(abs, file);
     if (text == null) yoursMissing.push(file);
     else {
       const s = section(file, text, "yours");
@@ -142,29 +271,38 @@ export function instructionsBlock(doc, root, { extra = [], home = homedir(), kep
   const sections = [];
   /** The names found in some folder of the walk. */
   const seen = new Set();
-  const chain = root ? foldersUp(root) : [root];
   for (const [i, folder] of chain.entries()) {
     const up = chain.length - 1 - i;
     for (const file of names) {
       let text = null;
       try {
-        text = at(resolveInside(folder, file), up ? `${"../".repeat(up)}${file}` : file);
+        const abs = resolveInside(folder, file);
+        if (theirs.has(keyOf(abs))) {
+          if (textAt(abs) != null) {
+            seen.add(file);
+            left.push(walked(up, file));
+          }
+          continue;
+        }
+        text = at(abs, walked(up, file));
       } catch {}
       if (text == null) continue;
       seen.add(file);
-      const s = up ? section(`${"../".repeat(up)}${file}`, text, "above") : section(file, text);
+      const s = up ? section(walked(up, file), text, "above") : section(file, text);
       if (s) sections.push(s);
     }
   }
   const missing = names.filter((f) => !seen.has(f));
   const session = typeof doc?.instructions?.session === "string" ? doc.instructions.session.trim() : "";
+  const sessionText = session.length > INSTRUCTIONS_SESSION_CAP ? `${session.slice(0, INSTRUCTIONS_SESSION_CAP)}\n…[Filament: cut at ${INSTRUCTIONS_SESSION_CAP.toLocaleString()} characters]` : session;
+  if (session) parted.push({ kind: "session", file: "", text: sessionText });
   const parts = [];
-  if (yours.length) parts.push(`# The user's instructions for every project\n${yours.join("\n\n")}`);
-  if (sections.length) parts.push(`# Project instructions\n${sections.join("\n\n")}`);
-  if (session) parts.push(`# Session instructions\n${session.length > INSTRUCTIONS_SESSION_CAP ? `${session.slice(0, INSTRUCTIONS_SESSION_CAP)}\n…[Filament: cut at ${INSTRUCTIONS_SESSION_CAP.toLocaleString()} characters]` : session}`);
+  if (yours.length) parts.push(`${INSTRUCTIONS_HEADS.yours}\n${yours.join("\n\n")}`);
+  if (sections.length) parts.push(`${INSTRUCTIONS_HEADS.project}\n${sections.join("\n\n")}`);
+  if (session) parts.push(`${INSTRUCTIONS_HEADS.session}\n${sessionText}`);
   for (const x of extra) if (x && String(x).trim()) parts.push(String(x).trim());
   const text = parts.join("\n\n");
-  return { text, files: found, missing, yoursMissing, same, sessionChars: session.length, hash: text ? createHash("sha256").update(text).digest("hex").slice(0, 12) : null, read };
+  return { text, files: found, missing, yoursMissing, same, theirs: [...new Set(left)], sections: parted, sessionChars: session.length, hash: text ? createHash("sha256").update(text).digest("hex").slice(0, 12) : null, read };
 }
 
 /**
