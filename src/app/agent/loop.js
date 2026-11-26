@@ -52,6 +52,7 @@ import { earlierRounds, opensWithSummary, roundsHead, roundsLead, roundsSummaryO
 import { blockFiles, filesWorked, foldedLetters, livePlan, loadedSkills, planIn, touchedFiles, unshown } from "../sessions/reattach.js";
 import { clearResults } from "../sessions/shapes.js";
 import { ruleFor, describeRule, denialText, asItRuns, asksFirst } from "./rules.js";
+import { declinedWords, objectedWords } from "../../core/refusal-words.js";
 import { AGENTS_CHAT_THERE, CWD_HERE, ENDED_THERE, NOT_OFFERED_THERE, READ_ONLY_THERE, onMachine, thereForm, thereReply } from "./remote-commands.js";
 import { ANSWERED_THERE } from "./remote-agents.js";
 import { answerWords, checkAnswer } from "../../adapters/agents/asks.js";
@@ -1332,7 +1333,7 @@ async function loopTurn(a, ctl) {
     const whose = by === "lead" ? "its lead" : "the developer";
     if (!allow) {
       notes.push(`agent: ${whose} declined ${p.name}`);
-      return declinedCall(p, `Not run: ${who} declined — "${String(answer || "").slice(0, 1500)}". Weigh that before proposing it again.`);
+      return declinedCall(p, declinedWords(answer, by));
     }
     const s = judgedAs(p);
     if (s.press && asked && !asked.includes(String(s.input?.press?.runs ?? ""))) {
@@ -2554,7 +2555,7 @@ async function loopTurn(a, ctl) {
     return uses.map((u) => {
       emit({ type: "tool-start", round, name: u.name, args: argSummary(u.name, u.input), id: u.id, input: u.input });
       emit({ type: "tool-end", round, name: u.name, ok: false, ms: 0, id: u.id, chars: 0, vetoed: true });
-      return errResult(u.id, `Not run: the developer objected before it ran${text ? ` — "${text}"` : ""}. Weigh that before proposing it again.`);
+      return errResult(u.id, objectedWords(text));
     });
   };
   /** The round whose landings the line of the task they came during followed (E41 P1 case 7): once a round. */

@@ -215,7 +215,7 @@ export async function openStage() {
       configure: (cfg) => {
         const at = { cwdDefault: projDir, permissions: "allow-all", hints: false };
         cfg.upstreams = [
-          { id: "claude", name: "Claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code"), ...capsOf("claude-code") }), ...at } },
+          { id: "claude", name: "Claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code"), ...capsOf("claude-code") }), ...at } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step"), FAKE_ACP_MCP_GATE: join(gateOf("cursor"), "mcp"), ...capsOf("cursor") }), ...at } },
           { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity"), ...capsOf("antigravity-acp") }), ...at } },
@@ -483,6 +483,8 @@ export async function openStage() {
           else for (const p of promptParts(String(l.text))) out.push({ step, boundary: p.boundary !== "prompt" ? p.boundary : keeps ? "turn-end" : woke && session === "main" ? "own-turn" : "prompt", text: p.text, session });
         } else if (l.what === "permission") out.push({ step, boundary: "permission", text: [l.title, JSON.stringify(l.outcome), l.meta ? JSON.stringify(l.meta) : ""].join("\n"), session });
         else if (l.what === "answer") out.push({ step, boundary: "tool-answer", text: String(l.text), session });
+        // What a hook of the agent's answered that reaches its model: a refusal its hook before a call carried (k2).
+        else if (l.what === "hook") out.push({ step, boundary: "hook", event: String(l.event || ""), text: String(l.text || ""), session });
         // The person's answer to a question the agent put to them: its question tool's answer, in the agent's terms.
         else if (l.what === "question") out.push({ step, boundary: "tool-answer", text: `${l.asked}\n${JSON.stringify(l.answer)}`, session });
       }

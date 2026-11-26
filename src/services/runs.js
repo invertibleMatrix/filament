@@ -1720,10 +1720,12 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       // A coding agent's turn (HarnessV3-ACP AC1-1) hears a stop, which cancels it, and a note where its agent takes
       // words while it works: queued at it (`steer: "queued"`, HarnessV3-FailurePoints §7.2), into its running turn
       // (`"live"`, AC3-1) or at its next step (`"next"`, AC-D6). A note interrupts the agent only where the run says it
-      // can (`interrupts`, FP-D8). A veto and a Compact are the loop's.
-      if (entry.meta.kind === "coding-agent" && k !== "stop") {
+      // can (`interrupts`, FP-D8). A Compact is the loop's, and a veto too but where the run says the agent hears one
+      // (`vetoes`: its hook before a call refuses what it proposed, k2).
+      if (entry.meta.kind === "coding-agent" && k !== "stop" && !(k === "veto" && entry.meta.meta?.vetoes === true)) {
         const takes = ["queued", "live", "next"].includes(String(entry.meta.meta?.steer));
-        if (k !== "note") return { ok: false, error: `a coding agent's turn takes ${takes ? "a note or a stop" : "a stop"}; this was a ${k}` };
+        const vetoes = entry.meta.meta?.vetoes === true;
+        if (k !== "note") return { ok: false, error: `a coding agent's turn takes ${takes ? (vetoes ? "a note, a veto or a stop" : "a note or a stop") : vetoes ? "a veto or a stop" : "a stop"}; this was a ${k}` };
         if (!takes) return { ok: false, error: "this agent takes no words while its turn runs; send them when it ends" };
       }
       if (interrupt === true && !(k === "note" && entry.meta.meta?.interrupts === true))

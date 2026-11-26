@@ -14,6 +14,7 @@ import { PROMPT } from "../../src/app/agent/prompt.js";
 import { WAITS_LONG_MS } from "../../src/app/agent/still-open.js";
 import { QUIET_MARK } from "../../src/core/quiet.js";
 import { STALE_MARK } from "../../src/core/drift.js";
+import { readingOf } from "../../src/core/parity/harness.js";
 import { FIXTURES, anthropicReply } from "../helpers/app.js";
 import { gate, until } from "../helpers/wait.js";
 import { brainSays, script, systemOf } from "./stage.js";
@@ -230,6 +231,9 @@ const FORK_ASK = "The person's message, sent while the agent worked:";
 const MT04_WORDS = "A sub-agent's change still waits for you to apply it";
 /** The person's words that reach a coding agent bare: the word in them that shows they came. */
 const MT18_WORDS = "PARITY-MT18: use the notes folder.";
+/** The person's objection to the calls the agent just proposed, and what Filament's refusal of them says with it. */
+const MT19_WORDS = "PARITY-MT19: not that file";
+const MT19_SAID = "Not run: the developer objected before it ran";
 
 /** @type {Record<string, Step>} */
 export const STEPS = {
@@ -482,7 +486,7 @@ export const STEPS = {
   async "mt-19"(stage, agent) {
     const from = stage.mark(agent);
     const id = await stage.open(agent);
-    const session = await personSays(stage, agent, id, { kind: "veto", text: "not that file", from: "chat" });
+    const session = await personSays(stage, agent, id, { kind: "veto", text: MT19_WORDS, from: "chat" });
     return stage.observe(agent, "mt-19", from, { main: [session] });
   },
   // The person's message while the agent works, weighed aside (the page's weigh): a fork of the turn reads it and
@@ -590,7 +594,23 @@ export const probes = (stage) => (void stage, {
   "MT-17": { step: "mt-17", marker: /\[hook [^\n]*: saw post-tool of read\]/ },
   // The person's words reach Claude, Codex and Antigravity bare: the words themselves show they came.
   "MT-18": { step: "mt-18", marker: MT18_WORDS },
-  "MT-19": { step: "mt-19", marker: "Not run: the developer objected before it ran" },
+  // The objection refuses the calls it reached in the developer's words: the loop's own refusal, and a coding agent's
+  // through its hook before a call — Filament's refusal there, as the loop's is, quoting the developer's words as theirs.
+  "MT-19": {
+    step: "mt-19",
+    test: (seen, ctx) => {
+      const native = ctx.agent === "native";
+      const said = seen.filter((o) => (o.text || "").includes(MT19_SAID) && (o.text || "").includes(MT19_WORDS));
+      /** @type {string[]} */
+      const instead = [];
+      for (const o of said) {
+        const r = readingOf(o.boundary, { native, record: ctx.record, event: o.event });
+        if (r.reaches && r.channel === "refusal") return { met: true, why: native || o.boundary !== "hook" ? "on refusal" : `on refusal, through its ${o.event} hook: the developer's words, quoted as theirs` };
+        instead.push(r.reaches ? `on ${r.channel}, which it may not ride` : `at ${o.boundary}, but ${r.why}`);
+      }
+      return { met: false, why: instead.length ? `sent ${[...new Set(instead)].join("; ")}` : seen.length ? "never sent" : "nothing seen in step mt-19" };
+    },
+  },
   "MT-20": { step: "mt-20", marker: "While you worked, the person wrote" },
   "MT-21": { step: "mt-21", marker: "a watcher the person switched on to review this chat" },
   "MT-22": { step: "mt-22", marker: "[Filament: the developer overrules PM's answer" },

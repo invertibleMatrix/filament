@@ -473,6 +473,12 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
   /** The calls a permission's question announced (`read.asked`): whole, as the agent is about to run them. */
   const askedCalls = new Set();
   /**
+   * How a call ends that a hook before it kept from running ahead of the agent's word of it (`read.notRun`): Claude Code
+   * posts its hook while its adapter's announcement of the call is still on its way. Ended as the call comes.
+   * @type {Map<string, { how: "declined" | "refused" | "stopped", why: string, from: { subagent: string } | null }>}
+   */
+  const endsAhead = new Map();
+  /**
    * The ending update of a call whose facts Cursor sends right after it (DESCRIBED_AFTER): held until they come, the
    * agent's next update, or the turn's end (`flush`), so the call ends once, with them.
    * @type {{ id: string, ev: any, emit: (ev: any) => void } | null}
@@ -609,6 +615,11 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
       };
       if ((rec.status === "completed" || rec.status === "failed") && DESCRIBED_AFTER.has(ev.toolName)) held = { id: String(u.toolCallId), ev, emit };
       else emit(ev);
+      const ahead = endsAhead.get(String(u.toolCallId));
+      if (ahead) {
+        endsAhead.delete(String(u.toolCallId));
+        read.notRun(String(u.toolCallId), ahead.how, ahead.why, ahead.from);
+      }
     } else if (k === "plan") {
       const entries = Array.isArray(u.entries) ? u.entries : [];
       // The client's own task list, when it has one: a TodoWrite tool call instead of a text checklist (the agent is
@@ -730,13 +741,15 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
   /**
    * A call its permission's answer kept from running ends there (`declined`: the person's answer; `refused`: a rule's,
    * the switch's or the permission policy's, `why` saying which; `stopped`: the turn stopped while it was asked): such
-   * an agent says nothing more of a call it never ran. One that ended is left as it is.
+   * an agent says nothing more of a call it never ran. One that ended is left as it is; one not yet announced ends as it
+   * is (`endsAhead`).
    * @param {string} toolCallId @param {"declined" | "refused" | "stopped"} how @param {string} why
    * @param {{ subagent: string } | null} [from]  the sub-agent whose session asked
    */
   read.notRun = (toolCallId, how, why, from = null) => {
     const rec = out.tools.find((t) => t.id === toolCallId);
-    if (!rec || rec.status === "completed" || rec.status === "failed") return;
+    if (!rec) return void endsAhead.set(String(toolCallId), { how, why, from });
+    if (rec.status === "completed" || rec.status === "failed") return;
     rec.status = "failed";
     const ev = { type: "tool", phase: "update", id: toolCallId, title: rec.title, kind: rec.kind, status: "failed", routed: !!rec.routed, toolName: toolNames.get(toolCallId) || "", notRun: how, ...(why ? { why } : {}) };
     onEvent(from?.subagent ? { ...ev, subagent: from.subagent } : ev);

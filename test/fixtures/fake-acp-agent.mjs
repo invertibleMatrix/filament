@@ -366,7 +366,7 @@ const given = (p) => ({ ...(p?._meta?.systemPrompt?.append ? { system: p._meta.s
 // A session's MCP handshake over node:http, each request on a socket of its own that closes with it: an agent that
 // exits right after (`~lastwords`) leaves no pooled fetch socket behind for Node's exit on Windows to trip over (the
 // libuv `UV_HANDLE_CLOSING` assertion, seen under the full suite's load).
-const postJson = (url, body) => new Promise((resolve, reject) => { const req = httpRequest(url, { method: "POST", agent: false, headers: { "content-type": "application/json", accept: "*/*", "content-length": Buffer.byteLength(body) } }, (res) => { let text = ""; res.setEncoding("utf8"); res.on("data", (c) => (text += c)); res.on("end", () => resolve({ status: res.statusCode, text })); res.on("error", reject); }); req.on("error", reject); req.end(body); });
+const postJson = (url, body, signal = undefined) => new Promise((resolve, reject) => { const req = httpRequest(url, { method: "POST", agent: false, ...(signal ? { signal } : {}), headers: { "content-type": "application/json", accept: "*/*", "content-length": Buffer.byteLength(body) } }, (res) => { let text = ""; res.setEncoding("utf8"); res.on("data", (c) => (text += c)); res.on("end", () => resolve({ status: res.statusCode, text })); res.on("error", reject); }); req.on("error", reject); req.end(body); });
 // Over stdio, as an agent starts a server it is given so: the program with its arguments and variables, its messages a
 // line each — the handshake, the tool list, then its input closed, which ends it.
 const viaStdio = (server) => new Promise((resolve) => { const child = spawn(server.command, server.args, { env: { ...process.env, ...Object.fromEntries((server.env || []).map((e) => [e.name, e.value])) }, stdio: ["pipe", "pipe", "ignore"], windowsHide: true }); let buf = ""; const got = []; const wanted = 2; child.stdout.setEncoding("utf8"); child.stdout.on("data", (c) => { buf += c; let i; while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) got.push(JSON.parse(line)); } if (got.length === 1 && !child.listed) { child.listed = true; child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n"); child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) + "\n"); } if (got.length >= wanted) child.stdin.end(); }); child.on("error", () => resolve(got)); child.on("close", () => resolve(got)); child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "1" } } }) + "\n"); });
@@ -413,6 +413,28 @@ const listed = (su) => (su?.mcpList || []).map((t) => ({ name: t.name, upfront: 
 /** What a session opens with besides its folder, as the parity harness reads it. */
 const openedWith = (p, su) => { const o = p?._meta?.claudeCode?.options || {}; return { cwd: p?.cwd ?? null, dirs: p?.additionalDirectories || [], mcpInstructions: su?.mcpSaid ?? null, system: p?._meta?.systemPrompt?.append ?? p?._meta?.antigravity?.systemPrompt?.append ?? null, claude: p?._meta?.claudeCode ? { disallowedTools: o.disallowedTools || [], tools: o.tools ?? null, env: o.env || {}, settings: o.settings || null } : null, disableBuiltInTools: !!p?._meta?.disableBuiltInTools, servers: (p?.mcpServers || []).map((x) => x?.name), tools: listed(su) }; };
 const call = (method, sessionId, extra = {}) => process.env.FAKE_ACP_CALLS && appendFileSync(process.env.FAKE_ACP_CALLS, JSON.stringify({ method, sessionId, pid: process.pid, ...extra }) + "\n");
+// FAKE_ACP_PRE_HOOK: a call of Claude's (`~perm…`) goes first to the hook before it its session's settings give
+// (`settings.hooks.PreToolUse`), its payload as Claude Code 2.1.300 posts it (k2). → its decision where it gives one —
+// allow, or deny with the reason the model reads — else null: the call goes on to its ask. FAKE_ACP_CALLS records each
+// answer (`hook`), and FAKE_ACP_SEEN a deny's words, as what reached the model. `hangUpMs`: the hook is hung up
+// unanswered after so long, as Claude's HTTP client may give up on a long one — an error it goes on past, to its ask.
+const preToolHook = async (s, sessionId, tc, { hangUpMs = 0 } = {}) => {
+  const url = s.hooks?.PreToolUse?.[0]?.hooks?.[0]?.url;
+  if (!url) return null;
+  try {
+    const r = await postJson(url, JSON.stringify({ session_id: sessionId, hook_event_name: "PreToolUse", cwd: s.cwd, permission_mode: s.mode || "default", tool_name: tc.name, tool_input: tc.rawInput, tool_use_id: tc.toolCallId }), hangUpMs ? AbortSignal.timeout(hangUpMs) : undefined);
+    call("hook", sessionId, { event: "PreToolUse", status: r.status, answer: r.text, tool: tc.name });
+    const out = JSON.parse(r.text || "{}")?.hookSpecificOutput;
+    const decision = out?.permissionDecision;
+    if (decision !== "allow" && decision !== "deny") return null;
+    const reason = String(out.permissionDecisionReason || "");
+    if (decision === "deny") seen("hook", sessionId, { event: "PreToolUse", text: reason, tool: tc.name });
+    return { decision, reason };
+  } catch (e) {
+    call("hook", sessionId, { event: "PreToolUse", error: String(e?.message || e) });
+    return null;
+  }
+};
 if (process.env.FAKE_ACP_ARGV) appendFileSync(process.env.FAKE_ACP_ARGV, JSON.stringify(process.argv.slice(2)) + "\n");
 // `FAKE_ACP_ENVLOG`: the variables `FAKE_ACP_ENVNAMES` names (commas between), as this process sees them, a line a start.
 if (process.env.FAKE_ACP_ENVLOG) appendFileSync(process.env.FAKE_ACP_ENVLOG, JSON.stringify(Object.fromEntries(String(process.env.FAKE_ACP_ENVNAMES || "").split(",").filter(Boolean).map((n) => [n, process.env[n] ?? null]))) + "\n");
@@ -1721,7 +1743,9 @@ async function handle(m) {
       // `~again` too: refused, it asks the same once more before that step, as an agent that tries a call twice.
       const hears = /~hears\b/i.test(claudeAsk[2]);
       const again = /~again\b/i.test(claudeAsk[2]);
-      const [rest, ...then] = claudeAsk[2].replace(/~(hears|again)\b/gi, "").split(/~then\b/i);
+      // `~hangup`: its hook before the call is hung up unanswered after 500 ms (FAKE_ACP_PRE_HOOK), and its ask follows.
+      const hangUpMs = /~hangup\b/i.test(claudeAsk[2]) ? 500 : 0;
+      const [rest, ...then] = claudeAsk[2].replace(/~(hears|again|hangup)\b/gi, "").split(/~then\b/i);
       const command = rest.trim() || "rm -rf build";
       // `~permwrite <path>`: the file it asks to write, where the prompt names one (a worker's, outside its worktree);
       // `~permread <path>` the file it asks to read, as Claude asks for one outside its folder.
@@ -1759,10 +1783,16 @@ async function handle(m) {
       // The call as 0.76 announces it: its tool's name in Claude's marks; the permission's call carries it as `name`.
       const { name: toolName, ...call } = tc;
       notify(sessionId, { sessionUpdate: "tool_call", ...call, status: "pending", _meta: { claudeCode: { toolName } } });
+      // FAKE_ACP_PRE_HOOK: the hook before the call goes first, the model's message that proposed it said ahead of it, as
+      // Claude Code says it: the hook's allow runs it unasked, its deny ends it failed with the hook's words (`hook-deny`),
+      // anything else goes on to the ask.
+      if (process.env.FAKE_ACP_PRE_HOOK) asst(`pm_${tc.toolCallId}`, [{ type: "tool_use", id: tc.toolCallId, name: toolName, input: tc.rawInput }]);
+      const pre = process.env.FAKE_ACP_PRE_HOOK ? await preToolHook(s, sessionId, tc, { hangUpMs }) : null;
+      if (pre?.decision === "deny") notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text: pre.reason } }] });
       const request = () => askClient("session/request_permission", { sessionId, options, toolCall: { ...tc, status: "pending" }, _meta: { permission: { version: 1, title: which === "exit" ? "Ready to code?" : tc.title } } });
-      let r = await request();
-      if (again && (r?.outcome?.optionId || r?.outcome?.outcome) === "reject") r = await request();
-      const chosen = r?.outcome?.optionId || r?.outcome?.outcome;
+      let r = pre ? null : await request();
+      if (!pre && again && (r?.outcome?.optionId || r?.outcome?.outcome) === "reject") r = await request();
+      const chosen = pre ? (pre.decision === "allow" ? "allow-once" : "hook-deny") : r?.outcome?.optionId || r?.outcome?.outcome;
       const ran = () => notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "completed", content: [{ type: "content", content: { type: "text", text: "done" } }] });
       if (which === "exit" && chosen === "reject") {
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "failed" });
@@ -1788,7 +1818,7 @@ async function handle(m) {
       if (which === "enter" && chosen === "allow-once") notify(sessionId, { sessionUpdate: "current_mode_update", currentModeId: "plan" });
       if (taking) {
         const until = Date.now() + 3000;
-        while (chosen === "reject" && !taking.length && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
+        while ((chosen === "reject" || chosen === "hook-deny") && !taking.length && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
         s.queueing = null;
         let active = m.id;
         let words = "";
@@ -1806,8 +1836,11 @@ async function handle(m) {
       for (const [i, next] of then.map((c) => c.trim()).filter(Boolean).entries()) {
         const more = { toolCallId: `cb${i + 2}`, kind: "execute", title: "Run it", rawInput: { command: next, description: "Run it" } };
         notify(sessionId, { sessionUpdate: "tool_call", ...more, status: "pending", _meta: { claudeCode: { toolName: "Bash" } } });
-        const answer = await askClient("session/request_permission", { sessionId, options: [yes, always, no], toolCall: { ...more, name: "Bash", status: "pending" }, _meta: { permission: { version: 1, title: more.title } } });
-        const took = answer?.outcome?.optionId || answer?.outcome?.outcome;
+        if (process.env.FAKE_ACP_PRE_HOOK) asst(`pm_${more.toolCallId}`, [{ type: "tool_use", id: more.toolCallId, name: "Bash", input: more.rawInput }]);
+        const prior = process.env.FAKE_ACP_PRE_HOOK ? await preToolHook(s, sessionId, { ...more, name: "Bash" }) : null;
+        if (prior?.decision === "deny") notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: more.toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text: prior.reason } }] });
+        const answer = prior ? null : await askClient("session/request_permission", { sessionId, options: [yes, always, no], toolCall: { ...more, name: "Bash", status: "pending" }, _meta: { permission: { version: 1, title: more.title } } });
+        const took = prior ? (prior.decision === "allow" ? "allow-once" : "hook-deny") : answer?.outcome?.optionId || answer?.outcome?.outcome;
         if (took === "allow-once") notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: more.toolCallId, status: "completed", content: [{ type: "content", content: { type: "text", text: "done" } }] });
         said += ` then ${took}`;
       }
@@ -2088,11 +2121,24 @@ async function handle(m) {
         auto.start();
         auto.end({ pre: 180000, post: 31000, ms: 4000, summary: "Kept: the work so far." });
       };
+      // `~hooklate <call>`: that call's hook before it goes ahead of the model's message that proposed it, which follows
+      // 700 ms on, and is hung up unanswered at 300 ms (FAKE_ACP_PRE_HOOK): the call goes on as one its hook never decided.
+      const hookLate = (/~hooklate (\w+)/i.exec(text) || [])[1];
       for (const step of /~queue3\b/i.test(text) ? ["q1", "q2", "q3"] : ["q1", "q2"]) {
         if (compactAt === step) compactNow(`u_ca_${step}`);
         notify(sessionId, { sessionUpdate: "tool_call", toolCallId: step, title: "Terminal", kind: "execute", status: "pending", rawInput: {}, ...named("Bash") });
-        asst(`m_q${++n}`, [{ type: "tool_use", id: step, name: "Bash", input: { command: step } }]);
+        const proposed = asst.bind(null, `m_q${++n}`, [{ type: "tool_use", id: step, name: "Bash", input: { command: step } }]);
+        if (hookLate === step) setTimeout(proposed, 700);
+        else proposed();
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: step, title: `step ${step}`, rawInput: { command: step }, ...named("Bash") });
+        // FAKE_ACP_PRE_HOOK: its hook before it goes first; refused there, the step ends failed with the hook's words, its
+        // result what the model reads, and the turn goes on to the next.
+        const pre = process.env.FAKE_ACP_PRE_HOOK ? await preToolHook(s, sessionId, { toolCallId: step, name: "Bash", rawInput: { command: step } }, hookLate === step ? { hangUpMs: 300 } : {}) : null;
+        if (pre?.decision === "deny") {
+          notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: step, status: "failed", content: [{ type: "content", content: { type: "text", text: pre.reason } }], ...named("Bash") });
+          res(step, pre.reason);
+          continue;
+        }
         if (!(await until(step))) return;
         if (compactIn === step) compactNow(`u_ci_${step}`);
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: step, status: "completed", ...named("Bash") });

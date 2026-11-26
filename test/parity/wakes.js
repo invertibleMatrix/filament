@@ -8,6 +8,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cancelComeBack, comeBackOf, endChatShells, keepComeBack } from "../../src/adapters/tools/hands.js";
+import { readingOf } from "../../src/core/parity/harness.js";
 import { trait } from "../../src/core/parity/traits.js";
 import { routineFields } from "../../src/core/routines.js";
 import { newGoal } from "../../src/services/memory/goal.js";
@@ -572,11 +573,15 @@ export const probes = (stage) => (
       },
     },
     "TL-17": { step: "tl-17", marker: ["Not run: this session is read-only", "this session's read-only mode"] },
-    // The person's Deny decides the call: the native loop's refusal carries their words; a coding agent's permission
-    // answer is the reject they pressed, which carries no words to its program.
+    // The person's Deny decides the call: the native loop's refusal carries their words, and so does a coding agent's
+    // hook before the call where it held the ask (k2); elsewhere its permission answer is the reject they pressed, which
+    // carries no words to its program.
     "TL-18": {
       step: "tl-18",
       test: (seen, ctx) => {
+        const hooked = seen.find((o) => o.boundary === "hook" && (o.text || "").includes("the developer declined") && (o.text || "").includes(DENIED));
+        if (ctx.agent !== "native" && hooked && readingOf("hook", { native: false, record: ctx.record, event: hooked.event }).reaches)
+          return { met: true, why: `refused in the person's words, through its ${hooked.event} hook: the developer declined` };
         const answers = seen.filter((o) => o.boundary === "permission");
         if (!answers.length) return { met: false, why: "no call was asked about: nothing was answered" };
         if (ctx.agent === "native") {

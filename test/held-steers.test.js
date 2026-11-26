@@ -120,7 +120,8 @@ describe("the page's wiring", () => {
     assert.match(send, /const agentTurn = !!chat\.live && !chat\.live\.turn\.paused && \(chat\.live\.runKind === "coding-agent" \|\| \(!chat\.live\.runKind && codingAgentModel\(chat\.model\)\)\);\s+(?:\/\/[^\n]*\s+)*const weigh = modifier === "fork";\s+if \(weigh && \(agentTurn [^\n]*\s+if \(agentTurn && chat\.live\.runKind && !agentTakesWords\(chat\.live\.steer\)\) \{\s+toast\(agentQueuesWords\(chat\.live\.own\)\);\s+return "queue";/);
     const queues = send.indexOf("!agentTakesWords(chat.live.steer)");
     assert.ok(queues > 0 && queues < send.indexOf("if (chat.live && chat.live.runId && !chat.live.turn.paused) {"));
-    assert.match(send, /const kind = modifier === "veto" && !agentTurn \? "veto" : "note";\s+(?:\/\/[^\n]*\s+|const (?:interrupt|how|team|images|files|over) = [^\n]*\s+|if \(team\.others\.length [^\n]*\s+return refuse\([^\n]*\s+)*try \{\s+const out = await steerPost/, "a coding agent's turn takes notes: Ctrl+Enter is one too");
+    // A veto too, where the agent's run says it hears one (k2: its hook before a call carries it).
+    assert.match(send, /const kind = modifier === "veto" && \(!agentTurn \|\| chat\.live\.vetoes === true\) \? "veto" : "note";\s+(?:\/\/[^\n]*\s+|const (?:interrupt|how|team|images|files|over) = [^\n]*\s+|if \(team\.others\.length [^\n]*\s+return refuse\([^\n]*\s+)*try \{\s+const out = await steerPost/, "a coding agent's turn takes notes: Ctrl+Enter is one too");
     // (fails before: yes — found by the Bug Hunter, 10-19: a team's result held here was said sent at once, its card's
     // Send gone, though no run had read it yet) It is held with its result and the person's own words, and said sent
     // only once the run takes it.
@@ -189,7 +190,7 @@ describe("the page's wiring", () => {
   // switched back to lost it: "The turn is starting" over a run Enter steered)
   test("the composer's face follows the run for the chat it shows: on each path a run becomes known, and on the switch back", () => {
     const known = app.slice(app.indexOf("function runKnown("), app.indexOf("/**", app.indexOf("function runKnown(")));
-    assert.match(known, /live\.runKind = run\.kind;\s+live\.steer = run\.meta\?\.steer \|\| null;\s+live\.pictures = run\.meta\?\.steerImages === true;\s+live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;\s+live\.own = run\.meta\?\.own\?\.agent \|\| null;\s+live\.unfollowed = false;\s+if \(chat\.live === live && chatOf\(state\.currentId\) === chat\) composer\.setLive\(true, liveRun\(live\)\);/);
+    assert.match(known, /live\.runKind = run\.kind;\s+live\.steer = run\.meta\?\.steer \|\| null;\s+live\.pictures = run\.meta\?\.steerImages === true;\s+live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.vetoes = run\.meta\?\.vetoes === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;\s+live\.own = run\.meta\?\.own\?\.agent \|\| null;\s+live\.unfollowed = false;\s+if \(chat\.live === live && chatOf\(state\.currentId\) === chat\) composer\.setLive\(true, liveRun\(live\)\);/);
     assert.match(send, /if \(e\?\.type === "run-start" && e\.kind\) runKnown\(chat, live, e\);/, "the reply's own events");
     assert.match(send, /runKnown\(chat, live, runInfo\.run\);\s+deliverHeld\(chat, live\);/, "the lookup");
     assert.ok(!/composer\.setLive\(true, (e\.kind|e\b|runInfo|run\b)/.test(app), "no path paints the face around the rule");

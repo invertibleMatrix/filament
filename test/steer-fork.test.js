@@ -738,8 +738,9 @@ test("a note asked a fork for that none can take goes in at once, saying why: pi
 test("the ⌄ menu's Weigh aside first and /steer-fork send the note with weigh; none runs, a coding agent's turn, a paused one refuse it", () => {
   const composer = readFileSync(new URL("../src/ui/harness/composer/composer.js", import.meta.url), "utf8");
   // Under More ways… on the loop's face alone, beside its veto (the owner's of 11-09; the rows on the stub document in
-  // send-rows.test.js).
-  assert.match(composer, /const later = takesNone \? \[\] : agentInterrupts \? \[stopAndSend\] : agentTurn \? \[\] : \[\n\s+\{ label: "Veto this round", [^\n]*\n\s+\{ label: "Weigh aside first", desc: "[^"]+", onClick: \(\) => send\("fork"\) \},/, "the loop's alone");
+  // send-rows.test.js); an agent's turn has its veto alone, where its run hears one (k2).
+  assert.match(composer, /const veto = \{ label: "Veto this round", [^\n]*\n/);
+  assert.match(composer, /const later = takesNone \? \[\] : agentInterrupts \? \[stopAndSend, \.\.\.agentVeto\] : agentTurn \? agentVeto : \[\n\s+veto,\n\s+\{ label: "Weigh aside first", desc: "[^"]+", onClick: \(\) => send\("fork"\) \},/, "the loop's alone");
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
   // (and /plan's and /goal's words, which go before it)
   assert.match(app, /const forkAsk = flowAsk == null && planAsk == null && !goalAsk \? steerForkOf\(text\) : null;/);

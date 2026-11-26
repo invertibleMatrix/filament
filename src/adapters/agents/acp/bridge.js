@@ -11,8 +11,8 @@ import { isAbsolute } from "node:path";
 import { randomBytes } from "node:crypto";
 import { ClientToolset } from "../client-bridge.js";
 import { terminalLine } from "../../tools/shell.js";
-import { fromAgentPlan, fromCursorPlan, fromCursorQuestion, fromElicitation, toCursorPlan, toCursorQuestion, toElicitation, toPermission } from "../asks.js";
-import { LiveTurn, TurnBridge, alwaysOf, askingPolicy, describeToolCall, choosePermission, isPolicy, loopCalls, noteUnanswerable, optionFor, policyRefused } from "../turn-bridge.js";
+import { fromAgentPlan, fromCursorPlan, fromCursorQuestion, fromElicitation, handOverCard, toCursorPlan, toCursorQuestion, toElicitation, toPermission } from "../asks.js";
+import { LiveTurn, TurnBridge, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, isPolicy, loopCalls, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
 import { pushNote, appendNotes, cwdSourceText } from "../../../core/notes.js";
 import { mainCounted } from "../../../core/answering-model.js";
 import { agentArgs, agentKey, agentLaunchEnv, agentTitle, catalogueSignIn, confirmedOf, pagesRefused, signInAdvice } from "../../../core/catalogues.js";
@@ -28,12 +28,13 @@ import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabe
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
 import { SessionMap, givenAgain, resumedConversation, newConversation } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
-import { claudeCompactWindow, claudeHooksRefused, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, planToolset, noteToolset, withinBudget, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
+import { claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, planToolset, noteToolset, withinBudget, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { applySessionSettings, askingMode } from "./configure.js";
 import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, guideBlocks, modeAhead, modeBlocks, steerPrompt, told, unheard } from "./prompt.js";
 import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR_ANSWERS, isProgressFrame, ledgerSpend, readingOf, growth, serverNames } from "./updates.js";
+import { declinedWords } from "../../../core/refusal-words.js";
 import { createNextStep, nextStepPrompt } from "./next-step.js";
 import { createQueued } from "./queued.js";
 import { createOpenEnd } from "./open-end.js";
@@ -192,6 +193,17 @@ const readOnlyMode = (c) => READ_ONLY_MODES.find((m) => c.availableModes?.includ
  * and the model its turns there ran on, and the background tasks that ended which the cycle reads.
  * @typedef {{ upstreamId: string, sessionId: string, chain: string, model: string, tasks: OwnTask[] }} OwnCycle
  */
+/**
+ * A call Claude Code's hook before it had the session's switch judge (`#preToolAnswer`), kept for the agent's own ask:
+ * the judgement, how to take its card down, and the wait for that ask once the hook handed the card over (`grace`).
+ * @typedef {{ judging: ReturnType<TurnBridge["judged"]>, withdraw: () => void, grace?: NodeJS.Timeout }} PreJudged
+ */
+/**
+ * How long a card Claude Code's hook before a call handed over waits for Claude's own ask to claim it, in ms: the hook
+ * ran out or was hung up, and Claude asks at once where its own settings ask — where they run the call or refuse it,
+ * no ask comes, and the card goes.
+ */
+const HANDED_CLAIM_MS = 10_000;
 
 /**
  * Whether an update is work a turn draws (AC3-9): words or a thought that say something, a call, a plan — the agent's
@@ -740,6 +752,24 @@ export class AcpBridge extends TurnBridge {
     } catch {
       /* observability must never break an agent turn */
     }
+  }
+  /**
+   * What Filament answered an agent about one of its calls, said in the log, the live permission log and the durable
+   * operations: its own ask's answer (`permission`), and Claude Code's hook's before the call (`#preToolAnswer`).
+   * @param {string} upstreamId @param {string} how  the policy or the switch that answered, in words
+   * @param {any} call  the call as the agent announced it (ACP's `toolCall`) @param {string} decision
+   */
+  #permissionSaid(upstreamId, how, call, decision) {
+    this.log("info", `[acp] permission (${how}) ${call?.title || call?.kind || ""} -> ${decision}`);
+    this.permissionLog.push({ at: Date.now(), upstream: upstreamId, policy: how, title: call?.title || "", kind: call?.kind || "", decision });
+    if (this.permissionLog.length > 200) this.permissionLog.shift();
+    this.#op(`agent permission on ${upstreamId}: ${call?.kind || "action"} → ${decision}`, {
+      // Durable, so content-free: the KIND and the DECISION, not the agent-supplied title. The title (a file path or a
+      // whole command) stays in the in-RAM permissionLog, which is what the dashboard reads live; it does not persist here.
+      sub: "permission",
+      detail: { upstream: upstreamId, policy: how, kind: call?.kind || null, decision },
+      ref: { upstreamId },
+    });
   }
   // The session new/resume operation, shared by the three paths that can start or reopen one (a fresh session,
   // an auth retry, and a same-session reopen after a model switch or restart) so no path can silently skip the history.
@@ -1785,6 +1815,8 @@ export class AcpBridge extends TurnBridge {
     p.ownOffWords = off.words;
     this.latestAcp.set(upstream.id, acp);
     const agentName = (upstream.name || upstream.id).replace(" (agent via ACP)", "");
+    // Its asks are said by this name, its pre-tool hook's too (`#preToolAnswer`).
+    p.agentName = agentName;
     // In a harness session the session's switch answers (HarnessV3-ACP AC3-2): the request is read as the loop's calls
     // and judged as the loop judges its own; a plan the agent proposes alone waits for the person, with the agent's own
     // choices, whatever the switch says. A harness chat's request no turn of the chat will judge is refused. Otherwise
@@ -1796,7 +1828,6 @@ export class AcpBridge extends TurnBridge {
     const permission = async (params, { signal }) => {
       const policy = this.policyOf(this.latestAcp.get(upstream.id) || acp, upstream.id);
       const tc = params?.toolCall || {};
-      const title = tc.title || tc.kind || "";
       /** @type {any[]} */
       const options = params?.options || [];
       const callId = tc.toolCallId ? String(tc.toolCallId) : null;
@@ -1837,13 +1868,29 @@ export class AcpBridge extends TurnBridge {
         how = "the session's switch: Filament's own hand, judged where it acts";
       } else if (calls && calls !== "plan") {
         // Claude titles a command by its description: the record names the command itself.
-        const command = calls.length === 1 && (calls[0].name === "bash" || calls[0].name === "powershell") ? String(calls[0].input.command || "") : "";
-        const what = describeToolCall(command ? { kind: "execute", title: command } : tc);
+        const what = askedWhat(calls, tc);
         // Its notes go to the request that read the turn as it was judged, should the turn end meanwhile (`sayer`).
         const say = turn.sayer();
         // One that offers no allow-once but an always is asked about whatever the mode, its card saying so: the grant
-        // would stay in the agent, past the switch's later verdicts, so only a yes takes it.
-        const j = await this.judged(turn, calls, { agent: agentName, what, call: callId, signal, always: onlyAlways });
+        // would stay in the agent, past the switch's later verdicts, so only a yes takes it. One Claude Code's pre-tool
+        // hook judged already (`#preToolAnswer`) is that judgement — the switch's run or the person's yes there, which
+        // the hook left to Claude Code's own settings, or the card still standing there that the hook handed over as
+        // its time ran out or it was hung up —, never a second card for the same call. Claimed, it is this ask's alone:
+        // only its withdrawal or the turn's end takes the card down. An ask that offers only an always is asked on a card
+        // of its own, which says so: the hook's card goes at once, never two up for one call.
+        const held = callId ? this.#preJudged.get(turn)?.get(String(callId)) : null;
+        const pre = held && !onlyAlways ? held : null;
+        if (held) {
+          this.#preJudged.get(turn)?.delete(String(callId));
+          clearTimeout(held.grace);
+          if (!pre) held.withdraw();
+        }
+        if (pre) {
+          if (signal?.aborted) pre.withdraw();
+          else signal?.addEventListener("abort", pre.withdraw, { once: true });
+        }
+        const j = pre ? await pre.judging : await this.judged(turn, calls, { agent: agentName, what, call: callId, signal, always: onlyAlways });
+        if (pre) signal?.removeEventListener("abort", pre.withdraw);
         const option = j.outcome === "cancelled" ? null : optionFor(options, j.outcome === "run") || (j.outcome === "run" && onlyAlways && j.asked ? alwaysOf(options) : null);
         d = pick(option);
         how = `the session's switch (${j.mode}): ${j.outcome}`;
@@ -1911,31 +1958,7 @@ export class AcpBridge extends TurnBridge {
       // A reject says why in its `_meta` (ACP's answer has no words of its own), for an agent that reads them.
       if (kept?.how === "refused" && kept.why && d.outcome.outcome === "selected") d = { ...d, _meta: { filament: { refused: kept.why.replace(/,\s*$/, "") } } };
       if (failing) how = `${how}; no reject offered, so the request fails rather than cancel the turn`;
-      this.log("info", `[acp] permission (${how}) ${title} -> ${d.outcome.optionId || d.outcome.outcome}`);
-      this.permissionLog.push({
-        at: Date.now(),
-        upstream: upstream.id,
-        policy: how,
-        title: params?.toolCall?.title || "",
-        kind: params?.toolCall?.kind || "",
-        decision: d.outcome.optionId || d.outcome.outcome,
-      });
-      if (this.permissionLog.length > 200) this.permissionLog.shift();
-      this.#op(
-        `agent permission on ${upstream.id}: ${params?.toolCall?.kind || "action"} → ${d.outcome.optionId || d.outcome.outcome}`,
-        {
-          // Durable, so content-free: the KIND and the DECISION, not the agent-supplied title. The title (a file path or a
-          // whole command) stays in the in-RAM permissionLog, which is what the dashboard reads live; it does not persist here.
-          sub: "permission",
-          detail: {
-            upstream: upstream.id,
-            policy: how,
-            kind: params?.toolCall?.kind || null,
-            decision: d.outcome.optionId || d.outcome.outcome,
-          },
-          ref: { upstreamId: upstream.id },
-        },
-      );
+      this.#permissionSaid(upstream.id, how, params?.toolCall, d.outcome.optionId || d.outcome.outcome);
       const end = kept;
       if (end && callId) this.#toTurn(params.sessionId, (read, from) => read.notRun(callId, end.how, end.why, from));
       if (failing && end)
@@ -2084,6 +2107,14 @@ export class AcpBridge extends TurnBridge {
   #listeners = new Map(); // sessionId -> fn
   /** The sessions writing Filament's summary (HarnessV3-ACP AC5-4): what they ask is refused, nothing written or run. */
   #writing = new Set();
+  /**
+   * The calls Claude Code's pre-tool hook had the session's switch judge (`#preToolAnswer`), by the turn and the call's
+   * id: the agent's own ask for one of them, which follows where its own rules still ask, or where the hook handed over
+   * a card still standing, takes that judgement (`withdraw` takes the card down, should that ask be withdrawn; `grace`,
+   * the wait for that ask once the hook handed the card over, past which nothing will claim it).
+   * @type {WeakMap<LiveTurn, Map<string, PreJudged>>}
+   */
+  #preJudged = new WeakMap();
   /** How many of each session's requests the agent waits on are being answered now (`#answering`), by its root session. @type {Map<string, number>} */
   #asking = new Map();
   /**
@@ -3642,7 +3673,7 @@ export class AcpBridge extends TurnBridge {
       // What a hook of its agent's is answered (http/agent-hooks.js): by the running turn (its `toolsAt.hookAnswer`,
       // app/acp-turn.js), none between turns; and a fault of Filament's own in answering one, said on that turn's record
       // once a turn.
-      hookAnswer: live && typeof live.toolsAt?.hookAnswer === "function" ? live.toolsAt.hookAnswer : null,
+      hookAnswer: live && typeof live.toolsAt?.hookAnswer === "function" ? (/** @type {string} */ event, /** @type {any} */ payload, /** @type {import("../turn-bridge.js").HookHold} */ o) => this.#hookAnswer(live, c, event, payload, o) : null,
       hookFault: live
         ? (/** @type {string} */ why) => {
             if (live.hookFaulted || live.done) return;
@@ -3651,6 +3682,166 @@ export class AcpBridge extends TurnBridge {
           }
         : null,
     };
+  }
+  /**
+   * What a hook of a session's agent is answered while its turn runs (http/agent-hooks.js): the turn's own answer first
+   * (app/acp-turn.js `toolsAt.hookAnswer`, which counts each hook and holds what the turn says of a call — the person's
+   * objection, a sleep while a sub-agent of its own runs), then, before a tool call that answer leaves undecided, the
+   * session's switch's (`#preToolAnswer`).
+   * @param {LiveTurn} live @param {any} c  the session's conversation @param {string} event @param {any} payload
+   * @param {import("../turn-bridge.js").HookHold} [o]
+   * @returns {Promise<object>}
+   */
+  async #hookAnswer(live, c, event, payload, o = {}) {
+    const own = live.toolsAt?.hookAnswer;
+    if (typeof own !== "function") return {};
+    const said = await own(event, payload, o);
+    if (event !== "PreToolUse" || /** @type {any} */ (said)?.hookSpecificOutput?.permissionDecision) return said;
+    return this.#preToolAnswer(live, c, payload, o);
+  }
+  /**
+   * Claude Code's hook before a tool call, answered by the session's switch (k2): the same judge its own ask for the
+   * call meets (`judged`, as `permission` judges it), so that Filament's words for what it refuses reach Claude's model,
+   * where an ask's answer carries none (the trait `refusal.metaReachesModel`: Claude's adapter 0.93.0 says "User refused
+   * permission to run tool" whatever Filament says). A refusal is the hook's deny, in the words Filament's own loop gives
+   * its model (`Judgement`'s `text`: "Not run: this session is read-only…", a deny rule's, a sub-agent's with nobody to
+   * ask); once it reached Claude (`sent`), the call ends as not run with its reason and the permission log says it, as
+   * for a call its ask's answer keeps from running. A call the switch runs is `{}`: Claude Code judges it by the person's
+   * own settings, their deny rules standing, and its own ask, where they ask, takes the run kept for it (`#preJudged`),
+   * no second card — never the hook's allow, which may overrule those rules. One that only reads stays Claude Code's to
+   * run or ask about, as before. A call the switch asks about puts the card up from the hook, where the turn has someone
+   * to put it to (`asker`), and holds the hook for the answer, the door waiting up to the hook's own time (turn-bridge.js
+   * `HOOK_ASK_S`): the person's Deny is the hook's deny with their words, as the loop's ("Not run: the developer
+   * declined — …"), its lead's as the loop's says a lead's; a yes is a run, as above. Undecided (`{}`) too, Claude Code
+   * going on to its own ask as before: a turn no switch answers, a tool whose ask Claude's adapter answers its own way
+   * (`claudeHookCall`), Filament's own hand, judged where it acts, a plan, a question with nobody of the turn's to put it
+   * to, and a card still unanswered as the hook's time runs out or Claude hangs the hook up — its HTTP client may give
+   * up on a long wait —, which that ask then claims as it stands (`handOver`).
+   * @param {LiveTurn} turn @param {any} c  the session's conversation @param {any} payload  the hook's
+   * @param {import("../turn-bridge.js").HookHold} [o]
+   * @returns {Promise<object>}
+   */
+  async #preToolAnswer(turn, c, payload, { signal = null, holding = null, sent = null } = {}) {
+    if (!turn.permits || turn.done) return {};
+    const tc = claudeHookCall(payload);
+    if (!tc) return {};
+    const calls = loopCalls(tc, String(c.upstreamId), process.platform, this.ownListed.get(String(c.mcpToken || "")), serverNames(c));
+    if (!Array.isArray(calls)) return {};
+    const root = String(turn.conv?.cwd || "");
+    const now = this.judgeNow(turn, calls);
+    if (now === "run" && turn.permits.onlyReads?.(calls, root)) return {};
+    if (now === "ask" && (!turn.asker || !holding)) return {};
+    const id = String(tc.toolCallId);
+    const agent = String(turn.proc?.agentName || c.upstreamId);
+    const what = askedWhat(calls, tc);
+    // Its card goes as the turn ends, or as the ask it was handed to is withdrawn — never with the hook alone, which
+    // Claude's own ask follows (`handOver`).
+    const withdrawn = new AbortController();
+    /** The ms the door waits for a held answer, once the card is up: by then the hook hands it over. */
+    let held = 0;
+    /** @type {import("../asks.js").AskForm | null} */
+    let card = null;
+    const judging = this.judged(turn, calls, {
+      agent,
+      what,
+      call: id,
+      signal: AbortSignal.any([turn.over.signal, withdrawn.signal]),
+      hears: true,
+      onAsk: (form) => {
+        card = form;
+        held = holding?.() ?? 0;
+      },
+    });
+    const pre = this.#preJudgedOf(turn);
+    /** @type {PreJudged} */
+    const kept = { judging, withdraw: () => withdrawn.abort() };
+    pre.set(id, kept);
+    judging.catch(() => pre.delete(id));
+    let answered = false;
+    judging.then(
+      () => (answered = true),
+      () => (answered = true),
+    );
+    /** Why the hook let the card go unanswered. @type {"ran out" | "hung up" | null} */
+    let handed = null;
+    /**
+     * The card still standing goes to Claude's own ask as it is, which claims it (`permission`): the person's answer
+     * decides that ask, and the words of a Deny, which its answer cannot carry, go to Claude as the person's next words —
+     * the asker that answers tells them (asks.js `handed`). An ask that never comes — Claude Code's own settings run the
+     * call or refuse it, or its turn went on without it — leaves the card to go within HANDED_CLAIM_MS.
+     * @param {"ran out" | "hung up"} why
+     */
+    const handOver = (why) => {
+      if (answered || handed) return;
+      handed = why;
+      if (card) handOverCard(card);
+      kept.grace = setTimeout(() => {
+        if (pre.get(id) !== kept) return;
+        pre.delete(id);
+        withdrawn.abort();
+      }, HANDED_CLAIM_MS);
+      kept.grace.unref?.();
+    };
+    /** @type {NodeJS.Timeout | undefined} */
+    let timer;
+    /** @type {() => void} */
+    let hungUp = () => {};
+    const j = held
+      ? await Promise.race([
+          judging,
+          new Promise((r) => {
+            const go = (/** @type {"ran out" | "hung up"} */ why) => {
+              handOver(why);
+              r(null);
+            };
+            hungUp = () => go("hung up");
+            timer = setTimeout(() => go("ran out"), held - Math.min(1000, held / 10));
+            if (signal?.aborted) hungUp();
+            else signal?.addEventListener("abort", hungUp, { once: true });
+          }),
+        ])
+      : await judging;
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", hungUp);
+    if (!j) {
+      const when = handed === "hung up" ? `before ${agent} hung its pre-tool hook up` : `within the pre-tool hook's ${Math.round(held / 3_600_000) || "<1"} h`;
+      turn.sayer()({ type: "note", text: `permission: ${agent}'s request to ${what} was not answered ${when}: ${agent}'s own ask takes the card as it stands, and the words of a Deny go to it as the person's next words` });
+      return {};
+    }
+    // A run stays judged, for an ask of the agent's own that its settings still make, and goes with the turn.
+    if (j.outcome === "run") return {};
+    pre.delete(id);
+    if (j.outcome === "cancelled") return {};
+    const end = { how: j.outcome, why: j.outcome === "refused" ? String(j.why || "") : "" };
+    const said = () => {
+      this.#permissionSaid(String(c.upstreamId), `the session's switch (${j.mode}): ${j.outcome}, at its pre-tool hook`, tc, "deny");
+      this.#toTurn(c.sessionId, (read, from) => read.notRun(id, end.how, end.why, from));
+    };
+    if (sent) void sent.then((ok) => ok && said());
+    else said();
+    return preToolDecision("deny", j.outcome === "refused" ? j.text || `Not run: ${j.why || "Filament"} refused it.` : declinedWords(j.words, j.by));
+  }
+  /**
+   * The turn's calls judged at Claude Code's hook before them (`#preJudged`), let go of with the turn: a run no ask of
+   * the agent's claimed — one Claude Code's own settings ran, or refused, asking nothing — is nobody's after it.
+   * @param {LiveTurn} turn @returns {Map<string, PreJudged>}
+   */
+  #preJudgedOf(turn) {
+    const had = this.#preJudged.get(turn);
+    if (had) return had;
+    /** @type {Map<string, PreJudged>} */
+    const pre = new Map();
+    this.#preJudged.set(turn, pre);
+    turn.over.signal.addEventListener(
+      "abort",
+      () => {
+        for (const k of pre.values()) clearTimeout(k.grace);
+        pre.clear();
+        this.#preJudged.delete(turn);
+      },
+      { once: true },
+    );
+    return pre;
   }
   /**
    * A terminal of the agent's let go of: a command Filament's hands run for it ends where it still runs; the client's
@@ -4309,8 +4500,10 @@ export class AcpBridge extends TurnBridge {
       // door from this folder, where Filament's ask to add nothing rides after them — and nowhere else. Read where its
       // process reads them (the review of c04dd3507: an added account's own folder, not the person's).
       ...(agentKey(upstream) === "claude-code" ? claudeSessionHeaders({ cwd, env: launchEnv, door: filamentsDoor(this.ownPlaces, mcpBase), started: proc.env }) : {}),
-      // What of the person's own settings may keep Filament's hooks from Claude Code, read where its process reads them.
-      ...(agentKey(upstream) === "claude-code" ? { hooksRefused: claudeHooksRefused({ cwd, env: launchEnv }) } : {}),
+      // What of the person's own settings may keep Filament's hooks from Claude Code, read where its process reads them —
+      // wherever the hooks are given, which its adapter's own word decides (`profile.hooks`), not its program's name: an
+      // adapter run by node or npx takes them too, and its objection is offered only where they reach it.
+      hooksRefused: claudeHooksRefused({ cwd, env: launchEnv }),
     });
     // One that cannot be opened again keeps what it opened with until a new session — Filament's own tools as the
     // chat's servers and folders; said once for each change, and again for a change made again. Filament's tools never
@@ -4742,15 +4935,19 @@ export class AcpBridge extends TurnBridge {
           }))
         : null;
       const pictures = proc.initResult?.agentCapabilities?.promptCapabilities?.image === true ? { images: true } : {};
+      // The person's objection reaches the agent where its session was given Filament's hook before a call, which its
+      // turn answers (k2): the calls its model proposed are refused with their words (app/acp-turn.js `preToolOwn`) —
+      // not where the person's own settings may keep that hook from it (`hooksOut`): their objection would reach nothing.
+      const vetoes = conv.opened?.sessionMeta?._meta?.claudeCode?.options?.settings?.hooks?.PreToolUse && !plan.hooksOut && typeof turn.toolsAt?.hookAnswer === "function" ? { vetoes: /** @type {const} */ (true) } : {};
       /** @type {import("../turn-bridge.js").Steer | null} */
       const steer = queued
-        ? { at: "queued", send: countTaken(conv, userTurns, afterPrompt(queued.send)), ...(interrupt ? { interrupt } : {}), ...pictures }
+        ? { at: "queued", send: countTaken(conv, userTurns, afterPrompt(queued.send)), ...(interrupt ? { interrupt } : {}), ...pictures, ...vetoes }
         : interrupt
-          ? { at: "live", send: interrupt, ...pictures }
+          ? { at: "live", send: interrupt, ...pictures, ...vetoes }
           : takeOver
-            ? { at: "live", send: takeOver, ...pictures }
+            ? { at: "live", send: takeOver, ...pictures, ...vetoes }
             : next
-            ? { at: "next", send: countTaken(conv, userTurns, afterPrompt((text, _images, by) => next.send(text, by))) }
+            ? { at: "next", send: countTaken(conv, userTurns, afterPrompt((text, _images, by) => next.send(text, by))), ...vetoes }
             : null;
       // Who the agent runs as and its plan's windows, as they stand now and again at the end (AC3-6).
       out.account = this.#accountRecord(upstream.id);

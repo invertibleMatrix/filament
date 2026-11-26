@@ -22,13 +22,15 @@ import { headChars } from "../../core/text.js";
  * @typedef {{ tool: string, command: string, reason: string, changes: import("../../core/types.js").FileChange[],
  *   changesLeft: number, offer: { itemId: number, tool: string, shape: string } | null, review?: string,
  *   look?: import("../../core/second-look.js").LookRef | null, always?: true,
- *   keeps?: { hand: "bash" | "powershell", folder: string, commands: string[] } }} JudgedAsk
+ *   keeps?: { hand: "bash" | "powershell", folder: string, commands: string[] }, hears?: true }} JudgedAsk
  *   a permission the session's switch asks about (HarnessV3-ACP AC3-2), as the loop's permission card draws it: the
  *   loop's tool the request reads as, the command whole, why it asks apart from it, each file it changes as its diff
  *   and how many more past those (AC3's drive D5), and the project's always-allow waiting for the call's shape — or,
  *   where a review rule asks (HarnessV4_Space_Plan SG-D13), the rule and its second look; `always`: the agent offers
  *   only to always allow it; `keeps`: what "Always allow in this chat" would keep of the command, where the project
- *   offers no always-allow for it (d-allow, app/agent/chat-always.js)
+ *   offers no always-allow for it (d-allow, app/agent/chat-always.js); `hears`: the agent hears the answer's words
+ *   itself, as its refusal (a pre-tool hook holds the ask, k2), so nobody need tell it them after — till the hook hands
+ *   the card on (`cardHandedOver`)
  * @typedef {{
  *   kind: "question" | "plan" | "link" | "permission",
  *   from: "elicitation" | "cursor-question" | "cursor-plan" | "codex-question" | "agent-plan" | "switch",
@@ -336,6 +338,19 @@ export const ALWAYS_ALLOW_WORDS = "always: the agent runs calls like it without 
 export const ALWAYS_REASON = "its agent offers only to always allow it: once allowed, it runs calls like it without asking again for the rest of its session";
 
 /**
+ * The cards a pre-tool hook handed to the agent's own ask (k2: acp/bridge.js `#preToolAnswer`), whose answer carries no
+ * words: the asker that answers tells them (`cardHandedOver`). Kept here alone, never on the card: the card as it went out
+ * still says the agent hears them, so no page — the one that held it, one opened since, another device — sends them
+ * too, and they go once.
+ * @type {WeakSet<AskForm>}
+ */
+const HANDED = new WeakSet();
+/** The hook handed this card on. @param {AskForm} form */
+export const handOverCard = (form) => void HANDED.add(form);
+/** Whether the hook handed this card on: its answer's words are the asker's to tell. @param {AskForm} form */
+export const cardHandedOver = (form) => HANDED.has(form);
+
+/**
  * A permission the session's switch asks the person about (HarnessV3-ACP AC3-2), in the loop's words: its question
  * (the gate's, or a rule's), the command whole and why it asks, the files it changes as their diffs, and the
  * always-allow waiting for the call's shape — or, where a review rule asks (HarnessV4_Space_Plan SG-D13), the rule and
@@ -347,17 +362,17 @@ export const ALWAYS_REASON = "its agent offers only to always allow it: once all
  *   changes?: import("../../core/types.js").FileChange[], changesLeft?: number,
  *   offer?: { itemId: number, tool: string, shape: string } | null, review?: string | null,
  *   look?: import("../../core/second-look.js").LookRef | null, always?: boolean,
- *   keeps?: { hand: "bash" | "powershell", folder: string, commands: string[] } | null }} o
+ *   keeps?: { hand: "bash" | "powershell", folder: string, commands: string[] } | null, hears?: boolean }} o
  * @returns {AskForm}
  */
-export function fromJudged({ agent, call = null, tool, words, command = "", reason = "", changes = [], changesLeft = 0, offer = null, review = null, look = null, always = false, keeps = null }) {
+export function fromJudged({ agent, call = null, tool, words, command = "", reason = "", changes = [], changesLeft = 0, offer = null, review = null, look = null, always = false, keeps = null, hears = false }) {
   const choices = JUDGED_CHOICES.map((c) => (always && c.id === "allow" ? { ...c, description: ALWAYS_ALLOW_WORDS } : { ...c }));
   return form("permission", "switch", {
     agent,
     title: keep(words),
     call,
     questions: [question("permission", { prompt: keep(words), choices, words: "text", required: true })],
-    judged: { tool, command: keep(command, JUDGED_COMMAND_CHARS), reason: keep(reason), changes, changesLeft, offer, ...(review ? { review, look } : {}), ...(always ? { always: true } : {}), ...(keeps ? { keeps } : {}) },
+    judged: { tool, command: keep(command, JUDGED_COMMAND_CHARS), reason: keep(reason), changes, changesLeft, offer, ...(review ? { review, look } : {}), ...(always ? { always: true } : {}), ...(keeps ? { keeps } : {}), ...(hears ? { hears: true } : {}) },
   });
 }
 

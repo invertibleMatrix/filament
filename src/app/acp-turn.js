@@ -17,8 +17,8 @@ import { clientConversationId, chainRefOf } from "../core/conversation.js";
 import { estimateBodyTokens } from "../core/tokens.js";
 import { flattenMessages } from "../core/wire/flatten.js";
 import { ClientToolset, extractToolResults, isActionId } from "../adapters/agents/client-bridge.js";
-import { loopCalls } from "../adapters/agents/turn-bridge.js";
-import { checkAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
+import { loopCalls, preToolDecision } from "../adapters/agents/turn-bridge.js";
+import { cardHandedOver, checkAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
 import { ActivityRenderer, describeStopReason, mapStopReason } from "./acp-render.js";
 import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
 import { requestWasAborted } from "../services/health.js";
@@ -68,7 +68,8 @@ import { openingPictures, readJudge } from "./agent/attach.js";
 import { createLeadTurn, heardBlock, leadGone, leadWords } from "./agent-lead.js";
 import { createLaunchTurn } from "./agent-launch.js";
 import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands } from "./agent/commands.js";
-import { CODER_CHECKLIST_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, leadLaunchKey, PLAN_HELD } from "./agent/tools.js";
+import { CODER_CHECKLIST_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, leadLaunchKey, plainSleepSeconds, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS } from "./agent/tools.js";
+import { objectedWords, objectionPictures } from "../core/refusal-words.js";
 import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } from "./agent/still-open.js";
 import { READERS, compose, textOf, viaOf } from "./agent/checkpoint.js";
 import { CHATS_AGENT, createSkillsBack } from "./agent/skills-back.js";
@@ -816,6 +817,73 @@ export function createAcpTurn(deps) {
     if (fenced) added.folders = fencedAdded(added.folders, (f) => deps.agentsFolder?.(f, agentDevice) ?? null, rec, "priorChanges");
     /** The agent's hooks that reached the turn (`toolsAt.hookAnswer`), by their event: the record's `acp.hooks`. @type {Map<string, number>} */
     const hooksHeard = new Map();
+    /**
+     * The person's objection a hook before one of the agent's calls carried (MT-19): its words and pictures, the vetoes
+     * that said it, and the model message whose calls it refuses — each of them, as the loop's veto refuses its round's
+     * (loop.js `vetoRound`); null for a message not known, whose call that read it is refused alone. Done with at a call
+     * of another message: the model moved on.
+     * @typedef {{ text: string, msg: string | null, vetoes: import("../services/runs.js").SteerMessage[], pictures: SteerImage[] }} Objection
+     * @type {Objection | null}
+     */
+    let objection = null;
+    /**
+     * An objection's refusal reached the agent (`sent`): its vetoes are read on the run then, never before — one the
+     * agent never heard stays queued for its next call, or goes as the person's next message once the turn ends — and its
+     * pictures, which a refusal's words cannot carry, follow as a note of Filament's, the way a note's pictures go
+     * (`deliver`), once.
+     * @param {Objection} heard
+     */
+    const objectionHeard = (heard) => {
+      const mb = run.mailbox;
+      if (!mb) return;
+      const took = heard.vetoes.filter((m) => mb.took(m));
+      if (took.length && heard.pictures.length && runs) runs.steer(rec.id, { kind: "note", text: objectionPictures(heard.pictures.length), images: heard.pictures, from: FILAMENT });
+    };
+    /**
+     * What the turn answers Claude Code's hook before one of its agent's calls (k2), ahead of the session's switch the
+     * bridge asks after it (bridge.js `#preToolAnswer`) — or null, the switch's to judge. The person's objection, taken
+     * off the run's mailbox at the agent's next call of its own, refuses each call of the message that call came in with
+     * their words (`objectedWords`), as the loop's veto refuses the round it read it before, and is read once that
+     * refusal reached the agent (`objectionHeard`); a sub-agent of the agent's own works on, as one of the loop's does
+     * inside its call. A foreground shell's plain sleep while what the turn owes runs — a sub-agent it launched in the
+     * background — is refused in the loop's words (SLEEP_REFUSAL, MT-15), as loop.js refuses its own.
+     * @param {any} payload  the hook's: `tool_use_id`, `tool_name`, `tool_input`
+     * @param {import("../adapters/agents/turn-bridge.js").HookHold} [o]  the door's: `sent`, the answer reached the agent
+     * @returns {Promise<object | null>}
+     */
+    const preToolOwn = async (payload, o = {}) => {
+      const call = String(payload?.tool_use_id || "");
+      const tool = String(payload?.tool_name || "");
+      /** @type {any} */
+      const input = payload?.tool_input && typeof payload.tool_input === "object" ? payload.tool_input : {};
+      if (call && (objection || run.mailbox?.list((m) => m.kind === "veto").length)) {
+        const said = run.agent ? await run.agent.messageOf(call) : null;
+        if (!said?.nested) {
+          const msg = said?.msg ?? null;
+          // Only a call known to be of another message ends it: one whose message is not known is refused with it still.
+          if (objection && msg && objection.msg !== msg) objection = null;
+          const mb = run.mailbox;
+          // Handed to the agent now: from here the developer can no longer change them or take them back.
+          const vetoes = objection || !mb ? [] : mb.list((m) => m.kind === "veto").filter((m) => mb.handing(m));
+          if (vetoes.length) {
+            objection = { text: vetoes.map((m) => m.text).filter(Boolean).join("\n"), msg, vetoes, pictures: vetoes.flatMap((m) => m.images || []) };
+            (rec.priorChanges ||= []).push(`acp: the developer objected to ${agentName}'s calls before they ran: each of the calls of its message is refused with their words (MT-19)`);
+          }
+          if (objection) {
+            const heard = objection;
+            if (o.sent) void o.sent.then((ok) => ok && objectionHeard(heard));
+            else objectionHeard(heard);
+            if (!heard.msg) objection = null;
+            return preToolDecision("deny", objectedWords(heard.text, heard.pictures.length));
+          }
+        }
+      }
+      if ((tool === "Bash" || tool === "PowerShell") && input.run_in_background !== true && (plainSleepSeconds(input.command) ?? 0) >= SLEEP_REFUSE_SECONDS && turnInbox?.owed?.()) {
+        (rec.priorChanges ||= []).push(`acp: ${agentName}'s ${tool} call ${call || "(no id)"} was refused: ${SLEEP_REFUSAL_REASON}`);
+        return preToolDecision("deny", SLEEP_REFUSAL);
+      }
+      return null;
+    };
     // `by`: the sub-agent whose run it is and which of its exchanges, which its visuals are kept under. `callOf`: the
     // agent's own call a call over MCP came in, on the turn's run (agent-run.js `callFor`), whose id and round a visual
     // takes; `callIsOwn`: whether it came in the agent's own call or a sub-agent's of its own, which calls over the
@@ -862,10 +930,11 @@ export function createAcpTurn(deps) {
       ...(host ? { by: { id: host.id, exchange: host.brief.exchange, name: host.card.name, ...(host.team ? { team: { key: String(host.team.key), name: String(host.team.name) } } : {}) } } : {}),
       callOf: (/** @type {string} */ name) => (run.agent ? run.agent.callFor(name) : Promise.resolve(null)),
       callIsOwn: (/** @type {string} */ name) => (run.agent ? run.agent.callIsOwn(name) : Promise.resolve(null)),
-      // Carry on (`{}`) for now, each hook counted by its event on the turn's record (`hooksHeard`).
-      hookAnswer: async (/** @type {string} */ event) => {
+      // Each hook counted by its event on the turn's record (`hooksHeard`); the one before a call answered as the turn
+      // judges it (`preToolOwn`), the rest carried on (`{}`).
+      hookAnswer: async (/** @type {string} */ event, /** @type {any} */ payload, /** @type {import("../adapters/agents/turn-bridge.js").HookHold} */ o) => {
         hooksHeard.set(event, (hooksHeard.get(event) || 0) + 1);
-        return {};
+        return (event === "PreToolUse" ? await preToolOwn(payload, o) : null) ?? {};
       },
       ...(ownCall ? { none: true } : {}),
     };
@@ -1740,7 +1809,8 @@ export function createAcpTurn(deps) {
         // words (C22), so the composer sends a message with pictures into the turn instead of queueing it for the
         // turn's end. `own`: the agent began the turn by itself (AC3-9), and the composer says whose turn a
         // note waits behind. `agent`: its name, for the words of a note sent to it ("Queued at Claude Code…").
-        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer?.at || (leadTeam ? "next" : "queue"), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
+        // `vetoes`: the person's objection refuses the calls the agent proposed, at its hook before its next one (k2).
+        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer?.at || (leadTeam ? "next" : "queue"), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(steer?.vetoes ? { vetoes: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
         ...(host?.brief ? { brief: host.brief } : {}),
       });
       liveWords?.start(rec.id);
@@ -1968,10 +2038,21 @@ export function createAcpTurn(deps) {
      */
     const askPage = (form, id, signal) =>
       runs && run.agent
-        ? runs.awaitAnswer(rec.id, id, {
-            check: (a) => checkAnswer(form, a),
-            signal: AbortSignal.any([stopCtl.signal, clientAbort.signal, ...(signal ? [signal] : [])]),
-          })
+        ? runs
+            .awaitAnswer(rec.id, id, {
+              check: (a) => checkAnswer(form, a),
+              signal: AbortSignal.any([stopCtl.signal, clientAbort.signal, ...(signal ? [signal] : [])]),
+            })
+            .then((a) => {
+              // A card its agent's hook before the call handed to the agent's own ask (asks.js `cardHandedOver`), whose
+              // answer carries no words: a Deny's go to it as the person's next words, as the page sends them where the
+              // agent hears no more than a no (app.js `permitAgent`) — which no page does here, the card it reads still
+              // saying the agent hears them.
+              const p = a?.outcome === "answered" && cardHandedOver(form) ? a.answers?.permission : null;
+              const words = p && p.chosen?.[0] !== "allow" ? String(p.words ?? "").trim() : "";
+              if (words) runs.steer(rec.id, { kind: "note", text: words });
+              return a;
+            })
         : Promise.resolve(null);
     /**
      * The run's count of its agent's questions, which numbers them (`ask` ids): every prompt of the run carries it on, so

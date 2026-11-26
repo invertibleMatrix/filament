@@ -41,9 +41,9 @@
 // read at each request, and an ask for a command the project offers no always-allow for carries what a press of
 // "Always allow in this chat" would keep (`keeps`).
 import { isMcpTool } from "../adapters/tools/mcp-client.js";
-import { gate, ruled, shownCommand, shownChange, commandReason, changesOrRuns, CHANGE_SHOWN, FOREGROUND_SHELLS, permissionQuestion, argSummary } from "./agent/tools.js";
+import { gate, ruled, shownCommand, shownChange, commandReason, changesOrRuns, readOnlyRefusal, CHANGE_SHOWN, FOREGROUND_SHELLS, permissionQuestion, argSummary } from "./agent/tools.js";
 import { BROWSER, browserGate } from "./agent/browser-tool.js";
-import { asksFirst, ruleFor, describeRule } from "./agent/rules.js";
+import { asksFirst, ruleFor, describeRule, denialText } from "./agent/rules.js";
 import { grantFor, grantedBy } from "./agent/grants.js";
 import { alwaysWords, keepsFor, keptFor } from "./agent/chat-always.js";
 import { readOnlyCommand } from "../adapters/tools/read-only-commands.js";
@@ -1129,10 +1129,11 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
   };
   return {
     mode: modeNow,
-    judge(calls, root, { always = false } = {}) {
+    // `peek`: a look that says nothing (turn-bridge.js `judgeNow`) leaves the switch's move for the record's next verdict.
+    judge(calls, root, { always = false, peek = false } = {}) {
       /** @type {string[]} */
       const notes = [];
-      const mode = modeHere(notes);
+      const mode = peek ? modeNow() : modeHere(notes);
       const reads = readsOnce(root);
       const out = stray(calls, root, reads);
       if (out) return strayed(out, mode, notes);
@@ -1178,9 +1179,11 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       // Of the calls that ask, a review rule's speaks for the request: it asks with a second look first.
       const { c, g, hit } = worst.g.verdict === "ask" ? all.find((x) => x.g.verdict === "ask" && x.g.review) || worst : worst;
       const named = (/** @type {import("./agent/rules.js").Rule} */ r) => `the rule ${describeRule(r)}`;
+      // In the words the loop's own model reads for it (the gate's: a deny rule's, read-only's), which a pre-tool hook gives
+      // the agent's (k2).
       if (g.verdict === "refuse") {
-        if (g.rule) return { verdict: "refuse", mode, notes, how: `refused by ${named(g.rule)}`, why: named(g.rule) };
-        return { verdict: "refuse", mode, notes, how: `refused (${mode} mode)`, why: "this session's read-only mode" };
+        if (g.rule) return { verdict: "refuse", mode, notes, how: `refused by ${named(g.rule)}`, why: named(g.rule), text: g.text };
+        return { verdict: "refuse", mode, notes, how: `refused (${mode} mode)`, why: "this session's read-only mode", text: g.text };
       }
       // Every file the request changes, as its card shows it (HarnessV3-ACP, AC3's drive D5); past CHANGE_SHOWN's
       // files, how many more it changes.
@@ -1254,14 +1257,20 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       if (out) return strayed(out, mode, notes);
       // Nor another machine's agents' call into Filament's data folder (s0d).
       if (agentsDevice && calls.some((c) => filamentFolderNamed(c, root))) return { verdict: "refuse", mode, notes, how: `refused: ${FILAMENT_FOLDER_WORDS}`, why: `Filament, as ${FILAMENT_FOLDER_WORDS}` };
-      // A worker's lead's yes (HarnessV3-TaskGraph-v2 TG2-D41) is judged as the person's is, in its own name.
+      // A worker's lead's yes (HarnessV3-TaskGraph-v2 TG2-D41) is judged as the person's is, in its own name — and
+      // refused in the loop's words for a yes the rules or the mode overrule now (loop.js `answered`).
       const who = by === "lead" ? "its lead" : "the person";
+      const yes = by === "lead" ? "Not run: your lead said yes, but" : "Not run: the developer said yes, but";
       for (const c of calls) {
         const hit = ruleFor(rules, c.name, c.input);
         if (hit?.verdict === "deny")
-          return { verdict: "refuse", mode, notes, how: `${who} said yes, but the rule ${describeRule(hit.rule)} refuses it now`, why: `the rule ${describeRule(hit.rule)}` };
-        if ((c.name === BROWSER ? gateOf(mode, c, root, reads) : gate(mode, c.name, c.input, null, kindOf(c), reads, root)).verdict === "refuse")
-          return { verdict: "refuse", mode, notes, how: `${who} said yes, but this session is read-only now`, why: "this session's read-only mode" };
+          return { verdict: "refuse", mode, notes, how: `${who} said yes, but the rule ${describeRule(hit.rule)} refuses it now`, why: `the rule ${describeRule(hit.rule)}`, text: denialText(c.name, hit.rule, hit.subject, yes) };
+        const g = c.name === BROWSER ? gateOf(mode, c, root, reads) : gate(mode, c.name, c.input, null, kindOf(c), reads, root);
+        if (g.verdict === "refuse") {
+          const why = "why" in g && typeof g.why === "string" ? g.why : null;
+          const text = c.name === BROWSER || by === "lead" ? String(g.text || readOnlyRefusal(c.name, { why })).replace(/^Not run: /, `${yes} `) : readOnlyRefusal(c.name, { yes: true, why });
+          return { verdict: "refuse", mode, notes, how: `${who} said yes, but this session is read-only now`, why: "this session's read-only mode", text };
+        }
       }
       // It counts towards nothing: the project's always-allow is learned from the person's yes alone.
       if (by === "lead") return { verdict: "run", mode, notes, how: "ran: its lead allowed it" };

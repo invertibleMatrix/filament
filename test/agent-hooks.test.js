@@ -6,21 +6,23 @@
 // the token, and given again at the new token when the session opens again.
 // (fails before: yes — there was no door: Filament's words reached Claude mid-turn only as queued prompts, which it
 // reads as the person's)
-import { test, describe, after } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FAKE_ACP_AGENT, startApp } from "./helpers/app.js";
-import { removeDirs, until } from "./helpers/wait.js";
+import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, parseSse, startApp } from "./helpers/app.js";
+import { gate, removeDirs, until } from "./helpers/wait.js";
+import { SLEEP_REFUSAL } from "../src/app/agent/tools.js";
+import { objectionPictures } from "../src/core/refusal-words.js";
 import { createAgentHookDoor, HOOK_ANSWER_MS } from "../src/http/agent-hooks.js";
 import { pathShown } from "../src/http/front-door.js";
-import { HOOK_EVENTS, HOOK_TIMEOUT_S, LiveTurn, hookAddress } from "../src/adapters/agents/turn-bridge.js";
+import { HOOK_EVENTS, HOOK_TIMEOUT_S, LiveTurn, hookAddress, hookTimeoutS } from "../src/adapters/agents/turn-bridge.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { SessionMap } from "../src/adapters/agents/acp/sessions.js";
 import { HOOKS_FROM, readProfile } from "../src/adapters/agents/acp/profile.js";
-import { CLAUDE_HEADERS_VAR, claudeHooks, claudeHooksRefused, claudeManagedSettings, planToolset, withSettingsHeaders, withSettingsHooks } from "../src/adapters/agents/acp/toolset.js";
+import { CLAUDE_HEADERS_VAR, claudeHookCall, claudeHooks, claudeHooksRefused, claudeManagedSettings, planToolset, withSettingsHeaders, withSettingsHooks } from "../src/adapters/agents/acp/toolset.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 
 /** @type {(() => Promise<void>)[]} */
@@ -177,7 +179,9 @@ describe("the session's options", () => {
     assert.equal(p.wantMcp, true);
     assert.deepEqual(Object.keys(settings.hooks), [...HOOK_EVENTS]);
     for (const event of HOOK_EVENTS)
-      assert.deepEqual(settings.hooks[event], [{ hooks: [{ type: "http", url: `http://127.0.0.1:20399/mcp/tok/hooks/${event}`, timeout: HOOK_TIMEOUT_S }] }], "no matcher: every tool's calls");
+      assert.deepEqual(settings.hooks[event], [{ hooks: [{ type: "http", url: `http://127.0.0.1:20399/mcp/tok/hooks/${event}`, timeout: hookTimeoutS(event) }] }], "no matcher: every tool's calls");
+    // (fails before: yes — every hook had HOOK_TIMEOUT_S, so a call waiting for the person's answer outran its hook)
+    assert.deepEqual(HOOK_EVENTS.map((e) => [e, hookTimeoutS(e)]), HOOK_EVENTS.map((e) => [e, e === "PreToolUse" ? 86_400 : HOOK_TIMEOUT_S]), "a day before a call, which may wait for the person");
     assert.ok(!notes.some((n) => /hooks/.test(n)), notes.join("\n"));
     assert.equal(plan(HOOKS_FROM, { memoryWanted: false }).settings.hooks, undefined, "no server of Filament's offered: no token, no hooks");
     assert.equal(plan(HOOKS_FROM, { mcpBase: null, memoryWanted: false }).settings.hooks, undefined);
@@ -209,10 +213,14 @@ describe("the session's options", () => {
     assert.equal(at({ "/p/.claude/settings.local.json": { allowedHttpHookUrls: ["*"] } })(url), null);
     assert.equal(claudeManagedSettings("win32"), "C:\\Program Files\\ClaudeCode\\managed-settings.json");
     assert.equal(claudeManagedSettings("darwin"), "/Library/Application Support/ClaudeCode/managed-settings.json");
-    const { notes } = plan(HOOKS_FROM, { hooksRefused: () => "/p/.claude/settings.json sets disableAllHooks" });
+    const { p, notes } = plan(HOOKS_FROM, { hooksRefused: () => "/p/.claude/settings.json sets disableAllHooks" });
     const said = notes.filter((n) => n.includes("may keep Filament's hooks"));
     assert.deepEqual(said, ["acp: Claude Code's own settings may keep Filament's hooks from reaching it: /p/.claude/settings.json sets disableAllHooks"]);
     assert.ok(!said[0].includes("tok"), "no token in the record");
+    // (fails before: yes — the reviewer's of k2: only the record heard it; the person's objection was offered all the same)
+    assert.equal(p.hooksOut, "/p/.claude/settings.json sets disableAllHooks", "the turn's steer offers no objection then");
+    assert.equal(plan(HOOKS_FROM).p.hooksOut, null);
+    assert.equal(plan(HOOKS_FROM, { memoryWanted: false, hooksRefused: () => "x" }).p.hooksOut, null, "no hooks given: none kept out");
   });
 
   test("the session's record on disk keeps no hook, as their addresses carry its token; opened again it is given them at its new token, the person's headers still last", async () => {
@@ -305,5 +313,418 @@ describe("end to end, with Claude's fake adapter", () => {
       two?.shutdown();
       await removeDirs(dir);
     }
+  });
+});
+
+// The hook before a call (k2): Claude Code's PreToolUse hook answered by the session's switch, the same judge its own ask
+// meets, and by the turn — the person's objection, a sleep while a sub-agent of its own runs —, so Filament's words for
+// what it decides reach Claude's model as the loop's reach its own: where Claude's ask carries none (its adapter says
+// "User refused permission to run tool" whatever Filament answers, the trait `refusal.metaReachesModel`).
+describe("the hook before a call, answered as Filament's loop answers its own calls (k2)", () => {
+  /** @type {Awaited<ReturnType<typeof fakeUpstream>>} */ let up;
+  /** @type {Awaited<ReturnType<typeof startApp>>} */ let shim;
+  const root = mkdtempSync(join(tmpdir(), "filament-pre-tool-"));
+  const folder = join(root, "project");
+  const calls = join(root, "calls.jsonl");
+  const gates = join(root, "gates");
+  /** Where Filament's sub-agents hold: their model answers once it opens. */
+  const sub = gate();
+  /** The door's held wait here, so a card left unanswered is handed over within a test (`overrides.agentHookHeldMs`). */
+  const HELD_MS = 4000;
+  before(async () => {
+    mkdirSync(folder);
+    mkdirSync(gates);
+    writeFileSync(join(folder, "README.md"), "hello agent\n");
+    up = await fakeUpstream(async (call) => {
+      const b = call.body || {};
+      const said = (/** @type {string} */ text) => anthropicReply("", { model: String(b.model || ""), stop: "end_turn", blocks: [{ type: "text", text }], usage: { input_tokens: 5, output_tokens: 3 } });
+      if (JSON.stringify(b.messages || []).includes("HOLD")) await sub.promise;
+      return said("SUB REPORT: a.txt");
+    });
+    shim = await startApp({
+      memory: true,
+      overrides: { agentHookHeldMs: HELD_MS },
+      configure: (cfg) => {
+        const env = { FAKE_ACP_CLAUDE: "1", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_SESSION_CAPS: "resume,close", FAKE_ACP_QUEUE_GATE: gates };
+        cfg.upstreams = [
+          { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
+          { id: "cc", name: "cc", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env, cwdDefault: folder, permissions: "allow-all", hints: false } },
+        ];
+        cfg.routes = [
+          { match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true },
+          { match: "cc/*", upstream: "cc", upstreamModel: "{1}", enabled: true },
+        ];
+        cfg.agentLoop = { enabled: true, permissions: "edit", roots: [root], readerModel: "" };
+        cfg.memory.autopilot = { enabled: false };
+      },
+    });
+  });
+  after(async () => {
+    sub.open();
+    await shim.stop();
+    await up.close();
+    await removeDirs(root);
+  });
+
+  /**
+   * A harness session on Claude, its switch at `mode`, in `cwd` (the project, else).
+   * @param {string} mode @param {{ rules?: any[], more?: Record<string, unknown>, cwd?: string }} [o]
+   */
+  const session = async (mode, { rules, more = {}, cwd = folder } = {}) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model: "cc/fake-a", preset: "plain", settings: { loop: { permissions: mode, ...(rules ? { rules } : {}) }, ...more } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    return String((await r.json()).id);
+  };
+  /** The session's switch moved, as the page moves it. @param {string} id @param {string} mode */
+  const setMode = async (id, mode) => {
+    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { loop: { permissions: mode } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+  };
+  /** `~queue`'s gates closed again: each test's steps wait for their own. */
+  const fresh = () => {
+    for (const g of ["q1", "q2", "q3", "end"]) rmSync(join(gates, g), { force: true });
+  };
+  /** @param {string} runId @param {Record<string, unknown>} body */
+  const steer = (runId, body) => shim.api(`/api/runs/${encodeURIComponent(runId)}/steer`, { method: "POST", body });
+  /** The run's meta. @param {string} runId */
+  const runOf = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}`)).json()).run;
+  /** A call's end on the run. @param {string} runId @param {string} id */
+  const endOf = async (runId, id) => (await runEvents(runId)).find((e) => e.type === "tool-end" && e.id === id);
+  /** What Filament answered the agents about their calls, newest first (`/api/acp/status`). */
+  const permissionsSaid = async () => /** @type {any[]} */ ((await (await shim.api("/api/acp/status")).json()).permissions || []);
+  /** `~queue`'s first step under way. @param {string} runId */
+  const q1Began = (runId) => until(async () => (await runEvents(runId)).some((e) => e.type === "tool-start" && e.id === "q1"), "q1 to begin");
+  /** A harness turn, as the page sends one. @param {string} id @param {string} content */
+  const turn = async (id, content) => {
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
+    assert.equal(res.status, 200);
+    return { res, runId: String(res.headers.get("x-filament-request-id")) };
+  };
+  /** @param {string} runId @returns {Promise<any[]>} */
+  const runEvents = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
+  /** The run's question, once it waits. @param {string} runId */
+  const asked = (runId) => until(async () => (await runEvents(runId)).find((e) => e.type === "ask") || null, "the card");
+  /** The page's Allow or Deny. @param {string} runId @param {string} ask @param {"allow" | "deny"} chosen @param {string} [words] */
+  const permit = async (runId, ask, chosen, words = "") => {
+    const r = await shim.api(`/api/runs/${encodeURIComponent(runId)}/answer`, { method: "POST", body: { ask, outcome: "answered", answers: { permission: { chosen: [chosen], ...(words ? { words } : {}) } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+  };
+  /** The reply's words. @param {Response} res */
+  const words = async (res) => {
+    let said = "";
+    for (const { event, data } of parseSse(await res.text())) if (event !== "filament_run" && data?.type === "content_block_delta") said += data.delta?.text ?? "";
+    return said;
+  };
+  /** Claude's hooks before a call since `from`, each answer read. @param {number} from */
+  const preHooks = (from) => lines(calls).slice(from).filter((c) => c.method === "hook" && c.event === "PreToolUse").map((c) => ({ ...c, out: c.answer ? JSON.parse(c.answer)?.hookSpecificOutput ?? null : null }));
+  /** The turn's record, once written. @param {string} runId */
+  const record = (runId) => until(async () => ((await shim.record(runId))?.acp?.run ? shim.record(runId) : null), "the record");
+
+  // (fails before: yes — the hook was answered {} and Claude asked as ever: its model read "User refused permission to
+  // run tool", never why nor what to do instead)
+  test("Read-only and a deny rule: Claude's model reads the loop's own refusal, its hook's deny, and its own ask never comes", async () => {
+    let from = lines(calls).length;
+    const ro = await turn(await session("read-only"), "~permbash");
+    assert.match(await words(ro.res), /permbash: hook-deny/, "refused at its hook, never asked");
+    const [hook] = preHooks(from);
+    assert.equal(hook.out?.permissionDecision, "deny");
+    assert.match(hook.out.permissionDecisionReason, /^Not run: this session is read-only\b/);
+    assert.equal((await runEvents(ro.runId)).some((e) => e.type === "ask"), false, "nobody was asked");
+    // (fails before: yes — the reviewer's of k2: the call ended as a plain failure, its refusal in no log, where one its
+    // ask's answer kept from running ends as not run, with its reason, said in the permission log)
+    const end = await endOf(ro.runId, "cb1");
+    assert.equal(end?.refused, true, JSON.stringify(end));
+    assert.match(String(end.reason), /read-only/);
+    assert.ok((await permissionsSaid()).some((p) => p.upstream === "cc" && p.decision === "deny" && /^the session's switch \(read-only\): refused, at its pre-tool hook$/.test(p.policy) && p.kind === "execute"), JSON.stringify(await permissionsSaid()));
+    from = lines(calls).length;
+    const ruled = await turn(await session("auto", { rules: [{ tool: "bash", pattern: "rm *", verdict: "deny" }] }), "~permbash");
+    assert.match(await words(ruled.res), /permbash: hook-deny/);
+    const [byRule] = preHooks(from);
+    assert.equal(byRule.out?.permissionDecision, "deny");
+    assert.match(byRule.out.permissionDecisionReason, /^Not run: .*bash\(rm \*\)/, byRule.out.permissionDecisionReason);
+    from = lines(calls).length;
+    const reads = await turn(await session("read-only"), "~permbash ls");
+    assert.match(await words(reads.res), /permbash: allow-once/, "a command that only reads stays Claude's to run, as before");
+    assert.deepEqual(preHooks(from).map((h) => h.answer), ["{}"]);
+  });
+
+  // (fails before: yes — the card came from Claude's own ask, and a Deny reached its model as "User refused permission to
+  // run tool" while the page sent the person's words after it as their next message)
+  test("the person's Deny on the card the hook holds reaches Claude's model in their words; Allow is left to Claude's own ask, which the same card answers", async () => {
+    const id = await session("ask");
+    let from = lines(calls).length;
+    const no = await turn(id, "~permbash");
+    const ask = await asked(no.runId);
+    assert.equal(ask.form.judged.hears, true, "the agent hears the answer's words with its refusal: the page sends them nowhere else");
+    await permit(no.runId, ask.id, "deny", "keep the build");
+    assert.match(await words(no.res), /permbash: hook-deny/);
+    assert.equal(preHooks(from)[0].out?.permissionDecisionReason, 'Not run: the developer declined — "keep the build". Weigh that before proposing it again.');
+    assert.equal((await endOf(no.runId, "cb1"))?.declined, true, "not run: the person declined it");
+    from = lines(calls).length;
+    const yes = await turn(id, "~permbash");
+    await permit(yes.runId, (await asked(yes.runId)).id, "allow");
+    assert.match(await words(yes.res), /permbash: allow-once/, "Claude's own ask, answered by the person's yes at its hook");
+    // (fails before: yes — the reviewer's of k2: a yes was the hook's allow, which may overrule the person's own Claude
+    // settings, their deny rules among them)
+    assert.deepEqual(preHooks(from).map((h) => h.answer), ["{}"], "nothing decided at the hook: Claude's own settings judge it");
+    assert.equal((await runEvents(yes.runId)).filter((e) => e.type === "ask").length, 1, "asked once");
+  });
+
+  // (fails before: yes — the reviewer's of k2: the switch's run was the hook's allow)
+  test("a call the switch runs is left to Claude's own settings at its hook; its own ask takes the switch's run, with no card", async () => {
+    const from = lines(calls).length;
+    const t = await turn(await session("auto"), "~permbash");
+    assert.match(await words(t.res), /permbash: allow-once/);
+    assert.deepEqual(preHooks(from).map((h) => h.answer), ["{}"]);
+    assert.equal((await runEvents(t.runId)).some((e) => e.type === "ask"), false, "nobody was asked");
+  });
+
+  // (fails before: yes — nobody's no went to Claude's ask as a bare reject, its words lost)
+  test("a turn sent with nobody to ask: the call is refused in the loop's words for it", async () => {
+    const from = lines(calls).length;
+    // Sent as a replay sends one: unattended, with no page following its run.
+    const r = await shim.api(`/api/sessions/${encodeURIComponent(await session("ask"))}/turns`, { method: "POST", body: { content: "~permbash", stream: false, unattended: true } });
+    assert.equal(r.status, 200);
+    assert.match((await r.json()).content.map((/** @type {any} */ b) => b.text || "").join(""), /permbash: hook-deny/);
+    assert.match(preHooks(from)[0].out?.permissionDecisionReason, /^Not run: bash needs the developer's approval in this session, and this turn was sent with nobody at the page to ask\./);
+  });
+
+  // (fails before: yes — a coding agent's turn took no veto: the objection was refused at the mailbox, and Claude ran
+  // the calls it had proposed)
+  test("the person's objection refuses Claude's next call in their words, and the turn goes on", async () => {
+    fresh();
+    const id = await session("auto");
+    const from = lines(calls).length;
+    const t = await turn(id, "~queue3");
+    await q1Began(t.runId);
+    const steered = await steer(t.runId, { kind: "veto", text: "not that file", from: "chat", images: [{ name: "shot.png", mediaType: "image/png", data: "iVBORw0KGgo=" }] });
+    assert.equal(steered.status, 200, await steered.clone().text());
+    const veto = String((await steered.json()).message.id);
+    writeFileSync(join(gates, "q1"), "");
+    await until(() => preHooks(from).length >= 3, "q3's hook");
+    writeFileSync(join(gates, "q3"), "");
+    writeFileSync(join(gates, "end"), "");
+    assert.match(await words(t.res), /done/, "the turn went on");
+    const [first, second, third] = preHooks(from);
+    assert.notEqual(first.out?.permissionDecision, "deny", "the call that ran before it stands");
+    // (fails before: yes — the reviewer's of k2: its pictures were dropped, the words saying nothing of them)
+    assert.equal(second.out?.permissionDecisionReason, 'Not run: the developer objected before it ran — "not that file", with a picture, which follows in a message of their own. Weigh that before proposing it again.');
+    // (fails before: no — a guard: an objection is done with once the model moved on, a call of its next message runs)
+    assert.equal(third.answer, "{}", "q3 came in the model's next message");
+    // (fails before: yes — the reviewer's of k2: the veto was read as the hook took it, before its answer went; handed now,
+    // it is read once the refusal reached Claude)
+    const evs = await runEvents(t.runId);
+    const sentAt = evs.findIndex((e) => e.type === "steer-sent" && e.ids?.includes(veto));
+    const readAt = evs.findIndex((e) => e.type === "steer-read" && e.ids?.includes(veto));
+    assert.ok(sentAt >= 0 && readAt > sentAt, JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
+    // (fails before: yes — the same: its pictures reached Claude nowhere)
+    assert.ok(lines(calls).some((c) => c.method === "queued prompt" && c.images === 1 && c.words === objectionPictures(1)), "its picture followed, as a note's go");
+    const rec = await record(t.runId);
+    assert.ok((rec.priorChanges || []).some((/** @type {string} */ c) => /the developer objected to .* before they ran/.test(c)), JSON.stringify(rec.priorChanges));
+  });
+
+  // (fails before: yes — the reviewer's of k2: the veto was read as its hook took it, so one whose refusal never reached
+  // Claude was lost — neither heard nor sent again)
+  test("an objection whose refusal never reached Claude stays unread, for the turn's end to send it on", async () => {
+    fresh();
+    const id = await session("auto");
+    const from = lines(calls).length;
+    const t = await turn(id, "~queue ~hooklate q2");
+    await q1Began(t.runId);
+    const steered = await steer(t.runId, { kind: "veto", text: "not that file", from: "chat" });
+    assert.equal(steered.status, 200, await steered.clone().text());
+    const veto = String((await steered.json()).message.id);
+    writeFileSync(join(gates, "q1"), "");
+    await until(() => preHooks(from).length >= 2, "q2's hook");
+    writeFileSync(join(gates, "q2"), "");
+    writeFileSync(join(gates, "end"), "");
+    await words(t.res);
+    assert.ok(preHooks(from)[1].error, "q2's hook was hung up unanswered");
+    await until(async () => (await runEvents(t.runId)).some((x) => x.type === "run-end"), "the run's end");
+    const evs = await runEvents(t.runId);
+    assert.ok(!evs.some((e) => e.type === "steer-read" && e.ids?.includes(veto)), "never read");
+    assert.ok(evs.some((e) => e.type === "steer-unread" && e.ids?.includes(veto)), "unread at the run's end, for the page to send as the next message");
+  });
+
+  // (fails before: yes — the reviewer's of k2: the hook took the veto however the person's settings kept it from Claude)
+  test("where the person's own Claude settings keep its hooks out, no objection is offered nor taken", async () => {
+    fresh();
+    const held = join(root, "held");
+    mkdirSync(join(held, ".claude"), { recursive: true });
+    writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
+    const t = await turn(await session("auto", { cwd: held }), "~queue");
+    try {
+      await q1Began(t.runId);
+      assert.equal((await runOf(t.runId)).meta.vetoes, undefined);
+      const r = await steer(t.runId, { kind: "veto", text: "not that file", from: "chat" });
+      assert.equal(r.status, 400);
+      assert.match(String((await r.json()).error), /; this was a veto$/);
+    } finally {
+      // Its steps end whatever was found, so no step of its waits on the next test's gates.
+      for (const g of ["q1", "q2", "end"]) writeFileSync(join(gates, g), "");
+      await words(t.res);
+    }
+  });
+
+  // (fails before: yes — the reviewer's of k2: the look at the hook took the switch's move, which no verdict then said)
+  test("a move of the switch first seen at the hook is on the turn's record", async () => {
+    fresh();
+    const id = await session("auto");
+    const from = lines(calls).length;
+    const t = await turn(id, "~queue");
+    await q1Began(t.runId);
+    await setMode(id, "read-only");
+    writeFileSync(join(gates, "q1"), "");
+    await until(() => preHooks(from).length >= 2, "q2's hook");
+    writeFileSync(join(gates, "end"), "");
+    await words(t.res);
+    assert.match(String(preHooks(from)[1].out?.permissionDecisionReason), /^Not run: this session is read-only\b/);
+    const rec = await record(t.runId);
+    assert.ok((rec.changes || []).includes("permission: the permission mode is read-only now (it was auto)"), JSON.stringify(rec.changes));
+  });
+
+  // (fails before: yes — Claude's shell sleep ran while the sub-agent it launched worked, delaying its report)
+  test("a shell sleep while a sub-agent Claude launched runs is refused in the loop's words", async () => {
+    const id = await session("auto", { more: { subagents: { pool: [{ model: "m-1", seats: 4 }] } } });
+    const from = lines(calls).length;
+    const t = await turn(id, `~mcpcall agent ${JSON.stringify({ description: "Map it", prompt: "HOLD: list the files", run_in_background: true })}`);
+    await until(async () => (await runEvents(t.runId)).some((e) => e.type === "subagent-start"), "the launch");
+    const steered = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "note", text: "~permbash sleep 30", from: "harness" } });
+    assert.equal(steered.status, 200, await steered.clone().text());
+    await until(() => preHooks(from).length >= 1, "the sleep's hook");
+    sub.open();
+    await words(t.res);
+    assert.equal(preHooks(from)[0].out?.permissionDecisionReason, SLEEP_REFUSAL);
+  });
+
+  // (fails before: yes — there was no hold: the hook was answered {} at once, and a card left standing was never the
+  // one Claude's own ask met)
+  test("a card left unanswered as the hook's time runs out goes to Claude's own ask as it stands: asked once, its answer decides", async () => {
+    const from = lines(calls).length;
+    const t = await turn(await session("ask"), "~permbash");
+    const ask = await asked(t.runId);
+    await until(() => preHooks(from).some((h) => h.answer === "{}"), "the hook handed over", { timeoutMs: HELD_MS + 5000 });
+    await permit(t.runId, ask.id, "allow");
+    assert.match(await words(t.res), /permbash: allow-once/);
+    assert.equal((await runEvents(t.runId)).filter((e) => e.type === "ask").length, 1, "never a second card");
+    const rec = await record(t.runId);
+    assert.ok((rec.changes || []).some((/** @type {string} */ c) => c.includes("was not answered within the pre-tool hook's")), JSON.stringify(rec.changes));
+  });
+
+  // (fails before: yes — the reviewer's of k2: the card went with the hook Claude hung up, and its own ask that followed
+  // put a second card up, the answer to the first refused)
+  test("a hook Claude hangs up while its card waits hands the card to Claude's own ask: asked once, answered by the same card", async () => {
+    const from = lines(calls).length;
+    const t = await turn(await session("ask"), "~permbash ~hangup");
+    const ask = await asked(t.runId);
+    await until(() => preHooks(from).some((h) => h.error), "the hook hung up");
+    await permit(t.runId, ask.id, "allow");
+    assert.match(await words(t.res), /permbash: allow-once/);
+    assert.equal((await runEvents(t.runId)).filter((e) => e.type === "ask").length, 1, "never a second card");
+    const rec = await record(t.runId);
+    assert.ok((rec.changes || []).some((/** @type {string} */ c) => c.includes("was not answered before cc hung its pre-tool hook up")), JSON.stringify(rec.changes));
+  });
+
+  // (fails before: yes — the reviewer's of k2: Claude's own ask took the Deny without its words, and the page, its card
+  // saying the agent hears them, sent them nowhere)
+  test("a Deny with words on a card the hook handed over goes to Claude as the person's next words", async () => {
+    const from = lines(calls).length;
+    const t = await turn(await session("ask"), "~permbash");
+    const ask = await asked(t.runId);
+    await until(() => preHooks(from).some((h) => h.answer === "{}"), "the hook handed over", { timeoutMs: HELD_MS + 5000 });
+    // (fails before: yes — the second read of k2's fixes: the hand-over changed the card the run keeps, so a page opened
+    // since read it as one whose agent hears no words and sent them too, beside the server)
+    const shown = (await runEvents(t.runId)).find((e) => e.type === "ask");
+    assert.equal(shown?.form?.judged?.hears, true, "a page reading the card now sends no words of its own");
+    await permit(t.runId, ask.id, "deny", "keep the build");
+    assert.match(await words(t.res), /permbash: reject/, "Claude's own ask took the Deny");
+    const evs = await runEvents(t.runId);
+    const told = evs.filter((e) => e.type === "steer" && e.kind === "note" && e.text === "keep the build");
+    assert.deepEqual(told.map((e) => e.from), ["chat"], JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
+    assert.equal(evs.filter((e) => e.type === "ask").length, 1);
+  });
+});
+
+describe("the door's held wait (k2)", () => {
+  /** A door at `handle`, served, and a POST to it. @param {any} handle @param {{ answerMs?: number, heldMs?: number }} [o] */
+  const served = async (handle, { answerMs = 50, heldMs = 400 } = {}) => {
+    const said = /** @type {string[]} */ ([]);
+    const door = createAgentHookDoor({
+      contextFor: () => /** @type {any} */ ({ turn: { done: false }, hookAnswer: handle, hookFault: (/** @type {string} */ why) => void said.push(why) }),
+      server: () => ({ maxBodyBytes: 1_000_000 }),
+      answerMs,
+      heldMs: () => heldMs,
+    });
+    const server = http.createServer((req, res) => void door(req, res, "tok", "PreToolUse"));
+    await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
+    closing.push(() => new Promise((r) => server.close(() => r(undefined))));
+    const url = `http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (server.address()).port}/`;
+    return { said, post: (/** @type {AbortSignal | undefined} */ signal = undefined) => fetch(url, { method: "POST", body: "{}", ...(signal ? { signal } : {}) }) };
+  };
+
+  // (fails before: yes — every answer had HOOK_ANSWER_MS, so a card waiting for the person was cut off and said a fault)
+  test("a handle that holds the hook for the person has the held wait from then, and its answer goes back", async () => {
+    const d = await served(async (/** @type {string} */ _e, /** @type {any} */ _p, /** @type {any} */ o) => (o.holding(), new Promise((r) => setTimeout(() => r({ ok: 1 }), 200))));
+    assert.deepEqual(await (await d.post()).json(), { ok: 1 });
+    assert.deepEqual(d.said, []);
+    const late = await served(async (/** @type {string} */ _e, /** @type {any} */ _p, /** @type {any} */ o) => (o.holding(), new Promise(() => {})), { heldMs: 100 });
+    assert.deepEqual(await (await late.post()).json(), {}, "never past the held wait: fail open");
+    assert.deepEqual(late.said, ["the agent's PreToolUse hook was answered {} (carry on): Filament's answer took past 0.1 s"]);
+  });
+
+  // (fails before: yes — the handle never heard the agent hang up, and a card stayed up for a call Claude had let go of)
+  test("the agent hanging the hook up reaches the handle, which takes its card down", async () => {
+    let downs = 0;
+    const d = await served(async (/** @type {string} */ _e, /** @type {any} */ _p, /** @type {any} */ o) => (o.holding(), new Promise((r) => o.signal.addEventListener("abort", () => (downs++, r({}))))), { heldMs: 10_000 });
+    const hang = new AbortController();
+    const posted = d.post(hang.signal).catch(() => null);
+    await new Promise((r) => setTimeout(r, 100));
+    hang.abort();
+    await posted;
+    await until(() => downs === 1, "the hang-up heard");
+  });
+
+  // (fails before: yes — the reviewer's of k2: the handle never heard whether its answer went, so what it marked done for
+  // it — the person's objection read — was done for an answer the agent never had)
+  test("the handle hears whether its own answer reached the agent: yes once written; no for a hang-up, or {} said in its place", async () => {
+    /** @type {boolean[]} */
+    const heard = [];
+    const hears = (/** @type {any} */ o) => void o.sent.then((/** @type {boolean} */ ok) => heard.push(ok));
+    const d = await served(async (/** @type {string} */ _e, /** @type {any} */ _p, /** @type {any} */ o) => (hears(o), { ok: 1 }));
+    assert.deepEqual(await (await d.post()).json(), { ok: 1 });
+    await until(() => heard.length === 1, "written");
+    const h = await served(async (/** @type {string} */ _e, /** @type {any} */ _p, /** @type {any} */ o) => (hears(o), o.holding(), new Promise((r) => o.signal.addEventListener("abort", () => setTimeout(() => r({ late: 1 }), 20)))), { heldMs: 10_000 });
+    const hang = new AbortController();
+    const posted = h.post(hang.signal).catch(() => null);
+    await new Promise((r) => setTimeout(r, 100));
+    hang.abort();
+    await posted;
+    await until(() => heard.length === 2, "hung up");
+    const late = await served(async (/** @type {string} */ _e, /** @type {any} */ _p, /** @type {any} */ o) => (hears(o), new Promise(() => {})));
+    assert.deepEqual(await (await late.post()).json(), {});
+    await until(() => heard.length === 3, "{} in its place");
+    assert.deepEqual(heard, [true, false, false]);
+  });
+
+  // (fails before: no — a guard: the held wait keeps the door's fail-open on a fault)
+  test("a handle that fails while it holds the hook is answered {}, said once", async () => {
+    const d = await served(async (/** @type {string} */ _e, /** @type {any} */ _p, /** @type {any} */ o) => {
+      o.holding();
+      throw new Error("boom");
+    });
+    assert.deepEqual(await (await d.post()).json(), {});
+    assert.deepEqual(d.said, ["the agent's PreToolUse hook was answered {} (carry on): Filament's answer failed (boom)"]);
+  });
+});
+
+describe("Claude's call as its hook before it names it (k2)", () => {
+  // (fails before: yes — nothing read a hook's payload as the call Claude's ask names)
+  test("each tool's call as its adapter announces it; none for what its adapter answers itself", () => {
+    const of = (/** @type {string} */ tool_name, /** @type {any} */ tool_input) => claudeHookCall({ tool_name, tool_input, tool_use_id: "t1" });
+    assert.deepEqual(of("Bash", { command: "rm -rf build", description: "Clean" }), { toolCallId: "t1", name: "Bash", kind: "execute", title: "Clean", rawInput: { command: "rm -rf build", description: "Clean" }, locations: [], content: [] });
+    assert.deepEqual(of("Edit", { file_path: "/w/a.txt", old_string: "a", new_string: "b" })?.content, [{ type: "diff", path: "/w/a.txt", oldText: "a", newText: "b" }]);
+    assert.deepEqual(of("Write", { file_path: "/w/n.md", content: "x" })?.content, [{ type: "diff", path: "/w/n.md", oldText: null, newText: "x" }]);
+    assert.deepEqual([of("Read", { file_path: "/w/a.txt" })?.kind, of("Grep", { pattern: "x" })?.kind, of("WebFetch", { url: "u" })?.kind, of("mcp__s__t", {})?.kind], ["read", "search", "fetch", "other"]);
+    assert.deepEqual([of("AskUserQuestion", {}), of("ExitPlanMode", {}), of("Task", {}), claudeHookCall({ tool_name: "Bash" })], [null, null, null, null]);
   });
 });

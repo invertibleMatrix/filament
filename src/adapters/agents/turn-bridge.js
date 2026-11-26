@@ -66,6 +66,27 @@ export const HOOK_EVENTS = Object.freeze(["PreToolUse", "PostToolUse", "UserProm
  */
 export const HOOK_TIMEOUT_S = 15;
 /**
+ * How long the hook before a tool call waits, in seconds (k2): the session's switch may ask the person about the call
+ * there, and their answer — a Deny with their words among them — goes back as the hook's, which reaches the agent's
+ * model, where its own ask's answer carries no words (the trait `refusal.metaReachesModel` of Claude's adapter 0.93.0).
+ * A day: a person away from the card for hours still answers it with their words. Claude Code 2.1.300 sets no ceiling on
+ * an HTTP hook's time (its settings' `timeout`, any positive number of seconds) and reads one that runs out as an error
+ * it carries on past, to its own ask; the door answers before then (http/agent-hooks.js), handing the card still
+ * standing to that ask (acp/bridge.js `#preToolAnswer`). Only the question waits so long: whatever is not the person's
+ * to answer is answered within HOOK_ANSWER_MS, as every other hook is.
+ */
+export const HOOK_ASK_S = 86_400;
+/** How long an agent's hook for one event waits, in seconds, as its settings give it. @param {string} event */
+export const hookTimeoutS = (event) => (event === "PreToolUse" ? HOOK_ASK_S : HOOK_TIMEOUT_S);
+/**
+ * A pre-tool hook's answer that decides the call (Claude Code's `hookSpecificOutput`): `deny`, with the words its model
+ * reads as the refused call's result (the trait `hooks.preToolDenyReachesModel`). `{}` decides nothing: Claude Code then
+ * judges the call by the person's own settings, their deny rules standing, and asks where they ask. Filament gives no
+ * `allow`, which would skip that ask (`hooks.preToolAllowSkipsAsk`) and may overrule the person's own rules.
+ * @param {"deny"} decision @param {string} words
+ */
+export const preToolDecision = (decision, words) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: decision, permissionDecisionReason: words } });
+/**
  * The address of an agent's hook for one event: under its session's own MCP address (`mcpAddress`), so its token is the
  * hook's capability as it is the tools', and the door finds the session's turn by it.
  * @param {string} mcpUrl  the session's MCP address @param {string} event
@@ -85,7 +106,8 @@ export const hookAddress = (mcpUrl, event) => `${mcpUrl}/hooks/${event}`;
  * `callOf`: the agent's own call a
  * call over MCP came in, on the turn's run; `callIsOwn`: whether a call over MCP came in the agent's own call or a
  * sub-agent's of its own, claiming none. `hookAnswer`: what the turn answers one of its agent's hooks, by the event and
- * its payload (http/agent-hooks.js) — `{}`, carry on, where it has nothing to say. `none`: a call of Filament's own (HarnessV4_Tasks C33), whose session is
+ * its payload (http/agent-hooks.js) — `{}`, carry on, where it has nothing to say; `signal`, the agent hung the hook up,
+ * and `holding`, the turn holds the hook for the person's answer (`HookHold`). `none`: a call of Filament's own (HarnessV4_Tasks C33), whose session is
  * offered none of Filament's tools, memory's among them. `mcp`: the chat's own MCP servers (`plugins.mcp`, as its
  * settings hold them) and `dirs`: the folders it adds for reading (`loop.addedFolders`, as they passed), which the
  * agent's session opens with (HarnessV4_Overnight_Plan OV-D15, OV-D23). `confined`: the turn is for a caller that
@@ -98,7 +120,14 @@ export const hookAddress = (mcpUrl, event) => `${mcpUrl}/hooks/${event}`;
  * false where a sub-agent's card goes without the Space (SA2).
  * @typedef {{ chain: string | null, turn: string | null, graph: boolean, report?: boolean, asksLead?: string, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, memoryWorks?: boolean, rowless?: boolean, visuals?: boolean, artifacts?: boolean, spaceOn?: boolean, space?: false, model?: string, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } },
  *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>,
- *   hookAnswer?: (event: string, payload: any) => Promise<object>, none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[] }} ToolsAt
+ *   hookAnswer?: (event: string, payload: any, o?: HookHold) => Promise<object>, none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[] }} ToolsAt
+ */
+/**
+ * What the hook door hands the turn answering a hook (http/agent-hooks.js): `signal`, aborted once the agent hangs the
+ * hook up unanswered; `holding`, the turn holds the hook for the person's answer, which the door then waits for until
+ * the event's own time less a margin — the ms it gives, by which the turn hands its question over; `sent`, whether the
+ * turn's own answer was written to the agent — false for a hang-up, and for `{}` the door said in its place.
+ * @typedef {{ signal?: AbortSignal | null, holding?: (() => number) | null, sent?: Promise<boolean> | null }} HookHold
  */
 /**
  * One of the chat's own MCP servers (`plugins.mcp`): over stdio or streamable HTTP. `load` is Filament's own loop's
@@ -135,9 +164,11 @@ export const hookAddress = (mcpUrl, event) => `${mcpUrl}/hooks/${event}`;
  * sub-agent's), `images` the pictures they carry. `interrupt`, where the agent can be: the words interrupt it instead
  * (FP-D8). `images`: the agent takes pictures with the words (HarnessV4_Tasks C22); where it doesn't, none are sent.
  * `by`: whose the words are — the person's, or Filament's own or relayed — which a turn cancelled at its next step says
- * ahead of them (acp/next-step.js; the nudge map of 11-10).
+ * ahead of them (acp/next-step.js; the nudge map of 11-10). `vetoes`: the person's objection reaches the agent — its
+ * hook before a call, which its session was given, refuses the calls its model proposed with their words, as the loop's
+ * veto does (k2, MT-19: app/acp-turn.js `preToolOwn`).
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean }} Steer
+ * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true }} Steer
  */
 /**
  * What an agent asks to do, as one of the loop's calls (HarnessV3-ACP AC3-2): the loop's tool name and its input.
@@ -154,8 +185,9 @@ export const hookAddress = (mcpUrl, event) => `${mcpUrl}/hooks/${event}`;
  * record; `notes`: more for the record (the switch moved, a rule reached part of a command); `offers`: the
  * always-allows a yes brought to its threshold; `review`: a review rule asks, with a second look first and no
  * always-allow (HarnessV4_Space_Plan SG-D13), as `describeRule` says it; `always`: the agent offers only to always
- * allow it, so what would run asks, and its card says the grant stays with the agent.
- * @typedef {{ verdict: "run" | "refuse" | "ask", mode: string, how: string, notes: string[], why?: string, tool?: string,
+ * allow it, so what would run asks, and its card says the grant stays with the agent. `text`: a refusal in the words
+ * Filament's own loop gives its model for it ("Not run: …"), where the loop says one.
+ * @typedef {{ verdict: "run" | "refuse" | "ask", mode: string, how: string, notes: string[], why?: string, text?: string, tool?: string,
  *   question?: string, command?: string, reason?: string, changes?: import("../../core/types.js").FileChange[],
  *   changesLeft?: number, offer?: { itemId: number, tool: string, shape: string }, review?: string, always?: true,
  *   keeps?: { hand: "bash" | "powershell", folder: string, commands: string[] },
@@ -170,9 +202,10 @@ export const hookAddress = (mcpUrl, event) => `${mcpUrl}/hooks/${event}`;
  * rule's second look starts on the request that asks (HarnessV4_Space_Plan S3b); `unlook` stops it once answered.
  * `rulesAsk`: the ask or review rule that speaks for the calls, whatever the mode (a command on another machine).
  * `judge`'s `always`: the agent offers only to always allow the calls; `allowed`'s: the person's yes to such a card,
- * which counts towards no always-allow of the project's. `onlyReads`: whether each of the calls is one the gate runs
+ * which counts towards no always-allow of the project's; `judge`'s `peek`: a look that says nothing, which leaves a move
+ * of the switch for the next verdict's notes. `onlyReads`: whether each of the calls is one the gate runs
  * in every mode as only reading — a command read so, an MCP tool its agent says reads —, whatever the rules say of it.
- * @typedef {{ judge: (calls: LoopCall[], root: string, o?: { always?: boolean }) => Judgement,
+ * @typedef {{ judge: (calls: LoopCall[], root: string, o?: { always?: boolean, peek?: boolean }) => Judgement,
  *   allowed: (calls: LoopCall[], root: string, o?: { by?: "lead", always?: boolean }) => Judgement, mode: () => string,
  *   rulesAsk?: (calls: LoopCall[], root: string) => string | null, onlyReads?: (calls: LoopCall[], root: string) => boolean,
  *   look?: (about: import("../../core/second-look.js").LookAbout) => import("../../core/second-look.js").LookRef,
@@ -633,6 +666,16 @@ export function describeToolCall(tc) {
   return title || "use a tool";
 }
 
+/**
+ * What an agent asks to do, in a few words for the record (`judged`'s `what`): a command by the command itself — Claude
+ * titles one by its description —, anything else as its call says it.
+ * @param {LoopCall[]} calls  as the switch reads the call (`loopCalls`) @param {any} tc  the ACP tool call
+ */
+export function askedWhat(calls, tc) {
+  const command = calls.length === 1 && (calls[0].name === "bash" || calls[0].name === "powershell") ? String(calls[0].input.command || "") : "";
+  return describeToolCall(command ? { kind: "execute", title: command } : tc);
+}
+
 /** What Filament's own tools answer while the agent writes Filament's summary, which reads only (HarnessV3-ACP AC5-4). */
 export const WRITING_REFUSAL = "Error: Filament runs no tool while the summary is written: write it from the conversation as it stands.";
 
@@ -1091,12 +1134,18 @@ export class TurnBridge {
    * that offers only to always allow it (`always`) is asked about it whatever the mode, its card saying so: the
    * switch's run alone grants no always.
    * @param {LiveTurn} turn @param {LoopCall[]} calls
-   * @param {{ agent: string, what: string, call: string | null, signal?: AbortSignal | null, always?: boolean }} o
-   *   `what`: the request in a few words, for the record; `call`: the agent's tool call it is for, where it names one
-   * @returns {Promise<{ outcome: "run" | "refused" | "declined" | "cancelled", mode: string, why?: string, asked?: boolean, by?: "lead" }>}
-   *   `asked`: it ran on the person's yes — or, `by: "lead"`, on a worker's lead's
+   * @param {{ agent: string, what: string, call: string | null, signal?: AbortSignal | null, always?: boolean, onAsk?: ((form: AskForm) => void) | null, hears?: boolean }} o
+   *   `what`: the request in a few words, for the record; `call`: the agent's tool call it is for, where it names one;
+   *   `onAsk`: told as the card goes up, with it; `hears`: the agent hears the answer's words itself (a pre-tool hook
+   *   holds the ask, k2), so nobody need tell it them after (agent-worker.js `workerAsker`) — till the hook hands the
+   *   card on (asks.js `cardHandedOver`)
+   * @returns {Promise<{ outcome: "run" | "refused" | "declined" | "cancelled", mode: string, why?: string, text?: string, words?: string, asked?: boolean, by?: "lead" }>}
+   *   `asked`: it ran on the person's yes — or, `by: "lead"`, on a worker's lead's, as `declined` is its lead's no with
+   *   `by: "lead"`; `text`: a refusal in the words Filament's own loop gives its model for it, where there are any — the
+   *   switch's (`Judgement`'s), or what a no of nobody's said instead (a sub-agent's: `unattendedAsk`); `words`: what
+   *   the person, or the lead, said with their no
    */
-  async judged(turn, calls, { agent, what, call, signal = null, always = false }) {
+  async judged(turn, calls, { agent, what, call, signal = null, always = false, onAsk = null, hears = false }) {
     const permits = /** @type {Permits} */ (turn.permits);
     const root = String(turn.conv?.cwd || "");
     // Its verdicts go to the request that read the turn as it was asked, should the turn end while its card waits (`sayer`).
@@ -1107,16 +1156,19 @@ export class TurnBridge {
       say({ type: "note", text: `permission: ${lead} — ${j.how}` });
     };
     const judge = () => permits.judge(calls, root, always ? { always } : undefined);
+    /** A refusal of the switch's, with its words where it has them. @param {Judgement} j */
+    const refused = (j) => ({ outcome: /** @type {const} */ ("refused"), mode: j.mode, why: j.why, ...(j.text ? { text: j.text } : {}) });
     const first = judge();
     record(first);
     if (first.verdict === "run") return { outcome: "run", mode: first.mode };
-    if (first.verdict === "refuse") return { outcome: "refused", mode: first.mode, why: first.why };
+    if (first.verdict === "refuse") return refused(first);
     /** The verdict a switch brought while the card waited, when it settled it. @type {Judgement | null} */
     let switched = null;
     // A review rule asks with a second look first (HarnessV4_Space_Plan SG-D13): the Reviewer reads the request while
     // the card waits, and is stopped once it is answered.
     const look = first.review ? permits.look?.({ command: first.command || what, folder: root, why: `the rule ${first.review} asks for a second look` }) || { error: "this chat runs no agents of Filament's" } : null;
-    const form = fromJudged({ agent, call, tool: String(first.tool), words: String(first.question), command: first.command, reason: first.reason, changes: first.changes, changesLeft: first.changesLeft, offer: first.offer, keeps: first.keeps, review: first.review, look, always: !!first.always });
+    const form = fromJudged({ agent, call, tool: String(first.tool), words: String(first.question), command: first.command, reason: first.reason, changes: first.changes, changesLeft: first.changesLeft, offer: first.offer, keeps: first.keeps, review: first.review, look, always: !!first.always, hears });
+    onAsk?.(form);
     const answer = await this.askPerson(turn, form, {
       signal,
       again: () => {
@@ -1129,7 +1181,7 @@ export class TurnBridge {
     });
     permits.unlook?.(look);
     const settled = /** @type {Judgement | null} */ (switched);
-    if (settled) return settled.verdict === "run" ? { outcome: "run", mode: settled.mode } : { outcome: "refused", mode: settled.mode, why: settled.why };
+    if (settled) return settled.verdict === "run" ? { outcome: "run", mode: settled.mode } : refused(settled);
     const chosen = answer.outcome === "answered" ? answer.answers?.permission?.chosen?.[0] : null;
     if (!chosen) {
       say({ type: "note", text: `permission: ${agent}'s request to ${what} — not answered` });
@@ -1137,15 +1189,17 @@ export class TurnBridge {
     }
     // A worker's lead answers as the person does, in its own name (HarnessV3-TaskGraph-v2 TG2-D41).
     const byLead = /** @type {any} */ (answer).by === "lead";
+    // What was said with a no: the person's or its lead's words, or what a no of nobody's says instead.
+    const words = String(answer.answers?.permission?.words ?? "").trim();
     if (chosen !== "allow") {
       // A no that names its reason is nobody's: the mode asks, and the turn has no one to ask (a sub-agent's).
       if (answer.reason) {
         say({ type: "note", text: `permission: ${agent}'s request to ${what} — refused: ${answer.reason} (${first.mode} mode)` });
         const why = first.always ? `Filament, as the agent offered only an always-allow and ${answer.reason},` : `${first.mode} mode, where ${answer.reason},`;
-        return { outcome: "refused", mode: first.mode, why };
+        return { outcome: "refused", mode: first.mode, why, ...(words ? { text: words } : {}) };
       }
       say({ type: "note", text: `permission: ${agent}'s request to ${what} — ${byLead ? "its lead declined" : "the person declined"}` });
-      return { outcome: "declined", mode: first.mode };
+      return { outcome: "declined", mode: first.mode, ...(words ? { words } : {}), ...(byLead ? { by: /** @type {const} */ ("lead") } : {}) };
     }
     const yes = permits.allowed(calls, root, { ...(byLead ? { by: /** @type {const} */ ("lead") } : {}), ...(first.always ? { always: true } : {}) });
     record(yes, `${agent}'s request to ${what}`);
@@ -1153,7 +1207,7 @@ export class TurnBridge {
       say({ type: "permission-offer", tool: o.tool, shape: o.shape, count: o.count, itemId: o.itemId });
       say({ type: "note", text: `permission: an always-allow for "${o.text}" was offered (memory item ${o.itemId}, inferred)` });
     }
-    return yes.verdict === "run" ? { outcome: "run", mode: yes.mode, asked: true, ...(byLead ? { by: /** @type {const} */ ("lead") } : {}) } : { outcome: "refused", mode: yes.mode, why: yes.why };
+    return yes.verdict === "run" ? { outcome: "run", mode: yes.mode, asked: true, ...(byLead ? { by: /** @type {const} */ ("lead") } : {}) } : refused(yes);
   }
   /**
    * Permission for one of Filament's own tools that acts for the agent in a harness chat — the browser
@@ -1173,12 +1227,13 @@ export class TurnBridge {
   }
   /**
    * What the session's switch would answer a request now, asking nobody and saying nothing — a browser batch's later
-   * step, judged as its own call would be (AT-D7). "refuse" where no turn runs to judge it.
+   * step, judged as its own call would be (AT-D7). "refuse" where no turn runs to judge it. A move of the switch it
+   * sees stays the record's to say, with the next verdict that is (`peek`).
    * @param {LiveTurn | null | undefined} turn @param {LoopCall[]} calls @returns {"run" | "ask" | "refuse"}
    */
   judgeNow(turn, calls) {
     if (!turn || turn.done || !turn.permits) return "refuse";
-    return /** @type {Permits} */ (turn.permits).judge(calls, String(turn.conv?.cwd || "")).verdict;
+    return /** @type {Permits} */ (turn.permits).judge(calls, String(turn.conv?.cwd || ""), { peek: true }).verdict;
   }
   /**
    * The session's permission mode now, as its switch stands — a command on another machine is judged in it there (the

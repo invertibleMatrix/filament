@@ -731,7 +731,7 @@ describe("the page answers a coding agent's request the switch asks about (Harne
     const permit = body("async function permitAgent(");
     assert.match(permit, /answerAgent\(chat, ask, \{ outcome: "answered", answers: \{ permission: \{ chosen: \[allow \? "allow" : "deny"\], \.\.\.\(words \? \{ words \} : \{\}\) \} \} \}\)/);
     // Through `sendOrQueue` since the review of c2ee8d232, which queues what the send answers "queue" for.
-    assert.match(permit, /if \(!allow && words\) await sendOrQueue\(words\);/);
+    assert.match(permit, /if \(!allow && words && !ask\.form\?\.judged\?\.hears\) await sendOrQueue\(words\);/);
     assert.match(app, /agentPermission: \(chat, ask, x\) => \{ void permitAgent\(chat, ask, x\); \},/);
   });
 

@@ -285,10 +285,12 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
   const subs = new Map();
   /**
    * What Claude's raw messages said of each call: its model call, its own name and whole input, and the sub-agent
-   * whose message it was; then its result.
+   * whose message it was (`nested`: a sub-agent's of its own, followed or not); then its result.
    */
-  /** @type {Map<string, { msg: string, name: string, input: any, sub: Sub | null }>} */
+  /** @type {Map<string, { msg: string, name: string, input: any, sub: Sub | null, nested?: true }>} */
   const rawCalls = new Map();
+  /** Who waits to hear which model message a call came in (`messageOf`), by the call's id. @type {{ id: string, found: (said: { msg: string, nested?: true } | null) => void }[]} */
+  const awaitingMessage = [];
   /** The call that launched each task Claude runs beside its work, by the task's id (its `task_started`). */
   /** @type {Map<string, string>} */
   const taskCalls = new Map();
@@ -1116,7 +1118,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
       if (main && u) heardCall({ input: u.input_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens, split: u.cache_creation }, msg);
       for (const b of content)
         if (b?.type === "tool_use" && b.id) {
-          rawCalls.set(String(b.id), { msg, name: String(b.name || ""), input: b.input ?? null, sub });
+          rawCalls.set(String(b.id), { msg, name: String(b.name || ""), input: b.input ?? null, sub, ...(main ? {} : { nested: /** @type {const} */ (true) }) });
+          for (const w of awaitingMessage.filter((x) => x.id === String(b.id))) w.found(rawCalls.get(String(b.id)) || null);
           const c = calls.get(String(b.id));
           if (c && !c.started) start(c);
         }
@@ -1395,6 +1398,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
       if (!closing) closing = finish(status, forced);
       for (const s of seeking.splice(0)) s.found(null);
       for (const s of asking.splice(0)) s.found(null);
+      for (const s of awaitingMessage.splice(0)) s.found(null);
       return closing;
     },
     /** The round the turn is in: 0 before the agent's first model call. */
@@ -1471,6 +1475,34 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
           resolve(null);
         }, CALL_SEEN_MS);
         asking.push(s);
+      });
+    },
+    /**
+     * The model message the agent's call by that id came in, as its raw message said it (k2: a hook before the call names
+     * it by its id alone), and `nested` where a sub-agent of its own made it. One not said yet is waited for,
+     * CALL_SEEN_MS at most — the hook and the message race; null where none comes (an agent that sends no raw messages),
+     * or the turn is over.
+     * @param {string} id  the call's tool_use id
+     * @returns {Promise<{ msg: string, nested: boolean } | null>}
+     */
+    messageOf(id) {
+      const of = (/** @type {{ msg: string, nested?: true } | null} */ said) => (said ? { msg: said.msg, nested: said.nested === true } : null);
+      if (closing) return Promise.resolve(null);
+      const said = rawCalls.get(String(id));
+      if (said) return Promise.resolve(of(said));
+      return new Promise((resolve) => {
+        /** @type {{ id: string, found: (said: { msg: string, nested?: true } | null) => void }} */
+        const w = {
+          id: String(id),
+          found: (said) => {
+            clearTimeout(timer);
+            const i = awaitingMessage.indexOf(w);
+            if (i >= 0) awaitingMessage.splice(i, 1);
+            resolve(of(said));
+          },
+        };
+        const timer = setTimeout(() => w.found(null), CALL_SEEN_MS);
+        awaitingMessage.push(w);
       });
     },
     /**

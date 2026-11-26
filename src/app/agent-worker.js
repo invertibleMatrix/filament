@@ -7,7 +7,7 @@
 import { AGENT_HEAD, LEAD_HEAD, FILAMENT, FILAMENT_HEAD, STEERING_HEAD } from "./agent/loop.js";
 import { PROMPT, readAlongReport } from "./agent/prompt.js";
 import { unansweredAs, unattendedAsk } from "./agent/tools.js";
-import { ALWAYS_REASON, nobodyAnswer } from "../adapters/agents/asks.js";
+import { ALWAYS_REASON, cardHandedOver, nobodyAnswer } from "../adapters/agents/asks.js";
 import { clip } from "../core/text.js";
 import { WATCHER, guideBlock } from "../core/watchers.js";
 
@@ -102,7 +102,8 @@ const LEAD_ASK_WAITS = "its question to its lead waits for its answer";
  * loop's words. Anything else it
  * asks has nobody to answer it mid-task: a question is skipped, a link declined. Its lead answers it too (`by`,
  * HarnessV3-TaskGraph-v2 TG2-D41). The agent hears a no as a reject alone, so the words of one — the developer's or its
- * lead's — are told (`tell`), for the turn to say to it at its next step.
+ * lead's — are told (`tell`), for the turn to say to it at its next step: where the agent hears no more than a reject (a
+ * pre-tool hook that holds the ask carries them itself: the form's `hears`, k2).
  * @param {{ ask: (id: string, q: import("./agent/loop.js").AskedCall, o?: { signal?: AbortSignal | null }) => Promise<import("./agent/loop.js").AskAnswer | null> }} registry
  * @param {WorkerHost} host
  * @param {((words: string, from: string) => void) | null} [tell]
@@ -122,14 +123,16 @@ export function workerAsker(registry, host, tell = null) {
     const reason = [j.reason, j.always ? ALWAYS_REASON : ""].filter(Boolean).join("; ");
     const a = await registry.ask(host.id, { tool: j.tool, args: clip(what, 160), question: form.title, ...(j.command ? { command: j.command } : {}), ...(reason ? { reason } : {}), ...(j.offer ? { offer: j.offer } : {}), ...(j.always ? { always: /** @type {const} */ (true) } : {}) }, { signal });
     if (!a) return null;
+    /** Its agent hears no more than a reject: no hook held the card, or the hook handed it on as it waited. */
+    const deaf = !j.hears || cardHandedOver(form);
     // Its question to its lead waits (HarnessV3-TaskGraph-v2 TG2-D49): Filament says not now, nobody asked.
     if (a.by === "filament") {
-      tell?.(a.text, SHIM);
+      if (deaf) tell?.(a.text, SHIM);
       return permission(a.text, LEAD_ASK_WAITS);
     }
     if (a.modeSwitch) return { outcome: "switched" };
     if (a.allow === true) return permission(undefined, undefined, a.by);
-    tell?.(deniedWords(j.tool, what, a.text, a.by), a.by === "lead" ? "lead" : "developer");
+    if (deaf) tell?.(deniedWords(j.tool, what, a.text, a.by), a.by === "lead" ? "lead" : "developer");
     return permission(a.text, undefined, a.by);
   };
 }

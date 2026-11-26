@@ -3570,8 +3570,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       artifacts: artifactsHere,
       hooks: createHookDoor({ dashboards, server: () => config.get().server, log }),
       watchHooks: createWatchHookDoor({ watch: posting, server: () => config.get().server, log }),
-      // A coding agent's hooks, under its session's MCP door: its running turn answers them (the hook door, k1).
-      agentHooks: createAgentHookDoor({ contextFor: (token) => mcp.contextFor(token), server: () => config.get().server, log }),
+      // A coding agent's hooks, under its session's MCP door: its running turn answers them (the hook door, k1). A test
+      // may give a held answer (a pre-tool hook that waits for the person, k2) less time (`overrides.agentHookHeldMs`).
+      agentHooks: createAgentHookDoor({ contextFor: (token) => mcp.contextFor(token), server: () => config.get().server, log, ...(overrides.agentHookHeldMs ? { heldMs: () => Math.max(50, Number(overrides.agentHookHeldMs)) } : {}) }),
       opening: () => (opened ? null : openedAtStart),
       isDraining: () => draining,
       VERSION,

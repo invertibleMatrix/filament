@@ -12,7 +12,7 @@ import { FILAMENT_PR_LINE, FILAMENT_TRAILER } from "../../../core/schema.js";
 import { ADDS_HEADER, ADDS_NOTHING_LINE } from "../../../core/conversation.js";
 import { filamentsOwn } from "../../../core/browser.js";
 import { acpServers, serversFor } from "../chat-servers.js";
-import { HOOK_EVENTS, HOOK_TIMEOUT_S, hookAddress, mcpAddress } from "../turn-bridge.js";
+import { HOOK_EVENTS, hookAddress, hookTimeoutS, mcpAddress } from "../turn-bridge.js";
 import { RELAY_ADDRESS_VAR } from "./mcp-relay.js";
 import { ADDED_VAR, ALLOWANCE_VAR } from "./mcp-allowance.js";
 import { shareBudget } from "../../../core/tool-budget.js";
@@ -311,12 +311,64 @@ export const claudeSettingsHeaders = (o = {}) => claudeSettingsVar(CLAUDE_HEADER
 /**
  * Claude Code's hooks as a session's settings give them (`settings.hooks`): each of HOOK_EVENTS at Filament's own server,
  * under the session's MCP address (turn-bridge.js `hookAddress`), with no matcher, so every tool's calls. Over HTTP:
- * Claude Code POSTs the event's payload there and reads the answer, given HOOK_TIMEOUT_S to give it. One it cannot
- * reach, answered otherwise than 2xx or past its time, is an error it reads past (http/agent-hooks.js).
+ * Claude Code POSTs the event's payload there and reads the answer, given the event's time to give it (`hookTimeoutS`:
+ * HOOK_TIMEOUT_S, and a day before a tool call, which may wait for the person's answer, k2). One it cannot reach,
+ * answered otherwise than 2xx or past its time, is an error it reads past (http/agent-hooks.js). A change of their time
+ * is a change of the session's settings, which opens it again (as any settings' change does: bridge.js `optionsOf`) —
+ * none that a restart did not already: Filament's new code runs in a new process, whose agents open each session again
+ * with the settings of now.
  * @param {string} mcpUrl  Filament's server's address for the session (`mcpAddress`), its token in it
  */
 export const claudeHooks = (mcpUrl) =>
-  Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ hooks: [{ type: "http", url: hookAddress(mcpUrl, event), timeout: HOOK_TIMEOUT_S }] }]]));
+  Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ hooks: [{ type: "http", url: hookAddress(mcpUrl, event), timeout: hookTimeoutS(event) }] }]]));
+/**
+ * The tool call Claude Code's hook before it names (its payload's `tool_name`, `tool_input` and `tool_use_id`), as
+ * Claude's adapter announces the same call (claude-agent-acp 0.93.0, its reporters' kinds): its kind, its tool's own
+ * name, its input, the files it names and the diff a change shows — so the session's switch reads it as it reads the
+ * agent's ask for it (turn-bridge.js `loopCalls`), and its card shows what that ask's would. The call's id is Claude's
+ * `tool_use` id, which the adapter's tool call and its ask carry too. Null for a tool whose ask Claude's adapter answers
+ * in its own way — its question to the person (AskUserQuestion), its plan (ExitPlanMode), both answered inside its
+ * ask, which an allow would skip — and for one Filament's switch never weighs: its own sub-agent, its tasks and
+ * skills, a background shell's output; those go on to Claude Code's own ask, as before. An MCP tool is its server's.
+ * @param {any} payload
+ * @returns {{ toolCallId: string, name: string, kind: string, title: string, rawInput: any, locations: { path: string }[], content: any[] } | null}
+ */
+export function claudeHookCall(payload) {
+  const name = String(payload?.tool_name || "");
+  const id = String(payload?.tool_use_id || "");
+  if (!name || !id) return null;
+  /** @type {any} */
+  const input = payload?.tool_input && typeof payload.tool_input === "object" && !Array.isArray(payload.tool_input) ? payload.tool_input : {};
+  /** A file the call names, where it names one. @param {unknown} p */
+  const at = (p) => (typeof p === "string" && p ? [{ path: p }] : []);
+  /** @param {string} kind @param {unknown} title @param {{ locations?: { path: string }[], content?: any[] }} [more] */
+  const call = (kind, title, more = {}) => ({ toolCallId: id, name, kind, title: String(title ?? ""), rawInput: input, locations: [], content: [], ...more });
+  /** A change's diff as the adapter shows it: the text it replaces (none: written whole) and its replacement. @param {unknown} oldText @param {unknown} newText */
+  const diff = (oldText, newText) => (typeof input.file_path === "string" && input.file_path ? [{ type: "diff", path: input.file_path, oldText: typeof oldText === "string" ? oldText : null, newText: String(newText ?? "") }] : []);
+  switch (name) {
+    case "Bash":
+    case "PowerShell":
+      return call("execute", input.description || input.command);
+    case "Write":
+      return call("edit", `Write ${input.file_path ?? ""}`, { locations: at(input.file_path), content: diff(null, input.content) });
+    case "Edit":
+      return call("edit", `Edit ${input.file_path ?? ""}`, { locations: at(input.file_path), content: diff(input.old_string, input.new_string) });
+    case "MultiEdit":
+      return call("edit", `Edit ${input.file_path ?? ""}`, { locations: at(input.file_path), content: (Array.isArray(input.edits) ? input.edits : []).flatMap((/** @type {any} */ e) => diff(e?.old_string, e?.new_string)) });
+    case "NotebookEdit":
+      return call("edit", `Edit ${input.notebook_path ?? ""}`, { locations: at(input.notebook_path) });
+    case "Read":
+      return call("read", `Read ${input.file_path ?? ""}`, { locations: at(input.file_path) });
+    case "Glob":
+    case "Grep":
+      return call("search", input.pattern);
+    case "WebFetch":
+      return call("fetch", input.url);
+    case "WebSearch":
+      return call("fetch", input.query);
+  }
+  return name.startsWith("mcp__") ? call("other", name) : null;
+}
 /**
  * A session's options with Filament's hooks in its settings under its MCP address (`claudeHooks`), or without any
  * (`mcpUrl` null): what a session opened again from its record is given, as the record keeps none (their addresses
@@ -434,6 +486,7 @@ export const configuredMcpServers = (acp) => acpServers(serversFor(acp, [], { ti
  * session's settings are to say for Claude Code, null where they need say none, and `atDoor`: its model calls go to
  * Filament's door, so Filament's ask rides after them (`claudeSessionHeaders`). `hooksRefused`: why the person's own
  * settings may keep Filament's hooks from Claude Code, by a hook's address (`claudeHooksRefused`); none, nothing read.
+ * → `hooksOut`: what `hooksRefused` said of the hooks this session is given, null where it said nothing or none are.
  */
 export function planToolset({
   acp,
@@ -683,15 +736,15 @@ export function planToolset({
   const hookAt = profile.hooks && wantMcp && mcpHttpOk && /^https?:\/\//i.test(String(mcpBase || "")) ? mcpAddress(/** @type {string} */ (mcpBase), mcpToken) : null;
   const hooks = hookAt ? { hooks: claudeHooks(hookAt) } : {};
   const settings = profile.compactWindow && !replaces ? { attribution, ...(given ? { autoCompactWindow: given.window } : {}), ...hooks, ...headers } : null;
+  // Where the person's own settings may keep them from Claude Code: what their hook before a call would carry — the
+  // person's objection — is not offered (bridge.js, the steer's `vetoes`).
+  const hooksOut = hookAt && settings ? (hooksRefused?.(hookAddress(hookAt, HOOK_EVENTS[0])) ?? null) : null;
   // Where they cannot go, the record says so; where the person's own settings may keep them from Claude Code, so too.
   if (wantMcp && profile.rawMessages && !profile.hooks)
     notes.push(`acp: ${title}'s adapter is given none of Filament's hooks: it is older than ${HOOKS_FROM}, the one read taking them in a session's settings`);
   else if (hookAt && !settings)
     notes.push(`acp: ${title} is given none of Filament's hooks: its session takes no settings of Filament's here${replaces ? " (the agent's environment sets CLAUDE_MODEL_CONFIG, whose model overrides the session's settings would replace)" : ""}`);
-  else if (hookAt) {
-    const refused = hooksRefused?.(hookAddress(hookAt, HOOK_EVENTS[0])) ?? null;
-    if (refused) notes.push(`acp: ${title}'s own settings may keep Filament's hooks from reaching it: ${refused}`);
-  }
+  else if (hooksOut) notes.push(`acp: ${title}'s own settings may keep Filament's hooks from reaching it: ${hooksOut}`);
   if (ownHeaders != null && !settings && profile.rawMessages)
     notes.push(
       atDoor
@@ -727,6 +780,7 @@ export function planToolset({
     line: handed,
     compactWindow: given?.window ?? null,
     lineWords: given?.words ?? null,
+    hooksOut,
   };
 }
 

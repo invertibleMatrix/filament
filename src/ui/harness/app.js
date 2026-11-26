@@ -3967,7 +3967,8 @@ async function answerAgent(chat, ask, a) {
 /**
  * A coding agent's request the session's switch asked about, answered (HarnessV3-ACP AC3-2): Allow runs it once, Deny
  * keeps it from running. An agent's permission takes no words, so Deny's go to the agent as the person's message too —
- * into its running turn where it takes one, else queued for the turn's end.
+ * into its running turn where it takes one, else queued for the turn's end —, but where the agent hears them with its
+ * refusal: its hook before the call held the card (`judged.hears`, k2).
  * @param {any} chat @param {any} ask  the run's `ask` event @param {{ allow: boolean, words: string }} x
  */
 async function permitAgent(chat, ask, { allow, words }) {
@@ -3976,7 +3977,7 @@ async function permitAgent(chat, ask, { allow, words }) {
     toast(why, "err");
     return;
   }
-  if (!allow && words) await sendOrQueue(words);
+  if (!allow && words && !ask.form?.judged?.hears) await sendOrQueue(words);
 }
 
 /**
@@ -6176,6 +6177,7 @@ function runKnown(chat, live, run) {
   live.steer = run.meta?.steer || null;
   live.pictures = run.meta?.steerImages === true;
   live.interrupts = run.meta?.interrupts === true;
+  live.vetoes = run.meta?.vetoes === true;
   live.agent = run.meta?.agent ? String(run.meta.agent) : null;
   live.own = run.meta?.own?.agent || null;
   live.unfollowed = false;
@@ -6186,13 +6188,15 @@ function runKnown(chat, live, run) {
  * What the composer is told of a live turn's run: none until it is known — or, for a turn followed from elsewhere
  * whose run the server does not hold, that there is none to follow (HarnessV4_Tasks U4). @param {any} live
  */
-const liveRun = (live) => (live?.runKind ? { kind: live.runKind, steer: live.steer || null, own: live.own || null, interrupts: !!live.interrupts, pictures: !!live.pictures } : live?.unfollowed ? { kind: "", unfollowed: true } : null);
+const liveRun = (live) => (live?.runKind ? { kind: live.runKind, steer: live.steer || null, own: live.own || null, interrupts: !!live.interrupts, pictures: !!live.pictures, vetoes: !!live.vetoes } : live?.unfollowed ? { kind: "", unfollowed: true } : null);
 
 /**
  * Notes a turn ended before its agent took them — a coding agent's (HarnessV3-ACP AC3-1), and Filament's loop's, whose
  * notes a stop left unread were only marked so and never sent (the owner's of 11-09): they go out as the next message,
- * in the order sent, and their bubbles say so. A veto or a compact left unread was about the turn that ended, and goes
- * nowhere; nor does a note the person did not type. The tab that writes the session sends them; one that follows it leaves them to that tab.
+ * in the order sent, and their bubbles say so. A coding agent's veto too, which its hook before a call never carried to
+ * it (k2): the person's words, which the turn's end would otherwise lose. Filament's loop's veto or a compact left
+ * unread was about the turn that ended, and goes nowhere; nor does a note the person did not type. The tab that writes
+ * the session sends them; one that follows it leaves them to that tab.
  * @param {any} chat @param {any} live @param {any} e  the run's `steer-unread`
  */
 function agentUnheard(chat, live, e) {
@@ -6200,7 +6204,10 @@ function agentUnheard(chat, live, e) {
   const ids = new Set(e.ids || []);
   // Only what the person typed: a note with a sender (`from`: a watcher's guidance, Filament's own word) is none of
   // their messages, and never goes out as one — a watcher's guidance Filament sends on itself (app/watchers/guidance.js).
-  const list = live.turn.steers.filter((/** @type {any} */ s) => ids.has(s.id) && s.kind === "note" && !s.next && !s.from);
+  // Filament's note with pictures is the exception: they are the person's own, an objection's whose refusal could not
+  // carry them, promised to the agent (k2, acp-turn.js `objectionHeard`).
+  const theirs = (/** @type {any} */ s) => !s.from || (s.from === "filament" && s.files?.length > 0);
+  const list = live.turn.steers.filter((/** @type {any} */ s) => ids.has(s.id) && (s.kind === "note" || (s.kind === "veto" && live.runKind === "coding-agent")) && !s.next && theirs(s));
   if (!list.length) return;
   for (const s of list) s.next = true;
   transcript.markSteers(live.turn);
@@ -7787,11 +7794,13 @@ async function sendMessage(text, attachments, modifier, { allow = null, modeSwit
   // A live run: the composer is the mailbox — Enter a note, Ctrl+Enter a veto. The answer to a PAUSED turn
   // is an ordinary next message (the loop resumes from it), so a pause is not steering.
   if (chat.live && chat.live.runId && !chat.live.turn.paused) {
-    const kind = modifier === "veto" && !agentTurn ? "veto" : "note";
+    // A veto goes to the loop, and to an agent whose run says it hears one (k2); another agent's turn takes a note.
+    const kind = modifier === "veto" && (!agentTurn || chat.live.vetoes === true) ? "veto" : "note";
     // An agent that queues what is typed (HarnessV3-FailurePoints §7.2): the bubble says where the note waits, from
-    // the first moment. Interrupt and send (FP-D8) is the menu's, and only where the run says it can be interrupted.
+    // the first moment — a veto waits in Filament for the agent's next call. Interrupt and send (FP-D8) is the menu's,
+    // and only where the run says it can be interrupted.
     const interrupt = modifier === "interrupt" && agentTurn && chat.live.interrupts === true;
-    const how = agentTurn && chat.live.steer === "queued" ? { queuedAt: chat.live.agent || "the agent", ...(interrupt ? { interrupt: true } : {}) } : {};
+    const how = agentTurn && kind === "note" && chat.live.steer === "queued" ? { queuedAt: chat.live.agent || "the agent", ...(interrupt ? { interrupt: true } : {}) } : {};
     // Pictures go into a run that reads them, with the words (the composer sends them here only then); any other
     // file, or a run that reads none, and the message goes back to the box whole.
     // A team's result is words (team_v2_plan §10 O3): it goes in ahead of the person's, and the bubble names it.

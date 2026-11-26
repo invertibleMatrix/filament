@@ -454,6 +454,18 @@ describe("a note the loop never read goes as the next message", () => {
     assert.equal(p.queued.length, 2);
   });
 
+  // (fails before: yes — the reviewer's of k2: a coding agent's veto its hook never carried was dropped with the turn, where
+  // the note it was before k2 went as the next message)
+  test("a coding agent's veto left unread goes as the next message, the person's words kept; Filament's loop's does not", async () => {
+    const p = page({ chainId: "c1", you: true });
+    const live = { runKind: "coding-agent", turn: { steers: steers() } };
+    p.agentUnheard(p.chat, live, { type: "steer-unread", ids: ["s2", "s3"] });
+    await settle();
+    assert.deepEqual(p.queued, [{ text: "not that", files: [], via: { row: "unread-note", by: "auto" } }], "a compact still goes nowhere");
+    assert.deepEqual(live.turn.steers.map((/** @type {any} */ s) => !!s.next), [false, true, false, false]);
+    assert.equal(steerWords({ ...live.turn.steers[1], unread: true }).state, "veto — The turn ended before the agent took this — queued as your next message");
+  });
+
   test("the tab that writes the session sends them; one that follows it leaves them to that tab", async () => {
     const p = page({ chainId: "c1", you: false });
     p.agentUnheard(p.chat, { runKind: "agent-turn", turn: { steers: steers() } }, { type: "steer-unread", ids: ["s1"] });
@@ -482,6 +494,18 @@ describe("a note the loop never read goes as the next message", () => {
     q.agentUnheard(q.chat, { runKind: "coding-agent", turn: { steers: [live.turn.steers[0]] } }, { type: "steer-unread", ids: ["s1"] });
     await settle();
     assert.deepEqual([q.queued, q.said], [[], []]);
+  });
+
+  // (fails before: yes — the second read of k2's fixes: the pictures of an objection, which its refusal told Claude would
+  // follow, went as Filament's note, and one the turn ended before was dropped)
+  test("Filament's note with an objection's pictures, left unread, goes as the next message, the pictures with it", async () => {
+    const p = page({ chainId: "c1", you: true });
+    const live = { runKind: "coding-agent", turn: { steers: [
+      { id: "s1", kind: "note", text: "The picture the developer sent with their objection to your calls above.", from: "filament", files: ["shot.png"], shots: [{ src: "data:image/png;base64,AAAA" }] },
+    ] } };
+    p.agentUnheard(p.chat, live, { type: "steer-unread", ids: ["s1"] });
+    await settle();
+    assert.deepEqual(p.queued, [{ text: "The picture the developer sent with their objection to your calls above.", files: [{ kind: "image", name: "shot.png", type: "image/png", data: "AAAA", size: 3 }], via: { row: "unread-note", by: "auto" } }]);
   });
 
 

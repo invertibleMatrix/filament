@@ -105,6 +105,8 @@ export function createComposer(host, cb) {
   let agentQueued = false;
   /** A note can interrupt the agent instead (FP-D8): Interrupt and send, in the menu — never what Enter does. */
   let agentInterrupts = false;
+  /** The agent hears a veto, as the loop does (k2): its hook before its next call refuses what its model proposed. */
+  let agentVetoes = false;
   /** The agent whose turn of its own a message waits behind (HarnessV3-ACP AC3-9). @type {string | null} */
   let ownAgent = null;
   /** Another tab writes the session: this one follows it until the person types here (decision 22; the owner's of 11-14). */
@@ -650,10 +652,10 @@ export function createComposer(host, cb) {
     if (own && modifier === "normal" && !weighs && holdsForEnd()) return toQueue(by);
     // While a turn runs, the row it goes by and how it was pressed (the owner's of 11-09): the steer says it to the run,
     // and the turn a message queued here starts says it in its head, so the ways people send mid-turn can be counted.
-    // The veto key vetoes only Filament's loop: an agent's turn takes what it sends as a note, at its next step (the page's
-    // `kind`), and that is the row it says.
+    // The veto key vetoes Filament's loop, and an agent whose run says it hears one: another agent's turn takes what it
+    // sends as a note, at its next step (the page's `kind`), and that is the row it says.
     /** @type {import("./queue.js").SendVia | null} */
-    const via = live ? { row: weighs ? "aside" : modifier === "veto" && !agentTurn ? "veto" : modifier === "interrupt" ? "interrupt" : agentQueues || unfollowed ? "when-done" : "next-step", by } : null;
+    const via = live ? { row: weighs ? "aside" : modifier === "veto" && (!agentTurn || agentVetoes) ? "veto" : modifier === "interrupt" ? "interrupt" : agentQueues || unfollowed ? "when-done" : "next-step", by } : null;
     // A steer carries words, and pictures where the turn's run says it reads them (`liveReadsPictures`): a message
     // with any other file, or into a run that reads none, waits in the queue, whole, and goes when the turn ends — one
     // to weigh aside stays in the box. A team's result is words (team_v2_plan §10 O3): it goes in with them.
@@ -836,8 +838,11 @@ export function createComposer(host, cb) {
     };
     // What waits under More ways…: Stop and send, where Interrupt and send stands in its row; the loop's veto, its key
     // kept, and the forked steer asked for one message (the owner's of 11-05: Enter steers straight unless the switch is on).
-    const later = takesNone ? [] : agentInterrupts ? [stopAndSend] : agentTurn ? [] : [
-      { label: "Veto this round", ...(keys["composer-veto"] ? { kbd: keys["composer-veto"] } : {}), onClick: () => send("veto") },
+    const veto = { label: "Veto this round", ...(keys["composer-veto"] ? { kbd: keys["composer-veto"] } : {}), onClick: () => send("veto") };
+    // An agent that hears a veto takes it at its next call (k2): the calls its model proposed are refused with the words.
+    const agentVeto = agentVetoes ? [{ ...veto, desc: "Refuses the calls it proposes next, with your words; the turn goes on." }] : [];
+    const later = takesNone ? [] : agentInterrupts ? [stopAndSend, ...agentVeto] : agentTurn ? agentVeto : [
+      veto,
       { label: "Weigh aside first", desc: "A fork of the turn sorts it first: a question answered here, work planned as tasks — or type /steer-fork", onClick: () => send("fork") },
     ];
     // More ways… opens the same menu again where it stood, its rows in its place: a press on a row closes the menu first.
@@ -961,8 +966,9 @@ export function createComposer(host, cb) {
     const keys = composerKeys();
     const key = keys["composer-send"];
     // The veto key vetoes the loop's turn, its run known or not yet — what it sends is held for the run (the hunt of
-    // 11-09) —; an agent's turn takes it as a note, and a turn followed with no run to follow takes nothing.
-    const veto = on && !agentTurn && !unfollowed && keys["composer-veto"] ? ` · ${keys["composer-veto"]} vetoes` : "";
+    // 11-09) —, and an agent's whose run says it hears one (k2); another agent's turn takes it as a note, and a turn
+    // followed with no run to follow takes nothing.
+    const veto = on && (!agentTurn || agentVetoes) && !unfollowed && keys["composer-veto"] ? ` · ${keys["composer-veto"]} vetoes` : "";
     const holds = holdsForEnd() && !asking;
     // The row of the ⌄ menu the send key does (the owner's of 11-09), by its name — on the button and in the hint, with
     // the veto key where it vetoes.
@@ -978,14 +984,14 @@ export function createComposer(host, cb) {
       : on
       ? holds || agentQueues || unfollowed ? `${key} sends when it's done${veto} · the Stop button stops`
         : steerable ? `${key} sends at its next step${veto} · the Stop button stops`
-        : agentTurn ? (!runKnown ? `${key} sends at its next step, held until the agent is up · the Stop button stops` : `${key} sends at its next step · the Stop button stops`)
+        : agentTurn ? (!runKnown ? `${key} sends at its next step, held until the agent is up · the Stop button stops` : `${key} sends at its next step${veto} · the Stop button stops`)
         // The loop's turn starting, its run not known yet: what Enter sends is held for it, as the ⌄ menu says.
         : `${key} sends at its next step, held until its run starts${veto} · the Stop button stops`
       : seen < 3 ? `${key} to send · ${keys["composer-newline"]} for a new line` : "";
   }
   /**
    * @param {boolean} on
-   * @param {{ kind: string, steer?: string | null, own?: string | null, interrupts?: boolean, pictures?: boolean, unfollowed?: boolean } | null} [run]  the live
+   * @param {{ kind: string, steer?: string | null, own?: string | null, interrupts?: boolean, pictures?: boolean, vetoes?: boolean, unfollowed?: boolean } | null} [run]  the live
    *   turn's run, once known: its kind, what a coding agent's does with a note ("live": its agent takes it into its
    *   running turn, HarnessV3-ACP AC3-1; "next": at its next step, AC-D6; "queued": it waits in the agent's own
    *   queue for its next step, HarnessV3-FailurePoints §7.2), whether a note can interrupt it instead (FP-D8), and
@@ -1003,6 +1009,7 @@ export function createComposer(host, cb) {
     agentQueues = agentTurn && runKnown && !agentTakesWords(run?.steer);
     agentQueued = agentTurn && runKnown && run?.steer === "queued";
     agentInterrupts = agentTurn && runKnown && run?.interrupts === true;
+    agentVetoes = agentTurn && runKnown && run?.vetoes === true;
     ownAgent = agentQueues ? run?.own || null : null;
     steerable = on && runKnown && !agentTurn;
     liveReadsPictures = on && runKnown && run?.pictures === true;
