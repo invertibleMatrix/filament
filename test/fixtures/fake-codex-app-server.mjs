@@ -144,7 +144,8 @@ const notify = (method, params) => send({ method, params });
  * `FAKE_CODEX_SEEN`: a JSONL file of what Codex was handed, for the parity harness (src/core/parity/harness.js): what a
  * thread opened with (`open`: its developer instructions, the tools Filament's server listed), each prompt (`prompt`,
  * `running` where it came into a running turn), each approval's answer (`permission`), each answer to a question it put
- * to the person (`question`: `~ask`'s) and each answer of Filament's tools (`answer`). @param {string} what
+ * to the person (`question`: `~ask`'s), each answer of Filament's tools (`answer`), what a hook said (`hook`) and each
+ * hook Filament answered, whether it said anything or not (`hook-answered`). @param {string} what
  * @param {string} threadId @param {Record<string, unknown>} [extra]
  */
 const seen = (what, threadId, extra = {}) => env.FAKE_CODEX_SEEN && appendFileSync(env.FAKE_CODEX_SEEN, JSON.stringify({ what, sessionId: threadId, ...extra }) + "\n");
@@ -330,6 +331,7 @@ async function hook(threadId, turnId, event, fields) {
   }
   const text = out.hookSpecificOutput?.additionalContext ?? out.hookSpecificOutput?.permissionDecisionReason ?? out.reason ?? "";
   if (text || out.decision) seen("hook", threadId, { event, text: String(text), ...(out.decision ? { decision: out.decision } : {}), ...(fields.tool_name ? { tool: fields.tool_name } : {}) });
+  seen("hook-answered", threadId, { event, said: !!(text || out.decision), ...(fields.tool_name ? { tool: fields.tool_name } : {}) });
   return out;
 }
 /** What the thread's model heard, for a summary of it. @param {string} threadId @param {string} text */

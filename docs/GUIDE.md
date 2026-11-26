@@ -5736,8 +5736,11 @@ What differs is how an agent takes your words while it works, and what it does n
   chat's `lsp` tool is switched off. They go with Filament's hook after the call, which waits 3 seconds at most for them
   (where the call had no hook of its own, the agent's next hook waits for them until 3 seconds past its end); what the
   server says later goes with its next hook, and as its turn would end only errors keep it going. A sub-agent of Claude's own hears its call's errors with its result
-  alone; ones found later show on the call's card. Cursor's CLI and the other agents run the first two kinds of hook
-  alone for now. A plugin Claude Code has on by itself (its `enabledPlugins`, in your settings, the folder's or your
+  alone; ones found later show on the call's card. Antigravity runs no hooks of Filament's: once one of its own
+  reads, edits or commands ended (as its events say what kind of call it is and the one file it names), its post-tool
+  hooks run, the language server is asked of a file it edited, and what they say — with a file it read that someone
+  changed since — goes at the end of Filament's next tool answer to it, nowhere where it calls none of Filament's tools
+  before its turn ends. Cursor's CLI and the other agents run the first two kinds of hook alone for now. A plugin Claude Code has on by itself (its `enabledPlugins`, in your settings, the folder's or your
   organization's, and installed for the account it runs with) runs its hooks, skills and connectors there itself: one on
   in both is left to Claude Code in a Claude chat, Filament joining none of its hooks, skills, commands or connectors
   there, and the turn's record says so. It runs once, and its skills come through Claude's own Skill. Where Claude's

@@ -740,7 +740,11 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
    * @template {{ text: string }} R @param {R} r @param {string} name @param {AgentToolCtx} ctx @returns {Promise<R>}
    */
   async function tailed(r, name, ctx) {
-    if (!tails || !ctx.chain || ctx.by || ctx.report || ctx.asksLead || ctx.weighs || ctx.signal?.aborted || !tails.owes(ctx.chain)) return r;
+    if (!tails || !ctx.chain || ctx.by || ctx.report || ctx.asksLead || ctx.weighs || ctx.signal?.aborted || !(tails.owes(ctx.chain) || tails.prepares(ctx.chain))) return r;
+    // What the turn works out as the answer goes, owed ahead of what it takes (tool-tail.js `prepare`): owed words a
+    // sub-agent's call leaves wait for the agent's own next answer, so whose call it is is asked only where any are.
+    await tails.ready(ctx.chain);
+    if (ctx.signal?.aborted || !tails.owes(ctx.chain)) return r;
     if (ctx.callIsOwn && (await ctx.callIsOwn(name)) === false) return r;
     if (ctx.signal?.aborted) return r;
     const more = tails.take(ctx.chain);

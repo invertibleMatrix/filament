@@ -16,7 +16,31 @@
 export function createToolTails() {
   /** @type {Map<string, Owed[]>} */
   const owed = new Map();
+  /** What each chat's running turn works out as its agent's next answer goes (`prepare`), by its chat. @type {Map<string, () => Promise<void>>} */
+  const steps = new Map();
   return {
+    /**
+     * What the chat's turn works out as its agent's next answer from Filament goes, ahead of what the answer takes: what
+     * only shows then — a file it read that changed since, the errors the language server found in one it wrote — owed
+     * here as it is found (`owe`), as the agent's next hook works it out for an agent that takes hooks (acp-turn.js
+     * `hookOwed`). One a chat, its running turn's; null lets go of `step`, where it is still the chat's.
+     * @param {string} chain @param {(() => Promise<void>) | null} step @param {(() => Promise<void>) | null} [was]
+     */
+    prepare(chain, step, was = null) {
+      if (!chain) return;
+      if (step) steps.set(chain, step);
+      else if (!was || steps.get(chain) === was) steps.delete(chain);
+    },
+    /** Whether the chat's turn works something out as its agent's next answer goes (`prepare`). @param {string} chain */
+    prepares: (chain) => steps.has(chain),
+    /** The chat's turn's step for its agent's next answer (`prepare`), where it has one; its fault takes nothing away. @param {string} chain */
+    async ready(chain) {
+      try {
+        await steps.get(chain)?.();
+      } catch {
+        // What it could not work out is not said: the answer takes what is owed all the same.
+      }
+    },
     /**
      * Words for the chat's agent's next answer from Filament. A chat's turn owes them; one owed twice goes twice, in order.
      * @param {string} chain @param {Owed} o

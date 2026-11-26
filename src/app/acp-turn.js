@@ -1586,12 +1586,19 @@ export function createAcpTurn(deps) {
       recordHookRuns(rec, deps.ops, outcomes, memChain);
     };
     /**
-     * Whether the person's hooks of a call's moments run for this turn's agent (k8): where its session runs Filament's
-     * hooks (Claude Code's, Codex's: codex/hooks.js) — before its calls, after them, as its turn would end and before it
-     * compacts —, as the loop runs them for its own. Another agent has no hook before its calls nor at its turn's end: s4
-     * brings it up whole.
+     * Whether Filament's words wait for this turn's agent mid-turn rather than go into its turn (`waitingOf`): with its
+     * next hook, where its session runs Filament's (Claude Code's, Codex's: codex/hooks.js), or at the end of Filament's
+     * next tool answer to it, where it takes words only as a prompt of their own (Antigravity's; `tailWords`).
      */
-    const callHooksOn = () => !!personHooks && !!steerNow?.hooks;
+    const wordsWait = () => !!steerNow && (!!steerNow.hooks || (!!steerNow.prompts && !!tailWords));
+    /**
+     * Whether the person's hooks of a call's moments run for this turn's agent (k8), as the loop runs them for its own:
+     * where its words wait (`wordsWait`). Its hooks run them before its calls, after them, as its turn would end and
+     * before it compacts; an agent whose words ride Filament's next tool answer has its post-tool hooks run at each call's
+     * end, what they say riding that answer (`postAtEnd`). It has no hook before its calls nor at its turn's end: s4
+     * brings those up.
+     */
+    const callHooksOn = () => !!personHooks && wordsWait();
     /** The post-tool hooks run on a call, by its id: once, whichever of its own hook after it or its end comes first. @type {Map<string, Promise<import("./agent/hooks.js").HookOutcome[]>>} */
     const postRuns = new Map();
     /** The calls whose post-tool hooks' words were owed at their end (`postAtEnd`): their own hook after them says them no more. @type {Set<string>} */
@@ -1601,17 +1608,18 @@ export function createAcpTurn(deps) {
      * web's and an MCP server's tools — never Filament's own —, by the call's tool and input as Filament names them; once
      * a call. → what they say to the agent (`text`): a block's words in place of the result (Claude Code's own tool
      * handed it its result already: the words say the hook withheld it, `withheld`), else each note; "" where none ran or
-     * said anything. `hold`: the hook door holds the agent's hook while they run (`HookHold.holding`).
+     * said anything. `hold`: the hook door holds the agent's hook while they run (`HookHold.holding`). `named`: the call
+     * as Filament names it already (`kindCall`), in place of `name` and `input`.
      * @param {string} id @param {string} name  the call's tool as the agent names it @param {any} input @param {string} result
-     * @param {boolean} ok @param {(() => unknown) | null} [hold]
+     * @param {boolean} ok @param {(() => unknown) | null} [hold] @param {{ tool: string, input: Record<string, any> } | null} [named]
      * @returns {Promise<{ text: string, withheld: boolean }>}
      */
-    const postToolRun = async (id, name, input, result, ok, hold = null) => {
+    const postToolRun = async (id, name, input, result, ok, hold = null, named = null) => {
       const none = { text: "", withheld: false };
-      if (!personHooks || !id || !name || !hooksSeeCall(name) || refusedCalls.has(id)) return none;
+      if (!personHooks || !id || !(named || (name && hooksSeeCall(name))) || refusedCalls.has(id)) return none;
       let ran = postRuns.get(id);
       if (!ran) {
-        const call = filamentCall(name, input);
+        const call = named || filamentCall(name, input);
         if (!hooksFor(mem?.sit?.settings, "post-tool", { tool: call.tool }).length) return none;
         hold?.();
         ran = personHooks.post(call.tool, call.input, result, ok, run.agent?.round() ?? 0).then((out) => (heardHooks(out), out));
@@ -1620,6 +1628,24 @@ export function createAcpTurn(deps) {
       const out = await ran;
       const block = out.find((o) => o.verdict === "block");
       return block ? { text: withheldWords(block), withheld: true } : { text: out.filter((o) => o.note).map(postToolNote).join("\n\n"), withheld: false };
+    };
+    /**
+     * A call of the agent's own as Filament names it, by what ACP says of it, for an agent that names its tools its own
+     * way and takes no hooks of Filament's (Antigravity's, Cursor's CLI): a read or an edit of the one file its events
+     * name (its `kind`, the paths it named), a command it runs (`execute`, its command as agents put it: `command`, `cmd`,
+     * Antigravity's `CommandLine`). Null where that says no such call — or where the agent's hooks name its calls
+     * themselves, or Filament knows its tool's name (Claude Code's, `filamentCall`).
+     * @param {string} name @param {any} input @param {{ kind: string, paths: readonly string[] }} at
+     * @returns {{ tool: string, input: Record<string, any> } | null}
+     */
+    const kindCall = (name, input, at) => {
+      // A server's tool (Claude's `mcp__`, Antigravity's `mcp_` names) is no read, edit or command of its own.
+      if (steerNow?.hooks || /^mcp_/.test(name) || hooksSeeCall(name) || AGENT_WRITES.has(name)) return null;
+      // One file under each spelling its events gave it (`H:/x/./y` beside `H:\x\y`), the first kept.
+      const paths = [...new Map(at.paths.map((p) => [resolve(workCwd || ".", p), p])).values()];
+      if ((at.kind === "read" || at.kind === "edit") && paths.length === 1) return { tool: at.kind, input: { path: paths[0] } };
+      const command = input?.command ?? input?.cmd ?? input?.CommandLine;
+      return at.kind === "execute" && typeof command === "string" && command.trim() ? { tool: "bash", input: { command } } : null;
     };
     /** The language servers the chat names, with the built-ins: what serves a file the agent wrote (k8, MT-05). */
     const lspServers = languageServers(mem?.sit?.settings?.lsp);
@@ -1672,11 +1698,11 @@ export function createAcpTurn(deps) {
       clearTimeout(timer);
     };
     /**
-     * Whether the language server is asked of the files the agent writes (k8, MT-05): where its session runs Filament's
-     * hooks, which carry what it finds — Claude Code's, Codex's —, and never for Filament's own call. Another agent hears
-     * it with s4's work.
+     * Whether the language server is asked of the files the agent writes (k8, MT-05): where Filament's words for it wait
+     * (`wordsWait`) — its hooks carry what it finds, Claude Code's and Codex's, or Filament's next tool answer to it,
+     * Antigravity's (`tailReady`) —, and never for Filament's own call.
      */
-    const errorsOn = () => !!steerNow?.hooks && !ownCall && !!workCwd && !!deps.lspPool && !lspOff;
+    const errorsOn = () => wordsWait() && !ownCall && !!workCwd && !!deps.lspPool && !lspOff;
     /**
      * The errors the language server that serves a file finds in it once the agent wrote or edited it with its own tools
      * (k8, MT-05; `AGENT_WRITES`), as the loop asks after its own writes (loop.js `errorsAfter`): the file's diagnostics,
@@ -1806,23 +1832,29 @@ export function createAcpTurn(deps) {
      * after, or one whose hook never came —: its post-tool hooks run now, and what they said goes with its next hook
      * (DIVERGENCE next-hook), as what only a call's end shows does; the language server is asked of the file it wrote,
      * once they ran, and what it finds goes with its next hook too. A call kept from running runs none, as the loop's.
-     * @param {string} id @param {any} ev  the call's end
+     * A call of a tool Filament knows by no name is read by what ACP says of it (`kindCall`).
+     * @param {string} id @param {any} ev  the call's end @param {{ kind: string, paths: readonly string[] }} at  what its events said it is, and the files they named
      */
-    const postAtEnd = async (id, ev) => {
+    const postAtEnd = async (id, ev, at) => {
       const c = run.agent?.endedCall(id);
       const name = String(c?.toolName || ev?.toolName || "");
       const input = c?.input ?? ev?.rawInput;
-      const post = callHooksOn() ? await postToolRun(id, name, input, String(c?.result || ""), !!c?.ok) : { text: "", withheld: false };
+      const own = kindCall(name, input, at);
+      /** The call as the record names it. */
+      const called = own ? own.tool : name;
+      const post = callHooksOn() ? await postToolRun(id, name, input, String(c?.result || ""), !!c?.ok, null, own) : { text: "", withheld: false };
       // Its hook after it came while they ran: that hook says what they said, and asks the server of its file.
       if (afterHooked.has(id)) return;
-      if (ev?.status === "completed" && !post.withheld) await errorsAfter(id, name, input, false);
+      if (ev?.status === "completed" && !post.withheld) await errorsAfter(id, called, own?.input.path ? { file_path: own.input.path } : input, false);
       const said = post.text;
-      if (!said || runStatus) return;
-      postOwed.add(id);
-      hookWords.owe(HOOKED, {
+      // Where its words wait: its next hook, or Filament's next tool answer to it (`waitingOf`).
+      const wait = steerNow ? waitingOf(steerNow) : null;
+      if (!said || runStatus || !wait) return;
+      if (wait.took === "hook") postOwed.add(id);
+      wait.owe({
         text: said,
-        said: () => (rec.priorChanges ||= []).push(`acp: what the post-tool hooks said of ${agentName}'s ${name} call went with its next hook — the call had none after it`),
-        dropped: () => (rec.priorChanges ||= []).push(`acp: what the post-tool hooks said of ${agentName}'s ${name} call never reached it — its turn ended before another hook of its`),
+        said: () => (rec.priorChanges ||= []).push(`acp: what the post-tool hooks said of ${agentName}'s ${called} call went ${wait.how}${wait.took === "hook" ? " — the call had none after it" : ""}`),
+        dropped: () => (rec.priorChanges ||= []).push(`acp: what the post-tool hooks said of ${agentName}'s ${called} call never reached it — its turn ended before ${wait.took === "hook" ? "another hook of its" : "another answer of Filament's to it"}`),
       });
     };
     /** The session the run started on. @type {{ sessionId: string | null, cwd: string | null }} */
@@ -1958,6 +1990,34 @@ export function createAcpTurn(deps) {
       steer.hooks ? { owe: (o) => hookWords.owe(HOOKED, o), took: "hook", how: "with its next hook", door: doorOnce }
       : steer.prompts && tailWords ? { owe: tailWords.owe, took: "tail", how: "with Filament's next tool answer to it", door: (lt) => lt.take({ seal: true }) }
       : null;
+    /**
+     * What the agent's earlier calls left to say, worked out as Filament's next tool answer to it goes — for an agent whose
+     * words ride that answer's end (`tailWords`), as its next hook works it out for one that takes Filament's (`hookOwed`):
+     * once the post-tool hooks run at its calls' ends are over and the language server's look at a file it wrote spoke,
+     * or ERRORS_WAIT_MS passed (`workedOut`), the files it read that changed since (c-news, MT-07), then the errors the
+     * server found (MT-05) — owed to the tail ahead of what the answer takes (tool-tail.js `prepare`).
+     */
+    const tailReady = async () => {
+      if (!steerNow?.prompts || steerNow.hooks || !tailWords || runStatus) return;
+      await workedOut();
+      if (forced || runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted) return;
+      const seen = memChain && !ownCycle ? agentSightings(memChain) : null;
+      const files = seen?.size ? await newsOf(seen, workCwd) : null;
+      const errors = errorsLater();
+      if (!files?.names && !errors.text) return;
+      tailWords.owe({
+        text: [files?.names, errors.text].filter(Boolean).join("\n\n"),
+        said: () => {
+          if (files?.names) {
+            files.commit();
+            (rec.priorChanges ||= []).push(`acp: files ${agentName} read changed since — told with Filament's next tool answer to it`);
+          }
+          errors.heard();
+        },
+        dropped: errors.missed,
+      });
+    };
+    if (memChain && !host) deps.toolTails?.prepare(memChain, tailReady);
     // The person's pictures this turn, as its agent's `attach` numbers them (attach.js): its message's, then those of the
     // messages it took into the turn, in the order it took them (`settled`).
     /** @type {import("./agent/attach.js").TurnPicture[]} */
@@ -2624,7 +2684,7 @@ export function createAcpTurn(deps) {
         // Its hook after it came first where it came (Claude Code runs it ahead of the call's end): its post-tool hooks ran there.
         // So did the language server's look at the file it wrote; else it is asked now, its words owed to the next hook.
         if (id && (callHooksOn() || errorsOn()) && !afterHooked.has(id) && !postRuns.has(id) && !ev.notRun && !refusedCalls.has(id)) {
-          const ran = postAtEnd(id, ev)
+          const ran = postAtEnd(id, ev, { kind, paths: touched })
             .catch((/** @type {any} */ e) => void (rec.priorChanges ||= []).push(`acp: what runs after ${agentName}'s call ${id} at its end failed: ${String(e?.message || e)}`))
             .finally(() => endRuns.delete(ran));
           endRuns.add(ran);
@@ -4822,7 +4882,10 @@ export function createAcpTurn(deps) {
         /** @type {{ close: () => void } | null} */ (weigher)?.close();
         // What no answer of Filament's carried to an agent that takes words only once a step ended goes with the turn —
         // but what comes back after its compaction, which waits for its next turn's start (`stepWords`).
-        if (memChain && !host) deps.toolTails?.drop(memChain);
+        if (memChain && !host) {
+          deps.toolTails?.drop(memChain);
+          deps.toolTails?.prepare(memChain, null, tailReady);
+        }
         openEnded(agentFailed);
         planEnded();
         // The turn is over, however it ended: Still open weighs a long wait in a running turn alone (`over`).

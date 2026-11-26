@@ -262,19 +262,27 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
 
   // (fails before: yes — the language server was asked of Claude Code's edits alone: Codex's file changes, named as the
   // loop's edit and write, never were; s4-observed)
-  test("the errors the chat's language server finds in a file Codex patched go with the hook after its edit", async () => {
+  // The hook after the edit waits 3 s for the server; one that speaks past them (a loaded machine) is owed to Codex's
+  // next hook, which its next call brings, as a real turn's would — this turn makes none unless the test says so.
+  for (const [server, args] of [["a server", []], ["a server that speaks 4.5 s after each change", ["--diag-ms=4500"]]])
+  test(`the errors ${server} finds in a file Codex patched go with the hook after its edit, or its next where the server spoke later`, async () => {
     fresh();
     done();
     writeFileSync(join(folder, "bad.js"), "bad(); // ERROR: bad is not defined\n");
-    const lsp = { servers: [{ name: "fake", command: process.execPath, args: [join(FIXTURES, "fake-lsp.mjs")], extensionToLanguage: { ".js": "javascript" } }] };
+    const lsp = { servers: [{ name: "fake", command: process.execPath, args: [join(FIXTURES, "fake-lsp.mjs"), ...args], extensionToLanguage: { ".js": "javascript" } }] };
     const from = lines(logs.seen).length;
     const t = await turn(await session(undefined, { lsp }), "~steer ~editfile bad.js");
-    // Its turn ends at the first words a hook hands it: none would leave it running, so the test says so instead.
-    await until(() => hooksSaid(from).some((s) => s.event === "PostToolUse") || null, "what the server found, with the hook after Codex's edit");
+    const answered = await until(() => lines(logs.seen).slice(from).find((s) => s.what === "hook-answered" && s.event === "PostToolUse" && s.tool === "apply_patch") || null, "the hook after Codex's edit");
+    if (!answered.said) {
+      await until(async () => (await runEvents(t.runId)).some((e) => e.type === "tool-errors") || null, "the server's word on bad.js", { timeoutMs: 20_000 });
+      await tick();
+    }
+    // Its turn ends at the first words a hook hands it.
     const said = await words(t.res);
-    const after = hooksSaid(from).filter((s) => s.event === "PostToolUse");
-    assert.deepEqual(after.map((s) => s.tool), ["apply_patch"], JSON.stringify(hooksSaid(from)));
-    assert.match(after[0].text, /^The language server found an error in bad\.js after your edit's result was written:\nbad\.js:1:\d+: error: bad is not defined/);
+    const told = hooksSaid(from).filter((s) => s.event === "PostToolUse");
+    assert.equal(told.length, 1, JSON.stringify(hooksSaid(from)));
+    assert.equal(told[0].tool, answered.said ? "apply_patch" : "Bash");
+    assert.match(told[0].text, /^The language server found an error in bad\.js after your edit's result was written:\nbad\.js:1:\d+: error: bad is not defined/);
     assert.match(said, /heard:The language server found an error in bad\.js/);
   });
 

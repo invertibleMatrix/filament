@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startApp, parseSse } from "./helpers/app.js";
-import { removeDirs, until } from "./helpers/wait.js";
+import { removeDirs, scaledMs, until } from "./helpers/wait.js";
 import { agentTakesWords, alignEvents, canTakeBack, steerWords } from "../src/ui/harness/lib/labels.js";
 import { createNextStep, nextStepPrompt } from "../src/adapters/agents/acp/next-step.js";
 
@@ -701,6 +701,39 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.equal(evs.at(-1).status, "done");
     const rec = await recordOf(runId);
     assert.ok(rec.changes.includes("acp: a note of Filament's went to Antigravity with Filament's next tool answer to it"), rec.changes.join("\n"));
+  });
+
+  // (fails before: yes — s4-observed: agy's own read and edit name no tool Filament knows, and agy takes no hooks: the
+  // person's post-tool hook never ran on its read, the language server was never asked of its edit, and a file it read
+  // that changed since was never said)
+  test("Antigravity: what the person's post-tool hook says of its read, a file it read that changed since, and the errors in a file it edited go with Filament's next tool answer to it", async () => {
+    writeFileSync(join(projDir, "seen.txt"), "one\n");
+    writeFileSync(join(projDir, "bad.js"), "bad(); // ERROR: bad is not defined\n");
+    const id = await session("agycli/gemini-3.8-flash-high", {
+      hooks: [{ on: "post-tool", tool: "read", command: `node "${join(FIXTURES, "hook.mjs")}" note` }],
+      lsp: { servers: [{ name: "fake", command: process.execPath, args: [join(FIXTURES, "fake-lsp.mjs")], extensionToLanguage: { ".js": "javascript" } }] },
+    });
+    // It reads one file and edits another with its own tools (ACP kinds read and edit, no name Filament knows); its next
+    // steps are calls of Filament's tasks tool.
+    const res = await turn(id, `~readslashed seen.txt ~editnative bad.js ~agysteer ~agycall tasks ${JSON.stringify({ action: "show" })}`);
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    await working(runId);
+    await until(async () => ((await runEvents(runId)).filter((e) => e.type === "tool-end" && (e.id === "rs1" || e.id === "en1")).length === 2) || null, "its read and its edit to end");
+    // Filament has the file as it read it (its read's end, taken without blocking), then the person edits it.
+    await new Promise((r) => setTimeout(r, scaledMs(300)));
+    writeFileSync(join(projDir, "seen.txt"), "one\ntwo, the person's\n");
+    await tick();
+    await note(runId, "then stop");
+    await tick();
+    const words = wordsOf(parseSse(await body));
+    const answer = /mcp:No graph yet[^]*?(?= heard:| mcp:|$)/.exec(words)?.[0] || "";
+    assert.match(answer, /\[hook [^\n]*: saw post-tool of read\]/, words);
+    assert.match(answer, /a file you read changed since[^]*\n- seen\.txt: 1 line added\./, words);
+    assert.match(answer, /The language server found an error in [^\n]*bad\.js after your edit's result was written:\nbad\.js:1:\d+: error: bad is not defined/, words);
+    assert.equal(words.split("saw post-tool of read").length, 2, "said once");
+    const rec = await recordOf(runId);
+    assert.ok(rec.changes.includes("acp: what the post-tool hooks said of Antigravity's read call went with Filament's next tool answer to it"), rec.changes.join("\n"));
   });
 
   // (fails before: yes — agy refuses a prompt sent while its question waits, and its session stalls)
