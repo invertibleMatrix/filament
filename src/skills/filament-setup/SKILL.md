@@ -81,7 +81,8 @@ or port change takes effect at the next restart.
   `agentLoop.envPass` — variables passed to commands —, `agentLoop.subagents.workspace`, `sessions.resumeAfterRestart`,
   `sessions.idleWakeMinutes`, `sessions.commitTrailer`), **Data and privacy** (`observability.storeBodies`, alerts
   such as `alerts.dailyCostUsd`, which only warns, `telemetry.enabled`), **Experimental** (`experimental.nameChats`,
-  `experimental.parallelizeTasks`, `experimental.cursorSdk`, `experimental.teams`, and **Use memory**), **About**.
+  `experimental.parallelizeTasks`, `experimental.cursorSdk`, `experimental.teams`, **Use memory**, and **Weigh your
+  messages aside**, which is `loop.steerFork` in your defaults for new chats, no `experimental.*` path), **About**.
 - New chats' pages have *Applies to*: all chats, a Space or a project. Saved agents, teams, skills and connectors are
   in the **Library**, not Settings.
 - Experimental's switches, telemetry and memory on or off are the person's choices: change them only when asked.
@@ -94,7 +95,7 @@ or port change takes effect at the next restart.
 | Codex | `npm i -g @openai/codex` | `codex login` | `codex/<model>[-<effort>]` |
 | Cursor | its installer from cursor.com | `agent login` | `cursor/<id>` |
 | Qoder CLI | `npm i -g @qoder-ai/qodercli` | `qodercli login` | `qoder/<model>` |
-| Antigravity | **Install** on its card (Filament downloads it) | the card's sign-in | `antigravity/<model>` |
+| Antigravity | **Install** on its card (Filament downloads it), or `filament agents install antigravity-acp` | the card's sign-in | `antigravity/<model>` |
 
 - Claude Code, Codex and Cursor are on where their command line is found; Qoder starts off until **Connect**.
   `filament agents detect` looks again. Gemini CLI is retired in favour of Antigravity.
@@ -144,7 +145,8 @@ or port change takes effect at the next restart.
 - **Exit 3, or "did not take the owner key"**: the command found another data folder; use the line Filament gave
   you, with its `--data-dir` if it has one.
 - **A tool gets 401**: it sends a wrong or old inbound key (`filament print-key`; the four keys before the newest
-  still work). **421 "does not name this machine"**: `filament open`, or add the host to `server.allowedHosts`.
+  still work). **421 "does not name this machine"**: `filament open`, or add the host to `server.allowedHosts` (a
+  host added from a shell while the app runs needs the person's press there).
   **403 "owner key"** to a script: it must send the owner key; the `filament` command line does.
 - **A coding agent works in the home folder**: no project folder reached it; start the chat in a folder.
 - **It will not start**: "secret.key … not valid" — restore it from a backup; "config.json is not valid JSON" — fix

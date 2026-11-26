@@ -143,7 +143,8 @@ up says *Nothing to do*. Buttons: **Retry**, **Run in a terminal**.
 - **The scheduled task "takes an administrator"**: an elevated PowerShell, or SSH as an administrator.
 - **The laptop cannot reach it**: `filament settings get server.lan.enabled`, the firewall and security group, and
   the address `filament pair` prints. WSL behind NAT: `networkingMode=mirrored`, or the tailnet.
-- **The host name is refused**: add it to `server.allowedHosts`.
+- **The host name is refused**: add it to `server.allowedHosts` (`filament settings set` on the server; where a
+  desktop app runs, its person presses for it).
 - **`filament chat` dropped or silent**: the turn goes on there; `filament chat --chat <id> <message>` continues.
 - **Codex's sign-in hangs over SSH**: `filament agents sign-in codex --way chatgpt-code`.
 - **Update said "unit starts another than current"**: `filament service install` again.

@@ -41,7 +41,9 @@ description: Filament's agents beside the main one — builder and reviewer sub-
   `subagents.worktree` (**Their own worktree for edits**), and `subagents.workspace` (auto, patch, worktree, folder).
 - **May do** (a card's level): read only, runs in its own copy with nothing kept, or edits in its own copy that the
   person applies. A call lowers it, never raises it, and the chat's permission mode is over all of it.
-- Sub-agents never ask the person: a call that needs a yes is refused, and the report says what it would have run.
+- A sub-agent the main agent launched by itself never asks the person: a call that needs a yes is refused, and its
+  report says what it would have run. One the person started (the Agents tab, `/subagent`) and a team's worker wait
+  for the person's **Allow**, **Always allow** or **Deny**, the question in its thread and above the chat's box.
 - **Models**: with none named, this chat's rows for that kind, else the card's, else the chat's list
   (`subagents.pool`), else the main agent's model. How many run at once is each model's **Agents at once** in
   Settings › Providers. A graph task runs on the main agent's model.
@@ -69,8 +71,9 @@ description: Filament's agents beside the main one — builder and reviewer sub-
   Tester, Reviewer) and **BugHunters** (Hunter, Checker; it fixes nothing).
 - `/team` lists them, `/team <name>` puts one in charge (a gold band: **Back to your agent**), `/team off` gives the
   chat back. Library › Agents and teams › **New team…** (a name, a lead, at least one worker, up to twelve seats).
-- **On the side**: a team runs in its own chat tied to yours (three at most); `@builders …` opens its brief. Its result
-  comes to the person first, unless **Hand its result to your agent** or **Check it with BugHunters first** is on.
+- **On the side**: a team runs in its own chat tied to yours, several at once (the left bar shows three under the
+  chat); `@builders …` opens its brief. Its result always comes to the person; **Hand its result to your agent** and
+  **Check it with BugHunters first** (off unless turned on) send it on too.
 - The main agent's `team` tool (`send`, `status`, `note`) sends only the teams in `subagents.teams` (BugHunters at
   first) or one the person names, and never reads a result itself.
 
@@ -96,6 +99,8 @@ Saved agents and teams in steps beside a chat: steps run in order, a step's boxe
 person's words and the results of the boxes it `needs`. Boxes: an agent, a team, or **You** (the person's review: Go
 on, Send back to, Stop the flow). A gate box answers `Verdict: go` or `Verdict: not yet — why`. `/flow <words>` has
 the agent draft one with the `flow` tool (`read`, `draft`, `edit`, `offer`); only the person's **Start** runs it.
+In a flow the chat's agent drives in place, `box` stops, skips or retries a box, or at a gate goes on or sends back
+(`stop`, `skip`, `retry`, `go`, `back`), and `stop` ends the flow.
 At most 10 steps, 6 boxes a step, 24 in all.
 
 ## The task graph and the checklist
@@ -110,7 +115,8 @@ At most 10 steps, 6 boxes a step, 24 in all.
   back whole on `start`. `keep` saves notes and files behind a task (they survive compaction); `read` and `find`
   them. `offer` asks the person whether to plan first (Light, Standard, Deep, Just do it); `parallel` suggests ready,
   independent tasks for sub-agents on a card.
-- The graph is always on, up to 400 tasks; the **Plan** tab (or `/graph`) draws it live. `/plan` runs a read-only
+- The graph is always on, up to 400 tasks; the **Plan** tab draws it live, and `/graph` shows it as text, as its
+  planner reads it. `/plan` runs a read-only
   turn that ends with **View the plan**, **Approve**, **Amend**. **Hunt for bugs** on a done task sends a reviewer.
 
 ## Common questions

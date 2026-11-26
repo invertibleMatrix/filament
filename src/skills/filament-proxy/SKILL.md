@@ -14,7 +14,9 @@ description: Filament as a model proxy other tools connect to — Claude Code, C
 3. Routes decide which upstream answers a model name: the first match, top to bottom.
 4. Backups are used only with failover on (`rules.resilience.failover`, off at first).
 5. Routes, upstreams and rules change in the console (then **Save changes**), the console's Assistant (then
-   **Apply**), or the admin API; never through `filament settings set`.
+   **Apply**), the harness's Settings › Providers (**Add a provider**, **Backups ›**, the failover switch), or the
+   admin API; `filament keys add` and `keys remove --also` make and remove a provider with its route, and
+   `filament agents connect` / `agents off` a coding agent's. Never through `filament settings set`.
 6. Keys are typed by the person: `filament keys add <provider>`.
 
 ## Connecting a tool
@@ -52,7 +54,8 @@ description: Filament as a model proxy other tools connect to — Claude Code, C
   least_latency, least_cost, quota_aware), `enabled`, its own `rules`. A plain-name route with fallbacks is a
   **virtual model** (**New virtual model**).
 - An **upstream** (a provider): type `openai-compatible`, `anthropic-compatible`, `openai`, `anthropic`, `acp` (a
-  coding agent), `codex`, `cursor-sdk`, `qoder`; `baseUrl`, `apiKey`, `headers`, `models`, `hiddenModels`,
+  coding agent), `codex`, `cursor-sdk`, `qoder`, `filament` (another machine's models, through its **Models** pill);
+  `baseUrl`, `apiKey`, `headers`, `models`, `hiddenModels`,
   `discoverModels`, `pricing`, `rules`.
 - A new provider's models need a route `<id>/*` (adding one from the catalogue makes it). Removing a provider takes
   the routes that point only at it (`filament keys remove <id> --also`).
@@ -97,7 +100,7 @@ description: Filament as a model proxy other tools connect to — Claude Code, C
 
 - Loopback only at first. `server.host` `0.0.0.0` shares the endpoints: keep `server.requireAuth` on.
 - Only a Host that names this machine is answered (else 421); a name like `host.docker.internal` or a reverse proxy's
-  goes in `server.allowedHosts`.
+  goes in `server.allowedHosts` (a host added from a shell while the app runs needs the person's press there).
 - The request log keeps no conversation at first (`observability.storeBodies` `summary`); `shaped` or `full` keep
   bodies with secrets blanked.
 - Only the upstreams the person set up are called, and redirects are never followed. No model request goes through

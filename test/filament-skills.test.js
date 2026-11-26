@@ -10,7 +10,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseSkillFile, skillLines } from "../src/app/agent/skills.js";
 import { COMMANDS } from "../src/cli/commands.js";
-import { fieldLeaf } from "../src/app/config-fields.js";
+import { FIELD_SECTIONS, fieldLeaf } from "../src/app/config-fields.js";
 import { CONFIG_SCHEMA } from "../src/core/schema.js";
 import { KNOBS, SKILLS_ON_SHIPPED } from "../src/services/session-settings.js";
 import { loopToolArgs } from "../src/app/agent/tools.js";
@@ -89,11 +89,14 @@ function inSchema(path) {
   return !!node;
 }
 
-/** Whether a chat's settings have a knob at a dotted path, or one it sits in (`loop.tools.come_back`). @param {string} path */
+/**
+ * Whether a chat's settings have a knob at a dotted path, or knobs under it (`context.compaction.*`). A path inside a
+ * knob's own value is none (the audit of 11-27: `loop.tools.come_back` read as a setting, though `/set` takes only the
+ * map `loop.tools`, and a skill told agents to set it). @param {string} path
+ */
 function inKnobs(path) {
-  const keys = path.split(".");
-  for (let i = keys.length; i > 0; i--) if (Object.hasOwn(KNOBS, keys.slice(0, i).join("."))) return true;
-  return false;
+  const p = path.replace(/\.\*$/, "");
+  return Object.hasOwn(KNOBS, p) || Object.keys(KNOBS).some((k) => k.startsWith(`${p}.`));
 }
 
 test("every setting path a skill names is a setting: Filament's configuration or a chat's knob", () => {
@@ -106,6 +109,16 @@ test("every setting path a skill names is a setting: Filament's configuration or
       assert.ok(inSchema(span) || inKnobs(span), `${name}: \`${span}\` is a setting`);
     }
   assert.ok(seen > 40, `the skills name settings: ${seen}`);
+});
+
+// (fails before: yes — the audit of 11-27: the help named five of the eight sections settings set takes, and the index
+// tells an agent to trust a command's help over a skill)
+test("settings' help names every section settings set takes, and each single path it names is one it takes", () => {
+  const more = String(COMMANDS.find((c) => c.name === "settings")?.more || "");
+  for (const section of FIELD_SECTIONS) assert.match(more, new RegExp(`\\b${section}\\b`), `the help names ${section}`);
+  const leaves = [...more.matchAll(/\bsessions\.[A-Za-z]+/g)].map((m) => m[0]);
+  assert.ok(leaves.length >= 3, leaves.join(", "));
+  for (const leaf of leaves) assert.doesNotThrow(() => fieldLeaf(leaf), leaf);
 });
 
 test("the agent tool's fields filament-agents lists are the tool's, and filament-spaces' actions the space tool's", () => {

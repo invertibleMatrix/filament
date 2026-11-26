@@ -650,7 +650,7 @@ export const COMMANDS = [
     name: "settings",
     usage: "settings get <path> | settings set <path> <value>",
     summary: "Read or change one of Filament's settings by its path (agentLoop.permissions, memory.enabled…)",
-    more: "The paths are the Settings pages' rows: server, agentLoop, observability, alerts and memory. A value is true, false, a number, JSON, or words. A credential is never set here: the console's Settings seals it.",
+    more: "settings set takes the fields of server, agentLoop, observability, alerts, memory, ui, telemetry and experimental, and sessions.resumeAfterRestart, sessions.idleWakeMinutes and sessions.commitTrailer; settings get reads any path, a credential masked. A value is true, false, a number, JSON, or words. A change that lets agents do more (a looser mode, a root folder, a way in) is refused here while the desktop app runs: it is the person's press there. A credential is never set here: the console's Settings seals it.",
     async run(r) {
       const [sub, path, ...rest] = r.words;
       const { client } = await ready(r);

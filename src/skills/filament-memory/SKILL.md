@@ -23,7 +23,8 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
   thread** (unfinished work), **pitfall**. Each says how it is known: *user said*, *user's words*, *user corrected*,
   *inferred*, *assistant noted*, *a sub-agent found*. Nothing is filed by matching words.
 - Claims belong to a workspace: **Everywhere**, or a project.
-- The **curator** runs every 6 hours (`memory.curator.everyHours`): merges, checks files, retires stale items, writes
+- The **curator** passes over a project once memory learned something there since its last pass, at most every 6
+  hours (`memory.curator.everyHours`, the fewest hours between passes), or on `@mem curate`: merges, checks files, retires stale items, writes
   the project's **dossier** and topic **pages** (`page:<name>`), and asks questions (Library › Memory › Questions,
   `@mem inbox`). Each pass is undone with `@mem undo r<n>`.
 - Pitfalls, open threads and procedures ride on the result of the tool call they concern.
@@ -49,7 +50,9 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
 - A tagged past chat (`[title](chat:<id>)`) is loaded only when the work needs it; never load a past session on your
   own to pick up its work.
 - Coding agents get the same tools over Filament's MCP server. An outside agent can use `/mcp/memory`
-  (`claude mcp add … http://127.0.0.1:20300/mcp/memory`).
+  with the inbound key (`claude mcp add --scope user --transport http filament-memory
+  http://127.0.0.1:20300/mcp/memory --header "Authorization: Bearer <your inbound key>"`; Settings › Connect other
+  apps has the line ready to copy).
 
 ## The person's controls
 
@@ -67,7 +70,8 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
   `forget`, `confirm`, `correct <id> <text>`, `history`, `curate`, `inbox`, `accept` / `reject`, `undo`, `off` /
   `on`, `new`.
 - A chat line "Memory briefed the agent: …" says what it was told, with **Add to next message**.
-- Backups: Settings › Backups. Imports: Settings › Import (**Memory reads what is imported** is off at first).
+- Backups: Settings › Memory (`memory.backups.*`); a restore is the console's Memory › Settings › Backups. Imports:
+  Settings › Import (**Memory reads what is imported** is off at first).
 
 ## Common questions
 

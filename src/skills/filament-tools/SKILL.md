@@ -17,15 +17,15 @@ description: The hands Filament gives an agent — its loop's tools and what cod
 4. A long command goes to the background; its end is told to the agent once. Wait on it, don't poll it.
 5. `come_back` (60 s to a day) brings the agent back to its chat with a note, through restarts.
 6. Connectors load on demand: one `mcp` tool finds, loads and calls their tools.
-7. Each of these can be switched off for a chat on the Start's Tools card (`loop.tools.<name>`; the browser is
-   `plugins.browser`).
+7. Each of these can be switched off for a chat on the Start's Tools card: `loop.tools`, one map of each tool's on
+   or off by its name (`{"come_back": false, "space": false}`); the browser is `plugins.browser`.
 
 ## The loop's tools
 
 | Tool | Key fields |
 | --- | --- |
 | `read` | `path`, `offset`, `limit`, `pages` (a PDF, 20 pages a call); images come back as images (up to 3.75 MB); notebooks as cells |
-| `write` | `path`, `content`: only a file read in this chat and unchanged since |
+| `write` | `path`, `content`: a new file, or one read in this chat and unchanged since (else it is refused: read it first) |
 | `edit` | `path`, `edits[{oldText, newText, replaceAll}]` |
 | `bash` / `powershell` | `command`, `timeout` (120 s default, 600 at most; past it, the command goes on in the background) |
 | `bash_background` | `command`, `grace`, `watch` (a pattern whose lines are told) |
@@ -70,7 +70,7 @@ Agents, plans and teams: skill **filament-agents**; memory: **filament-memory**;
 
 `come_back`: `seconds` (60 to 86,400), `note`, or `cancel`. One per chat; a new one replaces it. The capsule says
 **Comes back** with **Cancel**. Stop drops it; a restart keeps it (one due meanwhile arrives late and says so). The
-chat's **Come back later** switch (`loop.tools.come_back`). A sub-agent, a lead and another machine's agents have
+chat's **Come back later** switch (`loop.tools`, `{"come_back": false}`). A sub-agent, a lead and another machine's agents have
 none.
 
 ## Files, images, PDFs
@@ -108,22 +108,26 @@ an edit, up to 20 errors join the result.
 
 - **Pictures**: `visual_guide` (`kinds`: diagram, chart, mockup, interactive) once, then `show_visual` (`title`,
   `code`: SVG or HTML). The frame reaches only a few CDNs; a button in it fills the box, never sends. Switch:
-  **Visuals** (`loop.tools.show_visual`).
+  **Visuals** (`loop.tools`, `{"show_visual": false}`).
 - **Artifacts**: `artifact` (`guide`, `publish`, `read`, `list`, `read_db`, `write_db`). Types: page, doc, slides,
   dashboard, design, app. Each lives at its own address (`<name>.art.localhost`), every version kept, listed in
   Library › Artifacts; only the person deletes one. A page reaches nothing of Filament's; it keeps entries in
   `filament.db`. From a paired device it opens on port 20344 with a pass.
-- **The browser**: `browser` with `action` (navigate, snapshot, click, type, press, select, scroll, screenshot, text,
-  console, network, evaluate, wait, tabs, resize, batch). Looking runs; acting asks once per site in Edit
-  automatically, is refused in Read-only, runs in Full access. The Browser pane: **Take over**, **Give back**. It is the
-  desktop app's browser of whoever sent the newest message, else headless Chrome (`FILAMENT_CHROME`). It never opens
+- **The browser**: `browser` with `action` (navigate, back, forward, reload, snapshot, click, type, press, select,
+  hover, scroll, screenshot, text, console, network, evaluate, wait, tabs, resize, batch; 8 tabs, 20 steps a batch).
+  Looking runs; acting (click, type, press, select, evaluate) asks once per site in Edit automatically and in Ask
+  before changes, is refused in Read-only, runs in Full access. The Browser pane: **Take over**, **Give back**; its ⋯
+  takes a site's yes back. A page opens in the desktop app of whoever sent the chat's newest message while that app is
+  linked (another device's app only with its **Browser** pill on), else this machine's app, else headless Chrome here
+  (`FILAMENT_CHROME`). It never opens
   Filament's own addresses, downloads or app links. Switch: `plugins.browser`.
 
 ## What the agent is told
 
 The loop's prompt: how you work, your tools, care with actions, talking with the developer, your context window, the
 task graph where on, then the environment (date, model, OS, shell, tools on the PATH, Filament's address, git state),
-frozen at the start. Settings › Prompts shows it whole.
+frozen at the start. The console's Settings › Prompts page shows it whole. `agentLoop.systemPrompt`, where set,
+replaces the built-in role and report sentences; the folder, tools and steering lines still follow it.
 
 ## Common questions
 

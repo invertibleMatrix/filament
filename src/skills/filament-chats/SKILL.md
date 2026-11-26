@@ -58,7 +58,8 @@ each conversation: its archive is the transcript, and every request is built fro
   refused always.
 - Edit automatically edits in its folder and runs read-only commands; it asks before other commands and before writing
   outside its folder. Ask before changes asks before every edit and command. Full access asks nothing but a write
-  inside `.git`.
+  inside `.git`, a command a rule of yours sets to ask or review, and the risky commands **Second look** reviews
+  (`loop.secondLook`); a coding agent whose ask offers only an allow-always asks in every mode.
 - The ask card: **Allow**, **Always allow in this project**, **Deny** (with a reason the model reads). The shield
   chip's menu lists the rules in force, each with **Forget**.
 - Settings › Permissions › **New chats start in** writes your defaults' `loop.permissions`, over the config's
@@ -74,7 +75,7 @@ each conversation: its archive is the transcript, and every request is built fro
 - `/goal <text>` sizes a goal and proposes a slice; `/goal accept`, `go`, `hold`, `slice <text>`, `status`, `done`.
   It drives round by round until the agent ends `[goal: done]` or `[goal: blocked: …]`, or Stop, hold, the person's
   message, 20 rounds or 2 hours.
-- `/subagent <task>` (`model=`, `may=`, `start=ask|job|review`, `as=<tag>`…), `/subagent list|stop|apply <id>`;
+- `/subagent <task>` (`model=`, `may=`, `start=ask|job|review|catchup`, `as=<tag>`…), `/subagent list|stop|apply <id>`;
   `/btw <question>` asks a reviewer aside (the main agent never sees it).
 - `/set <path> <value>`, `/unset <path>`, `/settings [all|prefix]`: this chat's own layer.
 - `/team`, `/team <name>`, `/team off` (Experimental › Teams); `/graph`, `/plan [words]`, `/flow <words>`.

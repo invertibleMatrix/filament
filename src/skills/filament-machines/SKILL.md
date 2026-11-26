@@ -144,8 +144,9 @@ stay there whatever is switched on.
 
 - **The agent tool**: `list_machines: true` lists the machines with their system, load, memory, GPU and clones;
   `machine` runs a sub-agent there, `cwd` picks a folder there (with none: its own copy of this folder), `changes`
-  hands it a patch (`running`, `turn`, `uncommitted`, `since:<ref>`). A follow-up, a saved agent, a graph task, a
-  provider and a context other than none are refused with `machine`.
+  hands it a patch (`running`, `turn`, `uncommitted`, `since:<ref>`). A saved agent, a graph task, a provider and a
+  context other than none are refused with `machine`. A follow-up goes by `agent_id` alone, where its launch ran: one
+  that names `machine` again is refused.
 - **Background commands**: `bash_background` (Filament's loop) and `background_command` (Claude Code, Codex, Cursor)
   take `machine` and `cwd`. Up to an hour each, at most 8 at once on a machine.
 - Each runs in this chat's permission mode there, as far as that machine allows: Full access runs unasked only where

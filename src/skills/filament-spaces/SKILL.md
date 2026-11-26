@@ -53,7 +53,7 @@ description: A project's Space in Filament, and Spaces of the person's own — t
 | `repro` | a reproduction's result: `reproduced` with `test` and `run`, or `tried` and `questions` |
 
 Every chat of a project with a Space gets the tool (coding agents over MCP), unless the Start's Tools card switches
-**Space** off; an agent that started by itself gets none.
+**Space** off (`loop.tools`, `{"space": false}`).
 
 ## What happened
 
@@ -105,11 +105,13 @@ A routine woken by what happens (`trigger` in place of `when`); a fixed filter d
   read-only tool says something new, every N minutes), `file` (files matching a glob appear or change), `webhook` (a
   program posts to its address, this computer and its tailnet only), `script` (a command of the person's prints a
   line).
-- `wakes`: `"new"` (a new chat each time, the default), `"chat"` (the proposing chat, reading only), `"you"` (the
+- `wakes`: `"new"` (a new chat each time, the default), `"chat"` (the proposing chat: reading only, or with
+  `writes: true` working as that chat works, in its folder with its permissions and model), `"you"` (the
   person, in Needs you). `guides: true` lets it guide the chat it watches (`{"guidance": "…"}`; three a message at
   most). At most 12 wake-ups an hour.
 - The Watchers page: each row's WATCHES / WAKES / TELLS / MAY and a switch. **Watch this chat…** in a chat's menu
-  starts a supervisor. A watched chat says *Watched by …* with **Pause**.
+  starts nothing by itself: it puts a request to propose a supervisor in the box; sent, the chat's agent proposes the
+  watcher, and it runs once the person switches it on. A watched chat says *Watched by …* with **Pause**.
 
 ## Reproduce it
 
