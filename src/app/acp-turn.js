@@ -43,7 +43,7 @@ import { lookIn } from "./second-look.js";
 import { eventJson, followRunEvents, typedByDeveloper } from "../services/runs.js";
 import { createTurnTree } from "./turn-tree.js";
 import { answerAgentCommand, noteForeignCommand, parseAgentCommand } from "./commands/acp.js";
-import { ENVELOPES_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, startBlocks, whereBlock } from "./agent-context.js";
+import { ENVELOPES_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, nudgesBlock, startBlocks, whereBlock } from "./agent-context.js";
 import { lookSecondsOf, mcpServerProblem, readsAlong } from "../services/session-settings.js";
 import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
@@ -723,7 +723,8 @@ export function createAcpTurn(deps) {
       startBlocks(blocks, {
         open: () => ({ id: OPEN_BLOCK, text: openSaid(open) }),
         sealed: () => envelopesBlock(sealedAtStart),
-        where: () => ({ ...whereBlock(String(whereAtStart)), sameAs: [String(whereAtStart), ...(whereBack ? [whereBack] : [])] }),
+        // What of it asks something of this turn goes all the same where the history holds it (`kept`).
+        where: () => ({ ...whereBlock(String(whereAtStart)), sameAs: [String(whereAtStart), ...(whereBack ? [whereBack] : [])], ...(whereOpening?.nudges ? { kept: nudgesBlock(whereOpening.nudges) } : {}) }),
       });
     const firstBlocks = blocksOf(start.blocks, opening);
     // The prompt that says a compaction nothing was said after — the block it owes, or with nothing to bring back that

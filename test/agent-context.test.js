@@ -467,6 +467,10 @@ test("a prompt block that the history going with the prompt says already is left
   assert.deepEqual(notHeldIn([open, where], "SUMMARY\n\n<tasks>\n[Filament: where you are — x, back]\n</tasks>"), { blocks: [open], held: ["where"] });
   assert.deepEqual(notHeldIn([open, where], "SUMMARY"), { blocks: [open, where], held: [] });
   assert.deepEqual(notHeldIn([open, where], ""), { blocks: [open, where], held: [] }, "no history, nothing held");
+  // What of it asks something of this turn goes all the same, in its place (nh: the loop's whereHeld, on a coding agent).
+  const nudges = { id: "nudges", text: "[Filament: your task graph, as this turn starts:\n- t1 has run 3 turns with no checkpoint — keep one]", tool: "tasks" };
+  assert.deepEqual(notHeldIn([open, { ...where, kept: nudges }], "<tasks>\n[Filament: where you are — x, back]\n</tasks>"), { blocks: [open, nudges], held: ["where"] });
+  assert.deepEqual(notHeldIn([open, { ...where, kept: nudges }], "SUMMARY").blocks, [open, { ...where, kept: nudges }], "held nowhere: the block whole, its nudges in it");
 });
 
 // (fails before: yes — c-dupes: the block kept with Filament's summary asked every reader to dismiss with the envelope

@@ -20,6 +20,9 @@ import { estimateTokens } from "../../core/tokens.js";
  *   prompt — a fresh session's seed, the turns it catches up on — and holds one says it already (`notHeldIn`)
  * @property {string[]} [allIn]  a prompt block's: texts that say it between them, so a history that holds every one says
  *   it already — a list whose lines another block of the history names one by one
+ * @property {ContextBlock} [kept]  a prompt block's: what of it goes all the same where the history says it already, in
+ *   its place — where the agent stands goes once, and what of it asks something of the turn starting now (task-graph.js
+ *   `whereNudges`) goes with every turn's start, as the loop's does after a summary's head (loop.js `whereHeld`)
  */
 /**
  * @typedef {object} AgentContext  what one turn gives the agent: the blocks that stand for the session, and the ones
@@ -124,12 +127,13 @@ export const promptFor = (context, given, seeded = false) => ((seeded && context
  * The prompt's blocks less those the history that goes with it says already (`sameAs`): where the agent stands on its
  * task graph, which a summary's block at the head of a fresh session's seed brought back — said once, as the loop's
  * turn start says it after a summary's head (loop.js `whereHeld`) — and those it says line by line (`allIn`): the
- * skills a coding agent had loaded, where a summary's block in the seed names every one. `held`: the ids left out.
+ * skills a coding agent had loaded, where a summary's block in the seed names every one. A block left out leaves what it
+ * keeps (`kept`) in its place. `held`: the ids left out.
  * @param {ContextBlock[]} blocks @param {string} history  the history's text, "" for none
  */
 export const notHeldIn = (blocks, history) => {
   const holds = (/** @type {ContextBlock} */ b) => !!history && ((b.sameAs || []).some((s) => !!s && history.includes(s)) || (!!b.allIn?.length && b.allIn.every((s) => !!s && history.includes(s))));
-  return { blocks: blocks.filter((b) => !holds(b)), held: blocks.filter(holds).map((b) => b.id) };
+  return { blocks: blocks.flatMap((b) => (!holds(b) ? [b] : b.kept ? [b.kept] : [])), held: blocks.filter(holds).map((b) => b.id) };
 };
 
 /** The standing context as one text: its head, then each block. "" for none. @param {ContextBlock[]} blocks */

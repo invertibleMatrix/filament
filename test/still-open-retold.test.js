@@ -1576,8 +1576,9 @@ describe("through the app", () => {
   });
 
   // (the hunt of 11-11 on c-dupes, where-drift — the loop's failed first, task-graph-memory.test.js: the turn's start
-  // counts a turn on the running task, and says it has gone quiet; the seed is matched as the summary said it, before)
-  test("Filament's summary of a coding agent's chat with a task of its own running: where it stands is said once, in the seed, though the turn's start counts a turn", async () => {
+  // counts a turn on the running task, and says it has gone quiet; the seed is matched as the summary said it, before.
+  // nh, after n9: what of it asks something of this turn goes all the same, as the loop's does after a summary's head)
+  test("Filament's summary of a coding agent's chat with a task of its own running: where it stands is said once, in the seed, though the turn's start counts a turn and says it has gone quiet", async () => {
     const id = await open("own/fake-a");
     const added = await say(id, `~mcpcall tasks ${JSON.stringify({ action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] })}`);
     assert.match(added.text, /Added t1\./, added.text);
@@ -1590,9 +1591,9 @@ describe("through the app", () => {
     const seeded = String(prompts().at(-1)?.text);
     assert.ok(seeded.includes(SUMMARY) && seeded.includes("Ship the lexer"), seeded);
     assert.equal(seeded.split("[Filament: where you are — ").length, 2, seeded);
-    assert.ok(!seeded.includes("t1 has run 3 turns"), "the turn's own words are not said beside the seed's");
+    assert.match(seeded, /t1 has run 3 turns with no checkpoint — keep one/, "what asks something of this turn is said beside the seed's where");
     assert.ok(notes.includes("acp: what the where block says came with the session's seed — not said again with its prompt"), notes.join("\n"));
-    // The count was kept all the same: the next turn's start says it has gone quiet.
+    // The count was kept: the next turn's start says it again, a turn on.
     await say(id, "five");
     assert.match(String(prompts().at(-1)?.text), /t1 has run 4 turns with no checkpoint/, String(prompts().at(-1)?.text));
   });

@@ -453,6 +453,7 @@ describe("what a checkpoint owes, across a restart", () => {
   let fresh = "";
   let bare = "";
   let plain = "";
+  let quiet = "";
   const d = driver(() => shim, () => root, () => projDir);
   const { at, open, say, prompts, heard } = d;
   /** The agent compacts its own context outside a turn, as Compact now asks it to. @param {string} id */
@@ -501,7 +502,16 @@ describe("what a checkpoint owes, across a restart", () => {
     plain = await open("fresh/fake-a");
     await say(plain, "one");
     await compacted(plain);
-    assert.deepEqual([heard(own), heard(fresh), heard(bare), heard(plain)], [{ lost: true }, { lost: true }, { lost: true }, { lost: true }]);
+    // And one whose task of its own runs on with no checkpoint, two turns of it before its compaction.
+    quiet = await open("fresh/fake-a");
+    await say(quiet, "one");
+    const graphs = /** @type {any} */ (shim.app).graphs;
+    assert.ok(graphs.apply(quiet, { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] }, { crew: "agent" }).ok);
+    assert.ok(graphs.apply(quiet, { action: "start", ids: ["t1"] }, { crew: "agent" }).ok);
+    await say(quiet, "two");
+    await say(quiet, "three");
+    await compacted(quiet);
+    assert.deepEqual([heard(own), heard(fresh), heard(bare), heard(plain), heard(quiet)], [{ lost: true }, { lost: true }, { lost: true }, { lost: true }, { lost: true }]);
     await shim.stop();
     shim = await startApp({ dataDir: shim.dataDir, keep: true, configure });
   });
@@ -537,6 +547,17 @@ describe("what a checkpoint owes, across a restart", () => {
     await say(fresh, "again");
     const next = prompts("fresh").at(-1) || "";
     assert.ok(next.startsWith("again\n\n") && !next.includes("compacted"), next);
+  });
+
+  // (fails before: yes — the native loop's TS-11, on a coding agent: a new session's seed that holds where it stands
+  // held the turn start's block back, and the task graph's word that a task has gone turns with no checkpoint with it)
+  test("a new session begun from Filament's copy, its seed holding where the agent stands: the turn's start still says the task gone turns with no checkpoint", async () => {
+    await say(quiet, "after");
+    const seeded = prompts("fresh").at(-1) || "";
+    const after = seeded.split("Latest user message:\n\nafter")[1];
+    assert.ok(after != null, seeded);
+    assert.ok(seeded.includes(`<tasks>`) && !after.includes(WHERE), `where it stands comes in its seed, not again after the person's words: ${seeded}`);
+    assert.match(after, /t1 has run \d+ turns with no checkpoint — keep one/, seeded);
   });
 
   // (fails before: yes — findings 1 and 7: after a restart nothing named the skill, and the new session was told its

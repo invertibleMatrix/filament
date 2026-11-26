@@ -76,6 +76,15 @@ export const WHERE_BLOCK = "where";
  * @param {string} text @returns {import("../adapters/agents/context.js").ContextBlock}
  */
 export const whereBlock = (text) => ({ id: WHERE_BLOCK, text, tool: GRAPH_TOOL });
+/** The prompt's block that says what of where the agent stands asks something of the turn starting now. */
+export const NUDGES_BLOCK = "nudges";
+/**
+ * What of where it stands asks something of this turn (task-graph.js `whereNudges`): a task gone turns with no
+ * checkpoint, one left idle, a graph left open with all done — kept in the place of "Where you are" where the history
+ * going with the prompt says that already (context.js `notHeldIn`), as each is this turn's to hear.
+ * @param {string} text @returns {import("../adapters/agents/context.js").ContextBlock}
+ */
+export const nudgesBlock = (text) => ({ id: NUDGES_BLOCK, text, tool: GRAPH_TOOL });
 /** The prompt's block that lists the envelopes still sealed as a turn opens (HarnessV4_Envelopes_Plan EN-D6). */
 export const ENVELOPES_BLOCK = "envelopes";
 /**
