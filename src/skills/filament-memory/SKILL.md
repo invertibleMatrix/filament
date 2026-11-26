@@ -1,6 +1,6 @@
 ---
 name: filament-memory
-description: Filament's long-term memory — what it keeps (the archive, claims by workspace, rules, procedures, open threads, the dossier and pages), how it briefs an agent, its tools and the rules for using them, the person's controls (on and off, per chat, per project, its model, Library › Memory, @mem), and what it costs. Load it when the person asks what Filament remembers, why it did or did not recall something, how to correct or forget a memory, or how to turn memory off.
+description: Filament's long-term memory — what it keeps (the archive, claims by workspace, rules, procedures, open threads, the dossier and pages), how it briefs an agent, its tools and the rules for using them, the person's controls (on and off, per chat, per project, its model, Library › Memory, @mem), Settings › Memory row by row and the console's memory settings, backups and restoring one, importing chats from other agents, the engine, and what it costs. Load it when the person asks what Filament remembers, why it did or did not recall something, how to correct or forget a memory, how to back memory up or bring in old chats, or how to turn memory off.
 ---
 
 # Filament's long-term memory
@@ -70,8 +70,79 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
   `forget`, `confirm`, `correct <id> <text>`, `history`, `curate`, `inbox`, `accept` / `reject`, `undo`, `off` /
   `on`, `new`.
 - A chat line "Memory briefed the agent: …" says what it was told, with **Add to next message**.
-- Backups: Settings › Memory (`memory.backups.*`); a restore is the console's Memory › Settings › Backups. Imports:
-  Settings › Import (**Memory reads what is imported** is off at first).
+- A session's **Memory** pill: how many memories the last turn was shown (a dot when memory spoke at a call or has a
+  question); its popover lists them with Confirm, Correct and Retire, what the turn taught, the questions, and the
+  chat's switches.
+
+## Settings › Memory, row by row
+
+Under **Applies to**, *All chats* or a project (under All chats, **A project's memory** says to pick one for the three
+project rows):
+
+| Row | What it does |
+| --- | --- |
+| **Model** | memory's model with its effort chip (low unless picked): `memory.models.summarizer`, `memory.models.effort` |
+| **Other agents** | opens Settings › Connect other apps, where the `claude mcp add` line waits to copy |
+| **What memory holds** | opens Library › Memory |
+| **Leave this project out of memory** | a project picked: its folder joins `memory.capture.excludeFolders`; a folder above it in the list keeps it out too, and the row says so |
+| **Memory reads its chats** | a project picked: off, memory learns nothing from them (`privacy.learn`); they still get what memory holds |
+| **Searchable** | a project picked: off, its chats leave the search index (`privacy.index`); on again, they are indexed again |
+| **The engine** | where it stands, with **Install**, **Restart**, **Uninstall** |
+| **Recall by meaning** | `memory.engine.embeddings`; off, words only (a change needs a reindex) |
+| **Back up daily**, **Backup folder**, **Hour of day**, **Backups kept** | `memory.backups.enabled`, `memory.backups.folder`, `memory.backups.hour` (0 to 23), `memory.backups.keep` (14) |
+| **Memory folder** (Advanced) | `memory.folder`: empty is `<data folder>/memory`; a folder that holds a memory already is adopted |
+
+The one off switch is Settings › Experimental › **Use memory**; Experimental also has **Name chats with memory's
+model** (`experimental.nameChats`).
+
+## The console's Memory › Settings
+
+The console (`http://127.0.0.1:20300/`, Memory › Settings) holds the rest, saved with **Save changes**:
+
+- **Engine and folder**: `memory.enabled`, `memory.folder`, `memory.engine.autoInstall` (off: nothing installs until
+  **Install**), `memory.engine.bank` (a separate database, for work and personal).
+- **Autopilot**: `memory.autopilot.enabled`, `memory.autopilot.mode` (`conservative`, the default: unused facts fade;
+  `eager`: wider recall), `memory.autopilot.briefingTokens`, `memory.autopilot.turnTokens` (300),
+  `memory.autopilot.minScore` (0.2), `memory.autopilot.tools`, `memory.autopilot.toolIterations` (4),
+  `memory.autopilot.loadBudgetTokens` (30,000), `memory.autopilot.cue` (the first reply's line naming related
+  sessions), `memory.autopilot.rewrite` (off: a small model call that tries other search words).
+- **Capture**: `memory.capture.turns`, `memory.capture.learn`, `memory.capture.idleMinutes` (30),
+  `memory.capture.dailyCap` (200 items a day), `memory.capture.inputCapChars`, and the lists
+  `memory.capture.excludeClients` (user-agent prefixes), `memory.capture.excludeModels` (route-style patterns),
+  `memory.capture.excludeFolders`.
+- **Models**, **Commands** (`memory.commands.prefix`, `@mem` at first), **Import past sessions** (Claude Code's chats
+  at a click, or an existing Mnemosyne database), **Backups** (**Back up now** once a folder is saved, the list on disk
+  with **Restore**), **Privacy** (`memory.privacy.encryptArchive`, `memory.privacy.searchIndex`), **Rules that act**
+  (`memory.rules.act`: the ids of learned rules allowed to ride on a matching tool call's result, `i12`).
+- The curator: `memory.curator.enabled`, `memory.curator.usesModel` (off: by rule alone, no dossier written),
+  `memory.curator.maxCalls` (20 a pass), `memory.curator.everyHours` (6).
+
+## Step by step
+
+- **Back memory up**: Settings › Memory › **Backup folder** (a Google Drive for Desktop or OneDrive folder is the
+  practical choice), **Back up daily** on, an **Hour of day**. **Back up now** is in the console's Memory › Settings ›
+  Backups. Each backup is a consistent copy of the archive, the engine's database and `memory.json`, gzipped with
+  checksums; the engine itself is never backed up.
+- **Restore one**: the console's Memory › Settings › Backups › **Restore** on its row. Its checksums are checked first;
+  the live archive and database are replaced, the engine restarts, and anything remembered and any chat made since is
+  lost. A copy that drifted in cloud sync is refused.
+- **Keep a project private**: Settings › Memory, pick the project under **Applies to**, switch on **Leave this project
+  out of memory**. For one chat: `@mem off`.
+- **Bring chats from Claude Code, Codex or Cursor**: Settings › Import lists each agent with what it found. Switch on an
+  agent's **Sync**, pick the reach (7, 30 or 90 days, or Everything), press **Sync now**; **Browse** brings one chat or
+  one folder's. Nothing comes in until a Sync switch is on. **Memory reads what is imported** (off at first) has memory
+  read them too; **Let memory read them** reads those still unread, a model call each.
+- **Make a rule act at the moment of action**: find its id (`i12`) on its memory line, then add it to the console's
+  Memory › Settings › **Rules that act**.
+- **The engine failed to install**: Settings › Memory › The engine says why; **Install** tries again. Until it is ready,
+  recall matches words only.
+
+## Changing one for the person
+
+`filament settings set memory.<path> <value>` sets any of the paths above, as in
+`filament settings set memory.backups.hour 4`; `filament settings get` reads one.
+`filament memory model <name|auto|off>` sets memory's model, and `filament memory on|off` the one switch: turn memory
+off only on the person's word.
 
 ## Common questions
 

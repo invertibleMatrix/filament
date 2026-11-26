@@ -180,6 +180,24 @@ test("filament-chats says a running turn, archiving and the panes by the page's 
   }
 });
 
+// (fails before: yes — filament-memory named no row of Settings › Memory, filament-proxy no step of Add a provider)
+test("filament-memory names every row of Settings › Memory, and filament-proxy a provider's steps and rows, by the pages' own labels", () => {
+  const memory = skillOf("filament-memory").body.replace(/\s+/g, " ");
+  const rows = /** @type {readonly any[]} */ (PAGE_ROWS.memory);
+  assert.ok(rows.length > 5, "Settings › Memory's rows");
+  for (const r of rows) {
+    if (r.path) assert.ok(memory.includes(`\`${r.path}\``), `filament-memory names ${r.path}`);
+    if (r.label) assert.ok(memory.includes(`**${r.label}**`), `filament-memory names the row ${r.label}`);
+  }
+  const settings = join(import.meta.dirname, "..", "src", "ui", "harness");
+  const page = ["settings/providers.js", "lib/model-rows.js"].map((f) => readFileSync(join(settings, f), "utf8")).join("\n");
+  const proxy = skillOf("filament-proxy").body.replace(/\s+/g, " ");
+  for (const l of ["Add a provider", "Which one", "Another address", "Its plan", "Its address needs", "Its address", "The key", "Prefix", "Test", "Filter models", "Remove this provider…", "Agents at once", "Tune ›", "Backups ›", "Hide all", "Add a model by name"]) {
+    assert.ok(page.includes(`"${l}"`), `the providers page says ${l}`);
+    assert.ok(proxy.includes(`**${l}**`), `filament-proxy says ${l}`);
+  }
+});
+
 // (fails before: yes — no skill said Settings page by page: an agent asked where a row is guessed)
 test("filament-settings names every Settings page, every row its search lists, and the setting behind each schema row", () => {
   const body = skillOf("filament-settings").body.replace(/\s+/g, " ");

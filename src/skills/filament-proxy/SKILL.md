@@ -1,6 +1,6 @@
 ---
 name: filament-proxy
-description: Filament as a model proxy other tools connect to — Claude Code, Codex, an Anthropic or OpenAI SDK pointed at one local address and key; the model name as a remote control (effort, fast, an agent's mode, its session); routes, upstreams, backups and failover; rules and translation between formats; the console; the endpoints and admin API; how tokens, speed and cost are counted; and the proxy's security. Load it when the person asks to connect a tool to Filament, route a model, add a provider, why a call failed or was not backed up, or what a request cost.
+description: Filament as a model proxy other tools connect to — Claude Code, Codex, an Anthropic or OpenAI SDK pointed at one local address and key; the model name as a remote control (effort, fast, an agent's mode, its session); adding a provider step by step and each model's row; routes, upstreams, backups and failover; what Filament does when a provider is busy, silent, out of allowance or refusing (retries, can't serve, slots, restarts); rules and translation between formats; the console; the endpoints and admin API; how tokens, speed and cost are counted; and the proxy's security. Load it when the person asks to connect a tool to Filament, route a model, add a provider, why a call failed or was not backed up, or what a request cost.
 ---
 
 # Filament as a model proxy
@@ -59,10 +59,61 @@ description: Filament as a model proxy other tools connect to — Claude Code, C
   `discoverModels`, `pricing`, `rules`.
 - A new provider's models need a route `<id>/*` (adding one from the catalogue makes it). Removing a provider takes
   the routes that point only at it (`filament keys remove <id> --also`).
-- **Failover** moves to the next entry on 429, 5xx, unreachable, an unknown model or a refused key, before the reply
-  starts, only while failover is on: Home's switch, the tray card, or Settings › Providers › **Use backups when a
-  provider fails**. A failing upstream cools down (10 s, doubling, at most 300 s) and is tried last.
+- **Failover** moves to the next entry before the reply starts, only while failover is on: Home's switch, the tray
+  card, or Settings › Providers › **Use backups when a provider fails**. On 429, 5xx, 529 or unreachable the failing
+  upstream cools down (`rules.resilience.cooldownBaseSeconds` 10 s, doubling, at most
+  `rules.resilience.cooldownMaxSeconds` 300 s) and is tried last, not skipped; 401, 403 and 404 (a refused key, a
+  model it does not have) take the next entry without a cooldown.
 - Per-model backups: **Backups ›** on a model's row in Settings › Providers. A coding agent's model takes none.
+
+## Add a provider, step by step
+
+1. Settings › Providers › **Add a provider**. **Which one**: a tile from the catalogue, or **Another address** for any
+   server that speaks OpenAI's or Anthropic's format (Ollama, LM Studio, vLLM, a company gateway).
+2. **Its plan** where the provider offers several (each with its own address), **Its address needs** where its address
+   takes a value (a region, a resource name), or **Its address** for another address.
+3. **The key**: the person pastes it here, never in a chat. A keyless server skips it.
+4. **Prefix**: filled for them, what chats put before its models' names (`<prefix>/<model>`); it makes the
+   `<prefix>/*` route.
+5. **Test** runs by itself once the address and key are in, and lists its models (**Filter models**; untick the ones
+   to keep out of pickers). **Add**.
+
+On a provider's page: **Test**, its switch, Connection (**Address**, the key with **Replace**, headers), its models,
+and **Remove this provider…** (with the routes only it serves). Each model row has **Agents at once** (1 to 64,
+empty for no limit), **Tune ›** (what it can do here and its list price), **Backups ›**, a tick to hide it from
+pickers (its name still answers), **Hide all** / **Show all**, and **Add a model by name** for one the list leaves out.
+A coding agent's account is under Settings › Coding agents instead (skill **filament-setup**).
+
+## When a provider fails
+
+- **A busy provider is tried again** for a chat's own turns, sub-agents and compaction summaries: on 429, 529, a 5xx, a
+  timeout or a dropped connection before any of the reply came, Filament waits 1 s, 2 s, 4 s and on up to 32 s
+  (or what `Retry-After` asks), ten tries in all. A stream that breaks part-way on the provider's side is asked again;
+  what it streamed stays on the page under a line saying where it broke. A wait of more than ten minutes ends the turn,
+  saying when. **Stop** ends a wait. A request a client sends (Claude Code, an SDK) gets failover only: the client
+  tries again itself.
+- **A silent stream is cut**: a reply that sent part, then nothing for ten minutes with its connection open, counts as
+  broken and is tried again. A slow reply that is still thinking is never cut, and no clock limits how long a reply
+  takes to start.
+- **An account that cannot be served stops at once**: an allowance used up (credits, a plan's window, a daily limit) or
+  a refused account or key is never tried again ("Not tried again: zai says this account's allowance is used up").
+  Filament holds it as *can't serve*: a spent allowance until the reset the provider gave, else 15 minutes; a refused
+  account until it is fixed. Meanwhile sub-agents launch on the next row of their list and a route's backups go first.
+  The console's Home health panel says "can't serve · allowance used up · 14 min" with **reset**; a call that succeeds,
+  a change of its key, address or type, or **reset** lets it go.
+- **Slots**: a model's **Agents at once** caps Filament's agents on it at that provider. A 429 about the account's rate
+  teaches a lower cap (one fewer than were running) that lifts ten minutes after the last such 429; refused again at
+  the same number, it holds twice as long each time, to an hour. The model's row says so. Calls over a cap wait their
+  turn ("waiting for a slot: …" on the turn's live line), which cools nothing down; **reset** on the health panel
+  forgets the learned caps.
+- **A team's lead** hears a worker's provider failure in one line, with where the work stands, and decides: launch the
+  brief on the worker's next row, follow it up once the provider serves, or tell the person.
+- **Strategies** pick among a route's entries: in order, round robin, random, least latency, least cost (by price
+  card), quota aware (prefers the ones that have not reported their quota spent).
+- **Restarting** (the desktop app's Restart, `POST /api/shutdown`) refuses new turns ("Filament is restarting; send
+  again in a few seconds"), lets those in flight finish for up to 20 seconds, then exits, and the app starts one new
+  Filament. With `{"ifIdle": true}` it stops only while no turn, request, compaction or sub-agent runs, and otherwise
+  answers 409 naming the chats whose turns run; Settings › About restarts it this way.
 
 ## Rules and translation
 
