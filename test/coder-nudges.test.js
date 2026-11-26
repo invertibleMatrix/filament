@@ -277,6 +277,30 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     assert.ok(!(queued().at(-1) || "").includes(IDLE_AT_END_MARK));
   });
 
+  // (fails before: yes — k17, the review of k11, sa_5a777f2b: a drift line owed after Claude's last call of its turn waited
+  // for a next call that never came, and the watch is per turn; the loop's rides that last call's own result)
+  test("Claude's turn ends on its third edit with its checklist standing still, or on a command's third failure: its Stop hook carries the line, once, ahead of the turn's other ends", async () => {
+    const id = await open();
+    await say(id, `~mcpcall checklist ${JSON.stringify({ items: LEXER_LIST })}`);
+    let from = mark();
+    const edited = await say(id, "~stophook ~threeedits");
+    const stale = staleSince(from);
+    assert.equal(stale.length, 1, since(from).join("\n----\n"));
+    assert.equal(hooked().slice(from.h)[0], stale[0], "with its first Stop hook, before the turn's other ends");
+    assert.equal(edited.split(` stop:${stale[0]}`).length, 2, edited);
+    assert.deepEqual(queued().slice(from.q), [], "never as the person's words");
+    const line = failingLine("npm test", "coding");
+    from = mark();
+    const failed = await say(id, "~stophook ~threefails");
+    assert.deepEqual(since(from).filter((w) => w === line), [line], since(from).join("\n----\n"));
+    assert.equal(hooked().slice(from.h)[0], line);
+    assert.equal(failed.split(` stop:${line}`).length, 2, failed);
+    // A turn with no Stop hook after its last call has nothing to say it with: its words would run as a prompt of their own.
+    from = mark();
+    await say(id, "~threefails");
+    assert.deepEqual(since(from), [], since(from).join("\n----\n"));
+  });
+
   // (fails before: yes — the review of the drift signals, d-fails: a Task sub-agent's events were the sub-agent's alone, so
   // its edit between two failed runs read as nothing changed)
   test("a Task sub-agent of Claude's edits a file between the second failed run and the third: nothing is said", async () => {
