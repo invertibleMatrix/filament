@@ -129,6 +129,13 @@ describe("a coding agent's print", () => {
     const old = /** @type {any} */ ({ ...agentPrint(doc(), { reopens: acpSessionSwitches({ holds: true }), memory: true }) });
     delete old.gives;
     assert.deepEqual(printChanges(old, agentPrint(doc({ plugins: { ...doc().plugins, browser: true } }), { reopens: acpSessionSwitches({ holds: true }), memory: true })), []);
+    // (fails before: yes — k19-weigh) A chat's first print, taken before its agent said it opens no session again, weighs
+    // them all; the next weighs none: nothing moved, nothing asks. One kept between k19 and k18 weighs nothing it says.
+    const browserOn = doc({ plugins: { ...doc().plugins, browser: true }, skills: library });
+    assert.deepEqual(printChanges(agentPrint(browserOn, { reopens: acpSessionSwitches(), memory: true }), agentPrint(browserOn, { reopens: [], memory: true })), []);
+    const unweighed = /** @type {any} */ ({ ...agentPrint(browserOn, { reopens: acpSessionSwitches(), memory: true }) });
+    delete unweighed.weighs;
+    assert.deepEqual(printChanges(unweighed, agentPrint(doc(), { reopens: acpSessionSwitches(), memory: true })), []);
     // A skill in a folder the agent reads by itself is its own skill tool's: Filament's offers none for it.
     const own = { library: [{ name: "greet", path: join(tmpdir(), "work", ".claude", "skills", "greet") }] };
     assert.deepEqual(agentPrint(doc({ skills: own }), { reopens: acpSessionSwitches({ holds: true }), upstream: { type: "acp", acp: { command: "claude-agent-acp" } }, cwd: join(tmpdir(), "work") }).gives, []);

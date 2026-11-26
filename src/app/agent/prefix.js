@@ -24,8 +24,8 @@ import { CONTEXT_HEAD } from "../../adapters/agents/context.js";
  * `web` the web hands on; `browser` whether the browser is. A coding agent's: `opens` the switches it turned off whose
  * flip changes what the agent's session opens with (`agentPrint`); a print kept before k13 has none. `gives` what of
  * Filament's its session is given whose coming or going opens it again (`AGENT_GIVES`); one kept before k19 has none.
- * `weighs` the switches whose flip opens its session again, as its bridge said them then (k18: they move with its mode);
- * one kept before k18 has none.
+ * `weighs` the switches and what of Filament's whose flip opens its session again, as its bridge said them then (k18:
+ * they move with its mode, and with what its agent says it can open again); one kept before k18 has none.
  * @typedef {{ v: 1, build: string, mcp: Record<string, string>, off: string[], skills: Record<string, string>, skillTool: boolean, web: string[], browser: boolean, opens?: string[], gives?: string[], weighs?: string[] }} LoopPrint
  */
 
@@ -102,8 +102,8 @@ export const AGENT_GIVES = Object.freeze(["browser", "memory", "skill"]);
  */
 export function agentPrint(doc, { reopens = [], memory = false, upstream = null, cwd = "" } = {}) {
   const tools = doc?.loop?.tools;
-  const weighs = LOOP_TOOL_NAMES.filter((n) => reopens.includes(n));
-  const opens = tools && typeof tools === "object" ? weighs.filter((n) => tools[n] === false) : [];
+  const weighs = [...LOOP_TOOL_NAMES, ...AGENT_GIVES].filter((n) => reopens.includes(n));
+  const opens = tools && typeof tools === "object" ? LOOP_TOOL_NAMES.filter((n) => tools[n] === false && reopens.includes(n)) : [];
   /** @type {Record<string, () => boolean>} */
   const given = {
     browser: () => !!browserOffered(doc, tools?.browser === false ? ["browser"] : []),
@@ -186,11 +186,13 @@ export function printChanges(was, now) {
   if (webOn.length) out.push(`web ${webOn.join(" and ")} switched on`);
   if (webOff.length) out.push(`web ${webOff.join(" and ")} switched off`);
   if (was.browser !== now.browser) out.push(`the browser switched ${now.browser ? "on" : "off"}`);
-  // What a coding agent's session is given, where the print it last sent kept it (`gives`, k19).
+  // What a coding agent's session is given, where the print it last sent kept it (`gives`, k19): what both weighed alone,
+  // as its switches — a chat's first print, taken before its agent said it opens no session again, weighs them all
+  // (k19-weigh).
   if (Array.isArray(was.gives) && Array.isArray(now.gives)) {
     const wasGives = was.gives;
     const nowGives = now.gives;
-    for (const n of AGENT_GIVES) if (wasGives.includes(n) !== nowGives.includes(n)) out.push(GIVES_WORDS[n][nowGives.includes(n) ? 0 : 1]);
+    for (const n of AGENT_GIVES) if (weighedBoth(n) && wasGives.includes(n) !== nowGives.includes(n)) out.push(GIVES_WORDS[n][nowGives.includes(n) ? 0 : 1]);
   }
   return out;
 }
