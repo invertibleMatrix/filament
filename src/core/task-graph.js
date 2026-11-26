@@ -6814,6 +6814,54 @@ export function leftIdle(graph, idle, helping = helpersWork) {
 }
 
 /**
+ * The tasks of the planner's own a turn ending now would leave idle (`leftIdle`), none told so before (`idleTold`): what
+ * the main agent hears as its turn would end, once (the parity contract's TE-07). Its checklist's doing items are tasks
+ * of its own, among them. None where something is at work that wakes the planner (`idle` false), as `leftIdle` reads it,
+ * nor while the developer's Stop holds the graph (`hold`): Filament does not ask it to go on with what they stopped —
+ * `leftIdle` marks them, and the next turn's start says so beside their message.
+ * @param {Graph | null | undefined} graph @param {boolean} idle @param {HelperAtWork} [helping]
+ * @returns {{ id: string, name: string }[]}
+ */
+export function idleAtEnd(graph, idle, helping = helpersWork) {
+  if (!graph || graph.closed || graph.held || !idle) return [];
+  return ownRunning(graph, helping)
+    .filter((t) => !t.idleTold)
+    .map((t) => ({ id: t.id, name: t.name }));
+}
+
+/** Words every turn-end line on tasks left idle holds: what a reader looks for. */
+export const IDLE_AT_END_MARK = "[Filament: your turn would end with";
+
+/**
+ * What the main agent hears as its turn would end with tasks of its own left idle (`idleAtEnd`): which, and its ways on
+ * — go on, mark what is done, pause what waits on something with a checkpoint —; then the end is its own. The loop's
+ * turn-end gates and a coding agent's Stop hook say it alike. @param {readonly { id: string, name: string }[]} tasks
+ */
+export const idleAtEndLine = (tasks) => {
+  const one = tasks.length === 1;
+  const named = tasks.slice(0, WHERE_LIST).map((t) => `${t.id} "${cut(t.name, 80)}"`).join(", ") + (tasks.length > WHERE_LIST ? `, and ${tasks.length - WHERE_LIST} more` : "");
+  const them = one ? "it" : "them";
+  return `${IDLE_AT_END_MARK} ${named}, ${one ? "a task" : "tasks"} of your own, still running and nothing at work on ${them}. Go on with ${them} now; mark what is done (tasks done, or tick its item on your checklist); pause what waits on something with a checkpoint (tasks pause). Then end your turn.]`;
+};
+
+/**
+ * The tasks a turn's end was told it left idle (`idleAtEndLine`) are told so: none is marked idle by that end, nor said
+ * again at the next turn's start — once a task, as `idleHeard` marks it. Null where none changed.
+ * @param {Graph | null | undefined} graph @param {readonly string[]} ids @returns {Graph | null}
+ */
+export function idleAtEndHeard(graph, ids) {
+  const told = new Set(ids);
+  if (!graph?.tasks.some((t) => told.has(t.id) && !t.idleTold)) return null;
+  const next = structuredClone(graph);
+  for (const t of next.tasks)
+    if (told.has(t.id)) {
+      delete t.idle;
+      t.idleTold = true;
+    }
+  return next;
+}
+
+/**
  * A turn's start said where the planner stands (`turnOpening`'s begun): each task the last turn left idle (`leftIdle`)
  * was told so, once a task. Null where none was. @param {Graph | null | undefined} graph @returns {Graph | null}
  */

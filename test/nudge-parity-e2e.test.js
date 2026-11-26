@@ -509,6 +509,8 @@ describe("each coding agent hears each line a call's events are read for, as it 
       const id = await open(who);
       plan(id, { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer", writes: ["a.txt"] }] });
       plan(id, { action: "start", ids: ["t1"] });
+      // Told already that t1 runs with nothing at work on it (TE-07, coder-nudges.test.js): Claude's Stop hook says nothing.
+      /** @type {any} */ (shim.app).graphs.idleAtEndSaid(id, ["t1"]);
       const { heard, notes } = await hears(who, id, "~twoedits", line);
       assert.deepEqual(heard, [line], `${who}: once, and a.txt, within its writes, not at all`);
       assert.ok(notes.includes(`acp: ${NAMED[who]} changed b.txt outside every open task's writes while on t1 — Filament said so, ${HOW[who]}`), `${who}: ${notes.join("\n")}`);

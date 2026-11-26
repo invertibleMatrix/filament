@@ -73,7 +73,7 @@ import { offerText } from "../../services/memory/permissions.js";
 import { RETRY_TRIES, causeOf, withRetries } from "../../core/retry.js";
 import { isFinal } from "../../core/provider-cause.js";
 import { FILAMENT, holdsLook, lookOf, paceWords, tidyLooks, whoseStop, withoutLooks } from "./looks.js";
-import { REPORT_ASK, REPORT_IN, readReport, stepsRefused } from "../../core/task-graph.js";
+import { REPORT_ASK, REPORT_IN, idleAtEndLine, readReport, stepsRefused } from "../../core/task-graph.js";
 import { headChars } from "../../core/text.js";
 import { failureLine, keptRounds, saidOf, worded } from "../../core/failure.js";
 import { changedSecond, driftChanged, driftKept, failedAgain, failingLine, listMoved, listStale, newDriftState, outsideLine, staleListLine } from "../../core/drift.js";
@@ -240,7 +240,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   `movable` hands a running command's way to the background on (HarnessV4_Four_Plan E21); `mayAct`, a browser
  *   batch's later steps judged on the page each acts on, as its call was (HarnessV4_Browser_Plan BR2); `remote`,
  *   bash_background's start on another machine (`machines`)
- * @property {{ apply: (input: any) => { ok: true, text: string, view: any, changed: boolean, media?: any[], more?: Promise<string> } | { ok: false, error: string }, open: () => string | null, hasOpen?: (() => boolean) | null, checklistOpen?: (() => number) | null, begin?: (() => string | null) | null, nudges?: (() => string | null) | null, where?: ((o?: { back?: boolean }) => string | null) | null, onTask?: (() => string | null) | null, ownWork?: (() => string | null) | null, outside?: ((file: string, folder: string) => { path: string, tasks: { id: string, name: string, writes: string[] }[] } | null) | null, soFar?: ((input: any) => Promise<string | null>) | null, plan?: ((items: { text: string, status: string }[], task?: string) => { text: string, view: any, changed: boolean, more?: Promise<string> }) | null, stepsRefusal?: ((task: string) => string | null) | null } | null} [graph]
+ * @property {{ apply: (input: any) => { ok: true, text: string, view: any, changed: boolean, media?: any[], more?: Promise<string> } | { ok: false, error: string }, open: () => string | null, hasOpen?: (() => boolean) | null, checklistOpen?: (() => number) | null, begin?: (() => string | null) | null, nudges?: (() => string | null) | null, where?: ((o?: { back?: boolean }) => string | null) | null, onTask?: (() => string | null) | null, ownWork?: (() => string | null) | null, outside?: ((file: string, folder: string) => { path: string, tasks: { id: string, name: string, writes: string[] }[] } | null) | null, soFar?: ((input: any) => Promise<string | null>) | null, plan?: ((items: { text: string, status: string }[], task?: string) => { text: string, view: any, changed: boolean, more?: Promise<string> }) | null, stepsRefusal?: ((task: string) => string | null) | null, idleAtEnd?: (() => { id: string, name: string }[]) | null, idleAtEndSaid?: ((ids: readonly string[]) => void) | null } | null} [graph]
  *   the session's task graph (HarnessV3-TaskGraph), behind the `tasks` tool: `apply` runs one
  *   call against it and keeps what changed — the words the model reads, the view the page draws, or the refusal's
  *   words, and `more`, what git read of what its done tasks changed (E41 P2 case 11), to wait for — `open` is the graph
@@ -251,7 +251,10 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   with none), and `ownWork` the agent's own running tasks, which a wait with no sub-agent running names (E41 P5's
  *   measure; null with none); `plan` puts the agent's checklist on it, and `stepsRefusal` says why a checklist may not
  *   name a task as the one its items are the steps of (null where it may), and `checklistOpen` counts its items doing
- *   or pending as the graph keeps them (task-graph.js `checklistOpen`), all three null for a lead's; null when it is off
+ *   or pending as the graph keeps them (task-graph.js `checklistOpen`), all three null for a lead's; `idleAtEnd` names the
+ *   tasks of its own its turn ending now would leave running with nothing at work on them, none told so before, and
+ *   `idleAtEndSaid` says its line goes on the next request, whose coming back whole marks them told (task-graph.js
+ *   `idleAtEnd`, TE-07), null for a lead's too; null when it is off
  * @property {import("./visuals.js").FileVisual | null} [visuals]  where a visual the agent draws is kept, whole, on the turn
  *   it was drawn in (HarnessV4_Visuals_Plan VS-D9) — null where nothing would show it, and show_visual is not offered
  * @property {{ store: import("../../services/artifacts.js").ArtifactStore, at: import("./artifacts.js").ArtifactAt } | null} [artifacts]
@@ -606,6 +609,8 @@ async function loopTurn(a, ctl) {
   /** @type {import("../../core/task-graph.js").TaskReport | null} */
   let taskReport = null;
   let reportAsked = false;
+  /** The turn's end told it of tasks of its own left running with nothing at work on them (TE-07): once a turn. */
+  let idleAsked = false;
   /** @type {string[]} */
   const notes = [];
   /** The folders' instruction files told this turn, for its record. @type {{ file: string, as: string, how: string }[]} */
@@ -3863,6 +3868,20 @@ async function loopTurn(a, ctl) {
         convo.push({ role: "user", content: [{ type: "text", text: REPORT_ASK }] });
         notes.push("agent: asked for the task's report — the run would have ended without one");
         go("acting", "the task's report", { woke: true });
+        continue;
+      }
+      // Tasks of its own it would leave running with nothing at work on them (TE-07, d-idle): said once a turn — each
+      // task once, told so once the request with the line comes back, so the next turn's start says it no more — and the
+      // next end is its own. A stop that landed by now ends the turn stopped instead (below).
+      const idle = !idleAsked && !stopCut() ? a.graph?.idleAtEnd?.() || [] : [];
+      if (idle.length) {
+        idleAsked = true;
+        a.graph?.idleAtEndSaid?.(idle.map((t) => t.id));
+        convo.push({ role: "assistant", content: keptReply(j.content) });
+        closingReply = [];
+        convo.push({ role: "user", content: [{ type: "text", text: idleAtEndLine(idle) }] });
+        notes.push(`agent: tasks of its own were left running with nothing at work on them as the turn would end (${idle.map((t) => t.id).join(", ")}) — said once`);
+        go("acting", "tasks of its own left running", { woke: true });
         continue;
       }
       // Turn-end hooks (§5.6) and the read-back judgement: a block sends the turn back for one more round with the

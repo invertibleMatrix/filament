@@ -54,7 +54,7 @@
 // read.
 import { availableParallelism } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { COMMAND, MERGED_TWICE, cardGone, carriedAway, carriedGraph, carryRefusal, findText, endHeard, idleHeard, endSaid, fromHeard, planGo, rollUp, waitedOn, ignoredNote, offerIgnored, sideOfferOf, sideTimeoutWhy, sideTimedNote, helperRefusal, helperTook, rebaseRefusal, sentToRebase, sideApplied, waitsForYou, sideBack, sideBackNote, sideNote, sidePending, sideRun as claimSide, agentsAtWork, agentsToStop, applyAsked, applyPlan, proposeTasks, applyTasks, asMeant, meantWords, WHERE_ROOM, whereText, whereNudges, briefText, busy, changedText, changeOf, checked, checkingIds, checkpointKept, closeChecked, closeChecksText, closeRuns, commandEnded, commandProgress, commandRuns, commandStarted, endText, fixLaunched, fixText, gateBackText, gateLaunched, gateOf, gateStepRefused, gateUndone, graphView, hold, holdsAgent, jobs, launched, launchRefused, markRefusal, mergeNext, onTaskText, outsideHeard, outsideOwnWrites, ownWorkText, openGraphText, hasOpenTasks, checklistOpen, release, restartCut, resumed, resumeRefused, resumeText, reviewAgainText, reviewBrief, reviewEnded, reviewLaunched, reviewStepRefused, runsAs, slotEnded, slotWaited, spanClosed, spanOpened, startedText, stepsRefused, stepsTask, taskEnded, taskMergeFailed, taskMerged, threadEnded, threadsToClose, turnBegun, leftIdle, uncommittedRead } from "../../core/task-graph.js";
+import { COMMAND, MERGED_TWICE, cardGone, carriedAway, carriedGraph, carryRefusal, findText, endHeard, idleAtEnd, idleAtEndHeard, idleHeard, endSaid, fromHeard, planGo, rollUp, waitedOn, ignoredNote, offerIgnored, sideOfferOf, sideTimeoutWhy, sideTimedNote, helperRefusal, helperTook, rebaseRefusal, sentToRebase, sideApplied, waitsForYou, sideBack, sideBackNote, sideNote, sidePending, sideRun as claimSide, agentsAtWork, agentsToStop, applyAsked, applyPlan, proposeTasks, applyTasks, asMeant, meantWords, WHERE_ROOM, whereText, whereNudges, briefText, busy, changedText, changeOf, checked, checkingIds, checkpointKept, closeChecked, closeChecksText, closeRuns, commandEnded, commandProgress, commandRuns, commandStarted, endText, fixLaunched, fixText, gateBackText, gateLaunched, gateOf, gateStepRefused, gateUndone, graphView, hold, holdsAgent, jobs, launched, launchRefused, markRefusal, mergeNext, onTaskText, outsideHeard, outsideOwnWrites, ownWorkText, openGraphText, hasOpenTasks, checklistOpen, release, restartCut, resumed, resumeRefused, resumeText, reviewAgainText, reviewBrief, reviewEnded, reviewLaunched, reviewStepRefused, runsAs, slotEnded, slotWaited, spanClosed, spanOpened, startedText, stepsRefused, stepsTask, taskEnded, taskMergeFailed, taskMerged, threadEnded, threadsToClose, turnBegun, leftIdle, uncommittedRead } from "../../core/task-graph.js";
 import { reviewerOf, workerOf } from "../../core/roster.js";
 import { READERS, compose, tickText } from "./checkpoint.js";
 import { uncheckedWords } from "./grants.js";
@@ -423,6 +423,13 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
   };
   /** How many lanes a command task may take now (V2-3): those no session's command task holds. */
   const freeLanes = () => Math.max(0, lanes - lanesHeld);
+  /**
+   * Whether something is at work that wakes the planner as its turn ends (d-idle): its own commands or a come-back it set
+   * (the caller's word), a check Filament runs for it, a sub-agent of the session's, or a command task.
+   * @param {string} chainId @param {Graph} g @param {{ commands: boolean, comeBack: boolean }} o
+   */
+  const atWorkFor = (chainId, g, { commands, comeBack }) =>
+    commands || comeBack || (checks.get(chainId)?.size || 0) > 0 || !!registry.atWork?.().includes(chainId) || g.tasks.some((t) => t.by === COMMAND && t.state === "running");
   /**
    * Keep a change with the session, its rev one on, and send it to the pages; null when it could not be kept (the
    * session is gone). `was`: the graph as the archive keeps it now — the one the caller read and made the change from,
@@ -2222,9 +2229,27 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     turnEnded(chainId, { commands = false, comeBack = false } = {}) {
       const g = get(chainId);
       if (!g) return;
-      const atWork = commands || comeBack || (checks.get(chainId)?.size || 0) > 0 || !!registry.atWork?.().includes(chainId) || g.tasks.some((t) => t.by === COMMAND && t.state === "running");
-      const next = leftIdle(g, !atWork, helping);
+      const next = leftIdle(g, !atWorkFor(chainId, g, { commands, comeBack }), helping);
       if (next) keep(chainId, next, g);
+    },
+    /**
+     * The tasks of the planner's own its turn ending now would leave idle, none told so before (task-graph.js
+     * `idleAtEnd`): what its turn-end gate says (the parity contract's TE-07). `commands`, `comeBack`: as `turnEnded`.
+     * None in a turn that cannot go on with them: a planning turn's, whose tasks calls wait for the person's Approve, or
+     * one its request holds to reading (`reads`: a watcher's wake that reads, a turn of Filament's own while a plan
+     * waits) — `turnEnded` marks them, and the next turn's start says so.
+     * @param {string} chainId @param {{ commands?: boolean, comeBack?: boolean, reads?: boolean }} [o]
+     */
+    idleAtEnd(chainId, { commands = false, comeBack = false, reads = false } = {}) {
+      const g = get(chainId);
+      if (!g || reads || planTurns.has(chainId)) return [];
+      return idleAtEnd(g, !atWorkFor(chainId, g, { commands, comeBack }), helping);
+    },
+    /** The turn-end gate's line reached the planner: those tasks are told, once a task (`idleAtEndHeard`). @param {string} chainId @param {readonly string[]} ids */
+    idleAtEndSaid(chainId, ids) {
+      const g = get(chainId);
+      const next = idleAtEndHeard(g, ids);
+      if (g && next) keep(chainId, next, g);
     },
     /** The turn ended: nothing starts until the next one runs, and nothing holds it. @param {string} chainId @param {string} runId */
     detach(chainId, runId) {

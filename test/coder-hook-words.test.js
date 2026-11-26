@@ -207,6 +207,8 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     const graphs = /** @type {any} */ (shim.app).graphs;
     graphs.apply(id, { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] }, { crew: "agent" });
     graphs.apply(id, { action: "start", ids: ["t1"] }, { crew: "agent" });
+    // Told already that t1 runs with nothing at work on it (TE-07, coder-nudges.test.js): its Stop hook says the frame alone.
+    graphs.idleAtEndSaid(id, ["t1"]);
     const from = mark();
     const t = await turn(id, "~queue");
     open("q1");
@@ -232,6 +234,8 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     const graphs = /** @type {any} */ (shim.app).graphs;
     graphs.apply(id, { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] }, { crew: "agent" });
     graphs.apply(id, { action: "start", ids: ["t1"] }, { crew: "agent" });
+    // Told already that t1 runs with nothing at work on it (TE-07, coder-nudges.test.js): its hooks say the frame alone.
+    graphs.idleAtEndSaid(id, ["t1"]);
     const from = mark();
     const t = await turn(id, "~queue");
     await reached(t.runId, "q1", "tool-start");

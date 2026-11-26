@@ -13,7 +13,7 @@ import { runningShellsOf, startCommandShell, stopShell } from "../../src/adapter
 import { SHELL } from "../../src/adapters/tools/shell.js";
 import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
 import { PLAN_OFFER_WAITS } from "../../src/app/sessions/service.js";
-import { REPORT_ASK } from "../../src/core/task-graph.js";
+import { IDLE_AT_END_MARK, REPORT_ASK } from "../../src/core/task-graph.js";
 import { DATE_MARK } from "../../src/core/date-words.js";
 import { FIXTURES } from "../helpers/app.js";
 import { until } from "../helpers/wait.js";
@@ -467,7 +467,7 @@ export const STEPS = {
     const r = await turn(stage, id, "hello");
     return stage.observe(agent, "te-06", from, { main: [r.session] });
   },
-  // A turn that ends with its own task started and untouched: nothing in Filament says so as it would end yet.
+  // A turn that would end with its own task started and nothing at work on it: told so once (n6).
   async "te-07"(stage, agent) {
     const from = stage.mark(agent);
     const id = await stage.open(agent);
@@ -535,13 +535,6 @@ export const STEPS = {
   },
 };
 
-/**
- * An item no words of Filament's carry yet: its step sets the situation up, and it is not met on any agent.
- * @param {string} step @param {string} task The plan's task that writes its words.
- * @returns {Probe}
- */
-const unsaid = (step, task) => ({ step, test: () => ({ met: false, why: `nothing in Filament says it yet (task ${task} writes the words)` }) });
-
 /** @param {Stage} stage @returns {Record<string, Probe>} */
 export const probes = (stage) => (
   void stage,
@@ -571,7 +564,9 @@ export const probes = (stage) => (
     "TS-08": { step: "ts-08", marker: "you read changed since — the developer" },
     "TS-09": { step: "ts-09", marker: "now: apply a change that waits" },
     "TS-10": { step: "ts-10", marker: "still sealed, oldest first" },
-    "TS-11": { step: "ts-11", every: ["[Filament: where you are — your task graph", "was left running as your last turn ended", "turns with no checkpoint — keep one", "done, and it is still open. Weigh what was done against"] },
+    // The idle words go once, at whichever reaches the agent first: as its turn would end where it hears that (TE-07, n6),
+    // else at the next turn's start.
+    "TS-11": { step: "ts-11", every: ["[Filament: where you are — your task graph", ["was left running as your last turn ended", IDLE_AT_END_MARK], "turns with no checkpoint — keep one", "done, and it is still open. Weigh what was done against"] },
     "TS-12": { step: "ts-12", marker: "[Filament handed these over as this chat moved to you from " },
     "TS-13": { step: "ts-13", marker: DATE_MARK, own: "context.dateChangeReminder" },
     "TS-14": { step: "ts-14", marker: "This turn is read-only" },
@@ -581,7 +576,7 @@ export const probes = (stage) => (
     "TE-04": { step: "te-04", marker: "[Filament: commands you started in the background still run:" },
     "TE-05": { step: "te-05", marker: REPORT_ASK },
     "TE-06": { step: "te-06", marker: "[Filament turn-end hook " },
-    "TE-07": unsaid("te-07", "n6"),
+    "TE-07": { step: "te-07", marker: IDLE_AT_END_MARK },
     "GR-01": { step: "ts-11", marker: /weigh what was done against/i },
     "GR-02": { step: "gr-02", marker: /nothing of this call changed/i },
     "GR-03": { step: "gr-03", marker: /The graph lets .+ run side by side/ },

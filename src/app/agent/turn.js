@@ -1231,9 +1231,15 @@ export function createAgentLoopTurn(deps) {
       else graphBegun = o.begun;
       return o.words;
     };
+    /**
+     * The tasks the loop's turn-end gate named (TE-07), told so once a request that carries its line comes back whole
+     * (`call`), as the turn's start is (`graphBegun`): a request refused, cut or never sent told the model nothing, and the
+     * turn's end or the next one's start says it again (the review of n6). @type {readonly string[] | null}
+     */
+    let idleOwed = null;
     /** @type {import("./loop.js").LoopArgs["graph"]} */
     // The agent's checklist goes on its graph (HarnessV3-TaskGraph-v2 V2-5, TG2-D75): never a lead's, which does no work itself.
-    const graphArg = graphOn && graphs && graphChain ? { apply: (input) => graphs.apply(graphChain, input, { crew, reads: agentReads }), open: () => graphs.open(graphChain, crew), hasOpen: () => graphs.hasOpen(graphChain), checklistOpen: leadTeam ? null : () => graphs.checklistOpen(graphChain),begin: graphBegin, nudges: () => graphNudges, where: (o) => graphs.where(graphChain, crew, o), onTask: () => graphs.onTask(graphChain), ownWork: () => graphs.ownWork(graphChain), outside: (file, folder) => graphs.outside(graphChain, file, folder), soFar: agentReads ? (input) => graphs.soFar(graphChain, input) : null, plan: leadTeam ? null : (items, task) => graphs.plan(graphChain, items, task ? { task } : undefined), stepsRefusal: leadTeam ? null : (task) => graphs.stepsRefusal(graphChain, task) } : null;
+    const graphArg = graphOn && graphs && graphChain ? { apply: (input) => graphs.apply(graphChain, input, { crew, reads: agentReads }), open: () => graphs.open(graphChain, crew), hasOpen: () => graphs.hasOpen(graphChain), checklistOpen: leadTeam ? null : () => graphs.checklistOpen(graphChain),begin: graphBegin, nudges: () => graphNudges, where: (o) => graphs.where(graphChain, crew, o), onTask: () => graphs.onTask(graphChain), ownWork: () => graphs.ownWork(graphChain), outside: (file, folder) => graphs.outside(graphChain, file, folder), soFar: agentReads ? (input) => graphs.soFar(graphChain, input) : null, plan: leadTeam ? null : (items, task) => graphs.plan(graphChain, items, task ? { task } : undefined), stepsRefusal: leadTeam ? null : (task) => graphs.stepsRefusal(graphChain, task), idleAtEnd: leadTeam ? null : () => graphs.idleAtEnd(graphChain, { commands: runningShellsOf(shellOwner.session).length > 0, comeBack: !!comeBackOf(graphChain), reads: fixedMode === "read-only" }), idleAtEndSaid: leadTeam ? null : (ids) => (idleOwed = ids) } : null;
     const runsGraph = graphArg && graphs && graphChain ? { graphs, chainId: graphChain } : null;
     // The session inspector's "what is in force" names the permission mode this session's loop runs under: a mode
     // this request fixed, else none — its calls follow the session's own, which the inspector reads (AH-F1).
@@ -1606,6 +1612,12 @@ export function createAgentLoopTurn(deps) {
         const begun = graphBegun;
         graphBegun = null;
         begun();
+      }
+      // …and the one that carried the turn-end gate's line: its tasks are told (`idleOwed`).
+      if (r.ok && idleOwed && graphs && graphChain) {
+        const ids = idleOwed;
+        idleOwed = null;
+        graphs.idleAtEndSaid(graphChain, ids);
       }
       return r;
     };

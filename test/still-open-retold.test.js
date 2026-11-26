@@ -18,6 +18,7 @@ import { Sink } from "../src/services/memory/import/sink.js";
 import { RECALL_AFTER, WAITS_LONG_MS, createStillOpen, goThrough, openList, openWords } from "../src/app/agent/still-open.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { CODER_UNPLANNED_LINE } from "../src/app/agent/tools.js";
+import { IDLE_AT_END_MARK, idleAtEndLine } from "../src/core/task-graph.js";
 import { capsuleWords, openCounts, stillOpenRows } from "../src/ui/harness/conversation/status-panel.js";
 import { cancelComeBack, comeBackLater, comeBackOf, disposeBackgroundShells, disposeSpills, startCommandShell, stopShell, takeShellExits, tellLater } from "../src/adapters/tools/hands.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
@@ -855,8 +856,9 @@ describe("through the app", () => {
   });
 
   // (fails before: yes — the owner's of 11-10, drift, d-idle: a turn that ended with a task of its own running and nothing
-  // at work on it went unsaid, a coding agent's and the loop's alike)
-  test("a turn that ended with a task of its own running and nothing at work on it: the next turn's start says so, once a task — a coding agent's and the loop's", async () => {
+  // at work on it went unsaid, a coding agent's and the loop's alike; and n6, the parity contract's TE-07: the loop heard
+  // it only after the person wrote again)
+  test("a turn that ended with a task of its own running and nothing at work on it: a coding agent's next turn's start says so, the loop's turn as it would end — once a task", async () => {
     const IDLE = "t1 was left running as your last turn ended, with nothing at work on it";
     const LEXER = { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] };
     const id = await open("own/fake-a");
@@ -874,17 +876,22 @@ describe("through the app", () => {
     assert.ok(four.includes(`${IDLE} — go on with it now, or pause it with a checkpoint (tasks pause) where it waits on something`) && four.indexOf(IDLE) > four.indexOf("[Filament: where you are — "), four);
     await say(id, "five");
     assert.ok(!String(prompts().at(-1)?.text).includes(IDLE), "once a task");
-    // The loop's: its graph put in place as its tasks tool puts it.
+    // The loop's: its graph put in place as its tasks tool puts it. Its turn hears it as it would end (TE-07, n6), once a
+    // task: its next turn's start says nothing of it.
     const loop = await open("m-1");
     const graphs = /** @type {any} */ (shim.app).graphs;
     for (const input of [LEXER, { action: "start", ids: ["t1"] }]) assert.ok(graphs.apply(loop, input, { crew: "agent" }).ok);
+    /** A request's message's words, its blocks' text joined. @param {any} m */
+    const textsOf = (m) => (Array.isArray(m?.content) ? m.content.map((/** @type {any} */ b) => String(b?.text ?? "")).join("\n") : String(m?.content ?? ""));
+    const from = sent().length;
     await say(loop, "one ~short");
-    assert.ok(!JSON.stringify(sent().at(-1)?.messages?.at(-1)).includes(IDLE));
+    const one = sent().slice(from).map((/** @type {any} */ c) => textsOf(c.messages?.at(-1)));
+    assert.equal(one.length, 2, "one more round, with the line");
+    assert.ok(!one[0].includes(IDLE) && !one[0].includes(IDLE_AT_END_MARK), one[0]);
+    assert.ok(one[1].includes(idleAtEndLine([{ id: "t1", name: "Write the lexer" }])), one[1]);
     await say(loop, "two ~short");
-    const two = JSON.stringify(sent().at(-1)?.messages?.at(-1));
-    assert.ok(two.includes(IDLE), two);
-    await say(loop, "three ~short");
-    assert.ok(!JSON.stringify(sent().at(-1)?.messages?.at(-1)).includes(IDLE), "once a task");
+    const two = textsOf(sent().at(-1)?.messages?.at(-1));
+    assert.ok(!two.includes(IDLE) && !two.includes(IDLE_AT_END_MARK), "once a task");
   });
 
   // (fails before: yes — the review of the drift signals, d-idle: come_back's words have the agent set it and end its turn,

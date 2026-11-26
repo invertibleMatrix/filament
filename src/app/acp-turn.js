@@ -64,7 +64,7 @@ import { claudeCompactWindow, relayHere } from "../adapters/agents/acp/toolset.j
 import { modeAsks } from "../adapters/agents/acp/configure.js";
 import { agentTurnModel } from "./engine.js";
 import { sessionWindowFor } from "../core/model-families.js";
-import { REPORT_ASK } from "../core/task-graph.js";
+import { REPORT_ASK, idleAtEndLine } from "../core/task-graph.js";
 import { routineActs } from "../core/routines.js";
 import { WATCHER, guideBlock } from "../core/watchers.js";
 import { openingPictures, readJudge } from "./agent/attach.js";
@@ -544,15 +544,18 @@ export function createAcpTurn(deps) {
     // It reads along with its workers (HarnessV3-TaskGraph-v2 §12, V2-0b; `engine.supervise`), where Filament keeps the
     // run log their trails are read from. Read as the turn starts: its part and its tools say so for the whole of it.
     const leadReads = !!leadTeam && !!registry?.readsRuns() && readsAlong(mem?.sit?.settings);
-    // A turn the session holds to reading (a /plan's, a watcher's wake that only reads) holds a lead whose team changes
-    // files as its door does (`openLead`): its part says so for this turn, held by the turn and not by its team.
-    const leadHeld = !!leadTeam && !leadTeam.readOnly && sessionMode({ config, archive: null, chain: null, sit: null, header: modeAsked }).fixed === "read-only";
+    // A turn the session holds to reading: a /plan's and an answer it waits on, a watcher's wake that reads, a turn of
+    // Filament's own while a plan waits, a team's that changes no file.
+    const heldToReading = sessionMode({ config, archive: null, chain: null, sit: null, header: modeAsked }).fixed === "read-only";
+    // Such a turn holds a lead whose team changes files as its door does (`openLead`): its part says so for this turn,
+    // held by the turn and not by its team.
+    const leadHeld = !!leadTeam && !leadTeam.readOnly && heldToReading;
     // Nor does a turn held to reading — a /plan's and an answer it waits on, a watcher's wake that reads, a turn of
     // Filament's own while a plan waits, a team's that changes no file — take a mode from its model's name in which its
     // agent asks nobody (the second read of 11-12: a /plan's turn in a chat on `…@bypassPermissions` set its agent to that
     // mode, and the switch that holds the turn heard of no call): its agent asks, as the chat's own turns ask
     // (acp/configure.js), and the record says so. A mode in which it asks or plans is taken as named.
-    if (modeOverride && !modeAsks(modeOverride, acp) && sessionMode({ config, archive: null, chain: null, sit: null, header: modeAsked }).fixed === "read-only") {
+    if (modeOverride && !modeAsks(modeOverride, acp) && heldToReading) {
       (rec.priorChanges ||= []).push(`acp: mode ${modeOverride} not taken from its model's name (${body.model}): the turn is held to reading, and in that mode its agent asks nobody`);
       modeOverride = null;
     }
@@ -1007,7 +1010,8 @@ export function createAcpTurn(deps) {
      * turn, which it would read as the person's. One a hook and each once, in the loop's order: the person's objection
      * that came as it wrote its last reply (TE-02), theirs, so queued at it, its turn going on with it; the envelopes still
      * sealed (TE-03); a sub-agent's own background commands that still run (TE-04), which its run then waits for (h1);
-     * a graph task's report it has not given (TE-05); then the person's turn-end hooks (TE-06, k8). Not while its
+     * a graph task's report it has not given (TE-05); tasks of its own it would leave running with nothing at work on
+     * them (TE-07); then the person's turn-end hooks (TE-06, k8). Not while its
      * sub-agents still owe their reports: the turn ends, and its wait for them goes first (`owed`, `wakeWith`), as the
      * loop's does. Each is said once that answer reached it (`sent`); else a later hook, or the prompt the turn's end
      * sends (`owed`), says it.
@@ -1109,6 +1113,21 @@ export function createAcpTurn(deps) {
           REPORT_ASK,
           () => (rec.priorChanges ||= []).push(`acp: asked ${agentName} for its task's report with its Stop hook — its turn would have ended without one`),
           () => (reportAsked = false),
+        );
+      }
+      // Tasks of its own it would leave running with nothing at work on them (TE-07, d-idle), as the loop's: once a turn,
+      // each task once — told so once the block reached it, so the next turn's start says it no more.
+      const idle = !idleAsked && !host && !ownCycle && !handedBack && graphOn && graphs && memChain ? graphs.idleAtEnd(memChain, { commands: ownWorkRuns(), comeBack: !!comeBackOf(memChain), reads: heldToReading }) : [];
+      if (idle.length) {
+        idleAsked = true;
+        const ids = idle.map((t) => t.id);
+        return block(
+          idleAtEndLine(idle),
+          () => {
+            graphs?.idleAtEndSaid(String(memChain), ids);
+            (rec.priorChanges ||= []).push(`acp: ${agentName}'s tasks of its own were left running with nothing at work on them as its turn would end (${ids.join(", ")}) — told with its Stop hook, once`);
+          },
+          () => (idleAsked = false),
         );
       }
       // The person's turn-end hooks (k8, TE-06) — a sub-agent's subagent-end — with `loop.verify.afterEdits` where the
@@ -1736,6 +1755,14 @@ export function createAcpTurn(deps) {
     let taskReport = null;
     /** Whether the agent was asked for its task's report, which it is once. */
     let reportAsked = false;
+    /** Whether its Stop hook told it of tasks of its own left running with nothing at work on them (TE-07): once a turn. */
+    let idleAsked = false;
+    /**
+     * Whether work of the agent's own runs on past its turn's end — Filament's commands for the chat, or a task it runs by
+     * itself in the background (Claude's command or agent), whose end begins a turn of its own — as the graph weighs what
+     * is at work (d-idle). The review of 11-11: its turn was said to have left nothing at work while its own command ran on.
+     */
+    const ownWorkRuns = () => !!memChain && (runningShellsOf(memChain).length > 0 || (deps.agentTasks?.(memChain) || []).some((t) => t.background !== false));
     /**
      * The turn's door into the registry, while it runs: its team's, where the agent leads one (AC6-3), or a plain
      * chat's that launches Filament's sub-agents (HarnessV4_Tasks E12 step 2); a sub-agent's, the door its own
@@ -4576,7 +4603,7 @@ export function createAcpTurn(deps) {
         // whose end begins a turn of its own — is at work too (the review of 11-11: its turn was said to have left
         // nothing at work while its own command ran on).
         if (!agentFailed && !host && !ownCycle && !handedBack && graphOn && graphs && memChain && !stopCtl.signal.aborted && !clientAbort.signal.aborted)
-          graphs.turnEnded(memChain, { commands: runningShellsOf(memChain).length > 0 || (deps.agentTasks?.(memChain) || []).some((t) => t.background !== false), comeBack: !!comeBackOf(memChain) });
+          graphs.turnEnded(memChain, { commands: ownWorkRuns(), comeBack: !!comeBackOf(memChain) });
         // A sub-agent's exchange is over, however it ended: its agent lets go of the session, so nothing of the agent's
         // stands in the sub-agent's worktree when its work is captured and the folder goes. A follow-up opens the
         // same session again. Where the bridge has a session to let go of.

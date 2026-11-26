@@ -13,7 +13,7 @@ import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { HAND_TOOLS } from "../src/adapters/tools/hands.js";
 import { COMPACTION_SYSTEM } from "../src/app/sessions/compaction.js";
-import { WHERE_ROOM, applyTasks, showText, whereText } from "../src/core/task-graph.js";
+import { IDLE_AT_END_MARK, WHERE_ROOM, applyTasks, idleAtEndLine, showText, whereText } from "../src/core/task-graph.js";
 import { RUN_EVENT_FIELDS, RUN_EVENT_TYPE_LIST } from "../src/services/runs.js";
 
 const toolUse = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });
@@ -138,8 +138,11 @@ describe("the task graph, end to end on a native session", () => {
     };
     up.reset();
     const r = await turn(id, "plan the parser");
-    assert.equal(r.text, "Planned.");
+    // It would end with t1 running and nothing at work on it: told so once, it ends as it chooses (TE-07, n6).
+    assert.equal(r.text, "Planned.Planned.");
     const calls = loopCalls();
+    assert.equal(calls.length, 4);
+    assert.deepEqual(newestTexts(calls[3].body), [idleAtEndLine([{ id: "t1", name: "Map the parser" }])]);
     assert.deepEqual(newestTexts(calls[0].body), ["plan the parser"], "no note: the graph has no switch");
     assert.equal(resultIn(calls[1].body, "g1")?.content, "Added t1, t2. 0 of 2 done · ready: t1. Critical path still to go: t1 → t2.");
     assert.equal(resultIn(calls[2].body, "g2")?.content, "Started t1: yours, so you do it now. 0 of 2 done · running: t1.");
@@ -154,10 +157,10 @@ describe("the task graph, end to end on a native session", () => {
     assert.ok(RUN_EVENT_TYPE_LIST.includes("graph"));
     assert.match(RUN_EVENT_FIELDS.graph, /^round, graph — agent: the session's task graph/);
     const drawn = await graphOf(id);
-    // The turn ended with t1 running and nothing at work on it: the graph kept after the run's last word marks it so,
-    // for the next turn's start to say (d-idle).
+    // The turn would end with t1 running and nothing at work on it: the graph kept as it heard so marks it told (TE-07),
+    // so its end leaves it unmarked and the next turn's start says nothing of it (d-idle).
     const last = graphs[1].graph;
-    assert.deepEqual(drawn, { ...last, rev: last.rev + 1, tasks: last.tasks.map((/** @type {any} */ t) => (t.id === "t1" ? { ...t, idle: true } : t)) }, "the session's answer draws what the run last said, t1 marked left idle");
+    assert.deepEqual(drawn, { ...last, rev: last.rev + 1, tasks: last.tasks.map((/** @type {any} */ t) => (t.id === "t1" ? { ...t, idleTold: true } : t)) }, "the session's answer draws what the run last said, t1 told it was left running");
     assert.deepEqual([drawn.goal, drawn.counts], ["Ship the parser", { total: 2, waiting: 1, ready: 0, running: 1, paused: 0, checking: 0, review: 0, merging: 0, done: 0, failed: 0, dropped: 0 }]);
     // A restart on the same data: the graph is the session's, and the next turn reads it.
     const dataDir = shim.dataDir;
@@ -170,6 +173,62 @@ describe("the task graph, end to end on a native session", () => {
     await turn(id, "where were we");
     const shown = textOf(resultIn(loopCalls()[1].body, "g4")?.content);
     assert.equal(shown, showText(graphAfter([ADD, { action: "start", id: "t1" }]), "agent"));
+  });
+
+  // (fails before: yes — the review of n6: the loop marked the tasks told as it wrote the line, so a request the provider
+  // refused took the line with it, and no turn's end or start ever said it again)
+  test("the turn-end line on a request the provider refused tells nothing: its task is not marked told, and the next turn's end says it", async () => {
+    const id = await create();
+    let round = 0;
+    let refuse = true;
+    brain = (/** @type {any} */ call) => {
+      if (refuse && newestTexts(call.body).some((t) => t.startsWith(IDLE_AT_END_MARK))) {
+        refuse = false;
+        return { status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "the request was refused as sent" } } };
+      }
+      round++;
+      if (round === 1) return reply([toolUse("g1", "tasks", ADD)], "tool_use");
+      if (round === 2) return reply([toolUse("g2", "tasks", { action: "start", id: "t1" })], "tool_use");
+      return said("Planned.");
+    };
+    up.reset();
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "plan the parser", stream: false } });
+    assert.ok(!refuse, "the request with the line went, and was refused");
+    const t1 = async () => (await graphOf(id)).tasks.find((/** @type {any} */ t) => t.id === "t1");
+    const was = await t1();
+    assert.deepEqual([was.state, was.idleTold], ["running", undefined], "not told: no request with the line came back");
+    brain = () => said("Noted.");
+    up.reset();
+    const r = await turn(id, "go on");
+    assert.equal(r.text, "Noted.Noted.");
+    const calls = loopCalls();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(newestTexts(calls[1].body), [idleAtEndLine([{ id: "t1", name: "Map the parser" }])]);
+    assert.equal((await t1()).idleTold, true, "told once the request with it came back");
+  });
+
+  // (fails before: yes — the review of n6: a turn held to reading was told to go on with tasks it could not, and a turn
+  // after the developer's Stop to go on with what they stopped, a round spent on each and the task's once used up)
+  test("a turn held to reading, and one after the developer's Stop, end with no line on tasks left running: the next turn's start says it", async () => {
+    for (const how of ["read-only", "stopped"]) {
+      const id = await create();
+      const graphs = /** @type {any} */ (shim.app).graphs;
+      assert.ok(graphs.apply(id, { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Map the parser" }] }, { crew: "agent" }).ok);
+      assert.ok(graphs.apply(id, { action: "start", ids: ["t1"] }, { crew: "agent" }).ok);
+      if (how === "stopped") graphs.stop(id);
+      brain = () => said("Read.");
+      up.reset();
+      const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "look around", stream: false, ...(how === "read-only" ? { permissions: "read-only" } : {}) } });
+      assert.equal(res.status, 200, await res.clone().text());
+      assert.equal(textOf((await res.json()).content), "Read.", how);
+      assert.equal(loopCalls().length, 1, `${how}: no round more`);
+      const t = (await graphOf(id)).tasks.find((/** @type {any} */ x) => x.id === "t1");
+      assert.deepEqual([t.idle, t.idleTold], [true, undefined], `${how}: left idle, for the next turn's start`);
+      up.reset();
+      await turn(id, "go on");
+      const [next] = loopCalls();
+      assert.ok(newestTexts(next.body).some((x) => x.includes("was left running as your last turn ended")), `${how}: ${newestTexts(next.body).join("\n")}`);
+    }
   });
 
   // (fails before: yes — nothing kept the graph with a pause: the resumed turn had no tasks tool)

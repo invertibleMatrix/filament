@@ -318,17 +318,19 @@ describe("what a checkpoint owes, through the app", () => {
     const graphs = /** @type {any} */ (shim.app).graphs;
     assert.ok(graphs.apply(id, { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] }, { crew: "agent" }).ok);
     assert.ok(graphs.apply(id, { action: "start", ids: ["t1"] }, { crew: "agent" }).ok);
-    await say(id, "two");
-    assert.deepEqual([task(id).quiet, task(id).idle], [1, true]);
+    // A turn's end that said nothing of it left it idle — a coding agent's whose hooks are kept out, say: the loop's own
+    // end tells it before it ends (TE-07, n6).
+    graphs.turnEnded(id);
+    assert.deepEqual([task(id).quiet, task(id).idle], [undefined, true]);
     refuseNext = true;
     const refused = await send(id, "three");
     assert.notEqual(refused.status, 200, refused.text);
     assert.ok(JSON.stringify(sent().at(-1)?.messages?.at(-1) || "").includes(IDLE), "the refused request carried it");
-    assert.deepEqual([task(id).quiet, task(id).idle], [1, true], "no reply came: nothing of the turn's start is kept");
+    assert.deepEqual([task(id).quiet, task(id).idle], [undefined, true], "no reply came: nothing of the turn's start is kept");
     const mark = sent().length;
     await say(id, "four");
     assert.ok(JSON.stringify(sent()[mark]?.messages?.at(-1) || "").includes(IDLE), JSON.stringify(sent()[mark]?.messages?.at(-1)));
-    assert.deepEqual([task(id).quiet, task(id).idle, task(id).idleTold], [2, undefined, true]);
+    assert.deepEqual([task(id).quiet, task(id).idle, task(id).idleTold], [1, undefined, true]);
   });
 
   // (fails before: yes — the parity harness's TS-11 on the native loop: the turn's start held where it stands back

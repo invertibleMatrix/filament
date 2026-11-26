@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { CODER_UNPLANNED_LINE } from "../src/app/agent/tools.js";
 import { STALE_MARK, failingLine, outsideLine } from "../src/core/drift.js";
+import { IDLE_AT_END_MARK, idleAtEndLine } from "../src/core/task-graph.js";
 import { FAKE_ACP_AGENT, FIXTURES, startApp } from "./helpers/app.js";
 import { projectIdOf } from "../src/core/project-id.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -255,6 +256,25 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     assert.equal(staleSince(from).length, 1, since(from).join("\n----\n"));
     assert.deepEqual(hooked().slice(from.h), [], "queued, its hooks kept out");
     assert.ok(notes.includes("acp: own's checklist stood still while it changed 3 files, 2 of its items still doing or pending — Filament said so, at its next step"), notes.join("\n"));
+  });
+
+  // (fails before: yes — n6, the parity contract's TE-07: Claude's turn ended with a task of its own running and nothing at
+  // work on it, and it heard so only once the person wrote again)
+  test("Claude's turn would end with a task of its own running and nothing at work on it: its Stop hook tells it once, and the next turn's start says nothing more", async () => {
+    const id = await open();
+    const lexer = { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] };
+    assert.match(await say(id, `~mcpcall tasks ${JSON.stringify(lexer)}`), /Added t1\./);
+    const line = idleAtEndLine([{ id: "t1", name: "Write the lexer" }]);
+    const from = mark();
+    const started = await say(id, `~stophook ~mcpcall tasks ${JSON.stringify({ action: "start", ids: ["t1"] })}`);
+    assert.deepEqual(since(from), [line], "once, with its Stop hook");
+    assert.equal(started.split(` stop:${line}`).length, 2, started);
+    const t1 = () => /** @type {any} */ (shim.app).memory.archive.getChain(id).meta.graph.tasks.find((/** @type {any} */ t) => t.id === "t1");
+    assert.deepEqual([t1().idle, t1().idleTold], [undefined, true], "told: its end leaves it unmarked");
+    const again = mark();
+    await say(id, "~stophook two");
+    assert.deepEqual(since(again), [], "once a task");
+    assert.ok(!(queued().at(-1) || "").includes(IDLE_AT_END_MARK));
   });
 
   // (fails before: yes — the review of the drift signals, d-fails: a Task sub-agent's events were the sub-agent's alone, so
