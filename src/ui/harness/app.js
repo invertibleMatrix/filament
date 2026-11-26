@@ -6178,6 +6178,7 @@ function runKnown(chat, live, run) {
   live.pictures = run.meta?.steerImages === true;
   live.interrupts = run.meta?.interrupts === true;
   live.vetoes = run.meta?.vetoes === true;
+  live.weighs = run.meta?.weighs === true;
   live.agent = run.meta?.agent ? String(run.meta.agent) : null;
   live.own = run.meta?.own?.agent || null;
   live.unfollowed = false;
@@ -6188,7 +6189,7 @@ function runKnown(chat, live, run) {
  * What the composer is told of a live turn's run: none until it is known — or, for a turn followed from elsewhere
  * whose run the server does not hold, that there is none to follow (HarnessV4_Tasks U4). @param {any} live
  */
-const liveRun = (live) => (live?.runKind ? { kind: live.runKind, steer: live.steer || null, own: live.own || null, interrupts: !!live.interrupts, pictures: !!live.pictures, vetoes: !!live.vetoes } : live?.unfollowed ? { kind: "", unfollowed: true } : null);
+const liveRun = (live) => (live?.runKind ? { kind: live.runKind, steer: live.steer || null, own: live.own || null, interrupts: !!live.interrupts, pictures: !!live.pictures, vetoes: !!live.vetoes, weighs: !!live.weighs } : live?.unfollowed ? { kind: "", unfollowed: true } : null);
 
 /**
  * Notes a turn ended before its agent took them — a coding agent's (HarnessV3-ACP AC3-1), and Filament's loop's, whose
@@ -7783,10 +7784,11 @@ async function sendMessage(text, attachments, modifier, { allow = null, modeSwit
   // (AC-D6), where its agent takes words so, as a note — its run says so — and waits in the queue for the turn's end
   // where it doesn't. Until the run is known it is held, as for the loop.
   const agentTurn = !!chat.live && !chat.live.turn.paused && (chat.live.runKind === "coding-agent" || (!chat.live.runKind && codingAgentModel(chat.model)));
-  // A message to weigh aside first: only a running turn of Filament's own agent forks, and the message comes back to
-  // the box, saying why, where none runs.
+  // A message to weigh aside first: a running turn of Filament's own agent forks, and a coding agent's whose run says a
+  // fork of its session weighs one (k16); the message comes back to the box, saying why, where none does. Held until a
+  // coding agent's run is known, as for the loop: the run that takes it says whether a fork weighed it.
   const weigh = modifier === "fork";
-  if (weigh && (agentTurn || !chat.live || chat.live.turn.paused)) return refuse(steerForkRefusal(agentTurn ? "agent" : chat.live ? "paused" : "idle"), !away, false);
+  if (weigh && ((agentTurn && chat.live.runKind && !chat.live.weighs) || !chat.live || chat.live.turn.paused)) return refuse(steerForkRefusal(agentTurn ? "agent" : chat.live ? "paused" : "idle"), !away, false);
   if (agentTurn && chat.live.runKind && !agentTakesWords(chat.live.steer)) {
     toast(agentQueuesWords(chat.live.own));
     return "queue";

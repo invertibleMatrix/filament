@@ -883,7 +883,7 @@ describe("the page steers a coding agent's turn as its run says (HarnessV3-ACP A
   test("the run's start says what a note does: the composer's face and its menu follow it", () => {
     const known = app.slice(app.indexOf("function runKnown("), app.indexOf("function agentUnheard("));
     assert.match(known, /live\.steer = run\.meta\?\.steer \|\| null;/);
-    assert.match(known, /const liveRun = \(live\) => \(live\?\.runKind \? \{ kind: live\.runKind, steer: live\.steer \|\| null, own: live\.own \|\| null, interrupts: !!live\.interrupts, pictures: !!live\.pictures, vetoes: !!live\.vetoes \} : live\?\.unfollowed \? \{ kind: "", unfollowed: true \} : null\);/, "none until the run is known");
+    assert.match(known, /const liveRun = \(live\) => \(live\?\.runKind \? \{ kind: live\.runKind, steer: live\.steer \|\| null, own: live\.own \|\| null, interrupts: !!live\.interrupts, pictures: !!live\.pictures, vetoes: !!live\.vetoes, weighs: !!live\.weighs \} : live\?\.unfollowed \? \{ kind: "", unfollowed: true \} : null\);/, "none until the run is known");
     assert.match(composer, /agentQueues = agentTurn && runKnown && !agentTakesWords\(run\?\.steer\);\s+agentQueued = agentTurn && runKnown && run\?\.steer === "queued";/);
     // The send button names the row of the ⌄ menu the send key does (the owner's of 11-09): one name for what the four
     // agents' runs do with a note, the menu's rows on the stub document in send-rows.test.js.
@@ -904,7 +904,7 @@ describe("the page steers a coding agent's turn as its run says (HarnessV3-ACP A
     assert.match(menu, /const interrupt = \{ label: "Interrupt and send", desc: "Cuts short what it's doing and gives it this now, in the same turn\.", onClick: \(\) => send\("interrupt"\) \};/);
     assert.ok(!/kbd: [^}]*send\("interrupt"\)/.test(menu), "never what a key does: the menu's alone");
     assert.match(composer, /: agentTurn && runKnown \? `The \$\{lead \? "lead" : "agent"\} is working — what you send now is read at its next step`/, "the send key's row in the box, whatever the run does with a note");
-    assert.match(known, /live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.vetoes = run\.meta\?\.vetoes === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;/);
+    assert.match(known, /live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.vetoes = run\.meta\?\.vetoes === true;\s+live\.weighs = run\.meta\?\.weighs === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;/);
     const send = app.slice(app.indexOf("if (chat.live && chat.live.runId && !chat.live.turn.paused) {"), app.indexOf("if (chat.live && !chat.live.turn.paused) {"));
     assert.match(send, /const interrupt = modifier === "interrupt" && agentTurn && chat\.live\.interrupts === true;/, "only where the run says its agent can be interrupted");
     // A note waits at the agent where its run queues them; a veto waits in Filament for the agent's next call (k2).

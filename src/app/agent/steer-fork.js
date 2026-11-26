@@ -7,6 +7,7 @@
 // no fork can weigh — none could start, or the fork came to no verdict — goes straight in, as it would have unweighed.
 
 import { clip } from "../../core/text.js";
+import { STEER_FORK_VERDICTS, forkLineOf, forkPays } from "./subagents.js";
 
 /** @typedef {import("../../services/runs.js").SteerMessage} SteerMessage */
 /** @typedef {import("../../services/runs.js").Mailbox} Mailbox */
@@ -127,6 +128,44 @@ export function steerGate({ off, lead, sent, live, pays }) {
 }
 
 /**
+ * What a fork of a coding agent's session reads ahead of the person's message it weighs (the forked steer for coding
+ * agents, k16), as the loop's fork reads STEER_FORK_NOTE, in the agent's own tools' words: it is the session as it stood
+ * — a call of the agent's may still have been running, its result not in the copy —, and Filament refuses it all but
+ * reading and searching. Its verdict is the loop's fork's (STEER_FORK_VERDICTS), read the same way (`readVerdict`).
+ */
+export const CODER_STEER_FORK_NOTE = `[Filament: from here on you are a fork of the agent whose conversation is above: a copy of its session as it stood when the person wrote. While it works, the person sent it the message below, and Filament gave the message to you first, so that the agent can go on undisturbed: it works on, and does not see you. A call of its own may still have been running as you were forked, so its result is not in your copy. Weigh the message and do what it needs, but nothing that would make the agent's work diverge: change no file and run nothing. Read and search as you need, with Read, Grep and Glob, and with Filament's memory and skills; Filament refuses every other tool. ${STEER_FORK_VERDICTS}]`;
+
+/**
+ * What a coding agent's fork is prompted with: its note, then what `weighAside` launches it with — the person's message.
+ * @param {string} prompt
+ */
+export const coderForkPrompt = (prompt) => [CODER_STEER_FORK_NOTE, prompt].join("\n\n");
+
+/** The cache's lifetime where the agent's newest call said none: the provider's default, the shorter. */
+const CACHE_TTL_MS = 300_000;
+
+/**
+ * Whether a fork may weigh a note of a coding agent's running turn now (k16, `weighAside`'s `can`), as `steerGate` says
+ * it for the loop's: false where the chat's switch is off and the person did not ask; else true, or why not in words —
+ * its agent has made no model call of its own this turn, or compacted its session since its
+ * newest (whose cache then holds none of the session as it is); the bridge's fork cannot start now (`fork`); or that
+ * call's cache is past its lifetime, or a fork would carry more than half its line (`forkPays`, on the window the
+ * agent's own count named, from when that call could first have gone out). A team's lead's turn weighs none: no
+ * fork is offered it (acp-turn.js `forkOf`).
+ * @param {{ off: boolean, call: { input: number, cacheRead: number, cacheWrite: number, ttlMs?: number } | null, callAt: number, compactedAt: number, window: number | null, fork: () => true | string, now?: number }} s
+ * @returns {boolean | string}
+ */
+export function coderSteerGate({ off, call, callAt, compactedAt, window, fork, now = Date.now() }) {
+  if (off) return false;
+  if (!call || !callAt) return "the agent has made no model call of this turn yet";
+  if (compactedAt > callAt) return "the agent compacted its session since its newest model call, and the provider's cache holds none of it as it is now";
+  const can = fork();
+  if (can !== true) return can;
+  const snap = { cached: call.cacheRead + call.cacheWrite > 0, tokens: call.input + call.cacheRead + call.cacheWrite, sentAt: callAt, ttlMs: call.ttlMs || CACHE_TTL_MS };
+  return forkPays(snap, forkLineOf(window), now) || "the provider's cache has gone cold, or a fork would carry more than half its line";
+}
+
+/**
  * A running turn's notes, weighed aside (the owner's forked steer of 11-04): set on the run's mailbox, which holds each
  * note it takes out of the loop's reads until its fork ends. `can` says whether a fork may start now — true where the
  * switch is on or the person asked for a fork (`asked`, the owner's of 11-05), the turn's newest request was read from
@@ -138,7 +177,9 @@ export function steerGate({ off, lead, sent, live, pays }) {
  * @param {object} d
  * @param {string} d.chainId
  * @param {Mailbox} d.mailbox
- * @param {{ launch: (spec: import("./subagents.js").LaunchSpec) => { ok: true, id: string, done: Promise<Outcome> } | { ok: false, error: string }, stop: (id: string, o: { from: string }) => unknown, letter: (chainId: string, l: { text: string, from: string, description: string, sender: string, subject: string, via?: "chat" | "steer" }) => unknown }} d.registry
+ * @param {{ launch: (spec: import("./subagents.js").LaunchSpec) => { ok: true, id: string, done: Promise<Pick<Outcome, "status" | "ok" | "report" | "error">> } | { ok: false, error: string }, stop: (id: string, o: { from: string }) => unknown, letter: (chainId: string, l: { text: string, from: string, description: string, sender: string, subject: string, via?: "chat" | "steer" }) => unknown }} d.registry
+ *   who weighs: the loop's sub-agents' registry, or a coding agent's turn's fork of its session (k16), which reads only
+ *   what an outcome's status, report and error say
  * @param {{ propose: (chainId: string, input: { goal?: string, tasks: unknown[] }) => { ok: true, ids: string[] } | { ok: false, error: string } } | null} d.graphs
  * @param {(o: { asked: boolean }) => boolean | string} d.can
  * @param {(level: string, msg: string) => void} [d.log]

@@ -1201,6 +1201,10 @@ export function steerWords(s, { settled = false, stopped = false } = {}) {
   const unread = s.from === "watcher" ? "The turn ended before the agent read this — Filament sends it on as a turn of its own"
     : s.next ? (own ? `${own} — queued as your next message` : "The turn ended before the agent took this — queued as your next message") : stopped ? "The turn stopped before reading this" : "The run ended before reading this";
   const who = s.queuedAt || "";
+  // Where a coding agent takes the note in its own way, its own words say where it waits (the review of 11-05), and a
+  // note the person asked a fork for that none weighed says why after them.
+  const agentWaits = !!(who || own || s.waits || s.holds);
+  const unweighed = s.aside === "straight" && s.why ? ` — not weighed aside: ${s.why}` : "";
   // What the fork that weighed it made of it, once it is done with it.
   if (s.read && s.aside === "question") return { tone, action: false, text: String(s.text || ""), state: `Answered aside — the agent worked on${s.letter ? ", and was told what it changes for its work" : ""}` };
   if (s.read && s.aside === "work")
@@ -1209,7 +1213,7 @@ export function steerWords(s, { settled = false, stopped = false } = {}) {
     ? "Weighing this aside — the agent works on…"
     : s.aside === "correction"
       ? "A correction — it reaches the agent at its next step…"
-      : s.aside === "straight" && s.why && !s.taken
+      : s.aside === "straight" && s.why && !s.taken && !agentWaits
       ? `Not weighed aside — ${s.why}: it reaches the agent at its next step…`
       : s.taken
     ? s.after ? `Runs next — ${who || "the agent"}'s turn had ended first` : who ? `Taken — ${who} has it in its turn` : "Delivered — the agent reads it at its next step"
@@ -1221,8 +1225,7 @@ export function steerWords(s, { settled = false, stopped = false } = {}) {
               : "Waiting for the run's next step…";
   // Its words reached the model and its pictures did not (the run's `steer-pictures`): said beside the state.
   const lost = s.refused && s.files?.length ? ` — ${s.files.length === 1 ? "its picture was not sent: the model's provider refused it" : "its pictures were not sent: the model's provider refused them"}` : "";
-  const unweighed = s.aside === "straight" && s.why ? ` — not weighed aside: ${s.why}` : "";
-  const state = { undelivered: "Not delivered: no run was listening", unread, read: `${s.after ? "Ran as its next prompt" : "Conversation steered"}${unweighed}${lost}`, pending }[tone];
+  const state = { undelivered: "Not delivered: no run was listening", unread, read: `${s.after ? "Ran as its next prompt" : "Conversation steered"}${unweighed}${lost}`, pending: agentWaits && !s.taken ? `${pending}${unweighed}` : pending }[tone];
   return { tone, action: false, text: String(s.text || ""), state: s.kind === "veto" ? `veto — ${state}` : state };
 }
 
@@ -1815,9 +1818,12 @@ export function steerForkOf(text) {
 }
 /** `/steer-fork` with nothing after it: what to type. */
 export const STEER_FORK_USAGE = "/steer-fork needs your message after it: /steer-fork <message>. A fork of your agent's running turn weighs it first, while the agent works on";
-/** Why a message to weigh aside is refused: no turn of Filament's own agent runs to fork. @param {"idle" | "paused" | "agent"} why */
+/**
+ * Why a message to weigh aside is refused: no turn of Filament's own agent runs to fork, nor a coding agent's whose run
+ * says a fork of its session weighs one (k16). @param {"idle" | "paused" | "agent"} why
+ */
 export const steerForkRefusal = (why) =>
-  why === "agent" ? "A coding agent's turn weighs no message aside: send it as it is, and it reaches the agent as its run takes words"
+  why === "agent" ? "This coding agent's turn weighs no message aside: send it as it is, and it reaches the agent as its run takes words"
   : why === "paused" ? "Your agent's turn waits for your answer: answer it first"
   : "No turn of your agent runs for a fork to weigh this beside: send it as a message, or ask on the side with /btw";
 

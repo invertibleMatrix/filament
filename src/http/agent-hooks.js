@@ -100,8 +100,9 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
   /**
    * The rewrite a call's result is owed under its chat's redaction (`resultRedacted`), null for none: the chat its turn
    * names, else the one its conversation was last given (`privacyChain`), as its settings stand — where they cannot be
-   * read, or no chat is known, as the running turn read them (`redact`, none where its chat redacts nothing). With no
-   * turn running either, none, said in the log: a hook cannot keep back a result its agent's tool already made.
+   * read, or no chat is known, as the running turn read them (`redact`, none where its chat redacts nothing; a fork that
+   * weighs the person's note has the turn's it was forked from). With neither, none, said in the log: a hook cannot keep
+   * back a result its agent's tool already made.
    * @param {import("../core/ports.js").McpContext | null} ctx @param {unknown} payload
    */
   const owedRewrite = (ctx, payload) => {
@@ -113,7 +114,7 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
       if (!chat) throw new Error("no chat");
       redact = redactOf(chat);
     } catch {
-      if (!ctx.turn || ctx.turn.done) {
+      if (!ctx.redact && (!ctx.turn || ctx.turn.done)) {
         fault(ctx, "PostToolUse", chat ? "the chat's settings could not be read, so the text it hides was not taken out" : "no chat of Filament's is known for this session, so nothing its settings hide was taken out", "with its call's result as it was");
         return null;
       }
@@ -188,7 +189,8 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
     const none = { answer: {}, own: false };
     /** A fault, said with what the agent was answered in its place. @param {string} why */
     const faulted = (why) => fault(ctx, event, why, rewritten ? "with its call's result redacted alone" : undefined);
-    if (!ctx?.turn || ctx.turn.done) return none;
+    // A fork that weighs the person's note beside the running turn (k16) binds no turn: its own handle answers it.
+    if (!ctx?.weighs && (!ctx?.turn || ctx.turn.done)) return none;
     const handle = ctx.hookAnswer;
     if (typeof handle !== "function") {
       faulted("its turn takes no hooks");

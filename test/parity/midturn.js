@@ -523,13 +523,25 @@ export const STEPS = {
   },
   // The person's message while the agent works, weighed aside (the page's weigh): a fork of the turn reads it and
   // writes the agent a letter, which the agent opens. The loop's replies say what they read from the provider's cache,
-  // so a fork pays; the fork, on the loop's own system prompt, is told by what it is asked. A coding agent's turn weighs
-  // no note: it goes in as one.
+  // so a fork pays; the fork, on the loop's own system prompt, is told by what it is asked. Claude Code's is weighed by a
+  // fork of its session (k16): its call read its cache (`~cached`), and its fork's verdict asks for more work (`~more`),
+  // its letter sealed for Claude, which Filament wakes it with; its fake opens it with Filament's envelope tool at its
+  // next prompt, as the loop's script opens its own. Any other coding agent's turn weighs no note: it goes in as one.
   async "mt-20"(stage, agent) {
     const said = { kind: "note", text: "Read the docs folder too.", from: "chat", weigh: true };
     const from = stage.mark(agent);
     const id = await stage.open(agent);
-    // What reaches a coding agent at its next step is the person's words, where its way in takes them.
+    if (agent === "claude-code") {
+      const t = await stage.start(id, "~cached ~queue");
+      await until(async () => (await stage.events(t.runId)).some((e) => e.type === "round-cache"), "Claude's call, read from its cache");
+      await stage.steer(t.runId, { ...said, text: `${said.text} ~more` });
+      await until(async () => (await stage.events(t.runId)).some((e) => e.type === "steer-aside" && e.as !== "weighing"), "the fork's verdict");
+      for (const g of ["q1", "q2", "end"]) stage.gate(agent, g);
+      const first = (await t.done).session;
+      const opened = await stage.start(id, `~mcpcall envelope ${JSON.stringify({ count: 1 })}`);
+      return stage.observe(agent, "mt-20", from, { main: [first, (await opened.done).session] });
+    }
+    // What reaches another coding agent at its next step is the person's words, where its way in takes them.
     if (agent !== "native") return stage.observe(agent, "mt-20", from, { main: [await personSays(stage, agent, id, said, said.text)] });
     /** A call whose reply read the conversation from the provider's cache. @param {string} callId @param {string} name @param {any} input */
     const cached = (callId, name, input) => anthropicReply("", { model: "brain-model", stop: "tool_use", blocks: [{ type: "tool_use", id: callId, name, input }], usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100 } });

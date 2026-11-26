@@ -36,6 +36,7 @@ import { createTurnCollector } from "./acp-collect.js";
 import { WRITING_KINDS, createAgentRun } from "./agent-run.js";
 import { EMPTY_REPLY_LINE, addedFoldersOf, disabledTools, fencedAdded, fencedFolderWords, folderRefusalOf, folderVerdict, loopConfig, projectPermissions, sessionMode, worktreeReadsOf } from "./agent/turn.js";
 import { asksFirst, ruleFor, rulesFrom } from "./agent/rules.js";
+import { coderForkPrompt, coderSteerGate, weighAside } from "./agent/steer-fork.js";
 import { keptNow } from "./agent/chat-always.js";
 import { artifactsMakeHere } from "./agent/artifacts.js";
 import { createAgentPermits, strayWords } from "./agent-permits.js";
@@ -1045,9 +1046,22 @@ export function createAcpTurn(deps) {
         else went();
         return { decision: "block", reason: text };
       };
+      const mb = run.mailbox;
+      // A note of the person's that a fork weighs aside (k16): the turn does not end before its verdict, as the loop's
+      // does not — the hook held for it, within its time, and given up on a stop or the agent's hang-up. A correction
+      // then goes as a note that came late; a letter is among the envelopes still sealed below.
+      const weighing = mb?.weighed?.() || null;
+      if (weighing) {
+        o.holding?.();
+        const over = AbortSignal.any([stopCtl.signal, clientAbort.signal, ...(o.signal ? [o.signal] : [])]);
+        /** @type {() => void} */
+        let off = () => {};
+        await Promise.race([weighing, new Promise((r) => (over.aborted ? r(undefined) : (over.addEventListener("abort", r, { once: true }), (off = () => over.removeEventListener("abort", r)))))]);
+        off();
+        if (forced || runStatus || over.aborted) return null;
+      }
       // A sub-agent's door owes its commands, which TE-04 tells of here; another's owes its sub-agents' reports.
       if (!subShells && doorTurn?.owes()) return null;
-      const mb = run.mailbox;
       // The person's objection that came as it wrote its last reply: their words, queued at it as theirs — never in
       // Filament's block, which its model reads as Filament's — marked as the loop's late boundary marks one; its turn
       // goes on with them as its next prompt, each read where it took them (`settled`), as a note queued at it is. Words
@@ -1876,6 +1890,24 @@ export function createAcpTurn(deps) {
     /** Which words are the agent's own commands, as its newest prompt's session said: kept past the prompt, for a
      *  lead's wait between its prompts (HarnessV3-FailurePoints finding 2). @type {AgentCommands | null} */
     let ownNow = null;
+    /**
+     * The person's notes weighed aside by a fork of the agent's session while it works on (the forked steer for coding
+     * agents, k16), as the loop's turn weighs them (steer-fork.js `weighAside`): where the chat's own turn's session
+     * offers a fork (`steer.fork`) — a lead's too, whose gate weighs none. Each fork is of the session the turn's newest
+     * prompt runs in (`steerNow`), and stops as the turn ends.
+     * @type {{ close: () => void } | null}
+     */
+    let weigher = null;
+    /**
+     * The fork a session offers, where the turn may weigh the person's notes aside: a harness chat's own turn, never a
+     * team's lead's (no task of its graph starts as its fork, as the loop's gate says). @param {Steer | null | undefined} s
+     */
+    const forkOf = (s) => (chatTurn && !host && !leadTeam && !!memChain && !!registry && s?.fork ? s.fork : null);
+    /** What each fork that weighed a note spent, priced with the turn's at its end (`weighedSpend`). @type {{ input: number, cacheRead: number, cacheWrite: number, output: number }[]} */
+    const weighUsage = [];
+    /** The forks at work, by id, each with what stops it; and how many started, which numbers them. @type {Map<string, AbortController>} */
+    const weighForks = new Map();
+    let forksStarted = 0;
     /** Whether the person's notes are being handed to the agent now. */
     let delivering = false;
     /** Notes queued at the agent (HarnessV3-FailurePoints §7.2), by id: each one's settling, taken or handed back.
@@ -2650,7 +2682,9 @@ export function createAcpTurn(deps) {
         // turn's end. `own`: the agent began the turn by itself (AC3-9), and the composer says whose turn a
         // note waits behind. `agent`: its name, for the words of a note sent to it ("Queued at Claude Code…").
         // `vetoes`: the person's objection refuses the calls the agent proposed, at its hook before its next one (k2).
-        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer?.at || (leadTeam ? "next" : "queue"), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(steer?.vetoes ? { vetoes: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
+        // `weighs`: a fork of the agent's session weighs the person's note aside first, where they ask or the chat's
+        // switch says so (k16), as the loop's turn's does.
+        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer?.at || (leadTeam ? "next" : "queue"), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(steer?.vetoes ? { vetoes: true } : {}), ...(forkOf(steer) ? { weighs: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
         ...(host?.brief ? { brief: host.brief } : {}),
       });
       liveWords?.start(rec.id);
@@ -2728,6 +2762,50 @@ export function createAcpTurn(deps) {
       });
       ownNow = ownCommands;
       steerTo(steer);
+      // The person's notes weighed aside (k16), set before any is handed over: a fork of the session the turn's newest
+      // prompt runs in, gated as the loop's (steer-fork.js `coderSteerGate`), its tasks proposed on the chat's graph and
+      // its letter to the agent's envelopes, as the loop's fork's go.
+      if (forkOf(steer) && memChain)
+        weigher = weighAside({
+          chainId: memChain,
+          mailbox: mb,
+          registry: {
+            launch: (spec) => {
+              const fork = forkOf(steerNow);
+              if (!fork) return { ok: false, error: "the agent's session offers no fork now" };
+              const id = `weigh-${rec.id}-${++forksStarted}`;
+              const stop = new AbortController();
+              weighForks.set(id, stop);
+              (rec.priorChanges ||= []).push(`acp: a fork of ${agentName}'s session weighs the person's message aside while it works on (${id})`);
+              // Its own stop, the turn's, or the person's hang-up: a fork that ends on any is stopped, not failed.
+              const over = AbortSignal.any([stop.signal, stopCtl.signal, clientAbort.signal]);
+              const done = fork
+                .weigh(coderForkPrompt(String(spec.prompt || "")), over)
+                .then(
+                  (r) => {
+                    if (r.usage) weighUsage.push(r.usage);
+                    return { status: "done", ok: true, report: r.text, error: null };
+                  },
+                  (/** @type {any} */ e) => ({ status: over.aborted ? "stopped" : "failed", ok: false, report: "", error: String(e?.message || e) }),
+                )
+                .finally(() => weighForks.delete(id));
+              return { ok: true, id, done };
+            },
+            stop: (id) => weighForks.get(id)?.abort(),
+            letter: (chainId, l) => registry?.letter(chainId, l),
+          },
+          graphs: graphOn && graphs ? { propose: (_chain, input) => graphs.propose(/** @type {string} */ (memChain), input) } : null,
+          can: ({ asked }) =>
+            coderSteerGate({
+              off: !asked && sessionMode({ config, archive: /** @type {any} */ (memory)?.archive || null, chain: memChain, sit: mem?.sit, header: modeAsked }).docNow()?.loop?.steerFork !== true,
+              call: run.agent?.lastModelCall() || null,
+              callAt: run.agent?.lastModelCallAt() || 0,
+              compactedAt: run.agent?.compactedAt() || 0,
+              window: run.agent?.window() ?? null,
+              fork: () => forkOf(steerNow)?.can() ?? "the agent's session offers no fork now",
+            }),
+          log,
+        });
       if (steer) void deliver(mb);
       // What its launcher said before the run existed reaches it now, as the person's notes do.
       if (host) registry?.attach(host.id, rec.id);
@@ -4044,6 +4122,26 @@ export function createAcpTurn(deps) {
       if (!u) return { tokensIn: 0, tokensOut: 0, usd: 0 };
       return { tokensIn: u.input + u.cacheRead + u.cacheWrite, tokensOut: u.output, usd: spendOf({ usage: u, costUnseen: true, account }).cost ?? 0 };
     };
+    /**
+     * What the forks that weighed the person's notes aside spent (k16): their tokens as the agent counted them, priced as
+     * the turn's are, and the record's line of it — how much of what they read came from the cache, so a fork that missed
+     * it shows. @param {any} account  the agent's word on who it ran as, the turn's
+     */
+    const weighedSpend = (account) => {
+      let tokensIn = 0;
+      let cached = 0;
+      let tokensOut = 0;
+      let usd = 0;
+      for (const u of weighUsage) {
+        tokensIn += u.input + u.cacheRead + u.cacheWrite;
+        cached += u.cacheRead;
+        tokensOut += u.output;
+        usd += spendOf({ usage: u, costUnseen: true, account }).cost ?? 0;
+      }
+      const n = weighUsage.length;
+      const said = n ? `acp: ${n === 1 ? "a fork" : `${n} forks`} of ${agentName}'s session weighed the person's notes aside: ${tokensIn.toLocaleString()} tokens in, ${cached.toLocaleString()} of them read from the cache, ${tokensOut.toLocaleString()} out` : null;
+      return { n, said, usd };
+    };
     /** The seed a give-way began the conversation from (`gaveWay.start`), for the registry: nothing where none did. */
     const seedFinish = () => (gaveWay ? { start: gaveWay.start } : {});
     /** The agent's turn, or a Force stop's end of it: the turn's work as far as it went (the loop's F2 item 13). */
@@ -4468,9 +4566,10 @@ export function createAcpTurn(deps) {
         // client may draw no stream error, so its reply says it.
         if (!aborted && wire.headersSent && !harness) ownLine(`${agentName} failed: ${failed}`);
         if (stream) await wire.flushPaced();
-        // The run's end counts what the turn spent, as a finished turn's does: what the agent reported, and what its team
-        // spent.
-        const turnCost = Math.round(((costs?.cost ?? 0) + launchedSpent()) * 1e6) / 1e6;
+        // The run's end counts what the turn spent, as a finished turn's does: what the agent reported, what its team
+        // spent, and what the forks that weighed the person's notes spent (k16).
+        const forks = weighedSpend(spentFacts?.account ?? null);
+        const turnCost = Math.round(((costs?.cost ?? 0) + launchedSpent() + forks.usd) * 1e6) / 1e6;
         await endRun(aborted ? "aborted" : "failed", { error: String(failed).slice(0, 160), ...(spent ? { inputTokens: spent.input, outputTokens: spent.output } : {}), ...(turnCost ? { childCostUsd: turnCost } : {}) });
         // What the failure says of the agent's account (HarnessV3-TaskGraph-v2 TG2-D54), read with what its plan's
         // windows say now: a sub-agent's run carries it to its lead, and a wall holds the agent as one that cannot serve.
@@ -4540,6 +4639,7 @@ export function createAcpTurn(deps) {
         }
         (rec.changes ||= []).push(...said);
         if (costSaid) rec.changes.push(costSaid);
+        if (forks.said) rec.changes.push(forks.said);
         const otherSaid = otherRecord();
         if (otherSaid) rec.changes.push(otherSaid);
         // One whose account is signed in but whose plan or credit refused it says so (`signedIn`): its banner keeps its
@@ -4610,6 +4710,8 @@ export function createAcpTurn(deps) {
         // The door closes with its turn; the sub-agents it launched run on, their reports for the session's next turn
         // (AC6-6).
         /** @type {(() => void) | null} */ (doorShut)?.();
+        // A fork still weighing a note stops with the turn: the run's end says the note unread, as any it never read.
+        /** @type {{ close: () => void } | null} */ (weigher)?.close();
         // What no answer of Filament's carried to an agent that takes words only once a step ended goes with the turn —
         // but what comes back after its compaction, which waits for its next turn's start (`stepWords`).
         if (memChain && !host) deps.toolTails?.drop(memChain);
@@ -4841,7 +4943,10 @@ export function createAcpTurn(deps) {
     const status = action ? "paused" : stoppedBy ? "stopped" : hungUp ? "aborted" : "done";
     // What the turn cost, its team's workers counted, as the loop's run says its own (`childCostUsd`; HarnessV4_Tasks
     // B12): the reports a lead heard spent what `acp.team` says, and no figure of the turn's held it.
-    const turnCost = Math.round(((billed ?? 0) + launchedSpent()) * 1e6) / 1e6;
+    // And the forks that weighed the person's notes aside (k16), as the loop's run counts its forks'.
+    const forks = weighedSpend(result.account);
+    if (forks.said) rec.changes.push(forks.said);
+    const turnCost = Math.round(((billed ?? 0) + launchedSpent() + forks.usd) * 1e6) / 1e6;
     await endRun(status, {
       stopReason: result.stopReason || "end_turn",
       inputTokens: inTokens,

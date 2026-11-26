@@ -1767,8 +1767,9 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       };
       // A note the person typed into a turn that weighs them aside goes to its fork first (the owner's forked steer of
       // 11-04): held out of the loop's reads until the fork passes it on. A picture, a veto, a stop, a Compact go in as ever.
-      // Only the agent loop's turn weighs a note aside: a coding agent's says what it does with a note in words of its own.
-      const asked = k === "note" && weigh === true && entry.meta.kind === "agent-turn";
+      // The agent loop's turn weighs a note aside, and a chat's coding agent's whose session a fork weighs it in (k16); a
+      // turn that weighs none says why for one the person asked a fork for.
+      const asked = k === "note" && weigh === true && (entry.meta.kind === "agent-turn" || entry.meta.kind === "coding-agent");
       const unweighed =
         straight ? String(straight)
         : pics.images.length ? "a message with pictures goes straight in"

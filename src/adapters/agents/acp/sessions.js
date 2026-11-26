@@ -80,6 +80,27 @@ export function givenAgain(conv, upstream = []) {
   conv.opened = { ...conv.opened, mcpServers: [...fromConfig, ...servers.map((/** @type {any} */ s, /** @type {number} */ i) => (again && i === at ? atAddress(s, again.url) : s))] };
 }
 
+/**
+ * What a fork of a session opened with Filament's own server is given (the forked steer for coding agents, k16): the
+ * session's servers and options as it was opened — so the fork reads its cache —, Filament's own server and its hooks at
+ * an address of the fork's own (`token`), so nothing the fork calls is taken for the session's running turn. Its hooks
+ * only where the session's options carry them. Null where the session holds no address of Filament's own.
+ * @param {any} opened  the conversation's `opened`
+ * @returns {{ token: string, mcpServers: any[], sessionMeta: any } | null}
+ */
+export function forkGiven(opened) {
+  const servers = Array.isArray(opened?.mcpServers) ? opened.mcpServers : [];
+  const own = servers.find(isOwn);
+  const given = own ? addressGiven(addressKept(/** @type {string} */ (ownAddress(own)))) : null;
+  if (!given) return null;
+  const hooked = !!opened.sessionMeta?._meta?.claudeCode?.options?.settings?.hooks;
+  return {
+    token: given.token,
+    mcpServers: servers.map((/** @type {any} */ s) => (s === own ? atAddress(s, given.url) : s)),
+    sessionMeta: opened.sessionMeta ? withSettingsHooks(opened.sessionMeta, hooked ? given.url : null) : {},
+  };
+}
+
 function kept(c) {
   return {
     sessionId: c.sessionId,

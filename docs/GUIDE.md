@@ -5360,15 +5360,21 @@ but its screenshots are files in the temp folder, outside the project, which the
   above. Send a message with **Weigh aside first** in the ⌄ menu beside Send, or type it as `/steer-fork <message>`,
   and it goes first to a fork of the turn — its instructions, tools and messages as they were sent, read from the
   provider's cache, on its model and effort — which sorts it while the agent works on. Settings › Experimental ›
-  *Weigh your messages aside* (off by default) sends every message so. With no turn running, while a turn waits for
-  your answer, or in a coding agent's chat, `/steer-fork` is refused and stays in the box. The message's bubble reads
+  *Weigh your messages aside* (off by default) sends every message so. In a chat on Claude Code the fork is a fork of
+  Claude's session, opened as the session was, so it reads Claude's cache too; it reads with Read, Grep and Glob, and
+  with Filament's memory and skills, only what this chat's permissions would let be read without asking you, and
+  Filament refuses it every other tool. A call Claude was still running when you sent the message is not in the
+  fork's copy. With no turn running, while a turn waits for your answer, in a chat on another coding agent, or on
+  Claude Code where its own settings keep Filament's hooks out or it leads a team, `/steer-fork` is refused and stays
+  in the box, and *Weigh aside first* is not in the menu. The message's bubble reads
   *Weighing this aside*. A correction of the work at hand (stop that, the file is elsewhere) reaches the agent at the
   step after the fork sorts it — a step or so later than unweighed. Messages are weighed one at a time, in the order you sent them, so a correction sent after a
   question waits for the question's fork. A question the fork answers under your message, reading what it needs, and
   the agent is told only where the answer changes its work. More work — "also add X", "later we should Y" — the fork
   plans as tasks on the chat's Plan marked *proposed*: none starts by itself, nor is offered to run in parallel, until
   the agent takes it on (it starts or changes the task, or drops it), and the agent gets a sealed letter saying so,
-  which it opens when it reaches a stopping point. In a chat with no Plan yet, the tasks start one, its goal your
+  which it opens when it reaches a stopping point (Claude Code, where its turn has ended meanwhile, is woken in the same
+  turn and told it waits). In a chat with no Plan yet, the tasks start one, its goal your
   words. The fork changes nothing and runs nothing that changes anything, and what it says reaches the agent only as
   your message, its letter, or nothing. The turn does not end while a fork still weighs a message, and Stop stops the
   fork too; a turn that pauses for your answer takes the message as it is, unweighed. Edit and Delete work while it
@@ -5376,7 +5382,8 @@ but its screenshots are files in the temp folder, outside the project, which the
   turn's first request is not back yet, the cache is cold, the conversation was compacted since that request, or a
   fork would carry more than half the compaction line — and so do a picture, **Ctrl+Enter**, a stop, a Compact, and a
   message that names agents to use (`@reviewer`) or overrules their answers; its bubble then says why. Each weighed
-  message costs at least one cached read of the conversation, at the agent's model and effort.
+  message costs at least one cached read of the conversation, at the agent's model and effort; on Claude Code the
+  turn's cost counts it, and its record says how many tokens the forks took.
 - **A picture into a running turn**: paste or attach pictures while the agent works and send — they go in with
   your words, the model sees them at its next step, and the message's bubble names them. That holds for Filament's
   own loop, Claude Code and Codex. A model that reads no pictures has its provider refuse them: the turn goes on

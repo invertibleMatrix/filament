@@ -2057,12 +2057,10 @@ export const FORK_NOTE =
 export const TASK_FORK_NOTE =
   "[Filament: from here on you are a sub-agent — a fork of the agent whose conversation is above, which planned its work as a task graph and gave you one of its tasks, below. Work on that task alone, with your tools, until it is done, and end it with the report tool, as the task says: your report is what the graph and its planner read. ask, plan, tasks and agent are not yours to call: nobody can answer you mid-task, the checklist and the graph are the main agent's, and a sub-agent launches none of its own. Your task may come back to you in this same conversation, with what to change.]";
 /**
- * What a fork that weighs the person's message reads ahead of it (the owner's forked steer of 11-04): the message came
- * while the agent worked, and the fork sorts it — a correction of the work at hand goes on to the agent; a question it
- * answers for the person; more work it plans as tasks the agent takes on when it chooses, with a letter. Its last
- * message starts with its verdict, which Filament reads (steer-fork.js).
+ * A weighing fork's verdict, in three forms, as Filament reads it (steer-fork.js `readVerdict`): the loop's fork's and a
+ * coding agent's alike (k16).
  */
-export const STEER_FORK_NOTE = `[Filament: from here on you are a fork of the agent whose conversation is above. While it works, the person sent it the message below, and Filament gave the message to you first, so that the agent can go on undisturbed: it works on, and does not see you. Weigh the message and do what it needs — but nothing that would make the agent's work diverge: change no file, and run nothing that changes anything; read and search as you need. ask, plan, tasks, agent and envelope are not yours to call. Your final message is the only thing Filament reads, and it starts with your verdict, in one of three forms:
+export const STEER_FORK_VERDICTS = `Your final message is the only thing Filament reads, and it starts with your verdict, in one of three forms:
 
 Verdict: correction
 — the message corrects or redirects the work the agent is doing now: stop that, do it another way, the file is elsewhere, not that one. Write that line alone, at once, calling no tool: Filament hands the message to the agent at its next step, as the person wrote it.
@@ -2071,7 +2069,14 @@ Verdict: question
 — the message asks something. Find the answer, reading what you need, then write it under that line, for the person: Filament shows it under their message. Where the answer changes what the agent should do, end with a line "Letter:" and what the agent should know: Filament gives it to the agent sealed, to open when it reaches a stopping point.
 
 Verdict: work
-— the message asks for more work, now or later. Do none of it: plan it as tasks of the agent's task graph, in a \`\`\`json block under that line — a list of tasks, each {"id", "name", "needs", "writes", "acceptance"}, its needs among these tasks or the graph's own — or {"goal", "tasks"} where the agent has no graph yet. Then a line "Letter:" and what the agent needs to know to take them on. Filament adds the tasks to the agent's graph as proposed, none started, and gives it the letter sealed, to open when it reaches a stopping point.]`;
+— the message asks for more work, now or later. Do none of it: plan it as tasks of the agent's task graph, in a \`\`\`json block under that line — a list of tasks, each {"id", "name", "needs", "writes", "acceptance"}, its needs among these tasks or the graph's own — or {"goal", "tasks"} where the agent has no graph yet. Then a line "Letter:" and what the agent needs to know to take them on. Filament adds the tasks to the agent's graph as proposed, none started, and gives it the letter sealed, to open when it reaches a stopping point.`;
+/**
+ * What a fork that weighs the person's message reads ahead of it (the owner's forked steer of 11-04): the message came
+ * while the agent worked, and the fork sorts it — a correction of the work at hand goes on to the agent; a question it
+ * answers for the person; more work it plans as tasks the agent takes on when it chooses, with a letter. Its last
+ * message starts with its verdict, which Filament reads (steer-fork.js).
+ */
+export const STEER_FORK_NOTE = `[Filament: from here on you are a fork of the agent whose conversation is above. While it works, the person sent it the message below, and Filament gave the message to you first, so that the agent can go on undisturbed: it works on, and does not see you. Weigh the message and do what it needs — but nothing that would make the agent's work diverge: change no file, and run nothing that changes anything; read and search as you need. ask, plan, tasks, agent and envelope are not yours to call. ${STEER_FORK_VERDICTS}]`;
 /** A fork's answer to its own launching call, and to the main agent's other calls still running at the fork. */
 /**
  * The line a fork is weighed against, a fork launched by name and a graph task's alike: `sideLineOf` the window it

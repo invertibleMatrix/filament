@@ -23,7 +23,8 @@
 // and turn the agent runs in, as the loop's do: what memory shows it is logged there, what it remembers is filed on
 // the turn, its tasks are the session's graph, and a launch goes through the door
 // its turn holds in the registry.
-import { ASK_LEAD_OWN_TOOL, CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_WAIT_TOOL, ENVELOPE_MAIN_TOOL, ENVELOPE_SUB_TOOL, ENVELOPE_TOOL, REPORT_TOOL, TEAM_AGENT_TOOL, TEAM_WAIT_OWN_TOOL, TEAM_WAIT_TOOL, WORKER_TOOL, checklistOf, coderAgentToolFor, keepsAgentsMachine, leadAnswerWords, leadQuestionOf, leadToolsOf, teamAgentToolFor } from "./agent/tools.js";
+import { WEIGH_REFUSAL } from "../adapters/agents/turn-bridge.js";
+import { ASK_LEAD_OWN_TOOL, CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_WAIT_TOOL, ENVELOPE_MAIN_TOOL, ENVELOPE_SUB_TOOL, ENVELOPE_TOOL, FORK_REFUSALS, REPORT_TOOL, WEIGH_REFUSALS, TEAM_AGENT_TOOL, TEAM_WAIT_OWN_TOOL, TEAM_WAIT_TOOL, WORKER_TOOL, checklistOf, coderAgentToolFor, keepsAgentsMachine, leadAnswerWords, leadQuestionOf, leadToolsOf, teamAgentToolFor } from "./agent/tools.js";
 import { agentMemoryMcpTools, callAgentMemoryTool, isMemoryTool, isRecallTool, memoryToolDefs, recallToolDef } from "./memory-tools.js";
 import { recall } from "./sessions/recall.js";
 import { REPORT_IN, readReport, stepsRefused } from "../core/task-graph.js";
@@ -146,6 +147,18 @@ const LSP_UNREAD = "Not run: Filament could not read this chat's settings now. U
 export const SETTINGS_UNREAD = "Not run: Filament could not read this chat's settings now, so it cannot keep its secrets out of the answer.";
 /** The crafter's tool, in a crafter chat alone (agent/craft-tool.js): its first message names it. */
 const CRAFT_DEF = defOf(CRAFT_TOOL);
+/**
+ * Filament's own tools a fork that weighs the person's note aside may call (the forked steer for coding agents, k16):
+ * those that only read — memory's searches and loads, recall, the chat's skills, the visual guide.
+ */
+const WEIGH_READS = new Set([...["search", "grep", "load", "sessions"].map((n) => `filament_memory_${n}`), RECALL_DEF.name, SKILL_DEF.name, VISUAL_GUIDE_DEF.name]);
+/**
+ * Why a fork that weighs the person's note aside may not call one of Filament's tools, in the words the loop's fork is
+ * answered (FORK_REFUSALS, WEIGH_REFUSALS: the checklist is the loop's plan), else that it only reads; null for a tool
+ * that only reads (`WEIGH_READS`). Filament's hands among the rest: the fork reads with its agent's own tools.
+ * @param {string} name
+ */
+export const weighingRefusal = (name) => (WEIGH_READS.has(name) ? null : (/** @type {Record<string, string>} */ (WEIGH_REFUSALS)[name] ?? /** @type {Record<string, string>} */ (FORK_REFUSALS)[name === CHECKLIST_DEF.name ? "plan" : name] ?? WEIGH_REFUSAL));
 /**
  * Memory's tools in the order a coding agent's list gives them (the owner's tool plan of 11-08): the reads, then the
  * writes. The loop's requests keep their own order.
@@ -719,11 +732,12 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
    * The answer with what the chat's turn owes its agent at its end (tool-tail.js): only the chat's own agent's — never a
    * sub-agent's, a graph task's or a worker's, whose words are their own turn's, nor that of a sub-agent of the agent's
    * own, which calls over the agent's session: the run says whose call it came in (`callIsOwn`), and where it cannot
-   * tell, the answer takes them; and none on a call given up, whose answer reaches nobody.
+   * tell, the answer takes them; nor a fork's that weighs the person's note beside the turn (`weighs`, k16); and none on
+   * a call given up, whose answer reaches nobody.
    * @template {{ text: string }} R @param {R} r @param {string} name @param {AgentToolCtx} ctx @returns {Promise<R>}
    */
   async function tailed(r, name, ctx) {
-    if (!tails || !ctx.chain || ctx.by || ctx.report || ctx.asksLead || ctx.signal?.aborted || !tails.owes(ctx.chain)) return r;
+    if (!tails || !ctx.chain || ctx.by || ctx.report || ctx.asksLead || ctx.weighs || ctx.signal?.aborted || !tails.owes(ctx.chain)) return r;
     if (ctx.callIsOwn && (await ctx.callIsOwn(name)) === false) return r;
     if (ctx.signal?.aborted) return r;
     const more = tails.take(ctx.chain);

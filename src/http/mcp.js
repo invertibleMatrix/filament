@@ -20,7 +20,7 @@ import { FLOW_NAME } from "../app/agent/flow-tool.js";
 import { THREAD } from "../app/agent/thread-tool.js";
 import { BACKGROUND_COMMAND } from "../app/agent/commands.js";
 import { COME_BACK } from "../app/agent/come-back.js";
-import { SETTINGS_UNREAD, loadsWhole } from "../app/agent-tools.js";
+import { SETTINGS_UNREAD, loadsWhole, weighingRefusal } from "../app/agent-tools.js";
 
 const VERSION = "0.1";
 const SKIP_DIRS = new Set(["node_modules", ".git", ".hg", ".svn", "dist", "build", ".next", ".cache", "__pycache__", ".venv", "venv", "target"]);
@@ -125,7 +125,7 @@ const theirChat = (ctx) => ctx.turn?.toolsAt?.agentsChat === true || ctx.conv?.o
  * unless the bridge says the caller reaches every session (`confined: false`): a call no turn places is kept to them.
  * @param {any} ctx @param {AbortSignal | null} [signal] @returns {import("../core/ports.js").AgentToolCtx}
  */
-const toolCtxOf = (ctx, signal = null) => ({ cwd: ctx.cwd || "", upstream: ctx.upstream?.id || "", chain: ctx.chain ?? null, turn: ctx.turnId ?? null, graph: ctx.graph === true, report: ctx.report === true, ...(ctx.asksLead ? { asksLead: String(ctx.asksLead) } : {}), team: ctx.team === true, launch: ctx.launch === true, ...(ctx.held === true ? { held: true } : {}), reads: ctx.reads === true, ...(ctx.confined !== false ? { confined: true } : {}), ...(ctx.leftOut === true ? { leftOut: true } : {}), ...(ctx.turn?.toolsAt?.rowless === true ? { rowless: true } : {}), visuals: ctx.visuals === true, artifacts: ctx.artifacts === true, beside: ctx.beside === true, thread: ctx.thread === true, flow: ctx.flow === true, browser: ctx.browser === true, skills: ctx.skills === true, ...((ctx.turn?.toolsAt?.space ?? ctx.space) === false ? { space: false } : {}), ...(ctx.checklist === false ? { checklist: false } : {}), permit: ctx.permit ?? null, judgeNow: ctx.judgeNow ?? null, modeNow: ctx.modeNow ?? null, askPerson: ctx.askPerson ?? null, rulesAsk: ctx.rulesAsk ?? null, model: String(ctx.turn?.toolsAt?.model || ""), dirs: Array.isArray(ctx.turn?.toolsAt?.dirs) ? ctx.turn.toolsAt.dirs : [], by: ctx.turn?.toolsAt?.by ?? ctx.by ?? null, callOf: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callOf ?? null) : null, callIsOwn: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callIsOwn ?? null) : null, ...(ctx.patienceMs ? { patienceMs: ctx.patienceMs } : {}), emit: ctx.emit || null, signal });
+const toolCtxOf = (ctx, signal = null) => ({ cwd: ctx.cwd || "", upstream: ctx.upstream?.id || "", chain: ctx.chain ?? null, turn: ctx.turnId ?? null, graph: ctx.graph === true, report: ctx.report === true, ...(ctx.asksLead ? { asksLead: String(ctx.asksLead) } : {}), team: ctx.team === true, launch: ctx.launch === true, ...(ctx.held === true ? { held: true } : {}), reads: ctx.reads === true, ...(ctx.confined !== false ? { confined: true } : {}), ...(ctx.leftOut === true ? { leftOut: true } : {}), ...(ctx.turn?.toolsAt?.rowless === true ? { rowless: true } : {}), visuals: ctx.visuals === true, artifacts: ctx.artifacts === true, beside: ctx.beside === true, thread: ctx.thread === true, flow: ctx.flow === true, browser: ctx.browser === true, skills: ctx.skills === true, ...((ctx.turn?.toolsAt?.space ?? ctx.space) === false ? { space: false } : {}), ...(ctx.checklist === false ? { checklist: false } : {}), permit: ctx.permit ?? null, judgeNow: ctx.judgeNow ?? null, modeNow: ctx.modeNow ?? null, askPerson: ctx.askPerson ?? null, rulesAsk: ctx.rulesAsk ?? null, model: String(ctx.turn?.toolsAt?.model || ""), dirs: Array.isArray(ctx.turn?.toolsAt?.dirs) ? ctx.turn.toolsAt.dirs : [], by: ctx.turn?.toolsAt?.by ?? ctx.by ?? null, callOf: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callOf ?? null) : null, callIsOwn: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callIsOwn ?? null) : null, ...(ctx.patienceMs ? { patienceMs: ctx.patienceMs } : {}), ...(ctx.weighs === true ? { weighs: true } : {}), emit: ctx.emit || null, signal });
 
 /**
  * What the agent is told of Filament's server as it connects (MCP's `instructions`, which Claude Code adds to its system
@@ -324,6 +324,10 @@ export class McpToolServer {
         // The session writes Filament's summary (HarnessV3-ACP AC5-4): it reads only, so no tool runs for it. Its tools
         // stay listed — the list is part of the prompt the agent's cache holds.
         if (ctx.writing === true) return { content: [{ type: "text", text: WRITING_REFUSAL }], isError: true };
+        // A fork that weighs the person's note beside the running turn (k16) only reads: anything else is refused before
+        // it runs, in the words the loop's fork is answered. Its tools stay listed, as the session's — its cache.
+        const weighed = ctx.weighs === true ? weighingRefusal(name) : null;
+        if (weighed) return { content: [{ type: "text", text: weighed }], isError: true };
         // The turn the call is for, as the session's own requests find theirs (the bug report's P1): while the agent's
         // own turn is asked for, the one that takes the session. A bridge whose agent begins no turns of its own has
         // none to wait for.

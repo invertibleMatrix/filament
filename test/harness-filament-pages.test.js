@@ -638,7 +638,7 @@ describe("Experimental", () => {
     assert.deepEqual(all(p.body, "nset-h").map((n) => textOf(n)), ["Chats", "Planning", "While your agent works", "Coding agents", "Teams", "Memory"]);
     const row = rowOf(p.body, "Weigh your messages aside");
     assert.equal(textOf(all(row, "settings-row-desc")[0]), STEER_FORK_WORDS);
-    assert.match(STEER_FORK_WORDS, /^On: a message you send while Filament's own agent works goes first to a fork of its conversation/);
+    assert.match(STEER_FORK_WORDS, /^On: a message you send while Filament's own agent, or Claude Code, works goes first to a fork of its conversation/);
     assert.equal(textOf(all(row, "nset-from")[0]), "Filament's default");
     button(row, "Weigh your messages aside").dispatch("click");
     await settle();

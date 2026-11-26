@@ -321,6 +321,22 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
    * @type {{ input: number, cacheRead: number, cacheWrite: number, ttlMs?: number } | null}
    */
   let lastModelCall = null;
+  /**
+   * When the newest call could first have gone out (ms), for whether its cache still holds (the forked steer's gate,
+   * k16): the moment the agent was ready to call (`readyAt`) as it was heard. A call is heard once a block of its reply
+   * is whole, maybe a long thought later, and its cache's life runs from when it was sent.
+   */
+  let lastModelCallAt = 0;
+  /**
+   * When the agent's next model call could first go out (ms): its run's start, before its prompt; Filament's prompt in
+   * its turn; the end of its own step, whose result that call carries; its own compaction's end. Never after the call it
+   * stands for was sent, so a cache it says is warm may be warmer, never colder.
+   */
+  let readyAt = now();
+  /** The agent's window as its own count last named it, null where it named none. */
+  let heldWindow = /** @type {number | null} */ (null);
+  /** When the agent's own compaction last ended (ms), 0 for none this turn: its next call starts a new cache. */
+  let compactedAt = 0;
   /** The call and the figures `round-cache` last said: a call is said once, whatever its messages repeat. */
   let lastModelCallKey = "";
   /**
@@ -707,6 +723,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
     }
     // A sub-agent launched in the background came back at once: its card runs on, and its task's end ends it, once.
     if (!sub?.background || (sub.ended && !sub.closed)) publish({ type: "tool-end", round: c.round, ...fields });
+    // Its result goes with the agent's next call — not a background sub-agent's, whose task may end after that call.
+    if (!sub?.background) readyAt = now();
     if (![...calls.values()].some((x) => x.started && !x.ended && !x.sub)) go("observing", c.card?.title || c.name);
   };
 
@@ -1077,6 +1095,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
     markCompaction();
     compactions.set(id, "ended");
     compactionEnded = { id, round, facts };
+    compactedAt = now();
+    readyAt = compactedAt;
   };
 
   /**
@@ -1092,6 +1112,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
     const tokens = Math.round(Number(ev.usage?.used));
     if (!(tokens > 0)) return;
     const window = Number(ev.usage?.size) > 0 ? Math.round(Number(ev.usage.size)) : null;
+    if (window) heldWindow = window;
     const exact = !ev.estimated;
     const key = `${tokens}/${window}/${exact}`;
     if (key === lastHeld) return;
@@ -1117,6 +1138,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
     if (Number(c.split?.ephemeral_1h_input_tokens) > 0) callTtlMs = 3_600_000;
     else if (Number(c.split?.ephemeral_5m_input_tokens) > 0) callTtlMs = 300_000;
     lastModelCall = { input, cacheRead, cacheWrite, ...(callTtlMs ? { ttlMs: callTtlMs } : {}) };
+    lastModelCallAt = readyAt;
     publish({ type: "round-cache", round, input, cacheRead, cacheWrite, ...(callTtlMs ? { ttlMs: callTtlMs } : {}) });
   };
 
@@ -1462,6 +1484,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
      */
     prompted(text) {
       if (closing) return;
+      readyAt = now();
       took(text);
       anew = true;
       go("planning", "Filament's words to the agent", { woke: true });
@@ -1575,6 +1598,12 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
     },
     /** The agent's newest model call of its own, its prompt as counted; null where it counted none by itself. */
     lastModelCall: () => lastModelCall,
+    /** When its newest model call was heard (ms), 0 for none. */
+    lastModelCallAt: () => lastModelCallAt,
+    /** The agent's window as its own count last named it, null where it named none. */
+    window: () => heldWindow,
+    /** When the agent's own compaction last ended this turn (ms), 0 for none. */
+    compactedAt: () => compactedAt,
     /** What the turn did, counted for the request's record. */
     counts() {
       return {

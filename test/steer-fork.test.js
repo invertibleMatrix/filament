@@ -723,28 +723,34 @@ test("a note asked a fork for that none can take goes in at once, saying why: pi
   // Not asked: nothing said of it note by note.
   const d = none.say("plain");
   assert.deepEqual(none.asides(d.id), []);
-  // (fails before: yes — the review of 11-05: a coding agent's run said its asked note went "straight in", over its own
-  // words for where a note waits at its agent)
-  none.runs.startRun({ id: "t-2", kind: "coding-agent", meta: { steer: "live" } });
+  // A coding agent's run whose turn weighs none (k16: Claude's weighs where its hooks reach it) says why too; its bubble
+  // keeps the agent's own words for where the note waits (the review of 11-05), the why after them.
+  none.runs.startRun({ id: "t-2", kind: "coding-agent", meta: { steer: "queued" } });
   /** @type {any[]} */
   const agentSaid = [];
   none.runs.subscribe("t-2", (e) => void agentSaid.push(e));
   assert.equal(none.runs.steer("t-2", { kind: "note", text: "weigh this", from: "harness", weigh: true }).ok, true);
-  assert.deepEqual(agentSaid.map((e) => e.type), ["steer"], "a coding agent's run weighs nothing aside, and says nothing of it");
+  assert.deepEqual(agentSaid.map((e) => [e.type, e.as ?? null, e.why ?? null]), [["steer", null, null], ["steer-aside", "straight", "this turn weighs no message aside"]]);
+  const words = steerWords({ kind: "note", text: "weigh this", queuedAt: "Claude Code", aside: "straight", why: "this turn weighs no message aside" });
+  assert.equal(words.state, "Queued at Claude Code — goes in at its next step — not weighed aside: this turn weighs no message aside");
+  assert.equal(steerWords({ kind: "note", text: "weigh this", holds: true, agent: "Claude Code", aside: "straight", why: "the provider's cache has gone cold" }).state, "Waits for Claude Code's next tool call — not weighed aside: the provider's cache has gone cold");
+  assert.equal(steerWords({ kind: "note", text: "weigh this", aside: "straight", why: "the turn is ending" }).state, "Not weighed aside — the turn is ending: it reaches the agent at its next step…", "the loop's, as ever");
   none.done();
   r.done();
 });
 
-test("the ⌄ menu's Weigh aside first and /steer-fork send the note with weigh; none runs, a coding agent's turn, a paused one refuse it", () => {
+test("the ⌄ menu's Weigh aside first and /steer-fork send the note with weigh; none runs, a coding agent's turn that weighs none, a paused one refuse it", () => {
   const composer = readFileSync(new URL("../src/ui/harness/composer/composer.js", import.meta.url), "utf8");
-  // Under More ways… on the loop's face alone, beside its veto (the owner's of 11-09; the rows on the stub document in
-  // send-rows.test.js); an agent's turn has its veto alone, where its run hears one (k2).
+  // Under More ways… on the loop's face, beside its veto (the owner's of 11-09; the rows on the stub document in
+  // send-rows.test.js); an agent's turn has its veto where its run hears one (k2), and Weigh aside first where its run
+  // weighs a note (k16).
   assert.match(composer, /const veto = \{ label: "Veto this round", [^\n]*\n/);
-  assert.match(composer, /const later = takesNone \? \[\] : agentInterrupts \? \[stopAndSend, \.\.\.agentVeto\] : agentTurn \? agentVeto : \[\n\s+veto,\n\s+\{ label: "Weigh aside first", desc: "[^"]+", onClick: \(\) => send\("fork"\) \},/, "the loop's alone");
+  assert.match(composer, /const weighAside = \{ label: "Weigh aside first", desc: "[^"]+", onClick: \(\) => send\("fork"\) \};/);
+  assert.match(composer, /const agentWeigh = agentWeighs \? \[weighAside\] : \[\];\s+const later = takesNone \? \[\] : agentInterrupts \? \[stopAndSend, \.\.\.agentVeto, \.\.\.agentWeigh\] : agentTurn \? \[\.\.\.agentVeto, \.\.\.agentWeigh\] : \[veto, weighAside\];/);
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
   // (and /plan's and /goal's words, which go before it)
   assert.match(app, /const forkAsk = flowAsk == null && planAsk == null && !goalAsk \? steerForkOf\(text\) : null;/);
-  assert.match(app, /if \(weigh && \(agentTurn \|\| !chat\.live \|\| chat\.live\.turn\.paused\)\) return refuse\(steerForkRefusal\(agentTurn \? "agent" : chat\.live \? "paused" : "idle"\), !away, false\);/);
+  assert.match(app, /if \(weigh && \(\(agentTurn && chat\.live\.runKind && !chat\.live\.weighs\) \|\| !chat\.live \|\| chat\.live\.turn\.paused\)\) return refuse\(steerForkRefusal\(agentTurn \? "agent" : chat\.live \? "paused" : "idle"\), !away, false\);/);
   assert.match(app, /\.\.\.\(weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(via \? \{ via \} : \{\}\) \}\);/, "posted with the note");
   assert.match(app, /useTeams: useKeys \} : \{\}\), weigh \}\);/, "held with it, for a run not known yet");
   assert.match(app, /\.\.\.\(m\.weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(m\.via \? \{ via: m\.via \} : \{\}\) \} \}\);/, "steerPost sends it");

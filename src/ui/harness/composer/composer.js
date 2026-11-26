@@ -107,6 +107,8 @@ export function createComposer(host, cb) {
   let agentInterrupts = false;
   /** The agent hears a veto, as the loop does (k2): its hook before its next call refuses what its model proposed. */
   let agentVetoes = false;
+  /** A fork of the agent's session weighs a note aside first, as the loop's turn's does (k16). */
+  let agentWeighs = false;
   /** The agent whose turn of its own a message waits behind (HarnessV3-ACP AC3-9). @type {string | null} */
   let ownAgent = null;
   /** Another tab writes the session: this one follows it until the person types here (decision 22; the owner's of 11-14). */
@@ -841,10 +843,10 @@ export function createComposer(host, cb) {
     const veto = { label: "Veto this round", ...(keys["composer-veto"] ? { kbd: keys["composer-veto"] } : {}), onClick: () => send("veto") };
     // An agent that hears a veto takes it at its next call (k2): the calls its model proposed are refused with the words.
     const agentVeto = agentVetoes ? [{ ...veto, desc: "Refuses the calls it proposes next, with your words; the turn goes on." }] : [];
-    const later = takesNone ? [] : agentInterrupts ? [stopAndSend, ...agentVeto] : agentTurn ? agentVeto : [
-      veto,
-      { label: "Weigh aside first", desc: "A fork of the turn sorts it first: a question answered here, work planned as tasks — or type /steer-fork", onClick: () => send("fork") },
-    ];
+    const weighAside = { label: "Weigh aside first", desc: "A fork of the turn sorts it first: a question answered here, work planned as tasks — or type /steer-fork", onClick: () => send("fork") };
+    // A coding agent's turn whose session a fork weighs a note in offers it too (k16).
+    const agentWeigh = agentWeighs ? [weighAside] : [];
+    const later = takesNone ? [] : agentInterrupts ? [stopAndSend, ...agentVeto, ...agentWeigh] : agentTurn ? [...agentVeto, ...agentWeigh] : [veto, weighAside];
     // More ways… opens the same menu again where it stood, its rows in its place: a press on a row closes the menu first.
     menu([
       ...(takesNone ? [whenDone, stopAndSend] : [nextStep, agentInterrupts ? interrupt : stopAndSend, whenDone]),
@@ -991,11 +993,12 @@ export function createComposer(host, cb) {
   }
   /**
    * @param {boolean} on
-   * @param {{ kind: string, steer?: string | null, own?: string | null, interrupts?: boolean, pictures?: boolean, vetoes?: boolean, unfollowed?: boolean } | null} [run]  the live
+   * @param {{ kind: string, steer?: string | null, own?: string | null, interrupts?: boolean, pictures?: boolean, vetoes?: boolean, weighs?: boolean, unfollowed?: boolean } | null} [run]  the live
    *   turn's run, once known: its kind, what a coding agent's does with a note ("live": its agent takes it into its
    *   running turn, HarnessV3-ACP AC3-1; "next": at its next step, AC-D6; "queued": it waits in the agent's own
-   *   queue for its next step, HarnessV3-FailurePoints §7.2), whether a note can interrupt it instead (FP-D8), and
-   *   the agent, when the turn is one it began by itself (AC3-9)
+   *   queue for its next step, HarnessV3-FailurePoints §7.2), whether a note can interrupt it instead (FP-D8), whether
+   *   a fork of its session weighs a note aside first (k16), and the agent, when the turn is one it began by itself
+   *   (AC3-9)
    * @param {"done" | "stopped" | "error" | "paused" | "waiting"} [endedBy]  how the shown chat's turn ended; none when
    *   the face only follows the chat shown — a switch, which never sends
    */
@@ -1010,6 +1013,7 @@ export function createComposer(host, cb) {
     agentQueued = agentTurn && runKnown && run?.steer === "queued";
     agentInterrupts = agentTurn && runKnown && run?.interrupts === true;
     agentVetoes = agentTurn && runKnown && run?.vetoes === true;
+    agentWeighs = agentTurn && runKnown && run?.weighs === true;
     ownAgent = agentQueues ? run?.own || null : null;
     steerable = on && runKnown && !agentTurn;
     liveReadsPictures = on && runKnown && run?.pictures === true;

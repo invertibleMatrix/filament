@@ -319,6 +319,10 @@ export function createCompactionReader() {
  */
 export function createTextReader(onEvent = () => {}) {
   let text = "";
+  /** The newest message's words: a new message, or a tool call, starts them again. */
+  let last = "";
+  /** @type {unknown} */
+  let lastId;
   let apiError = "";
   /** @type {number | null} */
   let cost = null;
@@ -338,8 +342,13 @@ export function createTextReader(onEvent = () => {}) {
     const evs = compactions.update(u);
     if (evs) return void evs.forEach(heard);
     if (u?.sessionUpdate === "usage_update" && typeof u.cost?.amount === "number") cost = Math.round(u.cost.amount * 1e6) / 1e6;
+    if (u?.sessionUpdate === "tool_call") last = "";
     if (u?.sessionUpdate !== "agent_message_chunk" || u.content?.type !== "text") return;
-    if (!apiErrorIds.has(u.messageId)) text += u.content.text || "";
+    if (apiErrorIds.has(u.messageId)) return;
+    text += u.content.text || "";
+    if (u.messageId !== lastId) last = "";
+    lastId = u.messageId;
+    last += u.content.text || "";
   };
   read.asked = () => {};
   read.notRun = () => {};
@@ -356,6 +365,8 @@ export function createTextReader(onEvent = () => {}) {
   read.ext = (method) => ({ outcome: { outcome: /** @type {Record<string, string>} */ (CURSOR_ANSWERS)[method] } });
   /** What the agent said. */
   read.text = () => text;
+  /** What it said last: its newest message's words, after its last tool call — its answer, where words came before. */
+  read.last = () => last;
   /** Claude's words for the API error it met, the newest; "" when it met none. */
   read.apiError = () => apiError;
   /** The agent's own compaction as it said it — its state, its figures, its error, its summary — or null when it said none. */

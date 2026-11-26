@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto";
 import { ClientToolset } from "../client-bridge.js";
 import { terminalLine } from "../../tools/shell.js";
 import { fromAgentPlan, fromCursorPlan, fromCursorQuestion, fromElicitation, handOverCard, toCursorPlan, toCursorQuestion, toElicitation, toPermission } from "../asks.js";
-import { LiveTurn, TurnBridge, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, isPolicy, loopCalls, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
+import { CLAUDE_READS, LiveTurn, TurnBridge, WEIGH_READ_REFUSED, WEIGH_REFUSAL, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, isPolicy, loopCalls, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
 import { pushNote, appendNotes, cwdSourceText } from "../../../core/notes.js";
 import { mainCounted } from "../../../core/answering-model.js";
 import { agentArgs, agentKey, agentLaunchEnv, agentTitle, catalogueSignIn, confirmedOf, pagesRefused, signInAdvice } from "../../../core/catalogues.js";
@@ -26,7 +26,7 @@ import { agySignIn, readAgyQuota, signInExpired } from "../agy-quota.js";
 import { agentEnv, resolveAgentCommand, PROBE_WAIT_MS } from "../agent-process.js";
 import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabels, typedName } from "./negotiate.js";
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
-import { SessionMap, givenAgain, resumedConversation, newConversation } from "./sessions.js";
+import { SessionMap, forkGiven, givenAgain, resumedConversation, newConversation } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
 import { claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, planToolset, noteToolset, withinBudget, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
@@ -125,6 +125,11 @@ const USAGE_WHO_MS = 8000;
 /** The longest the agent's mode is waited for once its plan is under way (`#modeMoved`): its note holds the request
  *  that read the turn until then (`sayer`), and an agent that never answers would hold it for the process's life. */
 const MODE_BACK_MS = 30_000;
+/**
+ * How long a fork that weighs the person's note (k16) is waited for once told to stop: an agent that never answers its
+ * cancel holds it, and the agent's process with it, no longer — it is let go of unanswered.
+ */
+const FORK_STOP_MS = 15_000;
 /** What a `/usage` session asks of Claude's adapter: the raw message that carries the report, and no transcript kept. */
 const USAGE_SESSION = { claudeCode: { emitRawSDKMessages: [{ type: "assistant" }], options: { persistSession: false } } };
 /**
@@ -1838,8 +1843,9 @@ export class AcpBridge extends TurnBridge {
       // only here (Gemini CLI, Qoder), so the turn draws its card from it, and the question stands on that card. One
       // asked between turns waits for the agent's own turn, whose switch judges it (AC3-9).
       this.#toTurn(params?.sessionId, (read, from) => read.asked(params?.toolCall, from), { work: true, asks: true });
-      // A session writing Filament's summary (HarnessV3-ACP AC5-4) reads only: whatever it asks is refused.
-      const writing = this.#writing.has(this.#rootOf(String(params?.sessionId || "")));
+      // A session writing Filament's summary (HarnessV3-ACP AC5-4), or a fork weighing the person's note (k16), reads
+      // only: whatever it asks is refused.
+      const writing = this.#writing.get(this.#rootOf(String(params?.sessionId || ""))) || null;
       const turn = writing ? null : await this.#turnFor(params?.sessionId);
       /** @param {any} o */
       const pick = (o) => (o ? { outcome: { outcome: "selected", optionId: o.optionId } } : { outcome: { outcome: "cancelled" } });
@@ -1855,8 +1861,8 @@ export class AcpBridge extends TurnBridge {
       if (writing) {
         // Its reject for this once: an "always" would stay in a session the summary leaves behind.
         d = pick(options.find((o) => String(o?.kind || "").toLowerCase() === "reject_once"));
-        how = "refused: the agent writes Filament's summary, which reads only";
-        kept = { how: "refused", why: "Filament, as the agent writes its summary" };
+        how = writing === "weigh" ? "refused: a fork of the session weighs the person's message, and reads only" : "refused: the agent writes Filament's summary, which reads only";
+        kept = { how: "refused", why: writing === "weigh" ? "Filament, as the fork weighs the person's message" : "Filament, as the agent writes its summary" };
       } else if ((!turn || turn.done) && this.#inChat(params?.sessionId)) {
         // Asked between the chat's turns, and no turn of the agent's own took it (P1's sibling, the bug report):
         // nothing stands for the person's switch, and the upstream's policy is not theirs. Its reject for this once;
@@ -2107,8 +2113,19 @@ export class AcpBridge extends TurnBridge {
   }
 
   #listeners = new Map(); // sessionId -> fn
-  /** The sessions writing Filament's summary (HarnessV3-ACP AC5-4): what they ask is refused, nothing written or run. */
-  #writing = new Set();
+  /**
+   * The sessions writing Filament's summary (HarnessV3-ACP AC5-4), and the forks weighing the person's note (k16), by
+   * which: what they ask is refused, nothing written or run. A summary reads what it needs as Filament's own work; a
+   * fork that weighs reads only what its hooks let it (`#weighHook`).
+   * @type {Map<string, "summary" | "weigh">}
+   */
+  #writing = new Map();
+  /**
+   * The forks weighing the person's note beside a running turn (k16), by the token of the address each was given
+   * (sessions.js `forkGiven`): the conversation forked, the turn it was forked under, and that token.
+   * @type {Map<string, { conv: any, parent: LiveTurn, token: string }>}
+   */
+  #weighing = new Map();
   /**
    * The calls Claude Code's pre-tool hook had the session's switch judge (`#preToolAnswer`), by the turn and the call's
    * id: the agent's own ask for one of them, which follows where its own rules still ask, or where the hook handed over
@@ -3362,7 +3379,7 @@ export class AcpBridge extends TurnBridge {
         const made = await proc.request("session/fork", { sessionId: conv.sessionId, cwd: conv.cwd, mcpServers: conv.opened.mcpServers, ...dirsOf(conv.opened) }, 0, signal, this.#lateFork(proc, upstream.id));
         sid = String(made?.sessionId || "");
         if (!sid) throw new Error(`${agentTitle(upstream)} forked no session (its session/fork answered without one)`);
-        this.#writing.add(sid);
+        this.#writing.set(sid, "summary");
         this.#op(`forked an agent session on ${upstream.id} for Filament's summary (${sid.slice(0, 12)})`, {
           sub: "fork",
           detail: { upstream: upstream.id, method: "session/fork", sessionId: sid, from: conv.sessionId },
@@ -3378,7 +3395,7 @@ export class AcpBridge extends TurnBridge {
         // nothing asked: that turn still holds the session (the bug report's X5).
         release = await this.lockSession(sid, signal);
         if (signal?.aborted) throw new Error("stopped before the agent was asked");
-        this.#writing.add(sid);
+        this.#writing.set(sid, "summary");
         // Only from a mode the session said it is in: the one it goes back to.
         const mode = readOnlyMode(conv);
         if (mode && conv.mode && mode !== conv.mode) {
@@ -3440,14 +3457,15 @@ export class AcpBridge extends TurnBridge {
    * A fork Filament made, let go of: deleted where the agent deletes a session, its transcript with it, else closed — a
    * summary's (AC5-4), opened to write in; one the agent's own compaction kept for Undo (`made`, AC5-5) was never
    * opened, and only a delete lets go of it. Settled once the agent answered, or at once.
-   * @param {any} proc @param {string} upstreamId @param {string} sessionId @param {boolean} [made]
+   * `named`: the words for a fork made for another end (k16's weighing).
+   * @param {any} proc @param {string} upstreamId @param {string} sessionId @param {boolean} [made] @param {string | null} [named]
    */
-  #dropFork(proc, upstreamId, sessionId, made = false) {
+  #dropFork(proc, upstreamId, sessionId, made = false, named = null) {
     this.#forgetBetween(sessionId);
     const can = readProfile(proc.initResult).sessions;
     const method = can.delete ? "session/delete" : can.close && !made ? "session/close" : null;
     if (!method || proc.exited) return Promise.resolve();
-    const what = made ? "the session kept from before its own compaction" : "the fork Filament's summary was written in";
+    const what = named || (made ? "the session kept from before its own compaction" : "the fork Filament's summary was written in");
     return proc.request(method, { sessionId }, 15000).then(
       () =>
         this.#op(`${method === "session/delete" ? "deleted" : "closed"} ${what}, on ${upstreamId} (${sessionId.slice(0, 12)})`, {
@@ -3457,6 +3475,101 @@ export class AcpBridge extends TurnBridge {
         }),
       (/** @type {any} */ e) => this.log("debug", `[acp] ${method} ${sessionId.slice(0, 8)} failed: ${e.message}`),
     );
+  }
+
+  /**
+   * Whether a fork of a running turn's session may weigh the person's note now (k16, the turn's `steer.fork`): true, or
+   * why not in words — the turn is over, no process holds the session, it was lost, or its record keeps no address of
+   * Filament's own to give a fork one of its own (sessions.js `forkGiven`).
+   * @param {LiveTurn} turn @returns {true | string}
+   */
+  #forkable(turn) {
+    if (turn.done) return "the turn is ending";
+    const conv = turn.conv;
+    if (!conv || conv.lost || !this.#liveProc(conv)) return "no process of the agent's holds its session open now";
+    if (!forkGiven(conv.opened)) return "the session holds no address of Filament's to give a fork its own";
+    return true;
+  }
+  /**
+   * A fork of a running turn's session weighs the person's note while the agent works on (k16, the forked steer): forked
+   * as the session stands — mid-prompt, a call of its own maybe still running, whose result the fork does not see —
+   * opened as the session was, its MCP servers and options, so it reads the session's cache, but at an address of its
+   * own (sessions.js `forkGiven`, `#weighAt`): nothing it calls is taken for the turn's, its hooks before a call keep it
+   * to reading (`#weighHook`), and whatever it asks is refused. On the session's model and effort, in the mode in which
+   * its agent asks before it acts, prompted once; → its final message's words, and what it spent. A stop (`signal`)
+   * cancels its prompt, waited for FORK_STOP_MS at most; the fork is let go of however it ends, deleted where the agent
+   * deletes a session, and the agent with it once nothing else holds it.
+   * @param {LiveTurn} turn @param {any} upstream @param {string} prompt @param {AbortSignal} signal
+   * @returns {Promise<{ text: string, usage: { input: number, cacheRead: number, cacheWrite: number, output: number } | null }>}
+   */
+  async #weighFork(turn, upstream, prompt, signal) {
+    const can = this.#forkable(turn);
+    if (can !== true) throw new Error(can);
+    const conv = turn.conv;
+    const proc = /** @type {any} */ (this.#liveProc(conv));
+    const given = forkGiven(conv.opened);
+    if (!given) throw new Error("the session holds no address of Filament's to give a fork its own");
+    const acp = upstream.acp || {};
+    const w = { conv, parent: turn, token: given.token };
+    this.#weighing.set(given.token, w);
+    /** @type {string[]} */
+    const notes = [];
+    const reader = createTextReader();
+    let sid = "";
+    /** Ends the wait for an agent that never answered the fork's cancel. @type {(r: any) => void} */
+    let unanswered = () => {};
+    const gaveUp = new Promise((r) => (unanswered = r));
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    let late = null;
+    const onAbort = () => {
+      try {
+        if (sid) proc.notify("session/cancel", { sessionId: sid });
+      } catch {}
+      late ??= setTimeout(() => unanswered({ stopReason: "cancelled" }), FORK_STOP_MS);
+    };
+    // The agent is not let go of while the fork works.
+    const free = this.working(proc, upstream.id);
+    try {
+      const made = await proc.request("session/fork", { sessionId: conv.sessionId, cwd: conv.cwd, mcpServers: given.mcpServers, ...given.sessionMeta }, 0, signal, this.#lateFork(proc, upstream.id));
+      sid = String(made?.sessionId || "");
+      if (!sid) throw new Error(`${agentTitle(upstream)} forked no session (its session/fork answered without one)`);
+      this.#writing.set(sid, "weigh");
+      this.#op(`forked an agent session on ${upstream.id} to weigh the person's message (${sid.slice(0, 12)})`, {
+        sub: "fork",
+        detail: { upstream: upstream.id, method: "session/fork", sessionId: sid, from: conv.sessionId },
+        ref: { upstreamId: upstream.id, sessionId: sid },
+      });
+      const offer = readSessionOffer(made || {});
+      const f = { ...resumedConversation({ found: { sessionId: sid }, proc, upstream, acp, cwd: conv.cwd, offer }), paramOptions: offer.params };
+      // The session's model and effort, so the fork reads its cache, in the mode in which its agent asks before it acts:
+      // its hooks keep it to reading, and what they leave to its agent's own ask Filament refuses (`#writing`) — never a
+      // mode that asks nobody, where a hook that failed would let a call run (the hook door carries on where it fails).
+      const asking = askingMode(f);
+      if (!asking) throw new Error(`${agentTitle(upstream)} offers no mode in which it asks before it acts, which a fork that only reads needs`);
+      await applySessionSettings({ proc, conv: f, acp, modelId: conv.modelId, effort: conv.effort, mode: asking, modeOverride: asking, notes, structured: [], signal });
+      if (signal.aborted) throw new Error("stopped before the fork was asked");
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.#listeners.set(sid, reader);
+      const asked = proc.request("session/prompt", { sessionId: sid, prompt: [{ type: "text", text: prompt }] }, 0);
+      // Given up on, its answer is no one's: the fork is let go of below.
+      asked.catch(() => {});
+      const res = await Promise.race([asked, gaveUp]);
+      if (signal.aborted || res?.stopReason === "cancelled") throw new Error("stopped while the fork weighed the message");
+      const met = reader.apiError();
+      if (met) throw new Error(`${agentTitle(upstream)} met an API error as the fork weighed the message: ${met}`);
+      return { text: reader.last(), usage: turnUsage([res], [], readProfile(proc.initResult, confirmedOf(upstream))).usage };
+    } finally {
+      if (late) clearTimeout(late);
+      if (notes.length) this.log("debug", `[acp] ${String(sid || conv.sessionId).slice(0, 8)} weighing fork: ${notes.join("; ")}`);
+      this.#weighing.delete(given.token);
+      this.ownListed.delete(given.token);
+      if (sid) {
+        this.#writing.delete(sid);
+        this.#unlisten(sid, reader);
+      }
+      signal.removeEventListener("abort", onAbort);
+      void (sid ? this.#dropFork(proc, upstream.id, sid, false, "the fork that weighed the person's message") : Promise.resolve()).finally(free);
+    }
   }
 
   /**
@@ -3595,6 +3708,9 @@ export class AcpBridge extends TurnBridge {
    */
   contextForMcpToken(token) {
     if (!token) return null;
+    // A fork that weighs the person's note beside a running turn (k16), at an address of its own.
+    const w = this.#weighing.get(token);
+    if (w) return this.#weighAt(w);
     // What the server lists at this address, kept by it: a permission request of the session's is Filament's own hand
     // only for one of these (`loopCalls`).
     const listed = (/** @type {string[]} */ names) => void this.ownListed.set(token, new Set(names));
@@ -3693,6 +3809,56 @@ export class AcpBridge extends TurnBridge {
           }
         : null,
     };
+  }
+  /**
+   * Where Filament's tools stand for a fork that weighs the person's note beside a running turn (k16): as for the
+   * session it was forked from, under the turn it was forked under — its chat, its flags, its redaction —, so the server
+   * lists it the same tools and words, which the provider's cache holds; but bound to no turn: none of its calls is the
+   * turn's, nothing it says reaches the turn's events, it asks nobody, and its calls are refused but reading
+   * (http/mcp.js `weighs`). Its hooks are its own handle's (`#weighHook`).
+   * @param {{ conv: any, parent: LiveTurn, token: string }} w @returns {import("../../../core/ports.js").McpContext}
+   */
+  #weighAt(w) {
+    const base = this.#mcpAt(w.conv, String(w.conv.mcpToken || ""), w.parent);
+    return {
+      ...base,
+      turn: null,
+      turnId: null,
+      emit: null,
+      permit: null,
+      judgeNow: null,
+      modeNow: null,
+      askPerson: null,
+      rulesAsk: null,
+      hookFault: null,
+      weighs: true,
+      listed: (/** @type {string[]} */ names) => void this.ownListed.set(w.token, new Set(names)),
+      hookAnswer: async (/** @type {string} */ event, /** @type {any} */ payload) => this.#weighHook(w, event, payload),
+    };
+  }
+  /**
+   * A hook of a fork that weighs the person's note (k16), answered by the fork alone: before a call, a tool of its
+   * agent's own that only reads (`CLAUDE_READS`) runs where the chat's switch and rules would run it now, asking nobody
+   * — the turn it was forked under judges it, and with that turn over nothing does —; Filament's own, one its server
+   * listed at the fork's own address, goes past its agent's own ask (which Filament refuses the fork, `#writing`) to that
+   * server, which refuses all but reading in the loop's fork's words (http/mcp.js); anything else is refused in words its
+   * model reads. Every other event carries on.
+   * @param {{ conv: any, parent: LiveTurn, token: string }} w @param {string} event @param {any} payload
+   * @returns {object}
+   */
+  #weighHook(w, event, payload) {
+    if (event !== "PreToolUse") return {};
+    const name = String(payload?.tool_name || "");
+    const own = /^mcp__filament__(.+)$/.exec(name);
+    if (own) return this.ownListed.get(w.token)?.has(own[1]) ? preToolDecision("allow", "Filament's own tool: its server answers a fork that weighs") : preToolDecision("deny", WEIGH_REFUSAL);
+    if (!CLAUDE_READS.has(name)) return preToolDecision("deny", WEIGH_REFUSAL);
+    // A tool search reads no file: nothing of the chat's judges it.
+    if (name === "ToolSearch") return {};
+    const tc = claudeHookCall(payload);
+    const calls = tc ? loopCalls(tc, String(w.conv.upstreamId), process.platform, null, serverNames(w.conv)) : null;
+    const live = w.parent && !w.parent.done ? w.parent : null;
+    // Its name says it only reads; whether it may read this, here, is the switch's: its fences, its rules.
+    return Array.isArray(calls) && this.judgeNow(live, calls) === "run" ? {} : preToolDecision("deny", WEIGH_READ_REFUSED);
   }
   /**
    * What a hook of a session's agent is answered while its turn runs (http/agent-hooks.js): the turn's own answer first
@@ -3875,8 +4041,9 @@ export class AcpBridge extends TurnBridge {
   async #clientService(p, upstream, method, params) {
     // The agent's request is activity, as its words are: Claude owing a background task's answer is not idle (L23).
     this.#listeners.get(this.#rootOf(String(params.sessionId || "")))?.touch();
-    if ((method === "fs/write_text_file" || method === "terminal/create") && this.#writing.has(this.#rootOf(String(params.sessionId || ""))))
-      throw Object.assign(new Error("Filament writes nothing and runs nothing while the agent writes its summary, which reads only"), { code: -32000 });
+    const writing = this.#writing.get(this.#rootOf(String(params.sessionId || "")));
+    if ((method === "fs/write_text_file" || method === "terminal/create") && writing)
+      throw Object.assign(new Error(writing === "weigh" ? "Filament writes nothing and runs nothing for a fork that weighs the person's message, which reads only" : "Filament writes nothing and runs nothing while the agent writes its summary, which reads only"), { code: -32000 });
     // One a turn judges draws a turn where none reads the session, as a permission's question does (`#toTurn`).
     if (JUDGED_SERVICES.has(method)) this.#toTurn(params.sessionId, (read) => read.touch(), { asks: true });
     const turn = await this.#turnFor(params.sessionId);
@@ -3914,8 +4081,8 @@ export class AcpBridge extends TurnBridge {
           return { content: text };
         }
         // A session writing Filament's summary reads as it needs to: the summary is Filament's own work, which changes
-        // nothing — nor does its widen, which checks out committed files alone.
-        if (!this.#writing.has(this.#rootOf(String(params.sessionId || ""))))
+        // nothing — nor does its widen, which checks out committed files alone. A fork that weighs is judged as any read.
+        if (writing !== "summary")
           await this.permitLocal(turn, upstream, "read", params.path, { chat: this.#inChat(params.sessionId) });
         await widen(params.path);
         return this.hands.readTextFile(params);
@@ -4980,9 +5147,16 @@ export class AcpBridge extends TurnBridge {
       const answered = !plan.hooksOut && typeof turn.toolsAt?.hookAnswer === "function";
       // Filament's own words mid-turn go with its hook after a call and the one as its turn would end, where it was given
       // both (k3): queued as a prompt, its model reads them as the person's.
+      // A fork of the session weighs the person's note while the agent works on (k16), where its agent forks a session and
+      // lets go of one (a delete or a close: no fork stays open in it), the session reads with the agent's own tools —
+      // Filament's hands answer its running turn alone, and the client's tools are the turn's —, and Filament's hooks reach
+      // it: the one before a call keeps the fork to reading, the one as its turn would end holds it for the verdict.
+      const ways = readProfile(proc.initResult).sessions;
+      const forks = !!given?.PreToolUse && !!given?.Stop && answered && !!ways.fork && !!(ways.delete || ways.close) && conv.mcpNative !== true && conv.steering !== true && turn.bridge !== "full" && turn.bridge !== "native";
       const hooked = {
         ...(given?.PreToolUse && answered ? { vetoes: /** @type {const} */ (true) } : {}),
         ...(given?.PostToolUse && given?.Stop && answered ? { hooks: /** @type {const} */ (true) } : {}),
+        ...(forks ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ signal) => this.#weighFork(turn, upstream, prompt, signal) } } : {}),
       };
       /** @type {import("../turn-bridge.js").Steer | null} */
       const steer = queued
@@ -5622,9 +5796,9 @@ export class AcpBridge extends TurnBridge {
     this.sweepTurns(now);
     for (const [tok, p] of this.pendingMcp) if (now - p.at > 30 * 60_000) this.pendingMcp.delete(tok);
     const { dropped, resting } = this.convs.sweep(now, (k) => this.inUse(k));
-    // An address no session holds any more lists nothing to anyone.
+    // An address no session holds any more lists nothing to anyone; a fork that weighs holds its own while it does.
     const held = new Set([...this.convs.values()].map((c) => c.mcpToken));
-    for (const tok of this.ownListed.keys()) if (!held.has(tok) && !this.pendingMcp.has(tok)) this.ownListed.delete(tok);
+    for (const tok of this.ownListed.keys()) if (!held.has(tok) && !this.pendingMcp.has(tok) && !this.#weighing.has(tok)) this.ownListed.delete(tok);
     // Chats that shared one agent session (`#id`, `/resume`) let go of it once.
     const sessions = new Map(dropped.map((c) => [`${c.procKey}\n${c.sessionId}`, c]));
     for (const c of sessions.values()) {

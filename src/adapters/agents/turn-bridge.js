@@ -186,9 +186,18 @@ const ASK_IDS = new WeakMap();
  * hook before a call, which its session was given, refuses the calls its model proposed with their words, as the loop's
  * veto does (k2, MT-19: app/acp-turn.js `preToolOwn`). `hooks`: its session was given Filament's hook after each call
  * and as its turn would end, which its turn answers: Filament's own words go with those (k3, checkpoint.js "hook"),
- * and the person's alone go the way above.
+ * and the person's alone go the way above. `fork`: a fork of the running session weighs the person's note while the
+ * agent works on (the forked steer, k16: `SteerFork`), where its agent forks a session, its session reads with the
+ * agent's own tools, and Filament's hooks before a call and as its turn would end reach it — the one keeps the fork to
+ * reading, the other holds the turn for its verdict.
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true }} Steer
+ * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, fork?: SteerFork }} Steer
+ */
+/**
+ * A fork of a running session, to weigh the person's note beside its turn (k16). `can`: whether one may start now —
+ * true, or why not in words. `weigh`: forks the session as it stands and asks the fork `prompt`; → the fork's final
+ * words and what it spent. A stop (`signal`) cancels it, and the fork is let go of whatever ends it.
+ * @typedef {{ can: () => true | string, weigh: (prompt: string, signal: AbortSignal) => Promise<{ text: string, usage: { input: number, cacheRead: number, cacheWrite: number, output: number } | null }> }} SteerFork
  */
 /**
  * What an agent asks to do, as one of the loop's calls (HarnessV3-ACP AC3-2): the loop's tool name and its input.
@@ -698,6 +707,19 @@ export function askedWhat(calls, tc) {
 
 /** What Filament's own tools answer while the agent writes Filament's summary, which reads only (HarnessV3-ACP AC5-4). */
 export const WRITING_REFUSAL = "Error: Filament runs no tool while the summary is written: write it from the conversation as it stands.";
+/**
+ * What a fork that weighs the person's note aside is answered for a call that does more than read (the forked steer for
+ * coding agents, k16): it reads and searches, and its final message carries the rest, as the loop's fork's does.
+ */
+export const WEIGH_REFUSAL = "Not run: you weigh the person's message while the agent works on undisturbed, so you only read and search — change nothing and run nothing. What the agent should do goes in your final message.";
+/** What such a fork is answered for a read the chat's switch or rules would not run now without asking: it asks nobody. */
+export const WEIGH_READ_REFUSED = "Not run: this chat's rules would not let that be read without asking the person, and you weigh their message without asking anyone. Weigh it on what you can read.";
+/**
+ * Claude Code's own tools that only read or search: all of its own a fork that weighs the person's note may call (k16),
+ * each still judged by the chat's switch and rules as a read is. Its tool search too, which loads a deferred tool's
+ * schema and runs nothing.
+ */
+export const CLAUDE_READS = Object.freeze(new Set(["Read", "Grep", "Glob", "ToolSearch"]));
 
 /**
  * The note a question nobody could be asked leaves on its turn (HarnessV3-ACP AC2-4): what the agent asked, why nobody

@@ -116,8 +116,9 @@ describe("the page's wiring", () => {
     const noRun = send.slice(send.indexOf("if (chat.live && !chat.live.turn.paused) {"), send.indexOf("const chip = folderIn.value.trim();"));
     // A coding agent's turn queues it before any steer where its run takes no words mid-turn (HarnessV3-ACP AC3-1); its
     // run not known yet, it is held as the loop's.
-    // A message to weigh aside first is refused before (the owner's of 11-05): no coding agent's turn weighs one.
-    assert.match(send, /const agentTurn = !!chat\.live && !chat\.live\.turn\.paused && \(chat\.live\.runKind === "coding-agent" \|\| \(!chat\.live\.runKind && codingAgentModel\(chat\.model\)\)\);\s+(?:\/\/[^\n]*\s+)*const weigh = modifier === "fork";\s+if \(weigh && \(agentTurn [^\n]*\s+if \(agentTurn && chat\.live\.runKind && !agentTakesWords\(chat\.live\.steer\)\) \{\s+toast\(agentQueuesWords\(chat\.live\.own\)\);\s+return "queue";/);
+    // A message to weigh aside first is refused before where the coding agent's run is known to weigh none (k16); until
+    // its run is known it is held with the rest, its ask kept.
+    assert.match(send, /const agentTurn = !!chat\.live && !chat\.live\.turn\.paused && \(chat\.live\.runKind === "coding-agent" \|\| \(!chat\.live\.runKind && codingAgentModel\(chat\.model\)\)\);\s+(?:\/\/[^\n]*\s+)*const weigh = modifier === "fork";\s+if \(weigh && \(\(agentTurn [^\n]*\s+if \(agentTurn && chat\.live\.runKind && !agentTakesWords\(chat\.live\.steer\)\) \{\s+toast\(agentQueuesWords\(chat\.live\.own\)\);\s+return "queue";/);
     const queues = send.indexOf("!agentTakesWords(chat.live.steer)");
     assert.ok(queues > 0 && queues < send.indexOf("if (chat.live && chat.live.runId && !chat.live.turn.paused) {"));
     // A veto too, where the agent's run says it hears one (k2: its hook before a call carries it).
@@ -190,7 +191,7 @@ describe("the page's wiring", () => {
   // switched back to lost it: "The turn is starting" over a run Enter steered)
   test("the composer's face follows the run for the chat it shows: on each path a run becomes known, and on the switch back", () => {
     const known = app.slice(app.indexOf("function runKnown("), app.indexOf("/**", app.indexOf("function runKnown(")));
-    assert.match(known, /live\.runKind = run\.kind;\s+live\.steer = run\.meta\?\.steer \|\| null;\s+live\.pictures = run\.meta\?\.steerImages === true;\s+live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.vetoes = run\.meta\?\.vetoes === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;\s+live\.own = run\.meta\?\.own\?\.agent \|\| null;\s+live\.unfollowed = false;\s+if \(chat\.live === live && chatOf\(state\.currentId\) === chat\) composer\.setLive\(true, liveRun\(live\)\);/);
+    assert.match(known, /live\.runKind = run\.kind;\s+live\.steer = run\.meta\?\.steer \|\| null;\s+live\.pictures = run\.meta\?\.steerImages === true;\s+live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.vetoes = run\.meta\?\.vetoes === true;\s+live\.weighs = run\.meta\?\.weighs === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;\s+live\.own = run\.meta\?\.own\?\.agent \|\| null;\s+live\.unfollowed = false;\s+if \(chat\.live === live && chatOf\(state\.currentId\) === chat\) composer\.setLive\(true, liveRun\(live\)\);/);
     assert.match(send, /if \(e\?\.type === "run-start" && e\.kind\) runKnown\(chat, live, e\);/, "the reply's own events");
     assert.match(send, /runKnown\(chat, live, runInfo\.run\);\s+deliverHeld\(chat, live\);/, "the lookup");
     assert.ok(!/composer\.setLive\(true, (e\.kind|e\b|runInfo|run\b)/.test(app), "no path paints the face around the rule");
