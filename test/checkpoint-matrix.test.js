@@ -17,6 +17,7 @@ const ALL = {
   open: "OPEN",
   sealed: "SEALED",
   where: "WHERE",
+  nudges: "NUDGES",
   back: { files: ["src/a.js"], plan: [{ text: "map", status: "doing" }], graph: "GRAPH", open: ["- bg_1"], letters: [{ id: "l1", from: "sa_1", subject: "Done" }], ended: ["- sa_2 ended"], skills: [{ name: "pdf", turn: 3 }] },
   handover: "HANDOVER",
   team: "TEAM",
@@ -225,8 +226,9 @@ test("every way what a loop hears differs from what a coding agent hears, as the
         const a = compose(/** @type {any} */ (m), loop, factsOf("loop", m, stands)).blocks;
         const b = compose(/** @type {any} */ (m), agent, factsOf("coding", m, stands)).blocks;
         // What comes back, owed, goes in place of what is open and of where it stands: its entry says so. Where a
-        // summary's head holds where the loop stands, the loop's start alone is told, and leaves the block out.
-        const owedTo = (/** @type {string} */ id) => (stands.includes("owed") && (id === "still-open" || id === "where") ? "owed-back" : stands.includes("whereHeld") && id === "where" ? "where-held" : "");
+        // summary's head holds where the loop stands, the loop's start alone is told, and leaves the block out, saying
+        // alone what of it asks something of the turn.
+        const owedTo = (/** @type {string} */ id) => (stands.includes("owed") && (id === "still-open" || id === "where") ? "owed-back" : stands.includes("whereHeld") && (id === "where" || id === "nudges") ? "where-held" : "");
         for (const x of a.filter((x) => !b.some((y) => y.id === x.id))) named(m, (d) => (owedTo(x.id) ? d.id === owedTo(x.id) : d.block === x.id && d.only === "loop" && !d.part), `${x.id} the loop's alone${stands.length ? ` (${stands})` : ""}`);
         for (const y of b.filter((y) => !a.some((x) => x.id === y.id))) named(m, (d) => (owedTo(y.id) ? d.id === owedTo(y.id) : d.block === y.id && d.only === "coding" && !d.part), `${y.id} a coding agent's alone${stands.length ? ` (${stands})` : ""}`);
         for (const x of a) {
@@ -268,8 +270,10 @@ test("an owed compaction's block rides the next turn's start in place of what is
   assert.deepEqual(owed.blocks.map((b) => b.id), ["file-news", "back", "sealed"]);
   // Where it stands goes only where the block carries the graph.
   assert.deepEqual(compose("turn-start", READERS.claude, { ...ALL, owed: true, back: { .../** @type {any} */ (ALL.back), graph: null } }).blocks.map((b) => b.id), ["file-news", "back", "sealed", "where"]);
-  // Where a summary's head holds where it stands already, it is not said again.
-  assert.deepEqual(compose("turn-start", READERS.loop, { ...ALL, whereHeld: true }).blocks.map((b) => b.id), ["shell-exits", "file-news", "still-open", "sealed"]);
+  // Where a summary's head holds where it stands already, it is not said again: what of it asks something of the turn
+  // is, alone — and only then, as where it stands said whole carries it.
+  assert.deepEqual(compose("turn-start", READERS.loop, { ...ALL, whereHeld: true }).blocks.map((b) => b.id), ["shell-exits", "file-news", "still-open", "sealed", "nudges"]);
+  assert.equal(compose("turn-start", READERS.loop, { ...ALL, whereHeld: true }).blocks.at(-1)?.text, "NUDGES");
 });
 
 // (fails before: yes — FabeleHelper's 4 on 4e37bf0dd: the tick's order put Next after the weigh line and also-open before

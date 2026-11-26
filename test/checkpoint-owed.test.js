@@ -322,6 +322,27 @@ describe("what a checkpoint owes, through the app", () => {
     assert.deepEqual([task(id).quiet, task(id).idle, task(id).idleTold], [2, undefined, true]);
   });
 
+  // (fails before: yes — the parity harness's TS-11 on the native loop: the turn's start held where it stands back
+  // wherever an earlier message held the same words, as the turn before's does where the graph has not moved, and the
+  // words that its task has gone quiet went with it)
+  test("Filament's loop: its task runs turn after turn with no checkpoint, its graph unchanged between them: each turn's first request says so, and where it stands", async () => {
+    const id = await open("m-1");
+    await say(id, "one");
+    const graphs = /** @type {any} */ (shim.app).graphs;
+    assert.ok(graphs.apply(id, { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] }, { crew: "agent" }).ok);
+    assert.ok(graphs.apply(id, { action: "start", ids: ["t1"] }, { crew: "agent" }).ok);
+    await say(id, "two");
+    await say(id, "three");
+    for (const [words, n] of /** @type {const} */ ([["four", 3], ["five", 4], ["six", 5]])) {
+      const mark = sent().length;
+      await say(id, words);
+      const first = JSON.stringify(sent()[mark]?.messages?.at(-1) || "");
+      assert.ok(first.includes(`t1 has run ${n} turns with no checkpoint — keep one`), `${words}: ${first}`);
+      assert.equal(first.split(WHERE).length, 2, `${words}: where it stands, once: ${first}`);
+      assert.equal(task(id).quiet, n);
+    }
+  });
+
   // (fails before: yes — finding 6: compactions were told apart by their ids, so an agent that sends none had its second
   // one of a turn taken for the first said again, and nothing came back after it)
   test("an agent that names no compaction by an id compacts twice in a turn: each brings its block back at the next step", async () => {

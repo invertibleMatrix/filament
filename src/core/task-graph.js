@@ -6884,11 +6884,7 @@ const WHERE_LIST = 5;
  */
 export function whereText(graph, { crew, checkpoints = null, room = WHERE_ROOM.turn, parallel = false, shared = false, helping = helpersWork, personAt = null, again = false }) {
   if (!graph || graph.closed) return null;
-  if (allDone(graph)) {
-    if (!again && (graph.told || []).includes(END_HEARD)) return null;
-    const n = liveWork(graph).length;
-    return `[Filament: where you are — your task graph${graph.goal ? ` "${cut(graph.goal, 200)}"` : ""}: ${n === 1 ? "its one task is" : `all ${n} tasks are`} done, and it is still open. Weigh what was done against ${graph.goal ? `its goal${askedSince(graph, personAt) ? " and what the person asked since it began" : ""}` : "what the person asked"}: ${leftWords(graph)}; if nothing is left, close it with its outcome (tasks close).]`;
-  }
+  if (allDone(graph)) return !again && (graph.told || []).includes(END_HEARD) ? null : leftOpenText(graph, personAt);
   if (!graph.tasks.some((t) => isOpen(t) || t.state === "checking")) return null;
   const byId = indexOf(graph);
   // A step is counted by its sub-tasks, and said beside the one at work (11-06).
@@ -6909,14 +6905,10 @@ export function whereText(graph, { crew, checkpoints = null, room = WHERE_ROOM.t
     return [`  Its ${checkpointWords(c)}:\n${shown.split("\n").map((l) => `    ${l}`).join("\n")}${rest}`];
   };
   const at = graph.tasks.filter((t) => !steps.has(t.id) && (t.state === "running" || t.state === "checking" || t.state === "review" || t.state === "merging"));
-  // A task of the planner's own that has gone a few turns with no checkpoint (E41 P2 case 13): said here alone, as a
-  // fact — nothing nudges mid-work (GX-D1).
   /** @param {Task} t */
-  const quiet = (t) =>
-    t.by === "you" && t.state === "running" && !(t.helper && helping(t.helper.agent)) && (t.quiet ?? 0) >= QUIET_TURNS ? [`  ${t.id} has run ${t.quiet} turns ${t.checkpoint ? "since its last checkpoint" : "with no checkpoint"} — keep one (tasks keep, or pause) before a compaction can lose where it stands`] : [];
-  // One the last turn left running with nothing at work on it (d-idle, `leftIdle`): said once, as a fact.
+  const quiet = (t) => quietLine(t, helping).map((l) => `  ${l}`);
   /** @param {Task} t */
-  const idle = (t) => (t.idle && t.by === "you" && t.state === "running" ? [`  ${t.id} was left running as your last turn ended, with nothing at work on it — go on with it now, or pause it with a checkpoint (tasks pause) where it waits on something`] : []);
+  const idle = (t) => idleLine(t).map((l) => `  ${l}`);
   /** The hunt that found a task, after its line (11-02); "" for one no hunt found. @param {Task} t */
   const found = (t) => (t.foundBy ? ` · ${foundSaid(t.foundBy)}` : "");
   /** The step a sub-task is part of, after its line (11-06); "" for one under none. @param {Task} t */
@@ -6946,6 +6938,44 @@ export function whereText(graph, { crew, checkpoints = null, room = WHERE_ROOM.t
   else if (!at.length && !graph.tasks.some((t) => t.state === "paused")) lines.push(led(crew) ? "- Nothing is at work now." : `- Nothing is running${r.some((t) => t.by === "you") ? ": start what is ready, or re-plan" : ""}.`);
   lines.push("tasks show reads the whole graph.]");
   return lines.join("\n");
+}
+
+/**
+ * A task of the planner's own that has gone a few turns with no checkpoint (E41 P2 case 13): said by "Where you are",
+ * or at a turn's start alone (`whereNudges`), as a fact — nothing nudges mid-work (GX-D1). `helping`: whether a helper
+ * is at work now (`HelperAtWork`).
+ * @param {Task} t @param {HelperAtWork} helping @returns {string[]}
+ */
+const quietLine = (t, helping) =>
+  t.by === "you" && t.state === "running" && !(t.helper && helping(t.helper.agent)) && (t.quiet ?? 0) >= QUIET_TURNS ? [`${t.id} has run ${t.quiet} turns ${t.checkpoint ? "since its last checkpoint" : "with no checkpoint"} — keep one (tasks keep, or pause) before a compaction can lose where it stands`] : [];
+/** One the last turn left running with nothing at work on it (d-idle, `leftIdle`): said once, as a fact. @param {Task} t @returns {string[]} */
+const idleLine = (t) => (t.idle && t.by === "you" && t.state === "running" ? [`${t.id} was left running as your last turn ended, with nothing at work on it — go on with it now, or pause it with a checkpoint (tasks pause) where it waits on something`] : []);
+/**
+ * A graph left open with all done, weighed against the ask (the owner's of 11-10) — what the person asked since it
+ * began too, where they wrote since (`personAt`). @param {Graph} graph @param {number | null} personAt
+ */
+const leftOpenText = (graph, personAt) => {
+  const n = liveWork(graph).length;
+  return `[Filament: where you are — your task graph${graph.goal ? ` "${cut(graph.goal, 200)}"` : ""}: ${n === 1 ? "its one task is" : `all ${n} tasks are`} done, and it is still open. Weigh what was done against ${graph.goal ? `its goal${askedSince(graph, personAt) ? " and what the person asked since it began" : ""}` : "what the person asked"}: ${leftWords(graph)}; if nothing is left, close it with its outcome (tasks close).]`;
+};
+
+/**
+ * What of where the planner stands asks something of the turn starting now (`whereText`'s own lines, alone): each task
+ * of its own gone a few turns with no checkpoint (E41 P2 case 13), each one the last turn left running with nothing at
+ * work on it (d-idle), and a graph left open with all done that this start has not yet weighed (the owner's of 11-10).
+ * A turn's start says them where the summary at the head of its request holds where the planner stands, and "Where
+ * you are" is not said again (loop.js `whereHeld`): the summary said them as they stood at its compaction, and each is
+ * this turn's to hear. Null where none is. `helping`, `personAt`: as `whereText` reads them.
+ * @param {Graph | null | undefined} graph @param {{ helping?: HelperAtWork, personAt?: number | null }} [o]
+ * @returns {string | null}
+ */
+export function whereNudges(graph, { helping = helpersWork, personAt = null } = {}) {
+  if (!graph || graph.closed) return null;
+  if (allDone(graph)) return (graph.told || []).includes(END_HEARD) ? null : leftOpenText(graph, personAt);
+  // A step under way does no work of its own (11-06): its sub-tasks are said, as "Where you are" says them.
+  const steps = kidsOf(graph);
+  const lines = graph.tasks.filter((t) => !steps.has(t.id)).flatMap((t) => [...quietLine(t, helping), ...idleLine(t)]);
+  return lines.length ? `[Filament: your task graph${graph.goal ? ` "${cut(graph.goal, 200)}"` : ""}, as this turn starts:\n${lines.map((l) => `- ${l}`).join("\n")}]` : null;
 }
 
 /**

@@ -45,7 +45,7 @@ import { LSP, errorsOfDiagnostics } from "./lsp-tool.js";
 import { createBlockWeights, estimateBodyTokens, everyNamed, namedCopies } from "../../core/tokens.js";
 import { MediaResult, picturesIn } from "../../core/media.js";
 import { detectOverflow } from "../../core/autofit.js";
-import { earlierRounds, roundsHead, roundsLead, roundsSummaryOf } from "../sessions/compaction.js";
+import { earlierRounds, opensWithSummary, roundsHead, roundsLead, roundsSummaryOf } from "../sessions/compaction.js";
 import { blockFiles, filesWorked, foldedLetters, livePlan, loadedSkills, planIn, touchedFiles, unshown } from "../sessions/reattach.js";
 import { clearResults } from "../sessions/shapes.js";
 import { ruleFor, describeRule, denialText, asItRuns, asksFirst } from "./rules.js";
@@ -226,12 +226,13 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   `movable` hands a running command's way to the background on (HarnessV4_Four_Plan E21); `mayAct`, a browser
  *   batch's later steps judged on the page each acts on, as its call was (HarnessV4_Browser_Plan BR2); `remote`,
  *   bash_background's start on another machine (`machines`)
- * @property {{ apply: (input: any) => { ok: true, text: string, view: any, changed: boolean, media?: any[], more?: Promise<string> } | { ok: false, error: string }, open: () => string | null, hasOpen?: (() => boolean) | null, begin?: (() => string | null) | null, where?: ((o?: { back?: boolean }) => string | null) | null, onTask?: (() => string | null) | null, ownWork?: (() => string | null) | null, outside?: ((file: string, folder: string) => { path: string, tasks: { id: string, name: string, writes: string[] }[] } | null) | null, soFar?: ((input: any) => Promise<string | null>) | null, plan?: ((items: { text: string, status: string }[], task?: string) => { text: string, view: any, changed: boolean, more?: Promise<string> }) | null, stepsRefusal?: ((task: string) => string | null) | null } | null} [graph]
+ * @property {{ apply: (input: any) => { ok: true, text: string, view: any, changed: boolean, media?: any[], more?: Promise<string> } | { ok: false, error: string }, open: () => string | null, hasOpen?: (() => boolean) | null, begin?: (() => string | null) | null, nudges?: (() => string | null) | null, where?: ((o?: { back?: boolean }) => string | null) | null, onTask?: (() => string | null) | null, ownWork?: (() => string | null) | null, outside?: ((file: string, folder: string) => { path: string, tasks: { id: string, name: string, writes: string[] }[] } | null) | null, soFar?: ((input: any) => Promise<string | null>) | null, plan?: ((items: { text: string, status: string }[], task?: string) => { text: string, view: any, changed: boolean, more?: Promise<string> }) | null, stepsRefusal?: ((task: string) => string | null) | null } | null} [graph]
  *   the session's task graph (HarnessV3-TaskGraph), behind the `tasks` tool: `apply` runs one
  *   call against it and keeps what changed — the words the model reads, the view the page draws, or the refusal's
  *   words, and `more`, what git read of what its done tasks changed (E41 P2 case 11), to wait for — `open` is the graph
  *   as it comes back after a summary (null with nothing open), `begin` the turn begun — its running tasks a turn on (E41 P2 case 13) —
- *   and where the agent stands, for the turn's first request (E41 P1; null with nothing open), `where` the same after a
+ *   and where the agent stands, for the turn's first request (E41 P1; null with nothing open), `nudges` what of that asks
+ *   something of the turn `begin` began, alone (task-graph.js `whereNudges`; null with none), `where` the same after a
  *   summary (`back`), `onTask` the line behind what lands while a task of the agent's own runs (E41 P1 case 7; null
  *   with none), and `ownWork` the agent's own running tasks, which a wait with no sub-agent running names (E41 P5's
  *   measure; null with none); `plan` puts the agent's checklist on it, and `stepsRefusal` says why a checklist may not
@@ -3124,7 +3125,10 @@ async function loopTurn(a, ctl) {
   // Where the agent stands on its task graph (HarnessV4_TaskGraphPlus_Plan E41 P1, cases 1–2): the turn opens with it
   // after the developer's message — its working memory, never asked for — riding the model's copy, as the envelopes do,
   // never the system prompt: the provider's cache stays as it was (GX-D2).
-  // A request whose summary's head brought it back just now (case 3) says it once: an earlier message holds it already.
+  // A request whose summary's head brought it back just now (case 3) says it once: the head holds it already. The head
+  // alone — the compaction's own message, first in the request (compaction.js `opensWithSummary`): an earlier turn's
+  // message holds the words its own start said, the same where the graph has not moved since, and where it stands goes
+  // with every turn all the same.
   // Asked for once a turn, here: the turn begun counts on each running task of the agent's own (E41 P2 case 13). What a
   // summary's head says is read before that count, as the summary said it (where-drift: the count moved the words).
   const whereWas = opening && a.graph?.begin ? a.graph.where?.({ back: true }) || null : null;
@@ -3132,7 +3136,10 @@ async function loopTurn(a, ctl) {
   const whereBack = whereNow ? whereWas : null;
   /** @param {any} m */
   const holdsWhere = (m) => (Array.isArray(m?.content) ? m.content : [{ type: "text", text: String(m?.content ?? "") }]).some((/** @type {any} */ b) => b?.type === "text" && typeof b.text === "string" && (b.text.includes(/** @type {string} */ (whereNow)) || (!!whereBack && b.text.includes(whereBack))));
-  const whereHeld = !a.switched && !!whereNow && convo.slice(0, -1).some(holdsWhere);
+  const whereHeld = !a.switched && !!whereNow && convo.length > 1 && opensWithSummary(convo) && holdsWhere(convo[0]);
+  // What of it asks something of the turn — a task gone quiet, one left idle, a graph left open with all done — goes
+  // all the same: the head said it as it stood at its compaction, and it is this turn's to hear.
+  const whereNudges = whereHeld ? a.graph?.nudges?.() || "" : "";
   // A move to the loop (`switched`) is the switch's moment, as a coding agent's (acp-turn.js): what stands goes as the
   // handover, where it stands in it as the turn's start says it, and no word of where it stands beside it (sw-loop).
   const exitsText = exits.map((x) => x.text).join("\n");
@@ -3140,7 +3147,7 @@ async function loopTurn(a, ctl) {
   const sealedFact = stillSealed.length ? sealedListText(stillSealed) : "";
   const turnStart = a.switched
     ? compose("switch", checkpointReader, { exits: exitsText, fileNews: newsFact, handover: openSince, sealed: sealedFact })
-    : compose("turn-start", checkpointReader, { exits: exitsText, fileNews: newsFact, open: openSince, sealed: sealedFact, where: whereNow || "", whereHeld });
+    : compose("turn-start", checkpointReader, { exits: exitsText, fileNews: newsFact, open: openSince, sealed: sealedFact, where: whereNow || "", whereHeld, nudges: whereNudges });
   for (const b of turnStart.blocks) {
     const text = String(b.text);
     const content = Array.isArray(began.content) ? began.content : [{ type: "text", text: String(began.content ?? "") }];
@@ -3162,6 +3169,7 @@ async function loopTurn(a, ctl) {
       const again = stillSealed.filter((e) => !fresh.some((f) => f.n === e.n)).map((e) => e.n);
       if (again.length) emit({ type: "envelope-list", round: round + 1, envelopes: again, at: "start" });
     } else if (b.id === "where") notes.push("agent: where the agent stands on its task graph, with the turn's first request");
+    else if (b.id === "nudges") notes.push("agent: what its task graph asks of the turn — a task gone quiet or left idle, or all done and still open — with the turn's first request");
   }
   if (whereHeld) notes.push("agent: where the agent stands on its task graph came back with the summary at the head of this request — not said again with its first request");
 

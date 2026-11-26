@@ -923,6 +923,19 @@ export function summaryHead(text, attached = null) {
 }
 
 /**
+ * Whether a conversation's first message is a summary's head as `summaryHead` writes it — the compaction's own
+ * message, what came back after the summary in it: one whose first block opens with exactly the line a summary is led
+ * by (`summaryLeadOf`, or `ownLeadOf` for a coding agent's own). A reader that keeps no compaction row knows the head
+ * by these words, at that place alone (`earlierSummaryAt`); the same words in any other message are no head.
+ * @param {any[]} messages
+ */
+export function opensWithSummary(messages) {
+  const m = messages[0];
+  const first = m?.role === "user" && Array.isArray(m.content) ? m.content[0] : null;
+  return first?.type === "text" && (!!summaryLeadOf(first.text) || !!ownLeadOf(first.text));
+}
+
+/**
  * The agent loop's fold as the head of a turn's work: the model's line (`ROUNDS_LINE`), then the summary as its own
  * user message, what came back after it (`attached`) as its second block. It takes the place of the rounds it folds,
  * a reply first and results last, so the messages alternate as they did: from the person's message, or the results a

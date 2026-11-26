@@ -54,7 +54,7 @@
 // read.
 import { availableParallelism } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { COMMAND, MERGED_TWICE, cardGone, carriedAway, carriedGraph, carryRefusal, findText, endHeard, idleHeard, endSaid, fromHeard, planGo, rollUp, waitedOn, ignoredNote, offerIgnored, sideOfferOf, sideTimeoutWhy, sideTimedNote, helperRefusal, helperTook, rebaseRefusal, sentToRebase, sideApplied, waitsForYou, sideBack, sideBackNote, sideNote, sidePending, sideRun as claimSide, agentsAtWork, agentsToStop, applyAsked, applyPlan, proposeTasks, applyTasks, asMeant, meantWords, WHERE_ROOM, whereText, briefText, busy, changedText, changeOf, checked, checkingIds, checkpointKept, closeChecked, closeChecksText, closeRuns, commandEnded, commandProgress, commandRuns, commandStarted, endText, fixLaunched, fixText, gateBackText, gateLaunched, gateOf, gateStepRefused, gateUndone, graphView, hold, holdsAgent, jobs, launched, launchRefused, markRefusal, mergeNext, onTaskText, outsideHeard, outsideOwnWrites, ownWorkText, openGraphText, hasOpenTasks, release, restartCut, resumed, resumeRefused, resumeText, reviewAgainText, reviewBrief, reviewEnded, reviewLaunched, reviewStepRefused, runsAs, slotEnded, slotWaited, spanClosed, spanOpened, startedText, stepsRefused, stepsTask, taskEnded, taskMergeFailed, taskMerged, threadEnded, threadsToClose, turnBegun, leftIdle, uncommittedRead } from "../../core/task-graph.js";
+import { COMMAND, MERGED_TWICE, cardGone, carriedAway, carriedGraph, carryRefusal, findText, endHeard, idleHeard, endSaid, fromHeard, planGo, rollUp, waitedOn, ignoredNote, offerIgnored, sideOfferOf, sideTimeoutWhy, sideTimedNote, helperRefusal, helperTook, rebaseRefusal, sentToRebase, sideApplied, waitsForYou, sideBack, sideBackNote, sideNote, sidePending, sideRun as claimSide, agentsAtWork, agentsToStop, applyAsked, applyPlan, proposeTasks, applyTasks, asMeant, meantWords, WHERE_ROOM, whereText, whereNudges, briefText, busy, changedText, changeOf, checked, checkingIds, checkpointKept, closeChecked, closeChecksText, closeRuns, commandEnded, commandProgress, commandRuns, commandStarted, endText, fixLaunched, fixText, gateBackText, gateLaunched, gateOf, gateStepRefused, gateUndone, graphView, hold, holdsAgent, jobs, launched, launchRefused, markRefusal, mergeNext, onTaskText, outsideHeard, outsideOwnWrites, ownWorkText, openGraphText, hasOpenTasks, release, restartCut, resumed, resumeRefused, resumeText, reviewAgainText, reviewBrief, reviewEnded, reviewLaunched, reviewStepRefused, runsAs, slotEnded, slotWaited, spanClosed, spanOpened, startedText, stepsRefused, stepsTask, taskEnded, taskMergeFailed, taskMerged, threadEnded, threadsToClose, turnBegun, leftIdle, uncommittedRead } from "../../core/task-graph.js";
 import { reviewerOf, workerOf } from "../../core/roster.js";
 import { READERS, compose, tickText } from "./checkpoint.js";
 import { uncheckedWords } from "./grants.js";
@@ -1695,12 +1695,16 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
    * keeps that count, a plan carried from another chat as heard and a graph left open with all done as weighed once more,
    * as the words reach the agent. A coding agent's first prompt that never went out, or went as its own command, carried
    * none of them: nothing is kept. What is still uncommitted is read at once. Null words while the graph has nothing open.
+   * `nudges`: what of those words asks something of the turn (task-graph.js `whereNudges`), counted as they are — said
+   * alone where the summary at the head of the loop's request holds where the planner stands (loop.js `whereHeld`).
    * @param {string} chainId @param {Crew} planner
    */
   const turnOpening = (chainId, planner) => {
     alsoSaid.delete(chainId);
     const was = get(chainId);
-    const words = whereOf(chainId, planner, WHERE_ROOM.turn, false, turnBegun(was, helping) || was);
+    const starting = turnBegun(was, helping) || was;
+    const words = whereOf(chainId, planner, WHERE_ROOM.turn, false, starting);
+    const nudges = words ? whereNudges(starting, { helping, personAt: personOf(chainId) }) : null;
     // A merged change marked uncommitted is read again: committed since, its mark goes (11-09).
     const marked = (was?.tasks || []).filter((t) => t.uncommitted?.length).map((t) => t.id);
     readUncommitted(chainId, turns.get(chainId)?.cwd || lastFolder.get(chainId), marked);
@@ -1725,7 +1729,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       const told = words ? idleHeard(idled) : null;
       if (told) keep(chainId, told, idled);
     };
-    return { words, begun };
+    return { words, nudges, begun };
   };
 
   // Named, so a card that answers itself goes the way the person's Accept and Ignore go (`answerCard`).

@@ -21,8 +21,9 @@ import { runAgentTurn } from "../src/app/agent/loop.js";
 import { PROMPT, TOOL_TEXT } from "../src/app/agent/prompt.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { CODER_TASKS_TOOL, LEAD_TASKS_TOOL, TASKS_TOOL, toolSetFor } from "../src/app/agent/tools.js";
+import { summaryHead, summaryLead } from "../src/app/sessions/compaction.js";
 import { backAfterSummary } from "../src/app/sessions/reattach.js";
-import { LEAD_ACTIONS, TASK_ACTIONS, TASK_CALLS, WHERE_ROOM, applyTasks, asMeant, endHeard, graphView, onTaskText, ownWorkText, turnBegun, whereText } from "../src/core/task-graph.js";
+import { LEAD_ACTIONS, TASK_ACTIONS, TASK_CALLS, WHERE_ROOM, applyTasks, asMeant, endHeard, graphView, onTaskText, ownWorkText, turnBegun, whereNudges, whereText } from "../src/core/task-graph.js";
 import { cardOf } from "../src/core/tool-vocab.js";
 import { createTaskNotes } from "../src/services/task-notes.js";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
@@ -389,12 +390,30 @@ describe("what lands while a task runs names it (case 7)", () => {
   // (fails before: yes — the first turn after a summary heard where it stood twice: at the head, and with its words)
   test("the loop: a request whose summary's head brought where it stands back says it once", async () => {
     const graph = { apply: () => ({ ok: false, error: "x" }), check: () => null, open: () => null, begin: () => "[Filament: WHERE]", where: (/** @type {any} */ o) => (o?.back ? "[Filament: WHERE, whole]" : "[Filament: WHERE]"), onTask: () => null };
-    const head = { role: "user", content: [{ type: "text", text: "THE SUMMARY" }, { type: "text", text: "<tasks>\nThe task graph\n\n[Filament: WHERE, whole]\n</tasks>" }] };
-    const once = await loopTurn({ messages: [head, { role: "assistant", content: "On it." }, { role: "user", content: "after" }], graph, script: () => [{ type: "text", text: "Done." }] });
+    // The summary's head as a compaction writes it (compose.js): its lead, what came back after it, the model's line.
+    const head = summaryHead(summaryLead(1, 2, "THE SUMMARY"), "<tasks>\nThe task graph\n\n[Filament: WHERE, whole]\n</tasks>");
+    const once = await loopTurn({ messages: [...head, { role: "user", content: "after" }], graph, script: () => [{ type: "text", text: "Done." }] });
     assert.deepEqual(texts(once.calls[0].messages.at(-1)), ["after"]);
     assert.ok(once.out.notes.includes("agent: where the agent stands on its task graph came back with the summary at the head of this request — not said again with its first request"), once.out.notes.join("\n"));
-    const moved = await loopTurn({ messages: [{ ...head, content: [head.content[0], { type: "text", text: "<tasks>\n[Filament: WHERE, as it stood]\n</tasks>" }] }, { role: "assistant", content: "On it." }, { role: "user", content: "after" }], graph, script: () => [{ type: "text", text: "Done." }] });
+    const moved = await loopTurn({ messages: [...summaryHead(summaryLead(1, 2, "THE SUMMARY"), "<tasks>\n[Filament: WHERE, as it stood]\n</tasks>"), { role: "user", content: "after" }], graph, script: () => [{ type: "text", text: "Done." }] });
     assert.deepEqual(texts(moved.calls[0].messages.at(-1)), ["after", "[Filament: WHERE]"], "the graph moved since: said");
+  });
+
+  // (fails before: yes — the parity harness's TS-11: every earlier message was read for where it stands, and the turn
+  // before's holds the same words where the graph has not moved since: it was held back, and the words that a task had
+  // gone quiet with it, on every such turn)
+  test("the loop: where it stands is held back for the summary at the head of the request alone — not for an earlier turn's message, nor for the same words anywhere else", async () => {
+    const graph = { apply: () => ({ ok: false, error: "x" }), check: () => null, open: () => null, begin: () => "[Filament: WHERE]", where: () => "[Filament: WHERE]", onTask: () => null };
+    const turnBefore = { role: "user", content: [{ type: "text", text: "before" }, { type: "text", text: "[Filament: WHERE]" }] };
+    const said = await loopTurn({ messages: [turnBefore, { role: "assistant", content: "On it." }, { role: "user", content: "after" }], graph, script: () => [{ type: "text", text: "Done." }] });
+    assert.deepEqual(texts(said.calls[0].messages.at(-1)), ["after", "[Filament: WHERE]"], "the turn before said it: this turn says it too");
+    // A summary's words that do not lead the request, behind an earlier turn: no head of it.
+    const behind = summaryHead(summaryLead(1, 1, "THE SUMMARY"), "<tasks>\n[Filament: WHERE]\n</tasks>");
+    const later = await loopTurn({ messages: [{ role: "user", content: "one" }, { role: "assistant", content: "On it." }, ...behind, { role: "user", content: "after" }], graph, script: () => [{ type: "text", text: "Done." }] });
+    assert.deepEqual(texts(later.calls[0].messages.at(-1)), ["after", "[Filament: WHERE]"]);
+    // A first message that opens with other words than a summary's lead: no head either.
+    const unled = await loopTurn({ messages: [{ role: "user", content: [{ type: "text", text: "THE SUMMARY" }, { type: "text", text: "[Filament: WHERE]" }] }, { role: "assistant", content: "On it." }, { role: "user", content: "after" }], graph, script: () => [{ type: "text", text: "Done." }] });
+    assert.deepEqual(texts(unled.calls[0].messages.at(-1)), ["after", "[Filament: WHERE]"]);
   });
 
   // (fails before: yes — the hunt of 11-11 on c-dupes, where-drift: the turn's start counted a turn on the running task
@@ -409,10 +428,41 @@ describe("what lands while a task runs names it (case 7)", () => {
       where: (/** @type {any} */ o) => (o?.back ? (begun ? "[Filament: WHERE, whole, t1 has gone quiet]" : "[Filament: WHERE, whole]") : "[Filament: WHERE]"),
       onTask: () => null,
     };
-    const head = { role: "user", content: [{ type: "text", text: "THE SUMMARY" }, { type: "text", text: "<tasks>\nThe task graph\n\n[Filament: WHERE, whole]\n</tasks>" }] };
-    const once = await loopTurn({ messages: [head, { role: "assistant", content: "On it." }, { role: "user", content: "after" }], graph, script: () => [{ type: "text", text: "Done." }] });
+    const head = summaryHead(summaryLead(1, 2, "THE SUMMARY"), "<tasks>\nThe task graph\n\n[Filament: WHERE, whole]\n</tasks>");
+    const once = await loopTurn({ messages: [...head, { role: "user", content: "after" }], graph, script: () => [{ type: "text", text: "Done." }] });
     assert.ok(begun, "the turn's start was counted");
     assert.deepEqual(texts(once.calls[0].messages.at(-1)), ["after"], "said once, at the head");
+  });
+
+  // (fails before: yes — the brief of 11-26: where the summary's head held where it stood, the turn's start said nothing
+  // of it, and the words that a task had gone quiet, been left idle, or that all was done reached the turn only as the
+  // summary had said them at its compaction)
+  test("the loop: where the summary's head holds where it stands, what of it asks something of the turn is said all the same, alone", async () => {
+    const NUDGES = "[Filament: your task graph \"Fix the parser\", as this turn starts:\n- t1 has run 4 turns with no checkpoint — keep one]";
+    const graph = { apply: () => ({ ok: false, error: "x" }), check: () => null, open: () => null, begin: () => "[Filament: WHERE]", nudges: () => NUDGES, where: () => "[Filament: WHERE]", onTask: () => null };
+    const head = summaryHead(summaryLead(1, 2, "THE SUMMARY"), "<tasks>\n[Filament: WHERE]\n</tasks>");
+    const held = await loopTurn({ messages: [...head, { role: "user", content: "after" }], graph, script: () => [{ type: "text", text: "Done." }] });
+    assert.deepEqual(texts(held.calls[0].messages.at(-1)), ["after", NUDGES]);
+    assert.ok(held.out.notes.includes("agent: what its task graph asks of the turn — a task gone quiet or left idle, or all done and still open — with the turn's first request"), held.out.notes.join("\n"));
+    // Said whole, where it stands carries them itself: they are not said twice.
+    const whole = await loopTurn({ messages: [{ role: "user", content: "after" }], graph, script: () => [{ type: "text", text: "Done." }] });
+    assert.deepEqual(texts(whole.calls[0].messages.at(-1)), ["after", "[Filament: WHERE]"]);
+  });
+
+  // (fails before: yes — the brief of 11-26: a turn's start had no words for what of where it stands asks something of
+  // the turn alone)
+  test("whereNudges: a task gone quiet and one left idle, in the words where it stands says them; a graph left open with all done until weighed; none otherwise", () => {
+    const g = walk([ADD, { action: "start", ids: ["t1", "t3"] }]);
+    const loud = { ...g, tasks: g.tasks.map((/** @type {any} */ t) => (t.id === "t1" ? { ...t, quiet: 4 } : t.id === "t3" ? { ...t, idle: true } : t)) };
+    const nudges = String(whereNudges(loud));
+    assert.equal(nudges, `[Filament: your task graph "Fix the parser", as this turn starts:\n- t1 has run 4 turns with no checkpoint — keep one (tasks keep, or pause) before a compaction can lose where it stands\n- t3 was left running as your last turn ended, with nothing at work on it — go on with it now, or pause it with a checkpoint (tasks pause) where it waits on something]`);
+    const where = String(whereText(loud, { crew: "agent" }));
+    for (const line of nudges.slice(nudges.indexOf("\n") + 1, -1).split("\n")) assert.ok(where.includes(`\n  ${line.slice(2)}`), `where it stands says it too: ${line}`);
+    assert.equal(whereNudges(g), null, "nothing asks: none");
+    assert.equal(whereNudges(null), null);
+    const done = walk([{ action: "add", goal: "Fix the parser", tasks: [{ id: "t1", name: "Find the bug" }] }, { action: "start", ids: ["t1"] }, { action: "done", id: "t1", summary: "Found." }]);
+    assert.equal(whereNudges(done), whereText(done, { crew: "agent" }), "all done and still open: the words that weigh it");
+    assert.equal(whereNudges(/** @type {any} */ (endHeard(done))), null, "weighed at a start already: none");
   });
 });
 

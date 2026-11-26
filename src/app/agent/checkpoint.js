@@ -30,14 +30,17 @@
 /**
  * What stands at the moment, gathered by the caller — each a block's text, or what a block is made of; one left out is
  * a block not said. `fileNews`: the files the agent read that changed since, `text` with what changed in them and
- * `names` with their names and how many lines changed. `whereHeld`: an earlier message of the request holds where it
- * stands already (a summary's head). `back`: what comes back after a compaction — at a turn's start, the one a coding
- * agent's compaction owed and its turn never heard (`owed`). `team`: a lead's team as it stands (team-tools.js `teamNow`).
+ * `names` with their names and how many lines changed. `whereHeld`: the summary at the head of the request holds where
+ * it stands already (its compaction's own message, never another that holds the same words); `nudges`: what of where it
+ * stands asks something of the turn (task-graph.js `whereNudges`), said alone where `whereHeld` leaves the rest out —
+ * the summary said them as they stood at its compaction. `back`: what comes back after a compaction — at a turn's
+ * start, the one a coding agent's compaction owed and its turn never heard (`owed`). `team`: a lead's team as it stands
+ * (team-tools.js `teamNow`).
  * A tick's (task-graph.js `TickParts`): `answer`, what moved; `atOnce`; `next`; `now`, how the work stands or, all done,
  * the words that weigh it; then `started`, what Filament started of it, and `alsoOpen`, what else is open beside it.
  * `drift`: at a call, a sign that the agent drifts from its work (core/drift.js).
  * @typedef {{ exits?: string, fileNews?: { text: string, names: string } | null, open?: string, sealed?: string,
- *   where?: string, whereHeld?: boolean, back?: BackParts | null, owed?: boolean, handover?: string, team?: string,
+ *   where?: string, whereHeld?: boolean, nudges?: string, back?: BackParts | null, owed?: boolean, handover?: string, team?: string,
  *   unplanned?: string, drift?: string, memory?: string, answer?: string, next?: string, atOnce?: string, now?: string,
  *   alsoOpen?: string, started?: string, onTask?: string }} Facts
  */
@@ -74,13 +77,14 @@ export const DIVERGENCE = Object.freeze([
   { id: "shell-exits-start", moments: ["turn-start", "switch"], block: "shell-exits", part: null, only: "loop", via: null, why: "a harness chat's background commands that ended while no turn ran are told with the message that begins the next, before either kind of agent runs (sessions/service.js), and a coding agent's that end while its turn runs go into it (agent/commands.js) — a sub-agent's into its own run; the loop's start takes what is left unseen: an outside client's shells, a sub-agent's own" },
   { id: "file-news-names", moments: ["turn-start", "switch"], block: "file-news", part: null, only: null, via: null, why: "the loop hears what changed in each file; a coding agent hears the files' names and how many lines changed, and reads them again with its own tools (Claude Code also notes a file it read that changed)" },
   { id: "owed-back", moments: ["turn-start"], block: "back", part: null, only: "coding", via: null, why: "a coding agent that compacted its own context with nothing said after — it took no step Filament could send words in at, or it compacted outside a turn — is owed what comes back with its next turn's first prompt, in place of what is open and, where the block carries its task graph, of where it stands; the loop's fold says what comes back in the request it folds in, so its turn's start owes none" },
-  { id: "where-held", moments: ["turn-start"], block: "where", part: "held", only: "loop", via: null, why: "the loop's turn start is told where a summary's head in the same request holds where it stands (`whereHeld`), and leaves the block out; a coding agent's start composes it all the same, and its bridge leaves it out where the seed or the catch-up that goes with its prompt holds it (context.js `notHeldIn`): the same rule, kept where each one's history is read" },
+  { id: "where-held", moments: ["turn-start"], block: "where", part: "held", only: "loop", via: null, why: "the loop's turn start is told where the summary at the head of the same request holds where it stands (`whereHeld`), and leaves the block out, saying alone what of it asks something of the turn (`nudges`); a coding agent's start composes it all the same, and its bridge leaves it out where the seed or the catch-up that goes with its prompt holds it (context.js `notHeldIn`): the same rule, kept where each one's history is read" },
   { id: "next-tool-answer", moments: ["after-compact", "action"], block: null, part: null, only: null, via: "tool-answer", why: "an agent that takes words only once a step ended (Cursor's CLI) hears what comes at its calls at the tail of Filament's next tool answer to it (tool-tail.js): a steer would cancel its step. Where it calls none of Filament's tools before its turn ends, an action's blocks go with the turn — an unplanned line would be stale by then, memory's was for a call long past, and a long wait is weighed again in the turn that follows — while a compaction's block is owed to its next turn's start. A note's blocks ride the person's words, which go in at its next step all the same" },
 ]);
 
 /** The blocks of each moment, in the order the agent hears them. */
 const ORDER = Object.freeze({
-  "turn-start": ["shell-exits", "file-news", "back", "still-open", "sealed", "where"],
+  // What of where it stands asks something of the turn goes in its place where a summary's head holds it (`whereHeld`).
+  "turn-start": ["shell-exits", "file-news", "back", "still-open", "sealed", "where", "nudges"],
   // A move to the loop tells its own commands that ended, as any start of its turn does (sw-loop).
   switch: ["shell-exits", "file-news", "handover", "sealed"],
   // The loop's fold tells its commands that exited after the summary, as any round's boundary does (loop.js
@@ -103,6 +107,7 @@ const FACT = Object.freeze({
   "still-open": "open",
   sealed: "sealed",
   where: "where",
+  nudges: "nudges",
   handover: "handover",
   unplanned: "unplanned",
   drift: "drift",
@@ -131,7 +136,10 @@ const hears = (moment, reader, id, facts) => {
   // graph. The envelopes still sealed are no part of it, and are said after it.
   if (facts.back && facts.owed && (id === "still-open" || (id === "where" && facts.back.graph))) return false;
   if (id === "back" && moment === "turn-start" && !facts.owed) return false;
+  // Where a summary's head holds where it stands, it is not said again — but what of it asks something of the turn is
+  // (the summary said it as it stood at its compaction); said whole, the block carries it itself.
   if (id === "where" && facts.whereHeld) return false;
+  if (id === "nudges" && !facts.whereHeld) return false;
   return true;
 };
 

@@ -1258,16 +1258,19 @@ export function createAgentLoopTurn(deps) {
      * tasks, and told none of them left idle (the re-review of 11-11). @type {(() => void) | null}
      */
     let graphBegun = null;
+    /** What of where the agent stands asks something of the turn its start began (`graphs.opening`'s nudges). @type {string | null} */
+    let graphNudges = null;
     /** Where the agent stands as the turn begins, its start kept at once where there is nothing to hear (`graphs.opening`). */
     const graphBegin = () => {
       const o = /** @type {NonNullable<typeof graphs>} */ (graphs).opening(String(graphChain), crew);
+      graphNudges = o.nudges;
       if (o.words == null) o.begun();
       else graphBegun = o.begun;
       return o.words;
     };
     /** @type {import("./loop.js").LoopArgs["graph"]} */
     // The agent's checklist goes on its graph (HarnessV3-TaskGraph-v2 V2-5, TG2-D75): never a lead's, which does no work itself.
-    const graphArg = graphOn && graphs && graphChain ? { apply: (input) => graphs.apply(graphChain, input, { crew, reads: agentReads }), open: () => graphs.open(graphChain, crew), hasOpen: () => graphs.hasOpen(graphChain), begin: graphBegin, where: (o) => graphs.where(graphChain, crew, o), onTask: () => graphs.onTask(graphChain), ownWork: () => graphs.ownWork(graphChain), outside: (file, folder) => graphs.outside(graphChain, file, folder), soFar: agentReads ? (input) => graphs.soFar(graphChain, input) : null, plan: leadTeam ? null : (items, task) => graphs.plan(graphChain, items, task ? { task } : undefined), stepsRefusal: leadTeam ? null : (task) => graphs.stepsRefusal(graphChain, task) } : null;
+    const graphArg = graphOn && graphs && graphChain ? { apply: (input) => graphs.apply(graphChain, input, { crew, reads: agentReads }), open: () => graphs.open(graphChain, crew), hasOpen: () => graphs.hasOpen(graphChain), begin: graphBegin, nudges: () => graphNudges, where: (o) => graphs.where(graphChain, crew, o), onTask: () => graphs.onTask(graphChain), ownWork: () => graphs.ownWork(graphChain), outside: (file, folder) => graphs.outside(graphChain, file, folder), soFar: agentReads ? (input) => graphs.soFar(graphChain, input) : null, plan: leadTeam ? null : (items, task) => graphs.plan(graphChain, items, task ? { task } : undefined), stepsRefusal: leadTeam ? null : (task) => graphs.stepsRefusal(graphChain, task) } : null;
     const runsGraph = graphArg && graphs && graphChain ? { graphs, chainId: graphChain } : null;
     // The session inspector's "what is in force" names the permission mode this session's loop runs under: a mode
     // this request fixed, else none — its calls follow the session's own, which the inspector reads (AH-F1).
