@@ -3,6 +3,9 @@
 // loads MCP tools (one marked to load up front, one not), and a permission tool for agents that take their permission
 // answers from an MCP tool (Claude Code's permissionPromptToolName). Its words are markers the probe looks for; the
 // instructions it answers its initialize with carry one, for the context probe to find whether they reach the model.
+// Where PROBE_MCP_CALLED names a file, each call that reaches it is noted there, `<tool> <ms since the epoch>`, before
+// it answers: the moment the mcpCall probe holds the agent's word of the call to.
+import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const TOOLS = [
@@ -32,6 +35,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   else if (msg.method === "tools/list") send({ id: msg.id, result: { tools: TOOLS } });
   else if (msg.method === "tools/call") {
     const name = msg.params?.name;
+    if (process.env.PROBE_MCP_CALLED) appendFileSync(process.env.PROBE_MCP_CALLED, `${name} ${Date.now()}\n`);
     if (name === "probe_upfront") send({ id: msg.id, result: said("PROBE-UPFRONT-RESULT") });
     else if (name === "probe_plain") send({ id: msg.id, result: said("PROBE-PLAIN-RESULT") });
     else if (name === "probe_permit") send({ id: msg.id, result: said(JSON.stringify({ behavior: "deny", message: "PROBE-PERMIT-DENY: Filament's permission tool refused this." })) });

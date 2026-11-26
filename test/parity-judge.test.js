@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CONTRACT } from "../src/core/parity/contract.js";
 import { AGENTS, BOUNDARIES, judge, judgeAll, readingOf } from "../src/core/parity/harness.js";
-import { traitsOf } from "../src/core/parity/traits.js";
+import { SENDER_NOT_SAID, traitsOf } from "../src/core/parity/traits.js";
 
 const claude = traitsOf("claude-code");
 const codex = traitsOf("codex");
@@ -39,6 +39,17 @@ test("each agent's program reads a boundary as its traits say, and an unprobed o
   assert.equal(readingOf("permission", { native: false, record: null }).why, "ACP carries no words of the client's on a refusal to the model");
   assert.equal(readingOf("hook", { native: false, record: null, event: "Stop" }).why, "ACP has no hooks");
   assert.throws(() => readingOf("hook", { native: false, record: claude }), /names its hook/);
+});
+
+test("a queued prompt's sender as a probe heard it: unsaid is unprobed, another than the person frames it as Filament's, never reached is dropped", () => {
+  /** @param {unknown} sentBy @returns {import("../src/core/parity/traits.js").TraitRecord} */
+  const heard = (sentBy) => ({ agent: "x", version: "1", model: "m", probedAt: "2026-11-26", traits: { "queuedPrompt.sentBy": { value: sentBy, probe: "queued" } } });
+  assert.equal(readingOf("queued", { native: false, record: heard(SENDER_NOT_SAID) }).framing, "person");
+  assert.equal(readingOf("queued", { native: false, record: heard("User") }).framing, "person");
+  assert.equal(readingOf("queued", { native: false, record: heard("the system") }).framing, "filament");
+  const lost = readingOf("queued", { native: false, record: heard(null) });
+  assert.equal(lost.reaches, false);
+  assert.match(String(lost.why), /never reach its model/);
 });
 
 test("an item is met on an allowed channel, framed as it asks, in its step and its session; otherwise what was seen instead", () => {

@@ -9,6 +9,12 @@ import { fileURLToPath } from "node:url";
 export const TRAITS_DIR = fileURLToPath(new URL("../../../test/fixtures/agent-traits/", import.meta.url));
 
 /**
+ * What a probe records as a code word's sender where the word reached the model and it named no sender: nothing of
+ * who it read the word as, which a reading of the trait takes as unprobed (harness.js `readingOf`).
+ */
+export const SENDER_NOT_SAID = "reached, sender not said";
+
+/**
  * @typedef {{ value: unknown, probe: string, seen?: string, at?: string }} Trait
  * @typedef {{ agent: string, version: string, model: string, probedAt: string, traits: Record<string, Trait> }} TraitRecord
  */

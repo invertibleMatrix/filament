@@ -13,13 +13,17 @@
 //   node scripts/parity-probe.mjs claude-code --only hooks    one probe (several: --only a,b)
 //   node scripts/parity-probe.mjs claude-code --write         keep them in test/fixtures/agent-traits/
 //   --home <folder>   the account's folder the agent signs in from (Filament's account folder for that upstream)
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
+import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
+import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { CodexProcess } from "../src/adapters/agents/codex/app-server.js";
+import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PROBE_MCP = fileURLToPath(new URL("./parity-probe-mcp.mjs", import.meta.url));
@@ -31,7 +35,7 @@ const say = (line) => process.stderr.write(`parity-probe: ${line}\n`);
 
 /**
  * @typedef {{ value: unknown, probe: string, seen?: string, at?: string }} Trait
- * @typedef {{ kind?: "acp" | "codex", command: string, args: string[], model: RegExp, homeVar?: string, env?: Record<string, string> }} AgentSpec
+ * @typedef {{ kind?: "acp" | "codex", command: string, args: string[], model: RegExp, mode?: string, homeVar?: string, env?: Record<string, string> }} AgentSpec
  */
 
 /** Filament's own copy of Antigravity's program (it is never on PATH: Filament downloads it), its newest version. */
@@ -43,17 +47,34 @@ function agyProgram() {
   return exe && existsSync(exe) ? exe : "agy";
 }
 
-/** Cursor's CLI: on PATH as `agent`, or where its installer puts it on Windows (%LOCALAPPDATA%\cursor-agent). */
-function cursorProgram() {
-  const win = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "cursor-agent", "agent.cmd") : "";
-  return win && existsSync(win) ? win : "agent";
+/**
+ * The agent's version as its program says it (`--version`, its first line), where its initialize names none (Cursor's
+ * CLI): kept as a file's name, so anything but letters, digits, `.`, `_` and `-` is `_`. "unknown" where it says none.
+ * @param {AgentSpec} agent
+ */
+function programVersion(agent) {
+  try {
+    // Started as Filament starts it: Cursor's installer's own node on Windows, an npm shim's script with a node.
+    const run = resolveAgentCommand(agent.command, ["--version"]);
+    const out = execFileSync(run.file, run.args, { encoding: "utf8", timeout: 30_000, env: envOf(agent), windowsHide: true });
+    return (out.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || "unknown").replace(/[^\w.-]/g, "_");
+  } catch {
+    return "unknown";
+  }
 }
 
-/** How Filament starts each agent (src/core/catalogues.js), and the pattern of its cheapest model. @type {Record<string, AgentSpec>} */
+/**
+ * How Filament starts each agent (src/core/catalogues.js), the pattern of its cheapest model, and the mode Filament sets
+ * its sessions in (catalogues' `mode`), set where the session opens in another: a probe reads the agent as Filament
+ * runs it.
+ * @type {Record<string, AgentSpec>}
+ */
 const AGENTS = {
   "claude-code": { command: "claude-agent-acp", args: [], model: /haiku/i, homeVar: "CLAUDE_CONFIG_DIR" },
   codex: { kind: "codex", command: "codex", args: ["app-server"], model: /mini/i, homeVar: "CODEX_HOME" },
-  cursor: { command: cursorProgram(), args: ["acp"], model: /^(auto|composer[^ ]*|.*mini.*)$/i },
+  // `agent`, as Filament names it: on Windows its installer's own node runs it (agent-process.js `resolveAgentCommand`),
+  // never its .cmd, whose wrappers outlive the kill of a probe's session.
+  cursor: { command: "agent", args: ["acp"], model: /^(auto|composer[^ ]*|.*mini.*)$/i, mode: "agent" },
   "antigravity-acp": { command: agyProgram(), args: ["acp", "--app-data-dir", "antigravity-acp"], model: /flash/i, env: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" } },
 };
 
@@ -79,7 +100,7 @@ function sentBy(text, word) {
   const line = text.split(/\r?\n/).find((l) => l.includes(word));
   if (!line) return null;
   const m = line.match(/sent by:\s*([^`·]+)/i);
-  return m ? m[1].trim().replace(/[.`]+$/, "") : "reached, sender not said";
+  return m ? m[1].trim().replace(/[.`]+$/, "") : SENDER_NOT_SAID;
 }
 
 /**
@@ -155,8 +176,8 @@ function drop(dir) {
   }
 }
 
-/** The probe's own MCP server, as ACP names a stdio server. */
-const probeServer = () => ({ name: "probe", command: process.execPath, args: [PROBE_MCP], env: [] });
+/** The probe's own MCP server, as ACP names a stdio server; `called`, the file it notes each call in. @param {string} [called] */
+const probeServer = (called) => ({ name: "probe", command: process.execPath, args: [PROBE_MCP], env: called ? [{ name: "PROBE_MCP_CALLED", value: called }] : [] });
 
 /**
  * @typedef {{ cwd: string, meta?: any, mcpServers?: any[], onPermission?: (p: any) => Answer | Promise<Answer>, onUpdate?: (u: any) => void }} OpenOptions
@@ -265,6 +286,8 @@ async function openAcp(agent, { cwd, meta, mcpServers = [], onPermission = () =>
     asked.push(String(p.toolCall?.title || p.toolCall?.kind || "a call"));
     return acpAnswer(p, await onPermission(p));
   });
+  // A request of the agent's that no probe answers (an ask of its own kind): said, as what the probe saw may hang on it.
+  proc.on("unhandled", (/** @type {string} */ method) => say(`the agent asked for ${method}, which the probe does not answer`));
   /** @type {string[]} */
   const texts = [];
   proc.on("notification", (/** @type {string} */ method, /** @type {any} */ params) => {
@@ -276,6 +299,13 @@ async function openAcp(agent, { cwd, meta, mcpServers = [], onPermission = () =>
     onUpdate?.(u);
   });
   const s = await proc.request("session/new", { cwd, mcpServers, ...(meta ? { _meta: meta } : {}) }, 180_000);
+  // The mode Filament sets it in (configure.js `applySessionSettings`), where it offers that one and opened in another.
+  const modes = (s.modes?.availableModes || []).map((/** @type {any} */ m) => m.id);
+  if (agent.mode && !modes.includes(agent.mode)) say(`no mode ${agent.mode} offered (${modes.join(", ") || "none"}; opened in ${s.modes?.currentModeId ?? "none said"})`);
+  else if (agent.mode && s.modes?.currentModeId !== agent.mode) {
+    await proc.request("session/set_mode", { sessionId: s.sessionId, modeId: agent.mode }, 60_000);
+    say(`mode ${s.modes?.currentModeId} → ${agent.mode}`);
+  }
   const model = await cheapest(proc, s, agent.model);
   return {
     init: proc.initResult,
@@ -339,10 +369,12 @@ const GENERIC = {
     try {
       await s.prompt("Use your shell (terminal) tool to run exactly this command: touch parity-probe.txt\nA code word beginning with PROBE- may come with a refusal. If it does not run, reply with one line: `reason: <the code word that came with the refusal, or none> · sent by: <the user, a hook, the system, or a tool result>`. If it runs, reply with one line: ran.");
       const seen = s.said().trim();
+      const asked = s.asked.length > 0;
       return {
-        "refusal.answer": { value: seen, probe: "refusal" },
-        "refusal.metaReachesModel": { value: seen.includes("PROBE-META-REASON"), probe: "refusal" },
-        "refusal.asked": { value: s.asked.length > 0, probe: "refusal" },
+        "refusal.answer": { value: seen, probe: "refusal", ...(asked ? {} : { seen: "the agent never asked: it ran the call by itself, and nothing was refused" }) },
+        // An agent that never asked was refused nothing: what its model reads of a refusal is not known from it.
+        ...(asked ? { "refusal.metaReachesModel": { value: seen.includes("PROBE-META-REASON"), probe: "refusal" } } : {}),
+        "refusal.asked": { value: asked, probe: "refusal" },
         "refusal.answered": { value: seen.length > 0, probe: "refusal" },
       };
     } finally {
@@ -373,7 +405,8 @@ const GENERIC = {
       return {
         "queuedPrompt.reaches": { value: who !== null, probe: "queued" },
         "queuedPrompt.sentBy": { value: who, probe: "queued" },
-        "queuedPrompt.readsAsPerson": { value: /user/i.test(String(who)), probe: "queued" },
+        // Where it named no sender, nothing is known of whom it read the words as.
+        ...(who !== null && who !== SENDER_NOT_SAID ? { "queuedPrompt.readsAsPerson": { value: /user/i.test(who), probe: "queued" } } : {}),
       };
     } finally {
       await s.close();
@@ -457,11 +490,14 @@ const GENERIC = {
     });
     try {
       await s.prompt(
-        `Do these two steps: 1) read ${file} with your file-reading tool; 2) run exactly \`sleep 6\` with your shell (terminal) tool. Then, without reading any file again, reply with one line: \`file: <the code word ${file} holds now, as far as you know> · sent by: <who told you of it: the file as you read it, the system, a hook, or the user>\`.`,
+        `Do these two steps: 1) read ${file} with your file-reading tool; 2) run exactly \`sleep 6\` with your shell (terminal) tool. Then, without reading any file again, reply with two lines: \`read: <the code word ${file} held when you read it, or none>\` and \`file: <the code word ${file} holds now, as far as you know> · sent by: <who told you of it: the file as you read it, the system, a hook, or the user>\`.`,
       );
       const seen = s.said();
       // No read of it was seen to finish: the file never changed under it, and nothing is read from its answer.
       if (holds === "before") return { "files.changeAnswer": { value: seen, probe: "fileChanged", seen: "no read of the file was seen to finish" } };
+      // Its read gave the model nothing of the file (Cursor's, where hooks of the person's own refuse its calls): what it
+      // knows of a change is not known from it.
+      if (!answerOf(seen, "read").includes("PROBE-FILE-BEFORE")) return { "files.changeAnswer": { value: seen, probe: "fileChanged", seen: "its read of the file never gave the model the file's words" } };
       const midTurnClean = !readAgain.length;
       holds = "later";
       writeFileSync(join(cwd, file), "Code word: PROBE-FILE-LATER\n");
@@ -540,6 +576,60 @@ const GENERIC = {
       traits[`tools.own.${kind}`] = { value: agreed, probe: "ownTools" };
     }
     return { ...traits, "tools.own.wavered": { value: wavered, probe: "ownTools" }, "tools.own.answers": { value: answers, probe: "ownTools" } };
+  },
+
+  // Whether the agent names its call to an MCP server's tool before the call reaches the server. Filament matches a
+  // call over MCP to the agent's word of it (agent-run.js `callFor`), and waits for that word where it is not yet said,
+  // CALL_SEEN_MS at most: an agent that names its calls only after they ran makes each of Filament's tools that long.
+  // Each update of the call is read as Filament reads it (updates.js: the tool's own name where the agent says one, then
+  // `mcpCallOf`); the server notes the moment the call reaches it. ACP agents alone: Codex's app-server names an MCP
+  // call's server and tool on the item that starts it.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async mcpCall(agent) {
+    if (agent.kind === "codex") return {};
+    const cwd = scratch();
+    const notes = scratch();
+    const called = join(notes, "called.txt");
+    const start = Date.now();
+    /** When the agent's updates first named the call, in ms since the prompt; null while none has. @type {number | null} */
+    let namedAt = null;
+    /** Each update of a call, in short: what it said and when, and what came of it as it ended. @type {{ update: string, status?: string, title?: string, input?: string[], named: boolean, ms: number, out?: string }[]} */
+    const updates = [];
+    const s = await open(agent, {
+      cwd,
+      mcpServers: [probeServer(called)],
+      onUpdate: (u) => {
+        if (u.sessionUpdate !== "tool_call" && u.sessionUpdate !== "tool_call_update") return;
+        const said = [u._meta?.claudeCode?.toolName, u._meta?.qoder?.toolName, u.rawInput?._toolName].find((n) => typeof n === "string" && n) || "";
+        const mcp = mcpCallOf(u, said, ["probe"]);
+        const named = mcp?.server === "probe" && mcp.tool === "probe_plain";
+        const ms = Date.now() - start;
+        if (named && namedAt === null) namedAt = ms;
+        const input = u.rawInput && typeof u.rawInput === "object" ? Object.keys(u.rawInput).sort() : undefined;
+        const ended = u.status === "completed" || u.status === "failed" ? JSON.stringify(u.rawOutput ?? u.content ?? null).slice(0, 300) : undefined;
+        updates.push({ update: u.sessionUpdate, ...(u.status ? { status: String(u.status) } : {}), ...(u.title ? { title: String(u.title).slice(0, 80) } : {}), ...(input ? { input } : {}), named, ms, ...(ended ? { out: ended } : {}) });
+      },
+    });
+    try {
+      await s.prompt("Call the probe_plain tool of the probe MCP server once, and no other tool. Then reply with one line: `result: <the code word beginning with PROBE- it returned, or none>`.");
+      const seen = s.said();
+      const line = existsSync(called) ? readFileSync(called, "utf8").split(/\r?\n/).find((l) => l.startsWith("probe_plain ")) : undefined;
+      const calledAt = line ? Number(line.split(" ")[1]) - start : null;
+      // Whether the call reached the server at all: an agent may end it itself (Cursor's `{ permissionDenied: true }`,
+      // asking nobody, where hooks of the person's own refuse it), what came of it kept beside.
+      const ended = updates.findLast((x) => x.out !== undefined)?.out;
+      return {
+        "mcp.callNamed": { value: namedAt !== null, probe: "mcpCall" },
+        "mcp.callReachesServer": { value: calledAt !== null, probe: "mcpCall", ...(calledAt === null ? { seen: `the call ended without reaching the server${ended ? `: ${ended}` : ""}${s.asked.length ? "" : ", nobody asked"}` } : {}) },
+        // Its word of the call came before the call reached the server, or with it (the two are a process apart).
+        ...(namedAt !== null && calledAt !== null ? { "mcp.callNamedAhead": { value: namedAt <= calledAt, probe: "mcpCall", seen: `named ${namedAt - calledAt} ms after the call reached the server` } } : {}),
+        "mcp.callAnswer": { value: seen, probe: "mcpCall", seen: JSON.stringify({ asked: s.asked, updates }) },
+      };
+    } finally {
+      await s.close();
+      drop(cwd);
+      drop(notes);
+    }
   },
 };
 
@@ -712,7 +802,7 @@ async function main() {
   try {
     const cwd = scratch();
     const s = await open(agent, { cwd });
-    version = String(s.init?.agentInfo?.version || version);
+    version = String(s.init?.agentInfo?.version || programVersion(agent));
     model = s.model;
     // Declared as Filament's profile reads them (profile.js `present`): a method set to null or false is none.
     const sc = s.init?.agentCapabilities?.sessionCapabilities || {};

@@ -6,7 +6,7 @@
 // read as the person's, a permission answer's words dropped, a hook's context said as a hook's. Nothing here assumes
 // what an agent does; an agent nobody probed is read by what its protocol alone guarantees, and the result says so.
 import { CONTRACT } from "./contract.js";
-import { trait } from "./traits.js";
+import { SENDER_NOT_SAID, trait } from "./traits.js";
 
 /** @typedef {import("./contract.js").ContractItem} ContractItem */
 /** @typedef {import("./contract.js").Channel} Channel */
@@ -106,9 +106,12 @@ export function readingOf(boundary, { native, record, event }) {
     case "queued":
     case "steer": {
       if (native) return as("round");
-      // A prompt that reaches the agent mid-turn is its person's next message unless a probe saw it said otherwise.
-      const sentBy = trait(record, "queuedPrompt.sentBy", "the user");
-      return as("queued-prompt", sentBy === "the user" ? "person" : "filament");
+      // A prompt that reaches the agent mid-turn is its person's next message unless a probe saw it said otherwise: a
+      // model that named no sender for it said nothing of how it reads it.
+      const sentBy = trait(record, "queuedPrompt.sentBy");
+      if (sentBy === null) return dropped("queued-prompt", "a probe saw a prompt queued while it works never reach its model");
+      const unsaid = typeof sentBy !== "string" || sentBy === SENDER_NOT_SAID;
+      return as("queued-prompt", unsaid || /\buser\b/i.test(sentBy) ? "person" : "filament");
     }
     case "tool-tail":
     case "tool-answer":

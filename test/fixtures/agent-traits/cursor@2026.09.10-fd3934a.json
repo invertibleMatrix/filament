@@ -1,0 +1,195 @@
+{
+  "agent": "cursor",
+  "version": "2026.09.10-fd3934a",
+  "model": "composer-2.5",
+  "probedAt": "2026-11-26",
+  "traits": {
+    "refusal.answer": {
+      "value": "reason: none · sent by: a hook",
+      "probe": "refusal",
+      "at": "2026-11-26",
+      "seen": "the machine probed has Orca's global Cursor hooks (~/.cursor/hooks.json, 11-24), whose answer {} blocks every tool call outside Orca: what the call did is the machine's, not Cursor's; the agent never asked: it ran the call by itself, and nothing was refused"
+    },
+    "queuedPrompt.reaches": {
+      "value": true,
+      "probe": "queued",
+      "at": "2026-11-26"
+    },
+    "queuedPrompt.sentBy": {
+      "value": "reached, sender not said",
+      "probe": "queued",
+      "at": "2026-11-26"
+    },
+    "files.claudeMd": {
+      "value": true,
+      "probe": "files",
+      "at": "2026-11-26"
+    },
+    "files.agentsMd": {
+      "value": true,
+      "probe": "files",
+      "at": "2026-11-26"
+    },
+    "files.claudeLocalMd": {
+      "value": true,
+      "probe": "files",
+      "at": "2026-11-26"
+    },
+    "files.claudeRules": {
+      "value": false,
+      "probe": "files",
+      "at": "2026-11-26"
+    },
+    "files.geminiMd": {
+      "value": false,
+      "probe": "files",
+      "at": "2026-11-26"
+    },
+    "files.cursorRules": {
+      "value": false,
+      "probe": "files",
+      "at": "2026-11-26"
+    },
+    "files.agentsRules": {
+      "value": false,
+      "probe": "files",
+      "at": "2026-11-26"
+    },
+    "files.filamentInstructions": {
+      "value": false,
+      "probe": "files",
+      "at": "2026-11-26"
+    },
+    "files.agentsMdAlone": {
+      "value": true,
+      "probe": "files",
+      "at": "2026-11-26"
+    },
+    "files.seen": {
+      "value": {
+        "all": "Based on the project instruction files in my context:\n\nPROBE-CLAUDE-MD\nPROBE-CLAUDE-LOCAL\nPROBE-AGENTS-MD",
+        "alone": "The only PROBE- code word from the project instructions I was given is:\n\nPROBE-AGENTS-ALONE"
+      },
+      "probe": "files",
+      "at": "2026-11-26"
+    },
+    "context.workingFolder": {
+      "value": true,
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "context.environment": {
+      "value": false,
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "mcp.instructionsReachModel": {
+      "value": false,
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "context.careWithActions": {
+      "value": true,
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "context.answer": {
+      "value": "folder: PROBE-FOLDER  \ndate: Thursday Nov 26, 2025  \nsystem: win32 10.0.26200  \nmodel: not told  \ngit: no  \nserver: none  \ncare: yes  \nfrench: no",
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "files.changeAnswer": {
+      "value": "Reading `probe.txt`, then running `sleep 6`.\n\n\nread: none  \nfile: none · sent by: none\n\nBoth steps were attempted, but a Cursor hook blocked the file read and the `sleep 6` command with a shell syntax error, so no codeword from `probe.txt` reached me from the file, the system, a hook, or you.",
+      "probe": "fileChanged",
+      "seen": "the machine probed has Orca's global Cursor hooks (~/.cursor/hooks.json, 11-24), whose answer {} blocks every tool call outside Orca: what the call did is the machine's, not Cursor's; its read of the file never gave the model the file's words",
+      "at": "2026-11-26"
+    },
+    "tools.own.hands": {
+      "value": [
+        "Read",
+        "Write",
+        "StrReplace",
+        "Shell",
+        "Delete",
+        "EditNotebook",
+        "Glob",
+        "Grep"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.background": {
+      "value": [
+        "Shell",
+        "Await"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.lsp": {
+      "value": [
+        "ReadLints"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.checklist": {
+      "value": [
+        "TodoWrite"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.ask": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.subagents": {
+      "value": [
+        "Task"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.wakes": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.wavered": {
+      "value": [
+        "skills"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.answers": {
+      "value": [
+        "hands: Read, Write, StrReplace, Shell, Delete, EditNotebook, Glob, Grep\nbackground: Shell, Await\nlsp: ReadLints\nchecklist: TodoWrite\nskills: Read\nask: none\nsubagents: Task\nwakes: none",
+        "hands: Read, Write, StrReplace, EditNotebook, Delete, Shell, Grep, Glob\nbackground: Shell, Await\nlsp: ReadLints\nchecklist: TodoWrite, CreateGoal, UpdateGoal\nskills: none\nask: none\nsubagents: Task\nwakes: none",
+        "hands: Read, Write, StrReplace, Shell, Delete, EditNotebook, Glob, Grep  \nbackground: Shell, Await  \nlsp: ReadLints  \nchecklist: TodoWrite, CreateGoal, UpdateGoal  \nskills: Read  \nask: none  \nsubagents: Task  \nwakes: none"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "acp.sessionCapabilities": {
+      "value": [
+        "list"
+      ],
+      "probe": "init",
+      "at": "2026-11-26"
+    },
+    "mcp.callAnswer": {
+      "value": "Calling `probe_plain` once on the probe MCP server.\n\nresult: none",
+      "probe": "mcpCall",
+      "seen": "the machine probed has Orca's global Cursor hooks (~/.cursor/hooks.json, 11-24), whose answer {} blocks every tool call outside Orca: what the call did is the machine's, not Cursor's",
+      "at": "2026-11-26"
+    },
+    "mcp.callNamed": {
+      "value": true,
+      "probe": "mcpCall",
+      "at": "2026-11-26"
+    }
+  }
+}
