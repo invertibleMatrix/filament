@@ -197,8 +197,10 @@
  *   askPerson?: ((form: any, o: { signal?: AbortSignal | null, again?: (() => any) | null }) => Promise<any>) | null,
  *   rulesAsk?: ((calls: { name: string, input: any }[]) => string | null) | null,
  *   callOf?: ((name: string) => Promise<{ id: string, round: number } | null>) | null, callIsOwn?: ((name: string) => Promise<boolean | null>) | null,
- *   patienceMs?: number, emit?: ((ev: any) => void) | null,
+ *   patienceMs?: number, emit?: ((ev: any) => void) | null, redact?: ((text: string) => string) | null,
  *   signal?: AbortSignal | null }} AgentToolCtx  `signal`: aborted once the call should stop — its turn ended or was stopped, or the agent let go of it;
+ *   `redact`: the chat's redaction the call's answer goes through (agent-tools.js), as it read it for the call — what
+ *   the call hands the agent later (a background command's end) goes through it too;
  *   `callIsOwn`: whether the call came in the agent's own call or a sub-agent's of its own, which calls over the agent's
  *   session (agent-run.js `callIsOwn`) — null where that cannot be told;
  *   `askPerson`: a form put to the person on the running turn's card, answered as its answer (turn-bridge.js
@@ -229,8 +231,11 @@
  * `hookAnswer`: what the running turn answers one of its agent's hooks (http/agent-hooks.js), none between turns or
  * where its bridge takes none — told the agent hung the hook up (`signal`), how to hold it for the person's answer
  * (`holding`) and whether its answer reached the agent (`sent`: adapters/agents/turn-bridge.js `HookHold`);
- * `hookFault`: a fault of Filament's own in answering one, said once on the turn's record.
- * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null,
+ * `hookFault`: a fault of Filament's own in answering one, said once on the turn's record. `privacyChain`: the chat the
+ * session's answers go by where `chain` names none — between its turns, the one its conversation was last given — and
+ * `redact`, the running turn's redaction as it read the chat's settings at its start: what Filament answers the session
+ * goes through the chat's redaction (k15), read as its settings stand, else the turn's.
+ * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null,
  *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, budget?: number | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],

@@ -136,7 +136,9 @@ const ASK_IDS = new WeakMap();
  * false where a sub-agent's card goes without the Space (SA2).
  * @typedef {{ chain: string | null, turn: string | null, graph: boolean, report?: boolean, asksLead?: string, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, memoryWorks?: boolean, rowless?: boolean, visuals?: boolean, artifacts?: boolean, spaceOn?: boolean, space?: false, model?: string, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } },
  *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>,
- *   hookAnswer?: (event: string, payload: any, o?: HookHold) => Promise<object>, none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[] }} ToolsAt
+ *   hookAnswer?: (event: string, payload: any, o?: HookHold) => Promise<object>, none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[],
+ *   redact?: ((text: string) => string) | null }} ToolsAt  `redact`: the chat's redaction as the turn read its settings
+ *   at its start (k15), which Filament's answers fall back on where the settings cannot be read now
  */
 /**
  * What the hook door hands the turn answering a hook (http/agent-hooks.js): `signal`, aborted once the agent hangs the

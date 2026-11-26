@@ -20,7 +20,7 @@ import { FLOW_NAME } from "../app/agent/flow-tool.js";
 import { THREAD } from "../app/agent/thread-tool.js";
 import { BACKGROUND_COMMAND } from "../app/agent/commands.js";
 import { COME_BACK } from "../app/agent/come-back.js";
-import { loadsWhole } from "../app/agent-tools.js";
+import { SETTINGS_UNREAD, loadsWhole } from "../app/agent-tools.js";
 
 const VERSION = "0.1";
 const SKIP_DIRS = new Set(["node_modules", ".git", ".hg", ".svn", "dist", "build", ".next", ".cache", "__pycache__", ".venv", "venv", "target"]);
@@ -195,15 +195,19 @@ const toldIn = (e, said) => (said ? Object.assign(new Error(`${e?.message ?? e}$
 
 export class McpToolServer {
   /**
-   * @param {{ bridge: any, hands?: any, log?: (level: string, msg: string) => void, tools?: import("../core/ports.js").AgentTools | null, cli?: string }} o
-   *   `tools`: Filament's own tools for the agent's session; `cli`: Filament's command line, as the agent's shell runs it
+   * @param {{ bridge: any, hands?: any, log?: (level: string, msg: string) => void, tools?: import("../core/ports.js").AgentTools | null, cli?: string,
+   *   redactOf?: ((chainId: string) => ((text: string) => string) | null) | null }} o
+   *   `tools`: Filament's own tools for the agent's session; `cli`: Filament's command line, as the agent's shell runs it;
+   *   `redactOf`: the redaction of the chat a session's calls are for, as its settings stand (`privacy.redact`), which
+   *   its hands' answers go through — it throws where they cannot be read (sessions/service.js `redactorFor`)
    */
-  constructor({ bridge, hands, log = () => {}, tools = null, cli = "" }) {
+  constructor({ bridge, hands, log = () => {}, tools = null, cli = "", redactOf = null }) {
     this.bridge = bridge;
     this.hands = hands || bridge?.hands;
     this.log = log;
     this.tools = tools;
     this.cli = cli;
+    this.redactOf = redactOf;
     this.hits = [];
     /** The session behind a token: the ACP bridge's, and any other bridge's the server adds (Codex's). @type {(token: string) => any} */
     this.contextFor = (token) => this.bridge.contextForMcpToken(token);
@@ -327,6 +331,12 @@ export class McpToolServer {
         // The call stops with its turn, or when the agent lets go of it.
         const over = at.turn?.over?.signal || null;
         const signal = over && hungUp ? AbortSignal.any([over, hungUp]) : over || hungUp;
+        // Filament's own hands (Read, Bash … where the session is given them): what one answers, and an error, leave
+        // through the chat's redaction as its tools' answers do (agent-tools.js, k15, TL-16), read before it runs — a
+        // chat whose settings cannot be read is answered nothing run. Its tools' answers went through it already.
+        /** @type {((text: string) => string) | null} */
+        let clean = null;
+        const said = (/** @type {string} */ text) => (clean ? clean(text) : text);
         const run = async () => {
           if (this.tools?.has(name)) {
             const r = await this.tools.call(name, args, toolCtxOf(at, signal));
@@ -336,10 +346,19 @@ export class McpToolServer {
           }
           // A session not given the hands has none to call: they were never listed to it.
           if (at.native === false) throw Object.assign(new Error(`unknown tool: ${name}`), { code: -32601 });
-          return { content: [{ type: "text", text: String((await this.call(name, args, at, sink)) ?? "") }] };
+          // The chat the session's answers go by: its turn's, else the one its conversation was last given (`privacyChain`).
+          const chat = at.chain ?? at.privacyChain ?? null;
+          if (this.redactOf && chat) {
+            try {
+              clean = this.redactOf(chat);
+            } catch {
+              return { content: [{ type: "text", text: SETTINGS_UNREAD }], isError: true };
+            }
+          }
+          return { content: [{ type: "text", text: said(String((await this.call(name, args, at, sink, clean)) ?? "")) }] };
         };
         try { return await run(); }
-        catch (e) { if (e.code === -32601) throw e; return { content: [{ type: "text", text: `Error: ${e.message}` }], isError: true }; }
+        catch (e) { if (e.code === -32601) throw e; return { content: [{ type: "text", text: said(`Error: ${e.message}`) }], isError: true }; }
       }
       case "resources/list": return { resources: [] };
       case "prompts/list": return { prompts: [] };
@@ -357,8 +376,9 @@ export class McpToolServer {
     return w ? `\n\n${widenedWords(w, this.cli || "filament")}` : "";
   }
 
-  // One tool call, through the client when possible, otherwise locally.
-  async call(name, args, ctx, sink = {}) {
+  // One tool call, through the client when possible, otherwise locally. `clean`: the chat's redaction, which what a
+  // read or a command brings back goes through before it is paged (the caller redacts the rest of the answer).
+  async call(name, args, ctx, sink = {}, clean = null) {
     const turn = ctx.turn && !ctx.turn.done ? ctx.turn : null; const tools = turn?.clientTools; const cwd = ctx.cwd || process.cwd();
     const abs = (p) => (p && !/^([A-Za-z]:[\\/]|\/)/.test(p) ? join(cwd, p) : p);
     // A file read or written outside a helper's sparse copy's cone has its folder brought in (`#widened`), and the call
@@ -386,7 +406,8 @@ export class McpToolServer {
         // Page the UNNUMBERED text and number only the window the agent will actually see. Numbering every line of a
         // large file and then throwing ~98% of it away is a full split+map+join on the request handler for nothing;
         // the file is already in memory once, which is unavoidable, but it does not need to be rebuilt twice.
-        const original = String(content ?? "");
+        // Redacted whole before any page is cut (k15), so no cut leaves a piece of a secret no pattern finds alone.
+        const original = clean ? clean(String(content ?? "")) : String(content ?? "");
         const body = original.endsWith("\n") ? original.slice(0, -1) : original; // a trailing newline is not a line
         const opts = this.#pageOpts(ctx);
         const pg = pageResult(body, opts);
@@ -458,7 +479,8 @@ export class McpToolServer {
           note = `${timedOut ? `\n(Filament: command killed after ${Math.round(ms / 1000)} s)` : ""}${term.exit && term.exit.exitCode ? `\nExit code: ${term.exit.exitCode}` : ""}`;
         }
         // Tail-kept, unlike a read: the start of a command's output is almost always noise and the end is the result.
-        const pg = pageResult(raw, { ...this.#pageOpts(ctx), keepTail: true });
+        // Redacted whole first, as a read is.
+        const pg = pageResult(clean ? clean(raw) : raw, { ...this.#pageOpts(ctx), keepTail: true });
         if (!pg.truncated) return pg.text + note;
         // Counted from the text actually returned, for the same reason as Read: a character ceiling can discard most
         // of the lines the line cap kept, and the number in the note has to describe what the agent can see.

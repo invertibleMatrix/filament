@@ -215,9 +215,17 @@ const unfenced = (s) => {
  *   whether the chat's gate reads a call as only reading — a command, an MCP server's tool —, asked of a call the
  *   agent's own message names (Claude's): such a call's start says no `command`. None, and every command and MCP
  *   call says one
+ * @param {((text: string) => string) | null} [o.redact]  the chat's own redaction (`privacy.redact`), as the turn read
+ *   it: what the run keeps of a call's result — its `tool-end`, the report a sub-agent's call ended with, `endedCall`,
+ *   the turn's work as the archive keeps it (`archive`) — goes through it whole before any cut, as the loop's archive
+ *   keeps its results (k15, TL-16): a model is handed them again (a cut turn's work, core/run-work.js; a chat's history
+ *   under another model or a fresh session). The output a command streams to the page as it runs is the person's to
+ *   see, as the loop's is
  * @param {() => number} [o.now]
  */
-export function createAgentRun({ publish, sink, rawMessages = false, root = null, previewChars = 2000, tree = null, saysPlace = false, note = () => {}, agent = "", keepImages = null, reads = null, now = Date.now }) {
+export function createAgentRun({ publish, sink, rawMessages = false, root = null, previewChars = 2000, tree = null, saysPlace = false, note = () => {}, agent = "", keepImages = null, reads = null, redact = null, now = Date.now }) {
+  /** A call's result as the run keeps it. @param {string} text */
+  const keptResult = (text) => (redact && text ? redact(text) : text);
   let round = 0;
   // Where the agent works now (GW-D64): its shell may stand where an earlier command left it, so a call that names no
   // folder says nothing.
@@ -652,7 +660,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
     const raw = rawResults.get(c.id);
     // A sub-agent's own call that brought no result of its own reports what the sub-agent said.
     if (!c.output && !c.result) c.result = subs.get(c.id)?.words || "";
-    const result = raw ? raw.text : c.output || c.result;
+    const result = keptResult(raw ? raw.text : c.output || c.result);
     c.ok = raw ? how.ok && !raw.isError : how.ok;
     // What the agent showed of the result, counted: nothing to count when it showed none (Claude's raw result is what
     // the model read, an empty one too). A call that never ran counts none and shows none, as the loop's declined and
@@ -710,7 +718,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
     const status = /** @type {Record<string, string>} */ (SUBAGENT_STATUS)[how] || "failed";
     const ok = status === "done";
     const ms = now() - sub.at;
-    const said = String(report || "");
+    const said = keptResult(String(report || ""));
     const own = calls.get(sub.stub);
     if (sub.top) {
       // A sub-agent's own sub-agent is a call on its card: where a call of the run's stands for it, the row ends once,
@@ -1193,9 +1201,20 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
   const answer = (id, given = null) => {
     const c = calls.get(id);
     if (c ? c.cut || !c.ended : !given) return { type: "tool_result", tool_use_id: id, content: cutWords(), is_error: true };
-    if (given) return given;
+    if (given) return keptAnswer(given);
     const own = /** @type {Call} */ (c);
-    return { type: "tool_result", tool_use_id: id, content: own.output || own.result, ...(own.ok ? {} : { is_error: true }) };
+    return { type: "tool_result", tool_use_id: id, content: keptResult(own.output || own.result), ...(own.ok ? {} : { is_error: true }) };
+  };
+  /**
+   * A tool_result the model read, as the archive keeps it: its words through the chat's redaction (`keptResult`), its
+   * text parts each, a picture as it came. @param {any} block
+   */
+  const keptAnswer = (block) => {
+    if (!redact) return block;
+    const content = block?.content;
+    if (typeof content === "string") return { ...block, content: keptResult(content) };
+    if (!Array.isArray(content)) return block;
+    return { ...block, content: content.map((/** @type {any} */ p) => (p?.type === "text" && typeof p.text === "string" ? { ...p, text: keptResult(p.text) } : p)) };
   };
   /** The last call the agent has made so far, by its id: Claude's by its raw messages, another agent's by its rounds, the open one first. */
   const lastCall = () => {
@@ -1244,6 +1263,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
    */
   const answered = () => {
     const msgs = rawThread.map((m) => ({ role: m.role, content: [...m.content] }));
+    /** The results `answer` gave, the chat's redaction gone through already. @type {Set<any>} */
+    const paired = new Set();
     // The person's words where Claude took them, the latest place first so the earlier places stay put: with the
     // results before them (a model call's calls are answered first), else a message of their own.
     /** @type {Map<number, any[]>} */
@@ -1265,12 +1286,12 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
       // The results in the calls' order, then whatever else the message held.
       const ids = new Set(uses.map((/** @type {any} */ u) => u.id));
       const mine = (/** @type {any} */ b) => b?.type === "tool_result" && ids.has(b.tool_use_id);
-      next.content = [
-        ...uses.map((/** @type {any} */ u) => answer(String(u.id), next.content.find((/** @type {any} */ b) => mine(b) && b.tool_use_id === u.id) || null)),
-        ...next.content.filter((/** @type {any} */ b) => !mine(b)),
-      ];
+      const results = uses.map((/** @type {any} */ u) => answer(String(u.id), next.content.find((/** @type {any} */ b) => mine(b) && b.tool_use_id === u.id) || null));
+      for (const r of results) paired.add(r);
+      next.content = [...results, ...next.content.filter((/** @type {any} */ b) => !mine(b))];
     }
-    return msgs;
+    // A result kept where no call just before it names it is the archive's too, under the chat's redaction as the rest.
+    return msgs.map((m) => (m.role !== "user" ? m : { ...m, content: m.content.map((/** @type {any} */ b) => (b?.type === "tool_result" && !paired.has(b) ? keptAnswer(b) : b)) }));
   };
   /** @param {"done" | "stopped" | "aborted" | "failed" | "paused"} status @param {boolean} forced */
   const finish = async (status, forced) => {
@@ -1427,7 +1448,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
       const c = calls.get(String(id));
       if (!c?.ended) return null;
       const raw = rawResults.get(c.id);
-      return { toolName: c.toolName, input: c.input, result: raw ? raw.text : c.output || c.result, ok: c.ok, nested: c.nested };
+      return { toolName: c.toolName, input: c.input, result: keptResult(raw ? raw.text : c.output || c.result), ok: c.ok, nested: c.nested };
     },
     /** The turn waits between its prompts: a team's lead for its workers (HarnessV3-ACP AC6-4). @param {string} why */
     waiting(why) {

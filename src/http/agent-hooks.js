@@ -21,9 +21,13 @@
 //
 // Carrying on says one thing more before a compaction (k7): what Filament asks of every summary (`PRE_COMPACT_ANSWER`),
 // whoever answers — the turn, or the door where no turn runs (an agent that compacts while idle) or Filament faulted.
+// And after a call, the call's result with the text the chat hides from its model taken out (k15, TL-16:
+// `resultRedacted`), whoever answers too — the turn, or the door where none runs (a cycle the agent began by itself) or
+// the turn's answer came late or failed —, read from the chat's settings as they stand, as its MCP tools' answers are.
 import { sendJson } from "../app/pipeline/respond.js";
 import { SUMMARY_KEEPS } from "../app/sessions/compaction.js";
 import { HOOK_EVENTS, HOOK_TIMEOUT_S, hookTimeoutS } from "../adapters/agents/turn-bridge.js";
+import { redactedValue } from "../core/redact.js";
 import { readBody } from "./guards.js";
 
 /**
@@ -37,6 +41,23 @@ export const PRE_COMPACT_ANSWER = Object.freeze({ reason: SUMMARY_KEEPS });
 
 /** What carrying on answers an event: nothing to say, but the summary's asks before a compaction. @param {string} event */
 export const carryOn = (event) => (event === "PreCompact" ? PRE_COMPACT_ANSWER : {});
+
+/**
+ * A call's result with the text a chat hides from its model taken out, as Claude Code takes it from the hook after the
+ * call (`hookSpecificOutput.updatedToolOutput`, which replaces the result before its model reads it: claude.exe
+ * 0.3.300): every string of the payload's `tool_response`, at any depth, through the redaction — its shape kept, which
+ * Claude Code checks against its tool's own, keeping the original where it does not fit. Null where nothing matched: a
+ * rewrite that only repeats the result would race another hook's real one, the last write winning (Claude Code's own
+ * words on the field).
+ * @param {unknown} payload @param {((text: string) => string) | null} redact
+ * @returns {{ hookEventName: "PostToolUse", updatedToolOutput: unknown } | null}
+ */
+export function resultRedacted(payload, redact) {
+  const response = /** @type {any} */ (payload)?.tool_response;
+  if (!redact || response === undefined) return null;
+  const out = redactedValue(response, redact);
+  return out == null ? null : { hookEventName: "PostToolUse", updatedToolOutput: out };
+}
 
 /** The margin the door keeps under a hook's own time for the way there and back, in seconds. */
 const MARGIN_S = 5;
@@ -56,13 +77,15 @@ export const HOOK_BODY_BYTES = 16 * 1024 * 1024;
 
 /**
  * The door. `contextFor`: the session behind an MCP token, as Filament's MCP server finds it (http/mcp.js
- * `contextFor`), read at each call; `server`: the config's server section, now. `answerMs` and `heldMs`: the door's
- * waits (tests shorten them).
+ * `contextFor`), read at each call; `server`: the config's server section, now. `redactOf`: the redaction of the chat
+ * a session's calls are for (`privacy.redact`), as its settings stand — null for none; it throws where they cannot be
+ * read (sessions/service.js `redactorFor`). `answerMs` and `heldMs`: the door's waits (tests shorten them).
  * @param {{ contextFor: (token: string) => import("../core/ports.js").McpContext | null, server: () => any,
+ *   redactOf?: ((chainId: string) => ((text: string) => string) | null) | null,
  *   log?: (level: string, msg: string) => void, answerMs?: number, heldMs?: (event: string) => number }} o
  * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, token: string, event: string) => Promise<void>}
  */
-export function createAgentHookDoor({ contextFor, server, log = () => {}, answerMs = HOOK_ANSWER_MS, heldMs = heldAnswerMs }) {
+export function createAgentHookDoor({ contextFor, server, redactOf = null, log = () => {}, answerMs = HOOK_ANSWER_MS, heldMs = heldAnswerMs }) {
   /**
    * A fault of Filament's own in answering a hook: said once on the turn's record, and in the log by its event alone
    * (its address holds the session's token).
@@ -73,6 +96,30 @@ export function createAgentHookDoor({ contextFor, server, log = () => {}, answer
     const words = `the agent's ${event} hook was answered ${answered} (carry on): ${why}`;
     log("warn", `[hooks] ${words}`);
     ctx?.hookFault?.(words);
+  };
+  /**
+   * The rewrite a call's result is owed under its chat's redaction (`resultRedacted`), null for none: the chat its turn
+   * names, else the one its conversation was last given (`privacyChain`), as its settings stand — where they cannot be
+   * read, or no chat is known, as the running turn read them (`redact`, none where its chat redacts nothing). With no
+   * turn running either, none, said in the log: a hook cannot keep back a result its agent's tool already made.
+   * @param {import("../core/ports.js").McpContext | null} ctx @param {unknown} payload
+   */
+  const owedRewrite = (ctx, payload) => {
+    if (!redactOf || !ctx || /** @type {any} */ (payload)?.tool_response === undefined) return null;
+    const chat = ctx.chain ?? ctx.privacyChain ?? null;
+    /** @type {((text: string) => string) | null} */
+    let redact = null;
+    try {
+      if (!chat) throw new Error("no chat");
+      redact = redactOf(chat);
+    } catch {
+      if (!ctx.turn || ctx.turn.done) {
+        fault(ctx, "PostToolUse", chat ? "the chat's settings could not be read, so the text it hides was not taken out" : "no chat of Filament's is known for this session, so nothing its settings hide was taken out", "with its call's result as it was");
+        return null;
+      }
+      redact = ctx.redact ?? null;
+    }
+    return resultRedacted(payload, redact);
   };
   return async function agentHookDoor(req, res, token, event) {
     if (req.method !== "POST") {
@@ -112,10 +159,13 @@ export function createAgentHookDoor({ contextFor, server, log = () => {}, answer
     let wrote = () => {};
     /** Whether the handle's own answer was written to the agent: false for a hang-up, and for `{}` said in its place. */
     const sent = new Promise((r) => (wrote = r));
+    // Known before the turn is asked, so it never waits on the turn's answer, and said whatever that answer is.
+    const rewrite = event === "PostToolUse" ? owedRewrite(ctx, payload) : null;
     try {
-      const { answer, own } = await answerOf(ctx, event, payload, gone.signal, /** @type {Promise<boolean>} */ (sent));
-      // Carrying on, with what the turn said over it.
-      if (!gone.signal.aborted) sendJson(res, 200, { ...carryOn(event), ...answer });
+      const { answer, own } = await answerOf(ctx, event, payload, gone.signal, /** @type {Promise<boolean>} */ (sent), !!rewrite);
+      const said = /** @type {any} */ (answer);
+      // Carrying on, with what the turn said over it, and the result's rewrite beside its words.
+      if (!gone.signal.aborted) sendJson(res, 200, { ...carryOn(event), ...said, ...(rewrite ? { hookSpecificOutput: { ...said.hookSpecificOutput, ...rewrite } } : {}) });
       wrote(own && !gone.signal.aborted);
     } finally {
       res.off("close", hungUp);
@@ -125,19 +175,23 @@ export function createAgentHookDoor({ contextFor, server, log = () => {}, answer
 
   /**
    * What the running turn answers the hook, `{}` where none runs or it has nothing to say, and on any fault of Filament's
-   * — each said over carrying on (`carryOn`).
+   * — each said over carrying on (`carryOn`), and beside the result's rewrite where one is owed (`rewritten`, which a
+   * fault on the record says it was answered with).
    * Its handle has `answerMs`, or, once it says it holds the hook for the person (`holding`), the event's own time less
    * the margin, from then. `own`: the answer is the handle's.
    * @param {import("../core/ports.js").McpContext | null} ctx @param {string} event @param {unknown} payload
    * @param {AbortSignal} signal  the agent hung the hook up @param {Promise<boolean>} sent  the handle's answer was written
+   * @param {boolean} rewritten  the call's result goes back rewritten whatever the handle says
    * @returns {Promise<{ answer: object, own: boolean }>}
    */
-  async function answerOf(ctx, event, payload, signal, sent) {
+  async function answerOf(ctx, event, payload, signal, sent, rewritten) {
     const none = { answer: {}, own: false };
+    /** A fault, said with what the agent was answered in its place. @param {string} why */
+    const faulted = (why) => fault(ctx, event, why, rewritten ? "with its call's result redacted alone" : undefined);
     if (!ctx?.turn || ctx.turn.done) return none;
     const handle = ctx.hookAnswer;
     if (typeof handle !== "function") {
-      fault(ctx, event, "its turn takes no hooks");
+      faulted("its turn takes no hooks");
       return none;
     }
     /** @type {NodeJS.Timeout | undefined} */
@@ -161,16 +215,16 @@ export function createAgentHookDoor({ contextFor, server, log = () => {}, answer
     try {
       const answer = await Promise.race([handle(event, payload, { signal, holding, sent }), deadline]);
       if (answer === late) {
-        fault(ctx, event, `Filament's answer took past ${within / 1000} s`);
+        faulted(`Filament's answer took past ${within / 1000} s`);
         return none;
       }
       if (!answer || typeof answer !== "object" || Array.isArray(answer)) {
-        fault(ctx, event, "Filament's answer was no object");
+        faulted("Filament's answer was no object");
         return none;
       }
       return { answer, own: true };
     } catch (/** @type {any} */ e) {
-      fault(ctx, event, `Filament's answer failed (${String(e?.message ?? e).slice(0, 160)})`);
+      faulted(`Filament's answer failed (${String(e?.message ?? e).slice(0, 160)})`);
       return none;
     } finally {
       clearTimeout(timer);

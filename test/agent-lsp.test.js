@@ -25,7 +25,7 @@ describe("Filament's lsp tool for any coding agent", () => {
   const pool = createLspPool();
   /** The chat as the server reads it at a call: null where its settings could not be read. @type {any} */
   let chat = null;
-  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, membersOf: () => null, lsp: { pool: () => pool, at: () => chat } });
+  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, membersOf: () => null, lsp: { pool: () => pool, at: () => chat }, redactOf: () => chat?.redact ?? null });
   /** A call's place: the chat's own agent, its permit saying yes, or as `more` says. @param {Record<string, any>} [more] */
   const ctxOf = (more = {}) => /** @type {any} */ ({ chain: "c1", cwd: folder, upstream: "codex", launch: "k", permit: async () => ({ asked: false }), ...more });
   before(() => {

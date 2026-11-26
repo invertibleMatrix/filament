@@ -86,7 +86,7 @@ import { SIGHTING_AGENTS_LIMIT, attendShells, comeBackOf, createSightingsKeeper,
 import { staleNames } from "./agent/stale.js";
 import { changedSecond, driftChanged, failedAgain, failingLine, listMoved, listStale, newDriftState, outsideLine, staleListLine } from "../core/drift.js";
 import { isAbsolute, relative, resolve } from "node:path";
-import { redactorOf } from "../core/redact.js";
+import { redactedValue, redactorOf } from "../core/redact.js";
 import { ERRORS_WAIT_MS, LSP, errorsCarded, errorsLedger, errorsOfDiagnostics, runLsp } from "./agent/lsp-tool.js";
 import { languageServers, serverFor } from "../adapters/lsp/servers.js";
 import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
@@ -1181,7 +1181,9 @@ export function createAcpTurn(deps) {
       // result they are said beside: first of all the hook carries, as the loop's notes ride the call's own result. Then
       // the errors the language server finds in the file it wrote (MT-05) as they left it — a hook that formats it too —,
       // as the loop's ride the result after their notes; a result they withheld none.
-      const post = call && callHooksOn() ? await postToolRun(call, name, payload?.tool_input, filamentResult(payload?.tool_response), true, o.holding) : null;
+      // They read the result as the agent's model does, the text the chat hides taken out (the hook door's rewrite).
+      const response = chatRedact ? (redactedValue(payload?.tool_response, chatRedact) ?? payload?.tool_response) : payload?.tool_response;
+      const post = call && callHooksOn() ? await postToolRun(call, name, payload?.tool_input, filamentResult(response), true, o.holding) : null;
       const found = call && !post?.withheld ? await errorsAfter(call, name, payload?.tool_input, true, o.holding) : null;
       const posted = [post?.text, found?.text].filter(Boolean).join("\n\n");
       if (found) onSent(found.heard, found.missed);
@@ -1244,6 +1246,10 @@ export function createAcpTurn(deps) {
     // `off`: the loop's tools a harness chat's person switched off (`loop.tools`), which its session is opened without
     // where the agent holds them back, and named (k13, SS-28): the loop's own go without them too, its sub-agents with it.
     const switchedOff = mem?.sit?.composed && !ownCall ? disabledTools(loopConfig(config().agentLoop || {}, mem?.sit?.settings?.loop || null).tools) : [];
+    // The chat's own redaction (`privacy.redact`), read once for the turn as the loop's is: Filament's copy of every call's
+    // result keeps to it (agent-run.js `redact`), and the person's own hooks after a call read the result through it, as
+    // its model does (k15, TL-16: the hook door's `resultRedacted`).
+    const chatRedact = redactorOf(mem?.sit?.settings?.privacy?.redact);
     const toolsAt = {
       chain: memChain,
       turn: toolsTurn,
@@ -1280,6 +1286,7 @@ export function createAcpTurn(deps) {
       // (acp/toolset.js), and the standing context asks it of every agent (`commitTrailer` above).
       ...(commitTrailer ? { trailer: true } : {}),
       ...(switchedOff.length ? { off: switchedOff } : {}),
+      ...(chatRedact ? { redact: chatRedact } : {}),
       model: String(body.model || ""),
       mcp: chatServers,
       dirs: added.folders,
@@ -2717,6 +2724,7 @@ export function createAcpTurn(deps) {
         // reading says none, where the session has that gate. The run asks it of a call its agent's own message names
         // (Claude's) and of no other: every other agent's command says one.
         reads: chatTurn || host || leadTeam ? onlyReads : null,
+        redact: chatRedact,
       });
       ownNow = ownCommands;
       steerTo(steer);

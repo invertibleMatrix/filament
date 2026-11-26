@@ -3628,6 +3628,10 @@ export class AcpBridge extends TurnBridge {
       // The chat, as the turn opening the session names it where Filament holds no turn of the session yet (after a
       // restart): the agent lists its tools as the session opens, and the graph's and the launch's are the chat's.
       chain: turn?.toolsAt?.chain ?? this.pendingMcp.get(token)?.chain ?? null,
+      // The chat its answers go by between its turns too — a cycle its agent began by itself, the turn long gone —:
+      // the one its conversation was last given (k15). The running turn's redaction, as it read the chat's settings.
+      privacyChain: c.toolsChain ?? null,
+      redact: live?.toolsAt?.redact ?? null,
       turnId: live?.toolsAt?.turn ?? null,
       graph: c.toolsGraph === true || this.pendingMcp.get(token)?.graph === true,
       report: c.toolsReport === true || this.pendingMcp.get(token)?.report === true,
@@ -4660,6 +4664,8 @@ export class AcpBridge extends TurnBridge {
     // system prompt the standing context whole. What changed since goes ahead of the prompt, and the session has it
     // once the prompt is taken.
     conv.given = stateOf(conv.given);
+    // The chat whose settings its answers go by, kept for when no turn of it runs (`#mcpAt` `privacyChain`, k15).
+    if (turn.toolsAt?.chain) conv.toolsChain = String(turn.toolsAt.chain);
     if (offeredNow) {
       conv.toolsGraph = wantMcp && graphWanted;
       conv.toolsMemory = wantMcp && memoryWanted;

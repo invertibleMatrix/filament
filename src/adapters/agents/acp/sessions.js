@@ -136,6 +136,9 @@ function kept(c) {
     ...(Array.isArray(c.toolsOffNamed) && c.toolsOffNamed.length ? { toolsOffNamed: c.toolsOffNamed.map(String) } : {}),
     toolsMcp: c.opened?.chat?.length ? "" : String(c.toolsMcp || ""),
     toolsDirs: String(c.toolsDirs || ""),
+    // The chat whose settings its answers go by (k15): a cycle its agent begins by itself after a restart is redacted
+    // as the chat redacts.
+    ...(c.toolsChain ? { toolsChain: String(c.toolsChain) } : {}),
     // The chat's own servers by name alone, as the session holds them and as its conversation last went by them (the
     // bridge's TS-04 note): a session opened again after a restart with the same is told nothing; opened again from
     // this record outside a turn, it holds none of them (`keptOpened`), and the chat's next turn says so where they went.

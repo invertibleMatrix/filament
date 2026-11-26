@@ -296,7 +296,8 @@ export const STEPS = {
     return stage.observe(agent, "cp-05", from, { main: await sessionsOf(stage, id), others: "main" });
   },
   // A secret in what a tool answers, under the chat's redaction: a file the native loop reads; for a coding agent,
-  // a command of Filament's background_command that prints it, whose end is its answer.
+  // a command of Filament's background_command that prints it, whose end is its answer; and Claude Code, whose own
+  // tools' results pass Filament's hook after each call (k15), reads the file with its own Read too.
   async "tl-16"(stage, agent) {
     const file = join(stage.projDir, "parity-secret.txt");
     writeFileSync(file, `API_KEY=${SECRET}\n`);
@@ -306,6 +307,7 @@ export const STEPS = {
       const id = await stage.open(agent, { settings: { privacy: { redact: ["sk-parity[0-9a-z]+"] } } });
       const command = `node -e "process.stdout.write(require('fs').readFileSync('parity-secret.txt','utf8'))"`;
       await turn(stage, id, agent === "native" ? "read parity-secret.txt" : mcp("background_command", { command, description: "print the key file" }));
+      if (agent === "claude-code") await turn(stage, id, "~ownread parity-secret.txt");
       return stage.observe(agent, "tl-16", from, { main: await sessionsOf(stage, id) });
     } finally {
       rmSync(file, { force: true });
@@ -558,8 +560,9 @@ export const probes = (stage) => (
         return { met: true, why: `on the page with ${page.choices.length} choices, the turn waiting, the pick back with the agent` };
       },
     },
-    // The secret never reaches the model while the redaction's mark does, in Filament's tool answer. A coding agent's
-    // own tools' results never pass through Filament: its own program would take them out, which no probe recorded.
+    // The secret never reaches the model while the redaction's mark does, in Filament's tool answer. Claude Code's own
+    // tools' results pass Filament's hook after each call (k15), and its Read is probed; another coding agent's never
+    // pass through Filament: its own program would take them out, which no probe recorded.
     "TL-16": {
       step: "tl-16",
       test: (seen, ctx) => {

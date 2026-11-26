@@ -492,6 +492,8 @@ export async function openStage() {
           else for (const p of promptParts(String(l.text))) out.push({ step, boundary: p.boundary !== "prompt" ? p.boundary : keeps ? "turn-end" : woke && session === "main" ? "own-turn" : "prompt", text: p.text, session });
         } else if (l.what === "permission") out.push({ step, boundary: "permission", text: [l.title, JSON.stringify(l.outcome), l.meta ? JSON.stringify(l.meta) : ""].join("\n"), session });
         else if (l.what === "answer") out.push({ step, boundary: "tool-answer", text: String(l.text), session });
+        // What its model read of a call of its own tool's, after what a hook of the agent's rewrote of it (k15).
+        else if (l.what === "result") out.push({ step, boundary: "tool-answer", text: String(l.text), session });
         // What a hook of the agent's answered that reaches its model: a refusal its hook before a call carried (k2).
         else if (l.what === "hook") out.push({ step, boundary: "hook", event: String(l.event || ""), text: String(l.text || ""), session });
         // The person's answer to a question the agent put to them: its question tool's answer, in the agent's terms.

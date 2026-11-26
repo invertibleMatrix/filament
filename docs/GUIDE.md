@@ -8057,7 +8057,12 @@ own. A change reaches every chat that has not chosen its own from its next reque
 - **Permissions**: the mode new chats start in, whether approving the same call again and again offers *Always
   allow* and after how many, the folders the agent may also read without asking (a whole path, or **Browse…**), the
   rules in words with **Forget** (rules are made where the agent asks; none are written here), the commands it never
-  runs, the text hidden from the model (one regular expression a line) and the check run after each edit.
+  runs, the text hidden from the model (one regular expression a line) and the check run after each edit. A coding
+  agent's model has that text hidden from what Filament's tools answer it, a background command's output among them;
+  Claude Code's also from what its own tools give it, through Filament's hook after each call, wherever its settings
+  let that hook reach it (the turn's record says where they do not) — save a call that fails, whose error Claude Code
+  lets no hook rewrite; another agent's own tools' results reach its model as they are. Filament's copy of every
+  agent's calls keeps it hidden either way.
 - **Instructions**: what every chat is also told, the instruction files read, whether skills are offered and from
   which folders, the hooks (one a line, `post-tool(edit) npm run lint`; a line that is not a hook is named and nothing
   is kept), and whether the agent may read web pages and search the web. A chat keeps its instruction files as its

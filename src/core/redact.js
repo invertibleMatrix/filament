@@ -110,3 +110,26 @@ export function redactorOf(patterns) {
   if (!compiled.length) return null;
   return (text) => compiled.reduce((s, re) => s.replace(re, "[redacted]"), String(text ?? ""));
 }
+
+/**
+ * A value with every string in it, at any depth, through a session's redaction — its keys and its shape as they were:
+ * a tool's whole result as a coding agent's program holds it (k15, Claude's PostToolUse `tool_response`). Null where
+ * nothing in it matched, so a caller sends no rewrite that only repeats it.
+ * @param {unknown} value @param {(text: string) => string} redact @returns {unknown | null}
+ */
+export function redactedValue(value, redact) {
+  let changed = false;
+  /** @param {unknown} v @returns {unknown} */
+  const walk = (v) => {
+    if (typeof v === "string") {
+      const r = redact(v);
+      if (r !== v) changed = true;
+      return r;
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  const out = walk(value);
+  return changed ? out : null;
+}

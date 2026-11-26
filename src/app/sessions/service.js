@@ -17,6 +17,7 @@ import { resolveRange } from "../hunt-range.js";
 import { isRangeBlock } from "../../core/hunt-range.js";
 import { placeOf } from "../../adapters/git/snapshot.js";
 import { languageServers } from "../../adapters/lsp/servers.js";
+import { redactorOf } from "../../core/redact.js";
 import { AGENT_CACHE_MS, cacheClock, resumeWords, writtenTtlMs, routeCacheTtl, ttlMsOf } from "./cache-clock.js";
 import { handedNote, handedOf, switchWords } from "./switch-question.js";
 import { MOVE_WINDOW, createChatMove, movedBoundary, movedSince } from "./move.js";
@@ -1543,6 +1544,17 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const resolved = resolveChainSettings(archive(), config.get(), String(id || ""));
     if (!resolved) throw new Error("no such session");
     return resolved.effective;
+  }
+
+  /**
+   * What a chat's privacy settings redact (`privacy.redact`) from what its coding agent reads of Filament's tools (k15,
+   * TL-16): null where it redacts nothing, or where the chain has no settings of a chat. Throws where they cannot be
+   * read, so a caller refuses rather than answer unredacted.
+   * @param {string} id @returns {((text: string) => string) | null}
+   */
+  function redactorFor(id) {
+    const resolved = resolveChainSettings(archive(), config.get(), String(id || ""));
+    return resolved ? redactorOf(resolved.effective?.privacy?.redact) : null;
   }
 
   /**
@@ -6829,6 +6841,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     loadSubagentThreads,
     settingsOf,
     effectiveOf,
+    redactorFor,
     patchSettings,
     setWindow,
     lineOf,

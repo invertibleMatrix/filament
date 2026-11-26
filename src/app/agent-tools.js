@@ -140,8 +140,10 @@ const LSP_DEF = defOf(CODER_LSP_TOOL);
 const LSP_OFF = "Not run: this session is given no language server tool.";
 /** A call to it after the developer switched it off, in a session given it. */
 const LSP_SWITCHED_OFF = "Not run: the developer switched the lsp tool off for this chat. Use grep and read instead.";
-/** A call to it where the chat's settings could not be read: nothing says what to redact, so nothing is asked. */
+/** A call to it where the chat's settings could not be read: nothing says which servers it has, nor its switch. */
 const LSP_UNREAD = "Not run: Filament could not read this chat's settings now. Use grep and read instead.";
+/** A call of any of Filament's tools where the chat's settings could not be read: nothing says what to redact. */
+export const SETTINGS_UNREAD = "Not run: Filament could not read this chat's settings now, so it cannot keep its secrets out of the answer.";
 /** The crafter's tool, in a crafter chat alone (agent/craft-tool.js): its first message names it. */
 const CRAFT_DEF = defOf(CRAFT_TOOL);
 /**
@@ -217,7 +219,8 @@ const TURN_NAMES = new Set(/** @type {string[]} */ ([TEAM_AGENT_TOOL.name, WORKE
  *   craft?: import("./agent/craft-tool.js").CraftDeps | null,
  *   dismiss?: ((chainId: string, ids: readonly unknown[]) => { dismissed: string[], unknown: string[] }) | null,
  *   tails?: ReturnType<typeof import("./agent/tool-tail.js").createToolTails> | null,
- *   lsp?: { pool: () => { server: (spec: import("../adapters/lsp/client.js").LspSpec, root: string) => Promise<import("../adapters/lsp/pool.js").LspAsk> } | null, at: (chainId: string) => { on: boolean, servers: readonly import("../adapters/lsp/servers.js").LspEntry[], redact: ((text: string) => string) | null } | null } | null }} deps
+ *   lsp?: { pool: () => { server: (spec: import("../adapters/lsp/client.js").LspSpec, root: string) => Promise<import("../adapters/lsp/pool.js").LspAsk> } | null, at: (chainId: string) => { on: boolean, servers: readonly import("../adapters/lsp/servers.js").LspEntry[] } | null } | null,
+ *   redactOf?: ((chainId: string) => ((text: string) => string) | null) | null }} deps
  *   `memoryToolsOn`: whether memory's tools are offered now. `graphs`: the sessions' graph runner, read at each call
  *   (it is built after the bridges). `turns`: the sessions whose coding agent's turn holds a door into the registry now
  *   (agent-inbox.js). `subagents`: the registry, read at each call as the runner is — what a session offers its agent of Filament's sub-agents, whom its lead may ask, a
@@ -242,11 +245,12 @@ const TURN_NAMES = new Set(/** @type {string[]} */ ([TEAM_AGENT_TOOL.name, WORKE
  *   envelope dismisses. `tails`: what a chat's turn owes its agent at the end of its next answer from Filament
  *   (agent/tool-tail.js): an agent that takes words only once a step ended hears what comes mid-turn there.
  *   `lsp`: the language servers kept warm (adapters/lsp/pool.js), and a chat as its document says it now: whether its
- *   switch (`loop.tools.lsp`) is on, its servers, its own and its plugins', and what its privacy settings redact —
- *   none where the document cannot be read.
+ *   switch (`loop.tools.lsp`) is on, and its servers, its own and its plugins' — none where the document cannot be read.
+ *   `redactOf`: what a chat's privacy settings redact (`privacy.redact`, k15), read at each call; it throws where they
+ *   cannot be read.
  * @returns {import("../core/ports.js").AgentTools}
  */
-export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagents, membersOf, machines = null, artifacts = null, port = () => 0, maxBytes = () => 0, space = null, beside = null, thread = null, flow = null, browsers = () => null, browserOn = () => true, comeBackOn = null, commands = null, skills = null, craft = null, dismiss = null, tails = null, lsp = null }) {
+export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagents, membersOf, machines = null, artifacts = null, port = () => 0, maxBytes = () => 0, space = null, beside = null, thread = null, flow = null, browsers = () => null, browserOn = () => true, comeBackOn = null, commands = null, skills = null, craft = null, dismiss = null, tails = null, lsp = null, redactOf = null }) {
   const memoryOn = () => !!memory && memoryToolsOn();
   /**
    * Where a call to the Space stands, or null where the chat has none: a chat of no project (`spaceProjectOf`), or an
@@ -545,7 +549,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       }
       // What the language server that serves a file knows of it (agent/lsp-tool.js), as the loop's lsp asks it: inside the
       // folder the agent works in, judged by the session's switch as a read is — read rules that refuse its file refuse it,
-      // and one that asks asks on the card —, its words, an error's too, redacted as the chat redacts a source's.
+      // and one that asks asks on the card —, its words, an error's too, redacted as every answer is (`redactOf` below).
       if (name === LSP_DEF.name) {
         const pool = asksLsp(ctx) ? lsp?.pool() : null;
         if (!pool || !lsp || !ctx.chain || !ctx.cwd) return { text: LSP_OFF, isError: true };
@@ -559,11 +563,10 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         } catch (/** @type {any} */ e) {
           return { text: `Not run: ${String(e?.message || e)}.`, isError: true };
         }
-        const clean = chat.redact || ((/** @type {string} */ t) => t);
         try {
-          return { text: clean(await runLsp(input, { root: ctx.cwd, servers: chat.servers, pool, signal: ctx.signal || null })) };
+          return { text: await runLsp(input, { root: ctx.cwd, servers: chat.servers, pool, signal: ctx.signal || null }) };
         } catch (/** @type {any} */ e) {
-          return { text: clean(String(e?.message || e)), isError: true };
+          return { text: String(e?.message || e), isError: true };
         }
       }
       // A skill crafted in a crafter chat (agent/craft-tool.js): made, its books added, looked in, written.
@@ -579,7 +582,8 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         // With machine, on another machine (the remote-agents plan's c-tools): where the agent is offered it, the store
         // read for a call that names one alone.
         const there = args?.machine != null && String(args.machine).trim() !== "";
-        return commands.call(args, { chain: ctx.chain, cwd: ctx.cwd, permit: ctx.permit ?? null, judgeNow: ctx.judgeNow ?? null, modeNow: ctx.modeNow ?? null, askPerson: ctx.askPerson ?? null, rulesAsk: ctx.rulesAsk ?? null, signal: ctx.signal ?? null, machines: there && machinesFor(ctx), agent: ctx.by ? `subagent:${ctx.by.id}` : null });
+        // Its output redacted before its tail is cut, its end told later too (k15).
+        return commands.call(args, { chain: ctx.chain, cwd: ctx.cwd, permit: ctx.permit ?? null, judgeNow: ctx.judgeNow ?? null, modeNow: ctx.modeNow ?? null, askPerson: ctx.askPerson ?? null, rulesAsk: ctx.rulesAsk ?? null, signal: ctx.signal ?? null, machines: there && machinesFor(ctx), agent: ctx.by ? `subagent:${ctx.by.id}` : null, redact: ctx.redact ?? null });
       }
       // Coming back to the chat later (x50): its time kept across a restart, its turn started by Filament as a background
       // command's end starts one.
@@ -684,8 +688,33 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       return r.media?.length ? { text: words, media: r.media } : { text: words };
     },
   };
-  // What its turn owes the chat's own agent rides the end of each answer (`tails`, checkpoint.js "tool-answer").
-  return { ...tools, call: async (name, args, ctx) => tailed(await tools.call(name, args, ctx), name, ctx) };
+  // What its turn owes the chat's own agent rides the end of each answer (`tails`, checkpoint.js "tool-answer"). Every
+  // answer, an error's too — one a tool threw among them, answered as an error here rather than by the transport —,
+  // leaves Filament through the chat's redaction (`privacy.redact`, k15, the parity contract's TL-16), as the loop's
+  // sources redact what enters its turn: read before the call, so a chat whose settings cannot be read is refused before
+  // anything runs, never answered unredacted; the call has it as read (`redact`), for what it hands the agent later.
+  return {
+    ...tools,
+    call: async (name, args, ctx) => {
+      /** @type {((text: string) => string) | null} */
+      let clean = null;
+      try {
+        clean = ctx.chain && redactOf ? redactOf(ctx.chain) : null;
+      } catch {
+        return { text: SETTINGS_UNREAD, isError: true };
+      }
+      /** @type {{ text: string, isError?: boolean, media?: any[] }} */
+      let r;
+      try {
+        r = await tools.call(name, args, { ...ctx, redact: clean });
+      } catch (/** @type {any} */ e) {
+        if (e?.code === -32601) throw e;
+        r = { text: `Error: ${String(e?.message ?? e)}`, isError: true };
+      }
+      r = await tailed(r, name, ctx);
+      return clean && typeof r.text === "string" ? { ...r, text: clean(r.text) } : r;
+    },
+  };
   /**
    * The answer with what the chat's turn owes its agent at its end (tool-tail.js): only the chat's own agent's — never a
    * sub-agent's, a graph task's or a worker's, whose words are their own turn's, nor that of a sub-agent of the agent's

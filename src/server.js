@@ -85,7 +85,6 @@ import { copiesOf, setCopiesHome, sweepTaskWorktrees, unsavedCopies } from "./ad
 import { routineBranches } from "./adapters/git/footprint.js";
 import { createFootprint, deletedChatsWork } from "./app/git-footprint.js";
 import { runOfBranch, runSlug } from "./core/routines.js";
-import { redactorOf } from "./core/redact.js";
 import { REVIEWER, createSecondLook } from "./app/second-look.js";
 import { createGraphRunner, memoryThreads } from "./app/agent/graph-runner.js";
 import { createGraphNotes, graphNoteSources } from "./app/agent/graph-notes.js";
@@ -941,20 +940,22 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // A line of what is still open the agent dismissed with its envelope (the owner's of 11-09), made further down.
     dismiss: (chainId, ids) => stillOpen.dismiss(chainId, ids),
     // A coding agent's lsp tool (k14, TL-07): the servers kept warm for the loop's (made further down), and the chat as
-    // its document says it at the call — its switch, its servers, its own and its plugins', and what its privacy
-    // settings redact. A document that cannot be read gives none: the call is refused, never run unredacted.
+    // its document says it at the call — its switch, its servers, its own and its plugins'. A document that cannot be
+    // read gives none: the call is refused.
     lsp: {
       pool: () => deps.lspPool ?? null,
       at: (chainId) => {
         if (!deps.sessions) return null;
         try {
-          const doc = deps.sessions.effectiveOf(chainId);
-          return { on: doc?.loop?.tools?.lsp !== false, servers: deps.sessions.languageServersOf(chainId), redact: redactorOf(doc?.privacy?.redact) };
+          return { on: deps.sessions.effectiveOf(chainId)?.loop?.tools?.lsp !== false, servers: deps.sessions.languageServersOf(chainId) };
         } catch {
           return null;
         }
       },
     },
+    // What a chat's privacy settings redact from every answer of Filament's to its agent (k15, TL-16); it throws where
+    // they cannot be read, and the call is refused.
+    redactOf: (chainId) => deps.sessions?.redactorFor(chainId) ?? null,
   });
   bridge.agentTools = agentTools;
   // Seeding a new agent session from the archive instead of from the client's history: a hook rather than an import,
@@ -973,7 +974,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Filament's command line as an agent's shell runs it, with its data folder where that is not the one the command finds
   // by itself: the loop's Environment section names it, and a coding agent is told it as it connects.
   const cliLine = cliCommand({ dataDir: !dataDir || pathKey(dataDir) === pathKey(appDataDir({ dev: isCheckout() })) ? null : dataDir });
-  const mcp = new McpToolServer({ bridge, log, tools: agentTools, cli: cliLine }); // Filament's toolset for agents: the hands when built-in tools are off, its own tools as each session has them
+  const mcp = new McpToolServer({ bridge, log, tools: agentTools, cli: cliLine, redactOf: (chainId) => deps.sessions?.redactorFor(chainId) ?? null }); // Filament's toolset for agents: the hands when built-in tools are off, its own tools as each session has them
   // MCP tool calls -> the operation log. McpToolServer is constructed eagerly here, so a direct assignment works.
   mcp.onOp = (title, opts) => ops.record("tool", title, opts);
   // Memory as a service (HarnessV3-Memory M7-6): any agent's MCP client reaches the same brain on /mcp/memory.
@@ -3603,7 +3604,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       watchHooks: createWatchHookDoor({ watch: posting, server: () => config.get().server, log }),
       // A coding agent's hooks, under its session's MCP door: its running turn answers them (the hook door, k1). A test
       // may give a held answer (a pre-tool hook that waits for the person, k2) less time (`overrides.agentHookHeldMs`).
-      agentHooks: createAgentHookDoor({ contextFor: (token) => mcp.contextFor(token), server: () => config.get().server, log, ...(overrides.agentHookHeldMs ? { heldMs: () => Math.max(50, Number(overrides.agentHookHeldMs)) } : {}) }),
+      // A call's result is answered with the text its chat hides taken out, read as its MCP tools' answers read it (k15).
+      agentHooks: createAgentHookDoor({ contextFor: (token) => mcp.contextFor(token), server: () => config.get().server, redactOf: (chainId) => deps.sessions?.redactorFor(chainId) ?? null, log,...(overrides.agentHookHeldMs ? { heldMs: () => Math.max(50, Number(overrides.agentHookHeldMs)) } : {}) }),
       opening: () => (opened ? null : openedAtStart),
       isDraining: () => draining,
       VERSION,

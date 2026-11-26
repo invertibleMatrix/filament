@@ -2036,6 +2036,30 @@ async function handle(m) {
       begins("rs1", "Read", "read", "Read File", `Read ${slashed[1]}`, { file_path: path }, { path });
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "rs1", status: "completed", ...named("Read") });
     }
+    // `~ownread <file>`: the agent reads a file of its folder with its own tool. Claude's hook after the call is posted
+    // Claude Code's Read result (`{ type: "text", file: { filePath, content, numLines, startLine, totalLines } }`), and an
+    // answer's `updatedToolOutput` of that shape replaces it before its model reads it, as Claude Code checks a rewrite
+    // against its tool's output (claude.exe 0.3.300); one of another shape is passed by, the original kept (k15). What
+    // the model read is said back, `read:<text>`, and FAKE_ACP_SEEN records it (`result`). The call's end carries the
+    // file's text as it is, as the adapter's own hook after the call sees it, whatever another hook rewrote; Claude's raw
+    // messages carry the call, the result its model read and its words.
+    const readFile = /~ownread (\S+)/i.exec(text);
+    if (readFile) {
+      const path = join(s.cwd, readFile[1]);
+      const content = readFileSync(path, "utf8");
+      const lines = content.split("\n").length;
+      begins("rf1", "Read", "read", "Read File", `Read ${readFile[1]}`, { file_path: path }, { path });
+      asst("m_rf1", [{ type: "tool_use", id: "rf1", name: "Read", input: { file_path: path } }]);
+      const response = { type: "text", file: { filePath: path, content, numLines: lines, startLine: 1, totalLines: lines } };
+      const answer = claude ? await afterHook(s, sessionId, "PostToolUse", { tool_name: "Read", tool_input: { file_path: path }, tool_response: response, tool_use_id: "rf1" }) : null;
+      const rewrite = answer?.hookSpecificOutput?.updatedToolOutput;
+      const read = rewrite?.type === "text" && typeof rewrite?.file?.content === "string" ? rewrite.file.content : content;
+      seen("result", sessionId, { tool: "Read", text: read, rewritten: rewrite !== undefined });
+      res("rf1", read);
+      notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "rf1", status: "completed", content: [{ type: "content", content: { type: "text", text: content } }], ...named("Read") });
+      notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `read:${read} ` }, ...(claude ? { messageId: "m_rf1_said" } : {}) });
+      asst("m_rf1_said", [{ type: "text", text: `read:${read} ` }]);
+    }
     const native = /~editnative (\S+)/i.exec(text);
     if (native) {
       const path = join(s.cwd, native[1]);

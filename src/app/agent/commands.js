@@ -52,9 +52,15 @@ const REFUSED_HERE = "Not run: this chat's permission mode, or a rule of it, ref
 /** The answer that settles a command's ask there once this chat's switch moves to read-only: a Deny. */
 const READ_ONLY_DENY = Object.freeze({ outcome: /** @type {const} */ ("answered"), answers: { permission: { chosen: ["deny"] } }, reason: "this chat is read-only now" });
 
-/** A command as its words show it: one line, at most 200 characters. @param {string} command */
-const shown = (command) => {
-  const one = String(command).replace(/\s+/g, " ").trim();
+/**
+ * The chat's redaction (`privacy.redact`, k15): what a command and its output say goes through it before the agent
+ * reads them, as the loop's shells are read (hands.js). None where the chat redacts nothing.
+ * @typedef {((text: string) => string) | null} Clean
+ */
+
+/** A command as its words show it: one line, at most 200 characters, redacted first. @param {string} command @param {Clean} [clean] */
+const shown = (command, clean = null) => {
+  const one = (clean ? clean(String(command)) : String(command)).replace(/\s+/g, " ").trim();
   return one.length > 200 ? `${one.slice(0, 199)}…` : one;
 };
 /** How long, in words: "4 s", "5 min 43 s", "1 h 2 min". @param {number} ms */
@@ -72,9 +78,10 @@ const ESCAPES = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1
  * left it (a progress bar's \r), the trailing blank lines dropped, then at most TAIL_LINES lines and TAIL_CHARS
  * characters from the end. `whole`: nothing of it was left out — not by the rolling tail the shell keeps, nor here.
  * @param {string} out  what the shell kept of it @param {number} produced  how many characters it printed in all
+ * @param {Clean} [clean]  the chat's redaction (k15), over the whole of it before the cut: no secret shows half there
  */
-export const tailOf = (out, produced) => {
-  const lines = String(out)
+export const tailOf = (out, produced, clean = null) => {
+  const lines = (clean ? clean(String(out)) : String(out))
     .replace(ESCAPES, "")
     .split(/\r?\n/)
     .map((l) => l.slice(l.lastIndexOf("\r") + 1));
@@ -98,25 +105,27 @@ export const tailOf = (out, produced) => {
 /**
  * A command's end as the agent reads it (BG-D2): which command, its code, how long it ran, then the newest of its
  * output, and the file with all of it where the output was cut. `agent`: the sub-agent that started it, for the
- * session's agent told of it once that sub-agent's run is over (h1) — null where the one told started it.
- * @param {import("../../adapters/tools/hands.js").ShellNow} end @param {string | null} [agent]
+ * session's agent told of it once that sub-agent's run is over (h1) — null where the one told started it. `clean`: the
+ * chat's redaction (k15), over the command and the whole output before the tail is cut.
+ * @param {import("../../adapters/tools/hands.js").ShellNow} end @param {string | null} [agent] @param {Clean} [clean]
  */
-export const endText = (end, agent = null) => {
+export const endText = (end, agent = null, clean = null) => {
   // One on another machine says which, and how it ended there where it did not exit on its own.
   const how = end.why ? `ended (${end.why})` : end.code == null ? "ended without an exit code" : `exited with code ${end.code}`;
   const took = tookWords((end.endedAt ?? Date.now()) - end.startedAt);
   const head = agent
-    ? `[Filament: background command ${end.id}${end.machine ? ` on ${end.machine}` : ""}, started by sub-agent ${agent.replace(/^subagent:/, "")}, ended: \`${shown(end.command)}\` ${how} after ${took}.]`
-    : `[Filament: your background command ${end.id}${end.machine ? ` on ${end.machine}` : ""} ended — \`${shown(end.command)}\` ${how} after ${took}.]`;
-  return [head, ...outputLines(end, "")].join("\n");
+    ? `[Filament: background command ${end.id}${end.machine ? ` on ${end.machine}` : ""}, started by sub-agent ${agent.replace(/^subagent:/, "")}, ended: \`${shown(end.command, clean)}\` ${how} after ${took}.]`
+    : `[Filament: your background command ${end.id}${end.machine ? ` on ${end.machine}` : ""} ended — \`${shown(end.command, clean)}\` ${how} after ${took}.]`;
+  return [head, ...outputLines(end, "", clean)].join("\n");
 };
 /**
  * The newest of a command's output in lines: none, all of it, or its last lines and the file with the rest.
  * @param {import("../../adapters/tools/hands.js").ShellNow} s @param {string} sofar  " so far" for one still running
+ * @param {Clean} [clean]
  * @returns {string[]}
  */
-const outputLines = (s, sofar) => {
-  const t = tailOf(s.out, s.produced);
+const outputLines = (s, sofar, clean = null) => {
+  const t = tailOf(s.out, s.produced, clean);
   if (!t.text.trim()) return [`It printed nothing${sofar}.`];
   if (t.whole) return [`Its output${sofar}:`, t.text];
   return [`The last ${t.lines} line${t.lines === 1 ? "" : "s"} of its output${sofar}:`, t.text, ...(s.logPath ? [`All of its output${sofar}: ${s.logPath}`] : [])];
@@ -133,7 +142,8 @@ const outputLines = (s, sofar) => {
  *   modeNow?: (() => string | null) | null,
  *   rulesAsk?: ((calls: { name: string, input: any }[]) => string | null) | null,
  *   askPerson?: ((form: import("../../adapters/agents/asks.js").AskForm, o: { signal?: AbortSignal | null, again?: (() => any) | null }) => Promise<any>) | null,
- *   signal?: AbortSignal | null, agent?: string | null }} CommandCtx
+ *   signal?: AbortSignal | null, agent?: string | null, redact?: Clean }} CommandCtx
+ * `redact`: the chat's redaction (k15), kept with each command it starts for its end, told later.
  */
 
 /**
@@ -297,24 +307,26 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
    * with the chat's next turn, and the chat woken where no turn runs. A sub-agent's goes into its own run while that
    * lasts (h1, `attendCommands`); after, to the session's agent the same way, the sub-agent named.
    * @param {string} chain @param {import("../../adapters/tools/hands.js").ShellOwner} owner @param {import("../../adapters/tools/hands.js").ShellNow} end
+   * @param {Clean} clean  the chat's redaction as the command started
    */
-  const deliver = (chain, owner, end) => {
-    const command = shown(end.command);
+  const deliver = (chain, owner, end, clean) => {
+    const command = shown(end.command, clean);
     const hear = owner.agent !== null ? hearing.get(hearingKey(owner)) : null;
     if (hear) {
-      hear({ id: end.id, command, code: end.code, text: endText(end), back: () => toSession(chain, owner, end) });
+      hear({ id: end.id, command, code: end.code, text: endText(end, null, clean), back: () => toSession(chain, owner, end, clean) });
       log("info", `background commands: ${end.id} in ${chain} ended (code ${end.code ?? "none"}) — into ${owner.agent}'s run`);
       return;
     }
-    toSession(chain, owner, end);
+    toSession(chain, owner, end, clean);
   };
   /**
    * The end to the session's agent, a sub-agent's named. @param {string} chain
    * @param {import("../../adapters/tools/hands.js").ShellOwner} owner @param {import("../../adapters/tools/hands.js").ShellNow} end
+   * @param {Clean} clean
    */
-  const toSession = (chain, owner, end) => {
-    const text = endText(end, owner.agent);
-    const command = shown(end.command);
+  const toSession = (chain, owner, end, clean) => {
+    const text = endText(end, owner.agent, clean);
+    const command = shown(end.command, clean);
     const later = () => tellLater(owner, { id: end.id, command, code: end.code, text });
     /** @type {{ ok: boolean } | null | undefined} */
     let r = null;
@@ -337,6 +349,7 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
       if (!chain) return { text: "Not run: this session is no chat of Filament's, so no turn could hear the command's end.", isError: true };
       // A sub-agent's commands are its own (h1): it reads and stops them alone, as a shell's rule says, and hears their ends.
       const owner = { session: chain, agent: ctx.agent ?? null };
+      const clean = ctx.redact ?? null;
       const id = String(args?.id ?? "").trim();
       const command = typeof args?.command === "string" ? args.command : "";
       if (args?.list === true) return id || command.trim() || args?.stop === true ? { text: "Not run: list goes alone — no command, id or stop with it.", isError: true } : { text: listText(chain, owner.agent) };
@@ -353,7 +366,7 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
       // A watch's lines are told as a shell's are, to whoever hears the chat's own: a sub-agent's run hears only its
       // commands' ends (`attendCommands`), so its lines would reach the session's agent instead.
       if (watch && owner.agent !== null) return { text: `Not run: a sub-agent's command takes no watch — start it without watch, and read its output with ${BACKGROUND_COMMAND}({ id }).`, isError: true };
-      if (id) return args?.stop === true ? stopOne(id, owner) : readOne(id, owner);
+      if (id) return args?.stop === true ? stopOne(id, owner, clean) : readOne(id, owner, clean);
       if (!command.trim()) return { text: "Not run: command is required — the command to start in the background.", isError: true };
       if (!ctx.cwd) return { text: "Not run: Filament does not know this session's folder, so it has nowhere to run the command.", isError: true };
       const machine = onMachine(args);
@@ -371,7 +384,7 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
         // Judged as the bash call it is, by the chat's switch (BG-D5): read-only refuses, Edit asks, Full access runs.
         if (!ctx.permit) return { text: "Not run: no turn of this chat runs now to judge the call.", isError: true };
         try {
-          await ctx.permit([{ name: "bash", input: { command } }], `run in the background: ${shown(command)}`);
+          await ctx.permit([{ name: "bash", input: { command } }], `run in the background: ${shown(command, clean)}`);
         } catch (/** @type {any} */ e) {
           return { text: `Not run: ${String(e?.message || e)}.`, isError: true };
         }
@@ -397,7 +410,7 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
         if (starting) early = end;
         else {
           shownWhole(end);
-          deliver(chain, owner, end);
+          deliver(chain, owner, end, clean);
         }
       };
       /** @type {import("../../adapters/tools/hands.js").ShellNow} */
@@ -427,13 +440,13 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
       }
       // Each line tested as the agent reads its output, colour codes gone (`tailOf`): a start here sets it before any output
       // can land, and what one there printed as it was kept here is watched as it is set.
-      if (watch) watchCommand(s.id, owner, watch, (t) => t.replace(ESCAPES, ""));
+      if (watch) watchCommand(s.id, owner, watch, (t) => (clean ? clean(t.replace(ESCAPES, "")) : t.replace(ESCAPES, "")));
       const until = Date.now() + graceMs;
       while (!early && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
       starting = false;
       if (early) {
         shownWhole(early);
-        return { text: endText(early) };
+        return { text: endText(early, null, clean) };
       }
       log("info", `background commands: ${s.id} started in ${chain}${s.machine ? ` on ${s.machine}` : ""}`);
       let now = s;
@@ -445,9 +458,9 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
       const watching = watch ? ` Each new line of its output that matches /${watch.source}/ is told to you as it comes, the same way.` : "";
       return {
         text: [
-          `Started background command ${s.id}${on}: \`${shown(command)}\`, in ${s.cwd}.${s.machine ? ` Filament on ${s.machine} stops it ${tookWords(TIMED_OUT_CEILING_MS)} after it started there.` : ""}${waits() ? ` It waits for the person's press on this chat's permission card before it runs there: their Allow runs it, and their Deny, or a wait that is cut, ends it in words.` : ""} Go on with your work: when it ends, its result reaches you whole — beside the result of your next tool call while your turn runs, or as a message from Filament once your turn has ended.${watching} Don't sleep or poll for it.`,
+          `Started background command ${s.id}${on}: \`${shown(command, clean)}\`, in ${s.cwd}.${s.machine ? ` Filament on ${s.machine} stops it ${tookWords(TIMED_OUT_CEILING_MS)} after it started there.` : ""}${waits() ? ` It waits for the person's press on this chat's permission card before it runs there: their Allow runs it, and their Deny, or a wait that is cut, ends it in words.` : ""} Go on with your work: when it ends, its result reaches you whole — beside the result of your next tool call while your turn runs, or as a message from Filament once your turn has ended.${watching} Don't sleep or poll for it.`,
           `Its output so far: ${BACKGROUND_COMMAND}({ id: "${s.id}" }). Stop it: ${BACKGROUND_COMMAND}({ id: "${s.id}", stop: true }).`,
-          ...(tailOf(now.out, now.produced).text.trim() ? outputLines(now, " so far") : []),
+          ...(tailOf(now.out, now.produced, clean).text.trim() ? outputLines(now, " so far", clean) : []),
         ].join("\n"),
       };
     },
@@ -586,8 +599,8 @@ const listText = (chain, agent) => {
 const gone = (id) =>
   `No background command "${id}" in this chat: it ended more than 5 minutes ago (its result reached you then), it was stopped, or Filament restarted since.`;
 
-/** Its output so far, or its end (BG-D9). @param {string} id @param {import("../../adapters/tools/hands.js").ShellOwner} owner */
-const readOne = async (id, owner) => {
+/** Its output so far, or its end (BG-D9). @param {string} id @param {import("../../adapters/tools/hands.js").ShellOwner} owner @param {Clean} clean */
+const readOne = async (id, owner, clean) => {
   /** @type {import("../../adapters/tools/hands.js").ShellNow} */
   let s;
   try {
@@ -595,12 +608,12 @@ const readOne = async (id, owner) => {
   } catch {
     return { text: gone(id), isError: true };
   }
-  if (!s.running) return { text: endText(s) };
-  return { text: [`[${id} is still running${s.machine ? ` on ${s.machine}` : ""}, for ${tookWords(Date.now() - s.startedAt)}: \`${shown(s.command)}\`.]`, ...outputLines(s, " so far")].join("\n") };
+  if (!s.running) return { text: endText(s, null, clean) };
+  return { text: [`[${id} is still running${s.machine ? ` on ${s.machine}` : ""}, for ${tookWords(Date.now() - s.startedAt)}: \`${shown(s.command, clean)}\`.]`, ...outputLines(s, " so far", clean)].join("\n") };
 };
 
-/** Stop it: its result never comes (BG-D6, case 9). @param {string} id @param {import("../../adapters/tools/hands.js").ShellOwner} owner */
-const stopOne = async (id, owner) => {
+/** Stop it: its result never comes (BG-D6, case 9). @param {string} id @param {import("../../adapters/tools/hands.js").ShellOwner} owner @param {Clean} clean */
+const stopOne = async (id, owner, clean) => {
   /** @type {import("../../adapters/tools/hands.js").ShellNow} */
   let s;
   try {
@@ -608,16 +621,16 @@ const stopOne = async (id, owner) => {
   } catch {
     return { text: gone(id), isError: true };
   }
-  if (!s.running) return { text: `${id} had already ended, so there was nothing to stop.\n${endText(s)}` };
+  if (!s.running) return { text: `${id} had already ended, so there was nothing to stop.\n${endText(s, null, clean)}` };
   // The session's agent stopping a sub-agent's: that sub-agent's run, waiting on it, hears it (`starterHears`).
   const by = owner.agent === null ? runningShellsOf(owner.session).find((x) => x.id === id)?.agent ?? null : null;
   const into = by ? starterHears({ session: owner.session, agent: by }) : null;
-  const command = shown(s.command);
+  const command = shown(s.command, clean);
   into?.({ id, command, code: null, text: `[Filament: background command ${id} (\`${command}\`) was stopped by the session's agent after ${tookWords(Date.now() - s.startedAt)}.]`, back: () => {} });
   try {
     await stopShell(id, owner);
   } catch (/** @type {any} */ e) {
     return { text: `Not stopped: ${String(e?.message || e)}.`, isError: true };
   }
-  return { text: [`Stopped background command ${id} (\`${shown(s.command)}\`)${s.machine ? ` on ${s.machine}` : ""} after ${tookWords(Date.now() - s.startedAt)}: its result will not come.`, ...outputLines(s, " before the stop")].join("\n") };
+  return { text: [`Stopped background command ${id} (\`${command}\`)${s.machine ? ` on ${s.machine}` : ""} after ${tookWords(Date.now() - s.startedAt)}: its result will not come.`, ...outputLines(s, " before the stop", clean)].join("\n") };
 };
