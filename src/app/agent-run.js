@@ -1000,6 +1000,17 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
     const said = words.join("\n");
     publish({ type: "tool-end", round: a.round, name: "ask", ok: outcome !== "cancelled", ms: now() - a.at, id: `ask:${id}`, card: a.own, chars: said.length, ...(said ? { preview: said } : {}), ...(outcome === "cancelled" ? { stopped: true } : {}) });
   };
+  /**
+   * A card the agent's pre-tool hook held, handed to the agent's own ask as the hook let it go: it still waits, the same
+   * card under the same id, and its ask-end settles it as ever. One that no longer waits says nothing.
+   * @param {any} ev
+   */
+  const onAskHanded = (ev) => {
+    const id = String(ev.id || "");
+    const a = asks.get(id);
+    if (!a) return;
+    publish({ type: "ask-handed", round: a.round, id, ...(a.call ? { call: a.call } : {}), why: String(ev.why || "") });
+  };
 
   /** The ended compaction's mark, in the round it ended in: 0 before the turn's first model call. */
   const markCompaction = () => {
@@ -1380,6 +1391,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
           return onAsk(ev);
         case "ask-end":
           return onAskEnd(ev);
+        case "ask-handed":
+          return onAskHanded(ev);
         case "step":
           // The prompt went to the agent (HarnessV3-FailurePoints §5.1 item 2): the turn says so until its first words.
           if (ev.step === "sent" && state === "idle") go("sent", `sent — ${agent || "the agent"} is working`);

@@ -156,6 +156,19 @@ describe("an agent's questions (AC2-4)", () => {
     assert.deepEqual(t.of("ask-end").map(({ type, ...e }) => e), [{ round: 1, id: "q7", outcome: "answered", words: ["Postgres"] }]);
     assert.equal(t.of("tool-end").length, 0);
   });
+
+  // (fails before: yes — agent-hooks' race of 11-26: nothing on the run said a pre-tool hook's card was handed to the
+  // agent's own ask, so a test could not tell when it was, nor a client)
+  test("a card handed to the agent's own ask is said under its id, in its round, with its call and why; one already settled says nothing", () => {
+    const t = make();
+    t.run.take({ type: "tool", id: "c_ask", toolName: "askQuestion", title: "Setup", kind: "other", status: "pending", rawInput: { _toolName: "askQuestion", title: "Setup" } });
+    t.run.take({ type: "ask", id: "q1", form: setup, waits: true });
+    t.run.take({ type: "ask-handed", id: "q1", why: "hung up" });
+    t.run.take({ type: "ask-end", id: "q1", outcome: "answered", words: ["Which database? Postgres"] });
+    t.run.take({ type: "ask-handed", id: "q1", why: "ran out" });
+    t.run.take({ type: "ask-handed", id: "q9", why: "ran out" });
+    assert.deepEqual(t.of("ask-handed").map(({ type, ...e }) => e), [{ round: 1, id: "q1", call: "c_ask", why: "hung up" }]);
+  });
 });
 
 describe("rounds (AC1-3)", () => {

@@ -644,6 +644,7 @@ describe("the hook before a call, answered as Filament's loop answers its own ca
     const t = await turn(await session("ask"), "~permbash");
     const ask = await asked(t.runId);
     await until(() => preHooks(from).some((h) => h.answer === "{}"), "the hook handed over", { timeoutMs: HELD_MS + 5000 });
+    assert.deepEqual((await runEvents(t.runId)).filter((e) => e.type === "ask-handed").map((e) => [e.id, e.why]), [[ask.id, "ran out"]], "the run says the card was handed over");
     await permit(t.runId, ask.id, "allow");
     assert.match(await words(t.res), /permbash: allow-once/);
     assert.equal((await runEvents(t.runId)).filter((e) => e.type === "ask").length, 1, "never a second card");
@@ -658,6 +659,10 @@ describe("the hook before a call, answered as Filament's loop answers its own ca
     const t = await turn(await session("ask"), "~permbash ~hangup");
     const ask = await asked(t.runId);
     await until(() => preHooks(from).some((h) => h.error), "the hook hung up");
+    // Answered only once Filament heard the hang-up too, as its run says: answered before, the hook's own answer settles
+    // it, as it should, and nothing was handed over (agent-hooks' race of 11-26 under load).
+    const handed = await until(async () => (await runEvents(t.runId)).find((e) => e.type === "ask-handed" && e.id === ask.id), "Filament to hand the card over");
+    assert.equal(handed.why, "hung up");
     await permit(t.runId, ask.id, "allow");
     assert.match(await words(t.res), /permbash: allow-once/);
     assert.equal((await runEvents(t.runId)).filter((e) => e.type === "ask").length, 1, "never a second card");

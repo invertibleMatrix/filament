@@ -103,6 +103,11 @@ export const preToolDecision = (decision, words) => ({ hookSpecificOutput: { hoo
  * @param {string} mcpUrl  the session's MCP address @param {string} event
  */
 export const hookAddress = (mcpUrl, event) => `${mcpUrl}/hooks/${event}`;
+/**
+ * The id each card went out on, on its turn's run (`askPerson`), kept beside the card, never on it: what is said of the
+ * card after (`askHanded`) goes under it. @type {WeakMap<AskForm, string>}
+ */
+const ASK_IDS = new WeakMap();
 
 /** @typedef {(level: string, msg: string) => void} Log */
 /**
@@ -1105,6 +1110,7 @@ export class TurnBridge {
     const asker = live.asker;
     const say = live.sayer();
     const call = asker || live.bridge === "off" ? null : live.clientTools.buildQuestions(form);
+    ASK_IDS.set(form, id);
     say({ type: "ask", id, form, waits: !!asker });
     /** @type {AskAnswer} */
     let answer;
@@ -1144,6 +1150,16 @@ export class TurnBridge {
     }
     say({ type: "ask-end", id, outcome: answer.outcome, words: answerWords(form, answer), ...(nobody ? { nobody: true } : {}) });
     return answer;
+  }
+  /**
+   * A card a pre-tool hook held, handed to the agent's own ask as the hook let it go (asks.js `handOverCard`): said on
+   * its turn's run as `ask-handed`, under the id it went out on, while it still waits. A card that never went out (its
+   * turn had ended) says nothing.
+   * @param {LiveTurn} turn @param {AskForm} form @param {"ran out" | "hung up"} why
+   */
+  askHanded(turn, form, why) {
+    const id = ASK_IDS.get(form);
+    if (id) turn.sayer()({ type: "ask-handed", id, why });
   }
   /**
    * What the agent asks to do, answered by the session's switch (HarnessV3-ACP AC3-2): its calls judged as the loop

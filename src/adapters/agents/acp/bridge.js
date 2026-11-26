@@ -3778,7 +3778,10 @@ export class AcpBridge extends TurnBridge {
     const handOver = (why) => {
       if (answered || handed) return;
       handed = why;
-      if (card) handOverCard(card);
+      if (card) {
+        handOverCard(card);
+        this.askHanded(turn, card, why);
+      }
       kept.grace = setTimeout(() => {
         if (pre.get(id) !== kept) return;
         pre.delete(id);
