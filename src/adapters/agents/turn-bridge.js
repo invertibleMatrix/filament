@@ -199,9 +199,12 @@ const ASK_IDS = new WeakMap();
  * agent works on (the forked steer, k16: `SteerFork`), where its agent forks a session, its session reads with the
  * agent's own tools, and Filament's hooks before a call and as its turn would end reach it — the one keeps the fork to
  * reading, the other holds the turn for its verdict. `hookMost`: with `hooks`, the most of Filament's words one answer
- * of each carries whole (`HookMost`).
+ * of each carries whole (`HookMost`). `atStop`: with `hooks`, a live steer sent while its hook as its turn would end
+ * runs reaches its model within that turn, as the person's words, once the hook lets the turn end (Codex 0.163, the
+ * parity probe's `lateSteer`): what the person said as its last reply went out goes in by `send` there, as a queued
+ * steer's does (TE-02: app/acp-turn.js `stopSaid`).
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, prompts?: true, fork?: SteerFork }} Steer
+ * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, prompts?: true, fork?: SteerFork }} Steer
  */
 /**
  * The most bytes of Filament's words (UTF-8) one answer of the agent's hook after a call, and of the one as its turn

@@ -2336,8 +2336,10 @@ export class CodexBridge extends TurnBridge {
       // Filament's own words mid-turn go with the thread's hooks where it trusts Filament's (codex/hooks.js) and the turn
       // answers them, as Claude Code's do (k3): steered into its running turn, its model reads them as the person's. The
       // person's objection refuses its next command or MCP call with the hook before it (MT-19): Codex names no message
-      // of its calls, so the one alone (agent-run.js `messageOf`), and gives its own edits no hook.
-      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), hookMost: CODEX_HOOK_MOST, vetoes: /** @type {const} */ (true) } : {};
+      // of its calls, so the one alone (agent-run.js `messageOf`). Words steered while its Stop hook runs reach its model
+      // within the turn, as the user's, once the hook lets it end (the parity probe's `lateSteer`, Codex 0.163): the
+      // person's objection to its last reply goes in there (`atStop`, TE-02).
+      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), hookMost: CODEX_HOOK_MOST, vetoes: /** @type {const} */ (true), atStop: /** @type {const} */ (true) } : {};
       /** @type {import("../turn-bridge.js").Steer} */
       const steer = {
         at: "live",

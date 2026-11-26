@@ -392,6 +392,24 @@
       "probe": "hooks",
       "seen": "its apply_patch inside exec, its hooks handed {\"command\":\"*** Begin Patch\\n*** Add File: probe-edit.txt\\n+PROBE-EDITED\\n*** End Patch\\n\"}; Codex answered: Script completed\nWall time 0.8 seconds\nOutput:\n\n{}",
       "at": "2026-11-27"
+    },
+    "lateSteer.taken": {
+      "value": true,
+      "probe": "lateSteer",
+      "seen": "turn/steer while its stop hook ran: taken",
+      "at": "2026-11-27"
+    },
+    "lateSteer.reaches": {
+      "value": true,
+      "probe": "lateSteer",
+      "seen": "as message user",
+      "at": "2026-11-27"
+    },
+    "lateSteer.sameTurn": {
+      "value": true,
+      "probe": "lateSteer",
+      "seen": "turns started 1 (01a21a2d-457d-74a2-ad92-b9cfc68ff8de), completed 1; the words reached the model in the first; 2 requests, 2 stop hooks",
+      "at": "2026-11-27"
     }
   }
 }

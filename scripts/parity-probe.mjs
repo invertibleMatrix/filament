@@ -8,9 +8,9 @@
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
-// Three probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran (`AGY`), and
-// Codex's `ownPrompt` and `hooks` send Codex's requests to a stand-in for the model on this machine and read the trait
-// from them (`CODEX`).
+// Four probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran (`AGY`), and
+// Codex's `ownPrompt`, `hooks` and `lateSteer` send Codex's requests to a stand-in for the model on this machine and read
+// the trait from them (`CODEX`).
 //
 // Probes spend the person's plan: they run only when asked.
 //   node scripts/parity-probe.mjs claude-code                 print the traits found
@@ -199,7 +199,7 @@ const probeServer = (called) => ({ name: "probe", command: process.execPath, arg
  * @typedef {{ cwd: string, meta?: any, mcpServers?: any[], onPermission?: (p: any) => Answer | Promise<Answer>, onUpdate?: (u: any) => void,
  *   home?: string, thread?: Record<string, unknown>, hooked?: boolean }} OpenOptions
  * @typedef {{ init: any, model: string, asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown>,
- *   proc?: AcpProcess, sessionId?: string, hookTrust?: import("../src/adapters/agents/codex/hooks.js").HookTrust | { why: string } }} Session
+ *   proc?: AcpProcess | CodexProcess, sessionId?: string, hookTrust?: import("../src/adapters/agents/codex/hooks.js").HookTrust | { why: string } }} Session
  */
 
 /** The environment an agent starts with, as Filament starts that upstream. @param {AgentSpec} agent */
@@ -292,6 +292,8 @@ async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, hom
     },
     said: () => texts.join(""),
     close: () => ended(proc),
+    // For a probe that reads its turns as they start and end (`lateSteer`).
+    proc,
   };
 }
 
@@ -390,7 +392,7 @@ async function hookServer(answer) {
  * An MCP server over HTTP standing for Filament's in a Codex thread's config, whose `hook` tool — listed to no model, as
  * Filament's own is not (http/mcp.js) — answers the hooks Codex calls it for: each call's event and its input's keys
  * kept, `answer`'s words (Claude Code's, as the hook door gives them) put in Codex's own (`codexHookAnswer`), as
- * Filament puts them.
+ * Filament puts them, once they come (an answer may wait).
  * @param {(event: string, input: any) => any} answer
  */
 async function hookToolServer(answer) {
@@ -415,7 +417,8 @@ async function hookToolServer(answer) {
         const input = m.params.arguments || {};
         const event = String(input.event || "");
         calls.push({ event, keys: Object.keys(input).filter((k) => k !== "event").sort(), input });
-        return reply({ result: { content: [{ type: "text", text: JSON.stringify(codexHookAnswer(event, answer(event, input) || {})) }] } });
+        // An answer may wait (`lateSteer`: the stop hook held while the person's words go in).
+        return void Promise.resolve(answer(event, input)).then((a) => reply({ result: { content: [{ type: "text", text: JSON.stringify(codexHookAnswer(event, a || {})) }] } }));
       }
       reply({ error: { code: -32601, message: `no ${m.method} here` } });
     });
@@ -1469,6 +1472,69 @@ const CODEX = {
             }
           : {}),
         "hooks.answer": { value: { via, calls: hooks.calls.map((c) => `${c.event} ${c.input.tool_name ?? ""}`.trim()), requests: stand.requests.length }, probe: "hooks" },
+      };
+    } finally {
+      stand.close();
+      hooks.close();
+      drop(home);
+      drop(cwd);
+    }
+  },
+
+  // The person's words as Codex's turn would end (t-codex-late-objection, TE-02), with no model called: its stop hook held
+  // while they go in by turn/steer — Filament's live steer — and then let by with nothing to say. Whether Codex takes a
+  // steer once its model replied, whether its words reach the model within the same turn (another request of it, in an
+  // item of the user's) or in a turn Codex starts of its own, or never.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async lateSteer(agent) {
+    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    const WORDS = "PROBE-LATE-WORDS: no, keep the old name.";
+    /** @type {Session | null} */
+    let s = null;
+    /** What came of the steer sent while the stop hook ran. */
+    let steer = "never sent";
+    let stops = 0;
+    const hooks = await hookToolServer(async (event) => {
+      if (event !== "Stop" || stops++ > 0 || !s) return {};
+      try {
+        await s.prompt(WORDS);
+        steer = "taken";
+      } catch (/** @type {any} */ e) {
+        steer = `refused: ${e?.message || e}`;
+      }
+      return {};
+    });
+    /** The item of Codex's request that carried the words to the model, and the turn that request was of. */
+    const reached = { item: "", turn: "" };
+    /** The turns Codex started and completed, by id, in order. @type {{ started: string[], completed: string[] }} */
+    const turns = { started: [], completed: [] };
+    const stand = await modelStandIn((body, n) => {
+      if (!toolsOf(body).length) return [standInSays("ok", n)];
+      const item = carrierOf(body, "PROBE-LATE-WORDS");
+      if (!item) return [standInSays("PROBE-REPLY", n)];
+      if (!reached.item) Object.assign(reached, { item, turn: turns.started.at(-1) || "" });
+      return [standInSays("PROBE-LATE-ACK", n)];
+    });
+    const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
+    try {
+      s = await open(agent, { cwd, home, hooked: true, thread: { config: { [`mcp_servers.${FILAMENT_SERVER}`]: { url: hooks.url } } } });
+      s.proc?.on("notification", (/** @type {string} */ method, /** @type {any} */ p) => {
+        if (method === "turn/started") turns.started.push(String(p?.turn?.id || ""));
+        else if (method === "turn/completed") turns.completed.push(String(p?.turn?.id || ""));
+      });
+      try {
+        await s.prompt("PROBE-LATE");
+        // A turn Codex starts of its own with the words comes after the first one's end.
+        await new Promise((r) => setTimeout(r, 5_000));
+      } finally {
+        await s.close();
+      }
+      const first = turns.started[0] || "";
+      const sameTurn = !!reached.item && reached.turn === first;
+      return {
+        "lateSteer.taken": { value: steer === "taken", probe: "lateSteer", seen: `turn/steer while its stop hook ran: ${steer}` },
+        "lateSteer.reaches": { value: !!reached.item, probe: "lateSteer", seen: reached.item ? `as ${reached.item}` : "in no request" },
+        "lateSteer.sameTurn": { value: reached.item ? sameTurn : null, probe: "lateSteer", seen: `turns started ${turns.started.length} (${turns.started.join(", ")}), completed ${turns.completed.length}; the words reached the model in ${reached.turn ? (sameTurn ? "the first" : `turn ${reached.turn}`) : "none"}; ${stand.requests.length} requests, ${hooks.calls.filter((c) => c.event === "Stop").length} stop hooks` },
       };
     } finally {
       stand.close();

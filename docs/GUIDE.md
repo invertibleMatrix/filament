@@ -5356,8 +5356,10 @@ but its screenshots are files in the temp folder, outside the project, which the
   its model proposes next, with your words; one sent as it writes its last reply keeps its turn going with them, marked
   as having come after that reply, as the loop's turn goes one more round — unless words you typed before it still
   wait for its next call: then they go first, the veto after them, as your next message. In a chat on Codex it refuses
-  Codex's next command or MCP call with your words (Codex says no more of which calls its model proposed together,
-  and gives its own edits no hook). Esc never stops anything. Settings › General changes
+  Codex's next command, patch or MCP call with your words (Codex says no more of which calls its model proposed
+  together); one sent as it writes its last reply goes into its turn as its Stop hook lets it end, marked as having
+  come after that reply, and Codex goes on with it as yours — unless words you typed before it still wait, or it
+  carries pictures: then it goes as your next message. Esc never stops anything. Settings › General changes
   both keys: with *Send with Ctrl+Enter* that key sends and the veto is in the ⌄ menu, and with *Wait for the turn's
   end* a message joins the chat's queue instead of steering. A turn that does not stop
   within a few seconds offers **Force stop**, which ends it on what it holds. That holds for a turn this page did

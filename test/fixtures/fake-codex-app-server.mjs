@@ -56,10 +56,11 @@
 //                    said back as `mcp:<text>`
 //   ~review          a review turn, which takes no words (turn/steer refused) and runs until interrupted; it ticks too
 //   ~hooked [<cmd>]  a command with its hooks around it, what they said said back (`refused:`, `ran`, `result:`,
-//                    `context:`); with FAKE_CODEX_TICK_DIR, a command each tick until the file `done` is there
+//                    `context:`); with FAKE_CODEX_TICK_DIR, a command each tick until the file `done` is there; with
+//                    ~stoprefuses, words steered while its Stop hook runs are refused
 // Filament's hooks run as Codex runs them where a thread trusts them (`flagHooks`): around `~work`'s commands, each
-// tick's, and `~mcpcall`'s; as a completed turn would end (Stop: a block goes on, `went on:<reason>`); before a
-// compaction. FAKE_CODEX_HOOKS=0 is a Codex without hooks; FAKE_CODEX_HOOKS=refuse, one that will not start with them.
+// tick's, and `~mcpcall`'s; as a completed turn would end (Stop: a block goes on, `went on:<reason>`, and words
+// steered while it runs are heard once it answers, `heard:<words>`); before a compaction. FAKE_CODEX_HOOKS=0 is a Codex without hooks; FAKE_CODEX_HOOKS=refuse, one that will not start with them.
 // A turn/start on a thread a turn runs on goes into that turn, its words as turn/steer's, and the turn it names never
 // starts: Codex as seen live (the bug report's X5).
 // Filament's summary instruction (HarnessV3-ACP AC5-4) is answered with what the thread heard before it, in the shape
@@ -132,8 +133,9 @@ let nextId = 1000;
 const waiting = new Map();
 /** @type {Map<string, { id: string, cwd: string, name: string | null, parent: string | null, heard?: string[], ephemeral?: boolean, injected?: boolean }>} */
 const threads = new Map();
-/** The turn running per thread: its id, how an interrupt ends it, what it does with words steered in, and whether it is a
- *  review, which takes none. @type {Map<string, { id: string, onInterrupt: (() => void) | null, onSteer?: ((text: string, pictures?: number) => void) | null, review?: boolean }>} */
+/** The turn running per thread: its id, how an interrupt ends it, what it does with words steered in, whether it is a
+ *  review, which takes none, whether its Stop hook runs now (`stopping`), and whether it refuses words steered then
+ *  (`refusesAtStop`). @type {Map<string, { id: string, onInterrupt: (() => void) | null, onSteer?: ((text: string, pictures?: number) => void) | null, review?: boolean, stopping?: boolean, refusesAtStop?: boolean }>} */
 const running = new Map();
 
 /** @param {any} msg */
@@ -376,19 +378,36 @@ async function callOnce(threadId, turnId, { id, tool, input }, run) {
 }
 /**
  * The hooks as the turn would end: a block goes on with its reason as a hook prompt, which the model answers
- * (`went on:<reason>`), and the next Stop says so (`stop_hook_active`) — four at most.
+ * (`went on:<reason>`), and the next Stop says so (`stop_hook_active`) — four at most. Words steered into the turn
+ * while a Stop hook runs wait for its answer, then reach the model within the turn (`heard:<words>`), and Stop runs
+ * again: Codex 0.163, the parity probe's `lateSteer`.
  * @param {string} threadId @param {string} turnId
  */
 async function stopHooks(threadId, turnId) {
   let active = false;
+  const turn = running.get(threadId);
   for (let i = 0; i < 4; i++) {
-    const out = await hook(threadId, turnId, "Stop", { stop_hook_active: active, last_assistant_message: lastSaid.get(threadId) ?? null });
-    if (out?.decision !== "block") return;
-    const reason = String(out.reason || "");
-    whole(threadId, turnId, { type: "hookPrompt", id: `hp_${randomUUID().slice(0, 8)}`, fragments: [{ text: reason, hookRunId: `stop:${i}` }] });
-    heardBy(threadId, reason);
-    await say(threadId, turnId, `went on:${reason}`);
-    active = true;
+    /** @type {string[]} */
+    const steered = [];
+    const own = turn?.onSteer;
+    if (turn) Object.assign(turn, { onSteer: (/** @type {string} */ words) => void steered.push(words), stopping: true });
+    /** @type {any} */
+    let out;
+    try {
+      out = await hook(threadId, turnId, "Stop", { stop_hook_active: active, last_assistant_message: lastSaid.get(threadId) ?? null });
+    } finally {
+      if (turn) Object.assign(turn, { onSteer: own, stopping: false });
+    }
+    const blocked = out?.decision === "block";
+    if (!blocked && !steered.length) return;
+    const reason = String(out?.reason || "");
+    if (blocked) {
+      whole(threadId, turnId, { type: "hookPrompt", id: `hp_${randomUUID().slice(0, 8)}`, fragments: [{ text: reason, hookRunId: `stop:${i}` }] });
+      heardBy(threadId, reason);
+    }
+    for (const words of steered) heardBy(threadId, words);
+    await say(threadId, turnId, [blocked ? `went on:${reason}` : "", ...steered.map((w) => `heard:${w}`)].filter(Boolean).join("\n"));
+    if (blocked) active = true;
   }
 }
 
@@ -893,8 +912,11 @@ async function play(threadId, turnId, text) {
   if (script === "hooked") {
     // A command with its hooks around it, what they said of it said back: `refused:<reason>`, else `ran` with the
     // result that stood in its place (`result:`) and the words after it (`context:`); then, where the test ticks
-    // (FAKE_CODEX_TICK_DIR), a command at each tick until the file `done` is there.
-    const command = /~hooked (.+)$/m.exec(text)?.[1]?.trim() || "echo hooked";
+    // (FAKE_CODEX_TICK_DIR), a command at each tick until the file `done` is there. `~stoprefuses`: words steered while
+    // its Stop hook runs are refused, as by a Codex whose turn ended first.
+    const now = running.get(threadId);
+    if (now && /~stoprefuses\b/.test(text)) now.refusesAtStop = true;
+    const command = (/~hooked (.+)$/m.exec(text)?.[1] || "").replace(/~stoprefuses\b/, "").trim() || "echo hooked";
     const item = { type: "commandExecution", id: `hooked_${randomUUID().slice(0, 6)}`, command, cwd: ".", status: "completed", commandActions: [{ type: "unknown", command }], aggregatedOutput: "hooked\n", exitCode: 0, durationMs: 2 };
     const h = await called(threadId, turnId, { id: item.id, tool: "Bash", input: { command } }, async () => (whole(threadId, turnId, item), "hooked\n"));
     await say(threadId, turnId, h.refused !== undefined ? `refused:${h.refused}` : ["ran", h.result !== undefined ? `result:${h.result}` : "", h.context ? `context:${h.context}` : ""].filter(Boolean).join("\n"));
@@ -1094,6 +1116,7 @@ async function handle(msg) {
       const turn = running.get(p.threadId);
       if (!turn || turn.id !== p.expectedTurnId) return refuse(-32600, turn ? `expected active turn id ${p.expectedTurnId} but found ${turn.id}` : "no active turn to steer");
       if (turn.review) return send({ id: msg.id, error: { code: -32600, message: "cannot steer a review turn", data: { codexErrorInfo: { activeTurnNotSteerable: { turnKind: "review" } } } } });
+      if (turn.stopping && turn.refusesAtStop) return refuse(-32600, "no active turn to steer");
       const words = (p.input || []).filter((/** @type {any} */ i) => i.type === "text").map((/** @type {any} */ i) => i.text).join("\n");
       seen("prompt", p.threadId, { text: words, running: true });
       const pictures = (p.input || []).filter((/** @type {any} */ i) => i.type === "image" && /^data:image\/[a-z]+;base64,/.test(String(i.url || ""))).length;

@@ -1141,21 +1141,29 @@ export function createAcpTurn(deps) {
       // Filament's block, which its model reads as Filament's — marked as the loop's late boundary marks one; its turn
       // goes on with them as its next prompt, each read where it took them (`settled`), as a note queued at it is. Words
       // alone: one with pictures goes as their next message, whole, as a note's does (app.js `agentUnheard`); so does one
-      // a hook before a call came for, which came before its last calls ran (`vetoesHooked`).
+      // a hook before a call came for, which came before its last calls ran (`vetoesHooked`). Where its words go into its
+      // running turn and reach its model there once this hook lets it end (`atStop`, Codex), they go in before the hook
+      // answers, so the turn never ends ahead of them, and are read where it took them.
       const steer = steerNow;
+      const atStop = steer?.at === "live" && steer.atStop === true;
       /** @type {import("../services/runs.js").SteerMessage[]} */
       const late = [];
       // In the order sent, never ahead of words of theirs that wait: past one that goes as their next message — a note
       // held for a call that never came, an objection a hook came for or one with pictures —, the rest go with it. One
       // queued at the agent already is on its way; nor does any go once the agent handed one back (`deliver`'s rule).
-      if (mb && steer?.at === "queued" && !handedBack)
+      // Each is handed over as it goes: all at once where they are queued at it, one by one where each is sent in.
+      if (mb && (steer?.at === "queued" || atStop) && !handedBack)
         for (const m of mb.list((x) => x.kind === "note" || x.kind === "veto")) {
           if (atAgent.has(m.id) || (m.kind === "note" && heldNotes.get(m.id) === m.text)) continue;
-          if (m.kind === "note" || m.images?.length || vetoesHooked.has(m.id) || !mb.handing(m)) break;
+          if (m.kind === "note" || m.images?.length || vetoesHooked.has(m.id) || (!atStop && !mb.handing(m))) break;
           late.push(m);
         }
       if (mb && steer && late.length) {
+        let went = 0;
         for (const m of late) {
+          // Sent in one by one: none goes past a stop, and one taken back meanwhile goes nowhere.
+          if (atStop && (forced || runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted)) break;
+          if (atStop && !mb.handing(m)) continue;
           // A sub-agent's agent hears whose they are, as it does while it works. A chat's agent hears which task of its
           // own they came during, as with any words of the person's (`deliver`, checkpoint.js "note"): with its next
           // hook once they went in, where its session takes them.
@@ -1164,6 +1172,20 @@ export function createAcpTurn(deps) {
           const framed = told?.via === "hook";
           const words = [said, told && !framed ? textOf(told.blocks) : ""].filter(Boolean).join("\n\n");
           const frameOwed = () => told && hookWords.owe(HOOKED, { text: textOf(told.blocks), said: told.said, dropped: told.unsaid });
+          if (atStop) {
+            // While it goes, no hook before a call hands it on again (`preToolOwn`): none is sent twice.
+            /** @type {(v: void) => void} */
+            let gone = () => {};
+            atAgent.set(m.id, new Promise((r) => (gone = r)));
+            const took = await steer.send(words, m.text, [], host ? "filament" : "person").catch(() => /** @type {const} */ (false));
+            gone();
+            void (!took ? told?.unsaid() : framed ? frameOwed() : told?.said());
+            // One it refused goes as their next message, with those after it.
+            if (!settled(mb, m, took, "live", [])) break;
+            went++;
+            continue;
+          }
+          went++;
           const unplaced = place(words, (after) => {
             if (framed) frameOwed();
             settled(mb, m, after ? "after" : true, "queued", []);
@@ -1180,8 +1202,16 @@ export function createAcpTurn(deps) {
               }),
           );
         }
-        (rec.priorChanges ||= []).push(`acp: the developer objected as ${agentName} wrote its last reply — queued as their words, which its turn goes on with`);
-        return null;
+        // None it took leaves the turn to end as it would, past what else keeps it going.
+        if (went) {
+          (rec.priorChanges ||= []).push(
+            atStop
+              ? `acp: the developer objected as ${agentName} wrote its last reply — their words went into its turn before its Stop hook let it end, and it goes on with them`
+              : `acp: the developer objected as ${agentName} wrote its last reply — queued as their words, which its turn goes on with`,
+          );
+          return null;
+        }
+        if (forced || runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted) return null;
       }
       const reminder = subShells ? null : (doorTurn?.remind?.(sent) ?? null);
       if (reminder) return block(reminder, () => (rec.priorChanges ||= []).push(`acp: the envelopes still sealed went to ${agentName} with its Stop hook`), undefined, false);

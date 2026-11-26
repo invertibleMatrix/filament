@@ -263,6 +263,50 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     assert.ok(says(await runEvents(t.runId), "steer-read", veto));
   });
 
+  // (fails before: yes — an objection that came after Codex's last call waited for a call that never came, and went as
+  // the person's next message once its turn had ended)
+  test("the person's objection after Codex's last call goes into its turn as its Stop hook lets it end: theirs, marked as come after its reply, and its turn goes on with it", async () => {
+    fresh();
+    const id = await session();
+    const from = { seen: lines(logs.seen).length, calls: lines(logs.calls).length };
+    const t = await turn(id, "~hooked");
+    await ran(t.runId);
+    const vetoes = [await steer(t.runId, { kind: "veto", text: "no, keep the old name", from: "harness" }), await steer(t.runId, { kind: "veto", text: "and leave the tests be", from: "harness" })];
+    done();
+    assert.match(await words(t.res), /^ran.*heard:\(objection, arrived after your reply\) no, keep the old name.*heard:\(objection, arrived after your reply\) and leave the tests be/s);
+    const steered = lines(logs.calls).slice(from.calls).filter((c) => c.method === "turn/steer");
+    assert.deepEqual(
+      steered.map((c) => c.params.input[0].text.split("\n")[0]),
+      ["(objection, arrived after your reply) no, keep the old name", "(objection, arrived after your reply) and leave the tests be"],
+      "each by its own steer, in the order sent, into the turn its Stop hook ran in",
+    );
+    assert.deepEqual(hooksSaid(from.seen).filter((s) => /keep the old name|leave the tests be/.test(s.text)), [], "never in a hook's words, which its model reads as Filament's");
+    const evs = await runEvents(t.runId);
+    for (const veto of vetoes) {
+      assert.ok(says(evs, "steer-read", veto), JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
+      assert.ok(!says(evs, "steer-unread", veto));
+    }
+    const rec = await recordOf(t.runId);
+    assert.equal(rec.acp?.hooks?.Stop, 2, "its Stop hook ran again once its model answered them");
+    assert.ok(notesOf(rec).some((n) => /objected as Codex wrote its last reply — their words went into its turn before its Stop hook let it end/.test(n)), notesOf(rec).join("\n"));
+  });
+
+  test("an objection Codex refuses as its Stop hook runs goes as the person's next message, and its turn ends as it would", async () => {
+    fresh();
+    const id = await session();
+    const t = await turn(id, "~hooked ~stoprefuses");
+    await ran(t.runId);
+    const veto = await steer(t.runId, { kind: "veto", text: "no, keep the old name", from: "harness" });
+    done();
+    assert.equal(await words(t.res), "ran");
+    const evs = await runEvents(t.runId);
+    assert.ok(!says(evs, "steer-read", veto));
+    assert.ok(says(evs, "steer-unread", veto), JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
+    const notes = notesOf(await recordOf(t.runId));
+    assert.ok(notes.some((n) => /Codex handed back a message sent while it ran; it goes as the next message/.test(n)), notes.join("\n"));
+    assert.ok(!notes.some((n) => n.includes("wrote its last reply")), notes.join("\n"));
+  });
+
   // (fails before: yes — the person's pre-tool, post-tool and turn-end hooks never ran on Codex's calls)
   test("the person's own hooks run on Codex's commands by Filament's names: a pre-tool block refuses one in the loop's words", async () => {
     fresh();
