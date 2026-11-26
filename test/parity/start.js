@@ -185,12 +185,14 @@ export const probes = (stage) => ({
       /** @type {string[]} */
       const own = [];
       for (const [kind, claude] of /** @type {[string, string[]][]} */ ([["ask", ["AskUserQuestion"]], ["checklist", ["TodoWrite"]], ["subagents", ["Agent", "Task"]]])) {
+        const has = trait(ctx.record, `tools.own.${kind}`);
+        // A kind a probe saw it has no tool of is none left standing.
+        if (Array.isArray(has) && !has.length) continue;
         if (o.claude) {
           const kept = claude.filter((n) => !o.claude.disallowedTools.includes(n));
           if (kept.length) own.push(...kept);
           continue;
         }
-        const has = trait(ctx.record, `tools.own.${kind}`);
         if (!Array.isArray(has)) own.push(`${kind} (unprobed)`);
         else own.push(...has);
       }

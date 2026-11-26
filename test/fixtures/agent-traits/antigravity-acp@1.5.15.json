@@ -70,6 +70,17 @@
         "alone": "PROBE-AGENTS-ALONE"
       },
       "probe": "files"
+    },
+    "acp.sessionCapabilities": {
+      "value": [
+        "additionalDirectories",
+        "close",
+        "list",
+        "load",
+        "resume"
+      ],
+      "probe": "init",
+      "at": "2026-11-26"
     }
   }
 }

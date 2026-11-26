@@ -13,8 +13,8 @@
 //                           antigravity,acp] [--from <results.json>] [--out <report.json>] [--record]
 //
 // --parts and --agents run some alone: held to the baseline on the items they judged, with no score and no --record.
-// --from reads the results a run wrote instead of running the harness. --record writes the baseline from a whole run
-// that ran through without a fault.
+// --from reads the results a run wrote, or a report this command wrote, instead of running the harness. --record writes
+// the baseline from a whole run that ran through without a fault.
 import { spawn } from "node:child_process";
 import { createWriteStream, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,8 +37,8 @@ function fail(message) {
 
 /** The command line's options. @param {string[]} argv */
 function optionsOf(argv) {
-  /** @type {{ parts: string, agents: string, from: string, out: string, record: boolean }} */
-  const o = { parts: "", agents: "", from: "", out: join(tmpdir(), "filament-parity-report.json"), record: false };
+  /** `partial`: the run is of some parts or agents alone. @type {{ parts: string, agents: string, from: string, out: string, record: boolean, partial: boolean }} */
+  const o = { parts: "", agents: "", from: "", out: join(tmpdir(), "filament-parity-report.json"), record: false, partial: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--record") o.record = true;
@@ -48,7 +48,8 @@ function optionsOf(argv) {
       o[/** @type {"parts" | "agents" | "from" | "out"} */ (a.slice(2))] = a === "--from" || a === "--out" ? resolve(v) : v;
     } else fail(`no option ${a}: node scripts/parity.mjs [--parts …] [--agents …] [--from <results.json>] [--out <report.json>] [--record]`);
   }
-  if (o.record && (o.parts || o.agents)) fail("--record keeps a whole run's baseline: run every part and agent");
+  o.partial = !!(o.parts || o.agents);
+  if (o.record && o.partial) fail("--record keeps a whole run's baseline: run every part and agent");
   return o;
 }
 
@@ -102,8 +103,16 @@ if (!resultsFile) {
   harnessExit = await runHarness(o, resultsFile, log);
 }
 if (!existsSync(resultsFile)) fail(`the harness wrote no results${log ? `: see ${log}` : ""}`);
+const read = JSON.parse(readFileSync(resultsFile, "utf8"));
+// --from takes the results a harness run wrote, or a report this command wrote: its verdicts are the run's, and what it
+// says of the run holds as a run here would — some parts or agents alone record no baseline, nor does one that faulted.
+const report = o.from && read.verdicts && typeof read.verdicts === "object" ? read : null;
+if (report) {
+  if (report.parts !== "all" || report.agents !== "all") o.partial = true;
+  harnessExit = Number(report.harnessExit) || 0;
+}
 /** @type {import("../src/core/parity/ratchet.js").Run} */
-const run = JSON.parse(readFileSync(resultsFile, "utf8"));
+const run = report ? report.verdicts : read;
 // The results the harness wrote for this run live on in the report.
 if (!o.from) rmSync(resultsFile, { force: true });
 const names = Object.fromEntries(AGENTS.map((a) => [a.id, a.name]));
@@ -139,12 +148,13 @@ else {
   else process.stdout.write(`\n\nHeld to the baseline of ${baseline?.recorded}: nothing it met is lost.\n`);
   if (held.improvements.length) process.stdout.write(`Past the baseline (${held.improvements.length}), for --record to keep:\n${held.improvements.map((r) => `  ${r}`).join("\n")}\n`);
 }
-if (harnessExit) process.stdout.write(`\nThe harness did not run through (exit ${harnessExit}): a step faulted, or the run stopped. Its log: ${log}\n`);
+if (harnessExit) process.stdout.write(`\nThe harness did not run through (exit ${harnessExit}): a step faulted, or the run stopped.${log ? ` Its log: ${log}` : ""}\n`);
 
-writeFileSync(o.out, JSON.stringify({ at, parts: o.parts || "all", agents: o.agents || "all", harnessExit, scores, verdicts: run, ratchet: held }, null, 2));
+writeFileSync(o.out, JSON.stringify({ at, parts: report?.parts ?? (o.parts || "all"), agents: report?.agents ?? (o.agents || "all"), harnessExit, scores, verdicts: run, ratchet: held }, null, 2));
 process.stdout.write(`\nThe report: ${o.out}\n`);
 
 if (o.record) {
+  if (o.partial) fail("a run of some parts or agents alone records no baseline");
   if (harnessExit) fail("a run that did not run through records no baseline");
   // The baseline only rises: one under it is fixed, or the fixture edited by hand with the reason in the commit.
   if (held?.regressions.length) fail("a run below the baseline records none: fix what it lost, or edit the baseline by hand with the reason in the commit");

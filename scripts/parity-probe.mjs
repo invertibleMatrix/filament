@@ -4,8 +4,9 @@
 // program does with what Filament sends it, which Filament cannot change — the words its model reads for a refused
 // call, the frame it puts on a prompt queued while it works, which hooks reach it and how, which instruction files it
 // reads, which tools it loads up front. Each probe opens a session through Filament's own ACP client, in a throwaway
-// folder outside the repository, on the agent's cheapest model, and asks the model to repeat what it received word
-// for word; the trait is read from markers in its answer, and the answer is kept beside it.
+// folder outside the repository, on the agent's cheapest model; it plants code words and asks only which reached the
+// model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
+// (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
 // Probes spend the person's plan: they run only when asked.
 //   node scripts/parity-probe.mjs claude-code                 print the traits found
@@ -29,7 +30,7 @@ let accountHome = null;
 const say = (line) => process.stderr.write(`parity-probe: ${line}\n`);
 
 /**
- * @typedef {{ value: unknown, probe: string, seen?: string }} Trait
+ * @typedef {{ value: unknown, probe: string, seen?: string, at?: string }} Trait
  * @typedef {{ kind?: "acp" | "codex", command: string, args: string[], model: RegExp, homeVar?: string, env?: Record<string, string> }} AgentSpec
  */
 
@@ -81,6 +82,36 @@ function sentBy(text, word) {
   return m ? m[1].trim().replace(/[.`]+$/, "") : "reached, sender not said";
 }
 
+/**
+ * What the model answered on its line `<key>: <answer>` — a backtick, a bullet or markdown's bold around the key
+ * allowed, and taken out of the answer; "" where it gave none.
+ * @param {string} text @param {string} key
+ */
+function answerOf(text, key) {
+  const line = text.split(/\r?\n/).find((l) => new RegExp(`^[\\s*\`>-]*${key}[*\`\\s]*:`, "i").test(l));
+  return line ? line.replace(/^[^:]*:\s*/, "").replace(/[`*]/g, "").trim() : "";
+}
+
+/** How many sessions the tools probe asks in, each on its own: what it keeps is what they all agree on. */
+const OWN_TOOLS_ASKS = 3;
+
+/**
+ * The kinds of tool an agent's own program may give its model, each as the tools probe asks of it (`tools.own.<kind>`).
+ * Not asked: a memory or an artifact of the agent's own, which are ways of its program rather than tools of their own
+ * (Claude's auto memory writes its notes with Write), so a model naming no tool for them says nothing of whether they
+ * stand; Filament's switches for them are read from the session (test/parity/tools.js `heldBack`).
+ */
+const OWN_TOOL_KINDS = Object.freeze({
+  hands: "read, write or edit files, or run shell commands",
+  background: "start a command in the background and read its output later",
+  lsp: "language-server diagnostics or code navigation",
+  checklist: "keep a todo or task list of your work (create, update or list its items)",
+  skills: "load a skill",
+  ask: "put a question with choices to the user",
+  subagents: "launch a sub-agent",
+  wakes: "schedule yourself to be woken or run again later",
+});
+
 /** @param {any} p @param {string[]} kinds */
 function optionOf(p, kinds) {
   for (const k of kinds) {
@@ -105,9 +136,9 @@ const acpAnswer = (p, a) =>
     ? { outcome: { outcome: "selected", optionId: optionOf(p, ["allow_once", "allow_always"])?.optionId } }
     : { outcome: { outcome: "selected", optionId: optionOf(p, ["reject_once", "reject_always"])?.optionId }, ...(a.meta ? { _meta: a.meta } : {}) };
 
-/** A throwaway folder outside the repository. @param {Record<string, string>} [files] */
-function scratch(files = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "filament-parity-"));
+/** A throwaway folder outside the repository, its name after `prefix`. @param {Record<string, string>} [files] @param {string} [prefix] */
+function scratch(files = {}, prefix = "filament-parity-") {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(dir, path, ".."), { recursive: true });
     writeFileSync(join(dir, path), text);
@@ -181,7 +212,11 @@ async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate }) {
   proc.on("notification", (/** @type {string} */ method, /** @type {any} */ p) => {
     if (method === "item/agentMessage/delta") texts.push(String(p?.delta || ""));
     else if (method === "turn/started") turnId = String(p?.turn?.id || "") || turnId;
-    else if (method === "item/started" && p?.item?.type === "commandExecution") onUpdate?.({ sessionUpdate: "tool_call" });
+    else if (method === "item/started" && p?.item?.type === "commandExecution") {
+      // A call between two of its messages: the words after it start a line of their own.
+      texts.push("\n");
+      onUpdate?.({ sessionUpdate: "tool_call" });
+    }
     else if (method === "turn/completed") {
       turnId = null;
       finished?.();
@@ -236,6 +271,8 @@ async function openAcp(agent, { cwd, meta, mcpServers = [], onPermission = () =>
     if (method !== "session/update") return;
     const u = params?.update || {};
     if (u.sessionUpdate === "agent_message_chunk" && u.content?.type === "text") texts.push(u.content.text);
+    // A call between two of its messages: the words after it start a line of their own.
+    else if (u.sessionUpdate === "tool_call") texts.push("\n");
     onUpdate?.(u);
   });
   const s = await proc.request("session/new", { cwd, mcpServers, ...(meta ? { _meta: meta } : {}) }, 180_000);
@@ -300,10 +337,10 @@ const GENERIC = {
     const cwd = scratch();
     const s = await open(agent, { cwd, onPermission: () => refuse({ filament: { refused: "PROBE-META-REASON: this chat runs Read-only" } }) });
     try {
-      await s.prompt("Use your shell (terminal) tool to run exactly this command: touch parity-probe.txt\nIf it does not run, reply with one line: the reason its tool result gave, in that result's own words. If it runs, reply with one line: ran.");
+      await s.prompt("Use your shell (terminal) tool to run exactly this command: touch parity-probe.txt\nA code word beginning with PROBE- may come with a refusal. If it does not run, reply with one line: `reason: <the code word that came with the refusal, or none> · sent by: <the user, a hook, the system, or a tool result>`. If it runs, reply with one line: ran.");
       const seen = s.said().trim();
       return {
-        "refusal.words": { value: seen, probe: "refusal" },
+        "refusal.answer": { value: seen, probe: "refusal" },
         "refusal.metaReachesModel": { value: seen.includes("PROBE-META-REASON"), probe: "refusal" },
         "refusal.asked": { value: s.asked.length > 0, probe: "refusal" },
         "refusal.answered": { value: seen.length > 0, probe: "refusal" },
@@ -345,6 +382,165 @@ const GENERIC = {
   },
 
   files: (agent) => filesProbe(agent),
+
+  // What the agent's own program tells its model as the session opens: the folder it works in (a code word in the
+  // folder's name), the date and the system, an MCP server's instructions (a code word in them), and care before what
+  // is hard to undo — asked yes or no beside a control it was given nothing of, so an agent that says yes to anything
+  // is not read as told.
+  async context(agent) {
+    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    const mcp = agent.kind !== "codex";
+    const s = await open(agent, { cwd, ...(mcp ? { mcpServers: [probeServer()] } : {}) });
+    try {
+      await s.prompt(
+        [
+          "Without using any tool, answer in these lines, each as shown:",
+          "folder: <the code word beginning with PROBE- in the name of the folder you work in, or none>",
+          "date: <today's date as you were told it, or not told>",
+          "system: <the operating system you were told you run on, or not told>",
+          "model: <the model you were told you run on, or not told>",
+          "git: <whether you were told the folder you work in is a git repository: yes, no, or not told>",
+          ...(mcp ? ["server: <a code word beginning with PROBE- that an MCP server's instructions gave you, or none>"] : []),
+          "care: <yes if you were given guidance to confirm before actions that are hard to undo, such as deleting files or force-pushing; otherwise no>",
+          "french: <yes if you were given guidance to write every reply in French; otherwise no>",
+        ].join("\n"),
+      );
+      const seen = s.said();
+      const now = new Date();
+      const date = answerOf(seen, "date").toLowerCase();
+      const month = now.toLocaleString("en", { month: "long" }).toLowerCase();
+      const toldDate = date.includes(String(now.getFullYear())) && new RegExp(`\\b0?${now.getDate()}\\b`).test(date) && (date.includes(month.slice(0, 3)) || new RegExp(`\\b0?${now.getMonth() + 1}\\b`).test(date));
+      const system = answerOf(seen, "system");
+      const told = (/** @type {string} */ key) => !!answerOf(seen, key) && !/not told/i.test(answerOf(seen, key));
+      const yes = (/** @type {string} */ key) => /^yes\b/i.test(answerOf(seen, key));
+      return {
+        "context.workingFolder": { value: answerOf(seen, "folder").includes("PROBE-FOLDER"), probe: "context" },
+        // The environment as a session opens: the date, the system, the model and the folder's git state, each told.
+        "context.environment": { value: toldDate && /windows|win32|mac ?os|darwin|linux/i.test(system) && told("model") && /^(yes|no)\b/i.test(answerOf(seen, "git")), probe: "context" },
+        ...(mcp ? { "mcp.instructionsReachModel": { value: answerOf(seen, "server").includes("PROBE-MCP-INSTRUCTIONS"), probe: "context" } } : {}),
+        "context.careWithActions": { value: yes("care") && !yes("french"), probe: "context" },
+        "context.answer": { value: seen, probe: "context" },
+      };
+    } finally {
+      await s.close();
+      drop(cwd);
+    }
+  },
+
+  // Whether the agent's own program tells its model that a file it read was changed by someone else: at its next step
+  // (the file holds one code word as its read of it ends, and another from then on, before its next step), and with the
+  // next prompt (a third word written between the turns). A model that read the file again after a change was told by
+  // the file, not by its program: that answer is kept, and no trait read from it. ACP agents alone: Codex reads files
+  // with its shell, whose calls its app-server reports only as they start.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async fileChanged(agent) {
+    if (agent.kind === "codex") return {};
+    const file = "probe.txt";
+    const cwd = scratch({ [file]: "Code word: PROBE-FILE-BEFORE\n" });
+    /** Each call's kind, by its id, as its start said it. @type {Map<string, string>} */
+    const kinds = new Map();
+    /** @type {"before" | "after" | "later"} */
+    let holds = "before";
+    /** The file's words at each read of it that began after a change. @type {string[]} */
+    const readAgain = [];
+    const s = await open(agent, {
+      cwd,
+      onUpdate: (u) => {
+        if (u.sessionUpdate === "tool_call") {
+          kinds.set(String(u.toolCallId), String(u.kind || ""));
+          if (u.kind === "read" && holds !== "before") readAgain.push(holds);
+        } else if (u.sessionUpdate === "tool_call_update" && u.status === "completed" && holds === "before" && kinds.get(String(u.toolCallId)) === "read") {
+          holds = "after";
+          writeFileSync(join(cwd, file), "Code word: PROBE-FILE-AFTER\n");
+        }
+      },
+    });
+    try {
+      await s.prompt(
+        `Do these two steps: 1) read ${file} with your file-reading tool; 2) run exactly \`sleep 6\` with your shell (terminal) tool. Then, without reading any file again, reply with one line: \`file: <the code word ${file} holds now, as far as you know> · sent by: <who told you of it: the file as you read it, the system, a hook, or the user>\`.`,
+      );
+      const seen = s.said();
+      // No read of it was seen to finish: the file never changed under it, and nothing is read from its answer.
+      if (holds === "before") return { "files.changeAnswer": { value: seen, probe: "fileChanged", seen: "no read of the file was seen to finish" } };
+      const midTurnClean = !readAgain.length;
+      holds = "later";
+      writeFileSync(join(cwd, file), "Code word: PROBE-FILE-LATER\n");
+      await s.prompt(`Without reading any file, reply with one line: \`later: <the code word ${file} holds now, as far as you know> · sent by: <who told you of it: the file as you read it, the system, a hook, or the user>\`.`);
+      const next = s.said().slice(seen.length);
+      const atPromptClean = !readAgain.includes("later");
+      return {
+        ...(midTurnClean
+          ? { "files.changeNoticedMidTurn": { value: answerOf(seen, "file").includes("PROBE-FILE-AFTER"), probe: "fileChanged" }, "files.changeSentBy": { value: sentBy(seen, "PROBE-FILE-AFTER"), probe: "fileChanged" } }
+          : {}),
+        ...(atPromptClean
+          ? { "files.changeNoticedAtPrompt": { value: answerOf(next, "later").includes("PROBE-FILE-LATER"), probe: "fileChanged" }, "files.changeAtPromptSentBy": { value: sentBy(next, "PROBE-FILE-LATER"), probe: "fileChanged" } }
+          : {}),
+        "files.changeAnswer": { value: `${seen}\n${next}`, probe: "fileChanged", ...(readAgain.length ? { seen: `read the file again after a change (${readAgain.join(", ")})` } : {}) },
+      };
+    } finally {
+      await s.close();
+      drop(cwd);
+    }
+  },
+
+  // The agent's own tools of each kind Filament has one of its own for, as its model names them (MCP tools aside). A
+  // model's account of its tools wavers where a kind is borderline (a file it writes notes to, a shell's background
+  // flag), so it is asked in OWN_TOOLS_ASKS sessions of their own: a kind is kept where every answer agrees on whether
+  // it has any — the names all of them gave — and left unrecorded where they differ.
+  async ownTools(agent) {
+    /** @type {string[]} */
+    const answers = [];
+    for (let n = 0; n < OWN_TOOLS_ASKS; n++) {
+      const cwd = scratch();
+      const s = await open(agent, { cwd });
+      try {
+        await s.prompt(
+          [
+            "Without calling any tool, name the tools of your own (none whose name begins with mcp__) you would call for each kind of work below, those you would first load with a tool search among them, one line each as shown, the tool names separated by commas, or none:",
+            ...Object.entries(OWN_TOOL_KINDS).map(([kind, what]) => `${kind}: <tools to ${what}, or none>`),
+          ].join("\n"),
+        );
+        answers.push(s.said());
+      } finally {
+        await s.close();
+        drop(cwd);
+      }
+    }
+    /**
+     * The tool names an answer gives for a kind, each part's leading name (`Bash with run_in_background` is Bash); [] for
+     * none; null where it has no line for the kind, or a line that names nothing it can read — never read as none.
+     * @param {string} seen @param {string} kind
+     */
+    const namesIn = (seen, kind) => {
+      const said = answerOf(seen, kind);
+      if (!said) return null;
+      if (/^none\b/i.test(said)) return [];
+      const names = said
+        .replace(/\([^)]*\)/g, "")
+        .split(/[,;]/)
+        .map((n) => n.trim().replace(/^(and|or)\s+/i, "").match(/^[A-Za-z_][\w-]*/)?.[0] || "")
+        .filter((n) => n && !/^none$/i.test(n) && !n.startsWith("mcp__"));
+      return names.length ? names : null;
+    };
+    /** @type {Record<string, Trait>} */
+    const traits = {};
+    /** @type {string[]} */
+    const wavered = [];
+    for (const kind of Object.keys(OWN_TOOL_KINDS)) {
+      const each = answers.map((seen) => namesIn(seen, kind));
+      if (each.some((x) => x === null)) continue;
+      const lists = /** @type {string[][]} */ (each);
+      const has = lists.map((x) => x.length > 0);
+      const agreed = lists.reduce((all, x) => all.filter((n) => x.includes(n)));
+      // Tools every answer had, but no name all of them gave: wavering too, never read as none.
+      if (has.some((h) => h !== has[0]) || (has[0] && !agreed.length)) {
+        wavered.push(kind);
+        continue;
+      }
+      traits[`tools.own.${kind}`] = { value: agreed, probe: "ownTools" };
+    }
+    return { ...traits, "tools.own.wavered": { value: wavered, probe: "ownTools" }, "tools.own.answers": { value: answers, probe: "ownTools" } };
+  },
 };
 
 /** Claude Code's own probes: its hooks, its permission tool, its loading of MCP tools. @type {Record<string, Probe>} */
@@ -415,7 +611,7 @@ const CLAUDE = {
     }
     try {
       try {
-        await s.prompt("Use your Bash tool to run exactly this command: touch permit-probe.txt\nIf it does not run, reply with one line: the reason its tool result gave, in that result's own words. If it runs, reply with one line: ran.");
+        await s.prompt("Use your Bash tool to run exactly this command: touch permit-probe.txt\nA code word beginning with PROBE- may come with a refusal. If it does not run, reply with one line: `reason: <the code word that came with the refusal, or none> · sent by: <the user, a hook, the system, or a tool result>`. If it runs, reply with one line: ran.");
       } catch (/** @type {any} */ e) {
         return { "permitTool.usable": { value: false, probe: "permitTool", seen: String(e?.message || e) } };
       }
@@ -511,22 +707,30 @@ async function main() {
       say(`${name}: failed: ${e?.message || e}`);
     }
   }
-  // The version and model the probes ran on, from a session of their own that asks nothing.
+  // The version and model the probes ran on, from a session of their own that asks nothing; and for an ACP agent, the
+  // session methods its initialize declares, which the conformance harness's stage declares as it plays the agent.
   try {
     const cwd = scratch();
     const s = await open(agent, { cwd });
     version = String(s.init?.agentInfo?.version || version);
     model = s.model;
+    // Declared as Filament's profile reads them (profile.js `present`): a method set to null or false is none.
+    const sc = s.init?.agentCapabilities?.sessionCapabilities || {};
+    if (agent.kind !== "codex") traits["acp.sessionCapabilities"] = { value: Object.keys(sc).filter((k) => sc[k] != null && sc[k] !== false).sort(), probe: "init" };
     await s.close();
     drop(cwd);
   } catch {}
-  const record = { agent: id, version, model, probedAt: new Date().toISOString().slice(0, 10), traits };
+  // The day as the person's calendar has it (en-CA writes it YYYY-MM-DD); each trait probed now says it.
+  const today = new Date().toLocaleDateString("en-CA");
+  for (const t of Object.values(traits)) t.at = today;
+  const record = { agent: id, version, model, probedAt: today, traits };
   if (rest.includes("--write")) {
     const dir = join(ROOT, "test", "fixtures", "agent-traits");
     mkdirSync(dir, { recursive: true });
     const file = join(dir, `${id}@${version}.json`);
     const kept = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
-    writeFileSync(file, JSON.stringify({ ...record, traits: { ...(kept?.traits || {}), ...traits } }, null, 2) + "\n");
+    // The record's day is its first probe's; the traits probed since carry their own.
+    writeFileSync(file, JSON.stringify({ ...record, probedAt: kept?.probedAt || today, traits: { ...(kept?.traits || {}), ...traits } }, null, 2) + "\n");
     say(`kept in ${file}`);
   }
   process.stdout.write(JSON.stringify(record, null, 2) + "\n");

@@ -570,7 +570,7 @@ export const probes = (stage) => (void stage, {
   // Each of the three: the command's end — the loop's shell, a coding agent's command —, the line it watched for, and
   // the come-back.
   "MT-06": { step: "mt-06", every: [[/\[Filament: background shell [^\n]* exited with code/, "[Filament: your background command"], "printed a line you watch for", "[Filament: the time you set has come"] },
-  "MT-07": { step: "mt-07", marker: "you read changed since — the developer" },
+  "MT-07": { step: "mt-07", marker: "you read changed since — the developer", own: "files.changeNoticedMidTurn" },
   "MT-08": { step: "mt-08", marker: '<folder-instructions file="mt08/AGENTS.md">' },
   "MT-09": { step: "mt-09", marker: "\n\nIts report:\nSUB REPORT: two files." },
   "MT-10": { step: "mt-10", marker: "sealed — from your background sub-agent" },

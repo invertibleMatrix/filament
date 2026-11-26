@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { CONTEXT_HEAD, UPDATE_HEAD } from "../../src/adapters/agents/context.js";
 import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
 import { FORK_SUMMARY_INSTRUCTION } from "../../src/app/sessions/compactor.js";
+import { trait, traitsOf } from "../../src/core/parity/traits.js";
 import { projectIdOf } from "../../src/core/project-id.js";
 import { EVIDENCE_HEAD } from "../../src/services/memory/brain.js";
 import { newGoal } from "../../src/services/memory/goal.js";
@@ -169,6 +170,17 @@ export async function openStage() {
   const up = await fakeUpstream((call) => brain(call));
   const seenOf = (/** @type {string} */ id) => join(root, `${id}-seen.jsonl`);
   const env = (/** @type {string} */ id, /** @type {Record<string, string>} */ more = {}) => ({ FAKE_ACP_SEEN: seenOf(id), FAKE_ACP_CALLS: join(root, `${id}-calls.jsonl`), ...more });
+  /**
+   * The session methods an ACP agent's program declares, as a probe recorded them (`acp.sessionCapabilities`), for its
+   * fake to declare the same — Filament gives an agent added folders, closes, resumes and forks its sessions by them —;
+   * none where no probe recorded them.
+   * @param {string} agent The agent's trait records' name.
+   * @returns {Record<string, string>}
+   */
+  const capsOf = (agent) => {
+    const caps = trait(traitsOf(agent), "acp.sessionCapabilities");
+    return Array.isArray(caps) && caps.length ? { FAKE_ACP_SESSION_CAPS: caps.join(",") } : {};
+  };
   /** Each agent: the route its chats take, and how Filament runs it. */
   const AGENTS = /** @type {const} */ ({
     native: { model: "agent/brain-model" },
@@ -195,10 +207,10 @@ export async function openStage() {
       configure: (cfg) => {
         const at = { cwdDefault: projDir, permissions: "allow-all", hints: false };
         cfg.upstreams = [
-          { id: "claude", name: "Claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code") }), ...at } },
+          { id: "claude", name: "Claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code"), ...capsOf("claude-code") }), ...at } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex") }, cwdDefault: projDir, permissions: "allow-all" } },
-          { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step"), FAKE_ACP_MCP_GATE: join(gateOf("cursor"), "mcp") }), ...at } },
-          { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity") }), ...at } },
+          { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step"), FAKE_ACP_MCP_GATE: join(gateOf("cursor"), "mcp"), ...capsOf("cursor") }), ...at } },
+          { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity"), ...capsOf("antigravity-acp") }), ...at } },
           { id: "acp", name: "Some agent", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("acp", { FAKE_ACP_TICK_DIR: gateOf("acp"), FAKE_ACP_MCP_GATE: join(gateOf("acp"), "mcp") }), ...at } },
           // `brain-plain` takes no tools, as some models a person runs the loop on: a turn on it is offered none.
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "brain-model": { input: 1, output: 1, contextTokens: 200000 }, "brain-plain": { input: 1, output: 1, contextTokens: 200000, tools: false } } },

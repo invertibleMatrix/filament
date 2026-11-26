@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 export const TRAITS_DIR = fileURLToPath(new URL("../../../test/fixtures/agent-traits/", import.meta.url));
 
 /**
- * @typedef {{ value: unknown, probe: string, seen?: string }} Trait
+ * @typedef {{ value: unknown, probe: string, seen?: string, at?: string }} Trait
  * @typedef {{ agent: string, version: string, model: string, probedAt: string, traits: Record<string, Trait> }} TraitRecord
  */
 

@@ -67,6 +67,7 @@ export const TOOL_PROBES = {
   // Every Filament tool the native loop is offered in the chat, the coding agent is offered too.
   "TL-01": {
     step: "open",
+    needs: ["native"],
     test: (seen, ctx) => {
       const offered = optionsOf(seen).at(-1)?.offered || [];
       const native = nativeOptions(ctx)?.offered || [];
@@ -79,6 +80,7 @@ export const TOOL_PROBES = {
   // same tool as an agent with no budget is given it — or, cut, said whole in the standing context.
   "TL-02": {
     step: "open",
+    needs: ["acp"],
     test: (seen, ctx) => {
       if (ctx.agent === "native") return { met: true, why: "its own tools, whole" };
       const mine = optionsOf(seen).at(-1);

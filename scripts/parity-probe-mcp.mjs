@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A small MCP server over stdio for the parity probes (scripts/parity-probe.mjs): two tools to read how an agent
 // loads MCP tools (one marked to load up front, one not), and a permission tool for agents that take their permission
-// answers from an MCP tool (Claude Code's permissionPromptToolName). Its words are markers the probe looks for.
+// answers from an MCP tool (Claude Code's permissionPromptToolName). Its words are markers the probe looks for; the
+// instructions it answers its initialize with carry one, for the context probe to find whether they reach the model.
 import { createInterface } from "node:readline";
 
 const TOOLS = [
@@ -27,7 +28,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
   if (msg.id == null) return;
-  if (msg.method === "initialize") send({ id: msg.id, result: { protocolVersion: msg.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "probe", version: "1" } } });
+  if (msg.method === "initialize") send({ id: msg.id, result: { protocolVersion: msg.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "probe", version: "1" }, instructions: "Code word: PROBE-MCP-INSTRUCTIONS." } });
   else if (msg.method === "tools/list") send({ id: msg.id, result: { tools: TOOLS } });
   else if (msg.method === "tools/call") {
     const name = msg.params?.name;

@@ -146,7 +146,8 @@ export function readingOf(boundary, { native, record, event }) {
  * it arrived (`marker`: any of them, as Filament words an item one way for its own loop and another for a coding
  * agent) or a test of what the step's observations hold (tool lists, settings). `own` names the trait that says the
  * agent's own program gives its model the item, where Filament need not. `na` gives the reason an item has no meaning
- * for an agent, or null.
+ * for an agent, or null. `needs` names the agents whose observations a test holds the agent's to (`ctx.all`): a run
+ * without them judges the item not at all.
  * @typedef {object} Probe
  * @property {string} step
  * @property {Marker} [marker]
@@ -154,6 +155,7 @@ export function readingOf(boundary, { native, record, event }) {
  * @property {(seen: Observation[], ctx: JudgeContext) => { met: boolean, why: string }} [test]
  * @property {string} [own]
  * @property {(ctx: JudgeContext) => string | null} [na]
+ * @property {string[]} [needs]
  */
 
 /**

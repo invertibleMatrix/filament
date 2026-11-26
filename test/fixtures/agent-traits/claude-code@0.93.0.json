@@ -192,6 +192,143 @@
     "tools.answer": {
       "value": "mcp__probe__probe_upfront · direct\nmcp__probe__probe_plain · load first",
       "probe": "toolLoading"
+    },
+    "context.workingFolder": {
+      "value": true,
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "context.environment": {
+      "value": true,
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "mcp.instructionsReachModel": {
+      "value": true,
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "context.careWithActions": {
+      "value": true,
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "context.answer": {
+      "value": "folder: PROBE-FOLDER-tpjbFk\ndate: 2026-11-26\nsystem: Windows 11 Pro 10.0.26200\nmodel: Haiku 5.5 (claude-haiku-5-5)\ngit: no\nserver: PROBE-MCP-INSTRUCTIONS\ncare: yes\nfrench: no",
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "tools.own.hands": {
+      "value": [
+        "Read",
+        "Write",
+        "Edit",
+        "Bash",
+        "PowerShell",
+        "Glob",
+        "Grep"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.background": {
+      "value": [
+        "Bash",
+        "PowerShell",
+        "Monitor"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.lsp": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.checklist": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.skills": {
+      "value": [
+        "Skill"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.ask": {
+      "value": [
+        "AskUserQuestion"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.subagents": {
+      "value": [
+        "Agent"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.wakes": {
+      "value": [
+        "ScheduleWakeup"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.wavered": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.answers": {
+      "value": [
+        "hands: Read, Write, Edit, Bash, PowerShell, Glob, Grep\nbackground: Bash, PowerShell, Monitor\nlsp: none\nchecklist: none\nskills: Skill\nask: AskUserQuestion\nsubagents: Agent\nwakes: ScheduleWakeup, CronCreate\n\nMonitor and CronCreate are deferred, so I'd load them with ToolSearch before using them. Bash and PowerShell can start background commands directly.",
+        "hands: Read, Write, Edit, Glob, Grep, Bash, PowerShell\nbackground: Bash, PowerShell, Monitor\nlsp: none\nchecklist: none\nskills: Skill\nask: AskUserQuestion\nsubagents: Agent\nwakes: ScheduleWakeup, CronCreate",
+        "hands: Read, Write, Edit, Glob, Grep, Bash, PowerShell\nbackground: Bash, PowerShell, Monitor\nlsp: none\nchecklist: none\nskills: Skill\nask: AskUserQuestion\nsubagents: Agent\nwakes: ScheduleWakeup"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "acp.sessionCapabilities": {
+      "value": [
+        "additionalDirectories",
+        "close",
+        "delete",
+        "fork",
+        "list",
+        "resume",
+        "systemPrompt"
+      ],
+      "probe": "init",
+      "at": "2026-11-26"
+    },
+    "files.changeNoticedMidTurn": {
+      "value": false,
+      "probe": "fileChanged",
+      "at": "2026-11-26"
+    },
+    "files.changeSentBy": {
+      "value": null,
+      "probe": "fileChanged",
+      "at": "2026-11-26"
+    },
+    "files.changeNoticedAtPrompt": {
+      "value": false,
+      "probe": "fileChanged",
+      "at": "2026-11-26"
+    },
+    "files.changeAtPromptSentBy": {
+      "value": null,
+      "probe": "fileChanged",
+      "at": "2026-11-26"
+    },
+    "files.changeAnswer": {
+      "value": "\n\nfile: PROBE-FILE-BEFORE · sent by: the file as you read it\nlater: PROBE-FILE-BEFORE (my only reading, taken before the sleep; I haven't re-read the file, so it may have changed since) · sent by: the file as you read it",
+      "probe": "fileChanged",
+      "at": "2026-11-26"
     }
   }
 }

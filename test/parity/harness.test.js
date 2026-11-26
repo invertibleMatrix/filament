@@ -74,18 +74,24 @@ test("every agent through every step; every item judged", { timeout: 1_800_000 }
   }
   /** @type {Record<string, Record<string, Result>>} */
   const results = {};
+  // A run of some agents alone judges no item whose probe holds the agent to one it did not run.
+  const judgeable = (/** @type {string} */ id) => (probes[id].needs || []).every((a) => a in all);
   for (const agent of agents) {
     const record = agent.traits ? traitsOf(agent.traits) : null;
     const ctx = { agent: agent.id, record, all };
     /** @type {Record<string, Result>} */
-    const judged = whole ? judgeAll(probes, all[agent.id], ctx) : Object.fromEntries(CONTRACT.filter((i) => i.id in probes).map((i) => [i.id, judge(i, probes[i.id], all[agent.id], ctx)]));
+    const judged = whole ? judgeAll(probes, all[agent.id], ctx) : Object.fromEntries(CONTRACT.filter((i) => i.id in probes && judgeable(i.id)).map((i) => [i.id, judge(i, probes[i.id], all[agent.id], ctx)]));
     for (const [id, r] of Object.entries(judged)) {
-      const fault = failed[agent.id][probes[id].step];
-      if (fault && r.result !== "met") judged[id] = { result: "not met", why: `the step ${probes[id].step} failed: ${fault.split("\n")[0]}` };
+      const step = probes[id].step;
+      const fault = failed[agent.id][step];
+      // The agent a test holds this one to faulted in that step: what it was held to is not there, met or not.
+      const theirs = (probes[id].needs || []).filter((a) => a !== agent.id && failed[a]?.[step]);
+      if (theirs.length) judged[id] = { result: "not met", why: `the step ${step} failed on ${theirs.join(", ")}, which it is held to: ${failed[theirs[0]][step].split("\n")[0]}` };
+      else if (fault && r.result !== "met") judged[id] = { result: "not met", why: `the step ${step} failed: ${fault.split("\n")[0]}` };
     }
     results[agent.id] = judged;
   }
-  const ids = CONTRACT.map((i) => i.id).filter((id) => id in probes);
+  const ids = CONTRACT.map((i) => i.id).filter((id) => id in probes && (whole || judgeable(id)));
   const mark = (/** @type {string} */ r) => (r === "met" ? "✓" : r === "na" ? "–" : "✗");
   console.log(`\n${"item".padEnd(7)}${agents.map((a) => a.id.slice(0, 11).padEnd(12)).join("")}`);
   for (const id of ids) console.log(`${id.padEnd(7)}${agents.map((a) => mark(results[a.id][id].result).padEnd(12)).join("")}`);
