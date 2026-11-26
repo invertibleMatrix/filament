@@ -1,6 +1,6 @@
 ---
 name: filament-spaces
-description: A project's Space in Filament, and Spaces of the person's own — the board of tasks and lanes, What happened, apps and dashboards, drafts that only the person sends, Needs you and Home, routines (work an agent does at a time) and watchers (work woken by what happens), Reproduce it, and the `space` tool an agent uses on them. Load it when the person asks about the board, an app or dashboard, a routine or watcher, a draft, Home, or what an agent may do in a Space.
+description: A project's Space in Filament, and Spaces of the person's own — the board of tasks and lanes, What happened, apps and dashboards, drafts that only the person sends, Needs you and Home, routines (work an agent does at a time) and watchers (work woken by what happens), Reproduce it, app secrets and hooks, Space settings, connectors and accounts per project, Pull from…, upkeep, and the `space` tool an agent uses on them. Load it when the person asks about the board, an app or dashboard, a routine or watcher, a draft, Home, an app's token, a Space's model, or what an agent may do in a Space.
 ---
 
 # Spaces, routines and watchers
@@ -72,6 +72,32 @@ repository's Space on another machine comes in marked *another machine*.
   switches on **Agents may press … without asking you**.
 - The page's **⋯**: Pause/Resume, What it may do, **Show on Home**, Change with an agent…, Open in Artifacts, Remove
   from this Space (**Put back** brings it back). **Back to v<N>** republishes the version before.
+- **Keep** also approves the bytes of the scripts its commands run and the code beside them: a script changed since is
+  not run (its source says so) until the person keeps the app again.
+- **Secrets**: an app names a token in its `app.json` (`"secrets": {"GITHUB_TOKEN": "what it is for"}`), never its value.
+  The Keep sheet lists them under **Gets your secrets**; the app's ⋯ › **Secrets…** is where the person types each
+  (**Save**, **Replace**, **Forget**). Sealed on this computer, handed to its commands by name, hidden everywhere
+  (`[GITHUB_TOKEN hidden]`); an agent is told only which are set. Never ask for a value in the chat.
+- **Hooks**: `"hooks": {"pushes": "…"}` lets this computer POST records to the app (a git hook, a script). Once kept,
+  **What it may do** gives each its address `http://127.0.0.1:<port>/hook/<app>/<token>` with **Copy** and **New
+  address**; only this computer may post, the newest 500 records kept; nothing runs for a POST.
+- An app's tools: `{"action":"app","name":…,"tools":true}` lists them; `"tool"` and `"args"` run one. One that reads
+  runs in any mode, one that writes is judged as its command, one that sends always asks.
+
+## Space settings and connectors
+
+- The chip under the Space's name, or its ⋯ › **Space settings…**: the model its agents run on by themselves (a
+  routine's run, an app's ask in the background) with its effort, and **When an app asks an agent** (*Ask me first: run
+  it here, or open a chat*, *Run it at once, in the background*, *Open a chat with its words*). Settings › **Space**
+  sets every Space's default, lists **Spaces with their own** with **Use these**, and holds **Pause all**.
+- The Space's **Connectors…**: this project's connectors with what in the Space uses each, **Add connector**, **Test**,
+  **Sign in**. A server's ⋯ › **Sign in with another account…** keeps a second account (*work*); **Use work** picks it for
+  all chats, this project or a chat from the next message; **↺** puts it back; **Sign out of work** signs out of that
+  one. Skill **filament-tools** for connectors.
+- **Pull from…** (the Tasks head): Linear, GitHub or Jira issues on the board through a connector's read-only tool.
+  **Read once** shows what it found, each state with its column; **Moves back** names the tool a move calls (Linear and
+  GitHub filled). Its chip's menu: **Read again**, **Moves go back without asking**, **Change this pull…**, **Take it
+  off the board**. Six pulls a board.
 
 ## Drafts, Needs you and Home
 
@@ -93,6 +119,10 @@ repository's Space on another machine comes in marked *another machine*.
 - The person's **Switch on…**; a change by its chat switches it off again. **Runs on** picks its model (the Space's
   model first). Rows: *now: running…*, *last: …*, **Fix…**; ⋯ Run now, What it does, Ask for a change…, Open its last
   run, Remove.
+- **Upkeep**: a failed run turns its row red with **Fix…** and is a row in Needs you; its next time is not moved. A time
+  that comes while the last run still runs is skipped and said; one missed while Filament was off runs once at the start
+  if it is today's. In an archived project a time is skipped (*skipped: its project was archived*). Resume makes up
+  nothing.
 - **Add to this Space… › Routine…** or **What do you look after…** (Reviews and checks, Messages, Releases, On call,
   Upkeep, Reporting) start one. **Pause every Space** holds everything that starts by itself; Resume makes up nothing.
 
@@ -109,6 +139,14 @@ A routine woken by what happens (`trigger` in place of `when`); a fixed filter d
   `writes: true` working as that chat works, in its folder with its permissions and model), `"you"` (the
   person, in Needs you). `guides: true` lets it guide the chat it watches (`{"guidance": "…"}`; three a message at
   most). At most 12 wake-ups an hour.
+- **A `script` watcher** runs a command of the project kept running while it is on, **as the person**, outside any
+  agent's permission mode; each line it prints is an event (text, or `{"summary","id","body"}`). **Switch on approves**
+  the files it runs by their content: once one changes, Filament switches the watcher off (*Proposed* again, a row in
+  Needs you) and **Switch on…** shows what it runs now. It may be handed up to 8 of the project's app secrets, by name.
+  Name the script itself in the command (`node scripts/mentions.mjs`), or only the command is approved.
+- **Paused by Filament**: a kept-running program that ends five times in a row within a minute, or a watcher whose chat
+  cannot be woken (gone, archived, another client's, a coding agent that asks nothing before it acts). Resuming it is
+  the person's.
 - The Watchers page: each row's WATCHES / WAKES / TELLS / MAY and a switch. **Watch this chat…** in a chat's menu
   starts nothing by itself: it puts a request to propose a supervisor in the box; sent, the chat's agent proposes the
   watcher, and it runs once the person switches it on. A watched chat says *Watched by …* with **Pause**.
@@ -127,3 +165,8 @@ with `repro`: **Fix it…** and **Open the lane**, or a drafted reply and **Copy
 - **"Can GitHub post to a watcher?"**: no, its address answers this computer and its tailnet; use a connection's
   tool or a local poller.
 - **"Get a removed app or routine back"**: Add to this Space… › **Put back**.
+- **"My app needs a GitHub token"**: name it under `secrets` in `app.json`; the person types it in the app's ⋯ ›
+  **Secrets…** after **Keep**.
+- **"Use my work account in this project"**: the Space's **Connectors…** › the server's ⋯ › **Sign in with another
+  account…**, then **Use work** for this project.
+- **"My watcher switched itself off"**: its script changed; **Switch on…** shows what it runs now.
