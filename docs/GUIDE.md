@@ -6032,7 +6032,7 @@ words) and **Take Filament's**, and the card's whole says it too. A shipped card
 back. **Make a copy** still gives you one of your own, from the card as it stands. End user ships at *Runs in its own
 copy*: where it can, it starts your app in its copy, goes through it in the browser and says what happened.
 - **Its tools.** Every agent's editor, yours and the shipped ones', has **Its tools**: Shell (commands and shells in
-  the background), The browser, Web (fetch and search), Your MCP servers, Visuals and artifacts, and The Space, each on
+  the background), The browser, Web (fetch and search), Your connectors, Visuals and artifacts, and The Space, each on
   until you switch it off. A switch only takes a tool away: where a chat switches one off it stays off there, and
   writing files is the level's (**May do**). One that reads only keeps a shell that runs only the commands that read,
   and a browser that looks but never clicks or types. Switched off, a tool is left out of the agent's launch; an

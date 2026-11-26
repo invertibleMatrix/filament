@@ -20,6 +20,9 @@ import { FLOW_LIMITS } from "../src/core/flow.js";
 import { BESIDE_ACTIONS, BESIDE_TOOL } from "../src/app/agent/beside-tool.js";
 import { BESIDE_LIMITS } from "../src/core/beside.js";
 import { SHIPPED_TEAMS } from "../src/services/teams.js";
+import { MAY_WORDS, TOOL_WORDS } from "../src/ui/harness/lib/agent-cards.js";
+import { CARD_LIMITS, CARD_VIEWS } from "../src/services/agent-cards.js";
+import { SUBAGENT_VIEW_WORDS } from "../src/core/context-words.js";
 
 const SHIPPED = join(import.meta.dirname, "..", "src", "skills");
 const names = readdirSync(SHIPPED, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -160,6 +163,33 @@ test("filament-flows names every action of the flow tool, each field it says, wh
   const lim = /Limits: (\d+) steps, (\d+) boxes a step, (\d+) boxes in all, (\d+) needs a box; the title (\d+) characters, a box's words ([\d,]+),\s+a step's why (\d+)\./.exec(body);
   assert.ok(lim, "the limits line");
   assert.deepEqual(lim.slice(1).map((n) => Number(n.replace(",", ""))), [FLOW_LIMITS.steps, FLOW_LIMITS.boxes, FLOW_LIMITS.total, FLOW_LIMITS.needs, FLOW_LIMITS.title, FLOW_LIMITS.words, FLOW_LIMITS.why]);
+});
+
+// (fails before: yes — filament-agents said a card's parts in a line, and no step of making one by its labels)
+test("filament-agents makes a card by the editor's own labels: its parts, its three levels and its tools", () => {
+  const body = skillOf("filament-agents").body;
+  const steps = body.slice(body.indexOf("**Make one, step by step**"), body.indexOf("**Change one**"));
+  const page = readFileSync(join(import.meta.dirname, "..", "src", "ui", "harness", "library", "agents.js"), "utf8");
+  const labels = /const FIELD_LABELS = Object\.freeze\(\{([^}]*)\}\)/.exec(page);
+  assert.ok(labels, "the editor's FIELD_LABELS");
+  for (const [, l] of labels[1].matchAll(/: "([^"]+)"/g)) assert.ok(steps.includes(`**${l}**`), `the steps name ${l}`);
+  for (const l of ["Tag", "Of the chat", "And the turn running now", "And the code changes, as a patch"]) {
+    assert.ok(page.includes(`"${l}"`), `the editor says ${l}`);
+    assert.ok(steps.includes(`**${l}**`), `the steps name ${l}`);
+  }
+  for (const w of Object.values(MAY_WORDS)) assert.ok(steps.includes(`**${w}**`), `the steps name the level ${w}`);
+  for (const t of Object.values(TOOL_WORDS)) assert.ok(steps.includes(t.name), `the steps name the tool ${t.name}`);
+  const sees = /\*\*Of the chat\*\* \(([^)]*)\)/.exec(steps);
+  assert.deepEqual(sees?.[1].split(", "), CARD_VIEWS.map((v) => SUBAGENT_VIEW_WORDS.find((w) => w.id === v)?.name));
+  const lim = (/** @type {string} */ re) => Number(new RegExp(re).exec(steps)?.[1].replace(",", ""));
+  assert.equal(lim("`@qa`, (\\d+) characters at most"), CARD_LIMITS.tag);
+  assert.equal(lim("\\*\\*Name\\*\\* \\((\\d+) characters\\)"), CARD_LIMITS.name);
+  assert.equal(lim("what to use it for \\((\\d+)\\)"), CARD_LIMITS.goodFor);
+  assert.equal(lim("up to ([\\d,]+) characters"), CARD_LIMITS.thinks);
+  const most = /\*\*Model\*\*: up to (\w+), \*first\*/.exec(steps)?.[1] ?? "";
+  assert.equal(["", "one", "two", "three", "four", "five", "six", "seven", "eight"].indexOf(most), CARD_LIMITS.models);
+  assert.ok(page.includes('"New agent…"') && body.includes("**New agent…**"));
+  assert.ok(page.includes("Your agent may use it") && body.includes("**Your agent may use it**"));
 });
 
 // (fails before: yes — teams had four lines in filament-agents, and no skill said how a team is made, sent or what it
