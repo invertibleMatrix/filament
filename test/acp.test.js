@@ -1676,8 +1676,9 @@ test("a real agent turn becomes durable operations: session, permission decision
   assert.ok(kill, "the kill was recorded");
   assert.equal(kill.level, "warn", "and it is a warning: it interrupts whatever the agent was doing");
 
+  // Up to 15 s: under the full suite's load the kill's taskkill took past 4 s to end the process (11-26).
   let exit = null;
-  for (let i = 0; i < 40 && !exit; i++) { await new Promise((res) => setTimeout(res, 100)); exit = (await agentOps()).find((o) => o.sub === "exit" && String(o.title).includes(proc.key)); }
+  for (let i = 0; i < 150 && !exit; i++) { await new Promise((res) => setTimeout(res, 100)); exit = (await agentOps()).find((o) => o.sub === "exit" && String(o.title).includes(proc.key)); }
   assert.ok(exit, "the process exiting on its own was recorded too, which is what #watchProc is for");
   assert.match(exit.title, /exited \(code |exited \(code \?/, "and the title carries the exit code");
   assert.ok(["info", "warn"].includes(exit.level), "levelled by whether the exit was clean");
