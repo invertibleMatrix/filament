@@ -360,6 +360,14 @@ export function claudeSettingsVar(name, { cwd = null, env = process.env, read = 
  */
 export const claudeSettingsHeaders = (o = {}) => claudeSettingsVar(CLAUDE_HEADERS_VAR, o);
 /**
+ * What one answer of Filament's hook after a call, and of the one as its turn would end, carries whole to Claude's
+ * model (turn-bridge.js `HookMost`): Claude Code keeps a hook's added context whole to 10,000 characters, and past them
+ * shows its first 2 KB, the whole saved in a file under its own config folder; a stop's reason went whole at 30,000
+ * (claude.exe of claude-agent-acp 0.93, offline: t-hook-cap, 11-27). 9,000 bytes of UTF-8 keeps a margin.
+ * @type {import("../turn-bridge.js").HookMost}
+ */
+export const CLAUDE_HOOK_MOST = Object.freeze({ PostToolUse: 9000, Stop: null });
+/**
  * Claude Code's hooks as a session's settings give them (`settings.hooks`): each of HOOK_EVENTS at Filament's own server,
  * under the session's MCP address (turn-bridge.js `hookAddress`), with no matcher, so every tool's calls. Over HTTP:
  * Claude Code POSTs the event's payload there and reads the answer, given the event's time to give it (`hookTimeoutS`:

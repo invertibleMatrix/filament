@@ -37,7 +37,7 @@ import { CodexProcess, codexProfile } from "./app-server.js";
 import { codexServers, serversFor } from "../chat-servers.js";
 import { PROBE_WAIT_MS, agentEnv } from "../agent-process.js";
 import { createCodexReader, powershellCommand, readsOnly } from "./items.js";
-import { FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "./hooks.js";
+import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "./hooks.js";
 
 /** @typedef {import("../../../core/notes.js").Note} Note */
 /**
@@ -2329,7 +2329,7 @@ export class CodexBridge extends TurnBridge {
       // answers them, as Claude Code's do (k3): steered into its running turn, its model reads them as the person's. The
       // person's objection refuses its next command or MCP call with the hook before it (MT-19): Codex names no message
       // of its calls, so the one alone (agent-run.js `messageOf`), and gives its own edits no hook.
-      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), vetoes: /** @type {const} */ (true) } : {};
+      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), hookMost: CODEX_HOOK_MOST, vetoes: /** @type {const} */ (true) } : {};
       /** @type {import("../turn-bridge.js").Steer} */
       const steer = {
         at: "live",

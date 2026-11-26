@@ -13,6 +13,42 @@
  * @typedef {{ text: string | (() => string), said?: () => void, dropped?: () => void }} Owed
  */
 
+/** The line that ends words cut to one answer's room (`cutWords`). */
+export const CUT_LINE = "[Filament: the rest of these words comes with your next step.]";
+/** The line that heads the rest of them. */
+export const REST_LINE = "[Filament: the rest of the words from your last step.]";
+
+/**
+ * Words cut to the room of one answer that carries them whole — `most` bytes of UTF-8, which are never fewer than the
+ * characters an agent counts (t-hook-cap: past its room, Claude Code shows a hook's words' first 2 KB, Codex their head
+ * and tail, each the whole in a file of its own) —: `now`, as many as fit with CUT_LINE after them, ended where a block
+ * ends, else a line, keeping half the room at least, else where the room ends; `rest`, the others under REST_LINE, for
+ * the next answer, which cuts them again where they still run past it. Every word goes once. Words that fit, or no
+ * room (`most` 0 or null), are `now` whole.
+ * @param {string} text @param {number | null | undefined} most
+ * @returns {{ now: string, rest: string }}
+ */
+export function cutWords(text, most) {
+  const size = (/** @type {string} */ s) => Buffer.byteLength(s, "utf8");
+  if (!most || size(text) <= most) return { now: text, rest: "" };
+  const room = Math.max(0, most - size(`\n\n${CUT_LINE}`));
+  // The longest head that fits, by its characters.
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (size(text.slice(0, mid)) <= room) lo = mid;
+    else hi = mid - 1;
+  }
+  // Never between the halves of a character outside the BMP.
+  if (lo > 0 && /[\uD800-\uDBFF]/.test(text[lo - 1])) lo--;
+  const head = text.slice(0, lo);
+  const block = head.lastIndexOf("\n\n");
+  const line = head.lastIndexOf("\n");
+  const at = block > 0 && block >= lo / 2 ? block : line > 0 && line >= lo / 2 ? line : lo;
+  return { now: `${text.slice(0, at).trimEnd()}\n\n${CUT_LINE}`, rest: `${REST_LINE}\n\n${text.slice(at).replace(/^\n+/, "")}` };
+}
+
 export function createToolTails() {
   /** @type {Map<string, Owed[]>} */
   const owed = new Map();
@@ -43,11 +79,13 @@ export function createToolTails() {
     },
     /**
      * Words for the chat's agent's next answer from Filament. A chat's turn owes them; one owed twice goes twice, in order.
-     * @param {string} chain @param {Owed} o
+     * `ahead`: before what is owed already — the rest of words an answer could carry only part of (`cutWords`).
+     * @param {string} chain @param {Owed} o @param {boolean} [ahead]
      */
-    owe(chain, o) {
+    owe(chain, o, ahead = false) {
       if (!chain || !o.text) return;
-      owed.set(chain, [...(owed.get(chain) || []), o]);
+      const list = owed.get(chain) || [];
+      owed.set(chain, ahead ? [o, ...list] : [...list, o]);
     },
     /** Whether words wait for the chat's agent's next answer. @param {string} chain */
     owes: (chain) => !!owed.get(chain)?.length,

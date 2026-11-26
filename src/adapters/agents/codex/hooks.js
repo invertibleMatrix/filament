@@ -28,6 +28,15 @@ export const CODEX_HOOK_INPUTS = Object.freeze({
   Stop: ["stop_hook_active", "last_assistant_message", "turn_id", "session_id"],
   PreCompact: ["trigger", "turn_id", "session_id"],
 });
+/**
+ * What one answer of Filament's hook after a call, and of the one as its turn would end, carries whole to Codex's model
+ * (turn-bridge.js `HookMost`): Codex 0.163 keeps a hook's words whole to about 2,500 tokens, counted at one a 4 bytes
+ * (10,000 characters went whole, 11,000 did not); past them, their head and tail, the whole saved under its temp folder
+ * (`hook_outputs`) — the post-tool words and the stop's reason alike, an mcp_tool handler taking no limit of its own
+ * (t-hook-cap, offline 11-27). 9,000 bytes keeps a margin.
+ * @type {import("../turn-bridge.js").HookMost}
+ */
+export const CODEX_HOOK_MOST = Object.freeze({ PostToolUse: 9000, Stop: 9000 });
 /** Codex's own names for those events, as its list of hooks says them. @type {Readonly<Record<string, string>>} */
 const LISTED = Object.freeze({ preToolUse: "PreToolUse", postToolUse: "PostToolUse", stop: "Stop", preCompact: "PreCompact" });
 

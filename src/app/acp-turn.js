@@ -79,7 +79,7 @@ import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWh
 import { LATE_OBJECTION, objectedWords, objectionPictures } from "../core/refusal-words.js";
 import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } from "./agent/still-open.js";
 import { READERS, compose, textOf, viaOf } from "./agent/checkpoint.js";
-import { createToolTails } from "./agent/tool-tail.js";
+import { createToolTails, cutWords } from "./agent/tool-tail.js";
 import { CHATS_AGENT, createSkillsBack } from "./agent/skills-back.js";
 import { sealedListText } from "./agent/envelopes.js";
 import { livePlan, planIn, reattachBlock, skillLoadOf } from "./sessions/reattach.js";
@@ -1074,7 +1074,8 @@ export function createAcpTurn(deps) {
        */
       const block = (words, heard, missed = () => {}, sealed = true) => {
         const back = backNow(steerNow, { tail: true, sealed });
-        const text = back ? `${back.text}\n\n${words}` : words;
+        // What one answer carries whole; the rest goes with the next hook (`fitHook`).
+        const text = fitHook("Stop", back ? `${back.text}\n\n${words}` : words, sent);
         const went = () => {
           back?.heard("hook", []);
           heard();
@@ -1225,10 +1226,12 @@ export function createAcpTurn(deps) {
        * stream never says what a hook gave it. @param {string} words
        */
       const answer = (words) => {
-        const kept = () => run.agent?.hooked(words, call || null);
+        // What one answer carries whole; the rest goes with the next hook (`fitHook`).
+        const going = fitHook(event, words, o.sent ?? null);
+        const kept = () => run.agent?.hooked(going, call || null);
         if (o.sent) void o.sent.then((ok) => ok && kept());
         else kept();
-        return event === "Stop" ? { decision: "block", reason: words } : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: words } };
+        return event === "Stop" ? { decision: "block", reason: going } : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: going } };
       };
       /** Once the answer reached the agent, `heard`; where it did not, `missed`. @param {() => void} heard @param {() => void} [missed] */
       const onSent = (heard, missed = () => {}) => (o.sent ? void o.sent.then((ok) => (ok ? heard() : missed())) : heard());
@@ -1954,6 +1957,32 @@ export function createAcpTurn(deps) {
      */
     const hookWords = createToolTails();
     const HOOKED = `turn:${rec.id}`;
+    /**
+     * Filament's words for one answer of the agent's hook, cut to what that answer carries whole (the steer's `hookMost`,
+     * t-hook-cap: past it the agent's model reads a part, the whole in a file of the agent's own): the rest goes ahead of
+     * what is owed already to its next hook, which cuts it again where it still runs past — every word once, the record
+     * saying so. The rest waits on this answer: where it never reached the agent, the rest goes no further either.
+     * @param {"PostToolUse" | "Stop"} event @param {string} words @param {Promise<boolean> | null} sent
+     */
+    const fitHook = (event, words, sent) => {
+      const most = steerNow?.hookMost?.[event] ?? null;
+      const { now, rest } = cutWords(words, most);
+      if (!rest) return now;
+      let lost = false;
+      if (sent) void sent.then((ok) => void (lost = !ok));
+      const size = Buffer.byteLength(words, "utf8");
+      const what = `Filament's words to ${agentName} ran past what one answer of its ${event} hook carries whole (${size} bytes, ${most} at most)`;
+      hookWords.owe(
+        HOOKED,
+        {
+          text: () => (lost ? "" : rest),
+          said: () => (rec.priorChanges ||= []).push(`acp: ${what}: the rest went with its next hook`),
+          dropped: () => void (!lost && (rec.priorChanges ||= []).push(`acp: ${what}: the rest never reached it — its turn ended before another hook of its`)),
+        },
+        true,
+      );
+      return now;
+    };
     /**
      * What the running prompt owes the tail of Filament's next tool answer to the chat's own agent, where its way in takes
      * words as a prompt of their own, which its model reads as the person's (checkpoint.js "tool-answer", `prompts`):

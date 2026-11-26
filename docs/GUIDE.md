@@ -5682,6 +5682,13 @@ What differs is how an agent takes your words while it works, and what it does n
     thread it opens with its own MCP server, never in yours; your own hooks and what you trusted run beside them. A
     thread without them takes Filament's words into its running turn as it takes yours: a Codex that lists no hooks,
     or one that would not start with them, and the record of the turn that opened the thread says why.
+  - Both keep a hook's words whole only up to about 10,000 characters: past that, Claude Code shows its model the first
+    2 KB of the words its hook adds after a call, and Codex the head and tail of either hook's, each keeping the
+    whole in a file of its own that your chat's folder may not reach. So Filament sends at most 9,000 bytes with one
+    hook. Longer words (a long report, say) go in pieces: as many as fit, ending in a line that says the rest follows,
+    and the rest with the agent's next hook, under a line that says where it comes from. Each word goes once, and
+    the turn's record says when words went in pieces. Claude Code takes a Stop hook's reason whole, so the rest can
+    go whole there.
   - Antigravity (agy 1.5 and later) takes it as a prompt of its own, which takes its running turn over: the turn goes
     on with your message and ends when agy answers it. While agy waits on a question it asked, your message waits for
     your answer, as agy refuses one sent then.

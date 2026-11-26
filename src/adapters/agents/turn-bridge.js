@@ -198,9 +198,17 @@ const ASK_IDS = new WeakMap();
  * alone the way above. `fork`: a fork of the running session weighs the person's note while the
  * agent works on (the forked steer, k16: `SteerFork`), where its agent forks a session, its session reads with the
  * agent's own tools, and Filament's hooks before a call and as its turn would end reach it — the one keeps the fork to
- * reading, the other holds the turn for its verdict.
+ * reading, the other holds the turn for its verdict. `hookMost`: with `hooks`, the most of Filament's words one answer
+ * of each carries whole (`HookMost`).
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, prompts?: true, fork?: SteerFork }} Steer
+ * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, prompts?: true, fork?: SteerFork }} Steer
+ */
+/**
+ * The most bytes of Filament's words (UTF-8) one answer of the agent's hook after a call, and of the one as its turn
+ * would end, carries whole — null where its agent takes any — (t-hook-cap): past its room an agent keeps part of a
+ * hook's words in its model's context and the whole in a file of its own, which a chat's fence may keep it from
+ * reading. The rest goes with its next hook (app/acp-turn.js `fitHook`, agent/tool-tail.js `cutWords`).
+ * @typedef {{ PostToolUse: number | null, Stop: number | null }} HookMost
  */
 /**
  * A fork of a running session, to weigh the person's note beside its turn (k16). `can`: whether one may start now —

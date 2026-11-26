@@ -203,6 +203,29 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     assert.ok(notesOf(await recordOf(t.runId)).some((n) => /a note of Filament's went to .+ with its next hook/.test(n)));
   });
 
+  // (fails before: yes — t-hook-cap: Codex keeps of a hook's words past about 10,000 bytes their head and tail alone, the
+  // whole in a file under its temp folder; its post-tool words and its stop's reason alike)
+  test("Filament's words past what one answer of Codex's hooks carries whole go in pieces, each whole, with its next hooks: every word once", async () => {
+    fresh();
+    const id = await session();
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~hooked");
+    await ran(t.runId);
+    const long = Array.from({ length: 300 }, (_, i) => `R${String(i).padStart(3, "0")} a line of the report — ${"w".repeat(50)}`).join("\n");
+    const note = await steer(t.runId, { kind: "note", text: long, from: "filament" });
+    await until(async () => says(await runEvents(t.runId), "steer-sent", note) || null, "the note handed over");
+    await tick();
+    done();
+    await words(t.res);
+    const said = hooksSaid(from);
+    assert.deepEqual(said.map((s) => s.event), ["PostToolUse", "Stop", "Stop"], "its hook after the call, then as its turn would end, until all of it went");
+    for (const s of said) assert.ok(Buffer.byteLength(s.text, "utf8") <= 9000, `${s.event}: ${Buffer.byteLength(s.text, "utf8")} bytes`);
+    const got = said.map((s) => s.text).join("\n").match(/^R\d{3} /gm) || [];
+    assert.deepEqual([got.length, new Set(got).size], [300, 300], "every line, once");
+    assert.ok(says(await runEvents(t.runId), "steer-read", note));
+    assert.ok(notesOf(await recordOf(t.runId)).some((n) => /^acp: Filament's words to Codex ran past what one answer of its (PostToolUse|Stop) hook carries whole/.test(n)));
+  });
+
   // (fails before: yes — words owed as Codex ended its turn went as the next message, a turn of their own)
   test("what is still owed as Codex would end its turn keeps it going: its Stop hook blocks with Filament's words, and the turn ends at the next", async () => {
     fresh();

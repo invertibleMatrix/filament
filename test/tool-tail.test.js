@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { createAgentRun } from "../src/app/agent-run.js";
-import { createToolTails } from "../src/app/agent/tool-tail.js";
+import { CUT_LINE, REST_LINE, createToolTails, cutWords } from "../src/app/agent/tool-tail.js";
 
 // (fails before: yes — the nudge map of 11-10, c-via: a reader whose words wait for a step's end heard nothing of what
 // came mid-turn; the loop's own rides its next tool result)
@@ -86,4 +86,53 @@ test("the agent's own sub-agent's call carries none: the run says whose call it 
   assert.equal((await tools.call("tasks", add, at)).text, "Added t1.\n\n[Filament: plan your steps.]", "the agent's own");
   assert.deepEqual(marks, ["said"]);
   await run.close({ status: "done" });
+});
+
+/** Numbered blocks of `n` lines each, `blocks` of them, with a character outside the BMP in each line. @param {number} blocks @param {number} n */
+const blocksOf = (blocks, n) =>
+  Array.from({ length: blocks }, (_, b) => Array.from({ length: n }, (_, l) => `B${b}-L${l} — a line of Filament's words 🧵 ${"w".repeat(40)}`).join("\n")).join("\n\n");
+/** The words of cut pieces, the cut's own lines taken out. @param {string[]} pieces */
+const wordsOf = (pieces) =>
+  pieces
+    .join("\n")
+    .split("\n")
+    .filter((l) => l.trim() && l !== CUT_LINE && l !== REST_LINE);
+
+// (fails before: yes — t-hook-cap: Claude Code shows past 10,000 characters of a hook's words only their first 2 KB,
+// and Codex past about 10,000 bytes only their head and tail, the rest in files a fenced chat may not read)
+test("words cut to one answer's room: each piece fits, cut where a block ends, the rest under its line; every word once", () => {
+  const text = blocksOf(12, 20);
+  const size = (/** @type {string} */ s) => Buffer.byteLength(s, "utf8");
+  assert.deepEqual(cutWords("short words", 9000), { now: "short words", rest: "" }, "words that fit go whole");
+  assert.deepEqual(cutWords(text, null), { now: text, rest: "" }, "no room said: whole");
+  /** @type {string[]} */
+  const pieces = [];
+  let left = text;
+  while (left) {
+    const { now, rest } = cutWords(left, 9000);
+    assert.ok(size(now) <= 9000, `a piece of ${size(now)} bytes`);
+    pieces.push(now);
+    if (rest) {
+      assert.ok(now.endsWith(`\n\n${CUT_LINE}`), "says the rest comes next");
+      assert.ok(rest.startsWith(`${REST_LINE}\n\n`), "the rest says where it is from");
+      // Cut where a block ends: the piece's last line is a block's last.
+      assert.match(now.split("\n").at(-3) || "", /-L19 /);
+    }
+    left = rest;
+  }
+  assert.ok(pieces.length > 2, `${pieces.length} pieces`);
+  assert.deepEqual(wordsOf(pieces), wordsOf([text]), "every line once, in order");
+  // One long line with no block or line end in reach: cut where the room ends, never inside a character.
+  const line = "🧵".repeat(5000);
+  const { now, rest } = cutWords(line, 9000);
+  assert.ok(size(now) <= 9000);
+  assert.equal(now.replace(`\n\n${CUT_LINE}`, "") + rest.replace(`${REST_LINE}\n\n`, ""), line);
+  assert.ok(!/�/.test(Buffer.from(now, "utf8").toString("utf8")));
+});
+
+test("the rest of words an answer carried part of goes ahead of what was owed already", () => {
+  const tails = createToolTails();
+  tails.owe("c1", { text: "later words" });
+  tails.owe("c1", { text: "the rest" }, true);
+  assert.equal(tails.take("c1"), "the rest\n\nlater words");
 });

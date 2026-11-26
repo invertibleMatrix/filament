@@ -123,6 +123,41 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     assert.equal(work.flatMap((/** @type {any} */ m) => blocks(m, "text")).filter((b) => b.text === "The build on main went red.").length, 1);
   });
 
+  // (fails before: yes — t-hook-cap: Claude Code shows past 10,000 characters of a hook's added context only its first
+  // 2 KB, the whole in a file under its own config folder)
+  test("Filament's words past what one answer of Claude's hook after a call carries whole go in pieces, each whole, with its next hooks: every word once", async () => {
+    fresh();
+    const id = await session();
+    const from = mark();
+    const t = await turn(id, "~queue");
+    await reached(t.runId, "q1", "tool-start");
+    const long = Array.from({ length: 300 }, (_, i) => `R${String(i).padStart(3, "0")} a line of the report — ${"w".repeat(50)}`).join("\n");
+    const note = await filamentSays(t.runId, long);
+    await until(async () => says(await runEvents(t.runId), "steer-sent", note) || null, "the note handed over");
+    for (const g of ["q1", "q2", "end"]) open(g);
+    await words(t.res);
+    const posted = callsIn(calls).slice(from.c).filter((c) => c.method === "hook");
+    /** What each hook's answer said. */
+    const said = posted.map((c) => {
+      const a = JSON.parse(c.answer);
+      return { event: c.event, text: String(a?.hookSpecificOutput?.additionalContext ?? a?.reason ?? "") };
+    });
+    const after = said.filter((s) => s.event === "PostToolUse");
+    assert.deepEqual(after.map((s) => !!s.text), [true, true], "both of its hooks after a call carry a piece");
+    for (const s of after) assert.ok(Buffer.byteLength(s.text, "utf8") <= 9000, `${Buffer.byteLength(s.text, "utf8")} bytes`);
+    const stops = said.filter((s) => s.event === "Stop" && s.text);
+    assert.equal(stops.length, 1, "the rest whole as its turn would end: Claude takes a stop's reason whole");
+    const lines = said.map((s) => s.text).join("\n").match(/^R\d{3} /gm) || [];
+    assert.equal(lines.length, 300, "every line");
+    assert.equal(new Set(lines).size, 300, "once");
+    assert.match(after[0].text, /\[Filament: the rest of these words comes with your next step\.\]$/);
+    assert.match(after[1].text, /^\[Filament: the rest of the words from your last step\.\]/);
+    // Filament's copy keeps what its model read, every line once.
+    const kept = (await lastTurn(id)).work.flatMap((/** @type {any} */ m) => blocks(m, "text").map((b) => b.text)).join("\n").match(/^R\d{3} /gm) || [];
+    assert.deepEqual([kept.length, new Set(kept).size], [300, 300]);
+    assert.ok((await notesOf(t.runId)).some((n) => /^acp: Filament's words to cc ran past what one answer of its PostToolUse hook carries whole \(\d+ bytes, 9000 at most\): the rest went with its next hook$/.test(n)));
+  });
+
   // (fails before: yes — words that came after Claude's last call went queued, and ran as a prompt of their own after its
   // turn's answer: a cycle of its own, read as the person's)
   test("what is still owed as Claude would end its turn keeps it going: its Stop hook blocks with Filament's words, and the turn ends at the next", async () => {
