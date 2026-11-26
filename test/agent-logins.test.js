@@ -136,7 +136,9 @@ describe("more than one account through the app: added, signed in each agent's w
     if (![exe, process.execPath].includes(o.file) || ![FAKE_ACP_AGENT, FAKE_CODEX].includes(o.args[0]))
       throw new Error(`the stand-in runs only the fakes, not ${o.file} ${o.args.join(" ")}`);
     const child = spawn(o.file, o.args, { cwd: o.cwd, env: o.env, windowsHide: true });
-    const t = { file: o.file, args: o.args, cwd: o.cwd, home: o.env.CLAUDE_CONFIG_DIR || o.env.CODEX_HOME || null, out: "", child };
+    // The folder of the agent signing in: Codex's for its fake, Claude Code's for its own (each set to the tests' own
+    // where the test names none, helpers/clean-env.js).
+    const t = { file: o.file, args: o.args, cwd: o.cwd, home: (o.args[0] === FAKE_CODEX ? o.env.CODEX_HOME : o.env.CLAUDE_CONFIG_DIR) || null, out: "", child };
     ran.push(t);
     /** @type {((d: string) => void)[]} */
     const data = [];

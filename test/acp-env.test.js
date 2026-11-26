@@ -5,12 +5,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentEnv, AGENT_ENV_SCRUB, AcpProcess, AcpBridge } from "../src/acp.js";
 import { dropElectronVars, pathNode, resolveAgentCommand, scriptNode } from "../src/adapters/agents/agent-process.js";
-import { AGENT_GIVEN, AGENT_OWN, AGENT_SET } from "./helpers/clean-env.js";
+import { AGENT_GIVEN, AGENT_HOMES, AGENT_OWN, AGENT_SET, TEST_HOMES } from "./helpers/clean-env.js";
+import { claudeHooksRefused } from "../src/adapters/agents/acp/toolset.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
@@ -22,9 +23,22 @@ const withEnv = (vars, fn) => {
 
 // (fails before: yes — HarnessV4_Tasks C1: run from a coding agent's terminal, the suite inherited the agent's markers
 // and its login folder, and five tests that read what an agent's process is given failed on them)
-test("the tests' own environment holds nothing a coding agent's terminal sets", () => {
+// (fails before: yes — t-claude-home: with each agent's folder variable taken out, Filament and the fakes read the
+// developer's own ~/.claude and ~/.codex, and a developer whose Claude settings set disableAllHooks failed every hook test)
+test("the tests' own environment holds nothing a coding agent's terminal sets; each agent's own folder is the tests' own, empty", () => {
   assert.deepEqual(AGENT_SET, ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "GEMINI_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]);
-  for (const name of AGENT_SET) assert.ok(!(name in process.env), `${name} reached the tests`);
+  for (const name of AGENT_SET.filter((n) => !AGENT_HOMES.includes(n))) assert.ok(!(name in process.env), `${name} reached the tests`);
+  assert.deepEqual(AGENT_HOMES, ["GEMINI_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]);
+  for (const name of AGENT_HOMES) {
+    const dir = String(process.env[name]);
+    assert.ok(dir.startsWith(TEST_HOMES) && existsSync(dir) && readdirSync(dir).length === 0, `${name}: ${dir}`);
+  }
+  // What reads Claude Code's account where no test names one reads the tests' own: its hooks are never kept out by the
+  // developer's settings.
+  /** @type {string[]} */
+  const read = [];
+  claudeHooksRefused({ cwd: TEST_HOMES, env: process.env, read: (f) => (read.push(f), "{}") })("http://127.0.0.1:9/mcp/t/hooks/PreToolUse");
+  assert.ok(read.includes(join(String(process.env.CLAUDE_CONFIG_DIR), "settings.json")) && !read.some((f) => f.startsWith(join(homedir(), ".claude"))), read.join(", "));
 });
 
 // (fails before: yes — run from a chat Filament started on a name typed on a Claude Code card, the suite inherited the
@@ -40,7 +54,7 @@ test("nor what Claude Code is started with for its model calls: the model named 
 test("nor anything Claude Code sets for the programs it starts, by its names' head", () => {
   for (const name of ["CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_EFFORT", "CLAUDE_PID", "claude_code_disable_auto_memory"]) assert.ok(AGENT_OWN.test(name), name);
   for (const name of ["CLAUDECODE", "ANTHROPIC_MODEL", "FILAMENT_CLAUDE_HOME", "MY_CLAUDE_DIR"]) assert.ok(!AGENT_OWN.test(name), name);
-  assert.deepEqual(Object.keys(process.env).filter((k) => AGENT_OWN.test(k)), []);
+  assert.deepEqual(Object.keys(process.env).filter((k) => AGENT_OWN.test(k) && !AGENT_HOMES.includes(k)), [], "but its account folder, the tests' own");
 });
 
 // (fails before: yes — eleven files that start a coding agent's fake loaded neither the clean environment nor
