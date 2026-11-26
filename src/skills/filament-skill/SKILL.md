@@ -1,6 +1,6 @@
 ---
 name: filament-skill
-description: Load it whenever something about Filament is unclear to you, the person asks how a part of it works, or something in Filament needs setting up or changing. It is the index of Filament's own skills, which say how every part of Filament works and how to drive it — setup and the command line, chats and permission modes, memory, sub-agents, teams and the task graph, an agent's tools, Spaces and routines, other machines and the desk, servers, and the model proxy. Then load the skill it names for that part, also when the person asks why Filament behaves as it does. Never guess how Filament works.
+description: Load it whenever something about Filament is unclear to you, the person asks how a part of it works, or something in Filament needs setting up or changing. It is the index of Filament's own skills, which say how every part of Filament works and how to drive it — setup and the command line, chats and permission modes, memory, sub-agents, teams and the task graph, flows, an agent's tools, Spaces and routines, other machines and the desk, servers, and the model proxy. Then load the skill it names for that part, also when the person asks why Filament behaves as it does. Never guess how Filament works.
 ---
 
 # Filament's own skills
@@ -17,7 +17,8 @@ Filament may be older.
 | Installing, starting, the command line and its exit codes, API keys, coding agents and their accounts and sign-in, models, settings by path, the desktop app, where things live, why no model answers | **filament-setup** |
 | Chats: the left bar, starting a chat, worktrees, the permission modes and their asks, every chat command, Changes and rewind, context and compaction | **filament-chats** |
 | Long-term memory: what it keeps, its tools, turning it off, correcting or forgetting, its model | **filament-memory** |
-| Sub-agents (builder, reviewer), saved agents, applying their changes, the card before a builder starts, teams, envelopes and letters, threads, flows, the task graph and checklist | **filament-agents** |
+| Sub-agents (builder, reviewer), saved agents, applying their changes, the card before a builder starts, teams, envelopes and letters, threads, the task graph and checklist | **filament-agents** |
+| Flows: the person's agents and teams in steps, `/flow` and drafting one, boxes, gates and reviews, Start beside the chat or In place, driving one, its worktree, saved flows | **filament-flows** |
 | An agent's tools: the shell and its environment, background commands, come_back, files and PDFs, language servers, connectors (MCP), plugins, skills, pictures, artifacts, the browser | **filament-tools** |
 | A project's Space: the board, What happened, apps and dashboards, drafts, Home, routines, watchers | **filament-spaces** |
 | Other machines: pairing, the ways in (network, Tailscale, SSH), devices, the owner key, the desk, Run on and Bring back, agents and models on another machine, grants | **filament-machines** |

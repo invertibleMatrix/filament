@@ -15,6 +15,8 @@ import { CONFIG_SCHEMA } from "../src/core/schema.js";
 import { KNOBS, SKILLS_ON_SHIPPED } from "../src/services/session-settings.js";
 import { loopToolArgs } from "../src/app/agent/tools.js";
 import { SPACE_ACTIONS } from "../src/app/agent/space.js";
+import { FLOW_ACTIONS, FLOW_BOX_DOES, FLOW_TOOL } from "../src/app/agent/flow-tool.js";
+import { FLOW_LIMITS } from "../src/core/flow.js";
 
 const SHIPPED = join(import.meta.dirname, "..", "src", "skills");
 const names = readdirSync(SHIPPED, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -133,4 +135,26 @@ test("the agent tool's fields filament-agents lists are the tool's, and filament
   const actions = [...rows.matchAll(/^\| ([^|]+)\|/gm)].flatMap((m) => [...m[1].matchAll(/`([a-z]+)`/g)].map((x) => x[1]));
   assert.ok(actions.length >= 12, actions.join(", "));
   for (const a of actions) assert.ok(SPACE_ACTIONS.includes(a), `the space tool takes ${a}`);
+});
+
+// (fails before: yes — flows had one paragraph in filament-agents, and no skill said how a person makes, starts or
+// drives one)
+test("filament-flows names every action of the flow tool, each field it says, what box does, and the flow's limits", () => {
+  const body = skillOf("filament-flows").body;
+  const table = body.slice(body.indexOf("| Action |"), body.indexOf("\n\n", body.indexOf("| Action |")));
+  const rows = [...table.matchAll(/^\| `([a-z]+)` \|/gm)].map((m) => m[1]);
+  assert.deepEqual(rows, [...FLOW_ACTIONS]);
+  const props = FLOW_TOOL.input_schema.properties;
+  const box = props.steps.items.properties.boxes.items.properties;
+  const said = [...table.matchAll(/^\| `[a-z]+` \| (.*)$/gm)].flatMap((m) => [...m[1].matchAll(/`([a-zA-Z]+)`/g)].map((x) => x[1]));
+  for (const f of said) assert.ok(f in props || FLOW_ACTIONS.includes(f), `the flow tool takes ${f}`);
+  for (const f of Object.keys(props).filter((f) => f !== "action")) assert.ok(said.includes(f), `the table says ${f}`);
+  for (const d of FLOW_BOX_DOES) assert.match(table, new RegExp(`\\b${d}\\b`), `box's ${d} is said`);
+  const at = body.indexOf("A box is one of these");
+  const boxes = body.slice(body.indexOf("```", at), body.indexOf("```", body.indexOf("```", at) + 3));
+  for (const line of boxes.split("\n").slice(1).filter(Boolean)) assert.ok(Object.keys(JSON.parse(line)).every((f) => f in box), line);
+  for (const f of Object.keys(box)) assert.ok(boxes.includes(`"${f}"`), `a box's ${f} is said`);
+  const lim = /Limits: (\d+) steps, (\d+) boxes a step, (\d+) boxes in all, (\d+) needs a box; the title (\d+) characters, a box's words ([\d,]+),\s+a step's why (\d+)\./.exec(body);
+  assert.ok(lim, "the limits line");
+  assert.deepEqual(lim.slice(1).map((n) => Number(n.replace(",", ""))), [FLOW_LIMITS.steps, FLOW_LIMITS.boxes, FLOW_LIMITS.total, FLOW_LIMITS.needs, FLOW_LIMITS.title, FLOW_LIMITS.words, FLOW_LIMITS.why]);
 });

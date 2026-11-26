@@ -1,6 +1,6 @@
 ---
 name: filament-agents
-description: Filament's agents beside the main one — builder and reviewer sub-agents, saved agents and their cards, worktrees and applying their changes, models and effort for them, the card that asks before a builder starts (Parallelize tasks), teams, envelopes and letters, threads, flows, and the task graph with its checklist, checks, checkpoints and notes. Load it when the person asks how to run agents side by side, why a sub-agent did or did not do something, how to plan, or how teams, flows and threads work.
+description: Filament's agents beside the main one — builder and reviewer sub-agents, saved agents and their cards, worktrees and applying their changes, models and effort for them, the card that asks before a builder starts (Parallelize tasks), teams, envelopes and letters, threads, and the task graph with its checklist, checks, checkpoints and notes (flows have a skill of their own, filament-flows). Load it when the person asks how to run agents side by side, why a sub-agent did or did not do something, how to plan, or how teams and threads work.
 ---
 
 # Agents beside the main one, and the plan
@@ -95,13 +95,9 @@ of the person's.
 
 ## Flows
 
-Saved agents and teams in steps beside a chat: steps run in order, a step's boxes side by side; a box gets the
-person's words and the results of the boxes it `needs`. Boxes: an agent, a team, or **You** (the person's review: Go
-on, Send back to, Stop the flow). A gate box answers `Verdict: go` or `Verdict: not yet — why`. `/flow <words>` has
-the agent draft one with the `flow` tool (`read`, `draft`, `edit`, `offer`); only the person's **Start** runs it.
-In a flow the chat's agent drives in place, `box` stops, skips or retries a box, or at a gate goes on or sends back
-(`stop`, `skip`, `retry`, `go`, `back`), and `stop` ends the flow.
-At most 10 steps, 6 boxes a step, 24 in all.
+Saved agents and teams in steps beside a chat; `/flow <words>` has the agent draft one with the `flow` tool, and only
+the person's **Start** runs it. Drafting, boxes and gates, Start beside or In place, driving one and saved flows: skill
+**filament-flows**.
 
 ## The task graph and the checklist
 
