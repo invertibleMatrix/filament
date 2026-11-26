@@ -108,7 +108,55 @@ or port change takes effect at the next restart.
   agent's own sub-agents where the chat has Filament's agent tool.
 - Each chat is one agent session, kept across restarts; `/sessions` and `/resume <id or words>` find one again.
 - Effort: Claude Code's effort option, Codex's `-<effort>` suffix (`codex/<model>-high`), Cursor's words in the model
-  name (`-xhigh`, `-fast`). A million-token window: the `[1m]` variant.
+  name (`-xhigh`, `-fast`). A million-token window: the `[1m]` variant (`claude-code/opus[1m]`).
+
+### Settings › Coding agents, step by step
+
+1. **Add a coding agent** lists the ones Filament knows, then ACP's registry's by name (a search field): each with
+   **Connect**, **Install…**, or the page to get its installer. **Detect installed agents** looks again.
+2. A connected agent's card: what it does in a chat (a chip per capability), its models (**Refresh**; each with
+   **Agents at once**), and its accounts. An account's row: who it runs as, a meter per plan window and when it was
+   heard, **Sign in**, **Sign out**, **Use a reset credit** where its plan is spent and it holds one, **Check now**, and
+   in its menu **Sign in again**, **Rename**, **Remove**, **Turn off**.
+3. **Add account** names one and signs it in at once (`filament agents sign-in <id> --account <name>`).
+4. The card's menu turns the agent off (accounts kept; **Turn on** brings it back), links its docs, and for one Filament
+   installed says its version, updates it and removes it.
+
+- **Antigravity** (`antigravity/<model>`): **Install** on its card (Google's agy CLI from Google's release feed,
+  checked by SHA-512); **Update** then **Refresh** for a new model. Sign in with Google, Gemini Enterprise, a Gemini API
+  key or Agent Platform; an added account signs in in a terminal (`agy acp --login`). Its plan quota shows per model
+  group (Claude and GPT share a weekly window, Gemini has its own), read again with **Check now**. Modes: Default,
+  Accept edits, Plan, Auto where the account offers it.
+- **Cursor through its SDK** (`cursor-sdk/<model>`): Settings › Experimental › **Cursor through its SDK**
+  (`experimental.cursorSdk`), then `npm install -g @cursor/sdk` (or the card's Install), the console's Settings ›
+  Templates › **Cursor through the official SDK**, a Cursor API key, **Test**. The CLI route (`cursor/…`) needs none of
+  this.
+- **The model new chats start on** is Settings › General › **New chats start on** (this browser's); one chat's model is
+  its composer's chip.
+
+### Why an agent's turn failed
+
+Its request's pill in the console's Traffic names the kind:
+
+| Kind | What happened | What to do |
+| --- | --- | --- |
+| `auth` | Not signed in, or the account cannot be used now | `filament agents sign-in <id>`, or another account |
+| `limit` | A rate limit, an overloaded provider, a plan's window spent | Wait, **Use a reset credit**, or another account or model |
+| `refusal` | The request as sent was refused (a model it does not have) | Another model; read its words |
+| `overflow` | The chat no longer fits its context, or the answer ran past its output limit | Compact (`/compact`) |
+| `timeout` | Its provider did not answer it in time | Send again |
+| `transport` | Its process died, its pipe broke, or its provider failed | Send again; `filament doctor --agent <id>` |
+
+### An agent's own settings (`acp.*`)
+
+Each coding agent is an upstream whose `acp` block the console's Upstreams page edits (its card's form). They matter
+most where another app uses Filament with a coding agent as its model:
+- `acp.permissions`: how the agent's permission prompts are answered, `allow-all` (the default), `allow-once`,
+  `read-only`, `reject`, or `ask` (the agent's own choices, put to the person).
+- `acp.clientBridge`: `prompts` (the default), `full`, `native` (Claude Code through Filament's toolset), `off`.
+- `acp.cwdDefault`, `acp.cwdAllowlist`, `acp.cwdFromUserMessages`: where the agent works when the client names no folder.
+- `acp.sessionIdleMinutes` (240): when an idle session is let go; `acp.housekeeping` and `acp.housekeepingModel`:
+  title requests answered by Filament; `acp.thoughts`, `acp.toolActivity`: how its thinking and tool calls show.
 
 ## The desktop app
 

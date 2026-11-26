@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { parseSkillFile, skillLines } from "../src/app/agent/skills.js";
 import { COMMANDS } from "../src/cli/commands.js";
 import { FIELD_SECTIONS, fieldLeaf } from "../src/app/config-fields.js";
-import { CONFIG_SCHEMA } from "../src/core/schema.js";
+import { ACP, CONFIG_SCHEMA } from "../src/core/schema.js";
 import { KNOBS, SKILLS_ON_SHIPPED } from "../src/services/session-settings.js";
 import { loopToolArgs } from "../src/app/agent/tools.js";
 import { SPACE_ACTIONS } from "../src/app/agent/space.js";
@@ -92,6 +92,8 @@ function inSchema(path) {
   } catch (e) {
     if (/holds credentials/.test(String(/** @type {any} */ (e).message))) return true;
   }
+  // A coding agent's own settings: its upstream's `acp` block, said as `acp.<key>` as the guide says them.
+  if (path.startsWith("acp.")) return Object.hasOwn(/** @type {any} */ (ACP), path.slice(4));
   /** @type {any} */
   let node = CONFIG_SCHEMA;
   for (const k of path.split(".")) node = node && typeof node === "object" ? node[k] : undefined;
