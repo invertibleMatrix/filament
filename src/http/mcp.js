@@ -21,6 +21,7 @@ import { THREAD } from "../app/agent/thread-tool.js";
 import { BACKGROUND_COMMAND } from "../app/agent/commands.js";
 import { COME_BACK } from "../app/agent/come-back.js";
 import { SETTINGS_UNREAD, loadsWhole, weighingRefusal } from "../app/agent-tools.js";
+import { handOffWords, handsOffOf } from "../core/tools-off.js";
 
 const VERSION = "0.1";
 const SKIP_DIRS = new Set(["node_modules", ".git", ".hg", ".svn", "dist", "build", ".next", ".cache", "__pycache__", ".venv", "venv", "target"]);
@@ -288,8 +289,11 @@ export class McpToolServer {
   // fit Filament's share (core/tool-budget.js `fitTools`); what they say in full stands in the session's context
   // (`guideFor`).
   #fitted(ctx) {
-    // Every one marked to load whole, the hands too (agent-tools.js `loadsWhole`, TL-03).
-    const whole = [...(ctx.native === false ? [] : MCP_TOOLS), ...(this.tools ? this.tools.list(toolCtxOf(ctx)) : [])].map(loadsWhole);
+    // Every one marked to load whole, the hands too (agent-tools.js `loadsWhole`, TL-03) — less those the person switched
+    // off (k18).
+    const off = new Set(ctx.handsOff || []);
+    const hands = ctx.native === false ? [] : MCP_TOOLS.filter((t) => !off.has(t.name));
+    const whole = [...hands, ...(this.tools ? this.tools.list(toolCtxOf(ctx)) : [])].map(loadsWhole);
     return { whole, fit: typeof ctx.budget === "number" && ctx.budget > 0 ? fitTools(whole, ctx.budget) : null };
   }
   /**
@@ -350,6 +354,10 @@ export class McpToolServer {
           }
           // A session not given the hands has none to call: they were never listed to it.
           if (at.native === false) throw Object.assign(new Error(`unknown tool: ${name}`), { code: -32601 });
+          // One the person switched off (k18): as the session opened without it, or as the running turn reads the chat's
+          // switches, should its session have kept it listed (an agent that cannot open its session again).
+          if ((at.handsOff || []).includes(name) || handsOffOf(at.turn && !at.turn.done ? at.turn.toolsAt?.off || [] : []).includes(name))
+            return { content: [{ type: "text", text: handOffWords(name) }], isError: true };
           // The chat the session's answers go by: its turn's, else the one its conversation was last given (`privacyChain`).
           const chat = at.chain ?? at.privacyChain ?? null;
           if (this.redactOf && chat) {

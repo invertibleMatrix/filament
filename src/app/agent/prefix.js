@@ -24,7 +24,9 @@ import { CONTEXT_HEAD } from "../../adapters/agents/context.js";
  * `web` the web hands on; `browser` whether the browser is. A coding agent's: `opens` the switches it turned off whose
  * flip changes what the agent's session opens with (`agentPrint`); a print kept before k13 has none. `gives` what of
  * Filament's its session is given whose coming or going opens it again (`AGENT_GIVES`); one kept before k19 has none.
- * @typedef {{ v: 1, build: string, mcp: Record<string, string>, off: string[], skills: Record<string, string>, skillTool: boolean, web: string[], browser: boolean, opens?: string[], gives?: string[] }} LoopPrint
+ * `weighs` the switches whose flip opens its session again, as its bridge said them then (k18: they move with its mode);
+ * one kept before k18 has none.
+ * @typedef {{ v: 1, build: string, mcp: Record<string, string>, off: string[], skills: Record<string, string>, skillTool: boolean, web: string[], browser: boolean, opens?: string[], gives?: string[], weighs?: string[] }} LoopPrint
  */
 
 /** @type {string | null} */
@@ -100,7 +102,8 @@ export const AGENT_GIVES = Object.freeze(["browser", "memory", "skill"]);
  */
 export function agentPrint(doc, { reopens = [], memory = false, upstream = null, cwd = "" } = {}) {
   const tools = doc?.loop?.tools;
-  const opens = tools && typeof tools === "object" ? LOOP_TOOL_NAMES.filter((n) => tools[n] === false && reopens.includes(n)) : [];
+  const weighs = LOOP_TOOL_NAMES.filter((n) => reopens.includes(n));
+  const opens = tools && typeof tools === "object" ? weighs.filter((n) => tools[n] === false) : [];
   /** @type {Record<string, () => boolean>} */
   const given = {
     browser: () => !!browserOffered(doc, tools?.browser === false ? ["browser"] : []),
@@ -115,7 +118,7 @@ export function agentPrint(doc, { reopens = [], memory = false, upstream = null,
     },
   };
   const gives = AGENT_GIVES.filter((n) => reopens.includes(n) && given[n]());
-  return { v: 1, build: agentBuildPrint(), mcp: mcpOf(doc), off: [], skills: {}, skillTool: false, web: [], browser: false, opens: [...opens].sort(), gives };
+  return { v: 1, build: agentBuildPrint(), mcp: mcpOf(doc), off: [], skills: {}, skillTool: false, web: [], browser: false, opens: [...opens].sort(), gives, weighs };
 }
 
 /** What a print's `gives` names are said as. */
@@ -161,8 +164,12 @@ export function printChanges(was, now) {
   if (added.length) out.push(`MCP server${added.length === 1 ? "" : "s"} ${listed(added)} connected`);
   if (gone.length) out.push(`MCP server${gone.length === 1 ? "" : "s"} ${listed(gone)} removed`);
   if (moved.length) out.push(`MCP server${moved.length === 1 ? "" : "s"} ${listed(moved)} changed`);
-  // A coding agent's switches, where the print it last sent kept them (`opens`).
-  const [wasOff, nowOff] = Array.isArray(was.opens) && Array.isArray(now.opens) ? [was.opens, now.opens] : [was.off, now.off];
+  // A coding agent's switches, where the print it last sent kept them (`opens`): those both weighed alone (`weighs`), as a
+  // switch's flip opens its session again in one mode and not in another (k18) — the agent's own mode moving, or a print
+  // kept before k18, is no flip of the person's.
+  const agents = Array.isArray(was.opens) && Array.isArray(now.opens);
+  const weighedBoth = agents ? (Array.isArray(was.weighs) && Array.isArray(now.weighs) ? (/** @type {string} */ n) => !!was.weighs?.includes(n) && !!now.weighs?.includes(n) : () => false) : () => true;
+  const [wasOff, nowOff] = (agents ? [was.opens ?? [], now.opens ?? []] : [was.off, now.off]).map((l) => l.filter(weighedBoth));
   const offNow = nowOff.filter((n) => !wasOff.includes(n));
   const onNow = wasOff.filter((n) => !nowOff.includes(n));
   if (offNow.length) out.push(`tools switched off: ${listed(offNow)}`);

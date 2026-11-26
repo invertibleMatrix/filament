@@ -60,9 +60,9 @@ describe("a coding agent's print", () => {
   // (fails before: yes — k13: a switch flipped opened a coding agent's session again with its tools moved, its prompt
   // cache written anew, and nobody was asked)
   test("the switches whose flip opens its session again, as its bridge says, are in it, and a flip of one asks; one that opens nothing asks nothing", () => {
-    const claude = { reopens: acpSessionSwitches(true) };
+    const claude = { reopens: acpSessionSwitches({ holds: true }) };
     const bash = doc({ loop: { tools: { bash: false } } });
-    assert.deepEqual(agentPrint(bash, { reopens: acpSessionSwitches(false) }).opens, [], "an agent that holds none of its own back: its Bash stands, and nothing opens again");
+    assert.deepEqual(agentPrint(bash, { reopens: acpSessionSwitches() }).opens, [], "an agent that holds none of its own back: its Bash stands, and nothing opens again");
     assert.deepEqual(agentPrint(bash, claude).opens, ["bash"]);
     assert.deepEqual(printChanges(agentPrint(doc(), claude), agentPrint(bash, claude)), ["tools switched off: bash"]);
     assert.deepEqual(printChanges(agentPrint(bash, claude), agentPrint(doc(), claude)), ["tools switched on: bash"]);
@@ -70,7 +70,23 @@ describe("a coding agent's print", () => {
     // background shells (off already beside Filament's agent tool) open nothing again.
     const plan = doc({ loop: { tools: { plan: false, agent: false, bash_output: false, bash_background: false } } });
     assert.deepEqual(agentPrint(plan, claude).opens, ["plan"]);
-    assert.deepEqual(agentPrint(plan, { reopens: acpSessionSwitches(false) }).opens, ["plan"]);
+    assert.deepEqual(agentPrint(plan, { reopens: acpSessionSwitches() }).opens, ["plan"]);
+    // (fails before: yes — k18) In native mode Claude's own tools are off but its Skill and its question to the person: a
+    // switch of one already off moves nothing of its own, and Filament's file tools it is given in their place open it
+    // again instead; in steering mode it keeps its own and is given Filament's beside them.
+    const off = doc({ loop: { tools: { bash: false, grep: false, web_fetch: false, ask: false } } });
+    const native = { reopens: acpSessionSwitches({ holds: true, native: true }) };
+    assert.deepEqual(agentPrint(off, native).opens, ["ask", "bash", "grep"]);
+    assert.deepEqual(agentPrint(doc({ loop: { tools: { web_fetch: false } } }), native).opens, [], "its WebFetch is off already: nothing opens again");
+    assert.deepEqual(agentPrint(off, { reopens: acpSessionSwitches({ holds: true, hands: true }) }).opens, ["ask", "bash", "grep", "web_fetch"]);
+    assert.deepEqual(agentPrint(off, { reopens: acpSessionSwitches({ hands: true }) }).opens, ["bash", "grep"], "an agent that holds none of its own back: Filament's hands alone");
+    // Its mode moving is no flip of the person's: a switch weighed in one mode and not the other asks nothing; one weighed
+    // in both does. A print kept before k18 weighs none: brought up to date without a card.
+    assert.deepEqual(printChanges(agentPrint(off, claude), agentPrint(off, native)), [], "web_fetch no longer weighed, ask and the hands still off");
+    assert.deepEqual(printChanges(agentPrint(off, claude), agentPrint(doc({ loop: { tools: { grep: false, web_fetch: false, ask: false } } }), native)), ["tools switched on: bash"]);
+    const before = /** @type {any} */ ({ ...agentPrint(off, claude) });
+    delete before.weighs;
+    assert.deepEqual(printChanges(before, agentPrint(off, native)), []);
     // Codex keeps its checklist and its own hands, and its thread opens again for Filament's other tools; Cursor's SDK
     // takes Filament's tools with every message, and nothing opens again.
     const many = doc({ loop: { tools: { plan: false, bash: false, space: false, show_visual: false } } });
@@ -86,7 +102,7 @@ describe("a coding agent's print", () => {
   // coding agent's session again as they come or go, its prompt cache written anew, and no card asked first)
   test("the browser, memory's tools and the skill tool, whose coming or going opens its session again, are in it where its bridge says so, and a flip asks", () => {
     const library = { library: [{ name: "greet", path: join(tmpdir(), "library", "greet"), description: "Greet the person." }] };
-    for (const reopens of [acpSessionSwitches(true), acpSessionSwitches(false), CODEX_SESSION_SWITCHES]) {
+    for (const reopens of [acpSessionSwitches({ holds: true }), acpSessionSwitches(), CODEX_SESSION_SWITCHES]) {
       const at = { reopens, memory: true };
       const base = agentPrint(doc(), at);
       assert.deepEqual(base.gives, ["memory"], "memory on gives its tools; no browser, no skills");
@@ -110,11 +126,11 @@ describe("a coding agent's print", () => {
     assert.deepEqual(sdk.gives, []);
     assert.deepEqual(printChanges(agentPrint(doc(), { memory: true }), sdk), []);
     // A print kept before k19 says nothing of them: brought up to date without a card.
-    const old = /** @type {any} */ ({ ...agentPrint(doc(), { reopens: acpSessionSwitches(true), memory: true }) });
+    const old = /** @type {any} */ ({ ...agentPrint(doc(), { reopens: acpSessionSwitches({ holds: true }), memory: true }) });
     delete old.gives;
-    assert.deepEqual(printChanges(old, agentPrint(doc({ plugins: { ...doc().plugins, browser: true } }), { reopens: acpSessionSwitches(true), memory: true })), []);
+    assert.deepEqual(printChanges(old, agentPrint(doc({ plugins: { ...doc().plugins, browser: true } }), { reopens: acpSessionSwitches({ holds: true }), memory: true })), []);
     // A skill in a folder the agent reads by itself is its own skill tool's: Filament's offers none for it.
     const own = { library: [{ name: "greet", path: join(tmpdir(), "work", ".claude", "skills", "greet") }] };
-    assert.deepEqual(agentPrint(doc({ skills: own }), { reopens: acpSessionSwitches(true), upstream: { type: "acp", acp: { command: "claude-agent-acp" } }, cwd: join(tmpdir(), "work") }).gives, []);
+    assert.deepEqual(agentPrint(doc({ skills: own }), { reopens: acpSessionSwitches({ holds: true }), upstream: { type: "acp", acp: { command: "claude-agent-acp" } }, cwd: join(tmpdir(), "work") }).gives, []);
   });
 });

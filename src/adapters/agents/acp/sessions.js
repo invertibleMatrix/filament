@@ -151,9 +151,11 @@ function kept(c) {
     ...(typeof c.toolsBudget === "number" ? { toolsBudget: c.toolsBudget } : {}),
     // Whether its chat's project had its Space as it opened (the owner's of 11-08, h3).
     toolsSpace: c.toolsSpace === true,
-    // Whether Filament's checklist was kept from it, and what the person switched off that it was opened without, as the
-    // agent knows each (k13): a session reopened after a restart lists and names them as it opened.
+    // Whether Filament's checklist was kept from it, Filament's file tools kept from it (k18), and what the person switched
+    // off that it was opened without, as the agent knows each (k13): a session reopened after a restart lists and names
+    // them as it opened.
     ...(c.toolsChecklist === false ? { toolsChecklist: false } : {}),
+    ...(c.toolsHandsOff ? { toolsHandsOff: String(c.toolsHandsOff) } : {}),
     ...(Array.isArray(c.toolsOffNamed) && c.toolsOffNamed.length ? { toolsOffNamed: c.toolsOffNamed.map(String) } : {}),
     toolsMcp: c.opened?.chat?.length ? "" : String(c.toolsMcp || ""),
     toolsDirs: String(c.toolsDirs || ""),

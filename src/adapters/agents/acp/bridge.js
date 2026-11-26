@@ -28,13 +28,13 @@ import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabe
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
 import { SessionMap, forkGiven, givenAgain, resumedConversation, newConversation } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
-import { claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, planToolset, noteToolset, withinBudget, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
+import { claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, planToolset, noteToolset, toolsetMode, withinBudget, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
 import { applySessionSettings, askingMode } from "./configure.js";
 import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, guideBlocks, modeAhead, modeBlocks, steerPrompt, told, unheard } from "./prompt.js";
-import { toolsOffBlocks } from "../../../core/tools-off.js";
+import { handsOffOf, toolsOffBlocks } from "../../../core/tools-off.js";
 import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR_ANSWERS, isProgressFrame, ledgerSpend, readingOf, growth, serverNames } from "./updates.js";
 import { declinedWords } from "../../../core/refusal-words.js";
 import { createNextStep, nextStepPrompt } from "./next-step.js";
@@ -3724,7 +3724,7 @@ export class AcpBridge extends TurnBridge {
       if (c.mcpToken === token)
         return { ...this.#mcpAt(c, token, this.turns.get(c.sessionId) || null), listed, settled: async () => this.#mcpAt(c, token, (await this.#turnFor(c.sessionId)) || null) };
     const p = this.pendingMcp.get(token);
-    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, budget: p.budget ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), ...(p.checklist === false ? { checklist: false } : {}), emit: null, listed };
+    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, budget: p.budget ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), ...(p.checklist === false ? { checklist: false } : {}), handsOff: p.handsOff ?? [], emit: null, listed };
     return null;
   }
   /**
@@ -3781,6 +3781,9 @@ export class AcpBridge extends TurnBridge {
       ...(turn?.toolsAt?.space === false || this.pendingMcp.get(token)?.space === false ? { space: false } : {}),
       // Filament's checklist kept from it where the person switched the loop's plan off (k13), as the session opened.
       ...((this.pendingMcp.has(token) ? this.pendingMcp.get(token)?.checklist : c.toolsChecklist) === false ? { checklist: false } : {}),
+      // Filament's file tools kept from it where the person switched them off (k18), as the turn opening it plans, else as
+      // the session opened.
+      handsOff: this.pendingMcp.has(token) ? (this.pendingMcp.get(token)?.handsOff ?? []) : String(c.toolsHandsOff || "").split(",").filter(Boolean),
       // A chat Memory settings leave out, as its newest turn says, or the turn opening its session: none of memory's tools.
       leftOut: turn?.toolsAt?.leftOut === true || this.pendingMcp.get(token)?.leftOut === true,
       // A caller that reaches its own project's sessions alone, as its newest turn says, or the turn opening its session;
@@ -4614,6 +4617,10 @@ export class AcpBridge extends TurnBridge {
     // change of either opens it again, whatever MCP transport the agent takes — folders only where it takes them.
     const mcpKey = chatKeyOf(turn.toolsAt?.mcp);
     const dirsKey = can.sessions.additionalDirectories ? (turn.toolsAt?.dirs || []).join("\n") : "";
+    // Filament's file tools the person switched off, where this turn gives the session them (native or steering mode,
+    // k18), read as the turn's plan reads its mode (toolset.js `toolsetMode`) and the chat's print does.
+    const handsGiven = toolsetMode({ acp, upstream, bridge: turn.bridge, mcpHttpOk: httpMcpOf(proc.initResult), mcpBase }).hands;
+    const handsOffNow = handsGiven ? handsOffOf(turn.toolsAt?.off || []).join(",") : "";
     /** Filament's own tools whose switch moved since the session opened, by name. */
     const switched = !prior
       ? []
@@ -4633,6 +4640,8 @@ export class AcpBridge extends TurnBridge {
           [prior.toolsChecklist !== false, !checklistOff, "Filament's checklist"],
           [String(prior.toolsLaunch || ""), launchWanted, "Filament's agent tool"],
           [String(prior.toolsAsksLead || ""), asksLeadWanted, "ask_lead"],
+          // Filament's file tools kept from its list, which it reads as it opens (k18).
+          [String(prior.toolsHandsOff || ""), handsOffNow, "Filament's file tools"],
           // Another machine's agents' chat whose Full control was switched since it opened (app/acp-turn.js `fenced`):
           // the card's servers go and come with it, which the chat's key alone does not say.
           [prior.opened?.fenced === true, turn.toolsAt?.agentsChat === true, "another machine's agents' fence"],
@@ -4699,8 +4708,10 @@ export class AcpBridge extends TurnBridge {
     const kept = [flipped && plan.mcpOk && `Filament's tools for it (${switched.join(", ")})`, chatMoved && "the chat's own MCP servers or added folders"].filter(Boolean);
     if (prior && kept.length && !canReopen && prior.procKey === proc.key) {
       const told = JSON.stringify([kept, mcpKey, dirsKey]);
+      // A file tool of Filament's switched off since is refused when called all the same (http/mcp.js, k18).
+      const refused = switched.includes("Filament's file tools") ? handsOffNow.split(",").filter((n) => n && !String(prior.toolsHandsOff || "").split(",").includes(n)) : [];
       if (prior.keptTold !== told)
-        notes.push(`acp: ${kept.join(" and ")} changed, and ${agentTitle(upstream)} cannot open its session again (session/load or session/resume): it keeps what it opened with until a new session`);
+        notes.push(`acp: ${kept.join(" and ")} changed, and ${agentTitle(upstream)} cannot open its session again (session/load or session/resume): it keeps what it opened with until a new session${refused.length ? `, but Filament's ${refused.join(", ")}, switched off since, ${refused.length === 1 ? "is" : "are"} refused when it calls ${refused.length === 1 ? "it" : "them"}` : ""}`);
       prior.keptTold = told;
     } else if (prior) delete prior.keptTold;
     // A session opened with another window than its chat's line asks now is opened again, where its agent takes a
@@ -4857,6 +4868,7 @@ export class AcpBridge extends TurnBridge {
       conv.toolsBudget = wantMcp ? plan.budget : null;
       conv.toolsSpace = wantMcp && spaceWanted;
       conv.toolsChecklist = !checklistOff;
+      conv.toolsHandsOff = plan.handsOff.join(",");
       conv.toolsOffNamed = plan.offNamed;
       conv.toolsMcp = mcpKey;
       conv.toolsDirs = dirsKey;
@@ -4867,10 +4879,10 @@ export class AcpBridge extends TurnBridge {
       conv.toolsMcpNames = chatNames;
       conv.mcpHeard ??= resumed ? chatNames : ((prior ?? left)?.mcpHeard ?? chatNames);
       if (can.systemPrompt && !keptPrompt) openedWith(conv.given, opening);
-    } else if (conv.opened && optionsOf(conv.opened.sessionMeta) === optionsOf(plan.sessionMeta) && (conv.toolsChecklist !== false) === !checklistOff) {
-      // A session that holds the options and the checklist this turn gives it holds what the turn names: a switch that
-      // moved none of them (its background shells, which Filament's agent tool keeps off already) is named as it stands,
-      // said ahead of the prompt. One its agent could not open again keeps the names it opened with.
+    } else if (conv.opened && optionsOf(conv.opened.sessionMeta) === optionsOf(plan.sessionMeta) && (conv.toolsChecklist !== false) === !checklistOff && String(conv.toolsHandsOff || "") === plan.handsOff.join(",")) {
+      // A session that holds the options, the checklist and Filament's file tools this turn gives it holds what the turn
+      // names: a switch that moved none of them (its background shells, which Filament's agent tool keeps off already) is
+      // named as it stands, said ahead of the prompt. One its agent could not open again keeps the names it opened with.
       conv.toolsOffNamed = plan.offNamed;
     }
     // What its agent's own program read of the instruction files (k5b): taken as it read them now, where it did — after

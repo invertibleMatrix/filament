@@ -110,7 +110,7 @@ import { createSpaceMachines } from "./services/space-machines.js";
 import { NO_PROJECT_ID, normalizeCwd } from "./core/project-id.js";
 import { createAgentCardStore, teamClashes } from "./services/agent-cards.js";
 import { takesHttpMcp } from "./adapters/agents/acp/profile.js";
-import { acpSessionSwitches, relayHere } from "./adapters/agents/acp/toolset.js";
+import { acpSessionSwitches, relayHere, toolsetMode } from "./adapters/agents/acp/toolset.js";
 import { cardRunsProblem, checkCommandsProblem } from "./app/agent/grants.js";
 import { agentTeamsOf, graphCrew, resolveChainSettings, teamMembersOf } from "./services/session-settings.js";
 import { sidecar } from "./adapters/sidecar/index.js";
@@ -2121,14 +2121,17 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // started here, as its program is Claude Code's, the one adapter that does, so a chat's first print weighs its flips
     // too. Cursor's SDK takes Filament's tools with every message: none.
     // One that declared it can open no session again (neither session/load nor session/resume) keeps its session
-    // whatever moved, saying so, and opens none: nothing asks.
+    // whatever moved, saying so, and opens none: nothing asks. In native mode its own tools are off but those it keeps,
+    // and where it is given Filament's file tools (native or steering mode, k18) their switches open it again, as the
+    // turn plans them (toolset.js `toolsetMode`).
     agentReopensOn: (id) => {
       const u = (config.get().upstreams || []).find((x) => x.id === id);
       if (u?.type === "codex") return CODEX_SESSION_SWITCHES;
       if (u?.type !== "acp") return [];
       const declared = bridge.profiles.all()[id];
       if (declared?.sessions && !declared.sessions.load && !declared.sessions.resume) return [];
-      return acpSessionSwitches(declared ? declared.rawMessages === true : agentKey(u) === "claude-code");
+      const { native, hands } = toolsetMode({ acp: u.acp || {}, upstream: u, bridge: u.acp?.clientBridge || "prompts", mcpHttpOk: takesHttpMcp(declared) });
+      return acpSessionSwitches({ holds: declared ? declared.rawMessages === true : agentKey(u) === "claude-code", native, hands });
     },
     // What the plugins and skills on at a chat's place bring (HarnessV4_SpacesPlugins_Plan B3, HarnessV4_Skills_Plan
     // S1-6): the board, the instructions row and the fit read the document a turn would.
