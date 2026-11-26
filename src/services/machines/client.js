@@ -130,6 +130,8 @@ export function clientAt(url, state, fetchImpl = fetch, signal, { headers: given
     post: (path, body = {}, o) => call("POST", path, body, o),
     /** @param {string} path @param {any} body */
     patch: (path, body) => call("PATCH", path, body),
+    /** @param {string} path @param {any} body */
+    put: (path, body) => call("PUT", path, body),
     /** @param {string} path */
     del: (path) => call("DELETE", path),
     /**

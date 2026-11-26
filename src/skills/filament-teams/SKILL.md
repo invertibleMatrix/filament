@@ -52,7 +52,15 @@ sheet asks. A shipped team cannot be deleted; its Name, Lead and Workers each sh
 **Take Filament's** where Filament's words changed since; **Put back all** gives the whole team back, its models,
 check and switches too. An agent a team uses cannot be deleted until the team lets go of it.
 
-An agent cannot make or edit a team itself: say these steps, with the names and models the person wants.
+**From a shell**, for the person: `filament library teams` lists the teams (lead, workers, read-only, whether your
+agent may start it); `library teams show <key>` gives one. `filament library teams add Parser Crew --lead <tag>
+--members builder,reviewer --models <first>,<then> --lead-models <model> --read-only off` makes one (`--from <key>`
+Duplicates one); `library teams edit <key>` takes the same flags, and a shipped team `--put-back name,lead,members` or
+`--reset`. A seat's own name, line, model and effort, the check (a press) and what a fire does go as JSON with
+`--json-stdin` (`{"members": [{"tag": "builder", "line": "…", "model": "…"}], "check": "npm test"}`).
+`library teams use <key> on` is **May use it**, the person's press while the desktop app runs, and so is making a team
+your agent may start change files; `library teams remove <key> --yes` deletes one of the person's. Say what the team
+will be before making it.
 
 ## Put a team in charge
 

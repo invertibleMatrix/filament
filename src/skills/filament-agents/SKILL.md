@@ -80,7 +80,15 @@ gives the whole card back. **Make a copy** opens the editor on a card of your ow
 the person's away after a sheet asks; a shipped card is never deleted, and one a team uses waits until the team lets go
 of it. A plugin's agent has no Edit: **Make a copy** to change it.
 
-An agent cannot make or edit a card itself: say these steps, with the words and models the person wants.
+**From a shell**, for the person: `filament library agents` lists the cards (whose each is, its models, whether your
+agent uses it); `library agents show <tag>` gives one whole. `filament library agents add qa --name QA --good-for
+"<one line>" --thinks "<paragraph>" --may read --models <first>,<then> --sees folded` makes one (`--from <tag>` copies
+one); `library agents edit <tag>` takes the same flags, and `--put-back <fields>` or `--reset` a shipped one;
+`--tools-off shell,browser,web,mcp,visuals,space`; `--may-run "npm test"` (or a JSON list) is the person's press
+while the desktop app runs, as on the page. `library agents use <tag> on` is the card's tick **Your agent may use
+it**, a press too; `library agents remove <tag> --yes` deletes one of the person's. `--json-stdin` takes the whole
+card as JSON for what the flags leave out (each model's effort: `efforts`, `{"<model>": "high"}`). Say what the card
+will be before making it, and use only the words and models the person wants; `filament models` lists the names.
 
 **Ask one**:
 - `@product …` at the start of a message goes to that agent alone, on the line over the box with its model and what it

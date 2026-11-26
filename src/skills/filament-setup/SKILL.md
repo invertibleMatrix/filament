@@ -46,6 +46,8 @@ it; `filament` stands for it here.
 | An agent off | `filament agents off <id>` | no |
 | Memory on or off, its model | `filament memory on`, `memory off`, `memory model <name, auto or off>` | no |
 | A setting changed | `filament settings set <path> <value>` | no |
+| The saved agents and teams, one whole | `filament library agents`, `library agents show <tag>`, `library teams`, `library teams show <key>` | yes |
+| A saved agent or a team made, changed, removed, or used by your agent | `filament library agents add\|edit\|remove\|use <tag>`, `library teams add\|edit\|remove\|use <key>` (skills **filament-agents**, **filament-teams**) | no |
 | A chat's setting, a project's or every new chat's (effort, mode, the model new chats start on) | `filament set <setting> <value> --chat <id>`, `--project <folder>` or `--defaults`; `--unset` for the layers below | no |
 | Open the harness in a browser, paired | `filament open [console] [--no-open]` | no |
 | Send a chat a message | `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | no |

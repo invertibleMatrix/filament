@@ -12,6 +12,7 @@ import { runService, startUnit, underSystemd } from "./service.js";
 import { runUpdate } from "./update.js";
 import { pageLabelOf } from "../services/machine.js";
 import { SET_USAGE, SHOW_USAGE, runSet, runShow } from "./set.js";
+import { AGENTS_USAGE, TEAMS_USAGE, runAgents, runTeams } from "./library.js";
 
 /**
  * What a command is given: the words after its name, the flags, the data folder, the terminal, and where it writes —
@@ -647,6 +648,35 @@ export const COMMANDS = [
         throw new CliError(`the agent asks you: ${asked} — answer it in the harness (filament open), where its turn waits${ids.length ? `, or by POST /api/sessions/${id}/asks/<ask>/answer { choice | words }: ${ids.join(", ")}` : ""}`, EXIT.needsPerson);
       }
       if (failed) throw new CliError(failed, EXIT.failed);
+    },
+  },
+  {
+    name: "library",
+    usage: "library agents … | library teams …",
+    summary: "Your saved agents and teams (Library › Agents and teams): list, show, add, edit, remove, and whether your agent may use one by itself",
+    more: [
+      `filament ${AGENTS_USAGE}`,
+      "  add <tag> --name <name> --good-for <words> [--thinks <words>] [--may read|copy|edit] [--models a,b]",
+      "      [--sees none|folded|window] [--tools-off shell,browser,web,mcp,visuals,space] [--may-run <command or JSON list>]",
+      "      [--from <tag>: a copy of that agent]",
+      "  edit <tag> takes the same fields; a shipped agent also --put-back <fields> or --reset (as it ships)",
+      "  use <tag> on|off: whether your agent may use it by itself, in every chat that has not chosen its own",
+      `filament ${TEAMS_USAGE}`,
+      "  add <name> --lead <tag> --members <tag,tag…> [--models a,b: the workers run on] [--lead-models a,b] [--read-only on|off]",
+      "      [--from <key>: a Duplicate of that team]",
+      "  edit <key> takes the same fields; a shipped team also --put-back name,lead,members or --reset",
+      "  use <key> on|off: whether your agent may start it by itself",
+      "--json-stdin hands in the route's JSON body from stdin, under the flags typed (efforts, sees.running, a team's check…).",
+      "remove asks first: --yes where no one is at a terminal. A card that runs commands unasked, a team's check, a team your",
+      "agent may start made to change files, and one more agent or team your agent may use by itself are refused here while",
+      "the desktop app runs: they are the person's press in the Library. filament models lists the models' names.",
+    ].join("\n"),
+    async run(r) {
+      const [area, ...words] = r.words;
+      if (area !== "agents" && area !== "teams") throw new CliError("usage: filament library agents … | library teams … — filament help library", EXIT.usage);
+      const { client } = await ready(r);
+      const done = await (area === "agents" ? runAgents : runTeams)(client, { ...r, words });
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
     },
   },
   {
