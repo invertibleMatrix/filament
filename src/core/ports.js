@@ -198,7 +198,9 @@
  *   rulesAsk?: ((calls: { name: string, input: any }[]) => string | null) | null,
  *   callOf?: ((name: string) => Promise<{ id: string, round: number } | null>) | null, callIsOwn?: ((name: string) => Promise<boolean | null>) | null,
  *   patienceMs?: number, emit?: ((ev: any) => void) | null, redact?: ((text: string) => string) | null, weighs?: boolean,
- *   signal?: AbortSignal | null }} AgentToolCtx  `signal`: aborted once the call should stop — its turn ended or was stopped, or the agent let go of it;
+ *   signal?: AbortSignal | null, fenced?: boolean }} AgentToolCtx  `signal`: aborted once the call should stop — its turn ended or was stopped, or the agent let go of it;
+ *   `fenced`: the running turn is of another machine's agents' chat without Full control (app/acp-turn.js `fenced`),
+ *   whose reads keep out of a repository's own .git and a credentials folder (t-lsp-fence);
  *   `weighs`: the call is a fork's that weighs the person's note beside the running turn (k16), which only reads and
  *   takes nothing the turn is owed;
  *   `redact`: the chat's redaction the call's answer goes through (agent-tools.js), as it read it for the call — what

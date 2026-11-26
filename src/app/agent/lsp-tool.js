@@ -268,19 +268,21 @@ const untilStopped = (asking, signal) => {
  * @param {any} input
  * @param {{ root: string, servers: readonly import("../../adapters/lsp/servers.js").LspEntry[],
  *   pool: { server: (spec: import("../../adapters/lsp/client.js").LspSpec, root: string) => Promise<import("../../adapters/lsp/pool.js").LspAsk> },
- *   signal?: AbortSignal | null, waitMs?: number, found?: (spec: import("../../adapters/lsp/client.js").LspSpec) => boolean }} o
+ *   signal?: AbortSignal | null, waitMs?: number, found?: (spec: import("../../adapters/lsp/client.js").LspSpec) => boolean, theirs?: boolean }} o
  *   `servers`: the chat's (`languageServers`); `waitMs`: how long diagnostics waits for the server's word; `found`:
- *   whether a server's program is installed (servers.js `installed` where unsaid)
+ *   whether a server's program is installed (servers.js `installed` where unsaid); `theirs`: the call is for another
+ *   machine's agents where their read keeps out of a repository's own .git and a credentials folder (fs-fence.js
+ *   `keptFromAgents`): a file there is refused as their read refuses it, and a place there is left out of an answer
  * @returns {Promise<string>}
  */
-export async function runLsp(input, { root, servers, pool, signal = null, waitMs = LSP_DIAGNOSTICS_WAIT_MS, found }) {
+export async function runLsp(input, { root, servers, pool, signal = null, waitMs = LSP_DIAGNOSTICS_WAIT_MS, found, theirs = false }) {
   const action = String(input?.action ?? "").trim().toLowerCase();
   if (!LSP_ACTIONS.includes(action)) throw new HandError(`action must be one of: ${LSP_ACTIONS.join(", ")}`);
   const path = typeof input?.path === "string" ? input.path.trim() : "";
   if (!path) throw new HandError(action === "workspace_symbols" ? "workspace_symbols needs path: any file of the language the names are in, which picks its language server" : `${action} needs path: the file`);
   const query = typeof input?.query === "string" ? input.query.trim() : "";
   if (action === "workspace_symbols" && !query) throw new HandError("workspace_symbols needs query: the name, or a part of it");
-  const abs = resolveInside(root, path);
+  const abs = resolveInside(root, path, { theirs });
   let size = 0;
   try {
     const st = statSync(abs);
@@ -308,6 +310,20 @@ export async function runLsp(input, { root, servers, pool, signal = null, waitMs
       const r = relative(s.root, p);
       return r && !r.startsWith("..") && !isAbsolute(r) ? r.split(sep).join("/") : p;
     };
+    /**
+     * A place in a file another machine's agents may not read (`theirs`): left out of the answer, as their grep leaves
+     * it out. One outside the folder — a library's — is not theirs to keep out: it is named, its text not read.
+     * @param {string} p
+     */
+    const keptOut = (p) => {
+      if (!theirs) return false;
+      try {
+        resolveInside(s.root, p, { theirs });
+        return false;
+      } catch (/** @type {any} */ e) {
+        return !!e?.kept;
+      }
+    };
     /** The files' lines read for this answer, each file once. @type {Map<string, Promise<string[] | null>>} */
     const texts = new Map();
     /**
@@ -321,7 +337,7 @@ export async function runLsp(input, { root, servers, pool, signal = null, waitMs
           p,
           (async () => {
             try {
-              const at = resolveInside(s.root, p);
+              const at = resolveInside(s.root, p, { theirs });
               return (await stat(at)).size <= LSP_FILE_BYTES ? linesOf(await readFile(at, "utf8")) : null;
             } catch {
               return null;
@@ -404,7 +420,12 @@ export async function runLsp(input, { root, servers, pool, signal = null, waitMs
     }
 
     if (action === "workspace_symbols") {
-      const named = (Array.isArray(result) ? result : []).filter((it) => it && typeof it.name === "string");
+      /** @param {any} it */
+      const keptAt = (it) => {
+        const p = typeof it.location?.uri === "string" ? pathOfUri(it.location.uri) : null;
+        return !!p && keptOut(p);
+      };
+      const named = (Array.isArray(result) ? result : []).filter((it) => it && typeof it.name === "string" && !keptAt(it));
       if (!named.length) return `(no matches) ${s.name} knows no name like ${query} in the project.${young}`;
       const lines = named.slice(0, LSP_PLACES_MOST).map((it) => {
         const p = typeof it.location?.uri === "string" ? pathOfUri(it.location.uri) : null;
@@ -419,6 +440,7 @@ export async function runLsp(input, { root, servers, pool, signal = null, waitMs
     const seen = new Set();
     const places = placesOf(result)
       .filter((at) => {
+        if (keptOut(at.path)) return false;
         const k = `${shown(at.path).toLowerCase()}:${at.line}:${at.character}`;
         return seen.has(k) ? false : (seen.add(k), true);
       })

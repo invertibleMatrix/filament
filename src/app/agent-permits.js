@@ -1034,10 +1034,11 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
    * path's names or where the filesystem resolves it (`keptFromAgents`). The gate runs every read, and an agent's own
    * Read asks only past its folder (the swarm's review of 11-10: Claude Code read `~/.ssh` there). A glob's pattern is
    * read up to its first wildcard, from a root or from the folder it searches: `../**` climbs out of it as a path does.
+   * The language server is asked of a file as a read reads it (agent-tools.js, t-lsp-fence).
    * @param {LoopCall} c @param {string} root
    */
   const readPast = (c, root) => {
-    if (c.name !== "read" && c.name !== "grep" && c.name !== "glob") return "";
+    if (c.name !== "read" && c.name !== "grep" && c.name !== "glob" && c.name !== "lsp") return "";
     const path = typeof c.input?.path === "string" ? c.input.path : "";
     const fixed = c.name === "glob" ? String(c.input?.pattern ?? "").split(/[*?[{]/)[0] : "";
     for (const p of [path, fixed && (isAbsolute(fixed) ? fixed : join(path || ".", fixed))].filter(Boolean)) {

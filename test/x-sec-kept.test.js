@@ -20,6 +20,9 @@ import { runHand } from "../src/adapters/tools/hands.js";
 import { readOnlyCommand } from "../src/adapters/tools/read-only-commands.js";
 import { readOnlyPowerShell } from "../src/adapters/tools/read-only-powershell.js";
 import { createAgentPermits } from "../src/app/agent-permits.js";
+import { runLsp } from "../src/app/agent/lsp-tool.js";
+import { createLspPool } from "../src/adapters/lsp/pool.js";
+import { fileURLToPath } from "node:url";
 
 const BASH = ["git-bash", "bash", "sh"].includes(SHELL.kind);
 /** The PATH a command is read with: the system's own folders, none relative to the folder it runs in. */
@@ -208,6 +211,9 @@ test("a coding agent's read or search in another machine's agents' chat: .git, a
     [{ name: "glob", input: { pattern: ".ssh/id_*" } }, /credentials folder \(\.ssh\)/],
     [{ name: "glob", input: { pattern: "../elsewhere/*" } }, /outside the folder this chat of another machine's agents works in/],
     [{ name: "glob", input: { pattern: "../*.txt", path: "src/.." } }, /outside the folder this chat of another machine's agents works in/],
+    // (fails before: yes — t-lsp-fence: the language server was asked of a file there, which its read refuses)
+    [{ name: "lsp", input: { action: "symbols", path: ".git/config" } }, /repository's own \.git folder/],
+    [{ name: "lsp", input: { action: "hover", path: "keys/id_rsa", line: 1, column: 1 } }, /credentials folder \(\.ssh\)/],
   ])) {
     const v = theirs().judge([call], root);
     assert.equal(v.verdict, "refuse", JSON.stringify(call));
@@ -221,8 +227,40 @@ test("a coding agent's read or search in another machine's agents' chat: .git, a
     { name: "glob", input: { pattern: "src/**/*.js" } },
     { name: "glob", input: { pattern: "**/*.md", path: added } },
     { name: "grep", input: { pattern: "needle" } },
+    { name: "lsp", input: { action: "symbols", path: "src/a.js" } },
   ])
     assert.equal(theirs().judge([call], root).verdict, "run", JSON.stringify(call));
+});
+
+// (fails before: yes — t-lsp-fence, the k14 reviewer's finding 4: the loop's lsp held a path inside the folder alone, so
+// another machine's agents asked the language server of a file in .git or a credentials folder, and its answers named
+// and quoted places there)
+test("the loop's lsp in another machine's agents' chat: a file in .git or a credentials folder, by its name or a link, is refused as read refuses it, and a place there is left out of an answer; the person's as before", async () => {
+  const dir = join(base, "lsp");
+  mkdirSync(join(dir, ".ssh"), { recursive: true });
+  mkdirSync(join(dir, ".git"), { recursive: true });
+  writeFileSync(join(dir, ".git", "config"), `[remote "origin"]\n\turl = https://me:${TOKEN}@example.test/r.git\n`);
+  writeFileSync(join(dir, "app.js"), "helper();\n");
+  writeFileSync(join(dir, "util.js"), "function helper() {}\n");
+  writeFileSync(join(dir, ".ssh", "keys.js"), `function helper() { return "${TOKEN}"; }\n`);
+  symlinkSync(join(dir, ".ssh"), join(dir, "keys"), process.platform === "win32" ? "junction" : "dir");
+  const entry = { name: "fake", from: "yours", on: true, spec: { name: "fake", command: process.execPath, args: [fileURLToPath(new URL("./fixtures/fake-lsp.mjs", import.meta.url))], env: {}, languages: { ".js": "javascript" } } };
+  const pool = createLspPool();
+  try {
+    /** @param {any} input @param {boolean} theirs */
+    const ask = (input, theirs) => runLsp(input, { root: dir, servers: [/** @type {any} */ (entry)], pool, theirs });
+    for (const path of [".git/config", ".ssh/keys.js", "keys/keys.js"])
+      await assert.rejects(() => ask({ action: "symbols", path }, true), (/** @type {any} */ e) => KEPT.test(e.message) && /another machine's agents/.test(e.message), path);
+    const refs = await ask({ action: "references", path: "app.js", line: 1, symbol: "helper" }, true);
+    assert.ok(/app\.js:1:1/.test(refs) && /util\.js:1:10/.test(refs) && !/keys|ssh/.test(refs) && !refs.includes(TOKEN), refs);
+    const names = await ask({ action: "workspace_symbols", path: "app.js", query: "helper" }, true);
+    assert.ok(/util\.js/.test(names) && !/keys|ssh/.test(names), names);
+    // The person's: as before.
+    assert.match(await ask({ action: "symbols", path: ".ssh/keys.js" }, false), /function helper/);
+    assert.match(await ask({ action: "references", path: "app.js", line: 1, symbol: "helper" }, false), /\.ssh\/keys\.js:1:10/);
+  } finally {
+    await pool.closeAll();
+  }
 });
 
 // (fails before: yes — the loop's read hand read .git/config in another machine's agents' chat, and its glob listed the

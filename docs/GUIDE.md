@@ -545,10 +545,11 @@ paired with it presses it; the agents' device switches nothing itself. With Agen
   messages to its other sessions, design sync, artifacts and auto memory. Codex opens their thread with each MCP server
   your `~/.codex/config.toml` names switched off, by name; where that file is there but cannot be read, the thread is
   refused, saying so. Cursor's command line still loads `~/.cursor/mcp.json` and the project's `.cursor/mcp.json`;
-  Cursor through its SDK loads neither. A coding agent's read or search past their chat's folder and the folders added
-  to it, or into a credentials folder or a repository's own `.git` there, by its name or through a link, is refused
-  where the agent asks before it (Claude Code's Read and Grep do past its folder), and Filament's own Glob and Grep,
-  where the agent works through them, stay in those folders by the same rule — but
+  Cursor through its SDK loads neither. A coding agent's read, search or question to the language server (Filament's
+  `lsp`) past their chat's folder and the folders added to it, or into a credentials folder or a repository's own
+  `.git` there, by its name or through a link, is refused where the agent asks before it (Claude Code's Read and Grep
+  do past its folder), and Filament's own Glob and Grep, where the agent works through them, stay in those folders by
+  the same rule; a language server's answer, the loop's too, leaves out its places there — but
   under *auto* with **Without asking**; Codex's sandbox and Cursor's own tools read without asking, as far as your
   account there can, and so does Claude Code inside its folder, so switch **Coding agents** on only for a machine of yours.
   Nothing of theirs that Filament judges touches Filament's data folder, which holds its owner key, `secret.key`, its

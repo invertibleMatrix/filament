@@ -6,7 +6,7 @@
 // again for it. Claude-shaped fake: fixtures/fake-acp-agent.mjs `~mcpcall`; the chat's server, fixtures/fake-lsp.mjs.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_ACP_AGENT, FIXTURES, startApp } from "./helpers/app.js";
@@ -63,6 +63,20 @@ describe("Filament's lsp tool for any coding agent", () => {
     const outside = await call({ action: "diagnostics", path: "../secret.js" });
     assert.equal(outside.isError, true);
     assert.ok(!outside.text.includes("secret"), outside.text);
+  });
+
+  // (fails before: yes — t-lsp-fence, the k14 reviewer's finding 4: in another machine's agents' chat its answer named and
+  // quoted places in a credentials folder, which their search leaves out)
+  test("in another machine's agents' chat without Full control, an answer leaves out places in a credentials folder, but under Auto; the person's chat as before", async () => {
+    mkdirSync(join(folder, ".ssh"), { recursive: true });
+    writeFileSync(join(folder, "app.js"), "helper();\n");
+    writeFileSync(join(folder, "util.js"), "function helper() {}\n");
+    writeFileSync(join(folder, ".ssh", "keys.js"), "function helper() { return 'tok-91'; }\n");
+    chat = { on: true, servers: languageServers(LSP), redact: null };
+    const refs = async (/** @type {any} */ more) => (await tools.call("lsp", { action: "references", path: "app.js", line: 1, symbol: "helper" }, ctxOf(more))).text;
+    const theirs = await refs({ fenced: true, modeNow: () => "edit" });
+    assert.ok(/util\.js:1:10/.test(theirs) && !/ssh|tok-91/.test(theirs), theirs);
+    for (const more of [{ fenced: true, modeNow: () => "auto" }, {}]) assert.match(await refs(more), /\.ssh\/keys\.js:1:10/, JSON.stringify(Object.keys(more)));
   });
 });
 

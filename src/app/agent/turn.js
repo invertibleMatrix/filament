@@ -1705,11 +1705,12 @@ export function createAgentLoopTurn(deps) {
         }
       }
       // What the language server that serves a file knows of it (agent/lsp-tool.js): its words redacted as a source's
-      // are, an error's included, before the result budget cuts them.
+      // are, an error's included, before the result budget cuts them. In another machine's agents' chat without Full
+      // control it keeps out of a repository's own .git and a credentials folder where read does (t-lsp-fence).
       if (name === LSP) {
         const clean = redact || ((/** @type {string} */ t) => t);
         try {
-          return capResult(name, clean(await runLsp(input, { root: r, servers: lspServers, pool: lspPool, signal: signal || null })));
+          return capResult(name, clean(await runLsp(input, { root: r, servers: lspServers, pool: lspPool, signal: signal || null, theirs: fenced && modeNow() !== "auto" })));
         } catch (/** @type {any} */ e) {
           if (redact && e instanceof Error) e.message = redact(e.message);
           throw e;
