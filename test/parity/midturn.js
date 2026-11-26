@@ -3,10 +3,10 @@
 // item about on a chat of its own, and its probe finds what reached the agent. Filament's own loop is scripted call by
 // call, and hears an item on the next call's result or in the block beside the results. A coding agent hears it its
 // own way in, as it takes words while it works (`nextStep`): Claude Code queued at its next step, Codex steered into its
-// turn, Antigravity in a prompt that takes its turn over, Cursor's CLI and an ACP agent that takes no words while it
-// works at the end of Filament's next tool answer to it; and what waits for it in Filament (a report, a command's end)
-// in the answer of its own wait (`waited`). A queued prompt or a steer reads as the person's next message, which no
-// mid-turn item may ride: the judge says so, item by item.
+// turn, Antigravity — which takes words only in a prompt that takes its turn over —, Cursor's CLI and an ACP agent that
+// takes no words while it works at the end of Filament's next tool answer to it; and what waits for it in Filament (a
+// report, a command's end) in the answer of its own wait (`waited`). A queued prompt or a steer reads as the person's
+// next message, which no mid-turn item may ride: the judge says so, item by item.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { keepComeBack, peekShellExits, runningShellsOf, stopShell } from "../../src/adapters/tools/hands.js";
@@ -30,6 +30,8 @@ import { brainSays, script, systemOf } from "./stage.js";
 const HEARD_MS = 4_000;
 /** The call of Filament's own a coding agent makes at its next step, whose answer's end carries words for it. */
 const SHOW = `~mcplate ~mcpcall tasks ${JSON.stringify({ action: "show" })}`;
+/** The same call as Antigravity's next steps, each a tick of its `~agysteer` turn (fake-acp-agent.mjs `~agycall`). */
+const AGY_SHOW = `~agycall tasks ${JSON.stringify({ action: "show" })}`;
 /** The person's post-tool hook (fixtures/hook.mjs), which notes each call it saw. */
 const HOOK = `node "${join(FIXTURES, "hook.mjs")}" note`;
 
@@ -58,8 +60,9 @@ const ended = (stage, runId, ids) => until(async () => {
 /**
  * A coding agent's turn that makes `calls` (its fake's scripted steps), then takes one step more, at which Filament says
  * what it has for that step its own way in: Claude Code queued at its next step (`~queue`, its steps held at their gates
- * until the words came), Codex steered into its turn (`~steer`, its next call a tick), Antigravity in a prompt that takes
- * its turn over (`~agysteer`, a tick), Cursor's CLI and an ACP agent at the end of Filament's next tool answer (`SHOW`).
+ * until the words came), Codex steered into its turn (`~steer`, its next call a tick), Antigravity at the end of
+ * Filament's next tool answer (`~agysteer`, its next call one of Filament's tools: `AGY_SHOW`), the person's words in a
+ * prompt that takes its turn over, Cursor's CLI and an ACP agent at the end of Filament's next tool answer (`SHOW`).
  * `between`: what happens once the calls named in `after` ended, before that step — the person's words into the turn
  * among it (`words`), which Cursor's CLI takes at its next step, ending the step it is on (`~steps`). `heard`: the words
  * Filament says there; a turn they never reach — Codex's and Antigravity's wait for words — is ended once Filament had
@@ -95,15 +98,16 @@ async function nextStep(stage, agent, id, calls, { between, after = [], heard, w
     return (await t.done).session;
   }
   if (agent === "codex" || agent === "antigravity") {
-    const t = await begin(agent === "codex" ? `~steer ${calls}` : `${calls} ~agysteer`);
+    const t = await begin(agent === "codex" ? `~steer ${calls}` : `${calls} ~agysteer ${AGY_SHOW}`);
     await stage.working(t.runId);
     await ended(stage, t.runId, after);
     await between?.(t.runId);
     stage.gate(agent);
     // Its next call ended: Filament's words for it went then, where it had any. Where none came, the person's words end
-    // the turn, as they end one of these turns of the fakes', at its next call.
+    // the turn, as they end one of these turns of the fakes', at its next call — Antigravity's whether they came or not:
+    // words that ride its call's answer end no turn of its.
     const ticked = until(async () => (await stage.events(t.runId)).some((e) => e.type === "tool-end" && /^tick_/.test(String(e.id))), "the agent's next call");
-    if ((await Promise.race([ticked, t.done.then(() => "over")])) !== "over" && !(await told())) {
+    if ((await Promise.race([ticked, t.done.then(() => "over")])) !== "over" && (!(await told()) || agent === "antigravity")) {
       await stage.steer(t.runId, { kind: "note", text: "then stop", from: "harness" });
       stage.gate(agent);
     }

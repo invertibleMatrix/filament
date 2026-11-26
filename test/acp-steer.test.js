@@ -670,6 +670,39 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.deepEqual([rec.status, rec.tokens.input, rec.tokens.output], ["ok", 400, 40], "the two prompts it answered at once and the last");
   });
 
+  // (fails before: yes — s4-agy-midturn: Filament's own words to agy went as a prompt that took its turn over, which its
+  // model reads as the person's next message)
+  test("Antigravity: a watcher's guidance while it works goes with Filament's next tool answer to it, never as a prompt that takes its turn over; the person's words still do", async () => {
+    const id = await session("agycli/gemini-3.8-flash-high");
+    const from = lines(logs.agy).length;
+    /** The prompts agy took over its turn with in this test. */
+    const prompts = () => lines(logs.agy).slice(from).filter((c) => c.method === "agy prompt").map((c) => c.words);
+    // Its next steps are calls of Filament's tasks tool, as agy 1.5 announces one (`mcp_filament_tasks`).
+    const res = await turn(id, `~agysteer ~agycall tasks ${JSON.stringify({ action: "show" })}`);
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    await working(runId);
+    const g = await steer(runId, { kind: "note", text: "Run the tests before you go on.", from: "watcher", title: "Reviewer" });
+    assert.equal(g.status, 200, await g.clone().text());
+    const guidance = String((await g.json()).message.id);
+    await until(async () => (await runEvents(runId)).some((e) => e.type === "steer-sent" && e.ids.includes(guidance)) || null, "the guidance on its way");
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(prompts(), [], "no prompt of its own");
+    await tick();
+    await until(async () => (await runEvents(runId)).some((e) => e.type === "steer-read" && e.ids.includes(guidance)) || null, "the guidance read, with the call's answer");
+    const stop = await note(runId, "then stop");
+    await tick();
+    const words = wordsOf(parseSse(await body));
+    // The tool's answer carries it, under the watcher's heading; the person's words take the turn over as theirs.
+    assert.match(words, /mcp:[^]*a watcher the person switched on to review this chat[^]*Run the tests before you go on\.[^]*heard:then stop /);
+    assert.deepEqual(prompts(), ["then stop"], "the person's words alone go as a prompt");
+    const evs = await runEvents(runId);
+    assert.deepEqual(evs.filter((e) => e.type === "steer-read").flatMap((e) => e.ids), [guidance, stop]);
+    assert.equal(evs.at(-1).status, "done");
+    const rec = await recordOf(runId);
+    assert.ok(rec.changes.includes("acp: a note of Filament's went to Antigravity with Filament's next tool answer to it"), rec.changes.join("\n"));
+  });
+
   // (fails before: yes — agy refuses a prompt sent while its question waits, and its session stalls)
   test("Antigravity: a note typed while it waits on its question goes once the question is answered, never before", async () => {
     const id = await session("agycli/gemini-3.8-flash-high", { loop: { permissions: "ask" } });

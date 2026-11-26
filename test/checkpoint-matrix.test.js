@@ -74,6 +74,10 @@ test("the composer's rules: each reader's blocks at each moment from every fact,
   for (const r of [READERS.claude, READERS.codex, READERS.cursorSdk]) assert.deepEqual(row(r), coding("steer"));
   // Cursor's CLI takes words only once a step ended: what comes mid-turn rides Filament's next tool answer to it.
   assert.deepEqual(row(READERS.cursorCli), coding("tool-answer"));
+  // (fails before: yes — s4-agy-midturn: Antigravity's model read Filament's words mid-turn as the person's, sent as a
+  // prompt that took its turn over) Antigravity takes words only as a prompt of their own: Filament's ride its next tool
+  // answer, a note's blocks after the person's words among them.
+  assert.deepEqual(row(READERS.antigravity), { ...coding("tool-answer"), note: "on-task | tool-answer" });
   // (fails before: yes — k3: Claude's model read Filament's words mid-turn as the person's, queued as a prompt) A session
   // that runs Filament's hooks after its calls hears them with those hooks.
   assert.deepEqual(row({ ...READERS.claude, hooks: true }), coding("hook"));
@@ -256,8 +260,9 @@ test("every way what a loop hears differs from what a coding agent hears, as the
         }
       }
   // A reader reached otherwise than a coding agent that takes words while it works is named too (FabeleHelper's of 11-10):
-  // one that takes them only once a step ended, and one whose session runs Filament's hooks after its calls (k3).
-  for (const [reader, who] of /** @type {const} */ ([[READERS.cursorCli, "Cursor CLI"], [{ ...READERS.claude, hooks: true }, "Claude with Filament's hooks"]]))
+  // one that takes them only once a step ended, one that takes them only as a prompt of their own, and one whose session
+  // runs Filament's hooks after its calls (k3).
+  for (const [reader, who] of /** @type {const} */ ([[READERS.cursorCli, "Cursor CLI"], [READERS.antigravity, "Antigravity"], [{ ...READERS.claude, hooks: true }, "Claude with Filament's hooks"]]))
     for (const m of MOMENTS) {
       const way = viaOf(m, reader);
       if (way !== viaOf(m, READERS.claude)) named(m, (d) => d.via === way, `${who} reached by ${way}`);

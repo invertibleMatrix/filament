@@ -122,11 +122,12 @@ const letter = async (stage, to, toAgent, subject) => {
 const holdFile = (stage, step) => join(stage.root, `${step}.go`);
 /**
  * Words that hold a coding agent's turn open while something comes into it: Claude's takes words as it works and ends
- * on them (`~steerable`), as Codex's does on its steer and Antigravity's on a prompt sent while it works; Cursor's
- * first step ends once its gate is open (`~steps`), and the plain ACP agent's turn once a file is there.
+ * on them (`~steerable`), as Codex's does on its steer and Antigravity's on a prompt sent while it works — its steps
+ * calls of Filament's tools, whose answers carry Filament's words (`~agycall`); Cursor's first step ends once its gate
+ * is open (`~steps`), and the plain ACP agent's turn once a file is there.
  * @param {Stage} stage @param {Exclude<AgentId, "native">} agent @param {string} step
  */
-const holding = (stage, agent, step) => ({ "claude-code": "~steerable", codex: "~steer", antigravity: "~agysteer", cursor: "~steps", acp: `~waitfor ${holdFile(stage, step)}` })[agent];
+const holding = (stage, agent, step) => ({ "claude-code": "~steerable", codex: "~steer", antigravity: `~agysteer ~agycall tasks ${JSON.stringify({ action: "show" })}`, cursor: "~steps", acp: `~waitfor ${holdFile(stage, step)}` })[agent];
 /**
  * A held turn, once its prompt reached the agent: its run, to send words into, and what it left once it ends.
  * @param {Stage} stage @param {Exclude<AgentId, "native">} agent @param {string} id @param {string} step
@@ -140,7 +141,8 @@ const held = async (stage, agent, id, step) => {
 /**
  * A held turn let go: Cursor's gate opened, the plain agent's file written, Claude's, Codex's and Antigravity's turns
  * given a step — Filament sends the words that came in at the agent's next one — and one that ends only on words that
- * went in, past `ms` with none, stopped as the person stops a turn.
+ * went in, past `ms` with none, stopped as the person stops a turn. Antigravity's ends on the person's words alone —
+ * Filament's ride its step's answer —: where it goes on past that step, the person's words end it at its next one.
  * @param {Stage} stage @param {Exclude<AgentId, "native">} agent @param {string} step @param {{ runId: string, done: Promise<any> }} run @param {number} ms
  */
 const letGo = async (stage, agent, step, run, ms) => {
@@ -149,6 +151,13 @@ const letGo = async (stage, agent, step, run, ms) => {
   else stage.gate(agent);
   let over = false;
   run.done.then(() => (over = true));
+  if (agent === "antigravity") {
+    await until(async () => over || (await stage.events(run.runId)).some((e) => e.type === "tool-end" && /^tick_/.test(String(e.id))), "Antigravity's step");
+    if (!(await until(() => over, "Antigravity's turn to end on what went in", { timeoutMs: 2_000 }).catch(() => false))) {
+      await stage.steer(run.runId, { kind: "note", text: "then stop", from: "harness" });
+      stage.gate(agent);
+    }
+  }
   try {
     await until(() => over, `${agent}'s held turn to end`, { timeoutMs: ms });
   } catch {

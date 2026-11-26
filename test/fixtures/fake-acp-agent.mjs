@@ -325,7 +325,8 @@ const agy = !!process.env.FAKE_ACP_AGY;
 // FAKE_ACP_AGY_STEER: agy 1.5 as read live on 1.5.14 (its name and version at its start): in a `~agysteer` turn a prompt
 // sent while it works takes the turn over — the running prompt is answered at once (`end_turn`, what it spent so far)
 // and the work goes on as the new one's, which says the words back (`heard:<words>`) and ends, unless they say
-// `~again`. With `~ask` the turn first asks before a command (`run_command`, as agy asks): a prompt sent while that
+// `~again`. With `~agycall <tool> <json>` its steps are calls of Filament's tools, and a prompt that takes the turn
+// over takes one such step before its answer. With `~ask` the turn first asks before a command (`run_command`, as agy asks): a prompt sent while that
 // question waits is refused, as agy refuses one. With `~askslow` it announces the command once FAKE_ACP_AGY_ASK_GATE (a
 // file) is there and asks 150 ms later, refusing a prompt meanwhile too, as one that comes after it chose to ask.
 // FAKE_ACP_CALLS records each such prompt (`agy prompt`, or `prompt while asking`) and the question's answer (`agy
@@ -405,6 +406,14 @@ const callViaStdio = (server, name, args, signal) => new Promise((resolve) => {
   child.on("close", () => end({ error: { message: "the server closed with no answer" } }));
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "1" } } }) + "\n");
 });
+// A call of one of Filament's own tools over the MCP server the session was given: over stdio where it was given so
+// (`callViaStdio`), else posted to its address — its answer, or `{ error }` where none came. Cancelled (`signal`).
+const askFilament = (su, name, args, signal) =>
+  su.mcpStdio
+    ? callViaStdio(su.mcpStdio, name, args, signal)
+    : su.mcpUrl
+      ? fetch(su.mcpUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name, arguments: args } }), ...(signal ? { signal } : {}) }).then((x) => x.json()).catch((e) => ({ error: { message: e.message } }))
+      : Promise.resolve({ error: { message: "no MCP server" } });
 const connectMcp = async (su) => { if (su?.mcpStdio) { const got = await viaStdio(su.mcpStdio); su.mcpVia = "stdio"; su.mcpInit = got.find((m) => m.id === 1)?.result ? 200 : 0; su.mcpSaid = got.find((m) => m.id === 1)?.result?.instructions ?? null; su.mcpList = got.find((m) => m.id === 2)?.result?.tools || []; su.mcpTools = su.mcpList.length; return; } if (!su?.mcpUrl) return; try { const r = await postJson(su.mcpUrl, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "1" } } })); su.mcpInit = r.status; try { su.mcpSaid = JSON.parse(r.text).result?.instructions ?? null; } catch {} const l = await postJson(su.mcpUrl, JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })); su.mcpList = JSON.parse(l.text).result?.tools || []; su.mcpTools = su.mcpList.length; } catch { su.mcpInit = 0; } };
 // `FAKE_ACP_SEEN`: a JSONL file of what the agent's program was handed, for the parity harness (src/core/parity/
 // harness.js): what a session opened with (`open`: its system-prompt append, Claude's options, the tools Filament's
@@ -597,7 +606,9 @@ const opened = (sessionId, fn) => { const gate = process.env.FAKE_ACP_WAKE_GATE;
 let ticked = 0;
 // `around`, where a turn gives it: what goes with each tick as Claude's own call — its model's message that names it
 // (`named`), ahead of it, and the hook after it (`after`), which runs before the call's end, as Claude Code runs it —,
-// and whether its model may call now (`ready`): not while its answer to words it took is still to come.
+// and whether its model may call now (`ready`): not while its answer to words it took is still to come. Antigravity's
+// tick is a call of Filament's tools (`~agycall`): how it is announced (`shape`), and the call made before its end
+// (`after`).
 const tickWhile = (sessionId, alive, around = null) => {
   const tickDir = process.env.FAKE_ACP_TICK_DIR;
   if (!tickDir) return;
@@ -610,7 +621,7 @@ const tickWhile = (sessionId, alive, around = null) => {
     busy = true;
     const id = `tick_${++ticked}`;
     around?.named?.(id);
-    notify(sessionId, { sessionUpdate: "tool_call", toolCallId: id, title: "tick", kind: "think", status: "in_progress" });
+    notify(sessionId, { sessionUpdate: "tool_call", toolCallId: id, ...(around?.shape || { title: "tick", kind: "think" }), status: "in_progress" });
     if (around?.after) await around.after(id);
     notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
     busy = false;
@@ -702,6 +713,8 @@ async function handle(m) {
   if (m.method === "session/cancel" && sessions.get(m.params?.sessionId)?.stepping != null) { const s = sessions.get(m.params.sessionId); const id = s.stepping; s.stepping = null; s.kept = [...s.done]; return void write({ jsonrpc: "2.0", id, result: { stopReason: "cancelled", usage: STEP_USAGE } }); }
   // A `~dropcall` turn cancelled while its MCP call waits: the call is dropped, and the turn ends cancelled.
   if (m.method === "session/cancel") sessions.get(m.params?.sessionId)?.dropCall?.abort();
+  // A `~agysteer` turn cancelled: the prompt it works under ends cancelled, as agy ends one.
+  if (m.method === "session/cancel" && agySteers && sessions.get(m.params?.sessionId)?.agyAt != null) { const s = sessions.get(m.params.sessionId); const id = s.agyAt; s.agyAt = null; return void write({ jsonrpc: "2.0", id, result: { stopReason: "cancelled", usage: agySpent(100, 10) } }); }
   // A fork that weighs, waiting at its gate (k16): its prompt ends cancelled.
   if (m.method === "session/cancel") { const s = sessions.get(m.params?.sessionId); if (s?.weighStop) { s.weighStopped = true; s.weighStop(); } }
   // A `~leftcmd` turn cancelled: the shell it ran its command in is ended, and not what the shell ran.
@@ -726,6 +739,23 @@ async function handle(m) {
       write({ jsonrpc: "2.0", id: s.agyAt, result: { stopReason: "end_turn", usage: agySpent(100, 10) } });
       s.agyAt = m.id;
       const last = !/~again\b/.test(words);
+      const work = s.agyCall;
+      if (work) {
+        // A turn whose steps call Filament's tools (`~agycall`) goes on under the new prompt: one step of its own, then
+        // its answer — unless another prompt took the turn over meanwhile, which answers it.
+        setTimeout(async () => {
+          agySays(sessionId, `heard:${words} `);
+          if (!last) return;
+          const id = `agystep_${m.id}`;
+          notify(sessionId, { sessionUpdate: "tool_call", toolCallId: id, ...work.shape, status: "in_progress" });
+          await work.step();
+          notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
+          if (s.agyAt !== m.id) return;
+          s.agyAt = null;
+          write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn", usage: agySpent(200, 20) } });
+        }, 20);
+        return;
+      }
       setTimeout(() => { agySays(sessionId, `heard:${words} `); if (last) { s.agyAt = null; write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn", usage: agySpent(200, 20) } }); } }, 20);
       return;
     }
@@ -2142,11 +2172,7 @@ async function handle(m) {
       // `~mcplate`: the call goes out a moment after it was announced, as an agent's does — its announcement and the
       // call reach Filament by two ways, and a test of what rides its answer needs the first one heard first.
       if (/~mcplate\b/.test(text)) await new Promise((r) => setTimeout(r, 50));
-      const r = s.mcpStdio
-        ? await callViaStdio(s.mcpStdio, mcpCall[1], JSON.parse(mcpCall[2]), drop?.signal)
-        : s.mcpUrl
-        ? await fetch(s.mcpUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: mcpCall[1], arguments: JSON.parse(mcpCall[2]) } }), ...(drop ? { signal: drop.signal } : {}) }).then((x) => x.json()).catch((e) => ({ error: { message: e.message } }))
-        : { error: { message: "no MCP server" } };
+      const r = await askFilament(s, mcpCall[1], JSON.parse(mcpCall[2]), drop?.signal);
       s.dropCall = null;
       if (drop?.signal.aborted) { notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: callId, status: "failed" }); return void write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "cancelled" } }); }
       const answer = r.error ? `mcperr:${r.error.message}` : `mcp:${r.result?.isError ? "error:" : ""}${(r.result?.content || []).map((c) => c.text).join("")}`;
@@ -2163,7 +2189,25 @@ async function handle(m) {
     if (agySteers && /~agysteer\b/i.test(text)) {
       agySays(sessionId, "working… ");
       s.agyAt = m.id;
-      tickWhile(sessionId, () => s.agyAt != null);
+      // `~agycall <tool> <json>`: each of the turn's steps is that call of Filament's tools, announced as agy 1.5
+      // announces one (read live on 1.5.14: named `mcp_<server>_<tool>`, titled "Run mcp_<server>_<tool>", of no kind of
+      // its own, its input the arguments with its own `toolSummary` beside them, which the server never gets) and made a
+      // moment after, its answer said back (`mcp:<text>`). A prompt that takes the turn over goes on with the work: it
+      // takes one such step of its own before its answer.
+      const agyCall = /~agycall (\S+) (\{.*\})/.exec(text);
+      s.agyCall = agyCall
+        ? {
+            shape: { name: `mcp_filament_${agyCall[1]}`, title: `Run mcp_filament_${agyCall[1]}`, kind: "other", rawInput: { ...JSON.parse(agyCall[2]), toolSummary: `Use ${agyCall[1]}` } },
+            step: async () => {
+              await new Promise((r) => setTimeout(r, 50));
+              const r = await askFilament(s, agyCall[1], JSON.parse(agyCall[2]));
+              const said = (r.result?.content || []).map((c) => c.text).join("");
+              seen("answer", sessionId, { tool: agyCall[1], text: said, error: r.error?.message ?? null });
+              agySays(sessionId, `${r.error ? `mcperr:${r.error.message}` : `mcp:${said}`} `);
+            },
+          }
+        : null;
+      tickWhile(sessionId, () => s.agyAt != null, s.agyCall ? { shape: s.agyCall.shape, after: s.agyCall.step } : null);
       if (/~ask(slow)?\b/.test(text)) {
         const slow = /~askslow\b/.test(text);
         const gate = process.env.FAKE_ACP_AGY_ASK_GATE;

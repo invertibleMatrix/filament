@@ -5196,13 +5196,15 @@ export class AcpBridge extends TurnBridge {
         ...(given?.PostToolUse && given?.Stop && answered ? { hooks: /** @type {const} */ (true) } : {}),
         ...(forks ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ signal) => this.#weighFork(turn, upstream, prompt, signal) } } : {}),
       };
+      // Words that take the turn over go as a prompt of their own, which agy's model reads as the person's: Filament's
+      // own go at the end of its next tool answer instead (`prompts`, checkpoint.js "tool-answer").
       /** @type {import("../turn-bridge.js").Steer | null} */
       const steer = queued
         ? { at: "queued", send: countTaken(conv, userTurns, afterPrompt(queued.send)), ...(interrupt ? { interrupt } : {}), ...pictures, ...hooked }
         : interrupt
           ? { at: "live", send: interrupt, ...pictures, ...hooked }
           : takeOver
-            ? { at: "live", send: takeOver, ...pictures, ...hooked }
+            ? { at: "live", send: takeOver, prompts: true, ...pictures, ...hooked }
             : next
             ? { at: "next", send: countTaken(conv, userTurns, afterPrompt((text, _images, by) => next.send(text, by))), ...hooked }
             : null;

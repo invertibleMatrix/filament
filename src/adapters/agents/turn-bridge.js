@@ -192,12 +192,15 @@ const ASK_IDS = new WeakMap();
  * hook before a call, which its session was given, refuses the calls its model proposed with their words, as the loop's
  * veto does (k2, MT-19: app/acp-turn.js `preToolOwn`). `hooks`: its session was given Filament's hook after each call
  * and as its turn would end, which its turn answers: Filament's own words go with those (k3, checkpoint.js "hook"),
- * and the person's alone go the way above. `fork`: a fork of the running session weighs the person's note while the
+ * and the person's alone go the way above. `prompts`: the words go in as a prompt of their own that takes the running
+ * one over (Antigravity's, acp/bridge.js `overtake`), which its model reads as the person's whoever's they are:
+ * Filament's own words go at the tail of its next tool answer instead (checkpoint.js "tool-answer"), and the person's
+ * alone the way above. `fork`: a fork of the running session weighs the person's note while the
  * agent works on (the forked steer, k16: `SteerFork`), where its agent forks a session, its session reads with the
  * agent's own tools, and Filament's hooks before a call and as its turn would end reach it — the one keeps the fork to
  * reading, the other holds the turn for its verdict.
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, fork?: SteerFork }} Steer
+ * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, prompts?: true, fork?: SteerFork }} Steer
  */
 /**
  * A fork of a running session, to weigh the person's note beside its turn (k16). `can`: whether one may start now —
