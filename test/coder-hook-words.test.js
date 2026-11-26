@@ -147,6 +147,78 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     assert.ok(at > 0 && all[at - 1].role === "assistant" && blocks(all[at - 1], "text").some((b) => /done/.test(b.text)), JSON.stringify(all));
   });
 
+  // (fails before: yes — k3's TE-02: the person's objection that came as Claude wrote its last reply waited for a call
+  // that never came, and went as the next message once the turn had ended — a turn of its own, nothing saying it came late)
+  test("the person's objection as Claude writes its last reply goes queued as theirs, marked as come after that reply, as its turn would end: its turn goes on with it", async () => {
+    fresh();
+    const id = await session();
+    const from = mark();
+    const t = await turn(id, "~queue");
+    open("q1");
+    open("q2");
+    await reached(t.runId, "q2", "tool-end");
+    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "veto", text: "no, keep the old name" } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const veto = String((await r.json()).message.id);
+    open("end");
+    assert.match(await words(t.res), /done next:\(objection, arrived after your reply\) no, keep the old name $/, "its turn went on with them, as its next prompt");
+    assert.deepEqual(queuedIn(calls).slice(from.q), ["(objection, arrived after your reply) no, keep the old name"], "queued as the person's, never in Filament's block");
+    const stops = callsIn(calls).slice(from.c).filter((c) => c.method === "hook" && c.event === "Stop");
+    assert.deepEqual(stops.map((c) => JSON.parse(c.answer)), [{}]);
+    const evs = await runEvents(t.runId);
+    assert.ok(evs.some((e) => e.type === "steer-read" && e.ids?.includes(veto) && e.after === true), JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
+    assert.ok(!says(evs, "steer-unread", veto), "nothing left for the next message");
+    const notes = await notesOf(t.runId);
+    assert.ok(notes.includes("acp: the developer objected as cc wrote its last reply — queued as their words, which its turn goes on with"), notes.join("\n"));
+    assert.ok(notes.includes("acp: a message sent while cc worked was queued and ran as its next prompt: its turn had ended first"), notes.join("\n"));
+  });
+
+  // (fails before: yes — the review of TE-02, sa_0b27351a: the objection went queued, into the turn, ahead of the note
+  // typed before it, which waited for a call that never came and went as the next message after it)
+  test("an objection as Claude writes its last reply never goes ahead of words of theirs that still wait: both go as the next message, in the order sent", async () => {
+    fresh();
+    const id = await session();
+    const from = mark();
+    const t = await turn(id, "~queue");
+    open("q1");
+    open("q2");
+    await reached(t.runId, "q2", "tool-end");
+    /** @param {"note" | "veto"} kind @param {string} text */
+    const sends = async (kind, text) => {
+      const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind, text } });
+      assert.equal(r.status, 200, await r.clone().text());
+      return String((await r.json()).message.id);
+    };
+    const note = await sends("note", "Also fix the docs.");
+    const veto = await sends("veto", "no, keep the old name");
+    open("end");
+    await words(t.res);
+    assert.deepEqual(queuedIn(calls).slice(from.q), [], "nothing queued: the note waits for a call that never came");
+    const unread = (await runEvents(t.runId)).filter((e) => e.type === "steer-unread");
+    assert.deepEqual(unread.flatMap((e) => e.ids), [note, veto], "both for the next message, in the order sent");
+    assert.ok(!(await notesOf(t.runId)).some((n) => n.startsWith("acp: the developer objected as cc wrote its last reply")));
+  });
+
+  // (fails before: no — a guard: the objection's frame, which task of its own it came during, goes with the hook after it
+  // went in, as a note's does; queued with it, its model would read Filament's line as the person's)
+  test("the late objection's frame never rides its words: queued, they are the person's alone", async () => {
+    fresh();
+    const id = await session();
+    const graphs = /** @type {any} */ (shim.app).graphs;
+    graphs.apply(id, { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] }, { crew: "agent" });
+    graphs.apply(id, { action: "start", ids: ["t1"] }, { crew: "agent" });
+    const from = mark();
+    const t = await turn(id, "~queue");
+    open("q1");
+    open("q2");
+    await reached(t.runId, "q2", "tool-end");
+    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "veto", text: "no, keep the old name" } });
+    assert.equal(r.status, 200, await r.clone().text());
+    open("end");
+    await words(t.res);
+    assert.deepEqual(queuedIn(calls).slice(from.q), ["(objection, arrived after your reply) no, keep the old name"]);
+  });
+
   // (fails before: yes — Filament's frame on the person's words rode them in one queued prompt, so Claude's model read
   // Filament's words as the person's)
   test("the person's words go queued, as theirs; Filament's frame on them goes after, with the hook after its next call", async () => {

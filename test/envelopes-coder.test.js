@@ -6,7 +6,7 @@
 // Filament's tools reach not gets every result whole, as before (EN-D10).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ENVELOPES_TOOL, givenTools, promptFor } from "../src/adapters/agents/context.js";
@@ -243,6 +243,19 @@ describe("through the app", () => {
   const lines = (/** @type {string} */ file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
   const promptWith = (/** @type {string} */ marker) => lines(join(logs, "prompts.jsonl")).find((p) => String(p.text).includes(marker)) || null;
   const promptsOf = (/** @type {string} */ sessionId) => lines(join(logs, "prompts.jsonl")).filter((p) => p.sessionId === sessionId);
+  /**
+   * What `p` waits for, while Claude takes steps: a call of its every 50 ms (FAKE_ACP_TICK_DIR), whose hook after it
+   * carries what Filament owes it (k3) — a `~steerable` turn makes none of its own.
+   * @template T @param {Promise<T>} p
+   */
+  const stepping = async (p) => {
+    const t = setInterval(() => writeFileSync(join(logs, "ticks", "tick"), ""), 50);
+    try {
+      return await p;
+    } finally {
+      clearInterval(t);
+    }
+  };
   /** @param {any} settings @param {string} model */
   const newSession = async (settings, model) => {
     const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model, preset: "plain", settings } });
@@ -276,6 +289,7 @@ describe("through the app", () => {
   before(async () => {
     folder = mkdtempSync(join(tmpdir(), "filament-envelopes-coder-"));
     logs = mkdtempSync(join(tmpdir(), "filament-envelopes-coder-logs-"));
+    mkdirSync(join(logs, "ticks"));
     writeFileSync(join(folder, "a.txt"), "one\n");
     up = await fakeUpstream(async (call) => {
       const b = call.body || {};
@@ -296,7 +310,7 @@ describe("through the app", () => {
           acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(logs, "calls.jsonl"), FAKE_ACP_LOG: join(logs, "prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_STEERING: "1", ...env }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" },
         });
         // `steerer` takes words while it works and Filament's MCP server; `mute` takes the words but no server.
-        cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } }, agent("steerer", { FAKE_ACP_MCP_CAPS: "http" }), agent("mute", { FAKE_ACP_MCP_CAPS: "none" })];
+        cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } }, agent("steerer", { FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_TICK_DIR: join(logs, "ticks") }), agent("mute", { FAKE_ACP_MCP_CAPS: "none" })];
         cfg.routes = [
           { match: "steerer-*", upstream: "steerer", upstreamModel: "{model}", enabled: true },
           { match: "mute-*", upstream: "mute", upstreamModel: "{model}", enabled: true },
@@ -320,7 +334,7 @@ describe("through the app", () => {
     const launch = { description: "Map it", prompt: "List the files", run_in_background: true };
     const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: `~mcpcall agent ${JSON.stringify(launch)} ~steerable`, stream: true, runEvents: true } });
     const runId = String(res.headers.get("x-filament-request-id"));
-    const said = wordsOf(await res.text());
+    const said = wordsOf(await stepping(res.text()));
     assert.match(said, /heard:\[Filament: envelope 1, sealed — from your background sub-agent sa_[0-9a-f]{8} \("Map it"\): a\.txt is the only file\. Finish what you are doing first/);
     assert.ok(!said.includes("SUB REPORT: a.txt"), "the report stayed out of the agent's turn");
     const first = /** @type {any} */ (promptWith("~mcpcall agent"));
@@ -333,7 +347,8 @@ describe("through the app", () => {
     assert.deepEqual(events.filter((e) => e.type === "envelope-reminder").map((e) => e.envelopes), [[1]]);
     assert.ok(!events.some((e) => e.type === "subagent-report"), "no report reached it");
     const notes = await notesOf(runId);
-    assert.ok(notes.includes("acp: 1 message from Filament went into steerer's running turn"), notes.join("\n"));
+    // Its line went with the hook after its next call, as Filament's words reach Claude (k3).
+    assert.ok(notes.includes("acp: 1 message from Filament went to steerer with its next hook"), notes.join("\n"));
     assert.ok(notes.includes("agent: 1 envelope was still sealed as the turn would end — said once"), notes.join("\n"));
     const tools = (await mcp(first.mcpUrl, "tools/list")).tools;
     const envelope = tools.find((/** @type {any} */ t) => t.name === "envelope");
@@ -354,6 +369,29 @@ describe("through the app", () => {
     const third = await whole(id, "and now?");
     assert.ok(!String(promptWith("and now?")?.text).includes("still sealed"), "none left to list");
     assert.equal(third.status, 200);
+  });
+
+  // (fails before: yes — k3's TE-03: the reminder went as a prompt after Claude's turn had ended, which its model reads as
+  // the person's message)
+  test("where Claude's turn runs its Stop hook, the reminder of what is still sealed keeps it going with that hook, said once — no prompt after it", async () => {
+    const id = await newSession({ subagents: { pool: [{ model: "m-1", seats: 4 }] } }, "steerer-1");
+    const launch = { description: "Map it again", prompt: "List the files", run_in_background: true };
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: `~mcpcall agent ${JSON.stringify(launch)} ~steerable ~stophook`, stream: true, runEvents: true } });
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const said = wordsOf(await stepping(res.text()));
+    assert.match(said, /heard:\[Filament: envelope 1, sealed — from your background sub-agent sa_[0-9a-f]{8} \("Map it again"\)/);
+    const first = /** @type {any} */ (promptWith("~stophook"));
+    assert.deepEqual(promptsOf(first.sessionId).length, 1, "its prompt alone: no reminder after its turn");
+    const stops = lines(join(logs, "calls.jsonl")).filter((c) => c.method === "hook" && c.event === "Stop" && c.sessionId === first.sessionId).map((c) => JSON.parse(c.answer));
+    assert.equal(stops.length, 2, JSON.stringify(stops));
+    assert.equal(stops[0].decision, "block");
+    assert.match(String(stops[0].reason), /^\[Filament: one envelope is still sealed \(envelope 1, from your background sub-agent sa_[0-9a-f]{8} \("Map it again"\): a\.txt is the only file\): open it now with Filament's envelope tool, or end your turn and it waits for your next one\.\]$/);
+    assert.deepEqual(stops[1], {}, "said once");
+    assert.ok(said.includes(`stop:${stops[0].reason}`), "its model went on with it, then ended");
+    assert.deepEqual((await runEvents(runId)).filter((e) => e.type === "envelope-reminder").map((e) => e.envelopes), [[1]]);
+    const notes = await notesOf(runId);
+    assert.ok(notes.includes("agent: 1 envelope was still sealed as the turn would end — said once"), notes.join("\n"));
+    assert.ok(notes.includes("acp: the envelopes still sealed went to steerer with its Stop hook"), notes.join("\n"));
   });
 
   // (fails before: yes — the review of 11-04 on letters: a letter that woke a coding agent's chat drew no card at its

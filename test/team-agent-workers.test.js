@@ -439,6 +439,14 @@ function configure(cfg, { dataDir }) {
     enabled: true,
     acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "close,resume", FAKE_ACP_CALLS: join(logs, "closer-calls.jsonl"), FAKE_ACP_LOG: join(logs, "closer-prompts.jsonl") }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" },
   });
+  // Claude's adapter whose every turn runs its Stop hook as it would end, as Claude Code's does (k3).
+  cfg.upstreams.push({
+    id: "stopper",
+    name: "stopper",
+    type: "acp",
+    enabled: true,
+    acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_STOP_HOOK: "1", FAKE_ACP_CALLS: join(logs, "stopper-calls.jsonl"), FAKE_ACP_LOG: join(logs, "stopper-prompts.jsonl") }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" },
+  });
   // An agent nobody is signed in to: its login is read from its own folder, which holds none.
   cfg.upstreams.push({
     id: "out",
@@ -458,6 +466,7 @@ function configure(cfg, { dataDir }) {
     { match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true },
     { match: "coder-*", upstream: "cli", upstreamModel: "{model}", enabled: true },
     { match: "closer-*", upstream: "closer", upstreamModel: "{model}", enabled: true },
+    { match: "stopper-*", upstream: "stopper", upstreamModel: "{model}", enabled: true },
     { match: "out-*", upstream: "out", upstreamModel: "{model}", enabled: true },
     { match: "paid-*", upstream: "paid", upstreamModel: "{model}", enabled: true },
     // A worker's agent with a provider as its route's backup.
@@ -901,6 +910,27 @@ test("a graph task's sub-agent on a coding agent reports through Filament's repo
   const asked = lines(join(logs, "prompts.jsonl")).filter((p) => String(p.text).includes(REPORT_ASK));
   assert.deepEqual(asked.map((p) => p.sessionId), [silent.sessionId]);
   assert.ok((await shim.record(String(subs.find((s) => s.task === "t2").runId))).changes.includes("acp: asked cli for its task's report — its turn would have ended without one"));
+});
+
+// (fails before: yes — k3's TE-05: the ask went as a prompt after the agent's turn had ended, which its model reads as the
+// person's message)
+test("where the coding agent's turn runs its Stop hook, a graph task's sub-agent that would end without its report is asked for it with that hook, once — no prompt after it", async () => {
+  const id = await newSession({ engine: { mode: "team", team: "builders" }, subagents: { pool: [{ model: "stopper-1", seats: 1 }] } });
+  const t = await turn(id, "run the graph on an agent");
+  assert.ok(t.text.endsWith("GRAPH DONE"), t.text);
+  const g = /** @type {any} */ (shim.app).memory.archive.getChain(id).meta.graph;
+  assert.deepEqual(g.tasks.map((/** @type {any} */ x) => [x.id, x.state]), [["t1", "done"], ["t2", "failed"]]);
+  const prompts = lines(join(logs, "stopper-prompts.jsonl"));
+  const silent = prompts.find((p) => String(p.text).includes(`Your task: t2 — ${SILENT.name}`));
+  assert.ok(silent, prompts.map((p) => p.text).join("\n---\n"));
+  assert.deepEqual(prompts.filter((p) => p.sessionId === silent.sessionId).length, 1, "its brief alone: no prompt after its turn");
+  const stops = lines(join(logs, "stopper-calls.jsonl")).filter((c) => c.method === "hook" && c.event === "Stop" && c.sessionId === silent.sessionId).map((c) => JSON.parse(c.answer));
+  assert.deepEqual(stops, [{ decision: "block", reason: REPORT_ASK }, {}], "asked once");
+  const reporter = prompts.find((p) => String(p.text).includes("Your task: t1 — "));
+  const theirs = lines(join(logs, "stopper-calls.jsonl")).filter((c) => c.method === "hook" && c.event === "Stop" && c.sessionId === reporter?.sessionId).map((c) => JSON.parse(c.answer));
+  assert.deepEqual(theirs, [{}], "never of the one that gave it");
+  const subs = await subagentsOf(id);
+  assert.ok((await shim.record(String(subs.find((s) => s.task === "t2").runId))).changes.includes("acp: asked stopper for its task's report with its Stop hook — its turn would have ended without one"));
 });
 
 // (fails before: yes — the re-review of 11-11, finding 8: the prompt that asks for the report went without what comes

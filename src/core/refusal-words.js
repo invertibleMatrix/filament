@@ -28,6 +28,12 @@ export const objectedWords = (text, pictures = 0) => {
   return `Not run: the developer objected before it ran${said ? ` — "${said}"` : ""}${shown}. Weigh that before proposing it again.`;
 };
 
+/**
+ * The person's objection that came while the agent wrote its last reply, as the loop's late boundary marks one
+ * (agent/loop.js, TE-02): a coding agent hears it as its turn would end (app/acp-turn.js `stopSaid`).
+ */
+export const LATE_OBJECTION = "(objection, arrived after your reply)";
+
 /** The message that carries an objection's pictures, after the calls it refused (`objectedWords`). @param {number} pictures */
 export const objectionPictures = (pictures) =>
   `${pictures === 1 ? "The picture" : `The ${pictures} pictures`} the developer sent with their objection to your calls above.`;

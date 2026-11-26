@@ -45,8 +45,9 @@ export const heldFor = (patienceMs) => Math.max(1_000, patienceMs - PATIENCE_MAR
  * @property {() => { text: string, workers: number } | null} [teamNow]  a lead's agent compacted its own context during
  *   the turn: how its team stands now (HarnessV3-TaskGraph-v2 TG2-D56), for the block that comes back after it
  *   (acp-turn.js `backNow`)
- * @property {() => string | null} [remind]  the turn would end with envelopes still sealed: the words that say so,
- *   once a turn (EN-D5) — null after, with none, and for an agent that cannot open one
+ * @property {(sent?: Promise<boolean> | null) => string | null} [remind]  the turn would end with envelopes still sealed:
+ *   the words that say so, once a turn (EN-D5) — null after, with none, and for an agent that cannot open one. `sent`:
+ *   whether the answer that carries them reached the agent (a hook's, k3) — said then, else they may be said again
  */
 
 /**
@@ -59,7 +60,7 @@ export const heldFor = (patienceMs) => Math.max(1_000, patienceMs - PATIENCE_MAR
  * @property {AgentTurn["close"]} close
  * @property {(input: any, id?: string | null) => string} open  the agent's envelope tool: the oldest sealed ones, whole
  *   (`count`, `all`), each said on the run by its call's id; the tool's answer
- * @property {() => string | null} remind
+ * @property {NonNullable<AgentTurn["remind"]>} remind
  * @property {() => boolean} seals  another agent's result reaches the agent sealed while it works now: it can open one,
  *   and its session says so
  * @property {(text: string, description: string, o?: { now?: boolean }) => void} say  words of Filament's own for the
@@ -394,14 +395,18 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
       return envelopeAnswer(opened, door.inbox.sealed?.().length || 0);
     },
     seals: () => opens() && door.inbox.seals?.() !== false,
-    remind() {
+    remind(sent = null) {
       if (reminded || !opens()) return null;
       const list = door.inbox.sealed?.() || [];
       const r = sealedReminder(list);
       if (!r) return null;
       reminded = true;
-      emit({ type: "envelope-reminder", envelopes: list.map((e) => e.n) });
-      note(`agent: ${list.length} envelope${list.length === 1 ? " was" : "s were"} still sealed as the turn would end — said once`);
+      const said = () => {
+        emit({ type: "envelope-reminder", envelopes: list.map((e) => e.n) });
+        note(`agent: ${list.length} envelope${list.length === 1 ? " was" : "s were"} still sealed as the turn would end — said once`);
+      };
+      if (sent) void sent.then((ok) => (ok ? said() : (reminded = false)));
+      else said();
       return r;
     },
     close() {

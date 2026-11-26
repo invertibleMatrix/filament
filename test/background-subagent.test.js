@@ -281,6 +281,34 @@ describe("through the app", () => {
     assert.match(String(waited?.why), /^waiting for its background command “node -e .+” to end$/, "what its run waits for, by its command");
   });
 
+  // (fails before: yes — k3's TE-04: its turn ended with nothing said of the command it left running, which its run then
+  // waited on unsaid; the loop's sub-agent is told, once, as its turn would end)
+  test("a sub-agent on Claude Code whose turn would end with its command still running is told so once, with its Stop hook, and its run then waits for it", async () => {
+    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1", preset: "plain", settings: { loop: { permissions: "auto" } } } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const id = String((await made.json()).id);
+    const command = node("setTimeout(()=>{console.log('TESTS DONE');process.exit(0)},3000)");
+    const spawn = await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`, { method: "POST", body: { prompt: `Test it. ~mcpcall ${BACKGROUND_COMMAND} ${JSON.stringify({ command, description: "the tests" })} ~stophook`, description: "Tests", model: "coder-1", deliver: false } });
+    assert.equal(spawn.status, 200, await spawn.clone().text());
+    const first = await until(() => prompts().find((p) => String(p.text).includes("~stophook")) || null, "the sub-agent's first prompt");
+    const sa = await until(async () => (await subagentsOf(id)).find((/** @type {any} */ s) => s.status !== "running") || null, "the sub-agent to report", { timeoutMs: 30_000 });
+    const stops = lines(join(logs, "calls.jsonl")).filter((c) => c.method === "hook" && c.event === "Stop" && c.sessionId === first.sessionId).map((c) => JSON.parse(c.answer));
+    assert.equal(stops.length, 2, JSON.stringify(stops));
+    assert.equal(stops[0].decision, "block");
+    assert.match(
+      String(stops[0].reason),
+      /^\[Filament: commands you started in the background still run: bg_[0-9a-z]+ \(node -e .+\)\. Each one's result comes to you beside your next tool call once it ends, while you work: read its output so far with background_command\(\{ id \}\), or stop it with background_command\(\{ id, stop: true \}\) if you no longer need it\. End your turn now and your run waits for them, 1 h at most: their results come to you as your next prompt, before your report goes\.\]$/,
+    );
+    assert.deepEqual(stops[1], {}, "told once: its next end is its own");
+    const mine = prompts().filter((p) => p.sessionId === first.sessionId);
+    assert.equal(mine.length, 2, `its prompt, then its command's end: ${mine.map((p) => p.text).join("\n---\n")}`);
+    assert.match(String(mine[1].text), /\[Filament: your background command bg_[0-9a-z]+ ended — `node -e .+` exited with code 0/);
+    assert.equal(sa.status, "done", JSON.stringify(sa));
+    assert.match(String(sa.exchanges[0].report), /TESTS DONE/, "its report is its answer to the end");
+    const rec = await shim.record(String(sa.exchanges[0].runId));
+    assert.ok(rec.changes.some((/** @type {string} */ c) => /^acp: cli's background commands still ran as its turn would end \(bg_[0-9a-z]+\) — told with its Stop hook, once$/.test(c)), rec.changes.join("\n"));
+  });
+
   // (fails before: yes — the sub-agent reported "I will say when they end." while Claude's Monitor still ran, and Claude's
   // answer to its end, a cycle of its own after the turn, was no one's: no chat shows a sub-agent's session)
   test("a sub-agent on Claude Code that leaves its own Monitor running past its answer: its run waits for the task's end and reports Claude's answer to it", async () => {

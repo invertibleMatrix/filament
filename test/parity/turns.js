@@ -370,8 +370,9 @@ export const STEPS = {
     const r = await run.done;
     return stage.observe(agent, "te-01", from, { main: [r.session] });
   },
-  // The person objects while the agent writes its final reply. A coding agent's turn takes no veto: their words go as the
-  // page sends them there (app.js `agentTurn`), a note, into its held turn.
+  // The person objects while the agent writes its final reply. Claude Code takes a veto (k2): it comes once its last call
+  // ended, as its last words wait to go. Another coding agent's turn takes none: their words go as the page sends them
+  // there (app.js `agentTurn`), a note, into its held turn.
   async "te-02"(stage, agent) {
     const objection = { kind: "veto", text: "PARITY-TE02: no, keep the old name", from: "chat" };
     const from = stage.mark(agent);
@@ -384,6 +385,16 @@ export const STEPS = {
       const run = await stage.start(id, "rename the parser");
       runId = run.runId;
       known.open();
+      const r = await run.done;
+      return stage.observe(agent, "te-02", from, { main: [r.session] });
+    }
+    if (agent === "claude-code") {
+      const run = await stage.start(id, "~queue");
+      stage.gate(agent, "q1");
+      stage.gate(agent, "q2");
+      await until(async () => (await stage.events(run.runId)).some((e) => e.type === "tool-end" && e.id === "q2"), "its last call's end");
+      await stage.steer(run.runId, objection);
+      stage.gate(agent, "end");
       const r = await run.done;
       return stage.observe(agent, "te-02", from, { main: [r.session] });
     }

@@ -8,7 +8,7 @@
 import { ENV_WORDS, TIMED_OUT_CEILING_MS, onShellsChange, runningShells, runningShellsOf, shellNow, startCommandShell, stopShell, tellLater, watchCommand, watchPattern, watchShown } from "../../adapters/tools/hands.js";
 import { SHELL } from "../../adapters/tools/shell.js";
 import { redactSecrets } from "../../core/redact.js";
-import { listed } from "../../core/text.js";
+import { headChars, listed } from "../../core/text.js";
 import { TOOL_TEXT } from "./prompt.js";
 import { COMMAND_MACHINE_FIELDS } from "./tools.js";
 import { AGENTS_CHAT_THERE, NOT_OFFERED_THERE, createRemoteCommands, onMachine, thereForm, thereReply } from "./remote-commands.js";
@@ -160,6 +160,14 @@ const WHY_CHARS = 60;
  * command its timeout sent to the background. A test suite or a build ends well within it; past it the run lets go.
  */
 export const COMMANDS_HELD_MS = TIMED_OUT_CEILING_MS;
+/**
+ * What a coding agent's sub-agent hears as its turn would end with background commands of its own still running (k3,
+ * TE-04: the loop's `shellsReminder`, by Claude Code's Stop hook): which, and how to read or stop each. Its run holds
+ * for them (`attendCommands`), so an end now waits for their results, which come before its report goes.
+ * @param {readonly { id: string, command: string }[]} list
+ */
+export const commandsStillRun = (list) =>
+  `[Filament: commands you started in the background still run: ${list.map((s) => `${s.id} (${headChars(s.command.replace(/\s+/g, " ").trim(), 80)})`).join(", ")}. Each one's result comes to you beside your next tool call once it ends, while you work: read its output so far with ${BACKGROUND_COMMAND}({ id }), or stop it with ${BACKGROUND_COMMAND}({ id, stop: true }) if you no longer need it. End your turn now and your run waits for them, ${tookWords(COMMANDS_HELD_MS)} at most: their results come to you as your next prompt, before your report goes.]`;
 
 /**
  * A sub-agent's own background commands while its run lasts (h1, the owner's of 11-08: "nothing is lost, and Filament

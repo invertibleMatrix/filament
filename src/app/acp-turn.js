@@ -70,9 +70,9 @@ import { WATCHER, guideBlock } from "../core/watchers.js";
 import { openingPictures, readJudge } from "./agent/attach.js";
 import { createLeadTurn, heardBlock, leadGone, leadWords } from "./agent-lead.js";
 import { createLaunchTurn } from "./agent-launch.js";
-import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands } from "./agent/commands.js";
+import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands, commandsStillRun } from "./agent/commands.js";
 import { CODER_CHECKLIST_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, leadLaunchKey, plainSleepSeconds, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS } from "./agent/tools.js";
-import { objectedWords, objectionPictures } from "../core/refusal-words.js";
+import { LATE_OBJECTION, objectedWords, objectionPictures } from "../core/refusal-words.js";
 import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } from "./agent/still-open.js";
 import { READERS, compose, textOf, viaOf } from "./agent/checkpoint.js";
 import { createToolTails } from "./agent/tool-tail.js";
@@ -860,6 +860,13 @@ export function createAcpTurn(deps) {
      */
     let objection = null;
     /**
+     * The vetoes a hook before one of the agent's own calls came for — waiting as it came —, by id: one whose refusal never
+     * reached it came before its last calls ran, so its turn's end sends it on as the person's next message
+     * (`objectionHeard`), never as one that came after its reply (`stopSaid`, TE-02).
+     * @type {Set<string>}
+     */
+    const vetoesHooked = new Set();
+    /**
      * An objection's refusal reached the agent (`sent`): its vetoes are read on the run then, never before — one the
      * agent never heard stays queued for its next call, or goes as the person's next message once the turn ends — and its
      * pictures, which a refusal's words cannot carry, follow as a note of Filament's, the way a note's pictures go
@@ -890,14 +897,24 @@ export function createAcpTurn(deps) {
       /** @type {any} */
       const input = payload?.tool_input && typeof payload.tool_input === "object" ? payload.tool_input : {};
       if (call && (objection || run.mailbox?.list((m) => m.kind === "veto").length)) {
+        // The vetoes that wait as this hook comes are its own, before the wait below: the turn may reach its end meanwhile.
+        const waiting = (run.mailbox?.list((m) => m.kind === "veto") || []).map((m) => m.id).filter((id) => !vetoesHooked.has(id));
+        for (const id of waiting) vetoesHooked.add(id);
         const said = run.agent ? await run.agent.messageOf(call) : null;
+        // A sub-agent's call of the agent's own takes none: they wait for the agent's own next call, or its turn's end.
+        if (said?.nested) for (const id of waiting) vetoesHooked.delete(id);
         if (!said?.nested) {
           const msg = said?.msg ?? null;
           // Only a call known to be of another message ends it: one whose message is not known is refused with it still.
           if (objection && msg && objection.msg !== msg) objection = null;
           const mb = run.mailbox;
-          // Handed to the agent now: from here the developer can no longer change them or take them back.
-          const vetoes = objection || !mb ? [] : mb.list((m) => m.kind === "veto").filter((m) => mb.handing(m));
+          // Handed to the agent now: from here the developer can no longer change them or take them back. One queued at it
+          // as its turn would have ended (`stopSaid`) is on its way already, as the person's words.
+          const vetoes = objection || !mb ? [] : mb.list((m) => m.kind === "veto" && !atAgent.has(m.id)).filter((m) => mb.handing(m));
+          for (const m of vetoes) vetoesHooked.add(m.id);
+          // What waited and this hook did not hand on — an objection of before still refuses the message's calls — is not
+          // the hook's: it waits for the next, or goes at the turn's end as words its last reply never saw.
+          for (const id of waiting) if (!vetoes.some((m) => m.id === id)) vetoesHooked.delete(id);
           if (vetoes.length) {
             objection = { text: vetoes.map((m) => m.text).filter(Boolean).join("\n"), msg, vetoes, pictures: vetoes.flatMap((m) => m.images || []) };
             (rec.priorChanges ||= []).push(`acp: the developer objected to ${agentName}'s calls before they ran: each of the calls of its message is refused with their words (MT-19)`);
@@ -938,6 +955,127 @@ export function createAcpTurn(deps) {
      * @returns {Promise<object | null>}
      */
     const hookSaid = async (event, payload, o = {}) => {
+      const said = await hookOwed(event, payload, o);
+      return said || (event === "Stop" ? stopSaid(o) : null);
+    };
+    /**
+     * What keeps the agent's turn going as it would end where Filament owes it nothing else (k3): the loop's gates at its
+     * turn's end (loop.js), by its Stop hook, whose block's reason its model reads as a hook's — never a prompt after its
+     * turn, which it would read as the person's. One a hook and each once, in the loop's order: the person's objection
+     * that came as it wrote its last reply (TE-02), theirs, so queued at it, its turn going on with it; the envelopes still
+     * sealed (TE-03); a sub-agent's own background commands that still run (TE-04), which its run then waits for (h1);
+     * a graph task's report it has not given (TE-05). Not while its sub-agents still owe their reports: the turn ends,
+     * and its wait for them goes first (`owed`, `wakeWith`), as the loop's does. Each is said once that answer reached it
+     * (`sent`); else a later hook, or the prompt the turn's end sends (`owed`), says it.
+     * @param {import("../adapters/agents/turn-bridge.js").HookHold} o
+     * @returns {object | null}
+     */
+    const stopSaid = (o) => {
+      if (forced || runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted) return null;
+      const sent = o.sent ?? null;
+      /**
+       * The block that keeps the turn going with `words`, kept in Filament's copy where its model read them. What comes
+       * back after its compaction, where nothing took it yet, goes first, as with the prompt the turn's end sends (`owed`);
+       * `sealed`: false where the words list the envelopes still sealed themselves.
+       * @param {string} words @param {() => void} heard  once it reached the agent @param {() => void} [missed]  where it did not
+       * @param {boolean} [sealed]
+       */
+      const block = (words, heard, missed = () => {}, sealed = true) => {
+        const back = backNow(steerNow, { tail: true, sealed });
+        const text = back ? `${back.text}\n\n${words}` : words;
+        const went = () => {
+          back?.heard("hook", []);
+          heard();
+          run.agent?.hooked(text, null);
+        };
+        if (sent)
+          void sent.then((ok) => {
+            if (ok) return went();
+            back?.keep();
+            missed();
+          });
+        else went();
+        return { decision: "block", reason: text };
+      };
+      // A sub-agent's door owes its commands, which TE-04 tells of here; another's owes its sub-agents' reports.
+      if (!subShells && doorTurn?.owes()) return null;
+      const mb = run.mailbox;
+      // The person's objection that came as it wrote its last reply: their words, queued at it as theirs — never in
+      // Filament's block, which its model reads as Filament's — marked as the loop's late boundary marks one; its turn
+      // goes on with them as its next prompt, each read where it took them (`settled`), as a note queued at it is. Words
+      // alone: one with pictures goes as their next message, whole, as a note's does (app.js `agentUnheard`); so does one
+      // a hook before a call came for, which came before its last calls ran (`vetoesHooked`).
+      const steer = steerNow;
+      /** @type {import("../services/runs.js").SteerMessage[]} */
+      const late = [];
+      // In the order sent, never ahead of words of theirs that wait: past one that goes as their next message — a note
+      // held for a call that never came, an objection a hook came for or one with pictures —, the rest go with it. One
+      // queued at the agent already is on its way; nor does any go once the agent handed one back (`deliver`'s rule).
+      if (mb && steer?.at === "queued" && !handedBack)
+        for (const m of mb.list((x) => x.kind === "note" || x.kind === "veto")) {
+          if (atAgent.has(m.id) || (m.kind === "note" && heldNotes.get(m.id) === m.text)) continue;
+          if (m.kind === "note" || m.images?.length || vetoesHooked.has(m.id) || !mb.handing(m)) break;
+          late.push(m);
+        }
+      if (mb && steer && late.length) {
+        for (const m of late) {
+          // A sub-agent's agent hears whose they are, as it does while it works. A chat's agent hears which task of its
+          // own they came during, as with any words of the person's (`deliver`, checkpoint.js "note"): with its next
+          // hook once they went in, where its session takes them.
+          const said = host ? workerNote(m) : `${LATE_OBJECTION} ${m.text}`;
+          const told = host ? null : noteBlocks(steer);
+          const framed = told?.via === "hook";
+          const words = [said, told && !framed ? textOf(told.blocks) : ""].filter(Boolean).join("\n\n");
+          const frameOwed = () => told && hookWords.owe(HOOKED, { text: textOf(told.blocks), said: told.said, dropped: told.unsaid });
+          const unplaced = place(words, (after) => {
+            if (framed) frameOwed();
+            settled(mb, m, after ? "after" : true, "queued", []);
+          });
+          atAgent.set(
+            m.id,
+            steer
+              .send(words, m.text, [], host ? "filament" : "person")
+              .catch(() => /** @type {const} */ (false))
+              .then((took) => {
+                const left = unplaced();
+                if (left || !framed) void (!took ? told?.unsaid() : framed ? frameOwed() : told?.said());
+                if (left) settled(mb, m, took, "queued", []);
+              }),
+          );
+        }
+        (rec.priorChanges ||= []).push(`acp: the developer objected as ${agentName} wrote its last reply — queued as their words, which its turn goes on with`);
+        return null;
+      }
+      const reminder = subShells ? null : (doorTurn?.remind?.(sent) ?? null);
+      if (reminder) return block(reminder, () => (rec.priorChanges ||= []).push(`acp: the envelopes still sealed went to ${agentName} with its Stop hook`), undefined, false);
+      const left = (subShells?.() || []).filter((s) => !subShellsTold.has(s.id));
+      if (left.length) {
+        for (const s of left) subShellsTold.add(s.id);
+        return block(
+          commandsStillRun(left),
+          () => (rec.priorChanges ||= []).push(`acp: ${agentName}'s background commands still ran as its turn would end (${left.map((s) => s.id).join(", ")}) — told with its Stop hook, once`),
+          () => {
+            for (const s of left) subShellsTold.delete(s.id);
+          },
+        );
+      }
+      if (host?.task && !taskReport && !reportAsked) {
+        reportAsked = true;
+        return block(
+          REPORT_ASK,
+          () => (rec.priorChanges ||= []).push(`acp: asked ${agentName} for its task's report with its Stop hook — its turn would have ended without one`),
+          () => (reportAsked = false),
+        );
+      }
+      return null;
+    };
+    /**
+     * What `hookSaid` carries of what the turn owes the agent — null where it owes nothing now.
+     * @param {"PostToolUse" | "Stop"} event @param {any} payload
+     * @param {import("../adapters/agents/turn-bridge.js").HookHold} o
+     * @returns {Promise<object | null>}
+     */
+    const hookOwed = async (event, payload, o) => {
       const seen = event === "PostToolUse" && memChain && !ownCycle && !host ? agentSightings(memChain) : null;
       const own = seen && CLAUDE_FILE_TOOLS.has(String(payload?.tool_name || "")) ? payload?.tool_input?.file_path || payload?.tool_input?.notebook_path : null;
       if (seen && typeof own === "string" && own) await sightFile(seen, resolve(workCwd, own));
@@ -1238,6 +1376,13 @@ export function createAcpTurn(deps) {
      * its hook after a call carries (`hookSaid`, MT-06). @type {import("../adapters/tools/hands.js").ShellOwner | null}
      */
     let shellsHere = null;
+    /**
+     * A sub-agent's own background commands that still run (h1, `openCommands`), and those its Stop hook told it of
+     * (`stopSaid`, TE-04): each once a turn, as the loop's `shellsSaid`. Null for any other turn.
+     * @type {(() => { id: string, command: string }[]) | null}
+     */
+    let subShells = null;
+    const subShellsTold = new Set();
     /** Which hook's answer is being made now (`hookSaid`), and which one last took the door (`doorOnce`). */
     let hookNow = 0;
     let doorHook = -1;
@@ -3199,6 +3344,7 @@ export function createAcpTurn(deps) {
     const openCommands = (chainId, id) => {
       const at = () => run.agent?.round() ?? 0;
       const lt = attendCommands({ session: chainId, agent: `subagent:${id}` }, { emit: (evt) => events.publish(topic, { round: at(), ...evt }), note: (text) => (rec.priorChanges ||= []).push(text) });
+      subShells = () => runningShellsOf(chainId).filter((s) => s.agent === `subagent:${id}`);
       doorTurn = lt;
       doorShut = () => lt.close();
     };

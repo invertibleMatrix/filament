@@ -8,6 +8,7 @@ import { AGENT_HEAD, LEAD_HEAD, FILAMENT, FILAMENT_HEAD, STEERING_HEAD } from ".
 import { PROMPT, readAlongReport } from "./agent/prompt.js";
 import { unansweredAs, unattendedAsk } from "./agent/tools.js";
 import { ALWAYS_REASON, cardHandedOver, nobodyAnswer } from "../adapters/agents/asks.js";
+import { LATE_OBJECTION } from "../core/refusal-words.js";
 import { clip } from "../core/text.js";
 import { WATCHER, guideBlock } from "../core/watchers.js";
 
@@ -70,10 +71,11 @@ export function workerWords(host) {
 /**
  * A message to the agent while it works, in the words the loop's worker reads one in: whose it is — its team's lead's,
  * the agent's that planned its task, or the developer's — relayed by Filament, as its part told it to expect. A
- * watcher's guidance is none of them: its own heading, and how to weigh it (core/watchers.js `guideBlock`).
- * @param {{ text: string, from: string, title?: string }} m
+ * watcher's guidance is none of them: its own heading, and how to weigh it (core/watchers.js `guideBlock`). The
+ * developer's objection (a veto) is marked as the loop marks one that came after its reply (TE-02).
+ * @param {{ text: string, from: string, kind?: string, title?: string }} m
  */
-export const workerNote = (m) => m.from === WATCHER ? guideBlock(m.title, [m.text]) : `${m.from === "lead" ? LEAD_HEAD : m.from === "agent" ? AGENT_HEAD : m.from === SHIM ? SHIM_HEAD : STEERING_HEAD} (1 message). Acknowledge what you heard in your next reply before acting on it:\n- ${m.text}`;
+export const workerNote = (m) => m.from === WATCHER ? guideBlock(m.title, [m.text]) : `${m.from === "lead" ? LEAD_HEAD : m.from === "agent" ? AGENT_HEAD : m.from === SHIM ? SHIM_HEAD : STEERING_HEAD} (1 message). Acknowledge what you heard in your next reply before acting on it:\n- ${m.kind === "veto" ? `${LATE_OBJECTION} ` : ""}${m.text}`;
 
 /**
  * A permission's answer: Allow, or Deny with words the agent reads — and, where nobody was asked, why (`reason`),

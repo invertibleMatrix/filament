@@ -467,6 +467,8 @@ const stopHook = async (s, sessionId, onBlock) => {
     onBlock(String(answer.reason || ""));
   }
 };
+/** Whether a Claude turn of these words runs its Stop hook as it ends: `~stophook`, or every one under FAKE_ACP_STOP_HOOK. @param {string} text */
+const stopsHooked = (text) => !!process.env.FAKE_ACP_CLAUDE && (/~stophook\b/i.test(text) || !!process.env.FAKE_ACP_STOP_HOOK);
 if (process.env.FAKE_ACP_ARGV) appendFileSync(process.env.FAKE_ACP_ARGV, JSON.stringify(process.argv.slice(2)) + "\n");
 // `FAKE_ACP_ENVLOG`: the variables `FAKE_ACP_ENVNAMES` names (commas between), as this process sees them, a line a start.
 if (process.env.FAKE_ACP_ENVLOG) appendFileSync(process.env.FAKE_ACP_ENVLOG, JSON.stringify(Object.fromEntries(String(process.env.FAKE_ACP_ENVNAMES || "").split(",").filter(Boolean).map((n) => [n, process.env[n] ?? null]))) + "\n");
@@ -2097,7 +2099,9 @@ async function handle(m) {
       // The answer comes a moment after the words were taken, as the model's next call's would: the answer of the
       // prompt the turn is now.
       // Pictures that came with the words are said back by their count (`[1 picture]`).
-      s.onSteer = (words, pictures = 0) => { const last = !/~again\b/.test(words); if (last) { s.onSteer = null; s.queueing = null; s.onQueued = null; } answering = true; setTimeout(() => { speak(`heard:${words}${pictures ? ` [${pictures} picture${pictures === 1 ? "" : "s"}]` : ""} `); answering = false; if (last) write({ jsonrpc: "2.0", id: s.steerable, result: { stopReason: "end_turn" } }); }, 20); };
+      // Its Stop hook as it ends, where its turn runs one (`stopsHooked`).
+      const stops = stopsHooked(text);
+      s.onSteer = (words, pictures = 0) => { const last = !/~again\b/.test(words); if (last) { s.onSteer = null; s.queueing = null; s.onQueued = null; } answering = true; setTimeout(async () => { speak(`heard:${words}${pictures ? ` [${pictures} picture${pictures === 1 ? "" : "s"}]` : ""} `); answering = false; if (!last) return; if (stops) await stopHook(s, sessionId, (reason) => speak(`stop:${reason} `)); write({ jsonrpc: "2.0", id: s.steerable, result: { stopReason: "end_turn" } }); }, 20); };
       if (claude) {
         s.queueing = [];
         s.onQueued = () => {
@@ -2428,6 +2432,10 @@ async function handle(m) {
     if (/~drip\b/i.test(text)) { const gate = process.env.FAKE_ACP_HOLD_GATE; const until = Date.now() + (Number(process.env.FAKE_ACP_DRIP_MS) || 60000); let n = 0; while (gate ? !existsSync(join(gate, "drip")) : Date.now() < until) { await new Promise((r) => setTimeout(r, 200)); notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `tick ${++n} ` } }); } } // a steady stream, for looking at the live view
     for (const part of [`echo(${s.prompts.length}): `, text.slice(-60)]) notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: part } });
     if (/~rethink\b/i.test(text)) { notify(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "second thought, two lines\nline two\n" } }); notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "after rethink" } }); }
+    // `~stophook` (FAKE_ACP_CLAUDE), or every turn under FAKE_ACP_STOP_HOOK: its Stop hook as its turn would end, as
+    // Claude Code runs one after every turn — each reason it blocks with said back (` stop:<reason>`), the reply its model
+    // gives it, before the hook is asked again.
+    if (stopsHooked(text)) await stopHook(s, sessionId, (reason) => notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: ` stop:${reason}` } }));
     // `~reads <n>`: a file read whose result is n characters, and nothing said of the context or the turn's usage: an
     // agent that reports neither.
     const reads = /~reads (\d+)/i.exec(text);

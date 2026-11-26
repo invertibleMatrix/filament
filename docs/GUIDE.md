@@ -4617,7 +4617,10 @@ test — reaches the agent as it comes, while the command runs on, as a watch on
 does: Claude Code with Filament's hook after its next call, another coding agent when its turn ends, or at once where
 it waits on its sub-agents. A pattern that does not compile is refused before anything starts; lines are matched as the
 agent reads the output, colour codes gone; and the lines its start's answer or its end already showed whole are not
-told again. A sub-agent's command takes no watch: its run hears only its commands' ends.
+told again. A sub-agent's command takes no watch: its run hears only its commands' ends. Those ends are its run's: it
+neither ends nor sends its report while one of its commands still runs, an hour of waiting at most. A sub-agent on
+Claude Code is told which still run as its turn would end, once each, with Filament's hook, as Filament's own
+sub-agent is told — so it stops one it no longer needs rather than hold its report for it.
 `background_command` with the id alone shows the output so far, and with `stop: true` stops it, so that no result comes.
 A command still running when Filament stops is stopped with it.
 
@@ -5325,7 +5328,10 @@ but its screenshots are files in the temp folder, outside the project, which the
   takes the keyboard where you are typing nothing — an empty composer, no other field, no open sheet or menu — so
   the arrows and Enter answer it; with words in the composer it waits for your click.
 - **While a turn runs**: **Enter** sends a *steer*, a note the loop reads before its next round; **Ctrl+Enter** vetoes
-  the current direction; the lit **Stop** button stops the turn. Esc never stops anything. Settings › General changes
+  the current direction; the lit **Stop** button stops the turn. In a chat on Claude Code the veto refuses the calls
+  its model proposes next, with your words; one sent as it writes its last reply keeps its turn going with them, marked
+  as having come after that reply, as the loop's turn goes one more round — unless words you typed before it still
+  wait for its next call: then they go first, the veto after them, as your next message. Esc never stops anything. Settings › General changes
   both keys: with *Send with Ctrl+Enter* that key sends and the veto is in the ⌄ menu, and with *Wait for the turn's
   end* a message joins the chat's queue instead of steering. A turn that does not stop
   within a few seconds offers **Force stop**, which ends it on what it holds. That holds for a turn this page did
@@ -6851,8 +6857,9 @@ sent it and what it is about, in the sender's own words, and the agent finishes 
   all — never one picked out of order. It reads each whole, as it would have without the envelope.
 - **Opened by itself where nothing would be pulled away.** What lands while your agent *waits* for its agents comes
   opened, after the ones still sealed; a result that comes as its turn ends opens then. A turn that would end with
-  envelopes still sealed and nothing new is told once which ones, and may end. The list is said again when your next
-  message starts a turn, and after a coding agent compacted.
+  envelopes still sealed and nothing new is told once which ones, and may end — Claude Code with Filament's hook as its
+  turn would end, which its model reads as Filament's word; another coding agent in a message after its turn. The list
+  is said again when your next message starts a turn, and after a coding agent compacted.
 - **Never sealed**: your own words and your own Send of a kept report, an agent's question, the look of an agent that
   watches, the task graph's words, Apply's line, Filament's check of a folder. Those are yours, short, or meant to be
   heard now.
@@ -7317,7 +7324,8 @@ same model — and that request with its reply is at most half a fork's compacti
 of the 128K window Filament assumes where none is known), leaving the fork room for its own work. Otherwise — the
 cache gone cold, the conversation past half the line, or the fork refused — the task starts from its brief alone, on
 the same model. Either way it ends with its report, which the graph
-reads. Your agent's own tools carry that report tool too, so a fork's tools are its own byte
+reads: one whose turn would end without it is asked for it once (a coding agent's on Claude Code with Filament's
+hook as its turn would end, another's in a message after it). Your agent's own tools carry that report tool too, so a fork's tools are its own byte
 for byte; your agent calling it is answered in words. That costs about 500 tokens a request, read from the cache. A
 team's lead's workers run on the team's models, from their briefs.
 
