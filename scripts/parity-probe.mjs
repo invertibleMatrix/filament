@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
+import { claudeHooks } from "../src/adapters/agents/acp/toolset.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { cursorHooksBefore } from "../src/adapters/agents/cursor-hooks.js";
@@ -182,7 +183,8 @@ const probeServer = (called) => ({ name: "probe", command: process.execPath, arg
 
 /**
  * @typedef {{ cwd: string, meta?: any, mcpServers?: any[], onPermission?: (p: any) => Answer | Promise<Answer>, onUpdate?: (u: any) => void }} OpenOptions
- * @typedef {{ init: any, model: string, asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown> }} Session
+ * @typedef {{ init: any, model: string, asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown>,
+ *   proc?: AcpProcess, sessionId?: string }} Session
  */
 
 /** The environment an agent starts with, as Filament starts that upstream. @param {AgentSpec} agent */
@@ -316,6 +318,9 @@ async function openAcp(agent, { cwd, meta, mcpServers = [], onPermission = () =>
     prompt: (text) => proc.request("session/prompt", { sessionId: s.sessionId, prompt: [{ type: "text", text }] }, PROMPT_MS),
     said: () => texts.join(""),
     close: () => ended(proc),
+    // For a probe that opens the session again as Filament does (`hooksResume`).
+    proc,
+    sessionId: String(s.sessionId),
   };
 }
 
@@ -674,6 +679,85 @@ const CLAUDE = {
         "hooks.postToolContextSentBy": { value: sentBy(seen, "PROBE-POST-CONTEXT"), probe: "hooks" },
         "hooks.promptContextSentBy": { value: sentBy(seen, "PROBE-PROMPT-CONTEXT"), probe: "hooks" },
         "hooks.answer": { value: seen, probe: "hooks" },
+      };
+    } finally {
+      await s.close();
+      hooks.close();
+      drop(cwd);
+    }
+  },
+
+  // Filament's hooks given a session as it opens again (k1): its next prompt should read the prompt cache the session
+  // wrote as it would without them. Prompts that use no tool and ask nothing back, each read by the first model call it
+  // made (its raw SDK message's usage, as Filament asks for them: toolset.js RAW_SDK_MESSAGES): the turn's own sum
+  // counts any call after it too. What each falls short of reading of what the one before it read and wrote (`short`)
+  // is measured: on ordinary turns, as Claude Code writes a little of its last turn again at each; across the session's
+  // first reopen (closed, then session/resume with nothing changed), which writes again what a session only ever run
+  // live held otherwise than its transcript does, as every reopen after Filament's restart does; across a later reopen
+  // that adds Filament's hooks (toolset.js `claudeHooks`); across one more that changes nothing, the hooks in on both
+  // sides; and across a resume of the running session with another setting moved, as its adapter opens one whose
+  // options moved (bridge.js `optionsMoved`). Each reopen sets the model again as Filament sets it (configure.js
+  // `setAgain`). The hooks keep the cache where the reopen that added them falls no shorter than an ordinary turn or a
+  // reopen that changes nothing; one that lost it would write the system prompt and the tools again. Its hooks firing
+  // say the resume took them.
+  async hooksResume(agent) {
+    const cwd = scratch();
+    const hooks = await hookServer(() => ({}));
+    const settings = { attribution: { commit: "", pr: "" } };
+    const raw = { emitRawSDKMessages: [{ type: "assistant" }] };
+    const s = await open(agent, { cwd, meta: { claudeCode: { ...raw, options: { settings } } } });
+    const proc = /** @type {AcpProcess} */ (s.proc);
+    /** Each model call's usage, by its message's id, in the order they came. @type {Map<string, any>} */
+    const calls = new Map();
+    proc.on("notification", (/** @type {string} */ method, /** @type {any} */ p) => {
+      const m = p?.message;
+      if (method === "_claude/sdkMessage" && m?.type === "assistant" && !m.parent_tool_use_id && m.message?.id && !calls.has(m.message.id)) calls.set(m.message.id, m.message.usage || {});
+    });
+    try {
+      let n = 0;
+      const ask = async () => {
+        const from = calls.size;
+        const before = s.said().length;
+        await s.prompt(`Without using any tool, reply with one word: ok. (${++n})`);
+        const made = [...calls.values()].slice(from);
+        if (!made.length) throw new Error("its prompt made no model call the probe heard, so its cache cannot be read");
+        const u = made[0];
+        return { cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, input: u.input_tokens || 0, calls: made.length, said: s.said().slice(before).trim().slice(0, 40) };
+      };
+      /** @typedef {Awaited<ReturnType<typeof ask>>} Read */
+      const short = (/** @type {Read} */ before, /** @type {Read} */ after) => before.cacheRead + before.cacheWrite - after.cacheRead;
+      const hooked = { ...settings, hooks: claudeHooks(hooks.base) };
+      /** The session opened again with `given`, closed first where `closed`; the model it runs on. @param {any} given @param {boolean} closed */
+      const reopen = async (given, closed) => {
+        if (closed) await proc.request("session/close", { sessionId: s.sessionId }, 60_000);
+        const r = await proc.request("session/resume", { sessionId: s.sessionId, cwd, mcpServers: [], _meta: { claudeCode: { ...raw, options: { settings: given } } } }, 180_000);
+        return cheapest(proc, { ...r, sessionId: s.sessionId }, agent.model);
+      };
+      const turns = [await ask(), await ask(), await ask()];
+      await reopen(settings, true);
+      turns.push(await ask(), await ask());
+      const model = await reopen(hooked, true);
+      const heardBefore = hooks.calls.length;
+      turns.push(await ask());
+      const applied = hooks.calls.slice(heardBefore).some((c) => c.event === "hooks/UserPromptSubmit");
+      turns.push(await ask());
+      await reopen(hooked, true);
+      turns.push(await ask(), await ask());
+      await reopen({ ...hooked, env: { PROBE_MOVED: "1" } }, false);
+      turns.push(await ask());
+      const fell = {
+        ordinary: [short(turns[1], turns[2]), short(turns[3], turns[4]), short(turns[5], turns[6]), short(turns[7], turns[8])],
+        firstReopen: short(turns[2], turns[3]),
+        hooksAdded: short(turns[4], turns[5]),
+        reopenAgain: short(turns[6], turns[7]),
+        liveMoved: short(turns[8], turns[9]),
+      };
+      const fired = [...new Set(hooks.calls.map((c) => c.event.replace(/^hooks\//, "")))];
+      const seen = JSON.stringify({ model, turns, short: fell, fired });
+      return {
+        // Read only where the resume took the hooks: a resume that dropped them would keep the cache and say nothing.
+        "hooks.resumeKeepsCache": { value: applied ? fell.hooksAdded <= Math.max(...fell.ordinary, fell.reopenAgain) + 512 : null, probe: "hooksResume", seen },
+        "hooks.resumeApplies": { value: applied, probe: "hooksResume" },
       };
     } finally {
       await s.close();

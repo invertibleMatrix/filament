@@ -7,7 +7,7 @@ import { readSessionOffer, modelSelection } from "./negotiate.js";
 import { idleStep } from "../idle.js";
 import { addressGiven, addressKept } from "../turn-bridge.js";
 import { RELAY_ADDRESS_VAR } from "./mcp-relay.js";
-import { relayServer, withSettingsHeaders } from "./toolset.js";
+import { relayServer, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
 
 /**
  * What the map keeps of a conversation across a restart. `commands` are what the agent published for the session: the
@@ -55,8 +55,10 @@ const atAddress = (s, url) => (typeof s.url === "string" ? { ...s, url } : relay
 const keptOpened = (o) => {
   const mcpServers = (o.mcpServers || []).filter(isOwn).map((/** @type {any} */ s) => atAddress(s, addressKept(/** @type {string} */ (ownAddress(s)))));
   // Nor the person's own headers its settings carry (toolset.js `planToolset`'s `ownHeaders`, the review of c04dd3507):
-  // a gateway's token among them, as a rule. Opened again, it reads them as they stand (`withSettingsHeaders`).
-  const sessionMeta = o.sessionMeta ? withSettingsHeaders(o.sessionMeta, null) : o.sessionMeta;
+  // a gateway's token among them, as a rule. Opened again, it reads them as they stand (`withSettingsHeaders`). Nor
+  // Filament's hooks (`claudeHooks`), whose addresses carry the session's token: opened again, it is given them at its
+  // new one (`withSettingsHooks`).
+  const sessionMeta = o.sessionMeta ? withSettingsHooks(withSettingsHeaders(o.sessionMeta, null), null) : o.sessionMeta;
   return { ...o, mcpServers, ...(o.sessionMeta ? { sessionMeta } : {}), ...(Array.isArray(o.chat) && o.chat.length ? { chat: [] } : {}) };
 };
 

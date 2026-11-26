@@ -2,8 +2,9 @@
 // The one request listener: an artifact's address first — a name under `art.localhost` reaches its artifact's files
 // and nothing else of Filament's (HarnessV4_Artifacts_Plan AF-D2), and a request an artifact's page sends anywhere else
 // is refused — then the drain guard, the memory-engine rewrite,
-// and the table — the model endpoints, MCP (`/mcp/memory` for any agent, `/mcp/<token>` for an ACP agent's), an app's
-// hooks (`/hook/<app>/<token>`), a watcher's address (`/watch/<token>`), the browser-facing surfaces behind the Host
+// and the table — the model endpoints, MCP (`/mcp/memory` for any agent, `/mcp/<token>` for an ACP agent's, and its
+// hooks under it, `/mcp/<token>/hooks/<Event>`), an app's hooks (`/hook/<app>/<token>`), a watcher's address
+// (`/watch/<token>`), the browser-facing surfaces behind the Host
 // guard, and the 404. Guards come from guards.js;
 // the areas from admin/*, static.js, artifacts.js and the Responses front door.
 import { sendJson } from "../app/pipeline/respond.js";
@@ -210,6 +211,8 @@ export const STILL_OPENING = "Filament is still opening memory; try again in a m
  *   hook (phase 4 of the Space Apps plan of 10-29)
  * @param {ReturnType<typeof import("./watch-hooks.js").createWatchHookDoor> | null} [front.watchHooks]  `/watch/<token>`,
  *   a watcher's address (the plan of 11-11, its v2-b)
+ * @param {ReturnType<typeof import("./agent-hooks.js").createAgentHookDoor> | null} [front.agentHooks]
+ *   `/mcp/<token>/hooks/<Event>`, a coding agent's hook, which its session's running turn answers (the hook door, k1)
  * @param {() => Promise<unknown> | null} [front.opening]  live: while memory opens as Filament starts, its end; null once
  *   it has. A request that reads memory waits for it, `openingWaitMs` at the most (`OPENING_WAIT_MS`), then is answered
  *   503 (`STILL_OPENING`) — the events stream as long as it takes (`WAITS_OUT_OPENING`); `ANSWERS_WHILE_OPENING`,
@@ -236,6 +239,7 @@ export function createFrontDoor({
   artifacts,
   hooks = null,
   watchHooks = null,
+  agentHooks = null,
   opening = () => null,
   openingWaitMs = OPENING_WAIT_MS,
   isDraining,
@@ -429,6 +433,10 @@ export function createFrontDoor({
         if (!originAllowed(origin, config.get().server)) return sendJson(res, 403, { error: `a page at ${String(origin).slice(0, 80)} may not reach an agent's tools` });
         const connector = p.startsWith("/mcp/c/") && connectors;
         const token = p.slice(5).split("/")[0];
+        // An agent's hook (the hook door, agent-hooks.js), under its session's own door and its token: its own guards
+        // past these, its token looked at before its body is read.
+        const hooked = /^\/hooks\/([^/]+)$/.exec(p.slice(5 + token.length));
+        if (!p.startsWith("/mcp/c/") && hooked && agentHooks) return await agentHooks(req, res, token, hooked[1]);
         if (!connector && mcp.refuseUnknown(req, res, token)) return;
         let body = "";
         if (req.method === "POST")

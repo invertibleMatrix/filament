@@ -53,6 +53,24 @@ export const addressGiven = (url) => {
   const token = randomBytes(12).toString("hex");
   return { url: `${url}${token}`, token };
 };
+/**
+ * The events an agent's hooks reach Filament at (the hook door, http/agent-hooks.js): before and after each of its tool
+ * calls, as a prompt reaches it, as its turn would end, and before it compacts its context. Its payload says the rest;
+ * the door reads that, never the agent, so any agent whose hooks POST their event's payload takes the same door.
+ */
+export const HOOK_EVENTS = Object.freeze(["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "PreCompact"]);
+/**
+ * How long an agent's hook waits for Filament's answer, in seconds, as its settings give it: Filament's door answers
+ * within less (http/agent-hooks.js `HOOK_ANSWER_MS`), so the agent never waits it out. One that times out, cannot reach
+ * the door or is answered otherwise than 2xx is an error Claude Code reads past: no hook of Filament's holds the agent.
+ */
+export const HOOK_TIMEOUT_S = 15;
+/**
+ * The address of an agent's hook for one event: under its session's own MCP address (`mcpAddress`), so its token is the
+ * hook's capability as it is the tools', and the door finds the session's turn by it.
+ * @param {string} mcpUrl  the session's MCP address @param {string} event
+ */
+export const hookAddress = (mcpUrl, event) => `${mcpUrl}/hooks/${event}`;
 
 /** @typedef {(level: string, msg: string) => void} Log */
 /**
@@ -66,7 +84,8 @@ export const addressGiven = (url) => {
  * (`artifacts`, HarnessV4_Artifacts_Plan E18), a version of which names the model the turn asked for (`model`).
  * `callOf`: the agent's own call a
  * call over MCP came in, on the turn's run; `callIsOwn`: whether a call over MCP came in the agent's own call or a
- * sub-agent's of its own, claiming none. `none`: a call of Filament's own (HarnessV4_Tasks C33), whose session is
+ * sub-agent's of its own, claiming none. `hookAnswer`: what the turn answers one of its agent's hooks, by the event and
+ * its payload (http/agent-hooks.js) — `{}`, carry on, where it has nothing to say. `none`: a call of Filament's own (HarnessV4_Tasks C33), whose session is
  * offered none of Filament's tools, memory's among them. `mcp`: the chat's own MCP servers (`plugins.mcp`, as its
  * settings hold them) and `dirs`: the folders it adds for reading (`loop.addedFolders`, as they passed), which the
  * agent's session opens with (HarnessV4_Overnight_Plan OV-D15, OV-D23). `confined`: the turn is for a caller that
@@ -78,7 +97,8 @@ export const addressGiven = (url) => {
  * and switched on, now (the owner's of 11-08, h3), whose coming or going opens the session again with its tool. `space`:
  * false where a sub-agent's card goes without the Space (SA2).
  * @typedef {{ chain: string | null, turn: string | null, graph: boolean, report?: boolean, asksLead?: string, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, memoryWorks?: boolean, rowless?: boolean, visuals?: boolean, artifacts?: boolean, spaceOn?: boolean, space?: false, model?: string, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } },
- *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>, none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[] }} ToolsAt
+ *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>,
+ *   hookAnswer?: (event: string, payload: any) => Promise<object>, none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[] }} ToolsAt
  */
 /**
  * One of the chat's own MCP servers (`plugins.mcp`): over stdio or streamable HTTP. `load` is Filament's own loop's
@@ -247,6 +267,8 @@ export class LiveTurn {
     this.cancel = null;
     /** Aborted as the turn ends: a call of Filament's own the agent made in it stops with it (the browser's). */
     this.over = new AbortController();
+    /** A fault of Filament's own in answering its agent's hooks was said on its record, which says one once (http/agent-hooks.js). */
+    this.hookFaulted = false;
     this.startedAt = Date.now();
     /** @type {number | null} */
     this.detachedAt = null;
@@ -423,9 +445,10 @@ export class LiveTurn {
     this.permits = null;
     this.sink = null;
     // What its chat's calls between turns read of it stays (the chat, the sub-agent, the folders: acp/bridge.js
-    // `#mcpAt`); which call of its own a call came in is asked of a running turn alone (http/mcp.js).
+    // `#mcpAt`); which call of its own a call came in is asked of a running turn alone (http/mcp.js), and so is what a
+    // hook of its agent's is answered (http/agent-hooks.js).
     if (this.toolsAt) {
-      const { callOf, callIsOwn, ...kept } = this.toolsAt;
+      const { callOf, callIsOwn, hookAnswer, ...kept } = this.toolsAt;
       this.toolsAt = kept;
     }
     // An error holds the functions on the stack it was made on until its stack is read, and the turn keeps both: its

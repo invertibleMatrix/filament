@@ -60,6 +60,7 @@ describe("an agent's profile (AC0-1)", () => {
       thinkingDisplay: false,
       compactWindow: false,
       sessionEnv: false,
+      hooks: false,
       account: true,
       logout: true,
       auth: ["claude-login", "console-login"],

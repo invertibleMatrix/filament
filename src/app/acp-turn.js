@@ -814,10 +814,13 @@ export function createAcpTurn(deps) {
     for (const l of added.left) (rec.priorChanges ||= []).push(`acp: an added folder is left out — ${l}`);
     // Another machine's agents' chat without Full control reads none their fence refuses (turn.js `fencedAdded`).
     if (fenced) added.folders = fencedAdded(added.folders, (f) => deps.agentsFolder?.(f, agentDevice) ?? null, rec, "priorChanges");
+    /** The agent's hooks that reached the turn (`toolsAt.hookAnswer`), by their event: the record's `acp.hooks`. @type {Map<string, number>} */
+    const hooksHeard = new Map();
     // `by`: the sub-agent whose run it is and which of its exchanges, which its visuals are kept under. `callOf`: the
     // agent's own call a call over MCP came in, on the turn's run (agent-run.js `callFor`), whose id and round a visual
     // takes; `callIsOwn`: whether it came in the agent's own call or a sub-agent's of its own, which calls over the
     // agent's session — what the turn owes the agent's next answer rides only its own (agent-tools.js `tailed`).
+    // `hookAnswer`: what a hook of the agent's is answered while the turn runs (the hook door, http/agent-hooks.js).
     const toolsAt = {
       chain: memChain,
       turn: toolsTurn,
@@ -859,6 +862,11 @@ export function createAcpTurn(deps) {
       ...(host ? { by: { id: host.id, exchange: host.brief.exchange, name: host.card.name, ...(host.team ? { team: { key: String(host.team.key), name: String(host.team.name) } } : {}) } } : {}),
       callOf: (/** @type {string} */ name) => (run.agent ? run.agent.callFor(name) : Promise.resolve(null)),
       callIsOwn: (/** @type {string} */ name) => (run.agent ? run.agent.callIsOwn(name) : Promise.resolve(null)),
+      // Carry on (`{}`) for now, each hook counted by its event on the turn's record (`hooksHeard`).
+      hookAnswer: async (/** @type {string} */ event) => {
+        hooksHeard.set(event, (hooksHeard.get(event) || 0) + 1);
+        return {};
+      },
       ...(ownCall ? { none: true } : {}),
     };
     // Where the agent works: a sub-agent's own worktree, when it has one (its request names the session's folder, its
@@ -2406,6 +2414,8 @@ export function createAcpTurn(deps) {
         : undefined,
       // The team the agent led (AC6-3), and what the reports it heard spent.
       team: leadTeam && doorTurn ? { key: leadTeam.key, name: leadTeam.name, spentUsd: Math.round(doorTurn.spentUsd() * 1e6) / 1e6 } : undefined,
+      // The agent's hooks that reached the turn, by their event (the hook door).
+      hooks: hooksHeard.size ? Object.fromEntries(hooksHeard) : undefined,
     });
     /**
      * What a turn that failed keeps of the bridge's facts: how its session began and ran, what it changed, the model

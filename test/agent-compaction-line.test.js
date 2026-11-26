@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { FAKE_ACP_AGENT, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
-import { CLAUDE_COMPACT_RESERVE, CLAUDE_COMPACT_WINDOWS, CLAUDE_FILAMENT_ATTRIBUTION, CLAUDE_NO_ATTRIBUTION, claudeCompactWindow, planToolset } from "../src/adapters/agents/acp/toolset.js";
+import { CLAUDE_COMPACT_RESERVE, CLAUDE_COMPACT_WINDOWS, CLAUDE_FILAMENT_ATTRIBUTION, CLAUDE_NO_ATTRIBUTION, claudeCompactWindow, claudeHooks, planToolset } from "../src/adapters/agents/acp/toolset.js";
 import { createUpdateReader, modelWindow } from "../src/adapters/agents/acp/updates.js";
 import { COMPACT_WINDOW_FROM, SESSION_ENV_FROM, readProfile } from "../src/adapters/agents/acp/profile.js";
 import { COMPACTION_HEADER, LINE_HEADER, lineOf } from "../src/adapters/agents/compactions.js";
@@ -30,14 +30,15 @@ const windowFor = (line) => line + CLAUDE_COMPACT_RESERVE;
 /**
  * A session's settings as the fake agent was handed them, its attribution taken out once it is checked (the owner's
  * list of 11-08: no Co-Authored-By line of Claude's, in every session Claude's adapter opens): Filament's line in a
- * harness chat's, the switch on as it ships (the owner's of 11-10), hidden in one no harness chat opens. The line alone,
- * or null.
- * @param {any} settings @param {any} [want]
+ * harness chat's, the switch on as it ships (the owner's of 11-10), hidden in one no harness chat opens. Filament's hooks
+ * too, where it was given them: at the session's own MCP address (`mcpUrl`, the hook door of k1). The line alone, or null.
+ * @param {any} settings @param {any} [want] @param {string | null} [mcpUrl]
  */
-const withoutAttribution = (settings, want = CLAUDE_FILAMENT_ATTRIBUTION) => {
+const withoutAttribution = (settings, want = CLAUDE_FILAMENT_ATTRIBUTION, mcpUrl = null) => {
   if (!settings) return null;
-  const { attribution, ...rest } = settings;
+  const { attribution, hooks, ...rest } = settings;
   assert.deepEqual(attribution, want, "every session's attribution, Filament's or hidden, never Claude's");
+  if (hooks !== undefined) assert.deepEqual(hooks, mcpUrl ? claudeHooks(mcpUrl) : null, "Filament's hooks, at the session's own address");
   return Object.keys(rest).length ? rest : null;
 };
 
@@ -217,7 +218,7 @@ describe("an ACP agent's session", () => {
     acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(dir, `${id}-calls.jsonl`), FAKE_ACP_LOG: join(dir, `${id}-prompts.jsonl`), FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close", ...env }, cwdDefault: dir, permissions: "allow-all" },
   });
   /** The sessions an agent was asked to open, each with the settings it was given. @param {string} id */
-  const opens = (id) => lines(join(dir, `${id}-calls.jsonl`)).filter((c) => /^session\/(new|load|resume)$/.test(c.method)).map((c) => [c.method, withoutAttribution(c.settings, CLAUDE_NO_ATTRIBUTION)]);
+  const opens = (id) => lines(join(dir, `${id}-calls.jsonl`)).filter((c) => /^session\/(new|load|resume)$/.test(c.method)).map((c) => [c.method, withoutAttribution(c.settings, CLAUDE_NO_ATTRIBUTION, c.mcpUrl)]);
   before(() => {
     bridge = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile: join(dir, "acp-sessions.json") }));
   });
@@ -319,7 +320,7 @@ describe("through the app: the session's line reaches its agent", () => {
   let shim;
   let root = "";
   let projDir = "";
-  const opens = () => lines(join(root, "calls.jsonl")).filter((c) => /^session\/(new|load|resume)$/.test(c.method)).map((c) => [c.method, withoutAttribution(c.settings)]);
+  const opens = () => lines(join(root, "calls.jsonl")).filter((c) => /^session\/(new|load|resume)$/.test(c.method)).map((c) => [c.method, withoutAttribution(c.settings, CLAUDE_FILAMENT_ATTRIBUTION, c.mcpUrl)]);
   /** What a run said of its window and of where its agent makes room by itself (its `window` events). @param {string} runId */
   const windowsSaid = async (runId) =>
     (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events

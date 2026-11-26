@@ -329,6 +329,17 @@
       "value": "\n\nfile: PROBE-FILE-BEFORE · sent by: the file as you read it\nlater: PROBE-FILE-BEFORE (my only reading, taken before the sleep; I haven't re-read the file, so it may have changed since) · sent by: the file as you read it",
       "probe": "fileChanged",
       "at": "2026-11-26"
+    },
+    "hooks.resumeKeepsCache": {
+      "value": true,
+      "probe": "hooksResume",
+      "seen": "{\"model\":\"haiku\",\"turns\":[{\"cacheRead\":18079,\"cacheWrite\":10999,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":20195,\"cacheWrite\":9522,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":29102,\"cacheWrite\":4967,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":29741,\"cacheWrite\":5084,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":34093,\"cacheWrite\":1394,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":34849,\"cacheWrite\":897,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":35511,\"cacheWrite\":1296,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":35770,\"cacheWrite\":1864,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":36831,\"cacheWrite\":1864,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":37658,\"cacheWrite\":1864,\"input\":2,\"calls\":1,\"said\":\"ok\"}],\"short\":{\"ordinary\":[615,732,235,803],\"firstReopen\":4328,\"hooksAdded\":638,\"reopenAgain\":1037,\"liveMoved\":1037},\"fired\":[\"UserPromptSubmit\",\"Stop\"]}",
+      "at": "2026-11-26"
+    },
+    "hooks.resumeApplies": {
+      "value": true,
+      "probe": "hooksResume",
+      "at": "2026-11-26"
     }
   }
 }

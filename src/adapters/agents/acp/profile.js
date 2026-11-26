@@ -29,6 +29,7 @@ import { versionFrom } from "../../../core/util.js";
  *   thinkingDisplay: boolean,
  *   compactWindow: boolean,
  *   sessionEnv: boolean,
+ *   hooks: boolean,
  *   account: boolean,
  *   logout: boolean,
  *   auth: string[],
@@ -66,6 +67,15 @@ export const COMPACT_WINDOW_FROM = "0.87.0";
  * was read of whether its session's `env` stood in place of the whole environment.
  */
 export const SESSION_ENV_FROM = "0.93.0";
+/**
+ * The version of Claude's adapter read taking HTTP hooks in a session's `options.settings.hooks`: its Claude Code POSTs
+ * each event's payload to the hook's address and reads the answer, which reaches its model as a hook's words — a
+ * PreToolUse refusal's reason, a PostToolUse's and a UserPromptSubmit's added context, a Stop's reason to go on
+ * (claude-agent-acp 0.93.0 under Claude Code 2.1.300, probed live: test/fixtures/agent-traits, traits `hooks.*`). A
+ * change of them opens a session again, as any of its settings' (its `OPTION_REBUILDS_SESSION`). An earlier one is
+ * handed none, since nothing was read of what it does with them.
+ */
+export const HOOKS_FROM = "0.93.0";
 
 /** @param {any} v */
 const present = (v) => v != null && v !== false;
@@ -122,7 +132,8 @@ function ownWay(m) {
  * own sign-in (`googleQuota`, agy 1.5: adapters/agents/agy-quota.js), and what it keeps of its MCP servers' tools, in
  * bytes (`mcpBudget`, agy 1.5: core/tool-budget.js; null where it keeps them all). `compactWindow`: its sessions take the chat's
  * compaction line as Claude Code's auto-compact window (`COMPACT_WINDOW_FROM`); `sessionEnv`: its sessions take
- * variables of their own (`SESSION_ENV_FROM`).
+ * variables of their own (`SESSION_ENV_FROM`); `hooks`: its sessions take Claude Code's HTTP hooks in their settings
+ * (`HOOKS_FROM`).
  * @param {any} init
  * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, mcpBudget?: { bytes: number, from: string } | null }} [confirmed]
  * @returns {AgentProfile}
@@ -193,6 +204,7 @@ export function readProfile(init, confirmed = {}) {
     thinkingDisplay: present(caps._meta?.claudeCode) && versionFrom(info?.version, confirmed.thinkingDisplayFrom),
     compactWindow: present(caps._meta?.claudeCode) && versionFrom(info?.version, COMPACT_WINDOW_FROM),
     sessionEnv: present(caps._meta?.claudeCode) && versionFrom(info?.version, SESSION_ENV_FROM),
+    hooks: present(caps._meta?.claudeCode) && versionFrom(info?.version, HOOKS_FROM),
     account: present(caps._meta?.authStatus),
     logout: present(caps.auth?.logout),
     auth: (Array.isArray(init?.authMethods) ? init.authMethods : []).map((m) => text(m?.id)).filter(Boolean),

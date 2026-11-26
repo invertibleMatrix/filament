@@ -28,7 +28,7 @@ import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabe
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
 import { SessionMap, givenAgain, resumedConversation, newConversation } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
-import { claudeCompactWindow, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, planToolset, noteToolset, withinBudget, withSettingsHeaders } from "./toolset.js";
+import { claudeCompactWindow, claudeHooksRefused, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, planToolset, noteToolset, withinBudget, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { applySessionSettings, askingMode } from "./configure.js";
@@ -3221,10 +3221,18 @@ export class AcpBridge extends TurnBridge {
     // And the person's own headers its settings carried, which the record keeps none of, as their settings read now:
     // Filament's ask after them where its model calls go to Filament's door now — known by Filament's places, else by
     // the address its own server was given the session at.
-    if (agentKey(upstream) === "claude-code" && conv.opened.sessionMeta) {
+    // Filament's hooks too, which the record keeps none of as their addresses carry the session's token: at the address
+    // its own server is given now, where its agent takes them (its profile, as a turn reads it) and that server goes
+    // over HTTP, as a turn gives them (toolset.js `planToolset`) — laid ahead of the headers, as a turn lays them.
+    if (conv.opened.sessionMeta) {
       const own = conv.opened.mcpServers?.find((/** @type {any} */ s) => s?.name === "filament" && typeof s.url === "string")?.url ?? null;
-      const says = claudeSessionHeaders({ cwd: conv.cwd, env: agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env, door: filamentsDoor(this.ownPlaces, own), started: proc.env });
-      conv.opened = { ...conv.opened, sessionMeta: withSettingsHeaders(conv.opened.sessionMeta, says.ownHeaders, says.atDoor) };
+      const hooked = own && readProfile(proc.initResult, confirmedOf(upstream)).hooks ? own : null;
+      let sessionMeta = withSettingsHooks(conv.opened.sessionMeta, hooked);
+      if (agentKey(upstream) === "claude-code") {
+        const says = claudeSessionHeaders({ cwd: conv.cwd, env: agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env, door: filamentsDoor(this.ownPlaces, own), started: proc.env });
+        sessionMeta = withSettingsHeaders(sessionMeta, says.ownHeaders, says.atDoor);
+      }
+      conv.opened = { ...conv.opened, sessionMeta };
     }
     // A session lost under a prompt is opened again so, as a turn opens it (`#establish`): closed first where it was
     // lost in this process.
@@ -3631,6 +3639,17 @@ export class AcpBridge extends TurnBridge {
       writing: c.writing === true,
       // A harness chat's session: with no turn of it running, Filament's hands do nothing for it (P1).
       chat: !!c.chain,
+      // What a hook of its agent's is answered (http/agent-hooks.js): by the running turn (its `toolsAt.hookAnswer`,
+      // app/acp-turn.js), none between turns; and a fault of Filament's own in answering one, said on that turn's record
+      // once a turn.
+      hookAnswer: live && typeof live.toolsAt?.hookAnswer === "function" ? live.toolsAt.hookAnswer : null,
+      hookFault: live
+        ? (/** @type {string} */ why) => {
+            if (live.hookFaulted || live.done) return;
+            live.hookFaulted = true;
+            (live.notes ||= []).push(`acp: ${why}`);
+          }
+        : null,
     };
   }
   /**
@@ -4290,6 +4309,8 @@ export class AcpBridge extends TurnBridge {
       // door from this folder, where Filament's ask to add nothing rides after them — and nowhere else. Read where its
       // process reads them (the review of c04dd3507: an added account's own folder, not the person's).
       ...(agentKey(upstream) === "claude-code" ? claudeSessionHeaders({ cwd, env: launchEnv, door: filamentsDoor(this.ownPlaces, mcpBase), started: proc.env }) : {}),
+      // What of the person's own settings may keep Filament's hooks from Claude Code, read where its process reads them.
+      ...(agentKey(upstream) === "claude-code" ? { hooksRefused: claudeHooksRefused({ cwd, env: launchEnv }) } : {}),
     });
     // One that cannot be opened again keeps what it opened with until a new session — Filament's own tools as the
     // chat's servers and folders; said once for each change, and again for a change made again. Filament's tools never

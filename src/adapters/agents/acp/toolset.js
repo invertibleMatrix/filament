@@ -12,10 +12,11 @@ import { FILAMENT_PR_LINE, FILAMENT_TRAILER } from "../../../core/schema.js";
 import { ADDS_HEADER, ADDS_NOTHING_LINE } from "../../../core/conversation.js";
 import { filamentsOwn } from "../../../core/browser.js";
 import { acpServers, serversFor } from "../chat-servers.js";
-import { mcpAddress } from "../turn-bridge.js";
+import { HOOK_EVENTS, HOOK_TIMEOUT_S, hookAddress, mcpAddress } from "../turn-bridge.js";
 import { RELAY_ADDRESS_VAR } from "./mcp-relay.js";
 import { ADDED_VAR, ALLOWANCE_VAR } from "./mcp-allowance.js";
 import { shareBudget } from "../../../core/tool-budget.js";
+import { HOOKS_FROM } from "./profile.js";
 
 /** Filament's MCP relay over stdio (mcp-relay.js), for an agent that takes no MCP server over HTTP. */
 export const RELAY_SCRIPT = fileURLToPath(new URL("./mcp-relay.js", import.meta.url));
@@ -308,6 +309,85 @@ export function claudeSettingsVar(name, { cwd = null, env = process.env, read = 
  */
 export const claudeSettingsHeaders = (o = {}) => claudeSettingsVar(CLAUDE_HEADERS_VAR, o);
 /**
+ * Claude Code's hooks as a session's settings give them (`settings.hooks`): each of HOOK_EVENTS at Filament's own server,
+ * under the session's MCP address (turn-bridge.js `hookAddress`), with no matcher, so every tool's calls. Over HTTP:
+ * Claude Code POSTs the event's payload there and reads the answer, given HOOK_TIMEOUT_S to give it. One it cannot
+ * reach, answered otherwise than 2xx or past its time, is an error it reads past (http/agent-hooks.js).
+ * @param {string} mcpUrl  Filament's server's address for the session (`mcpAddress`), its token in it
+ */
+export const claudeHooks = (mcpUrl) =>
+  Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ hooks: [{ type: "http", url: hookAddress(mcpUrl, event), timeout: HOOK_TIMEOUT_S }] }]]));
+/**
+ * A session's options with Filament's hooks in its settings under its MCP address (`claudeHooks`), or without any
+ * (`mcpUrl` null): what a session opened again from its record is given, as the record keeps none (their addresses
+ * carry the session's token: sessions.js `keptOpened`). One whose options hold no settings takes none. The person's
+ * headers stay last, as `planToolset` and `withSettingsHeaders` lay them: the options' words are the session's
+ * fingerprint (bridge.js `optionsOf`), and the same settings in another order would open it again.
+ * @param {any} meta @param {string | null} mcpUrl
+ */
+export function withSettingsHooks(meta, mcpUrl) {
+  const options = meta?._meta?.claudeCode?.options;
+  if (!options?.settings) return meta;
+  const { hooks: _, env, ...settings } = options.settings;
+  const next = { ...settings, ...(mcpUrl ? { hooks: claudeHooks(mcpUrl) } : {}), ...(env ? { env } : {}) };
+  return { ...meta, _meta: { ...meta._meta, claudeCode: { ...meta._meta.claudeCode, options: { ...options, settings: next } } } };
+}
+/**
+ * Where Claude Code reads its organization's managed settings file on each system (read in claude.exe of
+ * claude-agent-sdk 0.3.300).
+ * @param {string} [platform]
+ */
+export const claudeManagedSettings = (platform = process.platform) =>
+  platform === "win32" ? "C:\\Program Files\\ClaudeCode\\managed-settings.json" : `${platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code"}/managed-settings.json`;
+/**
+ * Whether an address is one an `allowedHttpHookUrls` pattern names: `*` alone, any; else the pattern whole, each `*` any
+ * run of characters — as near as Filament reads Claude Code's own matcher, which matches a pattern's parts apart.
+ * @param {string} url @param {string} pattern
+ */
+const hookUrlNamed = (url, pattern) => {
+  if (pattern === "*") return true;
+  const literal = (/** @type {string} */ part) => part.replace(/[.+?^$|()[\]{}\\/]/g, "\\$&");
+  return new RegExp(`^${pattern.split("*").map(literal).join(".*")}$`, "i").test(url);
+};
+/**
+ * Why the person's own Claude Code settings may keep Filament's hooks from reaching it, as far as Filament reads them:
+ * `disableAllHooks` in any of their files — the session folder's local and project settings, their own
+ * (CLAUDE_CONFIG_DIR, else ~/.claude), their organization's managed file (`claudeManagedSettings`) —,
+ * `allowManagedHooksOnly` in the managed file, or `allowedHttpHookUrls`, the addresses an HTTP hook may reach, which
+ * Claude Code merges across them all, with no pattern that names Filament's hook address. Read, never written: the files
+ * are the person's and their organization's. What Filament cannot read — managed settings an MDM profile, the registry
+ * or Anthropic's server holds — goes unsaid. → a judge of one hook's address (`planToolset`'s `hooksRefused`): the
+ * words why, which name no address (a hook's carries its session's token), or null where nothing Filament read refuses
+ * it. A file that cannot be read or parsed says nothing.
+ * @param {{ cwd?: string | null, env?: Record<string, string | undefined>, read?: (file: string) => string, platform?: string }} [o]
+ * @returns {(url: string) => string | null}
+ */
+export function claudeHooksRefused({ cwd = null, env = process.env, read = (file) => readFileSync(file, "utf8"), platform = process.platform } = {}) {
+  const user = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+  const managed = claudeManagedSettings(platform);
+  const files = [...(cwd ? [join(cwd, ".claude", "settings.local.json"), join(cwd, ".claude", "settings.json")] : []), join(user, "settings.json"), managed];
+  // Read as a hook's address is judged, where Filament gives its hooks at all.
+  return (url) => {
+    /** @type {{ file: string, s: any }[]} */
+    const said = [];
+    for (const file of files) {
+      try {
+        const s = JSON.parse(read(file));
+        if (s && typeof s === "object") said.push({ file, s });
+      } catch {}
+    }
+    const off = said.find(({ s }) => s.disableAllHooks === true);
+    const managedOnly = said.find(({ file, s }) => file === managed && s.allowManagedHooksOnly === true);
+    const lists = said.filter(({ s }) => Array.isArray(s.allowedHttpHookUrls));
+    /** @type {string[]} */
+    const patterns = lists.flatMap(({ s }) => s.allowedHttpHookUrls.filter((/** @type {unknown} */ p) => typeof p === "string"));
+    if (off) return `${off.file} sets disableAllHooks`;
+    if (managedOnly) return `the organization's managed settings (${managedOnly.file}) allow only managed hooks (allowManagedHooksOnly)`;
+    if (lists.length && !patterns.some((p) => hookUrlNamed(url, p))) return `allowedHttpHookUrls (${lists.map((l) => l.file).join(", ")}) names no address of Filament's hooks`;
+    return null;
+  };
+}
+/**
  * Claude Code's own tools a session of another machine's agents' chat is opened without, as Filament's own agent there
  * is without their like (agent/turn.js AGENTS_CHAT_OFF): the web, its skills, its ways of coming back later, and those
  * that reach the person's own devices, sessions and account (read in claude.exe of claude-agent-sdk 0.3.300). Its
@@ -352,7 +432,8 @@ export const configuredMcpServers = (acp) => acpServers(serversFor(acp, [], { ti
  * `trailer`: Settings › Agent loop's `sessions.commitTrailer` is on — Claude Code's attribution is Filament's line, else
  * hidden. `relay`: the install holds the relay over stdio (`relayHere`). `ownHeaders`: the person's own headers the
  * session's settings are to say for Claude Code, null where they need say none, and `atDoor`: its model calls go to
- * Filament's door, so Filament's ask rides after them (`claudeSessionHeaders`).
+ * Filament's door, so Filament's ask rides after them (`claudeSessionHeaders`). `hooksRefused`: why the person's own
+ * settings may keep Filament's hooks from Claude Code, by a hook's address (`claudeHooksRefused`); none, nothing read.
  */
 export function planToolset({
   acp,
@@ -388,6 +469,7 @@ export function planToolset({
   relay = relayHere(),
   ownHeaders = null,
   atDoor = false,
+  hooksRefused = /** @type {((url: string) => string | null) | null} */ (null),
 }) {
   const nativeCapable = canGoNative(acp, upstream);
   let pending = null;
@@ -590,7 +672,26 @@ export function planToolset({
   // lays over the process's variables (`claudeLaunchEnv`): Filament's ask to add nothing rides after them, in the tier
   // over them, where the session's model calls go to Filament's door — and nowhere else, theirs said as they are.
   const headers = ownHeaders != null ? { env: { [CLAUDE_HEADERS_VAR]: atDoor ? withAddsNothing(ownHeaders) : ownHeaders } } : {};
-  const settings = profile.compactWindow && !replaces ? { attribution, ...(given ? { autoCompactWindow: given.window } : {}), ...headers } : null;
+  // Claude Code's hooks at Filament's own server (`claudeHooks`, the hook door: http/agent-hooks.js), each event under
+  // the session's MCP address, whose token opens them as it opens the tools: only where Filament's server is offered, over
+  // HTTP, as a session offered none holds no token of Filament's — one made up each turn would change the options, and
+  // open the session again each turn. They add no words to its prompt nor to its tools; the options they change open a
+  // live session again once, its system prompt kept (bridge.js `keepOpening`), and the reopen that adds them writes no
+  // more of its prompt cache again than an ordinary turn does (the trait `hooks.resumeKeepsCache`, probed live on
+  // 0.93.0: scripts/parity-probe.mjs `hooksResume`). In the session settings the line and
+  // the attribution ride, ahead of the person's headers (`withSettingsHooks`).
+  const hookAt = profile.hooks && wantMcp && mcpHttpOk && /^https?:\/\//i.test(String(mcpBase || "")) ? mcpAddress(/** @type {string} */ (mcpBase), mcpToken) : null;
+  const hooks = hookAt ? { hooks: claudeHooks(hookAt) } : {};
+  const settings = profile.compactWindow && !replaces ? { attribution, ...(given ? { autoCompactWindow: given.window } : {}), ...hooks, ...headers } : null;
+  // Where they cannot go, the record says so; where the person's own settings may keep them from Claude Code, so too.
+  if (wantMcp && profile.rawMessages && !profile.hooks)
+    notes.push(`acp: ${title}'s adapter is given none of Filament's hooks: it is older than ${HOOKS_FROM}, the one read taking them in a session's settings`);
+  else if (hookAt && !settings)
+    notes.push(`acp: ${title} is given none of Filament's hooks: its session takes no settings of Filament's here${replaces ? " (the agent's environment sets CLAUDE_MODEL_CONFIG, whose model overrides the session's settings would replace)" : ""}`);
+  else if (hookAt) {
+    const refused = hooksRefused?.(hookAddress(hookAt, HOOK_EVENTS[0])) ?? null;
+    if (refused) notes.push(`acp: ${title}'s own settings may keep Filament's hooks from reaching it: ${refused}`);
+  }
   if (ownHeaders != null && !settings && profile.rawMessages)
     notes.push(
       atDoor

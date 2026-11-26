@@ -225,12 +225,15 @@
  * report's P1). `listed`: told the names the server listed at the address, Filament's own hand for the session's
  * permission requests (turn-bridge.js `loopCalls`). `budget`: the bytes Filament's own tools are fitted to, for an
  * agent that keeps only so much of its servers' tools (core/tool-budget.js); none where it keeps them all.
+ * `hookAnswer`: what the running turn answers one of its agent's hooks (http/agent-hooks.js), none between turns or
+ * where its bridge takes none; `hookFault`: a fault of Filament's own in answering one, said once on the turn's record.
  * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null,
  *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, budget?: number | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],
  *   askPerson?: AgentToolCtx["askPerson"], rulesAsk?: AgentToolCtx["rulesAsk"],
- *   emit: ((ev: any) => void) | null, chat?: boolean, settled?: () => Promise<McpContext>, listed?: (names: string[]) => void }} McpContext
+ *   emit: ((ev: any) => void) | null, chat?: boolean, settled?: () => Promise<McpContext>, listed?: (names: string[]) => void,
+ *   hookAnswer?: ((event: string, payload: any) => Promise<object>) | null, hookFault?: ((why: string) => void) | null }} McpContext
  */
 /**
  * Filament's own tools for a coding agent's session, one list and one way to call them for every bridge — over

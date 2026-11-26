@@ -49,6 +49,7 @@ export function codexProfile(version) {
     thinkingDisplay: false,
     compactWindow: false,
     sessionEnv: false,
+    hooks: false,
     account: has("account/read"),
     logout: has("account/logout"),
     auth: ["chatgpt", "apiKey"],

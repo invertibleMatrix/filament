@@ -125,6 +125,7 @@ import { testUpstream } from "./app/upstream-test.js";
 import { createResponsesFrontDoor } from "./http/responses.js";
 import { LENT_IN_FLIGHT, createFrontDoor, lanDoor, mainDoor } from "./http/front-door.js";
 import { createHookDoor } from "./http/hooks.js";
+import { createAgentHookDoor } from "./http/agent-hooks.js";
 import { artifactsDoor, artifactsListener, createArtifactsHandler, createPasses, hereKey, holderPass, localArtifactsDoor, passKeyIn, passedHere } from "./http/artifacts.js";
 import { createFeeds } from "./services/artifact-feeds.js";
 import { plan, dryRunWith } from "./app/plan.js";
@@ -3566,6 +3567,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       artifacts: artifactsHere,
       hooks: createHookDoor({ dashboards, server: () => config.get().server, log }),
       watchHooks: createWatchHookDoor({ watch: posting, server: () => config.get().server, log }),
+      // A coding agent's hooks, under its session's MCP door: its running turn answers them (the hook door, k1).
+      agentHooks: createAgentHookDoor({ contextFor: (token) => mcp.contextFor(token), server: () => config.get().server, log }),
       opening: () => (opened ? null : openedAtStart),
       isDraining: () => draining,
       VERSION,
