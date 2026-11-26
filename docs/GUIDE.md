@@ -3234,7 +3234,8 @@ until you turn them on, and the index loads them on demand: **filament-setup** (
 exit codes, keys, coding agents and their accounts, settings by path, the desktop app; a key and a sign-in always
 yours to type), **filament-settings** (every Settings page row by row, the setting behind each row and where a
 change reaches), **filament-chats** (the left bar, the Start, worktrees, the permission modes, every chat command,
-rewind, context and compaction), **filament-memory**, **filament-agents** (sub-agents, saved agents, envelopes and
+rewind, context and compaction), **filament-memory** (what it keeps, its tools, Settings › Memory row by row, backups
+and restoring one, importing chats from other agents), **filament-agents** (sub-agents, saved agents, envelopes and
 letters, threads, the task graph), **filament-teams** (a lead and its workers, a team in charge or on the side, its
 Brief, what it runs on, its result, making and editing one), **filament-flows** (asking for one with `/flow`, drawing
 and changing a draft, boxes, gates and your reviews, Start beside your chat or In place, the flow's worktree, saved
@@ -3242,7 +3243,8 @@ flows), **filament-tools** (the shell and its environment, background commands,
 come_back, connectors, plugins, skills, pictures, artifacts, the browser), **filament-spaces** (the board, apps,
 drafts, routines, watchers), **filament-machines** (pairing, the ways in, devices, the desk, Run on and Bring back,
 what one machine lets another do), **filament-servers** (install, service, update and set up over SSH on Linux, a
-Windows host or a Mac), **filament-proxy** (connecting other tools, model names, routes, failover, the console),
+Windows host or a Mac), **filament-proxy** (adding a provider step by step, connecting other tools, model names,
+routes, failover, what happens when a provider is busy or refuses, the console),
 **filament_regression** — how to work on a codebase: read before deciding, a plan with its reasons, a failing test
 before the fix, the gates, a drive against the real thing, an as-built record, honest status —, and
 **run-everywhere**, one check on every machine paired for your agents with one table of what passed where (its agent

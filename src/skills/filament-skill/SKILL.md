@@ -14,18 +14,18 @@ Filament may be older.
 
 | The question is about | Load |
 | --- | --- |
-| Installing, starting, the command line and its exit codes, API keys, coding agents and their accounts and sign-in, models, settings by path, the desktop app, where things live, why no model answers | **filament-setup** |
+| Installing, starting, the command line and its exit codes, API keys, coding agents and their accounts and sign-in (Settings › Coding agents step by step, Antigravity, Cursor's SDK), an agent's own `acp` settings, why an agent's turn failed, models, settings by path, the desktop app, where things live, why no model answers | **filament-setup** |
 | Settings page by page: where a row is, what it does, the setting path behind it, where a change reaches (this browser, new chats, a project, one chat, Filament), `/set` and `filament settings set` | **filament-settings** |
-| Chats: the left bar, starting a chat, worktrees, the permission modes and their asks, every chat command, Changes and rewind, context and compaction | **filament-chats** |
-| Long-term memory: what it keeps, its tools, turning it off, correcting or forgetting, its model | **filament-memory** |
-| Sub-agents (builder, reviewer), saved agents, applying their changes, the card before a builder starts, envelopes and letters, threads, the task graph and checklist | **filament-agents** |
+| Chats: the left bar, starting a chat, worktrees, the permission modes and their asks, every chat command, a running turn (steer, stop, the queue), archiving, the panes, Changes and rewind, context and compaction | **filament-chats** |
+| Long-term memory: what it keeps, its tools, turning it off, correcting or forgetting, its model, Settings › Memory and the console's memory settings, backups and restoring, importing chats from other agents, the engine | **filament-memory** |
+| Sub-agents (builder, reviewer), saved agents and making one step by step with its models, applying their changes, the card before a builder starts, envelopes and letters, threads, the task graph and checklist | **filament-agents** |
 | Teams: a lead and its workers, Builders and BugHunters, a team in charge or on the side, the Brief, what a team runs on, its result, making or editing a team | **filament-teams** |
 | Flows: the person's agents and teams in steps, `/flow` and drafting one, boxes, gates and reviews, Start beside the chat or In place, driving one, its worktree, saved flows | **filament-flows** |
-| An agent's tools: the shell and its environment, background commands, come_back, files and PDFs, language servers, connectors (MCP), plugins, skills, pictures, artifacts, the browser | **filament-tools** |
-| A project's Space: the board, What happened, apps and dashboards, drafts, Home, routines, watchers | **filament-spaces** |
+| An agent's tools: the shell and its environment, background commands, come_back, files and PDFs, language servers, connectors (MCP) and signing in to one, plugins, skills and their books, pictures, artifacts and their versions, the browser | **filament-tools** |
+| A project's Space: the board, What happened, apps and dashboards, an app's secrets and hooks, drafts, Home, routines, watchers, Space settings, a project's connectors and accounts, Pull from… | **filament-spaces** |
 | Other machines: pairing, the ways in (network, Tailscale, SSH), devices, the owner key, the desk, Run on and Bring back, agents and models on another machine, grants | **filament-machines** |
 | A server, a cloud VM, a Windows host or a Mac run with no one at it: install, service, update, set up over SSH | **filament-servers** |
-| Filament as a model proxy for other tools: connecting Claude Code, Codex or an SDK, model names, routes, upstreams, failover, the console, endpoints, cost | **filament-proxy** |
+| Providers and the model proxy: adding a provider step by step, a model's row (agents at once, backups), connecting Claude Code, Codex or an SDK, model names, routes, failover, a busy or refusing provider, the console, endpoints, cost | **filament-proxy** |
 | One check run on every machine at once, with one table of what passed where | **run-everywhere** |
 | Changing Filament's own code, or hunting a regression in it | **filament_regression** |
 
