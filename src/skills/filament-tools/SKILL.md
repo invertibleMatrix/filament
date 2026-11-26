@@ -94,6 +94,20 @@ an edit, up to 20 errors join the result.
 - Setting `plugins.mcp`: `{name, command, args, env}` or `{name, url, headers}`; tools are `mcp__<name>__<tool>`.
   On demand (the default) costs one line per server; **Always loaded** sends its tools whole.
 - **What this project uses…**: a short note per server that guides the agent.
+- **Sign in** (a remote server that asks for an account): its row says *Needs you to sign in*; **Sign in** opens the
+  server's own page in a new tab; once allowed, the row says *Signed in on <host>* and a test shows its tools. It waits
+  with *Open it again* and *Cancel*. From another computer: sign in on the machine itself, or **Sign in here** and
+  paste back the address the browser lands on (**Paste the address…**). One sign-in per address; **Sign out** on any of
+  its rows ends it for all.
+- A server that lets no app register: Sign in asks for the client ID (and secret) made on its site, and shows the
+  address to make it with. One that turns Filament down (Figma's online server): *Sign-in refused by …*, with its guide
+  where it names one, and the client ID route under *I made an app on …'s site…*. One that offers no sign-in takes a key
+  as its `Authorization` header in **Edit**. Tokens stay sealed in `mcp-sign-ins.json`; coding agents get Filament's
+  address for the server, never the token.
+- A second account: the row's ⋯ › **Sign in with another account…**, then **Use <account>** for all chats, a project
+  or a chat (skill **filament-spaces**).
+- A plugin's connector that waits for a value (a personal access token) says so on its row with **Finish setup…**;
+  **Save and test** keeps it sealed and tests it.
 - **Plugins** bundle MCP servers, skills, agents and hooks: **Add a marketplace…**, **Add from this computer**; turned on
   per place (`plugins.on`). Their hooks stay off until **Run its hooks**. **Check for updates**, **Uninstall…**.
 
@@ -103,6 +117,11 @@ an edit, up to 20 errors join the result.
   on per place (all chats, a project, a chat); one on is a line in every agent's instructions, and the agent loads it
   with `skill`. `$name` in a message has the agent load it for that message.
 - Filament ships its own, on nowhere but **filament-skill** (on everywhere unless turned off): it lists the others.
+- **Books**: a skill made in Filament has **Add books…** on its page (PDFs, Markdown, text, or a folder): each book is
+  split into parts under `references/` with `references/INDEX.md`, indexed so `{"action":"find","name":…,"words":…}`
+  in `skill` ranks passages with their book, chapter and page. A PDF needs pdftotext; a scanned one has no text. **×**
+  removes a book (the person's file stays). Only Filament writes a skill's `.library` folder.
+- **Craft it in a chat…** (or `/craft <words>`) opens a chat that writes the skill with the person.
 
 ## Pictures, artifacts, the browser
 
@@ -113,6 +132,11 @@ an edit, up to 20 errors join the result.
   dashboard, design, app. Each lives at its own address (`<name>.art.localhost`), every version kept, listed in
   Library › Artifacts; only the person deletes one. A page reaches nothing of Filament's; it keeps entries in
   `filament.db`. From a paired device it opens on port 20344 with a pass.
+- An artifact's full view: **Versions** (an old one opens labelled, with **Make this the newest**), **Pin**, **Open in
+  browser**, **Download** (its HTML, or a .zip with its files), and ⋮ (rename, copy its link, Info, its session,
+  delete). **Ask for a change** writes the person's words into the box of the chat that made it. A picture the agent
+  drew becomes one with **Keep as artifact** in the picture's **Save** menu. Pages load libraries from Filament's own
+  shelf (`/_filament/lib/`: Preact with htm, Chart.js, d3, three.js, marked, DOMPurify) with no network.
 - **The browser**: `browser` with `action` (navigate, back, forward, reload, snapshot, click, type, press, select,
   hover, scroll, screenshot, text, console, network, evaluate, wait, tabs, resize, batch; 8 tabs, 20 steps a batch).
   Looking runs; acting (click, type, press, select, evaluate) asks once per site in Edit automatically and in Ask
