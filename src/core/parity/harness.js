@@ -123,7 +123,10 @@ export function readingOf(boundary, { native, record, event }) {
       const hook = HOOKS[event || ""];
       if (!hook) throw new Error(`a hook boundary names its hook: ${event}`);
       const of = record ? `${record.agent}@${record.version}` : "";
-      if (trait(record, "hooks.http", false) !== true) return dropped(hook.channel, of ? `no probe saw ${of} call a hook of Filament's` : "ACP has no hooks");
+      // Filament's hooks reach the agent as it calls them: over HTTP (Claude Code's settings hooks), or as a tool of
+      // Filament's MCP server (Codex's `mcp_tool` hooks, codex/hooks.js).
+      const called = trait(record, "hooks.http", false) === true || trait(record, "hooks.mcpTool", false) === true;
+      if (!called) return dropped(hook.channel, of ? `no probe saw ${of} call a hook of Filament's` : "ACP has no hooks");
       if (trait(record, hook.reaches, false) !== true) return dropped(hook.channel, `no probe saw ${of} give its model what its ${event} hook said`);
       return as(hook.channel);
     }

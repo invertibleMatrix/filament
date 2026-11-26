@@ -31,9 +31,15 @@ test("each agent's program reads a boundary as its traits say, and an unprobed o
   assert.match(String(refused.why), /^claude-code@0\.93\.0 gives its model its own words/);
   assert.deepEqual(readingOf("hook", { native: false, record: claude, event: "PreToolUse" }), { channel: "refusal", framing: "filament", reaches: true });
   assert.deepEqual(readingOf("hook", { native: false, record: claude, event: "Stop" }), { channel: "turn-end", framing: "filament", reaches: true });
-  // Codex: a steer reads as the person's; no probe saw it call a hook.
+  // Codex: a steer reads as the person's; it calls Filament's hooks as a tool of its MCP server, and each hook's words
+  // reach its model where a probe saw them do so — none at the person's prompt, where Filament gives it no hook.
   assert.equal(readingOf("steer", { native: false, record: codex }).framing, "person");
-  assert.match(String(readingOf("hook", { native: false, record: codex, event: "PostToolUse" }).why), /no probe saw codex@/);
+  assert.deepEqual(readingOf("hook", { native: false, record: codex, event: "PostToolUse" }), { channel: "hook-context", framing: "filament", reaches: true });
+  assert.deepEqual(readingOf("hook", { native: false, record: codex, event: "Stop" }), { channel: "turn-end", framing: "filament", reaches: true });
+  assert.match(String(readingOf("hook", { native: false, record: codex, event: "UserPromptSubmit" }).why), /^no probe saw codex@\S+ give its model what its UserPromptSubmit hook said/);
+  // One that calls no hook of Filament's.
+  const hookless = /** @type {any} */ ({ ...codex, traits: { ...codex?.traits, "hooks.mcpTool": { value: false, probe: "hooks" } } });
+  assert.match(String(readingOf("hook", { native: false, record: hookless, event: "PostToolUse" }).why), /^no probe saw codex@\S+ call a hook of Filament's/);
   // No record: ACP's guarantees.
   assert.equal(readingOf("queued", { native: false, record: null }).framing, "person");
   assert.equal(readingOf("permission", { native: false, record: null }).why, "ACP carries no words of the client's on a refusal to the model");

@@ -8,8 +8,9 @@
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
-// Two probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran (`AGY`), and Codex's
-// `ownPrompt` sends Codex's requests to a stand-in for the model on this machine and reads the trait from them (`CODEX`).
+// Three probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran (`AGY`), and
+// Codex's `ownPrompt` and `hooks` send Codex's requests to a stand-in for the model on this machine and read the trait
+// from them (`CODEX`).
 //
 // Probes spend the person's plan: they run only when asked.
 //   node scripts/parity-probe.mjs claude-code                 print the traits found
@@ -29,6 +30,8 @@ import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { cursorHooksBefore } from "../src/adapters/agents/cursor-hooks.js";
 import { CodexProcess } from "../src/adapters/agents/codex/app-server.js";
 import { CODEX_OWN_AGENTS_OFF } from "../src/adapters/agents/codex/bridge.js";
+import { FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "../src/adapters/agents/codex/hooks.js";
+import { HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { QUIET_STEPS } from "../src/core/quiet.js";
 
@@ -190,11 +193,13 @@ const probeServer = (called) => ({ name: "probe", command: process.execPath, arg
 
 /**
  * `home`: Codex's CODEX_HOME for the session, in place of the account's; `thread`: more of a Codex thread's settings as
- * it starts (`thread/start`), as Filament opens one.
+ * it starts (`thread/start`), as Filament opens one; `hooked`: Codex started with Filament's hooks as its launch flags
+ * and its thread trusting them, as Filament starts and opens them (codex/hooks.js), the trust read or why there is none
+ * kept as the session's `hookTrust`.
  * @typedef {{ cwd: string, meta?: any, mcpServers?: any[], onPermission?: (p: any) => Answer | Promise<Answer>, onUpdate?: (u: any) => void,
- *   home?: string, thread?: Record<string, unknown> }} OpenOptions
+ *   home?: string, thread?: Record<string, unknown>, hooked?: boolean }} OpenOptions
  * @typedef {{ init: any, model: string, asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown>,
- *   proc?: AcpProcess, sessionId?: string }} Session
+ *   proc?: AcpProcess, sessionId?: string, hookTrust?: import("../src/adapters/agents/codex/hooks.js").HookTrust | { why: string } }} Session
  */
 
 /** The environment an agent starts with, as Filament starts that upstream. @param {AgentSpec} agent */
@@ -226,10 +231,16 @@ const open = (agent, o) => (agent.kind === "codex" ? openCodex(agent, o) : openA
  * @param {OpenOptions} o
  * @returns {Promise<Session>}
  */
-async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, home, thread = {} }) {
-  const proc = new CodexProcess({ command: agent.command, args: agent.args, env: { ...envOf(agent), ...(home ? { CODEX_HOME: home } : {}) }, cwd, log: () => {} });
+async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, home, thread = {}, hooked = false }) {
+  const proc = new CodexProcess({ command: agent.command, args: [...agent.args, ...(hooked ? codexHookFlags() : [])], env: { ...envOf(agent), ...(home ? { CODEX_HOME: home } : {}) }, cwd, log: () => {} });
   proc.start();
   await proc.initialize();
+  /** @type {Session["hookTrust"]} */
+  let hookTrust;
+  if (hooked) {
+    hookTrust = hookTrustOf(await proc.request("hooks/list", { cwds: [cwd] }, 60_000));
+    if (!("why" in hookTrust)) thread = { ...thread, config: { .../** @type {any} */ (thread.config), "hooks.state": hookTrust.state } };
+  }
   /** @type {string[]} */
   const asked = [];
   for (const method of ["item/commandExecution/requestApproval", "item/fileChange/requestApproval"])
@@ -268,6 +279,7 @@ async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, hom
     init: { agentInfo: { version: proc.version } },
     model,
     asked,
+    hookTrust,
     async prompt(text) {
       const input = [{ type: "text", text, text_elements: [] }];
       if (turnId) return proc.request("turn/steer", { threadId, input, expectedTurnId: turnId }, 60_000);
@@ -372,6 +384,45 @@ async function hookServer(answer) {
   await new Promise((r) => server.listen(0, "127.0.0.1", () => r(null)));
   const port = /** @type {any} */ (server.address()).port;
   return { base: `http://127.0.0.1:${port}`, calls, close: () => server.close() };
+}
+
+/**
+ * An MCP server over HTTP standing for Filament's in a Codex thread's config, whose `hook` tool — listed to no model, as
+ * Filament's own is not (http/mcp.js) — answers the hooks Codex calls it for: each call's event and its input's keys
+ * kept, `answer`'s words (Claude Code's, as the hook door gives them) put in Codex's own (`codexHookAnswer`), as
+ * Filament puts them.
+ * @param {(event: string, input: any) => any} answer
+ */
+async function hookToolServer(answer) {
+  /** @type {{ event: string, keys: string[], input: any }[]} */
+  const calls = [];
+  const server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => (raw += d));
+    req.on("end", () => {
+      /** @type {any} */
+      let m = null;
+      try {
+        m = JSON.parse(raw);
+      } catch {}
+      // No stream of the server's own (GET), and a notification answered with nothing.
+      if (req.method !== "POST" || !m) return res.writeHead(405).end();
+      if (m.id == null) return res.writeHead(202).end();
+      const reply = (/** @type {any} */ body) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...body }));
+      if (m.method === "initialize") return reply({ result: { protocolVersion: m.params?.protocolVersion || "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "parity-probe", version: "0" } } });
+      if (m.method === "tools/list") return reply({ result: { tools: [] } });
+      if (m.method === "tools/call" && m.params?.name === HOOK_TOOL) {
+        const input = m.params.arguments || {};
+        const event = String(input.event || "");
+        calls.push({ event, keys: Object.keys(input).filter((k) => k !== "event").sort(), input });
+        return reply({ result: { content: [{ type: "text", text: JSON.stringify(codexHookAnswer(event, answer(event, input) || {})) }] } });
+      }
+      reply({ error: { code: -32601, message: `no ${m.method} here` } });
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", () => r(null)));
+  const port = /** @type {any} */ (server.address()).port;
+  return { url: `http://127.0.0.1:${port}/mcp`, calls, close: () => server.close() };
 }
 
 /** @typedef {(agent: AgentSpec) => Promise<Record<string, Trait>>} Probe */
@@ -1316,6 +1367,106 @@ const CODEX = {
       drop(cwd);
     }
   },
+
+  // Filament's hooks as Codex takes them, with no model called: its app-server started with Filament's own launch flags
+  // and its thread trusting them as Filament trusts them (`hooked`), Filament's server in the thread's config a stand-in
+  // whose hook tool answers (`hookToolServer`), the model the stand-in of `ownPrompt`. The stand-in runs a command the
+  // pre-tool hook refuses, then one it lets by, after which the post-tool hook adds its words; it ends the turn, which
+  // the stop hook holds once with its reason. What reached the model is read from Codex's next request each time: the
+  // refusal's reason as the refused call's outcome, the post-tool words and the stop's reason as messages of Codex's.
+  // Where its model has both its shell and code mode's exec, a command run inside exec too: whether Filament's hooks see
+  // a call made there.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async hooks(agent) {
+    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    let stops = 0;
+    const hooks = await hookToolServer((event, input) => {
+      if (event === "PreToolUse")
+        return JSON.stringify(input.tool_input ?? "").includes("PROBE-DENY-ME") ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "PROBE-PRE-DENY: Filament refused this call." } } : {};
+      if (event === "PostToolUse") return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "PROBE-POST-CONTEXT from Filament." } };
+      if (event === "Stop" && stops++ === 0) return { decision: "block", reason: "PROBE-STOP-REASON: before you end, say PROBE-STOP-ACK." };
+      return {};
+    });
+    /** What reached the model of each hook's words, as the item of Codex's request carrying them ("" where none did). */
+    const reached = { deny: "", post: "", stop: "" };
+    /** How the stand-in ran its commands: by its shell's own tool, or inside exec where that is all it has. */
+    let via = "";
+    /** The code words of the commands it ran inside exec. @type {string[]} */
+    const nested = [];
+    let step = 0;
+    const stand = await modelStandIn((body, n) => {
+      if (!toolsOf(body).length) return [standInSays("ok", n)];
+      const direct = topToolOf(body, "exec_command");
+      const exec = toolsOf(body).some((t) => t.name === "exec" && !t.nested);
+      via ||= direct ? "exec_command" : "exec";
+      /** A command inside exec. @param {string} word */
+      const inExec = (word) => (nested.push(word), standInRuns(`text(JSON.stringify(await tools.exec_command({ cmd: "echo ${word}" })));`, n));
+      /** A command run as the model runs one. @param {string} word */
+      const run = (word) => (direct ? { type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name: "exec_command", arguments: JSON.stringify({ cmd: `echo ${word}` }) } : inExec(word));
+      switch (step++) {
+        case 0:
+          return [run("PROBE-DENY-ME")];
+        case 1:
+          reached.deny = carrierOf(body, "PROBE-PRE-DENY");
+          return [run("PROBE-ONE")];
+        case 2:
+          reached.post = carrierOf(body, "PROBE-POST-CONTEXT");
+          if (direct && exec) return [inExec("PROBE-NESTED")];
+          step++;
+          return [standInSays("PROBE-TURN-DONE", n)];
+        case 3:
+          return [standInSays("PROBE-TURN-DONE", n)];
+        default:
+          reached.stop ||= carrierOf(body, "PROBE-STOP-REASON");
+          return [standInSays("PROBE-STOP-ACK", n)];
+      }
+    });
+    const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
+    try {
+      const s = await open(agent, { cwd, home, hooked: true, thread: { config: { [`mcp_servers.${FILAMENT_SERVER}`]: { url: hooks.url } } } });
+      try {
+        await s.prompt("PROBE-HOOKS");
+      } finally {
+        await s.close();
+      }
+      const trust = s.hookTrust;
+      const fired = [...new Set(hooks.calls.map((c) => c.event))];
+      const seenAs = (/** @type {string} */ item) => (item ? `as ${item}` : "in no request after it");
+      const hooked = (/** @type {string} */ word) => hooks.calls.some((c) => c.event === "PreToolUse" && JSON.stringify(c.input.tool_input ?? "").includes(word));
+      return {
+        "hooks.mcpTool": { value: fired.length > 0, probe: "hooks", seen: trust && "why" in trust ? trust.why : `trusted in its thread: ${trust?.events.join(", ")}` },
+        "hooks.fired": { value: fired, probe: "hooks" },
+        "hooks.payloadKeys": { value: Object.fromEntries(hooks.calls.map((c) => [c.event, c.keys])), probe: "hooks" },
+        "hooks.preToolDenyReachesModel": { value: !!reached.deny, probe: "hooks", seen: seenAs(reached.deny) },
+        "hooks.postToolContextReachesModel": { value: !!reached.post, probe: "hooks", seen: seenAs(reached.post) },
+        "hooks.stopReasonReachesModel": { value: !!reached.stop, probe: "hooks", seen: seenAs(reached.stop) },
+        "hooks.stopHeld": { value: hooks.calls.filter((c) => c.event === "Stop").length > 1, probe: "hooks" },
+        // Whether Filament's hooks see the commands its model runs inside code mode's exec, every one of them.
+        ...(nested.length ? { "hooks.codeModeCalls": { value: nested.every(hooked), probe: "hooks", seen: `${nested.filter(hooked).length} of the ${nested.length} commands run inside exec, ${via === "exec" ? "its model's only way to run one" : "beside its shell's own tool"}` } } : {}),
+        "hooks.answer": { value: { via, calls: hooks.calls.map((c) => `${c.event} ${c.input.tool_name ?? ""}`.trim()), requests: stand.requests.length }, probe: "hooks" },
+      };
+    } finally {
+      stand.close();
+      hooks.close();
+      drop(home);
+      drop(cwd);
+    }
+  },
+};
+
+/**
+ * A tool a request of Codex's offers its model by name, as it gives it: at the top of its tools, never one only exec
+ * runs. @param {any} body @param {string} name
+ */
+const topToolOf = (body, name) => (body?.tools || []).find((/** @type {any} */ t) => t?.name === name);
+
+/**
+ * Which item of a request carries `word`, as its kind and role ("message developer", "function_call_output"); "" where
+ * none does. @param {any} body @param {string} word
+ */
+const carrierOf = (body, word) => {
+  const item = (body?.input || []).find((/** @type {any} */ i) => JSON.stringify(i).includes(word));
+  return item ? [item.type, item.role].filter(Boolean).join(" ") : "";
 };
 
 /**

@@ -295,6 +295,92 @@
       "probe": "ownPrompt",
       "seen": "a thread opened with features.multi_agent=false, features.multi_agent_v2=false",
       "at": "2026-11-27"
+    },
+    "hooks.mcpTool": {
+      "value": true,
+      "probe": "hooks",
+      "seen": "trusted in its thread: PreToolUse, PostToolUse, PreCompact, Stop",
+      "at": "2026-11-27"
+    },
+    "hooks.fired": {
+      "value": [
+        "PreToolUse",
+        "PostToolUse",
+        "Stop"
+      ],
+      "probe": "hooks",
+      "at": "2026-11-27"
+    },
+    "hooks.payloadKeys": {
+      "value": {
+        "PreToolUse": [
+          "session_id",
+          "tool_input",
+          "tool_name",
+          "tool_use_id",
+          "turn_id"
+        ],
+        "PostToolUse": [
+          "session_id",
+          "tool_input",
+          "tool_name",
+          "tool_response",
+          "tool_use_id",
+          "turn_id"
+        ],
+        "Stop": [
+          "last_assistant_message",
+          "session_id",
+          "stop_hook_active",
+          "turn_id"
+        ]
+      },
+      "probe": "hooks",
+      "at": "2026-11-27"
+    },
+    "hooks.preToolDenyReachesModel": {
+      "value": true,
+      "probe": "hooks",
+      "seen": "as custom_tool_call_output",
+      "at": "2026-11-27"
+    },
+    "hooks.postToolContextReachesModel": {
+      "value": true,
+      "probe": "hooks",
+      "seen": "as message developer",
+      "at": "2026-11-27"
+    },
+    "hooks.stopReasonReachesModel": {
+      "value": true,
+      "probe": "hooks",
+      "seen": "as message user",
+      "at": "2026-11-27"
+    },
+    "hooks.stopHeld": {
+      "value": true,
+      "probe": "hooks",
+      "at": "2026-11-27"
+    },
+    "hooks.codeModeCalls": {
+      "value": true,
+      "probe": "hooks",
+      "seen": "2 of the 2 commands run inside exec, its model's only way to run one",
+      "at": "2026-11-27"
+    },
+    "hooks.answer": {
+      "value": {
+        "via": "exec",
+        "calls": [
+          "PreToolUse Bash",
+          "PreToolUse Bash",
+          "PostToolUse Bash",
+          "Stop",
+          "Stop"
+        ],
+        "requests": 4
+      },
+      "probe": "hooks",
+      "at": "2026-11-27"
     }
   }
 }

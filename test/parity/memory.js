@@ -79,7 +79,8 @@ export const STEPS = {
     const sessions = [one.session];
     if (agent === "codex") {
       const { done } = await stage.start(id, "~steer ~onerun");
-      // Its turn ends at the first words steered into it; one nothing was steered into is stopped, and the probe says so.
+      // Its turn ends at the first words Filament hands it — its command's hook after it, as Codex runs one; one handed
+      // nothing is stopped, and the probe says so.
       const ended = await Promise.race([done.then(() => true), new Promise((r) => setTimeout(() => r(false), 10_000).unref())]);
       if (!ended) await stage.shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
       sessions.push((await done).session);

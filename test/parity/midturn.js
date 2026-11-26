@@ -82,6 +82,9 @@ async function nextStep(stage, agent, id, calls, { between, after = [], heard, w
   /** The turn the calls run in. @param {string} content */
   const begin = async (content) => {
     if (!launch) return stage.start(id, content);
+    // Codex's turn launches as its first call and goes on as `content` says, a step at each tick, as the fake's steer
+    // turn takes `~mcpcall` first: its next call comes after what happens between, never its turn's end first.
+    if (agent === "codex") return launched(stage, agent, id, LAUNCH, content);
     const t = await launched(stage, agent, id);
     await stage.steer(t.runId, { kind: "note", text: content, from: "harness" });
     return t;
@@ -106,7 +109,11 @@ async function nextStep(stage, agent, id, calls, { between, after = [], heard, w
     // Its next call ended: Filament's words for it went then, where it had any. Where none came, the person's words end
     // the turn, as they end one of these turns of the fakes', at its next call — Antigravity's whether they came or not:
     // words that ride its call's answer end no turn of its.
-    const ticked = until(async () => (await stage.events(t.runId)).some((e) => e.type === "tool-end" && /^tick_/.test(String(e.id))), "the agent's next call");
+    // A call its hook before it refused (Codex's, the person's objection) never runs: its refusal is its end.
+    const ticked = until(
+      async () => (await stage.events(t.runId)).some((e) => e.type === "tool-end" && /^tick_/.test(String(e.id))) || stage.observe(agent, "", from).some((o) => o.boundary === "hook" && o.event === "PreToolUse"),
+      "the agent's next call",
+    );
     if ((await Promise.race([ticked, t.done.then(() => "over")])) !== "over" && (!(await told()) || agent === "antigravity")) {
       await stage.steer(t.runId, { kind: "note", text: "then stop", from: "harness" });
       stage.gate(agent);
@@ -166,12 +173,13 @@ const POOL = { subagents: { pool: [{ model: "brain-model", seats: 4 }] } };
 /**
  * A coding agent's turn that launches a background sub-agent (`LAUNCH`, or a worker a lead's `launch` names), once the
  * launch's answer reached the agent, as its fake logs it: the run names a call of Filament's tools by the tool only where
- * the agent says it (Claude Code, Codex). @param {Stage} stage @param {AgentId} agent @param {string} id
- * @param {Record<string, unknown>} [launch]
+ * the agent says it (Claude Code, Codex). `then`: what the turn's prompt says ahead of the launch, which its fake does
+ * after it. @param {Stage} stage @param {AgentId} agent @param {string} id
+ * @param {Record<string, unknown>} [launch] @param {string} [then]
  */
-async function launched(stage, agent, id, launch = LAUNCH) {
+async function launched(stage, agent, id, launch = LAUNCH, then = "") {
   const at = stage.mark(agent);
-  const t = await stage.start(id, `~mcpcall agent ${JSON.stringify(launch)}`);
+  const t = await stage.start(id, `${then.trim() ? `${then.trim()} ` : ""}~mcpcall agent ${JSON.stringify(launch)}`);
   await until(() => stage.observe(agent, "", at).some((o) => o.boundary === "tool-answer"), "the launch's answer, at the agent");
   return t;
 }
@@ -603,12 +611,13 @@ export const STEPS = {
     const session = agent === "native" ? (await turn(stage, id, "write a.txt, b.txt and c.txt")).session : await nextStep(stage, agent, id, "~threeedits", { heard: STALE_MARK });
     return stage.observe(agent, "mt-24", from, { main: [session] });
   },
-  // The person's post-tool hook on the agent's read: what it says rides the call's result.
+  // The person's post-tool hook on the agent's read: what it says rides the call's result. Codex has no read tool of its
+  // own: the hook is on the command it reads with, as Filament names it (plugin-hooks.js `filamentCall`).
   async "mt-17"(stage, agent) {
     put(stage, "mt17/seed.txt", "seed\n");
     stage.brain(script([brainSays.call("r1", "read", { path: "mt17/seed.txt" })]));
     const from = stage.mark(agent);
-    const id = await stage.open(agent, { settings: { hooks: [{ on: "post-tool", tool: "read", command: HOOK }] } });
+    const id = await stage.open(agent, { settings: { hooks: [{ on: "post-tool", tool: agent === "codex" ? "bash" : "read", command: HOOK }] } });
     const session = agent === "native" ? (await turn(stage, id, "read the seed")).session : await nextStep(stage, agent, id, agent === "codex" ? "" : "~readslashed mt17/seed.txt");
     return stage.observe(agent, "mt-17", from, { main: [session] });
   },
@@ -639,7 +648,7 @@ export const probes = (stage) => (void stage, {
     marker: "[Filament: your workspace became a git worktree",
     na: (ctx) => (ctx.agent === "native" ? null : "a sub-agent it launches through Filament runs as a coding agent in a git worktree from the start (workspace-kind.js, rule 5), or on Filament's loop, which the native loop's column covers"),
   },
-  "MT-17": { step: "mt-17", marker: /\[hook [^\n]*: saw post-tool of read\]/ },
+  "MT-17": { step: "mt-17", marker: /\[hook [^\n]*: saw post-tool of (read|bash)\]/ },
   // The person's words reach Claude, Codex and Antigravity bare: the words themselves show they came.
   "MT-18": { step: "mt-18", marker: MT18_WORDS },
   // The objection refuses the calls it reached in the developer's words: the loop's own refusal, and a coding agent's

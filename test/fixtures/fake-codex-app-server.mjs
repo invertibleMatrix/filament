@@ -44,10 +44,13 @@
 //                    that is read (the bug report's X4)
 //   ~steer           words, then nothing until the person's words come in (turn/steer), said back as `heard:<words>`;
 //                    the turn ends after them unless they say ~again; a command each time the test ticks
-//                    (FAKE_CODEX_TICK_DIR); with ~compactfirst, Codex compacts its context before its words; with
+//                    (FAKE_CODEX_TICK_DIR); with ~mcpcall <tool> <json>, a call of Filament's tool first (as
+//                    ~mcpcall's below); with ~compactfirst, Codex compacts its context before its words; with
 //                    ~twoedits, it changes two files after them; with ~threefails, `npm test` fails three times in a
 //                    row after them — with ~editbetween, a patch of a.txt, then of b.txt, between the runs
-//                    — with ~threefolders, it fails once in each of three folders; with ~onerun, it runs once and passes
+//                    — with ~threefolders, it fails once in each of three folders; with ~onerun, it runs once and passes.
+//                    Each command with its hooks around it, as Codex runs one (`command`): words its hook after it
+//                    gave the model are heard as steered words are
 //   ~mcpcall <tool> <json>  a call of one of Filament's own tools over the MCP server its thread was given, its answer
 //                    said back as `mcp:<text>`
 //   ~review          a review turn, which takes no words (turn/steer refused) and runs until interrupted; it ticks too
@@ -417,13 +420,20 @@ function ticks(threadId, turnId) {
     if (busy || !existsSync(f) || speaking.get(threadId)) return;
     rmSync(f, { force: true });
     busy = true;
-    const command = "true";
-    const item = { type: "commandExecution", id: `tick_${++k}`, command, cwd: ".", status: "completed", commandActions: [{ type: "unknown", command }], aggregatedOutput: "", exitCode: 0, durationMs: 1 };
-    // Words its hook after the call gave its model are answered as words steered into its turn are (`onSteer`).
-    void called(threadId, turnId, { id: item.id, tool: "Bash", input: { command } }, async () => (whole(threadId, turnId, item), ""))
-      .then((h) => h.context && running.get(threadId)?.onSteer?.(h.context))
-      .finally(() => (busy = false));
+    const cmd = "true";
+    void command(threadId, turnId, { type: "commandExecution", id: `tick_${++k}`, command: cmd, cwd: ".", status: "completed", commandActions: [{ type: "unknown", command: cmd }], aggregatedOutput: "", exitCode: 0, durationMs: 1 }).finally(() => (busy = false));
   }, 20);
+}
+
+/**
+ * A command of the model's, run as Codex runs one: its hooks around it (`called`), its output what its hook after it is
+ * handed; words that hook gave its model are answered as words steered into its turn are (`onSteer`).
+ * @param {string} threadId @param {string} turnId @param {any} item
+ */
+async function command(threadId, turnId, item) {
+  const h = await called(threadId, turnId, { id: item.id, tool: "Bash", input: { command: item.command } }, async () => (whole(threadId, turnId, item), String(item.aggregatedOutput || "")));
+  if (h.context) running.get(threadId)?.onSteer?.(h.context);
+  return h;
 }
 
 /** Until no call of the thread is under way. @param {string} threadId */
@@ -720,6 +730,8 @@ async function play(threadId, turnId, text) {
           .then(() => (/~again\b/.test(words) ? undefined : end(threadId, turnId, "completed")));
       };
     }
+    // `~mcpcall <tool> <json>`: its first step a call of one of Filament's tools (`mcpCall`), before the rest.
+    if (/~mcpcall\b/.test(text)) await mcpCall(threadId, turnId, text);
     // `~compactfirst`: Codex compacts its context before its words, as it does before a model call.
     if (/~compactfirst\b/.test(text)) {
       whole(threadId, turnId, { type: "contextCompaction", id: "cmp_s" });
@@ -733,25 +745,27 @@ async function play(threadId, turnId, text) {
         notify("item/started", { threadId, turnId, item: { type: "fileChange", id, changes, status: "inProgress" } });
         notify("item/completed", { threadId, turnId, item: { type: "fileChange", id, changes, status: "completed" } });
       }
+    /** Whether the turn still runs: a command's hook may have ended it with what it said. */
+    const on = () => running.get(threadId)?.id === turnId;
     // `~threefails`: `npm test` fails three times in a row, exit code 1; with `~editbetween`, Codex patches a.txt between
     // the first run and the second and b.txt between the second and the third (apply_patch), each change completed.
     if (/~threefails\b/.test(text))
-      for (let i = 1; i <= 3; i++) {
+      for (let i = 1; i <= 3 && on(); i++) {
         if (i > 1 && /~editbetween\b/.test(text)) {
           const id = `between_${i}`;
           const changes = [{ path: i === 2 ? "a.txt" : "b.txt", kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-a\n+b\n" }];
           notify("item/started", { threadId, turnId, item: { type: "fileChange", id, changes, status: "inProgress" } });
           notify("item/completed", { threadId, turnId, item: { type: "fileChange", id, changes, status: "completed" } });
         }
-        whole(threadId, turnId, { type: "commandExecution", id: `fails_${i}`, command: "npm test", cwd: ".", status: "failed", commandActions: [{ type: "unknown", command: "npm test" }], aggregatedOutput: "1 failing\n", exitCode: 1, durationMs: 5 });
+        await command(threadId, turnId, { type: "commandExecution", id: `fails_${i}`, command: "npm test", cwd: ".", status: "failed", commandActions: [{ type: "unknown", command: "npm test" }], aggregatedOutput: "1 failing\n", exitCode: 1, durationMs: 5 });
       }
     // `~threefolders`: `npm test` fails once in each of three folders (`cwd`), exit code 1; `~onerun`: it runs once
     // in the turn's folder, and passes.
     if (/~threefolders\b/.test(text))
       for (const dir of ["packages/a", "packages/b", "packages/c"])
-        whole(threadId, turnId, { type: "commandExecution", id: `folder_${dir.slice(-1)}`, command: "npm test", cwd: dir, status: "failed", commandActions: [{ type: "unknown", command: "npm test" }], aggregatedOutput: "1 failing\n", exitCode: 1, durationMs: 5 });
-    if (/~onerun\b/.test(text)) whole(threadId, turnId, { type: "commandExecution", id: "one_run", command: "npm test", cwd: ".", status: "completed", commandActions: [{ type: "unknown", command: "npm test" }], aggregatedOutput: "3 passing\n", exitCode: 0, durationMs: 5 });
-    ticks(threadId, turnId);
+        if (on()) await command(threadId, turnId, { type: "commandExecution", id: `folder_${dir.slice(-1)}`, command: "npm test", cwd: dir, status: "failed", commandActions: [{ type: "unknown", command: "npm test" }], aggregatedOutput: "1 failing\n", exitCode: 1, durationMs: 5 });
+    if (/~onerun\b/.test(text) && on()) await command(threadId, turnId, { type: "commandExecution", id: "one_run", command: "npm test", cwd: ".", status: "completed", commandActions: [{ type: "unknown", command: "npm test" }], aggregatedOutput: "3 passing\n", exitCode: 0, durationMs: 5 });
+    if (on()) ticks(threadId, turnId);
     return;
   }
   if (script === "review") {
