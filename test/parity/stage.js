@@ -159,12 +159,14 @@ export async function openStage() {
   // Cursor's and the ACP agent's `~mcpgate` call of Filament's tools (mcp).
   const gateOf = (/** @type {string} */ agent) => join(root, "gates", agent);
   for (const a of ["claude-code", "codex", "cursor", "antigravity", "acp"]) mkdirSync(gateOf(a), { recursive: true });
-  // The person's home stands in while the stage runs: its marketplace holds the plugin a chat turns on.
+  // The person's home stands in while the stage runs: its marketplace holds the plugin a chat turns on, and Claude Code's
+  // account folder is its own (st1), so nothing of the stage reads the person's real ~/.claude.
   const home = join(root, "home");
   plantPlugin(home);
-  const was = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME };
+  const was = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
   process.env.USERPROFILE = home;
   process.env.HOME = home;
+  process.env.CLAUDE_CONFIG_DIR = join(home, ".claude");
   /** @type {(call: any) => any} */
   let brain = () => undefined;
   const up = await fakeUpstream((call) => brain(call));
@@ -190,6 +192,9 @@ export async function openStage() {
     antigravity: { model: "agy/fake-a" },
     acp: { model: "acp/fake-a" },
   });
+  // Claude's stand-in under Claude Code's adapter's name, so the catalogue knows it as Claude Code (st1): the files and
+  // folders its own program reads, its question tool.
+  const claudeProgram = programNamed(root, "claude-agent-acp");
   const cursorProgram = programNamed(root, "cursor-agent");
   const agyProgram = programNamed(root, "agy");
   /** How far ahead the clock runs that what is still open for a chat's agent is weighed by (`stillOpenAhead`). */
@@ -216,7 +221,7 @@ export async function openStage() {
         const at = { cwdDefault: projDir, permissions: "allow-all", hints: false };
         // Claude runs its hook before each call and its Stop hook as every turn would end, as Claude Code does.
         cfg.upstreams = [
-          { id: "claude", name: "Claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_STOP_HOOK: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code"), ...capsOf("claude-code") }), ...at } },
+          { id: "claude", name: "Claude", type: "acp", acp: { command: claudeProgram, args: [], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_STOP_HOOK: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code"), ...capsOf("claude-code") }), ...at } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step"), FAKE_ACP_MCP_GATE: join(gateOf("cursor"), "mcp"), ...capsOf("cursor") }), ...at } },
           { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity"), ...capsOf("antigravity-acp") }), ...at } },

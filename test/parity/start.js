@@ -92,7 +92,8 @@ const standingText = (seen) => seen.filter((o) => STANDING.has(o.boundary)).map(
 
 /**
  * Instruction files of the kinds named: each met where its planted words reached the model in the standing context, or
- * where a probe saw the agent's own program read that kind of file.
+ * where a probe saw the agent's own program read that kind of file — never both: a file its own program reads that
+ * Filament told it too reached it twice (st1).
  * @param {[keyof typeof PLANTED, string][]} files Each planted kind and the trait (`files.<kind>`) that says the agent reads it.
  * @returns {Probe}
  */
@@ -104,12 +105,17 @@ const filesProbe = (files) => ({
     const missing = [];
     /** @type {string[]} */
     const how = [];
+    /** @type {string[]} */
+    const twice = [];
     for (const [kind, readsIt] of files) {
-      if (told.includes(PLANTED[kind])) how.push(`${kind} from Filament`);
-      else if (ctx.agent !== "native" && trait(ctx.record, readsIt) === true) how.push(`${kind} read by ${of(ctx)} itself`);
+      const itself = ctx.agent !== "native" && trait(ctx.record, readsIt) === true;
+      if (told.includes(PLANTED[kind]) && itself) twice.push(kind);
+      else if (told.includes(PLANTED[kind])) how.push(`${kind} from Filament`);
+      else if (itself) how.push(`${kind} read by ${of(ctx)} itself`);
       else missing.push(`${kind}${ctx.agent !== "native" && trait(ctx.record, readsIt) === undefined ? " (unprobed whether it reads it)" : ""}`);
     }
-    return { met: !missing.length, why: missing.length ? `missing: ${missing.join(", ")}` : how.join("; ") };
+    const wrong = [...(missing.length ? [`missing: ${missing.join(", ")}`] : []), ...(twice.length ? [`told twice, as ${of(ctx)} reads ${twice.length === 1 ? "it" : "them"} itself: ${twice.join(", ")}`] : [])];
+    return { met: !wrong.length, why: wrong.length ? wrong.join("; ") : how.join("; ") };
   },
 });
 
