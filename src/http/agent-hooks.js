@@ -6,7 +6,8 @@
 // turn by app/acp-turn.js). Under `/mcp/<token>/` the front door's guards already hold: this machine alone, a Host that
 // names it, no page of another site, the drain's 503, the log's path without its token. Generic by design: the door
 // reads the event from its address and the payload as it came, never the agent, so any agent whose hooks POST their
-// event's payload takes it.
+// event's payload takes it. Codex's hooks come as calls of a tool of Filament's MCP server instead (codex/hooks.js),
+// answered the same way (`answer`), in Codex's words (http/mcp.js).
 //
 // A hook never holds the agent past what Filament has to say. Claude Code reads a refused connection, an answer otherwise
 // than 2xx and its own timeout as an error it carries on past; Filament answers `{}` (carry on) wherever it has nothing
@@ -76,14 +77,22 @@ export const heldAnswerMs = (event) => (hookTimeoutS(event) - MARGIN_S) * 1000;
 export const HOOK_BODY_BYTES = 16 * 1024 * 1024;
 
 /**
+ * One hook's answer, whichever way it came (`answer`): its session's token, its event, its payload; `signal`, the agent
+ * hung it up; `sent`, the answer was written to the agent, which its caller says once it wrote it or could not.
+ * → `body`, Filament's answer in Claude Code's words; `own`, whether it is the turn's own (else carrying on).
+ * @typedef {(token: string, event: string, payload: unknown, o: { signal: AbortSignal, sent: Promise<boolean> }) => Promise<{ body: object, own: boolean }>} HookAnswer
+ */
+/**
  * The door. `contextFor`: the session behind an MCP token, as Filament's MCP server finds it (http/mcp.js
  * `contextFor`), read at each call; `server`: the config's server section, now. `redactOf`: the redaction of the chat
  * a session's calls are for (`privacy.redact`), as its settings stand — null for none; it throws where they cannot be
  * read (sessions/service.js `redactorFor`). `answerMs` and `heldMs`: the door's waits (tests shorten them).
+ * The door's own answer goes the same way for a hook that comes other than by HTTP (`answer`): Codex's call Filament's
+ * MCP server's hook tool (codex/hooks.js), which answers them in Codex's words.
  * @param {{ contextFor: (token: string) => import("../core/ports.js").McpContext | null, server: () => any,
  *   redactOf?: ((chainId: string) => ((text: string) => string) | null) | null,
  *   log?: (level: string, msg: string) => void, answerMs?: number, heldMs?: (event: string) => number }} o
- * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, token: string, event: string) => Promise<void>}
+ * @returns {((req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, token: string, event: string) => Promise<void>) & { answer: HookAnswer }}
  */
 export function createAgentHookDoor({ contextFor, server, redactOf = null, log = () => {}, answerMs = HOOK_ANSWER_MS, heldMs = heldAnswerMs }) {
   /**
@@ -122,7 +131,24 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
     }
     return resultRedacted(payload, redact);
   };
-  return async function agentHookDoor(req, res, token, event) {
+  /**
+   * What a hook is answered: the session its token names looked up as its payload is in — the turn may have ended
+   * meanwhile, or the next one taken the session —, carrying on with what the turn said over it, and the call's result
+   * rewritten beside its words where the chat's redaction owes one, known before the turn is asked, so it never waits on
+   * the turn's answer, and said whatever that answer is.
+   * @type {HookAnswer}
+   */
+  const answer = async (token, event, payload, { signal, sent }) => {
+    const ctx = contextFor(token);
+    const rewrite = event === "PostToolUse" ? owedRewrite(ctx, payload) : null;
+    const { answer: said, own } = await answerOf(ctx, event, payload, signal, sent, !!rewrite);
+    const s = /** @type {any} */ (said);
+    return { body: { ...carryOn(event), ...s, ...(rewrite ? { hookSpecificOutput: { ...s.hookSpecificOutput, ...rewrite } } : {}) }, own };
+  };
+  return Object.assign(agentHookDoor, { answer });
+
+  /** @param {import("node:http").IncomingMessage} req @param {import("node:http").ServerResponse} res @param {string} token @param {string} event */
+  async function agentHookDoor(req, res, token, event) {
     if (req.method !== "POST") {
       res.setHeader("allow", "POST");
       return void sendJson(res, 405, { error: "a hook takes a POST" });
@@ -148,8 +174,6 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
     } catch {
       return void sendJson(res, 400, { error: "a hook's body is its event's payload, as JSON" });
     }
-    // Looked at again once its body is in: the turn may have ended meanwhile, or the next one taken the session.
-    const ctx = contextFor(token);
     // The agent hanging the hook up before its answer: its turn was cancelled, or it gave up on it.
     const gone = new AbortController();
     const hungUp = () => {
@@ -160,19 +184,15 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
     let wrote = () => {};
     /** Whether the handle's own answer was written to the agent: false for a hang-up, and for `{}` said in its place. */
     const sent = new Promise((r) => (wrote = r));
-    // Known before the turn is asked, so it never waits on the turn's answer, and said whatever that answer is.
-    const rewrite = event === "PostToolUse" ? owedRewrite(ctx, payload) : null;
     try {
-      const { answer, own } = await answerOf(ctx, event, payload, gone.signal, /** @type {Promise<boolean>} */ (sent), !!rewrite);
-      const said = /** @type {any} */ (answer);
-      // Carrying on, with what the turn said over it, and the result's rewrite beside its words.
-      if (!gone.signal.aborted) sendJson(res, 200, { ...carryOn(event), ...said, ...(rewrite ? { hookSpecificOutput: { ...said.hookSpecificOutput, ...rewrite } } : {}) });
+      const { body, own } = await answer(token, event, payload, { signal: gone.signal, sent: /** @type {Promise<boolean>} */ (sent) });
+      if (!gone.signal.aborted) sendJson(res, 200, body);
       wrote(own && !gone.signal.aborted);
     } finally {
       res.off("close", hungUp);
       wrote(false);
     }
-  };
+  }
 
   /**
    * What the running turn answers the hook, `{}` where none runs or it has nothing to say, and on any fault of Filament's

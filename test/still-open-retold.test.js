@@ -545,7 +545,7 @@ describe("through the app", () => {
             acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(root, "deaf-calls.jsonl"), FAKE_ACP_LOG: join(root, "deaf-prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_OWN_COMPACT: "1", FAKE_ACP_MCP_CAPS: "none", FAKE_ACP_SESSION_CAPS: "resume,close" }, cwdDefault: projDir, permissions: "allow-all", hints: false },
           },
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 }, "m-2": { input: 1, output: 1, contextTokens: 200000 } } },
-          { id: "cx", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: join(root, "cx.jsonl"), FAKE_CODEX_TICK_DIR: join(root, "cxticks") }, cwdDefault: projDir, permissions: "allow-all" } },
+          { id: "cx", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: join(root, "cx.jsonl"), FAKE_CODEX_SEEN: join(root, "cx-seen.jsonl"), FAKE_CODEX_TICK_DIR: join(root, "cxticks") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "cursor", name: "Cursor", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir, permissions: "allow-all", hints: false } },
         ];
         cfg.routes = [
@@ -1122,16 +1122,17 @@ describe("through the app", () => {
   test("a todo list one agent left open is not the next agent's: the chat moves to Codex, whose two files are asked for a plan", async () => {
     const id = await open("own/fake-a");
     await say(id, "~plan");
-    const steered = () => lines(join(root, "cx.jsonl")).filter((c) => c.method === "turn/steer").map((c) => (c.params?.input || []).filter((/** @type {any} */ i) => i.type === "text").map((/** @type {any} */ i) => i.text).join("\n"));
-    const from = steered().length;
+    // What Filament's answers to Codex's hooks carried (s4-midturn).
+    const hooked = () => lines(join(root, "cx-seen.jsonl")).filter((s) => s.what === "hook" && s.text).map((s) => String(s.text));
+    const from = hooked().length;
     writeFileSync(join(root, "cxticks", "tick"), "");
     const turn = shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "~steer ~twoedits", stream: false, settingsPatch: { model: { name: "cx/gpt-5.5" } }, sendAsIs: true } });
     let said = false;
     try {
-      await until(() => steered().slice(from).includes(CODER_UNPLANNED_LINE) || null, "the line, steered into Codex's turn");
+      await until(() => hooked().slice(from).includes(CODER_UNPLANNED_LINE) || null, "the line, with Codex's hook after its next call");
       said = true;
     } finally {
-      // Codex's turn ends at the words steered into it: where none came, it is stopped, for the tests after this one.
+      // Codex's turn ends at the words its hook gave it: where none came, it is stopped, for the tests after this one.
       if (!said) await shim.api(`${at(id)}/stop`, { method: "POST", body: {} });
     }
     assert.equal((await turn).status, 200);
@@ -1462,23 +1463,30 @@ describe("through the app", () => {
   });
 
   // (fails before: yes — the same review: Codex's refused turn/steer went back to the door, whose wake sent turn/start)
-  test("Codex: no step after its compaction, no turn/start or turn/steer for the list; a command after it, the list by turn/steer into that turn; Cursor: run.steer at its step", async () => {
+  // (fails before: yes — s4-midturn: with a command after its compaction, the list went by turn/steer, which Codex's model
+  // reads as the person's)
+  test("Codex: no step after its compaction, no turn/start or turn/steer for the list, its next turn's first message says it; a command after it, the list with the hook after that command, never by turn/steer; Cursor: run.steer at its step", async () => {
     const cx = await open("cx/gpt-5.5");
     const run = command(cx);
     const callsOf = () => lines(join(root, "cx.jsonl")).filter((c) => c.method === "turn/start" || c.method === "turn/steer");
-    const before = callsOf().length;
+    /** What Filament's answers to Codex's hooks carried. */
+    const hooked = () => lines(join(root, "cx-seen.jsonl")).filter((s) => s.what === "hook" && s.text).map((s) => String(s.text));
+    /** @param {string[]} said */
+    const theList = (said) => said.length === 1 && said[0].includes(JUST_NOW) && said[0].includes(`- background command ${run.id}: `);
+    const before = { c: callsOf().length, h: hooked().length };
     await say(cx, "~compact");
-    const that = callsOf().slice(before);
+    const that = callsOf().slice(before.c);
     assert.deepEqual(that.map((c) => c.method), ["turn/start"], "its own message alone");
     assert.ok(!JSON.stringify(that).includes(JUST_NOW));
+    assert.deepEqual(hooked().slice(before.h), [], "nor with its Stop hook: a turn that took no step after it, as Claude's");
     assert.deepEqual(heard(cx), { lost: true });
     writeFileSync(join(root, "cxticks", "tick"), "");
-    const after = callsOf().length;
+    const after = { c: callsOf().length, h: hooked().length };
     const { text } = await say(cx, "~steer ~compactfirst");
-    const steered = callsOf().slice(after);
-    assert.deepEqual(steered.map((c) => c.method), ["turn/start", "turn/steer"]);
-    assert.ok(JSON.stringify(steered[0].params).includes("You compacted your context before this message"), "the first message carries what the last turn never said");
-    assert.ok(JSON.stringify(steered[1].params).includes(JUST_NOW) && JSON.stringify(steered[1].params).includes(`- background command ${run.id}: `), JSON.stringify(steered[1].params));
+    const started = callsOf().slice(after.c);
+    assert.deepEqual(started.map((c) => c.method), ["turn/start"], "its own message alone");
+    assert.ok(JSON.stringify(started[0].params).includes("You compacted your context before this message"), "the first message carries what the last turn never said");
+    assert.ok(theList(hooked().slice(after.h)), hooked().slice(after.h).join("\n----\n"));
     assert.ok(text.includes(`heard:[Filament: ${JUST_NOW}`), text);
     assert.deepEqual(heard(cx), { keys: [`command:${run.id}`] });
     await stopShell(run.id, { session: cx, agent: null });

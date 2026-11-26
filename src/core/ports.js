@@ -236,7 +236,9 @@
  * `hookAnswer`: what the running turn answers one of its agent's hooks (http/agent-hooks.js), none between turns or
  * where its bridge takes none — told the agent hung the hook up (`signal`), how to hold it for the person's answer
  * (`holding`) and whether its answer reached the agent (`sent`: adapters/agents/turn-bridge.js `HookHold`);
- * `hookFault`: a fault of Filament's own in answering one, said once on the turn's record. `privacyChain`: the chat the
+ * `hookFault`: a fault of Filament's own in answering one, said once on the turn's record. `hookTool`: where the
+ * session's agent calls a tool of Filament's server for its hooks (Codex's, codex/hooks.js), the door's answer in the
+ * words it takes; none elsewhere, and the tool is none of the session's (http/mcp.js `#hook`). `privacyChain`: the chat the
  * session's answers go by where `chain` names none — between its turns, the one its conversation was last given — and
  * `redact`, the running turn's redaction as it read the chat's settings at its start: what Filament answers the session
  * goes through the chat's redaction (k15), read as its settings stand, else the turn's. `weighs`: the address is a
@@ -249,7 +251,8 @@
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],
  *   askPerson?: AgentToolCtx["askPerson"], rulesAsk?: AgentToolCtx["rulesAsk"],
  *   emit: ((ev: any) => void) | null, chat?: boolean, settled?: () => Promise<McpContext>, listed?: (names: string[]) => void,
- *   hookAnswer?: ((event: string, payload: any, o?: { signal?: AbortSignal | null, holding?: (() => number) | null, sent?: Promise<boolean> | null }) => Promise<object>) | null, hookFault?: ((why: string) => void) | null }} McpContext
+ *   hookAnswer?: ((event: string, payload: any, o?: { signal?: AbortSignal | null, holding?: (() => number) | null, sent?: Promise<boolean> | null }) => Promise<object>) | null, hookFault?: ((why: string) => void) | null,
+ *   hookTool?: ((event: string, body: any) => object) | null }} McpContext
  */
 /**
  * Filament's own tools for a coding agent's session, one list and one way to call them for every bridge — over

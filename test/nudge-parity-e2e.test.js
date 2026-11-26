@@ -79,6 +79,8 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
   const hooked = () => hookedIn(join(root, "own-calls.jsonl"));
   /** Codex's calls of `method`, each its words. @param {"turn/start" | "turn/steer"} method */
   const codex = (method) => lines(join(root, "cx.jsonl")).filter((c) => c.method === method).map((c) => (c.params?.input || []).filter((/** @type {any} */ i) => i.type === "text").map((/** @type {any} */ i) => i.text).join("\n"));
+  /** What Filament's answers to Codex's hooks after a call and as its turn would end carried (s4-midturn). */
+  const cxHooked = () => lines(join(root, "cx-seen.jsonl")).filter((s) => s.what === "hook" && s.text).map((s) => String(s.text));
   /** Claude's queue: its steps wait at their gates until `open`. */
   const gates = {
     shut: () => ["q1", "q2", "end"].forEach((f) => rmSync(join(root, "qgate", f), { force: true })),
@@ -100,7 +102,7 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
         cfg.upstreams = [
           { id: "own", name: "own", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(root, "own-calls.jsonl"), FAKE_ACP_LOG: join(root, "own-prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_QUEUE_GATE: join(root, "qgate") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "cli", name: "Cursor", type: "acp", acp: { command: cursorProgram(root), args: [], env: { FAKE_ACP_CALLS: join(root, "cli-calls.jsonl"), FAKE_ACP_LOG: join(root, "cli-prompts.jsonl"), FAKE_ACP_MCP_GATE: join(root, "mcpgate") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
-          { id: "cx", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: join(root, "cx.jsonl"), FAKE_CODEX_TICK_DIR: join(root, "cxticks") }, cwdDefault: projDir, permissions: "allow-all" } },
+          { id: "cx", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: join(root, "cx.jsonl"), FAKE_CODEX_SEEN: join(root, "cx-seen.jsonl"), FAKE_CODEX_TICK_DIR: join(root, "cxticks") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
         ];
         cfg.routes = [
@@ -202,14 +204,15 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
     await say(cx, "one");
     plan(cx, LEXER);
     const cxRun = command(cx);
-    const steers = codex("turn/steer").length;
+    const cxFrom = { s: codex("turn/steer").length, h: cxHooked().length };
     tick();
     const cxEnd = await say(cx, "~steer ~compactfirst");
-    const steered = codex("turn/steer").slice(steers);
-    assert.equal(steered.length, 1, steered.join("\n----\n"));
-    holdsBack(steered[0], cxRun.id, "cx");
+    const cxBack = cxHooked().slice(cxFrom.h).filter((w) => w.includes(JUST_NOW));
+    assert.equal(cxBack.length, 1, cxBack.join("\n----\n"));
+    assert.deepEqual(codex("turn/steer").slice(cxFrom.s), [], "never steered in as the person's words");
+    holdsBack(cxBack[0], cxRun.id, "cx");
     assert.ok(cxEnd.text.includes(`heard:[Filament: ${JUST_NOW}`), cxEnd.text);
-    assert.ok(cxEnd.notes.includes("acp: what comes back after Codex's compaction went into its turn, its task graph with it"), cxEnd.notes.join("\n"));
+    assert.ok(cxEnd.notes.includes("acp: what comes back after Codex's compaction went with its next hook, its task graph with it"), cxEnd.notes.join("\n"));
     await stopShell(cxRun.id, { session: cx, agent: null });
 
     const cli = await open("cli/fake-a");
@@ -251,8 +254,11 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
       const id = await open(model);
       assert.match((await say(id, `~mcpcall tasks ${JSON.stringify(LEXER)}`)).text, /mcp:Added t1\./);
       const { text } = await say(id, `~mcpcall tasks ${JSON.stringify({ action: "start", ids: ["t1"] })}`);
-      // The answer as the agent said it back, without the fake's echo of its prompt after it.
-      answers.push(text.slice(text.indexOf("mcp:")).replace(/ echo\(\d+\):[^]*$/, "").trim());
+      // The answer as the agent said it back, without the fake's echo of its prompt after it, nor what Codex's Stop hook
+      // went on with (its task still running, the turn-end check's), which Codex's fake runs and the others' do not here.
+      const went = text.indexOf("went on:");
+      if (model.startsWith("cx/")) assert.ok(text.slice(went).startsWith('went on:[Filament: your turn would end with t1 "Write the lexer"'), text);
+      answers.push(text.slice(text.indexOf("mcp:"), went >= 0 ? went : undefined).replace(/ echo\(\d+\):[^]*$/, "").trim());
     }
     assert.match(answers[0], /^mcp:Started t1: yours, so you do it now\. 0 of 1 done · running: t1\./, answers[0]);
     assert.deepEqual(answers, [answers[0], answers[0], answers[0]]);
@@ -272,12 +278,13 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
 
     const cx = await open("cx/gpt-5.5");
     await say(cx, "one");
-    const steers = codex("turn/steer").length;
+    const cxFrom = { s: codex("turn/steer").length, h: cxHooked().length };
     tick();
     const cxEnd = await say(cx, "~steer ~twoedits");
-    assert.deepEqual(codex("turn/steer").slice(steers), [CODER_UNPLANNED_LINE]);
+    assert.deepEqual(cxHooked().slice(cxFrom.h), [CODER_UNPLANNED_LINE]);
+    assert.deepEqual(codex("turn/steer").slice(cxFrom.s), [], "never steered in as the person's words");
     assert.ok(cxEnd.text.includes(`heard:${CODER_UNPLANNED_LINE}`), cxEnd.text);
-    assert.ok(cxEnd.notes.includes("acp: Codex changed a second file with neither a checklist nor a task graph — Filament asked it to plan its steps, at its next step"), cxEnd.notes.join("\n"));
+    assert.ok(cxEnd.notes.includes("acp: Codex changed a second file with neither a checklist nor a task graph — Filament asked it to plan its steps, with its next hook"), cxEnd.notes.join("\n"));
 
     const cli = await open("cli/fake-a");
     await say(cli, "one");
@@ -341,11 +348,11 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
     // An open task: its patches ask for no plan.
     plan(id, LEXER);
     const line = failingLine("npm test", "coding");
-    const steers = codex("turn/steer").length;
+    const hooks = cxHooked().length;
     tick();
     const failing = await say(id, "~steer ~threefails");
-    assert.deepEqual(codex("turn/steer").slice(steers), [line]);
-    assert.ok(failing.notes.includes("acp: Codex's `npm test` failed a third time in a row, and nothing Filament saw changed between them — Filament said so, at its next step"), failing.notes.join("\n"));
+    assert.deepEqual(cxHooked().slice(hooks), [line]);
+    assert.ok(failing.notes.includes("acp: Codex's `npm test` failed a third time in a row, and nothing Filament saw changed between them — Filament said so, with its next hook"), failing.notes.join("\n"));
     // A patch between each run: its next call carries nothing of it, and the person's words that wait for that call end
     // its turn.
     const quiet = codex("turn/steer").length;
@@ -376,6 +383,8 @@ describe("each coding agent hears each line a call's events are read for, as it 
   const hooked = () => hookedIn(join(root, "own-calls.jsonl"));
   /** What was steered into Codex's turns, each its words. */
   const codexSteers = () => lines(join(root, "cx.jsonl")).filter((c) => c.method === "turn/steer").map((c) => (c.params?.input || []).filter((/** @type {any} */ i) => i.type === "text").map((/** @type {any} */ i) => i.text).join("\n"));
+  /** What Filament's answers to Codex's hooks after a call and as its turn would end carried (s4-midturn). */
+  const cxHooked = () => lines(join(root, "cx-seen.jsonl")).filter((s) => s.what === "hook" && s.text).map((s) => String(s.text));
   /** What was steered into the runs of Cursor's SDK, each its words and whether the run took them. */
   const sdkSteers = () => lines(join(root, "sdk.jsonl")).filter((e) => e.event === "steer").map((e) => [String(e.text), e.takes]);
   const gates = {
@@ -402,7 +411,7 @@ describe("each coding agent hears each line a call's events are read for, as it 
         cfg.upstreams = [
           { id: "own", name: "own", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(root, "own-calls.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_QUEUE_GATE: join(root, "qgate") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "cli", name: "Cursor", type: "acp", acp: { command: cursorProgram(root), args: [], env: {}, cwdDefault: projDir, permissions: "allow-all", hints: false } },
-          { id: "cx", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: join(root, "cx.jsonl"), FAKE_CODEX_TICK_DIR: join(root, "cxticks") }, cwdDefault: projDir, permissions: "allow-all" } },
+          { id: "cx", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: join(root, "cx.jsonl"), FAKE_CODEX_SEEN: join(root, "cx-seen.jsonl"), FAKE_CODEX_TICK_DIR: join(root, "cxticks") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "sdk", name: "Cursor SDK", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir, permissions: "allow-all", hints: false } },
         ];
         cfg.routes = ["own", "cli", "cx", "sdk"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
@@ -445,9 +454,10 @@ describe("each coding agent hears each line a call's events are read for, as it 
   const plan = (id, input) => assert.ok(/** @type {any} */ (shim.app).graphs.apply(id, input, { crew: "agent" }).ok);
   /**
    * What each agent heard of `line` in a turn that makes `calls` (a fake's steps) and then one call more, each its own
-   * way in, and its record's notes: Claude with its hook after a call (`~queue`, k3), never queued as the person's, Codex steered into its turn at its next
-   * call (a tick), Cursor's CLI at the end of Filament's next tool answer to it (its words back), Cursor's SDK steered
-   * into its run at its next call (`~shell`). `last`: the line comes at the calls' own last event, so no call more.
+   * way in, and its record's notes: Claude with its hook after a call (`~queue`, k3), never queued as the person's, Codex
+   * with its hook after its next call (a tick) or as its turn would end, never steered in as the person's, Cursor's CLI at the end of Filament's next tool answer to it (its words back), Cursor's SDK steered
+   * into its run at its next call (`~shell`). `last`: the line comes at the calls' own last event, so Cursor's SDK makes
+   * no call more (Codex's waits for its next hook all the same).
    * @param {keyof typeof MODELS} who @param {string} id @param {string} calls @param {string} line @param {{ last?: boolean }} [o]
    * @returns {Promise<{ heard: string[], notes: string[] }>}
    */
@@ -460,12 +470,14 @@ describe("each coding agent hears each line a call's events are read for, as it 
       return { heard: hooked().slice(from.h), notes };
     }
     if (who === "cx") {
-      const from = codexSteers().length;
-      // Its turn ends at the first words steered into it; a line of its calls' own comes without a call more.
-      if (!last) tick();
+      const from = { s: codexSteers().length, h: cxHooked().length };
+      // Its turn ends at the first words its hook gave it: with the hook after its next call, a line of its calls' own
+      // too, which waits for that hook as Claude's does.
+      tick();
       const { notes } = await say(id, `~steer ${calls}`);
       rmSync(join(root, "cxticks", "tick"), { force: true });
-      return { heard: codexSteers().slice(from), notes };
+      assert.deepEqual(codexSteers().slice(from.s), [], "never steered in as the person's words");
+      return { heard: cxHooked().slice(from.h), notes };
     }
     if (who === "cli") {
       const { text, notes } = await say(id, `${calls} ~mcplate ~mcpcall tasks ${JSON.stringify({ action: "show" })}`);
@@ -487,7 +499,7 @@ describe("each coding agent hears each line a call's events are read for, as it 
     return { heard: sdkSteers().slice(from).map(([text]) => String(text)), notes: await notesOf(String(res.headers.get("x-filament-request-id"))) };
   };
   /** How the record says a line went in, by agent. */
-  const HOW = { own: "with its next hook", cx: "at its next step", cli: "with Filament's next tool answer to it", sdk: "at its next step" };
+  const HOW = { own: "with its next hook", cx: "with its next hook", cli: "with Filament's next tool answer to it", sdk: "at its next step" };
   /** Each agent as its record names it. */
   const NAMED = { own: "own", cx: "Codex", cli: "Cursor", sdk: "Cursor SDK" };
   const WHO = /** @type {(keyof typeof MODELS)[]} */ (["own", "cx", "cli", "sdk"]);

@@ -3601,6 +3601,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // This machine's, where its programs need the owner key, by the pass their addresses carry (x41): /api/state gives
   // Filament's page its pass for every artifact.
   const artifactsHere = localArtifactsDoor({ answer: artifactsAnswer, server: () => config.get().server, devices, passes: artifactPasses });
+  // A coding agent's hooks, under its session's MCP door: its running turn answers them (the hook door, k1). A test
+  // may give a held answer (a pre-tool hook that waits for the person, k2) less time (`overrides.agentHookHeldMs`).
+  // A call's result is answered with the text its chat hides taken out, read as its MCP tools' answers read it (k15).
+  // Codex's hooks call a tool of the same MCP server instead, which the door answers the same (codex/hooks.js).
+  const agentHooks = createAgentHookDoor({ contextFor: (token) => mcp.contextFor(token), server: () => config.get().server, redactOf: (chainId) => deps.sessions?.redactorFor(chainId) ?? null, log,...(overrides.agentHookHeldMs ? { heldMs: () => Math.max(50, Number(overrides.agentHookHeldMs)) } : {}) });
+  mcp.hooks = agentHooks.answer;
   const frontDoor = createFrontDoor({
       config,
       log,
@@ -3614,10 +3620,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       artifacts: artifactsHere,
       hooks: createHookDoor({ dashboards, server: () => config.get().server, log }),
       watchHooks: createWatchHookDoor({ watch: posting, server: () => config.get().server, log }),
-      // A coding agent's hooks, under its session's MCP door: its running turn answers them (the hook door, k1). A test
-      // may give a held answer (a pre-tool hook that waits for the person, k2) less time (`overrides.agentHookHeldMs`).
-      // A call's result is answered with the text its chat hides taken out, read as its MCP tools' answers read it (k15).
-      agentHooks: createAgentHookDoor({ contextFor: (token) => mcp.contextFor(token), server: () => config.get().server, redactOf: (chainId) => deps.sessions?.redactorFor(chainId) ?? null, log,...(overrides.agentHookHeldMs ? { heldMs: () => Math.max(50, Number(overrides.agentHookHeldMs)) } : {}) }),
+      agentHooks,
       opening: () => (opened ? null : openedAtStart),
       isDraining: () => draining,
       VERSION,

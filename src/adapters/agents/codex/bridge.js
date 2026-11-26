@@ -37,6 +37,7 @@ import { CodexProcess, codexProfile } from "./app-server.js";
 import { codexServers, serversFor } from "../chat-servers.js";
 import { PROBE_WAIT_MS, agentEnv } from "../agent-process.js";
 import { createCodexReader, powershellCommand, readsOnly } from "./items.js";
+import { FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "./hooks.js";
 
 /** @typedef {import("../../../core/notes.js").Note} Note */
 /**
@@ -65,7 +66,14 @@ import { createCodexReader, powershellCommand, readsOnly } from "./items.js";
  *   which its record on disk leaves out (`keptThread`). `fenced`: another machine's agents' chat's (`theirsOff`).
  */
 /** Filament's own server among the servers a thread is opened with, by its key in Codex's config. */
-const OWN_SERVER = "mcp_servers.filament";
+const OWN_SERVER = `mcp_servers.${FILAMENT_SERVER}`;
+/**
+ * The key of a thread's config that trusts hooks by their hash: Filament's own (codex/hooks.js), in a thread opened with
+ * its server, beside the person's own trust, which it joins.
+ */
+const HOOKS_STATE = "hooks.state";
+/** Whether a thread as its app-server holds it trusts Filament's hooks. @param {any} opened  what it was opened with */
+const hooksIn = (opened) => !!opened?.config?.[HOOKS_STATE];
 /**
  * Codex's own sub-agents (its multi_agent tools: spawn_agent, send_input, wait_agent and the rest), off as a thread
  * opens where Filament's agent tool or its team stands in for them (the owner's of 11-10: "have other agents stop from
@@ -354,6 +362,23 @@ export function codexError(err) {
   return Object.assign(new Error(details ? `${words}: ${details}` : words), { code: "CODEX_TURN", data: { errorKind: kind } });
 }
 
+/**
+ * An app-server whose handshake failed, in words that say what to do: a program that could not be run is an install to
+ * do; Codex that ran and stopped said why, in its own words.
+ * @param {CodexProcess} proc @param {any} e
+ */
+function startError(proc, e) {
+  const unrun = !!proc.exitInfo && "error" in proc.exitInfo;
+  return Object.assign(
+    new Error(
+      unrun
+        ? `Codex could not be run (${e.message}). Install it with \`npm install -g @openai/codex\`, or set the upstream's command, then try again.`
+        : `Codex's app-server did not start: ${e.message}. Run \`codex app-server\` in a terminal to see its whole message.`,
+    ),
+    { code: "CODEX_START" },
+  );
+}
+
 /** A message of the client's history as an item of Codex's history. @param {{ role: string, text: string }} m */
 const historyItem = (m) =>
   m.role === "assistant"
@@ -487,18 +512,51 @@ export class CodexBridge extends TurnBridge {
       return running;
     }
     const acp = upstream.acp || {};
-    const proc = new CodexProcess({
-      command: acp.command || "codex",
-      args: Array.isArray(acp.args) && acp.args.length ? acp.args : ["app-server"],
-      env: agentLaunchEnv(upstream),
-      envRemove: acp.envRemove,
-      log: this.log,
-    }).start();
+    this.latestAcp.set(upstream.id, acp);
+    // With Filament's hooks as its launch flags (codex/hooks.js), which run in no thread but those Filament trusts them
+    // in. A Codex that ran and stopped by itself before its handshake — one that refuses the flags — starts again without
+    // them, once: its threads go without Filament's hooks, which its turns say (`hookTrust`). A handshake that timed out
+    // or was answered with an error is none of theirs: it fails as it would without them.
+    let proc = this.#launch(upstream, acp, turn, true);
+    starting(proc);
+    try {
+      await proc.initialize(waiting);
+    } catch (/** @type {any} */ e) {
+      // A stop ended the turn's wait: the handshake goes on, for whoever comes next.
+      if (signal?.aborted) throw e;
+      const stopped = proc.exited;
+      if (!this.#unstarted(upstream, proc) && stopped) {
+        proc = this.#launch(upstream, acp, turn, false);
+        proc.hookTrust = Promise.resolve({ why: `Codex did not start with them (${String(e.message).slice(0, 160)})` });
+        try {
+          await proc.initialize(waiting);
+        } catch (/** @type {any} */ again) {
+          if (signal?.aborted) throw again;
+          this.#unstarted(upstream, proc);
+          throw startError(proc, again);
+        }
+      } else throw startError(proc, e);
+    }
+    this.profiles?.put(upstream.id, codexProfile(proc.version));
+    // What trusts Filament's hooks in a thread's config, as Codex lists them (`hooks/list`): read once a process, before
+    // any thread of it opens (`#hookTrust`).
+    await this.#hookTrust(proc, signal);
+    await this.#readAccount(upstream, proc).catch((e) => this.log("debug", `[codex] account/read: ${e.message}`));
+    return proc;
+  }
+  /**
+   * An app-server started for the upstream, its requests served and its end heard; `hooked`: with Filament's hooks as
+   * its launch flags. A turn asking runs on it from now.
+   * @param {any} upstream @param {any} acp @param {LiveTurn | null} turn @param {boolean} hooked
+   */
+  #launch(upstream, acp, turn, hooked) {
+    const own = Array.isArray(acp.args) && acp.args.length ? acp.args : ["app-server"];
+    const flags = hooked ? codexHookFlags() : [];
+    const proc = new CodexProcess({ command: acp.command || "codex", args: [...own, ...flags], env: agentLaunchEnv(upstream), envRemove: acp.envRemove, log: this.log }).start();
+    proc.hookFlags = flags;
     const key = `${upstream.id}|app-server`;
     this.procs.set(upstream.id, proc);
     if (turn) turn.proc = proc;
-    starting(proc);
-    this.latestAcp.set(upstream.id, acp);
     this.#serve(proc, upstream);
     proc.on("exit", (/** @type {any} */ info) => {
       if (this.procs.get(upstream.id) === proc) this.procs.delete(upstream.id);
@@ -514,28 +572,47 @@ export class CodexBridge extends TurnBridge {
         ref: { upstreamId: upstream.id },
       });
     });
-    this.log("info", `[codex] started ${proc.spec.resolved} ${proc.spec.args.slice(-2).join(" ")}`);
-    try {
-      await proc.initialize(waiting);
-    } catch (/** @type {any} */ e) {
-      // A stop ended the turn's wait: the handshake goes on, for whoever comes next.
-      if (signal?.aborted) throw e;
-      proc.kill();
-      if (this.procs.get(upstream.id) === proc) this.procs.delete(upstream.id);
-      // A program that could not be run is an install to do; Codex that ran and stopped said why, in its own words.
-      const unrun = !!proc.exitInfo && "error" in proc.exitInfo;
-      throw Object.assign(
-        new Error(
-          unrun
-            ? `Codex could not be run (${e.message}). Install it with \`npm install -g @openai/codex\`, or set the upstream's command, then try again.`
-            : `Codex's app-server did not start: ${e.message}. Run \`codex app-server\` in a terminal to see its whole message.`,
-        ),
-        { code: "CODEX_START" },
-      );
-    }
-    this.profiles?.put(upstream.id, codexProfile(proc.version));
-    await this.#readAccount(upstream, proc).catch((e) => this.log("debug", `[codex] account/read: ${e.message}`));
+    this.log("info", `[codex] started ${proc.spec.resolved} ${own.slice(-2).join(" ")}${hooked ? " (with Filament's hooks)" : ""}`);
     return proc;
+  }
+  /**
+   * An app-server whose handshake failed, let go of: whether its program could not be run at all — an install to do,
+   * which no second start mends.
+   * @param {any} upstream @param {CodexProcess} proc
+   */
+  #unstarted(upstream, proc) {
+    proc.kill();
+    if (this.procs.get(upstream.id) === proc) this.procs.delete(upstream.id);
+    return !!proc.exitInfo && "error" in proc.exitInfo;
+  }
+  /**
+   * What trusts Filament's hooks in a thread's config, from the app-server's list of its hooks (codex/hooks.js
+   * `hookTrustOf`), or why none does — said in the log once, and on each turn that goes without them.
+   * @param {CodexProcess} proc
+   * @returns {Promise<import("./hooks.js").HookTrust | { why: string }>}
+   */
+  async #readHookTrust(proc) {
+    /** @type {import("./hooks.js").HookTrust | { why: string }} */
+    let trust;
+    try {
+      trust = hookTrustOf(await proc.request("hooks/list", { cwds: [homedir()] }, PROBE_WAIT_MS));
+    } catch (/** @type {any} */ e) {
+      trust = { why: `Codex did not list its hooks (${String(e?.message ?? e).slice(0, 160)})` };
+    }
+    if ("why" in trust) this.log("info", `[codex] Filament's hooks go to none of this app-server's threads: ${trust.why}`);
+    return trust;
+  }
+  /**
+   * The trust of Filament's hooks that a thread of the app-server is opened with, or why it has none to give: read
+   * once its handshake is done, whoever comes first — the turn that started it may have been stopped before it read it
+   * —, and waited for until the asker's stop.
+   * @param {CodexProcess} proc @param {AbortSignal | null} [signal]
+   * @returns {Promise<import("./hooks.js").HookTrust | { why: string }>}
+   */
+  async #hookTrust(proc, signal = null) {
+    if (!proc.hookTrust && proc.initResult) proc.hookTrust = this.#readHookTrust(proc);
+    if (!proc.hookTrust) return { why: "Codex's list of its hooks was not read" };
+    return proc.waitFor(proc.hookTrust, { waitMs: 0, signal, what: "its list of hooks" });
   }
 
   /** The app-server's own requests, and its notifications to their turn. @param {CodexProcess} proc @param {any} upstream */
@@ -1136,7 +1213,9 @@ export class CodexBridge extends TurnBridge {
       processes: [...this.procs.entries()].map(([id, p]) => ({
         key: `${id}|app-server`,
         command: p.spec.resolved,
-        args: p.spec.args.slice(-4),
+        // Its own args, not the flags that give Filament's hooks (codex/hooks.js), which it says apart.
+        args: p.spec.args.slice(0, p.spec.args.length - p.hookFlags.length).slice(-4),
+        ...(p.hookFlags.length ? { hooks: true } : {}),
         pid: p.child?.pid,
         startedAt: p.startedAt,
         idleMs: now - p.lastUsed,
@@ -1394,7 +1473,11 @@ export class CodexBridge extends TurnBridge {
       // Filament's ask to add nothing goes to the providers whose address is Filament's door as the person's config holds
       // them now (`addsNothingAt`): at Filament's places, else — no server told them — at the address its own server was
       // given at, and to none where it was given none.
-      const held = Object.fromEntries(Object.entries(conv.opened?.config || {}).filter(([k]) => !askKey(k)));
+      // The trust of Filament's hooks as this app-server holds them now (codex/hooks.js): another process's hashes, a
+      // version since, trust nothing; a thread with Filament's server takes this one's.
+      const held = Object.fromEntries(Object.entries(conv.opened?.config || {}).filter(([k]) => !askKey(k) && k !== HOOKS_STATE));
+      const trust = held[OWN_SERVER] ? await this.#hookTrust(proc, signal) : null;
+      if (trust && !("why" in trust)) held[HOOKS_STATE] = trust.state;
       const upstreamServers = conv.fenced
         ? theirsOff(upstream, !!held[OWN_SERVER])
         : codexServers(serversFor(upstream.acp || {}, [], { title: agentTitle(upstream), http: true, cwd: true }).servers);
@@ -1468,10 +1551,11 @@ export class CodexBridge extends TurnBridge {
     const free = this.working(proc, upstream.id);
     this.writing.add(conv);
     try {
-      // Codex asks before anything its read-only sandbox would not run, and the answer is no (`#approve`).
+      // Codex asks before anything its read-only sandbox would not run, and the answer is no (`#approve`). Filament's
+      // hooks are not trusted in it (codex/hooks.js): it is none of a turn's.
       const made = await proc.request(
         "thread/fork",
-        { ...settings, threadId: conv.sessionId, cwd: conv.cwd, ephemeral: true, excludeTurns: true, approvalPolicy: "untrusted", sandbox: "read-only", ...(conv.modelId ? { model: conv.modelId } : {}) },
+        { ...settings, ...(settings?.config ? { config: Object.fromEntries(Object.entries(settings.config).filter(([k]) => k !== HOOKS_STATE)) } : {}), threadId: conv.sessionId, cwd: conv.cwd, ephemeral: true, excludeTurns: true, approvalPolicy: "untrusted", sandbox: "read-only", ...(conv.modelId ? { model: conv.modelId } : {}) },
         0,
         signal,
       );
@@ -1704,6 +1788,41 @@ export class CodexBridge extends TurnBridge {
           rulesAsk: (/** @type {any[]} */ calls) => this.rulesAsk(live, calls),
           // A fork of the thread writes Filament's summary (AC5-4): Filament's tools refuse their calls.
           writing: this.writing.has(c),
+          // Its hooks, where the thread trusts Filament's (codex/hooks.js): calls of the hook tool, answered by the running
+          // turn (its `toolsAt.hookAnswer`, app/acp-turn.js) through the hook door, in Codex's words; none between turns.
+          // A fault of Filament's own in answering one is said on that turn's record, once a turn. The thread's trust is
+          // read off the process the turn runs on, which may have been let go of since (`letGo`), else the upstream's.
+          // A hook of a sub-agent thread of Codex's own, which opens with its thread's config, is none of the turn's
+          // calls: it carries on, said once on the record — the turn's objection, its owed words and its turn-end are its
+          // main thread's.
+          ...(hooksIn((live?.proc ?? this.procs.get(c.upstreamId))?.opened.get(c.sessionId))
+            ? {
+                hookTool: codexHookAnswer,
+                hookAnswer:
+                  live && typeof live.toolsAt?.hookAnswer === "function"
+                    ? (/** @type {string} */ event, /** @type {any} */ payload, /** @type {import("../turn-bridge.js").HookHold} */ o = {}) => {
+                        const tid = String(payload?.session_id || "");
+                        if (tid && tid !== c.sessionId && [...this.readers].find((r) => r.turn === live)?.reader.owns(tid, null)) {
+                          const t = /** @type {any} */ (live);
+                          if (!t.subHooked) (t.notes ||= []).push("codex: the hooks of a sub-agent thread of Codex's own carried on: Filament's hooks answer its main thread's calls alone");
+                          t.subHooked = true;
+                          return Promise.resolve({});
+                        }
+                        const own = live.toolsAt?.hookAnswer;
+                        return typeof own === "function" ? own(event, payload, o) : Promise.resolve({});
+                      }
+                    : null,
+                hookFault: live
+                  ? (/** @type {string} */ why) => {
+                      if (live.hookFaulted || live.done) return;
+                      live.hookFaulted = true;
+                      // The turn's notes (`#turnOn`), which its record keeps.
+                      const t = /** @type {any} */ (live);
+                      (t.notes ||= []).push(`codex: ${why}`);
+                    }
+                  : null,
+              }
+            : {}),
         };
       }
     const p = this.pendingMcp.get(token);
@@ -1758,6 +1877,8 @@ export class CodexBridge extends TurnBridge {
     if (reminders) notes.push(`codex: ${reminders} <system-reminder> block(s) from the client removed (they address the client's own model, not the agent)`);
     const proc = await this.getProcess(upstream, { turn, signal });
     await this.#signedIn(upstream, proc);
+    // What trusts Filament's hooks in a thread this turn opens with Filament's server (codex/hooks.js).
+    const hookTrust = await this.#hookTrust(proc, signal);
     const models = await this.listModels(upstream).catch((e) => {
       notes.push(`codex: model list unavailable (${String(e.message).slice(0, 120)})`);
       return { items: [], names: [] };
@@ -1843,7 +1964,10 @@ export class CodexBridge extends TurnBridge {
     const openWith = () => {
       if (!mcpToken) return Object.keys(own).length ? { ...settings, config: own } : settings;
       this.pendingMcp.set(mcpToken, { cwd, upstream: { id: upstream.id, name: upstream.name || upstream.id, acp }, chain: turn.toolsAt?.chain ?? null, graph: graphWanted, report: reportWanted, asksLead: asksLeadWanted || null, team: teamWanted, reads: readsWanted, launch: !!launchWanted && !teamWanted, held: ownHeld, visuals: visualsWanted, artifacts: artifactsWanted, beside: besideWanted, thread: threadWanted, flow: flowWanted, browser: browserWanted, skills: skillsWanted, ...(turn.toolsAt?.leftOut ? { leftOut: true } : {}), confined: turn.toolsAt?.confined === true, ...(turn.toolsAt?.by ? { by: turn.toolsAt.by } : {}), ...(turn.toolsAt?.space === false ? { space: false } : {}), at: Date.now() });
-      return { ...settings, config: { ...own, [OWN_SERVER]: { url: mcpAddress(String(mcpBase), mcpToken), default_tools_approval_mode: "approve", tool_timeout_sec: TOOL_TIMEOUT_SEC } } };
+      // Filament's hooks, which call its server (codex/hooks.js), trusted in the thread that has it: the turn's words
+      // mid-turn go with them (`hooked` below).
+      const trusted = "why" in hookTrust ? {} : { [HOOKS_STATE]: hookTrust.state };
+      return { ...settings, config: { ...own, [OWN_SERVER]: { url: mcpAddress(String(mcpBase), mcpToken), default_tools_approval_mode: "approve", tool_timeout_sec: TOOL_TIMEOUT_SEC }, ...trusted } };
     };
 
     // The compaction this agent's session of the chat stands on, as a harness turn names it (AC5-1, HarnessV4_Tasks
@@ -2015,8 +2139,14 @@ export class CodexBridge extends TurnBridge {
       // The chat's added folders (OV-D23) need nothing given: Codex's sandbox reads anywhere, and Filament's judge of
       // its commands takes them as readable.
       if (turn.toolsAt?.dirs?.length) notes.push(`codex: the chat's added folders are readable to Codex as they stand: its sandbox reads anywhere, and Filament's judge of its commands takes ${turn.toolsAt.dirs.join(", ")} as readable`);
-      if (mcpToken)
+      if (mcpToken) {
         notes.push(`codex: Filament's MCP server given to the thread: ${[memoryWanted ? "memory's tools" : "", conv.toolsGraph ? "the task graph's" : "", conv.toolsReport ? "the task's report" : "", conv.toolsAsksLead ? "ask_lead" : "", conv.toolsTeam ? "the team's" : "", conv.toolsLaunch && !conv.toolsTeam ? "Filament's agent tool" : "", conv.toolsVisuals ? "the visual tools" : "", conv.toolsArtifacts ? "the artifact tool" : ""].filter(Boolean).join(" and ")}`);
+        notes.push(
+          hooksIn(conv.opened)
+            ? "codex: Filament's hooks trusted in the thread (before and after each call, as its turn would end, before it compacts): Filament's words mid-turn go with them"
+            : `codex: Filament's hooks are not given to the thread — ${"why" in hookTrust ? hookTrust.why : "unsaid"}: Filament's words mid-turn go into its running turn`,
+        );
+      }
     }
     // What the thread has of Filament's context (AC4-1): a new one's developer instructions carry the standing context
     // whole. A resumed one may keep the instructions it started with, so what changed since goes ahead of the prompt
@@ -2195,10 +2325,16 @@ export class CodexBridge extends TurnBridge {
       let started = () => {};
       /** @type {Promise<string>} */
       const startedAs = new Promise((resolve) => (started = resolve));
+      // Filament's own words mid-turn go with the thread's hooks where it trusts Filament's (codex/hooks.js) and the turn
+      // answers them, as Claude Code's do (k3): steered into its running turn, its model reads them as the person's. The
+      // person's objection refuses its next command or MCP call with the hook before it (MT-19): Codex names no message
+      // of its calls, so the one alone (agent-run.js `messageOf`), and gives its own edits no hook.
+      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), vetoes: /** @type {const} */ (true) } : {};
       /** @type {import("../turn-bridge.js").Steer} */
       const steer = {
         at: "live",
         images: true,
+        ...hooked,
         send: countTaken(conv, userTurns, async (text, images = []) => {
           const expectedTurnId = await startedAs;
           if (!expectedTurnId) return false;

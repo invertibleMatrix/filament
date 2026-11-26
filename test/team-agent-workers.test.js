@@ -455,9 +455,10 @@ function configure(cfg, { dataDir }) {
     enabled: true,
     acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_HOME_LOGIN: "1", CLAUDE_CONFIG_DIR: join(logs, "no-login") }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" },
   });
-  // Workers on Codex and on Cursor's SDK.
+  // Workers on Codex and on Cursor's SDK. The Codex is one that lists no hooks: a task's report is asked of it by a prompt
+  // of its own, as its turn ended without one — with Filament's hooks, its Stop hook asks it, as Claude's does.
   cfg.upstreams.push(
-    { id: "cxw", name: "cxw", type: "codex", enabled: true, acp: { command: process.execPath, args: [FAKE_CODEX], env: {}, cwdDefault: dataDir, permissions: "allow-all" } },
+    { id: "cxw", name: "cxw", type: "codex", enabled: true, acp: { command: process.execPath, args: [FAKE_CODEX], env: { FAKE_CODEX_HOOKS: "0" }, cwdDefault: dataDir, permissions: "allow-all" } },
     { id: "curw", name: "curw", type: "cursor-sdk", enabled: true, apiKey: "ck-test", acp: { cwdDefault: dataDir, permissions: "allow-all" } },
   );
   cfg.routes = [

@@ -49,7 +49,9 @@ export function codexProfile(version) {
     thinkingDisplay: false,
     compactWindow: false,
     sessionEnv: false,
-    hooks: false,
+    // Filament's hooks, as calls of its MCP server's hook tool that a thread trusts (codex/hooks.js), where Codex lists
+    // its hooks: the trust is read from that list.
+    hooks: has("hooks/list"),
     account: has("account/read"),
     logout: has("account/logout"),
     auth: ["chatgpt", "apiKey"],
@@ -75,6 +77,13 @@ export class CodexProcess extends RpcProcess {
      * summary opens with the same (HarnessV3-ACP AC5-4). @type {Map<string, any>}
      */
     this.opened = new Map();
+    /** The launch flags that gave it Filament's hooks (codex/hooks.js), after its own args: none where it started without. @type {string[]} */
+    this.hookFlags = [];
+    /**
+     * What trusts Filament's hooks in a thread's config as this app-server lists them, or why none does (bridge.js
+     * `#readHookTrust`): read once, after its handshake. @type {Promise<import("./hooks.js").HookTrust | { why: string }> | null}
+     */
+    this.hookTrust = null;
     // A request of Codex's resolved without Filament's answer (its turn ended or was interrupted) is withdrawn.
     this.on("notification", (/** @type {string} */ method, /** @type {any} */ params) => {
       if (method === "serverRequest/resolved") this.withdraw(params?.requestId);

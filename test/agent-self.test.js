@@ -326,7 +326,10 @@ describe("Codex", () => {
     const [fork] = heard("thread/fork");
     const { threadId, cwd, ephemeral, excludeTurns, approvalPolicy, sandbox, model, ...same } = fork.params;
     assert.deepEqual([threadId, cwd, ephemeral, excludeTurns, approvalPolicy, sandbox, model], [two.sessionId, two.cwd, true, true, "untrusted", "read-only", start.params.model]);
-    assert.deepEqual(same, { developerInstructions: start.params.developerInstructions, config: start.params.config }, "Filament's MCP server and the instructions, as the thread opened with them");
+    // Filament's hooks, which the thread trusts, the fork does not: it is no turn's, and runs none of them.
+    const { "hooks.state": trusted, ...opened } = start.params.config;
+    assert.ok(trusted, "the thread trusts Filament's hooks");
+    assert.deepEqual(same, { developerInstructions: start.params.developerInstructions, config: opened }, "Filament's MCP server and the instructions, as the thread opened with them");
     assert.equal(start.params.developerInstructions, standingText(prepared("one").context.standing));
     assert.deepEqual(Object.keys(fork.params).filter((k) => !CODEX_SCHEMA.threadFork.includes(k)), [], "only what thread/fork takes");
     const sent = heard("turn/start").map((m) => [m.params.threadId, m.params.input[0].text]);

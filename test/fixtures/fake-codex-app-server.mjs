@@ -51,6 +51,11 @@
 //   ~mcpcall <tool> <json>  a call of one of Filament's own tools over the MCP server its thread was given, its answer
 //                    said back as `mcp:<text>`
 //   ~review          a review turn, which takes no words (turn/steer refused) and runs until interrupted; it ticks too
+//   ~hooked [<cmd>]  a command with its hooks around it, what they said said back (`refused:`, `ran`, `result:`,
+//                    `context:`); with FAKE_CODEX_TICK_DIR, a command each tick until the file `done` is there
+// Filament's hooks run as Codex runs them where a thread trusts them (`flagHooks`): around `~work`'s commands, each
+// tick's, and `~mcpcall`'s; as a completed turn would end (Stop: a block goes on, `went on:<reason>`); before a
+// compaction. FAKE_CODEX_HOOKS=0 is a Codex without hooks; FAKE_CODEX_HOOKS=refuse, one that will not start with them.
 // A turn/start on a thread a turn runs on goes into that turn, its words as turn/steer's, and the turn it names never
 // starts: Codex as seen live (the bug report's X5).
 // Filament's summary instruction (HarnessV3-ACP AC5-4) is answered with what the thread heard before it, in the shape
@@ -238,6 +243,148 @@ function whole(threadId, turnId, item) {
 
 /** The threads whose words are streaming: a test's tick waits for them (`ticks`). @type {Map<string, number>} */
 const speaking = new Map();
+/** What each thread's model said last: a Stop hook's `last_assistant_message`. @type {Map<string, string>} */
+const lastSaid = new Map();
+
+/**
+ * Hooks as Codex 0.163 runs them (src/adapters/agents/codex/hooks.js): those its launch flags give
+ * (`-c hooks.<Event>=[{…hooks=[{type='mcp_tool',server='…',tool='…',timeout=…,input={event='…',f='${f}',…}}]}]`),
+ * listed by `hooks/list` from the session's flags, untrusted, each under its key and a hash of the fake's; run only in a
+ * thread whose config trusts that hash (`hooks.state`), each a call of its tool on the thread's server of that name, its
+ * input `${field}` filled from the event's whole input, its JSON type kept. Its answer is checked as Codex checks it —
+ * a key Codex does not take fails the hook, whose answer then counts for nothing (`seen` "hook" with `invalid`) — and
+ * Codex acts on it: before a call, a refusal keeps it from running; after one, a block's reason stands in its result's
+ * place and the hook's words reach the model after it; as its turn would end, a block goes on with its reason as a hook
+ * prompt, the next Stop's `stop_hook_active` true. FAKE_CODEX_HOOKS=0: a Codex that takes no hooks (`hooks/list`
+ * refused, as before them).
+ * @type {Map<string, { tool: string, server: string, matcher: string | null, timeout: number, input: Record<string, string> }>}
+ */
+const flagHooks = new Map();
+for (let i = 2; i < process.argv.length - 1; i++) {
+  const m = process.argv[i] === "-c" ? /^hooks\.(\w+)=(.*)$/s.exec(process.argv[i + 1]) : null;
+  if (!m || m[1] === "state") continue;
+  const field = (/** @type {string} */ k) => new RegExp(`${k}='([^']*)'`).exec(m[2])?.[1] ?? null;
+  // Its input table, each value a field's `${name}` or plain words: a `}` of a `${…}` is no end of the table.
+  const body = /input=\{((?:\$\{\w+\}|[^{}])*)\}/.exec(m[2])?.[1] || "";
+  const input = Object.fromEntries(body.split(",").map((kv) => /^(\w+)='([^']*)'$/.exec(kv.trim())).filter((x) => !!x).map((x) => [x[1], x[2]]));
+  const tool = field("tool");
+  const server = field("server");
+  if (tool && server && field("type") === "mcp_tool") flagHooks.set(m[1], { tool, server, matcher: field("matcher"), timeout: Number(/timeout=(\d+)/.exec(m[2])?.[1] || 600), input });
+}
+// FAKE_CODEX_HOOKS=refuse: a Codex that will not start with hooks among its flags, as one too old for them refuses a key
+// it does not know.
+if (env.FAKE_CODEX_HOOKS === "refuse" && flagHooks.size) {
+  process.stderr.write("Error: unknown configuration key `hooks`\n");
+  process.exit(1);
+}
+/** A hook's key and its hash, as Codex lists one of its session's flags. @param {string} event */
+const hookKey = (event) => `C:\\<session-flags>\\config.toml:${event.replace(/[A-Z]/g, (c, i) => (i ? "_" : "") + c.toLowerCase())}:0:0`;
+const hookHash = (/** @type {string} */ event) => `sha256:fake-${event}-${flagHooks.get(event)?.tool}`;
+/** The events whose hooks a thread's config trusts by their hash. @param {any} config @returns {Set<string>} */
+const trustedIn = (config) => new Set([...flagHooks.keys()].filter((e) => config?.["hooks.state"]?.[hookKey(e)]?.trusted_hash === hookHash(e)));
+/** What Codex takes of a hook's answer, by its event: a key past these fails the hook. */
+const TAKES = /** @type {Record<string, { top: string[], specific?: string[] }>} */ ({
+  PreToolUse: { top: ["hookSpecificOutput"], specific: ["hookEventName", "permissionDecision", "permissionDecisionReason"] },
+  PostToolUse: { top: ["decision", "reason", "hookSpecificOutput"], specific: ["hookEventName", "additionalContext"] },
+  Stop: { top: ["decision", "reason"] },
+  PreCompact: { top: [] },
+});
+/** Whether Codex takes a hook's answer. @param {string} event @param {any} out */
+const takes = (event, out) => {
+  const t = TAKES[event];
+  if (!t || !out || typeof out !== "object" || Array.isArray(out)) return false;
+  if (Object.keys(out).some((k) => !t.top.includes(k))) return false;
+  if (out.decision !== undefined && out.decision !== "block") return false;
+  const s = out.hookSpecificOutput;
+  if (s !== undefined && (!t.specific || typeof s !== "object" || Object.keys(s).some((k) => !t.specific?.includes(k)))) return false;
+  return s?.permissionDecision === undefined || s.permissionDecision === "deny";
+};
+/**
+ * One of the thread's hooks run, where its config trusts it: its answer as Codex takes it, null for none.
+ * @param {string} threadId @param {string} turnId @param {string} event @param {Record<string, unknown>} fields
+ */
+async function hook(threadId, turnId, event, fields) {
+  const t = threads.get(threadId);
+  const h = flagHooks.get(event);
+  if (!h || !t?.hooks?.has(event) || !t.mcpUrl || h.server !== "filament") return null;
+  /** @type {Record<string, unknown>} */
+  const full = { session_id: threadId, turn_id: turnId, cwd: t.cwd, hook_event_name: event, model: "gpt-6-astra", permission_mode: "default", ...fields };
+  const args = Object.fromEntries(Object.entries(h.input).map(([k, v]) => [k, /^\$\{(\w+)\}$/.test(v) ? (full[v.slice(2, -1)] ?? null) : v]));
+  const r = await fetch(t.mcpUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: h.tool, arguments: args } }) })
+    .then((x) => x.json())
+    .catch(() => null);
+  /** @type {any} */
+  let out = null;
+  try {
+    out = JSON.parse((r?.result?.content || []).map((/** @type {any} */ c) => c.text).join(""));
+  } catch {
+    out = null;
+  }
+  if (!takes(event, out)) {
+    seen("hook", threadId, { event, text: "", invalid: true, answer: out ?? r?.error ?? null });
+    return null;
+  }
+  const text = out.hookSpecificOutput?.additionalContext ?? out.hookSpecificOutput?.permissionDecisionReason ?? out.reason ?? "";
+  if (text || out.decision) seen("hook", threadId, { event, text: String(text), ...(out.decision ? { decision: out.decision } : {}), ...(fields.tool_name ? { tool: fields.tool_name } : {}) });
+  return out;
+}
+/** What the thread's model heard, for a summary of it. @param {string} threadId @param {string} text */
+const heardBy = (threadId, text) => {
+  const t = threads.get(threadId);
+  if (t) t.heard = [...(t.heard || []), text];
+};
+/**
+ * One of Codex's own calls, with its hooks around it: refused before it runs (`refused`, the reason its model reads as
+ * the call's result), else run (`run` gives its result as the hook after it reads it), then the hook's block standing in
+ * its result's place (`result`) and its words for the model after the call (`context`).
+ * @param {string} threadId @param {string} turnId @param {{ id: string, tool: string, input: unknown }} call
+ * @param {() => Promise<unknown>} run
+ * @returns {Promise<{ refused?: string, result?: string, context?: string }>}
+ */
+async function called(threadId, turnId, { id, tool, input }, run) {
+  calling.set(threadId, (calling.get(threadId) || 0) + 1);
+  try {
+    return await callOnce(threadId, turnId, { id, tool, input }, run);
+  } finally {
+    calling.set(threadId, (calling.get(threadId) || 1) - 1);
+  }
+}
+/** The calls of each thread under way, their hooks among them: its turn ends after them (`end`). @type {Map<string, number>} */
+const calling = new Map();
+/** `called`'s call. @param {string} threadId @param {string} turnId @param {{ id: string, tool: string, input: unknown }} call @param {() => Promise<unknown>} run */
+async function callOnce(threadId, turnId, { id, tool, input }, run) {
+  const at = { tool_name: tool, tool_input: input, tool_use_id: id };
+  const pre = await hook(threadId, turnId, "PreToolUse", at);
+  if (pre?.hookSpecificOutput?.permissionDecision === "deny") {
+    const refused = String(pre.hookSpecificOutput.permissionDecisionReason || "");
+    heardBy(threadId, `blocked:${refused}`);
+    return { refused };
+  }
+  const response = await run();
+  const post = await hook(threadId, turnId, "PostToolUse", { ...at, tool_response: response });
+  const result = post?.decision === "block" ? String(post.reason || "") : undefined;
+  const context = post?.hookSpecificOutput?.additionalContext || undefined;
+  if (result !== undefined) heardBy(threadId, `result:${result}`);
+  if (context) heardBy(threadId, context);
+  return { ...(result !== undefined ? { result } : {}), ...(context ? { context } : {}) };
+}
+/**
+ * The hooks as the turn would end: a block goes on with its reason as a hook prompt, which the model answers
+ * (`went on:<reason>`), and the next Stop says so (`stop_hook_active`) — four at most.
+ * @param {string} threadId @param {string} turnId
+ */
+async function stopHooks(threadId, turnId) {
+  let active = false;
+  for (let i = 0; i < 4; i++) {
+    const out = await hook(threadId, turnId, "Stop", { stop_hook_active: active, last_assistant_message: lastSaid.get(threadId) ?? null });
+    if (out?.decision !== "block") return;
+    const reason = String(out.reason || "");
+    whole(threadId, turnId, { type: "hookPrompt", id: `hp_${randomUUID().slice(0, 8)}`, fragments: [{ text: reason, hookRunId: `stop:${i}` }] });
+    heardBy(threadId, reason);
+    await say(threadId, turnId, `went on:${reason}`);
+    active = true;
+  }
+}
 
 /** Words, streamed. @param {string} threadId @param {string} turnId @param {string} text */
 async function say(threadId, turnId, text) {
@@ -250,6 +397,7 @@ async function say(threadId, turnId, text) {
   }
   notify("item/completed", { threadId, turnId, item: { type: "agentMessage", id, text, phase: "final_answer" } });
   speaking.set(threadId, (speaking.get(threadId) || 1) - 1);
+  lastSaid.set(threadId, text);
 }
 
 /**
@@ -261,21 +409,40 @@ function ticks(threadId, turnId) {
   const dir = process.env.FAKE_CODEX_TICK_DIR;
   if (!dir) return;
   let k = 0;
+  let busy = false;
   const ticker = setInterval(() => {
     if (running.get(threadId)?.id !== turnId) return clearInterval(ticker);
     const f = join(dir, "tick");
-    // Between its words, as an agent's next call comes.
-    if (!existsSync(f) || speaking.get(threadId)) return;
+    // Between its words, as an agent's next call comes: one at a time, its hooks around it.
+    if (busy || !existsSync(f) || speaking.get(threadId)) return;
     rmSync(f, { force: true });
+    busy = true;
     const command = "true";
-    whole(threadId, turnId, { type: "commandExecution", id: `tick_${++k}`, command, cwd: ".", status: "completed", commandActions: [{ type: "unknown", command }], aggregatedOutput: "", exitCode: 0, durationMs: 1 });
+    const item = { type: "commandExecution", id: `tick_${++k}`, command, cwd: ".", status: "completed", commandActions: [{ type: "unknown", command }], aggregatedOutput: "", exitCode: 0, durationMs: 1 };
+    // Words its hook after the call gave its model are answered as words steered into its turn are (`onSteer`).
+    void called(threadId, turnId, { id: item.id, tool: "Bash", input: { command } }, async () => (whole(threadId, turnId, item), ""))
+      .then((h) => h.context && running.get(threadId)?.onSteer?.(h.context))
+      .finally(() => (busy = false));
   }, 20);
 }
 
-/** The end of a turn. @param {string} threadId @param {string} turnId @param {string} status @param {any} [error] */
+/** Until no call of the thread is under way. @param {string} threadId */
+async function idle(threadId) {
+  while (calling.get(threadId)) await tick();
+}
+
+/**
+ * The end of a turn: a completed one's Stop hooks first, where its thread trusts them, which may keep it going.
+ * @param {string} threadId @param {string} turnId @param {string} status @param {any} [error]
+ */
 function end(threadId, turnId, status, error = null) {
-  running.delete(threadId);
-  notify("turn/completed", { threadId, turn: { id: turnId, status, error, items: [] } });
+  const over = () => {
+    running.delete(threadId);
+    notify("turn/completed", { threadId, turn: { id: turnId, status, error, items: [] } });
+  };
+  // Never in the middle of a call: a call under way, its hooks with it, ends first, as Codex's turn ends only between them.
+  if (status === "completed" && threads.get(threadId)?.hooks?.has("Stop")) return idle(threadId).then(() => stopHooks(threadId, turnId)).then(over);
+  over();
 }
 
 /** Codex compacting a thread when asked. @param {string} threadId @param {string} turnId */
@@ -297,6 +464,7 @@ async function compactThread(threadId, turnId) {
     notify("error", { threadId, turnId, error, willRetry: false });
     return end(threadId, turnId, "failed", error);
   }
+  await hook(threadId, turnId, "PreCompact", { trigger: "manual" });
   whole(threadId, turnId, { type: "contextCompaction", id: `cmp_${randomUUID().slice(0, 8)}` });
   notify("thread/compacted", { threadId, turnId });
   usage(threadId, turnId, 120000, 118000, 2400);
@@ -318,20 +486,28 @@ async function mcpCall(threadId, turnId, text) {
   const url = threads.get(threadId)?.mcpUrl;
   const args = JSON.parse(asked[2]);
   const item = { type: "mcpToolCall", id: `mcp_${++mcpCalls}`, server: "filament", tool: asked[1], arguments: args, result: null, error: null, durationMs: null };
-  notify("item/started", { threadId, turnId, item: { ...item, status: "inProgress" } });
-  // The call goes out a moment after its item started, as Codex's does: the two reach Filament by two ways.
-  await new Promise((r) => setTimeout(r, 50));
-  const r = url
-    ? await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: asked[1], arguments: args } }) })
-        .then((x) => x.json())
-        .catch((e) => ({ error: { message: e.message } }))
-    : { error: { message: "no MCP server" } };
-  const words = (r.result?.content || []).map((/** @type {any} */ c) => c.text).join("");
-  const answer = r.error ? `mcperr:${r.error.message}` : `mcp:${r.result?.isError ? "error:" : ""}${words}`;
-  seen("answer", threadId, { tool: asked[1], text: words, error: r.error?.message ?? null });
-  const done = r.error || r.result?.isError ? { status: "failed", error: { message: r.error?.message || words } } : { status: "completed", result: { content: r.result.content, structuredContent: null } };
-  notify("item/completed", { threadId, turnId, item: { ...item, ...done, durationMs: 5 } });
-  await say(threadId, turnId, answer);
+  /** @type {string} */
+  let answer = "";
+  // Its hooks around it, as Codex runs them around an MCP server's tool (`mcp__<server>__<tool>`, the result whole).
+  const hooked = await called(threadId, turnId, { id: item.id, tool: `mcp__filament__${asked[1]}`, input: args }, async () => {
+    notify("item/started", { threadId, turnId, item: { ...item, status: "inProgress" } });
+    // The call goes out a moment after its item started, as Codex's does: the two reach Filament by two ways.
+    await new Promise((r) => setTimeout(r, 50));
+    const r = url
+      ? await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: asked[1], arguments: args } }) })
+          .then((x) => x.json())
+          .catch((e) => ({ error: { message: e.message } }))
+      : { error: { message: "no MCP server" } };
+    const words = (r.result?.content || []).map((/** @type {any} */ c) => c.text).join("");
+    answer = r.error ? `mcperr:${r.error.message}` : `mcp:${r.result?.isError ? "error:" : ""}${words}`;
+    seen("answer", threadId, { tool: asked[1], text: words, error: r.error?.message ?? null });
+    const done = r.error || r.result?.isError ? { status: "failed", error: { message: r.error?.message || words } } : { status: "completed", result: { content: r.result.content, structuredContent: null } };
+    notify("item/completed", { threadId, turnId, item: { ...item, ...done, durationMs: 5 } });
+    return r.result ?? { error: r.error?.message ?? null };
+  });
+  if (hooked.refused !== undefined) answer = `refused:${hooked.refused}`;
+  else if (hooked.result !== undefined) answer = `mcp:${hooked.result}`;
+  await say(threadId, turnId, hooked.context ? `${answer}\ncontext:${hooked.context}` : answer);
 }
 
 /** @param {string} threadId @param {string} turnId @param {string} text */
@@ -381,21 +557,28 @@ async function play(threadId, turnId, text) {
     notify("item/started", { threadId, turnId, item: { type: "reasoning", id: r, summary: [], content: [] } });
     notify("item/reasoning/summaryTextDelta", { threadId, turnId, itemId: r, delta: "Reading the file", summaryIndex: 0 });
     notify("item/completed", { threadId, turnId, item: { type: "reasoning", id: r, summary: ["Reading the file"], content: [] } });
-    whole(threadId, turnId, {
-      type: "commandExecution",
-      id: "cmd_read",
-      command: "cat notes.txt",
-      cwd: ".",
-      status: "completed",
-      commandActions: [{ type: "read", command: "cat notes.txt", name: "notes.txt", path: "notes.txt" }],
-      aggregatedOutput: "hello\n",
-      exitCode: 0,
-      durationMs: 3,
+    // Its commands with their hooks around them, as Codex runs its shell's (`Bash` to its hooks).
+    await called(threadId, turnId, { id: "cmd_read", tool: "Bash", input: { command: "cat notes.txt" } }, async () => {
+      whole(threadId, turnId, {
+        type: "commandExecution",
+        id: "cmd_read",
+        command: "cat notes.txt",
+        cwd: ".",
+        status: "completed",
+        commandActions: [{ type: "read", command: "cat notes.txt", name: "notes.txt", path: "notes.txt" }],
+        aggregatedOutput: "hello\n",
+        exitCode: 0,
+        durationMs: 3,
+      });
+      return "hello\n";
     });
-    notify("item/started", { threadId, turnId, item: { type: "commandExecution", id: "cmd_run", command: "npm test", cwd: ".", status: "inProgress", commandActions: [{ type: "unknown", command: "npm test" }] } });
-    notify("item/commandExecution/outputDelta", { threadId, turnId, itemId: "cmd_run", delta: "ok 1\n" });
-    notify("item/commandExecution/outputDelta", { threadId, turnId, itemId: "cmd_run", delta: "ok 2\n" });
-    notify("item/completed", { threadId, turnId, item: { type: "commandExecution", id: "cmd_run", command: "npm test", cwd: ".", status: "completed", commandActions: [{ type: "unknown", command: "npm test" }], aggregatedOutput: "ok 1\nok 2\n", exitCode: 0, durationMs: 40 } });
+    await called(threadId, turnId, { id: "cmd_run", tool: "Bash", input: { command: "npm test" } }, async () => {
+      notify("item/started", { threadId, turnId, item: { type: "commandExecution", id: "cmd_run", command: "npm test", cwd: ".", status: "inProgress", commandActions: [{ type: "unknown", command: "npm test" }] } });
+      notify("item/commandExecution/outputDelta", { threadId, turnId, itemId: "cmd_run", delta: "ok 1\n" });
+      notify("item/commandExecution/outputDelta", { threadId, turnId, itemId: "cmd_run", delta: "ok 2\n" });
+      notify("item/completed", { threadId, turnId, item: { type: "commandExecution", id: "cmd_run", command: "npm test", cwd: ".", status: "completed", commandActions: [{ type: "unknown", command: "npm test" }], aggregatedOutput: "ok 1\nok 2\n", exitCode: 0, durationMs: 40 } });
+      return "ok 1\nok 2\n";
+    });
     const changes = [{ path: "notes.txt", kind: { type: "update", move_path: null }, diff: "@@ -1 +1,2 @@\n hello\n+world\n" }];
     notify("item/started", { threadId, turnId, item: { type: "fileChange", id: "patch_1", changes, status: "inProgress" } });
     notify("item/completed", { threadId, turnId, item: { type: "fileChange", id: "patch_1", changes, status: "completed" } });
@@ -468,7 +651,9 @@ async function play(threadId, turnId, text) {
   }
   if (script === "subagent" || script === "subagent-slow") {
     const child = randomUUID();
-    threads.set(child, { id: child, cwd: ".", name: null, parent: threadId });
+    // Its sub-agent's thread opens with the thread's config, Filament's server and the trust of its hooks among it: its
+    // command's hooks are called with the sub-agent's thread as their session.
+    threads.set(child, { id: child, cwd: ".", name: null, parent: threadId, mcpUrl: threads.get(threadId)?.mcpUrl ?? null, hooks: threads.get(threadId)?.hooks });
     const spawn = { type: "collabAgentToolCall", id: "spawn_1", tool: "spawnAgent", senderThreadId: threadId, receiverThreadIds: [], prompt: "count the files", model: "gpt-5.6-terra", reasoningEffort: "low", agentsStates: {} };
     notify("item/started", { threadId, turnId, item: { ...spawn, status: "inProgress" } });
     if (script === "subagent-slow") await new Promise((r) => setTimeout(r, Number(env.FAKE_CODEX_SPAWN_MS) || 800));
@@ -479,8 +664,9 @@ async function play(threadId, turnId, text) {
     notify("item/started", { threadId: child, turnId: childTurn, item: { type: "reasoning", id: "c_rsn", summary: [], content: [] } });
     notify("item/reasoning/summaryTextDelta", { threadId: child, turnId: childTurn, itemId: "c_rsn", delta: "Counting", summaryIndex: 0 });
     notify("item/completed", { threadId: child, turnId: childTurn, item: { type: "reasoning", id: "c_rsn", summary: ["Counting"], content: [] } });
-    whole(child, childTurn, { type: "commandExecution", id: "c_ls", command: "ls", cwd: ".", status: "completed", commandActions: [{ type: "listFiles", command: "ls", path: "." }], aggregatedOutput: "a\nb\n", exitCode: 0 });
-    await say(child, childTurn, "There are 2 files.");
+    const ls = { type: "commandExecution", id: "c_ls", command: "ls", cwd: ".", status: "completed", commandActions: [{ type: "listFiles", command: "ls", path: "." }], aggregatedOutput: "a\nb\n", exitCode: 0 };
+    const listed = await called(child, childTurn, { id: ls.id, tool: "Bash", input: { command: "ls" } }, async () => (whole(child, childTurn, ls), "a\nb\n"));
+    await say(child, childTurn, listed.refused !== undefined ? `refused:${listed.refused}` : "There are 2 files.");
     usage(child, childTurn, 300, 0, 20);
     notify("turn/completed", { threadId: child, turn: { id: childTurn, status: "completed", error: null, items: [] } });
     whole(threadId, turnId, { type: "collabAgentToolCall", id: "wait_1", tool: "wait", status: "completed", senderThreadId: threadId, receiverThreadIds: [child], prompt: null, model: null, reasoningEffort: null, agentsStates: { [child]: { status: "completed", message: "There are 2 files." } } });
@@ -623,6 +809,7 @@ async function play(threadId, turnId, text) {
     return end(threadId, turnId, "completed");
   }
   if (script === "compact") {
+    await hook(threadId, turnId, "PreCompact", { trigger: "auto" });
     whole(threadId, turnId, { type: "contextCompaction", id: "cmp_1" });
     notify("thread/compacted", { threadId, turnId });
     await say(threadId, turnId, "Compacted.");
@@ -662,12 +849,27 @@ async function play(threadId, turnId, text) {
     await say(threadId, turnId, "Working…");
     while (env.FAKE_CODEX_EXIT_GATE && !existsSync(env.FAKE_CODEX_EXIT_GATE)) await new Promise((r) => setTimeout(r, 10));
     await say(threadId, turnId, "last words");
-    end(threadId, turnId, "completed");
+    await end(threadId, turnId, "completed");
     return void process.stdout.write("", () => process.exit(3));
   }
   if (script === "crash") {
     await say(threadId, turnId, "Starting…");
     process.exit(3);
+  }
+  if (script === "hooked") {
+    // A command with its hooks around it, what they said of it said back: `refused:<reason>`, else `ran` with the
+    // result that stood in its place (`result:`) and the words after it (`context:`); then, where the test ticks
+    // (FAKE_CODEX_TICK_DIR), a command at each tick until the file `done` is there.
+    const command = /~hooked (.+)$/m.exec(text)?.[1]?.trim() || "echo hooked";
+    const item = { type: "commandExecution", id: `hooked_${randomUUID().slice(0, 6)}`, command, cwd: ".", status: "completed", commandActions: [{ type: "unknown", command }], aggregatedOutput: "hooked\n", exitCode: 0, durationMs: 2 };
+    const h = await called(threadId, turnId, { id: item.id, tool: "Bash", input: { command } }, async () => (whole(threadId, turnId, item), "hooked\n"));
+    await say(threadId, turnId, h.refused !== undefined ? `refused:${h.refused}` : ["ran", h.result !== undefined ? `result:${h.result}` : "", h.context ? `context:${h.context}` : ""].filter(Boolean).join("\n"));
+    const dir = env.FAKE_CODEX_TICK_DIR;
+    if (dir) {
+      ticks(threadId, turnId);
+      while (!existsSync(join(dir, "done"))) await tick();
+    }
+    return end(threadId, turnId, "completed");
   }
   if (script === "waitfor") {
     const file = /~waitfor (\S+)/.exec(text)?.[1] || "";
@@ -777,24 +979,45 @@ async function handle(msg) {
     }
     case "windowsSandbox/readiness":
       return reply({ status: "notConfigured" });
+    case "hooks/list": {
+      if (env.FAKE_CODEX_HOOKS === "0") return refuse(-32601, `method not found: ${msg.method}`);
+      const hooks = [...flagHooks].map(([event, h], i) => ({
+        key: hookKey(event),
+        eventName: event[0].toLowerCase() + event.slice(1),
+        handlerType: "mcpTool",
+        server: h.server,
+        tool: h.tool,
+        matcher: h.matcher,
+        source: "sessionFlags",
+        sourcePath: "C:\\<session-flags>\\config.toml",
+        currentHash: hookHash(event),
+        trustStatus: "untrusted",
+        enabled: true,
+        isManaged: false,
+        displayOrder: i,
+        timeoutSec: h.timeout,
+      }));
+      return reply({ data: (Array.isArray(p.cwds) && p.cwds.length ? p.cwds : ["."]).map((/** @type {string} */ cwd) => ({ cwd, hooks, errors: [], warnings: [] })) });
+    }
     case "thread/start": {
       if (env.FAKE_CODEX_SLOW_START_MS) await new Promise((r) => setTimeout(r, Number(env.FAKE_CODEX_SLOW_START_MS)));
       const id = randomUUID();
-      threads.set(id, { id, cwd: p.cwd, name: null, parent: null, mcpUrl: p.config?.["mcp_servers.filament"]?.url || null });
-      seen("open", id, { cwd: p.cwd ?? null, system: p.developerInstructions ?? null, servers: Object.keys(p.config || {}).filter((k) => /^mcp_servers\.[^.]+$/.test(k)).map((k) => k.slice(12)), tools: await listedAt(threads.get(id)?.mcpUrl ?? null) });
+      threads.set(id, { id, cwd: p.cwd, name: null, parent: null, mcpUrl: p.config?.["mcp_servers.filament"]?.url || null, hooks: trustedIn(p.config) });
+      seen("open", id, { cwd: p.cwd ?? null, system: p.developerInstructions ?? null, servers: Object.keys(p.config || {}).filter((k) => /^mcp_servers\.[^.]+$/.test(k)).map((k) => k.slice(12)), tools: await listedAt(threads.get(id)?.mcpUrl ?? null), hooks: [...trustedIn(p.config)] });
       reply({ thread: { id, cwd: p.cwd }, model: env.FAKE_CODEX_THREAD_MODEL || p.model || "gpt-6-astra", sandbox: sandboxOf(p.sandbox), approvalPolicy: p.approvalPolicy, cwd: p.cwd });
       return notify("thread/started", { thread: { id, cwd: p.cwd, parentThreadId: null } });
     }
     case "thread/resume":
       if (env.FAKE_CODEX_RESUME_FAIL === "1") return refuse(-32600, `no rollout found for thread id ${p.threadId}`);
-      threads.set(p.threadId, { id: p.threadId, cwd: p.cwd, name: null, parent: null, heard: threads.get(p.threadId)?.heard || [], mcpUrl: p.config?.["mcp_servers.filament"]?.url || threads.get(p.threadId)?.mcpUrl || null });
+      threads.set(p.threadId, { id: p.threadId, cwd: p.cwd, name: null, parent: null, heard: threads.get(p.threadId)?.heard || [], mcpUrl: p.config?.["mcp_servers.filament"]?.url || threads.get(p.threadId)?.mcpUrl || null, hooks: trustedIn(p.config) });
       return reply({ thread: { id: p.threadId, cwd: p.cwd }, model: env.FAKE_CODEX_THREAD_MODEL || p.model || "gpt-6-astra", sandbox: sandboxOf(p.sandbox), cwd: p.cwd });
     case "thread/fork": {
       const from = threads.get(p.threadId);
       if (!from) return refuse(-32600, `no rollout found for thread id ${p.threadId}`);
       const id = randomUUID();
       const cwd = p.cwd || from.cwd;
-      threads.set(id, { id, cwd, name: null, parent: null, heard: [...(from.heard || [])], ephemeral: p.ephemeral === true });
+      threads.set(id, { id, cwd, name: null, parent: null, heard: [...(from.heard || [])], ephemeral: p.ephemeral === true, mcpUrl: p.config?.["mcp_servers.filament"]?.url || null, hooks: trustedIn(p.config) });
+      if (p.config) seen("fork", id, { from: p.threadId, hooks: [...trustedIn(p.config)] });
       reply({ thread: { id, cwd, forkedFromId: p.threadId, ephemeral: p.ephemeral === true }, model: p.model || "gpt-6-astra", sandbox: sandboxOf(p.sandbox), approvalPolicy: p.approvalPolicy, cwd });
       return notify("thread/started", { thread: { id, cwd, parentThreadId: null, forkedFromId: p.threadId } });
     }

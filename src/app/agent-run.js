@@ -200,6 +200,8 @@ const unfenced = (s) => {
  *   blocks it has said so far — the round's `blocksBefore`
  * @param {boolean} [o.rawMessages]  the agent sends its raw messages beside its updates (Claude): a call is drawn once
  *   its own message names it, which says the model call it came from and carries its whole input
+ * @param {boolean} [o.callsUnnamed]  the agent is known to send none (its profile says so, as Codex's does): no call's
+ *   message is ever waited for (`messageOf`). Unknown — a profile not read yet — is not known: it is waited for
  * @param {string | null} [o.root]  the agent's working folder: a file card names its file relative to it
  * @param {number} [o.previewChars]  how much of a result `tool-end` carries (observability.runEvents.toolPreviewChars)
  * @param {import("./turn-tree.js").TurnTree | null} [o.tree]  the turn's working-tree snapshots: after a round that
@@ -223,7 +225,7 @@ const unfenced = (s) => {
  *   see, as the loop's is
  * @param {() => number} [o.now]
  */
-export function createAgentRun({ publish, sink, rawMessages = false, root = null, previewChars = 2000, tree = null, saysPlace = false, note = () => {}, agent = "", keepImages = null, reads = null, redact = null, now = Date.now }) {
+export function createAgentRun({ publish, sink, rawMessages = false, callsUnnamed = false, root = null, previewChars = 2000, tree = null, saysPlace = false, note = () => {}, agent = "", keepImages = null, reads = null, redact = null, now = Date.now }) {
   /** A call's result as the run keeps it. @param {string} text */
   const keptResult = (text) => (redact && text ? redact(text) : text);
   let round = 0;
@@ -1550,14 +1552,14 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
     /**
      * The model message the agent's call by that id came in, as its raw message said it (k2: a hook before the call names
      * it by its id alone), and `nested` where a sub-agent of its own made it. One not said yet is waited for,
-     * CALL_SEEN_MS at most — the hook and the message race; null where none comes (an agent that sends no raw messages),
-     * or the turn is over.
+     * CALL_SEEN_MS at most — the hook and the message race; null where none comes, or the turn is over. An agent known
+     * to say none (`callsUnnamed`: Codex, whose hook names its call alone): null at once, never a wait its hook holds.
      * @param {string} id  the call's tool_use id
      * @returns {Promise<{ msg: string, nested: boolean } | null>}
      */
     messageOf(id) {
       const of = (/** @type {{ msg: string, nested?: true } | null} */ said) => (said ? { msg: said.msg, nested: said.nested === true } : null);
-      if (closing) return Promise.resolve(null);
+      if (closing || callsUnnamed) return Promise.resolve(null);
       const said = rawCalls.get(String(id));
       if (said) return Promise.resolve(of(said));
       return new Promise((resolve) => {

@@ -60,6 +60,12 @@ export const addressGiven = (url) => {
  */
 export const HOOK_EVENTS = Object.freeze(["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "PreCompact"]);
 /**
+ * The tool of Filament's MCP server that an agent's hooks call where they call a tool of a server rather than POST
+ * (Codex's, codex/hooks.js): its arguments the event and its fields, answered by the same door (http/mcp.js `#hook`).
+ * The server never lists it, so no model is offered it.
+ */
+export const HOOK_TOOL = "hook";
+/**
  * How long an agent's hook waits for Filament's answer, in seconds, as its settings give it: Filament's door answers
  * within less (http/agent-hooks.js `HOOK_ANSWER_MS`), so the agent never waits it out. One that times out, cannot reach
  * the door or is answered otherwise than 2xx is an error Claude Code reads past: no hook of Filament's holds the agent.

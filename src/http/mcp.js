@@ -9,7 +9,7 @@ import { join, relative, sep } from "node:path";
 import { globToRegExp } from "../core/path-glob.js";
 import { canonicalOf } from "../core/tool-vocab.js";
 import { fitTools, toolGuide } from "../core/tool-budget.js";
-import { WRITING_REFUSAL } from "../adapters/agents/turn-bridge.js";
+import { HOOK_EVENTS, HOOK_TOOL, WRITING_REFUSAL } from "../adapters/agents/turn-bridge.js";
 import { runHand, ENV_WORDS, RESULT_BUDGET_BYTES } from "../adapters/tools/hands.js";
 import { filamentBelow, keptBelow, resolveInside } from "../adapters/tools/fs-fence.js";
 import { widenFor } from "../adapters/git/worktree.js";
@@ -209,6 +209,11 @@ export class McpToolServer {
     this.tools = tools;
     this.cli = cli;
     this.redactOf = redactOf;
+    /**
+     * The hook door's answer (http/agent-hooks.js `answer`), for a hook that calls the hook tool (`#hook`): the server
+     * gives it once its door is made. @type {import("./agent-hooks.js").HookAnswer | null}
+     */
+    this.hooks = null;
     this.hits = [];
     /** The session behind a token: the ACP bridge's, and any other bridge's the server adds (Codex's). @type {(token: string) => any} */
     this.contextFor = (token) => this.bridge.contextForMcpToken(token);
@@ -223,8 +228,9 @@ export class McpToolServer {
   // because a batched JSON-RPC message runs its calls concurrently and an instance field would interleave.
   #hit(token, method, tool, ok, error = null, sink = null) { this.hits.push({ at: Date.now(), token: String(token || "").slice(0, 6), method, tool: tool || null, ok, via: sink?.via || null, paged: sink?.paged || null, ...(error ? { error: String(error).slice(0, 200) } : {}) }); if (this.hits.length > 100) this.hits.shift(); this.log(ok ? "debug" : "info", `[mcp] ${method}${tool ? " " + tool : ""} (${String(token || "").slice(0, 6)}) ${ok ? "ok" : "error: " + error}${sink?.via ? ` via ${sink.via}` : ""}${sink?.paged ? " (paged)" : ""}`);
     // The durable copy. `via` is the useful half: it says whether the client's own tool or Filament's hands did the
-    // work, which is the divergence the Agents tab measures. A failure is a warning so it reaches the badge.
-    if (tool) this.#op(`${method} ${tool} ${ok ? "ok" : "failed"}${sink?.via ? ` via ${sink.via}` : ""}`, {
+    // work, which is the divergence the Agents tab measures. A failure is a warning so it reaches the badge. A hook's
+    // call is none of the agent's tool calls: it has none, as an HTTP hook has none (the turn's record counts them).
+    if (tool && !sink?.hook) this.#op(`${method} ${tool} ${ok ? "ok" : "failed"}${sink?.via ? ` via ${sink.via}` : ""}`, {
       sub: "tool", level: ok ? "info" : "warn",
       detail: { method, tool, ok: !!ok, via: sink?.via || null, paged: sink?.paged || null, error: error ? String(error).slice(0, 160) : undefined },
       ref: { sessionId: token ? String(token).slice(0, 6) : null },
@@ -252,15 +258,24 @@ export class McpToolServer {
     // The agent let go of its request (Stop cancels its prompt, and its client drops the call): what runs for it stops.
     const hungUp = new AbortController();
     res.on?.("close", () => { if (!res.writableEnded) hungUp.abort(new Error("the agent let go of the call")); });
+    // Each call's sink: a hook's says, once its answer was written or could not be, whether the turn's own reached the
+    // agent (`#hook`), as the HTTP hook door says it.
+    const sinks = [];
     const one = async (m) => {
       if (!m || m.jsonrpc !== "2.0" || !m.method) return { jsonrpc: "2.0", id: m?.id ?? null, error: { code: -32600, message: "invalid request" } };
       if (m.id == null) return null; // notification
-      try { const sink = {}; const result = await this.#dispatch(m, ctx, sink, hungUp.signal); this.#hit(token, m.method, m.params?.name, !result?.isError, result?.isError ? refusalOf(result) : null, sink); return { jsonrpc: "2.0", id: m.id, result }; }
-      catch (e) { this.#hit(token, m.method, m.params?.name, false, e.message); return { jsonrpc: "2.0", id: m.id, error: { code: e.code && Number.isInteger(e.code) ? e.code : -32000, message: e.message } }; }
+      const sink = {};
+      sinks.push(sink);
+      try { const result = await this.#dispatch(m, ctx, sink, hungUp.signal, token); this.#hit(token, m.method, m.params?.name, !result?.isError, result?.isError ? refusalOf(result) : null, sink); sink.answered = true; return { jsonrpc: "2.0", id: m.id, result }; }
+      catch (e) { this.#hit(token, m.method, m.params?.name, false, e.message, sink); return { jsonrpc: "2.0", id: m.id, error: { code: e.code && Number.isInteger(e.code) ? e.code : -32000, message: e.message } }; }
     };
-    if (Array.isArray(msg)) { const out = (await Promise.all(msg.map(one))).filter(Boolean); return out.length ? this.#json(res, 200, out) : (res.writeHead(202), res.end()); }
-    const r = await one(msg); if (!r) { res.writeHead(202); return res.end(); }
-    return this.#json(res, 200, r);
+    try {
+      if (Array.isArray(msg)) { const out = (await Promise.all(msg.map(one))).filter(Boolean); return out.length ? this.#json(res, 200, out) : (res.writeHead(202), res.end()); }
+      const r = await one(msg); if (!r) { res.writeHead(202); return res.end(); }
+      return this.#json(res, 200, r);
+    } finally {
+      for (const s of sinks) s.written?.(s.answered === true && s.own === true && !hungUp.signal.aborted);
+    }
   }
   /**
    * A POST whose token names no session, answered before its body is read (the front door asks it first): a caller
@@ -308,7 +323,7 @@ export class McpToolServer {
     return fit?.shortened.length ? toolGuide(whole, fit.shortened) : null;
   }
 
-  async #dispatch(m, ctx, sink = {}, hungUp = null) {
+  async #dispatch(m, ctx, sink = {}, hungUp = null, token = "") {
     switch (m.method) {
       case "initialize": return { protocolVersion: typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : "2025-03-26", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "filament", version: VERSION }, instructions: this.#instructions(ctx) };
       case "ping": return {};
@@ -325,6 +340,7 @@ export class McpToolServer {
       }
       case "tools/call": {
         const name = m.params?.name; const args = m.params?.arguments || {};
+        if (name === HOOK_TOOL && !this.tools?.has(name)) return this.#hook(args, ctx, token, sink, hungUp);
         // The session writes Filament's summary (HarnessV3-ACP AC5-4): it reads only, so no tool runs for it. Its tools
         // stay listed — the list is part of the prompt the agent's cache holds.
         if (ctx.writing === true) return { content: [{ type: "text", text: WRITING_REFUSAL }], isError: true };
@@ -376,6 +392,30 @@ export class McpToolServer {
       case "prompts/list": return { prompts: [] };
       default: throw Object.assign(new Error(`method not found: ${m.method}`), { code: -32601 });
     }
+  }
+
+  /**
+   * One of the agent's hooks, come as a call of the hook tool (turn-bridge.js HOOK_TOOL): Codex's, which call a tool of
+   * a thread's server (codex/hooks.js). Its arguments are its event and that event's fields as the agent named them; it
+   * is answered by the hook door, as an HTTP hook is (agent-hooks.js `answer`), in the words the session's agent takes
+   * (`hookTool`), the answer's text the hook's output. Where the agent hung the call up, the door hears it; whether the
+   * turn's own answer reached it, `handle` says once it wrote it (`written`). A session whose agent takes no hooks this
+   * way has no such tool: it was never listed to it, nor to any.
+   * @param {any} args @param {any} ctx @param {string} token @param {any} sink @param {AbortSignal | null} hungUp
+   */
+  async #hook(args, ctx, token, sink, hungUp) {
+    if (typeof ctx.hookTool !== "function" || !this.hooks) throw Object.assign(new Error(`unknown tool: ${HOOK_TOOL}`), { code: -32601 });
+    sink.hook = true;
+    const { event, ...fields } = args && typeof args === "object" ? args : {};
+    // A fork of the session that writes Filament's summary (AC5-4) is none of the turn's: it carries on.
+    if (!HOOK_EVENTS.includes(event) || ctx.writing === true) return { content: [{ type: "text", text: "{}" }] };
+    /** @type {(own: boolean) => void} */
+    let wrote = () => {};
+    sink.written = (/** @type {boolean} */ ok) => wrote(ok);
+    const sent = new Promise((r) => (wrote = r));
+    const { body, own } = await this.hooks(token, event, { ...fields, hook_event_name: event }, { signal: hungUp ?? new AbortController().signal, sent });
+    sink.own = own;
+    return { content: [{ type: "text", text: JSON.stringify(ctx.hookTool(event, body)) }] };
   }
 
   /**

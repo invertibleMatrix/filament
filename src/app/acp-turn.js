@@ -1234,7 +1234,10 @@ export function createAcpTurn(deps) {
       // as the loop's ride the result after their notes; a result they withheld none.
       // They read the result as the agent's model does, the text the chat hides taken out (the hook door's rewrite).
       const response = chatRedact ? (redactedValue(payload?.tool_response, chatRedact) ?? payload?.tool_response) : payload?.tool_response;
-      const post = call && callHooksOn() ? await postToolRun(call, name, payload?.tool_input, filamentResult(response), true, o.holding) : null;
+      const ran = call && callHooksOn() ? await postToolRun(call, name, payload?.tool_input, filamentResult(response), true, o.holding) : null;
+      // What they said is owed already where they ran at the call's end before this hook came (`postAtEnd`, an agent that
+      // ends a call before its hook after it — Codex): it goes with this hook once, from what is owed.
+      const post = ran && postOwed.has(call) ? { ...ran, text: "" } : ran;
       const found = call && !post?.withheld ? await errorsAfter(call, name, payload?.tool_input, true, o.holding) : null;
       const posted = [post?.text, found?.text].filter(Boolean).join("\n\n");
       if (found) onSent(found.heard, found.missed);
@@ -1578,12 +1581,15 @@ export function createAcpTurn(deps) {
     };
     /**
      * Whether the person's hooks of a call's moments run for this turn's agent (k8): where its session runs Filament's
-     * hooks (Claude Code's) — before its calls, after them, as its turn would end and before it compacts —, as the loop
-     * runs them for its own. Another agent has no hook before its calls nor at its turn's end: s4 brings it up whole.
+     * hooks (Claude Code's, Codex's: codex/hooks.js) — before its calls, after them, as its turn would end and before it
+     * compacts —, as the loop runs them for its own. Another agent has no hook before its calls nor at its turn's end: s4
+     * brings it up whole.
      */
     const callHooksOn = () => !!personHooks && !!steerNow?.hooks;
     /** The post-tool hooks run on a call, by its id: once, whichever of its own hook after it or its end comes first. @type {Map<string, Promise<import("./agent/hooks.js").HookOutcome[]>>} */
     const postRuns = new Map();
+    /** The calls whose post-tool hooks' words were owed at their end (`postAtEnd`): their own hook after them says them no more. @type {Set<string>} */
+    const postOwed = new Set();
     /**
      * The person's post-tool hooks on one of the agent's calls (k8, MT-17), as the loop runs them on its hands', the
      * web's and an MCP server's tools — never Filament's own —, by the call's tool and input as Filament names them; once
@@ -1806,6 +1812,7 @@ export function createAcpTurn(deps) {
       if (ev?.status === "completed" && !post.withheld) await errorsAfter(id, name, input, false);
       const said = post.text;
       if (!said || runStatus) return;
+      postOwed.add(id);
       hookWords.owe(HOOKED, {
         text: said,
         said: () => (rec.priorChanges ||= []).push(`acp: what the post-tool hooks said of ${agentName}'s ${name} call went with its next hook — the call had none after it`),
@@ -2694,14 +2701,14 @@ export function createAcpTurn(deps) {
     /** Whether the developer's stop ended the agent's wait for its sub-agents — a lead's for its workers — between its prompts (AC6-6). */
     let waitStopped = false;
     /**
-     * @param {{ sessionId?: string | null, cwd?: string | null, rawMessages?: boolean, steer?: Steer | null, ownCommands?: AgentCommands | null }} session
-     *   `steer`: how the bridge hands the person's words to the agent's turn, true once the agent took them — into its
+     * @param {{ sessionId?: string | null, cwd?: string | null, rawMessages?: boolean, callsUnnamed?: boolean, steer?: Steer | null, ownCommands?: AgentCommands | null }} session
+     *   `callsUnnamed`: the agent's profile says it names no message of its calls (agent-run.js `messageOf`). `steer`: how the bridge hands the person's words to the agent's turn, true once the agent took them — into its
      *   running turn (`live`, HarnessV3-ACP AC3-1), or at its next step (`next`, AC-D6) — where the agent can take them;
      *   `ownCommands`: which words are the agent's own commands, where it has any
      * @param {(() => void) | null} [cancel]  how the stop reaches a turn that started in an earlier reply
      * @returns {Promise<void>}  once the turn may begin: the bridge sends the prompt after it
      */
-    const openRun = async ({ sessionId = null, cwd = null, rawMessages = false, steer = null, ownCommands = null }, cancel = null) => {
+    const openRun = async ({ sessionId = null, cwd = null, rawMessages = false, callsUnnamed = false, steer = null, ownCommands = null }, cancel = null) => {
       stepsDone();
       if (!runs || run.agent) return;
       runSession = { sessionId, cwd };
@@ -2785,6 +2792,7 @@ export function createAcpTurn(deps) {
         },
         sink: { breakBlock: collector.breakBlock, thought: collector.thought },
         rawMessages,
+        callsUnnamed,
         root: cwd,
         previewChars: config().observability?.runEvents?.toolPreviewChars ?? 2000,
         // The pictures the agent's calls hand its model, kept beside the run files for their cards (HarnessV4_Tasks U9).
@@ -3183,7 +3191,8 @@ export function createAcpTurn(deps) {
           sideSaid(ev.facts);
           return;
         }
-        const opened = openRun(ev);
+        // Its session says whether its agent sends its raw messages: one that sends none names no message of its calls.
+        const opened = openRun({ ...ev, callsUnnamed: ev.rawMessages === false });
         // A sub-agent's run says its window and its line, now that it is there (`openRun` made it before its first wait).
         sideSaid(ev.facts);
         // The envelopes still sealed went with the first prompt: said on the run, now it is there, and on the record.
@@ -4093,7 +4102,7 @@ export function createAcpTurn(deps) {
       const them = n === 1 ? "its earlier exchange" : `its ${n} earlier exchanges`;
       const holds = host.held ? `${agentName}'s context held ${held.estimated ? "≈" : ""}${held.tokens.toLocaleString()} tokens as its last exchange ended` : `Filament's copy of ${agentName}'s conversation weighs ≈${held.tokens.toLocaleString()} tokens, as no exchange said what its context holds`;
       const past = `${holds} and the message ≈${coming.toLocaleString()}, past its ${line.toLocaleString()}-token line as a side agent${known ? "" : ` (of the ${ASSUMED_WINDOW.toLocaleString()}-token window assumed, as nobody knows its own)`}`;
-      await openRun({ sessionId: null, cwd: cwdHint || null, rawMessages: deps.agentProfile?.(upstream.id)?.rawMessages === true });
+      await openRun({ sessionId: null, cwd: cwdHint || null, rawMessages: deps.agentProfile?.(upstream.id)?.rawMessages === true, callsUnnamed: deps.agentProfile?.(upstream.id)?.rawMessages === false });
       tellRun({ type: "compacting", ...of });
       let text = "";
       let how = "";
@@ -4431,7 +4440,8 @@ export function createAcpTurn(deps) {
           (rec.priorChanges ||= []).push(
             `acp: continued the agent's turn with the client's result(s) for ${toolResults.map((r) => r.id.slice(-6)).join(", ")}`,
           );
-          void openRun({ sessionId: liveTurn.sessionId, cwd: liveTurn.conv?.cwd || null, rawMessages: !!liveTurn.rawMessages }, () => liveTurn.cancel?.());
+          // An agent that sends no raw messages (Codex's) names no message of its calls: its hooks wait for none (`messageOf`).
+          void openRun({ sessionId: liveTurn.sessionId, cwd: liveTurn.conv?.cwd || null, rawMessages: !!liveTurn.rawMessages, callsUnnamed: !liveTurn.rawMessages }, () => liveTurn.cancel?.());
           const r = await orForced(bridge.resume({ turn: liveTurn, results: toolResults, onEvent: take, signal: clientAbort.signal }));
           for (const a of r.settled || [])
             rec.priorChanges.push(`acp: client ran ${a.name} for the agent (${a.kind})`);

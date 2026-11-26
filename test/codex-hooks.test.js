@@ -1,0 +1,329 @@
+// @ts-check
+// Codex takes Filament's hooks (s4-midturn: k1–k3 as Claude Code takes them): the app-server's launch flags give them as
+// calls of a tool of the thread's own Filament server (`mcp_tool`), and the config of each thread Filament opens trusts
+// their hash as Codex lists it (`hooks.state`). Filament's words mid-turn then go with its next hook — after a call, or
+// as its turn would end — as Filament's, never as the person's message; the person's objection refuses its next call. A
+// Codex that lists no hooks runs as before. The hook tool is never listed to any model. Fake: fixtures/
+// fake-codex-app-server.mjs, which runs the hooks its flags give where a thread's config trusts them, as Codex 0.163 does.
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CODEX_HOOK_INPUTS, codexHookAnswer, codexHookFlags, hookTrustOf } from "../src/adapters/agents/codex/hooks.js";
+import { HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
+import { parseSse, startApp } from "./helpers/app.js";
+import { removeDirs, until } from "./helpers/wait.js";
+
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
+const FAKE_CODEX = join(FIXTURES, "fake-codex-app-server.mjs");
+/** The test's session hook, its words after it (fixtures/hook.mjs). @param {string} args */
+const hook = (args) => `node "${join(FIXTURES, "hook.mjs")}" ${args}`;
+
+describe("Codex's hooks as Filament gives them (codex/hooks.js)", () => {
+  test("one launch flag an event, in single-quoted TOML, calling Filament's hook tool with the event's fields by name, naming no token", () => {
+    const flags = codexHookFlags();
+    assert.equal(flags.length, Object.keys(CODEX_HOOK_INPUTS).length * 2);
+    assert.ok(flags.every((f, i) => (i % 2 ? !f.includes('"') : f === "-c")), "no double quote for a shell to read");
+    const pre = flags[flags.indexOf("-c") + 1];
+    assert.match(pre, /^hooks\.PreToolUse=\[\{matcher='\*',hooks=\[\{type='mcp_tool',server='filament',tool='hook',timeout=\d+,input=\{event='PreToolUse',tool_name='\$\{tool_name\}',/);
+    const stop = flags.find((f) => f.startsWith("hooks.Stop="));
+    assert.ok(stop && !stop.includes("matcher"), "an event with no calls matches none");
+    assert.match(String(stop), /stop_hook_active='\$\{stop_hook_active\}'/);
+    assert.ok(!flags.some((f) => /mcp\/|token|http/i.test(f)), "the server's address and token go in each thread's config alone");
+  });
+
+  test("the trust is read off Codex's list: Filament's own flags' hooks alone, by key and hash; none is a reason", () => {
+    const ours = (/** @type {string} */ eventName, /** @type {Record<string, unknown>} */ o = {}) => ({ eventName, source: "sessionFlags", handlerType: "mcpTool", server: "filament", tool: HOOK_TOOL, key: `k:${eventName}`, currentHash: `h:${eventName}`, ...o });
+    const listed = {
+      data: [
+        {
+          hooks: [
+            ours("preToolUse"),
+            ours("stop"),
+            ours("postToolUse", { source: "user" }),
+            ours("preCompact", { server: "theirs" }),
+            ours("postToolUse", { handlerType: "command", key: "k:cmd" }),
+            ours("userPromptSubmit"),
+            ours("postToolUse", { enabled: false, key: "k:off" }),
+          ],
+          errors: [],
+        },
+      ],
+    };
+    assert.deepEqual(hookTrustOf(listed), { state: { "k:preToolUse": { trusted_hash: "h:preToolUse" }, "k:stop": { trusted_hash: "h:stop" } }, events: ["PreToolUse", "Stop"] });
+    assert.deepEqual(hookTrustOf({ data: [{ hooks: [], errors: [{ message: "bad toml" }] }] }), { why: "Codex's list of hooks holds none of Filament's (bad toml)" });
+    assert.deepEqual(hookTrustOf(null), { why: "Codex's list of hooks holds none of Filament's" });
+  });
+
+  test("Filament's answer in the words Codex takes, nothing more: a refusal, words after a call, a result rewritten as a block, a block as it would end", () => {
+    const deny = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Not run" } };
+    assert.deepEqual(codexHookAnswer("PreToolUse", { continue: true, ...deny }), deny);
+    for (const permissionDecision of ["allow", "ask"]) assert.deepEqual(codexHookAnswer("PreToolUse", { hookSpecificOutput: { permissionDecision, updatedInput: { a: 1 } } }), {});
+    assert.deepEqual(codexHookAnswer("PostToolUse", { continue: true, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "the build went red" } }), {
+      hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "the build went red" },
+    });
+    assert.deepEqual(codexHookAnswer("PostToolUse", { hookSpecificOutput: { updatedToolOutput: { stdout: "[hidden]" }, additionalContext: "" } }), { decision: "block", reason: '{"stdout":"[hidden]"}' });
+    assert.deepEqual(codexHookAnswer("PostToolUse", { continue: true }), {});
+    assert.deepEqual(codexHookAnswer("Stop", { continue: true, decision: "block", reason: "A report came in." }), { decision: "block", reason: "A report came in." });
+    assert.deepEqual(codexHookAnswer("Stop", { continue: true }), {});
+    assert.deepEqual(codexHookAnswer("PreCompact", { continue: true, decision: "block", reason: "no" }), {});
+  });
+});
+
+describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
+  /** @type {Awaited<ReturnType<typeof startApp>>} */
+  let shim;
+  const root = mkdtempSync(join(tmpdir(), "filament-codex-hooks-"));
+  const folder = join(root, "project");
+  const ticks = join(root, "ticks");
+  const logs = { calls: join(root, "calls.jsonl"), seen: join(root, "seen.jsonl"), plainCalls: join(root, "plain-calls.jsonl") };
+  before(async () => {
+    mkdirSync(folder);
+    mkdirSync(ticks);
+    /** @param {Record<string, string>} env */
+    const codex = (env) => ({ command: process.execPath, args: [FAKE_CODEX], env: { FAKE_CODEX_TICK_DIR: ticks, ...env }, cwdDefault: folder, permissions: "allow-all" });
+    shim = await startApp({
+      configure: (cfg) => {
+        cfg.upstreams = [
+          { id: "codex", name: "Codex", type: "codex", acp: codex({ FAKE_CODEX_CALLS: logs.calls, FAKE_CODEX_SEEN: logs.seen }) },
+          { id: "plain", name: "Codex", type: "codex", acp: codex({ FAKE_CODEX_CALLS: logs.plainCalls, FAKE_CODEX_HOOKS: "0" }) },
+          { id: "refuser", name: "Codex", type: "codex", acp: codex({ FAKE_CODEX_HOOKS: "refuse" }) },
+        ];
+        cfg.routes = ["codex", "plain", "refuser"].map((u) => ({ match: `${u}/*`, upstream: u, upstreamModel: "{1}", enabled: true }));
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+      },
+    });
+  });
+  after(async () => {
+    await shim.stop();
+    await removeDirs(root);
+  });
+
+  /** A harness session on a model, with these settings. @param {string} [model] @param {any} [settings] */
+  const session = async (model = "codex/gpt-6-astra", settings = undefined) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model, preset: "plain", ...(settings ? { settings } : {}) } });
+    assert.equal(r.status, 200, await r.clone().text());
+    return String((await r.json()).id);
+  };
+  /** A harness turn, as the page sends one. @param {string} id @param {string} content */
+  const turn = async (id, content) => {
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
+    assert.equal(res.status, 200);
+    return { res, runId: String(res.headers.get("x-filament-request-id")) };
+  };
+  /** `~hooked`'s ticks reset: its turn runs until the test writes `done`. */
+  const fresh = () => {
+    rmSync(ticks, { recursive: true, force: true });
+    mkdirSync(ticks);
+  };
+  const done = () => writeFileSync(join(ticks, "done"), "");
+  /** The agent's next call, its hooks around it; made once the file is gone. */
+  const tick = async () => {
+    writeFileSync(join(ticks, "tick"), "");
+    await until(() => !existsSync(join(ticks, "tick")) || null, "Codex's next call");
+  };
+  /** @param {string} runId @returns {Promise<any[]>} */
+  const runEvents = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
+  /** @param {string} runId */
+  const runOf = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}`)).json()).run;
+  /** @param {string} runId @param {Record<string, unknown>} body */
+  const steer = async (runId, body) => {
+    const r = await shim.api(`/api/runs/${encodeURIComponent(runId)}/steer`, { method: "POST", body });
+    assert.equal(r.status, 200, await r.clone().text());
+    return String((await r.json()).message.id);
+  };
+  /** The turn's record, once written. @param {string} runId */
+  const recordOf = (runId) =>
+    until(async () => {
+      const r = await shim.record(runId);
+      return r?.acp?.run ? r : null;
+    }, "the turn's record");
+  /** The record's notes. @param {any} rec */
+  const notesOf = (rec) => [...(rec.changes || []), ...(rec.priorChanges || [])].map(String);
+  /** @param {string} file @returns {any[]} */
+  const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+  /** The reply's words. @param {Response} res */
+  const words = async (res) => {
+    let said = "";
+    for (const { event, data } of parseSse(await res.text())) if (event !== "filament_run" && data?.type === "content_block_delta") said += data.delta?.text ?? "";
+    return said;
+  };
+  /** Whether the run says `type` of the note. @param {any[]} evs @param {string} type @param {string} id */
+  const says = (evs, type, id) => evs.some((e) => e.type === type && e.ids?.includes(id));
+  /** Until Codex's first command of a `~hooked` turn, its hooks around it, is over and said. @param {string} runId */
+  const ran = (runId) => until(async () => (await runEvents(runId)).some((e) => e.type === "tool-end" && String(e.id).startsWith("hooked_")) || null, "its first command");
+  /** The hooks the fake ran that said something, from a mark on. @param {number} from */
+  const hooksSaid = (from) => lines(logs.seen).slice(from).filter((s) => s.what === "hook");
+  /** The MCP server's address a thread was given, from the calls a fake heard. @param {string} file */
+  const serverOf = (file) => lines(file).filter((c) => c.method === "thread/start").at(-1)?.params?.config?.["mcp_servers.filament"]?.url;
+  /** @param {string} url @param {string} method @param {any} params */
+  const rpc = async (url, method, params) => (await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json();
+
+  // (fails before: yes — Codex was given no hooks: its record counted none, and the thread trusted nothing)
+  test("each thread trusts Filament's hooks; they run before and after Codex's call and as its turn would end, each counted, and carry on where nothing is owed", async () => {
+    fresh();
+    done();
+    const id = await session();
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~hooked echo hi");
+    assert.equal(await words(t.res), "ran");
+    const opened = lines(logs.seen).slice(from).find((s) => s.what === "open");
+    assert.deepEqual([...opened.hooks].sort(), ["PostToolUse", "PreCompact", "PreToolUse", "Stop"], "the thread's config trusts each");
+    const rec = await recordOf(t.runId);
+    assert.deepEqual(rec.acp?.hooks, { PreToolUse: 1, PostToolUse: 1, Stop: 1 }, "each reached the turn");
+    assert.ok(notesOf(rec).some((n) => n.startsWith("codex: Filament's hooks trusted in the thread")), notesOf(rec).join("\n"));
+    assert.deepEqual(hooksSaid(from), [], "nothing said, and no answer Codex failed");
+    const meta = (await runOf(t.runId)).meta;
+    assert.deepEqual([meta.steer, meta.vetoes], ["live", true], "the composer offers an objection");
+  });
+
+  // (fails before: yes — Filament's note went into the running turn by turn/steer, which Codex's model reads as the
+  // person's message)
+  test("Filament's note while Codex works goes with the hook after its next call, never by turn/steer, and is read once that answer reached it", async () => {
+    fresh();
+    const id = await session();
+    const from = { seen: lines(logs.seen).length, calls: lines(logs.calls).length };
+    const t = await turn(id, "~hooked");
+    await ran(t.runId);
+    const note = await steer(t.runId, { kind: "note", text: "The build on main went red.", from: "filament" });
+    await until(async () => says(await runEvents(t.runId), "steer-sent", note) || null, "the note handed over");
+    await tick();
+    done();
+    await words(t.res);
+    assert.deepEqual(
+      hooksSaid(from.seen).map((s) => [s.event, s.text]),
+      [["PostToolUse", "The build on main went red."]],
+    );
+    assert.ok(!lines(logs.calls).slice(from.calls).some((c) => c.method === "turn/steer"), "nothing steered");
+    const evs = await runEvents(t.runId);
+    assert.ok(says(evs, "steer-read", note), JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
+    assert.ok(!says(evs, "steer-unread", note));
+    assert.ok(notesOf(await recordOf(t.runId)).some((n) => /a note of Filament's went to .+ with its next hook/.test(n)));
+  });
+
+  // (fails before: yes — words owed as Codex ended its turn went as the next message, a turn of their own)
+  test("what is still owed as Codex would end its turn keeps it going: its Stop hook blocks with Filament's words, and the turn ends at the next", async () => {
+    fresh();
+    const id = await session();
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~hooked");
+    await ran(t.runId);
+    const note = await steer(t.runId, { kind: "note", text: "A sub-agent's report came in.", from: "filament" });
+    await until(async () => says(await runEvents(t.runId), "steer-sent", note) || null, "the note handed over");
+    done();
+    assert.match(await words(t.res), /^ran.*went on:A sub-agent's report came in\.$/s);
+    assert.deepEqual(
+      hooksSaid(from).map((s) => [s.event, s.decision ?? null, s.text]),
+      [["Stop", "block", "A sub-agent's report came in."]],
+    );
+    assert.ok(says(await runEvents(t.runId), "steer-read", note));
+    assert.deepEqual((await recordOf(t.runId)).acp?.hooks, { PreToolUse: 1, PostToolUse: 1, Stop: 2 });
+  });
+
+  // (fails before: yes — an objection was no kind a Codex run took: the composer sent it as a note)
+  test("the person's objection refuses Codex's next call in the loop's words, and is read once that refusal reached it", async () => {
+    fresh();
+    const id = await session();
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~hooked");
+    await ran(t.runId);
+    const veto = await steer(t.runId, { kind: "veto", text: "not on main", from: "harness" });
+    await tick();
+    done();
+    await words(t.res);
+    assert.deepEqual(
+      hooksSaid(from).map((s) => [s.event, s.text]),
+      [["PreToolUse", 'Not run: the developer objected before it ran — "not on main". Weigh that before proposing it again.']],
+    );
+    assert.ok(says(await runEvents(t.runId), "steer-read", veto));
+  });
+
+  // (fails before: yes — the person's pre-tool, post-tool and turn-end hooks never ran on Codex's calls)
+  test("the person's own hooks run on Codex's commands by Filament's names: a pre-tool block refuses one in the loop's words", async () => {
+    fresh();
+    done();
+    const cmd = hook("block not on main");
+    const t = await turn(await session(undefined, { hooks: [{ on: "pre-tool", tool: "bash", command: cmd }] }), "~hooked echo hi");
+    assert.equal(await words(t.res), `refused:Not run: the pre-tool hook \`${cmd}\` blocked Bash — not on main. Take that into account before proposing it again.`);
+  });
+
+  test("a post-tool hook sees Codex's command by Filament's names, and what it says goes with the hook after it", async () => {
+    fresh();
+    done();
+    const seen = join(root, "post-seen.jsonl");
+    const cmd = hook(`record "${seen}" note`);
+    const t = await turn(await session(undefined, { hooks: [{ on: "post-tool", tool: "bash", command: cmd }] }), "~hooked echo hi");
+    assert.equal(await words(t.res), `ran\ncontext:[hook ${cmd}: saw post-tool of bash]`);
+    const ran = lines(seen);
+    assert.deepEqual(ran.map((e) => [e.event, e.tool, e.input?.command, e.result, e.ok]), [["post-tool", "bash", "echo hi", "hooked\n", true]]);
+  });
+
+  test("a turn-end hook that blocks keeps Codex's turn going with its words, by its Stop hook, once a turn", async () => {
+    fresh();
+    done();
+    const cmd = hook("block run the tests first");
+    const t = await turn(await session(undefined, { hooks: [{ on: "turn-end", command: cmd }] }), "~hooked echo hi");
+    assert.equal(await words(t.res), `ranwent on:[Filament turn-end hook \`${cmd}\` → block, exit 0]\nrun the tests first`);
+    assert.deepEqual((await recordOf(t.runId)).acp?.hooks, { PreToolUse: 1, PostToolUse: 1, Stop: 2 });
+  });
+
+  test("a Codex that lists no hooks runs as before: its thread trusts none, the record says why, and the composer offers no objection", async () => {
+    fresh();
+    done();
+    const id = await session("plain/gpt-6-astra");
+    const t = await turn(id, "~hooked");
+    assert.equal(await words(t.res), "ran");
+    const opened = lines(logs.plainCalls).filter((c) => c.method === "thread/start").at(-1);
+    assert.equal(opened.params.config["hooks.state"], undefined);
+    const rec = await recordOf(t.runId);
+    assert.equal(rec.acp?.hooks, undefined);
+    assert.ok(notesOf(rec).some((n) => n.startsWith("codex: Filament's hooks are not given to the thread — Codex did not list its hooks")), notesOf(rec).join("\n"));
+    assert.notEqual((await runOf(t.runId)).meta.vetoes, true);
+  });
+
+  test("the hooks of a sub-agent thread of Codex's own carry on: the turn's hooks are its main thread's, and the record says so", async () => {
+    const cmd = hook("block not on main");
+    const t = await turn(await session(undefined, { hooks: [{ on: "pre-tool", tool: "bash", command: cmd }] }), "~subagent");
+    assert.match(await words(t.res), /The sub-agent counted 2 files\.$/);
+    const rec = await recordOf(t.runId);
+    assert.ok(notesOf(rec).includes("codex: the hooks of a sub-agent thread of Codex's own carried on: Filament's hooks answer its main thread's calls alone"), notesOf(rec).join("\n"));
+    assert.equal(rec.acp?.hooks?.PreToolUse, undefined, "none reached the turn");
+  });
+
+  test("a Codex that will not start with Filament's hooks among its flags starts again without them, and its turn runs as before", async () => {
+    fresh();
+    done();
+    const t = await turn(await session("refuser/gpt-6-astra"), "~hooked");
+    assert.equal(await words(t.res), "ran");
+    const rec = await recordOf(t.runId);
+    assert.equal(rec.acp?.hooks, undefined);
+    assert.ok(notesOf(rec).some((n) => n.startsWith("codex: Filament's hooks are not given to the thread — Codex did not start with them (")), notesOf(rec).join("\n"));
+  });
+
+  test("the person's pre-compact hooks run before Codex compacts its context", async () => {
+    fresh();
+    const seen = join(root, "compact-seen.jsonl");
+    const t = await turn(await session(undefined, { hooks: [{ on: "pre-compact", command: hook(`record "${seen}" allow`) }] }), "~compact");
+    assert.equal(await words(t.res), "Compacted.");
+    assert.deepEqual(lines(seen).map((e) => [e.event, e.trigger]), [["pre-compact", "auto"]]);
+    assert.equal((await recordOf(t.runId)).acp?.hooks?.PreCompact, 1);
+  });
+
+  test("the hook tool is listed to no model, and a session whose agent takes no hooks this way has none", async () => {
+    const hooked = serverOf(logs.calls);
+    const plain = serverOf(logs.plainCalls);
+    assert.ok(hooked && plain, "both threads were given Filament's server");
+    for (const url of [hooked, plain]) {
+      const listed = await rpc(url, "tools/list", {});
+      assert.ok(Array.isArray(listed.result?.tools) && listed.result.tools.length, JSON.stringify(listed).slice(0, 300));
+      assert.ok(!listed.result.tools.some((/** @type {any} */ x) => x.name === HOOK_TOOL), "never listed");
+    }
+    const refused = await rpc(plain, "tools/call", { name: HOOK_TOOL, arguments: { event: "Stop" } });
+    assert.equal(refused.error?.code, -32601, JSON.stringify(refused));
+    // Between turns, the hooked thread's hook carries on.
+    const between = await rpc(hooked, "tools/call", { name: HOOK_TOOL, arguments: { event: "Stop", stop_hook_active: false } });
+    assert.deepEqual(JSON.parse(between.result.content[0].text), {});
+  });
+});

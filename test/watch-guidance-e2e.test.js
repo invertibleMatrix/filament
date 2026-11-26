@@ -359,15 +359,16 @@ describe("a watcher's guidance on a real Filament: each coding agent", () => {
   let projDir = "";
   let project = "";
   let lead = "";
-  const logs = { claude: "", plain: "", codex: "", sdk: "" };
+  const logs = { claude: "", plain: "", codex: "", codexSeen: "", sdk: "" };
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "filament-guide-agents-"));
     projDir = join(root, "project");
     mkdirSync(projDir);
     mkdirSync(join(root, "hold"));
     mkdirSync(join(root, "gates"));
+    mkdirSync(join(root, "cxticks"));
     writeFileSync(join(projDir, "notes.txt"), "hello\n");
-    Object.assign(logs, { claude: join(root, "claude-calls.jsonl"), plain: join(root, "plain-prompts.jsonl"), codex: join(root, "codex-calls.jsonl"), sdk: join(root, "sdk.jsonl") });
+    Object.assign(logs, { claude: join(root, "claude-calls.jsonl"), plain: join(root, "plain-prompts.jsonl"), codex: join(root, "codex-calls.jsonl"), codexSeen: join(root, "codex-seen.jsonl"), sdk: join(root, "sdk.jsonl") });
     process.env.FAKE_SDK_LOG = logs.sdk;
     shim = await startApp({
       memory: true,
@@ -378,7 +379,7 @@ describe("a watcher's guidance on a real Filament: each coding agent", () => {
           { id: "claude", name: "claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.claude, FAKE_ACP_QUEUE_GATE: join(root, "gates") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           // A plain ACP agent takes no words while its turn runs; its `~drip` turn runs until the gate's file is there.
           { id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_HOLD_GATE: join(root, "hold"), FAKE_ACP_LOG: logs.plain }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
-          { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: logs.codex }, cwdDefault: projDir, permissions: "allow-all" } },
+          { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: logs.codex, FAKE_CODEX_SEEN: logs.codexSeen, FAKE_CODEX_TICK_DIR: join(root, "cxticks") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "sdk", name: "Cursor SDK", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir, permissions: "allow-all", hints: false } },
         ];
         cfg.routes = ["claude", "plainacp", "codex", "sdk"].map((u) => ({ match: `${u}/*`, upstream: u, upstreamModel: "{1}", enabled: true }));
@@ -491,12 +492,18 @@ describe("a watcher's guidance on a real Filament: each coding agent", () => {
     }
   });
 
-  test("Codex: the note goes into its running turn (turn/steer) as the watcher's block", async () => {
+  // (fails before: yes — s4-midturn: the guidance went into its running turn by turn/steer, which Codex's model reads as
+  // the person's message)
+  test("Codex: the note goes as the watcher's block with its hook after its next call, never steered in as the person's words, and is read once that answer reached it", async () => {
+    const from = lines(logs.codexSeen).length;
     const g = await guidedAtWork("codex/gpt-6-astra", "~steer");
     assert.deepEqual([g.sent.ok, g.sent.how], [true, "note"], g.sent.text);
+    await until(async () => (await runEvents(g.run)).some((e) => e.type === "steer-sent") || null, "the note handed over");
+    // Its next call, the hooks around it.
+    writeFileSync(join(root, "cxticks", "tick"), "");
     await g.body;
-    const steered = lines(logs.codex).filter((c) => c.method === "turn/steer").map((c) => (c.params?.input || []).filter((/** @type {any} */ i) => i.type === "text").map((/** @type {any} */ i) => i.text).join("\n"));
-    assert.deepEqual(steered, [BLOCK]);
+    assert.deepEqual(lines(logs.codexSeen).slice(from).filter((s) => s.what === "hook").map((s) => [s.event, s.text]), [["PostToolUse", BLOCK]]);
+    assert.deepEqual(lines(logs.codex).filter((c) => c.method === "turn/steer"), [], "nothing steered in");
     await until(() => kept(g.x)[0]?.[0] === "read" || null, "the note read");
   });
 

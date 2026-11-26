@@ -5352,7 +5352,9 @@ but its screenshots are files in the temp folder, outside the project, which the
   the current direction; the lit **Stop** button stops the turn. In a chat on Claude Code the veto refuses the calls
   its model proposes next, with your words; one sent as it writes its last reply keeps its turn going with them, marked
   as having come after that reply, as the loop's turn goes one more round — unless words you typed before it still
-  wait for its next call: then they go first, the veto after them, as your next message. Esc never stops anything. Settings › General changes
+  wait for its next call: then they go first, the veto after them, as your next message. In a chat on Codex it refuses
+  Codex's next command or MCP call with your words (Codex says no more of which calls its model proposed together,
+  and gives its own edits no hook). Esc never stops anything. Settings › General changes
   both keys: with *Send with Ctrl+Enter* that key sends and the veto is in the ⌄ menu, and with *Wait for the turn's
   end* a message joins the chat's queue instead of steering. A turn that does not stop
   within a few seconds offers **Force stop**, which ends it on what it holds. That holds for a turn this page did
@@ -5673,7 +5675,12 @@ What differs is how an agent takes your words while it works, and what it does n
     Claude reads them as Filament's, never as yours. Where your own Claude settings keep its hooks out
     (`disableAllHooks`, managed hooks only, or `allowedHttpHookUrls` naming no address of Filament's), they are
     queued as your message is.
-  - Codex takes it into its running turn.
+  - Codex takes it into its running turn. What Filament itself says to it while it works goes, as for Claude Code,
+    with the hook Filament gives Codex after its next call, or with its Stop hook as its turn would end: Codex reads
+    them as Filament's, never as yours. Filament gives its hooks as Codex starts, and trusts them in the config of each
+    thread it opens with its own MCP server, never in yours; your own hooks and what you trusted run beside them. A
+    thread without them takes Filament's words into its running turn as it takes yours: a Codex that lists no hooks,
+    or one that would not start with them, and the record of the turn that opened the thread says why.
   - Antigravity (agy 1.5 and later) takes it as a prompt of its own, which takes its running turn over: the turn goes
     on with your message and ends when agy answers it. While agy waits on a question it asked, your message waits for
     your answer, as agy refuses one sent then.
@@ -5710,10 +5717,11 @@ What differs is how an agent takes your words while it works, and what it does n
   **Run its hooks**) run in a coding agent's chat as in Filament's own agent's: the session-start hooks as the chat's
   first turn starts, and the prompt-submit hooks before each of your messages reaches the agent. A block refuses the
   message in the hook's words, and the agent is not called; what a prompt-submit hook says goes in that prompt after
-  your words, and what a plugin's session-start hook says stands for the whole chat. Where Claude Code's session runs
-  Filament's hooks, the rest run too, each seeing the call by Filament's names (`bash`, `read`, `edit`, a `path`) —
-  on its file, command and web tools and another MCP server's, as on Filament's own agent's, never on its Task,
-  TodoWrite, Skill and the like:
+  your words, and what a plugin's session-start hook says stands for the whole chat. Where Claude Code's session or
+  Codex's thread runs Filament's hooks, the rest run too, each seeing the call by Filament's names (`bash`, `read`,
+  `edit`, a `path`) — on Claude's file, command and web tools, on Codex's commands, and on another MCP server's, as
+  on Filament's own agent's, never on Claude's Task, TodoWrite, Skill and the like, nor yet on Codex's own edits or
+  its own sub-agents' calls:
   - a pre-tool hook before each call: a block refuses it in the hook's words; one that rewrites the input refuses it
     too, naming the input it would run, for Claude to propose as it stands, which then runs as proposed;
   - a post-tool hook after each call that ran: what it says goes with Filament's hook after the call, or with the
@@ -5727,8 +5735,8 @@ What differs is how an agent takes your words while it works, and what it does n
   is switched off. They go with Filament's hook after the call, which waits 3 seconds at most for them (where the call
   had no hook of its own, Claude's next hook waits for them until 3 seconds past its end); what the server says later
   goes with Claude's next hook, and as its turn would end only errors keep it going. A sub-agent of Claude's own hears its call's errors with its result
-  alone; ones found later show on the call's card. Codex, Cursor's CLI and the other agents run the first two kinds of
-  hook alone for now. A plugin Claude Code has on by itself (its `enabledPlugins`, in your settings, the folder's or your
+  alone; ones found later show on the call's card. Cursor's CLI and the other agents run the first two kinds of hook
+  alone for now. A plugin Claude Code has on by itself (its `enabledPlugins`, in your settings, the folder's or your
   organization's, and installed for the account it runs with) runs its hooks, skills and connectors there itself: one on
   in both is left to Claude Code in a Claude chat, Filament joining none of its hooks, skills, commands or connectors
   there, and the turn's record says so. It runs once, and its skills come through Claude's own Skill. Where Claude's
