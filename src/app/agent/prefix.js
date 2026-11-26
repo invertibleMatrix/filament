@@ -17,6 +17,7 @@ import { loadOf } from "../../services/mcp-servers.js";
 import { buildAgentTools, loadsWhole } from "../agent-tools.js";
 import { CODER_GRAPH_TEXT } from "../agent-context.js";
 import { CONTEXT_HEAD } from "../../adapters/agents/context.js";
+import { withoutPlugins } from "../agent-plugins.js";
 
 /**
  * A chat's print: `build` the build's words and tools; `mcp` each MCP server by name, its shape; `off` the tools it
@@ -96,11 +97,13 @@ export const AGENT_GIVES = Object.freeze(["browser", "memory", "skill"]);
  * (`reopens`; none for an agent that takes Filament's tools with every message). `memory`: whether memory gives the
  * chat its tools, which the settings document alone does not say; `upstream` and `cwd`: the agent and the folder its
  * own skill folders are read for. The skills it is offered by name are said as its session goes on, not the build's:
- * they stay out.
- * @param {any} doc @param {{ reopens?: readonly string[], memory?: boolean, upstream?: any, cwd?: string }} [o]
+ * they stay out. `own`: what of the chat's plugins the agent's own program runs itself, which is not its session's from
+ * Filament (app/agent-plugins.js `withoutPlugins`), as its turn leaves it out.
+ * @param {any} settings @param {{ reopens?: readonly string[], memory?: boolean, upstream?: any, cwd?: string, own?: import("../agent-plugins.js").OwnPlugins | null }} [o]
  * @returns {LoopPrint}
  */
-export function agentPrint(doc, { reopens = [], memory = false, upstream = null, cwd = "" } = {}) {
+export function agentPrint(settings, { reopens = [], memory = false, upstream = null, cwd = "", own = null } = {}) {
+  const doc = own ? withoutPlugins(settings, own).doc : settings;
   const tools = doc?.loop?.tools;
   const weighs = [...LOOP_TOOL_NAMES, ...AGENT_GIVES].filter((n) => reopens.includes(n));
   const opens = tools && typeof tools === "object" ? LOOP_TOOL_NAMES.filter((n) => tools[n] === false && reopens.includes(n)) : [];

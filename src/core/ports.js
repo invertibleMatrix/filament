@@ -105,6 +105,7 @@
  *   peekByRequest: (args: any) => any,
  *   forgetByRequest: (args: any) => boolean,
  *   restByRequest?: (args: any) => Promise<void>,
+ *   pluginsHeld?: (args: { upstream: any, format: string, body: any, cwdHint?: string | null, conversationId?: string | null }) => { ids: string[], hooks: boolean } | null,
  *   listSessions: (upstream: any, req?: { format: string, body: any, cwdHint?: string | null } | null) => Promise<any>,
  *   listModels: (upstream: any, opts?: { force?: boolean }) =>
  *     Promise<{ names: string[], labels?: Record<string, ModelLabel>, caps?: Record<string, { efforts?: string[] }>,

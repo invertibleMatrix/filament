@@ -5728,7 +5728,13 @@ What differs is how an agent takes your words while it works, and what it does n
   had no hook of its own, Claude's next hook waits for them until 3 seconds past its end); what the server says later
   goes with Claude's next hook, and as its turn would end only errors keep it going. A sub-agent of Claude's own hears its call's errors with its result
   alone; ones found later show on the call's card. Codex, Cursor's CLI and the other agents run the first two kinds of
-  hook alone for now. A plugin Claude Code has on by itself runs its hooks there as well: one on in both runs twice.
+  hook alone for now. A plugin Claude Code has on by itself (its `enabledPlugins`, in your settings, the folder's or your
+  organization's, and installed for the account it runs with) runs its hooks, skills and connectors there itself: one on
+  in both is left to Claude Code in a Claude chat, Filament joining none of its hooks, skills, commands or connectors
+  there, and the turn's record says so. It runs once, and its skills come through Claude's own Skill. Where Claude's
+  settings turn hooks off (`disableAllHooks`, or your organization's `allowManagedHooksOnly`), Filament runs the plugin's
+  hooks itself. Claude reads its plugins as its session opens: a plugin turned on or off in its settings mid-chat takes
+  effect when the session next opens. Filament's `lsp` tool still asks the plugin's language servers.
 - **Compaction.** The agent keeps its own context. With nothing set it compacts its own way: by itself as it works,
   at your line between turns, and on **Compact now** (the ways, and what a cold cache changes, are under *The context
   window, compaction and the instruments*). While its turn runs, Compact waits for the turn's end. When the agent

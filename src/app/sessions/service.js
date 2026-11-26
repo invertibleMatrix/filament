@@ -68,6 +68,7 @@ import { changesView } from "./changes-view.js";
 import { recall as recallFromArchive, recallTurn } from "./recall.js";
 import { instructionsBlock } from "../agent/instructions.js";
 import { SKILL_TOOL, SKILL_TOOL_NAME, loadSkills, skillsSections } from "../agent/skills.js";
+import { agentOwnPlugins, ownPluginsOf, readsOwnPlugins, withoutPlugins } from "../agent-plugins.js";
 
 /** The names of the skills on in a document (`skills.on`, merged). @param {any} eff @returns {string[]} */
 const onNames = (eff) => (Array.isArray(eff?.skills?.on) ? eff.skills.on : []).map((/** @type {any} */ s) => String(s?.name));
@@ -479,6 +480,7 @@ export function settingsChangeOfLine(line) {
  *     adopt?: (copy: string, chat: string, from: string, folder: string) => boolean, leave?: (copy: string, chat: string) => boolean, rejoin?: (copy: string, chat: string, folder: string) => boolean } | null,
  *   agentTakesMcp?: ((upstreamId: string) => boolean) | null,
  *   agentReopensOn?: ((upstreamId: string) => readonly string[]) | null,
+ *   agentsFenced?: ((chainId: string) => boolean) | null,
  *   graphKept?: ((chainId: string) => import("../../core/task-graph.js").Kept | null) | null,
  *   graphWhere?: ((chainId: string, crew: import("../../core/task-graph.js").Crew, o?: { starting?: boolean }) => string | null) | null,
  *   stillOpen?: Pick<import("../agent/still-open.js").StillOpen, "lines" | "told" | "untold" | "undone"> & Partial<Pick<import("../agent/still-open.js").StillOpen, "refresh" | "folded">> | null,
@@ -561,7 +563,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -1818,7 +1820,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         return false;
       }
     };
-    const now = agentUp ? agentPrint(doc, { reopens: agentReopensOn?.(agentUp) || [], memory: memoryGives(), upstream: findUpstream(cfg, agentUp) || null, cwd: cwdOf(chain) }) : loopPrint(doc);
+    const up = agentUp ? findUpstream(cfg, agentUp) || null : null;
+    const now = agentUp ? agentPrint(doc, { reopens: agentReopensOn?.(agentUp) || [], memory: memoryGives(), upstream: up, cwd: cwdOf(chain), own: ownPluginsFor(chain, up) }) : loopPrint(doc);
     const was = chain.meta?.[key] || null;
     const changes = agent || Number(was?.head ?? 0) === newest ? printChanges(was, now) : [];
     return { key, now, was, newest, changes };
@@ -6785,21 +6788,38 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
-   * The skills a chat offers its coding agent's skill tool (HarnessV4_Skills_Plan S1-1), as its document stands now —
-   * its skills and its plugins on — with the folder it works in. Null for a chat with no folder on record.
-   * @param {string} id
+   * What of a chat's plugins its coding agent's own program runs itself (plug-twice, app/agent-plugins.js): as the
+   * session it has open read them, which its turn keeps on the chat (`meta.agentPlugins`); else as a session opened now
+   * would read them — in the chat's folder, the person's own settings unread in another machine's agents' chat without
+   * Full control (`agentsFenced`), as its turn reads them. None for an agent whose plugins Filament does not read.
+   * @param {any} chain @param {any} upstream
+   * @returns {import("../agent-plugins.js").OwnPlugins | null}
    */
-  function skillsOf(id) {
+  function ownPluginsFor(chain, upstream) {
+    if (!readsOwnPlugins(upstream)) return null;
+    return ownPluginsOf(chain.meta?.agentPlugins, upstream.id) ?? agentOwnPlugins(upstream, { cwd: cwdOf(chain) || "", fenced: !!agentsFenced?.(chain.id) });
+  }
+
+  /**
+   * The skills a chat offers its coding agent's skill tool (HarnessV4_Skills_Plan S1-1), as its document stands now —
+   * its skills and its plugins on, less those of the plugins `upstream`'s own program runs itself (`ownPluginsFor`) —
+   * with the chat's folder. Null for a chat with no folder on record.
+   * @param {string} id @param {any} [upstream]
+   */
+  function skillsOf(id, upstream = null) {
     const chain = chainOf(id);
     const cwd = cwdOf(chain);
     if (!cwd) return null;
-    const eff = pluginsIn(effectiveOf(chain.id), { project: chain.project_id, chat: chain.id, cwd });
-    return { ...loadSkills(eff), cwd };
+    const doc = pluginsIn(effectiveOf(chain.id), { project: chain.project_id, chat: chain.id, cwd });
+    const own = ownPluginsFor(chain, upstream);
+    return { ...loadSkills(own ? withoutPlugins(doc, own).doc : doc), cwd };
   }
 
   /**
    * The language servers a chat's coding agent's lsp tool asks (k14), as its document stands now — the developer's and
-   * its plugins' on, as the loop's turn reads them (adapters/lsp/servers.js). None for a chat with no folder on record.
+   * its plugins' on, as the loop's turn reads them (adapters/lsp/servers.js), those of a plugin its agent's own program
+   * runs too: the agent's own language tool is held back where Filament's lsp tool is given. None for a chat with no
+   * folder on record.
    * @param {string} id
    */
   function languageServersOf(id) {

@@ -492,6 +492,51 @@ export function claudeHooksRefused({ cwd = null, env = process.env, read = (file
   };
 }
 /**
+ * The plugins the person's own Claude Code has on where a session of it runs (plug-twice), by `name@marketplace`: those
+ * `enabledPlugins` turns on — their own settings (CLAUDE_CONFIG_DIR, else ~/.claude), the session folder's project and
+ * local ones, their organization's managed file (`claudeManagedSettings`), each over the one before — and that its
+ * account has installed (plugins/installed_plugins.json in that folder). Claude Code runs their hooks, offers their
+ * skills and starts their connectors itself — their hooks only where its settings let a plugin's run: none under
+ * `disableAllHooks` in any file it reads, nor under `allowManagedHooksOnly` in the managed one (`hooks` false). `user`
+ * false: a session opened without the person's own settings (another machine's agents' chat, `settingSources` project
+ * and local) reads none of theirs. Read, never written: the files are the person's and their organization's. A file that
+ * cannot be read or parsed says nothing; what Filament cannot read (managed settings an MDM profile, the registry or
+ * Anthropic's server holds, a marketplace its organization blocks) goes unweighed, as in `claudeHooksRefused`.
+ * @param {{ cwd?: string | null, env?: Record<string, string | undefined>, read?: (file: string) => string, platform?: string, user?: boolean }} [o]
+ * @returns {{ on: string[], hooks: boolean }}
+ */
+export function claudePluginsOn({ cwd = null, env = process.env, read = (file) => readFileSync(file, "utf8"), platform = process.platform, user = true } = {}) {
+  const home = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+  const managed = claudeManagedSettings(platform);
+  const files = [...(user ? [join(home, "settings.json")] : []), ...(cwd ? [join(cwd, ".claude", "settings.json"), join(cwd, ".claude", "settings.local.json")] : []), managed];
+  /** Each plugin a file names, as the last to name it says. @type {Map<string, boolean>} */
+  const said = new Map();
+  let hooks = true;
+  for (const file of files) {
+    /** @type {any} */
+    let s;
+    try {
+      s = JSON.parse(read(file));
+    } catch {
+      continue;
+    }
+    if (s?.disableAllHooks === true || (file === managed && s?.allowManagedHooksOnly === true)) hooks = false;
+    const listed = s?.enabledPlugins;
+    if (!listed || typeof listed !== "object" || Array.isArray(listed)) continue;
+    for (const [id, on] of Object.entries(listed)) if (typeof on === "boolean" && /^[^@\s]+@[^@\s]+$/.test(id)) said.set(id, on);
+  }
+  const on = [...said].filter(([, v]) => v).map(([id]) => id);
+  if (!on.length) return { on: [], hooks };
+  /** @type {any} */
+  let installed;
+  try {
+    installed = JSON.parse(read(join(home, "plugins", "installed_plugins.json")))?.plugins;
+  } catch {
+    return { on: [], hooks };
+  }
+  return { on: installed && typeof installed === "object" ? on.filter((id) => Object.hasOwn(installed, id)).sort() : [], hooks };
+}
+/**
  * Claude Code's own tools a session of another machine's agents' chat is opened without, as Filament's own agent there
  * is without their like (agent/turn.js AGENTS_CHAT_OFF): the web, its skills, its ways of coming back later, and those
  * that reach the person's own devices, sessions and account (read in claude.exe of claude-agent-sdk 0.3.300). Its

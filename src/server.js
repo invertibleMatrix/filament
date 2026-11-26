@@ -929,7 +929,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     skills: (chainId, upstreamId, cwd) => {
       let set;
       try {
-        set = deps.sessions?.skillsOf(chainId) ?? null;
+        set = deps.sessions?.skillsOf(chainId, findUpstream(config.get(), upstreamId)) ?? null;
       } catch {
         return null;
       }
@@ -2132,6 +2132,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       if (declared?.sessions && !declared.sessions.load && !declared.sessions.resume) return [];
       const { native, hands } = toolsetMode({ acp: u.acp || {}, upstream: u, bridge: u.acp?.clientBridge || "prompts", mcpHttpOk: takesHttpMcp(declared) });
       return acpSessionSwitches({ holds: declared ? declared.rawMessages === true : agentKey(u) === "claude-code", native, hands });
+    },
+    // Whether a chat is another machine's agents' whose device holds no Full control here: its coding agent opens
+    // without the person's own settings, so what its print reads of them goes as its turn reads it (plug-twice).
+    agentsFenced: (chainId) => {
+      const id = agentDeviceOf(chainId);
+      return id !== null && !fullControl(devices, id);
     },
     // What the plugins and skills on at a chat's place bring (HarnessV4_SpacesPlugins_Plan B3, HarnessV4_Skills_Plan
     // S1-6): the board, the instructions row and the fit read the document a turn would.

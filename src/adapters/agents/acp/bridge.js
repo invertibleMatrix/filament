@@ -1634,6 +1634,20 @@ export class AcpBridge extends TurnBridge {
     await this.#rest(c);
   }
 
+  /**
+   * What of the chat's plugins its agent's own program runs itself, as the session the chat has open read them (plug-twice,
+   * app/agent-plugins.js): kept as it opened, from the turn that opened it (`toolsAt.ownPlugins`), while it stays open in a
+   * process that runs. Claude Code reads its plugins as a session opens and holds them until it opens again. Null where
+   * no session is open so: the turn reads them as the one it opens will.
+   * @param {{ upstream: any, format: string, body: any, cwdHint?: string | null, conversationId?: string | null }} args
+   * @returns {import("../../../app/agent-plugins.js").OwnPlugins | null}
+   */
+  pluginsHeld({ upstream, format, body, cwdHint, conversationId }) {
+    const c = this.peekByRequest({ upstream, format, body, cwdHint, conversationId });
+    const p = c?.procKey ? this.procs.get(c.procKey) : null;
+    return c?.ownPlugins && !c.lost && p && !p.exited ? c.ownPlugins : null;
+  }
+
   static selection(acp) {
     return modelSelection(acp);
   }
@@ -4878,6 +4892,8 @@ export class AcpBridge extends TurnBridge {
       // its own history, and one the chat never held before has none: each goes by what it opened with.
       conv.toolsMcpNames = chatNames;
       conv.mcpHeard ??= resumed ? chatNames : ((prior ?? left)?.mcpHeard ?? chatNames);
+      // What of the chat's plugins its own program read as it opened, as the turn that opened it read them (`pluginsHeld`).
+      conv.ownPlugins = turn.toolsAt?.ownPlugins ?? null;
       if (can.systemPrompt && !keptPrompt) openedWith(conv.given, opening);
     } else if (conv.opened && optionsOf(conv.opened.sessionMeta) === optionsOf(plan.sessionMeta) && (conv.toolsChecklist !== false) === !checklistOff && String(conv.toolsHandsOff || "") === plan.handsOff.join(",")) {
       // A session that holds the options, the checklist and Filament's file tools this turn gives it holds what the turn

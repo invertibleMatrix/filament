@@ -52,6 +52,7 @@ import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js
 import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
 import { agentLaunchEnv, agentOwnAsk, agentOwnInstructions } from "../core/catalogues.js";
 import { agentEnv } from "../adapters/agents/agent-process.js";
+import { agentOwnPlugins, leftWords, ownPluginsOf, readsOwnPlugins, samePlugins, withoutPlugins } from "./agent-plugins.js";
 import { watchParts } from "./agent/team-tools.js";
 import { FILAMENT, lookOf, whoseStop } from "./agent/looks.js";
 import { SHIM, workerAsker, workerNote, workerStatus, workerWords } from "./agent-worker.js";
@@ -573,6 +574,36 @@ export function createAcpTurn(deps) {
     // Library and the plugins are the person's.
     const chatCwd = String(inboundHeaders["x-filament-cwd"] || mem?.sit?.project?.cwd || "");
     const workCwd = String(host?.workdir || chatCwd);
+    // A chain named by id (the harness's sessions) is the agent conversation's name, as it is the loop's: a client
+    // that names neither is told apart by its first message. A sub-agent's is its own, never its session's: a
+    // follow-up goes on in it, the agent holding all it read (AC6-D2).
+    const chainRef = chainRefOf(inboundHeaders);
+    const conversationId = ownCall ? `own:${rec.id}` : host ? `subagent:${host.id}` : chainRef ? `chain:${chainRef}` : clientConversationId(inboundHeaders);
+    // A plugin the agent's own program has on (plug-twice: Claude Code's own settings) offers its skills and starts its
+    // connectors there itself, and runs its hooks where its settings let it: the turn's settings leave out what Filament
+    // would join of it a second time, said on the record. Its program reads them as its session opens and holds them
+    // until it opens again: a session open now goes by what it read (the bridge's `pluginsHeld`, kept as it opened from
+    // `toolsAt.ownPlugins`), a turn that opens one by what it will read now. A chat's own turn keeps it on the chat for its
+    // print and its skill tool (`meta.agentPlugins`). This turn's alone: a request handed to its next candidate
+    // (`failedEarly`) goes as it came.
+    /** @type {import("./agent-plugins.js").OwnPlugins | null} */
+    let ownPlugins = null;
+    if (mem?.sit?.composed && mem.sit.settings && !ownCall && readsOwnPlugins(upstream)) {
+      const own = bridge.pluginsHeld?.({ upstream, format, body, cwdHint: host?.workdir || inboundHeaders["x-filament-cwd"], conversationId }) ?? agentOwnPlugins(upstream, { cwd: workCwd, fenced });
+      ownPlugins = own;
+      const given = withoutPlugins(mem.sit.settings, own);
+      if (given.left.length) {
+        mem = { ...mem, sit: { ...mem.sit, settings: given.doc } };
+        for (const id of given.left) (rec.priorChanges ||= []).push(`acp: plugins — ${leftWords(id, own.hooks)}`);
+      }
+      if (!host && memChain) {
+        try {
+          if (!samePlugins(ownPluginsOf(memory.archive?.metaOf(memChain, ["agentPlugins"])?.agentPlugins, upstream.id), own)) memory.archive?.mergeMeta?.(memChain, { agentPlugins: { agent: upstream.id, ...own } });
+        } catch (/** @type {any} */ e) {
+          log("warn", `${rec.id} plugins: what ${upstream.id} runs itself could not be kept on chat ${memChain} (${e?.message || e})`);
+        }
+      }
+    }
     const agentSkills =
       mem?.sit?.composed && !ownCall && !fenced && memChain && chatCwd && mem?.sit?.settings
         ? skillsForAgent(loadSkills(mem.sit.settings), [...new Set([...agentSkillFolders(upstream, chatCwd), ...agentSkillFolders(upstream, workCwd)])])
@@ -858,11 +889,6 @@ export function createAcpTurn(deps) {
     // A signed-in server goes at Filament's door, which adds its token as it forwards each request (the owner's of 11-07):
     // a renewal changes nothing the agent was given, so its session goes on. One whose sign-in ended is left out, in
     // words (HarnessV4_Settings_Plan HS-D88, HC-149).
-    // A chain named by id (the harness's sessions) is the agent conversation's name, as it is the loop's: a client
-    // that names neither is told apart by its first message. A sub-agent's is its own, never its session's: a
-    // follow-up goes on in it, the agent holding all it read (AC6-D2).
-    const chainRef = chainRefOf(inboundHeaders);
-    const conversationId = ownCall ? `own:${rec.id}` : host ? `subagent:${host.id}` : chainRef ? `chain:${chainRef}` : clientConversationId(inboundHeaders);
     // The door names the chat by the conversation the agent's session is kept under, and lets go of what its last turn
     // gave: a server no longer listed answers no more.
     // A client that names no conversation keeps no session: its turn is its own.
@@ -1315,6 +1341,9 @@ export function createAcpTurn(deps) {
       model: String(body.model || ""),
       mcp: chatServers,
       dirs: added.folders,
+      // What of the chat's plugins its agent's own program runs itself, as this turn left them to it: a session it opens
+      // keeps it (the bridge's `pluginsHeld`, plug-twice).
+      ...(ownPlugins ? { ownPlugins } : {}),
       ...(host ? { by: { id: host.id, exchange: host.brief.exchange, name: host.card.name, ...(host.team ? { team: { key: String(host.team.key), name: String(host.team.name) } } : {}) } } : {}),
       callOf: (/** @type {string} */ name) => (run.agent ? run.agent.callFor(name) : Promise.resolve(null)),
       callIsOwn: (/** @type {string} */ name) => (run.agent ? run.agent.callIsOwn(name) : Promise.resolve(null)),
