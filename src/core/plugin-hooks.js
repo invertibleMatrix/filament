@@ -154,6 +154,44 @@ export function filamentArgs(tool, given) {
   }
 }
 
+/** Filament's name for each of Claude's tools Filament has one of: `CLAUDE_TOOLS` turned round, MultiEdit an edit. */
+const FILAMENT_TOOLS = Object.freeze({ Read: "read", Write: "write", Edit: "edit", MultiEdit: "edit", Bash: "bash", BashOutput: "bash_output", KillShell: "bash_kill", PowerShell: "powershell", Grep: "grep", Glob: "glob", WebFetch: "web_fetch", WebSearch: "web_search" });
+
+/**
+ * Whether the person's pre-tool and post-tool hooks run on a call of Claude Code's (k8), as the loop runs them on its
+ * hands', the web's and an MCP server's tools alone: a tool Filament has as one of those (`FILAMENT_TOOLS`), or another
+ * server's over MCP — never Filament's own server's, nor Claude's planning and sub-agent tools (Task, TodoWrite, Skill,
+ * ExitPlanMode, AskUserQuestion), which the loop's hooks never see either. @param {string} name
+ */
+export const hooksSeeCall = (name) => Object.hasOwn(FILAMENT_TOOLS, name) || (/^mcp__/.test(name) && !/^mcp__filament__/.test(name));
+
+/**
+ * A call of Claude Code's as Filament's own hooks read it: the tool as Filament names it — a Bash run in the background
+ * its `bash_background` — and its input in Filament's fields (`filamentArgs`): `claudeCall` turned round. A tool
+ * Filament has no such tool for keeps Claude's name and input: an MCP server's, Claude's own others (Task, TodoWrite).
+ * @param {string} name @param {any} input @returns {{ tool: string, input: Record<string, any> }}
+ */
+export function filamentCall(name, input) {
+  const i = isObject(input) ? input : {};
+  const tool = name === "Bash" && i.run_in_background === true ? "bash_background" : /** @type {Record<string, string>} */ (FILAMENT_TOOLS)[name];
+  return tool ? { tool, input: filamentArgs(tool, i) } : { tool: String(name || ""), input: i };
+}
+
+/**
+ * What a call of Claude Code's ended with, as a hook of Filament's reads its result, from the `tool_response` its own
+ * hook after the call is given: words as they are, an MCP tool's content by its text, a command's output and then its
+ * errors, a file read's content; anything else as JSON. @param {unknown} response @returns {string}
+ */
+export function filamentResult(response) {
+  if (typeof response === "string") return response;
+  if (Array.isArray(response)) return response.map((b) => (typeof b === "string" ? b : isObject(b) && typeof b.text === "string" ? b.text : "")).filter(Boolean).join("\n");
+  if (!isObject(response)) return response == null ? "" : String(response);
+  if (typeof response.stdout === "string" || typeof response.stderr === "string") return [response.stdout, response.stderr].filter((s) => typeof s === "string" && s).join("\n");
+  if (isObject(response.file) && typeof response.file.content === "string") return response.file.content;
+  if (Array.isArray(response.content)) return filamentResult(response.content);
+  return JSON.stringify(response);
+}
+
 /**
  * The chat's permission mode by Claude's name for its own of the same kind: read-only is its plan mode, ask asks as
  * its default does, edit accepts edits, auto bypasses every ask.

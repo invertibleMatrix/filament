@@ -83,6 +83,67 @@ export function errorsOfDiagnostics(said) {
   const lines = said.split("\n");
   return lines.some((l) => PROBLEM_LINE.test(l)) ? lines.filter((l) => PROBLEM_LINE.exec(l)?.[1] === "error") : null;
 }
+
+/** How long the result of a write or an edit waits for the errors the language server finds in its file (the owner's
+ *  LSP of 11-04): what it finds after that rides the agent's next step. */
+export const ERRORS_WAIT_MS = 3000;
+/** The most of a file's errors one result or step lists: the lsp tool's diagnostics lists them all. */
+const ERRORS_SHOWN = 20;
+/** An error's words without its place, which a write above it moves: what tells one error from another. @param {string} line */
+const errorWhat = (line) => line.replace(/^.+?:\d+:\d+: /, "");
+/** A file's errors as its write's or edit's card shows them, every one counted, the first ERRORS_SHOWN listed. @param {string[]} lines */
+export const errorsCarded = (lines) => ({ errors: lines.length, lines: lines.slice(0, ERRORS_SHOWN) });
+/** Where the agent finds the errors past those listed: the loop's lsp tool. */
+const MORE_IN_TOOL = "the lsp tool's diagnostics lists them all";
+/**
+ * A file's errors as the agent reads them: found as its write or edit was answered, or after — then each as the lsp
+ * tool says it, the first ERRORS_SHOWN of them. Where the turn told it the file's errors before (`before`, their words),
+ * only those it was not told are listed, the rest counted, and errors gone whole are said in a line (the owner's of
+ * 11-04: keep LSP's tokens in mind). Its words, "" where there is nothing to say, and the errors it lists. `more`: where
+ * it finds those past the ones listed, said beside their count — "" for an agent with no such tool.
+ * @param {string[]} lines @param {string} path  as the agent named it @param {string} how  write or edit @param {boolean} later
+ * @param {string[] | undefined} before @param {string} [more]
+ * @returns {{ text: string, listed: string[] }}
+ */
+const errorsWords = (lines, path, how, later, before, more = MORE_IN_TOOL) => {
+  const verb = `The language server ${later ? "found" : "finds"}`;
+  const where = later ? ` after your ${how}'s result was written` : "";
+  /** @param {number} n @param {string} [kind] */
+  const count = (n, kind = "") => (n === 1 ? (kind ? `a ${kind} error` : "an error") : `${n} ${kind ? `${kind} ` : ""}errors`);
+  /** @param {string[]} list */
+  const shown = (list) => `${list.slice(0, ERRORS_SHOWN).join("\n")}${list.length > ERRORS_SHOWN ? `\n[${list.length - ERRORS_SHOWN} more${more ? `: ${more}` : ""}]` : ""}`;
+  if (!before) return lines.length ? { text: `${verb} ${count(lines.length)} in ${path}${where}:\n${shown(lines)}`, listed: lines } : { text: "", listed: [] };
+  if (!lines.length) return { text: before.length ? `${verb} no errors in ${path}${where ? `${where}:` : " now:"} ${before.length === 1 ? "the one it found before is gone" : `the ${before.length} it found before are gone`}.` : "", listed: [] };
+  const left = [...before];
+  const fresh = lines.filter((l) => {
+    const i = left.indexOf(errorWhat(l));
+    if (i < 0) return true;
+    left.splice(i, 1);
+    return false;
+  });
+  const kept = lines.length - fresh.length;
+  const remain = kept === 1 ? "one it found before remains" : `${kept} it found before remain`;
+  if (!fresh.length) return { text: `${verb} no new error in ${path}${where}: ${remain}.`, listed: [] };
+  return { text: `${verb} ${count(fresh.length, "new")} in ${path}${where}${kept ? ` — ${remain}` : ""}:\n${shown(fresh)}`, listed: fresh };
+};
+/**
+ * What a turn told its agent of each file's errors, by file, as it was told them last: the words for what the server
+ * finds in one now (`errorsWords`), told against those, and kept as the agent's latest — at once, or by `keep` where
+ * `held`, for words whose reaching the agent is heard later (a coding agent's hook answer). `more`: as `errorsWords`
+ * takes it.
+ * @param {{ more?: string }} [o]
+ * @returns {(key: string, lines: string[], path: string, how: string, later: boolean, held?: boolean) => { text: string, listed: string[], keep: () => void }}
+ */
+export function errorsLedger({ more = MORE_IN_TOOL } = {}) {
+  /** @type {Map<string, string[]>} */
+  const told = new Map();
+  return (key, lines, path, how, later, held = false) => {
+    const before = told.get(key);
+    const keep = () => void told.set(key, lines.map(errorWhat));
+    if (!held) keep();
+    return { ...errorsWords(lines, path, how, later, before, more), keep };
+  };
+}
 /** A character a name is made of, so a name's place on a line is found whole before inside another. */
 const WORDY = /[\p{L}\p{N}_$]/u;
 

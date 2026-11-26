@@ -67,7 +67,7 @@ import { createStillOpen } from "./still-open.js";
 import { forkLineOf, forkMessages, forkPays, forkTaskAt, forkWeight, opensForkTask } from "./subagents.js";
 import { openingPictures, readJudge } from "./attach.js";
 import { createTeamTools, endedWorkers, watchParts } from "./team-tools.js";
-import { createLoopHooks, describeHook, hookContext, hookLabel, hooksFor } from "./hooks.js";
+import { createLoopHooks, describeHook, hookContext, hookRefusal, hooksFor, recordHookRuns, startSaidOf, startedMeta } from "./hooks.js";
 import { newestUserText as newestText } from "../../adapters/agents/client-bridge.js";
 import { stripMemoryBlocks } from "../../services/memory/brain.js";
 import { createLearnedPermissions } from "../../services/memory/permissions.js";
@@ -111,11 +111,6 @@ const newestUserText = (format, body) => stripMemoryBlocks(newestText(format, bo
  * keeps — stays as it was. The note rides this request alone (HarnessV3-TaskGraph TG-D6).
  * @param {any[]} messages @param {string} note
  */
-/** A hook's reason after a refusal's words, as one sentence ending once: ": its words." — or "." where it said none. @param {string} note */
-const saidAs = (note) => {
-  const s = note.trim();
-  return s ? `: ${s}${/[.!?]$/.test(s) ? "" : "."}` : ".";
-};
 
 /**
  * What earlier turns' starts said on their messages (agent/turn-said.js), read from the chain's standing turns, each
@@ -644,7 +639,7 @@ export function createAgentLoopTurn(deps) {
   const mcpPool = createMcpPool({ log: (level, msg) => log(level, msg), auth: deps.mcpSignIns?.auth || null, failedWaitMs: MCP_FAILED_WAIT_MS, keepListed: true });
   // The language servers the lsp tool asks (the owner's LSP of 11-04): one per folder and server, started at an agent's
   // first ask there and shared by every chat working in it; closed when idle or with the app.
-  const lspPool = createLspPool({ log: (level, msg) => log(level, msg) });
+  const lspPool = deps.lspPool || createLspPool({ log: (level, msg) => log(level, msg) });
   // What is still open in each chat (agent/still-open.js): the app's, else one over the registry and memory's archive.
   const stillOpen = deps.stillOpen || createStillOpen({ registry: deps.subagents || null, archive: () => /** @type {any} */ (memory)?.archive || null });
 
@@ -1190,11 +1185,7 @@ export function createAgentLoopTurn(deps) {
         }
       : subHooks;
     /** @param {import("./hooks.js").HookOutcome[]} outcomes */
-    const recordHooks = (outcomes) => {
-      if (!outcomes.length) return;
-      rec.hooks = [...(rec.hooks || []), ...outcomes.map((o) => ({ on: o.on, tool: o.tool, command: o.command, verdict: o.verdict, exit: o.exit, ms: o.ms, timedOut: o.timedOut, ...(o.args ? { rewrote: true } : {}), ...(o.builtin ? { builtin: o.builtin } : {}), ...(o.plugin ? { plugin: o.plugin } : {}), note: o.note.slice(0, 600) }))];
-      for (const o of outcomes) ops.record("hook", `${o.on}${o.tool ? `(${o.tool})` : ""}: ${o.command.slice(0, 80)} → ${o.verdict}`, { sub: o.verdict, detail: { on: o.on, tool: o.tool, command: o.command, exit: o.exit, ms: o.ms, timedOut: o.timedOut, note: o.note.slice(0, 300), ...(o.builtin ? { builtin: o.builtin } : {}), ...(o.plugin ? { plugin: o.plugin } : {}) }, ref: { requestId: rec.id, ...(sessionChain ? { chainId: sessionChain } : {}) } });
-    };
+    const recordHooks = (outcomes) => recordHookRuns(rec, ops, outcomes, sessionChain);
     // A session has started once a turn got past its session-start hooks (`meta.hooksStarted`): a blocked or failed
     // first turn leaves the next one to run them again, rather than the turn number alone deciding.
     const chainMeta = sessionChain && archiveOf?.getChain ? archiveOf.getChain(sessionChain)?.meta || {} : {};
@@ -1203,14 +1194,14 @@ export function createAgentLoopTurn(deps) {
       recordHooks(started);
       for (const o of started) (rec.changes ||= []).push(`hook: ${describeHook(o)}`);
       const block = started.find((o) => o.verdict === "block");
-      if (block) return refuse(`The session-start hook \`${block.command}\` blocked this session${saidAs(block.note)} Nothing ran.`, "agent: refused — a session-start hook blocked the session");
+      if (block) return refuse(hookRefusal(block), "agent: refused — a session-start hook blocked the session");
       if (started.length && sessionChain && archiveOf?.mergeMeta) {
         try {
           // What a plugin's hook said at the chat's start is the agent's for the whole chat, as Claude keeps it: kept
           // on the chain, by plugin, and told in the system prompt while that plugin's hooks are on here.
-          const said = started.filter((o) => o.plugin && o.verdict === "allow" && o.note.trim()).map((o) => ({ plugin: String(o.plugin), note: o.note }));
-          archiveOf.mergeMeta(sessionChain, { hooksStarted: true, ...(said.length ? { hooksSaid: said } : {}) });
-          if (said.length) chainMeta.hooksSaid = said;
+          const kept = startedMeta(started);
+          archiveOf.mergeMeta(sessionChain, kept);
+          if (kept.hooksSaid) chainMeta.hooksSaid = kept.hooksSaid;
         } catch {}
       }
     }
@@ -1222,17 +1213,14 @@ export function createAgentLoopTurn(deps) {
       recordHooks(heard);
       for (const o of heard) (rec.changes ||= []).push(`hook: ${describeHook(o)}`);
       const block = heard.find((o) => o.verdict === "block");
-      if (block) return refuse(`The prompt-submit hook ${hookLabel(block)} refused this message${saidAs(block.note)} Nothing ran.`, "agent: refused — a prompt-submit hook refused the message");
+      if (block) return refuse(hookRefusal(block), "agent: refused — a prompt-submit hook refused the message");
       promptSaid = hookContext(heard);
     }
     // The person's message goes to the model now, past every refusal above: a chat's name may be read from it
     // (memory's `messageSent`, app/chat-namer.js) — never from a message a hook blocked.
     if (!resume && !host && memState?.prep?.turn) /** @type {any} */ (memory).messageSent?.(String(memState.prep.chain), Number(memState.prep.turn));
     // A plugin's words at the chat's start, while its hooks are on here (a session-start hook of it still joined).
-    const startPlugins = new Set(doc ? hooksFor(doc, "session-start").map((h) => h.plugin).filter(Boolean) : []);
-    const startSaid = hookContext((Array.isArray(chainMeta.hooksSaid) ? chainMeta.hooksSaid : [])
-      .filter((/** @type {any} */ x) => startPlugins.has(x?.plugin) && typeof x?.note === "string")
-      .map((/** @type {any} */ x) => /** @type {import("./hooks.js").HookOutcome} */ ({ on: "session-start", tool: null, command: "", verdict: "allow", note: x.note, args: null, ms: 0, exit: 0, timedOut: false, plugin: x.plugin })));
+    const startSaid = startSaidOf(doc, chainMeta.hooksSaid);
     // The graph lives on the chain (`meta.graph`, TG-D7).
     const graphNow = graphChain ? chainMeta.graph || null : null;
     // Who plans the graph (G3-1): a team's lead, whose tasks name its team's members, else the agent.

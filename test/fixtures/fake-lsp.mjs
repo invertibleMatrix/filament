@@ -1,7 +1,8 @@
 // A language server for the tests (LSP over stdio, framed by byte length), as small as the client's needs: it knows a
 // file's functions by `function <name>` and its problems by the words ERROR: and WARN: on a line. Definition, references,
 // hover, a file's symbols and the workspace's; its problems published at each open and change, with the text's version —
-// twice where the line TWICE stands (a syntax pass, then a fuller one) and late by FAKE_LSP_DIAG_MS. It asks the client
+// twice where the line TWICE stands (a syntax pass, then a fuller one) and late by FAKE_LSP_DIAG_MS (or its
+// --diag-ms= argument, where the server is the chat's own, which takes no variables). It asks the client
 // for its configuration and a progress token once initialized, and writes what it was told of to FAKE_LSP_LOG, or the
 // file its --log= argument names (one JSON line each, with the folder it serves as `at`). Its hover
 // has characters of more than one byte, so a message's length is its bytes'. FAKE_LSP_CRASH=1 ends it at its first open.
@@ -13,7 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const LOG = process.env.FAKE_LSP_LOG || process.argv.find((a) => a.startsWith("--log="))?.slice("--log=".length) || "";
-const DIAG_MS = Number(process.env.FAKE_LSP_DIAG_MS || 0);
+const DIAG_MS = Number(process.env.FAKE_LSP_DIAG_MS || process.argv.find((a) => a.startsWith("--diag-ms="))?.slice("--diag-ms=".length) || 0);
 const ELSEWHERE = process.env.FAKE_LSP_ELSEWHERE || "";
 const INIT_MS = Number(process.env.FAKE_LSP_INIT_MS || 0);
 /** Each open file's version, by its address. @type {Map<string, number>} */

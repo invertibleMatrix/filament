@@ -44,7 +44,7 @@ import { COME_BACK, comeBackCall } from "./come-back.js";
 import { RUN_CHECK, RUN_CHECK_OFF } from "./run-check.js";
 import { MCP_RESOURCES } from "./mcp-resources.js";
 import { BROWSER, actingSite, browserGate } from "./browser-tool.js";
-import { LSP, errorsOfDiagnostics } from "./lsp-tool.js";
+import { ERRORS_WAIT_MS, LSP, errorsCarded, errorsLedger, errorsOfDiagnostics } from "./lsp-tool.js";
 import { createBlockWeights, estimateBodyTokens, everyNamed, namedCopies } from "../../core/tokens.js";
 import { MediaResult, picturesIn } from "../../core/media.js";
 import { detectOverflow } from "../../core/autofit.js";
@@ -59,7 +59,7 @@ import { answerWords, checkAnswer } from "../../adapters/agents/asks.js";
 import { grantFor, grantedBy } from "./grants.js";
 import { alwaysWords, keepsFor, keptFor } from "./chat-always.js";
 import { FILAMENT_FOLDER_WORDS, climbsOut, filamentFolderNamed, namesOutside, strayOf, strayWhy, strayWords } from "../agent-permits.js";
-import { describeHook, hookLabel } from "./hooks.js";
+import { describeHook, hookEvent, postToolNote, preToolRefusal, turnEndSaid, withheldWords } from "./hooks.js";
 import { createNowIn } from "../now-in.js";
 import { isHandTool, isCommandHand, guardResult, safeEnv, newsWords } from "../../adapters/tools/hands.js";
 import { fileKey, landingOf } from "../../adapters/tools/fs-fence.js";
@@ -528,45 +528,6 @@ const REPORTING_CALLS = new Set(["agent", "envelope"]);
 const saysWords = (s) => s.startsWith(STEERING_HEAD) || s.startsWith(LEAD_HEAD) || s.startsWith(AGENT_HEAD) || isGuideBlock(s) || s.includes("\n\nIts report:\n");
 /** The hands that can change the working tree: a round in which one ran is snapshotted. */
 export const WRITING_HANDS = new Set(["write", "edit", "bash", "bash_background", "powershell"]);
-/** How long the result of a write or an edit waits for the errors the language server finds in its file (the owner's
- *  LSP of 11-04): what it finds after that rides the agent's next step. */
-const ERRORS_WAIT_MS = 3000;
-/** The most of a file's errors one result or step lists: the lsp tool's diagnostics lists them all. */
-const ERRORS_SHOWN = 20;
-/** An error's words without its place, which a write above it moves: what tells one error from another. @param {string} line */
-const errorWhat = (line) => line.replace(/^.+?:\d+:\d+: /, "");
-/** A file's errors as its write's or edit's card shows them, every one counted, the first ERRORS_SHOWN listed. @param {string[]} lines */
-const errorsCarded = (lines) => ({ errors: lines.length, lines: lines.slice(0, ERRORS_SHOWN) });
-/**
- * A file's errors as the agent reads them: found as its write or edit was answered, or after — then each as the lsp
- * tool says it, the first ERRORS_SHOWN of them. Where the turn told it the file's errors before (`before`, their words),
- * only those it was not told are listed, the rest counted, and errors gone whole are said in a line (the owner's of
- * 11-04: keep LSP's tokens in mind). Its words, "" where there is nothing to say, and the errors it lists.
- * @param {string[]} lines @param {string} path  as the agent named it @param {string} how  write or edit @param {boolean} later
- * @param {string[] | undefined} before
- * @returns {{ text: string, listed: string[] }}
- */
-const errorsWords = (lines, path, how, later, before) => {
-  const verb = `The language server ${later ? "found" : "finds"}`;
-  const where = later ? ` after your ${how}'s result was written` : "";
-  /** @param {number} n @param {string} [kind] */
-  const count = (n, kind = "") => (n === 1 ? (kind ? `a ${kind} error` : "an error") : `${n} ${kind ? `${kind} ` : ""}errors`);
-  /** @param {string[]} list */
-  const shown = (list) => `${list.slice(0, ERRORS_SHOWN).join("\n")}${list.length > ERRORS_SHOWN ? `\n[${list.length - ERRORS_SHOWN} more: the lsp tool's diagnostics lists them all]` : ""}`;
-  if (!before) return lines.length ? { text: `${verb} ${count(lines.length)} in ${path}${where}:\n${shown(lines)}`, listed: lines } : { text: "", listed: [] };
-  if (!lines.length) return { text: before.length ? `${verb} no errors in ${path}${where ? `${where}:` : " now:"} ${before.length === 1 ? "the one it found before is gone" : `the ${before.length} it found before are gone`}.` : "", listed: [] };
-  const left = [...before];
-  const fresh = lines.filter((l) => {
-    const i = left.indexOf(errorWhat(l));
-    if (i < 0) return true;
-    left.splice(i, 1);
-    return false;
-  });
-  const kept = lines.length - fresh.length;
-  const remain = kept === 1 ? "one it found before remains" : `${kept} it found before remain`;
-  if (!fresh.length) return { text: `${verb} no new error in ${path}${where}: ${remain}.`, listed: [] };
-  return { text: `${verb} ${count(fresh.length, "new")} in ${path}${where}${kept ? ` — ${remain}` : ""}:\n${shown(fresh)}`, listed: fresh };
-};
 
 /**
  * One client-visible turn of the agent loop. A Force stop (the mailbox's `forceSignal`, HarnessV3-FixRound F2 item
@@ -728,15 +689,8 @@ async function loopTurn(a, ctl) {
    *  said nothing of them. A later write of the file stands for it.
    *  @type {Map<string, { path: string, how: string, id: string, round: number, lines: string[] | null | undefined }>} */
   const errorsDue = new Map();
-  /** The errors the turn told the agent a file holds, by file, as it was told them last: their words (`errorWhat`).
-   *  @type {Map<string, string[]>} */
-  const errorsTold = new Map();
-  /** A file's errors in words (`errorsWords`), kept as the agent's latest of them. @param {string} key @param {string[]} lines @param {string} path @param {string} how @param {boolean} later */
-  const errorsTelling = (key, lines, path, how, later) => {
-    const before = errorsTold.get(key);
-    errorsTold.set(key, lines.map(errorWhat));
-    return errorsWords(lines, path, how, later, before);
-  };
+  /** A file's errors in words, told against what the turn told the agent of them last, and kept as its latest (lsp-tool.js). */
+  const errorsTelling = errorsLedger();
   /** Ends the language server's checks still waiting as the turn ends: what they find would come after its last step. */
   const errorsOver = new AbortController();
   let wroteThisTurn = a.resume?.paused.wrote === true;
@@ -1633,7 +1587,7 @@ async function loopTurn(a, ctl) {
   /** One hook's outcome onto the run, the notes and the result. @param {import("./hooks.js").HookOutcome} o */
   const noteHook = (o) => {
     hookOutcomes.push(o);
-    emit({ type: "hook", round, on: o.on, ...(o.tool ? { tool: o.tool } : {}), command: o.command, ms: o.ms, exit: o.exit, verdict: o.verdict, ...(o.note ? { note: o.note.slice(0, 1000) } : {}), ...(o.args ? { rewrote: true } : {}), ...(o.timedOut ? { timedOut: true } : {}), ...(o.builtin ? { builtin: o.builtin } : {}), ...(o.plugin ? { plugin: o.plugin } : {}) });
+    emit(hookEvent(o, round));
     notes.push(`hook: ${describeHook(o)}`);
   };
   /** The files written this turn and not read back since. */
@@ -1963,7 +1917,7 @@ async function loopTurn(a, ctl) {
       emit({ type: "tool-end", round, name: u.name, ok: false, ms: Date.now() - started, id: u.id, chars: text.length, refused: true, ...why });
       return { result: errResult(u.id, text) };
     };
-    if (blocked) return refused(`Not run: the pre-tool hook ${hookLabel(blocked)} blocked ${u.name}${blocked.note ? ` — ${blocked.note}` : ""}. Take that into account before proposing it again.`, { hook: blocked.command });
+    if (blocked) return refused(preToolRefusal(blocked, u.name), { hook: blocked.command });
     const rewrote = input !== (u.input || {});
     // A rewrite is a new call: the rules judge it again, and a deny stands over the hook.
     const rewritten = rewrote ? ruleFor(rules, u.name, input) : null;
@@ -2467,12 +2421,12 @@ async function loopTurn(a, ctl) {
       for (const o of await hooks.post(u.name, input, out, ok, round)) {
         noteHook(o);
         if (o.verdict === "block") {
-          out = `Result withheld by the post-tool hook ${hookLabel(o)}${o.note ? `: ${o.note}` : ""}.`;
+          out = withheldWords(o);
           ok = false;
           media = [];
           break;
         }
-        if (o.note) out += `\n\n[hook ${o.plugin ? hookLabel(o) : o.command}: ${o.note}]`;
+        if (o.note) out += `\n\n${postToolNote(o)}`;
       }
     }
     // The errors the language server finds in the file as the write or the edit — and a hook that formats it — left it.
@@ -3924,9 +3878,7 @@ async function loopTurn(a, ctl) {
           turnEndRounds++;
           convo.push({ role: "assistant", content: keptReply(j.content) });
           closingReply = [];
-          const lines = blocks.map((o) => `[Filament ${o.on} hook ${hookLabel(o)}${o.builtin ? ` (${o.builtin})` : ""} → block${o.exit != null ? `, exit ${o.exit}` : ""}]\n${o.note || "(no output)"}`);
-          if (unread.length) lines.push(`[Filament: loop.verify.readBackBeforeDone] Read these files back before you finish and confirm they are as intended: ${unread.join(", ")}`);
-          convo.push({ role: "user", content: [{ type: "text", text: lines.join("\n\n") }] });
+          convo.push({ role: "user", content: [{ type: "text", text: turnEndSaid(blocks, unread) }] });
           notes.push(`agent: the turn went back for one more round (${blocks.length} turn-end hook block${blocks.length === 1 ? "" : "s"}${unread.length ? `, ${unread.length} file${unread.length === 1 ? "" : "s"} not read back` : ""})`);
           go("acting", "turn-end hook", { woke: true });
           continue;

@@ -48,7 +48,8 @@ const KIND_NAMES = Object.freeze({ read: "read", edit: "edit", search: "grep", e
 const KIND_WORDS = Object.freeze({ delete: "Delete", move: "Move" });
 /** The calls that may write: a round in which one ran is snapshotted. A failed command may have written too. */
 const WRITING_CARDS = new Set(["write", "edit", "shell"]);
-const WRITING_KINDS = new Set(["edit", "delete", "move", "execute"]);
+/** The kinds of an ACP agent's calls that may write: an edit, a delete, a move, a command. */
+export const WRITING_KINDS = new Set(["edit", "delete", "move", "execute"]);
 /** The cards whose subject is a file: drawn relative to the working folder, as the snapshots name it. */
 const FILE_CARDS = new Set(["read", "write", "edit"]);
 /** A plan entry's status, in the loop's words. */
@@ -1404,6 +1405,17 @@ export function createAgentRun({ publish, sink, rawMessages = false, root = null
     },
     /** The round the turn is in: 0 before the agent's first model call. */
     round: () => round,
+    /**
+     * A call that ended, as the run's copy holds it: its tool, its input, what it ended with as its model read it (its
+     * output, else its result's words), whether it went well, and whether a sub-agent of the agent's own made it. Null
+     * for one not ended, or none. @param {string} id
+     */
+    endedCall(id) {
+      const c = calls.get(String(id));
+      if (!c?.ended) return null;
+      const raw = rawResults.get(c.id);
+      return { toolName: c.toolName, input: c.input, result: raw ? raw.text : c.output || c.result, ok: c.ok, nested: c.nested };
+    },
     /** The turn waits between its prompts: a team's lead for its workers (HarnessV3-ACP AC6-4). @param {string} why */
     waiting(why) {
       if (!closing) go("waiting", why);

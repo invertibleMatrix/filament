@@ -33,9 +33,9 @@ import { selfAddress } from "../services/config/store.js";
 import { sendJson } from "./pipeline/respond.js";
 import { createAgentReply } from "./acp-wire.js";
 import { createTurnCollector } from "./acp-collect.js";
-import { createAgentRun } from "./agent-run.js";
-import { EMPTY_REPLY_LINE, addedFoldersOf, fencedAdded, fencedFolderWords, folderRefusalOf, folderVerdict, loopConfig, projectPermissions, sessionMode, worktreeReadsOf } from "./agent/turn.js";
-import { rulesFrom } from "./agent/rules.js";
+import { WRITING_KINDS, createAgentRun } from "./agent-run.js";
+import { EMPTY_REPLY_LINE, addedFoldersOf, disabledTools, fencedAdded, fencedFolderWords, folderRefusalOf, folderVerdict, loopConfig, projectPermissions, sessionMode, worktreeReadsOf } from "./agent/turn.js";
+import { asksFirst, ruleFor, rulesFrom } from "./agent/rules.js";
 import { keptNow } from "./agent/chat-always.js";
 import { artifactsMakeHere } from "./agent/artifacts.js";
 import { createAgentPermits, strayWords } from "./agent-permits.js";
@@ -43,7 +43,7 @@ import { lookIn } from "./second-look.js";
 import { eventJson, followRunEvents, typedByDeveloper } from "../services/runs.js";
 import { createTurnTree } from "./turn-tree.js";
 import { answerAgentCommand, noteForeignCommand, parseAgentCommand } from "./commands/acp.js";
-import { ENVELOPES_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, nudgesBlock, startBlocks, whereBlock } from "./agent-context.js";
+import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, nudgesBlock, startBlocks, whereBlock } from "./agent-context.js";
 import { lookSecondsOf, mcpServerProblem, readsAlong } from "../services/session-settings.js";
 import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
@@ -71,6 +71,8 @@ import { openingPictures, readJudge } from "./agent/attach.js";
 import { createLeadTurn, heardBlock, leadGone, leadWords } from "./agent-lead.js";
 import { createLaunchTurn } from "./agent-launch.js";
 import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands, commandsStillRun } from "./agent/commands.js";
+import { createLoopHooks, describeHook, hookContext, hookEvent, hookRefusal, hooksFor, postToolNote, preToolRefusal, preToolRewrite, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
+import { claudeCall, filamentCall, filamentResult, hooksSeeCall } from "../core/plugin-hooks.js";
 import { CODER_CHECKLIST_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, leadLaunchKey, plainSleepSeconds, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS } from "./agent/tools.js";
 import { LATE_OBJECTION, objectedWords, objectionPictures } from "../core/refusal-words.js";
 import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } from "./agent/still-open.js";
@@ -83,8 +85,10 @@ import { fileKey } from "../adapters/tools/fs-fence.js";
 import { SIGHTING_AGENTS_LIMIT, attendShells, comeBackOf, createSightingsKeeper, newsWords, onUntoldChange, peekShellExits, peekSightings, runningShellsOf, sightFile, takeShellExits, tellShellExits, untellShellExits, wakeDue } from "../adapters/tools/hands.js";
 import { staleNames } from "./agent/stale.js";
 import { changedSecond, driftChanged, failedAgain, failingLine, newDriftState, outsideLine } from "../core/drift.js";
-import { resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 import { redactorOf } from "../core/redact.js";
+import { ERRORS_WAIT_MS, LSP, errorsCarded, errorsLedger, errorsOfDiagnostics, runLsp } from "./agent/lsp-tool.js";
+import { languageServers, serverFor } from "../adapters/lsp/servers.js";
 import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
 
 /** @typedef {import("./deps.js").AppDeps} AppDeps */
@@ -216,6 +220,11 @@ const HAND_OVER_MS = 2_000;
 const FOLDER_SESSIONS = 500;
 /** Claude Code's tools that read or write the file their input names (`file_path`, a notebook's `notebook_path`). */
 const CLAUDE_FILE_TOOLS = new Set(["Read", "Edit", "Write", "MultiEdit", "NotebookEdit"]);
+/** Claude Code's tools that write or edit the file their `file_path` names, as the loop's write and edit: the language server is asked of it after (MT-05). */
+const CLAUDE_WRITES = new Set(["Write", "Edit", "MultiEdit"]);
+/** A call's input as JSON with its objects' keys in order: two inputs that say the same are the same words. @param {unknown} v */
+const canonical = (v) =>
+  JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 
 /**
  * The prompt block that names the skills a session is owed where it begins from Filament's copy of the chat (`turn`,
@@ -600,6 +609,8 @@ export function createAcpTurn(deps) {
       skills: agentSkills,
       briefing: mem?.prep?.briefingInForce ?? null,
       goal: mem?.prep?.goalInForce ?? null,
+      // What the plugins' session-start hooks said at the chat's start (k8, SS-24): the chat's agent's, as the loop's.
+      hooksSaid: !host && !ownCall && mem?.sit?.composed && memChain ? startSaidOf(mem.sit.settings, memory.archive?.metaOf?.(memChain, ["hooksSaid"])?.hooksSaid) : "",
     });
     // The envelopes still sealed (HarnessV4_Envelopes_Plan case 12, EN-D6): the turn's first prompt carries a line each
     // after the developer's words — none opened for it — where its session was given the envelope tool; its later
@@ -784,7 +795,7 @@ export function createAcpTurn(deps) {
     // the person's words: what goes with a prompt alone (memory's recall, its errata and quotes, made for those words; a
     // move's note) went with theirs, and on each later prompt it would be the same text again, a memory retired since
     // among it (the main agent's chat of 11-09). What stands for the session goes on as it does.
-    const laterContext = { ...context, prompt: [] };
+    let laterContext = { ...context, prompt: [] };
     // `launch`: the offer as one word — a changed word is a changed tool, which a session takes as it opens.
     const launch = leadTeam ? leadLaunchKey(offer?.asks || [], leadTeam.members) : launchOffer ? launchKey(launchOffer) : "";
     // A team's worker whose lead reads along asks it with ask_lead, by its id (HarnessV3-TaskGraph-v2 TG2-D49).
@@ -891,6 +902,14 @@ export function createAcpTurn(deps) {
      * @param {import("../adapters/agents/turn-bridge.js").HookHold} [o]  the door's: `sent`, the answer reached the agent
      * @returns {Promise<object | null>}
      */
+    /**
+     * The inputs the person's pre-tool hooks rewrote that the agent was told to propose (`preToolRewrite`), by tool: one
+     * proposed as told runs as it stands, the hook's rewrite made once, as the loop makes it — a hook that rewrites its
+     * own rewrite again would refuse the call for ever. @type {Set<string>}
+     */
+    const rewritesTold = new Set();
+    /** The calls the turn refused before they ran, by id: Claude Code ends them failed, and nothing that runs after a call runs on them. @type {Set<string>} */
+    const refusedCalls = new Set();
     const preToolOwn = async (payload, o = {}) => {
       const call = String(payload?.tool_use_id || "");
       const tool = String(payload?.tool_name || "");
@@ -928,6 +947,28 @@ export function createAcpTurn(deps) {
           }
         }
       }
+      // The person's pre-tool hooks (k8), as the loop runs them before its hands', the web's and an MCP server's tools —
+      // never Filament's own —, whoever made the call: a block refuses it in the loop's words. A hook that rewrote its
+      // input refuses it too, naming the input it would run, for the agent to propose as it stands: whether Claude Code
+      // runs a hook's `updatedInput` on a call it still judges itself is not probed yet (k10), and the call run as
+      // proposed would run what the hook took out. One that gives the input back as it was rewrote nothing, and one
+      // proposed as a rewrite told it runs as it stands (`rewritesTold`).
+      if (personHooks && callHooksOn() && tool && hooksSeeCall(tool)) {
+        const given = filamentCall(tool, input);
+        if (hooksFor(mem?.sit?.settings, "pre-tool", { tool: given.tool }).length) {
+          o.holding?.();
+          const ran = await personHooks.pre(given.tool, given.input, run.agent?.round() ?? 0);
+          heardHooks(ran);
+          const blocked = ran.find((x) => x.verdict === "block");
+          if (blocked) return preToolDecision("deny", preToolRefusal(blocked, tool));
+          const rewrote = ran.filter((x) => x.args).at(-1);
+          const asTold = rewritesTold.has(`${given.tool}\u0000${canonical(given.input)}`);
+          if (rewrote && !asTold && canonical(rewrote.args) !== canonical(given.input)) {
+            rewritesTold.add(`${given.tool}\u0000${canonical(rewrote.args)}`);
+            return preToolDecision("deny", preToolRewrite(rewrote, tool, claudeCall(given.tool, rewrote.args).input));
+          }
+        }
+      }
       if ((tool === "Bash" || tool === "PowerShell") && input.run_in_background !== true && (plainSleepSeconds(input.command) ?? 0) >= SLEEP_REFUSE_SECONDS && turnInbox?.owed?.()) {
         (rec.priorChanges ||= []).push(`acp: ${agentName}'s ${tool} call ${call || "(no id)"} was refused: ${SLEEP_REFUSAL_REASON}`);
         return preToolDecision("deny", SLEEP_REFUSAL);
@@ -956,7 +997,7 @@ export function createAcpTurn(deps) {
      */
     const hookSaid = async (event, payload, o = {}) => {
       const said = await hookOwed(event, payload, o);
-      return said || (event === "Stop" ? stopSaid(o) : null);
+      return said || (event === "Stop" ? await stopSaid(o) : null);
     };
     /**
      * What keeps the agent's turn going as it would end where Filament owes it nothing else (k3): the loop's gates at its
@@ -964,13 +1005,14 @@ export function createAcpTurn(deps) {
      * turn, which it would read as the person's. One a hook and each once, in the loop's order: the person's objection
      * that came as it wrote its last reply (TE-02), theirs, so queued at it, its turn going on with it; the envelopes still
      * sealed (TE-03); a sub-agent's own background commands that still run (TE-04), which its run then waits for (h1);
-     * a graph task's report it has not given (TE-05). Not while its sub-agents still owe their reports: the turn ends,
-     * and its wait for them goes first (`owed`, `wakeWith`), as the loop's does. Each is said once that answer reached it
-     * (`sent`); else a later hook, or the prompt the turn's end sends (`owed`), says it.
+     * a graph task's report it has not given (TE-05); then the person's turn-end hooks (TE-06, k8). Not while its
+     * sub-agents still owe their reports: the turn ends, and its wait for them goes first (`owed`, `wakeWith`), as the
+     * loop's does. Each is said once that answer reached it (`sent`); else a later hook, or the prompt the turn's end
+     * sends (`owed`), says it.
      * @param {import("../adapters/agents/turn-bridge.js").HookHold} o
-     * @returns {object | null}
+     * @returns {Promise<object | null>}
      */
-    const stopSaid = (o) => {
+    const stopSaid = async (o) => {
       if (forced || runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted) return null;
       const sent = o.sent ?? null;
       /**
@@ -1067,6 +1109,29 @@ export function createAcpTurn(deps) {
           () => (reportAsked = false),
         );
       }
+      // The person's turn-end hooks (k8, TE-06) — a sub-agent's subagent-end — with `loop.verify.afterEdits` where the
+      // turn wrote, and the read-back judgement, after Filament's own gates, as the loop's: a block keeps its turn going
+      // with their words. They run as each of its ends would come, till one blocks — once a turn, as the loop's, so a
+      // hook that never passes cannot spin it; a block that never reached the agent leaves them to its next end. A stop
+      // that came while they ran ends it all the same.
+      if (personHooks && callHooksOn() && !turnEndBlocked) {
+        const round = run.agent?.round() ?? 0;
+        const hooked = host ? hooksFor(mem?.sit?.settings, "subagent-end").length : hooksFor(mem?.sit?.settings, "turn-end", { wroteFiles: wroteNow }).length;
+        if (hooked) o.holding?.();
+        const outcomes = !hooked ? [] : host ? await personHooks.subagentEnd(round) : await personHooks.turnEnd(round, wroteNow);
+        heardHooks(outcomes);
+        if (forced || runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted) return null;
+        const blocks = outcomes.filter((x) => x.verdict === "block");
+        const unread = !host && personHooks.readBackBeforeDone ? unreadWrites() : [];
+        if (blocks.length || unread.length) {
+          turnEndBlocked = true;
+          return block(
+            turnEndSaid(blocks, unread),
+            () => (rec.priorChanges ||= []).push(`acp: ${agentName}'s turn went on with its Stop hook (${[blocks.length ? `${blocks.length} ${host ? "subagent-end" : "turn-end"} hook block${blocks.length === 1 ? "" : "s"}` : "", unread.length ? `${unread.length} file${unread.length === 1 ? "" : "s"} not read back` : ""].filter(Boolean).join(", ")})`),
+            () => (turnEndBlocked = false),
+          );
+        }
+      }
       return null;
     };
     /**
@@ -1076,23 +1141,57 @@ export function createAcpTurn(deps) {
      * @returns {Promise<object | null>}
      */
     const hookOwed = async (event, payload, o) => {
+      const call = event === "PostToolUse" ? String(payload?.tool_use_id || "") : "";
+      /**
+       * The hook's answer with `words`, kept in Filament's copy where its model read them once they reached it: its
+       * stream never says what a hook gave it. @param {string} words
+       */
+      const answer = (words) => {
+        const kept = () => run.agent?.hooked(words, call || null);
+        if (o.sent) void o.sent.then((ok) => ok && kept());
+        else kept();
+        return event === "Stop" ? { decision: "block", reason: words } : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: words } };
+      };
+      /** Once the answer reached the agent, `heard`; where it did not, `missed`. @param {() => void} heard @param {() => void} [missed] */
+      const onSent = (heard, missed = () => {}) => (o.sent ? void o.sent.then((ok) => (ok ? heard() : missed())) : heard());
+      const name = String(payload?.tool_name || "");
+      if (call) afterHooked.add(call);
+      // The person's post-tool hooks on the call (k8, MT-17), whoever made it — a sub-agent of its own too, whose call's
+      // result they are said beside: first of all the hook carries, as the loop's notes ride the call's own result. Then
+      // the errors the language server finds in the file it wrote (MT-05) as they left it — a hook that formats it too —,
+      // as the loop's ride the result after their notes; a result they withheld none.
+      const post = call && callHooksOn() ? await postToolRun(call, name, payload?.tool_input, filamentResult(payload?.tool_response), true, o.holding) : null;
+      const found = call && !post?.withheld ? await errorsAfter(call, name, payload?.tool_input, true, o.holding) : null;
+      const posted = [post?.text, found?.text].filter(Boolean).join("\n\n");
+      if (found) onSent(found.heard, found.missed);
       const seen = event === "PostToolUse" && memChain && !ownCycle && !host ? agentSightings(memChain) : null;
-      const own = seen && CLAUDE_FILE_TOOLS.has(String(payload?.tool_name || "")) ? payload?.tool_input?.file_path || payload?.tool_input?.notebook_path : null;
+      const own = seen && CLAUDE_FILE_TOOLS.has(name) ? payload?.tool_input?.file_path || payload?.tool_input?.notebook_path : null;
       if (seen && typeof own === "string" && own) await sightFile(seen, resolve(workCwd, own));
       // A look at them goes ahead of the wait for the call's message below, which only a hook with words to say pays.
       const files = seen?.size ? await newsOf(seen, workCwd) : null;
-      if (!hookWords.owes(HOOKED) && !files?.names && !(event === "PostToolUse" && shellsHere && peekShellExits(shellsHere).length)) return null;
-      const call = event === "PostToolUse" ? String(payload?.tool_use_id || "") : "";
-      if (call && run.agent && (await run.agent.messageOf(call))?.nested) return null;
+      const errorsCame = [...errorsDue.values()].some((d) => d.lines !== undefined);
+      if (!hookWords.owes(HOOKED) && !files?.names && !errorsCame && !stillWorked() && !(event === "PostToolUse" && shellsHere && peekShellExits(shellsHere).length)) return posted ? answer(posted) : null;
+      if (call && run.agent && (await run.agent.messageOf(call))?.nested) return posted ? answer(posted) : null;
+      // What is still worked out of its earlier calls goes with this hook: their post-tool hooks' words, their errors.
+      await workedOut(o.holding);
+      // A stop that came meanwhile ends the turn: nothing keeps it going, nor is said as more to do.
+      if (forced || runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted) return null;
       hookNow++;
       const owedWords = hookWords.take(HOOKED, o.sent ?? null);
       // Read after the wait above: a turn that ended meanwhile has let go of its news, and woken the chat for it.
       const shells = event === "PostToolUse" || owedWords ? shellsHere : null;
       const news = shells ? peekShellExits(shells) : [];
       const told = shells && news.length ? tellShellExits(shells, news.map((x) => x.id)) : null;
+      // The errors the server found after an earlier call's answer went (MT-05), as the loop's ride its next step: as its
+      // turn would end, only where they list an error or the turn goes on anyway — as the loop's end takes them.
+      const errors = errorsLater();
+      const going = [posted, news.length, files?.names, owedWords].some(Boolean);
+      const lateErrors = errors.text && (event === "PostToolUse" || errors.listed || going) ? errors.text : "";
+      if (lateErrors) onSent(errors.heard, errors.missed);
       // The news first, as the loop's step tells its shells' ahead of what reached its door: a command's watched lines and
-      // its end (which waited at the door) in the order they came; then the files that changed, as the loop's results.
-      const words = [news.map((x) => x.text).join("\n"), files?.names, owedWords].filter(Boolean).join("\n\n");
+      // its end (which waited at the door) in the order they came; then the files that changed, as the loop's results;
+      // then the errors found late, as the loop's are said after its step's results.
+      const words = [posted, news.map((x) => x.text).join("\n"), files?.names, lateErrors, owedWords].filter(Boolean).join("\n\n");
       if (files?.names) {
         const moved = () => {
           files.commit();
@@ -1110,13 +1209,7 @@ export function createAcpTurn(deps) {
         if (o.sent) void o.sent.then((ok) => (ok ? heard() : untellShellExits(shells, told)));
         else heard();
       }
-      if (!words) return null;
-      // Its stream never says what a hook gave it: Filament's copy keeps the words where its model read them, once they
-      // reached it.
-      const kept = () => run.agent?.hooked(words, call || null);
-      if (o.sent) void o.sent.then((ok) => ok && kept());
-      else kept();
-      return event === "Stop" ? { decision: "block", reason: words } : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: words } };
+      return words ? answer(words) : null;
     };
     // `by`: the sub-agent whose run it is and which of its exchanges, which its visuals are kept under. `callOf`: the
     // agent's own call a call over MCP came in, on the turn's run (agent-run.js `callFor`), whose id and round a visual
@@ -1169,8 +1262,19 @@ export function createAcpTurn(deps) {
       // (`hookSaid`), the rest carried on (`{}`).
       hookAnswer: async (/** @type {string} */ event, /** @type {any} */ payload, /** @type {import("../adapters/agents/turn-bridge.js").HookHold} */ o) => {
         hooksHeard.set(event, (hooksHeard.get(event) || 0) + 1);
-        if (event === "PreToolUse") return (await preToolOwn(payload, o)) ?? {};
+        if (event === "PreToolUse") {
+          const said = await preToolOwn(payload, o);
+          // A call the turn refused runs nothing: as the loop's refusal, none of what runs after a call runs on it.
+          if (/** @type {any} */ (said)?.hookSpecificOutput?.permissionDecision === "deny" && payload?.tool_use_id) refusedCalls.add(String(payload.tool_use_id));
+          return said ?? {};
+        }
         if (event === "PostToolUse" || event === "Stop") return (await hookSaid(event, payload, o)) ?? {};
+        // Before it compacts its context, the person's pre-compact hooks run (k8), as the loop runs them before it folds
+        // its work: told, never a block — it compacts once they ran.
+        if (event === "PreCompact" && personHooks && callHooksOn() && hooksFor(mem?.sit?.settings, "pre-compact", { trigger: payload?.trigger === "manual" ? "manual" : "auto" }).length) {
+          o.holding?.();
+          heardHooks(await personHooks.preCompact(payload?.trigger === "manual" ? "manual" : "auto", run.agent?.round() ?? 0));
+        }
         return {};
       },
       ...(ownCall ? { none: true } : {}),
@@ -1348,6 +1452,275 @@ export function createAcpTurn(deps) {
     const forcedStop = new Promise((resolve) => (onForced = resolve));
     /** The force, for the bridge: it stops waiting for the agent's answer too, so the chat's next turn can run (HarnessV4_Tasks A5). */
     const forceCtl = new AbortController();
+    /**
+     * The person's own session hooks (hooks.js, HarnessV2 §5.6) for a harness chat's agent and the sub-agents it sends, as
+     * the loop runs them for its own (k8): in the folder the agent works in, each moment's hooks in order, what one says
+     * made through the chat's redaction, a stop of the turn ending one that runs. The chat's mode is asked at each
+     * moment, as a plugin's hook reads it. Null where the settings name none, and for Filament's own call.
+     */
+    const personHooks =
+      mem?.sit?.composed && !ownCall && mem?.sit?.settings && workCwd
+        ? createLoopHooks({
+            doc: mem.sit.settings,
+            cwd: workCwd,
+            session: memChain,
+            turn: mem?.prep?.turnN ?? null,
+            signal: AbortSignal.any([stopCtl.signal, clientAbort.signal]),
+            redact: redactorOf(mem?.sit?.settings?.privacy?.redact),
+            modeNow: () => sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: memChain || chainRef || null, sit: mem?.sit, header: modeAsked, devices: deps.devices ?? null, device: agentDevice }).modeNow(),
+          })
+        : null;
+    /**
+     * Hooks that ran, on the record and in the ops log, and those of the agent's steps on the run as the loop's are (a
+     * `hook` event each, at its step) — not the session-start and prompt-submit hooks, which run before the run opens
+     * (`onRun` false), as the loop's turn keeps them on its record alone: an event then would open a run no end closes.
+     * @param {readonly import("./agent/hooks.js").HookOutcome[]} outcomes @param {boolean} [onRun]
+     */
+    const heardHooks = (outcomes, onRun = true) => {
+      if (!outcomes.length) return;
+      const round = run.agent?.round() ?? 0;
+      for (const o of outcomes) {
+        if (onRun) events.publish(topic, hookEvent(o, round));
+        (rec.priorChanges ||= []).push(`hook: ${describeHook(o)}`);
+      }
+      recordHookRuns(rec, deps.ops, outcomes, memChain);
+    };
+    /**
+     * Whether the person's hooks of a call's moments run for this turn's agent (k8): where its session runs Filament's
+     * hooks (Claude Code's) — before its calls, after them, as its turn would end and before it compacts —, as the loop
+     * runs them for its own. Another agent has no hook before its calls nor at its turn's end: s4 brings it up whole.
+     */
+    const callHooksOn = () => !!personHooks && !!steerNow?.hooks;
+    /** The post-tool hooks run on a call, by its id: once, whichever of its own hook after it or its end comes first. @type {Map<string, Promise<import("./agent/hooks.js").HookOutcome[]>>} */
+    const postRuns = new Map();
+    /**
+     * The person's post-tool hooks on one of the agent's calls (k8, MT-17), as the loop runs them on its hands', the
+     * web's and an MCP server's tools — never Filament's own —, by the call's tool and input as Filament names them; once
+     * a call. → what they say to the agent (`text`): a block's words in place of the result (Claude Code's own tool
+     * handed it its result already: the words say the hook withheld it, `withheld`), else each note; "" where none ran or
+     * said anything. `hold`: the hook door holds the agent's hook while they run (`HookHold.holding`).
+     * @param {string} id @param {string} name  the call's tool as the agent names it @param {any} input @param {string} result
+     * @param {boolean} ok @param {(() => unknown) | null} [hold]
+     * @returns {Promise<{ text: string, withheld: boolean }>}
+     */
+    const postToolRun = async (id, name, input, result, ok, hold = null) => {
+      const none = { text: "", withheld: false };
+      if (!personHooks || !id || !name || !hooksSeeCall(name) || refusedCalls.has(id)) return none;
+      let ran = postRuns.get(id);
+      if (!ran) {
+        const call = filamentCall(name, input);
+        if (!hooksFor(mem?.sit?.settings, "post-tool", { tool: call.tool }).length) return none;
+        hold?.();
+        ran = personHooks.post(call.tool, call.input, result, ok, run.agent?.round() ?? 0).then((out) => (heardHooks(out), out));
+        postRuns.set(id, ran);
+      }
+      const out = await ran;
+      const block = out.find((o) => o.verdict === "block");
+      return block ? { text: withheldWords(block), withheld: true } : { text: out.filter((o) => o.note).map(postToolNote).join("\n\n"), withheld: false };
+    };
+    /** The language servers the chat names, with the built-ins: what serves a file the agent wrote (k8, MT-05). */
+    const lspServers = languageServers(mem?.sit?.settings?.lsp);
+    /** The chat's `lsp` tool switched off (`loop.tools.lsp: false`): none of its servers is asked, as the loop asks none. */
+    const lspOff = disabledTools(loopConfig(config().agentLoop || {}, mem?.sit?.settings?.loop || null).tools).includes(LSP);
+    /**
+     * A file's errors in words, told against what the turn told the agent of them last (lsp-tool.js `errorsLedger`): kept
+     * as told once the hook's answer reached it. No tool of Filament's lists those past the ones shown.
+     */
+    const errorsTelling = errorsLedger({ more: "" });
+    /** The same, of what the sub-agents of its own were told of the files they wrote: their calls' hooks are theirs. */
+    const nestedTelling = errorsLedger({ more: "" });
+    /**
+     * The errors the server found in a file after the answer of the agent's write or edit of it went, by file, as the
+     * loop's (`errorsDue`): `lines` unset until the server spoke. A later write of the file stands for an earlier one's.
+     * A write whose call had no hook after it is waited for by the agent's next hook until ERRORS_WAIT_MS past its end
+     * (`by`), as the loop's result waits for its own write's (`errorsAfter`): the first answer that can carry them.
+     * @typedef {{ path: string, how: string, id: string, round: number, lines?: string[] | null, asked?: Promise<unknown>, by?: number }} ErrorsDue
+     * @type {Map<string, ErrorsDue>}
+     */
+    const errorsDue = new Map();
+    /** Ends the server's checks still waiting as the turn ends: what they would find comes after its last step. */
+    const errorsOver = new AbortController();
+    /** The agent's writes whose file the server was asked of, by the call's id: once, by its hook after it or by its end. @type {Set<string>} */
+    const errorsAsked = new Set();
+    /** The calls whose hook after them came, by id: what runs after a call ran there, not again at its end. @type {Set<string>} */
+    const afterHooked = new Set();
+    /** What still runs for the calls whose end came with no hook after them (`postAtEnd`). @type {Set<Promise<void>>} */
+    const endRuns = new Set();
+    /**
+     * Whether the agent's next hook has what is still worked out of its earlier calls to wait for: the post-tool hooks
+     * that run at a call's end, and the errors in a file such a call wrote, until ERRORS_WAIT_MS past its end (`by`).
+     */
+    const stillWorked = () => endRuns.size > 0 || [...errorsDue.values()].some((d) => d.lines === undefined && (d.by ?? 0) > Date.now());
+    /**
+     * The agent's next hook waits for what `stillWorked` names, as the loop's next step waits for its call's post-tool
+     * hooks and its write's errors: what they say goes with this hook, never after the turn they belong to has ended.
+     * @param {(() => unknown) | null} [hold]  the hook door holds the hook meanwhile
+     */
+    const workedOut = async (hold = null) => {
+      if (!stillWorked()) return;
+      hold?.();
+      await Promise.all([...endRuns]);
+      const now = Date.now();
+      const open = [...errorsDue.values()].filter((d) => d.lines === undefined && (d.by ?? 0) > now && d.asked);
+      if (!open.length) return;
+      /** @type {NodeJS.Timeout | undefined} */
+      let timer;
+      await Promise.race([Promise.all(open.map((d) => d.asked)), new Promise((r) => (timer = setTimeout(r, Math.max(...open.map((d) => d.by ?? now)) - now)))]);
+      clearTimeout(timer);
+    };
+    /**
+     * Whether the language server is asked of the files the agent writes (k8, MT-05): where its session runs Filament's
+     * hooks, which carry what it finds — Claude Code's —, and never for Filament's own call. Another agent hears it with
+     * s4's work.
+     */
+    const errorsOn = () => !!steerNow?.hooks && !ownCall && !!workCwd && !!deps.lspPool && !lspOff;
+    /**
+     * The errors the language server that serves a file finds in it once the agent wrote or edited it with its own tools
+     * (k8, MT-05), as the loop asks after its own writes (loop.js `errorsAfter`): the file's diagnostics, their errors
+     * alone, made through the chat's redaction — a file of the folder it works in, where no rule of the session's refuses
+     * the lsp tool's diagnostics or asks first. `wait`: the hook after the call waits ERRORS_WAIT_MS for them at most;
+     * what the server says after that, or of a call whose end came with no hook after it, goes with the agent's next hook
+     * (`errorsLater`). A write of Filament's own tools is no call of the agent's own: its server is asked as it runs.
+     * → the words for the hook's answer, `heard` once they reached the agent, `missed` where they did not; null for none.
+     * @param {string} id  the call's @param {string} tool  as the agent names it @param {any} input  the call's
+     * @param {boolean} wait @param {(() => unknown) | null} [hold]  the hook door holds the agent's hook meanwhile
+     * @returns {Promise<{ text: string, heard: () => void, missed: () => void } | null>}
+     */
+    const errorsAfter = async (id, tool, input, wait, hold = null) => {
+      const path = typeof input?.file_path === "string" ? input.file_path.trim() : "";
+      if (!errorsOn() || !id || errorsAsked.has(id) || !path || !CLAUDE_WRITES.has(tool) || runStatus || errorsOver.signal.aborted) return null;
+      const key = resolve(workCwd, path);
+      const inside = relative(workCwd, key);
+      if (!inside || inside.startsWith("..") || isAbsolute(inside)) return null;
+      const hit = ruleFor(rulesFrom(mem?.sit?.settings || null), LSP, { action: "diagnostics", path });
+      if (hit?.verdict === "deny" || asksFirst(hit) || !serverFor(key, lspServers, { root: workCwd }).server) return null;
+      errorsAsked.add(id);
+      // What an earlier write of the file was still owed is of a text that is gone.
+      errorsDue.delete(key);
+      const how = tool === "Write" ? "write" : "edit";
+      const round = run.agent?.round() ?? 0;
+      const redact = redactorOf(mem?.sit?.settings?.privacy?.redact);
+      // Its errors; null where it said nothing of the file's problems — no word in time, no server — which tells no error gone.
+      const asked = runLsp({ action: "diagnostics", path: key }, { root: workCwd, servers: lspServers, pool: /** @type {any} */ (deps.lspPool), signal: errorsOver.signal }).then(
+        (said) => errorsOfDiagnostics(redact ? redact(String(said)) : String(said)),
+        () => null,
+      );
+      /** @param {ErrorsDue} due */
+      const later = (due) => {
+        errorsDue.set(key, due);
+        due.asked = asked.then((lines) => {
+          if (errorsDue.get(key) !== due || errorsOver.signal.aborted) return;
+          due.lines = lines;
+          if (lines?.length) events.publish(topic, { type: "tool-errors", round, id, lsp: errorsCarded(lines) });
+        });
+      };
+      if (!wait) return (later({ path, how, id, round, by: Date.now() + ERRORS_WAIT_MS }), null);
+      hold?.();
+      /** @type {NodeJS.Timeout | undefined} */
+      let timer;
+      const lines = await Promise.race([asked, new Promise((r) => (timer = setTimeout(r, ERRORS_WAIT_MS, undefined)))]);
+      clearTimeout(timer);
+      if (lines === undefined) {
+        if (errorsOver.signal.aborted) return null;
+        // A sub-agent of its own that made the call hears them with its result alone: its next hook may be another
+        // sub-agent's, and the agent's own would read its edit as the agent's. Its card shows them.
+        if ((await run.agent?.messageOf(id))?.nested) {
+          void asked.then((l) => {
+            if (!l?.length || errorsOver.signal.aborted) return;
+            events.publish(topic, { type: "tool-errors", round, id, lsp: errorsCarded(l) });
+            (rec.priorChanges ||= []).push(`acp: the language server found errors in ${path} after a sub-agent of ${agentName}'s own had its ${how}'s result — on its card, told to no agent`);
+          });
+          return null;
+        }
+        later({ path, how, id, round });
+        return null;
+      }
+      if (!lines) return null;
+      if (lines.length) events.publish(topic, { type: "tool-errors", round, id, lsp: errorsCarded(lines) });
+      // A sub-agent of its own's errors are told against what that sub-agent was told (`nestedTelling`), never the agent's.
+      const nested = !!(await run.agent?.messageOf(id))?.nested;
+      const words = (nested ? nestedTelling : errorsTelling)(key, lines, path, how, false, true);
+      if (!words.text) return (words.keep(), null);
+      const who = nested ? `a sub-agent of ${agentName}'s own` : agentName;
+      return {
+        text: words.text,
+        heard: () => {
+          words.keep();
+          if (lines.length) (rec.priorChanges ||= []).push(`acp: the language server found ${lines.length} error${lines.length === 1 ? "" : "s"} in ${path} after ${who}'s ${how} — said with its hook after the call`);
+        },
+        // The agent's next hook tells them, where no later write of the file stands for it; a sub-agent's next hook may
+        // be another's, so what never reached it stays on the call's card.
+        missed: nested
+          ? () => void (lines.length && (rec.priorChanges ||= []).push(`acp: the errors in ${path} never reached ${who} — on its call's card, told to no agent`))
+          : () => void (!errorsDue.has(key) && !errorsOver.signal.aborted && errorsDue.set(key, { path, how, id, round, lines })),
+      };
+    };
+    /**
+     * The errors the language server found in files after their write's or edit's answer went, each file's once, as the
+     * loop's (`errorsLater`): the words for the agent's next hook, and whether they list an error — what alone keeps its
+     * turn going as it would end, where words that say errors it knew of remain or are gone do not. `heard` once they
+     * reached it; `missed` where they did not, which owes them again.
+     */
+    const errorsLater = () => {
+      /** @type {string[]} */
+      const said = [];
+      /** @type {string[]} */
+      const files = [];
+      /** @type {(() => void)[]} */
+      const keeps = [];
+      /** @type {[string, ErrorsDue][]} */
+      const taken = [];
+      let listed = false;
+      for (const [key, due] of errorsOver.signal.aborted ? [] : errorsDue) {
+        if (due.lines === undefined) continue;
+        errorsDue.delete(key);
+        if (!due.lines) continue;
+        const words = errorsTelling(key, due.lines, due.path, due.how, true, true);
+        if (!words.text) {
+          words.keep();
+          continue;
+        }
+        said.push(words.text);
+        keeps.push(words.keep);
+        taken.push([key, due]);
+        if (words.listed.length) listed = true;
+        if (due.lines.length) files.push(due.path);
+      }
+      return {
+        text: said.join("\n\n"),
+        listed,
+        heard: () => {
+          for (const keep of keeps) keep();
+          if (files.length) (rec.priorChanges ||= []).push(`acp: the language server found errors in ${files.join(", ")} after ${agentName}'s call's answer went — told with its next hook`);
+        },
+        missed: () => {
+          for (const [key, due] of taken) if (!errorsDue.has(key) && !errorsOver.signal.aborted) errorsDue.set(key, due);
+        },
+      };
+    };
+    /**
+     * A call of the agent's own that ended with no hook of its after it — one that failed, which Claude Code runs none
+     * after, or one whose hook never came —: its post-tool hooks run now, and what they said goes with its next hook
+     * (DIVERGENCE next-hook), as what only a call's end shows does; the language server is asked of the file it wrote,
+     * once they ran, and what it finds goes with its next hook too. A call kept from running runs none, as the loop's.
+     * @param {string} id @param {any} ev  the call's end
+     */
+    const postAtEnd = async (id, ev) => {
+      const c = run.agent?.endedCall(id);
+      const name = String(c?.toolName || ev?.toolName || "");
+      const input = c?.input ?? ev?.rawInput;
+      const post = callHooksOn() ? await postToolRun(id, name, input, String(c?.result || ""), !!c?.ok) : { text: "", withheld: false };
+      // Its hook after it came while they ran: that hook says what they said, and asks the server of its file.
+      if (afterHooked.has(id)) return;
+      if (ev?.status === "completed" && !post.withheld) await errorsAfter(id, name, input, false);
+      const said = post.text;
+      if (!said || runStatus) return;
+      hookWords.owe(HOOKED, {
+        text: said,
+        said: () => (rec.priorChanges ||= []).push(`acp: what the post-tool hooks said of ${agentName}'s ${name} call went with its next hook — the call had none after it`),
+        dropped: () => (rec.priorChanges ||= []).push(`acp: what the post-tool hooks said of ${agentName}'s ${name} call never reached it — its turn ended before another hook of its`),
+      });
+    };
     /** The session the run started on. @type {{ sessionId: string | null, cwd: string | null }} */
     let runSession = { sessionId: null, cwd: null };
     /** How Filament's own words stood when the run started: the archive keeps those said after as the closing lines. */
@@ -1589,6 +1962,18 @@ export function createAcpTurn(deps) {
     const callPaths = new Map();
     /** What each call of the agent's own is, as it starts or as an update says it, by its call's id: Codex's end says only how it went (the review of 11-11). @type {Map<string, string>} */
     const callKinds = new Map();
+    /** Whether the turn wrote — an edit, a command that ran, its own or a sub-agent's of its own —, as the loop's `wroteThisTurn`. */
+    let wroteNow = false;
+    /** The calls of its own that completed so far in the turn: what orders its writes and reads. */
+    let endsSeen = 0;
+    /** The files the turn edited, by their path resolved, with the call's place among its ends and the path as it named it. @type {Map<string, { at: number, as: string }>} */
+    const turnWrites = new Map();
+    /** The files the turn read, by their path resolved, with the place of the latest such call among its ends. @type {Map<string, number>} */
+    const turnReads = new Map();
+    /** The files the turn edited and never read back since, by the path it named: the read-back judgement's (`loop.verify.readBackBeforeDone`). */
+    const unreadWrites = () => [...turnWrites.entries()].filter(([p, w]) => (turnReads.get(p) ?? -1) < w.at).map(([, w]) => w.as);
+    /** Whether the turn's turn-end hooks kept it going: once a turn, as the loop's, so a hook that never passes cannot spin it. */
+    let turnEndBlocked = false;
     /** The tool and the input each call of the agent's own names, as the newest of its events to say each has them, by its call's id, until it ends: its end may say neither. @type {Map<string, { name: string, input: any }>} */
     const callSaid = new Map();
     /** The turn's drift watch (core/drift.js, d-fails), as the loop's: the command that failed in a row with nothing changed between. */
@@ -1944,6 +2329,8 @@ export function createAcpTurn(deps) {
         // works in it) may change what failed there: the count of the agent's failed runs starts again, as at its own.
         const k = String(ev?.kind || "").toLowerCase();
         if (ev?.type === "tool" && !ev.notRun && ((ev.status === "completed" && (k === "edit" || k === "delete" || k === "move")) || (k === "execute" && (ev.status === "completed" || ev.status === "failed")))) driftChanged(drift);
+        // What a sub-agent of its own wrote the turn wrote, as the loop's (its turn-end hooks' `wroteFiles`).
+        if (ev?.type === "tool" && !ev.notRun && ev.status === "completed" && WRITING_KINDS.has(k)) wroteNow = true;
         return;
       }
       // The agent's own todo list, its entries; Filament's checklist draws its items on the turn too, and lives on the
@@ -1999,6 +2386,21 @@ export function createAcpTurn(deps) {
         const seen = memChain && !ownCycle && !host ? agentSightings(memChain) : null;
         if (seen && ev.status === "completed" && (kind === "read" || kind === "edit" || kind === "delete" || kind === "move" || kind === "execute"))
           for (const p of touched) void sightFile(seen, resolve(workCwd, p));
+        // Its hook after it came first where it came (Claude Code runs it ahead of the call's end): its post-tool hooks ran there.
+        // So did the language server's look at the file it wrote; else it is asked now, its words owed to the next hook.
+        if (id && (callHooksOn() || errorsOn()) && !afterHooked.has(id) && !postRuns.has(id) && !ev.notRun && !refusedCalls.has(id)) {
+          const ran = postAtEnd(id, ev)
+            .catch((/** @type {any} */ e) => void (rec.priorChanges ||= []).push(`acp: what runs after ${agentName}'s call ${id} at its end failed: ${String(e?.message || e)}`))
+            .finally(() => endRuns.delete(ran));
+          endRuns.add(ran);
+        }
+        // What the turn wrote and read back, for its turn-end hooks (`wroteFiles`) and the read-back judgement, as the loop's.
+        if (ev.status === "completed" && !ev.notRun) {
+          endsSeen++;
+          if (WRITING_KINDS.has(kind)) wroteNow = true;
+          if (kind === "edit") for (const p of touched) turnWrites.set(resolve(workCwd, p), { at: endsSeen, as: p });
+          if (kind === "read") for (const p of touched) turnReads.set(resolve(workCwd, p), endsSeen);
+        }
       }
       // A command it ran to its end, counted as the loop counts its own (d-fails), where it ran: one that failed again
       // with nothing changed between is said at its next call. The command is the newest its events named before its end,
@@ -2812,7 +3214,12 @@ export function createAcpTurn(deps) {
       // or left for the next message — those owed to a hook of its, which none will now take, at once. A Force stop
       // ends the run now.
       hookWords.drop(HOOKED);
-      if (!forced) await Promise.all(atAgent.values());
+      // What the language server would still say of a file comes after the turn's last step, as the loop's; a sub-agent's
+      // own worktree lets go of the servers it started there, before its copy is given back (turn.js `lspLetGo`).
+      errorsOver.abort();
+      errorsDue.clear();
+      const lspGone = host?.workdir && errorsAsked.size ? deps.lspPool?.close(workCwd).catch(() => {}) : null;
+      if (!forced) await Promise.all([...atAgent.values(), lspGone]);
       if (runStatus) return;
       sayWaited();
       runStatus = status;
@@ -3689,6 +4096,48 @@ export function createAcpTurn(deps) {
       if (answer.note) localNote = answer.note;
       if (answer.intro) onEvent({ type: "text", text: answer.intro });
       if (answer.body) body = answer.body;
+    }
+    // The person's session-start and prompt-submit hooks (k8: SS-24, TS-03), as the loop's turn runs them before its
+    // model reads the message (turn.js): for a chat's own turn of its agent, whichever agent it is — never a sub-agent's,
+    // a run of its own, or one that goes on with a client's results. A block refuses the turn in the hook's words, the
+    // agent not called; a session-start blocked or failed leaves the next turn to run them again. What the plugins'
+    // session-start hooks said stands for the chat from here (`hooksSaid`, kept on its chain as the loop keeps it); what
+    // the prompt-submit hooks said goes in the turn's first prompt after the person's words, in that prompt alone.
+    if (!localReply && personHooks && chatTurn && !host && !continuing && !ownCycle && memChain) {
+      const doc = mem?.sit?.settings;
+      const turnN = Number(mem?.prep?.turnN) || 0;
+      const kept = memory.archive?.metaOf?.(memChain, ["hooksStarted"]) || {};
+      if (turnN === 1 || (turnN && !kept.hooksStarted && hooksFor(doc, "session-start").length)) {
+        const started = await personHooks.sessionStart();
+        heardHooks(started, false);
+        const block = started.find((o) => o.verdict === "block");
+        if (block) {
+          localReply = hookRefusal(block);
+          localNote = `acp: refused — a session-start hook blocked the session; ${agentName} was not called`;
+        } else if (started.length) {
+          const meta = startedMeta(started);
+          memory.archive?.mergeMeta?.(memChain, meta);
+          const said = startSaidOf(doc, meta.hooksSaid);
+          if (said && !context.standing.some((b) => b.id === HOOKS_SAID_BLOCK)) {
+            const stands = hooksSaidBlock(said);
+            if (firstContext) firstContext = { ...firstContext, standing: [...firstContext.standing, stands] };
+            laterContext = { ...laterContext, standing: [...laterContext.standing, stands] };
+          }
+        }
+      }
+      if (!localReply) {
+        const heard = await personHooks.promptSubmit(lastUserText);
+        heardHooks(heard, false);
+        const block = heard.find((o) => o.verdict === "block");
+        if (block) {
+          localReply = hookRefusal(block);
+          localNote = `acp: refused — a prompt-submit hook refused the message; ${agentName} was not called`;
+        } else {
+          const said = hookContext(heard);
+          const told = said ? { id: PROMPT_HOOKS_BLOCK, text: said } : null;
+          if (told && firstContext) firstContext = { ...firstContext, prompt: [...firstContext.prompt, told], ...(firstContext.seeded ? { seeded: [...firstContext.seeded, told] } : {}) };
+        }
+      }
     }
     /** @type {any} */
     let result;

@@ -25,6 +25,9 @@
  *   request's token, and Filament's door adds it to what a coding agent sends a signed-in server
  * @property {import("./sessions/mcp-sign-in.js").ConnectorDoor} [connectors]
  *   the door a coding agent reaches a chat's signed-in connector at (http/mcp-connector.js, the owner's of 11-07)
+ * @property {ReturnType<typeof import("../adapters/lsp/pool.js").createLspPool>} [lspPool]
+ *   the language servers (the owner's LSP of 11-04): one per folder and server, shared by the loop's lsp tool and the
+ *   errors a coding agent's writes are told (k8, MT-05); the loop makes its own where none is handed in
  * @property {(level: string, ...args: unknown[]) => void} log
  * @property {any} usage
  *   the request records (`UsageStore`): `start`, `firstByte`, `progress`, `finish`, `records`, `byId`

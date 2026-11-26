@@ -4962,6 +4962,7 @@ not offered, or a rule of the session refuses the file's diagnostics or asks fir
 so a formatter's change is the text the server judges. The call's card shows them too: their count on its line, in red,
 and the first 20 over its change, each at its line and column — every error the file holds, where the result names
 only those the agent was not told before; ones the server finds later land on the card as the agent is told them.
+Claude Code's own writes and edits are asked of the same way (see *Your hooks and the language server*).
 
 **Rules.** An `lsp` call is judged by its file, as a file hand is: `lsp(config/*)` names its files. And a rule on
 `read` speaks for `lsp` too, as a rule on `bash` speaks for every shell: a file the agent may not read, the language
@@ -5215,8 +5216,10 @@ in the chat's folder, with the plugin's environment (`CLAUDE_PLUGIN_ROOT`, `CLAU
 too; `updatedInput` rewrites the call before it is judged (your rules, the mode and a worker's fence judge the rewrite, and where it needs your yes you are asked about the call as rewritten); a Stop block sends the turn back once with
 its reason; after a tool, a block's reason rides beside the result. A hook that fails any other way, cannot start or
 does not finish within its time (a minute unless it names one) blocks nothing, as in Claude. The record and the
-transcript name each run with its plugin. A SessionStart hook's added words are kept on the record, not yet given to
-the model; Claude Code, Codex and Cursor chats get a plugin's MCP servers but not its hooks.
+transcript name each run with its plugin. A SessionStart hook's added words are told to the agent for the whole chat,
+while a SessionStart hook of that plugin is still on there. A coding agent's chat runs them too (see *Your hooks and the
+language server* under the coding agents): every agent's SessionStart and UserPromptSubmit hooks, and Claude Code's
+other hooks where its session runs Filament's.
 
 *Its agents* are on Library › Agents and teams after yours, each marked *from <plugin>*, read from its files: no Edit
 or Delete — **Make a copy** makes one yours to change. Its tool list sets what it may do: only reading tools, reads
@@ -5668,6 +5671,29 @@ What differs is how an agent takes your words while it works, and what it does n
   sub-agent ends, and the agent, its turn if one runs and its other work go on. A shell or a workflow has none, as
   Claude's adapter lets only JetBrains' own client stop those: ask the agent to stop it. The fold's label says where
   the turn stands before any word comes: "sent — Claude is working", then "thinking · N tokens".
+- **Your hooks and the language server.** Your session hooks (Settings › Instructions, and a plugin's where you ticked
+  **Run its hooks**) run in a coding agent's chat as in Filament's own agent's: the session-start hooks as the chat's
+  first turn starts, and the prompt-submit hooks before each of your messages reaches the agent. A block refuses the
+  message in the hook's words, and the agent is not called; what a prompt-submit hook says goes in that prompt after
+  your words, and what a plugin's session-start hook says stands for the whole chat. Where Claude Code's session runs
+  Filament's hooks, the rest run too, each seeing the call by Filament's names (`bash`, `read`, `edit`, a `path`) —
+  on its file, command and web tools and another MCP server's, as on Filament's own agent's, never on its Task,
+  TodoWrite, Skill and the like:
+  - a pre-tool hook before each call: a block refuses it in the hook's words; one that rewrites the input refuses it
+    too, naming the input it would run, for Claude to propose as it stands, which then runs as proposed;
+  - a post-tool hook after each call that ran: what it says goes with Filament's hook after the call, or with the
+    next where the call had none of its own (a failed one), which waits for it;
+  - the turn-end hooks as its turn would end: a block keeps it going once, with the hook's words, by its Stop hook, as
+    `loop.verify.readBackBeforeDone` does; a sub-agent's subagent-end hooks the same;
+  - the pre-compact hooks before it compacts.
+
+  The language server that serves a file Claude wrote or edited (Write, Edit, MultiEdit) in its folder is asked of
+  the file's errors after the post-tool hooks, as after Filament's own `write` and `edit`, unless the chat's `lsp` tool
+  is switched off. They go with Filament's hook after the call, which waits 3 seconds at most for them (where the call
+  had no hook of its own, Claude's next hook waits for them until 3 seconds past its end); what the server says later
+  goes with Claude's next hook, and as its turn would end only errors keep it going. A sub-agent of Claude's own hears its call's errors with its result
+  alone; ones found later show on the call's card. Codex, Cursor's CLI and the other agents run the first two kinds of
+  hook alone for now. A plugin Claude Code has on by itself runs its hooks there as well: one on in both runs twice.
 - **Compaction.** The agent keeps its own context. With nothing set it compacts its own way: by itself as it works,
   at your line between turns, and on **Compact now** (the ways, and what a cold cache changes, are under *The context
   window, compaction and the instruments*). While its turn runs, Compact waits for the turn's end. When the agent

@@ -72,6 +72,7 @@ import { filamentsOwn } from "./core/browser.js";
 import { ruleFor, rulesFrom } from "./app/agent/rules.js";
 import { Assistant } from "./app/assistant.js";
 import { addedFoldersOf, createAgentLoopTurn, exposedWords, folderVerdict, newFolderRefusal, outsideRootsWords, parseAgentModel, plainModelProblem, shareKeptOut } from "./app/agent/turn.js";
+import { createLspPool } from "./adapters/lsp/pool.js";
 import { agentTitle } from "./core/catalogues.js";
 import { leadingTeams, teamsOn } from "./core/teams-on.js";
 import { forksOf, forkHeldBack, heldBack, leftBehind, ownWorktree, readWorktree, takeBack, worktreesOf } from "./adapters/git/places.js";
@@ -1862,6 +1863,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     config: config.get,
     selfPort,
     selfBase,
+    // The language servers, one pool for the loop's lsp tool and a coding agent's writes (k8): agentLoop.close ends them.
+    lspPool: createLspPool({ log: (level, msg) => log(level, msg) }),
     plugins,
     skills: skillStore,
     mcpSignIns,

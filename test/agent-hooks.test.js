@@ -18,7 +18,7 @@ import { SLEEP_REFUSAL } from "../src/app/agent/tools.js";
 import { objectionPictures } from "../src/core/refusal-words.js";
 import { createAgentHookDoor, HOOK_ANSWER_MS } from "../src/http/agent-hooks.js";
 import { pathShown } from "../src/http/front-door.js";
-import { HOOK_EVENTS, HOOK_TIMEOUT_S, LiveTurn, hookAddress, hookTimeoutS } from "../src/adapters/agents/turn-bridge.js";
+import { HOOK_EVENTS, HOOK_TIMEOUT_S, HOOK_WORK_S, LiveTurn, hookAddress, hookTimeoutS } from "../src/adapters/agents/turn-bridge.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { SessionMap } from "../src/adapters/agents/acp/sessions.js";
 import { HOOKS_FROM, readProfile } from "../src/adapters/agents/acp/profile.js";
@@ -181,7 +181,9 @@ describe("the session's options", () => {
     for (const event of HOOK_EVENTS)
       assert.deepEqual(settings.hooks[event], [{ hooks: [{ type: "http", url: `http://127.0.0.1:20399/mcp/tok/hooks/${event}`, timeout: hookTimeoutS(event) }] }], "no matcher: every tool's calls");
     // (fails before: yes — every hook had HOOK_TIMEOUT_S, so a call waiting for the person's answer outran its hook)
-    assert.deepEqual(HOOK_EVENTS.map((e) => [e, hookTimeoutS(e)]), HOOK_EVENTS.map((e) => [e, e === "PreToolUse" ? 86_400 : HOOK_TIMEOUT_S]), "a day before a call, which may wait for the person");
+    // (fails before: yes — k8: the person's own hooks after a call, as its turn would end and before a compaction ran
+    // within the door's 10 s, where theirs may take 30 s and a plugin's a minute)
+    assert.deepEqual(HOOK_EVENTS.map((e) => [e, hookTimeoutS(e)]), HOOK_EVENTS.map((e) => [e, e === "PreToolUse" ? 86_400 : e === "UserPromptSubmit" ? HOOK_TIMEOUT_S : HOOK_WORK_S]), "a day before a call, which may wait for the person; ten minutes where the person's own hooks run");
     assert.ok(!notes.some((n) => /hooks/.test(n)), notes.join("\n"));
     assert.equal(plan(HOOKS_FROM, { memoryWanted: false }).settings.hooks, undefined, "no server of Filament's offered: no token, no hooks");
     assert.equal(plan(HOOKS_FROM, { mcpBase: null, memoryWanted: false }).settings.hooks, undefined);

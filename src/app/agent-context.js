@@ -184,6 +184,21 @@ export function skillsBlock(set) {
   return { id: SKILLS_BLOCK, text: `<filament-context kind="skills">\n${parts.join("\n")}\n</filament-context>`, gone: SKILLS_GONE, tool: SKILLS_TOOL };
 }
 
+/** The standing block that holds what the plugins' session-start hooks said at the chat's start (k8, SS-24). */
+export const HOOKS_SAID_BLOCK = "hooks-said";
+/** The block of a turn's first prompt that holds what the person's prompt-submit hooks said of their message (k8, TS-03). */
+export const PROMPT_HOOKS_BLOCK = "prompt-hooks";
+/**
+ * What the plugins' session-start hooks said at the chat's start, standing for the whole chat as the loop's system
+ * prompt says it (system.js), each plugin's while its hooks are on here. @param {string} said  hookContext's words
+ * @returns {ContextBlock}
+ */
+export const hooksSaidBlock = (said) => ({
+  id: HOOKS_SAID_BLOCK,
+  text: `<filament-context kind="plugins-said">\n# Said by the plugins' hooks at this chat's start\n${said}\n</filament-context>`,
+  gone: "What the plugins' hooks said at this chat's start no longer stands: their hooks are off here.",
+});
+
 /** What an agent is told when a block of memory's leaves its session. @param {string} kind */
 function goneOf(kind) {
   if (kind === GOAL_BLOCK_KIND) return "The session's goal no longer stands: it was finished or set aside.";
@@ -213,14 +228,16 @@ function goneOf(kind) {
  * a $<name> in the person's message is the agent's to load with it, the Library's off here too (the owner's of 11-07).
  * `trailer`: Filament's co-author line is on (Settings › Agent loop) — its block asks it of every commit, in place of
  * the agent's own line, and says its going once it is turned off.
+ * `hooksSaid`: what the plugins' session-start hooks said at the chat's start (hooks.js `startSaidOf`), standing after
+ * the skills that name the plugins.
  * @param {{ format: string, body: any, graph: boolean, trailer?: boolean, role?: string | null, roleGone?: string | null, lead?: boolean,
  *   launch?: import("./agent/tools.js").LaunchOffer | null, parallel?: boolean, moved?: string | null, servers?: readonly Record<string, any>[] | null,
  *   skills?: { skills: readonly import("./agent/skills.js").Skill[], plugins: readonly import("./agent/skills.js").PluginSet[] } | null,
  *   instructions?: import("./agent/instructions.js").InstructionsBlock | null, work?: "main" | "part" | "lead" | null,
- *   briefing?: string | null, goal?: string | null }} o
+ *   briefing?: string | null, goal?: string | null, hooksSaid?: string }} o
  * @returns {AgentContext}
  */
-export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, work = null, briefing = null, goal = null }) {
+export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, work = null, briefing = null, goal = null, hooksSaid = "" }) {
   const lifted = liftMemoryBlocks(format, body);
   /** @type {[string, string][]} */
   const inForce = [];
@@ -246,6 +263,7 @@ export function agentContext({ format, body, graph, trailer = false, role = null
   standing.push(...instructionsBlocks(instructions));
   const offered = skillsBlock(skills);
   if (offered) standing.push(offered);
+  if (hooksSaid) standing.push(hooksSaidBlock(hooksSaid));
   return {
     standing,
     prompt: [...newest.map((b) => ({ id: b.kind, text: memoryBlock(b.kind, b.text) })), ...(moved ? [{ id: MOVED_BLOCK, text: moved }] : [])],

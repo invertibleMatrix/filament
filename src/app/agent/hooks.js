@@ -274,6 +274,29 @@ export function hookContext(outcomes) {
 export const HOOK_CONTEXT_CHARS = 10_000;
 
 /**
+ * What the plugins' session-start hooks said at the chat's start, kept on its chain (`meta.hooksSaid`, by plugin), as
+ * its agent hears it for the whole chat: each plugin's while a session-start hook of it is still joined here. "" for
+ * none. @param {any} doc  the effective settings document @param {unknown} kept  the chain's `hooksSaid`
+ */
+export function startSaidOf(doc, kept) {
+  const on = new Set(doc ? hooksFor(doc, "session-start").map((h) => h.plugin).filter(Boolean) : []);
+  return hookContext(
+    (Array.isArray(kept) ? kept : [])
+      .filter((/** @type {any} */ x) => on.has(x?.plugin) && typeof x?.note === "string")
+      .map((/** @type {any} */ x) => /** @type {HookOutcome} */ ({ on: "session-start", tool: null, command: "", verdict: "allow", note: x.note, args: null, ms: 0, exit: 0, timedOut: false, plugin: x.plugin })),
+  );
+}
+
+/**
+ * What of a session-start's hooks is kept on the chat's chain once they let it start: that it started — a blocked or
+ * failed first turn leaves the next to run them again — and what each plugin's hook said. @param {readonly HookOutcome[]} started
+ */
+export const startedMeta = (started) => {
+  const said = started.filter((o) => o.plugin && o.verdict === "allow" && o.note.trim()).map((o) => ({ plugin: String(o.plugin), note: o.note }));
+  return { hooksStarted: true, ...(said.length ? { hooksSaid: said } : {}) };
+};
+
+/**
  * A hook as the model reads it in a result or a message: its command, or — a plugin's, whose command is a path into
  * Filament's copy of it — its plugin. @param {HookOutcome} o
  */
@@ -285,6 +308,64 @@ export function describeHook(o) {
   const how = o.timedOut ? "timed out" : o.exit == null ? "did not run" : `exit ${o.exit}`;
   return `${head} → ${o.verdict} (${how}, ${o.ms} ms)${o.note ? ` — ${o.note.split(/\r?\n/)[0].slice(0, 200)}` : ""}`;
 }
+
+/**
+ * Hooks that ran onto the turn's record (`rec.hooks`) and the ops log, each by what it said — the loop's turn and a
+ * coding agent's alike.
+ * @param {any} rec @param {{ record: (kind: string, text: string, o?: any) => void } | null | undefined} ops
+ * @param {readonly HookOutcome[]} outcomes @param {string | null} [chainId]
+ */
+export function recordHookRuns(rec, ops, outcomes, chainId = null) {
+  if (!outcomes.length) return;
+  rec.hooks = [...(rec.hooks || []), ...outcomes.map((o) => ({ on: o.on, tool: o.tool, command: o.command, verdict: o.verdict, exit: o.exit, ms: o.ms, timedOut: o.timedOut, ...(o.args ? { rewrote: true } : {}), ...(o.builtin ? { builtin: o.builtin } : {}), ...(o.plugin ? { plugin: o.plugin } : {}), note: o.note.slice(0, 600) }))];
+  for (const o of outcomes) ops?.record("hook", `${o.on}${o.tool ? `(${o.tool})` : ""}: ${o.command.slice(0, 80)} → ${o.verdict}`, { sub: o.verdict, detail: { on: o.on, tool: o.tool, command: o.command, exit: o.exit, ms: o.ms, timedOut: o.timedOut, note: o.note.slice(0, 300), ...(o.builtin ? { builtin: o.builtin } : {}), ...(o.plugin ? { plugin: o.plugin } : {}) }, ref: { requestId: rec.id, ...(chainId ? { chainId } : {}) } });
+}
+
+/**
+ * A hook's outcome as the run's `hook` event says it (a card in the transcript), at the turn's round or step.
+ * @param {HookOutcome} o @param {number} round
+ */
+export const hookEvent = (o, round) => ({ type: "hook", round, on: o.on, ...(o.tool ? { tool: o.tool } : {}), command: o.command, ms: o.ms, exit: o.exit, verdict: o.verdict, ...(o.note ? { note: o.note.slice(0, 1000) } : {}), ...(o.args ? { rewrote: true } : {}), ...(o.timedOut ? { timedOut: true } : {}), ...(o.builtin ? { builtin: o.builtin } : {}), ...(o.plugin ? { plugin: o.plugin } : {}) });
+
+/**
+ * The words a session-start hook's block refuses the session with, and a prompt-submit hook's the person's message:
+ * nothing ran. @param {HookOutcome} o
+ */
+export const hookRefusal = (o) =>
+  o.on === "session-start"
+    ? `The session-start hook \`${o.command}\` blocked this session${saidAs(o.note)} Nothing ran.`
+    : `The prompt-submit hook ${hookLabel(o)} refused this message${saidAs(o.note)} Nothing ran.`;
+/** What a hook said, after its sentence: `: note` ended as a sentence, or a bare `.`. @param {string} note */
+export const saidAs = (note) => {
+  const s = note.trim();
+  return s ? `: ${s}${/[.!?]$/.test(s) ? "" : "."}` : ".";
+};
+
+/**
+ * The words a pre-tool hook's block refuses a call with, as its result: the loop's for its own call and a coding
+ * agent's alike. @param {HookOutcome} o @param {string} name  the call's tool, as the model named it
+ */
+export const preToolRefusal = (o, name) => `Not run: the pre-tool hook ${hookLabel(o)} blocked ${name}${o.note ? ` — ${o.note}` : ""}. Take that into account before proposing it again.`;
+/**
+ * The words a pre-tool hook's rewrite refuses a coding agent's call with, where the agent's own tool cannot be handed
+ * the input rewritten: the input as the hook would run it, for the agent to propose as it stands.
+ * @param {HookOutcome} o @param {string} name  the call's tool, as the model named it @param {unknown} input  the input rewritten, in the agent's fields
+ */
+export const preToolRewrite = (o, name, input) => `Not run: the pre-tool hook ${hookLabel(o)} changed the input of ${name}${o.note ? ` — ${o.note}` : ""}. Propose the call again with this input, as the hook would run it: ${JSON.stringify(input)}`;
+/** What a post-tool hook's block puts in place of the call's result. @param {HookOutcome} o */
+export const withheldWords = (o) => `Result withheld by the post-tool hook ${hookLabel(o)}${o.note ? `: ${o.note}` : ""}.`;
+/** What a post-tool hook that allowed said, beside the call's result. @param {HookOutcome} o */
+export const postToolNote = (o) => `[hook ${o.plugin ? hookLabel(o) : o.command}: ${o.note}]`;
+/**
+ * What sends the turn back for one more round as it would end: each turn-end hook's block (a sub-agent's
+ * subagent-end), then the files it wrote and never read back (`loop.verify.readBackBeforeDone`).
+ * @param {readonly HookOutcome[]} blocks @param {readonly string[]} unread
+ */
+export const turnEndSaid = (blocks, unread) =>
+  [
+    ...blocks.map((o) => `[Filament ${o.on} hook ${hookLabel(o)}${o.builtin ? ` (${o.builtin})` : ""} → block${o.exit != null ? `, exit ${o.exit}` : ""}]\n${o.note || "(no output)"}`),
+    ...(unread.length ? [`[Filament: loop.verify.readBackBeforeDone] Read these files back before you finish and confirm they are as intended: ${unread.join(", ")}`] : []),
+  ].join("\n\n");
 
 /**
  * @typedef {object} LoopHooks

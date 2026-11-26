@@ -312,7 +312,8 @@ export const claudeSettingsHeaders = (o = {}) => claudeSettingsVar(CLAUDE_HEADER
  * Claude Code's hooks as a session's settings give them (`settings.hooks`): each of HOOK_EVENTS at Filament's own server,
  * under the session's MCP address (turn-bridge.js `hookAddress`), with no matcher, so every tool's calls. Over HTTP:
  * Claude Code POSTs the event's payload there and reads the answer, given the event's time to give it (`hookTimeoutS`:
- * HOOK_TIMEOUT_S, and a day before a tool call, which may wait for the person's answer, k2). One it cannot reach,
+ * HOOK_TIMEOUT_S, a day before a tool call, which may wait for the person's answer, k2, and ten minutes where the
+ * person's own hooks run, after a call, as its turn would end and before it compacts, k8). One it cannot reach,
  * answered otherwise than 2xx or past its time, is an error it reads past (http/agent-hooks.js). A change of their time
  * is a change of the session's settings, which opens it again (as any settings' change does: bridge.js `optionsOf`) —
  * none that a restart did not already: Filament's new code runs in a new process, whose agents open each session again

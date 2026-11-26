@@ -76,8 +76,19 @@ export const HOOK_TIMEOUT_S = 15;
  * to answer is answered within HOOK_ANSWER_MS, as every other hook is.
  */
 export const HOOK_ASK_S = 86_400;
+/**
+ * How long the hooks after a call, as a turn would end and before a compaction wait, in seconds (k8): the person's own
+ * hooks run there for the agent's calls and its turn's end, as the loop runs them for its own — each up to its own time,
+ * 30 s unless it names another, a plugin's a minute — and the language server's word on a file just written. The door
+ * answers within HOOK_ANSWER_MS all the same unless the turn holds the hook for them (`HookHold.holding`). Ten minutes:
+ * a turn-end hook that runs the tests. A longer time changed in the session's settings opens a live session again once,
+ * which writes no more of its prompt cache than an ordinary turn (the trait `hooks.resumeKeepsCache`, probed live).
+ */
+export const HOOK_WORK_S = 600;
+/** The events whose hooks the person's own may run at (`HOOK_WORK_S`). */
+const WORK_EVENTS = new Set(["PostToolUse", "Stop", "PreCompact"]);
 /** How long an agent's hook for one event waits, in seconds, as its settings give it. @param {string} event */
-export const hookTimeoutS = (event) => (event === "PreToolUse" ? HOOK_ASK_S : HOOK_TIMEOUT_S);
+export const hookTimeoutS = (event) => (event === "PreToolUse" ? HOOK_ASK_S : WORK_EVENTS.has(event) ? HOOK_WORK_S : HOOK_TIMEOUT_S);
 /**
  * A pre-tool hook's answer that decides the call (Claude Code's `hookSpecificOutput`): `deny`, with the words its model
  * reads as the refused call's result (the trait `hooks.preToolDenyReachesModel`). `{}` decides nothing: Claude Code then
