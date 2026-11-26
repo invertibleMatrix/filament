@@ -159,7 +159,10 @@ export function importsOf(text, dir, home) {
 /**
  * What an agent's own program reads, from the catalogue's word for its agent (core/catalogues.js `agentOwnInstructions`):
  * the files it reads in its account's folder at their full paths — none counted in another machine's agents' chat
- * (`fenced`), whose blocks tell none of the person's own files, so nothing of theirs is left to the agent there. Null
+ * (`fenced`), whose blocks tell none of the person's own files: Filament says nothing of theirs there, not even a change
+ * of one (`ownPin` pins none). Claude Code reads none of them there either (its fence's `settingSources`); Codex still
+ * reads its own `~/.codex/AGENTS.md` and skills, which no switch of its keeps out (x-codex-home: `codex debug
+ * prompt-input` 0.163.0 shows them under every config override), as its sandbox reads the person's files anyway. Null
  * for an agent the catalogue says nothing of: it is given every file.
  * @param {{ own: import("../../core/catalogues.js").OwnInstructions, folder: string | null } | null} of
  * @param {{ home?: string, fenced?: boolean }} [o]

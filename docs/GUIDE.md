@@ -544,7 +544,9 @@ paired with it presses it; the agents' device switches nothing itself. With Agen
   web tools, Skill, its scheduling and triggers (`CronCreate`, `ScheduleWakeup`, `RemoteTrigger`), push notifications,
   messages to its other sessions, design sync, artifacts and auto memory. Codex opens their thread with each MCP server
   your `~/.codex/config.toml` names switched off, by name; where that file is there but cannot be read, the thread is
-  refused, saying so. Cursor's command line still loads `~/.cursor/mcp.json` and the project's `.cursor/mcp.json`;
+  refused, saying so. Codex still reads your own `~/.codex/AGENTS.md` and the skills in `~/.codex/skills` there: it
+  has no switch that keeps them out, only another home, which would need your sign-in copied into it (Filament makes
+  none). Keep in them nothing you would not show that machine's agents. Cursor's command line still loads `~/.cursor/mcp.json` and the project's `.cursor/mcp.json`;
   Cursor through its SDK loads neither. A coding agent's read, search or question to the language server (Filament's
   `lsp`) past their chat's folder and the folders added to it, or into a credentials folder or a repository's own
   `.git` there, by its name or through a link, is refused where the agent asks before it (Claude Code's Read and Grep

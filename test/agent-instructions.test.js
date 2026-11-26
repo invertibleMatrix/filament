@@ -256,6 +256,12 @@ describe("instruction files from your own folder, the folders above and the fold
     // An account's own folder is where its program reads its own file; another machine's agents' chat reads none of yours.
     assert.deepEqual(ownReads(agentOwnInstructions({ acp: { command: "claude-agent-acp", home: join(base, "work") } }), { home })?.home, [join(base, "work", "CLAUDE.md")]);
     assert.deepEqual(ownReads(agentOwnInstructions({ acp: { command: "claude-agent-acp" } }), { home, fenced: true })?.home, []);
+    // (fails before: no — held, x-codex-home) Codex reads its own ~/.codex/AGENTS.md there all the same, as no switch of its
+    // keeps it out; Filament pins none of it, so no word of Filament's, a change's either, carries the person's text there.
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    writeFileSync(join(home, ".codex", "AGENTS.md"), "the person's own, for all\n");
+    const fencedCodex = ownReads(agentOwnInstructions({ type: "codex", acp: { command: "codex" } }), { home, fenced: true });
+    assert.deepEqual([fencedCodex?.home, Object.keys(ownPin(/** @type {any} */ (fencedCodex), top, home)).some((k) => k.includes(".codex"))], [[], false]);
     // (fails before: yes — the review of k5: the folder was read from Filament's own environment, by its exact name) The
     // folder as the process starts with it: a name in another case on Windows, where the process reads it so.
     const named = process.platform === "win32" ? "claude_config_dir" : "CLAUDE_CONFIG_DIR";

@@ -581,7 +581,8 @@ export function createAcpTurn(deps) {
     // of a harness chat's agent and the agents it sends, never of Filament's own call or an outside client's request.
     const commitTrailer = !!mem?.sit?.composed && !ownCall && config().sessions?.commitTrailer !== false;
     // The chat's instruction files (k5): the ones its agent's own program does not read, from the folder it works in. Another
-    // machine's agents' chat is told none of the person's own: their files stay theirs, as on the loop's fenced path.
+    // machine's agents' chat is told none of the person's own by Filament, as on the loop's fenced path (what an agent's
+    // own program reads of them there: instructions.js `ownReads`).
     const agentReads = ownReads(agentOwnInstructions(upstream, agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env), { fenced });
     const instrDoc = mem?.sit?.composed && !ownCall && workCwd && mem?.sit?.settings ? (fenced ? { ...mem.sit.settings, instructions: { ...mem.sit.settings.instructions, userFiles: [] } } : mem.sit.settings) : null;
     const agentInstructions = instrDoc ? instructionsBlock(instrDoc, workCwd, { own: agentReads }) : null;
