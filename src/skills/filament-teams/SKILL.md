@@ -9,11 +9,11 @@ description: Teams in Filament (an Experimental feature) — a lead that plans, 
 
 1. A **team** is a **lead** (plans the work, briefs workers, checks what they bring) and **workers** (saved agents in
    seats). Off until Settings › Experimental › **Teams** (`experimental.teams`).
-2. Two ship: **Builders** (Builders Lead with Scout, Builder, Tester, Reviewer; it changes files) and **BugHunters**
-   (its lead with a Hunter and a Checker; it finds bugs and checks claims, and fixes none).
+2. Two ship: **Builders** (its own lead card, also named Builders, with Scout, Builder, Tester, Reviewer; it changes
+   files) and **BugHunters** (its lead with a Hunter and a Checker; it finds bugs and checks claims, and fixes none).
 3. **In charge**: the lead takes the main agent's place in the chat, a gold band over it, until **Back to your agent**.
-4. **On the side**: the team works in a chat of its own tied to the person's; its result always comes to the person
-   first.
+4. **On the side**: the team works in a chat of its own tied to the person's; its result always comes to the person,
+   and to the main agent too only where a switch sends it.
 5. The person sends a team from its **Brief**; nothing starts before **Send**.
 6. The main agent's `team` tool sends a team on the side only where the chat lets it (BugHunters at first) or the
    person's newest message names that team; it never reads a result.
@@ -30,9 +30,9 @@ kept. A team already at work finishes.
 1. Library › **Agents and teams** › **New team…** (by the page's title), or **Duplicate** on any team (it opens filled,
    named "… copy"; nothing is saved until **Save**).
 2. **Name** it; its key is the name in lower case with hyphens (*Parser Crew* is `parser-crew`), for `/team <key>`
-   and `@<key>`. A word `/team` reads as its own (`off`) cannot be a key.
-3. Pick its **lead**: any of the person's saved agents (Lead is a place in a team, not a kind of agent). To change how
-   a lead thinks, edit its card, or copy the card and pick the copy.
+   and `@<key>`. A name is one line of at most 40 characters; `off`, `help` and `list` cannot be keys.
+3. Pick its **lead**: any agent in the Library, shipped ones included, but another team's own lead (Lead is a place
+   in a team, not a kind of agent). To change how a lead thinks, edit its card, or copy the card and pick the copy.
 4. Add **workers**: up to twelve seats, each an agent from the list with a line of what this team asks of it. A seat
    may have a name of its own (one card can sit twice: Builders seats Reviewer as Scout and as Reviewer) and its own
    model and effort.
@@ -48,9 +48,9 @@ kept. A team already at work finishes.
    lead and at least one worker). Saving starts nothing.
 
 **Edit** changes a team later (its key stays when its name changes). A team the person made can be deleted after a
-sheet asks. A shipped team cannot be deleted; each field changed shows **Put back**, a newer shipped word shows
-**Take Filament's**, and **Put back all** gives the whole team back. An agent a team uses cannot be deleted until the
-team lets go of it.
+sheet asks. A shipped team cannot be deleted; its Name, Lead and Workers each show **Put back** where changed and
+**Take Filament's** where Filament's words changed since; **Put back all** gives the whole team back, its models,
+check and switches too. An agent a team uses cannot be deleted until the team lets go of it.
 
 An agent cannot make or edit a team itself: say these steps, with the names and models the person wants.
 
@@ -145,6 +145,8 @@ A model that cannot run now is said in the Brief with why, and Send refuses a pi
 - **"Why can't my agent send Builders?"** Not in the chat's `subagents.teams`; the person names it in a message, or
   sends it from its Brief.
 - **"Where is the team's result?"** On its card in the Agents tab and in the chat (*BugHunters' result*); the main
-  agent has it only after **Send to your agent…** or with **Hand its result to your agent** on.
+  agent has it only after **Send to your agent…**, with **Hand its result to your agent** on, or, for a team it sent
+  itself, where the team's **Gets the result when it finishes**, the chat's `engine.agentTeams.notifyWhenDone` or that
+  switch on its card is on.
 - **"It stopped after a restart."** **Resume…** on its card.
 - **"Workers wait for a slot."** Each model's **Agents at once**, Settings › Providers.

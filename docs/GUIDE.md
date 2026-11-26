@@ -6430,7 +6430,7 @@ command takes.
   writes the plan: the few changes that make the goal true, in order, each with the check that proves it done, and
   where two parts meet, the interface between them. It measures before a design choice (a Scout's numbers), sends
   tasks that touch different files at once, each with its own files, holds a task that builds on another until that
-  one passes its check, and once every task is in orders one review of the whole. Its card, Builders Lead, says so,
+  one passes its check, and once every task is in orders one review of the whole. Its card, named Builders as its team is, says so,
   the same on every turn.
 - **A team's check.** A team may name one command line, its editor's **How it runs › Check** (`npm test`), refused
   as a task graph's check is where it installs, cannot be undone or hides a failure. Every worker that changes files
@@ -6993,9 +6993,9 @@ Started **In place**, your agent drives it in a turn of its own (below).
   flow**. Nothing loops by itself; a gate's earlier answers stay on its box.
 - **The draft** stands over the message box: its steps, each with its why, each box with what it needs (in orange where
   a need is no longer before it), a line with its size and the seats it takes, who drew it, and why it cannot start
-  where it cannot. Change it by telling your agent — *make the review come before the build* — or by hand: **Move up**
-  and **Move down** take a box into the step beside it, or a step of its own past either end; **Remove** gives what it
-  needed to the boxes that needed it; a box opens its sheet — who it is, what it is asked, **It needs** (a tick for each
+  where it cannot. Change it by telling your agent — *make the review come before the build* — or by hand: a box's ↑
+  and ↓ (*Move … up*, *Move … down*) take it into the step beside it, or a step of its own past either end; its bin
+  (*Remove …*) gives what it needed to the boxes that needed it; a box opens its sheet — who it is, what it is asked, **It needs** (a tick for each
   box before it), what it sees of the chat, the model it runs on and how hard it thinks (an agent box's agent; a team
   box's lead, and its workers where their team and cards name none; *As its card says*, a team box's *As its team says*,
   else), a gate or reads only, **Remove the box**. **Edit…**
@@ -7010,11 +7010,11 @@ Started **In place**, your agent drives it in a turn of its own (below).
   was asked, what it was handed and its answer (**Read it whole** for a long one), and **Open its thread** or **Open
   its chat**, **Stop**, **Skip** or **Retry**. **Edit the steps to come…** changes a box of a step that has not
   started. A box that fails or is stopped holds the flow: **Retry**, **Skip** (the boxes after it are told it was
-  skipped) or **Stop the flow**. A team box whose lead asks you, or whose reply ends on a question, asks you: answer in
-  its chat, or **Hand on anyway**.
+  skipped) or **Stop the flow**. A team box whose lead asks you, or whose reply ends on a question, asks you: **Open its
+  chat to answer**, and where its reply ends on a question, **Hand on anyway** too.
 - **Where it writes.** In a git project, the flow's first team box that writes makes a **worktree of the flow's own**
-  when it starts — `<your folder>-flow-<its title>`, on a branch of that name (the first free one where it is taken),
-  from your folder's last commit, its project's worktree template copied in — and its team works there. Every box after
+  when it starts — `<the repository's folder>-flow-<its title>`, beside it, on branch `flow-<its title>` (the title in
+  lower case with dashes, at most 24 characters; the first free name where it is taken), from your folder's last commit, its project's worktree template copied in — and its team works there. Every box after
   it works there too — a gate reads what was built, a team after it goes on from it — never in your chat's folder, so
   your agent may edit its own files meanwhile without a clash; a box sent back or retried goes on in it. The card says
   *Works in its own worktree · branch flow-the-lexer* under its head (its folder on the tip), a writing box's tag names

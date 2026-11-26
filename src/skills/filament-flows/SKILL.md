@@ -32,8 +32,9 @@ description: Flows in Filament — the person's saved agents and teams run in st
    and the seats it takes, and why it cannot start where it cannot. While a turn runs, `/flow` waits in the queue;
    `/flow` alone, or in a team's own chat, is refused in words.
 3. Change it by telling the agent (*make the review come before the build*), or by hand:
-   - **Move up** / **Move down** take a box into the step beside it, or into a step of its own past either end.
-   - **Remove** gives what the box needed to the boxes that needed it.
+   - The ↑ and ↓ arrows on a box (tips *Move … up*, *Move … down*) take it into the step beside it, or into a step of
+     its own past either end.
+   - The bin (tip *Remove …*) takes it out; the boxes that needed it need what it needed.
    - A box opens its sheet: who it is, what it is asked, **It needs** (a tick for each box before it), what it sees of
      the chat, the model it runs on and how hard it thinks (*As its card says*, *As its team says*), gate or reads
      only, **Remove the box**.
@@ -56,8 +57,8 @@ turn, or in a team's own chat.
   hands on; pages it publishes are artifacts. Agent boxes are sub-agents: they take seats under their models' limits and
   wait for one, never failing for want of one.
 - **Team box**: the team runs as a team on the side does, in a chat of its own; it writes unless the team or the box
-  reads only. A team box whose lead asks the person, or whose reply ends on a question, asks: answer in its chat, or
-  **Hand on anyway**.
+  reads only. A team box whose lead asks the person, or whose reply ends on a question, asks: **Open its chat to
+  answer**; where its reply ends on a question, **Hand on anyway** too (that reply goes on as its result).
 - **You** (the person's review): the flow holds and asks over the message box, with an alert: **Go on** (with a line
   handed to the boxes that need it), **Send back to** a box it needs (with a line; the person reviews again), or **Stop
   the flow**.
@@ -85,7 +86,8 @@ the agent in that turn as Filament's word, its result whole. With the `flow` too
 reads on the flow's card:
 - `{"action":"box","box":"<id>","do":"stop"|"skip"|"retry"}`;
 - at a gate that says not yet, `"do":"go"` (go on past it) or `"do":"back","to":"<id>"` (send a box it needs back);
-- `{"action":"edit", …}` the steps not yet started; `{"action":"stop"}` the flow;
+- `{"action":"edit","steps":[…]}` with every step: those that started, as they stand, then the new steps to come (a
+  title is not changed on a flow driven in place); `{"action":"stop"}` the flow;
 - or leave a gate to the person: its alert says *your agent decides, or you do*.
 
 The person's review stays theirs: it waits for them, and the agent hears what they decide. A message the person types
@@ -97,9 +99,10 @@ its to retry or skip.
 
 ## Where it writes
 
-- In a git project, the first team box that writes makes a **worktree of the flow's own** as it starts:
-  `<folder>-flow-<title>`, on a branch of that name, from the folder's last commit, the project's worktree template
-  copied in. Every box after it works there; never in the chat's folder.
+- In a git project, the first team box that writes makes a **worktree of the flow's own** as it starts: the folder
+  `<repo>-flow-<title>` beside the repository's main folder, on branch `flow-<title>` (the title in lower case with
+  dashes, at most 24 characters; a taken name gets `-2`, `-3`…), from the folder's last commit, the project's worktree
+  template copied in. Every box after it works there; never in the chat's folder.
 - The card says *Works in its own worktree · branch flow-…*; the end message says where the changes are and that
   **nothing is merged**: the branch is the person's to merge or let go.
 - **Bring my uncommitted edits** (off unless switched on, shown where the folder has uncommitted files): the worktree is
@@ -125,7 +128,7 @@ its to retry or skip.
 | --- | --- |
 | `read` | How this chat's flows stand, whether a draft may be made now, and the person's agents and teams |
 | `draft` | Draws a flow (`title`, `steps`), only while the person's newest message is `/flow` |
-| `edit` | Changes a draft that stands, as the person asks, or the steps to come of a flow driven in place (`flow`, `steps`, `title`) |
+| `edit` | Changes a draft of yours (one your `draft` drew) while it stands, as the person asks (`flow`, `steps`, `title`); a draft the person drew or took from a saved flow is theirs. On a flow driven in place: every step again, the started ones as they stand (`steps`) |
 | `offer` | Puts **Run as a flow** under the reply, without `/flow`; draws nothing; once a reply |
 | `box` | On a flow driven in place: `box`, `do` (stop, skip, retry, go, back), `to` (sending back), `why` |
 | `stop` | Ends a flow driven in place, with `why` |
@@ -151,7 +154,7 @@ would draw.
 - **"Make me a flow that plans, builds and checks."** Ask the person to type `/flow` with what it is for (or offer
   **Run as a flow** under your reply); then draft it with the person's own agents and teams.
 - **"Start it."** Only the person's **Start** does: say where it is, over the message box.
-- **"Where did the flow's changes go?"** The branch `flow-<title>` in the worktree `<folder>-flow-<title>`; nothing is
-  merged.
+- **"Where did the flow's changes go?"** The branch `flow-<title>`, in the worktree `<repo>-flow-<title>` beside the
+  repository's main folder; nothing is merged.
 - **"It stopped after a restart."** The person presses **Go on** on the flow's card.
 - **"My review is waiting."** It is the person's: **Go on**, **Send back to** or **Stop the flow** over the box.
