@@ -26,6 +26,16 @@ const GEMINI_MCP_TITLE = /^(\S+) \((.+?) MCP Server\)$/;
  */
 const CURSOR_MCP_INPUT = new Set(["providerIdentifier", "toolName", "args"]);
 const CURSOR_MCP_ASKED = /^(.+)-(.+): \2$/;
+/**
+ * Who refused a call Cursor ended by itself, asking its client nothing (`{ permissionDenied: true }`, cu1): its own
+ * hooks or permission rules — read live on 2026.09.10, where another program's hooks in the person's own hooks.json
+ * (Orca's, answering `{}`) refused every call of every Cursor session outside that program. As a refusal's words read
+ * them (acp-render.js `notRunWords`: "Not run: <who> refused it.").
+ */
+export const CURSOR_REFUSED_ITSELF =
+  "Cursor itself, by its own hooks or permission rules (~/.cursor/hooks.json, the project's .cursor/hooks.json, the permissions in ~/.cursor/cli-config.json) and without asking Filament,";
+/** Whether a call's end is Cursor's own refusal of it: `{ permissionDenied: true }` and nothing else. @param {any} out */
+const cursorRefused = (out) => !!out && typeof out === "object" && out.permissionDenied === true && Object.keys(out).length === 1;
 
 /**
  * The parameters an agent sends as a call's first words, in JSON (Gemini CLI's explanation of an MCP call; Cursor's
@@ -573,6 +583,10 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
       const mcp = mcpCallOf(u, said, serverNames(conv));
       if (mcp) toolNames.set(u.toolCallId, `mcp__${mcp.server}__${mcp.tool}`);
       if (mcp?.server === "filament") rec.routed = true;
+      // A call the agent ended by refusing it itself, asking nobody (`CURSOR_REFUSED_ITSELF`): a refusal, said with who
+      // refused it — never a call that ran and said nothing. One it asked of goes by the answer (`notRun`, the bridge's).
+      const ownRefusal = rec.status === "completed" && !askedCalls.has(u.toolCallId) && cursorRefused(u.rawOutput);
+      if (ownRefusal) rec.status = "failed";
       const input = mcp ? mcp.input : u.rawInput;
       const ev = {
         type: "tool",
@@ -589,6 +603,7 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
         toolName: toolNames.get(u.toolCallId) || "",
         parentToolCallId: parent,
         ...(askedCalls.has(u.toolCallId) ? { asked: true } : {}),
+        ...(ownRefusal ? { notRun: /** @type {const} */ ("refused"), why: CURSOR_REFUSED_ITSELF } : {}),
         terminalOutput,
         exitCode: tx?.exitCode ?? tx?.exit_code ?? null,
       };

@@ -182,6 +182,32 @@ describe("a plain agent's calls (AC2-3)", () => {
     assert.deepEqual([call.name, call.input], ["mcp__github__list_issues", { state: "open" }]);
   });
 
+  // (fails before: yes — read live on Cursor 2026.09.10, cu1: a call Cursor refused itself, by hooks of the person's own,
+  // asking Filament nothing, ended `{ permissionDenied: true }` and read as a call that ran and said nothing)
+  test("a call Cursor refused itself, asking nobody, reads as refused by its own hooks or rules; one the person was asked of is the answer's", async () => {
+    const t = make({ root: ROOT });
+    /** @type {{ tools: any[] }} */
+    const out = { tools: [] };
+    const read = createUpdateReader({ out, conv: {}, turn: { bridgePlan: () => null }, onEvent: (/** @type {any} */ e) => t.run.take(e), notes: [] });
+    // As it came, live: the call named on the update after its start, then run, then refused.
+    read({ sessionUpdate: "tool_call", toolCallId: "c1", status: "pending", title: "MCP: tool", kind: "other", rawInput: {} });
+    read({ sessionUpdate: "tool_call_update", toolCallId: "c1", title: "filament: tasks", rawInput: { providerIdentifier: "filament", toolName: "tasks", args: { action: "show" } } });
+    read({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "in_progress" });
+    read({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed", rawOutput: { permissionDenied: true } });
+    // One its own question went to the person for keeps what the answer said of it.
+    read({ sessionUpdate: "tool_call", toolCallId: "c2", status: "pending", title: "`touch x`", kind: "execute", rawInput: { command: "touch x" } });
+    read.asked({ toolCallId: "c2", status: "pending", title: "`touch x`", kind: "execute" });
+    read({ sessionUpdate: "tool_call_update", toolCallId: "c2", status: "completed", rawOutput: { permissionDenied: true } });
+    const [own, answered] = t.of("tool-end");
+    assert.equal(own.id, "c1");
+    assert.equal(own.refused, true, JSON.stringify(own));
+    assert.match(String(own.reason), /^Cursor itself, by its own hooks or permission rules \(~\/\.cursor\/hooks\.json/, own.reason);
+    assert.equal(out.tools.find((r) => r.id === "c1")?.status, "failed");
+    assert.equal(answered.id, "c2");
+    assert.ok(!answered.refused, JSON.stringify(answered));
+    await t.run.close({ status: "done" });
+  });
+
   // (fails before: yes — read live on agy 1.5.14: its call to an MCP server's tool, named `mcp_<server>_<tool>` with
   // no `_meta.mcp`, read as its title on the generic card, agy's toolSummary in its input, Filament's own not routed)
   test("agy 1.5's call to an MCP server's tool is the loop's MCP call: named, its arguments its input, Filament's own routed", async () => {

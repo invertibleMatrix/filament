@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
+import { cursorHooksBefore } from "../src/adapters/agents/cursor-hooks.js";
 import { CodexProcess } from "../src/adapters/agents/codex/app-server.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 
@@ -782,6 +783,11 @@ async function main() {
   if (rest.includes("--home")) accountHome = String(rest[rest.indexOf("--home") + 1] || "") || null;
   const only = rest.includes("--only") ? String(rest[rest.indexOf("--only") + 1] || "").split(",").filter(Boolean) : null;
   const names = Object.keys(probes).filter((n) => !only || only.includes(n));
+  // Hooks of the person's own before Cursor's calls answer for every session of it here, the probes' too (cu1): what a
+  // call's outcome would say of Cursor says this machine's hooks.
+  if (id === "cursor")
+    for (const h of cursorHooksBefore())
+      say(`hooks of the person's own stand before Cursor's calls: ${h.file} (${h.events.join(", ")}${h.by ? `, ${h.by}'s` : ""}) — where they refuse, a call's outcome is theirs, not Cursor's`);
   /** @type {Record<string, Trait>} */
   const traits = {};
   let version = "unknown";

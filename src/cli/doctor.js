@@ -14,6 +14,7 @@ import { CURSOR_SDK_OFF, KNOWN_AGENTS, agentArgs, agentLaunchEnv, cursorSdkOn, i
 import { claudeIdentity } from "../core/agent-limits.js";
 import { detectHousekeeping } from "../app/housekeeping.js";
 import { loadCursorSdk, findSdkDir, SDK_INSTALL_HINT, SDK_KEY_URL } from "../adapters/agents/cursor-sdk.js";
+import { cursorHooksBefore } from "../adapters/agents/cursor-hooks.js";
 import { CodexBridge } from "../adapters/agents/codex/bridge.js";
 import { ownerHeaders } from "../services/owner.js";
 
@@ -104,6 +105,11 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
         if (id && id.kind !== "none") s.items.push(ok(`signed in: ${id.label}${id.email ? ` (${id.email})` : ""}`, id.detail || ""));
         else if (id) s.items.push(fail("not logged in", "the agent says nobody is signed in", signInAdvice(u, process.platform)));
       }
+      // Cursor's own hooks before its calls (cursor-hooks.js, cu1): one that answers without allowing refuses each call it
+      // stands before, Filament's tools among them, and Cursor asks nobody.
+      if (known?.id === "cursor")
+        for (const h of cursorHooksBefore({ cwd: process.cwd() }))
+          s.items.push(warn(`Cursor's own hooks stand before its calls: ${h.file}`, `${h.events.join(", ")}${h.by ? `, put there by ${h.by}` : ""}`, `where a chat on Cursor says "Not run: Cursor itself, by its own hooks or permission rules … refused it", these refused it: remove them${h.by ? ` (or ${h.by}'s Cursor hooks)` : ""}, or fix what answers them`));
       const bridge = acp.clientBridge || "prompts"; s.items.push(ok(`permissions ${acp.permissions || "allow-all"} · client bridge ${bridge}`, bridge === "native" && !(acp.nativeTools || known?.nativeTools) ? "native only applies to Claude Code; this agent gets full" : acp.permissions === "ask" && bridge === "off" ? "ask needs the client bridge; with off it behaves as allow-once" : ""));
       if (acp.permissions === "ask" && bridge === "off") s.items[s.items.length - 1] = warn(`permissions ask with client bridge off`, "prompts fall back to allow-once", "set clientBridge to prompts");
       for (const e of acp.cwdAllowlist || []) if (!/^([A-Za-z]:[\\/]|\/)/.test(String(e))) s.items.push(fail(`cwdAllowlist entry "${e}" is not a folder path`, "it blocks every folder", "remove it or list full folder paths"));
