@@ -490,6 +490,10 @@ export async function openStage() {
           else if (l.resumes) out.push({ step, boundary: "queued", text: String(l.text), session });
           else if (String(l.text).includes(FORK_SUMMARY_INSTRUCTION.slice(0, 60))) out.push({ step, boundary: "summary-ask", text: String(l.text), session });
           else for (const p of promptParts(String(l.text))) out.push({ step, boundary: p.boundary !== "prompt" ? p.boundary : keeps ? "turn-end" : woke && session === "main" ? "own-turn" : "prompt", text: p.text, session });
+        }
+        // The history a Codex thread is handed before its first prompt (thread/inject_items): standing context ahead of it.
+        else if (l.what === "history") {
+          if (l.text) out.push({ step, boundary: "first-prompt", text: String(l.text), session });
         } else if (l.what === "permission") out.push({ step, boundary: "permission", text: [l.title, JSON.stringify(l.outcome), l.meta ? JSON.stringify(l.meta) : ""].join("\n"), session });
         else if (l.what === "answer") out.push({ step, boundary: "tool-answer", text: String(l.text), session });
         // What its model read of a call of its own tool's, after what a hook of the agent's rewrote of it (k15).

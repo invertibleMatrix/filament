@@ -1038,6 +1038,9 @@ async function handle(msg) {
     case "thread/inject_items":
       if (env.FAKE_CODEX_INJECT_FAIL === "1") return refuse(-32602, "invalid items");
       if (threads.has(p.threadId)) threads.get(p.threadId).injected = true;
+      // What the thread is handed as its history, but the model's own past words: a seed's summary and what came back
+      // after it, an archive's copy, a catch-up's turns.
+      seen("history", p.threadId, { text: (p.items || []).filter((/** @type {any} */ i) => i?.role !== "assistant").flatMap((/** @type {any} */ i) => (Array.isArray(i?.content) ? i.content : []).map((/** @type {any} */ c) => String(c?.text ?? ""))).filter(Boolean).join("\n\n") });
       return reply({});
     case "thread/list":
       return reply({ data: [...threads.values()].filter((t) => !t.ephemeral).map((t) => ({ id: t.id, cwd: t.cwd, name: t.name, preview: "a fake thread", parentThreadId: t.parent, createdAt: 1791300000, updatedAt: 1791300100 })), nextCursor: null });
