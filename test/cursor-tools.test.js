@@ -260,6 +260,43 @@ test("Filament's own tools, called in a Cursor turn for a caller that reaches it
   }
 });
 
+// (fails before: yes — t-cursor-signal, the k14 reviewer's finding 2: the SDK hands its tools no signal, and Filament's
+// handed none either, so a call of its own tools — a language server's answer, a wait, the browser — ran on past Stop)
+test("a call of Filament's own tools stops with its turn: stopped while the call waits, the call ends at once", async () => {
+  const was = bridge.agentTools;
+  /** @type {AbortSignal | null | undefined} */
+  let got;
+  let ended = 0;
+  bridge.agentTools = /** @type {any} */ ({
+    list: () => [{ name: "tasks", description: "the task graph", inputSchema: { type: "object", properties: {} } }],
+    has: (/** @type {string} */ name) => name === "tasks",
+    call: async (/** @type {string} */ _name, /** @type {any} */ _args, /** @type {any} */ ctx) => {
+      got = ctx.signal ?? null;
+      await new Promise((resolve) => {
+        const long = setTimeout(resolve, 60_000);
+        ctx.signal?.addEventListener("abort", () => (clearTimeout(long), resolve(null)), { once: true });
+      });
+      ended = Date.now();
+      return { text: ctx.signal?.aborted ? "stopped" : "waited it out" };
+    },
+  });
+  try {
+    const upstream = { id: "cur-signal", name: "cur-signal", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-all", clientBridge: "prompts" } };
+    const stop = new AbortController();
+    const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: "~graph" }] };
+    const turn = bridge.run({ upstream, modelId: "grok-4.6", format: "anthropic", body, conversationId: "signal-chat", signal: stop.signal, toolsAt: { chain: "c1", turn: "t1", graph: true }, onEvent: () => {} });
+    await until(() => got !== undefined, "the call came");
+    assert.ok(got && !got.aborted, "the call is handed its turn's signal, not yet aborted");
+    const at = Date.now();
+    stop.abort();
+    assert.equal((await turn).stopReason, "cancelled");
+    await until(() => ended > 0, "the call ended");
+    assert.ok(ended - at < 5_000, `ended by the stop, not by its own minute (${ended - at} ms)`);
+  } finally {
+    bridge.agentTools = was;
+  }
+});
+
 // (fails before: yes — the review of b0ecfd5ee: a call once the session's turns were forgotten stood where the turn that
 // made the agent's tools did, a caller that reaches every session, and was called unconfined)
 test("Filament's own tools, called once the agent's session holds no turn, are called as confined, whoever's turn gave them", async () => {
