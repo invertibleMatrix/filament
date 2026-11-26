@@ -1241,6 +1241,9 @@ export function createAcpTurn(deps) {
     // takes; `callIsOwn`: whether it came in the agent's own call or a sub-agent's of its own, which calls over the
     // agent's session — what the turn owes the agent's next answer rides only its own (agent-tools.js `tailed`).
     // `hookAnswer`: what a hook of the agent's is answered while the turn runs (the hook door, http/agent-hooks.js).
+    // `off`: the loop's tools a harness chat's person switched off (`loop.tools`), which its session is opened without
+    // where the agent holds them back, and named (k13, SS-28): the loop's own go without them too, its sub-agents with it.
+    const switchedOff = mem?.sit?.composed && !ownCall ? disabledTools(loopConfig(config().agentLoop || {}, mem?.sit?.settings?.loop || null).tools) : [];
     const toolsAt = {
       chain: memChain,
       turn: toolsTurn,
@@ -1276,6 +1279,7 @@ export function createAcpTurn(deps) {
       // Filament's co-author line on (Settings › Agent loop, the owner's of 11-10): Claude Code's attribution carries it
       // (acp/toolset.js), and the standing context asks it of every agent (`commitTrailer` above).
       ...(commitTrailer ? { trailer: true } : {}),
+      ...(switchedOff.length ? { off: switchedOff } : {}),
       model: String(body.model || ""),
       mcp: chatServers,
       dirs: added.folders,

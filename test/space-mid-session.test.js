@@ -3,7 +3,8 @@
 // it does not apply now, and a session just works when the thing appears in it. A coding agent reads the tools of
 // Filament's MCP server once, as its session opens (`listChanged: false`), so the Space made, switched off, switched
 // on or deleted between two messages opens its session again, with the space tool and the server's words as they
-// stand then; a message with the Space as it was keeps the session, and its cache. Claude Code over ACP through the
+// stand then; a message with the Space as it was keeps the session, and its cache. The chat's own switch flipped asks
+// first, as a server connected does (k13: its cache is written anew), and Send as it is goes on. Claude Code over ACP through the
 // app, the turn saying the Space (acp-turn.js `toolsAt.spaceOn`); Codex's thread opens again the same way; Cursor's SDK
 // takes Filament's tools with every message, so its agent has the change at once.
 import { test, describe, before, after } from "node:test";
@@ -33,9 +34,9 @@ describe("Claude Code over ACP, through the app", () => {
   const promptWith = (marker) => lines(join(logs, "prompts.jsonl")).find((p) => String(p.text).includes(marker)) || null;
   /** What a session opened with, oldest first. @param {string} sessionId */
   const opens = (sessionId) => lines(join(logs, "calls.jsonl")).filter((c) => ["session/new", "session/load", "session/resume"].includes(c.method) && c.sessionId === sessionId);
-  /** A harness turn, answered whole: its record's notes. @param {string} id @param {string} content */
-  const said = async (id, content) => {
-    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: false } });
+  /** A harness turn, answered whole: its record's notes. @param {string} id @param {string} content @param {boolean} [sendAsIs] */
+  const said = async (id, content, sendAsIs = false) => {
+    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: false, ...(sendAsIs ? { sendAsIs: true } : {}) } });
     assert.equal(r.status, 200, await r.clone().text());
     const rec = await shim.record(String(r.headers.get("x-filament-request-id")));
     return [...(rec.priorChanges || []), ...(rec.changes || [])].map(String).join("\n");
@@ -81,6 +82,18 @@ describe("Claude Code over ACP, through the app", () => {
     const space = `/api/space/${encodeURIComponent(projectId)}`;
     /** The chat's switch for the space tool. @param {boolean} on */
     const switchTo = async (on) => assert.equal((await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { space: on } } } } })).status, 200);
+    /**
+     * The chat's own switch flipped opens its session again, its cache written anew, so the next message asks first
+     * (k13), as a server connected does; Send as it is goes on. @param {string} content @param {string} change
+     */
+    const askedThenSent = async (content, change) => {
+      const asked = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: false } });
+      const body = /** @type {any} */ (await asked.json().catch(() => null));
+      assert.equal(asked.status, 409, JSON.stringify(body));
+      const q = body?.errorBody?.resumeQuestion ?? body?.resumeQuestion;
+      assert.deepEqual([q?.why, q?.changes], ["changed", [change]]);
+      return said(id, content, true);
+    };
 
     await said(id, "before the Space");
     const first = /** @type {any} */ (promptWith("before the Space"));
@@ -99,14 +112,14 @@ describe("Claude Code over ACP, through the app", () => {
     assert.equal(/** @type {any} */ (promptWith("the Space as it was")).mcpUrl, second.mcpUrl, `nothing moved: the session, and its cache, stay as they were\n${kept}`);
 
     await switchTo(false);
-    await said(id, "switched off");
+    await askedThenSent("switched off", "tools switched off: space");
     const third = /** @type {any} */ (promptWith("switched off"));
     assert.equal(third.sessionId, first.sessionId);
     assert.notEqual(third.mcpUrl, second.mcpUrl, "opened again without it");
     assert.deepEqual(await spaceAt(third.mcpUrl), [false, false]);
 
     await switchTo(true);
-    await said(id, "switched on");
+    await askedThenSent("switched on", "tools switched on: space");
     const fourth = /** @type {any} */ (promptWith("switched on"));
     assert.notEqual(fourth.mcpUrl, third.mcpUrl, "opened again with it");
     assert.deepEqual(await spaceAt(fourth.mcpUrl), [true, true]);

@@ -476,6 +476,7 @@ export function settingsChangeOfLine(line) {
  *   copyLease?: { start: (copy: string, chat: string, person?: boolean) => string, end: (copy: string, until: number, chat?: string) => void, own?: (chat: string) => string,
  *     adopt?: (copy: string, chat: string, from: string, folder: string) => boolean, leave?: (copy: string, chat: string) => boolean, rejoin?: (copy: string, chat: string, folder: string) => boolean } | null,
  *   agentTakesMcp?: ((upstreamId: string) => boolean) | null,
+ *   agentReopensOn?: ((upstreamId: string) => readonly string[]) | null,
  *   graphKept?: ((chainId: string) => import("../../core/task-graph.js").Kept | null) | null,
  *   graphWhere?: ((chainId: string, crew: import("../../core/task-graph.js").Crew, o?: { starting?: boolean }) => string | null) | null,
  *   stillOpen?: Pick<import("../agent/still-open.js").StillOpen, "lines" | "told" | "untold" | "undone"> & Partial<Pick<import("../agent/still-open.js").StillOpen, "refresh" | "folded">> | null,
@@ -558,7 +559,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -1784,14 +1785,17 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * What a chat sends ahead of its history as it stands, and the print it last sent (agent/prefix.js; the owner's of
    * 11-06): a coding agent's (`agentPrintSent`) or the loop's (`prefixSent`), its plugins and skills merged as the
    * pipeline merges them for its turn. `newest` is the newest compaction the chat stands on; `changes` what moved, in
-   * words — none where the loop compacted since its last print, whose history is small to write again.
-   * @param {any} chain @param {any} eff @param {boolean} agent @param {any[]} compactions
+   * words — none where the loop compacted since its last print, whose history is small to write again. `agentUp`: the
+   * coding agent's upstream the chat runs on, none for the loop, whose bridge says which switches open its session again
+   * (`agentReopensOn`; prefix.js `agentPrint`, k13).
+   * @param {any} chain @param {any} eff @param {string | null | undefined} agentUp @param {any[]} compactions
    */
-  function printOf(chain, eff, agent, compactions) {
+  function printOf(chain, eff, agentUp, compactions) {
+    const agent = !!agentUp;
     const key = agent ? "agentPrintSent" : "prefixSent";
     const newest = Math.max(0, ...compactions.map((/** @type {any} */ k) => Number(k?.id) || 0));
     const doc = pluginsIn(eff, { project: chain.project_id, chat: chain.id, cwd: cwdOf(chain) });
-    const now = agent ? agentPrint(doc) : loopPrint(doc);
+    const now = agentUp ? agentPrint(doc, { reopens: agentReopensOn?.(agentUp) || [] }) : loopPrint(doc);
     const was = chain.meta?.[key] || null;
     const changes = agent || Number(was?.head ?? 0) === newest ? printChanges(was, now) : [];
     return { key, now, was, newest, changes };
@@ -2971,7 +2975,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // hands a reopened session the chat's MCP servers as they are, but a resumed Claude Code session keeps the tool
       // definitions its transcript holds), so only a fresh one surely reads them. Either asks first (`context.compaction.changeQuestion`). A compaction since the loop's last print made
       // the history it writes again small: nothing is asked of it.
-      const print = typedCommand ? null : printOf(chain, eff, !!agentUp, compactions);
+      const print = typedCommand ? null : printOf(chain, eff, agentUp, compactions);
       const changeAsks = !!print && !answering && !unattended && who.person && input?.sendAsIs !== true && compactionSettingsOf(eff).changeQuestion;
       const changes = print && changeAsks && (!agentUp || !seeds) ? print.changes : [];
       // A session whose cache has gone cold asks first (the cold question, `context.compaction.resumeQuestion`), where
@@ -3373,6 +3377,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // Kept with the compaction the chat stands on as it sends: a compaction at the send, the newer one.
       const head = compacted?.ok && Number(compacted.id) > 0 ? Number(compacted.id) : print?.newest;
       if (print && printGoes) archive().mergeMeta(chain.id, { [print.key]: { ...print.now, head, at: now() } });
+      // A coding agent's print kept before its switches were (k13): they are kept on it as they stand, the rest of it as
+      // it was — the session holds what it opened with, and a later flip asks first.
+      else if (print && agentUp && print.was && !Array.isArray(print.was.opens)) archive().mergeMeta(chain.id, { [print.key]: { ...print.was, opens: print.now.opens || [] } });
       // Whom it named with an `@`, for its end: those the main agent did not use are said on the turn (OA-D12).
       live.use = use;
       // Whether its main agent may offer Run as a flow under its reply (OA6): a message of the person's own, no /flow.
@@ -6132,7 +6139,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // What the chat sends ahead of its history changed since it last sent it (the owner's of 11-06), where the next
       // message asks of it: the question on, and an agent's session going on (a fresh one reads it all anew). The
       // loop's next request writes the whole history to the cache again; an agent's session keeps what it already loaded.
-      ...(!pending && compactionSettingsOf(settings.effective).changeQuestion && (!agentUp || at) ? { printChanged: printOf(chain, settings.effective, !!agentUp, compactionsOf(chain.id)).changes } : {}),
+      ...(!pending && compactionSettingsOf(settings.effective).changeQuestion && (!agentUp || at) ? { printChanged: printOf(chain, settings.effective, agentUp, compactionsOf(chain.id)).changes } : {}),
     };
     /** @type {Record<string, any>} */
     const byForm = {};

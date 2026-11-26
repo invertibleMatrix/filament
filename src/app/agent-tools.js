@@ -309,10 +309,11 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
    * Whether a call's agent keeps the chat's checklist (the owner's tool plan of 11-08): the chat's own agent or a team's
    * lead, in a chat of Filament's, where the session has the task graph whose words send a short job to it. A sub-agent,
    * a graph task's or a worker is never offered it, as the loop's are not plan: its list would stand over the one of the
-   * agent that launched it. Nor is an outside client's agent, whose own todo list its client draws and mirrors.
+   * agent that launched it. Nor is an outside client's agent, whose own todo list its client draws and mirrors, nor one
+   * whose person switched the loop's plan off (`checklist: false`, k13), as the loop then has no plan.
    * @param {AgentToolCtx} ctx
    */
-  const keepsChecklist = (ctx) => ctx.graph && !!ctx.chain && !ctx.by && !ctx.report && !ctx.asksLead;
+  const keepsChecklist = (ctx) => ctx.graph && !!ctx.chain && !ctx.by && !ctx.report && !ctx.asksLead && ctx.checklist !== false;
   /** The chat's skills for the agent a call comes from, or null where the session was given none. @param {AgentToolCtx} ctx */
   const skillsAt = (ctx) => (ctx.skills && ctx.chain && skills ? skills(ctx.chain, ctx.upstream, ctx.cwd) : null);
   /** @type {import("../core/ports.js").AgentTools} */
@@ -383,7 +384,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       // graph runs, that task's steps (the owner's of 11-11) —, and a tick answers as the loop's does. Never a lead's,
       // which does no work itself: its answer is the list's count alone.
       if (name === CHECKLIST_DEF.name) {
-        if (!keepsChecklist(ctx)) return { text: ctx.by || ctx.report || ctx.asksLead ? "Not run: a sub-agent keeps no checklist; the agent that launched you keeps the chat's." : "Not run: this session keeps no checklist of Filament's; use your own todo list.", isError: true };
+        if (!keepsChecklist(ctx)) return { text: ctx.by || ctx.report || ctx.asksLead ? "Not run: a sub-agent keeps no checklist; the agent that launched you keeps the chat's." : ctx.checklist === false && ctx.graph ? "Not run: the developer switched the checklist off for this session." : "Not run: this session keeps no checklist of Filament's; use your own todo list.", isError: true };
         const c = checklistOf(args);
         if (!c.ok) return { text: c.error, isError: true };
         if (!ctx.emit) return { text: "Not run: no turn of the person's runs in this session now, so there is no chat to show it in.", isError: true };

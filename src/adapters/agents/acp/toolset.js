@@ -144,6 +144,41 @@ export const CLAUDE_OWN_WAKES = Object.freeze(["CronCreate", "CronDelete", "Cron
  */
 export const CLAUDE_OWN_ASK = Object.freeze(["AskUserQuestion"]);
 /**
+ * Claude Code's own tools by the loop's switch that stands for them (k13, the parity contract's SS-28): a chat whose
+ * person switched one off (`loop.tools`) has its session opened without them, as the loop goes without its own hand,
+ * and its standing context names them. Its plan is its todo list and its task tools both (claude.exe of
+ * claude-agent-sdk 0.3.300 carries the two). Its background shells go by their variable (`CLAUDE_OFF.background`) with
+ * `bash_background`. `bash_output` and `bash_kill` hold nothing back: Claude Code's tools for a shell's output and its
+ * end are named otherwise from one release to the next, and serve its own sub-agents too.
+ */
+export const CLAUDE_HELD_FOR = Object.freeze({
+  read: Object.freeze(["Read"]),
+  write: Object.freeze(["Write"]),
+  edit: Object.freeze(["Edit", "NotebookEdit"]),
+  bash: Object.freeze(["Bash"]),
+  powershell: Object.freeze(["PowerShell"]),
+  grep: Object.freeze(["Grep"]),
+  glob: Object.freeze(["Glob"]),
+  ask: Object.freeze(["AskUserQuestion"]),
+  plan: Object.freeze(["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"]),
+  web_fetch: Object.freeze(["WebFetch"]),
+  web_search: Object.freeze(["WebSearch"]),
+});
+/** Claude Code's own tools that Filament's file tools stand in for by name, where a session is given them (http/mcp.js `MCP_TOOLS`). */
+const FILAMENT_STANDS_IN = new Set(["Read", "Write", "Edit", "Bash", "Grep", "Glob"]);
+/**
+ * The loop's switches whose flip changes what an agent's session over ACP opens with, so it is opened again and its
+ * prompt cache written anew (k13; the print asks first, agent/prefix.js): Filament's own tools its server lists to it
+ * (app/acp-turn.js `toolsAt` — the checklist with the graph, the visuals, the artifact tool, the project's Space, the
+ * team, flow and thread tools), and, where its adapter holds its own back (`holds`: Claude's, `rawMessages`), those
+ * `CLAUDE_HELD_FOR` names. `bash_background` moves none: Filament's agent tool, its team's or a sub-agent's run, one of
+ * which every harness chat's agent is given, keeps its background shells off already (`CLAUDE_OFF.background`).
+ * @param {boolean} holds @returns {readonly string[]}
+ */
+export const acpSessionSwitches = (holds) => (holds ? ACP_HELD_SWITCHES : ACP_SWITCHES);
+const ACP_SWITCHES = Object.freeze(["plan", "show_visual", "artifact", "space", "team", "flow", "thread"]);
+const ACP_HELD_SWITCHES = Object.freeze([...ACP_SWITCHES, ...Object.keys(CLAUDE_HELD_FOR).filter((n) => !ACP_SWITCHES.includes(n))]);
+/**
  * The variables that switch Claude Code's own ways off where Filament's tools stand in for them (the owner's list of
  * 11-08; read in claude.exe of claude-agent-sdk 0.3.300, its environment flags): its auto memory, its background tasks
  * and its artifacts.
@@ -664,6 +699,8 @@ export function planToolset({
       // as the session opens, before the turn is the session's, and that list must be the one its turns list after.
       ...(turn.toolsAt?.by ? { by: turn.toolsAt.by } : {}),
       ...(turn.toolsAt?.space === false ? { space: false } : {}),
+      // Filament's checklist kept from it where the person switched the loop's plan off (k13).
+      ...(Array.isArray(turn.toolsAt?.off) && turn.toolsAt.off.includes("plan") ? { checklist: false } : {}),
       // What Filament's own tools are fitted to, for an agent that keeps only so much of its servers' (`withinBudget`).
       ...(budgeted.own != null ? { budget: budgeted.own } : {}),
     };
@@ -699,7 +736,11 @@ export function planToolset({
   // Its own timers go wherever Filament's server serves a chat's agent, which comes back with Filament's come_back, or a
   // sub-agent, whose run ends with its report (`CLAUDE_OWN_WAKES`). A lead keeps them: no come_back stands in for them.
   // A sub-agent goes without its own question to the person too (`CLAUDE_OWN_ASK`), as the loop's goes without ask.
-  const blocked = [...new Set([...(teamWanted || subWanted || (launchWanted && wantMcp) ? CLAUDE_OWN_AGENTS : []), ...(((launchWanted && !teamWanted) || subWanted) && wantMcp ? CLAUDE_OWN_WAKES : []), ...(subWanted ? CLAUDE_OWN_ASK : []), ...(fenced ? CLAUDE_AGENTS_CHAT_OFF : [])])];
+  // And a chat whose person switched a tool off goes without Claude Code's own that the switch stands for
+  // (`CLAUDE_HELD_FOR`, k13): only an adapter that takes Filament's session options holds them (`rawMessages`).
+  const switchedOff = new Set(Array.isArray(turn.toolsAt?.off) ? turn.toolsAt.off : []);
+  const heldOff = profile.rawMessages ? Object.entries(CLAUDE_HELD_FOR).filter(([n]) => switchedOff.has(n)) : [];
+  const blocked = [...new Set([...(teamWanted || subWanted || (launchWanted && wantMcp) ? CLAUDE_OWN_AGENTS : []), ...(((launchWanted && !teamWanted) || subWanted) && wantMcp ? CLAUDE_OWN_WAKES : []), ...(subWanted ? CLAUDE_OWN_ASK : []), ...(fenced ? CLAUDE_AGENTS_CHAT_OFF : []), ...heldOff.flatMap(([, tools]) => tools)])];
   const ownAgents = blocked.length ? { disallowedTools: blocked } : {};
   // Native mode keeps Claude Code's own Skill and its question to the person (`CLAUDE_KEPT_IN_NATIVE`): its adapter makes
   // `disableBuiltInTools` an empty tool list, which turns off every built-in, and takes an explicit list first — its file
@@ -720,9 +761,21 @@ export function planToolset({
   // beside Filament's artifact tool — by the variables it reads, laid over its environment (`sessionEnv`). Another
   // machine's agents' chat has neither its auto memory nor its artifacts, offered Filament's or not. A session that
   // had them is opened again once, as its options changed.
+  // Its background shells go too where the person switched the loop's off (`bash_background`, k13).
+  const backgroundOff = !!profile.rawMessages && switchedOff.has("bash_background");
   const offs = profile.sessionEnv
-    ? Object.fromEntries(/** @type {[string, string][]} */ ([((wantMcp && memoryWanted) || memoryWorks || fenced) && CLAUDE_OFF.memory, wantMcp && (teamWanted || launchWanted || subWanted) && CLAUDE_OFF.background, ((wantMcp && artifactsWanted) || fenced) && CLAUDE_OFF.artifact].filter(Boolean)))
+    ? Object.fromEntries(/** @type {[string, string][]} */ ([((wantMcp && memoryWanted) || memoryWorks || fenced) && CLAUDE_OFF.memory, ((wantMcp && (teamWanted || launchWanted || subWanted)) || backgroundOff) && CLAUDE_OFF.background, ((wantMcp && artifactsWanted) || fenced) && CLAUDE_OFF.artifact].filter(Boolean)))
     : {};
+  // What the session is opened without of what the person switched off, as the agent knows each (k13, SS-28): Claude
+  // Code's own held back — less those Filament's file tools stand in for, where they are given (`toolsetOffered`) —, its
+  // background shells where its adapter takes their variable, and Filament's checklist where the task graph would bring
+  // it (agent-tools.js `keepsChecklist`).
+  const checklistOff = switchedOff.has("plan") && wantMcp && graphWanted && !subWanted && !reportWanted && !asksLeadWanted;
+  const offNamed = [
+    ...heldOff.flatMap(([, tools]) => tools).filter((t) => !(toolsetOffered && FILAMENT_STANDS_IN.has(t))),
+    ...(backgroundOff && profile.sessionEnv && !switchedOff.has("bash") ? ["Bash's run_in_background (its background shells)"] : []),
+    ...(checklistOff ? ["Filament's checklist"] : []),
+  ];
   if (fenced && !profile.rawMessages)
     notes.push(`acp: ${title} takes none of Claude Code's session options, so what its own files give it (MCP servers, skills, the web) stays in another machine's agents' chat`);
   else if (fenced && !profile.sessionEnv)
@@ -793,6 +846,7 @@ export function planToolset({
     compactWindow: given?.window ?? null,
     lineWords: given?.words ?? null,
     hooksOut,
+    offNamed,
   };
 }
 

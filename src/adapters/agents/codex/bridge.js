@@ -73,6 +73,12 @@ const OWN_SERVER = "mcp_servers.filament";
  * features.<name>=false` sets them (read in Codex 0.163.0: `multi_agent` on by default, `multi_agent_v2` beside it).
  */
 export const CODEX_OWN_AGENTS_OFF = Object.freeze({ "features.multi_agent": false, "features.multi_agent_v2": false });
+/**
+ * The loop's switches whose flip opens a thread again (`toolsMoved` below), its prompt cache written anew, so the print
+ * asks first (k13, agent/prefix.js): the visuals', the artifacts', the team, thread and flow tools' and the project's
+ * Space. Codex keeps its own tools, whatever the loop's hands, and Filament's checklist with the plan for now.
+ */
+export const CODEX_SESSION_SWITCHES = Object.freeze(["show_visual", "artifact", "space", "team", "flow", "thread"]);
 /** Whether a thread was opened without Codex's own sub-agents. @param {any} opened  what it was opened with */
 const ownOffIn = (opened) => opened?.config?.["features.multi_agent"] === false;
 /** The person's own Codex config: its `config.toml`, in the CODEX_HOME the upstream's process reads. @param {any} upstream */

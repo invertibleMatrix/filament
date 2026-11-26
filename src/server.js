@@ -27,7 +27,7 @@ import { OpLog, wireMemoryOps, wireHealthOps } from "./services/oplog.js";
 import { watchLoopStalls } from "./services/loop-stall.js";
 import { watchLoopHealth } from "./services/loop-health.js";
 import { AGENT_WORK, AcpBridge } from "./adapters/agents/acp/bridge.js";
-import { CodexBridge } from "./adapters/agents/codex/bridge.js";
+import { CODEX_SESSION_SWITCHES, CodexBridge } from "./adapters/agents/codex/bridge.js";
 import { acpDestination, codexDestination, cursorDestination } from "./adapters/agents/destinations.js";
 import { detectedAgentSeed, upstreamLogin } from "./adapters/agents/acp/detect.js";
 import { createEventBus } from "./services/events.js";
@@ -73,7 +73,7 @@ import { ruleFor, rulesFrom } from "./app/agent/rules.js";
 import { Assistant } from "./app/assistant.js";
 import { addedFoldersOf, createAgentLoopTurn, exposedWords, folderVerdict, newFolderRefusal, outsideRootsWords, parseAgentModel, plainModelProblem, shareKeptOut } from "./app/agent/turn.js";
 import { createLspPool } from "./adapters/lsp/pool.js";
-import { agentTitle } from "./core/catalogues.js";
+import { agentKey, agentTitle } from "./core/catalogues.js";
 import { leadingTeams, teamsOn } from "./core/teams-on.js";
 import { forksOf, forkHeldBack, heldBack, leftBehind, ownWorktree, readWorktree, takeBack, worktreesOf } from "./adapters/git/places.js";
 import { bringUncommitted } from "./adapters/git/carry.js";
@@ -110,7 +110,7 @@ import { createSpaceMachines } from "./services/space-machines.js";
 import { NO_PROJECT_ID, normalizeCwd } from "./core/project-id.js";
 import { createAgentCardStore, teamClashes } from "./services/agent-cards.js";
 import { takesHttpMcp } from "./adapters/agents/acp/profile.js";
-import { relayHere } from "./adapters/agents/acp/toolset.js";
+import { acpSessionSwitches, relayHere } from "./adapters/agents/acp/toolset.js";
 import { cardRunsProblem, checkCommandsProblem } from "./app/agent/grants.js";
 import { agentTeamsOf, graphCrew, resolveChainSettings, teamMembersOf } from "./services/session-settings.js";
 import { sidecar } from "./adapters/sidecar/index.js";
@@ -2098,6 +2098,18 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // through the relay (toolset.js `relayHere`). One that takes neither has no tool of Filament's, and the lines ahead
     // of a message say so.
     agentTakesMcp: (id) => (config.get().upstreams || []).find((u) => u.id === id)?.type !== "acp" || takesHttpMcp(bridge.profiles.all()[id]) || relayHere(),
+    // The loop's switches whose flip opens a coding agent's session again (k13), as its bridge says: Codex's thread by
+    // its own list, an agent over ACP by Filament's tools and — where its adapter holds its own back by name (acp/toolset.js
+    // `CLAUDE_HELD_FOR`) — Claude Code's: as it declared on starting (`rawMessages`, kept across restarts); before it ever
+    // started here, as its program is Claude Code's, the one adapter that does, so a chat's first print weighs its flips
+    // too. Cursor's SDK takes Filament's tools with every message: none.
+    agentReopensOn: (id) => {
+      const u = (config.get().upstreams || []).find((x) => x.id === id);
+      if (u?.type === "codex") return CODEX_SESSION_SWITCHES;
+      if (u?.type !== "acp") return [];
+      const declared = bridge.profiles.all()[id];
+      return acpSessionSwitches(declared ? declared.rawMessages === true : agentKey(u) === "claude-code");
+    },
     // What the plugins and skills on at a chat's place bring (HarnessV4_SpacesPlugins_Plan B3, HarnessV4_Skills_Plan
     // S1-6): the board, the instructions row and the fit read the document a turn would.
     withPlugins: (doc, where) => skillStore.into(plugins.into(doc, where)),

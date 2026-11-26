@@ -181,14 +181,15 @@
  * call judged by the chat's switch (`permit`, which may ask the person — or a worker's lead, `by: "lead"`; `judgeNow`,
  * what it would answer now, asking nobody) — a sub-agent's in tabs of its own, by `by`'s id and name, a team's worker's
  * yes from its lead kept for its team (`by`'s `team`). `space: false`: its agent goes without the project's Space, its
- * card switched it off (HarnessV4_ShippedAgents_Plan SA2). `skills`: its chat offers skills, which the skill tool reads
+ * card switched it off (HarnessV4_ShippedAgents_Plan SA2). `checklist: false`: its agent goes without Filament's
+ * checklist, the person switched the loop's plan off (k13). `skills`: its chat offers skills, which the skill tool reads
  * at each call (HarnessV4_Skills_Plan S1-1). `confined`: the turn is for a caller that reaches its own project's
  * sessions alone (another machine without the admin token), and so are memory's tools. `leftOut`: Memory settings leave
  * its chat out (D4 of 11-01): none of memory's tools. `rowless`: memory keeps no row of the turn — it leaves the turn
  * out for a reason of its own, or its situate or prepare failed — so the chat's own agent's pictures are kept on its
  * session while it runs.
  * @typedef {{ cwd: string, upstream: string, chain: string | null, turn: string | null, graph: boolean,
- *   report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, rowless?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, space?: boolean, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } } | null,
+ *   report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, rowless?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, space?: boolean, checklist?: boolean, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } } | null,
  *   artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, model?: string, dirs?: readonly string[],
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean, by?: "lead" }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null,
@@ -230,7 +231,7 @@
  * (`holding`) and whether its answer reached the agent (`sent`: adapters/agents/turn-bridge.js `HookHold`);
  * `hookFault`: a fault of Filament's own in answering one, said once on the turn's record.
  * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null,
- *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, budget?: number | null,
+ *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, budget?: number | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],
  *   askPerson?: AgentToolCtx["askPerson"], rulesAsk?: AgentToolCtx["rulesAsk"],

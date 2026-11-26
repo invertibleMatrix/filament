@@ -684,6 +684,7 @@ import { doorLines } from "../../core/mcp-door.js";
 import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js";
 // The graph section's line while Parallelize tasks is on (the owner's of 11-09, k2): kept with the side-by-side words.
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
+import { TOOLS_OFF_WORDS } from "../../core/tools-off.js";
 
 export const PROMPT_VERSION = 129;
 
@@ -1017,7 +1018,7 @@ export const PROMPT = Object.freeze({
   // core/routines.js `guideWords`), and this line adds no rule to them. No sub-agent's or worker's run takes one.
   steering: "A message from the developer may arrive between ticks, relayed by Filament; acknowledge it in your next reply before acting on it. Guidance from a watcher the developer switched on to review this chat may arrive the same way, or as a message of Filament's that starts a turn: it is no message of the developer's, and Filament's words with it say how to weigh it.",
   report: "When you finish, end with a short report: what changed (files), what you verified (commands and their real results), and what is left. Keep the developer's language.",
-  toolsOff: "Not offered in this session (the developer switched them off):",
+  toolsOff: TOOLS_OFF_WORDS,
   noTools: "This model takes no tools here, so you have none: you cannot read, change or run anything. Answer in words from what this conversation holds, and say plainly what you would need to read or run to be sure.",
   webFetch: "web_fetch reads a public web page as text (a long page continues with offset). Name the page you relied on.",
   webSearch: "web_search queries the web and returns titles, URLs and snippets; read a result with web_fetch before relying on it.",

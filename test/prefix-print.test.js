@@ -7,6 +7,8 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { agentBuildPrint, agentPrint, buildPrint, loopPrint, printChanges } from "../src/app/agent/prefix.js";
 import { buildAgentTools } from "../src/app/agent-tools.js";
+import { acpSessionSwitches } from "../src/adapters/agents/acp/toolset.js";
+import { CODEX_SESSION_SWITCHES } from "../src/adapters/agents/codex/bridge.js";
 
 const doc = (o = {}) => ({ plugins: { mcp: [{ name: "github", type: "http", url: "https://api.example/mcp", headers: { Authorization: "Bearer one" } }], web: { fetch: true } }, loop: { tools: {} }, ...o });
 
@@ -51,5 +53,30 @@ describe("a coding agent's print", () => {
     const more = agentPrint(doc({ plugins: { mcp: [{ name: "github", type: "http", url: "https://api.example/mcp" }, { name: "linear", type: "http", url: "https://linear.example/mcp" }] } }));
     assert.deepEqual(printChanges(a, more), ["MCP server linear connected"]);
     assert.deepEqual(printChanges({ ...a, build: "0000000000000000" }, a), ["Filament was updated: what it tells the agent, or its tools, changed"]);
+  });
+
+  // (fails before: yes — k13: a switch flipped opened a coding agent's session again with its tools moved, its prompt
+  // cache written anew, and nobody was asked)
+  test("the switches whose flip opens its session again, as its bridge says, are in it, and a flip of one asks; one that opens nothing asks nothing", () => {
+    const claude = { reopens: acpSessionSwitches(true) };
+    const bash = doc({ loop: { tools: { bash: false } } });
+    assert.deepEqual(agentPrint(bash, { reopens: acpSessionSwitches(false) }).opens, [], "an agent that holds none of its own back: its Bash stands, and nothing opens again");
+    assert.deepEqual(agentPrint(bash, claude).opens, ["bash"]);
+    assert.deepEqual(printChanges(agentPrint(doc(), claude), agentPrint(bash, claude)), ["tools switched off: bash"]);
+    assert.deepEqual(printChanges(agentPrint(bash, claude), agentPrint(doc(), claude)), ["tools switched on: bash"]);
+    // The loop's plan takes Filament's checklist from an agent over ACP; its agent tool, a shell's output and its
+    // background shells (off already beside Filament's agent tool) open nothing again.
+    const plan = doc({ loop: { tools: { plan: false, agent: false, bash_output: false, bash_background: false } } });
+    assert.deepEqual(agentPrint(plan, claude).opens, ["plan"]);
+    assert.deepEqual(agentPrint(plan, { reopens: acpSessionSwitches(false) }).opens, ["plan"]);
+    // Codex keeps its checklist and its own hands, and its thread opens again for Filament's other tools; Cursor's SDK
+    // takes Filament's tools with every message, and nothing opens again.
+    const many = doc({ loop: { tools: { plan: false, bash: false, space: false, show_visual: false } } });
+    assert.deepEqual(agentPrint(many, { reopens: CODEX_SESSION_SWITCHES }).opens, ["show_visual", "space"]);
+    assert.deepEqual(printChanges(agentPrint(doc()), agentPrint(many)), [], "none to open again: no card");
+    // A print kept before its switches were says nothing of them.
+    const old = /** @type {any} */ ({ ...agentPrint(doc()) });
+    delete old.opens;
+    assert.deepEqual(printChanges(old, agentPrint(bash, claude)), []);
   });
 });

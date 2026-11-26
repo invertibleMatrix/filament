@@ -4512,7 +4512,14 @@ turn. With no model to answer, **Connect a model** opens the console's catalogue
 The cards, each with its value at its head's end ("9 tools", "On · 3 memories", "At 85% · ask me"):
 
 - **Memory**: whether this task uses memory, its switches, and what memory already knows about the project.
-- **Tools**: the permission mode (the same control as the composer's chip) and each tool, on or off. Then the
+- **Tools**: the permission mode (the same control as the composer's chip) and each tool, on or off. A chat on Claude
+  Code goes without Claude Code's own tool that a switch stands for (Read, Write, Edit, Bash and its background shells,
+  PowerShell, Grep, Glob, its question to you, WebFetch, WebSearch, and its todo list and task tools with the plan), and
+  an agent over ACP goes without Filament's checklist when the plan is off; the agent is told which tools it was opened
+  without. Where its coding agent's tool mode gives it Filament's own file tools (native or steering), those stay for
+  now. A switch that changes what the agent's session opens with asks before your next message, as a connected server
+  does: its session opens again with the new tools. Other agents keep their own tools whatever the switches say, and
+  Codex and Cursor keep Filament's checklist. Then the
   **Connectors** the task starts with, each with a dot for its last test in Library › Plugins & Connectors: green where it
   answered, red where it failed, none where it was never tested. The link under them opens that list. A family of tools you
   changed has its dot and ↺ on its name: ↺ puts that family back as the start has it, and keeps your other changes.

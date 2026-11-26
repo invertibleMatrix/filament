@@ -34,6 +34,7 @@ import { chatKeyOf } from "../chat-servers.js";
 import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
 import { applySessionSettings, askingMode } from "./configure.js";
 import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, guideBlocks, modeAhead, modeBlocks, steerPrompt, told, unheard } from "./prompt.js";
+import { toolsOffBlocks } from "../../../core/tools-off.js";
 import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR_ANSWERS, isProgressFrame, ledgerSpend, readingOf, growth, serverNames } from "./updates.js";
 import { declinedWords } from "../../../core/refusal-words.js";
 import { createNextStep, nextStepPrompt } from "./next-step.js";
@@ -3603,7 +3604,7 @@ export class AcpBridge extends TurnBridge {
       if (c.mcpToken === token)
         return { ...this.#mcpAt(c, token, this.turns.get(c.sessionId) || null), listed, settled: async () => this.#mcpAt(c, token, (await this.#turnFor(c.sessionId)) || null) };
     const p = this.pendingMcp.get(token);
-    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, budget: p.budget ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), emit: null, listed };
+    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, budget: p.budget ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), ...(p.checklist === false ? { checklist: false } : {}), emit: null, listed };
     return null;
   }
   /**
@@ -3654,6 +3655,8 @@ export class AcpBridge extends TurnBridge {
       // (the bug hunt of 11-08).
       by: turn?.toolsAt?.by ?? this.pendingMcp.get(token)?.by ?? null,
       ...(turn?.toolsAt?.space === false || this.pendingMcp.get(token)?.space === false ? { space: false } : {}),
+      // Filament's checklist kept from it where the person switched the loop's plan off (k13), as the session opened.
+      ...((this.pendingMcp.has(token) ? this.pendingMcp.get(token)?.checklist : c.toolsChecklist) === false ? { checklist: false } : {}),
       // A chat Memory settings leave out, as its newest turn says, or the turn opening its session: none of memory's tools.
       leftOut: turn?.toolsAt?.leftOut === true || this.pendingMcp.get(token)?.leftOut === true,
       // A caller that reaches its own project's sessions alone, as its newest turn says, or the turn opening its session;
@@ -4397,6 +4400,8 @@ export class AcpBridge extends TurnBridge {
     // And one whose chat's project has its Space, made and switched on (the owner's of 11-08, h3): a Space made partway
     // through reaches the session at its next message, and one switched off or deleted goes from it the same way.
     const spaceWanted = !!turn.toolsAt?.spaceOn;
+    // And one whose person switched the loop's plan off (k13): Filament's checklist goes from the tools the graph brings.
+    const checklistOff = graphWanted && Array.isArray(turn.toolsAt?.off) && turn.toolsAt.off.includes("plan");
     // A session its agent has not ended the last turn in, which a Force stop let go of (`#orLetGo`, HarnessV4_Tasks
     // A5), takes no prompt: one sent now would wait behind that turn, at an agent that did not hear its cancel. The
     // chat lets the session go — closed where its agent closes one — and this turn opens a new one from Filament's copy
@@ -4450,6 +4455,7 @@ export class AcpBridge extends TurnBridge {
           [prior.toolsBrowser === true, browserWanted, "the browser"],
           [prior.toolsSkills === true, skillsWanted, "the skill tool"],
           [prior.toolsSpace === true, spaceWanted, "the project's Space"],
+          [prior.toolsChecklist !== false, !checklistOff, "Filament's checklist"],
           [String(prior.toolsLaunch || ""), launchWanted, "Filament's agent tool"],
           [String(prior.toolsAsksLead || ""), asksLeadWanted, "ask_lead"],
           // Another machine's agents' chat whose Full control was switched since it opened (app/acp-turn.js `fenced`):
@@ -4574,7 +4580,9 @@ export class AcpBridge extends TurnBridge {
     // What Filament's tools say in full where its server lists them shortened to the agent's budget (prompt.js
     // `guideBlocks`): asked of the server as the session opens, before its agent lists them, and as it stands after.
     const guided = (/** @type {string | null | undefined} */ token) => (context && token ? guideBlocks(this.toolGuideFor(token)) : []);
-    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(wantMcp ? guided(mcpToken) : [])];
+    // What the person switched off that the session is opened without, named (k13, SS-28): as the session holds them
+    // (`conv.toolsOffNamed`), so a session that could not be opened again names none it still has.
+    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(plan.offNamed) : []), ...(wantMcp ? guided(mcpToken) : [])];
     // What the session opens with besides its folder and its servers: Filament's `_meta`, and the folders it may read
     // (`additionalDirectories`, OV-D23), which every open carries whole — a load or resume without them has none.
     const sessionMeta = {
@@ -4669,6 +4677,8 @@ export class AcpBridge extends TurnBridge {
       conv.toolsSkills = wantMcp && skillsWanted;
       conv.toolsBudget = wantMcp ? plan.budget : null;
       conv.toolsSpace = wantMcp && spaceWanted;
+      conv.toolsChecklist = !checklistOff;
+      conv.toolsOffNamed = plan.offNamed;
       conv.toolsMcp = mcpKey;
       conv.toolsDirs = dirsKey;
       // The chat's own servers the session holds now, by name, and those its conversation last went by (TS-04): a
@@ -4678,9 +4688,14 @@ export class AcpBridge extends TurnBridge {
       conv.toolsMcpNames = chatNames;
       conv.mcpHeard ??= resumed ? chatNames : ((prior ?? left)?.mcpHeard ?? chatNames);
       if (can.systemPrompt && !keptPrompt) openedWith(conv.given, opening);
+    } else if (conv.opened && optionsOf(conv.opened.sessionMeta) === optionsOf(plan.sessionMeta) && (conv.toolsChecklist !== false) === !checklistOff) {
+      // A session that holds the options and the checklist this turn gives it holds what the turn names: a switch that
+      // moved none of them (its background shells, which Filament's agent tool keeps off already) is named as it stands,
+      // said ahead of the prompt. One its agent could not open again keeps the names it opened with.
+      conv.toolsOffNamed = plan.offNamed;
     }
     const has = givenTools({ graph: conv.toolsGraph === true, launch: !!conv.toolsLaunch, team: conv.toolsTeam === true, skills: conv.toolsSkills === true });
-    const standing = [...standingFor(context, has, ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...guided(conv.mcpToken)];
+    const standing = [...standingFor(context, has, ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(conv.toolsOffNamed || []) : []), ...guided(conv.mcpToken)];
     // The chat's MCP servers changed since the conversation last went by them (TS-04): the loop's note, after the
     // person's words as the loop puts it, until a prompt that carries it goes out. Only a harness chat's session holds
     // the chat's servers, and only it is given Filament's context. Claude Code names their tools as the loop does.

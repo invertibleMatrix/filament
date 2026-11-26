@@ -21,8 +21,9 @@ import { CONTEXT_HEAD } from "../../adapters/agents/context.js";
 /**
  * A chat's print: `build` the build's words and tools; `mcp` each MCP server by name, its shape; `off` the tools it
  * switched off; `skills` each skill listed by name, its description; `skillTool` whether the skill tool is offered;
- * `web` the web hands on; `browser` whether the browser is.
- * @typedef {{ v: 1, build: string, mcp: Record<string, string>, off: string[], skills: Record<string, string>, skillTool: boolean, web: string[], browser: boolean }} LoopPrint
+ * `web` the web hands on; `browser` whether the browser is. A coding agent's: `opens` the switches it turned off whose
+ * flip changes what the agent's session opens with (`agentPrint`); a print kept before k13 has none.
+ * @typedef {{ v: 1, build: string, mcp: Record<string, string>, off: string[], skills: Record<string, string>, skillTool: boolean, web: string[], browser: boolean, opens?: string[] }} LoopPrint
  */
 
 /** @type {string | null} */
@@ -77,12 +78,18 @@ const mcpOf = (doc) => {
 };
 
 /**
- * A coding agent's print: the build's tools and words for it, and the chat's MCP servers it is given. Its tools on or
- * off, its skills and its browser are the session's to say as it opens, not the build's: they stay out.
- * @param {any} doc @returns {LoopPrint}
+ * A coding agent's print: the build's tools and words for it, the chat's MCP servers it is given, and the switches it
+ * turned off whose flip opens its session again (`opens`): a flip asks first, as a server connected does. Which those
+ * are is its bridge's to say (`reopens`: acp/toolset.js `acpSessionSwitches`, codex/bridge.js
+ * `CODEX_SESSION_SWITCHES`; none for an agent that takes Filament's tools with every message). Its skills and its
+ * browser are the session's to say as it opens, not the build's: they stay out.
+ * @param {any} doc @param {{ reopens?: readonly string[] }} [o]
+ * @returns {LoopPrint}
  */
-export function agentPrint(doc) {
-  return { v: 1, build: agentBuildPrint(), mcp: mcpOf(doc), off: [], skills: {}, skillTool: false, web: [], browser: false };
+export function agentPrint(doc, { reopens = [] } = {}) {
+  const tools = doc?.loop?.tools;
+  const opens = tools && typeof tools === "object" ? LOOP_TOOL_NAMES.filter((n) => tools[n] === false && reopens.includes(n)) : [];
+  return { v: 1, build: agentBuildPrint(), mcp: mcpOf(doc), off: [], skills: {}, skillTool: false, web: [], browser: false, opens: [...opens].sort() };
 }
 
 /**
@@ -125,8 +132,10 @@ export function printChanges(was, now) {
   if (added.length) out.push(`MCP server${added.length === 1 ? "" : "s"} ${listed(added)} connected`);
   if (gone.length) out.push(`MCP server${gone.length === 1 ? "" : "s"} ${listed(gone)} removed`);
   if (moved.length) out.push(`MCP server${moved.length === 1 ? "" : "s"} ${listed(moved)} changed`);
-  const offNow = now.off.filter((n) => !was.off.includes(n));
-  const onNow = was.off.filter((n) => !now.off.includes(n));
+  // A coding agent's switches, where the print it last sent kept them (`opens`).
+  const [wasOff, nowOff] = Array.isArray(was.opens) && Array.isArray(now.opens) ? [was.opens, now.opens] : [was.off, now.off];
+  const offNow = nowOff.filter((n) => !wasOff.includes(n));
+  const onNow = wasOff.filter((n) => !nowOff.includes(n));
   if (offNow.length) out.push(`tools switched off: ${listed(offNow)}`);
   if (onNow.length) out.push(`tools switched on: ${listed(onNow)}`);
   const skillsOn = Object.keys(now.skills).filter((n) => !(n in was.skills));
