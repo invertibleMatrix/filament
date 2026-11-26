@@ -29,6 +29,7 @@ import { WAKE_HEAD } from "../src/core/watchers.js";
 import { MEMBERS } from "./helpers/roster.js";
 import { shippedTeam } from "./helpers/team.js";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
+import { hookedIn, queuedIn } from "./helpers/fake-calls.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
 // ---- the lead's part, its words and its tools, alone ----------------------------------------------------------------
@@ -404,7 +405,10 @@ const promptWith = (marker) => lines(join(logs, "prompts.jsonl")).find((p) => St
 before(async () => {
   folder = mkdtempSync(join(tmpdir(), "filament-agent-lead-"));
   logs = mkdtempSync(join(tmpdir(), "filament-agent-lead-logs-"));
-  const git = (/** @type {string[]} */ ...args) => execFileSync("git", args, { cwd: folder, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
+  // `steerer`'s account folder, whose Claude settings keep its hooks out: Filament's words to it go queued (k3).
+  mkdirSync(join(logs, "claude-home"));
+  writeFileSync(join(logs, "claude-home", "settings.json"), JSON.stringify({ disableAllHooks: true }));
+  const git =(/** @type {string[]} */ ...args) => execFileSync("git", args, { cwd: folder, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
   git("init", "-q");
   git("config", "core.autocrlf", "false");
   writeFileSync(join(folder, "a.txt"), "one\n");
@@ -451,13 +455,17 @@ function configure(cfg, { dataDir }) {
     { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
     agent("cli", { FAKE_ACP_MCP_CAPS: "http" }),
     agent("deaf", { FAKE_ACP_MCP_CAPS: "none" }),
-    agent("steerer", { FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_STEERING: "1", FAKE_ACP_QUEUE_GATE: join(logs, "gates"), FAKE_ACP_TICK_DIR: join(logs, "ticks") }),
+    // A lead that takes words while it works, queued at it: its hooks kept out by its account's settings, so Filament's
+    // words go queued too. `hooker`: the same with its hooks in, which carry Filament's words (k3).
+    agent("steerer", { FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_STEERING: "1", FAKE_ACP_QUEUE_GATE: join(logs, "gates"), FAKE_ACP_TICK_DIR: join(logs, "ticks"), CLAUDE_CONFIG_DIR: join(logs, "claude-home") }),
+    agent("hooker", { FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_STEERING: "1", FAKE_ACP_QUEUE_GATE: join(logs, "gates") }),
   ];
   cfg.routes = [
     { match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true },
     { match: "coder-*", upstream: "cli", upstreamModel: "{model}", enabled: true },
     { match: "deaf-*", upstream: "deaf", upstreamModel: "{model}", enabled: true },
     { match: "steerer-*", upstream: "steerer", upstreamModel: "{model}", enabled: true },
+    { match: "hooker-*", upstream: "hooker", upstreamModel: "{model}", enabled: true },
   ];
   cfg.agentLoop = { enabled: true, permissions: "edit", roots: [folder], readerModel: "" };
   cfg.memory.autopilot = { enabled: false };
@@ -1034,6 +1042,58 @@ test("a worker's report that reaches its lead as its cycle ends runs as the lead
   assert.match(await res.text(), /next:\[Filament: envelope \d+, sealed — from your scout sa_[0-9a-f]{8}/);
   const { notes } = await notesOf(runId);
   assert.ok(notes.includes("acp: 1 message from Filament ran as steerer's next prompt: its turn had ended first"), notes.join("\n"));
+  rmSync(gates, { recursive: true, force: true });
+});
+
+// (fails before: yes — k3: the report's line went queued, as a prompt, which Claude's model reads as the person's
+// message)
+test("a worker's report that lands while its lead works goes with the lead's next hook where its session runs Filament's, never queued as the person's words", async () => {
+  const gates = join(logs, "gates");
+  rmSync(gates, { recursive: true, force: true });
+  mkdirSync(gates);
+  const calls = join(logs, "calls.jsonl");
+  const from = { h: hookedIn(calls).length, q: queuedIn(calls).length };
+  const id = await newSession("hooker-1");
+  const { res, runId } = await turn(id, `~mcpcall agent ${JSON.stringify(SCOUT)} ~queue`);
+  await until(async () => (await subagentsOf(id)).some((/** @type {any} */ s) => s.status === "done") || null, "the scout to report");
+  for (const step of ["q1", "q2", "end"]) writeFileSync(join(gates, step), "");
+  await res.text();
+  const hooked = hookedIn(calls).slice(from.h).filter((w) => /\[Filament: envelope \d+, sealed — from your scout sa_[0-9a-f]{8}/.test(w));
+  assert.equal(hooked.length, 1, hookedIn(calls).slice(from.h).join("\n----\n"));
+  assert.deepEqual(queuedIn(calls).slice(from.q).filter((w) => w.includes("[Filament: envelope")), [], "nothing queued");
+  const { notes } = await notesOf(runId);
+  assert.ok(notes.includes("acp: 1 message from Filament went to hooker with its next hook"), notes.join("\n"));
+  rmSync(gates, { recursive: true, force: true });
+});
+
+// (fails before: yes — k3: the report that landed after the lead's last call went queued, and ran as its next prompt)
+test("a worker's report that lands after the lead's last call keeps its turn going with its Stop hook's block, never a prompt of its own", async () => {
+  const gates = join(logs, "gates");
+  rmSync(gates, { recursive: true, force: true });
+  mkdirSync(gates);
+  const calls = join(logs, "calls.jsonl");
+  const from = { h: hookedIn(calls).length, q: queuedIn(calls).length };
+  const asked = `~mcpcall agent ${JSON.stringify(HELD)} ~queue`;
+  // The steerer's test before sends the same words: this lead's prompt is the one after theirs.
+  const sent = lines(join(logs, "prompts.jsonl")).filter((p) => String(p.text).includes(asked)).length;
+  const id = await newSession("hooker-1");
+  const { res, runId } = await turn(id, asked);
+  const first = await until(() => lines(join(logs, "prompts.jsonl")).filter((p) => String(p.text).includes(asked))[sent] || null, "the lead to work");
+  for (const step of ["q1", "q2"]) writeFileSync(join(gates, step), "");
+  await until(async () => (await runEvents(runId)).some((e) => e.type === "tool-end" && e.id === "q2"), "the lead's last step");
+  release();
+  await until(async () => (await subagentsOf(id)).some((/** @type {any} */ s) => s.status === "done") || null, "the worker to report");
+  writeFileSync(join(gates, "end"), "");
+  await res.text();
+  const stops = lines(calls).filter((c) => c.method === "hook" && c.event === "Stop" && c.sessionId === first.sessionId).map((c) => JSON.parse(c.answer));
+  assert.equal(stops[0]?.decision, "block", JSON.stringify(stops));
+  assert.match(String(stops[0].reason), /\[Filament: envelope \d+, sealed — from your scout sa_[0-9a-f]{8} \("Hold until released"\)/);
+  assert.deepEqual(queuedIn(calls).slice(from.q).filter((w) => w.includes("[Filament: envelope")), [], "nothing queued");
+  // Its report never ran as a prompt of its own (the envelope it left sealed is reminded of as its turn ends, as the
+  // loop's: that reminder's way is the turn-end gates').
+  const { notes } = await notesOf(runId);
+  assert.ok(notes.includes("acp: 1 message from Filament went to hooker with its next hook"), notes.join("\n"));
+  assert.ok(!notes.some((n) => n.startsWith("acp: 1 message from Filament ran as hooker's next prompt")), notes.join("\n"));
   rmSync(gates, { recursive: true, force: true });
 });
 

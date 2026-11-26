@@ -61,7 +61,7 @@ import { alwaysWords, keepsFor, keptFor } from "./chat-always.js";
 import { FILAMENT_FOLDER_WORDS, climbsOut, filamentFolderNamed, namesOutside, strayOf, strayWhy, strayWords } from "../agent-permits.js";
 import { describeHook, hookLabel } from "./hooks.js";
 import { createNowIn } from "../now-in.js";
-import { isHandTool, isCommandHand, guardResult, safeEnv } from "../../adapters/tools/hands.js";
+import { isHandTool, isCommandHand, guardResult, safeEnv, newsWords } from "../../adapters/tools/hands.js";
 import { fileKey, landingOf } from "../../adapters/tools/fs-fence.js";
 import { SHELL, POWERSHELL } from "../../adapters/tools/shell.js";
 import { readOnlyCommand } from "../../adapters/tools/read-only-commands.js";
@@ -2678,7 +2678,7 @@ async function loopTurn(a, ctl) {
     const exits = shellNews ? shellNews() : [];
     if (!exits.length) return false;
     into.push({ type: "text", text: exits.map((x) => x.text).join("\n") });
-    notes.push(`agent: ${toldWords(exits)} told ${when}`);
+    notes.push(`agent: ${newsWords(exits)} told ${when}`);
     const ended = exits.filter((x) => (x.kind || "exit") === "exit");
     if (ended.length) emit({ type: "shell-exit", round, shells: ended.map(({ id, command, code }) => ({ id, command, code })) });
     return true;
@@ -3243,7 +3243,7 @@ async function loopTurn(a, ctl) {
     began.content = b.id === "shell-exits" ? [{ type: "text", text }, ...content] : [...content, { type: "text", text }];
     a.saidAt?.(b.id === "shell-exits" ? "head" : "tail", text);
     if (b.id === "shell-exits") {
-      notes.push(`agent: ${toldWords(exits)} told with the turn's first request`);
+      notes.push(`agent: ${newsWords(exits)} told with the turn's first request`);
       const ended = exits.filter((x) => (x.kind || "exit") === "exit");
       if (ended.length) emit({ type: "shell-exit", round: round + 1, shells: ended.map(({ id, command, code }) => ({ id, command, code })) });
     } else if (b.id === "mode") notes.push(`agent: the chat's mode — ${modeAtStart === "read-only" ? "Read-only" : "Read-only no longer"} — told with the turn's first request, where its request last said otherwise`);
@@ -4108,22 +4108,6 @@ export function firstChange(before, after) {
   for (let i = 0; i < n; i++) if (before[i] !== after[i]) return i;
   return before.length === after.length ? -1 : n;
 }
-/**
- * What a telling of the shells' news held, for the record's line: the exits, the watched lines, the times the agent
- * set, Filament's check-in on a command that still runs, the person's Cancel of a come-back.
- * @param {readonly { kind?: string }[]} news
- */
-const toldWords = (news) => {
-  const n = (/** @type {string} */ k) => news.filter((x) => (x.kind || "exit") === k).length;
-  const [exits, lines, wakes, idles, cancels] = [n("exit"), n("lines"), n("wake"), n("idle"), n("cancel")];
-  return [
-    exits ? `${exits} background shell exit${exits === 1 ? "" : "s"}` : "",
-    lines ? `the lines ${lines === 1 ? "a watch" : `${lines} watches`} caught` : "",
-    wakes ? `the time it set to come back` : "",
-    idles ? `Filament's check-in on its running commands` : "",
-    cancels ? `the person's Cancel of its come-back` : "",
-  ].filter(Boolean).join(", ");
-};
 /**
  * The calls that only read and run beside each other in a reply (`onlyReads`), MCP tools a server vouches for aside:
  * a sub-agent that called nothing else may be sent anew on another model (subagents.js `movesOn`).

@@ -10,12 +10,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLAUDE_OWN_WAKES, planToolset } from "../src/adapters/agents/acp/toolset.js";
-import { cancelComeBack, comeBackOf, tellLater } from "../src/adapters/tools/hands.js";
+import { cancelComeBack, comeBackOf, peekShellExits, tellLater } from "../src/adapters/tools/hands.js";
 import { COME_BACK, COME_BACK_OFF, COME_BACK_SWITCHED_OFF } from "../src/app/agent/come-back.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { serverInstructions } from "../src/http/mcp.js";
 import { comeBackClock } from "../src/ui/harness/lib/come-back.js";
 import { FAKE_ACP_AGENT, startApp } from "./helpers/app.js";
+import { hookedIn } from "./helpers/fake-calls.js";
 import { removeDirs, scaledMs, until } from "./helpers/wait.js";
 import { WAKE_SETTLE_MS } from "../src/app/sessions/wake.js";
 
@@ -87,13 +88,18 @@ describe("a coding agent's turn that runs as its time comes", () => {
   let shim;
   const root = mkdtempSync(join(tmpdir(), "filament-coder-come-back-"));
   const projDir = join(root, "project");
+  /** A folder whose Claude settings keep its hooks out (`disableAllHooks`). */
+  const held = join(root, "held");
   const gates = join(root, "gates");
+  const calls = join(root, "calls.jsonl");
   before(async () => {
     mkdirSync(projDir);
     mkdirSync(gates);
+    mkdirSync(join(held, ".claude"), { recursive: true });
+    writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
     shim = await startApp({
       configure: (cfg) => {
-        cfg.upstreams = [{ id: "own", name: "own", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_QUEUE_GATE: gates }, cwdDefault: projDir, permissions: "allow-all", hints: false } }];
+        cfg.upstreams = [{ id: "own", name: "own", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_QUEUE_GATE: gates, FAKE_ACP_CALLS: calls }, cwdDefault: projDir, permissions: "allow-all", hints: false } }];
         cfg.routes = [{ match: "own/*", upstream: "own", upstreamModel: "{1}", enabled: true }];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
       },
@@ -104,10 +110,41 @@ describe("a coding agent's turn that runs as its time comes", () => {
     await removeDirs(root);
   });
 
+  // (fails before: yes — k3's MT-06: a coding agent heard its come-back only once its turn had ended, as a turn of its own)
+  test("where its hooks run, its note goes with the hook after its next call, once: no turn of its own after", async () => {
+    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "own/fake-a", preset: "plain" } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const id = String((await made.json()).id);
+    const turns = async () => /** @type {any[]} */ ((await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript`)).json()).turns || []);
+    rmSync(gates, { recursive: true, force: true });
+    mkdirSync(gates);
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "~queue", stream: true } });
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    const events = async () => /** @type {any[]} */ ((await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events || []);
+    await until(async () => (await events()).some((e) => e.type === "tool-start" && e.id === "q1") || null, "its first step under way");
+    const from = hookedIn(calls).length;
+    tellLater({ session: id, agent: null }, { id: "wake_h", command: "", code: null, kind: "wake", text: "[Filament: the time you set has come — 10 min ago you asked to come back to this chat. Your note: look at CI]" });
+    for (const g of ["q1", "q2", "end"]) writeFileSync(join(gates, g), "");
+    await body;
+    assert.deepEqual(hookedIn(calls).slice(from), ["[Filament: the time you set has come — 10 min ago you asked to come back to this chat. Your note: look at CI]"]);
+    assert.deepEqual(peekShellExits({ session: id, agent: null }), [], "told");
+    const rec = await until(async () => {
+      const x = await shim.record(runId);
+      return x?.acp?.run ? x : null;
+    }, "the turn's record");
+    assert.ok([...(rec.changes || []), ...(rec.priorChanges || [])].includes("acp: the time it set to come back told to own with its next hook"), JSON.stringify(rec.changes));
+    // No wake follows: nothing waits untold.
+    await new Promise((r) => setTimeout(r, scaledMs(WAKE_SETTLE_MS * 5)));
+    assert.equal((await turns()).length, 1);
+  });
+
   // (fails before: yes — x50's review: the waker took the turn's open door for a turn that would hear it, no step of a
   // coding agent's took it, and nothing woke the chat as the turn ended: the note waited for the person's next message)
-  test("its note waits for the turn's end, and the chat goes on by itself with it then", async () => {
-    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "own/fake-a", preset: "plain" } });
+  test("where its hooks are kept out, its note waits for the turn's end, and the chat goes on by itself with it then", async () => {
+    rmSync(gates, { recursive: true, force: true });
+    mkdirSync(gates);
+    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: held, model: "own/fake-a", preset: "plain" } });
     assert.equal(made.status, 200, await made.clone().text());
     const id = String((await made.json()).id);
     const turns = async () => /** @type {any[]} */ ((await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript`)).json()).turns || []);

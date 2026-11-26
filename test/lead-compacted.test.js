@@ -7,7 +7,7 @@
 // agent (fixtures/fake-acp-agent.mjs, Claude's shape) that compacts while its worker runs on the agent loop.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLeadTurn } from "../src/app/agent-lead.js";
@@ -359,6 +359,10 @@ before(async () => {
   folder = mkdtempSync(join(tmpdir(), "filament-lead-compacted-"));
   writeFileSync(join(folder, "a.txt"), "one\n");
   logs = mkdtempSync(join(tmpdir(), "filament-lead-compacted-logs-"));
+  // The lead's account folder, whose Claude settings keep its hooks out: what lands goes queued at it, which these tests
+  // hold through its compactions (k3: where its hooks run, they carry it — team-agent-lead.test.js).
+  mkdirSync(join(logs, "claude-home"));
+  writeFileSync(join(logs, "claude-home", "settings.json"), JSON.stringify({ disableAllHooks: true }));
   up = await fakeUpstream(async (call) => {
     const b = call.body || {};
     const model = String(b.model || "");
@@ -394,7 +398,7 @@ function configure(cfg, { dataDir }) {
       name: "cli",
       type: "acp",
       enabled: true,
-      acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_CALLS: join(logs, "calls.jsonl"), FAKE_ACP_LOG: join(logs, "prompts.jsonl") }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" },
+      acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_CALLS: join(logs, "calls.jsonl"), FAKE_ACP_LOG: join(logs, "prompts.jsonl"), CLAUDE_CONFIG_DIR: join(logs, "claude-home") }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" },
     },
   ];
   cfg.routes = [

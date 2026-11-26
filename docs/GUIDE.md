@@ -4607,8 +4607,10 @@ a test suite, a build, an install — instead of the foreground or its own backg
 itself, in the bash tool's shell and the agent's folder, and answers at once with its id; the agent goes on working.
 When the command ends, its result reaches the agent **whole**, never as an envelope: the exit code, how long it ran,
 the last 80 lines of its output (at most 8,000 characters), and the file with all of it when that was cut. While its
-turn runs, the result comes beside the answer of its next tool call; once its turn has ended, the chat goes on by
-itself, as for any background command above, and after your Stop it rides with your next message. The chat draws
+turn runs, the result comes beside the answer of its next tool call — Claude Code's with Filament's hook after its next
+call, or with the one as its turn would end, which keeps it going (queued at its next step where your Claude settings
+keep its hooks out); once its turn has ended, the chat goes on by itself, as for any background command above, and
+after your Stop it rides with your next message. The chat draws
 the end as a background shell's row. The call is judged as a `bash` command by the chat's permission switch.
 `background_command` with the id alone shows the output so far, and with `stop: true` stops it, so that no result comes.
 A command still running when Filament stops is stopped with it.
@@ -4616,9 +4618,10 @@ A command still running when Filament stops is stopped with it.
 **Coming back later.** A chat's agent comes back to it by itself with `come_back`: it sets a time, a minute to a day
 out, and a note on what to check or do then (a deploy to settle, a CI run, a usage limit that resets). Once the time
 has passed, Filament starts a turn of the agent's in that chat with its note. Where a turn of the agent's still runs
-then, Filament's own agent gets the note at its next step, and a coding agent in a turn of its own as that turn ends
-— or at once, in that turn, where it waits on its sub-agents or its team's workers, as a command's end and a watch's
-lines reach it there too. One per chat: a new one replaces the one set before. While it waits, the status capsule says **Comes back** at its
+then, Filament's own agent gets the note at its next step, Claude Code with Filament's hook after its next call (where
+your Claude settings let its hooks in), and another coding agent in a turn of its own as that turn ends — or at once,
+in that turn, where it waits on its sub-agents or its team's workers, as a command's end and a watch's lines reach it
+there too. One per chat: a new one replaces the one set before. While it waits, the status capsule says **Comes back** at its
 time, with "tomorrow" after a time on the next day, and its popover has **Cancel**. The time is Filament's clock's: a
 computer that sleeps through it comes back to the chat within a minute of waking. Your Stop drops it, and a restart of
 Filament keeps it: one whose time came meanwhile comes as Filament starts, by the rules of *What a chat was owed comes

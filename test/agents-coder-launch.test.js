@@ -9,7 +9,7 @@
 // tool, which the agent's session takes as it opens again (AG-70). An outside client's session is given none.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -550,6 +550,9 @@ describe("through the app", () => {
   before(async () => {
     folder = mkdtempSync(join(tmpdir(), "filament-coder-launch-"));
     logs = mkdtempSync(join(tmpdir(), "filament-coder-launch-logs-"));
+    // `steerer`'s account folder, whose Claude settings keep its hooks out: Filament's words to it go queued (k3).
+    mkdirSync(join(logs, "claude-home"));
+    writeFileSync(join(logs, "claude-home", "settings.json"), JSON.stringify({ disableAllHooks: true }));
     writeFileSync(join(folder, "a.txt"), "one\n");
     up = await fakeUpstream(async (call) => {
       const b = call.body || {};
@@ -574,8 +577,9 @@ describe("through the app", () => {
         });
         // `cli` as Claude's adapter is: its system prompt takes Filament's words. `plain` has no such channel.
         const CLI = agent("cli", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_SESSION_CAPS: "resume,close" });
-        // `steerer` takes words while it works; `slow` takes none, and its `~slowtool` runs until the gate's file is there.
-        const STEERER = agent("steerer", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_STEERING: "1", FAKE_ACP_QUEUE_GATE: join(logs, "gates") });
+        // `steerer` takes words while it works, queued at it — its hooks kept out by its account's settings, so Filament's
+        // words go queued too (k3); `slow` takes none, and its `~slowtool` runs until the gate's file is there.
+        const STEERER = agent("steerer", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_STEERING: "1", FAKE_ACP_QUEUE_GATE: join(logs, "gates"), CLAUDE_CONFIG_DIR: join(logs, "claude-home") });
         const SLOW = agent("slow", { FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_TOOL_GATE: join(logs, "tool-gate") });
         cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } }, CLI, agent("deaf", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "none" }), agent("plain", { FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_SESSION_CAPS: "resume,close" }), STEERER, SLOW];
         cfg.routes = [

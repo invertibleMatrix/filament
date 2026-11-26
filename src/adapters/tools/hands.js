@@ -1885,6 +1885,22 @@ export const takeShellExits = (owner) => {
   tellShellExits(owner, due.map((d) => d.id));
   return due;
 };
+/**
+ * What a telling of the shells' news held, for the record's line: the exits, the watched lines, the times the agent
+ * set, Filament's check-in on a command that still runs, the person's Cancel of a come-back.
+ * @param {readonly { kind?: string }[]} news
+ */
+export const newsWords = (news) => {
+  const n = (/** @type {string} */ k) => news.filter((x) => (x.kind || "exit") === k).length;
+  const [exits, lines, wakes, idles, cancels] = [n("exit"), n("lines"), n("wake"), n("idle"), n("cancel")];
+  return [
+    exits ? `${exits} background shell exit${exits === 1 ? "" : "s"}` : "",
+    lines ? `the lines ${lines === 1 ? "a watch" : `${lines} watches`} caught` : "",
+    wakes ? `the time it set to come back` : "",
+    idles ? `Filament's check-in on its running commands` : "",
+    cancels ? `the person's Cancel of its come-back` : "",
+  ].filter(Boolean).join(", ");
+};
 /** Stop every background shell, with everything each started (the server's stop; the tests' end). An exit Filament's
  *  own stop caused is nobody's to hear: it is neither told nor wakes a chat (HarnessV4_Four_Plan FOC-85). The chats'
  *  come-backs go with them. Those on other machines are sent their stops together, and waited for REMOTE_STOPS_MS at

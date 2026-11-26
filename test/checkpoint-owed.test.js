@@ -433,7 +433,8 @@ describe("what a checkpoint owes, through the app", () => {
   // (fails before: yes — finding 8: the reminder of a sealed envelope went as a prompt of its own without the block that
   // waited, which then waited for the next turn though a prompt went)
   test("it compacts with no step after, and its turn would end with an envelope sealed: the reminder's prompt carries what comes back", async () => {
-    const id = await open("own/fake-a", { subagents: { pool: [{ model: "m-1", seats: 4 }] } });
+    // Its hooks kept out: the report's line goes queued into its `~steerable` turn, which runs no hook (k3).
+    const id = await open("own/fake-a", { subagents: { pool: [{ model: "m-1", seats: 4 }] } }, join(root, "held"));
     const launch = { description: "Map it", prompt: "List the files", run_in_background: true };
     const first = await say(id, `~mcpcall agent ${JSON.stringify(launch)} ~steerable`);
     assert.match(first.text, /heard:\[Filament: envelope 1, sealed — /, first.text);

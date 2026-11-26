@@ -413,9 +413,10 @@ const listed = (su) => (su?.mcpList || []).map((t) => ({ name: t.name, upfront: 
 /** What a session opens with besides its folder, as the parity harness reads it. */
 const openedWith = (p, su) => { const o = p?._meta?.claudeCode?.options || {}; return { cwd: p?.cwd ?? null, dirs: p?.additionalDirectories || [], mcpInstructions: su?.mcpSaid ?? null, system: p?._meta?.systemPrompt?.append ?? p?._meta?.antigravity?.systemPrompt?.append ?? null, claude: p?._meta?.claudeCode ? { disallowedTools: o.disallowedTools || [], tools: o.tools ?? null, env: o.env || {}, settings: o.settings || null } : null, disableBuiltInTools: !!p?._meta?.disableBuiltInTools, servers: (p?.mcpServers || []).map((x) => x?.name), tools: listed(su) }; };
 const call = (method, sessionId, extra = {}) => process.env.FAKE_ACP_CALLS && appendFileSync(process.env.FAKE_ACP_CALLS, JSON.stringify({ method, sessionId, pid: process.pid, ...extra }) + "\n");
-// Whether the session folder's own Claude settings turn every hook off (`disableAllHooks`), as Claude Code reads them:
-// then it runs none of the hooks its session's settings give.
-const hooksOff = (s) => [".claude/settings.local.json", ".claude/settings.json"].some((f) => { try { return JSON.parse(readFileSync(join(s.cwd || ".", f), "utf8"))?.disableAllHooks === true; } catch { return false; } });
+// Whether Claude settings turn every hook off (`disableAllHooks`), as Claude Code reads them — the session folder's own,
+// and its account folder's where a test names one (CLAUDE_CONFIG_DIR: never the person's own ~/.claude): then it runs
+// none of the hooks its session's settings give.
+const hooksOff = (s) => [join(s.cwd || ".", ".claude", "settings.local.json"), join(s.cwd || ".", ".claude", "settings.json"), ...(process.env.CLAUDE_CONFIG_DIR ? [join(process.env.CLAUDE_CONFIG_DIR, "settings.json")] : [])].some((f) => { try { return JSON.parse(readFileSync(f, "utf8"))?.disableAllHooks === true; } catch { return false; } });
 // FAKE_ACP_PRE_HOOK: a call of Claude's (`~perm…`) goes first to the hook before it its session's settings give
 // (`settings.hooks.PreToolUse`), its payload as Claude Code 2.1.300 posts it (k2). → its decision where it gives one —
 // allow, or deny with the reason the model reads — else null: the call goes on to its ask. FAKE_ACP_CALLS records each
@@ -565,17 +566,25 @@ const opened = (sessionId, fn) => { const gate = process.env.FAKE_ACP_WAKE_GATE;
 // once, with no message of its own (so no card): words that wait in Filament for the agent's next call go then
 // (HarnessV4_Tasks C34). A turn ticks while `alive()`.
 let ticked = 0;
-const tickWhile = (sessionId, alive) => {
+// `around`, where a turn gives it: what goes with each tick as Claude's own call — its model's message that names it
+// (`named`), ahead of it, and the hook after it (`after`), which runs before the call's end, as Claude Code runs it —,
+// and whether its model may call now (`ready`): not while its answer to words it took is still to come.
+const tickWhile = (sessionId, alive, around = null) => {
   const tickDir = process.env.FAKE_ACP_TICK_DIR;
   if (!tickDir) return;
-  const ticker = setInterval(() => {
+  let busy = false;
+  const ticker = setInterval(async () => {
     if (dying || !alive()) return clearInterval(ticker);
     const f = join(tickDir, "tick");
-    if (!existsSync(f)) return;
+    if (busy || !existsSync(f) || around?.ready?.() === false) return;
     rmSync(f, { force: true });
+    busy = true;
     const id = `tick_${++ticked}`;
+    around?.named?.(id);
     notify(sessionId, { sessionUpdate: "tool_call", toolCallId: id, title: "tick", kind: "think", status: "in_progress" });
+    if (around?.after) await around.after(id);
     notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
+    busy = false;
   }, 20);
 };
 let reqId = 1000; const pendingPerm = new Map(); let clientCaps = {};
@@ -2063,16 +2072,36 @@ async function handle(m) {
       return;
     }
     if (/~steerable\b/i.test(text)) {
-      let n = 0; const speak = (words) => { const msg = `m_st${++n}`; say(sessionId, "agent_message_chunk", words, msg); asst(msg, [{ type: "text", text: words }]); };
+      // `said`: the model message its words began, which a call it makes next is part of — one model call, one message.
+      let n = 0; let said = null; const speak = (words) => { const msg = `m_st${++n}`; said = msg; say(sessionId, "agent_message_chunk", words, msg); asst(msg, [{ type: "text", text: words }]); };
       speak("working… "); s.steerable = m.id;
-      tickWhile(sessionId, () => !!s.onSteer);
+      // Claude's tick is a call of its model's, with the hook after it its session's settings give (k3): what that hook
+      // gives, its model reads, and its turn goes on with it as with words it took.
+      // A prompt queued while the call runs is folded in once its result is there, as Claude Code takes what waits in
+      // its queue between its model's calls (`inCall`).
+      const hooked = claude && s.hooks?.PostToolUse && !hooksOff(s);
+      let inCall = false;
+      let answering = false;
+      tickWhile(sessionId, () => !!s.onSteer, claude ? {
+        ready: () => !answering,
+        named: (id) => { inCall = true; asst(said || `m_${id}`, [{ type: "tool_use", id, name: "tick", input: {} }]); said = null; },
+        after: async (id) => {
+          const answer = hooked ? await afterHook(s, sessionId, "PostToolUse", { tool_name: "tick", tool_input: {}, tool_response: "ticked", tool_use_id: id }) : null;
+          res(id, "ticked");
+          inCall = false;
+          const words = answer?.hookSpecificOutput?.additionalContext;
+          if (words) s.onSteer?.(words);
+          else s.onQueued?.();
+        },
+      } : null);
       // The answer comes a moment after the words were taken, as the model's next call's would: the answer of the
       // prompt the turn is now.
       // Pictures that came with the words are said back by their count (`[1 picture]`).
-      s.onSteer = (words, pictures = 0) => { const last = !/~again\b/.test(words); if (last) { s.onSteer = null; s.queueing = null; s.onQueued = null; } setTimeout(() => { speak(`heard:${words}${pictures ? ` [${pictures} picture${pictures === 1 ? "" : "s"}]` : ""} `); if (last) write({ jsonrpc: "2.0", id: s.steerable, result: { stopReason: "end_turn" } }); }, 20); };
+      s.onSteer = (words, pictures = 0) => { const last = !/~again\b/.test(words); if (last) { s.onSteer = null; s.queueing = null; s.onQueued = null; } answering = true; setTimeout(() => { speak(`heard:${words}${pictures ? ` [${pictures} picture${pictures === 1 ? "" : "s"}]` : ""} `); answering = false; if (last) write({ jsonrpc: "2.0", id: s.steerable, result: { stopReason: "end_turn" } }); }, 20); };
       if (claude) {
         s.queueing = [];
         s.onQueued = () => {
+          if (inCall) return;
           for (const p of s.queueing?.splice(0) || []) {
             const pictures = (p.pictures || []).map((b) => ({ type: "image", source: { type: "base64", media_type: b.mimeType, data: b.data } }));
             raw({ type: "user", parent_tool_use_id: null, isReplay: true, message: { role: "user", content: [...(p.words ? [{ type: "text", text: p.words }] : []), ...pictures] } });

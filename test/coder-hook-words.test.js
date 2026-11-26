@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { peekShellExits, tellLater } from "../src/adapters/tools/hands.js";
 import { FAKE_ACP_AGENT, parseSse, startApp } from "./helpers/app.js";
 import { callsIn, hookedIn, queuedIn } from "./helpers/fake-calls.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -190,6 +191,64 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     const evs = await runEvents(t.runId);
     assert.ok(says(evs, "steer-unread", note) && !says(evs, "steer-read", note), JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
     assert.ok((await notesOf(t.runId)).includes("acp: cc's turn ended before a hook of its took a note of Filament's; it goes as the next message"));
+  });
+
+  // (fails before: yes — k3's MT-06: a background command's end reached a coding agent only once its turn had ended, as
+  // a turn of its own)
+  test("the chat's own background news goes with the hook after its next call, told once; what comes after its last call takes no Stop: it wakes the chat once the turn has ended, as the loop's does", async () => {
+    fresh();
+    const id = await session();
+    const owner = { session: id, agent: null };
+    const from = mark();
+    const t = await turn(id, "~queue");
+    await reached(t.runId, "q1", "tool-start");
+    const line = "[Filament: background shell bg_h1 (npm run build) exited with code 0 — all of its output was read.]";
+    tellLater(owner, { id: "bg_h1", command: "npm run build", code: 0, text: line });
+    open("q1");
+    open("q2");
+    await reached(t.runId, "q2", "tool-end");
+    tellLater(owner, { id: "bg_h2", command: "npm test", code: 1, text: "[Filament: background shell bg_h2 (npm test) exited with code 1 — all of its output was read.]" });
+    open("end");
+    await words(t.res);
+    assert.deepEqual(hookedIn(calls).slice(from.h), [line]);
+    const posted = callsIn(calls).slice(from.c).filter((c) => c.method === "hook");
+    assert.deepEqual(posted.map((c) => [c.event, c.answer === "{}"]), [["PostToolUse", false], ["PostToolUse", true], ["Stop", true]], "q1's hook alone carried it");
+    assert.deepEqual(queuedIn(calls).slice(from.q), [], "nothing queued");
+    const evs = await runEvents(t.runId);
+    assert.deepEqual(evs.filter((e) => e.type === "shell-exit").map((e) => e.shells.map((/** @type {any} */ s) => s.id)), [["bg_h1"]], "drawn on the run");
+    assert.ok((await notesOf(t.runId)).includes("acp: 1 background shell exit told to cc with its next hook"));
+    // The end that came after its last call wakes the chat, with a turn of its own.
+    const woke = await until(async () => {
+      const turns = /** @type {any[]} */ ((await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript`)).json()).turns || []);
+      return turns.length >= 2 && turns[1].final ? turns[1] : null;
+    }, "the chat woken for the end", { timeoutMs: 20_000 });
+    assert.ok(JSON.stringify(woke.user).includes("background shell bg_h2 (npm test) exited with code 1"), JSON.stringify(woke.user));
+    assert.ok(!JSON.stringify(woke.user).includes("bg_h1"), "what its hook told is not told again");
+  });
+
+  // (fails before: yes — the review of MT-06: a Stop that kept the turn going with Filament's words left the news behind,
+  // to wake the chat for a turn of its own after)
+  test("where its Stop keeps it going with Filament's words anyway, the chat's background news rides that block too, as the loop's boundary tells it", async () => {
+    fresh();
+    const id = await session();
+    const owner = { session: id, agent: null };
+    const from = mark();
+    const t = await turn(id, "~queue");
+    open("q1");
+    open("q2");
+    await reached(t.runId, "q2", "tool-end");
+    const note = await filamentSays(t.runId, "A sub-agent's report came in.");
+    await until(async () => says(await runEvents(t.runId), "steer-sent", note) || null, "the note handed over");
+    const line = "[Filament: background shell bg_h3 (npm run lint) exited with code 0 — all of its output was read.]";
+    tellLater(owner, { id: "bg_h3", command: "npm run lint", code: 0, text: line });
+    open("end");
+    await words(t.res);
+    const stops = callsIn(calls).slice(from.c).filter((c) => c.method === "hook" && c.event === "Stop");
+    assert.deepEqual(stops.map((c) => JSON.parse(c.answer)), [{ decision: "block", reason: `A sub-agent's report came in.\n\n${line}` }, {}]);
+    assert.deepEqual(peekShellExits(owner), [], "told");
+    await new Promise((r) => setTimeout(r, 500));
+    const turns = /** @type {any[]} */ ((await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript`)).json()).turns || []);
+    assert.equal(turns.length, 1, "no turn of its own after");
   });
 
   // (fails before: no — held: where the person's own Claude settings keep its hooks out, Filament's words go as before)

@@ -80,7 +80,7 @@ import { CHATS_AGENT, createSkillsBack } from "./agent/skills-back.js";
 import { sealedListText } from "./agent/envelopes.js";
 import { livePlan, planIn, reattachBlock, skillLoadOf } from "./sessions/reattach.js";
 import { fileKey } from "../adapters/tools/fs-fence.js";
-import { SIGHTING_AGENTS_LIMIT, attendShells, comeBackOf, createSightingsKeeper, onUntoldChange, peekSightings, runningShellsOf, sightFile, takeShellExits, wakeDue } from "../adapters/tools/hands.js";
+import { SIGHTING_AGENTS_LIMIT, attendShells, comeBackOf, createSightingsKeeper, newsWords, onUntoldChange, peekShellExits, peekSightings, runningShellsOf, sightFile, takeShellExits, tellShellExits, untellShellExits, wakeDue } from "../adapters/tools/hands.js";
 import { staleNames } from "./agent/stale.js";
 import { changedSecond, driftChanged, failedAgain, failingLine, newDriftState, outsideLine } from "../core/drift.js";
 import { resolve } from "node:path";
@@ -906,16 +906,36 @@ export function createAcpTurn(deps) {
      * sub-agent of its own made, whose context they would join. As its turn would end, what is still owed keeps it going
      * with them (the Stop hook's block, whose reason its model reads), as the loop's next request would carry them; with
      * nothing owed it ends. Each is said once the answer reached the agent (`sent`), else owed no more: a prompt's end
-     * hands what is left back.
+     * hands what is left back. The hook after a call carries the chat's own background news too (MT-06): a command's
+     * end, the lines a watch caught, the time it set to come back — as the loop's ride its next step's results (hands.js
+     * `takeShellExits`); told once that answer reached it, else they wait again, for its next hook, the wake its turn's
+     * end makes, or, where that end came first, the chat's next turn. Its Stop takes them only where it keeps the turn
+     * going anyway: the loop's turn ends past them too, and they wake the chat — but a turn that goes on tells them at
+     * its boundary. What waits at the turn's door is taken once a hook (`doorOnce`).
      * @param {"PostToolUse" | "Stop"} event @param {any} payload
      * @param {import("../adapters/agents/turn-bridge.js").HookHold} [o]
      * @returns {Promise<object | null>}
      */
     const hookSaid = async (event, payload, o = {}) => {
-      if (!hookWords.owes(HOOKED)) return null;
+      if (!hookWords.owes(HOOKED) && !(event === "PostToolUse" && shellsHere && peekShellExits(shellsHere).length)) return null;
       const call = event === "PostToolUse" ? String(payload?.tool_use_id || "") : "";
       if (call && run.agent && (await run.agent.messageOf(call))?.nested) return null;
-      const words = hookWords.take(HOOKED, o.sent ?? null);
+      hookNow++;
+      const owedWords = hookWords.take(HOOKED, o.sent ?? null);
+      // Read after the wait above: a turn that ended meanwhile has let go of its news, and woken the chat for it.
+      const shells = event === "PostToolUse" || owedWords ? shellsHere : null;
+      const news = shells ? peekShellExits(shells) : [];
+      const told = shells && news.length ? tellShellExits(shells, news.map((x) => x.id)) : null;
+      const words = [owedWords, news.map((x) => x.text).join("\n")].filter(Boolean).join("\n\n");
+      if (shells && told) {
+        const heard = () => {
+          (rec.priorChanges ||= []).push(`acp: ${newsWords(news)} told to ${agentName} with its next hook`);
+          const ended = news.filter((x) => (x.kind || "exit") === "exit");
+          if (ended.length) events.publish(topic, { round: run.agent?.round() ?? 0, type: "shell-exit", shells: ended.map(({ id, command, code }) => ({ id, command, code })) });
+        };
+        if (o.sent) void o.sent.then((ok) => (ok ? heard() : untellShellExits(shells, told)));
+        else heard();
+      }
       if (!words) return null;
       // Its stream never says what a hook gave it: Filament's copy keeps the words where its model read them, once they
       // reached it.
@@ -1177,6 +1197,25 @@ export function createAcpTurn(deps) {
     const launchedSpent = () => doorTurn?.spentUsd() || 0;
     /** What lets the door go at the turn's end. @type {(() => void) | null} */
     let doorShut = null;
+    /**
+     * The chat's own agent, whose background news the turn hears while its door is open (hands.js `attendShells`): what
+     * its hook after a call carries (`hookSaid`, MT-06). @type {import("../adapters/tools/hands.js").ShellOwner | null}
+     */
+    let shellsHere = null;
+    /** Which hook's answer is being made now (`hookSaid`), and which one last took the door (`doorOnce`). */
+    let hookNow = 0;
+    let doorHook = -1;
+    /**
+     * What waits at the turn's door, for the hook's answer being made: taken by whichever of what it carries asks first —
+     * what comes back after a compaction (`stepWords`), or what landed (`pumpReports`) —, nothing for the next. A second
+     * take would hand out nothing and leave the door's `unheard` nothing to give back where that answer never reached
+     * the agent (the review of MT-06). @param {import("./agent-inbox.js").AgentTurn} lt
+     */
+    const doorOnce = (lt) => {
+      if (doorHook === hookNow) return [];
+      doorHook = hookNow;
+      return lt.take({ seal: true });
+    };
     /** The door's inbox, which the first prompt's list of sealed envelopes tells of its letters (`fresh`). @type {import("./agent/subagents.js").Inbox | null} */
     let turnInbox = null;
     /**
@@ -1596,7 +1635,7 @@ export function createAcpTurn(deps) {
         later.owe({
           text: () => {
             back = backNow(steer, { tail: true });
-            taken = back && doorTurn ? doorTurn.take({ seal: true }) : [];
+            taken = back && doorTurn ? (later.took === "hook" ? doorOnce(doorTurn) : doorTurn.take({ seal: true })) : [];
             asked = unplanned && unplannedNow();
             waits = back ? null : waitedNow();
             const action = compose("action", reader, { open: waits?.text || "", unplanned: asked ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: drifted });
@@ -2843,7 +2882,8 @@ export function createAcpTurn(deps) {
     };
     /**
      * The reports of Filament's sub-agents into the agent's running turn as they land (AC6-4), where the agent takes
-     * Filament's words while it works — its wait, while one holds, answers with them instead, and while the agent compacts
+     * Filament's words while it works — with its next hook where its session runs Filament's (k3), a sub-agent's own
+     * commands' ends among them (h1) —; its wait, while one holds, answers with them instead, and while the agent compacts
      * its own context they wait for its end (TG2-D56), and go behind what comes back after it, where its next step has
      * not taken that yet (`backNow`): no words of their own for it. What it can't take goes with its next prompt.
      * @param {import("./agent-inbox.js").AgentTurn} lt @param {Promise<any>} prompt  the prompt's end
@@ -2864,6 +2904,41 @@ export function createAcpTurn(deps) {
         }
         const steer = steerNow;
         if (!steer) return;
+        // Where its session takes its hooks (k3), what landed goes with its next hook — after a call of its own, or as its
+        // turn would end — taken from the door as that hook goes, so a wait of its own in between answers with it
+        // instead; queued as a prompt, its model would read it as the person's. Handed back where no answer reached it.
+        if (steer.hooks) {
+          await new Promise((gone) => {
+            /** @type {ReturnType<typeof backNow>} */
+            let back = null;
+            /** @type {string[]} */
+            let texts = [];
+            hookWords.owe(HOOKED, {
+              text: () => {
+                back = backNow(steer, { tail: true });
+                texts = doorOnce(lt);
+                if (texts.length) return [...(back ? [back.text] : []), ...texts].join("\n\n");
+                back?.keep();
+                back = null;
+                return "";
+              },
+              said: () => {
+                back?.heard("hook", texts);
+                (rec.priorChanges ||= []).push(`acp: ${fromFilament(texts)} went to ${agentName} with its next hook`);
+                gone(undefined);
+              },
+              dropped: () => {
+                if (texts.length) {
+                  lt.unheard();
+                  back?.keep();
+                }
+                gone(undefined);
+              },
+            });
+            void ended.then(() => gone(undefined));
+          });
+          continue;
+        }
         // The agent works: another agent's result goes in as its envelope's line (HarnessV4_Envelopes_Plan EN-D1).
         // Read before the take, with nothing awaited between: a lead's team words say what is at the door comes right
         // after them.
@@ -2961,10 +3036,12 @@ export function createAcpTurn(deps) {
       const off = deps.agentTurns?.open(chainId, lt) || null;
       const leaveShells = attendShells({ session: chainId, agent: null });
       doorTurn = lt;
+      shellsHere = { session: chainId, agent: null };
       doorShut = () => {
         off?.();
         lt.close();
         graph?.detach(chainId, rec.id);
+        shellsHere = null;
         leaveShells();
       };
       (rec.priorChanges ||= []).push(`acp: ${agentName} leads team ${t.name} (engine.team): its workers do the work — Filament's agent, worker and wait reach it over MCP — and its own tools ${t.readOnly ? "only read, as its workers do: its team changes no file" : mode ? "only read in this turn, as its workers do: the turn is held to reading" : "work as the chat's permission mode allows, for a piece better done itself"}`);
@@ -3016,9 +3093,11 @@ export function createAcpTurn(deps) {
       // note waited for the person's next message).
       const leaveShells = attendShells({ session: chainId, agent: null });
       doorTurn = lt;
+      shellsHere = { session: chainId, agent: null };
       doorShut = () => {
         off?.();
         lt.close();
+        shellsHere = null;
         leaveShells();
       };
       if (!o) return;

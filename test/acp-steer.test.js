@@ -200,7 +200,7 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
       [["queued prompt", "also check the tests ~again"], ["queued prompt", "and the docs"]],
       "the words as typed, each a prompt queued at Claude",
     );
-    // Claude's own conversation, the person's words where it took them.
+    // Claude's own conversation, the person's words where it took them: after the result of the call they waited for.
     const t = await archived(id);
     assert.deepEqual(t.work.map(said), ["assistant:working… ", "user:also check the tests ~again", "assistant:heard:also check the tests ~again ", "user:and the docs"]);
     assert.deepEqual(t.final.content, [{ type: "text", text: "heard:and the docs " }]);
@@ -233,9 +233,10 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
       "each a prompt queued at Claude, its pictures in it",
     );
     assert.deepEqual((await runEvents(runId)).filter((e) => e.type === "steer-read").flatMap((e) => e.ids), [first, second]);
-    // The archive keeps each picture where Claude took it, before its words, as the page's own message holds them.
+    // The archive keeps each picture where Claude took it — after the result of the call it waited for —, before its
+    // words, as the page's own message holds them.
     const t = await archived(id);
-    assert.deepEqual(t.work.map(blocksOf), ["assistant:working… ", "user:[image]|what is wrong here ~again", "assistant:heard:what is wrong here ~again [1 picture] ", "user:[image]|[image]"]);
+    assert.deepEqual(t.work.map(blocksOf), ["assistant:working… |[tool_use]", "user:[tool_result]|[image]|what is wrong here ~again", "assistant:heard:what is wrong here ~again [1 picture] |[tool_use]", "user:[tool_result]|[image]|[image]"]);
     // Its words are the session's: the next message goes alone.
     assert.deepEqual(await caughtUp(id, "and now the logs"), []);
   });

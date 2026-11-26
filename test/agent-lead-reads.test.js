@@ -9,7 +9,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { planToolset } from "../src/adapters/agents/acp/toolset.js";
@@ -391,6 +391,9 @@ const promptWith = (marker) => lines(join(logs, "prompts.jsonl")).find((p) => St
 before(async () => {
   folder = mkdtempSync(join(tmpdir(), "filament-agent-lead-reads-"));
   logs = mkdtempSync(join(tmpdir(), "filament-agent-lead-reads-logs-"));
+  // `steerer`'s account folder, whose Claude settings keep its hooks out: Filament's words to it go queued (k3).
+  mkdirSync(join(logs, "claude-home"));
+  writeFileSync(join(logs, "claude-home", "settings.json"), JSON.stringify({ disableAllHooks: true }));
   const git = (/** @type {string[]} */ ...args) => execFileSync("git", args, { cwd: folder, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
   git("init", "-q");
   git("config", "core.autocrlf", "false");
@@ -450,7 +453,9 @@ function configure(cfg, { dataDir }) {
   cfg.upstreams = [
     { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
     agent("cli", { FAKE_ACP_MCP_CAPS: "http" }),
-    agent("steerer", { FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_STEERING: "1" }),
+    // A lead that takes words while it works, queued at it: its hooks kept out by its account's settings, so Filament's
+    // words go queued too (k3: where they run, its hooks carry them — team-agent-lead.test.js).
+    agent("steerer", { FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_STEERING: "1", CLAUDE_CONFIG_DIR: join(logs, "claude-home") }),
   ];
   cfg.routes = [
     { match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true },
