@@ -504,12 +504,12 @@ describe("a coding agent in another machine's agents' chat", () => {
     assert.equal(options.strictMcpConfig, true);
     const native = plan("native", THEIRS);
     assert.equal(native.native, true);
-    assert.equal(/** @type {any} */ (native.sessionMeta)._meta.claudeCode.options.tools, undefined, "a native session there keeps no built-in, its Skill neither");
+    assert.deepEqual(/** @type {any} */ (native.sessionMeta)._meta.claudeCode.options.tools, ["AskUserQuestion"], "a native session there keeps no Skill, and its question to the person, as the loop's there keeps its ask");
     const mine = plan("prompts", { chain: "c-mine", turn: "t1", mcp: [] });
     assert.deepEqual(mine.mcpServers.map((/** @type {any} */ s) => s.name), ["keys"]);
     const own = /** @type {any} */ (mine.sessionMeta)._meta.claudeCode.options;
     assert.deepEqual([own.disallowedTools, own.env, own.strictMcpConfig], [undefined, undefined, undefined]);
-    assert.deepEqual(/** @type {any} */ (plan("native", { chain: "c-mine", turn: "t1" }).sessionMeta)._meta.claudeCode.options.tools, ["Skill"]);
+    assert.deepEqual(/** @type {any} */ (plan("native", { chain: "c-mine", turn: "t1" }).sessionMeta)._meta.claudeCode.options.tools, ["Skill", "AskUserQuestion"]);
     /** @type {string[]} */
     const said = [];
     const other = { id: "gemini", acp: { command: "gemini" } };

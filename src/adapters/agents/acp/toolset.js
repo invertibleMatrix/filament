@@ -138,6 +138,12 @@ export const CLAUDE_OWN_AGENTS = Object.freeze(["Agent", "Task"]);
  */
 export const CLAUDE_OWN_WAKES = Object.freeze(["CronCreate", "CronDelete", "CronList", "ScheduleWakeup"]);
 /**
+ * Claude Code's own question to the person, which a sub-agent is opened without (the parity plan's k4, TL-15), as the
+ * loop's sub-agent goes without its ask (agent/tools.js `SUBAGENT_OFF`): nobody answers a question mid-task, and it puts
+ * what is open in its report.
+ */
+export const CLAUDE_OWN_ASK = Object.freeze(["AskUserQuestion"]);
+/**
  * The variables that switch Claude Code's own ways off where Filament's tools stand in for them (the owner's list of
  * 11-08; read in claude.exe of claude-agent-sdk 0.3.300, its environment flags): its auto memory, its background tasks
  * and its artifacts.
@@ -155,10 +161,12 @@ export const CLAUDE_NO_ATTRIBUTION = Object.freeze({ commit: "", pr: "" });
  */
 export const CLAUDE_FILAMENT_ATTRIBUTION = Object.freeze({ commit: FILAMENT_TRAILER, pr: FILAMENT_PR_LINE });
 /**
- * The built-ins a native session of Claude Code keeps (HarnessV4_Skills_Plan S1-4): its Skill, which loads the skills of
- * its own folders and plugins. Claude's adapter takes the session's `tools` before `disableBuiltInTools`.
+ * The built-ins a native session of Claude Code keeps: its Skill, which loads the skills of its own folders and plugins
+ * and those built into it (HarnessV4_Skills_Plan S1-4, k4), and its AskUserQuestion, its question to the person, which
+ * Filament puts on the page as its ask (k4: no hand of Filament's asks) — each less where the session holds it back.
+ * Claude's adapter takes the session's `tools` before `disableBuiltInTools`.
  */
-export const CLAUDE_KEPT_IN_NATIVE = Object.freeze(["Skill"]);
+export const CLAUDE_KEPT_IN_NATIVE = Object.freeze(["Skill", "AskUserQuestion"]);
 
 /**
  * Claude Code's variable of the headers it sends with every model call, `Name: value` a line (read in claude-agent-acp
@@ -690,12 +698,15 @@ export function planToolset({
   // (`CLAUDE_AGENTS_CHAT_OFF`).
   // Its own timers go wherever Filament's server serves a chat's agent, which comes back with Filament's come_back, or a
   // sub-agent, whose run ends with its report (`CLAUDE_OWN_WAKES`). A lead keeps them: no come_back stands in for them.
-  const blocked = [...new Set([...(teamWanted || subWanted || (launchWanted && wantMcp) ? CLAUDE_OWN_AGENTS : []), ...(((launchWanted && !teamWanted) || subWanted) && wantMcp ? CLAUDE_OWN_WAKES : []), ...(fenced ? CLAUDE_AGENTS_CHAT_OFF : [])])];
+  // A sub-agent goes without its own question to the person too (`CLAUDE_OWN_ASK`), as the loop's goes without ask.
+  const blocked = [...new Set([...(teamWanted || subWanted || (launchWanted && wantMcp) ? CLAUDE_OWN_AGENTS : []), ...(((launchWanted && !teamWanted) || subWanted) && wantMcp ? CLAUDE_OWN_WAKES : []), ...(subWanted ? CLAUDE_OWN_ASK : []), ...(fenced ? CLAUDE_AGENTS_CHAT_OFF : [])])];
   const ownAgents = blocked.length ? { disallowedTools: blocked } : {};
-  // Native mode keeps Claude Code's own Skill (HarnessV4_Skills_Plan S1-4): its adapter makes `disableBuiltInTools` an
-  // empty tool list, which turns off every built-in, and takes an explicit list first — its file tools stay Filament's.
-  // Another machine's agents' chat keeps none.
-  const kept = native && !fenced ? { tools: [...CLAUDE_KEPT_IN_NATIVE] } : {};
+  // Native mode keeps Claude Code's own Skill and its question to the person (`CLAUDE_KEPT_IN_NATIVE`): its adapter makes
+  // `disableBuiltInTools` an empty tool list, which turns off every built-in, and takes an explicit list first — its file
+  // tools stay Filament's. Less what the session holds back: another machine's agents' chat its Skill, a sub-agent its
+  // question; one that keeps neither is given no list.
+  const keeps = native ? CLAUDE_KEPT_IN_NATIVE.filter((t) => !blocked.includes(t)) : [];
+  const kept = keeps.length ? { tools: keeps } : {};
   // Another machine's agents' chat (acp-turn.js `fenced`, the owner's xd-grants): its Claude Code takes the MCP servers
   // Filament hands it alone (`--strict-mcp-config`) — none of the person's user-level ones, nor the project's own file's —
   // and reads its settings from the project and its local file, never the person's own.

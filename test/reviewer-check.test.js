@@ -106,7 +106,7 @@ describe("a coding agent's sub-agent (Filament's tools over its MCP server)", ()
     };
     const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => registry, membersOf: () => null });
     const at = (/** @type {any} */ ctx) => tools.list({ cwd: tmpdir(), upstream: "u", turn: null, graph: false, chain: "c1", ...ctx }).find((t) => t.name === RUN_CHECK) || null;
-    assert.equal(at({ by: { id: "sa_look", exchange: 1 } })?.upfront, true, "a sub-agent holding a check: loaded whole");
+    assert.ok(at({ by: { id: "sa_look", exchange: 1 } }), "a sub-agent holding a check");
     assert.equal(at({ by: { id: "sa_other", exchange: 1 } }), null, "one with none");
     assert.equal(at({ launch: true }), null, "the chat's own agent");
     assert.ok(tools.has(RUN_CHECK));

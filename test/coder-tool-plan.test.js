@@ -95,16 +95,14 @@ describe("a coding agent's tool texts (the owner's tool plan of 11-08)", () => {
 
 describe("a coding agent's tool list (the owner's tool plan of 11-08)", () => {
   const MEMORY = ["search", "grep", "load", "sessions", "remember", "correct", "confirm", "close", "forget"].map((n) => `filament_memory_${n}`);
-  const HELD = ["visual_guide", "show_visual", "artifact", "team", "thread", "flow", "browser", "skill_craft"];
+  const REST = ["visual_guide", "show_visual", "artifact", "team", "thread", "flow", "browser", "skill_craft"];
 
-  test("the chat's own agent: the most used first, memory's reads before its writes, then the tools held by name", () => {
+  test("the chat's own agent: the most used first, memory's reads before its writes, then the rest", () => {
     const list = toolsWith().list(ctxOf());
     assert.deepEqual(
       list.map((t) => t.name),
-      ["tasks", "checklist", "filament_recall", "agent", "wait", "envelope", "background_command", "skill", ...MEMORY, ...HELD],
+      ["tasks", "checklist", "filament_recall", "agent", "wait", "envelope", "background_command", "skill", ...MEMORY, ...REST],
     );
-    const whole = list.filter((t) => t.upfront).map((t) => t.name);
-    assert.deepEqual(whole, ["tasks", "checklist", "filament_recall", "agent", "wait", "envelope", "background_command", "skill", ...MEMORY], "the session's words name these: each loads whole");
   });
 
   test("a sub-agent: no checklist, and the short envelope that writes the agent that launched it and answers its letters", () => {
@@ -112,7 +110,7 @@ describe("a coding agent's tool list (the owner's tool plan of 11-08)", () => {
     const names = list.map((t) => t.name);
     assert.ok(!names.includes("checklist"));
     const env = list.find((t) => t.name === "envelope");
-    assert.ok(env?.upfront);
+    assert.ok(env);
     // (fails before: it offered count and all, which a sub-agent's call refuses — nothing reaches it sealed — and wait,
     // which no call over MCP holds, and left out answer, which a letter asking for a reply names)
     assert.match(String(env?.description), /^Write to the agent that launched you: to "lead"/);
@@ -125,20 +123,19 @@ describe("a coding agent's tool list (the owner's tool plan of 11-08)", () => {
     assert.ok(!names.includes("tasks"));
   });
 
-  test("a graph task's sub-agent and a worker: report and ask_lead load whole, after memory's", () => {
+  test("a graph task's sub-agent and a worker: report and ask_lead, after memory's", () => {
     const names = (/** @type {any} */ more) => toolsWith().list(ctxOf({ launch: false, graph: false, ...more }));
     const task = names({ report: true, by: { id: "sa_2", exchange: 0 } });
-    assert.ok(task.find((t) => t.name === "report")?.upfront);
+    assert.ok(task.find((t) => t.name === "report"));
     assert.ok(task.findIndex((t) => t.name === "report") > task.findIndex((t) => t.name === "filament_memory_forget"));
     const worker = names({ asksLead: "w1", by: { id: "sa_3", exchange: 0 } });
-    assert.ok(worker.find((t) => t.name === "ask_lead")?.upfront);
+    assert.ok(worker.find((t) => t.name === "ask_lead"));
     assert.ok(!worker.some((t) => t.name === "checklist"));
   });
 
-  test("a team's lead: its tasks, agent, worker and wait load whole", () => {
+  test("a team's lead: its tasks, agent, worker and wait first", () => {
     const list = toolsWith().list(ctxOf({ launch: false, team: true }));
     const at = (/** @type {string} */ n) => list.find((t) => t.name === n);
-    for (const n of ["tasks", "checklist", "agent", "worker", "wait", "envelope"]) assert.ok(at(n)?.upfront, `${n} loads whole`);
     assert.deepEqual(list.slice(0, 7).map((t) => t.name), ["tasks", "checklist", "filament_recall", "agent", "worker", "wait", "envelope"]);
   });
 });

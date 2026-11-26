@@ -50,43 +50,53 @@ import { randomBytes } from "node:crypto";
 /** @typedef {import("../core/ports.js").AgentToolCtx} AgentToolCtx @typedef {import("./agent/space.js").SpaceDeps} SpaceDeps @typedef {import("./agent/beside-tool.js").BesideDeps} BesideDeps @typedef {import("./agent/thread-tool.js").ThreadDeps} ThreadDeps @typedef {import("./agent/flow-tool.js").FlowDeps} FlowDeps */
 
 /**
- * One of the loop's tools as an agent's tool list names it. `upfront`: the session's words tell the agent to call it,
- * so a client that holds a server's tools by name until it looks one up must hold this one whole (AG-75).
- * @param {{ name: string, description: string, input_schema: any }} t @param {boolean} [upfront]
+ * One of the loop's tools as an agent's tool list names it. Each loads whole where a client holds a server's tools by
+ * name until it looks one up (`loadsWhole`), as the loop offers every tool in its requests (n7, k4: TL-03).
+ * @param {{ name: string, description: string, input_schema: any }} t
  */
-const defOf = (t, upfront = false) => Object.freeze({ name: t.name, description: t.description, inputSchema: t.input_schema, ...(upfront ? { upfront: true } : {}) });
-/** The tasks tool as an agent's tool list names it: loaded whole, as the session's graph words name it (the owner's tool plan of 11-08). */
-const TASKS_DEF = defOf(CODER_TASKS_TOOL, true);
-/** Filament's checklist (the owner's tool plan of 11-08): the session's graph words send a short job to it, so it loads whole. */
-const CHECKLIST_DEF = defOf(CODER_CHECKLIST_TOOL, true);
+const defOf = (t) => Object.freeze({ name: t.name, description: t.description, inputSchema: t.input_schema });
+/**
+ * A tool of Filament's marked to load whole, `_meta["anthropic/alwaysLoad"]`, as Filament's MCP server lists it
+ * (http/mcp.js), as the loop offers every tool in its requests (the parity plan's n7 and k4, TL-03): Claude Code holds a
+ * server's tools by name until the model looks one up, and an agent that held `agent` by name alone passed that name to
+ * its own helper tool as an agent type (HarnessV4_Tasks E15 step 3, AG-75); a tool held by name is reached for less. A
+ * session reads its list once as it opens, so the mark moves no cache; a coding agent's print reads it (agent/prefix.js).
+ * A client that knows no such mark reads past it.
+ * @template {{ name: string, description: string, inputSchema: any }} T @param {T} tool
+ */
+export const loadsWhole = (tool) => ({ ...tool, _meta: { "anthropic/alwaysLoad": true } });
+/** The tasks tool as an agent's tool list names it (the owner's tool plan of 11-08). */
+const TASKS_DEF = defOf(CODER_TASKS_TOOL);
+/** Filament's checklist (the owner's tool plan of 11-08): the session's graph words send a short job to it. */
+const CHECKLIST_DEF = defOf(CODER_CHECKLIST_TOOL);
 /**
  * filament_recall, to a chat's agents (the owner's of 11-06): a fresh session's Words leave a turn's tool output out, and
  * the agent brought it back by running the tools again — five sub-agents launched a second time. It reads the chat's own
  * record alone, which the chat keeps whether or not memory works in it, so it is no memory tool here: listed and run in
  * any chat's session, as it rides the loop's requests (test/left-out-tools.test.js). A fresh session's words name it
- * (`filament_recall({ turn: n })`), so it loads whole (the hunt of carry-recall: Claude Code held it by name alone).
+ * (`filament_recall({ turn: n })`; the hunt of carry-recall: Claude Code held it by name alone).
  */
-const RECALL_DEF = defOf(/** @type {any} */ (recallToolDef("anthropic")), true);
-/** A graph task's report, as the loop's sub-agent on one is offered it: loaded whole, as its brief names it. */
-const REPORT_DEF = defOf(REPORT_TOOL, true);
-/** A team's worker's question to its lead, whose call holds within the agent's patience; its words name it, so it loads whole. */
-const ASK_LEAD_DEF = defOf(ASK_LEAD_OWN_TOOL, true);
+const RECALL_DEF = defOf(/** @type {any} */ (recallToolDef("anthropic")));
+/** A graph task's report, as the loop's sub-agent on one is offered it: its brief names it. */
+const REPORT_DEF = defOf(REPORT_TOOL);
+/** A team's worker's question to its lead, whose call holds within the agent's patience; its words name it. */
+const ASK_LEAD_DEF = defOf(ASK_LEAD_OWN_TOOL);
 /**
  * A team's lead's wait, as the loop's lead is offered it — and the wait of a lead that reads along with its workers
  * (`engine.supervise`), which answers with a look. Its agent, worker and tasks tools name its team's members, so
  * they are its team's (`leadToolsOf`).
  */
-const TEAM_WAIT_DEF = defOf(TEAM_WAIT_TOOL, true);
-const TEAM_WAIT_READS_DEF = defOf(TEAM_WAIT_OWN_TOOL, true);
+const TEAM_WAIT_DEF = defOf(TEAM_WAIT_TOOL);
+const TEAM_WAIT_READS_DEF = defOf(TEAM_WAIT_OWN_TOOL);
 /** A plain chat's wait for Filament's sub-agents. */
-const CODER_WAIT_DEF = defOf(CODER_WAIT_TOOL, true);
+const CODER_WAIT_DEF = defOf(CODER_WAIT_TOOL);
 /**
- * The envelope tool (HarnessV4_Envelopes_Plan EN3), beside the wait wherever a wait is (EN-D12): loaded whole (the owner's
- * tool plan of 11-08, in place of EN-D15's held name), as an envelope's line names it. A sub-agent's is the short one that
- * opens what reached it and writes the agent that launched it.
+ * The envelope tool (HarnessV4_Envelopes_Plan EN3), beside the wait wherever a wait is (EN-D12): an envelope's line
+ * names it (the owner's tool plan of 11-08, in place of EN-D15's held name). A sub-agent's is the short one that opens
+ * what reached it and writes the agent that launched it.
  */
-const ENVELOPE_DEF = defOf(ENVELOPE_MAIN_TOOL, true);
-const ENVELOPE_SUB_DEF = defOf(ENVELOPE_SUB_TOOL, true);
+const ENVELOPE_DEF = defOf(ENVELOPE_MAIN_TOOL);
+const ENVELOPE_SUB_DEF = defOf(ENVELOPE_SUB_TOOL);
 /** The visual tools, as the loop's are. */
 const VISUAL_GUIDE_DEF = defOf(VISUAL_GUIDE_TOOL);
 const SHOW_VISUAL_DEF = defOf(SHOW_VISUAL_TOOL);
@@ -96,39 +106,34 @@ const ARTIFACT_DEF = defOf(ARTIFACT_TOOL);
 const SPACE_DEF = defOf(SPACE_TOOL);
 /** The team tool, as the loop's is. */
 const BESIDE_DEF = defOf(BESIDE_TOOL);
-/** The thread tool, as the loop's is: held by name as the team tool is (app/agent/thread-tool.js). */
+/** The thread tool, as the loop's is (app/agent/thread-tool.js). */
 const THREAD_DEF = defOf(THREAD_TOOL);
-/** The flow tool, as the loop's is; held by name as the team tool is: it serves the one turn a /flow message opens,
- *  whose line names it, and loaded whole it would weigh on every request of the chat. */
+/** The flow tool, as the loop's is: it serves the turn a /flow message opens, whose line names it. */
 const FLOW_DEF = defOf(FLOW_TOOL);
 /** The browser, as the loop's is (AT-D7). */
 const BROWSER_DEF = defOf(BROWSER_TOOL);
 /**
- * A long command in the background (HarnessV4_Background_Plan BG-D1, BG-D7): loaded whole, so its words — use it for
- * any command that can take more than a minute — stand in front of the agent where its client holds a server's
- * tools by name.
+ * A long command in the background (HarnessV4_Background_Plan BG-D1, BG-D7): its words — use it for any command that
+ * can take more than a minute — stand in front of the agent.
  */
-const BACKGROUND_DEF = defOf(BACKGROUND_COMMAND_TOOL, true);
+const BACKGROUND_DEF = defOf(BACKGROUND_COMMAND_TOOL);
 /** The same with machine and cwd, where a plain chat's agent tool takes machine (the remote-agents plan's c-tools). */
-const BACKGROUND_MACHINE_DEF = defOf(BACKGROUND_COMMAND_MACHINE_TOOL, true);
-/** A sub-agent that only reads runs its graph task's check in a copy of the folder (agent/run-check.js, x20): loaded whole. */
-const RUN_CHECK_DEF = defOf(RUN_CHECK_TOOL, true);
+const BACKGROUND_MACHINE_DEF = defOf(BACKGROUND_COMMAND_MACHINE_TOOL);
+/** A sub-agent that only reads runs its graph task's check in a copy of the folder (agent/run-check.js, x20). */
+const RUN_CHECK_DEF = defOf(RUN_CHECK_TOOL);
 /**
- * Coming back to the chat later (agent/come-back.js), as the loop's agent does (x50): loaded whole, as it stands in for
- * the agent's own timers, which end with its process (Claude Code's CronCreate and ScheduleWakeup are off beside it,
- * acp/toolset.js `CLAUDE_OWN_WAKES`).
+ * Coming back to the chat later (agent/come-back.js), as the loop's agent does (x50): it stands in for the agent's own
+ * timers, which end with its process (Claude Code's CronCreate and ScheduleWakeup are off beside it, acp/toolset.js
+ * `CLAUDE_OWN_WAKES`).
  */
-const COME_BACK_DEF = defOf(COME_BACK_TOOL, true);
-/**
- * The skill tool (HarnessV4_Skills_Plan S1-1), as the loop's is: loaded whole, as the session's words name it — beside
- * an agent's own Skill tool, a name held back would send it to that one.
- */
-const SKILL_DEF = defOf(SKILL_TOOL, true);
-/** The crafter's tool, in a crafter chat alone (agent/craft-tool.js): held by name (the owner's tool plan of 11-08); its first message names it. */
+const COME_BACK_DEF = defOf(COME_BACK_TOOL);
+/** The skill tool (HarnessV4_Skills_Plan S1-1), as the loop's is: the session's words name it. */
+const SKILL_DEF = defOf(SKILL_TOOL);
+/** The crafter's tool, in a crafter chat alone (agent/craft-tool.js): its first message names it. */
 const CRAFT_DEF = defOf(CRAFT_TOOL);
 /**
  * Memory's tools in the order a coding agent's list gives them (the owner's tool plan of 11-08): the reads, then the
- * writes, each loaded whole. The loop's requests keep their own order.
+ * writes. The loop's requests keep their own order.
  */
 const MEMORY_ORDER = ["search", "grep", "load", "sessions", "remember", "correct", "confirm", "close", "forget"].map((n) => `filament_memory_${n}`);
 /** @template {{ name: string }} T @param {readonly T[]} defs @returns {T[]} */
@@ -136,8 +141,8 @@ const memoryOrdered = (defs) => [...defs].sort((a, b) => MEMORY_ORDER.indexOf(a.
 /**
  * Every Filament tool a coding agent's session may be offered, as this build defines it, in the order a session's list
  * gives them (`list`): the graph's and the checklist, the chat's recall, a team's, the waits and the envelopes, a command
- * in the background, a reviewer's run of its task's check, the skill, memory's, a report, ask_lead, then those held by name (the visuals, the artifact, the
- * Space, the team and flow tools, the browser and the crafter's tool). What a coding agent's print reads (agent/prefix.js
+ * in the background, a reviewer's run of its task's check, the skill, memory's, a report, ask_lead, then the visuals, the
+ * artifact, the Space, the team and flow tools, the browser and the crafter's tool. What a coding agent's print reads (agent/prefix.js
  * `agentPrint`), so a release that changed none of them moves nothing. A launch's agent tool is the offer's, not the
  * build's.
  */
@@ -145,8 +150,8 @@ export const buildAgentTools = () => [
   TASKS_DEF,
   CHECKLIST_DEF,
   RECALL_DEF,
-  defOf(TEAM_AGENT_TOOL, true),
-  defOf(WORKER_TOOL, true),
+  defOf(TEAM_AGENT_TOOL),
+  defOf(WORKER_TOOL),
   TEAM_WAIT_DEF,
   TEAM_WAIT_READS_DEF,
   CODER_WAIT_DEF,
@@ -157,7 +162,7 @@ export const buildAgentTools = () => [
   RUN_CHECK_DEF,
   COME_BACK_DEF,
   SKILL_DEF,
-  ...memoryOrdered(memoryToolDefs("anthropic")).map((t) => defOf(t, true)),
+  ...memoryOrdered(memoryToolDefs("anthropic")).map((t) => defOf(t)),
   REPORT_DEF,
   ASK_LEAD_DEF,
   VISUAL_GUIDE_DEF,
@@ -320,21 +325,21 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       const members = ctx.team && ctx.chain ? membersOf(ctx.chain) : null;
       const lead = ctx.team ? leadToolsOf(members) : null;
       // The order of the owner's tool plan of 11-08: the most used first, each family together, reads before writes; then
-      // the tools held by name. A client's list is fixed for its session, so the order moves no cache.
+      // the rest. A client's list is fixed for its session, so the order moves no cache.
       return [
-        ...(ctx.graph && ctx.chain ? [lead ? defOf(lead.tasks, true) : TASKS_DEF] : []),
+        ...(ctx.graph && ctx.chain ? [lead ? defOf(lead.tasks) : TASKS_DEF] : []),
         ...(keepsChecklist(ctx) ? [CHECKLIST_DEF] : []),
         ...(ctx.chain && memory?.archive ? [RECALL_DEF] : []),
-        // A lead's agent, worker and wait load whole: every lead calls them (the owner's tool plan of 11-08).
-        ...(lead ? [defOf(teamAgentToolFor((ctx.chain && subagents()?.asks(ctx.chain)) || [], members), true), defOf(ctx.reads ? lead.workerReadsOwn : lead.worker, true), ctx.reads ? TEAM_WAIT_READS_DEF : TEAM_WAIT_DEF, ENVELOPE_DEF] : []),
-        ...(launch ? [defOf(launch, true), CODER_WAIT_DEF, ENVELOPE_DEF] : []),
+        // A lead's agent, worker and wait: every lead calls them (the owner's tool plan of 11-08).
+        ...(lead ? [defOf(teamAgentToolFor((ctx.chain && subagents()?.asks(ctx.chain)) || [], members)), defOf(ctx.reads ? lead.workerReadsOwn : lead.worker), ctx.reads ? TEAM_WAIT_READS_DEF : TEAM_WAIT_DEF, ENVELOPE_DEF] : []),
+        ...(launch ? [defOf(launch), CODER_WAIT_DEF, ENVELOPE_DEF] : []),
         ...(writesLead(ctx) ? [ENVELOPE_SUB_DEF] : []),
         ...(runsCommands(ctx) ? [kept ? BACKGROUND_MACHINE_DEF : BACKGROUND_DEF] : []),
         ...(holdsCheck(ctx) ? [RUN_CHECK_DEF] : []),
         ...(comesBack(ctx) ? [COME_BACK_DEF] : []),
         ...(hasSkills(skillsAt(ctx)) ? [SKILL_DEF] : []),
         // Memory's, while its tools are on: never for a chat Memory settings leave out (`leftOut`).
-        ...(memoryOn() && !ctx.leftOut ? memoryOrdered(agentMemoryMcpTools(memory)).map((t) => ({ ...t, upfront: true })) : []),
+        ...(memoryOn() && !ctx.leftOut ? memoryOrdered(agentMemoryMcpTools(memory)) : []),
         ...(ctx.report ? [REPORT_DEF] : []),
         ...(ctx.asksLead ? [ASK_LEAD_DEF] : []),
         ...(ctx.visuals ? [VISUAL_GUIDE_DEF, SHOW_VISUAL_DEF] : []),

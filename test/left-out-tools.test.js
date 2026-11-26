@@ -103,8 +103,6 @@ describe("a coding agent's own tools from Filament in a chat Memory settings lea
     const own = createAgentTools({ memory: { ...memory, archive }, memoryToolsOn: () => true, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null });
     const recalls = (/** @type {any} */ c) => own.list(c).some((t) => t.name === "filament_recall");
     assert.deepEqual([recalls(ctx), recalls({ ...ctx, leftOut: true }), recalls({ ...ctx, chain: null })], [true, true, false]);
-    // (fails before: yes — the hunt of carry-recall: a fresh session's words name it, and Claude Code held it by name alone)
-    assert.equal(own.list(ctx).find((t) => t.name === "filament_recall")?.upfront, true, "loaded whole (AG-75)");
     const r = await own.call("filament_recall", { turn: 2 }, { ...ctx, leftOut: true });
     assert.equal(r.isError, undefined);
     assert.match(r.text, /^## Turn 2\nUser: map it\nTool call Agent \{"description":"Map"\}\nResult of Agent \(r:[0-9a-f]{8}\):\nguards\.js:45 trusts loopback\nAssistant: Mapped\.$/);

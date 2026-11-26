@@ -20,6 +20,7 @@ import { FLOW_NAME } from "../app/agent/flow-tool.js";
 import { THREAD } from "../app/agent/thread-tool.js";
 import { BACKGROUND_COMMAND } from "../app/agent/commands.js";
 import { COME_BACK } from "../app/agent/come-back.js";
+import { loadsWhole } from "../app/agent-tools.js";
 
 const VERSION = "0.1";
 const SKIP_DIRS = new Set(["node_modules", ".git", ".hg", ".svn", "dist", "build", ".next", ".cache", "__pycache__", ".venv", "venv", "target"]);
@@ -177,14 +178,6 @@ export const serverInstructions = (ctx) => {
   return `${own}${hands}${launch}${envelope}${background}${comeBack}${visuals}${artifacts}${team}${thread}${flow}${space}${browser}${skills}${cli} The project folder is ${ctx.cwd || "unknown"}.`;
 };
 
-/**
- * One of Filament's own tools as `tools/list` names it. One the session's words tell the agent to call (`upfront`) is
- * marked to load whole, `_meta["anthropic/alwaysLoad"]`: Claude Code holds a server's tools by name until the model
- * looks one up, and an agent that held `agent` by name alone passed that name to its own helper tool as an agent type
- * (HarnessV4_Tasks E15 step 3, AG-75). A client that knows no such mark reads past it.
- * @param {{ name: string, description: string, inputSchema: any, upfront?: boolean }} tool
- */
-const listed = ({ upfront, ...tool }) => (upfront ? { ...tool, _meta: { "anthropic/alwaysLoad": true } } : tool);
 
 /**
  * A tool's refusal in its own words, for the call's record: the log and the console's recent calls say why.
@@ -291,7 +284,8 @@ export class McpToolServer {
   // fit Filament's share (core/tool-budget.js `fitTools`); what they say in full stands in the session's context
   // (`guideFor`).
   #fitted(ctx) {
-    const whole = [...(ctx.native === false ? [] : MCP_TOOLS), ...(this.tools ? this.tools.list(toolCtxOf(ctx)).map(listed) : [])];
+    // Every one marked to load whole, the hands too (agent-tools.js `loadsWhole`, TL-03).
+    const whole = [...(ctx.native === false ? [] : MCP_TOOLS), ...(this.tools ? this.tools.list(toolCtxOf(ctx)) : [])].map(loadsWhole);
     return { whole, fit: typeof ctx.budget === "number" && ctx.budget > 0 ? fitTools(whole, ctx.budget) : null };
   }
   /**

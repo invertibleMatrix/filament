@@ -12,7 +12,7 @@ import { sessionWindowFor } from "../../core/model-families.js";
 import { findRoute, findUpstream } from "../../core/routing.js";
 import { teamRow } from "../../core/roster.js";
 import { foldedTeamWords } from "../../core/folded-teams.js";
-import { agentLaunchEnv, agentOwnInstructions, nativeCapable } from "../../core/catalogues.js";
+import { agentLaunchEnv, agentOwnAsk, agentOwnInstructions, nativeCapable } from "../../core/catalogues.js";
 import { agentEnv } from "../../adapters/agents/agent-process.js";
 import { BRIEFING_TOKENS, isAgentUpstream } from "../../core/schema.js";
 import { harnessRunsLoop, engineProblem } from "../engine.js";
@@ -260,7 +260,7 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
   const agentInstr = agent && cwd ? instructionsBlock(eff, cwd, { own: ownReads(agentOwnInstructions(agentUp, agentEnv(agentLaunchEnv(agentUp), agentUp?.acp?.envRemove).env)) }) : null;
   const shownInstr = sys?.instr || agentInstr;
   // A coding agent's prompt is its own program's: what Filament adds to it is the loop's working rules, in its seat's words.
-  const workTokens = agent ? estimateTokens(workBlock(agentLead ? "lead" : "main").text) : 0;
+  const workTokens = agent ? estimateTokens(workBlock(agentLead ? "lead" : "main", agentOwnAsk(agentUp)).text) : 0;
   const tools = [...own, ...memTools, ...recall];
   const toolTokens = tools.length ? estimateTokens(JSON.stringify(tools)) : 0;
   const parts = [

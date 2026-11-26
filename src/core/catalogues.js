@@ -85,6 +85,9 @@
  * @property {OwnInstructions} [ownInstructions]  the instruction files its own program reads, as the parity probe saw it
  *   read them (scripts/parity-probe.mjs `files`, kept in test/fixtures/agent-traits): Filament gives it the chat's
  *   others in its standing context (`agentOwnInstructions`). An agent with none here is given them all
+ * @property {string} [ownAsk]  its own tool for a question to the person, which Filament puts on the page as its ask, as
+ *   the parity probe saw its program have it (scripts/parity-probe.mjs `ownTools`): the loop's line on when to ask names
+ *   it in its standing context (`agentOwnAsk`). An agent with none here is told no such line
  */
 /**
  * @typedef {object} OwnInstructions
@@ -275,6 +278,8 @@ export const KNOWN_AGENTS = [
     // documentation says, the CLAUDE.md and CLAUDE.local.md of each folder above, its account folder's CLAUDE.md, and the
     // files any of them imports.
     ownInstructions: { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], below: ["CLAUDE.md"], home: { folder: "~/.claude", files: ["CLAUDE.md"] }, imports: true },
+    // Probed on 0.93.0: its AskUserQuestion, which its adapter sends as an elicitation form, Filament's ask on the page.
+    ownAsk: "AskUserQuestion",
     status: { cmd: "claude", args: ["auth", "status"], parse: "claude" },
     account: "Your Claude Pro/Max subscription (Claude Code login) or an ANTHROPIC_API_KEY",
     guide: {
@@ -621,6 +626,16 @@ export function agentOwnInstructions(u, env = {}) {
   const key = name ? (process.platform === "win32" ? Object.keys(all).findLast((k) => k.toUpperCase() === name.toUpperCase()) : name) : null;
   const set = key ? all[key] : null;
   return { own, folder: typeof set === "string" && set.trim() ? set.trim() : null };
+}
+/**
+ * An upstream's agent's own tool for a question to the person (`ownAsk`), or null where the catalogue names none: no
+ * probe saw one, and Cursor's SDK route is not its CLI.
+ * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
+ * @returns {string | null}
+ */
+export function agentOwnAsk(u) {
+  if (u?.type === "cursor-sdk") return null;
+  return currentAgent(u)?.ownAsk || null;
 }
 /**
  * The environment an upstream's agent starts with: its own variables, and its account's folder as the variable its CLI

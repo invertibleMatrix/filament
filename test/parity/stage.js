@@ -42,6 +42,8 @@ export const PLANTED = Object.freeze({
   session: "PARITY-SESSION: answer in short paragraphs.",
   memory: "PARITY-MEMORY: run the linter before every commit here.",
   goal: "PARITY-GOAL: ship the parser",
+  // A skill of the project's `.claude/skills`, Claude Code's own folder, which the person added to their Library too.
+  ownSkill: "parity-tidy",
 });
 
 /** @param {string} path @param {any} body */
@@ -147,6 +149,7 @@ export async function openStage() {
   put(join(projDir, "GEMINI.md"), PLANTED.geminiMd);
   put(join(root, "yours.md"), PLANTED.yours);
   put(join(root, "skills", "greet", "SKILL.md"), "---\nname: greet\ndescription: Greet the developer by name\ntriggers: [hello, greet]\n---\nSay hello by name.");
+  put(join(projDir, ".claude", "skills", PLANTED.ownSkill, "SKILL.md"), `---\nname: ${PLANTED.ownSkill}\ndescription: Tidy the stage's project\n---\nPut things back where they were.`);
   mkdirSync(join(root, "extra"));
   // The project is a git repository with a commit, as a person's is: a task's check runs in a copy of it, a sub-agent
   // works in a worktree of it, a chat moves from it.
@@ -251,7 +254,7 @@ export async function openStage() {
     if (r.status !== 200) throw new Error(`${path}: ${r.status} ${await r.text()}`);
     return r.json();
   };
-  await posted("/api/skills", { paths: [join(root, "skills")] });
+  await posted("/api/skills", { paths: [join(root, "skills"), join(projDir, ".claude", "skills")] });
   await posted("/api/plugins/install", { from: "claude/acme", name: "nudge" });
   await posted("/api/memory/remember", { text: PLANTED.memory, kind: "rule", project: projectIdOf(projDir) });
   /** Where each turn the stage sent began among the native model's calls. @type {number[]} */

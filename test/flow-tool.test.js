@@ -138,12 +138,11 @@ describe("the flow tool over Filament's MCP server", () => {
   const tools = (flow) => createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, membersOf: () => null, flow });
   /** @param {any} [o] @returns {any} */
   const ctx = (o = {}) => ({ chain: "c1", cwd: ".", ...o });
-  test("listed to a harness chat's own agent with its switch on, held by name as the team tool is; never to anyone else", () => {
+  test("listed to a harness chat's own agent with its switch on; never to anyone else", () => {
     const t = tools(deps());
     const listed = t.list(ctx({ flow: true }));
     const def = listed.find((x) => x.name === "flow");
     assert.ok(def, "the chat's own agent has it");
-    assert.equal(def.upfront, undefined, "the /flow message's line names it; loaded whole it would weigh on every request");
     assert.match(def.description, /when the person asks for one with \/flow: .* Never start one: /);
     assert.equal(t.has("flow"), true);
     assert.equal(t.list(ctx()).some((x) => x.name === "flow"), false, "a call not given it: a lead, a worker, a helper");

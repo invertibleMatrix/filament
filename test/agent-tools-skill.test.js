@@ -43,11 +43,10 @@ const tools = createAgentTools({
 const ctx = (/** @type {Record<string, any>} */ o = {}) => ({ cwd: root, upstream: "claude-code", chain: "c1", turn: null, graph: false, ...o });
 
 // (fails before: yes — no coding agent's session was given the skill tool: agent-tools listed none)
-test("a session whose chat offers skills is given the skill tool, loaded whole; one given none never lists it", () => {
+test("a session whose chat offers skills is given the skill tool; one given none never lists it", () => {
   const listed = tools.list(ctx({ skills: true }));
   const def = listed.find((t) => t.name === "skill");
   assert.ok(def, "listed");
-  assert.equal(def.upfront, true, "held whole, beside the agent's own Skill");
   assert.deepEqual(Object.keys(def.inputSchema.properties), ["name", "action", "path", "from", "words"]);
   assert.deepEqual(asked.at(-1), { chain: "c1", upstream: "claude-code", cwd: root }, "the agent's upstream and folder pick what it is offered");
   assert.ok(!tools.list(ctx({ skills: false })).some((t) => t.name === "skill"));

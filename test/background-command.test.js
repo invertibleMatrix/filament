@@ -65,7 +65,7 @@ test("the tool's words: any command that can take more than a minute; its result
   assert.doesNotMatch(d, /envelope/i);
   const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null, commands: createBackgroundCommands() });
   const at = (/** @type {any} */ ctx) => tools.list({ cwd: root, upstream: "u", turn: null, graph: false, ...ctx }).find((t) => t.name === BACKGROUND_COMMAND) || null;
-  assert.equal(at({ chain: "c1", launch: true })?.upfront, true, "a plain chat's agent, loaded whole");
+  assert.ok(at({ chain: "c1", launch: true }), "a plain chat's agent");
   assert.ok(at({ chain: "c1", team: true }), "a team's lead");
   assert.equal(at({ chain: "c1" }), null, "a session given no envelope tool (a sub-agent's) has no turn for its end");
   assert.equal(at({ chain: null, launch: true }), null);

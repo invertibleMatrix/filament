@@ -201,11 +201,7 @@ describe("the tools a session is given", () => {
     assert.deepEqual(list.map((t) => t.name), ["agent", "wait", "envelope"]);
     const offered = /** @type {any} */ (coderAgentToolFor(now));
     assert.deepEqual([list[0].description, list[0].inputSchema, list[1].description, list[2].description], [offered.description, offered.input_schema, TOOL_TEXT.coderWait, TOOL_TEXT.envelope]);
-    // (fails before: yes — nothing said which tools an agent must hold whole) The envelope loads whole too (the owner's
-    // tool plan of 11-08, in place of EN-D15's held name).
-    assert.deepEqual(list.map((t) => t.upfront), [true, true, true], "the tools the session's words tell it to call");
-    // With the task graph, the graph's tool and Filament's checklist come first, each loaded whole (the same plan).
-    assert.deepEqual(tools.list({ ...at, launch: true, graph: true }).map((t) => t.upfront), [true, true, true, true, true]);
+    // With the task graph, the graph's tool and Filament's checklist come first (the owner's tool plan of 11-08).
     assert.deepEqual(tools.list({ ...at, launch: true, graph: true }).map((t) => t.name), ["tasks", "checklist", "agent", "wait", "envelope"]);
     assert.deepEqual(tools.list(at).map((t) => t.name), [], "a session not given it lists none");
     assert.deepEqual(tools.list({ ...at, launch: true, chain: null }).map((t) => t.name), [], "nor one outside a session");
@@ -692,15 +688,10 @@ describe("through the app", () => {
     const names = listed.map((/** @type {any} */ x) => x.name);
     assert.ok(names.includes("agent") && names.includes("wait") && !names.includes("worker"), names.join(", "));
     assert.equal(listed.find((/** @type {any} */ x) => x.name === "agent").description, `${TOOL_TEXT.coderOwnHeld} ${TOOL_TEXT.coderAgent}`, "its tool says the same");
-    // (fails before: yes — Claude Code holds a server's tools by name until the model looks one up, and held these so:
-    // the list now marks the two to load whole, in the words that client reads, and no other) — and the background
-    // command, whose words say when to use it (HarnessV4_Background_Plan BG-D7); and filament_recall, which a fresh
-    // session's words name (the hunt of carry-recall). The owner's tool plan of 11-08: the graph's, the checklist, the
-    // envelope and memory's load whole too, in the plan's order; and come_back, the chat's own agent's way back to it
-    // (x50).
-    const loadWhole = ["tasks", "checklist", "filament_recall", "agent", "wait", "envelope", "background_command", "come_back", "skill", ...["search", "grep", "load", "sessions", "remember", "correct", "confirm", "close", "forget"].map((n) => `filament_memory_${n}`)];
-    assert.deepEqual(listed.filter((/** @type {any} */ x) => x._meta).map((/** @type {any} */ x) => [x.name, x._meta]), loadWhole.map((n) => [n, { "anthropic/alwaysLoad": true }]));
-    assert.ok(listed.every((/** @type {any} */ x) => !("upfront" in x)), "Filament's own word for it stays inside");
+    // (fails before: yes — Claude Code holds a server's tools by name until the model looks one up, and held these so)
+    // Every tool of Filament's loads whole, in the words that client reads (n7, k4: TL-03), as the loop offers every tool
+    // in its requests: the visuals, the artifact, the Space, the team, thread and flow tools and the browser too (k4).
+    assert.deepEqual(listed.filter((/** @type {any} */ x) => x._meta?.["anthropic/alwaysLoad"] !== true).map((/** @type {any} */ x) => x.name), [], "every one marked to load whole");
     assert.match((await mcp(first.mcpUrl, "initialize", {})).instructions, /Its `agent` tool launches Filament's own sub-agents, or the saved agents the person named, each as its card says; your client's own sub-agent tool is off in this session\./);
 
     const [sa] = await subagentsOf(id);

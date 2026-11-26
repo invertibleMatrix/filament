@@ -244,7 +244,7 @@
  * @typedef {{
  *   memoryOn: () => boolean,
  *   teamsOn?: () => boolean,
- *   list: (ctx: AgentToolCtx) => { name: string, description: string, inputSchema: any, upfront?: boolean }[],
+ *   list: (ctx: AgentToolCtx) => { name: string, description: string, inputSchema: any }[],
  *   has: (name: string) => boolean,
  *   call: (name: string, args: any, ctx: AgentToolCtx) => Promise<{ text: string, isError?: boolean, media?: any[] }>,
  * }} AgentTools

@@ -14,7 +14,7 @@ import { DOOR_TOOL } from "../../core/mcp-door.js";
 import { MCP_RESOURCES_TOOL } from "./mcp-resources.js";
 import { LOOP_TOOL_NAMES, mcpServerProblem } from "../../services/session-settings.js";
 import { loadOf } from "../../services/mcp-servers.js";
-import { buildAgentTools } from "../agent-tools.js";
+import { buildAgentTools, loadsWhole } from "../agent-tools.js";
 import { CODER_GRAPH_TEXT } from "../agent-context.js";
 import { CONTEXT_HEAD } from "../../adapters/agents/context.js";
 
@@ -57,14 +57,14 @@ const mcpShape = (m) => sha(JSON.stringify([m?.type ?? null, m?.url ?? null, m?.
 /** @type {string | null} */
 let agentBuilt = null;
 /**
- * What the build gives a coding agent's session ahead of its history: Filament's tools as an agent's list names them,
- * every one it may be offered, and the standing words that say how its task graph works and how Filament's context
- * opens. A session the agent resumes keeps the tools it loaded as it first saw them (Claude Code's transcript), so where
- * this moved, only a fresh session reads the build's own.
+ * What the build gives a coding agent's session ahead of its history: Filament's tools as its server lists them, every
+ * one it may be offered, marked to load whole (`loadsWhole`), and the standing words that say how its task graph works
+ * and how Filament's context opens. A session the agent resumes keeps the tools it loaded as it first saw them (Claude
+ * Code's transcript), so where this moved, only a fresh session reads the build's own.
  */
 export function agentBuildPrint() {
   if (agentBuilt) return agentBuilt;
-  agentBuilt = sha(JSON.stringify([buildAgentTools(), CODER_GRAPH_TEXT, CONTEXT_HEAD]));
+  agentBuilt = sha(JSON.stringify([buildAgentTools().map(loadsWhole), CODER_GRAPH_TEXT, CONTEXT_HEAD]));
   return agentBuilt;
 }
 

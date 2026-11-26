@@ -33,11 +33,15 @@ const metaOf = (bridge, o = {}) => {
 };
 
 // (fails before: yes — the meta held disableBuiltInTools alone, which Claude's adapter makes `tools: []`)
-test("a native session hands Claude's adapter the one built-in it keeps, its Skill, beside switching the rest off", () => {
+test("a native session hands Claude's adapter the built-ins it keeps, its Skill and its question to the person, beside switching the rest off", () => {
   const { native, meta } = metaOf("native");
   assert.equal(native, true);
   assert.equal(meta.disableBuiltInTools, true, "any agent's session still hears its built-ins are off");
-  assert.deepEqual(meta.claudeCode?.options?.tools, ["Skill"]);
+  // (fails before: yes — the review of k4: its rules named AskUserQuestion, which native mode turned off, and no hand of
+  // Filament's asks)
+  assert.deepEqual(meta.claudeCode?.options?.tools, ["Skill", "AskUserQuestion"]);
+  const sub = planToolset({ acp: claude.acp, upstream: claude, proc: { initResult: claudeInit }, profile: readProfile(claudeInit, confirmedOf(claude)), turn: { bridge: "native", toolsAt: { chain: "c1", by: { id: "sa_00000001", exchange: 1 } } }, fullBridge: true, cwd: "/w", mcpBase: "http://127.0.0.1:1", memoryWanted: false, existingToken: null, notes: [] });
+  assert.deepEqual(/** @type {any} */ (sub.sessionMeta)._meta.claudeCode.options.tools, ["Skill"], "a sub-agent keeps no question to the person: nobody answers it mid-task");
 });
 
 test("a session that is not native keeps Claude Code's whole preset: no tool list is handed", () => {

@@ -875,6 +875,8 @@ export const NEVER_STOP = "Never stop or restart it — your own turn ends with 
 /** How to work with a context window that is compacted, the loop's and a coding agent's alike. */
 const CONTEXT_PACE = "so work at your normal pace rather than cutting corners to save room";
 const CONTEXT_AFTER = "After a compaction, details from earlier may survive only in summary: re-read a file rather than trust what you remember of it.";
+/** When to put a question to the person, the loop's ask and a coding agent's own question tool alike (k4, SS-08). */
+const ASK_WHEN = "when the decision is genuinely the developer's — direction, risk, taste — and include your recommendation; when the answer is one of a few, give them as options, your recommendation first.";
 
 export const PROMPT = Object.freeze({
   role: "You are a coding agent run by Filament inside the developer's own project folder. You work in ticks: read what you need, act with your tools, observe the results, and repeat until the task is done — then report in plain language what you did, what you verified, and what remains. Every tool result is real: never invent a file's content or a command's output.",
@@ -900,7 +902,7 @@ export const PROMPT = Object.freeze({
     GRAPH_COMMAND,
   ].join("\n"),
   leadGraph: leadGraphText(SHIPPED_ROSTER_WORDS),
-  ask: "Use ask when the decision is genuinely the developer's — direction, risk, taste — and include your recommendation; when the answer is one of a few, give them as options, your recommendation first. The turn pauses on the question; the developer's next message is the answer.",
+  ask: `Use ask ${ASK_WHEN} The turn pauses on the question; the developer's next message is the answer.`,
   delegateRead: "For questions over many files, use delegate_read: a cheaper model reads them and answers your question in a paragraph or two, so your own context never carries the files.",
   // The tools a sub-agent goes without, as the agent tool says them (version 99): turn.js's SUBAGENT_OFF, and the chat's
   // own tools no sub-agent is offered.
@@ -1071,15 +1073,18 @@ export const PROMPT = Object.freeze({
  * prompt reads, so the two cannot drift: how it works, the permission pause, the person's messages relayed mid-task,
  * never to stop Filament, its context window, and how a turn ends. A sub-agent's or a worker's part (`part`:
  * agent-worker.js `workerWords`) says its own ambiguity, permission, messages and report, and a lead's (`lead`:
- * agent-lead.js) how it leads besides, as the loop's prompt has them: those are left out.
- * @param {{ part?: boolean, lead?: boolean }} [o]
+ * agent-lead.js) how it leads besides, as the loop's prompt has them: those are left out. `ask`: the main agent's own
+ * tool for a question to the person (catalogues.js `agentOwnAsk`), which the loop's line on when to ask names (k4, SS-08);
+ * none, no such line.
+ * @param {{ part?: boolean, lead?: boolean, ask?: string | null }} [o]
  */
-export function coderRules({ part = false, lead = false } = {}) {
+export function coderRules({ part = false, lead = false, ask = null } = {}) {
   const main = !part && !lead;
   return [
     !lead && PROMPT.headWork,
     !lead && PROMPT.work,
     main && PROMPT.ambiguity,
+    main && ask && `- Use ${ask} ${ASK_WHEN} Filament puts the question on the developer's page, and the turn waits for their answer, which comes back as its result.`,
     main && PROMPT.permission,
     main && PROMPT.steering,
     PROMPT.coderStop,

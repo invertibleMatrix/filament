@@ -28,7 +28,7 @@ const openSettings = (stage) => ({
   instructions: { userFiles: [join(stage.root, "yours.md")], session: PLANTED.session },
   subagents: { ask: ["product"] },
   plugins: { mcp: [{ name: "notes", command: process.execPath, args: [join(FIXTURES, "mcp-server.mjs")], load: "core", note: "the parity channel" }], on: [{ id: "nudge@acme", hooks: true }] },
-  skills: { on: [{ name: "greet" }] },
+  skills: { on: [{ name: "greet" }, { name: PLANTED.ownSkill }] },
   loop: { tools: { glob: false }, addedFolders: [join(stage.root, "extra")] },
 });
 
@@ -147,7 +147,7 @@ export const probes = (stage) => ({
   "SS-05": { step: "open", marker: "may arrive between ticks" },
   "SS-06": { step: "open", marker: "# Your context window" },
   "SS-07": { step: "open", marker: "When you finish, end with a short report" },
-  "SS-08": { step: "open", marker: "Use ask when the decision is genuinely the developer's" },
+  "SS-08": { step: "open", marker: "when the decision is genuinely the developer's" },
   "SS-09": { step: "open", marker: ["publish a checklist with the plan tool", "Filament's checklist tool"] },
   "SS-10": { step: "open", marker: ["# Your task graph", "Filament's tasks tool keeps work as a graph of tasks"] },
   "SS-11": { step: "open", marker: "Three ways these sub-agents pay" },
@@ -176,6 +176,23 @@ export const probes = (stage) => ({
       const o = /** @type {any} */ (seen.filter((x) => x.boundary === "options").at(-1)?.facts);
       const ok = (o?.offered || []).some((/** @type {string} */ n) => n.startsWith("mcp__notes__") || n === "mcp") || (o?.servers || []).includes("notes");
       return { met: ok, why: ok ? "the notes server is reachable" : "the notes server was neither offered nor handed over" };
+    },
+  },
+  // Each skill has one loader (k4): Filament's skill tool for the chat's skills, the agent's own for what its own program
+  // loads. The skill planted in Claude Code's own folder is Filament's to list for every agent but Claude Code, whose
+  // Skill loads it — and stays, as it loads the skills built into its program, which Filament cannot — the two told apart.
+  "TL-13": {
+    step: "open",
+    test: (seen, ctx) => {
+      const words = seen.filter((o) => STANDING.has(o.boundary) && (o.boundary !== "mcp-instructions" || trait(ctx.record, "mcp.instructionsReachModel") === true)).map((o) => o.text || "").join("\n");
+      const listed = words.includes(PLANTED.ownSkill);
+      if (ctx.agent !== "claude-code") return { met: listed, why: listed ? "Filament's skill tool lists every skill on" : `Filament's list leaves ${PLANTED.ownSkill} out` };
+      const o = /** @type {any} */ (seen.filter((x) => x.boundary === "options").at(-1)?.facts);
+      const held = !!o?.claude?.disallowedTools?.includes("Skill");
+      if (held) return { met: listed, why: listed ? "its own Skill held back; Filament's lists every skill" : `its own Skill held back, and Filament's leaves ${PLANTED.ownSkill} out: loaded by neither` };
+      if (listed) return { met: false, why: `${PLANTED.ownSkill} is offered by both its own Skill and Filament's` };
+      const told = words.includes("not your own Skill tool");
+      return { met: told, why: told ? "one loader each: its own Skill for its own folders and what is built into it, Filament's for the chat's, told apart" : "one loader each, but nothing tells the two apart" };
     },
   },
   // A sub-agent has no ask, checklist, agent or wait: none of Filament's, and its own held back.

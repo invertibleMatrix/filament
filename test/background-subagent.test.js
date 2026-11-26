@@ -33,16 +33,19 @@ test("a sub-agent's session is offered background_command, named as it connects,
   const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null, commands: createBackgroundCommands() });
   const by = { id: "sa_00000001", exchange: 1, name: "Builder" };
   const listed = tools.list({ cwd: "/w", upstream: "cli", turn: null, graph: false, chain: "c1", by }).find((t) => t.name === BACKGROUND_COMMAND) || null;
-  assert.equal(listed?.upfront, true, "a sub-agent's, loaded whole");
+  assert.ok(listed, "a sub-agent's");
   assert.match(serverInstructions({ cwd: "/w", background: true }), /Its `background_command` runs any command that can take more than a minute/);
-  /** @param {Record<string, any>} turn */
-  const plan = (turn) => planToolset({ acp: {}, upstream: { id: "claude" }, proc: { initResult: { agentCapabilities: { mcpCapabilities: { http: true } } } }, profile: /** @type {any} */ ({ rawMessages: true, compactWindow: true, sessionEnv: true }), turn: { bridge: "prompts", ...turn }, fullBridge: false, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: false, existingToken: null, notes: [] });
+  /** @param {Record<string, any>} turn @param {Record<string, any>} [more] */
+  const plan = (turn, more = {}) => planToolset({ acp: {}, upstream: { id: "claude" }, proc: { initResult: { agentCapabilities: { mcpCapabilities: { http: true } } } }, profile: /** @type {any} */ ({ rawMessages: true, compactWindow: true, sessionEnv: true }), turn: { bridge: "prompts", ...turn }, fullBridge: false, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: false, existingToken: null, notes: [], ...more });
   const sub = plan({ toolsAt: { chain: "c1", by } });
   assert.deepEqual([sub.wantMcp, sub.mcpServers.map((s) => s.name)], [true, ["filament"]], "Filament's server carries the tool, whatever else the sub-agent goes without");
   const options = /** @type {any} */ (sub.sessionMeta)._meta?.claudeCode?.options;
   assert.deepEqual(options?.env, { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" });
-  assert.deepEqual(options?.disallowedTools, ["Agent", "Task", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup"], "a sub-agent launches none, as the loop's own never do (the owner's of 11-25); its timers go (x50)");
+  // (fails before: yes — the parity plan's k4, TL-15: its AskUserQuestion stood, where the loop's sub-agent has no ask)
+  assert.deepEqual(options?.disallowedTools, ["Agent", "Task", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "AskUserQuestion"], "a sub-agent launches none, as the loop's own never do (the owner's of 11-25); its timers go (x50); nobody answers its question mid-task (k4)");
   assert.equal(/** @type {any} */ (plan({ toolsAt: { chain: "c1" } }).sessionMeta)._meta?.claudeCode?.options?.env, undefined, "a session no sub-agent's keeps them");
+  const own = /** @type {any} */ (plan({ toolsAt: { chain: "c1" } }, { launchWanted: "agent" }).sessionMeta)._meta?.claudeCode?.options?.disallowedTools;
+  assert.ok(own?.includes("Agent") && !own.includes("AskUserQuestion"), `the chat's own agent keeps its question to the person: ${JSON.stringify(own)}`);
 });
 
 // (fails before: yes — its command's end went to the session's agent as that agent's own, "your background command")

@@ -399,8 +399,8 @@ test("a coding agent's sub-agent has the envelope tool: its letter goes as its o
   const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => subagents, membersOf: () => null });
   const ctx = { cwd: "/p", upstream: "cli", chain: "c1", turn: null, graph: false, by: { id: "sa_1", exchange: 0, name: "Builder" } };
   assert.deepEqual(tools.list(ctx).map((t) => t.name), ["envelope"]);
-  // The owner's tool plan of 11-08: a sub-agent's is the short envelope, loaded whole.
-  assert.deepEqual([tools.list(ctx)[0].description, tools.list(ctx)[0].upfront], [TOOL_TEXT.envelopeSub, true]);
+  // The owner's tool plan of 11-08: a sub-agent's is the short envelope.
+  assert.equal(tools.list(ctx)[0].description, TOOL_TEXT.envelopeSub);
   assert.deepEqual(Object.keys(tools.list(ctx)[0].inputSchema.properties), ["to", "subject", "text", "reply", "answer"], "it writes and answers; nothing reaches it sealed to open");
   assert.deepEqual(tools.list({ ...ctx, by: null }).map((t) => t.name), [], "a chat's own agent has it beside its agent tool");
   /** @type {any[]} */

@@ -13,6 +13,7 @@ import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { liftMemoryBlocks } from "../src/services/memory/brain.js";
 import { agentContext, CODER_GRAPH_TEXT } from "../src/app/agent-context.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
+import { agentOwnAsk } from "../src/core/catalogues.js";
 import {
   CONTEXT_HEAD,
   UPDATE_HEAD,
@@ -99,6 +100,21 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     assert.ok(!lead.standing[0].text.includes(PROMPT.headWork), "a lead's own words say how it leads");
     assert.match(lead.standing[0].text, /Never stop or restart it/);
     assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false }).standing, [], "none where the turn is no harness chat's");
+  });
+
+  // (fails before: yes — the parity plan's k4, SS-08: a coding agent never heard when to put a question to the person,
+  // which the loop's ask line says)
+  test("the main agent's rules say when to ask the person, naming its own question tool as its catalogue does; no line where it has none", () => {
+    const body = { system: "Be brief.", messages: [{ role: "user", content: "hi" }] };
+    const ask = agentOwnAsk({ type: "acp", acp: { command: "claude-agent-acp" } });
+    assert.equal(ask, "AskUserQuestion", "Claude Code's, as the probe saw it");
+    assert.equal(agentOwnAsk({ type: "acp", acp: { command: "some-agent" } }), null, "an agent no probe saw ask");
+    const text = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main", ask }).standing[0].text;
+    assert.ok(text.includes(`${PROMPT.ambiguity}\n- Use AskUserQuestion when the decision is genuinely the developer's — direction, risk, taste — and include your recommendation; when the answer is one of a few, give them as options, your recommendation first. Filament puts the question on the developer's page, and the turn waits for their answer, which comes back as its result.\n${PROMPT.permission}`), text);
+    // One source for when to ask: the loop's own line says the same.
+    assert.ok(PROMPT.ask.startsWith("Use ask when the decision is genuinely the developer's — direction, risk, taste — and include your recommendation; when the answer is one of a few, give them as options, your recommendation first. "));
+    assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing[0].text.includes("when the decision is genuinely"), "none without a question tool to name");
+    for (const who of /** @type {const} */ (["part", "lead"])) assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: who, ask }).standing.some((b) => b.text.includes("when the decision is genuinely")), `${who}: nobody it asks mid-task`);
   });
 
   // (fails before: yes — t417: the agent stood on the goal the system prompt keeps until the chat's next compaction, and
@@ -361,6 +377,14 @@ describe("Filament's MCP server for a session given only Filament's own tools", 
     );
     assert.match((await ask(mcpFor(true), { method: "initialize", params: {} })).result.instructions, /`tasks` keeps this session's task graph\. Its file and shell tools run through the person's chat client, with its permission prompts, or on their machine; their paths are absolute\. The project folder is C:\/p\.$/, "the hands, where the session was given them");
     assert.deepEqual((await ask(mcpFor(false), { method: "tools/call", params: { name: "tasks", arguments: {} } })).result, { content: [{ type: "text", text: "ok" }] });
+  });
+
+  // (fails before: yes — the parity plan's k4, TL-03: the hands a session given them works with were held by name, and
+  // so were the tools a chat's switches give, where the loop offers every tool in its requests)
+  test("every tool it lists loads whole, the hands too", async () => {
+    const tools = (await ask(mcpFor(true), { method: "tools/list" })).result.tools;
+    assert.ok(tools.some((/** @type {any} */ t) => t.name === "Read") && tools.some((/** @type {any} */ t) => t.name === "tasks"));
+    assert.deepEqual(tools.filter((/** @type {any} */ t) => t._meta?.["anthropic/alwaysLoad"] !== true).map((/** @type {any} */ t) => t.name), []);
   });
 
   // (fails before: yes — a coding agent was never told Filament's command line, which Filament's setup skill tells it to

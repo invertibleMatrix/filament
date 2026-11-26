@@ -5155,8 +5155,11 @@ from the agent's own Skill tool. A skill in the agent's own folders is left out 
 loads it itself: Claude Code's `~/.claude/skills` and the project's `.claude/skills`, Codex's `~/.codex/skills` and
 `.agents/skills`, Cursor's `.cursor/skills`. The skills are read again at each call, so a skill added or switched off
 reaches the next call; a session first given the tool opens again to take it. With Claude Code's client bridge set to
-**native**, its built-in tools stay off but its own **Skill** stays on, and a call to it is the agent's own, not a
-leak.
+**native**, its built-in tools stay off but its own **Skill** and **AskUserQuestion** stay on, and a call to either is
+the agent's own, not a leak. Claude Code keeps its own **Skill** beside Filament's `skill` in every chat but another
+machine's agents': besides its folders, it loads the skills built into Claude Code and those of your claude.ai account,
+which Filament cannot read, so holding it back would lose them. Each skill still has one way in, and both tools say
+which skills are theirs.
 
 **Plugins.** A plugin bundles what Claude Code and Codex plugins hold — MCP servers, skills, commands, agents, hooks —
 and Filament runs the parts it can for its own agent. **Library › Plugins & Connectors** holds them under its
@@ -5599,6 +5602,11 @@ its thinking. A reload mid-turn brings the turn back from its run. The picker li
 is signed in to it and its program is on this computer, as its agent, its CLI or its last turn said; one signed in
 since comes back at the page's next look at the accounts, or at once with **Check now** in Settings → Coding agents.
 
+Filament's own tools reach it whole: each is marked to load up front, so Claude Code, which otherwise holds a server's
+tools by name until its model looks one up, has the visuals, the artifact, the Space, the team, thread and flow tools and
+the browser in front of it as Filament's own agent has them. Its list is read as its session opens, so a Filament
+update that changes it reaches an open chat when its session opens again, never in the middle of one.
+
 A notice the agent sends (a model fallback, fast mode switched off) is a line under the answer, in its weight's colour
 (a warning's or an error's stands out), while the turn runs and after it settles: it is never folded into **Worked
 for…**. An agent on the side's says so ("An agent on the side: …"). Notices live in the turn's run, so they show as long as its run is
@@ -5608,6 +5616,11 @@ Cursor's own tools read as they do in Cursor. Its to-do list is the plan, kept w
 names only what changed is merged into it, and a cancelled item leaves it. The card of an agent it starts comes once its
 prompt is whole, with its kind and the model it ran on. An image it generates, like one Codex generates, is a card with
 the picture, opened whole in a pane beside the chat from its chip; one saved outside the task's folder is named, not shown.
+
+Filament's working rules tell Claude Code when to ask, as they tell Filament's own agent: with AskUserQuestion, when the
+decision is genuinely yours (direction, risk, taste), with its recommendation, and the choices with its recommendation
+first. A sub-agent on Claude Code has no AskUserQuestion, as Filament's own sub-agents have no ask: nobody answers it
+mid-task, so it puts what is open in its report.
 
 When the agent asks you something (Claude Code's AskUserQuestion, Cursor's questions or a plan it proposes, Codex
 asking for input, an MCP server's form, or a link to open), the question stands over the composer and the agent waits

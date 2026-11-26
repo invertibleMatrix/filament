@@ -152,5 +152,4 @@ export const TOOL_PROBES = {
   "TL-10": heldBack("memory", { env: "CLAUDE_CODE_DISABLE_AUTO_MEMORY" }),
   "TL-11": heldBack("artifacts", { env: "CLAUDE_CODE_DISABLE_ARTIFACT" }),
   "TL-12": heldBack("checklist", { names: ["TodoWrite"] }),
-  "TL-13": heldBack("skills", { names: ["Skill"] }),
 };
