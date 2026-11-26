@@ -25,6 +25,7 @@ import { isMemoryTool, MEMORY_TOOLS_OFF } from "../memory-tools.js";
 import { gate, ruled, isLoopTool, argSummary, shownCommand, shownChange, commandReason, readOnlyRefusal, unattendedAsk, NOBODY_ANSWERS, askOf, askText, plainSleepSeconds, leadAnswerWords, leadQuestionOf, stepsTaskOf, changesOrRuns, changesWhatFailed, ENVELOPE, FOREGROUND_SHELLS, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./tools.js";
 import { dismissAnswer, dismisses, envelopeAnswer, openedText, otherThanDismiss, pictureAnswer, sealedListText, sealedReminder, writesLetter } from "./envelopes.js";
 import { compose, READERS } from "./checkpoint.js";
+import { modeHeardIn, modeToSay } from "../../core/mode-words.js";
 import { cardOf } from "../../core/tool-vocab.js";
 import { editsSaid } from "../../core/call-place.js";
 import { inBrief, withoutArtifactFiles } from "../../core/messages.js";
@@ -3142,12 +3143,19 @@ async function loopTurn(a, ctl) {
   const whereNudges = whereHeld ? a.graph?.nudges?.() || "" : "";
   // A move to the loop (`switched`) is the switch's moment, as a coding agent's (acp-turn.js): what stands goes as the
   // handover, where it stands in it as the turn's start says it, and no word of where it stands beside it (sw-loop).
+  // The chat's mode (n1, the owner's of 11-26): said where the request's earlier messages last said otherwise —
+  // Read-only, or its end —, so once as it changes and again once a compaction took the block; never in the system
+  // prompt, which the provider's cache keeps as it was. Only where the turn keeps what its start says (`saidAt`, turn.js
+  // `keepsSaid`): every later request carries it as sent, where a turn that cannot keep it would say it on each turn's
+  // message anew, and the next turn would send that message bare — each a miss of the provider's cache.
+  const modeAtStart = modeNow();
+  const modeFact = opening && a.saidAt ? modeToSay(modeAtStart, modeHeardIn(convo.slice(0, -1))) : "";
   const exitsText = exits.map((x) => x.text).join("\n");
   const newsFact = changedSince ? { text: changedSince, names: "" } : null;
   const sealedFact = stillSealed.length ? sealedListText(stillSealed) : "";
   const turnStart = a.switched
-    ? compose("switch", checkpointReader, { exits: exitsText, fileNews: newsFact, handover: openSince, sealed: sealedFact })
-    : compose("turn-start", checkpointReader, { exits: exitsText, fileNews: newsFact, open: openSince, sealed: sealedFact, where: whereNow || "", whereHeld, nudges: whereNudges });
+    ? compose("switch", checkpointReader, { exits: exitsText, mode: modeFact, fileNews: newsFact, handover: openSince, sealed: sealedFact })
+    : compose("turn-start", checkpointReader, { exits: exitsText, mode: modeFact, fileNews: newsFact, open: openSince, sealed: sealedFact, where: whereNow || "", whereHeld, nudges: whereNudges });
   for (const b of turnStart.blocks) {
     const text = String(b.text);
     const content = Array.isArray(began.content) ? began.content : [{ type: "text", text: String(began.content ?? "") }];
@@ -3158,7 +3166,8 @@ async function loopTurn(a, ctl) {
       notes.push(`agent: ${toldWords(exits)} told with the turn's first request`);
       const ended = exits.filter((x) => (x.kind || "exit") === "exit");
       if (ended.length) emit({ type: "shell-exit", round: round + 1, shells: ended.map(({ id, command, code }) => ({ id, command, code })) });
-    } else if (b.id === "file-news") notes.push("agent: files it read changed since — told with the turn's first request");
+    } else if (b.id === "mode") notes.push(`agent: the chat's mode — ${modeAtStart === "read-only" ? "Read-only" : "Read-only no longer"} — told with the turn's first request, where its request last said otherwise`);
+    else if (b.id === "file-news") notes.push("agent: files it read changed since — told with the turn's first request");
     else if (b.id === "still-open" || b.id === "handover") notes.push(a.openNote || "agent: what is still open changed since the agent was told — said with the turn's first request");
     else if (b.id === "sealed") {
       notes.push(`agent: ${stillSealed.length} envelope${stillSealed.length === 1 ? "" : "s"} still sealed, listed with the turn's first request`);

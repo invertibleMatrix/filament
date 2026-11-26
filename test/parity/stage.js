@@ -381,8 +381,14 @@ export async function openStage() {
         const calls = up.received.slice(from.up).filter((c) => c.kind === "anthropic");
         /** @type {Set<string>} */
         const said = new Set();
-        const add = (/** @type {Observation} */ o) => {
-          const key = `${o.session}|${o.boundary}|${o.text}`;
+        /**
+         * Each observation once: what every request carries again (its system prompt, its tools), and of a conversation a
+         * compaction rewrote, the messages it sends again — the same words in another message are said anew (n1: the
+         * mode said again after a compaction is the words its first turn was told).
+         * @param {Observation} o @param {any} [m]  the message the words ride
+         */
+        const add = (o, m) => {
+          const key = `${o.session}|${o.boundary}|${o.text}${m === undefined ? "" : `|${asHeld(m)}`}`;
           if (!said.has(key)) (said.add(key), out.push(o));
         };
         /** How many messages each session's last request held: what a request adds is past them. */
@@ -426,11 +432,11 @@ export async function openStage() {
             if (m?.role !== "user") continue;
             const results = Array.isArray(m.content) ? m.content.filter((/** @type {any} */ b) => b?.type === "tool_result") : [];
             // A call the loop refused comes back as an error result in its words: a refusal, not a tool's answer.
-            for (const b of results) add({ step, boundary: b.is_error && /^Not run\b/.test(resultText(b)) ? "permission" : "tool-answer", text: resultText(b), session });
+            for (const b of results) add({ step, boundary: b.is_error && /^Not run\b/.test(resultText(b)) ? "permission" : "tool-answer", text: resultText(b), session }, m);
             // A turn's first call carries its prompt (or a turn Filament started, its own), as a sub-agent's first does;
             // a later message that carries no results is words that kept the turn going as it would end.
             const opening = conversation === "main" ? firsts.has(at) : before === undefined;
-            for (const t of textsOf(m)) add({ step, boundary: results.length ? "round" : !opening ? "turn-end" : woke && session === "main" ? "own-turn" : "prompt", text: t, session });
+            for (const t of textsOf(m)) add({ step, boundary: results.length ? "round" : !opening ? "turn-end" : woke && session === "main" ? "own-turn" : "prompt", text: t, session }, m);
           }
         }
         return withoutQuotes(out);

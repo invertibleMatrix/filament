@@ -1289,6 +1289,11 @@ export function createAgentLoopTurn(deps) {
     }
     /** What this turn's start says on its message, kept with the turn once its first request went out. @type {import("./turn-said.js").Said} */
     const said = { head: [], tail: [] };
+    /**
+     * Whether this turn can keep what its start says (`keepSaid`): a chat's own turn, not a resume, that memory counted.
+     * One that cannot sends its message bare next time, so a block said for good (the chat's mode) is never said on it.
+     */
+    const keepsSaid = !!saidChain && !resume && !!memState?.prep?.turn && !!archiveOf?.putMessage && !!archiveOf?.mergeTurnMeta;
     /** What waits for those lines to be kept: a mark that they were told. @type {(() => void)[]} */
     const onSaidKept = [];
     if (promptSaid) {
@@ -1593,8 +1598,7 @@ export function createAgentLoopTurn(deps) {
     let saidKept = false;
     const keepSaid = () => {
       saidKept = true;
-      if (!saidChain || resume || !memState?.prep?.turn || !archiveOf?.putMessage || !archiveOf?.mergeTurnMeta) return;
-      if (!said.head.length && !said.tail.length) return;
+      if (!keepsSaid || (!said.head.length && !said.tail.length)) return;
       try {
         const stored = archiveOf.putMessage("user", { role: "user", content: [...said.head, ...said.tail].map((text) => ({ type: "text", text })) });
         archiveOf.mergeTurnMeta(memState.prep.turn, { said: { head: said.head.length, hash: stored.hash } });
@@ -2345,8 +2349,8 @@ export function createAgentLoopTurn(deps) {
           startTook.exits = startTook.exits ? { items: [...startTook.exits.items, ...told.items], lost: startTook.exits.lost + told.lost } : told;
           return due;
         },
-        // Each block the turn's start puts on the person's message, kept with the turn (`keepSaid`).
-        saidAt: saidChain ? (where, text) => (where === "head" ? said.head : said.tail).push(text) : null,
+        // Each block the turn's start puts on the person's message, kept with the turn (`keepSaid`) — where it can be.
+        saidAt: keepsSaid ? (where, text) => (where === "head" ? said.head : said.tail).push(text) : null,
         // The files this agent read that changed since (the owner's word of 10-27), redacted as its reads are. Their
         // sightings move as they are told; those the turn's first request names, once a request comes back whole.
         fileNews: async () => {

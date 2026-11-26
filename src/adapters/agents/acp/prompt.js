@@ -12,28 +12,14 @@ import { estimateTokens } from "../../../core/tokens.js";
 import { isUserTurn } from "../../../core/wire/flatten.js";
 import { ahead, isAgentCommand, notHeldIn, withPromptBlocks } from "../context.js";
 import { COMPACTED_WORDS, EARLIER_WORDS } from "../compactions.js";
+import { MODE_BLOCK, READ_ONLY_LIFTED_WORDS, READ_ONLY_POLICY_WORDS, READ_ONLY_TEXT, READ_ONLY_WORDS } from "../../../core/mode-words.js";
 
 export const DEFAULT_STEERING_PROMPT =
   SCHEMAS?.UPSTREAM?.acp?.steeringPrompt?.default ||
   "Tool routing: prefer the Filament tools (Read, Write, Edit, Bash, Glob, Grep) over your built-in equivalents; they are rendered natively in the person's editor.";
 
-/**
- * The chat's Read-only mode, as its agent is told it ahead of a prompt. ACP's answer to a permission request carries
- * no words, and an agent may hand its model a refusal as the person's no ("rejected by user"): GLM's model, told so,
- * ended its turn at each (the owner's of 11-25).
- */
-export const READ_ONLY_WORDS =
-  "This chat runs in Read-only mode: Filament refuses every edit, and every command that could change anything, and such a refusal reaches you as a rejected or failed call. It is the chat's setting, not the person's answer: don't stop for it. Carry on with what reads, and end by saying what you would change.";
-/**
- * The same for an outside client's session, which runs under the upstream's read-only permission policy: that refuses
- * every command, one that only reads too (turn-bridge.js `choosePermission`).
- */
-export const READ_ONLY_POLICY_WORDS =
-  "This session runs under Filament's read-only permission policy: Filament refuses every edit and every command, one that only reads too, and such a refusal reaches you as a rejected or failed call. It is the policy, not the person's answer: don't stop for it. Carry on with your own tools that read files, and end by saying what you would change.";
-/** The same chat no longer Read-only, for an agent told it was. */
-export const READ_ONLY_LIFTED_WORDS = "This chat no longer runs in Read-only mode: edits and commands run as its mode now allows.";
-/** The block of Filament's context that says it. */
-export const MODE_BLOCK = "mode";
+// The chat's mode in words, one text for the coding agents and Filament's own loop (core/mode-words.js, n1).
+export { MODE_BLOCK, READ_ONLY_LIFTED_WORDS, READ_ONLY_POLICY_WORDS, READ_ONLY_WORDS };
 
 /**
  * The chat's Read-only mode as a block of Filament's context for the session, beside the rest that stands: in the
@@ -42,8 +28,7 @@ export const MODE_BLOCK = "mode";
  * @param {string | null | undefined} mode  the session's switch, or the policy
  * @returns {import("../context.js").ContextBlock[]}
  */
-export const modeBlocks = (mode) =>
-  mode === "read-only" ? [{ id: MODE_BLOCK, text: `<filament-context kind="mode">\n${READ_ONLY_WORDS}\n</filament-context>`, gone: READ_ONLY_LIFTED_WORDS }] : [];
+export const modeBlocks = (mode) => (mode === "read-only" ? [{ id: MODE_BLOCK, text: READ_ONLY_TEXT, gone: READ_ONLY_LIFTED_WORDS }] : []);
 
 /** The block of Filament's context that says its shortened tools in full. */
 export const TOOLS_GUIDE_BLOCK = "tools";

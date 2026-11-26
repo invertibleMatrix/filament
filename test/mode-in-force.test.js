@@ -16,6 +16,7 @@ import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
+import { READ_ONLY_LIFTED_WORDS, READ_ONLY_WORDS } from "../src/core/mode-words.js";
 import { MODES, switchAnswer, switchWords } from "../src/ui/harness/composer/mode.js";
 import { postTurn, setInboundKey } from "../src/ui/harness/lib/api.js";
 
@@ -536,6 +537,40 @@ describe("the mode in force, end to end on a native session", () => {
       setInboundKey("");
     }
     assert.ok(existsSync(file("p1.txt")));
+  });
+
+  // (fails before: yes — n1: the native loop was never told its chat runs in Read-only mode, so a refusal read as the
+  // person's no; Claude was told it in its standing context)
+  test("the loop is told its mode at a turn's start where its request last said otherwise: once, kept as sent, and its end once it lifts — never in the system prompt", async () => {
+    const id = await create({ loop: { permissions: "read-only" } });
+    brain = () => said("Noted.");
+    /** The main requests' bodies, in order. */
+    const bodies = () => up.received.map((c) => /** @type {any} */ (c.body)).filter((b) => !JSON.stringify(b?.system ?? "").includes(PROMPT.subagentRole));
+    /** How many times `words` stand in a request's messages. @param {any} body @param {string} words */
+    const times = (body, words) => JSON.stringify(body.messages).split(words).length - 1;
+    up.reset();
+    const one = await turn(id, "one");
+    assert.ok(one.rec.changes.some((c) => /the chat's mode — Read-only — told/.test(c)), one.rec.changes.join("\n"));
+    const first = bodies().at(-1);
+    assert.equal(times(first, READ_ONLY_WORDS), 1, "told with the first turn");
+    assert.ok(!JSON.stringify(first.system).includes(READ_ONLY_WORDS), "never in the system prompt");
+    up.reset();
+    await turn(id, "two");
+    const second = bodies().at(-1);
+    assert.equal(times(second, READ_ONLY_WORDS), 1, "not said again: the first message holds it");
+    assert.deepEqual(second.messages[0], first.messages.at(-1), "the first message as it was sent — what the provider cached");
+    assert.deepEqual(second.system, first.system);
+    await switchTo(id, "edit");
+    up.reset();
+    await turn(id, "three");
+    const third = bodies().at(-1);
+    assert.equal(times(third, READ_ONLY_LIFTED_WORDS), 1, "its end, once");
+    assert.ok(JSON.stringify(third.messages.at(-1)).includes(READ_ONLY_LIFTED_WORDS), "on the newest message");
+    up.reset();
+    await turn(id, "four");
+    const fourth = bodies().at(-1);
+    assert.equal(times(fourth, READ_ONLY_LIFTED_WORDS), 1, "said once");
+    assert.equal(times(fourth, READ_ONLY_WORDS), 1);
   });
 });
 

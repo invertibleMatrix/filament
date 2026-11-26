@@ -461,8 +461,9 @@ const has = (text, words) => (Array.isArray(words) ? words : [words]).some((w) =
 
 /**
  * What stands after a compaction: said again after the step's compaction, at one of `at` — a session opened after it,
- * a prompt's standing part —, or held where no compaction reaches: the system prompt each of the native loop's requests
- * carries (the stage reads it once), the agent's own system channel, which its compaction of its conversation leaves.
+ * a prompt's standing part, the native loop's turn start (n1) —, or held where no compaction reaches: the system prompt
+ * each of the native loop's requests carries (the stage reads it once), the agent's own system channel, which its
+ * compaction of its conversation leaves.
  * @param {string | string[]} words @param {string[]} at @returns {Probe}
  */
 const heldAfter = (words, at) => ({
@@ -471,7 +472,7 @@ const heldAfter = (words, at) => ({
     const compacted = seen.findIndex((o) => o.boundary === "summary-ask" || (o.boundary === "prompt" && /~compact\b/.test(o.text || "")));
     if (compacted < 0) return { met: false, why: "no compaction was seen" };
     const system = seen.filter((o) => o.boundary === "system" && has(o.text || "", words));
-    if (ctx.agent === "native") return { met: system.length > 0, why: system.length ? "on its system prompt, which every request carries" : "not on its system prompt" };
+    if (ctx.agent === "native" && system.length) return { met: true, why: "on its system prompt, which every request carries" };
     const after = seen.slice(compacted + 1).filter((o) => at.includes(o.boundary) && has(o.text || "", words));
     if (after.length) return { met: true, why: `said again after it, at ${after[0].boundary}` };
     if (system.length) return { met: true, why: `in its own system channel, which ${of(ctx)}'s compaction of its conversation leaves in place` };
