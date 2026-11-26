@@ -251,6 +251,43 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     assert.equal(turns.length, 1, "no turn of its own after");
   });
 
+  // (fails before: yes — k3's MT-08: a subfolder's instruction files never reached a coding agent)
+  test("a subfolder's instruction files go with the hook after its next call as its work first reaches there, once while its session holds them; its compaction lets go of them", async () => {
+    fresh();
+    mkdirSync(join(folder, "ui"), { recursive: true });
+    writeFileSync(join(folder, "ui", "AGENTS.md"), "UI-RULES: use the kit's buttons.\n");
+    writeFileSync(join(folder, "ui", "CLAUDE.md"), "UI-CLAUDE: Claude reads this one itself.\n");
+    writeFileSync(join(folder, "ui", "app.js"), "export const app = 1;\n");
+    writeFileSync(join(folder, "ui", "nav.js"), "export const nav = 1;\n");
+    const id = await session();
+    /** A turn that reads `file`, then takes its two steps. @param {string} prompt */
+    const step = async (prompt) => {
+      fresh();
+      const from = mark();
+      const t = await turn(id, `${prompt} ~queue`);
+      for (const g of ["q1", "q2", "end"]) open(g);
+      await words(t.res);
+      return { from, runId: t.runId };
+    };
+    const first = await step("~readslashed ui/app.js");
+    const hooked = hookedIn(calls).slice(first.from.h);
+    assert.equal(hooked.length, 1, hooked.join("\n----\n"));
+    assert.ok(hooked[0].startsWith('<folder-instructions file="ui/AGENTS.md">\nTold as you read ui/app.js: these hold for your work in ui and the folders below it, beside the project\'s instructions.\n\nUI-RULES: use the kit\'s buttons.\n</folder-instructions>'), hooked[0]);
+    // This fake is no program the catalogue knows, so none of the files is its own: it is given the CLAUDE.md there too,
+    // which Claude Code reads itself (instructions.js `ownReads` `below`, agent-instructions.test.js).
+    assert.ok(hooked[0].includes('<folder-instructions file="ui/CLAUDE.md">'), hooked[0]);
+    assert.deepEqual(queuedIn(calls).slice(first.from.q), [], "nothing queued");
+    assert.ok((await notesOf(first.runId)).includes("acp: ui/AGENTS.md (as it read ui/app.js), ui/CLAUDE.md (as it read ui/app.js) told to cc with its next hook"));
+    const told = (await runEvents(first.runId)).filter((e) => e.type === "instructions-told");
+    assert.deepEqual(told.map((e) => e.files.map((/** @type {any} */ f) => [f.file, f.as, f.how])), [[["ui/AGENTS.md", "ui/app.js", "read"], ["ui/CLAUDE.md", "ui/app.js", "read"]]], "drawn on the run, as the loop's");
+    // Its session holds it: another file there tells it nothing.
+    const again = await step("~readslashed ui/nav.js");
+    assert.deepEqual(hookedIn(calls).slice(again.from.h), [], "told once while its session holds it");
+    // Its own compaction may have taken it: told again as its work reaches there.
+    const after = await step("~compactthen ~readslashed ui/nav.js");
+    assert.ok(hookedIn(calls).slice(after.from.h).some((w) => w.startsWith('<folder-instructions file="ui/AGENTS.md">\nTold as you read ui/nav.js')), hookedIn(calls).slice(after.from.h).join("\n----\n"));
+  });
+
   // (fails before: no — held: where the person's own Claude settings keep its hooks out, Filament's words go as before)
   test("where the person's Claude settings keep its hooks out, Filament's note goes queued", async () => {
     fresh();

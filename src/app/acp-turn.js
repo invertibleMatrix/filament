@@ -48,7 +48,7 @@ import { lookSecondsOf, mcpServerProblem, readsAlong } from "../services/session
 import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
-import { instructionsBlock, ownReads } from "./agent/instructions.js";
+import { folderInstructions, instructionsBlock, ownReads } from "./agent/instructions.js";
 import { agentLaunchEnv, agentOwnInstructions } from "../core/catalogues.js";
 import { agentEnv } from "../adapters/agents/agent-process.js";
 import { watchParts } from "./agent/team-tools.js";
@@ -212,6 +212,8 @@ export const COMPACTING_HOLD_MS = 300_000;
  * agent (HarnessV4_Tasks C34): the answer says Filament hands it over next.
  */
 const HAND_OVER_MS = 2_000;
+/** The most coding-agent sessions whose subfolders' told instruction files Filament keeps (`foldersTold`). */
+const FOLDER_SESSIONS = 500;
 
 /**
  * The prompt block that names the skills a session is owed where it begins from Filament's copy of the chat (`turn`,
@@ -263,6 +265,13 @@ export function createAcpTurn(deps) {
    * (c-news): those that changed since are named at its next turn's start, as the loop's are told (hands.js sightings).
    */
   const agentSightings = createSightingsKeeper();
+  /**
+   * The subfolders' instruction files each coding agent's session holds as Filament told them (MT-08, instructions.js
+   * `folderNoteHead`), by the chat, the run it serves and its session: each told once while its session holds it — its
+   * own compaction lets go of them, a new session holds none, and a restart of Filament tells each once more. The newest
+   * FOLDER_SESSIONS are kept. @type {Map<string, Set<string>>}
+   */
+  const foldersTold = new Map();
   /**
    * The sightings among them that an agent took before the chat moved to another: the agent it moved to read none of
    * those files, so a change behind one is told it as the chat's, never as a file it read (stale.js `staleNames`,
@@ -558,10 +567,16 @@ export function createAcpTurn(deps) {
     const commitTrailer = !!mem?.sit?.composed && !ownCall && config().sessions?.commitTrailer !== false;
     // The chat's instruction files (k5): the ones its agent's own program does not read, from the folder it works in. Another
     // machine's agents' chat is told none of the person's own: their files stay theirs, as on the loop's fenced path.
+    const agentReads = ownReads(agentOwnInstructions(upstream, agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env), { fenced });
     const agentInstructions =
       mem?.sit?.composed && !ownCall && workCwd && mem?.sit?.settings
-        ? instructionsBlock(fenced ? { ...mem.sit.settings, instructions: { ...mem.sit.settings.instructions, userFiles: [] } } : mem.sit.settings, workCwd, { own: ownReads(agentOwnInstructions(upstream, agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env), { fenced }) })
+        ? instructionsBlock(fenced ? { ...mem.sit.settings, instructions: { ...mem.sit.settings.instructions, userFiles: [] } } : mem.sit.settings, workCwd, { own: agentReads })
         : null;
+    // A subfolder's instruction files (MT-08): the chat's names, less those its own program reads there itself.
+    const folderNames =
+      mem?.sit?.composed && !ownCall && workCwd && Array.isArray(mem?.sit?.settings?.instructions?.files)
+        ? mem.sit.settings.instructions.files.map(String).filter((/** @type {string} */ n) => !(agentReads?.below || []).includes(n))
+        : [];
     const context = agentContext({
       format,
       body,
@@ -1571,6 +1586,47 @@ export function createAcpTurn(deps) {
       if (openFor && memChain) openFor.waitedHeard(memChain, w);
       (rec.priorChanges ||= []).push(`acp: what is still open, said to ${agentName} ${how} — a sub-agent's change waited long in its turn with nothing said of it`);
     };
+    /** Its session's told subfolder notes (`foldersTold`), by the chat, the run it serves and the session it runs in now. */
+    const folderKey = () => `${memChain}\n${host ? String(host.id) : ""}\n${runSession.sessionId || ""}`;
+    /**
+     * A subfolder's instruction files its call reaches (MT-08, instructions.js `folderInstructions`, as the loop tells them
+     * at the step that worked there): a file it reads or changes with its own tools in a folder below the one it works in,
+     * each of that folder's and those between, less the ones its own program reads there (`folderNames`), told once while
+     * its session holds it. The heads it marks told go untold again where its words never reached the agent (`unmark`).
+     * @param {any} ev  the call, as an event that says its input
+     */
+    const foldersAt = (ev) => {
+      if (!folderNames.length || !memChain) return null;
+      const id = String(ev?.id || "");
+      const kind = String(ev?.kind || (id && callKinds.get(id)) || "").toLowerCase();
+      if (kind !== "read" && kind !== "edit") return null;
+      const paths = [...(Array.isArray(ev.locations) ? ev.locations.map((/** @type {any} */ l) => l?.path) : []), ev.rawInput?.file_path, ev.rawInput?.path, ev.rawInput?.notebook_path].filter((p) => typeof p === "string" && p);
+      if (!paths.length) return null;
+      const how = kind === "read" ? "read" : String(ev.toolName || callSaid.get(id)?.name || "") === "Write" ? "write" : "edit";
+      const key = folderKey();
+      let held = foldersTold.get(key);
+      if (!held) {
+        held = new Set();
+        foldersTold.set(key, held);
+        while (foldersTold.size > FOLDER_SESSIONS) foldersTold.delete(/** @type {string} */ (foldersTold.keys().next().value));
+      }
+      const heads = held;
+      /** @type {string[]} */
+      const marked = [];
+      const told = { has: (/** @type {string} */ h) => heads.has(h), add: (/** @type {string} */ h) => void (heads.has(h) || (heads.add(h), marked.push(h))) };
+      const r = folderInstructions(workCwd, folderNames, [...new Set(paths)].map((path) => ({ path, how })), told);
+      if (!r.text) return null;
+      return { ...r, unmark: () => marked.forEach((h) => heads.delete(h)) };
+    };
+    /**
+     * What a subfolder's notes said, once they reached the agent: the record's line, and the run's event, as the loop's.
+     * @param {NonNullable<ReturnType<typeof foldersAt>>} f @param {string} how
+     */
+    const foldersSaid = (f, how) => {
+      const did = (/** @type {string} */ h) => (h === "read" ? "read" : h === "edit" ? "edited" : "wrote");
+      (rec.priorChanges ||= []).push(`acp: ${[f.told.length ? `${f.told.map((t) => `${t.file} (as it ${did(t.how)} ${t.as})`).join(", ")} told to ${agentName} ${how}` : "", f.left.length ? `${f.left.join(", ")} named, past the room for them` : ""].filter(Boolean).join("; ")}`);
+      if (f.told.length) events.publish(topic, { round: run.agent?.round() ?? 0, type: "instructions-told", files: f.told.map(({ file, as, how: h, chars, truncated, text }) => ({ file, as, how: h, chars, ...(truncated ? { truncated } : {}), text })) });
+    };
     /**
      * What Filament says at the agent's own call, in one message (checkpoint.js "after-compact" then "action"; FabeleHelper's
      * of 11-10: two steers at one step were one too many): what comes back after its compaction, with what waits at the
@@ -1624,7 +1680,8 @@ export function createAcpTurn(deps) {
         // A call that brings nothing of its own owes no tail while one of the turn's waits already: that one says what
         // comes back, or a long wait's list, as it goes — a tail for each call the agent made of its own tools meanwhile
         // would be made again, to no words, with every such call.
-        const brings = reminded.length > 0 || unplanned || !!drifted;
+        const folders = foldersAt(ev);
+        const brings = reminded.length > 0 || unplanned || !!drifted || !!folders;
         if (!brings && (tailsOwed > 0 || (!backPending && !waitedNow()))) return;
         /** @type {ReturnType<typeof backNow>} */
         let back = null;
@@ -1641,7 +1698,8 @@ export function createAcpTurn(deps) {
             asked = unplanned && unplannedNow();
             waits = back ? null : waitedNow();
             const action = compose("action", reader, { open: waits?.text || "", unplanned: asked ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: drifted });
-            return [back?.text, ...taken, textOf(action.blocks)].filter(Boolean).join("\n\n");
+            // A subfolder's notes with the step's results, ahead of the door's and the step's end, as the loop's.
+            return [back?.text, folders?.text, ...taken, textOf(action.blocks)].filter(Boolean).join("\n\n");
           },
           said: () => {
             tailsOwed--;
@@ -1649,11 +1707,13 @@ export function createAcpTurn(deps) {
             remindHeard(reminded);
             said(later.how, asked);
             if (waits) waitedHeard(waits, later.how);
+            if (folders) foldersSaid(folders, later.how);
           },
           dropped: () => {
             tailsOwed--;
             back?.keep();
             if (taken.length) doorTurn?.unheard();
+            folders?.unmark();
             remindLost(reminded);
             if (failing) failingOwed ||= failing;
             strayOwed.unshift(...strays);
@@ -2463,6 +2523,8 @@ export function createAcpTurn(deps) {
       if (id) compactions.add(id);
       compactedTimes++;
       backPending = true;
+      // The subfolders' notes it was told may be gone with its context: each is told again as its work reaches there.
+      foldersTold.delete(folderKey());
       // The skills it had loaded, whose text the compaction may have taken (c-skills), kept with the chat for its
       // session: what it was owed still — a compaction before this one, whose block never went —, those of the turns
       // Filament's copy holds since its head, then this turn's so far. A sub-agent's run holds its own turn's alone:

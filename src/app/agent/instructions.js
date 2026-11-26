@@ -31,9 +31,10 @@ export const INSTRUCTIONS_HEADS = Object.freeze({ yours: "# The user's instructi
 
 /**
  * What a coding agent's own program reads of the instruction files, as `instructionsBlock` takes it (`ownReads`): the
- * names it reads in the chat's folder and those it reads in each folder above it (`up`), the full paths of the files it
- * reads wherever it works (its account folder's), and whether it reads the files they import.
- * @typedef {{ files: readonly string[], up: readonly string[], home: readonly string[], imports: boolean }} OwnReads
+ * names it reads in the chat's folder and those it reads in each folder above it (`up`) and below it as its work reaches
+ * there (`below`), the full paths of the files it reads wherever it works (its account folder's), and whether it reads
+ * the files they import.
+ * @typedef {{ files: readonly string[], up: readonly string[], below: readonly string[], home: readonly string[], imports: boolean }} OwnReads
  */
 /**
  * One part of the block, as a coding agent is given it, a part to a standing block: one of the person's own files, one
@@ -160,7 +161,7 @@ export function ownReads(of, { home = homedir(), fenced = false } = {}) {
   if (!of) return null;
   const at = of.own.home;
   const folder = at && !fenced ? of.folder || yourFilePath(at.folder, home) : null;
-  return { files: [...of.own.files], up: [...(of.own.up || [])], home: folder && at ? at.files.map((f) => join(folder, f)) : [], imports: of.own.imports === true };
+  return { files: [...of.own.files], up: [...(of.own.up || [])], below: [...(of.own.below || [])], home: folder && at ? at.files.map((f) => join(folder, f)) : [], imports: of.own.imports === true };
 }
 
 /**

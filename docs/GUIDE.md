@@ -8002,7 +8002,10 @@ own. A change reaches every chat that has not chosen its own from its next reque
   folder, each folder above and its account folder; Cursor CLAUDE.md, CLAUDE.local.md and AGENTS.md, and Antigravity
   AGENTS.md and GEMINI.md, in its own folder — and your words, in its context; one edited meanwhile is said again,
   alone, ahead of its next prompt. Where Filament cannot tell whether the agent reads a file, it gives it: an agent
-  Filament has not probed is given every file.
+  Filament has not probed is given every file. A folder below the chat's tells its instruction files as the agent
+  first reads or changes a file there, once until a compaction drops them — Filament's agent with that step's results,
+  Claude Code with Filament's hook after its next call (the CLAUDE.md there is its own: Claude Code reads it itself),
+  an agent that hears Filament at the end of its tools' answers there.
 - **Context**: how earlier turns reach the model (see *Your defaults* under Context, above).
 - **Memory**: memory is on in every chat, every part of it, and no row here turns it or a part off (its one off
   switch is Settings › Experimental's). Under a project: **Leave this project out of memory** — its folder goes into

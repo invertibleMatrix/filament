@@ -210,7 +210,10 @@ describe("instruction files from your own folder, the folders above and the fold
     writeFileSync(join(home, "notes.md"), "mine for all\n");
     const doc = { instructions: { files: ["AGENTS.md", "CLAUDE.md", ".filament/instructions.md"], userFiles: ["~/.claude/CLAUDE.md", "~/notes.md"], session: "Answer briefly." } };
     const claude = ownReads(agentOwnInstructions({ acp: { command: "claude-agent-acp" } }), { home });
-    assert.deepEqual(claude, { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], home: [join(home, ".claude", "CLAUDE.md")], imports: true });
+    // (fails before: yes — k3's MT-08: nothing said which files Claude Code reads in a folder below as its work reaches
+    // there — its nested CLAUDE.md — so Filament would tell it a subfolder's CLAUDE.md it reads itself)
+    assert.deepEqual(claude, { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], below: ["CLAUDE.md"], home: [join(home, ".claude", "CLAUDE.md")], imports: true });
+    assert.deepEqual(ownReads(agentOwnInstructions({ type: "codex", acp: { command: "codex" } }), { home })?.below, [], "Codex's makers name no file it reads below its folder");
     const loop = instructionsBlock(doc, top, { home });
     const given = instructionsBlock(doc, top, { home, own: claude });
     assert.deepEqual(loop.files.map((f) => f.file), ["~/.claude/CLAUDE.md", "~/notes.md", "AGENTS.md", "CLAUDE.md", ".filament/instructions.md"]);

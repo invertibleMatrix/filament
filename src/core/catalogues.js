@@ -92,6 +92,8 @@
  *   rules among them: `.claude/rules`)
  * @property {string[]} [up]  those it also reads in each folder above, up to its repository's top, where its makers say
  *   so: what no probe or documentation says it reads there is given it, as a file told twice costs less than one lost
+ * @property {string[]} [below]  those it reads in a folder below its working folder as its work first reaches there,
+ *   where its makers say so (Claude Code's nested CLAUDE.md): Filament tells it a subfolder's others (MT-08)
  * @property {{ folder: string, files: string[] }} [home]  the files it reads in its account's folder wherever it works:
  *   the folder its `home` variable names, else `folder` (`~` the person's home)
  * @property {boolean} [imports]  it reads the files those name to import (`@path`, as Claude Code does)
@@ -272,7 +274,7 @@ export const KNOWN_AGENTS = [
     // Probed on 0.93.0: CLAUDE.md, CLAUDE.local.md and .claude/rules, not AGENTS.md even alone; as Claude Code's
     // documentation says, the CLAUDE.md and CLAUDE.local.md of each folder above, its account folder's CLAUDE.md, and the
     // files any of them imports.
-    ownInstructions: { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], home: { folder: "~/.claude", files: ["CLAUDE.md"] }, imports: true },
+    ownInstructions: { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], below: ["CLAUDE.md"], home: { folder: "~/.claude", files: ["CLAUDE.md"] }, imports: true },
     status: { cmd: "claude", args: ["auth", "status"], parse: "claude" },
     account: "Your Claude Pro/Max subscription (Claude Code login) or an ANTHROPIC_API_KEY",
     guide: {
