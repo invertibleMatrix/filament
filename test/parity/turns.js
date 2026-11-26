@@ -33,6 +33,8 @@ const HOOK = `node "${join(FIXTURES, "hook.mjs")}"`;
 const TS07_NOW = "PARITY-TS07: answer in French.";
 /** A task graph of one task the agent does itself. */
 const LEXER = { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] };
+/** What Filament's skill tool says of a skill the person calls by name (agent/skills.js `SKILL_TOOL`, TS-06). */
+const SKILL_BY_NAME = "A $<name> in the person's message names a skill: load it by that name";
 
 /** A call of one of Filament's tools, as a coding agent's fake is told to make it. @param {string} tool @param {any} input */
 const mcp = (tool, input) => `~mcpcall ${tool} ${JSON.stringify(input)}`;
@@ -232,7 +234,8 @@ export const STEPS = {
     return seen;
   },
   // The person calls a skill of their Library by its name. The loop sends it whole only where the turn offers no skill
-  // tool to load it with: there, on a model that takes no tools.
+  // tool to load it with: there, on a model that takes no tools. A coding agent is offered Filament's skill tool, and
+  // loads it by its name itself (TS-06's probe).
   async "ts-06"(stage, agent) {
     stage.brain(plays({}));
     const from = stage.mark(agent);
@@ -548,7 +551,20 @@ export const probes = (stage) => (
     "TS-03": { step: "ts-03", marker: "[prompt-submit hook " },
     "TS-04": { step: "ts-04", marker: "[Filament: the MCP servers changed since your last turn" },
     "TS-05": { step: "ts-05", marker: "moved this chat from" },
-    "TS-06": { step: "ts-06", marker: "The person called $greet" },
+    // A skill the person called by name (the owner's of 11-07, kept 11-26): whole where the turn offers no skill tool;
+    // where Filament's is offered, whose words say a $<name> names one to load, never whole — the agent loads it.
+    "TS-06": {
+      step: "ts-06",
+      test: (seen) => {
+        const whole = seen.find((o) => (o.text || "").includes("The person called $greet"));
+        const tool = seen.find((o) => o.boundary === "options" && /** @type {any} */ (o.facts)?.offered?.includes("skill"));
+        const loads = !!tool && String(/** @type {any} */ (tool.facts).descriptions?.skill || "").includes(SKILL_BY_NAME);
+        if (!loads) return whole ? { met: true, why: `whole, on ${whole.boundary}: the turn offers no skill tool` } : { met: false, why: "never sent, and no skill tool says to load it by its name" };
+        if (whole) return { met: false, why: `sent whole on ${whole.boundary}, though Filament's skill tool loads it by its name` };
+        const heard = seen.some((o) => o.boundary !== "options" && (o.text || "").includes("$greet the developer"));
+        return heard ? { met: true, why: "the person's $greet reached it, and Filament's skill tool says to load a $<name> by that name: not sent whole" } : { met: false, why: "the person's $greet never reached it" };
+      },
+    },
     // How the file reads now, at the next turn's start: the loop's note keeps the old text in its prompt and says the new
     // one after it; a coding agent's standing block of the file is said again, whole.
     "TS-07": { step: "ts-07", marker: TS07_NOW },
