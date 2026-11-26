@@ -26,6 +26,7 @@ import { ASK_TOOL, gate, ruled, isLoopTool, argSummary, shownCommand, shownChang
 import { dismissAnswer, dismisses, envelopeAnswer, openedText, otherThanDismiss, pictureAnswer, sealedListText, sealedReminder, writesLetter } from "./envelopes.js";
 import { compose, READERS } from "./checkpoint.js";
 import { modeHeardIn, modeToSay } from "../../core/mode-words.js";
+import { dateToSay } from "../../core/date-words.js";
 import { createQuiet } from "../../core/quiet.js";
 import { cardOf } from "../../core/tool-vocab.js";
 import { editsSaid } from "../../core/call-place.js";
@@ -197,6 +198,10 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   the mode the request fixed, else the session's as it stands — a switch reaches the next call, a resume's included
  * @property {number} [quietSteps]  steps in a row with no words to the person before the agent is asked to say where
  *   things stand (core/quiet.js, agentLoop.quietSteps); 0 or none: never, as for a sub-agent
+ * @property {string} [startedOn]  the day the system prompt's Environment section states (YYYY-MM-DD), where it states
+ *   one: a later day is told (core/date-words.js, n3)
+ * @property {(() => { weekday: string, date: string }) | null} [today]  today, as the environment's clock states it
+ *   (environment.js `clockOf`); none: the day is never told
  * @property {string} root  the working folder the hands are confined to
  * @property {readonly string[]} [added]  the folders added to it that read, grep, glob and a command that only reads
  *   reach too (`loop.addedFolders`, HarnessV4_Overnight_Plan OV-D22), as they passed for this turn
@@ -675,6 +680,11 @@ async function loopTurn(a, ctl) {
   // switched under the card, says nothing to the agent of its own.
   if (a.resume && !a.resume.allow && !a.resume.modeSwitch) quiet.heard();
   const SPEAKS = new Set([ASK_TOOL.name, SHOW_VISUAL]);
+  /**
+   * Today, where it is another day than the one `told` last told the agent — the later of its newest note and the day its
+   * system prompt states (core/date-words.js, n3): the note owed, "" where none is. @param {readonly any[]} told
+   */
+  const dateDue = (told) => (a.startedOn && a.today ? dateToSay(told, a.startedOn, a.today()) : "");
   /** The look the conversation was last given, until the model has answered it. @type {import("./subagents.js").Taken | null} */
   let unheard = null;
   /** The conversation was given a look, and should hold one while workers run. */
@@ -2616,14 +2626,17 @@ async function loopTurn(a, ctl) {
     return { stop: null };
   };
   /**
-   * A stretch of steps with no words to the person, said last on a step's results once its boundary passed (checkpoint.js
-   * "action", core/quiet.js): the newest message, so the provider's cache keeps everything before it. @param {any[]} results
+   * What a step's end owes once its boundary passed (checkpoint.js "action"), said last on its results: the newest
+   * message, so the provider's cache keeps everything before it. Today, where the day moved since the agent was last
+   * told one (core/date-words.js); a stretch of steps with no words to the person (core/quiet.js). @param {any[]} results
    */
-  const sayQuiet = (results) => {
+  const sayAtStepEnd = (results) => {
+    const date = dateDue(convo);
     const line = quiet.due();
-    if (!line) return;
-    for (const q of compose("action", checkpointReader, { quiet: line }).blocks) results.push({ type: "text", text: String(q.text) });
-    notes.push(`agent: round ${round} ended a stretch of steps with no words to the person — Filament asked the agent to say where things stand (agentLoop.quietSteps)`);
+    if (!date && !line) return;
+    for (const q of compose("action", checkpointReader, { date, quiet: line }).blocks) results.push({ type: "text", text: String(q.text) });
+    if (date) notes.push(`agent: the date changed since the agent was last told it — told on round ${round}'s results`);
+    if (line) notes.push(`agent: round ${round} ended a stretch of steps with no words to the person — Filament asked the agent to say where things stand (agentLoop.quietSteps)`);
   };
   /**
    * The shells' news for this agent (TL-D24), taken now — the exits, the lines a watch caught, the time it set, the
@@ -3124,7 +3137,7 @@ async function loopTurn(a, ctl) {
     await snapshotRound(rest.results);
     const b = await boundary(rest.results, heard);
     heard = [];
-    if (!b.stop) sayQuiet(rest.results);
+    if (!b.stop) sayAtStepEnd(rest.results);
     convo.push({ role: "user", content: inReplyOrder(convo.at(-1), rest.results) });
     if (b.stop) return stopped(b.stop);
   }
@@ -3183,12 +3196,15 @@ async function loopTurn(a, ctl) {
   // message anew, and the next turn would send that message bare — each a miss of the provider's cache.
   const modeAtStart = modeNow();
   const modeFact = opening && a.saidAt ? modeToSay(modeAtStart, modeHeardIn(convo.slice(0, -1))) : "";
+  // Today, where the day moved since the request last told one (n3): kept as the mode is, or, where the turn cannot keep
+  // it, on its first step's results (`sayAtStepEnd`).
+  const dateFact = opening && a.saidAt ? dateDue(convo.slice(0, -1)) : "";
   const exitsText = exits.map((x) => x.text).join("\n");
   const newsFact = changedSince ? { text: changedSince, names: "" } : null;
   const sealedFact = stillSealed.length ? sealedListText(stillSealed) : "";
   const turnStart = a.switched
-    ? compose("switch", checkpointReader, { exits: exitsText, mode: modeFact, fileNews: newsFact, handover: openSince, sealed: sealedFact })
-    : compose("turn-start", checkpointReader, { exits: exitsText, mode: modeFact, fileNews: newsFact, open: openSince, sealed: sealedFact, where: whereNow || "", whereHeld, nudges: whereNudges });
+    ? compose("switch", checkpointReader, { exits: exitsText, mode: modeFact, date: dateFact, fileNews: newsFact, handover: openSince, sealed: sealedFact })
+    : compose("turn-start", checkpointReader, { exits: exitsText, mode: modeFact, date: dateFact, fileNews: newsFact, open: openSince, sealed: sealedFact, where: whereNow || "", whereHeld, nudges: whereNudges });
   for (const b of turnStart.blocks) {
     const text = String(b.text);
     const content = Array.isArray(began.content) ? began.content : [{ type: "text", text: String(began.content ?? "") }];
@@ -3200,6 +3216,7 @@ async function loopTurn(a, ctl) {
       const ended = exits.filter((x) => (x.kind || "exit") === "exit");
       if (ended.length) emit({ type: "shell-exit", round: round + 1, shells: ended.map(({ id, command, code }) => ({ id, command, code })) });
     } else if (b.id === "mode") notes.push(`agent: the chat's mode — ${modeAtStart === "read-only" ? "Read-only" : "Read-only no longer"} — told with the turn's first request, where its request last said otherwise`);
+    else if (b.id === "date") notes.push("agent: the date changed since the agent was last told it — told with the turn's first request");
     else if (b.id === "file-news") notes.push("agent: files it read changed since — told with the turn's first request");
     else if (b.id === "still-open" || b.id === "handover") notes.push(a.openNote || "agent: what is still open changed since the agent was told — said with the turn's first request");
     else if (b.id === "sealed") {
@@ -3916,7 +3933,7 @@ async function loopTurn(a, ctl) {
     if (cutSaid) ran.results.push({ type: "text", text: cutSaid });
     const b = await boundary(ran.results, heard);
     heard = [];
-    if (!b.stop) sayQuiet(ran.results);
+    if (!b.stop) sayAtStepEnd(ran.results);
     convo.push({ role: "user", content: inReplyOrder(convo.at(-1), ran.results) });
     if (b.stop) return stopped(b.stop);
   }

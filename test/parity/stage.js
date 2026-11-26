@@ -15,7 +15,7 @@ import { trait, traitsOf } from "../../src/core/parity/traits.js";
 import { projectIdOf } from "../../src/core/project-id.js";
 import { EVIDENCE_HEAD } from "../../src/services/memory/brain.js";
 import { newGoal } from "../../src/services/memory/goal.js";
-import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp } from "../helpers/app.js";
+import { FAKE_ACP_AGENT, FIXTURES, TEST_CLOCK, anthropicReply, fakeUpstream, startApp } from "../helpers/app.js";
 import { removeDirs, until } from "../helpers/wait.js";
 
 /** @typedef {import("../../src/core/parity/harness.js").Observation} Observation */
@@ -194,6 +194,14 @@ export async function openStage() {
   const agyProgram = programNamed(root, "agy");
   /** How far ahead the clock runs that what is still open for a chat's agent is weighed by (`stillOpenAhead`). */
   let ahead = 0;
+  /** The days the stage's clock stands past the one its chats' Environment section states (`daysOn`). */
+  let days = 0;
+  /** Today as the stage's clock states it (n3): the fixed environment's day, `days` on. */
+  const today = () => {
+    const d = new Date(`${TEST_CLOCK.date}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return { weekday: d.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }), date: d.toISOString().slice(0, 10) };
+  };
   /** One Filament on the stage: the first, or the next after a restart, on the same data folder. @param {string} [dataDir] */
   const startFilament = (dataDir) =>
     startApp({
@@ -203,7 +211,7 @@ export async function openStage() {
       ...(dataDir ? { dataDir } : {}),
       // A minute of an idle check-in's wait is this long here, so a check-in comes within a step; what is still open is
       // weighed by a clock a step may run ahead.
-      overrides: { idleWakeMinuteMs: 400, stillOpenNow: () => Date.now() + ahead },
+      overrides: { idleWakeMinuteMs: 400, stillOpenNow: () => Date.now() + ahead, today },
       configure: (cfg) => {
         const at = { cwdDefault: projDir, permissions: "allow-all", hints: false };
         cfg.upstreams = [
@@ -354,6 +362,11 @@ export async function openStage() {
      * setting it right: a long wait inside a turn, in no time. @param {number} ms
      */
     stillOpenAhead: (ms) => void (ahead = ms),
+    /**
+     * The stage's clock stands `n` days past the day its chats' Environment section states from now on, 0 setting it
+     * right: a midnight between two turns, in no time. @param {number} n
+     */
+    daysOn: (n) => void (days = n),
     /** A change to a chat's settings, as the page makes one. @param {string} id @param {any} patch */
     async patch(id, patch) {
       const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch } });

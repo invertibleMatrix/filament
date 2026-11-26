@@ -1356,8 +1356,7 @@ export function createAgentLoopTurn(deps) {
     const instrDoc = fenced && doc?.instructions?.userFiles?.length ? { ...doc, instructions: { ...doc.instructions, userFiles: [] } } : doc;
     // Nor is it told where this Filament listens or its command line — its admin API and its settings are the person's,
     // never their business (the x-sec hunt's): only that Filament runs it. Under Full control it is told, as the person is.
-    const envSaid = fenced && environment?.harness ? { ...environment, harness: { command: environment.harness.command, listen: null } } : environment;
-    // A patch's folders hold none of the project's files until read: its instruction files are the session folder's.
+    const envSaid = fenced && environment?.harness ? { ...environment, harness: { command: environment.harness.command, listen: null } } : environment;    // A patch's folders hold none of the project's files until read: its instruction files are the session folder's.
     const patchNow = patchHold?.now() || null;
     const instructionsKept = chatKept || (patchNow && instrDoc && !forked ? instructionsOver(instructionsBlock(instrDoc, root).read, patchNow) : null);
     const sys = loopSystem({ cfg, doc: forked ? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, lead: leadTeam ? { name: leadTeam.name, persona: leadTeam.persona, members: leadTeam.members, models: leadModels, readOnly: !!leadTeam.readOnly, held: !leadTeam.readOnly && fixedMode === "read-only" } : null, requestSystem: sysText, environment: envSaid, model, window: loopWindow, graph: graphOn, asks: asks.length > 0, supervise: superviseOn, noTools: wordsOnly, added: wordsOnly ? [] : added.folders, browser: browserOn, skillSet: forked ? null : skillsBase, hooksSaid: startSaid, instructionsKept });
@@ -2316,6 +2315,12 @@ export function createAgentLoopTurn(deps) {
         // A stretch of the main agent's steps with no words to the person is said to it (core/quiet.js, n2); a sub-agent
         // reports when it ends.
         quietSteps: host ? 0 : Math.floor(Number(al.quietSteps ?? QUIET_STEPS)) || 0,
+        // The day the prompt's Environment section states, where it carries one: a later one is told (n3) — only where the
+        // history keeps what the loop says, a chat's own (its archive) or a sub-agent's (its run), so a note found there
+        // stands for the day told. A call that names no chat captures its Environment anew each time, today's; a fork
+        // carries the main agent's request as it was, for one short question, and the main agent is told at its next step.
+        startedOn: (sessionChain || host) && sys.environment && envSaid?.clock?.date ? envSaid.clock.date : "",
+        today: deps.today || null,
         root,
         added: [...added.folders, ...worktreeReads],
         readerModel,

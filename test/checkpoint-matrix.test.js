@@ -14,6 +14,7 @@ import { startBlocks } from "../src/app/agent-context.js";
 const ALL = {
   exits: "EXITS",
   mode: "MODE",
+  date: "DATE",
   fileNews: { text: "NEWS WITH HUNKS", names: "NEWS BY NAME" },
   open: "OPEN",
   sealed: "SEALED",
@@ -38,22 +39,22 @@ const ALL = {
 /** A reader's blocks at every moment, by id, with how they reach it. @param {import("../src/app/agent/checkpoint.js").Reader} reader */
 const row = (reader) => Object.fromEntries(MOMENTS.map((m) => [m, `${compose(m, reader, ALL).blocks.map((b) => b.id).join(" ")} | ${viaOf(m, reader)}`]));
 
-const START = "shell-exits mode file-news still-open sealed where | message";
+const START = "shell-exits mode date file-news still-open sealed where | message";
 const MAIN = {
   "turn-start": START,
-  switch: "shell-exits mode file-news handover sealed | message",
+  switch: "shell-exits mode date file-news handover sealed | message",
   "after-compact": "back sealed | message",
-  // What is still open where a change waited long in the turn (still-open.js `waited`), ahead of what the call met; a
-  // stretch of steps with no words to the person last.
-  action: "still-open memory unplanned drift quiet | message",
+  // The day first, then what is still open where a change waited long in the turn (still-open.js `waited`), ahead of
+  // what the call met; a stretch of steps with no words to the person last.
+  action: "date still-open memory unplanned drift quiet | message",
   tick: "answer at-once next now started also-open | tool-answer",
   note: "on-task | message",
 };
 /**
  * A coding agent's, by how words reach its running turn: its commands' ends reach it otherwise than at a turn's start
- * (DIVERGENCE shell-exits-start), its mode in the context that stands for its session (mode-start), and its steps
- * with no words to the person are its own program's to count (quiet-steps). A note goes with the developer's words,
- * which are a steer of their own.
+ * (DIVERGENCE shell-exits-start), its mode in the context that stands for its session (mode-start), and the day and
+ * its steps with no words to the person are its own program's to tell (date-change, quiet-steps). A note goes with
+ * the developer's words, which are a steer of their own.
  * @param {"steer" | "tool-answer"} mid
  */
 const coding = (mid) => ({
@@ -277,7 +278,7 @@ test("an owed compaction's block rides the next turn's start in place of what is
   assert.deepEqual(compose("turn-start", READERS.claude, { ...ALL, owed: true, back: { .../** @type {any} */ (ALL.back), graph: null } }).blocks.map((b) => b.id), ["file-news", "back", "sealed", "where"]);
   // Where a summary's head holds where it stands already, it is not said again: what of it asks something of the turn
   // is, alone — and only then, as where it stands said whole carries it.
-  assert.deepEqual(compose("turn-start", READERS.loop, { ...ALL, whereHeld: true }).blocks.map((b) => b.id), ["shell-exits", "mode", "file-news", "still-open", "sealed", "nudges"]);
+  assert.deepEqual(compose("turn-start", READERS.loop, { ...ALL, whereHeld: true }).blocks.map((b) => b.id), ["shell-exits", "mode", "date", "file-news", "still-open", "sealed", "nudges"]);
   assert.equal(compose("turn-start", READERS.loop, { ...ALL, whereHeld: true }).blocks.at(-1)?.text, "NUDGES");
 });
 

@@ -200,7 +200,7 @@ import { createFlowStore } from "./services/flow-store.js";
 import { createSavedFlows } from "./services/saved-flows.js";
 import { FILAMENT } from "./app/agent/looks.js";
 import { createWorktreeCopies } from "./app/sessions/copies.js";
-import { captureEnvironment, cachedCapture, cliCommand } from "./app/agent/environment.js";
+import { captureEnvironment, cachedCapture, clockOf, cliCommand } from "./app/agent/environment.js";
 import { initTokenCalib, disposeTokenCalib } from "./services/token-calib.js";
 import { describeDiff } from "./services/config/diff.js";
 import { teamsSpendOf, usageOf } from "./services/spend.js";
@@ -1934,6 +1934,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
               cli: cliLine,
             }),
           ),
+    // Today as that section's clock states it, for a session that runs past its day (n3): this machine's, or the one a
+    // test hands in — a test that fixes the environment and hands in none fixes the day with it.
+    today: typeof overrides.today === "function" ? /** @type {any} */ (overrides.today) : typeof overrides.environment === "function" ? null : () => clockOf(new Date()),
   };
   // Agent upstreams: the "model" is a local coding agent; its reply is relayed in the client's wire format.
   const agentTurn = createAcpTurn(deps);

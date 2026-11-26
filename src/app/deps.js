@@ -153,6 +153,9 @@
  * @property {((root: string) => Promise<import("./agent/environment.js").EnvironmentFacts>) | null} [environment]
  *   the capture of a folder's Environment section (HarnessV3-SystemPrompt SP-D7) — the real one behind a short cache,
  *   or a fixed one a test hands in (`overrides.environment`); without it the loop's prompt has no Environment
+ * @property {(() => { weekday: string, date: string }) | null} [today]  today, as the Environment section's clock states
+ *   it (environment.js `clockOf`): a session that runs past the day its section states is told the new one (n3) — this
+ *   machine's clock, or one a test hands in (`overrides.today`); none: never told
  */
 
 export {};

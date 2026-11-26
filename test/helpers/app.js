@@ -380,6 +380,9 @@ export function openaiStream(text, { model = "fake", usage = USAGE_O, finish = "
   };
 }
 
+/** The clock TEST_ENVIRONMENT states: a test that runs past its day hands in `overrides.today` (n3). */
+export const TEST_CLOCK = Object.freeze({ weekday: "Monday", date: "2026-01-05", time: "09:30", zone: "Europe/London", offset: "UTC+00:00" });
+
 /**
  * The Environment section's facts for a folder, the same on every machine and at every minute (HarnessV3-SystemPrompt
  * SP-D7): the loop's prompt — and every golden that holds its bytes — must not depend on the clock, the PATH or the
@@ -390,7 +393,7 @@ export function openaiStream(text, { model = "fake", usage = USAGE_O, finish = "
 export const TEST_ENVIRONMENT = async (root) => ({
   v: ENVIRONMENT_VERSION,
   root: String(root || ""),
-  clock: { weekday: "Monday", date: "2026-01-05", time: "09:30", zone: "Europe/London", offset: "UTC+00:00" },
+  clock: { ...TEST_CLOCK },
   system: { name: "Test OS 1", kernel: "1.0.0", arch: "x64", locale: "en-GB" },
   shell: { kind: SHELL.kind, name: SHELL.name, file: SHELL.file, flavor: null },
   powershell: POWERSHELL ? { ...POWERSHELL } : null,

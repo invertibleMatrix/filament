@@ -14,6 +14,7 @@ import { SHELL } from "../../src/adapters/tools/shell.js";
 import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
 import { PLAN_OFFER_WAITS } from "../../src/app/sessions/service.js";
 import { REPORT_ASK } from "../../src/core/task-graph.js";
+import { DATE_MARK } from "../../src/core/date-words.js";
 import { FIXTURES } from "../helpers/app.js";
 import { until } from "../helpers/wait.js";
 import { SUB_LOOP, brainSays, systemOf } from "./stage.js";
@@ -326,15 +327,20 @@ export const STEPS = {
     const r = await turn(stage, id, "go on", { settingsPatch: { model: { name: stage.AGENTS[agent].model } }, sendAsIs: true });
     return stage.observe(agent, "ts-12", from, { main: [r.session] });
   },
-  // Two turns of one session: the stage's clock cannot pass a midnight between them, and nothing in Filament says a
-  // date changed yet.
+  // Two turns of one session with a midnight between them, on the stage's clock (`daysOn`): a coding agent's program
+  // keeps its own, which the stage does not move.
   async "ts-13"(stage, agent) {
     stage.brain(plays({}));
     const from = stage.mark(agent);
     const id = await stage.open(agent);
     const one = await turn(stage, id, "one");
-    const two = await turn(stage, id, "two");
-    return stage.observe(agent, "ts-13", from, { main: [one.session, two.session] });
+    stage.daysOn(1);
+    try {
+      const two = await turn(stage, id, "two");
+      return stage.observe(agent, "ts-13", from, { main: [one.session, two.session] });
+    } finally {
+      stage.daysOn(0);
+    }
   },
   // The person types /plan.
   async "ts-14"(stage, agent) {
@@ -536,7 +542,7 @@ export const probes = (stage) => (
     "TS-10": { step: "ts-10", marker: "still sealed, oldest first" },
     "TS-11": { step: "ts-11", every: ["[Filament: where you are — your task graph", "was left running as your last turn ended", "turns with no checkpoint — keep one", "done, and it is still open. Weigh what was done against"] },
     "TS-12": { step: "ts-12", marker: "[Filament handed these over as this chat moved to you from " },
-    "TS-13": unsaid("ts-13", "n3"),
+    "TS-13": { step: "ts-13", marker: DATE_MARK, own: "context.dateChangeReminder" },
     "TS-14": { step: "ts-14", marker: "This turn is read-only" },
     "TE-01": { step: "te-01", marker: "Its report:" },
     "TE-02": { step: "te-02", marker: "(objection, arrived after your reply)" },

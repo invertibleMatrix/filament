@@ -39,9 +39,10 @@
  * A tick's (task-graph.js `TickParts`): `answer`, what moved; `atOnce`; `next`; `now`, how the work stands or, all done,
  * the words that weigh it; then `started`, what Filament started of it, and `alsoOpen`, what else is open beside it.
  * `drift`: at a call, a sign that the agent drifts from its work (core/drift.js). `mode`: the chat's mode, where the
- * loop's request last said otherwise (core/mode-words.js `modeToSay`). `quiet`: at the step's last call, a stretch of
+ * loop's request last said otherwise (core/mode-words.js `modeToSay`). `date`: today, where it is another day than the
+ * one the loop's request last told (core/date-words.js `dateToSay`). `quiet`: at the step's last call, a stretch of
  * steps with no words to the person (core/quiet.js).
- * @typedef {{ exits?: string, mode?: string, fileNews?: { text: string, names: string } | null, open?: string, sealed?: string,
+ * @typedef {{ exits?: string, mode?: string, date?: string, fileNews?: { text: string, names: string } | null, open?: string, sealed?: string,
  *   where?: string, whereHeld?: boolean, nudges?: string, back?: BackParts | null, owed?: boolean, handover?: string, team?: string,
  *   unplanned?: string, drift?: string, quiet?: string, memory?: string, answer?: string, next?: string, atOnce?: string, now?: string,
  *   alsoOpen?: string, started?: string, onTask?: string }} Facts
@@ -78,6 +79,7 @@ export const DIVERGENCE = Object.freeze([
   { id: "lead-team", moments: ["after-compact"], block: "team", part: null, only: "coding", via: null, why: "a coding lead hears its team as it stands after what comes back (team-tools.js `teamNow`): its compaction may have taken what its workers said; the loop's lead hears which of them ended inside what comes back (DIVERGENCE lead-ended)" },
   { id: "shell-exits-start", moments: ["turn-start", "switch"], block: "shell-exits", part: null, only: "loop", via: null, why: "a harness chat's background commands that ended while no turn ran are told with the message that begins the next, before either kind of agent runs (sessions/service.js), and a coding agent's that end while its turn runs go into it (agent/commands.js) — a sub-agent's into its own run; the loop's start takes what is left unseen: an outside client's shells, a sub-agent's own" },
   { id: "mode-start", moments: ["turn-start", "switch"], block: "mode", part: null, only: "loop", via: null, why: "the loop hears the chat's mode at its turn's start wherever its request last said otherwise — Read-only, or its end — and again once a compaction took the words, never in its system prompt, which the provider's cache keeps as it was; a coding agent hears the same words in the context that stands for its session (acp/prompt.js `modeBlocks`), said again after its own compaction (context.js `agentCompacted`)" },
+  { id: "date-change", moments: ["turn-start", "switch", "action"], block: "date", part: null, only: "loop", via: null, why: "the loop's Environment section states the day its session began and never moves, so the loop is told a later day at its turn's start, or on a step's results where its start could not keep the note, once each day and again after a compaction took it; Claude Code tells its own model the new day itself, and the other coding agents' programs keep their own clocks, counted for them where s4 brings them up to the baseline" },
   { id: "file-news-names", moments: ["turn-start", "switch"], block: "file-news", part: null, only: null, via: null, why: "the loop hears what changed in each file; a coding agent hears the files' names and how many lines changed, and reads them again with its own tools (Claude Code also notes a file it read that changed)" },
   { id: "owed-back", moments: ["turn-start"], block: "back", part: null, only: "coding", via: null, why: "a coding agent that compacted its own context with nothing said after — it took no step Filament could send words in at, or it compacted outside a turn — is owed what comes back with its next turn's first prompt, in place of what is open and, where the block carries its task graph, of where it stands; the loop's fold says what comes back in the request it folds in, so its turn's start owes none" },
   { id: "where-held", moments: ["turn-start"], block: "where", part: "held", only: "loop", via: null, why: "the loop's turn start is told where the summary at the head of the same request holds where it stands (`whereHeld`), and leaves the block out, saying alone what of it asks something of the turn (`nudges`); a coding agent's start composes it all the same, and its bridge leaves it out where the seed or the catch-up that goes with its prompt holds it (context.js `notHeldIn`): the same rule, kept where each one's history is read" },
@@ -88,16 +90,17 @@ export const DIVERGENCE = Object.freeze([
 /** The blocks of each moment, in the order the agent hears them. */
 const ORDER = Object.freeze({
   // What of where it stands asks something of the turn goes in its place where a summary's head holds it (`whereHeld`).
-  // The chat's mode first after the message, as it stands over all the turn does.
-  "turn-start": ["shell-exits", "mode", "file-news", "back", "still-open", "sealed", "where", "nudges"],
+  // The chat's mode first after the message, as it stands over all the turn does, then the day.
+  "turn-start": ["shell-exits", "mode", "date", "file-news", "back", "still-open", "sealed", "where", "nudges"],
   // A move to the loop tells its own commands that ended, as any start of its turn does (sw-loop).
-  switch: ["shell-exits", "mode", "file-news", "handover", "sealed"],
+  switch: ["shell-exits", "mode", "date", "file-news", "handover", "sealed"],
   // The loop's fold tells its commands that exited after the summary, as any round's boundary does (loop.js
   // `tellShells`); a coding agent's come into its turn as they end (agent/commands.js): no block of the compaction's.
   "after-compact": ["back", "team", "sealed"],
   // What is still open, where a change waited long in the turn with nothing said of it (still-open.js `waited`): what
-  // stands first, then what the call met, then what the steps up to it left the person without.
-  action: ["still-open", "memory", "unplanned", "drift", "quiet"],
+  // stands first, then what the call met, then what the steps up to it left the person without. The loop says the day and
+  // a stretch's line at a step's end, after its results, the day first; the rest ride the call's own result.
+  action: ["date", "still-open", "memory", "unplanned", "drift", "quiet"],
   tick: ["answer", "at-once", "next", "now", "started", "also-open"],
   // What the developer's words overrule is a delivery of its own (subagents.js `overruleFrames`), heard whole beside them.
   note: ["on-task"],
@@ -107,6 +110,7 @@ const ORDER = Object.freeze({
 const FACT = Object.freeze({
   "shell-exits": "exits",
   mode: "mode",
+  date: "date",
   "file-news": "fileNews",
   back: "back",
   team: "team",
