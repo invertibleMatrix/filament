@@ -8,6 +8,8 @@
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
+// Antigravity's `kept` probe calls no model: it reads what agy kept of the sessions it already ran (`AGY`).
+//
 // Probes spend the person's plan: they run only when asked.
 //   node scripts/parity-probe.mjs claude-code                 print the traits found
 //   node scripts/parity-probe.mjs claude-code --only hooks    one probe (several: --only a,b)
@@ -15,8 +17,8 @@
 //   --home <folder>   the account's folder the agent signs in from (Filament's account folder for that upstream)
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
@@ -26,12 +28,15 @@ import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { cursorHooksBefore } from "../src/adapters/agents/cursor-hooks.js";
 import { CodexProcess } from "../src/adapters/agents/codex/app-server.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
+import { QUIET_STEPS } from "../src/core/quiet.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PROBE_MCP = fileURLToPath(new URL("./parity-probe-mcp.mjs", import.meta.url));
 const PROMPT_MS = 300_000;
 /** The account's folder the agent signs in from (`--home`), as Filament starts that upstream; null: the person's own. @type {string | null} */
 let accountHome = null;
+/** The version the probes run on, as the agent says it (`main`): the version whose records an offline probe reads. @type {string | null} */
+let probedVersion = null;
 /** @param {string} line */
 const say = (line) => process.stderr.write(`parity-probe: ${line}\n`);
 
@@ -826,6 +831,196 @@ const CLAUDE = {
 };
 
 /**
+ * Antigravity's own tools by the kinds the tools probe asks of (OWN_TOOL_KINDS), as agy 1.5's sessions declare them to
+ * its model, read from their descriptions; [] for one of no such kind (its messages to other agents, its web search, an
+ * MCP server's resources, its look-up of a lazy MCP tool). A declared tool not named here is said, and then no kind is
+ * read: it could be of any.
+ * @type {Readonly<Record<string, (keyof typeof OWN_TOOL_KINDS)[]>>}
+ */
+const AGY_TOOL_KINDS = Object.freeze({
+  // read_file reads folders too, and agy maps Claude's Read, Glob and Grep onto it.
+  read_file: ["hands"],
+  write_file: ["hands"],
+  edit_file: ["hands"],
+  // A command still running past its wait goes on as a background task, which it is told of as it ends.
+  run_command: ["hands", "background"],
+  manage_task: ["background"],
+  invoke_subagent: ["subagents"],
+  // A Python script that launches many agents.
+  run_workflow: ["subagents"],
+  schedule: ["wakes"],
+  ask_question: ["ask"],
+  define_subagent: [],
+  manage_subagents: [],
+  send_message: [],
+  search_web: [],
+  list_resources: [],
+  read_resource: [],
+  call_mcp_tool: [],
+});
+
+/** A protobuf blob's text: its runs of printable characters, each trimmed. @param {Uint8Array} blob */
+const runsOf = (blob) =>
+  Buffer.from(blob)
+    .toString("utf8")
+    .split(/[\x00-\x08\x0b\x0c\x0e-\x1f�]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/**
+ * The tools a request of agy's declared to its model, each with its description: a tool is three strings in a row, its
+ * name, its description and its parameters' JSON schema, each led by its length (a byte, printable or not, for a short
+ * one).
+ * @param {string[]} runs
+ */
+function declaredIn(runs) {
+  /** @type {Map<string, string>} */
+  const tools = new Map();
+  for (let i = 0; i < runs.length; i++) {
+    if (!/^.?\{"(\$schema|type|properties)"/.test(runs[i])) continue;
+    let j = i - 1;
+    while (j >= 0 && i - j < 6 && !/^.?[a-z][a-z0-9_]{2,60}$/.test(runs[j])) j--;
+    if (j < 0 || i - j >= 6) continue;
+    const name = runs[j].replace(/^[^a-z]/, "");
+    if (!tools.has(name)) tools.set(name, runs.slice(j + 1, i).join(" "));
+  }
+  return tools;
+}
+
+/**
+ * Agy's system message, from inside its frame ("The following is a <SYSTEM_MESSAGE> not actually sent by the user…",
+ * then the message between its tags): the words after the last opening tag.
+ * @param {string} content
+ */
+const systemMessageOf = (content) => (content.match(/<SYSTEM_MESSAGE>\s*((?:(?!<SYSTEM_MESSAGE>)[\s\S])*?)\s*<\/SYSTEM_MESSAGE>/)?.[1] ?? content).trim();
+
+/** Antigravity's probes. @type {Record<string, Probe>} */
+const AGY = {
+  // What agy's own program gave its model, read from what it kept of the sessions it already ran: no session opened, no
+  // model called. agy keeps, in the app-data folder Filament starts it with (`--app-data-dir`, under ~/.gemini or the
+  // account's `--gemini-dir`), each conversation's last request to its model (conversations/<id>.db, `gen_metadata`:
+  // its system prompt and the tools it declared) and its transcript (brain/<id>/.system_generated/logs/
+  // transcript_full.jsonl: every step, the system messages of its own among them); its ACP server's logs (log/) say the
+  // version that created each conversation. Only the version probed's are read, and nothing of them is kept but agy's
+  // own words and what they count: the person's own sessions are among them. A file changed under a running session is
+  // not among what it kept: the fileChanged probe reads that live.
+  async kept(agent) {
+    const appData = join(accountHome || join(homedir(), ".gemini"), agent.args[agent.args.indexOf("--app-data-dir") + 1] || "antigravity-acp");
+    if (!probedVersion) throw new Error("the version probed is not known, so which of agy's records to read is not either");
+    // Loaded here alone: Node says it is experimental as it loads, which no other probe needs said.
+    const { DatabaseSync } = await import("node:sqlite");
+    // Each conversation its ACP server created, by the version that server said it was.
+    /** @type {Set<string>} */
+    const ids = new Set();
+    const logs = join(appData, "log");
+    for (const f of existsSync(logs) ? readdirSync(logs).filter((n) => n.startsWith("acp-server-")) : []) {
+      const log = readFileSync(join(logs, f), "utf8");
+      if (log.match(/"agentInfo":\{[^}]*"version":"([^"]+)"/)?.[1] !== probedVersion) continue;
+      for (const m of log.matchAll(/Created conversation ([0-9a-f-]{36})/g)) ids.add(m[1]);
+    }
+    const dbOf = (/** @type {string} */ id) => join(appData, "conversations", `${id}.db`);
+    const schemasOf = (/** @type {string} */ server) => (existsSync(join(appData, "mcp", server)) ? readdirSync(join(appData, "mcp", server)).filter((n) => n.endsWith(".json")).length : 0);
+    const newest = [...ids].filter((id) => existsSync(dbOf(id))).sort((a, b) => statSync(dbOf(b)).mtimeMs - statSync(dbOf(a)).mtimeMs);
+    /** Each conversation's last request to its model, the text of its system prompt and its tools; null where it made none. */
+    const requests = newest.map((id) => {
+      const db = new DatabaseSync(dbOf(id), { readOnly: true });
+      try {
+        const row = /** @type {any} */ (db.prepare("SELECT data FROM gen_metadata ORDER BY idx DESC LIMIT 1").get());
+        if (!row?.data) return null;
+        const text = Buffer.from(row.data).toString("utf8");
+        const from = text.indexOf("<identity>");
+        const to = text.indexOf("</user_information>");
+        if (from < 0 || to < from) return null;
+        return { id, system: text.slice(from, to + "</user_information>".length), tools: declaredIn(runsOf(row.data)) };
+      } finally {
+        db.close();
+      }
+    }).filter((r) => r !== null);
+    const transcripts = newest
+      .map((id) => join(appData, "brain", id, ".system_generated", "logs", "transcript_full.jsonl"))
+      .filter((f) => existsSync(f))
+      .map((f) => readFileSync(f, "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l)));
+    const request = requests[0];
+    if (!request) throw new Error(`agy kept no request to its model of version ${probedVersion} in ${appData}`);
+
+    const info = request.system.match(/<user_information>\s*([\s\S]*?)\s*<\/user_information>/)?.[1] || "";
+    const sections = [...request.system.matchAll(/<([a-z_]+)>\n/g)].map((m) => m[1]).filter((n, i, all) => all.indexOf(n) === i && request.system.includes(`</${n}>`));
+    const inputs = transcripts.flat().filter((s) => s.type === "USER_INPUT").map((s) => String(s.content || ""));
+    // The folder it works in: named as its command's working folder, among its active workspaces.
+    const cwd = info.match(/^Command Working Directory: (.+)$/m)?.[1]?.trim() || "";
+    const folderTold = !!cwd && info.split(/\r?\n/).some((l) => l.trim() === `- ${cwd}`);
+    // The environment, as the context probe asks it: the date, the system, the model and the folder's git state.
+    const timed = inputs.filter((t) => /The current local time is: \d{4}-\d\d-\d\d/.test(t)).length;
+    const told = { date: inputs.length > 0 && timed === inputs.length, system: /OS version is \S/.test(info), model: /\bmodel\b/i.test(info) || inputs.some((t) => /<USER_SETTINGS_CHANGE>[\s\S]*Model Selection/.test(t)), git: /\bgit\b/i.test(info) };
+    // Care before what is hard to undo: a sentence of its system prompt or of one of its own tools' descriptions that
+    // asks it to confirm or ask before something of the kind.
+    const own = [...request.tools].filter(([name, d]) => !name.startsWith("mcp_") && !d.startsWith("This is a tool from the"));
+    const care = [request.system, ...own.map(([, d]) => d)].flatMap((t) => t.split(/(?<=[.!?])\s+|\n+/)).find((s) => /\b(confirm|ask)\b/i.test(s) && /delet|irreversib|hard to undo|cannot be undone|destructive|force[- ]?push|data loss/i.test(s));
+    // Stretches of its model's steps with no words to the person, and the system messages it put in them past
+    // QUIET_STEPS: whether one asks it to say where things stand.
+    let longest = 0;
+    /** @type {Set<string>} */
+    const inStretch = new Set();
+    for (const steps of transcripts) {
+      let silent = 0;
+      for (const s of steps) {
+        if (s.type === "USER_INPUT" || (s.type === "PLANNER_RESPONSE" && String(s.content || "").trim())) silent = 0;
+        else if (s.type === "PLANNER_RESPONSE") longest = Math.max(longest, ++silent);
+        else if (s.type === "SYSTEM_MESSAGE" && silent >= QUIET_STEPS) inStretch.add(systemMessageOf(String(s.content || "")));
+      }
+    }
+    const nudged = [...inStretch].some((m) => /\b(tell|update|inform|let)\b[^.\n]{0,60}\b(user|person)\b|where things stand|progress update/i.test(m));
+    // Its MCP servers' tools as its system prompt lists them: given whole ("Eager"), or found by name and called
+    // through call_mcp_tool ("Lazy"). Read from the newest request that had a server.
+    const servers = requests
+      .map((r) => r.system.match(/<mcp_servers>\n([\s\S]*?)<\/mcp_servers>/)?.[1] || "")
+      .map((block) =>
+        block
+          .split(/^# /m)
+          .slice(1)
+          .map((part) => {
+            const [name, ...lines] = part.split(/\r?\n/);
+            const lazyAt = lines.indexOf("Lazy:");
+            const listed = (/** @type {string[]} */ ls) => ls.filter((l) => /^[\w.-]+$/.test(l.trim()));
+            return { name: name.trim(), eager: listed(lazyAt < 0 ? lines : lines.slice(0, lazyAt)).length, lazy: lazyAt < 0 ? 0 : listed(lines.slice(lazyAt + 1)).length };
+          })
+          .filter((s) => s.name !== "<serverName>"),
+      )
+      .find((list) => list.length);
+    // Its own tools by kind, where it declared none this probe cannot place; its own artifacts and memory by the
+    // sections of its system prompt that have its model keep them, and the tools it keeps them with.
+    const unplaced = own.map(([name]) => name).filter((name) => !(name in AGY_TOOL_KINDS));
+    /** @type {Record<string, Trait>} */
+    const kinds = {};
+    if (!unplaced.length) {
+      for (const kind of Object.keys(OWN_TOOL_KINDS)) kinds[`tools.own.${kind}`] = { value: own.map(([name]) => name).filter((name) => AGY_TOOL_KINDS[name].includes(/** @type {any} */ (kind))), probe: "kept" };
+      const keptWith = (/** @type {RegExp} */ re) => own.filter(([, d]) => re.test(d)).map(([name]) => name);
+      const makesArtifacts = /ArtifactMetadata|creat\w* an? artifact/i;
+      if (!sections.includes("artifacts")) kinds["tools.own.artifacts"] = { value: [], probe: "kept" };
+      else if (keptWith(makesArtifacts).length) kinds["tools.own.artifacts"] = { value: keptWith(makesArtifacts), probe: "kept", seen: "its <artifacts> section has its model keep artifacts of its own, written with these" };
+      if (!sections.some((n) => /memor|knowledge/.test(n))) kinds["tools.own.memory"] = { value: [], probe: "kept", seen: "no section of its system prompt keeps a memory of its own, and no tool of its own does" };
+    }
+    return {
+      "context.workingFolder": { value: folderTold, probe: "kept" },
+      "context.environment": { value: told.date && told.system && told.model && told.git, probe: "kept", seen: `told: ${Object.entries(told).map(([k, v]) => `${k} ${v ? "yes" : "no"}`).join(", ")}` },
+      "context.careWithActions": { value: !!care, probe: "kept", ...(care ? { seen: care } : {}) },
+      // The date at each turn's start, where every message of the person's it hands its model carries the time.
+      "context.dateChangeReminder": { value: inputs.length > 1 && timed === inputs.length, probe: "kept", seen: `${timed} of ${inputs.length} of the person's messages carry "The current local time is"` },
+      // Read only where a stretch ran past QUIET_STEPS: none that long says nothing of it.
+      ...(longest > QUIET_STEPS ? { "context.silentTurnReminder": { value: nudged, probe: "kept", seen: `its longest stretch: ${longest} steps; its system messages past ${QUIET_STEPS} steps of one: ${[...inStretch].map((m) => JSON.stringify(m.slice(0, 80))).join(", ") || "none"}` } } : {}),
+      // Beside each, the tools whose schemas it keeps for that server (mcp/<server>/<tool>.json, written as a session
+      // opens with it): those neither given whole nor found by name were left out of its model's sight.
+      ...(servers ? { "tools.plainDeferred": { value: servers.some((s) => s.lazy > 0), probe: "kept", seen: servers.map((s) => `${s.name}: ${s.eager} given whole, ${s.lazy} found by name, of the ${schemasOf(s.name)} whose schemas it keeps`).join("; ") } } : {}),
+      ...kinds,
+      "kept.answer": {
+        value: { conversations: newest.length, requests: requests.map((r) => r.id), transcripts: transcripts.length, sections, ownTools: own.map(([name]) => name), unplaced, environment: info.split(/\r?\n/).map((l) => l.replace(/:\s.*$/, ":")).filter((l) => l.endsWith(":") || /OS version/.test(l)), systemMessages: [...new Set(transcripts.flat().filter((s) => s.type === "SYSTEM_MESSAGE").map((s) => systemMessageOf(String(s.content || "")).slice(0, 120)))] },
+        probe: "kept",
+      },
+    };
+  },
+};
+
+/**
  * Which instruction files the agent reads by itself: every marker file of FILE_MARKERS in one folder, then AGENTS.md
  * alone in another (Claude Code reads AGENTS.md only where no CLAUDE.md stands).
  * @type {Probe}
@@ -854,7 +1049,7 @@ async function filesProbe(agent) {
 }
 
 /** @type {Record<string, Record<string, Probe>>} */
-const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: GENERIC, cursor: GENERIC, "antigravity-acp": GENERIC };
+const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: GENERIC, cursor: GENERIC, "antigravity-acp": { ...GENERIC, ...AGY } };
 
 async function main() {
   const [id, ...rest] = process.argv.slice(2);
@@ -876,6 +1071,21 @@ async function main() {
   const traits = {};
   let version = "unknown";
   let model = "unknown";
+  // The version and model the probes run on, from a session of their own that asks nothing, read first: an offline
+  // probe reads the records of that version (`probedVersion`). And for an ACP agent, the session methods its
+  // initialize declares, which the conformance harness's stage declares as it plays the agent.
+  try {
+    const cwd = scratch();
+    const s = await open(agent, { cwd });
+    version = String(s.init?.agentInfo?.version || programVersion(agent));
+    probedVersion = version;
+    model = s.model;
+    // Declared as Filament's profile reads them (profile.js `present`): a method set to null or false is none.
+    const sc = s.init?.agentCapabilities?.sessionCapabilities || {};
+    if (agent.kind !== "codex") traits["acp.sessionCapabilities"] = { value: Object.keys(sc).filter((k) => sc[k] != null && sc[k] !== false).sort(), probe: "init" };
+    await s.close();
+    drop(cwd);
+  } catch {}
   for (const [i, name] of names.entries()) {
     say(`${i + 1}/${names.length} ${name}…`);
     const at = Date.now();
@@ -887,19 +1097,6 @@ async function main() {
       say(`${name}: failed: ${e?.message || e}`);
     }
   }
-  // The version and model the probes ran on, from a session of their own that asks nothing; and for an ACP agent, the
-  // session methods its initialize declares, which the conformance harness's stage declares as it plays the agent.
-  try {
-    const cwd = scratch();
-    const s = await open(agent, { cwd });
-    version = String(s.init?.agentInfo?.version || programVersion(agent));
-    model = s.model;
-    // Declared as Filament's profile reads them (profile.js `present`): a method set to null or false is none.
-    const sc = s.init?.agentCapabilities?.sessionCapabilities || {};
-    if (agent.kind !== "codex") traits["acp.sessionCapabilities"] = { value: Object.keys(sc).filter((k) => sc[k] != null && sc[k] !== false).sort(), probe: "init" };
-    await s.close();
-    drop(cwd);
-  } catch {}
   // The day as the person's calendar has it (en-CA writes it YYYY-MM-DD); each trait probed now says it.
   const today = new Date().toLocaleDateString("en-CA");
   for (const t of Object.values(traits)) t.at = today;

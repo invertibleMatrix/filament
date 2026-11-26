@@ -80,7 +80,166 @@
         "resume"
       ],
       "probe": "init",
-      "at": "2026-11-26"
+      "at": "2026-11-27"
+    },
+    "context.workingFolder": {
+      "value": true,
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "context.environment": {
+      "value": false,
+      "probe": "kept",
+      "seen": "told: date yes, system yes, model yes, git no",
+      "at": "2026-11-27"
+    },
+    "context.careWithActions": {
+      "value": false,
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "context.dateChangeReminder": {
+      "value": true,
+      "probe": "kept",
+      "seen": "16 of 16 of the person's messages carry \"The current local time is\"",
+      "at": "2026-11-27"
+    },
+    "context.silentTurnReminder": {
+      "value": false,
+      "probe": "kept",
+      "seen": "its longest stretch: 42 steps; its system messages past 5 steps of one: \"Reminder: work efficiently. In this turn, issue in parallel every independent se\"",
+      "at": "2026-11-27"
+    },
+    "tools.plainDeferred": {
+      "value": false,
+      "probe": "kept",
+      "seen": "filament: 17 given whole, 0 found by name, of the 24 whose schemas it keeps; github: 43 given whole, 0 found by name, of the 47 whose schemas it keeps",
+      "at": "2026-11-27"
+    },
+    "tools.own.hands": {
+      "value": [
+        "read_file",
+        "run_command",
+        "write_file",
+        "edit_file"
+      ],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.background": {
+      "value": [
+        "run_command",
+        "manage_task"
+      ],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.lsp": {
+      "value": [],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.checklist": {
+      "value": [],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.skills": {
+      "value": [],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.ask": {
+      "value": [
+        "ask_question"
+      ],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.subagents": {
+      "value": [
+        "invoke_subagent",
+        "run_workflow"
+      ],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.wakes": {
+      "value": [
+        "schedule"
+      ],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.artifacts": {
+      "value": [
+        "write_file"
+      ],
+      "probe": "kept",
+      "seen": "its <artifacts> section has its model keep artifacts of its own, written with these",
+      "at": "2026-11-27"
+    },
+    "tools.own.memory": {
+      "value": [],
+      "probe": "kept",
+      "seen": "no section of its system prompt keeps a memory of its own, and no tool of its own does",
+      "at": "2026-11-27"
+    },
+    "kept.answer": {
+      "value": {
+        "conversations": 14,
+        "requests": [
+          "c29e46d3-3e42-4904-8431-2f0721fbe886",
+          "01cbfe3d-f89c-4648-a1f6-9ea64b88b247",
+          "1b0b2b9f-33cb-44f0-9bfd-abe0fb1deeea",
+          "2438e116-58ab-4146-b675-bd9aec246318",
+          "512a2b00-88f3-4fd9-93c6-b7acae45a0e8"
+        ],
+        "transcripts": 5,
+        "sections": [
+          "identity",
+          "artifacts",
+          "conversation_transcript",
+          "guidelines",
+          "work_efficiently",
+          "communication_style",
+          "slash_commands",
+          "messaging",
+          "subagents",
+          "skills",
+          "user_rules",
+          "user_information"
+        ],
+        "ownTools": [
+          "read_file",
+          "run_command",
+          "manage_task",
+          "send_message",
+          "schedule",
+          "invoke_subagent",
+          "define_subagent",
+          "manage_subagents",
+          "write_file",
+          "edit_file",
+          "search_web",
+          "run_workflow",
+          "ask_question"
+        ],
+        "unplaced": [],
+        "environment": [
+          "The USER's OS version is windows.",
+          "Active Workspaces:",
+          "Command Working Directory:",
+          "App Data Directory:",
+          "Conversation ID:",
+          "Artifact Directory Path:"
+        ],
+        "systemMessages": [
+          "Reminder: work efficiently. In this turn, issue in parallel every independent search, read and edit or write you need ne"
+        ]
+      },
+      "probe": "kept",
+      "at": "2026-11-27"
     }
   }
 }
