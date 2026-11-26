@@ -20,6 +20,9 @@ import { ENGINE_MODES, KNOBS, sessionEngineOf } from "../src/services/session-se
 import { settingChangeWords } from "../src/ui/harness/lib/labels.js";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
 import { teamStore } from "./helpers/team.js";
+import { estimateTokens } from "../src/core/tokens.js";
+import { agentOwnAsk } from "../src/core/catalogues.js";
+import { workBlock } from "../src/app/agent-context.js";
 
 /** A team of yours as a save names it: Product in charge of a builder. */
 const OWN = { lead: "product", members: [{ tag: "builder" }] };
@@ -125,7 +128,10 @@ describe("a team as the session's engine", () => {
     const leads = startAnatomy({ cfg: agentCfg, eff: { model: { name: "coder-one" }, engine: arch }, cwd: tmpdir(), projectId: "p1", teams });
     const alone = startAnatomy({ cfg: agentCfg, eff: { model: { name: "coder-one" } }, cwd: tmpdir(), projectId: "p1", teams });
     const part = (/** @type {any} */ a, /** @type {string} */ id) => a.parts.find((/** @type {any} */ p) => p.id === id).tokens;
-    assert.deepEqual([part(alone, "prompt"), alone.tools.offered, alone.loopFixed], [0, [], 0], "an agent alone: Filament adds no prompt and no tools of its own");
+    // Its prompt is its own program's: Filament's part of it is the loop's working rules, in a main agent's words (k5).
+    const rules = estimateTokens(workBlock("main", agentOwnAsk(withAgent.upstreams[1])).text);
+    assert.ok(rules > 0);
+    assert.deepEqual([part(alone, "prompt"), alone.tools.offered, alone.loopFixed], [rules, [], 0], "an agent alone: Filament adds its working rules and no tools of its own");
     assert.ok(part(leads, "prompt") > 100, `the lead's part is weighed (${part(leads, "prompt")})`);
     assert.deepEqual([leads.tools.offered, leads.tools.mcp, leads.loopFixed], [["agent", "worker", "wait", "envelope", "tasks"], [], 0], "its team's tools and its task graph's, and no loop's furniture");
     assert.ok(part(leads, "tools") > part(alone, "tools"));
