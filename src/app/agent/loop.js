@@ -22,10 +22,11 @@
 import { resolve } from "node:path";
 import { redactSecrets } from "../../core/redact.js";
 import { isMemoryTool, MEMORY_TOOLS_OFF } from "../memory-tools.js";
-import { gate, ruled, isLoopTool, argSummary, shownCommand, shownChange, commandReason, readOnlyRefusal, unattendedAsk, NOBODY_ANSWERS, askOf, askText, plainSleepSeconds, leadAnswerWords, leadQuestionOf, stepsTaskOf, changesOrRuns, changesWhatFailed, ENVELOPE, FOREGROUND_SHELLS, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./tools.js";
+import { ASK_TOOL, gate, ruled, isLoopTool, argSummary, shownCommand, shownChange, commandReason, readOnlyRefusal, unattendedAsk, NOBODY_ANSWERS, askOf, askText, plainSleepSeconds, leadAnswerWords, leadQuestionOf, stepsTaskOf, changesOrRuns, changesWhatFailed, ENVELOPE, FOREGROUND_SHELLS, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./tools.js";
 import { dismissAnswer, dismisses, envelopeAnswer, openedText, otherThanDismiss, pictureAnswer, sealedListText, sealedReminder, writesLetter } from "./envelopes.js";
 import { compose, READERS } from "./checkpoint.js";
 import { modeHeardIn, modeToSay } from "../../core/mode-words.js";
+import { createQuiet } from "../../core/quiet.js";
 import { cardOf } from "../../core/tool-vocab.js";
 import { editsSaid } from "../../core/call-place.js";
 import { inBrief, withoutArtifactFiles } from "../../core/messages.js";
@@ -132,6 +133,8 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {string[]} [subagentWrote]  the waiting reply's agent calls whose sub-agent wrote, so the resumed round is
  *   snapshotted like a write's
  * @property {boolean} [wrote]  the turn wrote to the working tree before it paused: its end runs what a write calls for
+ * @property {import("../../core/quiet.js").QuietState} [quiet]  the stretch of its steps with no words to the person
+ *   (core/quiet.js): a permission's answer is none of the person's words, and the resumed turn goes on counting
  *   (`loop.verify.afterEdits`)
  * @property {string[]} [unread]  the files it wrote and had not read back: its end still asks for them
  *   (`loop.verify.readBackBeforeDone`)
@@ -192,6 +195,8 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {readonly any[]} tools  the frozen toolset for this configuration
  * @property {() => PermissionMode} modeNow  the permission mode in force, asked at each call (HarnessV3-AtHome AH-F1):
  *   the mode the request fixed, else the session's as it stands — a switch reaches the next call, a resume's included
+ * @property {number} [quietSteps]  steps in a row with no words to the person before the agent is asked to say where
+ *   things stand (core/quiet.js, agentLoop.quietSteps); 0 or none: never, as for a sub-agent
  * @property {string} root  the working folder the hands are confined to
  * @property {readonly string[]} [added]  the folders added to it that read, grep, glob and a command that only reads
  *   reach too (`loop.addedFolders`, HarnessV4_Overnight_Plan OV-D22), as they passed for this turn
@@ -660,6 +665,16 @@ async function loopTurn(a, ctl) {
   const reader = crew === "workers" ? "the lead" : "the agent";
   /** What this loop can take, for its checkpoints (checkpoint.js): a team's lead, a sub-agent, the envelope tool. @type {import("./checkpoint.js").Reader} */
   const checkpointReader = { ...READERS.loop, lead, worker: !!shellsRunning, envelopes: !!inbox?.sealed };
+  /**
+   * The stretch of this turn's steps with no words to the person (core/quiet.js, n2): a reply with text, or a call of a
+   * tool that puts something before the person — a question, a picture in the chat —, begins a new one, and so do the
+   * person's words that reach the turn. A turn resumed after a permission's answer goes on with the stretch it paused in.
+   */
+  const quiet = createQuiet(Number(a.quietSteps) || 0, a.resume?.paused.quiet);
+  // An answer in the person's own words — a question's, a Deny typed — begins a new stretch; an Allow, or the mode
+  // switched under the card, says nothing to the agent of its own.
+  if (a.resume && !a.resume.allow && !a.resume.modeSwitch) quiet.heard();
+  const SPEAKS = new Set([ASK_TOOL.name, SHOW_VISUAL]);
   /** The look the conversation was last given, until the model has answered it. @type {import("./subagents.js").Taken | null} */
   let unheard = null;
   /** The conversation was given a look, and should hold one while workers run. */
@@ -1588,7 +1603,7 @@ async function loopTurn(a, ctl) {
   const parked = (kind, pending, remaining, results) => {
     mailbox?.unweigh?.("the turn paused for your answer before its fork weighed it");
     if (mailbox) heard = [...heard, ...mailbox.read((m) => m.kind === "note")];
-    return { kind, convo, results, pending, remaining, round, plan, root, readerModel, heard, baseLen, workFrom: convo.length - 1, subagentWrote: [...subagentWrote], wrote: wroteThisTurn, unread: unreadWrites(), changed: [...changedFiles], supervise: reads };
+    return { kind, convo, results, pending, remaining, round, plan, root, readerModel, heard, baseLen, workFrom: convo.length - 1, subagentWrote: [...subagentWrote], wrote: wroteThisTurn, unread: unreadWrites(), changed: [...changedFiles], supervise: reads, quiet: quiet.state() };
   };
   /**
    * The pause `admit` asked for, parked: a permission's always-allow (HarnessV3-Views V3) or the chat's own (d-allow),
@@ -2492,6 +2507,8 @@ async function loopTurn(a, ctl) {
   /** The round's tool calls refused on a veto: each gets the objection as its result, none runs. @param {any[]} uses @param {any} veto */
   const vetoRound = (uses, veto) => {
     const text = String(veto.text || "").slice(0, 1500);
+    // The person's objection is words of their own: a new stretch (`quiet`), whenever it came.
+    quiet.heard();
     emit({ type: "vetoed", round, tasks: uses.length, text });
     notes.push(`agent: the developer vetoed round ${round}'s ${uses.length} tool call${uses.length === 1 ? "" : "s"} before any ran`);
     return uses.map((u) => {
@@ -2594,7 +2611,19 @@ async function loopTurn(a, ctl) {
       // on, and how to take what came up first.
       for (const b of compose("note", checkpointReader, { onTask: onTaskLine() }).blocks) results.push({ type: "text", text: String(b.text) });
     }
+    // Words of the developer's own begin a new stretch of steps with none to them (`quiet`), at any boundary.
+    if (heard.some((m) => m.from !== "lead" && m.from !== "agent" && m.from !== FILAMENT && m.from !== WATCHER)) quiet.heard();
     return { stop: null };
+  };
+  /**
+   * A stretch of steps with no words to the person, said last on a step's results once its boundary passed (checkpoint.js
+   * "action", core/quiet.js): the newest message, so the provider's cache keeps everything before it. @param {any[]} results
+   */
+  const sayQuiet = (results) => {
+    const line = quiet.due();
+    if (!line) return;
+    for (const q of compose("action", checkpointReader, { quiet: line }).blocks) results.push({ type: "text", text: String(q.text) });
+    notes.push(`agent: round ${round} ended a stretch of steps with no words to the person — Filament asked the agent to say where things stand (agentLoop.quietSteps)`);
   };
   /**
    * The shells' news for this agent (TL-D24), taken now — the exits, the lines a watch caught, the time it set, the
@@ -2624,6 +2653,9 @@ async function loopTurn(a, ctl) {
     let openedNow = 0;
     for (const d of due) {
       into.push({ type: "text", text: d.opened ? openedText(d) : d.text });
+      // The person's message a fork weighed aside (steer-fork.js) comes as its letter: words of the person's own all the
+      // same, which begin a new stretch of steps with none to them (`quiet`).
+      if (d.via === "steer") quiet.heard();
       // A result sealed (EN2): its line is what the model reads; what it spent is counted now, and what it wrote is in
       // the folder already. Its report waits with the session until the agent opens it.
       if (d.kind === "envelope") {
@@ -3092,6 +3124,7 @@ async function loopTurn(a, ctl) {
     await snapshotRound(rest.results);
     const b = await boundary(rest.results, heard);
     heard = [];
+    if (!b.stop) sayQuiet(rest.results);
     convo.push({ role: "user", content: inReplyOrder(convo.at(-1), rest.results) });
     if (b.stop) return stopped(b.stop);
   }
@@ -3694,6 +3727,8 @@ async function loopTurn(a, ctl) {
     }
     // A call through the mcp tool runs as the server's own tool's (E49); the conversation keeps the reply as made.
     const uses = j.content.filter((b) => b?.type === "tool_use").map((u) => unwrapDoor(u, mcpDoor));
+    // A step of the stretch with no words to the person, or the words that end it (`quiet`).
+    quiet.reply(!!fullText.trim() || uses.some((u) => SPEAKS.has(u.name)));
     // The model has read the look it was given.
     unheard = null;
     if (cutSaid && !uses.length) {
@@ -3881,6 +3916,7 @@ async function loopTurn(a, ctl) {
     if (cutSaid) ran.results.push({ type: "text", text: cutSaid });
     const b = await boundary(ran.results, heard);
     heard = [];
+    if (!b.stop) sayQuiet(ran.results);
     convo.push({ role: "user", content: inReplyOrder(convo.at(-1), ran.results) });
     if (b.stop) return stopped(b.stop);
   }

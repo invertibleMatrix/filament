@@ -1370,6 +1370,12 @@ folder, and the request record's `acp: cwd …` line says why; Home → Agents s
 
 ### Long turns, silence and housekeeping requests
 
+- Filament's own agent keeps you informed: after five of its steps in a row with no words to you — no text, no question,
+  no picture in the chat — Filament asks it, on that step's results, to say in a few words where things stand; again
+  after five more, and three times at most until it speaks. Your own words while it works — a message, an objection, a
+  Deny or an answer you type — start the count again; an Allow does not. Settings › Agent loop's *Steps before it says
+  where things stand* (`agentLoop.quietSteps`) sets the count, 0 never; a sub-agent is never asked, as it reports when
+  it ends. Claude Code has a reminder of the kind of its own; Filament asks no coding agent yet.
 - A coding agent may work on one message for as long as it takes, talking or quiet: no clock ends its turn. The
   turn ends when the agent ends it, when you stop it, or when the agent fails, and the reply says which.
   While the agent is quiet, Filament sends a harmless ping to your tool every fifteen seconds so the connection does
@@ -7235,11 +7241,11 @@ back whole. Only a running task of the planner's own pauses — never a sub-agen
 lead pauses nothing. What lands while the agent is on a task of its own — an envelope's line, your message typed into
 its running turn, Filament's loop's or a coding agent's — is followed by one line naming the task and how to take the
 new thing up first, once a step.
-Nothing pauses by itself, and nothing nudges the agent mid-work. A close drops a paused task with the close's reason,
+Nothing pauses by itself, and the graph nudges the agent at no point mid-work. A close drops a paused task with the close's reason,
 its checkpoints kept. Pause costs about 250 tokens a request; *where you are*, a few lines a turn.
 
 **On track: done proves its done-when, and what changed is read from git.** Filament says facts only where it already
-speaks — a tasks call's answer and *where you are* — and never nudges mid-work. A task with **acceptance** (its
+speaks — a tasks call's answer and *where you are* — and its graph never nudges mid-work. A task with **acceptance** (its
 done-when) and no check is done only with **evidence**: what shows that holds — a test's output, a command run, what
 the agent saw. A done without it is refused with the call to copy; the evidence is kept on the task and its card shows
 it. A checklist's tick does not end such a task: the answer says how. While a task of the planner's own runs in a git

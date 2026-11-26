@@ -11,6 +11,7 @@ import { statSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { runAgentTurn } from "./loop.js";
 import { withRetries } from "../../core/retry.js";
+import { QUIET_STEPS } from "../../core/quiet.js";
 import { ENVELOPE, FORK_REFUSALS, REPORT_NOT_YOURS, WEIGH_REFUSALS, cardOffTools, cardRefusals, isAllowCommand, keepsAgentsMachine, loopToolArgs, permissionMode, SUBAGENT_OFF, unansweredAs } from "./tools.js";
 import { SHOW_VISUAL, visualHome } from "./visuals.js";
 import { ARTIFACT, artifactsMakeHere } from "./artifacts.js";
@@ -2312,6 +2313,9 @@ export function createAgentLoopTurn(deps) {
         tools,
         compact,
         modeNow,
+        // A stretch of the main agent's steps with no words to the person is said to it (core/quiet.js, n2); a sub-agent
+        // reports when it ends.
+        quietSteps: host ? 0 : Math.floor(Number(al.quietSteps ?? QUIET_STEPS)) || 0,
         root,
         added: [...added.folders, ...worktreeReads],
         readerModel,

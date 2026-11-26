@@ -1800,6 +1800,12 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         "A tool result longer than this many characters reaches the model as its head plus a pointer.",
         "The whole result is archived and `filament_recall` brings it back, so nothing is lost — the cap keeps one huge read or command dump from riding every remaining round of the turn at full size. It bites the moment the result lands, never retroactively, so the prefix stays byte-stable and the provider's cache survives. 0 disables it; a session's `loop.resultCapChars` overrides this for that session.",
       ),
+      quietSteps: p(
+        "number",
+        5,
+        "Steps of a chat's agent in a row with no words to you before Filament asks it to say where things stand. 0: never.",
+        "A step is one reply of the agent's model. Words to you — text in a reply, a question it asks you, a picture it draws in the chat — begin a new count, and so do your own words while it works: a message, an objection, a Deny or an answer you type; an Allow does not. Filament asks it once the count is reached, again after as many more steps, and three times at most until it speaks, as Claude Code asks its own model (five steps). The words ride the results of the step that reached the count, so the provider's cache keeps everything before them. A chat's main agent only: a sub-agent reports when it ends.",
+      ),
       learnedPermissions: group("What the loop learns from the permissions you grant.", {
         afterApprovals: p(
           "number",

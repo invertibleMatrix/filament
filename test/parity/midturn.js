@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { keepComeBack, peekShellExits } from "../../src/adapters/tools/hands.js";
 import { PROMPT } from "../../src/app/agent/prompt.js";
 import { WAITS_LONG_MS } from "../../src/app/agent/still-open.js";
+import { QUIET_MARK } from "../../src/core/quiet.js";
 import { FIXTURES, anthropicReply } from "../helpers/app.js";
 import { gate, until } from "../helpers/wait.js";
 import { brainSays, script, systemOf } from "./stage.js";
@@ -529,8 +530,8 @@ export const STEPS = {
     const session = await personSays(stage, agent, id, { kind: "note", text: "Ship it today, not Friday.", from: "chat", overrules: [{ agentId: "sa_parity22", exchange: 1, name: "PM" }] }, "the developer overrules");
     return stage.observe(agent, "mt-22", from, { main: [session] });
   },
-  // A long stretch of steps with no word to the person: the loop's eight reads, a coding agent's three runs. Nothing in
-  // Filament says anything of it yet (task n2).
+  // A long stretch of steps with no word to the person: the loop's eight reads, past its five (agentLoop.quietSteps), a
+  // coding agent's three runs.
   async "mt-23"(stage, agent) {
     stage.brain(script(Array.from({ length: 8 }, (_, i) => brainSays.call(`r${i + 1}`, "read", { path: "AGENTS.md" }))));
     const from = stage.mark(agent);
@@ -592,6 +593,8 @@ export const probes = (stage) => (void stage, {
   "MT-20": { step: "mt-20", marker: "While you worked, the person wrote" },
   "MT-21": { step: "mt-21", marker: "a watcher the person switched on to review this chat" },
   "MT-22": { step: "mt-22", marker: "[Filament: the developer overrules PM's answer" },
-  "MT-23": { step: "mt-23", test: () => ({ met: false, why: "nothing in Filament says it yet (task n2 writes the words)" }) },
+  // A stretch of steps with no words to the person (core/quiet.js); Claude Code's own program says it to its model in
+  // its own words (its silent-turn reminder), where a probe recorded it.
+  "MT-23": { step: "mt-23", marker: QUIET_MARK, own: "context.silentTurnReminder" },
   "MT-24": { step: "mt-24", test: () => ({ met: false, why: "nothing in Filament says it yet (task n4 writes the words)" }) },
 });

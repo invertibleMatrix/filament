@@ -30,6 +30,8 @@ const TRAILER_LABEL = "Filament as co-author on commits";
 const PASS_LABEL = "Variables passed to commands";
 /** What that row lists, under its name. */
 const PASS_DESC = "Commands Filament runs get what a build, a test or git needs of your environment and nothing that reads like a secret. A variable named here is passed whatever its name or value says: a proxy whose address carries a password, a licence file's path, an SDK's home. Names only, never a value.";
+/** The row of the steps a stretch with no words to the person runs before the agent is asked to say where things stand. */
+const QUIET_LABEL = "Steps before it says where things stand";
 /** What the reader's model does, under its row. */
 const READER_DESC = "A cheap model that reads files for the agent and answers its one question (delegate_read), so the agent's own context never carries them. Not set: the agent reads for itself. A coding agent's model reads with hands of its own, so none is offered.";
 /** Where sub-agents edit, before the words of the choice in force. */
@@ -41,6 +43,7 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "agentLoop.readerModel", label: "Reader model", desc: READER_DESC },
   { path: "agentLoop.resultCapChars" },
   { path: "agentLoop.treeSnapshots" },
+  { path: "agentLoop.quietSteps", label: QUIET_LABEL },
   { path: "agentLoop.envPass", label: PASS_LABEL, desc: PASS_DESC },
   { path: "agentLoop.subagents.workspace", label: "Where they edit", desc: WHERE_DESC },
   { path: "agentLoop.web.searchEndpoint" },
@@ -82,6 +85,8 @@ export function renderAgentLoop(body, cb = {}, io = {}) {
       kit.field("agentLoop.readerModel", { label: "Reader model", desc: READER_DESC, control: () => readerPick(kit) }),
       kit.field("agentLoop.resultCapChars"),
       kit.field("agentLoop.treeSnapshots"),
+      kit.head("Keeping you informed"),
+      kit.field("agentLoop.quietSteps", { label: QUIET_LABEL }),
       kit.head("Its commands"),
       kit.field("agentLoop.envPass", { label: PASS_LABEL, desc: PASS_DESC, wide: true, control: () => namesList(kit) }),
       kit.head("Sub-agents"),

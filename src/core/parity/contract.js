@@ -158,7 +158,7 @@ export const CONTRACT = Object.freeze([
   { id: "MT-20", area: "mid-turn", what: "The person's mid-task message is answered by a fork while the work goes on.", when: "as the message lands", channels: MID_TURN, framing: "filament", source: [{ file: "src/app/agent/steer-fork.js", words: "While you worked, the person wrote" }], was: ["SP3"] },
   { id: "MT-21", area: "mid-turn", what: "A watcher's guidance, as a reviewer's advice below the person's words.", when: "at the next step", channels: MID_TURN, framing: "filament", source: [{ file: "src/core/watchers.js", words: "a watcher" }], was: ["SP4"] },
   { id: "MT-22", area: "mid-turn", what: "The person wrote to its sub-agent, or overruled a card.", when: "at the next step", channels: MID_TURN, framing: "filament", source: [{ file: "src/app/agent/subagents.js", words: "overrule" }], was: ["SP5"] },
-  { id: "MT-23", area: "mid-turn", what: "After a long stretch of steps with no words to the person, a nudge to say where things stand.", when: "after the stretch, once", channels: MID_TURN, framing: "filament", source: [], by: ["n2"] },
+  { id: "MT-23", area: "mid-turn", what: "After a long stretch of steps with no words to the person, a nudge to say where things stand.", when: "after the stretch, once", channels: MID_TURN, framing: "filament", source: [{ file: "src/core/quiet.js", words: "Tell them in a few words where things stand" }] },
   { id: "MT-24", area: "mid-turn", what: "A checklist left stale while other work goes on: tick what is done, or clean it.", when: "once a stretch", channels: MID_TURN, framing: "filament", source: [], by: ["n4"] },
 
   // ── Turn start, turn end, task graph ────────────────────────────────────────────────────────────────────────────

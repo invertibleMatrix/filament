@@ -24,6 +24,7 @@ const ALL = {
   team: "TEAM",
   unplanned: "UNPLANNED",
   drift: "DRIFT",
+  quiet: "QUIET",
   memory: "MEMORY",
   answer: "ANSWER",
   next: "NEXT",
@@ -42,15 +43,17 @@ const MAIN = {
   "turn-start": START,
   switch: "shell-exits mode file-news handover sealed | message",
   "after-compact": "back sealed | message",
-  // What is still open where a change waited long in the turn (still-open.js `waited`), ahead of what the call met.
-  action: "still-open memory unplanned drift | message",
+  // What is still open where a change waited long in the turn (still-open.js `waited`), ahead of what the call met; a
+  // stretch of steps with no words to the person last.
+  action: "still-open memory unplanned drift quiet | message",
   tick: "answer at-once next now started also-open | tool-answer",
   note: "on-task | message",
 };
 /**
  * A coding agent's, by how words reach its running turn: its commands' ends reach it otherwise than at a turn's start
- * (DIVERGENCE shell-exits-start), and its mode in the context that stands for its session (mode-start). A note goes
- * with the developer's words, which are a steer of their own.
+ * (DIVERGENCE shell-exits-start), its mode in the context that stands for its session (mode-start), and its steps
+ * with no words to the person are its own program's to count (quiet-steps). A note goes with the developer's words,
+ * which are a steer of their own.
  * @param {"steer" | "tool-answer"} mid
  */
 const coding = (mid) => ({

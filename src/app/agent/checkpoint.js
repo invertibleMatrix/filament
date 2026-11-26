@@ -39,10 +39,11 @@
  * A tick's (task-graph.js `TickParts`): `answer`, what moved; `atOnce`; `next`; `now`, how the work stands or, all done,
  * the words that weigh it; then `started`, what Filament started of it, and `alsoOpen`, what else is open beside it.
  * `drift`: at a call, a sign that the agent drifts from its work (core/drift.js). `mode`: the chat's mode, where the
- * loop's request last said otherwise (core/mode-words.js `modeToSay`).
+ * loop's request last said otherwise (core/mode-words.js `modeToSay`). `quiet`: at the step's last call, a stretch of
+ * steps with no words to the person (core/quiet.js).
  * @typedef {{ exits?: string, mode?: string, fileNews?: { text: string, names: string } | null, open?: string, sealed?: string,
  *   where?: string, whereHeld?: boolean, nudges?: string, back?: BackParts | null, owed?: boolean, handover?: string, team?: string,
- *   unplanned?: string, drift?: string, memory?: string, answer?: string, next?: string, atOnce?: string, now?: string,
+ *   unplanned?: string, drift?: string, quiet?: string, memory?: string, answer?: string, next?: string, atOnce?: string, now?: string,
  *   alsoOpen?: string, started?: string, onTask?: string }} Facts
  */
 /** @typedef {{ id: string, text?: string, back?: BackParts }} Block */
@@ -80,6 +81,7 @@ export const DIVERGENCE = Object.freeze([
   { id: "file-news-names", moments: ["turn-start", "switch"], block: "file-news", part: null, only: null, via: null, why: "the loop hears what changed in each file; a coding agent hears the files' names and how many lines changed, and reads them again with its own tools (Claude Code also notes a file it read that changed)" },
   { id: "owed-back", moments: ["turn-start"], block: "back", part: null, only: "coding", via: null, why: "a coding agent that compacted its own context with nothing said after — it took no step Filament could send words in at, or it compacted outside a turn — is owed what comes back with its next turn's first prompt, in place of what is open and, where the block carries its task graph, of where it stands; the loop's fold says what comes back in the request it folds in, so its turn's start owes none" },
   { id: "where-held", moments: ["turn-start"], block: "where", part: "held", only: "loop", via: null, why: "the loop's turn start is told where the summary at the head of the same request holds where it stands (`whereHeld`), and leaves the block out, saying alone what of it asks something of the turn (`nudges`); a coding agent's start composes it all the same, and its bridge leaves it out where the seed or the catch-up that goes with its prompt holds it (context.js `notHeldIn`): the same rule, kept where each one's history is read" },
+  { id: "quiet-steps", moments: ["action"], block: "quiet", part: null, only: "loop", via: null, why: "the loop counts its own model's steps with no words to the person and says a stretch of them (core/quiet.js); Claude Code counts its model's itself and says it in its own words (its silent-turn reminder), which Filament leaves in place rather than say it twice — the other coding agents' steps reach Filament as their updates, counted for them where s4 brings them up to the baseline" },
   { id: "next-tool-answer", moments: ["after-compact", "action"], block: null, part: null, only: null, via: "tool-answer", why: "an agent that takes words only once a step ended (Cursor's CLI) hears what comes at its calls at the tail of Filament's next tool answer to it (tool-tail.js): a steer would cancel its step. Where it calls none of Filament's tools before its turn ends, an action's blocks go with the turn — an unplanned line would be stale by then, memory's was for a call long past, and a long wait is weighed again in the turn that follows — while a compaction's block is owed to its next turn's start. A note's blocks ride the person's words, which go in at its next step all the same" },
 ]);
 
@@ -94,8 +96,8 @@ const ORDER = Object.freeze({
   // `tellShells`); a coding agent's come into its turn as they end (agent/commands.js): no block of the compaction's.
   "after-compact": ["back", "team", "sealed"],
   // What is still open, where a change waited long in the turn with nothing said of it (still-open.js `waited`): what
-  // stands first, then what the call met.
-  action: ["still-open", "memory", "unplanned", "drift"],
+  // stands first, then what the call met, then what the steps up to it left the person without.
+  action: ["still-open", "memory", "unplanned", "drift", "quiet"],
   tick: ["answer", "at-once", "next", "now", "started", "also-open"],
   // What the developer's words overrule is a delivery of its own (subagents.js `overruleFrames`), heard whole beside them.
   note: ["on-task"],
@@ -115,6 +117,7 @@ const FACT = Object.freeze({
   handover: "handover",
   unplanned: "unplanned",
   drift: "drift",
+  quiet: "quiet",
   memory: "memory",
   answer: "answer",
   next: "next",
