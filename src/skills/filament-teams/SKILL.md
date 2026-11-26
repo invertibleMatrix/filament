@@ -55,9 +55,11 @@ check and switches too. An agent a team uses cannot be deleted until the team le
 **From a shell**, for the person: `filament library teams` lists the teams (lead, workers, read-only, whether your
 agent may start it); `library teams show <key>` gives one. `filament library teams add Parser Crew --lead <tag>
 --members builder,reviewer --models <first>,<then> --lead-models <model> --read-only off` makes one (`--from <key>`
-Duplicates one); `library teams edit <key>` takes the same flags, and a shipped team `--put-back name,lead,members` or
-`--reset`. A seat's own name, line, model and effort, the check (a press) and what a fire does go as JSON with
-`--json-stdin` (`{"members": [{"tag": "builder", "line": "…", "model": "…"}], "check": "npm test"}`).
+Duplicates one); `library teams edit <key>` takes the same flags (a seat `--members` names again keeps its own line,
+model and name), and a shipped team `--put-back name,lead,members` or `--reset`. A seat's own name, line, model and
+effort, the check (a press) and what a fire does go as JSON with `--json-stdin` (`{"members": [{"tag": "builder",
+"line": "…", "model": "…"}], "check": "npm test"}`). Where your defaults keep their own `subagents.teams`, new chats
+take it over what `use` writes, and `use` says so.
 `library teams use <key> on` is **May use it**, the person's press while the desktop app runs, and so is making a team
 your agent may start change files; `library teams remove <key> --yes` deletes one of the person's. Say what the team
 will be before making it.

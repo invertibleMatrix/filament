@@ -31,7 +31,7 @@ export const listOf = (v) => {
 };
 
 /** On or off, typed. @param {string} v @param {string} what */
-const switchOf = (v, what) => {
+export const switchOf = (v, what) => {
   const w = String(v || "").trim().toLowerCase();
   if (["on", "yes", "true"].includes(w)) return true;
   if (["off", "no", "false"].includes(w)) return false;
@@ -42,7 +42,7 @@ const switchOf = (v, what) => {
  * The fields `--json-stdin` hands in, as the route takes them, under the flags typed. @param {any} r
  * @returns {Promise<Record<string, any>>}
  */
-async function bodyIn(r) {
+export async function bodyIn(r) {
   if (r.flags["json-stdin"] !== true) return {};
   const text = (await readAll(r.term.input)).trim();
   let j;
@@ -56,7 +56,7 @@ async function bodyIn(r) {
 }
 
 /** A removal asks first, at a terminal; elsewhere only with --yes. @param {any} r @param {string} question */
-async function sure(r, question) {
+export async function sure(r, question) {
   if (r.flags.yes === true) return true;
   if (!r.term.tty) throw new CliError(`${question.replace(/\?$/, "")} asks first: add --yes`, EXIT.needsPerson);
   return askYes(r.term, question, { fallback: false });
@@ -71,13 +71,13 @@ const putBack = (r, known) => {
 };
 
 /** The first word that is no flag's, or a usage error. @param {string | undefined} w @param {string} usage */
-const need = (w, usage) => {
+export const need = (w, usage) => {
   if (!w) throw new CliError(`usage: filament ${usage}`, EXIT.usage);
   return w;
 };
 
 /** Rows of words in columns. @param {string[][]} rows */
-const table = (rows) => {
+export const table = (rows) => {
   const w = rows[0]?.map((_, i) => Math.max(...rows.map((r) => String(r[i] ?? "").length))) || [];
   return rows.map((r) => r.map((c, i) => (i === r.length - 1 ? String(c ?? "") : String(c ?? "").padEnd(w[i]))).join("  ").trimEnd()).join("\n");
 };
@@ -89,11 +89,12 @@ const tagOf = (t) => String(t || "").trim().replace(/^@/, "").toLowerCase();
 const modelsWords = (c) => (Array.isArray(c?.models) && c.models.length ? c.models.join(", ") : "the chat's own");
 
 /**
- * The card fields the flags give: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off.
- * `sees` keeps what the card sees of the running turn and the changes, where it has a card to keep them from.
- * @param {any} r @param {any} [card]
+ * The card fields the flags give: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off (each
+ * of the last two `none` for none).
+ * `sees` keeps what the card sees of the running turn and the changes: the piped body's, else the card's.
+ * @param {any} r @param {any} [card] @param {any} [piped]  what --json-stdin handed in
  */
-function cardFields(r, card) {
+function cardFields(r, card, piped) {
   /** @type {Record<string, any>} */
   const out = {};
   const f = (/** @type {string} */ n) => flagValue(r.flags, n);
@@ -102,8 +103,8 @@ function cardFields(r, card) {
   if (f("thinks")) out.thinks = f("thinks");
   if (f("may")) out.may = f("may");
   if (f("models")) out.models = listOf(f("models"));
-  if (f("sees")) out.sees = { ...(card?.sees || {}), view: f("sees") };
-  if (f("may-run")) out.mayRun = f("may-run").trim().startsWith("[") ? listOf(f("may-run")) : [f("may-run").trim()];
+  if (f("sees")) out.sees = { ...(card?.sees || {}), ...(piped?.sees || {}), view: f("sees") };
+  if (f("may-run")) out.mayRun = f("may-run").trim() === "none" ? [] : f("may-run").trim().startsWith("[") ? listOf(f("may-run")) : [f("may-run").trim()];
   if (f("tools-off")) out.toolsOff = f("tools-off").trim() === "none" ? [] : listOf(f("tools-off"));
   return out;
 }
@@ -159,7 +160,8 @@ export async function runAgents(client, r) {
   if (sub === "add") {
     const tag = tagOf(need(arg, "library agents add <tag> --name <name> --good-for <words>"));
     const from = tagOf(flagValue(r.flags, "from"));
-    const body = { ...(await bodyIn(r)), tag, ...(from ? { from } : {}), ...cardFields(r) };
+    const piped = await bodyIn(r);
+    const body = { ...piped, tag, ...(from ? { from } : {}), ...cardFields(r, from ? cardIn(all, from) : null, piped) };
     /** @type {any} */
     const done = await client.post("/agents", body);
     return { lines: [`Saved @${done.agent.tag} — ${done.agent.name}${done.agent.from ? `, a copy of @${done.agent.from}` : ""}.`, ...problemLines(done, done.agent.tag), `Your agent uses it only once you say so: filament library agents use ${done.agent.tag} on.`], json: done.agent };
@@ -167,7 +169,8 @@ export async function runAgents(client, r) {
   if (sub === "edit") {
     const tag = tagOf(need(arg, "library agents edit <tag> [--name …] [--models a,b] …"));
     const card = cardIn(all, tag);
-    const body = { ...(await bodyIn(r)), ...cardFields(r, card), ...putBack(r, ["name", "goodFor", "thinks", "may", "models", "sees", "mayRun", "toolsOff"]), ...(r.flags.reset === true ? { reset: true } : {}) };
+    const piped = await bodyIn(r);
+    const body = { ...piped, ...cardFields(r, card, piped), ...putBack(r, ["name", "goodFor", "thinks", "may", "models", "sees", "mayRun", "toolsOff"]), ...(r.flags.reset === true ? { reset: true } : {}) };
     if (!Object.keys(body).length) throw new CliError("say what changes: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off, --put-back <fields> or --reset (a shipped agent), or --json-stdin", EXIT.usage);
     /** @type {any} */
     const done = await client.put(`/agents/${encodeURIComponent(tag)}`, body);
@@ -187,7 +190,9 @@ export async function runAgents(client, r) {
     const on = switchOf(need(rest[0], "library agents use <tag> on|off"), "use");
     cardIn(all, tag);
     if ((all.always || []).includes(tag)) return { lines: [`Your agent can always use @${tag}.`], json: { tag, use: true } };
-    const now = (all.ask || []).map(String);
+    // The tags whose card exists, as the page writes them: one left by an agent that is gone is no agent to name.
+    const cards = new Set([...(all.saved || []), ...(all.shipped || []), ...(all.plugins || [])].map((c) => String(c.tag).toLowerCase()));
+    const now = (all.ask || []).map(String).filter((/** @type {string} */ t) => cards.has(t.toLowerCase()));
     const tags = on ? [...new Set([...now, tag])] : now.filter((/** @type {string} */ t) => t !== tag);
     await client.put("/subagents/ask", { tags });
     return { lines: [on ? `Your agent may use @${tag} by itself in every chat that has not chosen its own.` : `Your agent no longer uses @${tag} by itself.`], json: { tag, use: on } };
@@ -206,7 +211,7 @@ function teamLines(t, starts) {
   return [
     `${t.name} (\`${t.key}\`, ${t.shipped ? "ships with Filament" : "yours"})${t.line ? ` — ${t.line}` : ""}`,
     `  lead: @${t.lead?.tag} (${t.lead?.name || ""}), runs on ${teamModels(t.leadModels)}`,
-    `  workers: ${(t.members || []).map((/** @type {any} */ m) => `@${m.tag}${m.model ? ` on ${m.model}` : ""}`).join(", ") || "none"}`,
+    `  workers: ${(t.members || []).map((/** @type {any} */ m) => `@${m.card || m.tag}${m.card ? ` as ${m.name}` : ""}${m.own?.model ? ` on ${m.own.model}` : ""}`).join(", ") || "none"}`,
     `  workers run on: ${teamModels(t.models)}`,
     `  read-only: ${t.readOnly ? "yes" : "no"}`,
     `  check: ${t.check || "none"}`,
@@ -222,14 +227,39 @@ function teamIn(all, key) {
   return t;
 }
 
-/** The team fields the flags give: --name, --lead, --members, --models, --lead-models, --read-only. @param {any} r */
-function teamFields(r) {
+/**
+ * A seat as a team keeps it, from the seat GET /teams shows: its card's tag (`card` where the seat has a name of its
+ * own, whose id is that name), that name, its line, and the model and effort of its own (`own`), never its card's.
+ * @param {any} m
+ */
+const seatOf = (m) => ({
+  tag: String(m.card || m.tag),
+  ...(m.card ? { name: String(m.name) } : {}),
+  line: String(m.line || ""),
+  ...(m.own?.model ? { model: m.own.model } : {}),
+  ...(m.own?.effort ? { effort: m.own.effort } : {}),
+});
+
+/**
+ * The team fields the flags give: --name, --lead, --members, --models, --lead-models, --read-only. A seat --members
+ * names again keeps its own name, line, model and effort (the piped body's seats, else the team's); one new is the
+ * card's alone.
+ * @param {any} r @param {any[]} [seats]  the seats as they stand
+ */
+function teamFields(r, seats = []) {
   /** @type {Record<string, any>} */
   const out = {};
   const f = (/** @type {string} */ n) => flagValue(r.flags, n);
   if (f("name")) out.name = f("name");
   if (f("lead")) out.lead = tagOf(f("lead"));
-  if (f("members")) out.members = listOf(f("members")).map((t) => ({ tag: tagOf(t) }));
+  if (f("members")) {
+    const left = [...seats];
+    out.members = listOf(f("members")).map((t) => {
+      const tag = tagOf(t);
+      const at = left.findIndex((m) => String(m?.tag || "").toLowerCase() === tag);
+      return at >= 0 ? left.splice(at, 1)[0] : { tag };
+    });
+  }
   if (f("models")) out.models = listOf(f("models"));
   if (f("lead-models")) out.leadModels = listOf(f("lead-models"));
   if (f("read-only")) out.readOnly = switchOf(f("read-only"), "--read-only");
@@ -245,12 +275,19 @@ export async function runTeams(client, r) {
   const [sub = "list", ...rest] = r.words;
   /** @type {any} */
   const all = await client.get("/teams");
-  /** @type {string[]} */
-  const starts = (all.agentTeams || []).map(String);
+  /** The config's list of the teams your agent may start (what `use` writes). @type {string[]} */
+  const listed = (all.agentTeams || []).map(String);
+  // Your defaults' own list, where they keep one, which a new chat takes over the config's (`subagents.teams`).
+  /** @type {any} */
+  const defaults = await client.get("/defaults/settings").catch(() => null);
+  const ownList = defaults?.sources?.["subagents.teams"] === "yours" && Array.isArray(defaults?.flat?.["subagents.teams"]) ? defaults.flat["subagents.teams"].map(String) : null;
+  const keyOf = (/** @type {string} */ n) => [...(all.saved || []), ...(all.shipped || [])].find((x) => x.key === n.toLowerCase() || String(x.name).toLowerCase() === n.toLowerCase())?.key ?? n;
+  const starts = [...new Set([...listed, ...(ownList || []).map(keyOf)])];
+  const ownWords = ownList ? [`Your defaults keep a list of their own (subagents.teams: ${ownList.join(", ") || "none"}), which new chats take over this one: filament set subagents.teams <names> --defaults changes it.`] : [];
   if (sub === "list") {
     const teams = [...(all.saved || []), ...(all.shipped || [])];
     const rows = teams.map((t) => [t.key, t.name, `@${t.lead?.tag}`, (t.members || []).map((/** @type {any} */ m) => `@${m.tag}`).join(", "), t.readOnly ? "yes" : "no", t.shipped ? "Filament" : "yours", starts.includes(t.key) ? "may use" : ""]);
-    return { lines: [table([["KEY", "NAME", "LEAD", "WORKERS", "READ-ONLY", "WHOSE", "YOUR AGENT"], ...rows])], json: { teams, held: all.held || [], agentTeams: starts } };
+    return { lines: [table([["KEY", "NAME", "LEAD", "WORKERS", "READ-ONLY", "WHOSE", "YOUR AGENT"], ...rows])], json: { teams, held: all.held || [], agentTeams: listed, ...(ownList ? { defaultsList: ownList } : {}) } };
   }
   if (sub === "show") {
     const t = teamIn(all, need(rest.join(" "), "library teams show <key>"));
@@ -260,14 +297,17 @@ export async function runTeams(client, r) {
     const from = flagValue(r.flags, "from");
     const name = rest.join(" ").trim();
     if (!name && !from) throw new CliError("usage: filament library teams add <name> --lead <tag> --members <tag,tag…> (or --from <key> to Duplicate one)", EXIT.usage);
-    const body = { ...(await bodyIn(r)), ...teamFields(r), ...(name ? { name } : {}), ...(from ? { from: teamIn(all, from).key } : {}) };
+    const piped = await bodyIn(r);
+    const source = from ? teamIn(all, from) : null;
+    const body = { ...piped, ...teamFields(r, piped.members || (source?.members || []).map(seatOf)), ...(name ? { name } : {}), ...(source ? { from: source.key } : {}) };
     /** @type {any} */
     const done = await client.post("/teams", body);
     return { lines: [`Saved the team ${done.team.name} (\`${done.team.key}\`)${done.team.from ? `, a Duplicate of \`${done.team.from}\`` : ""}.`, `Put it in charge of a chat with /team ${done.team.key}; your agent uses it by itself only once you say so: filament library teams use ${done.team.key} on.`], json: done.team };
   }
   if (sub === "edit") {
     const t = teamIn(all, need(rest[0], "library teams edit <key> [--name …] [--members a,b] …"));
-    const body = { ...(await bodyIn(r)), ...teamFields(r), ...putBack(r, ["name", "lead", "members"]), ...(r.flags.reset === true ? { reset: true } : {}) };
+    const piped = await bodyIn(r);
+    const body = { ...piped, ...teamFields(r, piped.members || (t.members || []).map(seatOf)), ...putBack(r, ["name", "lead", "members"]), ...(r.flags.reset === true ? { reset: true } : {}) };
     if (!Object.keys(body).length) throw new CliError("say what changes: --name, --lead, --members, --models, --lead-models, --read-only, --put-back <fields> or --reset (a shipped team), or --json-stdin", EXIT.usage);
     /** @type {any} */
     const done = await client.put(`/teams/${encodeURIComponent(t.key)}`, body);
@@ -284,9 +324,9 @@ export async function runTeams(client, r) {
   if (sub === "use") {
     const t = teamIn(all, need(rest[0], "library teams use <key> on|off"));
     const on = switchOf(need(rest[1], "library teams use <key> on|off"), "use");
-    const teams = on ? [...new Set([...starts, t.key])] : starts.filter((k) => k !== t.key);
+    const teams = on ? [...new Set([...listed, t.key])] : listed.filter((k) => k !== t.key);
     await client.put("/subagents/teams", { teams });
-    return { lines: [on ? `Your agent may start ${t.name} by itself in every chat that has not chosen its own.` : `Your agent no longer starts ${t.name} by itself.`], json: { key: t.key, use: on } };
+    return { lines: [on ? `Your agent may start ${t.name} by itself in every chat that has not chosen its own.` : `Your agent no longer starts ${t.name} by itself.`, ...ownWords], json: { key: t.key, use: on, ...(ownList ? { defaultsList: ownList } : {}) } };
   }
   throw new CliError(`no library teams command "${sub}" — filament help library`, EXIT.usage);
 }

@@ -518,6 +518,18 @@ describe("a new chat's start", () => {
     }
   });
 
+  // (fails before: yes — the page's own pick stayed its own after the person picked or another chat opened, so a later
+  // read could put a new chat back on the model new chats start on over the person's pick; the second read of x81b; the
+  // page needs a browser, so its wiring is held by its source)
+  test("the page's own pick on the chat it opened on is let go once anything else moves the box's model", () => {
+    const app = readFileSync(join(import.meta.dirname, "..", "src", "ui", "harness", "app.js"), "utf8");
+    assert.match(app, /const pageSets = \(name\) => \{\s*pickingStart = true;\s*try \{\s*composer\.setModel\(name\);\s*\} finally \{\s*pickingStart = false;\s*\}\s*startPicked = composer\.modelName\(\);/, "the page's own pick is marked as it is made");
+    assert.match(app, /const startMoved = \(name\) => \{\s*if \(!pickingStart && startPicked !== null && name !== startPicked\) startPicked = null;/, "any other move lets it go");
+    assert.match(app, /onModel: \(name\) => \{\s*startMoved\(name\);/, "every move of the box's model is weighed");
+    assert.match(app, /function pickStart\(\) \{\s*if \(startPicked === null \|\| chatOf\(state\.currentId\)\?\.chainId \|\| composer\.modelName\(\) !== startPicked\) \{\s*startPicked = null;\s*return;/, "a chat born, or a box the page no longer holds, is the page's no more");
+    assert.doesNotMatch(app, /composer\.setModel\(now\)/, "a pick again is the page's own, through pageSets");
+  });
+
   // (fails before: yes — HS-3)
   // Language servers since the owner's LSP of 11-04 (test/lsp-settings-ui.test.js).
   // (the owner's of 11-07: Presets went; the model new chats start on is Settings › General's New chats since the owner's settings cleanup of 11-09,

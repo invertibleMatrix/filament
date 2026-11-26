@@ -1735,8 +1735,25 @@ followEngine(onBus, { read: () => api("/memory/engine"), onSaid: (now) => { stat
 /** Whether the accounts were read once: a fresh start's model waits for them (`pickFirstModel`). */
 let accountsRead = false;
 /** The model the page itself put on the unborn chat it opened on (`startModel`, `pickFirstModel`): while the message
- *  box still holds it, the configuration and the catalogue, read later, pick again (`pickStart`). */
-let startPicked = "";
+ *  box still holds it, the configuration and the catalogue, read later, pick again (`pickStart`). Null once anything
+ *  else moved the box's model (the person's pick, another chat opened) or that chat was born: never again the page's. */
+let startPicked = /** @type {string | null} */ ("");
+/** Whether the page is putting its own pick in the box, which lets nothing go. */
+let pickingStart = false;
+/** The page's own pick on the chat it opened on: put in the box, and kept as the page's. @param {string} name */
+const pageSets = (name) => {
+  pickingStart = true;
+  try {
+    composer.setModel(name);
+  } finally {
+    pickingStart = false;
+  }
+  startPicked = composer.modelName();
+};
+/** The box's model moved: by anything but the page's own pick, the chat it opened on is the page's no more. @param {string} name */
+const startMoved = (name) => {
+  if (!pickingStart && startPicked !== null && name !== startPicked) startPicked = null;
+};
 // The coding agents' accounts and their plans' windows (HarnessV3-ACP AC3-6), read again whenever one moves.
 followAccounts(onBus, { read: () => api("/agent-accounts"), onSaid: (rows) => { state.accounts = rows; accountsRead = true; accountsMoved(); pickFirstModel(); } });
 /**
@@ -1749,9 +1766,9 @@ function pickFirstModel() {
   if (composer.modelName() || !accountsRead || !state.models.length) return;
   const name = firstModel(state.models, state.accounts);
   if (!name) return;
-  composer.setModel(name);
+  if (startPicked !== null && !chatOf(state.currentId)?.chainId) pageSets(name);
+  else composer.setModel(name);
   rememberModel(baseModelOf(name));
-  if (!chatOf(state.currentId)?.chainId) startPicked = composer.modelName();
 }
 /**
  * The unborn chat the page opened on, its model still the page's own pick, starts on "New chats start on" as the
@@ -1759,10 +1776,12 @@ function pickFirstModel() {
  * used last or else the first the picker offers (`pickFirstModel`).
  */
 function pickStart() {
-  if (chatOf(state.currentId)?.chainId || composer.modelName() !== startPicked) return;
+  if (startPicked === null || chatOf(state.currentId)?.chainId || composer.modelName() !== startPicked) {
+    startPicked = null;
+    return;
+  }
   const now = startPickNow(state.models, startPicked);
-  if (now != null) composer.setModel(now);
-  startPicked = composer.modelName();
+  if (now != null) pageSets(now);
 }
 
 /**
@@ -3344,7 +3363,10 @@ const composer = createComposer(shell.dock, {
   },
   onTakeOver: () => claimWriting("take"),
   // Whose plan the next turn spends follows the model chosen (HarnessV3-ACP AC3-6).
-  onModel: () => accountsMoved(),
+  onModel: (name) => {
+    startMoved(name);
+    accountsMoved();
+  },
   onPlanDetails: () => widgets.show("account"),
   // The permission switch's Forget (HarnessV3-AtHome AH-D7): the row as listed goes to the server, which dismisses a
   // remembered permission (kept, never deleted) or takes a written rule off its layer; the answer is the document after.
@@ -9689,8 +9711,7 @@ async function boot() {
       })
       .catch(() => {});
   const model = startModel(state.models);
-  if (model) composer.setModel(model);
-  startPicked = composer.modelName();
+  if (model) pageSets(model);
   // The sessions list paints first and never waits for the rest: a cold model discovery across every upstream took
   // four seconds on the owner's machine (HarnessV2 F16) and the sidebar used to sit behind it. The models land in
   // the composer whenever they arrive; the state and the spend pill likewise.

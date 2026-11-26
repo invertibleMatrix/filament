@@ -59,7 +59,7 @@ export async function placeOf(client, flags, usage) {
  * A project by its id, its name, or a folder of it. @param {any} client @param {string} given
  * @returns {Promise<{ id: string, name: string }>}
  */
-async function projectOf(client, given) {
+export async function projectOf(client, given) {
   /** @type {any[]} */
   const all = (await client.get("/memory/projects")).projects || [];
   const byId = all.find((p) => String(p.id) === given);
