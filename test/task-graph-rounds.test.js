@@ -128,7 +128,7 @@ describe("2: done, start and drop take tasks entries; a long name is cut, not re
   // (fails before: yes — done took one task a call, and start and drop took ids alone)
   test("done marks several in one call, each with its own summary and evidence; one problem refuses them all", () => {
     const r = ok(two(), { action: "done", tasks: [{ id: "t1", summary: "A done." }, { id: "t2", summary: "B done.", evidence: "npm test: 4 passed" }] });
-    assert.equal(r.text, "Done: t1, t2. Ready now: t3. Next of yours: t4 \"D\" — start it as you take it up. 2 of 4 done.");
+    assert.equal(r.text, "Done: t1, t2. Next of yours: t3 \"C\" — start it as you take it up. 2 of 4 done · ready: t4.");
     assert.deepEqual([task(r.graph, "t1").summary, task(r.graph, "t2").summary, task(r.graph, "t2").evidence], ["A done.", "B done.", "npm test: 4 passed"]);
     // In order: one the call marks done first frees the next.
     const chain = walk(null, [{ action: "add", goal: "g", tasks: [{ id: "a", name: "A" }, { id: "b", name: "B", needs: ["a"] }] }]);

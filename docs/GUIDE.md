@@ -4789,7 +4789,9 @@ says no line for a merged worktree or a fork, which only a project's Folders and
 
 A large context window may go a long while with no summary, so the agent's own task answers carry the list too: when
 it marks a task of its own done, or ticks a checklist item done, the answer names the next task of its own that is ready
-(*Next of yours: t3 "Update the docs" — start it as you take it up*) where none of its own is at work, and what else is
+(*Next of yours: t3 "Update the docs" — start it as you take it up*) where none of its own is at work — the one nearest
+the work just ended: a task that done made ready, else one under the same step, else the first that follows it (its
+step, for a sub-task) in the graph, else the graph's first, by the graph's shape alone —, and what else is
 open beside its graph (*Also still open, beside your graph: …*), up to three things in a line each — what waits on the
 agent first, what runs by itself last — without the graph's own sub-agents (but a dropped, failed or done task's change
 that still waits, which the graph says no more), what it dismissed, or what the folder holds

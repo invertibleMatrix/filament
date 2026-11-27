@@ -192,7 +192,7 @@ test("start and done keep the order: a task starts once its needs are done, seve
   // (fails before: no — a guard the mutation pass asked for: no graph was added deeper tasks first, so the order a
   // task may start in was always the order it was added in)
   const late = walk(null, [{ action: "add", goal: "g", tasks: [T("b", "B", ["c"]), T("c", "C"), T("a", "A")] }]);
-  assert.equal(ok(late, { action: "done", id: "c", summary: "x" }).text, 'Done: c. Ready now: b. Next of yours: a "A" — start it as you take it up. 1 of 3 done.');
+  assert.equal(ok(late, { action: "done", id: "c", summary: "x" }).text, 'Done: c. Next of yours: b "B" — start it as you take it up. 1 of 3 done · ready: a.');
   const d2 = ok(s23.graph, { action: "done", id: "t2", summary: "Tests written." });
   assert.equal(d2.text, "Done: t2. 2 of 4 done · running: t3.");
   const d3 = ok(d2.graph, { action: "done", id: "t3", summary: "Parser fixed.", evidence: "npm test: 40 passed" });
@@ -211,9 +211,9 @@ test("a done names each task it leaves ready once, in the place that says the mo
   assert.deepEqual([d1.text.split("\n")[0], d1.text.split("\n")[1].slice(0, 57)], ["Done: t1. 1 of 4 done.", "The graph lets t2 and t3 run side by side: none needs ano"]);
   // What comes next of the agent's own, by name: there, and not in the line of how the work stands.
   assert.equal(ok(d1.graph, { action: "done", id: "t2", summary: "Tests written." }).text, 'Done: t2. Next of yours: t3 "Fix the parser" — start it as you take it up. 2 of 4 done.');
-  // What the done made ready, where another comes next: each once.
-  const late = walk(null, [{ action: "add", goal: "g", tasks: [T("b", "B", ["c"]), T("c", "C"), T("a", "A")] }]);
-  assert.equal(ok(late, { action: "done", id: "c", summary: "x" }).text, 'Done: c. Ready now: b. Next of yours: a "A" — start it as you take it up. 1 of 3 done.');
+  // What the done made ready, one of them next: each once.
+  const late = walk(null, [{ action: "add", goal: "g", tasks: [T("b", "B", ["c"]), T("c", "C"), T("e", "E", ["c"]), T("a", "A")] }]);
+  assert.equal(ok(late, { action: "done", id: "c", summary: "x" }).text, 'Done: c. Ready now: e. Next of yours: b "B" — start it as you take it up. 1 of 4 done · ready: a.');
   // One of its own runs, so nothing comes next: what the done made ready is said as that, once.
   const busy = walk(null, [{ action: "add", goal: "g", tasks: [T("z", "Z"), T("y", "Y", ["z"]), T("x", "X")] }, { action: "start", ids: ["x"] }]);
   assert.equal(ok(busy, { action: "done", id: "z", summary: "x" }).text, "Done: z. Ready now: y. 1 of 3 done · running: x.");
