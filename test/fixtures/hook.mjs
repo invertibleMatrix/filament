@@ -6,7 +6,8 @@
 //   node hook.mjs exit <code> <text>   → prints <text>, exits with <code> (no JSON)
 //   node hook.mjs record <file> [...]  → appends the stdin JSON as one line to <file>, then behaves as the rest says
 //   node hook.mjs sleep <ms>           → waits, then allows
-import { appendFileSync } from "node:fs";
+//   node hook.mjs write <file> <text>  → writes <text> and a line break to <file>, as a formatter would, then allows
+import { appendFileSync, writeFileSync } from "node:fs";
 
 let stdin = "";
 for await (const chunk of process.stdin) stdin += chunk;
@@ -24,6 +25,9 @@ else if (mode === "rewrite") console.log(JSON.stringify({ args: { ...(event.inpu
 else if (mode === "exit") {
   console.log(args.slice(2).join(" ") || `exit ${args[1]}`);
   process.exit(Number(args[1]) || 0);
+} else if (mode === "write") {
+  writeFileSync(args[1], `${args.slice(2).join(" ")}\n`);
+  console.log(JSON.stringify({ verdict: "allow" }));
 } else if (mode === "sleep") {
   await new Promise((r) => setTimeout(r, Number(args[1]) || 1000));
   console.log(JSON.stringify({ verdict: "allow" }));

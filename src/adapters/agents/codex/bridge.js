@@ -2612,8 +2612,9 @@ export class CodexBridge extends TurnBridge {
       // person's objection refuses its next command or MCP call with the hook before it (MT-19): Codex names no message
       // of its calls, so the one alone (agent-run.js `messageOf`). Words steered while its Stop hook runs reach its model
       // within the turn, as the user's, once the hook lets it end (the parity probe's `lateSteer`, Codex 0.163): the
-      // person's objection to its last reply goes in there (`atStop`, TE-02).
-      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), hookMost: CODEX_HOOK_MOST, vetoes: /** @type {const} */ (true), atStop: /** @type {const} */ (true) } : {};
+      // person's objection to its last reply goes in there (`atStop`, TE-02). A patch its model runs through its shell Codex
+      // applies itself, its hooks seeing the command alone (`shellPatches`).
+      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), hookMost: CODEX_HOOK_MOST, vetoes: /** @type {const} */ (true), atStop: /** @type {const} */ (true), shellPatches: /** @type {const} */ (true) } : {};
       // A fork of the thread weighs the person's note while Codex works on (k16, MT-20), where its version forks a thread
       // and Filament's hooks reach the turn: the fork's verdict goes to Codex with them, as Filament's own words do.
       const forks = !!hooked.hooks && codexProfile(proc.version).sessions.fork ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ s) => this.#weighFork(turn, upstream, prompt, s) } } : {};

@@ -7,6 +7,9 @@
 // or `updatedInput`, the input rewritten, translated back into Filament's; `continue: false` stops. Anything else lets
 // it be, as in Claude, where a hook that fails otherwise is no block. Its matcher matches the tool by either name.
 
+import { isAbsolute, resolve } from "node:path";
+import { patchSection, patchText, readPatch, shellPatch } from "./codex-items.js";
+
 /** @param {unknown} v @returns {v is Record<string, any>} */
 const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -83,7 +86,9 @@ export function claudeCall(tool, input) {
       return { name: "Write", input: defined({ file_path: i.path, content: i.content }) };
     case "edit": {
       const edits = (Array.isArray(i.edits) ? i.edits : []).map((/** @type {any} */ e) => defined({ old_string: e?.oldText, new_string: e?.newText, replace_all: e?.replaceAll }));
-      return edits.length === 1 ? { name: "Edit", input: defined({ file_path: i.path, ...edits[0] }) } : { name: "MultiEdit", input: defined({ file_path: i.path, edits }) };
+      // A Codex patch's deletion or move of the file (`patchCalls`), which Claude has no tool of its own for.
+      const moved = defined({ deleted: i.deleted === true ? true : undefined, moved_to: i.movedTo, moved_from: i.from });
+      return edits.length === 1 ? { name: "Edit", input: defined({ file_path: i.path, ...edits[0], ...moved }) } : { name: "MultiEdit", input: defined({ file_path: i.path, edits, ...moved }) };
     }
     case "bash":
     case "powershell":
@@ -134,8 +139,11 @@ export function filamentArgs(tool, given) {
     case "write":
       return defined({ path, content: g.content });
     case "edit": {
-      const list = Array.isArray(g.edits) ? g.edits : [g];
-      return defined({ path, edits: list.map((/** @type {any} */ e) => defined({ oldText: e?.old_string ?? e?.oldText, newText: e?.new_string ?? e?.newText, replaceAll: e?.replace_all ?? e?.replaceAll })) });
+      // A Codex patch's deletion of the file (`patchCalls`) makes no edit: one given back with none named has none.
+      const deleted = g.deleted === true;
+      const list = Array.isArray(g.edits) ? g.edits : deleted && g.old_string === undefined && g.oldText === undefined ? [] : [g];
+      const edits = list.map((/** @type {any} */ e) => defined({ oldText: e?.old_string ?? e?.oldText, newText: e?.new_string ?? e?.newText, replaceAll: e?.replace_all ?? e?.replaceAll }));
+      return defined({ path, edits, deleted: deleted ? true : undefined, movedTo: g.moved_to ?? g.movedTo, from: g.moved_from ?? g.from });
     }
     case "bash":
     case "powershell":
@@ -157,13 +165,131 @@ export function filamentArgs(tool, given) {
 /** Filament's name for each of Claude's tools Filament has one of: `CLAUDE_TOOLS` turned round, MultiEdit an edit. */
 const FILAMENT_TOOLS = Object.freeze({ Read: "read", Write: "write", Edit: "edit", MultiEdit: "edit", Bash: "bash", BashOutput: "bash_output", KillShell: "bash_kill", PowerShell: "powershell", Grep: "grep", Glob: "glob", WebFetch: "web_fetch", WebSearch: "web_search" });
 
+/** Codex's edit tool, as its hooks name it (codex-rs; the trait `hooks.editCalls`): its patch handed as `command`. */
+export const CODEX_PATCH = "apply_patch";
+
 /**
- * Whether the person's pre-tool and post-tool hooks run on a call of Claude Code's (k8), as the loop runs them on its
- * hands', the web's and an MCP server's tools alone: a tool Filament has as one of those (`FILAMENT_TOOLS`), or another
- * server's over MCP — never Filament's own server's, nor Claude's planning and sub-agent tools (Task, TodoWrite, Skill,
- * ExitPlanMode, AskUserQuestion), which the loop's hooks never see either. @param {string} name
+ * Whether the person's pre-tool and post-tool hooks run on a call of Claude Code's or Codex's (k8), as the loop runs
+ * them on its hands', the web's and an MCP server's tools alone: a tool Filament has as one of those (`FILAMENT_TOOLS`;
+ * Codex's commands are `Bash` and its edits `apply_patch`, `filamentCalls`), or another server's over MCP — never
+ * Filament's own server's, nor Claude's planning and sub-agent tools (Task, TodoWrite, Skill, ExitPlanMode,
+ * AskUserQuestion), which the loop's hooks never see either. @param {string} name
  */
-export const hooksSeeCall = (name) => Object.hasOwn(FILAMENT_TOOLS, name) || (/^mcp__/.test(name) && !/^mcp__filament__/.test(name));
+export const hooksSeeCall = (name) => Object.hasOwn(FILAMENT_TOOLS, name) || name === CODEX_PATCH || (/^mcp__/.test(name) && !/^mcp__filament__/.test(name));
+
+/**
+ * A call of a coding agent's as Filament's own hooks read it, as the calls of Filament's it does the work of: one
+ * (`filamentCall`) — but Codex's `apply_patch`, a call a file it touches (`patchCalls`), each with the patch it is of
+ * (`patch`: its text, the folder its paths are of, its place among its calls). `shellPatches`: the agent applies a
+ * patch its model runs through its shell itself, its hooks seeing the command alone (Codex: `shellPatch`), so such a
+ * command is that command's call and its patch's besides, its paths of the folder it names.
+ * @param {string} name @param {any} input @param {string} cwd @param {{ shellPatches?: boolean }} [o]
+ * @returns {{ tool: string, input: Record<string, any>, what?: string, patch?: { text: string, cwd: string, index: number } }[]}
+ */
+export function filamentCalls(name, input, cwd, o = {}) {
+  const i = isObject(input) ? input : {};
+  const ofPatch = (/** @type {string} */ text, /** @type {string} */ at) => patchCalls(text, at).map(({ tool, input: x, what }, index) => ({ tool, input: x, what, patch: { text, cwd: at, index } }));
+  if (name === CODEX_PATCH) return ofPatch(String(i.command ?? ""), cwd);
+  const one = filamentCall(name, input);
+  const shell = o.shellPatches && name === "Bash" ? shellPatch(String(i.command ?? "")) : null;
+  if (!shell) return [one];
+  return [one, ...ofPatch(shell.patch, shell.cd ? (isAbsolute(shell.cd) ? shell.cd : resolve(cwd || ".", shell.cd)) : cwd)];
+}
+
+/**
+ * A Codex patch as the loop's calls of the files it touches (`readPatch`), in its order, each with the words that name
+ * it (`what`, the patch's own path) and the file of the patch it is (`file`): a new file the loop's write of its text; an
+ * update its edit of the file, each hunk an edit (the text it replaces and the text it leaves); a deletion an edit that
+ * makes none, `deleted`, as the session's switch judges one (`changeInput`); a move both files — the one it takes away
+ * deleted, `movedTo`, and the one it leaves edited, `from` —, so a hook that keeps either sees it. Paths are of the
+ * working folder (`cwd`). A patch Codex refuses changes nothing: none.
+ * @param {string} patch @param {string} cwd
+ * @returns {{ tool: string, input: Record<string, any>, what: string, file: number }[]}
+ */
+export function patchCalls(patch, cwd) {
+  return callsOfPatch(readPatch(patch), cwd);
+}
+
+/** @param {ReturnType<typeof readPatch>} read @param {string} cwd @returns {ReturnType<typeof patchCalls>} */
+const callsOfPatch = (read, cwd) => {
+  const at = (/** @type {string} */ p) => resolve(cwd || ".", p);
+  return (read?.files || []).flatMap((f, file) => callsOfFile(f, file, at));
+};
+
+/**
+ * One file of a patch as its calls (`patchCalls`). @param {import("./codex-items.js").PatchFile} f @param {number} file
+ * @param {(p: string) => string} at  a path of the patch as the folder's @returns {ReturnType<typeof patchCalls>}
+ */
+const callsOfFile = (f, file, at) => {
+  const edits = (f.hunks || []).map((h) => ({ oldText: h.old, newText: h.new }));
+  if (f.kind.type === "add") return [{ tool: "write", input: { path: at(f.path), content: f.content ?? "" }, what: `write of ${f.path}`, file }];
+  if (f.kind.type === "delete") return [{ tool: "edit", input: { path: at(f.path), edits: [], deleted: true }, what: `deletion of ${f.path}`, file }];
+  const to = f.kind.move_path;
+  if (!to) return [{ tool: "edit", input: { path: at(f.path), edits }, what: `edit of ${f.path}`, file }];
+  const what = `move of ${f.path} to ${to}`;
+  return [
+    { tool: "edit", input: { path: at(f.path), edits: [], deleted: true, movedTo: at(to) }, what, file },
+    { tool: "edit", input: { path: at(to), edits, from: at(f.path) }, what, file },
+  ];
+};
+
+/**
+ * A Codex patch with one of its calls (`patchCalls`, by its place) as a hook rewrote it, the rest as they stand: that
+ * call's file made again from its calls (`patchSection`, the hunks it leaves as they were kept whole), every other file's
+ * lines as the patch had them; the patch itself where the rewrite reads as the call it was (a path given as the
+ * folder's or spelled otherwise, an edit's `replaceAll: false`). A move's two calls each say it: the one rewritten says
+ * where it goes from and to, and the other follows it. Null where no patch makes the rewrite as the hook would run it —
+ * read back, its calls are not the patch's with that one rewritten: a file's text that does not end with a line break,
+ * an edit of every match, a deletion that takes its mark off, a move's half that no longer says a move, a call another
+ * file's.
+ * @param {string} patch @param {string} cwd @param {number} index @param {Record<string, any>} input  the call rewritten, in Filament's fields
+ * @returns {string | null}
+ */
+export function patchRewritten(patch, cwd, index, input) {
+  const read = readPatch(patch);
+  const calls = callsOfPatch(read, cwd);
+  const c = calls[index];
+  if (!read || !c || !isObject(input)) return null;
+  const at = (/** @type {unknown} */ p) => (typeof p === "string" && p ? resolve(cwd || ".", p) : p);
+  // An edit of the first match alone, as a patch's hunk is, says so by no mark.
+  const edits = Array.isArray(input.edits) ? input.edits.map((/** @type {any} */ e) => (isObject(e) && e.replaceAll === false ? defined({ ...e, replaceAll: undefined }) : e)) : input.edits;
+  const given = defined({ ...input, path: at(input.path), movedTo: at(input.movedTo), from: at(input.from), edits });
+  if (stable(given) === stable(c.input)) return patch;
+  // The other half of a move (the review sa_197fcce9: a hook that sent the moved file elsewhere was refused, the half it
+  // left still saying the move as it was): the file it leaves where the rewritten half says it comes from, the file it
+  // makes where that half says it goes.
+  const partner = calls.findIndex((x, i) => i !== index && x.file === c.file);
+  const follows = (/** @type {Record<string, any>} */ x) =>
+    index < partner
+      ? given.deleted === true && typeof given.movedTo === "string" ? { ...x, path: given.movedTo, from: given.path } : x
+      : typeof given.from === "string" ? { ...x, path: given.from, movedTo: given.path } : x;
+  const wanted = calls.map((x, i) => ({ tool: x.tool, input: i === index ? given : i === partner ? follows(x.input) : x.input }));
+  const mine = wanted.filter((_, i) => calls[i].file === c.file);
+  const was = read.files[c.file];
+  /** A path as the patch named it where it is one it named, else as the hook gave it, the folder's. @param {string} abs @returns {string} */
+  const named = (abs) => (abs === at(was.path) ? was.path : was.kind.move_path && abs === at(was.kind.move_path) ? was.kind.move_path : abs);
+  /** The file the rewritten calls make: one a new file's, a deletion's, an update's, or a move's two. */
+  const one = mine.length === 1 ? mine[0] : null;
+  const moved = mine.length === 2 && mine[0].input.deleted === true && typeof mine[0].input.movedTo === "string" && mine[1].input.from === mine[0].input.path && mine[1].input.path === mine[0].input.movedTo ? mine[1] : null;
+  const hunks = (/** @type {any} */ i) => (Array.isArray(i.edits) ? i.edits : []).map((/** @type {any} */ e) => ({ old: String(e?.oldText ?? ""), new: String(e?.newText ?? "") }));
+  const f = one?.tool === "write"
+    ? { path: named(String(one.input.path)), kind: { type: /** @type {const} */ ("add") }, content: String(one.input.content ?? "") }
+    : one?.tool === "edit" && one.input.deleted === true
+      ? { path: named(String(one.input.path)), kind: { type: /** @type {const} */ ("delete") } }
+      : one?.tool === "edit"
+        ? { path: named(String(one.input.path)), kind: { type: /** @type {const} */ ("update") }, hunks: hunks(one.input) }
+        : moved
+          ? { path: named(String(mine[0].input.path)), kind: { type: /** @type {const} */ ("update"), move_path: named(String(moved.input.path)) }, hunks: hunks(moved.input) }
+          : null;
+  const section = f ? patchSection(f, was.hunks || []) : null;
+  if (!section) return null;
+  const text = patchText(read.files.map((x, i) => (i === c.file ? section : x.section)), read.environment);
+  const back = callsOfPatch(readPatch(text), cwd).map((x) => ({ tool: x.tool, input: x.input }));
+  return stable(back) === stable(wanted) ? text : null;
+}
+
+/** A value as JSON, its objects' keys in order: two that say the same are the same. @param {unknown} v */
+const stable = (v) => JSON.stringify(v, (_, x) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 
 /**
  * A call of Claude Code's as Filament's own hooks read it: the tool as Filament names it — a Bash run in the background

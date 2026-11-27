@@ -74,8 +74,8 @@ import { openingPictures, readJudge } from "./agent/attach.js";
 import { createLeadTurn, heardBlock, leadGone, leadWords } from "./agent-lead.js";
 import { createLaunchTurn } from "./agent-launch.js";
 import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands, commandsStillRun } from "./agent/commands.js";
-import { createLoopHooks, describeHook, hookContext, hookEvent, hookLabel, hookRefusal, hooksFor, postToolNote, preToolRefusal, preToolRewrite, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
-import { claudeCall, filamentCall, filamentResult, hooksSeeCall } from "../core/plugin-hooks.js";
+import { createLoopHooks, describeHook, hookContext, hookEvent, hookLabel, hookRefusal, hooksFor, postToolNote, preToolRefusal, preToolRepatch, preToolRewrite, preToolUnpatched, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
+import { CODEX_PATCH, claudeCall, filamentCalls, filamentResult, hooksSeeCall, patchRewritten } from "../core/plugin-hooks.js";
 import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, leadLaunchKey, plainSleepSeconds, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS } from "./agent/tools.js";
 import { LATE_OBJECTION, objectedWords, objectionPictures } from "../core/refusal-words.js";
 import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } from "./agent/still-open.js";
@@ -987,6 +987,8 @@ export function createAcpTurn(deps) {
      * own rewrite again would refuse the call for ever. @type {Set<string>}
      */
     const rewritesTold = new Set();
+    /** The calls the agent's hook before them named, by id: their tool and input as it was handed them. @type {Map<string, { tool: string, input: any }>} */
+    const hookedCalls = new Map();
     /** The calls the turn refused before they ran, by id: Claude Code ends them failed, and nothing that runs after a call runs on them. @type {Set<string>} */
     const refusedCalls = new Set();
     /**
@@ -1048,20 +1050,35 @@ export function createAcpTurn(deps) {
       // runs a hook's `updatedInput` on a call it still judges itself is not probed yet (k10), and the call run as
       // proposed would run what the hook took out. One that gives the input back as it was rewrote nothing, and one
       // proposed as a rewrite told it runs as it stands (`rewritesTold`).
+      // A Codex patch meets them as the loop's calls of each file it touches (`filamentCalls`), in order — one its model
+      // runs through its shell besides that command's (`shellPatches`) —: the first a hook blocks or rewrites refuses the
+      // call whole, named by that file's change. A rewrite of one comes back as the patch that makes it
+      // (`patchRewritten`), its other files as they stood; one no patch makes is refused as a block.
       if (personHooks && callHooksOn() && tool && hooksSeeCall(tool)) {
-        const given = filamentCall(tool, input);
-        if (hooksFor(mem?.sit?.settings, "pre-tool", { tool: given.tool }).length) {
+        for (const given of filamentCalls(tool, input, workCwd, { shellPatches: !!steerNow?.shellPatches })) {
+          if (!hooksFor(mem?.sit?.settings, "pre-tool", { tool: given.tool }).length) continue;
           o.holding?.();
           const ran = await personHooks.pre(given.tool, given.input, run.agent?.round() ?? 0);
           heardHooks(ran);
+          const named = given.what ? `${tool}'s ${given.what}` : tool;
           const blocked = ran.find((x) => x.verdict === "block");
-          if (blocked) return { text: preToolRefusal(blocked, tool), why: `the pre-tool hook ${hookLabel(blocked)}`, how: "refused", hook: blocked.command };
+          if (blocked) return { text: preToolRefusal(blocked, named), why: `the pre-tool hook ${hookLabel(blocked)}`, how: "refused", hook: blocked.command };
           const rewrote = ran.filter((x) => x.args).at(-1);
           const asTold = rewritesTold.has(`${given.tool}\u0000${canonical(given.input)}`);
-          if (rewrote && !asTold && canonical(rewrote.args) !== canonical(given.input)) {
+          if (!rewrote || asTold || canonical(rewrote.args) === canonical(given.input)) continue;
+          const of = given.patch;
+          if (!of) {
             rewritesTold.add(`${given.tool}\u0000${canonical(rewrote.args)}`);
             return { text: preToolRewrite(rewrote, tool, claudeCall(given.tool, rewrote.args).input), why: `the pre-tool hook ${hookLabel(rewrote)}, which rewrote it`, how: "refused" };
           }
+          const patch = patchRewritten(of.text, of.cwd, of.index, /** @type {Record<string, any>} */ (rewrote.args));
+          // One that reads as the call it was rewrote nothing.
+          if (patch === of.text) continue;
+          if (!patch) return { text: preToolUnpatched(rewrote, named), why: `the pre-tool hook ${hookLabel(rewrote)}, whose rewrite no patch makes`, how: "refused", hook: rewrote.command };
+          // As the patch told reads: what Codex proposes as told runs as it stands.
+          const told = filamentCalls(CODEX_PATCH, { command: patch }, of.cwd)[of.index];
+          if (told) rewritesTold.add(`${told.tool}\u0000${canonical(told.input)}`);
+          return { text: preToolRepatch(rewrote, named, patch, of.cwd === workCwd ? null : of.cwd), why: `the pre-tool hook ${hookLabel(rewrote)}, which rewrote it`, how: "refused" };
         }
       }
       if ((tool === "Bash" || tool === "PowerShell") && input.run_in_background !== true && (plainSleepSeconds(input.command) ?? 0) >= SLEEP_REFUSE_SECONDS && turnInbox?.owed?.()) {
@@ -1076,6 +1093,8 @@ export function createAcpTurn(deps) {
      * @param {any} payload @param {import("../adapters/agents/turn-bridge.js").HookHold} [o]
      */
     const preToolOwn = async (payload, o = {}) => {
+      const id = String(payload?.tool_use_id || "");
+      if (id) hookedCalls.set(id, { tool: String(payload?.tool_name || ""), input: payload?.tool_input });
       const v = await preCallOwn(payload, o);
       if (!v) return null;
       o.refused?.({ how: v.how, why: v.why, ...(v.hook ? { hook: v.hook } : {}), said: v.text });
@@ -1363,7 +1382,16 @@ export function createAcpTurn(deps) {
       // What they said is owed already where they ran at the call's end before this hook came (`postAtEnd`, an agent that
       // ends a call before its hook after it — Codex): it goes with this hook once, from what is owed.
       const post = ran && postOwed.has(call) ? { ...ran, text: "" } : ran;
-      const found = call && !post?.withheld ? await errorsAfter(call, name, payload?.tool_input, true, o.holding) : null;
+      // The call's file, and each file of it that waited for this hook (`partsDue`); a result they withheld none.
+      const parts = call ? partsDue.get(call) || [] : [];
+      if (call) partsDue.delete(call);
+      // Files of a call whose hook never came, as its turn would end: asked now, said with its next hook as a call's
+      // that ended with none after it.
+      if (event === "Stop") {
+        for (const due of partsDue.values()) for (const p of due) await errorsAfter(p.id, p.tool, p.input, false);
+        partsDue.clear();
+      }
+      const found = call && !post?.withheld ? foundOf(await Promise.all([errorsAfter(call, name, payload?.tool_input, true, o.holding), ...parts.map((p) => errorsAfter(p.id, p.tool, p.input, true, o.holding))])) : null;
       const posted = [post?.text, found?.text].filter(Boolean).join("\n\n");
       if (found) onSent(found.heard, found.missed);
       // What the calls that ended since the last one came owe of the drift watch — a command failing a third time, a file
@@ -1742,14 +1770,27 @@ export function createAcpTurn(deps) {
     /** The calls whose post-tool hooks' words were owed at their end (`postAtEnd`): their own hook after them says them no more. @type {Set<string>} */
     const postOwed = new Set();
     /**
+     * The files of a call whose own hook after it was still to come as they ended (Codex's patch, a card a file: their
+     * `part`), by that call's id: the language server is asked of each at that hook, once the post-tool hooks ran on the
+     * call — as they leave the file, a hook that formats it too —, as the loop asks after its own.
+     * @type {Map<string, { id: string, tool: string, input: any }[]>}
+     */
+    const partsDue = new Map();
+    /**
+     * The patches with no hook of Codex's after them (its shell ran them, or its own failed) whose post-tool hooks' words
+     * went, by the call's id: with their first file's end (`postAtEnd`). @type {Set<string>}
+     */
+    const patchSaid = new Set();
+    /**
      * The person's post-tool hooks on one of the agent's calls (k8, MT-17), as the loop runs them on its hands', the
      * web's and an MCP server's tools — never Filament's own —, by the call's tool and input as Filament names them; once
      * a call. → what they say to the agent (`text`): a block's words in place of the result (Claude Code's own tool
      * handed it its result already: the words say the hook withheld it, `withheld`), else each note; "" where none ran or
      * said anything. `hold`: the hook door holds the agent's hook while they run (`HookHold.holding`). `named`: the call
-     * as Filament names it already (`kindCall`), in place of `name` and `input`.
+     * as Filament names it already (`kindCall`), or the calls (a patch Codex's shell ran: its files'), in place of `name`
+     * and `input`.
      * @param {string} id @param {string} name  the call's tool as the agent names it @param {any} input @param {string} result
-     * @param {boolean} ok @param {(() => unknown) | null} [hold] @param {{ tool: string, input: Record<string, any> } | null} [named]
+     * @param {boolean} ok @param {(() => unknown) | null} [hold] @param {{ tool: string, input: Record<string, any> } | { tool: string, input: Record<string, any> }[] | null} [named]
      * @returns {Promise<{ text: string, withheld: boolean }>}
      */
     const postToolRun = async (id, name, input, result, ok, hold = null, named = null) => {
@@ -1757,10 +1798,18 @@ export function createAcpTurn(deps) {
       if (!personHooks || !id || !(named || (name && hooksSeeCall(name))) || refusedCalls.has(id)) return none;
       let ran = postRuns.get(id);
       if (!ran) {
-        const call = named || filamentCall(name, input);
-        if (!hooksFor(mem?.sit?.settings, "post-tool", { tool: call.tool }).length) return none;
+        // A Codex patch: on the loop's write or edit of each file it touched, one after another (`filamentCalls`).
+        const calls = (named ? [named].flat() : filamentCalls(name, input, workCwd, { shellPatches: !!steerNow?.shellPatches })).filter((c) => hooksFor(mem?.sit?.settings, "post-tool", { tool: c.tool }).length);
+        if (!calls.length) return none;
         hold?.();
-        ran = personHooks.post(call.tool, call.input, result, ok, run.agent?.round() ?? 0).then((out) => (heardHooks(out), out));
+        const hooks = /** @type {NonNullable<typeof personHooks>} */ (personHooks);
+        ran = (async () => {
+          /** @type {import("./agent/hooks.js").HookOutcome[]} */
+          const out = [];
+          for (const c of calls) out.push(...(await hooks.post(c.tool, c.input, result, ok, run.agent?.round() ?? 0)));
+          heardHooks(out);
+          return out;
+        })();
         postRuns.set(id, ran);
       }
       const out = await ran;
@@ -1924,6 +1973,15 @@ export function createAcpTurn(deps) {
       };
     };
     /**
+     * What the server found in a call's files (`errorsAfter`, a file each), as one hook's words: each file's in order,
+     * heard or missed together; null for none. @param {(Awaited<ReturnType<typeof errorsAfter>>)[]} each
+     */
+    const foundOf = (each) => {
+      const got = /** @type {NonNullable<Awaited<ReturnType<typeof errorsAfter>>>[]} */ (each.filter(Boolean));
+      if (!got.length) return null;
+      return { text: got.map((f) => f.text).join("\n\n"), heard: () => got.forEach((f) => f.heard()), missed: () => got.forEach((f) => f.missed()) };
+    };
+    /**
      * The errors the language server found in files after their write's or edit's answer went, each file's once, as the
      * loop's (`errorsLater`): the words for the agent's next hook, and whether they list an error — what alone keeps its
      * turn going as it would end, where words that say errors it knew of remain or are gone do not. `heard` once they
@@ -1981,10 +2039,36 @@ export function createAcpTurn(deps) {
       const own = kindCall(name, input, at);
       /** The call as the record names it. */
       const called = own ? own.tool : name;
-      const post = callHooksOn() ? await postToolRun(id, name, input, String(c?.result || ""), !!c?.ok, null, own) : { text: "", withheld: false };
+      const wrote = own?.input.path ? { file_path: own.input.path } : input;
+      // A file of a call (`part`), as the agent's hook before it named that call: Codex's own apply_patch, which runs its
+      // hook after it on its success alone (codex-rs tools/registry.rs), or a patch its shell ran, which runs none
+      // (exec_command.rs: no hook command for one Codex applied itself).
+      const whole = typeof ev?.part === "string" && ev.part ? ev.part : null;
+      const of = whole ? hookedCalls.get(whole) ?? null : null;
+      const codexPatch = !!whole && of?.tool === CODEX_PATCH && !!steerNow?.hooks && !steerNow.beforeModel;
+      // Of one that went through, whose own hook after it is still to come (`partsDue`): the server is asked of it there.
+      const part = codexPatch && ev?.status === "completed" && !afterHooked.has(/** @type {string} */ (whole)) ? whole : null;
+      if (part) partsDue.set(part, [...(partsDue.get(part) || []), { id, tool: called, input: wrote }]);
+      // Of a patch with no hook after it — one Codex's own that failed (the files before the one that failed may be
+      // written), or one its shell ran —: the post-tool hooks run now on its calls as the hooks before it saw them (a
+      // shell's command and its files'), once for them all, as on a call with no hook after it.
+      const ofPatch = !whole || !of || part || afterHooked.has(whole) ? []
+        : codexPatch ? ev?.status === "completed" ? [] : filamentCalls(CODEX_PATCH, of.input, workCwd)
+          : of.tool !== CODEX_PATCH && steerNow?.shellPatches ? filamentCalls(of.tool, of.input, workCwd, { shellPatches: true }) : [];
+      const unhooked = ofPatch.some((x) => x.patch) ? ofPatch : [];
+      const post = !callHooksOn()
+        ? { text: "", withheld: false }
+        : unhooked.length
+          ? await postToolRun(/** @type {string} */ (whole), of?.tool || name, of?.input, String(c?.result || ""), !!c?.ok, null, unhooked)
+          : await postToolRun(id, name, input, String(c?.result || ""), !!c?.ok, null, own);
       // Its hook after it came while they ran: that hook says what they said, and asks the server of its file.
       if (afterHooked.has(id)) return;
-      if (ev?.status === "completed" && !post.withheld) await errorsAfter(id, called, own?.input.path ? { file_path: own.input.path } : input, false);
+      // A file of a call whose hook after it came and runs its post-tool hooks still: asked once they ran, as they leave it.
+      if (whole && !part && postRuns.has(whole)) await postRuns.get(whole);
+      if (ev?.status === "completed" && !post.withheld && !part) await errorsAfter(id, called, wrote, false);
+      // What the post-tool hooks on such a patch said goes once, with its first file's end.
+      if (unhooked.length && patchSaid.has(/** @type {string} */ (whole))) return;
+      if (unhooked.length) patchSaid.add(/** @type {string} */ (whole));
       const said = post.text;
       // Where its words wait: its next hook, or Filament's next tool answer to it (`waitingOf`).
       const wait = steerNow ? waitingOf(steerNow) : null;

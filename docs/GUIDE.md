@@ -5886,13 +5886,24 @@ What differs is how an agent takes your words while it works, and what it does n
   message in the hook's words, and the agent is not called; what a prompt-submit hook says goes in that prompt after
   your words, and what a plugin's session-start hook says stands for the whole chat. Where Claude Code's session or
   Codex's thread runs Filament's hooks, the rest run too, each seeing the call by Filament's names (`bash`, `read`,
-  `edit`, a `path`) — on Claude's file, command and web tools, on Codex's commands, and on another MCP server's, as
-  on Filament's own agent's, never on Claude's Task, TodoWrite, Skill and the like, nor yet on Codex's own edits or
-  its own sub-agents' calls:
+  `edit`, a `path`) — on Claude's file, command and web tools, on Codex's commands and edits, and on another MCP
+  server's, as on Filament's own agent's, never on Claude's Task, TodoWrite, Skill and the like, nor yet on Codex's
+  own sub-agents' calls. A Codex edit (its `apply_patch`, read as Codex reads it, or a patch its model runs through
+  its shell, `apply_patch <<'EOF'`, which Codex applies itself — seen as that `bash` command and its files besides,
+  their paths read in the thread's folder or the one its `cd <folder> &&` names: a `workdir` Codex's call gives it is
+  handed to no hook of Codex's, so a patch run in one is seen in the thread's folder)
+  is seen as Filament's `write` of each file it adds and `edit` of each it changes, one call a file, its changes as
+  the edit's old and new text; a
+  deleted file is an `edit` marked `deleted`, and a moved one both files — the one it leaves marked `deleted` with
+  where it went (`movedTo`), the other edited with where it came from (`from`). A block of any of them refuses the
+  whole edit, naming that file's change; a patch Codex would refuse changes nothing, and no hook sees it:
   - a pre-tool hook before each call: a block refuses it in the hook's words; one that rewrites the input refuses it
-    too, naming the input it would run, for Claude to propose as it stands, which then runs as proposed;
+    too, naming the input it would run, for Claude to propose as it stands, which then runs as proposed — for Codex's
+    edit, the whole patch that makes the rewrite, its other files as they were; a rewrite no patch can make (a file's
+    text that ends with no line break, an edit of every match) refuses it as a block;
   - a post-tool hook after each call that ran: what it says goes with Filament's hook after the call, or with the
-    next where the call had none of its own (a failed one), which waits for it;
+    next where the call had none of its own (a failed one, or a patch Codex's shell ran; for a Codex patch of either
+    kind they run as its files' changes end, once for all its files and a shell's command), which waits for it;
   - the turn-end hooks as its turn would end: a block keeps it going once, with the hook's words, by its Stop hook, as
     `loop.verify.readBackBeforeDone` does; a sub-agent's subagent-end hooks the same;
   - the pre-compact hooks before it compacts.

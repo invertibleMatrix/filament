@@ -419,8 +419,9 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     const told = hooksSaid(from).filter((s) => s.event === "PostToolUse");
     assert.equal(told.length, 1, JSON.stringify(hooksSaid(from)));
     assert.equal(told[0].tool, answered.said ? "apply_patch" : "Bash");
-    assert.match(told[0].text, /^The language server found an error in bad\.js after your edit's result was written:\nbad\.js:1:\d+: error: bad is not defined/);
-    assert.match(said, /heard:The language server found an error in bad\.js/);
+    // With the hook after the edit, as Claude Code's edits are told; with a later hook, as found after its result.
+    assert.match(told[0].text, answered.said ? /^The language server finds an error in bad\.js:\nbad\.js:1:\d+: error: bad is not defined/ : /^The language server found an error in bad\.js after your edit's result was written:\nbad\.js:1:\d+: error: bad is not defined/);
+    assert.match(said, /heard:The language server f(?:inds|ound) an error in bad\.js/);
   });
 
   // (fails before: no — it guards t-codex-post-race's wait: one keyed by the turn's card ids, as its first try was (the
@@ -438,6 +439,161 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     // A wait that ran out is said on the record (bridge.js `#hookReadUp`).
     const notes = notesOf(await recordOf(t.runId));
     assert.ok(!notes.some((n) => n.includes("before Codex's stream had said")), notes.join("\n"));
+  });
+
+  // (fails before: yes — t-codex-edit-hooks: Codex's apply_patch was no call the person's hooks see, so they never ran on
+  // its edits)
+  test("the person's pre-tool hook sees Codex's patch as the loop's edit of the file it changes, and its block refuses the patch in the loop's words", async () => {
+    fresh();
+    done();
+    const recorded = join(root, "edit-pre.jsonl");
+    const cmd = hook(`record "${recorded}" block not that file`);
+    const id = await session(undefined, { hooks: [{ on: "pre-tool", tool: "edit", command: cmd }] });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~steer ~editfile a.txt");
+    await until(() => hooksSaid(from).find((s) => s.event === "PreToolUse") || null, "the patch's refusal");
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await t.res.text();
+    assert.deepEqual(hooksSaid(from).map((s) => [s.event, s.text]), [["PreToolUse", `Not run: the pre-tool hook \`${cmd}\` blocked apply_patch's edit of a.txt — not that file. Take that into account before proposing it again.`]]);
+    assert.deepEqual(lines(recorded).map((e) => [e.event, e.tool, e.input]), [["pre-tool", "edit", { path: join(folder, "a.txt"), edits: [{ oldText: "a", newText: "b" }] }]], "the loop's edit of the file, at its path in the folder");
+    // Codex starts no item for it: its card is Filament's, refused by that hook (t-codex-hook-cards).
+    const end = (await runEvents(t.runId)).find((e) => e.type === "tool-end" && e.id === "ef_a_txt#0");
+    assert.deepEqual([end?.refused, end?.hook], [true, cmd], JSON.stringify(end));
+  });
+
+  // (fails before: yes — the review sa_bc509be0: the refusal named the patch alone, not the file the hook blocked)
+  test("a pre-tool hook that blocks one file of Codex's patch refuses the patch whole, named by that file's change", async () => {
+    fresh();
+    done();
+    const recorded = join(root, "write-pre.jsonl");
+    const cmd = hook(`record "${recorded}" block no new files`);
+    const id = await session(undefined, { hooks: [{ on: "pre-tool", tool: "write", command: cmd }] });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~steer ~patchtwo a.txt new.txt");
+    await until(() => hooksSaid(from).find((s) => s.event === "PreToolUse") || null, "the patch's refusal");
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await t.res.text();
+    assert.deepEqual(hooksSaid(from).map((s) => [s.event, s.text]), [["PreToolUse", `Not run: the pre-tool hook \`${cmd}\` blocked apply_patch's write of new.txt — no new files. Take that into account before proposing it again.`]]);
+    assert.deepEqual(lines(recorded).map((e) => [e.tool, e.input]), [["write", { path: join(folder, "new.txt"), content: "new\n" }]]);
+    // Both files' cards, refused by that hook.
+    const ends = (await runEvents(t.runId)).filter((e) => e.type === "tool-end" && String(e.id).startsWith("pt_a_txt#"));
+    assert.deepEqual(ends.map((e) => [e.id, e.refused, e.hook]), [["pt_a_txt#0", true, cmd], ["pt_a_txt#1", true, cmd]]);
+  });
+
+  // (fails before: yes — the review sa_bc509be0: a patch Codex's model runs through its shell, which Codex applies
+  // itself with its hooks seeing the command alone, was no edit the person's hooks saw)
+  test("a patch Codex's model runs through its shell is seen by the person's hooks as its files' calls besides the command", async () => {
+    fresh();
+    done();
+    const recorded = join(root, "shell-pre.jsonl");
+    const cmd = hook(`record "${recorded}" block no new files`);
+    const id = await session(undefined, { hooks: [{ on: "pre-tool", tool: "write", command: cmd }] });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~steer ~shellpatch new.txt");
+    await until(() => hooksSaid(from).find((s) => s.event === "PreToolUse") || null, "the patch's refusal");
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await t.res.text();
+    assert.deepEqual(hooksSaid(from).map((s) => [s.event, s.text]), [["PreToolUse", `Not run: the pre-tool hook \`${cmd}\` blocked Bash's write of new.txt — no new files. Take that into account before proposing it again.`]]);
+    assert.deepEqual(lines(recorded).map((e) => [e.tool, e.input]), [["write", { path: join(folder, "new.txt"), content: "new\n" }]]);
+  });
+
+  // (fails before: yes — the review sa_38418200: Codex runs no hook after a patch its shell ran, and the person's
+  // post-tool hooks ran on Codex's patches only at its hook after one)
+  test("the person's post-tool hooks see a patch Codex's shell ran as its command and its files' calls, once, and what they say goes with Codex's next hook", async () => {
+    fresh();
+    const recorded = join(root, "shell-post.jsonl");
+    const cmd = hook(`record "${recorded}" note`);
+    const id = await session(undefined, { hooks: [{ on: "post-tool", tool: "bash", command: cmd }, { on: "post-tool", tool: "write", command: cmd }] });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~steer ~shellpatch new.txt,other.txt");
+    await until(() => (lines(recorded).length >= 3 ? true : null), "the hooks after the patch");
+    await tick();
+    const said = await words(t.res);
+    assert.match(said, /heard:.*saw post-tool of bash.*saw post-tool of write/s);
+    const patch = `apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: new.txt\n+new\n*** Add File: other.txt\n+new\n*** End Patch\nEOF`;
+    // Then the tick's own command, which a hook on bash sees too.
+    assert.deepEqual(lines(recorded).map((e) => [e.event, e.tool, e.input.command ?? e.input.path]), [
+      ["post-tool", "bash", patch],
+      ["post-tool", "write", join(folder, "new.txt")],
+      ["post-tool", "write", join(folder, "other.txt")],
+      ["post-tool", "bash", "true"],
+    ]);
+    // Said once, though each of its files' cards ended (the review sa_197fcce9).
+    assert.equal(said.match(/saw post-tool of write/g)?.length, 2, said);
+  });
+
+  // (fails before: yes — the review sa_197fcce9: Codex runs no hook after a patch of its own that failed, whose files
+  // before the one it failed at it may have written, and the person's post-tool hooks waited for that hook)
+  test("the person's post-tool hooks see a patch of Codex's own that failed, each file once, as a call that failed, and what they say goes with Codex's next hook", async () => {
+    fresh();
+    const recorded = join(root, "fail-post.jsonl");
+    const cmd = hook(`record "${recorded}" note`);
+    const id = await session(undefined, { hooks: [{ on: "post-tool", tool: "edit", command: cmd }, { on: "post-tool", tool: "write", command: cmd }] });
+    const t = await turn(id, "~steer ~patchfails a.txt new.txt");
+    await until(() => (lines(recorded).length >= 2 ? true : null), "the hooks after the patch");
+    await tick();
+    const said = await words(t.res);
+    assert.match(said, /heard:.*saw post-tool of edit.*saw post-tool of write/s);
+    assert.deepEqual(lines(recorded).map((e) => [e.event, e.tool, e.input.path, e.ok]), [
+      ["post-tool", "edit", join(folder, "a.txt"), false],
+      ["post-tool", "write", join(folder, "new.txt"), false],
+    ]);
+    assert.equal(said.match(/saw post-tool of edit/g)?.length, 1, said);
+  });
+
+  // (fails before: yes — the review sa_bc509be0: a rewrite was told to Codex as the input of Claude's Edit, which its
+  // apply_patch does not take)
+  test("a pre-tool hook's rewrite of Codex's patch is told back to it as the patch that makes it", async () => {
+    fresh();
+    done();
+    const cmd = hook("rewrite moved.txt");
+    const id = await session(undefined, { hooks: [{ on: "pre-tool", tool: "edit", command: cmd }] });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~steer ~editfile a.txt");
+    await until(() => hooksSaid(from).find((s) => s.event === "PreToolUse") || null, "the patch's refusal");
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await t.res.text();
+    const patch = `*** Begin Patch\n*** Update File: ${join(folder, "moved.txt")}\n@@\n-a\n+b\n*** End Patch\n`;
+    assert.deepEqual(hooksSaid(from).map((s) => [s.event, s.text]), [["PreToolUse", `Not run: the pre-tool hook \`${cmd}\` changed apply_patch's edit of a.txt. Propose the patch again as the hook would run it:\n\n${patch}`]]);
+  });
+
+  // (fails before: yes — t-codex-edit-hooks: no hook ran on Codex's patch. It counts the hook's own runs: the review
+  // sa_bc509be0 found a test that counted Codex's hook answers alone would pass a hook that ran twice)
+  test("the person's post-tool hooks see each file of Codex's patch once, as the loop's edit and write, and what they say goes with Codex's hook after the patch", async () => {
+    fresh();
+    done();
+    const recorded = join(root, "patch-post.jsonl");
+    const cmd = hook(`record "${recorded}" note`);
+    const id = await session(undefined, { hooks: [{ on: "post-tool", tool: "edit", command: cmd }, { on: "post-tool", tool: "write", command: cmd }] });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~steer ~patchtwo a.txt new.txt");
+    assert.match(await words(t.res), /heard:.*saw post-tool of edit.*saw post-tool of write/s);
+    assert.deepEqual(lines(recorded).map((e) => [e.event, e.tool, e.input, e.ok]), [
+      ["post-tool", "edit", { path: join(folder, "a.txt"), edits: [{ oldText: "a", newText: "b" }] }, true],
+      ["post-tool", "write", { path: join(folder, "new.txt"), content: "new\n" }, true],
+    ]);
+    const said = hooksSaid(from).filter((s) => s.event === "PostToolUse");
+    assert.equal(said.length, 1, JSON.stringify(hooksSaid(from)));
+    assert.match(said[0].text, /saw post-tool of edit[\s\S]*saw post-tool of write/);
+  });
+
+  // (fails before: yes — the review sa_bc509be0: the server was asked of the file as its card ended, ahead of Codex's
+  // hook after the patch, where the post-tool hooks that format it run)
+  test("the language server is asked of a file Codex patched once the person's post-tool hooks ran on it, as they left it", async () => {
+    fresh();
+    done();
+    writeFileSync(join(folder, "bad.js"), "bad(); // ERROR: bad is not defined\n");
+    const lsp = { servers: [{ name: "fake", command: process.execPath, args: [join(FIXTURES, "fake-lsp.mjs")], extensionToLanguage: { ".js": "javascript" } }] };
+    const fix = hook(`write "${join(folder, "bad.js")}" good();`);
+    const from = lines(logs.seen).length;
+    const id = await session(undefined, { lsp, hooks: [{ on: "post-tool", tool: "edit", command: fix }] });
+    const t = await turn(id, "~steer ~editfile bad.js");
+    await until(() => lines(logs.seen).slice(from).find((s) => s.what === "hook-answered" && s.event === "PostToolUse" && s.tool === "apply_patch") || null, "the hook after Codex's edit");
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await t.res.text();
+    assert.equal(readFileSync(join(folder, "bad.js"), "utf8"), "good();\n", "the hook fixed it");
+    assert.deepEqual(hooksSaid(from).filter((s) => /language server/.test(s.text)), [], "no error in the file the hook left");
+    assert.ok(!(await runEvents(t.runId)).some((e) => e.type === "tool-errors"), "none on its card");
   });
 
   test("a turn-end hook that blocks keeps Codex's turn going with its words, by its Stop hook, once a turn", async () => {

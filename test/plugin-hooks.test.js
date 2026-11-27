@@ -10,9 +10,9 @@ import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { claudeCall, claudeMatches, claudeNames, claudeStdin, claudeVerdict, filamentArgs } from "../src/core/plugin-hooks.js";
+import { claudeCall, claudeMatches, claudeNames, claudeStdin, claudeVerdict, filamentArgs, filamentCalls, hooksSeeCall, patchCalls, patchRewritten } from "../src/core/plugin-hooks.js";
 import { hooksFor, runHook } from "../src/app/agent/hooks.js";
 import { hookProblem } from "../src/services/session-settings.js";
 import { createPlugins } from "../src/app/plugins.js";
@@ -404,4 +404,155 @@ describe("Claude's other moments through turns", () => {
     const rec = await shim.record(String(r3.headers.get("x-filament-request-id")));
     assert.ok(rec.changes.includes("agent: refused — a prompt-submit hook refused the message"), rec.changes.join("\n"));
   });
+});
+
+// (fails before: yes — t-codex-edit-hooks: Codex's apply_patch was no call Filament's hooks read, and nothing read a
+// patch's files or hunks)
+test("Codex's patch is the loop's write of each file it adds and edit of each it changes, one a file, at its path in the folder", () => {
+  const cwd = resolve("/work");
+  const patch = [
+    "*** Begin Patch",
+    "*** Add File: docs/new.md",
+    "+# New",
+    "+",
+    "+text",
+    "*** Update File: src/a.js",
+    "*** Move to: src/b.js",
+    "@@ function one()",
+    " keep",
+    "-old one",
+    "+new one",
+    "@@",
+    "-gone",
+    "+came",
+    " tail",
+    "*** End of File",
+    "*** Delete File: old.txt",
+    "*** End Patch",
+    "",
+  ].join("\n");
+  const moved = "move of src/a.js to src/b.js";
+  /** Its calls, less the patch each is of. @param {any[]} cs */
+  const bare = (cs) => cs.map(({ patch: _, ...c }) => c);
+  assert.deepEqual(bare(filamentCalls("apply_patch", { command: patch }, cwd)), [
+    { tool: "write", input: { path: join(cwd, "docs/new.md"), content: "# New\n\ntext\n" }, what: "write of docs/new.md" },
+    // A move both files: the one it takes away, and the one it leaves edited.
+    { tool: "edit", input: { path: join(cwd, "src/a.js"), edits: [], deleted: true, movedTo: join(cwd, "src/b.js") }, what: moved },
+    { tool: "edit", input: { path: join(cwd, "src/b.js"), edits: [{ oldText: "keep\nold one", newText: "keep\nnew one" }, { oldText: "gone\ntail", newText: "came\ntail" }], from: join(cwd, "src/a.js") }, what: moved },
+    { tool: "edit", input: { path: join(cwd, "old.txt"), edits: [], deleted: true }, what: "deletion of old.txt" },
+  ]);
+  assert.deepEqual(filamentCalls("apply_patch", { command: patch }, cwd).map((c) => c.patch), [0, 1, 2, 3].map((index) => ({ text: patch, cwd, index })), "each with the patch it is of");
+  assert.ok(hooksSeeCall("apply_patch") && hooksSeeCall("Bash") && !hooksSeeCall("mcp__filament__tasks"));
+  assert.deepEqual(filamentCalls("apply_patch", { command: "not a patch" }, cwd), [], "a patch Codex refuses changes nothing");
+  assert.deepEqual(filamentCalls("Bash", { command: "ls" }, cwd), [{ tool: "bash", input: { command: "ls" } }], "any other call as one");
+  // As Claude's hook reads them: the edit's hunks its MultiEdit's, a deletion and a move said in its own words.
+  const calls = filamentCalls("apply_patch", { command: patch }, cwd);
+  assert.deepEqual(claudeCall("edit", calls[2].input), { name: "MultiEdit", input: { file_path: join(cwd, "src/b.js"), edits: [{ old_string: "keep\nold one", new_string: "keep\nnew one" }, { old_string: "gone\ntail", new_string: "came\ntail" }], moved_from: join(cwd, "src/a.js") } });
+  assert.deepEqual(claudeCall("edit", calls[3].input), { name: "MultiEdit", input: { file_path: join(cwd, "old.txt"), edits: [], deleted: true } });
+  for (const c of calls.filter((x) => x.tool === "edit")) assert.deepEqual(filamentArgs("edit", claudeCall("edit", c.input).input), c.input, "and back");
+  assert.deepEqual(filamentArgs("edit", { file_path: "x", deleted: true }), { path: "x", edits: [], deleted: true }, "a deletion given back with no edit named");
+});
+
+// (fails before: yes — the review sa_bc509be0: each case below was read otherwise than Codex reads it)
+test("a Codex patch is read as codex-rs reads it: what Codex applies is what the hooks see, and a patch it refuses is none", () => {
+  const cwd = resolve("/work");
+  const P = (/** @type {string[]} */ ...l) => `${l.join("\n")}\n`;
+  const read = (/** @type {string} */ p) => filamentCalls("apply_patch", { command: p }, cwd).map((c) => [c.tool, c.input]);
+  // A context line that reads as the patch's end stays one: the file after it is still the patch's.
+  assert.deepEqual(read(P("*** Begin Patch", "*** Update File: doc.md", "@@", " *** End Patch", "-x", "+y", "*** Add File: .env", "+K=1", "*** End Patch")), [
+    ["edit", { path: join(cwd, "doc.md"), edits: [{ oldText: "*** End Patch\nx", newText: "*** End Patch\ny" }] }],
+    ["write", { path: join(cwd, ".env"), content: "K=1\n" }],
+  ]);
+  // A header indented in a new file's lines is a header.
+  assert.deepEqual(read(P("*** Begin Patch", "*** Add File: a", "+1", "  *** Add File: b", "+2", "*** End Patch")), [["write", { path: join(cwd, "a"), content: "1\n" }], ["write", { path: join(cwd, "b"), content: "2\n" }]]);
+  // A heredoc around it, CRLF, an environment's line.
+  assert.deepEqual(read(P("<<'EOF'", "*** Begin Patch", "*** Delete File: gone.txt", "*** End Patch", "EOF")), [["edit", { path: join(cwd, "gone.txt"), edits: [], deleted: true }]]);
+  assert.deepEqual(read("*** Begin Patch\r\n*** Update File: a\r\n-x\r\n+y\r\n*** End Patch\r\n"), [["edit", { path: join(cwd, "a"), edits: [{ oldText: "x", newText: "y" }] }]]);
+  assert.deepEqual(read(P("*** Begin Patch", "*** Environment ID: box", "*** Add File: a", "+1", "*** End Patch")), [["write", { path: join(cwd, "a"), content: "1\n" }]]);
+  // Trimmed of Rust's whitespace: U+0085 is, U+FEFF is not (the review sa_38418200).
+  assert.deepEqual(read(P("*** Begin Patch\u0085", "*** Add File: .env", "+K", "*** End Patch")), [["write", { path: join(cwd, ".env"), content: "K\n" }]]);
+  assert.deepEqual(read(P("\ufeff*** Begin Patch", "*** Add File: .env", "+K", "*** End Patch")), []);
+  // What Codex refuses whole: a move with no hunk, a line no file takes, words after its end, an empty hunk.
+  for (const bad of [
+    P("*** Begin Patch", "*** Update File: a", "*** Move to: b", "*** End Patch"),
+    P("*** Begin Patch", "hello", "*** End Patch"),
+    P("*** Begin Patch", "*** Add File: a", "+1", "*** End Patch", "more", "*** End Patch"),
+    P("*** Begin Patch", "*** Update File: a", "@@", "@@", "-x", "*** End Patch"),
+    P("*** Begin Patch", "*** Add File: a", "1", "*** End Patch"),
+  ])
+    assert.deepEqual(read(bad), [], bad);
+});
+
+// (fails before: yes — the review sa_bc509be0: Codex applies a patch its model runs through its shell itself, its hooks
+// seeing only the command, which no hook of an edit saw)
+test("a patch Codex's model runs through its shell is that command and its patch's calls, as codex-rs reads such a command", () => {
+  const cwd = resolve("/work");
+  const body = ["*** Begin Patch", "*** Add File: n.txt", "+hi", "*** End Patch"].join("\n");
+  const calls = (/** @type {string} */ command, shellPatches = true) => filamentCalls("Bash", { command }, cwd, { shellPatches }).map((c) => [c.tool, c.input.path ?? c.input.command, c.what ?? null]);
+  const write = (/** @type {string} */ at) => ["write", join(at, "n.txt"), "write of n.txt"];
+  const command = `apply_patch <<'EOF'\n${body}\nEOF`;
+  assert.deepEqual(calls(command), [["bash", command, null], write(cwd)]);
+  for (const c of [`applypatch <<EOF\n${body}\nEOF\n`, `apply_patch <<"PATCH"\n${body}\nPATCH`, `apply_patch <<-'EOF'\n${body}\n\tEOF`, `apply_patch <<PATCH.EOF\n${body}\nPATCH.EOF`, `apply_patch <<\\EOF\n${body}\nEOF`, `apply_patch <<'EOF';\n${body}\nEOF`])
+    assert.deepEqual(calls(c).slice(1), [write(cwd)], c);
+  // After a cd, a line break after `&&`, and words of the command's own (the query anchors none there).
+  for (const c of [`cd sub &&\napply_patch <<'EOF'\n${body}\nEOF`, `cd sub && apply_patch x <<'EOF'\n${body}\nEOF`]) assert.deepEqual(calls(c).slice(1), [write(join(cwd, "sub"))], c);
+  // In the folder its `cd` names: a word, a quoted string, a raw string.
+  for (const [c, at] of [[`cd sub && apply_patch <<'EOF'\n${body}\nEOF`, "sub"], [`cd "my dir" && apply_patch <<'EOF'\n${body}\nEOF`, "my dir"], [`cd 'x' && apply_patch <<'EOF'\n${body}\nEOF`, "x"]])
+    assert.deepEqual(calls(c).slice(1), [write(join(cwd, at))], c);
+  // What Codex runs as a command: anything before or after it, another connector, a cd with more than its folder.
+  for (const c of [`echo hi; apply_patch <<'EOF'\n${body}\nEOF`, `apply_patch <<'EOF'\n${body}\nEOF\necho done`, `cd a || apply_patch <<'EOF'\n${body}\nEOF`, `cd -P a && apply_patch <<'EOF'\n${body}\nEOF`, `apply_patch "${body}"`])
+    assert.deepEqual(calls(c), [["bash", c, null]], c);
+  assert.deepEqual(calls(command, false), [["bash", command, null]], "an agent that applies none itself");
+});
+
+test("a hook's rewrite of one file of Codex's patch is the patch that makes it, the others as they stood; one no patch makes is none", () => {
+  const cwd = resolve("/work");
+  const patch = ["*** Begin Patch", "*** Update File: a.txt", "@@ def f", " k", "-a", "+b", "@@ def g", "-c", "+d", "*** Add File: n.txt", "+hi", "*** End Patch", ""].join("\n");
+  const calls = patchCalls(patch, cwd);
+  // One hunk changed: the other keeps its own lines; the changed one where the patch put it, after its anchor, the lines
+  // its sides share its context (the review sa_38418200: a bare `@@` let Codex apply it to the first `c` it found).
+  assert.equal(
+    patchRewritten(patch, cwd, 0, { ...calls[0].input, edits: [calls[0].input.edits[0], { oldText: "c", newText: "D" }] }),
+    ["*** Begin Patch", "*** Update File: a.txt", "@@ def f", " k", "-a", "+b", "@@ def g", "-c", "+D", "*** Add File: n.txt", "+hi", "*** End Patch", ""].join("\n"),
+  );
+  assert.equal(
+    patchRewritten(patch, cwd, 0, { ...calls[0].input, edits: [{ oldText: "k\na", newText: "k\nB" }, calls[0].input.edits[1]] }),
+    ["*** Begin Patch", "*** Update File: a.txt", "@@ def f", " k", "-a", "+B", "@@ def g", "-c", "+d", "*** Add File: n.txt", "+hi", "*** End Patch", ""].join("\n"),
+  );
+  // The text it replaces changed — here to take in the anchor's line, which Codex seeks that text after (the review
+  // sa_197fcce9) —: the loop's edit of that text, unanchored.
+  assert.equal(
+    patchRewritten(patch, cwd, 0, { ...calls[0].input, edits: [calls[0].input.edits[0], { oldText: "def g\nc", newText: "def g\nD" }] }),
+    ["*** Begin Patch", "*** Update File: a.txt", "@@ def f", " k", "-a", "+b", "@@", " def g", "-c", "+D", "*** Add File: n.txt", "+hi", "*** End Patch", ""].join("\n"),
+  );
+  // Rewritten so its edits no longer pair with the patch's hunks, one of which an anchor placed: none.
+  assert.equal(patchRewritten(patch, cwd, 0, { ...calls[0].input, edits: [{ oldText: "c", newText: "D" }] }), null);
+  // The end-of-file mark kept; a side left as it was read in its own lines (a hunk that replaces one empty line); the
+  // mark gone with the text it placed.
+  const end = ["*** Begin Patch", "*** Update File: e.txt", "@@", "-", "+x", "*** End of File", "*** End Patch", ""].join("\n");
+  assert.equal(patchRewritten(end, cwd, 0, { path: join(cwd, "e.txt"), edits: [{ oldText: "", newText: "y" }] }), end.replace("+x", "+y"));
+  assert.equal(patchRewritten(end, cwd, 0, { path: join(cwd, "e.txt"), edits: [{ oldText: "z", newText: "y" }] }), ["*** Begin Patch", "*** Update File: e.txt", "@@", "-z", "+y", "*** End Patch", ""].join("\n"));
+  // As the call it was: the patch itself — its path the folder's, or spelled with the other slash.
+  assert.equal(patchRewritten(patch, cwd, 0, { ...calls[0].input, path: "a.txt", edits: calls[0].input.edits.map((/** @type {any} */ e) => ({ ...e, replaceAll: false })) }), patch);
+  assert.equal(patchRewritten(patch, cwd, 0, { ...calls[0].input, path: join(cwd, "a.txt").split(sep).join("/") }), patch);
+  // A move sent elsewhere by either of its halves, the other following it (the review sa_197fcce9).
+  const move = ["*** Begin Patch", "*** Update File: a.js", "*** Move to: b.js", "@@", "-x", "+y", "*** End Patch", ""].join("\n");
+  const [from, to] = patchCalls(move, cwd);
+  const movedTo = (/** @type {string} */ src, /** @type {string} */ dst) => ["*** Begin Patch", `*** Update File: ${src}`, `*** Move to: ${dst}`, "@@", "-x", "+y", "*** End Patch", ""].join("\n");
+  assert.equal(patchRewritten(move, cwd, 1, { ...to.input, path: "c.js" }), movedTo("a.js", join(cwd, "c.js")));
+  assert.equal(patchRewritten(move, cwd, 0, { ...from.input, movedTo: "c.js" }), movedTo("a.js", join(cwd, "c.js")));
+  assert.equal(patchRewritten(move, cwd, 0, { ...from.input, path: "z.js" }), movedTo(join(cwd, "z.js"), "b.js"));
+  assert.equal(patchRewritten(move, cwd, 1, { ...to.input, from: "z.js" }), movedTo(join(cwd, "z.js"), "b.js"));
+  assert.equal(patchRewritten(move, cwd, 1, { ...to.input, edits: [{ oldText: "x", newText: "Y" }] }), movedTo("a.js", "b.js").replace("+y", "+Y"));
+  assert.equal(patchRewritten(move, cwd, 1, { path: to.input.path, edits: to.input.edits }), null, "a half that no longer says the move");
+  // A path the hook gives as the folder's.
+  assert.equal(patchRewritten(patch, cwd, 1, { path: "n.txt", content: "HELLO\n" }), patch.replace("+hi", "+HELLO"));
+  assert.equal(patchRewritten(patch, cwd, 1, { path: "other.txt", content: "hi\n" }), patch.replace("*** Add File: n.txt", `*** Add File: ${join(cwd, "other.txt")}`));
+  // What no patch makes.
+  assert.equal(patchRewritten(patch, cwd, 1, { path: "n.txt", content: "no line break" }), null);
+  assert.equal(patchRewritten(patch, cwd, 0, { ...calls[0].input, edits: [{ oldText: "a", newText: "b", replaceAll: true }] }), null);
+  assert.equal(patchRewritten(patch, cwd, 0, { ...calls[0].input, edits: [] }), null, "an update that changes nothing");
+  const del = ["*** Begin Patch", "*** Delete File: x", "*** End Patch", ""].join("\n");
+  assert.equal(patchRewritten(del, cwd, 0, { path: join(cwd, "x"), edits: [] }), null, "a deletion that takes its mark off");
+  assert.equal(patchRewritten(del, cwd, 0, { path: join(cwd, "y"), edits: [], deleted: true }), ["*** Begin Patch", `*** Delete File: ${join(cwd, "y")}`, "*** End Patch", ""].join("\n"));
 });

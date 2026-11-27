@@ -51,7 +51,10 @@
 //                    ~twoedits (~threeedits), it changes two files (three) after them; with ~threefails, `npm test` fails three times in a
 //                    row after them — with ~editbetween, a patch of a.txt, then of b.txt, between the runs
 //                    — with ~threefolders, it fails once in each of three folders; with ~onerun, it runs once and passes;
-//                    with ~readfile <path>, it reads the file with `cat`; with ~editfile <path>, it patches the file.
+//                    with ~readfile <path>, it reads the file with `cat`; with ~editfile <path>, it patches the file;
+//                    with ~patchtwo <path> <new>, one patch edits the file and adds the new one (~patchfails <path>
+//                    <new>, one that fails); with ~shellpatch <new>[,<new>…], a patch its shell runs
+//                    (`apply_patch <<'EOF'`) adds the files.
 //                    Each command with its hooks around it, as Codex runs one (`command`): words its hook after it
 //                    gave the model are heard as steered words are
 //   ~mcpcall <tool> <json>  a call of one of Filament's own tools over the MCP server its thread was given, its answer
@@ -386,10 +389,10 @@ const heardBy = (threadId, text) => {
  * @param {() => Promise<unknown>} run
  * @returns {Promise<{ refused?: string, result?: string, context?: string }>}
  */
-async function called(threadId, turnId, { id, tool, input }, run) {
+async function called(threadId, turnId, { id, tool, input }, run, o = {}) {
   calling.set(threadId, (calling.get(threadId) || 0) + 1);
   try {
-    return await callOnce(threadId, turnId, { id, tool, input }, run);
+    return await callOnce(threadId, turnId, { id, tool, input }, run, o);
   } finally {
     calling.set(threadId, (calling.get(threadId) || 1) - 1);
   }
@@ -398,8 +401,12 @@ async function called(threadId, turnId, { id, tool, input }, run) {
 const calling = new Map();
 /** What a call's `run` gives for one that failed, which runs no hook after it (`callOnce`). */
 const FAILED = Symbol("failed");
-/** `called`'s call. @param {string} threadId @param {string} turnId @param {{ id: string, tool: string, input: unknown }} call @param {() => Promise<unknown>} run */
-async function callOnce(threadId, turnId, { id, tool, input }, run) {
+/**
+ * `called`'s call. `noPost`: a call Codex runs no hook after — a patch its shell ran, which it applied itself (codex-rs
+ * exec_command.rs: no hook command for it).
+ * @param {string} threadId @param {string} turnId @param {{ id: string, tool: string, input: unknown }} call @param {() => Promise<unknown>} run @param {{ noPost?: boolean }} [o]
+ */
+async function callOnce(threadId, turnId, { id, tool, input }, run, o = {}) {
   const at = { tool_name: tool, tool_input: input, tool_use_id: id };
   const pre = await hook(threadId, turnId, "PreToolUse", at);
   if (pre?.hookSpecificOutput?.permissionDecision === "deny") {
@@ -410,7 +417,7 @@ async function callOnce(threadId, turnId, { id, tool, input }, run) {
   const response = await run();
   // A call that failed — one its approval declined among them — runs no hook after it: Codex runs that one only on a
   // call's success (codex-rs tools/registry.rs, 0.163).
-  if (response === FAILED) return {};
+  if (response === FAILED || o.noPost) return {};
   const post = await hook(threadId, turnId, "PostToolUse", { ...at, tool_response: response });
   const result = post?.decision === "block" ? String(post.reason || "") : undefined;
   const context = post?.hookSpecificOutput?.additionalContext || undefined;
@@ -872,18 +879,49 @@ async function play(threadId, turnId, text) {
     // parity probe's hooks.editCalls), the change completed.
     for (const [, path] of text.matchAll(/~readfile (\S+)/g))
       if (on()) await command(threadId, turnId, { type: "commandExecution", id: `rf_${path.replace(/\W/g, "_")}`, command: `cat ${path}`, cwd: ".", status: "completed", commandActions: [{ type: "read", command: `cat ${path}`, name: basename(path), path }], aggregatedOutput: "", exitCode: 0, durationMs: 2 });
+    /**
+     * A patch Codex applies, its file change's item between its hooks: its apply_patch's, or its shell's command's;
+     * `fails`, one it could not apply, whose item fails.
+     * @param {string} id @param {any[]} changes @param {string} patch @param {string} [tool] @param {boolean} [fails]
+     */
+    const patched = async (id, changes, patch, tool = "apply_patch", fails = false) => {
+      // One its shell ran has no hook after it, as Codex runs none there; nor has one that failed.
+      const h = await called(threadId, turnId, { id, tool, input: { command: patch } }, async () => {
+        notify("item/started", { threadId, turnId, item: { type: "fileChange", id, changes, status: "inProgress" } });
+        notify("item/completed", { threadId, turnId, item: { type: "fileChange", id, changes, status: fails ? "failed" : "completed" } });
+        return fails ? FAILED : "";
+      }, { noPost: tool !== "apply_patch" });
+      if (h.context) running.get(threadId)?.onSteer?.(h.context);
+    };
     for (const [, path] of text.matchAll(/~editfile (\S+)/g))
+      if (on()) await patched(`ef_${path.replace(/\W/g, "_")}`, [{ path, kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-a\n+b\n" }], `*** Begin Patch\n*** Update File: ${path}\n@@\n-a\n+b\n*** End Patch\n`);
+    // `~shellpatch <new>[,<new>…]`: a patch its model runs through its shell, which Codex applies itself, its hooks
+    // seeing the command alone (codex-rs apply-patch invocation.rs): the files the patch adds.
+    for (const [, list] of text.matchAll(/~shellpatch (\S+)/g))
       if (on()) {
-        const id = `ef_${path.replace(/\W/g, "_")}`;
-        const changes = [{ path, kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-a\n+b\n" }];
-        const patch = `*** Begin Patch\n*** Update File: ${path}\n@@\n-a\n+b\n*** End Patch\n`;
-        const h = await called(threadId, turnId, { id, tool: "apply_patch", input: { command: patch } }, async () => {
-          notify("item/started", { threadId, turnId, item: { type: "fileChange", id, changes, status: "inProgress" } });
-          notify("item/completed", { threadId, turnId, item: { type: "fileChange", id, changes, status: "completed" } });
-          return "";
-        });
-        if (h.context) running.get(threadId)?.onSteer?.(h.context);
+        const added = list.split(",");
+        const id = `sp_${added[0].replace(/\W/g, "_")}`;
+        const cmd = `apply_patch <<'EOF'\n*** Begin Patch\n${added.map((a) => `*** Add File: ${a}\n+new\n`).join("")}*** End Patch\nEOF`;
+        await patched(id, added.map((path) => ({ path, kind: { type: "add" }, diff: "new\n" })), cmd, "Bash");
       }
+    // `~patchfails <path> <new>`: an apply_patch of Codex's that edits the file and adds the new one, which fails.
+    for (const [, path, added] of text.matchAll(/~patchfails (\S+) (\S+)/g))
+      if (on())
+        await patched(
+          `pf_${path.replace(/\W/g, "_")}`,
+          [{ path, kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-a\n+b\n" }, { path: added, kind: { type: "add" }, diff: "new\n" }],
+          `*** Begin Patch\n*** Update File: ${path}\n@@\n-a\n+b\n*** Add File: ${added}\n+new\n*** End Patch\n`,
+          "apply_patch",
+          true,
+        );
+    // `~patchtwo <path> <new>`: one patch that edits a file and adds another, a card each.
+    for (const [, path, added] of text.matchAll(/~patchtwo (\S+) (\S+)/g))
+      if (on())
+        await patched(
+          `pt_${path.replace(/\W/g, "_")}`,
+          [{ path, kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-a\n+b\n" }, { path: added, kind: { type: "add" }, diff: "new\n" }],
+          `*** Begin Patch\n*** Update File: ${path}\n@@\n-a\n+b\n*** Add File: ${added}\n+new\n*** End Patch\n`,
+        );
     // `~threefails`: `npm test` fails three times in a row, exit code 1; with `~editbetween`, Codex patches a.txt between
     // the first run and the second and b.txt between the second and the third (apply_patch), each change completed.
     if (/~threefails\b/.test(text))

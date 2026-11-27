@@ -403,7 +403,9 @@ export function createCodexReader({ threadId, out, onEvent, notes, turn, version
           out.linesAdded = (out.linesAdded || 0) + n.added;
           out.linesRemoved = (out.linesRemoved || 0) + n.removed;
         }
+        // `part`: the call it is a file of, which Codex's hook after it names (its PostToolUse's `tool_use_id`).
         endEvent(sub, call, ok, {
+          part: id,
           diffText: changeDiff(c),
           ...(ok ? {} : item.status === "declined" ? declined(id, "Declined: Codex did not change it.") : { content: [{ type: "content", content: { type: "text", text: "The change could not be applied." } }] }),
         });

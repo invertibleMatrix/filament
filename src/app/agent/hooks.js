@@ -352,6 +352,18 @@ export const preToolRefusal = (o, name) => `Not run: the pre-tool hook ${hookLab
  * @param {HookOutcome} o @param {string} name  the call's tool, as the model named it @param {unknown} input  the input rewritten, in the agent's fields
  */
 export const preToolRewrite = (o, name, input) => `Not run: the pre-tool hook ${hookLabel(o)} changed the input of ${name}${o.note ? ` — ${o.note}` : ""}. Propose the call again with this input, as the hook would run it: ${JSON.stringify(input)}`;
+/**
+ * The words a pre-tool hook's rewrite of one file of Codex's patch refuses it with: the whole patch that makes the
+ * rewrite, for Codex to propose as it stands — in the folder its paths are of, where its command named another.
+ * @param {HookOutcome} o @param {string} name  the change, as `apply_patch's edit of a.txt` @param {string} patch @param {string | null} [folder]
+ */
+export const preToolRepatch = (o, name, patch, folder = null) =>
+  `Not run: the pre-tool hook ${hookLabel(o)} changed ${name}${o.note ? ` — ${o.note}` : ""}. Propose the patch again as the hook would run it${folder ? `, its paths in ${folder}` : ""}:\n\n${patch}`;
+/**
+ * The words a pre-tool hook's rewrite refuses Codex's patch with where no patch makes it: a file's text that ends with no
+ * line break, an edit of every match. @param {HookOutcome} o @param {string} name  the change, as `apply_patch's write of b.txt`
+ */
+export const preToolUnpatched = (o, name) => `Not run: the pre-tool hook ${hookLabel(o)} changed ${name} into a change no patch can make${o.note ? ` — ${o.note}` : ""}. Take that into account before proposing it again.`;
 /** What a post-tool hook's block puts in place of the call's result. @param {HookOutcome} o */
 export const withheldWords = (o) => `Result withheld by the post-tool hook ${hookLabel(o)}${o.note ? `: ${o.note}` : ""}.`;
 /** What a post-tool hook that allowed said, beside the call's result. @param {HookOutcome} o */

@@ -84,17 +84,271 @@ export function itemCall(item) {
  * @returns {{ path: string, kind: { type: "add" | "update" | "delete", move_path?: string } }[]}
  */
 export function patchChanges(patch) {
-  /** @type {{ path: string, kind: { type: "add" | "update" | "delete", move_path?: string } }[]} */
-  const out = [];
-  for (const line of String(patch || "").split(/\r?\n/)) {
-    const head = /^\*\*\* (Add|Update|Delete) File: (.+)$/.exec(line);
-    if (head) {
-      out.push({ path: head[2].trim(), kind: { type: /** @type {"add" | "update" | "delete"} */ (head[1].toLowerCase()) } });
+  return patchFiles(patch).map(({ path, kind }) => ({ path, kind }));
+}
+
+/**
+ * One file of a patch as `readPatch` reads it: its path as the patch names it, what it does (`kind`, a file change's),
+ * a new file's text (`content`), an update's hunks (`PatchHunk`), and the patch's own lines of the file (`section`),
+ * its header first.
+ * @typedef {{ path: string, kind: { type: "add" | "update" | "delete", move_path?: string }, content?: string,
+ *   hunks?: PatchHunk[], section: string[] }} PatchFile
+ */
+/**
+ * One hunk of an update: the text it replaces and the text it leaves (`old`: its context and `-` lines; `new`: its
+ * context and `+` lines), those lines apart (`oldLines`, `newLines`: a hunk that replaces one empty line and one that
+ * only adds both replace ""), the line it is sought after (`anchor`: its `@@ <line>`, null for a bare `@@` or none),
+ * whether it holds at the file's end (`eof`: `*** End of File`), and its own lines in the patch (`lines`).
+ * @typedef {{ old: string, new: string, oldLines: string[], newLines: string[], anchor: string | null, eof: boolean, lines: string[] }} PatchHunk
+ */
+
+/** Rust's whitespace (`char::is_whitespace`, Unicode's White_Space), which codex-rs trims patch lines of: JS's own trim takes U+FEFF and leaves U+0085. */
+const RUST_SPACE = "\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const RUST_TRIM = new RegExp(`^[${RUST_SPACE}]+|[${RUST_SPACE}]+$`, "g");
+const RUST_TRIM_END = new RegExp(`[${RUST_SPACE}]+$`);
+/** A line trimmed as Rust's `str::trim` trims it. @param {string} s */
+const rustTrim = (s) => s.replace(RUST_TRIM, "");
+/** And as its `trim_end`. @param {string} s */
+const rustTrimEnd = (s) => s.replace(RUST_TRIM_END, "");
+
+const PATCH_BEGIN = "*** Begin Patch";
+const PATCH_END = "*** End Patch";
+const PATCH_ENVIRONMENT = "*** Environment ID:";
+const PATCH_ADD = "*** Add File: ";
+const PATCH_DELETE = "*** Delete File: ";
+const PATCH_UPDATE = "*** Update File: ";
+const PATCH_MOVE = "*** Move to: ";
+const PATCH_EOF = "*** End of File";
+
+/**
+ * An `apply_patch` call's patch read as Codex reads it (codex-rs apply-patch parser.rs and streaming_parser.rs at
+ * rust-v0.163.0, the lenient mode it runs in): the text trimmed, a heredoc around it (`<<'EOF'` … `EOF`) taken off,
+ * `*** Begin Patch`, an `*** Environment ID:` line where it names one, each file (`PatchFile`), `*** End Patch`. A
+ * header matches on its line trimmed — inside an update on its line's end trimmed alone, so a context line that reads as
+ * one stays a context line. Null for a patch Codex refuses whole, which changes nothing: no begin or end where they go,
+ * a line no file takes, an update with no hunk or a hunk with no line, words after its end.
+ * @param {string} patch @returns {{ files: PatchFile[], environment: string | null } | null}
+ */
+export function readPatch(patch) {
+  // Rust's `lines` takes one CR off each line; its streaming parser takes another off each but the last.
+  const all = rustTrim(String(patch ?? "")).split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
+  const bounded = (/** @type {string[]} */ ls) => ls.length > 0 && rustTrim(ls[0]) === PATCH_BEGIN && rustTrim(/** @type {string} */ (ls.at(-1))) === PATCH_END;
+  const heredoc = all.length >= 4 && ["<<EOF", "<<'EOF'", '<<"EOF"'].includes(all[0]) && /** @type {string} */ (all.at(-1)).endsWith("EOF");
+  const lines = bounded(all) ? all : heredoc && bounded(all.slice(1, -1)) ? all.slice(1, -1) : null;
+  if (!lines) return null;
+  /** @type {PatchFile[]} */
+  const files = [];
+  /** @type {string | null} */
+  let environment = null;
+  /** Where the reading stands: as codex-rs's streaming parser's modes (a field: the reading's steps set it). */
+  const reading = { mode: /** @type {"start" | "add" | "delete" | "update" | "ended"} */ ("start") };
+  /** The mode as a step left it: a header read just now may have moved it. */
+  const modeNow = () => reading.mode;
+  /** Whether the last hunk of the update being read ended at the file's end (`*** End of File`). */
+  let atEof = false;
+  /** The file being read. */
+  const current = () => /** @type {PatchFile} */ (files.at(-1));
+  const hunkEmpty = (/** @type {{ old: string[], new: string[] } | undefined} */ h) => !!h && !h.old.length && !h.new.length;
+  /** The hunks of the update being read, as codex-rs keeps them: its lines apart. @type {{ old: string[], new: string[], anchor: string | null, eof: boolean, lines: string[] }[]} */
+  let chunks = [];
+  /** An update's hunks once its last is read. */
+  const closeUpdate = () => {
+    const f = files.at(-1);
+    if (f?.kind.type === "update" && !f.hunks) f.hunks = chunks.map((c) => ({ old: c.old.join("\n"), new: c.new.join("\n"), oldLines: c.old, newLines: c.new, anchor: c.anchor, eof: c.eof, lines: c.lines }));
+  };
+  /** codex-rs `ensure_update_hunk_is_not_empty`: false where the update being read can end no file. */
+  const updateWhole = () => !(reading.mode === "update" && (!chunks.length || hunkEmpty(chunks.at(-1))));
+  /** A header, the end, or the environment's line: true where the line was one, null where Codex refuses the patch. @param {string} t */
+  const header = (t) => {
+    if (reading.mode === "start" && t.startsWith(PATCH_ENVIRONMENT)) {
+      const id = rustTrim(t.slice(PATCH_ENVIRONMENT.length));
+      if (environment !== null || !id) return null;
+      environment = id;
+      return true;
+    }
+    const kind = t === PATCH_END ? "end" : t.startsWith(PATCH_ADD) ? "add" : t.startsWith(PATCH_DELETE) ? "delete" : t.startsWith(PATCH_UPDATE) ? "update" : null;
+    if (!kind) return false;
+    if (!updateWhole()) return null;
+    closeUpdate();
+    if (kind === "end") return ((reading.mode = "ended"), true);
+    const path = t.slice(kind === "add" ? PATCH_ADD.length : kind === "delete" ? PATCH_DELETE.length : PATCH_UPDATE.length);
+    files.push({ path, kind: { type: kind }, ...(kind === "add" ? { content: "" } : {}), section: [] });
+    chunks = [];
+    atEof = false;
+    reading.mode = kind;
+    return true;
+  };
+  for (let i = 1; i < lines.length; i++) {
+    const line = i < lines.length - 1 && lines[i].endsWith("\r") ? lines[i].slice(0, -1) : lines[i];
+    const t = rustTrim(line);
+    // The last line ends the patch, as codex-rs's `finish` reads it.
+    if (i === lines.length - 1 && t === PATCH_END) {
+      if (reading.mode === "ended") break;
+      if (header(t) !== true) return null;
+      break;
+    }
+    if (reading.mode === "ended") {
+      if (t) return null;
       continue;
     }
-    const moved = /^\*\*\* Move to: (.+)$/.exec(line);
-    const last = out.at(-1);
-    if (moved && last?.kind.type === "update") last.kind.move_path = moved[1].trim();
+    if (reading.mode !== "update") {
+      const h = header(t);
+      if (h === null) return null;
+      if (h) {
+        if (modeNow() !== "ended" && modeNow() !== "start") current().section.push(line);
+        continue;
+      }
+      if (reading.mode === "add" && line.startsWith("+")) {
+        const f = current();
+        f.content += `${line.slice(1)}\n`;
+        f.section.push(line);
+        continue;
+      }
+      return null;
+    }
+    // An update's lines: its headers matched on the line's end trimmed alone.
+    const u = rustTrimEnd(line);
+    const h = header(u);
+    if (h === null) return null;
+    if (h) {
+      if (modeNow() !== "ended") current().section.push(line);
+      continue;
+    }
+    const f = current();
+    f.section.push(line);
+    const last = chunks.at(-1);
+    const marks = u === "@@" || u.startsWith("@@ ");
+    if (atEof) {
+      if (!u) continue;
+      if (!marks) return null;
+    }
+    if (!chunks.length && !f.kind.move_path && u.startsWith(PATCH_MOVE)) {
+      f.kind.move_path = u.slice(PATCH_MOVE.length);
+      continue;
+    }
+    if (marks && hunkEmpty(last)) return null;
+    if (marks) {
+      chunks.push({ old: [], new: [], anchor: u === "@@" ? null : u.slice(3), eof: false, lines: [line] });
+      atEof = false;
+      continue;
+    }
+    if (u === PATCH_EOF) {
+      if (hunkEmpty(last)) return null;
+      if (last) (last.lines.push(line), (last.eof = true));
+      atEof = !!last;
+      continue;
+    }
+    const body = line === "" ? "" : line.startsWith(" ") || line.startsWith("+") || line.startsWith("-") ? line.slice(1) : null;
+    if (body === null) return null;
+    if (!chunks.length) chunks.push({ old: [], new: [], anchor: null, eof: false, lines: [] });
+    const c = /** @type {(typeof chunks)[number]} */ (chunks.at(-1));
+    c.lines.push(line);
+    if (!line.startsWith("+")) c.old.push(body);
+    if (!line.startsWith("-")) c.new.push(body);
+  }
+  return reading.mode === "ended" ? { files, environment } : null;
+}
+
+/**
+ * A patch Codex's model runs through its shell, which Codex applies itself, its apply_patch's hooks never run, the
+ * command's alone (codex-rs apply-patch invocation.rs `extract_apply_patch_from_bash` at rust-v0.163.0): the whole
+ * script one statement, `apply_patch` (or `applypatch`) with a heredoc and nothing else, or `cd <folder> &&` before it —
+ * the folder a word, a quoted string or a raw string, the command after it with words of its own where it has any. →
+ * the heredoc's body and that folder; null for any other command, which Codex runs as one.
+ * @param {string} command @returns {{ patch: string, cd: string | null } | null}
+ */
+export function shellPatch(command) {
+  const text = String(command ?? "");
+  const head = SHELL_PATCH_CD.exec(text) || SHELL_PATCH.exec(text);
+  if (!head?.groups) return null;
+  const g = head.groups;
+  const delimiter = /^['"]/.test(g.delimiter) ? g.delimiter.slice(1, -1) : g.delimiter.replace(/\\/g, "");
+  const rest = text.slice(head[0].length).split("\n");
+  for (let i = 0; i < rest.length; i++) {
+    const line = (g.strip === "-" ? rest[i].replace(/^\t+/, "") : rest[i]).replace(/\r$/, "");
+    if (line !== delimiter) continue;
+    // Nothing after its end: the heredoc's statement the script's only one.
+    if (rest.slice(i + 1).join("\n").trim()) return null;
+    const cd = g.cd ? (/^['"]/.test(g.cd) ? g.cd.slice(1, -1) : g.cd) : null;
+    return { patch: rest.slice(0, i).join("\n"), cd };
+  }
+  return null;
+}
+/** A heredoc's start, as bash's grammar reads one: `<<` or `<<-`, its delimiter a word or quoted, `;` after it where one ends the statement. */
+const HEREDOC = String.raw`[ \t]*<<(?<strip>-?)[ \t]*(?<delimiter>'[^'\n]+'|"[^"\n]+"|[^\s'"<>|&;()]+)[ \t]*;?[ \t]*\r?\n`;
+const SHELL_PATCH = new RegExp(String.raw`^\s*(?:apply_patch|applypatch)${HEREDOC}`);
+const SHELL_PATCH_CD = new RegExp(String.raw`^\s*cd[ \t]+(?<cd>'[^'\n]*'|"[^"$\x60\\\n]*"|[^\s'"&|;<>()$\x60\\]+)[ \t]*&&\s*(?:apply_patch|applypatch)(?:[ \t]+[^\s'"<>|&;()]+)*${HEREDOC}`);
+
+/**
+ * The files an `apply_patch` call's patch changes (`readPatch`), none for one Codex refuses.
+ * @param {string} patch @returns {PatchFile[]}
+ */
+export function patchFiles(patch) {
+  return readPatch(patch)?.files ?? [];
+}
+
+/**
+ * A patch made of these files' sections, as `readPatch` reads one: its begin, its environment's line where it names one,
+ * each section, its end. @param {readonly (readonly string[])[]} sections @param {string | null} [environment]
+ */
+export function patchText(sections, environment = null) {
+  return [PATCH_BEGIN, ...(environment ? [`${PATCH_ENVIRONMENT} ${environment}`] : []), ...sections.flat(), PATCH_END, ""].join("\n");
+}
+
+/**
+ * A file's section of a patch, `readPatch` turned round: a new file's text, a deletion, an update's hunks, a move with
+ * them. A hunk the file's hunks as the patch had them (`was`) pair with, one for one, stays where the patch put it: its
+ * own lines where it stands as it was, else — the text it replaces as it was — its anchor (`@@ <line>`) and its
+ * end-of-file mark kept; the lines its two sides share at their start and end its context, a side it left as it was
+ * read in that side's own lines. One whose text it replaces the hook changed is the loop's edit of that text, a bare
+ * `@@` Codex seeks it after the hunk before at (the review sa_197fcce9: an anchor kept before a text the hook widened to
+ * take in the anchor's line was sought after that line, and never found); so is one paired with none. Null for what no
+ * patch makes: a file's text that does not end with a line break, an update that changes nothing, a hunk that neither
+ * replaces nor leaves a line, hunks that no longer pair with the patch's where one of those was placed by an anchor or
+ * the file's end.
+ * @param {{ path: string, kind: { type: "add" | "update" | "delete", move_path?: string }, content?: string, hunks?: { old: string, new: string }[] }} f
+ * @param {readonly PatchHunk[]} [was]
+ * @returns {string[] | null}
+ */
+export function patchSection(f, was = []) {
+  if (f.kind.type === "delete") return [`${PATCH_DELETE}${f.path}`];
+  if (f.kind.type === "add") {
+    const text = String(f.content ?? "");
+    if (text && !text.endsWith("\n")) return null;
+    return [`${PATCH_ADD}${f.path}`, ...(text ? text.slice(0, -1).split("\n").map((l) => `+${l}`) : [])];
+  }
+  const hunks = f.hunks || [];
+  if (!hunks.length) return null;
+  const paired = hunks.length === was.length;
+  if (!paired && was.some((w) => w.anchor !== null || w.eof)) return null;
+  /** A side's lines: as the patch had them where it stands so, else its text's. @param {string} text @param {string | undefined} had @param {string[] | undefined} lines */
+  const side = (text, had, lines) => (lines && had === text ? lines : text ? text.split("\n") : []);
+  /** @type {string[]} */
+  const out = [`${PATCH_UPDATE}${f.path}`, ...(f.kind.move_path ? [`${PATCH_MOVE}${f.kind.move_path}`] : [])];
+  for (let i = 0; i < hunks.length; i++) {
+    const h = hunks[i];
+    const w = paired ? was[i] : undefined;
+    if (w && w.old === h.old && w.new === h.new) {
+      out.push(...w.lines);
+      continue;
+    }
+    const before = side(h.old, w?.old, w?.oldLines);
+    const after = side(h.new, w?.new, w?.newLines);
+    if (!before.length && !after.length) return null;
+    /** Where the patch placed the text it replaces, kept with that text. */
+    const placed = w && w.old === h.old ? w : null;
+    let head = 0;
+    while (head < before.length && head < after.length && before[head] === after[head]) head++;
+    let tail = 0;
+    while (tail < before.length - head && tail < after.length - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+    out.push(
+      placed?.anchor != null ? `@@ ${placed.anchor}` : "@@",
+      ...before.slice(0, head).map((l) => ` ${l}`),
+      ...before.slice(head, before.length - tail).map((l) => `-${l}`),
+      ...after.slice(head, after.length - tail).map((l) => `+${l}`),
+      ...before.slice(before.length - tail).map((l) => ` ${l}`),
+      ...(placed?.eof ? [PATCH_EOF] : []),
+    );
   }
   return out;
 }
