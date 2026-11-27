@@ -194,27 +194,28 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    * An account added beside an agent's (HarnessV3-ACP AC3-7): a copy of the agent's upstream — its command,
    * arguments, environment and settings — named `<agent> · <name>`, with a folder of its own under the data folder
    * (none on Cursor's SDK route, which starts with no key), its route placed as detection places an agent's, and its
-   * agent's model list to start from. It isn't signed in: the page signs it in next.
+   * agent's model list to start from. It isn't signed in: the page signs it in next, so it takes none of the keys its
+   * source keeps under a variable (the second read of x81f: a copy started signed in as its source). An agent turned off
+   * takes none — Connect turns it on first —, and no account takes the name another of its agent's has, nor Default.
    * @param {{ from: string, name: string }} o
-   * @returns {any}  the new upstream
+   * @returns {Promise<any>}  the new upstream
    */
-  function add({ from, name }) {
+  async function add({ from, name }) {
     const base = upstreamOf(String(from || ""));
     if (!base) throw failure(404, "no such coding agent");
     mustRun(base);
     const why = oneAccount(base);
     if (why) throw failure(400, why);
-    const label = String(name || "").trim().replace(/\s+/g, " ");
-    if (!label || label.length > 40) throw failure(400, "name the account: 1 to 40 characters");
+    if (base.enabled === false && !accountIsOff(base)) throw failure(409, `${agentName(base)} is off: Connect turns it on, then add an account`);
+    const label = labelOf(base, name);
     const slug = slugOf(label);
     if (!slug) throw failure(400, "name the account with a letter or a number in it");
     const style = accountStyle(base);
     const id = accountId(base, slug);
+    const keys = keyVars(base, await waysOf(base, false));
     const cfg = config.get();
     if ((cfg.upstreams || []).some((/** @type {any} */ u) => u.id === id))
       throw failure(409, `there is already an upstream with the id ${id}: name the account another way`);
-    if ((cfg.upstreams || []).some((/** @type {any} */ u) => isAgentUpstream(u) && agentKey(u) === agentKey(base) && String(u.acp?.account || "").toLowerCase() === label.toLowerCase()))
-      throw failure(409, `${agentName(base)} already has an account named ${label}`);
     const home = style === "folder" ? join(root, id) : "";
     const next = structuredClone(cfg);
     const copy = structuredClone(base);
@@ -223,6 +224,10 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     copy.enabled = true;
     if (style === "key") copy.apiKey = "";
     copy.acp = { ...(copy.acp || {}), account: label };
+    if (keys.length && copy.acp.env) {
+      copy.acp.env = { ...copy.acp.env };
+      for (const k of keys) delete copy.acp.env[k];
+    }
     // Made from an account turned off (the Default set aside): the new one is on, with no mark of being turned off.
     delete copy.acp.accountOff;
     delete copy.acp.turnedOff;
@@ -241,13 +246,26 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     return copy;
   }
 
+  /**
+   * An account's name as typed, checked: 1 to 40 characters, never Default (the agent's own account's), and none another
+   * account of its agent has, in any case — so a name picks one account (`account` in Settings and `--account` alike).
+   * @param {any} u  the agent's account it is for, or the one it renames @param {unknown} name
+   */
+  function labelOf(u, name) {
+    const label = String(name || "").trim().replace(/\s+/g, " ");
+    if (!label || label.length > 40) throw failure(400, "name the account: 1 to 40 characters");
+    if (label.toLowerCase() === "default") throw failure(409, `Default is ${agentName(u)}'s own account: name this one another way`);
+    const taken = (config.get().upstreams || []).find((/** @type {any} */ x) => x.id !== u.id && isAgentUpstream(x) && agentKey(x) === agentKey(u) && String(x.acp?.account || "").toLowerCase() === label.toLowerCase());
+    if (taken) throw failure(409, `${agentName(u)} already has an account named ${taken.acp.account}`);
+    return label;
+  }
+
   /** An added account renamed: its name changes, its id and its route stay. @param {string} id @param {string} name */
   function rename(id, name) {
     const u = upstreamOf(id);
     if (!u) throw failure(404, "no such coding agent");
     if (!u.acp?.account) throw failure(400, `${agentTitle(u)} is the agent's Default account: it keeps its name`);
-    const label = String(name || "").trim().replace(/\s+/g, " ");
-    if (!label || label.length > 40) throw failure(400, "name the account: 1 to 40 characters");
+    const label = labelOf(u, name);
     const next = structuredClone(config.get());
     const t = next.upstreams.find((/** @type {any} */ x) => x.id === id);
     t.name = `${agentName(u)} · ${label}`;

@@ -314,7 +314,8 @@ describe("more than one account through the app: added, signed in each agent's w
     assert.deepEqual(await add({ from: "claude-code", name: "   " }), [400, "name the account: 1 to 40 characters"]);
     assert.deepEqual(await add({ from: "claude-code", name: "x".repeat(41) }), [400, "name the account: 1 to 40 characters"]);
     assert.deepEqual(await add({ from: "claude-code", name: "!!!" }), [400, "name the account with a letter or a number in it"]);
-    assert.deepEqual(await add({ from: "claude-code", name: "work" }), [409, "there is already an upstream with the id claude-code-work: name the account another way"]);
+    assert.deepEqual(await add({ from: "claude-code", name: "work" }), [409, "Claude Code already has an account named Work"]);
+    assert.deepEqual(await add({ from: "claude-code", name: "default" }), [409, "Default is Claude Code's own account: name this one another way"]);
     assert.deepEqual(await add({ from: "api", name: "Work" }), [404, "no such coding agent"]);
     assert.deepEqual(await add({ from: "nope", name: "Work" }), [404, "no such coding agent"]);
   });
@@ -588,7 +589,7 @@ describe("more than one account through the app: added, signed in each agent's w
   test("an added account renamed keeps its id; removed, all of it goes — upstream, route, fallbacks naming it, folder, model list; a Default stays", async () => {
     const renamed = await call("PATCH", "/claude-code-work", { name: "Home" });
     assert.deepEqual([renamed.status, renamed.agent.upstream, renamed.agent.name, renamed.agent.label], [200, "claude-code-work", "Claude Code · Home", "Home"]);
-    assert.deepEqual(Object.values(await call("POST", "", { from: "claude-code", name: "home" })), [409, "Claude Code already has an account named home"]);
+    assert.deepEqual(Object.values(await call("POST", "", { from: "claude-code", name: "home" })), [409, "Claude Code already has an account named Home"]);
     assert.deepEqual(Object.values(await call("PATCH", "/claude-code", { name: "Mine" })), [400, "Claude Code is the agent's Default account: it keeps its name"]);
     assert.deepEqual(Object.values(await call("DELETE", "/claude-code")), [400, "Claude Code is the agent's Default account: turn the agent off instead"]);
     const cfg = await configNow();

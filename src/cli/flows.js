@@ -186,9 +186,13 @@ export async function accountsNamed(client, word, account = "") {
     if (!own.length) throw new CliError(entry.state !== "connected" ? `${entry.name} is ${entry.state}: filament agents connect ${entry.id} first` : `${entry.name} has no account yet: filament agents sign-in ${entry.id}`, EXIT.usage);
     const several = own.length > 1;
     if (!account) return { name: String(entry.name), rows: own, several };
-    const one = own.find((r) => named(account, r.upstream, r.label, r.name));
-    if (!one) throw new CliError(`${entry.name} has no account "${account}" — its accounts: ${own.map(accountWord).join(", ")}`, EXIT.usage);
-    return { name: String(entry.name), rows: [one], several };
+    // An account's id names it before any label does; a label two accounts answer to names neither (the second read of
+    // x81f: the first of them was taken, and a removal could take the other one's folder).
+    const exact = own.filter((r) => r.upstream === account);
+    const hits = exact.length ? exact : own.filter((r) => named(account, r.upstream, r.label, r.name));
+    if (hits.length > 1) throw new CliError(`"${account}" names ${hits.length} of ${entry.name}'s accounts: ${hits.map((r) => r.upstream).join(", ")} — give --account one of those ids`, EXIT.usage);
+    if (!hits.length) throw new CliError(`${entry.name} has no account "${account}" — its accounts: ${own.map(accountWord).join(", ")}`, EXIT.usage);
+    return { name: String(entry.name), rows: hits, several };
   }
   const hits = rows.filter((r) => named(word, r.upstream, r.name, r.label));
   if (hits.length > 1) throw new CliError(`"${word}" names ${hits.length} accounts: ${hits.map((r) => r.upstream).join(", ")} — give one of those`, EXIT.usage);
@@ -226,6 +230,8 @@ export async function runAccount(client, r) {
   const [what = "", word = "", ...words] = r.words;
   const usage = "usage: filament agents account add <id> <name> | account rename <id> --account <name> <new name> | account on|off|remove <id> --account <name>";
   if (!["add", "rename", "on", "off", "remove"].includes(what) || !word) throw new CliError(usage, EXIT.usage);
+  // A value flag typed with none is refused, never read as none given (`--account` alone would pick the only account).
+  if ("account" in r.flags && !flagValue(r.flags, "account")) throw new CliError("--account takes an account's name or id", EXIT.usage);
   const enc = encodeURIComponent;
   if (what === "add") {
     const name = words.join(" ").trim();
@@ -234,7 +240,8 @@ export async function runAccount(client, r) {
     const entries = (await client.get("/coding-agents")).entries || [];
     const entry = entries.find((e) => named(word, e.id, e.name));
     if (!entry) throw new CliError(`no coding agent "${word}" — ${entries.map((e) => e.id).join(", ")}`, EXIT.usage);
-    if (!entry.primary) throw new CliError(`${entry.name} is ${entry.state}: filament agents connect ${entry.id} first`, EXIT.usage);
+    // An agent off takes no account: the page offers none there, and the copy would turn it partly on.
+    if (entry.state !== "connected" || !entry.primary) throw new CliError(`${entry.name} is ${entry.state}: filament agents connect ${entry.id} first`, EXIT.usage);
     /** @type {any} */
     const done = await client.post("/agent-accounts", { from: entry.primary, name });
     const row = done.agent || {};
@@ -249,6 +256,7 @@ export async function runAccount(client, r) {
     return [`${called} is named ${name} now.`];
   }
   if (what === "on" || what === "off") {
+    if ((row.off === true) === (what === "off")) return [`${called} is ${what} already.`];
     await client.post(`/agent-accounts/${enc(row.upstream)}/${what}`, {});
     return [what === "off" ? `${called} is off: Filament runs nothing on it, and its models leave the pickers. Its sign-in is kept.` : `${called} is on again.`];
   }

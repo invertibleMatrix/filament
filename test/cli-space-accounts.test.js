@@ -41,6 +41,7 @@ describe("filament agents account and filament space, against a running Filament
         cfg.routes = [
           { match: "claude-code/*", upstream: "claude-code", upstreamModel: "{1}", enabled: true },
           { match: "brain-model", upstream: "m", upstreamModel: "brain-model", enabled: true },
+          { match: "other-model", upstream: "m", upstreamModel: "other-model", enabled: true },
         ];
         cfg.agentLoop = { enabled: true, permissions: "edit", roots: [root], readerModel: "" };
       },
@@ -91,6 +92,33 @@ describe("filament agents account and filament space, against a running Filament
     assert.match(gone.out[0], /^Removed Claude Code · Side jobs, and its folder /);
     assert.equal(await account("claude-code-work"), undefined);
     assert.ok(!existsSync(folder), "its folder went with it");
+
+    // (fails before: yes — the second read of x81f) One name picks one account: Default and a second account's name
+    // are refused, an account's id names it before another's label, and --account typed bare is refused.
+    assert.equal((await run(["agents", "account", "add", "claude-code", "Work"])).code, EXIT.ok);
+    const twice = await run(["agents", "account", "add", "claude-code", "work"]);
+    assert.notEqual(twice.code, EXIT.ok);
+    assert.match(twice.text, /already has an account named Work/);
+    assert.match((await run(["agents", "account", "add", "claude-code", "default"])).text, /Default is Claude Code's own account: name this one another way/);
+    assert.equal((await run(["agents", "account", "add", "claude-code", "claude-code-work"])).code, EXIT.ok, "a name like another account's id");
+    const exact = await run(["agents", "account", "off", "claude-code", "--account", "claude-code-work"]);
+    assert.equal(exact.code, EXIT.ok, exact.text);
+    assert.deepEqual([(await account("claude-code-work")).off, (await account("claude-code-claude-code-work")).off], [true, false], "the id names its own account");
+    assert.equal((await run(["agents", "account", "on", "claude-code", "--account", "claude-code-claude-code-work"])).out[0], "Claude Code · claude-code-work is on already.");
+    const renamed2 = await run(["agents", "account", "rename", "claude-code", "--account", "claude-code-claude-code-work", "Work"]);
+    assert.notEqual(renamed2.code, EXIT.ok);
+    assert.match(renamed2.text, /already has an account named Work/);
+    const bare = await run(["agents", "account", "off", "claude-code", "--account"]);
+    assert.equal(bare.code, EXIT.usage);
+    assert.match(bare.text, /--account takes an account's name or id/);
+    assert.equal((await account("claude-code")).off, false, "the Default stays on");
+    // An agent that is off takes no account: the page offers none, and the copy would turn it partly on.
+    assert.equal((await run(["agents", "off", "claude-code"])).code, EXIT.ok);
+    const offAdd = await run(["agents", "account", "add", "claude-code", "Later"]);
+    assert.equal(offAdd.code, EXIT.usage);
+    assert.match(offAdd.text, /Claude Code is off: filament agents connect claude-code first/);
+    const route = await shim.api("/api/agent-accounts", { method: "POST", body: JSON.stringify({ from: "claude-code", name: "Later" }), headers: { "content-type": "application/json" } });
+    assert.deepEqual([route.status, (/** @type {any} */ (await route.json())).error], [409, "Claude Code is off: Connect turns it on, then add an account"]);
   });
 
   // (fails before: yes — Settings › Space, a Space's settings and a routine's model were their pages' alone)
@@ -107,28 +135,43 @@ describe("filament agents account and filament space, against a running Filament
     const id = app.spaces.routinePropose(project, f.fields, { chain: String(made.id), byName: "Lead", model: "brain-model", nameOf: () => "Lead" }).id;
 
     assert.match((await run(["space"])).out[0], /^Every Space \(Settings › Space\): none of its own\n/);
-    const model = await run(["space", "set", "model", "brain-model"]);
+    // A model and its effort in one write.
+    const model = await run(["space", "set", "model", "brain-model", "--effort", "high"]);
     assert.equal(model.code, EXIT.ok, model.text);
-    assert.equal(model.out[0], "Every Space: model brain-model.");
-    assert.equal((await run(["space", "set", "effort", "high"])).out[0], "Every Space: model brain-model, effort high.");
-    assert.notEqual((await run(["space", "set", "effort", "huge"])).code, EXIT.ok);
+    assert.equal(model.out[0], "Every Space: model brain-model, effort high.");
+    const huge = await run(["space", "set", "effort", "huge"]);
+    assert.notEqual(huge.code, EXIT.ok);
+    assert.match(huge.text, /effort is one of low, medium, high, xhigh, max/);
+    assert.equal((await run(["space", "set", "asks", "chat", "--effort", "low"])).code, EXIT.usage, "--effort goes with a model");
     assert.equal((await run(["space", "set", "colour", "red"])).code, EXIT.usage);
     assert.equal((await run(["space", "set", "asks"])).code, EXIT.usage, "a value, or --unset");
+    assert.equal((await run(["space", "bogus"])).code, EXIT.usage);
     assert.equal((await run(["space", "set", "asks", "chat"])).code, EXIT.ok);
+    // (fails before: yes — the second read of x81f: an empty --project changed every Space's settings)
+    const empty = await run(["space", "set", "model", "other-model", "--project", ""]);
+    assert.equal(empty.code, EXIT.usage);
+    assert.equal((/** @type {any} */ (await (await shim.api("/api/spaces/settings")).json())).settings.model, "brain-model", "every Space's stays");
     const one = await run(["space", "settings", "--project", project]);
     assert.equal(one.code, EXIT.ok, one.text);
     assert.match(one.out[0], /: none of its own\n {2}its agents run on: brain-model at high effort \(Settings › Space's\)\n {2}an app's ask: chat$/);
+    // One Space's own, over every Space's.
+    const own = await run(["space", "set", "model", "other-model", "--project", project]);
+    assert.equal(own.code, EXIT.ok, own.text);
+    assert.match(own.out[0], /^The Space of [^:]+: model other-model\.$/);
+    assert.match((await run(["space", "settings", "--project", project])).out[0], /\n {2}its agents run on: other-model \(this Space's own\)\n/);
+    assert.match((await run(["space"])).out[0], new RegExp(`\\nSpaces with settings of their own:\\nPROJECT +NAME +SETTINGS\\n${project} +[^\\n]* +model other-model\\n`));
 
     const list = await run(["space", "routines", "--project", project]);
     assert.equal(list.code, EXIT.ok, list.text);
-    assert.match(list.out[0], new RegExp(`\\n${id} +Brief +proposed +[^\\n]+ +brain-model at high$`));
+    assert.match(list.out[0], new RegExp(`\\n${id} +Brief +proposed +[^\\n]+ +other-model$`));
     const picked = await run(["space", "routine", id, "model", "brain-model", "--effort", "low", "--project", project]);
     assert.equal(picked.code, EXIT.ok, picked.text);
-    assert.equal(picked.out[0], "Brief runs on brain-model at low effort, the person's choice for it.");
+    assert.equal(picked.out[0], "Brief runs on brain-model at low effort (the person's choice for it).");
     assert.match((await run(["space", "routine", id, "--project", project])).out[0], /\n {2}runs on: brain-model at low effort \(the person's choice for it\)$/);
+    assert.equal((await run(["space", "routine", id, "model", "--unset", "--effort", "low", "--project", project])).code, EXIT.usage, "the Space's model runs at the Space's effort");
     const back = await run(["space", "routine", id, "model", "--unset", "--project", project]);
     assert.equal(back.code, EXIT.ok, back.text);
-    assert.equal(back.out[0], "Brief runs on brain-model at high effort, its Space's.");
+    assert.equal(back.out[0], "Brief runs on other-model (this Space's).");
     assert.equal((await run(["space", "routine", "nope", "--project", project])).code, EXIT.usage);
     assert.equal((await run(["space", "set", "asks", "--unset"])).code, EXIT.ok);
   });
