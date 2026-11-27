@@ -19,7 +19,7 @@ import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream } from "./helpers/app.js";
-import { planToolset } from "../src/adapters/agents/acp/toolset.js";
+import { CLAUDE_OFF, planToolset } from "../src/adapters/agents/acp/toolset.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
@@ -523,7 +523,8 @@ describe("a coding agent in another machine's agents' chat", () => {
     const mine = plan("prompts", { chain: "c-mine", turn: "t1", mcp: [] });
     assert.deepEqual(mine.mcpServers.map((/** @type {any} */ s) => s.name), ["keys"]);
     const own = /** @type {any} */ (mine.sessionMeta)._meta.claudeCode.options;
-    assert.deepEqual([own.disallowedTools, own.env, own.strictMcpConfig], [undefined, undefined, undefined]);
+    // Its env holds Claude Code's own quiet-stretch reminder off alone, as every Claude session's does (k10).
+    assert.deepEqual([own.disallowedTools, own.env, own.strictMcpConfig], [undefined, { [CLAUDE_OFF.quiet[0]]: CLAUDE_OFF.quiet[1] }, undefined]);
     assert.deepEqual(/** @type {any} */ (plan("native", { chain: "c-mine", turn: "t1" }).sessionMeta)._meta.claudeCode.options.tools, ["Skill", "AskUserQuestion"]);
     /** @type {string[]} */
     const said = [];

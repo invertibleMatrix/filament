@@ -171,15 +171,18 @@ export function readingOf(boundary, { native, record, event }) {
  * How the harness finds an item in what was observed: the step that brings it about, and either the words that show
  * it arrived (`marker`: any of them, as Filament words an item one way for its own loop and another for a coding
  * agent) or a test of what the step's observations hold (tool lists, settings). `own` names the trait that says the
- * agent's own program gives its model the item, where Filament need not. `na` gives the reason an item has no meaning
- * for an agent, or null. `needs` names the agents whose observations a test holds the agent's to (`ctx.all`): a run
- * without them judges the item not at all.
+ * agent's own program gives its model the item, where Filament need not; `ownOff` the trait that holds the variables
+ * which switch that off where its program gives it to some of its models only (`{ name: value }`): Filament's words
+ * count where the session was opened with them (its options' `claude.env`), as its model is then told once. `na` gives
+ * the reason an item has no meaning for an agent, or null. `needs` names the agents whose observations a test holds the
+ * agent's to (`ctx.all`): a run without them judges the item not at all.
  * @typedef {object} Probe
  * @property {string} step
  * @property {Marker} [marker]
  * @property {Marker[]} [every] Words that must each arrive, each as a marker does: an item of several parts.
  * @property {(seen: Observation[], ctx: JudgeContext) => { met: boolean, why: string }} [test]
  * @property {string} [own]
+ * @property {string} [ownOff]
  * @property {(ctx: JudgeContext) => string | null} [na]
  * @property {string[]} [needs]
  */
@@ -226,8 +229,25 @@ export function judge(item, probe, observations, ctx) {
   const unprobed = !native && probe.own && trait(ctx.record, probe.own) === undefined ? `; no probe recorded whether its own program gives it (${probe.own})` : "";
   const found = markers.map((m) => arrived(item, m, seen, native, { ...ctx, step: probe.step }));
   const missing = found.map((f, i) => (f.result === "met" ? null : markers.length > 1 ? `${String(markers[i])}: ${f.why}` : f.why)).filter(Boolean);
-  if (!missing.length) return { ...found[0], why: [...new Set(found.map((f) => f.why))].join("; ") };
+  if (!missing.length) {
+    const why = [...new Set(found.map((f) => f.why))].join("; ");
+    const twice = !native && probe.ownOff ? ownStands(trait(ctx.record, probe.ownOff), seen) : "";
+    return twice ? { result: "not met", why: `${why}; ${twice}` } : { ...found[0], why };
+  }
   return { result: "not met", why: `${missing.join("; ")}${unprobed}` };
+}
+
+/**
+ * Where an agent's own program gives its model an item Filament's words gave it too: the variables that switch its own
+ * off (`off`, a trait's `{ name: value }`) the session was opened without, in the words of a judgement; "" where it was
+ * opened with them all, or no probe found any.
+ * @param {unknown} off @param {Observation[]} seen
+ */
+function ownStands(off, seen) {
+  if (!off || typeof off !== "object") return "";
+  const env = /** @type {any} */ (seen.filter((o) => o.boundary === "options" && (o.session || "main") === "main").at(-1)?.facts)?.claude?.env || {};
+  const unset = Object.entries(off).filter(([name, value]) => env[name] !== value);
+  return unset.length ? `its own program tells it too: the session was opened without ${unset.map(([name, value]) => `${name}=${value}`).join(", ")}` : "";
 }
 
 /**

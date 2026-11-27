@@ -11,6 +11,7 @@ import { traitsOf } from "./parity/records.js";
 import { TOOL_PROBES } from "./parity/tools.js";
 import { probes as startProbes } from "./parity/start.js";
 import { probes as midturnProbes } from "./parity/midturn.js";
+import { QUIET_MARK } from "../src/core/quiet.js";
 
 const claude = traitsOf("claude-code");
 const codex = traitsOf("codex");
@@ -160,6 +161,19 @@ test("TL-15 says which of a sub-agent's own tools stand because no config of the
     met: false,
     why: "none of Filament's; its own stand: ask_question, invoke_subagent, run_workflow: a probe saw no config of antigravity-acp@1.5.15's hold back its own ask, subagents",
   });
+});
+
+// (fails before: yes — k10: Claude Code 2.1.300 tells most of its models of a quiet stretch by itself, and MT-23 counted
+// Filament's line met beside it, the model told twice)
+test("MT-23 counts Filament's line on Claude only where its session holds Claude Code's own off; an agent no probe found a switch of, by the line alone", () => {
+  const mt23 = item("MT-23");
+  const probe = midturnProbes(/** @type {any} */ ({}))["MT-23"];
+  const said = { step: "mt-23", boundary: /** @type {const} */ ("hook"), event: "PostToolUse", text: `[Filament: You went 12 ${QUIET_MARK}, then go on.]` };
+  const opened = (/** @type {Record<string, string>} */ env) => ({ step: "mt-23", boundary: /** @type {const} */ ("options"), facts: { claude: { env } } });
+  const ctx = { agent: "claude-code", record: claude };
+  assert.equal(judge(mt23, probe, [opened({ CLAUDE_CODE_SILENT_TURN_REMINDER: "0" }), said], ctx).result, "met");
+  assert.deepEqual(judge(mt23, probe, [opened({}), said], ctx), { result: "not met", why: `${judge(mt23, probe, [opened({ CLAUDE_CODE_SILENT_TURN_REMINDER: "0" }), said], ctx).why}; its own program tells it too: the session was opened without CLAUDE_CODE_SILENT_TURN_REMINDER=0` });
+  assert.equal(judge(mt23, probe, [opened({}), said], { agent: "codex", record: codex }).result, "met");
 });
 
 // (fails before: yes — Antigravity's MT-20 said only "never sent", not that its program declares no fork to weigh the

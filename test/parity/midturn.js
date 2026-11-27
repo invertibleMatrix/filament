@@ -704,8 +704,9 @@ export const probes = (stage) => (void stage, {
   },
   "MT-21": { step: "mt-21", marker: "a watcher the person switched on to review this chat" },
   "MT-22": { step: "mt-22", marker: "[Filament: the developer overrules PM's answer" },
-  // A stretch of steps with no words to the person (core/quiet.js); Claude Code's own program says it to its model in
-  // its own words (its silent-turn reminder), where a probe recorded it.
-  "MT-23": { step: "mt-23", marker: QUIET_MARK, own: "context.silentTurnReminder" },
+  // A stretch of steps with no words to the person (core/quiet.js). Claude Code's own program says it to its model in
+  // its own words (its silent-turn reminder) on some of its models, by a probe's record (scripts/parity-probe.mjs
+  // `reminders`): Filament's words count where its session holds that off, so the model is told once.
+  "MT-23": { step: "mt-23", marker: QUIET_MARK, own: "context.silentTurnReminder", ownOff: "context.silentTurnReminderOff" },
   "MT-24": { step: "mt-24", marker: STALE_MARK },
 });

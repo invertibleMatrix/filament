@@ -23,7 +23,7 @@ import { CLAUDE_HOOK_EVENTS, HOOK_EVENTS, HOOK_TIMEOUT_S, HOOK_WORK_S, LiveTurn,
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { SessionMap } from "../src/adapters/agents/acp/sessions.js";
 import { HOOKS_FROM, readProfile } from "../src/adapters/agents/acp/profile.js";
-import { CLAUDE_HEADERS_VAR, claudeHookCall, claudeHooks, claudeHooksRefused, claudeManagedSettings, planToolset, withSettingsHeaders, withSettingsHooks } from "../src/adapters/agents/acp/toolset.js";
+import { CLAUDE_HEADERS_VAR, CLAUDE_OFF, claudeHookCall, claudeHooks, claudeHooksRefused, claudeManagedSettings, planToolset, withSettingsHeaders, withSettingsHooks } from "../src/adapters/agents/acp/toolset.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 
 /** @type {(() => Promise<void>)[]} */
@@ -230,6 +230,21 @@ describe("the session's options", () => {
     const older = plan("0.92.0");
     assert.equal(older.settings.hooks, undefined);
     assert.ok(older.notes.includes(`acp: Claude Code's adapter is given none of Filament's hooks: it is older than ${HOOKS_FROM}, the one read taking them in a session's settings`), older.notes.join("\n"));
+  });
+
+  // (fails before: yes — k10: Claude Code 2.1.300 tells every model but Haiku of a stretch of steps with no words to the
+  // person by itself, and Filament said its own beside it from t-coder-quiet on, so the model was told twice)
+  test("a Claude session opens with Claude Code's own quiet-stretch reminder off, Filament's line reaching it by hook or steer; on an adapter before the one probed, its own stays", () => {
+    const [name, off] = CLAUDE_OFF.quiet;
+    const env = (/** @type {any} */ p) => p.sessionMeta._meta?.claudeCode?.options?.env || {};
+    assert.equal(env(plan(HOOKS_FROM).p)[name], off);
+    // (fails before: yes — the review of k10: the switch went only with Filament's hooks, and a session without them was
+    // told by Claude Code and by Filament's line steered in)
+    assert.equal(env(plan(HOOKS_FROM, { memoryWanted: false }).p)[name], off, "no server of Filament's offered: its line goes in as a queued prompt");
+    assert.equal(env(plan(HOOKS_FROM, { mcpBase: null }).p)[name], off);
+    assert.equal(env(plan("0.92.0").p)[name], undefined, "an adapter before the one probed");
+    assert.deepEqual([readProfile(claudeInit("0.92.0"), confirmedOf(CLAUDE)).ownQuiet, readProfile(claudeInit("0.93.0"), confirmedOf(CLAUDE)).ownQuiet], [false, true]);
+    assert.equal(readProfile(claudeInit("0.93.0"), confirmedOf({ type: "acp", acp: { command: "some-agent" } })).ownQuiet, false, "an agent the catalogue does not know: nothing was probed of it");
   });
 
   test("its options, the session's fingerprint, stay the same across turns at the same token, and move with a new one", () => {

@@ -1413,7 +1413,11 @@ folder, and the request record's `acp: cwd …` line says why; Home → Agents s
   message, objection, Deny or answer. The question goes the way Filament's other words go into that agent's turn: with
   its next hook, at the end of Filament's next tool answer to it, or steered into its run. Where it waits for one of
   those, it is weighed again as it goes, so the agent is not asked once it has spoken to you, and the steps it names
-  are counted up to then.
+  are counted up to then. Claude Code has a reminder of its own for this, which it gives most of its models (every one
+  but Haiku in Claude's adapter 0.93.0) after five quiet steps: Filament turns that one off in every session of an
+  adapter from 0.93.0 on (`CLAUDE_CODE_SILENT_TURN_REMINDER=0`), so its model is asked once, by Filament, on every
+  model and at your count — none where you set 0, and none in a sub-agent's run. Your own Claude Code settings'
+  `env` can set it back.
 - A coding agent may work on one message for as long as it takes, talking or quiet: no clock ends its turn. The
   turn ends when the agent ends it, when you stop it, or when the agent fails, and the reply says which.
   While the agent is quiet, Filament sends a harmless ping to your tool every fifteen seconds so the connection does

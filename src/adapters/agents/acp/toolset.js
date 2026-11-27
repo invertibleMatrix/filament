@@ -187,14 +187,17 @@ export const acpSessionSwitches = ({ holds = false, native = false, hands = nati
 ];
 const ACP_SWITCHES = Object.freeze(["plan", "show_visual", "artifact", "space", "team", "flow", "thread", "browser", "memory", "skill"]);
 /**
- * The variables that switch Claude Code's own ways off where Filament's tools stand in for them (the owner's list of
- * 11-08; read in claude.exe of claude-agent-sdk 0.3.300, its environment flags): its auto memory, its background tasks
- * and its artifacts.
+ * The variables that switch Claude Code's own ways off where Filament's stand in for them (the owner's list of 11-08;
+ * read in claude.exe of claude-agent-sdk 0.3.300, its environment flags): its auto memory, its background tasks and its
+ * artifacts; and its word to its model of a stretch of steps with no words to the person (its silent-turn reminder,
+ * k10: probed offline on 0.93.0, scripts/parity-probe.mjs `reminders` — 0 silences it, 1 turns it on for a model it
+ * leaves out).
  */
 export const CLAUDE_OFF = Object.freeze({
   memory: Object.freeze(["CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"]),
   background: Object.freeze(["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "1"]),
   artifact: Object.freeze(["CLAUDE_CODE_DISABLE_ARTIFACT", "1"]),
+  quiet: Object.freeze(["CLAUDE_CODE_SILENT_TURN_REMINDER", "0"]),
 });
 /** Claude Code's commit and pull request attribution, hidden: its `attribution` setting, where an empty text hides it. */
 export const CLAUDE_NO_ATTRIBUTION = Object.freeze({ commit: "", pr: "" });
@@ -906,7 +909,16 @@ export function planToolset({
     notes.push(
       `acp: ${title}'s commit attribution could not be set (${replaces ? "the agent's environment sets CLAUDE_MODEL_CONFIG, whose model overrides the session's settings would replace" : "its adapter takes no session settings"}): its commits may end with its own Co-Authored-By line`,
     );
-  const options = { ...thinking, ...ownAgents, ...kept, ...theirs, ...(Object.keys(offs).length ? { env: offs } : {}), ...(settings ? { settings } : {}) };
+  // Claude Code's own word to its model of a stretch with no words to the person (its silent-turn reminder: every model
+  // 0.93.0 offers but Haiku, after five such steps, three times a stretch at most), off in every session that takes the
+  // variable: Filament says its own to every Claude session (app/acp-turn.js `quiet`, MT-23) — with its next hook, at
+  // the end of a tool answer of Filament's, or steered in as a queued prompt where no hook reaches it —, so its model is
+  // told once, on every model, at the chat's cadence (`agentLoop.quietSteps`, never where the person set none), and a
+  // sub-agent's run, which the loop's never tells, is told by neither. It moves with no turn's input, so it opens no
+  // session again but once, as the update changes what one opens with.
+  const quietOff = profile.ownQuiet && profile.sessionEnv;
+  const env = { ...offs, ...(quietOff ? { [CLAUDE_OFF.quiet[0]]: CLAUDE_OFF.quiet[1] } : {}) };
+  const options = { ...thinking, ...ownAgents, ...kept, ...theirs, ...(Object.keys(env).length ? { env } : {}), ...(settings ? { settings } : {}) };
   const meta = {
     ...(native ? { disableBuiltInTools: true } : {}),
     ...(profile.rawMessages ? { claudeCode: { emitRawSDKMessages: RAW_SDK_MESSAGES, ...(Object.keys(options).length ? { options } : {}) } } : {}),

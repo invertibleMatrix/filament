@@ -303,7 +303,7 @@
         "systemPrompt"
       ],
       "probe": "init",
-      "at": "2026-11-26"
+      "at": "2026-11-27"
     },
     "files.changeNoticedMidTurn": {
       "value": false,
@@ -340,6 +340,32 @@
       "value": true,
       "probe": "hooksResume",
       "at": "2026-11-26"
+    },
+    "context.silentTurnReminder": {
+      "value": false,
+      "probe": "reminders",
+      "seen": "10 steps with no words to the person, then words; haiku (claude-haiku-5-5): nothing in 11 steps; default (claude-opus-5-5): told at step 6; opus (claude-opus-5-5): told at step 6; fable (claude-fable-5-1): told at step 6; sonnet (claude-sonnet-5-5): told at step 6; its words: \"The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan.\"",
+      "at": "2026-11-27"
+    },
+    "context.silentTurnReminderOff": {
+      "value": {
+        "CLAUDE_CODE_SILENT_TURN_REMINDER": "0"
+      },
+      "probe": "reminders",
+      "seen": "CLAUDE_CODE_SILENT_TURN_REMINDER=0 on default: nothing; CLAUDE_CODE_SILENT_TURN_REMINDER=1 on haiku: told at step 6",
+      "at": "2026-11-27"
+    },
+    "context.dateChangeReminder": {
+      "value": true,
+      "probe": "reminders",
+      "seen": "told as its session reopened a day on (2026-11-26 → 2026-11-27): \"The date has changed. Today's date is now 2026-11-27. No need to announce the new date — the user's own clock shows it.\"",
+      "at": "2026-11-27"
+    },
+    "hooks.preToolHeldLong": {
+      "value": true,
+      "probe": "heldLong",
+      "seen": "its hook held 30 s; its next model call came 30 s after the hook did; the command made nothing; the refusal's words came back as its outcome",
+      "at": "2026-11-27"
     }
   }
 }

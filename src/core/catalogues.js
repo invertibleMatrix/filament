@@ -48,6 +48,12 @@
  *   thinking (`--thinking-display`, HarnessV3-ACP AC-R2): that version and later ones are asked to show it, as recent
  *   models leave it out unless asked; an earlier one's Claude Code may not know the option, and would refuse the
  *   session
+ * @property {string} [ownQuietFrom]  a version of its adapter whose Claude Code tells its model of a stretch of steps
+ *   with no words to the person by itself (its silent-turn reminder, MT-23) and takes the variable that turns it off
+ *   (CLAUDE_CODE_SILENT_TURN_REMINDER): as probed offline on 0.93.0 (scripts/parity-probe.mjs `reminders`), which tells
+ *   every model it offers but Haiku after five such steps. That version and later ones are handed the variable at 0 in
+ *   every session, as Filament says its own to every Claude session by hook or steer (`ownQuiet`, acp/toolset.js), so
+ *   the model is told once
  * @property {string} [promptSteersFrom]  the version from which a prompt sent while its turn runs takes the turn over
  *   (`promptSteers`): its running prompt is answered at once and the work goes on under the new one, which it answers
  *   once done, as read live on agy 1.5.14
@@ -309,6 +315,7 @@ export const KNOWN_AGENTS = [
     modelSelection: "session",
     nativeTools: true,
     thinkingDisplayFrom: "0.76.0",
+    ownQuietFrom: "0.93.0",
     modeAliases: { agent: ["bypassPermissions", "acceptEdits", "default"], plan: ["plan"], ask: ["default"] },
     install: { npm: "@agentclientprotocol/claude-agent-acp" },
     about: "Anthropic's coding agent, on your Claude Pro or Max plan.",
@@ -629,7 +636,8 @@ function folderVars(u) {
 /**
  * What drives saw of an upstream's agent beyond what it declares (HarnessV3-ACP AC-D5): whether a turn it cancels
  * keeps what it did (`cancelKeepsWork`, AC3's drive C6), the adapter version from which its Claude Code takes how
- * it shows its thinking (`thinkingDisplayFrom`, AC-R2), whether the input it reports holds what it read from its
+ * it shows its thinking (`thinkingDisplayFrom`, AC-R2), and the one from which its Claude Code tells its model of a
+ * quiet stretch by itself (`ownQuietFrom`, MT-23), whether the input it reports holds what it read from its
  * cache (`cachedInInput`), and the version from which a prompt sent while its turn runs takes the turn over
  * (`promptSteersFrom`, the program it runs now's: never the one it ran until an update), and the version from which
  * its plan's quota is Google's to read with its sign-in (`googleQuotaFrom`, the same program's), and what it keeps of
@@ -639,7 +647,7 @@ function folderVars(u) {
  * before its tool calls (`toolHooksFrom`, the same program's) — an agent over ACP that the catalogue knows, by its
  * command.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, mcpBudget: { bytes: number, from: string } | null, refusalEndsTurnFrom: string | null, asksBeforeCommandsFrom: string | null, toolHooksFrom: string | null }}
+ * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, mcpBudget: { bytes: number, from: string } | null, refusalEndsTurnFrom: string | null, asksBeforeCommandsFrom: string | null, toolHooksFrom: string | null }}
  */
 export function confirmedOf(u) {
   const known = (u?.type || "acp") === "acp" ? KNOWN_AGENTS.find((a) => a.id === agentKey(u)) : null;
@@ -647,6 +655,7 @@ export function confirmedOf(u) {
   return {
     cancelKeepsWork: known?.cancelKeepsWork === true,
     thinkingDisplayFrom: known?.thinkingDisplayFrom || null,
+    ownQuietFrom: known?.ownQuietFrom || null,
     cachedInInput: known?.cachedInInput === true,
     promptSteersFrom: (now && now.promptSteersFrom) || null,
     googleQuotaFrom: (now && now.googleQuotaFrom) || null,

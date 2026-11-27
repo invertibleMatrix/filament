@@ -30,6 +30,7 @@ import { versionFrom } from "../../../core/util.js";
  *   systemPromptAt: "claudeCode" | "antigravity" | null,
  *   reportsCompaction: boolean,
  *   thinkingDisplay: boolean,
+ *   ownQuiet: boolean,
  *   compactWindow: boolean,
  *   sessionEnv: boolean,
  *   hooks: boolean,
@@ -128,7 +129,9 @@ function ownWay(m) {
  * (`OwnWay`) — a profile kept before has none, and is read again when a sign-in needs them. What no agent declares
  * comes from what a drive saw (`confirmed`, the catalogue's `confirmedOf`): that a turn it cancels keeps what it did (AC3's drive C6), and the
  * version of Claude's adapter from which its Claude Code takes how it shows its thinking (`thinkingDisplay`, AC-R2) —
- * an earlier one's may not know it —, and that the input it reports for a prompt holds what it read from its cache
+ * an earlier one's may not know it —, and the one from which its Claude Code tells its model of a stretch of steps with
+ * no words to the person by itself and takes the variable that turns that off (`ownQuiet`, MT-23, probed offline on
+ * 0.93.0), and that the input it reports for a prompt holds what it read from its cache
  * (`cachedInInput`: updates.js `readUsage` takes it out), and the version from which a prompt sent while its turn runs
  * takes the turn over, the running prompt answered at once and its work going on under the new one (`promptSteers`,
  * read live on agy 1.5.14), and the version from which its plan's quota is read from Google's quota service with its
@@ -143,7 +146,7 @@ function ownWay(m) {
  * variables of their own (`SESSION_ENV_FROM`); `hooks`: its sessions take Claude Code's HTTP hooks in their settings
  * (`HOOKS_FROM`).
  * @param {any} init
- * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, mcpBudget?: { bytes: number, from: string } | null, refusalEndsTurnFrom?: string | null, asksBeforeCommandsFrom?: string | null, toolHooksFrom?: string | null }} [confirmed]
+ * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, mcpBudget?: { bytes: number, from: string } | null, refusalEndsTurnFrom?: string | null, asksBeforeCommandsFrom?: string | null, toolHooksFrom?: string | null }} [confirmed]
  * @returns {AgentProfile}
  */
 /**
@@ -213,6 +216,7 @@ export function readProfile(init, confirmed = {}) {
     systemPromptAt: present(caps._meta?.claudeCode) ? /** @type {const} */ ("claudeCode") : caps._meta?.antigravity?.systemPrompt?.append === true ? /** @type {const} */ ("antigravity") : null,
     reportsCompaction: present(caps._meta?.claudeCode),
     thinkingDisplay: present(caps._meta?.claudeCode) && versionFrom(info?.version, confirmed.thinkingDisplayFrom),
+    ownQuiet: present(caps._meta?.claudeCode) && versionFrom(info?.version, confirmed.ownQuietFrom),
     compactWindow: present(caps._meta?.claudeCode) && versionFrom(info?.version, COMPACT_WINDOW_FROM),
     sessionEnv: present(caps._meta?.claudeCode) && versionFrom(info?.version, SESSION_ENV_FROM),
     hooks: present(caps._meta?.claudeCode) && versionFrom(info?.version, HOOKS_FROM),

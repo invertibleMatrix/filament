@@ -61,6 +61,7 @@ describe("an agent's profile (AC0-1)", () => {
       systemPromptAt: "claudeCode",
       reportsCompaction: true,
       thinkingDisplay: false,
+      ownQuiet: false,
       compactWindow: false,
       sessionEnv: false,
       hooks: false,

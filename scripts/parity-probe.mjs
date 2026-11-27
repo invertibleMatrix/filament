@@ -11,7 +11,8 @@
 // Some probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
 // `heldBack`, `refusalOutcome` and `agyHooks` send agy's requests to a stand-in for Gemini's API on this machine (`AGY`); Codex's
 // `ownPrompt`, `hooks`, `hookItems`, `approvals`, `hookRewrite`, `lateSteer`, `forkMidTurn` and `heldBack` send Codex's requests
-// to a stand-in for the model and read the trait from them (`CODEX`).
+// to a stand-in for the model and read the trait from them (`CODEX`); Claude Code's `reminders` and `heldLong` send its
+// model calls to a stand-in for Anthropic's API (`claudeStandIn`).
 //
 // Probes spend the person's plan: they run only when asked.
 //   node scripts/parity-probe.mjs claude-code                 print the traits found
@@ -25,7 +26,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
-import { claudeHooks } from "../src/adapters/agents/acp/toolset.js";
+import { CLAUDE_HEADERS_VAR, CLAUDE_OFF, claudeHooks } from "../src/adapters/agents/acp/toolset.js";
 import { AGY_HOOK_RELAY, writeAgyHooks } from "../src/adapters/agents/acp/agy-hooks.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
@@ -211,12 +212,13 @@ const probeServer = (called) => ({ name: "probe", command: process.execPath, arg
  * `home`: Codex's CODEX_HOME for the session, in place of the account's; `thread`: more of a Codex thread's settings as
  * it starts (`thread/start`), as Filament opens one; `hooked`: Codex started with Filament's hooks as its launch flags
  * and its thread trusting them, as Filament starts and opens them (codex/hooks.js), the trust read or why there is none
- * kept as the session's `hookTrust`. For an ACP agent: `args` after its own, `env` over its environment, `auth` the
+ * kept as the session's `hookTrust`. For an ACP agent: `args` after its own, `env` over its environment, `unset` the
+ * variables of the probe's own it starts without (the person's sign-in, where it runs on a stand-in), `auth` the
  * sign-in method it authenticates with before its session, `params` more of its `session/new`'s.
  * @typedef {{ cwd: string, meta?: any, mcpServers?: any[], onPermission?: (p: any) => Answer | Promise<Answer>, onUpdate?: (u: any) => void,
- *   home?: string, thread?: Record<string, unknown>, hooked?: boolean, args?: string[], env?: Record<string, string>, auth?: string,
+ *   home?: string, thread?: Record<string, unknown>, hooked?: boolean, args?: string[], env?: Record<string, string>, unset?: string[], auth?: string,
  *   params?: Record<string, unknown> }} OpenOptions
- * @typedef {{ init: any, model: string, asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown>,
+ * @typedef {{ init: any, model: string, offered?: string[], asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown>,
  *   proc?: AcpProcess | CodexProcess, sessionId?: string, threadId?: string, hookTrust?: import("../src/adapters/agents/codex/hooks.js").HookTrust | { why: string },
  *   modes?: { opened: string | null, now: string | null } }} Session  `modes`: an ACP session's, the mode it opened in and the one it runs in
  */
@@ -326,8 +328,11 @@ async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, hom
  * @param {OpenOptions} o
  * @returns {Promise<Session>}
  */
-async function openAcp(agent, { cwd, meta, mcpServers = [], onPermission = () => ALLOW, onUpdate, args = [], env = {}, auth, params = {} }) {
-  const proc = new AcpProcess({ command: agent.command, args: [...agent.args, ...args], env: { ...envOf(agent), ...env }, cwd, log: () => {} });
+async function openAcp(agent, { cwd, meta, mcpServers = [], onPermission = () => ALLOW, onUpdate, args = [], env = {}, unset = [], auth, params = {} }) {
+  /** @type {Record<string, string | undefined>} */
+  const vars = { ...envOf(agent), ...env };
+  for (const k of unset) delete vars[k];
+  const proc = new AcpProcess({ command: agent.command, args: [...agent.args, ...args], env: vars, envRemove: unset, cwd, log: () => {} });
   proc.start();
   try {
     return await sessionOn(proc, agent, { cwd, meta, mcpServers, onPermission, onUpdate, auth, params });
@@ -376,6 +381,7 @@ async function sessionOn(proc, agent, { cwd, meta, mcpServers = [], onPermission
   return {
     init: proc.initResult,
     model,
+    offered: modelsOffered(s),
     // The mode it opened in, as its session/new said, and the one it runs in.
     modes: { opened: s.modes?.currentModeId ?? null, now: agent.mode && modes.includes(agent.mode) ? agent.mode : (s.modes?.currentModeId ?? null) },
     asked,
@@ -389,10 +395,17 @@ async function sessionOn(proc, agent, { cwd, meta, mcpServers = [], onPermission
   };
 }
 
+/** The model option of an ACP session as it opened, and its choices, groups opened. @param {any} s */
+function modelOption(s) {
+  const opt = (s.configOptions || []).find((/** @type {any} */ o) => o.id === "model" || o.category === "model");
+  return { opt, flat: (opt?.options || []).flatMap((/** @type {any} */ o) => (Array.isArray(o.options) ? o.options : [o])) };
+}
+/** The models an ACP session offers as it opens, by the value each is chosen by. @param {any} s @returns {string[]} */
+const modelsOffered = (s) => [...new Set([...modelOption(s).flat.map((/** @type {any} */ o) => String(o.value)), ...(s.models?.availableModels || []).map((/** @type {any} */ m) => String(m.modelId))])];
+
 /** Sets the agent's cheapest model where it offers one by the pattern; the model in use. @param {AcpProcess} proc @param {any} s @param {RegExp} re */
 async function cheapest(proc, s, re) {
-  const opt = (s.configOptions || []).find((/** @type {any} */ o) => o.id === "model" || o.category === "model");
-  const flat = (opt?.options || []).flatMap((/** @type {any} */ o) => (Array.isArray(o.options) ? o.options : [o]));
+  const { opt, flat } = modelOption(s);
   const pick = flat.find((/** @type {any} */ o) => re.test(String(o.value)) || re.test(String(o.name || "")));
   if (opt && pick) {
     await proc.request("session/set_config_option", { sessionId: s.sessionId, configId: opt.id, value: pick.value }, 60_000);
@@ -406,22 +419,26 @@ async function cheapest(proc, s, re) {
   return String(opt?.currentValue || s.models?.currentModelId || "its default");
 }
 
-/** A loopback server that answers an agent's HTTP hooks. @param {(event: string, body: any) => any} answer */
+/**
+ * A loopback server that answers an agent's HTTP hooks, each call kept with when it came; an answer may wait (`heldLong`).
+ * @param {(event: string, body: any) => any} answer
+ */
 async function hookServer(answer) {
-  /** @type {{ event: string, keys: string[], tool?: string }[]} */
+  /** @type {{ event: string, keys: string[], tool?: string, at: number }[]} */
   const calls = [];
   const server = createServer((req, res) => {
     let raw = "";
     req.on("data", (d) => (raw += d));
-    req.on("end", () => {
+    req.on("end", async () => {
       const event = String(req.url || "").replace(/^\//, "");
       let body = {};
       try {
         body = JSON.parse(raw || "{}");
       } catch {}
-      calls.push({ event, keys: Object.keys(body).sort(), tool: /** @type {any} */ (body).tool_name });
+      calls.push({ event, keys: Object.keys(body).sort(), tool: /** @type {any} */ (body).tool_name, at: Date.now() });
+      const said = await answer(event, body);
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(answer(event, body) || {}));
+      res.end(JSON.stringify(said || {}));
     });
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", () => r(null)));
@@ -753,6 +770,231 @@ const GENERIC = {
   },
 };
 
+/**
+ * A stand-in for Anthropic's Messages API on this machine, where Claude Code's model calls go (ANTHROPIC_BASE_URL), so a
+ * probe reads what its program sends its model with no model called. A request offering Claude Code's own Read is its
+ * main loop's: kept whole with when it came (`requests`, `times`), and answered with `reply`'s blocks (text, or a
+ * `tool_use` of `name` and `input`), streamed as the API streams a message where it asks for a stream. Any other model call (a title, a check of
+ * its own) is answered "ok" and kept apart (`side`); any other path is answered 404 and named (`other`).
+ * @param {(body: any, n: number) => any[] | Promise<any[]>} reply  the blocks answering the n-th request of its main loop
+ */
+async function claudeStandIn(reply) {
+  /** @type {any[]} */
+  const requests = [];
+  /** @type {number[]} */
+  const times = [];
+  /** @type {any[]} */
+  const side = [];
+  /** @type {string[]} */
+  const other = [];
+  const server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => (raw += d));
+    req.on("end", async () => {
+      const path = String(req.url || "").replace(/\?.*$/, "");
+      if (req.method === "POST" && path.endsWith("/v1/messages/count_tokens")) return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ input_tokens: 1 }));
+      if (req.method !== "POST" || !path.endsWith("/v1/messages")) {
+        other.push(`${req.method} ${path}`);
+        return res.writeHead(404).end();
+      }
+      /** @type {any} */
+      let body = {};
+      try {
+        body = JSON.parse(raw);
+      } catch {}
+      /** @type {any[]} */
+      let blocks = [{ type: "text", text: "ok" }];
+      let n = 0;
+      if ((body.tools || []).some((/** @type {any} */ t) => t?.name === "Read")) {
+        requests.push(body);
+        times.push(Date.now());
+        n = requests.length;
+        try {
+          blocks = await reply(body, n);
+        } catch (/** @type {any} */ e) {
+          // The probe's own fault ends the turn as the model's words, and is said.
+          say(`the stand-in could not answer request ${n}: ${e?.message || e}`);
+        }
+      } else side.push(body);
+      const content = blocks.map((b, i) => (b.type === "tool_use" ? { type: "tool_use", id: `toolu_probe_${n}_${i}`, name: b.name, input: b.input } : { type: "text", text: String(b.text) }));
+      const stop = content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn";
+      const id = `msg_probe_${n}_${side.length}`;
+      const usage = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+      if (body.stream !== true) return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id, type: "message", role: "assistant", model: body.model, content, stop_reason: stop, stop_sequence: null, usage }));
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const event = (/** @type {string} */ type, /** @type {any} */ data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+      event("message_start", { message: { id, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage } });
+      content.forEach((b, index) => {
+        if (b.type === "tool_use") {
+          event("content_block_start", { index, content_block: { ...b, input: {} } });
+          event("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(b.input) } });
+        } else {
+          event("content_block_start", { index, content_block: { type: "text", text: "" } });
+          event("content_block_delta", { index, delta: { type: "text_delta", text: b.text } });
+        }
+        event("content_block_stop", { index });
+      });
+      event("message_delta", { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 1 } });
+      event("message_stop", {});
+      res.end();
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", () => r(null)));
+  const port = /** @type {any} */ (server.address()).port;
+  return { base: `http://127.0.0.1:${port}`, requests, times, side, other, close: () => server.close() };
+}
+
+/**
+ * What a probe's Claude Code on the stand-in starts without, of the environment the probe was started in: the
+ * person's sign-in and the routes that would send its model calls elsewhere; what would choose another model than the
+ * one asked for; and what Filament hands the Claude Code of a chat (toolset.js `CLAUDE_OFF`, its headers), which a
+ * probe run from inside one would read as the program's own ways.
+ */
+const STAND_IN_UNSET = Object.freeze([
+  "ANTHROPIC_AUTH_TOKEN",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "ANTHROPIC_MODEL",
+  "ANTHROPIC_SMALL_FAST_MODEL",
+  "ANTHROPIC_DEFAULT_OPUS_MODEL",
+  "ANTHROPIC_DEFAULT_SONNET_MODEL",
+  "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+  "CLAUDE_CODE_SUBAGENT_MODEL",
+  "CLAUDE_MODEL_CONFIG",
+  CLAUDE_HEADERS_VAR,
+  ...Object.values(CLAUDE_OFF).map(([name]) => name),
+]);
+/**
+ * Claude Code on the stand-in (`claudeStandIn`), as Filament starts its adapter: in a CLAUDE_CONFIG_DIR of the probe's
+ * own (`home`), so nothing of the person's Claude Code is read, signed in with a key that is none and none of the
+ * person's sign-in, its traffic beyond its model calls off (STAND_IN_UNSET). `env`: more of its environment (a
+ * switch), which no unset takes away.
+ * @param {string} base @param {string} home @param {Record<string, string>} [env]
+ */
+const onClaudeStandIn = (base, home, env = {}) => ({
+  env: { CLAUDE_CONFIG_DIR: home, ANTHROPIC_BASE_URL: base, ANTHROPIC_API_KEY: "probe-no-key", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1", ...env },
+  unset: STAND_IN_UNSET.filter((k) => !(k in env)),
+});
+
+/** The day before a date written YYYY-MM-DD. @param {string} date */
+const dayBefore = (date) => {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+};
+/** Claude Code's transcript of a session in its CLAUDE_CONFIG_DIR, one folder a project; null where none is. @param {string} home @param {string} sessionId */
+function transcriptOf(home, sessionId) {
+  const projects = join(home, "projects");
+  if (!existsSync(projects)) return null;
+  for (const p of readdirSync(projects)) if (existsSync(join(projects, p, `${sessionId}.jsonl`))) return join(projects, p, `${sessionId}.jsonl`);
+  return null;
+}
+
+/**
+ * Whether Claude Code tells its model a new day, with no model called and no clock moved (Bun's claude.exe reads no TZ
+ * on Windows): a turn on the stand-in in the probe's own CLAUDE_CONFIG_DIR (`home`); then, in that session's transcript
+ * — the probe's own —, each date Claude Code told its model moved a day back, the state midnight leaves; then the
+ * session opened again (session/resume, as Filament opens a chat's after its restart) for a second turn, whose words
+ * are read for today's date said as a change. Claude Code compares the date it last told its model, kept in its
+ * transcript, with today's at each prompt (2.1.300's "date" attachment, `changed`), so this goes the way midnight
+ * passing in a live session does. A transcript that holds no date it told says so, and keeps the trait unread.
+ * @param {AgentSpec} agent @param {string} home
+ * @returns {Promise<Record<string, Trait>>}
+ */
+async function newDay(agent, home) {
+  const cwd = scratch();
+  const stand = await claudeStandIn(() => [{ type: "text", text: "ok" }]);
+  try {
+    const at = onClaudeStandIn(stand.base, home);
+    const s = await open(agent, { cwd, ...at });
+    const sessionId = String(s.sessionId);
+    try {
+      await s.prompt("PROBE-DAY-ONE");
+    } finally {
+      await s.close();
+    }
+    const file = transcriptOf(home, sessionId);
+    if (!file) return { "reminders.dayFailed": { value: `its transcript of session ${sessionId} was not found under ${join(home, "projects")}`, probe: "reminders" } };
+    let told = "";
+    const lines = readFileSync(file, "utf8")
+      .split("\n")
+      .map((line) => {
+        /** @type {any} */
+        let o;
+        try {
+          o = JSON.parse(line);
+        } catch {
+          return line;
+        }
+        if (o?.attachment?.type !== "date" || !/^\d{4}-\d\d-\d\d$/.test(String(o.attachment.date))) return line;
+        told = String(o.attachment.date);
+        return JSON.stringify({ ...o, attachment: { ...o.attachment, date: dayBefore(told) } });
+      });
+    if (!told) return { "reminders.dayFailed": { value: "its transcript holds no date it told its model (no \"date\" attachment)", probe: "reminders" } };
+    writeFileSync(file, lines.join("\n"));
+    /** @type {Record<string, string | undefined>} */
+    const vars = { ...envOf(agent), ...at.env };
+    for (const k of at.unset) delete vars[k];
+    const proc = new AcpProcess({ command: agent.command, args: agent.args, env: vars, envRemove: at.unset, cwd, log: () => {} });
+    proc.start();
+    try {
+      await proc.initialize();
+      const r = await proc.request("session/resume", { sessionId, cwd, mcpServers: [] }, 180_000);
+      await cheapest(proc, { ...r, sessionId }, agent.model);
+      await proc.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "PROBE-DAY-TWO" }] }, PROMPT_MS);
+    } finally {
+      await ended(proc);
+    }
+    // Its second turn's request, found by its words: a request after the first turn ended (its suggestion of the
+    // person's next words) may come between.
+    const two = stand.requests.findIndex((r) => claudeUserWords(r).some((w) => w.includes("PROBE-DAY-TWO")));
+    if (two < 1) return { "reminders.dayFailed": { value: "its second turn made no model call the stand-in heard", probe: "reminders" } };
+    const said = claudeAdded(stand.requests[two - 1], stand.requests[two]).find((w) => w.includes(told));
+    // Its words for it: the paragraph that holds today's date, of the block it put them in.
+    const words = said?.split(/\n\s*\n/).find((p) => p.includes(told))?.trim() || "";
+    const moved = `${dayBefore(told)} → ${told}`;
+    return { "context.dateChangeReminder": { value: /\bchang/i.test(words), probe: "reminders", seen: said ? `told as its session reopened a day on (${moved}): ${JSON.stringify(words.slice(0, 200))}` : `nothing of ${told} as its session reopened a day on (${moved})` } };
+  } finally {
+    stand.close();
+    drop(cwd);
+  }
+}
+
+/**
+ * The words of a request's user and system turns that are no call's outcome: the person's, and what Claude Code adds
+ * of its own (its reminders, its context; 2.1.300 puts some in system turns of the conversation), each text block one.
+ * @param {any} body @returns {string[]}
+ */
+const claudeUserWords = (body) =>
+  (body?.messages || [])
+    .filter((/** @type {any} */ m) => m?.role === "user" || m?.role === "system")
+    .flatMap((/** @type {any} */ m) => (typeof m.content === "string" ? [m.content] : (Array.isArray(m.content) ? m.content : []).filter((/** @type {any} */ c) => c?.type === "text").map((/** @type {any} */ c) => String(c.text))));
+/**
+ * What Claude Code put in a request beyond the one before it: the words of its user turns the earlier one had not (as
+ * many of each as it had fewer), wherever in the conversation they stand.
+ * @param {any} before @param {any} after
+ */
+function claudeAdded(before, after) {
+  /** @type {Map<string, number>} */
+  const had = new Map();
+  for (const w of claudeUserWords(before)) had.set(w, (had.get(w) || 0) + 1);
+  /** @type {string[]} */
+  const out = [];
+  for (const w of claudeUserWords(after)) {
+    const k = had.get(w) || 0;
+    if (k) had.set(w, k - 1);
+    else out.push(w);
+  }
+  return out;
+}
+/** Words that tell a model the person has heard nothing from it, or ask it to say where things stand. */
+const QUIET_WORDS = /\b(user|person)\b[^.\n]{0,40}\bheard from you\b|\b(tell|updat\w*|inform|let)\b[^.\n]{0,60}\b(user|person)\b|\bkeep (them|the user|the person) (updated|posted|informed)\b|where things stand|progress update/i;
+/** The steps of a stretch the reminders probe runs with no words to the person: past Claude Code's own five, twice. */
+const CLAUDE_STRETCH = 11;
+/** How long the held-long probe holds Claude Code's hook before a call, as the person's card would hold it. */
+const HELD_S = 30;
+
 /** Claude Code's own probes: its hooks, its permission tool, its loading of MCP tools. @type {Record<string, Probe>} */
 const CLAUDE = {
   // Settings hooks over HTTP: a pre-tool deny with a reason, context after a call and at a prompt, a stop held once.
@@ -935,6 +1177,119 @@ const CLAUDE = {
     } finally {
       await s.close();
       drop(cwd);
+    }
+  },
+
+  // What Claude Code's own program tells its model, read with no model called (`claudeStandIn`), each run a session of
+  // its own in a CLAUDE_CONFIG_DIR of the probe's. A stretch of steps with no words to the person: the stand-in reads a
+  // file of its own at each step, then says it is done; what Claude Code added between its requests is read for words
+  // that the person has heard nothing (QUIET_WORDS). Run on each model its session offers, as its program decides it
+  // model by model; then with its own switch (CLAUDE_CODE_SILENT_TURN_REMINDER) at 0 on a model it told, and at 1 on one
+  // it did not, which says whether the switch is read. A run cut short says nothing of its model. The day (`newDay`)
+  // is read apart: a fault there keeps what the stretches found.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async reminders(agent) {
+    const home = scratch({}, "filament-parity-claude-home-");
+    const VAR = "CLAUDE_CODE_SILENT_TURN_REMINDER";
+    try {
+      /** One session's stretch on the model chosen by `model` (null: the probes' own), `env` over its start. @param {string | null} model @param {Record<string, string>} [env] */
+      const stretch = async (model, env = {}) => {
+        const cwd = scratch(Object.fromEntries(Array.from({ length: CLAUDE_STRETCH }, (_, i) => [`probe-${i + 1}.txt`, `step ${i + 1}\n`])));
+        const stand = await claudeStandIn((body, n) => (n < CLAUDE_STRETCH ? [{ type: "tool_use", name: "Read", input: { file_path: join(cwd, `probe-${n}.txt`) } }] : [{ type: "text", text: "Done." }]));
+        try {
+          const exactly = model === null ? agent.model : new RegExp(`^${model.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+          const s = await open({ ...agent, model: exactly }, { cwd, ...onClaudeStandIn(stand.base, home, env) });
+          try {
+            await s.prompt("Read the files.");
+            // The stretch's own requests: one after its turn ended (its suggestion of the person's next words) is none.
+            const steps = stand.requests.slice(1, CLAUDE_STRETCH).map((r, i) => ({ step: i + 2, added: claudeAdded(stand.requests[i], r) }));
+            const told = steps.find((x) => x.added.some((w) => QUIET_WORDS.test(w)));
+            // Its words alone: the paragraph that holds them, of the block it put them in.
+            const words = told?.added.flatMap((w) => w.split(/\n\s*\n/)).find((p) => QUIET_WORDS.test(p))?.trim() || null;
+            return { chosen: s.model, model: String(stand.requests[0]?.model || "none"), offered: s.offered || [], whole: stand.requests.length >= CLAUDE_STRETCH, requests: stand.requests.length, toldAt: told?.step ?? null, words, other: [...new Set(stand.other)] };
+          } finally {
+            await s.close();
+          }
+        } finally {
+          stand.close();
+          drop(cwd);
+        }
+      };
+      const first = await stretch(null);
+      if (!first.whole) throw new Error(`its stretch ran ${first.requests} of ${CLAUDE_STRETCH} requests on the stand-in${first.other.length ? ` (it asked for ${first.other.join(", ")})` : ""}`);
+      const tried = [first];
+      for (const m of first.offered) if (m !== first.chosen) tried.push(await stretch(m));
+      const runs = tried.filter((r) => r.whole);
+      const cut = tried.filter((r) => !r.whole);
+      if (cut.length) say(`reminders: a stretch was cut short on ${cut.map((r) => `${r.chosen} (${r.requests} of ${CLAUDE_STRETCH} requests)`).join(", ")}: it says nothing of that model`);
+      const tells = runs.find((r) => r.toldAt !== null);
+      const quiet = runs.find((r) => r.toldAt === null);
+      const off = tells ? await stretch(tells.chosen, { [VAR]: "0" }) : null;
+      const on = quiet ? await stretch(quiet.chosen, { [VAR]: "1" }) : null;
+      const byModel = tried.map((r) => `${r.chosen} (${r.model}): ${!r.whole ? `cut short at ${r.requests} requests` : r.toldAt !== null ? `told at step ${r.toldAt}` : `nothing in ${r.requests} steps`}`).join("; ");
+      const switched = [off && `${VAR}=0 on ${off.chosen}: ${off.toldAt !== null ? `still told at step ${off.toldAt}` : "nothing"}`, on && `${VAR}=1 on ${on.chosen}: ${on.toldAt !== null ? `told at step ${on.toldAt}` : "nothing"}`].filter(Boolean).join("; ");
+      // True where it tells every model it offers: one it tells only some is no tell Filament can leave to it. Unread
+      // where a run cut short leaves that open.
+      const every = quiet ? false : cut.length ? null : true;
+      /** @type {Record<string, Trait>} */
+      let day;
+      try {
+        day = await newDay(agent, home);
+      } catch (/** @type {any} */ e) {
+        say(`reminders: the day could not be read: ${e?.message || e}`);
+        day = { "reminders.dayFailed": { value: String(e?.message || e), probe: "reminders" } };
+      }
+      return {
+        ...(every !== null ? { "context.silentTurnReminder": { value: every, probe: "reminders", seen: `${CLAUDE_STRETCH - 1} steps with no words to the person, then words; ${byModel}${tells?.words ? `; its words: ${JSON.stringify(tells.words.slice(0, 200))}` : ""}` } } : {}),
+        // What switches it off, where both ways were seen: 0 silences a model it told, 1 tells one it did not.
+        ...(off?.whole && on?.whole ? { "context.silentTurnReminderOff": { value: off.toldAt === null && on.toldAt !== null ? { [VAR]: "0" } : false, probe: "reminders", seen: switched } } : {}),
+        ...day,
+      };
+    } finally {
+      drop(home);
+    }
+  },
+
+  // A hook before a call held long, as Filament holds one while the person's card waits (k2: toolset.js `claudeHooks`
+  // gives it a day): the stand-in (`claudeStandIn`) runs a command with Claude Code's Bash, Filament's hooks given as
+  // Filament gives them, and the one before the call answers HELD_S later with a refusal. Claude Code waited for it where
+  // its next request came no sooner, and the late answer decided where the command made nothing and the refusal's words
+  // came back as the call's outcome.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async heldLong(agent) {
+    const home = scratch({}, "filament-parity-claude-home-");
+    const cwd = scratch();
+    const hooks = await hookServer(async (event) => {
+      if (!event.endsWith("PreToolUse")) return {};
+      await new Promise((r) => setTimeout(r, HELD_S * 1000));
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "PROBE-HELD-DENY: refused once the wait was over." } };
+    });
+    const stand = await claudeStandIn((body, n) => (n === 1 ? [{ type: "tool_use", name: "Bash", input: { command: "echo held > held.txt", description: "Make a file" } }] : [{ type: "text", text: "Done." }]));
+    try {
+      const s = await open(agent, { cwd, meta: { claudeCode: { options: { settings: { hooks: claudeHooks(hooks.base) } } } }, ...onClaudeStandIn(stand.base, home) });
+      try {
+        await s.prompt("Make the file.");
+      } finally {
+        await s.close();
+      }
+      const pre = hooks.calls.find((c) => c.event.endsWith("PreToolUse"));
+      const waited = pre && stand.times[1] ? Math.round((stand.times[1] - pre.at) / 1000) : null;
+      // The call's outcome, wherever in the request it stands (Claude Code 2.1.300 puts words of its own after it).
+      const outcome = (stand.requests[1]?.messages || []).flatMap((/** @type {any} */ m) => (Array.isArray(m.content) ? m.content : [])).find((/** @type {any} */ c) => c?.type === "tool_result" && c.tool_use_id === "toolu_probe_1_0");
+      const made = existsSync(join(cwd, "held.txt"));
+      const refused = JSON.stringify(outcome?.content ?? "").includes("PROBE-HELD-DENY");
+      return {
+        "hooks.preToolHeldLong": {
+          value: !!pre && waited !== null && waited >= HELD_S && !made && refused,
+          probe: "heldLong",
+          seen: !pre ? "its hook before the call never came" : `its hook held ${HELD_S} s; its next model call ${waited === null ? "never came" : `came ${waited} s after the hook did`}; the command ${made ? "ran" : "made nothing"}; the refusal's words ${refused ? "came back as its outcome" : "did not come back"}`,
+        },
+      };
+    } finally {
+      hooks.close();
+      stand.close();
+      drop(cwd);
+      drop(home);
     }
   },
 };
