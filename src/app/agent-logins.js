@@ -29,6 +29,9 @@ import { agentEnv, resolveAgentCommand } from "../adapters/agents/agent-process.
 import { SECRET_ENV_RE } from "../services/config/secrets.js";
 import { changeConfig, failure } from "./config-change.js";
 
+/** A variable's name that ends in a credential's word: what an account added beside another leaves behind of it. */
+const CREDENTIAL_NAME = /(?:^|_)(?:API_?KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/i;
+
 /** How long a sign-in in the browser waits for the person before it stops by itself. */
 export const BROWSER_WAIT_MS = 15 * 60_000;
 /** How long a reading of an agent's sign-in serves before a page's read of the accounts reads it again. */
@@ -195,8 +198,8 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    * arguments, environment and settings — named `<agent> · <name>`, with a folder of its own under the data folder
    * (none on Cursor's SDK route, which starts with no key), its route placed as detection places an agent's, and its
    * agent's model list to start from. It isn't signed in: the page signs it in next, so it takes none of the keys its
-   * source keeps in its environment, under a variable its key's ways name or one Filament keeps sealed (the second
-   * reads of x81f and x89: a copy started signed in as its source). An agent turned off takes none — Connect turns it on
+   * source keeps in its environment, under a variable its key's ways name or one named as a credential (`copyLeaves`;
+   * the second reads of x81f and x89: a copy started signed in as its source). An agent turned off takes none — Connect turns it on
    * first —, and no account takes the name another of its agent's has, its source's included, nor Default. Every check
    * is made on the configuration as it stands after the ways are read, so a rename or a removal meanwhile counts.
    * @param {{ from: string, name: string }} o
@@ -212,7 +215,7 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     mustRun(base);
     const why = oneAccount(base);
     if (why) throw failure(400, why);
-    if (base.enabled === false && !accountIsOff(base)) throw failure(409, `${agentName(base)} is off: Connect turns it on, then add an account`);
+    if (base.enabled === false && !accountIsOff(base)) throw Object.assign(failure(409, `${agentName(base)} is off: Connect turns it on, then add an account`), { off: true });
     const label = labelOf(base, name);
     const slug = slugOf(label);
     if (!slug) throw failure(400, "name the account with a letter or a number in it");
@@ -445,11 +448,13 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    */
   const keyVars = (u, ways) => [...new Set(ways.flatMap((w) => (w.kind === "key" && w.variable && u.acp?.env?.[w.variable] ? [w.variable] : [])))];
   /**
-   * The variables an added account leaves behind of its source's: its pasted keys (`keyVars`) and every one Filament
-   * keeps sealed as a credential (`SECRET_ENV_RE`), a key set by hand under a name no way reports among them.
+   * The variables an added account leaves behind of its source's: its pasted keys (`keyVars`) and every one whose name
+   * ends in a credential's word (`CREDENTIAL_NAME`: `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`,
+   * `GOOGLE_APPLICATION_CREDENTIALS`), a key set by hand under a name no way reports among them. Settings that only
+   * hold such a word (`MAX_THINKING_TOKENS`, `GIT_AUTHOR_NAME`, `SSH_AUTH_SOCK`) go with the copy.
    * @param {any} u @param {SignInWay[]} ways @returns {string[]}
    */
-  const copyLeaves = (u, ways) => [...new Set([...keyVars(u, ways), ...Object.keys(u.acp?.env && typeof u.acp.env === "object" ? u.acp.env : {}).filter((k) => SECRET_ENV_RE.test(k))])];
+  const copyLeaves = (u, ways) => [...new Set([...keyVars(u, ways), ...Object.keys(u.acp?.env && typeof u.acp.env === "object" ? u.acp.env : {}).filter((k) => CREDENTIAL_NAME.test(k))])];
 
   /**
    * A key the agent reads from a variable (an ACP agent's `env_var`, the review of 11-10): kept in the account's

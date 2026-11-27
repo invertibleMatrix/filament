@@ -22,7 +22,7 @@ import { menu } from "../lib/ui.js";
 import { createModeSwitch } from "./mode.js";
 import { createModelSelect, shownName } from "./model.js";
 import { createEffortControl, splitEffortLane, lastTuning } from "./effort.js";
-import { locate, tuningOf, planWrite, planReset, heldFlat, fitLevel, memberFor, familyName, prettyModel } from "../lib/families.js";
+import { locate, tuningOf, planWrite, planReset, heldFlat, fitLevel, memberFor, familyName, prettyModel, levelWords } from "../lib/families.js";
 import { createAttachments } from "./attachments.js";
 import { foldToFit } from "./bar-fit.js";
 import { createQueue, queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "./queue.js";
@@ -241,8 +241,19 @@ export function createComposer(host, cb) {
     const c = currentChat();
     return c?.effortTouched ? c.pickedEffort ?? null : cb.newChatEffort?.() || null;
   };
-  /** Whose effort a new chat's control shows: your defaults' until one is picked in it. */
-  const newChatNote = () => (!currentChat()?.effortTouched && cb.newChatEffort?.() ? "from your defaults until you change it" : "the new chat");
+  /**
+   * Whose effort a new chat's control shows: your defaults' until one is picked in it — said only on a model whose
+   * effort is a setting, and with the level shown where that is not theirs (the nearest this model takes, or one
+   * capped without extended thinking).
+   */
+  const newChatNote = () => {
+    const def = cb.newChatEffort?.() || null;
+    if (currentChat()?.effortTouched || !def) return "the new chat";
+    const now = tuningNow();
+    if (!now || now.at.family.effort?.via !== "setting") return "the new chat";
+    const shown = now.tuning.effort;
+    return shown && shown !== def ? `your defaults say ${levelWords(def)}: ${levelWords(shown)} on this model until you change it` : "from your defaults until you change it";
+  };
   /** A new chat's effort picked, or put back on your defaults (`touched` false). @param {boolean} touched @param {string | null} [level] */
   const pickNewEffort = (touched, level = null) => {
     const c = currentChat();
@@ -314,7 +325,8 @@ export function createComposer(host, cb) {
    *  names the model only. @param {any} f */
   const pickFamily = (f) => {
     const now = tuningNow();
-    const before = now ? now.tuning : now === null ? lastTuning() : effort.family() ? effort.tuning() : NO_TUNING;
+    // From a model no family knows: this browser's last tuning, at the new chat's own effort where the chat is new.
+    const before = now ? now.tuning : now === null ? (viewSettings ? lastTuning() : { ...lastTuning(), effort: newChatEffort() }) : effort.family() ? effort.tuning() : NO_TUNING;
     writeTuning(f, {
       effort: f.effort ? fitLevel(f.effort.levels, before.effort) : null,
       speed: f.speed?.options?.includes(before.speed) ? before.speed : "standard",
@@ -1321,6 +1333,14 @@ export function createComposer(host, cb) {
      *  whose ids carry the effort (the member's own name says it; a setting would re-suffix it). */
     effortValue() {
       return effort.family()?.effort?.via === "setting" ? effort.value() : "";
+    },
+    /**
+     * Whether the model shown spells its level in its ids: a new chat's create on it says its effort as none (null)
+     * whether or not one was picked — your defaults' level, added to the member's id, would name another model
+     * (`x-low-high`; lib/families.js `planWrite`).
+     */
+    effortInName() {
+      return effort.family()?.effort?.via === "name";
     },
     /** The rest of a new chat's held tuning, as the create call's flat settings: only what differs from the defaults. */
     heldSettings() {

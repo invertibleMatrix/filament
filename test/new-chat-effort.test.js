@@ -95,6 +95,24 @@ describe("a new chat's effort (x84)", () => {
     assert.equal("settings" in n.body, false, "still untouched: the server's layers decide");
   });
 
+  // (fails before: yes — the second read of x84: defaults' Max on a model that tops at High said "from your defaults"
+  // over High, and a model whose ids spell the level said it too, though its level is its id's)
+  test("the note says the level shown where it is not your defaults'; a model whose ids spell the level says nothing of them, and its create neutralizes the effort", () => {
+    const capped = box({ effort: "max" });
+    capped.c.setFamilies([{ id: "a/opus", upstream: "a", effort: { levels: ["low", "medium", "high"], via: "setting" }, members: [{ id: "a/opus" }] }]);
+    capped.c.setModel("a/opus");
+    capped.c.setSessionView(null, false);
+    assert.match(capped.now().title, /\(your defaults say Max: High on this model until you change it\)/);
+    assert.equal(capped.c.effortInName(), false);
+    const named = box({ effort: "high" });
+    named.c.setFamilies([{ id: "c/opus", upstream: "c", kind: "variants", effort: { levels: ["low", "high"], via: "name", plain: false }, members: [{ id: "c/opus-low", effort: "low" }, { id: "c/opus-high", effort: "high" }] }]);
+    named.c.setModel("c/opus-low");
+    named.c.setSessionView(null, false);
+    assert.doesNotMatch(named.now().title, /defaults/);
+    assert.equal(named.c.effortInName(), true, "app.js says such a chat's effort (effortSaid): none, as null");
+    assert.deepEqual(sessionStartBody({ effortTouched: true }, "C:\\x", "c/opus-low", "", "", named.c.effortValue()).settings, { model: { effort: null } });
+  });
+
   test("sessionStartBody: model.effort only where the chat's effort was picked, never over the board's own", () => {
     assert.equal("settings" in sessionStartBody({}, "C:\\x", "a/m", "", "", "high"), false);
     assert.deepEqual(sessionStartBody({ effortTouched: true }, "C:\\x", "a/m", "", "", "high").settings, { model: { effort: "high" } });

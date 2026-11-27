@@ -408,11 +408,12 @@ export function openWelcome(o, io = {}) {
    * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
    */
   const setDefaultEffort = async (level, thinkingOn = false) => {
-    rememberEffort(level, thinkingOn);
     const was = state.newChatEffort;
     state.newChatEffort = level || null;
     try {
       await call("/defaults/settings", { method: "PATCH", body: level ? { patch: { model: { effort: level } } } : { unset: ["model.effort"] } });
+      // This browser's extended thinking with it, once the level is kept: a refused one turns none on.
+      rememberEffort(level, thinkingOn);
       return { ok: true };
     } catch (/** @type {any} */ e) {
       state.newChatEffort = was;
@@ -953,8 +954,12 @@ export function openWelcome(o, io = {}) {
         said,
         m("p", { class: "wel-muted" }, "Settings › General keeps where new chats start."),
       );
-      void Promise.all([call("/models?all=1"), call("/state").catch(() => null)]).then(([c, st]) => {
+      // Your defaults read with the models, where they are the ones it sets: a tour opened before the page first read
+      // them shows their effort, not Default.
+      void Promise.all([call("/models?all=1"), call("/state").catch(() => null), io.pref ? null : call("/defaults/settings").catch(() => null)]).then(([c, st, d]) => {
         if (!box.isConnected) return;
+        const kept = d?.flat?.["model.effort"];
+        if (d) state.newChatEffort = typeof kept === "string" && kept ? kept : null;
         cat.models = withProviders(c?.models || c?.data || [], st);
         cat.families = c?.families || [];
         if (!cat.models.length) {

@@ -284,12 +284,15 @@ test("a new chat there: its folder, its name or none, its model, its mode, its e
   assert.deepEqual(made, { ok: true, status: 200, json: { chat: "c-new" } });
   await desk.call({ op: "create", machine: "m-mac", cwd: "/w/shop", title: "Fix it" });
   await desk.call({ op: "create", machine: "m-mac", cwd: "/w/shop", tune: { effort: "high", fast: true, window: 1_000_000, thinking: 16000 } });
+  // (fails before: yes — the second read of x84: Auto picked for the chat went as nothing, and that machine's defaults won)
+  await desk.call({ op: "create", machine: "m-mac", cwd: "/w/shop", tune: { effort: null } });
   assert.deepEqual(
     there.sent().map((c) => c.body),
     [
       { cwd: "/w/shop", model: "sonnet", autoTitle: true, settings: { loop: { permissions: "edit" } } },
       { cwd: "/w/shop", title: "Fix it" },
       { cwd: "/w/shop", autoTitle: true, settings: { model: { effort: "high", fast: true, window: 1_000_000, thinking: { budget: 16000 } } } },
+      { cwd: "/w/shop", autoTitle: true, settings: { model: { effort: null } } },
     ],
   );
 });

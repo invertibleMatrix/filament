@@ -253,7 +253,13 @@ export async function runAccount(client, r) {
     // (the copy would turn it partly on), one whose accounts were each turned off takes one beside them.
     if ((entry.state !== "connected" && entry.state !== "off") || !entry.primary) throw new CliError(`${entry.name} is ${entry.state}: filament agents connect ${entry.id} first`, EXIT.usage);
     /** @type {any} */
-    const done = await client.post("/agent-accounts", { from: entry.primary, name });
+    const done = await client.post("/agent-accounts", { from: entry.primary, name }).catch((/** @type {any} */ e) => {
+      // A refusal of what was typed (an agent turned off, a name taken, Default) is a usage error, never "busy": the
+      // agent off is named with the command that turns it on.
+      if (e?.status !== 409) throw e;
+      if (e.body?.off) throw new CliError(`${entry.name} is off: filament agents connect ${entry.id} first`, EXIT.usage);
+      throw new CliError(String(e.body?.error || e.message), EXIT.usage);
+    });
     const row = done.agent || {};
     return [`Added ${row.name || `${entry.name} · ${name}`}, not signed in yet: filament agents sign-in ${entry.id} --account ${/\s/.test(name) ? `"${name}"` : name} signs it in.`];
   }

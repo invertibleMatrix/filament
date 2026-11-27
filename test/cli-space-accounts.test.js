@@ -35,7 +35,7 @@ describe("filament agents account and filament space, against a running Filament
     shim = await startApp({
       configure: (cfg) => {
         cfg.upstreams = [
-          { id: "claude-code", name: "Claude Code (agent via ACP)", type: "acp", acp: { command: exe, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_HOME_LOGIN: "1", CLAUDE_CONFIG_DIR: join(root, "default-home"), MY_SERVICE_TOKEN: "tok-default" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "claude-code", name: "Claude Code (agent via ACP)", type: "acp", acp: { command: exe, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_HOME_LOGIN: "1", CLAUDE_CONFIG_DIR: join(root, "default-home"), MY_SERVICE_TOKEN: "tok-default", MAX_THINKING_TOKENS: "32000" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
         ];
         cfg.routes = [
@@ -76,6 +76,8 @@ describe("filament agents account and filament space, against a running Filament
     // sign-in way reports, went with the copy, which then ran as the Default)
     const env = (/** @type {any} */ (shim.app).config.upstreams.find((/** @type {any} */ u) => u.id === "claude-code-work")).acp.env;
     assert.deepEqual(["MY_SERVICE_TOKEN" in env, env.FAKE_ACP_CLAUDE], [false, "1"], JSON.stringify(Object.keys(env)));
+    // (fails before: yes — the second read of x90: every name holding "token" went, a setting among them)
+    assert.equal(env.MAX_THINKING_TOKENS, "32000", "a setting named for tokens goes with the copy");
     const off = await run(["agents", "account", "off", "claude-code", "--account", "Work"]);
     assert.equal(off.code, EXIT.ok, off.text);
     assert.match(off.out[0], /^Claude Code · Work is off: Filament runs nothing on it/);
@@ -101,8 +103,9 @@ describe("filament agents account and filament space, against a running Filament
     // are refused, an account's id names it before another's label, and --account typed bare is refused.
     assert.equal((await run(["agents", "account", "add", "claude-code", "Work"])).code, EXIT.ok);
     const twice = await run(["agents", "account", "add", "claude-code", "work"]);
-    assert.notEqual(twice.code, EXIT.ok);
-    assert.match(twice.text, /already has an account named Work/);
+    // (fails before: yes — the second read of x90: a name refused came back as busy, exit 5, "(HTTP 409)")
+    assert.equal(twice.code, EXIT.usage, twice.text);
+    assert.match(twice.text, /already has an account named Work$/m);
     assert.match((await run(["agents", "account", "add", "claude-code", "default"])).text, /Default is Claude Code's own account: name this one another way/);
     assert.equal((await run(["agents", "account", "add", "claude-code", "claude-code-work"])).code, EXIT.ok, "a name like another account's id");
     const exact = await run(["agents", "account", "off", "claude-code", "--account", "claude-code-work"]);
@@ -131,8 +134,8 @@ describe("filament agents account and filament space, against a running Filament
     // so, on the command line as on the route.
     assert.equal((await run(["agents", "off", "claude-code"])).code, EXIT.ok);
     const offAdd = await run(["agents", "account", "add", "claude-code", "Later"]);
-    assert.notEqual(offAdd.code, EXIT.ok);
-    assert.match(offAdd.text, /Claude Code is off: Connect turns it on, then add an account/);
+    assert.equal(offAdd.code, EXIT.usage, offAdd.text);
+    assert.match(offAdd.text, /Claude Code is off: filament agents connect claude-code first/);
     const route = await shim.api("/api/agent-accounts", { method: "POST", body: JSON.stringify({ from: "claude-code", name: "Later" }), headers: { "content-type": "application/json" } });
     assert.deepEqual([route.status, (/** @type {any} */ (await route.json())).error], [409, "Claude Code is off: Connect turns it on, then add an account"]);
   });

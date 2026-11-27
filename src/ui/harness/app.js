@@ -2667,7 +2667,7 @@ async function runOnFirst(chat, text, attachments) {
   if (typeof call !== "function") return refuse("Run on starts a chat on another machine from the desktop app alone");
   const shown = () => chatOf(state.currentId) === chat;
   try {
-    return await startThere(chat, { text, folder, model: composer.modelName() || "", tune: runOnTune(composer.effortValue(), composer.heldSettings(), chat.held) }, {
+    return await startThere(chat, { text, folder, model: composer.modelName() || "", tune: runOnTune(composer.effortValue(), composer.heldSettings(), chat.held, !!chat.effortTouched || composer.effortInName()) }, {
       places: (f) => runOnPlaces(f, true),
       running: () => runOnRunning(),
       shown,
@@ -3029,7 +3029,7 @@ const transcript = createTimeline(shell.convFrame, {
       const chat = chatOf(state.currentId);
       const folder = folderIn.value.trim() || chat?.cwd || "";
       if (!chat || chat.chainId) return null;
-      const body = sessionStartBody(chat, folder, composer.modelName() || chat.model || lastModel(), "", composer.permissionMode?.() || "", composer.effortValue(), composer.heldSettings());
+      const body = sessionStartBody(effortSaid(chat), folder, composer.modelName() || chat.model || lastModel(), "", composer.permissionMode?.() || "", composer.effortValue(), composer.heldSettings());
       return folder ? body : { ...body, outside: true };
     },
     text: () => composer.draft(),
@@ -6937,6 +6937,13 @@ async function loadNewChatMode() {
 }
 
 /**
+ * The chat as its create says its effort (`sessionStartBody`): picked in it, or on a model whose ids spell the level
+ * (`effortInName`), where none goes as null so your defaults' level is never added to the member's id.
+ * @param {any} chat
+ */
+const effortSaid = (chat) => (chat.effortTouched || !composer.effortInName() ? chat : { ...chat, effortTouched: true });
+
+/**
  * The chat's session on the server, created at the first send (`POST /api/sessions`): the folder becomes the
  * project, the model the session's `model.name`, and the chat starts from your defaults with the Start board's (D15,
  * HarnessV3-NewTask) held changes over them, in the same body — `loop.permissions` only when a mode was picked for the
@@ -6967,7 +6974,7 @@ async function ensureSession(chat, model, permissions = "", effort = "", title =
  * @returns {Promise<string>}
  */
 async function makeSession(chat, model, permissions, effort, title) {
-  const row = await api("/sessions", { method: "POST", body: sessionStartBody(chat, chat.cwd, model, title, permissions, effort, composer.heldSettings()) });
+  const row = await api("/sessions", { method: "POST", body: sessionStartBody(effortSaid(chat), chat.cwd, model, title, permissions, effort, composer.heldSettings()) });
   if (title) chat.title = row.title || title;
   // What was typed while the session was made goes with the chat to its session's draft, and the files attached with
   // it. It is read before the chat's folder can move to a worktree: the Start's words are kept with the folder they were

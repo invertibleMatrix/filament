@@ -169,16 +169,19 @@ const TUNED = new Set(["model.effort", "model.fast", "model.flex", "model.window
 /**
  * A new chat's tuning as the desk bridge's `create` takes it there: its effort, and the held tuning as the create
  * call's flat settings say it (lib/families.js `heldFlat`) — fast, flex, its window, a thinking budget. The board's held
- * changes win over the composer's, as a send here (session-start.js `sessionStartBody`).
+ * changes win over the composer's, as a send here (session-start.js `sessionStartBody`). The effort goes only where it
+ * was picked for the chat (`picked`), Auto as null over that machine's defaults; untouched, that machine's own defaults
+ * decide, as its New chats start in does for the mode.
  * @param {string} effort  the composer's @param {Record<string, any>} held  the composer's held tuning
  * @param {Record<string, any> | null} [board]  the Start board's held changes
- * @returns {{ effort?: string, fast?: true, flex?: true, window?: number, thinking?: number }}
+ * @param {boolean} [picked]  the effort was picked in the chat, or its model's ids spell the level
+ * @returns {{ effort?: string | null, fast?: true, flex?: true, window?: number, thinking?: number }}
  */
-export function runOnTune(effort, held, board = null) {
+export function runOnTune(effort, held, board = null, picked = false) {
   const h = { ...(held || {}), ...Object.fromEntries(Object.entries(board || {}).filter(([k]) => TUNED.has(k))) };
-  const e = typeof h["model.effort"] === "string" && h["model.effort"] ? h["model.effort"] : effort;
+  const e = typeof h["model.effort"] === "string" && h["model.effort"] ? h["model.effort"] : picked ? effort || null : undefined;
   return {
-    ...(e ? { effort: String(e) } : {}),
+    ...(e !== undefined ? { effort: e ? String(e) : null } : {}),
     ...(h["model.fast"] === true ? { fast: /** @type {true} */ (true) } : {}),
     ...(h["model.flex"] === true ? { flex: /** @type {true} */ (true) } : {}),
     ...(Number.isInteger(h["model.window"]) && h["model.window"] > 0 ? { window: h["model.window"] } : {}),

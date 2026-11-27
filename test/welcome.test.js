@@ -516,13 +516,15 @@ describe("the welcome tour", () => {
     };
     const families = [{ id: "a/opus", upstream: "a", effort: { levels: ["low", "medium", "high", "max"], via: "setting" }, members: [{ id: "a/opus" }] }];
     const was = { effort: state.newChatEffort, config: state.config };
-    state.newChatEffort = "high";
+    // (fails before: yes — the second read of x84: a tour opened before the page read your defaults showed Default)
+    state.newChatEffort = null;
     state.config = { ...(state.config || {}), ui: { ...(state.config?.ui || {}), newChatModel: "a/opus" } };
     let refuse = false;
     try {
       const { calls } = open(
         {
           "GET /models?all=1": { models: [{ id: "a/opus" }], families },
+          "GET /defaults/settings": { flat: { "model.effort": "high" } },
           "PATCH /defaults/settings": () => {
             if (refuse) throw new Error("a view-only device writes no setting");
             return { ok: true };

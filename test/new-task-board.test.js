@@ -888,7 +888,7 @@ test("the host asks with the first send's own body (NT-D6) plus the draft, keeps
   assert.match(empty, /if \(mine !== asked \|\| chat\(\) !== c \|\| cb\.getFolder\(\) !== folder \|\| c\.chainId \|\| viewOnly\(\)\) return;/, "an answer for a chat or folder the page left is dropped, and one a view-only page would show");
   assert.doesNotMatch(empty, /preset-card|paintPresets/, "the preset cards are gone (NT-D3), and the presets with them (the owner's of 11-07)");
   const app = read("src/ui/harness/app.js");
-  const sends = [...app.matchAll(/sessionStartBody\(chat, ([^,]+), [^;]*composer\.heldSettings\(\)\)/g)].map((m) => m[1]);
+  const sends = [...app.matchAll(/sessionStartBody\(effortSaid\(chat\), ([^,]+), [^;]*composer\.heldSettings\(\)\)/g)].map((m) => m[1]);
   assert.deepEqual(sends, ["folder", "chat.cwd"], "the board's body and the create call's are the one builder over the same held choices");
   // (fails before: yes — the design pass of 10-24: a chat started in a folder left the chooser where it was, so the
   // board weighed the chooser's folder while the send used the chat's)
