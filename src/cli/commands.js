@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { CliError, EXIT, connect, whereFilament } from "./client.js";
 import { connectRemote, connectTo, disconnect, machineOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
 import { askChoice, askLine, askYes, readAll } from "./ask.js";
-import { accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, named, openPage, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
+import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, named, openPage, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
 import { runSetup } from "./setup.js";
 import { runService, startUnit, underSystemd } from "./service.js";
 import { runUpdate } from "./update.js";
@@ -421,7 +421,7 @@ export const COMMANDS = [
       const id = need(arg, `agents ${sub} <id>`);
       if (sub === "sign-in") return (await signIn(ctx, id)) ? EXIT.ok : EXIT.failed;
       if (sub === "sign-out") {
-        const row = await accountOf(client, id, { account: flagValue(r.flags, "account"), term: r.term });
+        const row = await accountOf(client, id, { account: accountFlag(r.flags), term: r.term });
         await client.post(`/agent-accounts/${encodeURIComponent(row.upstream)}/sign-out`, {});
         r.out(`${row.name} is signed out.`);
         return;
@@ -429,7 +429,7 @@ export const COMMANDS = [
       if (sub === "check") {
         // Each account of the agent, or the one --account names: signed in where one on is. One off is said so, never
         // read — the person turned it off, and the server has no such agent on to ask.
-        const { name, rows, several } = await accountsNamed(client, id, flagValue(r.flags, "account"));
+        const { name, rows, several } = await accountsNamed(client, id, accountFlag(r.flags));
         let on = 0;
         let any = false;
         for (const row of rows) {

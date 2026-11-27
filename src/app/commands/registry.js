@@ -479,6 +479,18 @@ export function commandCatalog(cfg = {}) {
         summary: "Remove a memory item by the id shown in recall results.",
       },
       {
+        command: `${w.mem} confirm`,
+        forms: [`${w.mem} confirm <id>`],
+        where: ["api", "agent"],
+        summary: "A memory is right: it counts as your word from now on.",
+      },
+      {
+        command: `${w.mem} correct`,
+        forms: [`${w.mem} correct <id> <what is true now>`],
+        where: ["api", "agent"],
+        summary: "New words for a memory: they replace it as your correction, and the sessions shown the old one hear of it.",
+      },
+      {
         command: `${w.mem} history`,
         forms: [`${w.mem} history <id>`],
         where: ["api", "agent"],

@@ -35,7 +35,7 @@ describe("filament agents account and filament space, against a running Filament
     shim = await startApp({
       configure: (cfg) => {
         cfg.upstreams = [
-          { id: "claude-code", name: "Claude Code (agent via ACP)", type: "acp", acp: { command: exe, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_HOME_LOGIN: "1", CLAUDE_CONFIG_DIR: join(root, "default-home") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "claude-code", name: "Claude Code (agent via ACP)", type: "acp", acp: { command: exe, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_HOME_LOGIN: "1", CLAUDE_CONFIG_DIR: join(root, "default-home"), MY_SERVICE_TOKEN: "tok-default" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
         ];
         cfg.routes = [
@@ -72,6 +72,10 @@ describe("filament agents account and filament space, against a running Filament
     assert.equal(add.out[0], "Added Claude Code · Work, not signed in yet: filament agents sign-in claude-code --account Work signs it in.");
     const folder = (await account("claude-code-work"))?.home;
     assert.ok(folder && existsSync(folder), "its own folder");
+    // (fails before: yes — the second read of x89: a key set by hand in the Default's environment, under a name no
+    // sign-in way reports, went with the copy, which then ran as the Default)
+    const env = (/** @type {any} */ (shim.app).config.upstreams.find((/** @type {any} */ u) => u.id === "claude-code-work")).acp.env;
+    assert.deepEqual(["MY_SERVICE_TOKEN" in env, env.FAKE_ACP_CLAUDE], [false, "1"], JSON.stringify(Object.keys(env)));
     const off = await run(["agents", "account", "off", "claude-code", "--account", "Work"]);
     assert.equal(off.code, EXIT.ok, off.text);
     assert.match(off.out[0], /^Claude Code · Work is off: Filament runs nothing on it/);
@@ -111,12 +115,24 @@ describe("filament agents account and filament space, against a running Filament
     const bare = await run(["agents", "account", "off", "claude-code", "--account"]);
     assert.equal(bare.code, EXIT.usage);
     assert.match(bare.text, /--account takes an account's name or id/);
+    // (fails before: yes — the second read of x89: sign-out, sign-in and check read a bare --account as none given,
+    // and took the agent's only account on, or every one)
+    for (const verb of ["sign-out", "sign-in", "check"]) {
+      const said = await run(["agents", verb, "claude-code", "--account"]);
+      assert.deepEqual([said.code, /--account takes an account's name or id/.test(said.text)], [EXIT.usage, true], `${verb}: ${said.text}`);
+    }
+    // (fails before: yes — the second read of x89: an account added from one named Home skipped that one's own name)
+    assert.equal((await run(["agents", "account", "rename", "claude-code", "--account", "claude-code-claude-code-work", "Home"])).code, EXIT.ok);
+    const fromHome = await shim.api("/api/agent-accounts", { method: "POST", body: JSON.stringify({ from: "claude-code-claude-code-work", name: "home" }), headers: { "content-type": "application/json" } });
+    assert.deepEqual([fromHome.status, (/** @type {any} */ (await fromHome.json())).error], [409, "Claude Code already has an account named Home"]);
+    assert.equal((await run(["agents", "account", "rename", "claude-code", "--account", "Home", "home"])).code, EXIT.ok, "a rename keeps its own name in another case");
     assert.equal((await account("claude-code")).off, false, "the Default stays on");
-    // An agent that is off takes no account: the page offers none, and the copy would turn it partly on.
+    // An agent turned off takes no account: the page offers none, and the copy would turn it partly on. The server says
+    // so, on the command line as on the route.
     assert.equal((await run(["agents", "off", "claude-code"])).code, EXIT.ok);
     const offAdd = await run(["agents", "account", "add", "claude-code", "Later"]);
-    assert.equal(offAdd.code, EXIT.usage);
-    assert.match(offAdd.text, /Claude Code is off: filament agents connect claude-code first/);
+    assert.notEqual(offAdd.code, EXIT.ok);
+    assert.match(offAdd.text, /Claude Code is off: Connect turns it on, then add an account/);
     const route = await shim.api("/api/agent-accounts", { method: "POST", body: JSON.stringify({ from: "claude-code", name: "Later" }), headers: { "content-type": "application/json" } });
     assert.deepEqual([route.status, (/** @type {any} */ (await route.json())).error], [409, "Claude Code is off: Connect turns it on, then add an account"]);
   });

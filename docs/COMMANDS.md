@@ -163,6 +163,8 @@ Long-term memory across every model and client. Answered by Filament, the upstre
 | `@mem prefer` | `@mem prefer <text>` | api, agent | Keep a preference by hand, as your word. |
 | `@mem procedure` | `@mem procedure How to <goal>: 1. <step> 2. <step>` | api, agent | Keep a way to do a thing by hand, as your word; it replaces the other ways to its goal. |
 | `@mem forget` | `@mem forget <id>` | api, agent | Remove a memory item by the id shown in recall results. |
+| `@mem confirm` | `@mem confirm <id>` | api, agent | A memory is right: it counts as your word from now on. |
+| `@mem correct` | `@mem correct <id> <what is true now>` | api, agent | New words for a memory: they replace it as your correction, and the sessions shown the old one hear of it. |
 | `@mem history` | `@mem history <id>` | api, agent | Every change to a memory item: when, who, why. |
 | `@mem curate` | `@mem curate` | api, agent | Tidy this project's memory now: a curator pass, named so it can be undone. |
 | `@mem undo` | `@mem undo <r>` | api, agent | Take a curator pass back by the name its reply gave; a memory changed since is left as it is. |

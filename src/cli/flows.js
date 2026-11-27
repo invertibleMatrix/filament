@@ -13,6 +13,16 @@ import { askChoice, askLine, askSecret, askYes, readAll } from "./ask.js";
 
 /** A flag's value, where it has one. @param {Record<string, string | true>} flags @param {string} name */
 export const flagValue = (flags, name) => (typeof flags[name] === "string" ? String(flags[name]) : "");
+/**
+ * `--account`'s value, refused when typed with none: read as none given, it would pick the agent's only account (a
+ * `--account $UNSET` signing out, signing in or checking the one there is). "" where the flag is not given.
+ * @param {Record<string, string | true>} flags
+ */
+export const accountFlag = (flags) => {
+  const v = flagValue(flags, "account");
+  if ("account" in flags && !v) throw new CliError("--account takes an account's name or id", EXIT.usage);
+  return v;
+};
 
 /**
  * Whether a page opened here shows on a screen the person sees: not over SSH (the page would open on the far machine's
@@ -230,8 +240,7 @@ export async function runAccount(client, r) {
   const [what = "", word = "", ...words] = r.words;
   const usage = "usage: filament agents account add <id> <name> | account rename <id> --account <name> <new name> | account on|off|remove <id> --account <name>";
   if (!["add", "rename", "on", "off", "remove"].includes(what) || !word) throw new CliError(usage, EXIT.usage);
-  // A value flag typed with none is refused, never read as none given (`--account` alone would pick the only account).
-  if ("account" in r.flags && !flagValue(r.flags, "account")) throw new CliError("--account takes an account's name or id", EXIT.usage);
+  const account = accountFlag(r.flags);
   const enc = encodeURIComponent;
   if (what === "add") {
     const name = words.join(" ").trim();
@@ -240,14 +249,15 @@ export async function runAccount(client, r) {
     const entries = (await client.get("/coding-agents")).entries || [];
     const entry = entries.find((e) => named(word, e.id, e.name));
     if (!entry) throw new CliError(`no coding agent "${word}" — ${entries.map((e) => e.id).join(", ")}`, EXIT.usage);
-    // An agent off takes no account: the page offers none there, and the copy would turn it partly on.
-    if (entry.state !== "connected" || !entry.primary) throw new CliError(`${entry.name} is ${entry.state}: filament agents connect ${entry.id} first`, EXIT.usage);
+    // An agent not connected has no account to copy. One off is the server's to judge: an agent turned off takes none
+    // (the copy would turn it partly on), one whose accounts were each turned off takes one beside them.
+    if ((entry.state !== "connected" && entry.state !== "off") || !entry.primary) throw new CliError(`${entry.name} is ${entry.state}: filament agents connect ${entry.id} first`, EXIT.usage);
     /** @type {any} */
     const done = await client.post("/agent-accounts", { from: entry.primary, name });
     const row = done.agent || {};
     return [`Added ${row.name || `${entry.name} · ${name}`}, not signed in yet: filament agents sign-in ${entry.id} --account ${/\s/.test(name) ? `"${name}"` : name} signs it in.`];
   }
-  const row = await accountOf(client, word, { account: flagValue(r.flags, "account"), term: r.term });
+  const row = await accountOf(client, word, { account, term: r.term });
   const called = `${row.name}`;
   if (what === "rename") {
     const name = words.join(" ").trim();
@@ -323,7 +333,7 @@ async function wayKey({ term, flags }, way, id) {
  */
 export async function signIn(ctx, word) {
   const { client, term, out, flags, signal } = ctx;
-  const row = await accountOf(client, word, { account: flagValue(flags, "account"), term, signIn: true });
+  const row = await accountOf(client, word, { account: accountFlag(flags), term, signIn: true });
   const id = String(row.upstream);
   const path = `/agent-accounts/${encodeURIComponent(id)}`;
   /** @type {any} */
