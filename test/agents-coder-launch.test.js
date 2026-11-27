@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
+import { TOOLS_OFF_WORDS } from "../src/core/tools-off.js";
 import { CONTEXT_HEAD, GRAPH_TOOL, LAUNCH_TOOL, UPDATE_HEAD, givenTools, standingFor, standingText } from "../src/adapters/agents/context.js";
 import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
 import { agentContext, careBlock, CODER_GRAPH_TEXT, CODER_PARALLEL_OFF_TEXT, CODER_TRAILER_TEXT, environmentBlock, PARALLEL_BLOCK, workBlock } from "../src/app/agent-context.js";
@@ -1087,6 +1088,35 @@ describe("the tool through Codex and through Cursor's SDK", () => {
       assert.ok(url, "Filament's server rides its config");
       const names = subTools.list(/** @type {any} */ (bridge.contextForMcpToken(url.split("/").pop()))).map((t) => t.name);
       assert.ok(names.includes("background_command") && names.includes("envelope"), names.join(", "));
+    } finally {
+      bridge.shutdown();
+    }
+  });
+
+  // (fails before: yes — hb-ss28, SS-28: the person's ask and web search switches held nothing of Codex's own back, and
+  // its standing context named nothing)
+  test("Codex: the person's switches off hold back its own question and web search, named in its standing context; one switched on again opens the thread again", async () => {
+    const bridge = new CodexBridge({ log: () => {}, stateFile: join(dir, "codex-off-sessions.json") });
+    bridge.agentTools = tools;
+    const calls = join(dir, "cx-off.jsonl");
+    const up = { id: "cx", name: "cx", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: calls }, cwdDefault: dir, permissions: "allow-all" } };
+    const heard = (/** @type {string} */ method) => lines(calls).filter((m) => m.method === method);
+    const run = async (/** @type {string} */ text, /** @type {string[]} */ off) => {
+      const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: text }] };
+      return bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: "off", onEvent: () => {}, mcpBase: MCP_BASE, context: agentContext({ format: "anthropic", body, graph: false }), toolsAt: { chain: "c1", turn: "t1", graph: false, team: false, launch: "", off } });
+    };
+    try {
+      const first = await run("hello", ["ask", "web_search", "glob"]);
+      const [start] = heard("thread/start");
+      assert.deepEqual([start.params.config["tools.experimental_request_user_input.enabled"], start.params.config.web_search], [false, "disabled"]);
+      assert.ok(start.params.developerInstructions.includes(`${TOOLS_OFF_WORDS} request_user_input, request_user_input_async, web_search.`), start.params.developerInstructions);
+      assert.ok(first.notes.some((/** @type {string} */ n) => n.includes("opened without Codex's own request_user_input, request_user_input_async, web_search")), first.notes.join("\n"));
+      await run("again", ["ask", "web_search", "glob"]);
+      assert.equal(heard("thread/resume").length, 0, "the same switches leave the thread as it is");
+      const back = await run("search again", ["ask", "glob"]);
+      const [resume] = heard("thread/resume");
+      assert.deepEqual([resume.params.config["tools.experimental_request_user_input.enabled"], resume.params.config.web_search], [false, undefined], "its web search back");
+      assert.ok(back.notes.some((/** @type {string} */ n) => n.endsWith("opened again: it opened holding back Codex's own question to the person, web_search, and holds back its question to the person now")), back.notes.join("\n"));
     } finally {
       bridge.shutdown();
     }

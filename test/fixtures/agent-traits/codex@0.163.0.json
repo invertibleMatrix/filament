@@ -429,6 +429,22 @@
       "probe": "heldBack",
       "seen": "without it: exec_command, write_stdin; with features.unified_exec=false: exec_command, write_stdin",
       "at": "2026-11-27"
+    },
+    "tools.held.switch.ask": {
+      "value": {
+        "tools.experimental_request_user_input.enabled": false
+      },
+      "probe": "heldBack",
+      "seen": "without it: request_user_input, request_user_input_async; with tools.experimental_request_user_input.enabled=false: none left",
+      "at": "2026-11-27"
+    },
+    "tools.held.switch.web_search": {
+      "value": {
+        "web_search": "disabled"
+      },
+      "probe": "source",
+      "seen": "read from openai/codex at tag rust-v0.163.0, as the stand-in model of the heldBack probe is offered no web search in any mode (its model info gives none): the top-level web_search mode is the thread config key (config/mod.rs resolve_web_search_mode reads config_toml.web_search first), and Disabled leaves no hosted tool (tools/hosted_spec.rs create_web_search_tool returns None for Disabled) and no standalone web.run (tools/spec_plan.rs skips it where web_search_mode is Disabled); Codex took the config in the probe, its turn ran",
+      "at": "2026-11-27"
     }
   }
 }

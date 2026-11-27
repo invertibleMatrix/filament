@@ -29,7 +29,7 @@ import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { cursorHooksBefore } from "../src/adapters/agents/cursor-hooks.js";
 import { CodexProcess } from "../src/adapters/agents/codex/app-server.js";
-import { CODEX_HOLDS } from "../src/adapters/agents/codex/bridge.js";
+import { CODEX_HELD_FOR, CODEX_HOLDS } from "../src/adapters/agents/codex/bridge.js";
 import { FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "../src/adapters/agents/codex/hooks.js";
 import { HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
@@ -1534,12 +1534,24 @@ const CODEX = {
   // its exec can call in each. A kind is held where none of its tools is described or reachable under its config while
   // some are without it; its config is kept (`tools.held.<kind>`), else false. Its own background sessions too
   // (exec_command, write_stdin), under the one feature that might part them from its shell: never held where that
-  // leaves them.
+  // leaves them. And the tools each of the person's switches holds back (bridge.js CODEX_HELD_FOR,
+  // `tools.held.switch.<name>`). One the stand-in's model is offered in no thread — its web search, which goes by the
+  // model's own info — is said and not kept: its trait is read from Codex's source (`probe: "source"`).
   /** @returns {Promise<Record<string, Trait>>} */
   async heldBack(agent) {
     const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
-    /** Each kind's config to try: Filament's, and the background's candidate. @type {Record<string, Record<string, unknown>>} */
-    const TRIES = { ...CODEX_HOLDS, background: { "features.unified_exec": false } };
+    /**
+     * What to try, by its trait: the tools it holds, the config, and what a thread without it is opened with — as it is,
+     * but for its web search, which Codex gives a model of its own provider's alone, so a thread of the stand-in's is
+     * given it in the mode Codex's provider has by default (`cached`): each kind's of Filament's, the background's
+     * candidate, and each switch's. @typedef {[string, readonly string[], Record<string, unknown>, Record<string, unknown>]} Try
+     * @type {Try[]}
+     */
+    const TRIES = [
+      ...Object.entries(CODEX_HOLDS).map(([kind, config]) => /** @type {Try} */ ([kind, CODEX_TOOL_KINDS[/** @type {keyof typeof CODEX_TOOL_KINDS} */ (kind)], config, {}])),
+      ["background", CODEX_TOOL_KINDS.background, { "features.unified_exec": false }, {}],
+      ...Object.entries(CODEX_HELD_FOR).map(([sw, h]) => /** @type {Try} */ ([`switch.${sw}`, h.tools, h.config, sw === "web_search" ? { web_search: "cached" } : {}])),
+    ];
     const stand = await modelStandIn((body, n) => {
       if (!toolsOf(body).some((t) => t.name === "exec") || outputsOf(body).includes("PROBE-ALL-TOOLS")) return [standInSays("ok", n)];
       return [standInRuns(`text("PROBE-ALL-TOOLS " + JSON.stringify(ALL_TOOLS.map((t) => t.name)));`, n)];
@@ -1566,15 +1578,20 @@ const CODEX = {
       if (!plain) throw new Error("Codex's exec never printed its tools");
       /** @type {Record<string, Trait>} */
       const traits = {};
-      for (const [kind, config] of Object.entries(TRIES)) {
-        const names = /** @type {readonly string[]} */ (CODEX_TOOL_KINDS[/** @type {keyof typeof CODEX_TOOL_KINDS} */ (kind)]);
-        const without = plain.filter((n) => names.includes(n));
-        const under = await toolsUnder(config, kind);
+      for (const [kind, names, config, on] of TRIES) {
+        const base = Object.keys(on).length ? await toolsUnder(on, `${kind}-on`) : plain;
+        const without = (base || []).filter((n) => names.includes(n));
+        const under = await toolsUnder({ ...on, ...config }, kind);
         const left = under ? under.filter((n) => names.includes(n)) : null;
-        const held = !!left && !left.length && without.length > 0;
         const said = Object.entries(config).map(([k, v]) => `${k}=${v}`).join(", ");
+        // None offered without it either: nothing here shows what it holds, and nothing is kept.
+        if (!without.length) {
+          say(`${kind}: the stand-in's model was offered none of ${names.join(", ")} without ${said} either; not kept${under ? " (Codex took the config: its turn ran)" : ""}`);
+          continue;
+        }
+        const held = !!left && !left.length;
         // What else the config moved, so a hold that takes a hand with it is seen.
-        const moved = under ? [...under.filter((n) => !plain.includes(n)).map((n) => `+${n}`), ...plain.filter((n) => !under.includes(n) && !names.includes(n)).map((n) => `-${n}`)] : [];
+        const moved = under && base ? [...under.filter((n) => !base.includes(n)).map((n) => `+${n}`), ...base.filter((n) => !under.includes(n) && !names.includes(n)).map((n) => `-${n}`)] : [];
         traits[`tools.held.${kind}`] = {
           value: held ? config : false,
           probe: "heldBack",

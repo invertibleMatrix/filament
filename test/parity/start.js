@@ -29,7 +29,8 @@ const openSettings = (stage) => ({
   subagents: { ask: ["product"] },
   plugins: { mcp: [{ name: "notes", command: process.execPath, args: [join(FIXTURES, "mcp-server.mjs")], load: "core", note: "the parity channel" }], on: [{ id: "nudge@acme", hooks: true }] },
   skills: { on: [{ name: "greet" }, { name: PLANTED.ownSkill }] },
-  loop: { tools: { glob: false }, addedFolders: [join(stage.root, "extra")] },
+  // Two tools switched off: the loop's glob, which Claude Code has its own of, and web search, which Codex has too.
+  loop: { tools: { glob: false, web_search: false }, addedFolders: [join(stage.root, "extra")] },
 });
 
 /** A turn that must end well. @param {Stage} stage @param {string} id @param {string} content */

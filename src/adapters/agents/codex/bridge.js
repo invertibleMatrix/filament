@@ -32,6 +32,7 @@ import { filamentsDoor } from "../acp/toolset.js";
 import { modelLabels, typedName } from "../acp/negotiate.js";
 import { countTaken, missedTurns, modeBlocks, recounted, seenWithin, told } from "../acp/prompt.js";
 import { addedBlocks } from "../../../core/added-folders.js";
+import { toolsOffBlocks } from "../../../core/tools-off.js";
 import { COMPACTED_WORDS, EARLIER_WORDS, compactionOf, earlierTriesOf, lineOf, moveFor, seenOf } from "../compactions.js";
 import { idleDropOp, idleStep } from "../idle.js";
 import { CodexProcess, codexProfile } from "./app-server.js";
@@ -46,7 +47,7 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  * @typedef {{ sessionId: string, upstreamId: string, cwd: string, turns: number, lastUsed: number, idleMs: number,
  *   modelId: string | null, mode: string, title: string | null, seenUserTurns: number | null, policy: string | null,
  *   effort?: string | null, context?: { used: number, size?: number } | null,
- *   given?: import("../context.js").ContextState, toolsGraph?: boolean, toolsMemory?: boolean, toolsReport?: boolean, toolsAsksLead?: string, toolsTeam?: boolean, toolsReads?: boolean, toolsLaunch?: string, toolsVisuals?: boolean, toolsArtifacts?: boolean, toolsBeside?: boolean, toolsThread?: boolean, toolsFlow?: boolean, toolsBrowser?: boolean, toolsSkills?: boolean, toolsSpace?: boolean, toolsMcp?: string,
+ *   given?: import("../context.js").ContextState, toolsGraph?: boolean, toolsMemory?: boolean, toolsReport?: boolean, toolsAsksLead?: string, toolsTeam?: boolean, toolsReads?: boolean, toolsLaunch?: string, toolsVisuals?: boolean, toolsArtifacts?: boolean, toolsBeside?: boolean, toolsThread?: boolean, toolsFlow?: boolean, toolsBrowser?: boolean, toolsSkills?: boolean, toolsSpace?: boolean, toolsOffNamed?: string[], toolsMcp?: string,
  *   mcpToken?: string | null, basedOn?: number, before?: any, made?: boolean, fresh?: boolean, harness?: boolean,
  *   opened?: any, chatServers?: string[], fenced?: boolean, said?: { model: string, asked: string | null } | null,
  *   readOnlySaid?: boolean }} CodexConv
@@ -97,6 +98,18 @@ export const CODEX_HOLDS = Object.freeze({
   ask: Object.freeze({ "tools.experimental_request_user_input.enabled": false }),
 });
 /**
+ * Codex's own tools by the loop's switch that stands for them (k13, the parity contract's SS-28), as Claude Code's are
+ * (acp/toolset.js `CLAUDE_HELD_FOR`): a chat whose person switched one off has its thread opened without them, and its
+ * standing context names them. Each with the config that holds them back, verified as `CODEX_HOLDS` is (the parity
+ * probe's `heldBack`, `tools.held.switch.<name>`): its questions as a sub-agent goes without them, its web search by
+ * its top-level `web_search` mode (protocol config_types.rs `WebSearchMode::Disabled`). Its shell and its patches are
+ * its only hands, which no switch takes from it; its plan tool is off unless the person's own config turns it on.
+ */
+export const CODEX_HELD_FOR = Object.freeze({
+  ask: Object.freeze({ tools: Object.freeze(["request_user_input", "request_user_input_async"]), config: CODEX_HOLDS.ask }),
+  web_search: Object.freeze({ tools: Object.freeze(["web_search"]), config: Object.freeze({ web_search: "disabled" }) }),
+});
+/**
  * The loop's switches whose flip opens a thread again (`toolsMoved` below), its prompt cache written anew, so the print
  * asks first (k13, agent/prefix.js): the visuals', the artifacts', the team, thread and flow tools' and the project's
  * Space. Codex keeps its own tools, whatever the loop's hands, and Filament's checklist with the plan for now. And what
@@ -114,6 +127,19 @@ const HELD_WORDS = Object.freeze({ subagents: "sub-agents", wakes: "sleep", ask:
 const heldIn = (opened) => /** @type {CodexHeld[]} */ (Object.keys(CODEX_HOLDS)).filter((k) => Object.entries(CODEX_HOLDS[k]).every(([key, v]) => opened?.config?.[key] === v));
 /** Whether a thread was opened without Codex's own sub-agents. @param {any} opened  what it was opened with */
 const ownOffIn = (opened) => heldIn(opened).includes("subagents");
+/** Every config key that holds back Codex's own tools, for Filament's tools or by a switch of the person's. */
+const HOLD_KEYS = Object.freeze([...new Set([...Object.values(CODEX_HOLDS), ...Object.values(CODEX_HELD_FOR).map((h) => h.config)].flatMap((c) => Object.keys(c)))]);
+/** Whether `config` holds `part` whole. @param {Record<string, unknown>} part @param {Record<string, unknown> | undefined} config */
+const holdsWhole = (part, config) => Object.entries(part).every(([k, v]) => config?.[k] === v);
+/**
+ * What of Codex's own a config holds back, in the record's words: each kind by its name, the tools of a switch that no
+ * kind holds by its tools'. @param {Record<string, unknown> | undefined} config
+ */
+const heldSaid = (config) => {
+  const kinds = /** @type {CodexHeld[]} */ (Object.keys(CODEX_HOLDS)).filter((k) => holdsWhole(CODEX_HOLDS[k], config));
+  const tools = Object.values(CODEX_HELD_FOR).filter((h) => holdsWhole(h.config, config) && !kinds.some((k) => CODEX_HOLDS[k] === h.config)).flatMap((h) => h.tools);
+  return [...kinds.map((k) => HELD_WORDS[k]), ...tools].join(", ") || "nothing";
+};
 /** The person's own Codex config: its `config.toml`, in the CODEX_HOME the upstream's process reads. @param {any} upstream */
 const codexConfigFile = (upstream) => join(String(agentLaunchEnv(upstream).CODEX_HOME || process.env.CODEX_HOME || "").trim() || join(homedir(), ".codex"), "config.toml");
 /**
@@ -1971,6 +1997,13 @@ export class CodexBridge extends TurnBridge {
     const holds = { subagents: subWanted || (wantMcp && (teamWanted || !!launchWanted)), wakes: wantMcp && ((!!launchWanted && !teamWanted) || subWanted), ask: subWanted };
     const heldKinds = /** @type {CodexHeld[]} */ (Object.keys(CODEX_HOLDS)).filter((k) => holds[k]);
     const ownHeld = holds.subagents;
+    // The person's switches off (`loop.tools`) that stand for Codex's own tools (`CODEX_HELD_FOR`, k13, SS-28): its
+    // thread opens without them, as the loop goes without its own hand, and its standing context names them.
+    const switchedOff = new Set(Array.isArray(turn.toolsAt?.off) ? turn.toolsAt.off : []);
+    const offFor = Object.entries(CODEX_HELD_FOR).filter(([sw]) => switchedOff.has(sw));
+    const offNamed = [...new Set(offFor.flatMap(([, h]) => h.tools))];
+    /** What of Codex's own the thread is opened holding back: for Filament's tools, and by the person's switches. */
+    const holdConfig = Object.assign({}, ...heldKinds.map((k) => CODEX_HOLDS[k]), ...offFor.map(([, h]) => h.config));
     // The standing context (AC4-1) goes in the developer instructions at every open, after the client's own: the chat's
     // instruction files as they stand now (k5b) — what a thread loaded again read otherwise is said ahead of its prompt.
     // The chat's Read-only mode stands in it, as for an ACP agent (acp/prompt.js `modeBlocks`, SS-29): the switch where a
@@ -1979,8 +2012,9 @@ export class CodexBridge extends TurnBridge {
     // other way (SS-02, core/added-folders.js): its sandbox bounds what it writes, not what it reads. A change goes ahead
     // of the next prompt (below).
     const sessionMode = () => this.modeNow(turn) ?? (this.policyOf(acp, upstream.id) === "read-only" ? "read-only" : null);
-    const ownBlocks = () => (context ? [...modeBlocks(sessionMode()), ...addedBlocks(turn.toolsAt?.dirs || [])] : []);
-    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...ownBlocks()];
+    // And the tools its person's switches keep from it, as the thread holds them back (SS-28, `toolsOffBlocks`).
+    const ownBlocks = (/** @type {readonly string[]} */ named) => (context ? [...modeBlocks(sessionMode()), ...toolsOffBlocks(named), ...addedBlocks(turn.toolsAt?.dirs || [])] : []);
+    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...ownBlocks(offNamed)];
     const readsBy = switched === "read-only" && process.platform === "win32" ? READS_ON_WINDOWS : "";
     const devText = [sysText, standingText(opening), readsBy].filter(Boolean).join("\n\n");
     const settings = { approvalPolicy: want.approvalPolicy, sandbox: want.sandbox, ...(sel.model ? { model: sel.model } : {}), ...(devText ? { developerInstructions: devText } : {}) };
@@ -2000,7 +2034,7 @@ export class CodexBridge extends TurnBridge {
     // Its model calls that the person's own config sends through Filament's door ask it to add nothing (`addsNothingAt`):
     // the door known by Filament's places, a turn given no address of Filament's too, else by the turn's own.
     const doorAsk = addsNothingAt(upstream, filamentsDoor(this.ownPlaces, mcpBase));
-    const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...Object.assign({}, ...heldKinds.map((k) => CODEX_HOLDS[k])), ...doorAsk.asks };
+    const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...holdConfig, ...doorAsk.asks };
     const openWith = () => {
       if (!mcpToken) return Object.keys(own).length ? { ...settings, config: own } : settings;
       this.pendingMcp.set(mcpToken, { cwd, upstream: { id: upstream.id, name: upstream.name || upstream.id, acp }, chain: turn.toolsAt?.chain ?? null, graph: graphWanted, report: reportWanted, asksLead: asksLeadWanted || null, team: teamWanted, reads: readsWanted, launch: !!launchWanted && !teamWanted, held: ownHeld, visuals: visualsWanted, artifacts: artifactsWanted, beside: besideWanted, thread: threadWanted, flow: flowWanted, browser: browserWanted, skills: skillsWanted, ...(turn.toolsAt?.leftOut ? { leftOut: true } : {}), confined: turn.toolsAt?.confined === true, ...(turn.toolsAt?.by ? { by: turn.toolsAt.by } : {}), ...(turn.toolsAt?.space === false ? { space: false } : {}), at: Date.now() });
@@ -2077,10 +2111,10 @@ export class CodexBridge extends TurnBridge {
     // Another machine's agents' chat whose Full control was switched since the thread opened (app/acp-turn.js `fenced`):
     // Codex keeps a loaded thread's MCP servers as they were, the person's own config's on or off with them.
     const fenceMoved = !!conv && (conv.fenced === true) !== fenced;
-    // A thread loaded holding back other of its own tools than this turn wants held: Codex keeps a loaded thread's
-    // features and tools as it opened.
-    const heldWas = conv && proc.opened.has(conv.sessionId) ? heldIn(proc.opened.get(conv.sessionId)) : null;
-    const ownMoved = !!heldWas && heldWas.join() !== heldKinds.join();
+    // A thread loaded holding back other of its own tools than this turn wants held — for Filament's, or by the person's
+    // switches: Codex keeps a loaded thread's features and tools as it opened.
+    const heldWas = conv && proc.opened.has(conv.sessionId) ? proc.opened.get(conv.sessionId)?.config || {} : null;
+    const ownMoved = !!heldWas && HOLD_KEYS.some((k) => heldWas[k] !== holdConfig[k]);
     if (conv && proc.loaded.has(conv.sessionId) && (toolsMoved || chatMoved || lineMoved || fenceMoved || ownMoved)) {
       proc.loaded.delete(conv.sessionId);
       proc.opened.delete(conv.sessionId);
@@ -2089,7 +2123,7 @@ export class CodexBridge extends TurnBridge {
       if (why.length) notes.push(`codex: thread ${short(conv.sessionId)} opened again: ${why.join(" and ")} changed the tools it takes`);
       if (fenceMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: another machine's agents' chat, its Full control switched ${fenced ? "off" : "on"}, takes the person's own Codex MCP servers ${fenced ? "off" : "on"}`);
       if (lineMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: it opened with ${lineHeld ? `a compaction line of ${Number(lineHeld).toLocaleString()} tokens` : "no compaction line"}, and Codex keeps a loaded thread's auto-compact limit as it opened`);
-      if (ownMoved && !toolsMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: it opened holding back Codex's own ${heldWas?.map((k) => HELD_WORDS[k]).join(", ") || "nothing"}, and Filament's tools stand in for its ${heldKinds.map((k) => HELD_WORDS[k]).join(", ") || "nothing"} now`);
+      if (ownMoved && !toolsMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: it opened holding back Codex's own ${heldSaid(heldWas || {})}, and holds back its ${heldSaid(holdConfig)} now`);
     }
     if (conv && proc.loaded.has(conv.sessionId)) {
       reused = true;
@@ -2173,6 +2207,8 @@ export class CodexBridge extends TurnBridge {
       conv.toolsBrowser = wantMcp && browserWanted;
       conv.toolsSkills = wantMcp && skillsWanted;
       conv.toolsSpace = wantMcp && spaceWanted;
+      conv.toolsOffNamed = offNamed;
+      if (offNamed.length) notes.push(`codex: the thread opened without Codex's own ${offNamed.join(", ")}: the developer switched ${offFor.map(([sw]) => sw).join(", ")} off for this chat, and its standing context names them`);
       conv.toolsMcp = chat.key;
       notes.push(...chat.words);
       conv.fenced = fenced;
@@ -2200,7 +2236,7 @@ export class CodexBridge extends TurnBridge {
     readingFor(conv, context);
     const has = givenTools({ graph: conv?.toolsGraph === true, launch: !!conv?.toolsLaunch, team: conv?.toolsTeam === true, skills: conv?.toolsSkills === true });
     // In the words for its own sub-agents as the thread holds them, on or off (`CODEX_OWN_AGENTS_OFF`).
-    const standing = [...standingFor(context, has, ownOffIn(conv.opened), conv.given), ...ownBlocks()];
+    const standing = [...standingFor(context, has, ownOffIn(conv.opened), conv.given), ...ownBlocks(conv.toolsOffNamed || [])];
     const update = context ? contextUpdate(conv.given, standing) : null;
     // A thread already loaded keeps the settings it was opened with: a policy, or a switch, changed since goes with
     // this turn.
