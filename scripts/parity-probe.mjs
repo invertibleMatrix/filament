@@ -51,7 +51,8 @@ const say = (line) => process.stderr.write(`parity-probe: ${line}\n`);
 
 /**
  * @typedef {{ value: unknown, probe: string, seen?: string, at?: string }} Trait
- * @typedef {{ kind?: "acp" | "codex", command: string, args: string[], model: RegExp, mode?: string, homeVar?: string, env?: Record<string, string> }} AgentSpec
+ * @typedef {{ kind?: "acp" | "codex", command: string, args: string[], model: RegExp, mode?: string, homeVar?: string, env?: Record<string, string>,
+ *   acpOnly?: boolean }} AgentSpec
  */
 
 /** Filament's own copy of Antigravity's program (it is never on PATH: Filament downloads it), its newest version. */
@@ -69,6 +70,8 @@ function agyProgram() {
  * @param {AgentSpec} agent
  */
 function programVersion(agent) {
+  // A program run only as ACP's agent (Antigravity: outside `acp` agy updates itself over Filament's copy) says none.
+  if (agent.acpOnly) return "unknown";
   try {
     // Started as Filament starts it: Cursor's installer's own node on Windows, an npm shim's script with a node.
     const run = resolveAgentCommand(agent.command, ["--version"]);
@@ -91,7 +94,7 @@ const AGENTS = {
   // `agent`, as Filament names it: on Windows its installer's own node runs it (agent-process.js `resolveAgentCommand`),
   // never its .cmd, whose wrappers outlive the kill of a probe's session.
   cursor: { command: "agent", args: ["acp"], model: /^(auto|composer[^ ]*|.*mini.*)$/i, mode: "agent" },
-  "antigravity-acp": { command: agyProgram(), args: ["acp", "--app-data-dir", "antigravity-acp"], model: /flash/i, env: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" } },
+  "antigravity-acp": { command: agyProgram(), args: ["acp", "--app-data-dir", "antigravity-acp"], model: /flash/i, env: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" }, acpOnly: true },
 };
 
 /** The instruction files the files probe lays out, each with the marker the model is asked to find. */

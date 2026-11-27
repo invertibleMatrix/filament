@@ -1299,6 +1299,28 @@ describe("Settings → Coding agents: the agents (AC3-8)", () => {
     assert.deepEqual(menuWords(p.menus[1].items), ["[Version 0.87.0]", "Its website", "Turn off"], "updated: no Update");
   });
 
+  // (fails before: yes — t-agy-autoupdate: a program that updated itself over the version Filament installed said nothing)
+  test("an agent whose program changed since Filament installed it says so, with Put back where its source names that version, or its Update; gone, only that is said", () => {
+    const changed = { runs: null, at: NOW };
+    const p = settings([npxRow()], { agents: listOf([npxOn({ version: "1.0.0", update: null, changed })]) });
+    const words = "Npx Agent's program changed since Filament installed 1.0.0 (it may have updated itself). Its turns run on a program Filament never checked.";
+    assert.equal(textOf(one(p.body, "cag-callout")), `${words}|Put 1.0.0 back`);
+    btn(one(p.body, "cag-callout"), "Put 1.0.0 back").dispatch("click");
+    assert.deepEqual(p.installs, ["npx-agent"]);
+    p.a.set(listOf([npxOn({ version: "1.0.0", update: null, changed, installing: { terminal: "t1", line: "…", at: NOW, version: "1.0.0" } })]));
+    assert.equal(textOf(one(p.body, "cag-note")), "Putting 1.0.0 back…|Show");
+    p.a.set(listOf([npxOn({ changed: { runs: "1.0.3", at: null } })]));
+    assert.equal(textOf(one(p.body, "cag-callout")), "Npx Agent's program changed since Filament installed 1.0.0: it runs as 1.0.3 now. Its turns run on a program Filament never checked.|Update to 1.1.0");
+    // (fails before: yes — the review's finding 2: its source naming an older version, Put back was offered and refused)
+    p.a.set(listOf([npxOn({ version: "0.9.0", update: null, changed })]));
+    assert.equal(textOf(one(p.body, "cag-callout")), words, "nothing it could put back");
+    p.a.set(listOf([npxOn({ changed, gone: true })]));
+    const gone = every(one(p.body, "cag-card"), "cag-callout");
+    assert.deepEqual([gone.length, textOf(gone[0]).startsWith("Npx Agent's program isn't on this computer any more")], [1, true]);
+    p.a.set(listOf([npxOn({ update: null })]));
+    assert.equal(one(p.body, "cag-callout"), undefined);
+  });
+
   test("an agent whose program is gone says so, with what brings it back, its accounts offering nothing that starts it; an update under way shows on its card with Show, and one that failed says why", () => {
     const p = settings([acct({}, SIGNED_IN), npxRow()], {
       agents: listOf([claude({ gone: true }), npxOn({ installing: { terminal: "t1", line: "npm install …", at: NOW, version: "1.1.0" } })]),

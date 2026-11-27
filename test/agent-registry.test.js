@@ -10,7 +10,7 @@ import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -405,7 +405,8 @@ describe("Filament's installs of the registry's agents (adapters/agents/installs
       const words = t.said.join("");
       for (const w of ["Downloading https://example.test/zip-agent.zip", "100%", "Its checksum is the one ACP's registry gives.", "Unpacking", `Installed: ${command}`])
         assert.ok(words.includes(w), `${w} in ${JSON.stringify(words)}`);
-      const receipt = { id: "zip-agent", version: "1.0.0", way: "binary", package: "https://example.test/zip-agent.zip", command, args: ["acp"], env: { A: "1" }, at: 7 };
+      const st = statSync(command);
+      const receipt = { id: "zip-agent", version: "1.0.0", way: "binary", package: "https://example.test/zip-agent.zip", command, args: ["acp"], env: { A: "1" }, at: 7, program: { size: st.size, mtimeMs: st.mtimeMs } };
       assert.deepEqual([t.ins.settle(p), t.ins.receipt("zip-agent")], [receipt, receipt]);
       // A tar.gz with no checksum, its command in a folder of the archive's own (as Cortex Code's), through a redirect.
       t.served.set("https://example.test/tar-agent.tar.gz", { to: "https://cdn.example.test/tar-agent-1.tar.gz" });
@@ -585,6 +586,69 @@ describe("Filament's installs of the registry's agents (adapters/agents/installs
       write("h", { ...good, id: "h", command: win ? "Z:\\elsewhere\\h.cmd" : "/elsewhere/h" });
       assert.deepEqual(["b", "c", "d", "e", "f", "g", "h", "../a"].map((id) => ins.receipt(id)), Array(8).fill(null));
       assert.deepEqual(ins.all().map((r) => r.id), ["a", "p"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // (fails before: yes — t-agy-autoupdate: agy run outside ACP replaces Filament's copy with its own newer one in place,
+  // and nothing knew)
+  test("a program Filament downloaded that changed since it settled it is known by its receipt, and said at the next start", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-installs-"));
+    try {
+      /** @type {string[]} */
+      const logs = [];
+      const ins = createInstalls({ dir, log: (level, msg) => void logs.push(`${level} ${msg}`) });
+      const program = { archive: "https://example.test/p.exe", cmd: exe("p"), args: ["acp"], env: {}, sha256: null };
+      const folder = join(dir, "p", "1");
+      const p = { id: "p", version: "1", way: /** @type {const} */ ("binary"), package: program.archive, folder, argv: [], env: {}, line: program.archive, start: { args: ["acp"], env: {} }, program };
+      const command = join(folder, "program", exe("p"));
+      mkdirSync(dirname(command), { recursive: true });
+      writeFileSync(command, "the program as Filament downloaded it");
+      const was = { size: statSync(command).size, mtimeMs: statSync(command).mtimeMs };
+      assert.deepEqual([ins.settle(p).program, ins.changed("p")], [was, null], "as it settled it");
+      // Another of the same size, written since: changed too.
+      writeFileSync(command, "the program as it updated it itself!!");
+      utimesSync(command, new Date(), new Date(was.mtimeMs + 60_000));
+      const now = { size: statSync(command).size, mtimeMs: statSync(command).mtimeMs };
+      assert.equal(now.size, was.size);
+      assert.deepEqual(ins.changed("p"), { was, now });
+      await ins.sweep();
+      assert.ok(logs.some((l) => l.startsWith("warn agents: p's program changed since Filament installed it")), logs.join("\n"));
+      // Gone is `gone`'s to say; a receipt that kept no stat (one settled before) or a mangled one says nothing.
+      unlinkSync(command);
+      assert.equal(ins.changed("p"), null);
+      writeFileSync(command, "back");
+      const r = JSON.parse(readFileSync(join(dir, "p", "install.json"), "utf8"));
+      writeFileSync(join(dir, "p", "install.json"), JSON.stringify({ ...r, program: undefined }));
+      assert.deepEqual([ins.receipt("p")?.program, ins.changed("p")], [undefined, null]);
+      writeFileSync(join(dir, "p", "install.json"), JSON.stringify({ ...r, program: { size: "big" } }));
+      assert.deepEqual([ins.receipt("p")?.version, ins.receipt("p")?.program, ins.changed("p")], ["1", undefined, null]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // (fails before: yes — the review of t-agy-autoupdate's finding 1: the same version went into the folder its program
+  // ran from, which the download emptied first, so a Put back that failed or was stopped left none)
+  test("a version put back goes beside the one its receipt names; settled, the folder its command is in is the one kept", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-installs-"));
+    try {
+      const ins = createInstalls({ dir, now: () => 36 ** 3 });
+      const agent = agentOf("p", "1.0.0", { binary: { [String(TARGET)]: { archive: "https://example.test/p.exe", cmd: exe("p"), args: [], env: {}, sha256: null } } });
+      const first = /** @type {any} */ (ins.plan(agent));
+      const again = /** @type {any} */ (ins.plan(agent, { again: true }));
+      assert.deepEqual([first.folder, again.folder], [join(dir, "p", "1.0.0"), join(dir, "p", "1.0.0+1000")]);
+      for (const p of [first, again]) {
+        mkdirSync(join(p.folder, "program"), { recursive: true });
+        writeFileSync(join(p.folder, "program", exe("p")), p.folder);
+      }
+      ins.settle(first);
+      assert.deepEqual([await ins.dropOthers("p"), readdirSync(join(dir, "p")).sort()], [[], ["1.0.0", "install.json"]], "a put back that ended badly goes; the one there stays");
+      mkdirSync(join(again.folder, "program"), { recursive: true });
+      writeFileSync(join(again.folder, "program", exe("p")), again.folder);
+      assert.equal(ins.settle(again).command, join(again.folder, "program", exe("p")));
+      assert.deepEqual([await ins.dropOthers("p"), readdirSync(join(dir, "p")).sort()], [[], ["1.0.0+1000", "install.json"]], "settled, the old one goes");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -886,7 +950,7 @@ describe("Settings → Coding agents through the app: listed, installed, updated
       id: "npx-agent", name: "Npx Agent", about: "An agent npm installs.", authors: ["Fake Co"], license: "MIT", docs: "https://example.test/npx",
       from: "registry", mark: "npx-agent", version: "1.0.0", state: "missing", upstreams: [], installed: null, runs: null, update: null,
       install: { way: "npx", line: commandLine(["npm", "install", "--global", "--prefix", join(installed, "npx-agent", "1.0.0"), "@fake/npx-agent@1.0.0"], {}, process.platform), needs: null },
-      download: null, unavailable: false, gone: false, installing: null, lastInstall: null,
+      download: null, unavailable: false, gone: false, changed: null, installing: null, lastInstall: null,
     });
     assert.deepEqual([profile, models, asking, modelsError, primary], [null, null, false, null, null]);
     assert.deepEqual([by("uv-agent").install.way, by("uv-agent").install.needs], ["uvx", null]);
@@ -997,7 +1061,8 @@ describe("Settings → Coding agents through the app: listed, installed, updated
     assert.deepEqual([e.state, e.installed.version, e.update, e.download, e.lastInstall.error], ["connected", "0.3.0", null, null, null]);
     assert.deepEqual([upstream("bin-agent").acp.command, upstream("bin-agent").acp.args], [command("0.3.0"), ["--quiet"]], "its full path, never a name off the PATH");
     const receipt = JSON.parse(readFileSync(join(installed, "bin-agent", "install.json"), "utf8"));
-    assert.deepEqual({ ...receipt, at: typeof receipt.at }, { id: "bin-agent", version: "0.3.0", way: "binary", package: "https://example.test/bin-agent-0.3.0.zip", command: command("0.3.0"), args: ["--quiet"], env: {}, at: "number" });
+    const was = statSync(command("0.3.0"));
+    assert.deepEqual({ ...receipt, at: typeof receipt.at }, { id: "bin-agent", version: "0.3.0", way: "binary", package: "https://example.test/bin-agent-0.3.0.zip", command: command("0.3.0"), args: ["--quiet"], env: {}, at: "number", program: { size: was.size, mtimeMs: was.mtimeMs } });
     // A key pasted at its sign-in lives in its account's environment (agent-logins.js), as Antigravity's Gemini API key.
     const st = await (await shim.api("/api/state")).json();
     const keyed = { ...st.config, upstreams: st.config.upstreams.map((/** @type {any} */ u) => (u.id === "bin-agent" ? { ...u, acp: { ...u.acp, env: { ...u.acp.env, BIN_AGENT_KEY: "k-1" } } } : u)) };
@@ -1203,6 +1268,12 @@ describe("Settings → Coding agents one step at a time, over stand-ins (app/cod
       receipts: new Map(),
       /** @type {Set<string>} */
       found: new Set(),
+      /** A program changed since it was settled (installs' `changed`), by its agent. @type {Map<string, any>} */
+      changed: new Map(),
+      /** What an upstream's agent declared at its last start (the bridge's profiles), by upstream. @type {Map<string, any>} */
+      profiles: new Map(),
+      /** The folders the installs planned, in order. @type {string[]} */
+      planned: [],
       /** @type {Map<string, any>} */
       next: new Map(),
       /** @type {string[]} */
@@ -1231,11 +1302,12 @@ describe("Settings → Coding agents one step at a time, over stand-ins (app/cod
       /** An entry as the section lists it. @param {string} id @returns {any} */
       entry: (id) => section.list().entries.find((e) => e.id === id),
     };
-    /** @param {any} a @returns {any} */
-    const plan = (a) => {
+    /** @param {any} a @param {{ again?: boolean }} [o] @returns {any} */
+    const plan = (a, o = {}) => {
       const program = a.binary?.[String(TARGET)];
       if (program) {
-        const folder = join(root, a.id, a.version);
+        const folder = join(root, a.id, o.again ? `${a.version}+again` : a.version);
+        s.planned.push(folder);
         return { id: a.id, version: a.version, way: "binary", package: program.archive, folder, argv: [], env: {}, line: program.archive, start: { args: program.args, env: program.env }, program };
       }
       if (!a.npx) return null;
@@ -1261,6 +1333,7 @@ describe("Settings → Coding agents one step at a time, over stand-ins (app/cod
         plan,
         found: (/** @type {any} */ p) => (s.found.has(p.id) ? process.execPath : null),
         receipt: (/** @type {string} */ id) => s.receipts.get(id) || null,
+        changed: (/** @type {string} */ id) => s.changed.get(id) || null,
         settle: (/** @type {any} */ p) => {
           s.settled.push(`${p.id} ${p.version}`);
           s.receipts.set(p.id, s.next.get(p.id));
@@ -1284,7 +1357,7 @@ describe("Settings → Coding agents one step at a time, over stand-ins (app/cod
           return true;
         },
       },
-      profileOf: () => null,
+      profileOf: (/** @type {string} */ id) => s.profiles.get(id) || null,
       publish: () => {},
       log: () => {},
     });
@@ -1522,6 +1595,54 @@ describe("Settings → Coding agents one step at a time, over stand-ins (app/cod
     await assert.rejects(back.section.install("antigravity-acp"), { message: "Antigravity 1.5.14 is installed, newer than the 1.5.13 its source names now: nothing to install" });
     back.s.receipts.set("antigravity-acp", { id: "antigravity-acp", version: "1.5.12", way: "binary", package: program.archive, command: process.execPath, args: program.args, env: {}, at: 1 });
     assert.equal(back.s.entry("antigravity-acp").update, "1.5.13", "a newer one still is");
+  });
+
+  // (fails before: yes — t-agy-autoupdate: a program that updated itself over the version Filament installed said
+  // nothing, and that version could not go in again: "is installed already")
+  test("a program that changed since Filament installed it says so on its entry; the same version goes in again beside it, the program there kept until it settles", async () => {
+    const program = { archive: "https://example.test/cli_windows_x64.exe", cmd: "agy.exe", args: ["acp", "--app-data-dir", "antigravity-acp"], env: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" }, sha256: null, sha512: "a".repeat(128), from: "Google's release feed" };
+    const up = { id: "antigravity-acp", name: "Antigravity (agent via ACP)", type: "acp", enabled: true, acp: { command: process.execPath, args: program.args, env: program.env } };
+    const { section, s } = stand({ upstreams: [up], agents: [agentOf("antigravity-acp", "1.5.15", { name: "Google Antigravity", binary: { [String(TARGET)]: program } })] });
+    const receipt = { id: "antigravity-acp", version: "1.5.15", way: "binary", package: program.archive, command: process.execPath, args: program.args, env: program.env, at: 10, program: { size: 100, mtimeMs: 1 } };
+    s.receipts.set("antigravity-acp", receipt);
+    assert.equal(s.entry("antigravity-acp").changed, null);
+    await assert.rejects(section.install("antigravity-acp"), { message: "Antigravity 1.5.15 is installed already" });
+    s.changed.set("antigravity-acp", { was: receipt.program, now: { size: 120, mtimeMs: 2 } });
+    const e = s.entry("antigravity-acp");
+    assert.deepEqual([e.changed, e.update, e.gone, e.state], [{ runs: null, at: 2 }, null, false, "connected"]);
+    const back = join(tmpdir(), "agy-again", "agy.exe");
+    s.next.set("antigravity-acp", { ...receipt, command: back, at: 20 });
+    const r = /** @type {any} */ (await section.install("antigravity-acp"));
+    assert.deepEqual([r.installing?.version, s.planned.at(-1), s.letGo], ["1.5.15", join(s.root, "antigravity-acp", "1.5.15+again"), []], "beside the one there, which runs on");
+    // Stopped half way: the program there is as it was, its accounts on it.
+    /** @type {any} */ (s.terminals.get(r.installing.terminal))(null, true);
+    for (let i = 0; i < 5; i++) await settle();
+    assert.deepEqual([s.entry("antigravity-acp").lastInstall?.outcome, s.cfg().upstreams[0].acp.command, s.receipts.get("antigravity-acp")], ["cancelled", process.execPath, receipt]);
+    // Put back: its accounts move to it, the one there let go of.
+    const again = /** @type {any} */ (await section.install("antigravity-acp"));
+    await /** @type {any} */ (s.tasks.get(again.installing.terminal))({ say: () => {}, signal: new AbortController().signal });
+    s.changed.delete("antigravity-acp");
+    /** @type {any} */ (s.terminals.get(again.installing.terminal))(0, false);
+    for (let i = 0; i < 5; i++) await settle();
+    const now = s.entry("antigravity-acp");
+    assert.deepEqual([now.lastInstall?.outcome, now.changed, now.installed?.version, s.cfg().upstreams[0].acp.command, s.letGo.length > 0], ["installed", null, "1.5.15", back, true]);
+  });
+
+  // (fails before: yes — t-agy-autoupdate, the review's finding 3: a receipt from before Filament kept how its program
+  // stood said nothing of an agy that had updated itself)
+  test("Antigravity saying another version at a start since its install is a program that changed, whatever its receipt kept; said before the install, it is not", () => {
+    const program = { archive: "https://example.test/cli_windows_x64.exe", cmd: "agy.exe", args: ["acp"], env: {}, sha256: null, sha512: "a".repeat(128), from: "Google's release feed" };
+    const up = { id: "antigravity-acp", name: "Antigravity (agent via ACP)", type: "acp", enabled: true, acp: { command: process.execPath, args: program.args, env: {} } };
+    const { s } = stand({ upstreams: [up], agents: [agentOf("antigravity-acp", "1.5.15", { name: "Google Antigravity", binary: { [String(TARGET)]: program } })] });
+    s.receipts.set("antigravity-acp", { id: "antigravity-acp", version: "1.5.15", way: "binary", package: program.archive, command: process.execPath, args: [], env: {}, at: 10 });
+    /** @param {string} version @param {number} at */
+    const said = (version, at) => s.profiles.set("antigravity-acp", { agent: { name: "agy", title: null, version }, at });
+    said("1.5.18", 11);
+    assert.deepEqual(s.entry("antigravity-acp").changed, { runs: "1.5.18", at: null });
+    said("1.5.18", 9);
+    assert.equal(s.entry("antigravity-acp").changed, null, "said before it was installed");
+    said("v1.5.15", 11);
+    assert.equal(s.entry("antigravity-acp").changed, null, "its own version");
   });
 
   // (fails before: yes — the Fable 5.2 re-read's finding 7: an entry said nothing of whether its connection leaves the

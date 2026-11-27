@@ -1287,7 +1287,12 @@ agy CLI from the release feed Google's own updater reads, checks its SHA-512, an
 (and when Settings → Coding agents opens, once an hour); ACP's registry lists Google's older ACP server, which follows
 Google's releases late. Its models are the ones your plan lists once signed in, each at a thinking level, and a model
 Google releases arrives with the release that lists it: Update on its card, then Refresh. An install older than 1.5.1
-says on its card to update: below that version it showed Filament only some of your plan's models. Moving from the
+says on its card to update: below that version it showed Filament only some of your plan's models. Filament runs its
+copy only as Antigravity's ACP agent, its own updater off; where that copy changed since it was installed (agy run by
+hand from Filament's folder updates itself over it), its card says so, and the version it runs as where it said
+another, with its Update, or **Put back** where Google's feed still names the version Filament installed: that version
+is downloaded again beside the copy there, which runs on until it is in, so one that fails or is stopped leaves it as
+it was. Moving from the
 older server, Antigravity asks you to sign in once more. An account of its own is a folder of its own (`--gemini-dir`),
 which keeps its Google sign-in in that folder; such an account signs in with Google in a terminal, where agy shows
 Google's page's address and takes the code it gives, or with a Gemini API key or Agent Platform. Its modes are Default, where it asks, Accept edits, Plan and, where your

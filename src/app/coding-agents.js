@@ -44,7 +44,10 @@ import { changeConfig, failure } from "./config-change.js";
  *   download for this computer that Filament can't install (its command outside its download), with the name it runs
  *   by; `unavailable`: the registry has no build of it for this computer; `waiting`: why its program isn't known yet,
  *   where it comes from its maker's own feed, unread (Antigravity's, adapters/agents/agy-feed.js);
- * - `gone`: connected, but its program isn't here;
+ * - `gone`: connected, but its program isn't here; `changed`: a program Filament downloaded that changed since it
+ *   installed it — one that updated itself (agy run outside ACP), or another put there —: the version it said it is at
+ *   its last start since (`runs`, where that is another; Antigravity's), and when its file was written where that moved
+ *   (`at`, installs' `changed`); an install of the same version puts it back;
  * - `primary`: the upstream its models line reads (its Default), `models` its list as kept, `asking` while asked,
  *   `modelsError` why it couldn't answer; `profile`: what it declared the last time it started;
  * - `retired`: on an agent Filament drives no more alone (`RETIRED_AGENTS`), whether its connection, once off, leaves
@@ -57,6 +60,7 @@ import { changeConfig, failure } from "./config-change.js";
  *   installed: { version: string, at: number } | null, runs: string | null, update: string | null, outdated?: string,
  *   install: { way: "npm" | "script" | "npx" | "uvx" | "binary", line: string, needs: "npm" | "uv" | null } | null,
  *   download: { url: string, program: string } | null, unavailable: boolean, waiting?: string, gone: boolean,
+ *   changed: { runs: string | null, at: number | null } | null,
  *   installing: Installing | null, lastInstall: InstallEnd | null,
  *   models: { count: number, at: number } | null, asking: boolean, modelsError: string | null, profile: any }} Entry
  */
@@ -168,7 +172,13 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
       const outdated = min && e.installed && newerVersion(min.version, e.installed.version) ? `${agentTitle(a)} ${e.installed.version} is older than ${min.version}: ${min.why}` : null;
       // Its program not known yet, its maker's feed unread: why, in place of "no build for this computer".
       const waiting = r?.waiting && !r.binary ? r.waiting : null;
-      return { ...e, name: agentTitle({ id: a.id, name: a.name }), about: a.about, docs: a.docs, from: "filament", ...(outdated ? { outdated } : {}), ...(waiting ? { waiting, unavailable: false } : {}) };
+      // Antigravity says its CLI's version at its start (the probes' records go by it): one said since it was installed
+      // that is another is a program that changed under it, whatever its file says — a receipt from before Filament
+      // kept how its program stood says nothing of that.
+      const said = e.installed && !e.gone && e.profile?.at > e.installed.at ? String(e.profile?.agent?.version || "").replace(/^v/i, "") : "";
+      const runs = said && said !== e.installed?.version ? said : null;
+      const changed = e.changed || runs ? { runs, at: e.changed?.at ?? null } : null;
+      return { ...e, name: agentTitle({ id: a.id, name: a.name }), about: a.about, docs: a.docs, from: "filament", changed, ...(outdated ? { outdated } : {}), ...(waiting ? { waiting, unavailable: false } : {}) };
     }
     const here = catalogueInstalled(a);
     const way = "npm" in a.install ? "npm" : "script";
@@ -198,6 +208,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
       download: null,
       unavailable: false,
       gone: on.length > 0 && !on.some((u) => programHere(u, a.command)),
+      changed: null,
       ...shared,
     };
   }
@@ -213,6 +224,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     const program = bin ? programOf(bin.cmd) : null;
     // An install the person ran in a terminal of their own is here before Connect settles it.
     const here = receipt ? existsSync(receipt.command) : p ? !!installs.found(p) : program ? commandExists(program) : false;
+    const moved = receipt && here ? installs.changed(id) : null;
     const needs = !p ? null : p.way === "npx" ? (tools.npm ? null : "npm") : p.way === "uvx" && !tools.uv ? "uv" : null;
     return {
       id,
@@ -233,6 +245,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
       download: bin && program ? { url: bin.archive, program } : null,
       unavailable: !!agent && !p && !bin,
       gone: ups.some(isOn) && !here,
+      changed: moved ? { runs: null, at: moved.now.mtimeMs } : null,
       ...common(id, ups),
     };
   }
@@ -261,6 +274,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
       download: null,
       unavailable: false,
       gone: on.length > 0 && !on.some((u) => programHere(u)),
+      changed: null,
       ...common(id, ups),
     };
   }
@@ -509,7 +523,9 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     } else {
       const agent = registry.view().agents.find((x) => x.id === id) || null;
       if (!agent) throw failure(404, `ACP's registry no longer lists ${e.name}`);
-      const p = installs.plan(agent);
+      // The version installed already goes in again (its program gone, or changed under it) beside it, as an update does.
+      const again = !!e.installed && e.installed.version === agent.version && (e.gone || !!e.changed);
+      const p = installs.plan(agent, { again });
       if (!p) {
         const program = agent.binary && target ? agent.binary[target] : null;
         throw failure(400, program
@@ -519,7 +535,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
             : `ACP's registry has no build of ${e.name} for this computer${target ? ` (${target})` : ""}`);
       }
       if (e.install?.needs) throw failure(400, `${e.name} installs with ${e.install.needs}, which isn't on this computer`);
-      if (e.installed?.version === p.version && !e.gone) throw failure(400, `${e.name} ${p.version} is installed already`);
+      if (e.installed?.version === p.version && !again) throw failure(400, `${e.name} ${p.version} is installed already`);
       // Never over a newer one, as a feed that went back would have it (the card offers no such Update either).
       if (e.installed && !e.gone && newerVersion(e.installed.version, p.version))
         throw failure(400, `${e.name} ${e.installed.version} is installed, newer than the ${p.version} its source names now: nothing to install`);

@@ -598,8 +598,10 @@ export function renderAgents(body, cb, io = {}) {
     const base = rows[0] || null;
     // An update replaces a version that is here: Filament's install of it, or one the registry has a newer one of.
     const updating = !!(e.installed || e.update);
+    // The version installed going in again over a program gone or changed: it is put back.
+    const again = !!e.installing?.version && e.installing.version === e.installed?.version;
     const update = e.installing
-      ? m("div", { class: "cag-note" }, spinning(updating ? `Updating to ${e.installing.version || e.update}…` : "Installing…"), btn("secondary", "Show", () => cb.install(e.id)))
+      ? m("div", { class: "cag-note" }, spinning(again ? `Putting ${e.installing.version} back…` : updating ? `Updating to ${e.installing.version || e.update}…` : "Installing…"), btn("secondary", "Show", () => cb.install(e.id)))
       : e.lastInstall?.outcome === "failed"
         ? m("p", { class: "cag-failed" }, `The last ${updating ? "update" : "install"} didn't finish: ${e.lastInstall.error || "it ended early"}.`)
         : null;
@@ -614,6 +616,17 @@ export function renderAgents(body, cb, io = {}) {
       retired ? m("div", { class: "cag-callout", role: "note" }, m("span", {}, retired)) : null,
       e.gone && !e.installing
         ? m("div", { class: "cag-callout", role: "note" }, m("span", {}, `${e.name}'s program isn't on this computer any more: its turns can't start.`), getIt(e))
+        : null,
+      // A program Filament downloaded that changed under it since (one that updated itself): its turns run on what is
+      // there now, which Filament never checked; its Update, or an install of the version it holds where its source
+      // still names that one, puts one Filament checked there.
+      e.changed && !e.installing && !e.gone && !e.outdated
+        ? m("div", { class: "cag-callout", role: "note" },
+            m("span", {}, `${e.name}'s program changed since Filament installed ${e.installed?.version}${e.changed.runs ? `: it runs as ${e.changed.runs} now` : " (it may have updated itself)"}. Its turns run on a program Filament never checked.`),
+            !e.install || e.install.needs ? null
+              : e.update ? btn("secondary", held ? "Updating…" : `Update to ${e.update}`, () => cb.install(e.id), { disabled: held })
+              : e.version && e.version === e.installed?.version ? btn("secondary", held ? "Putting it back…" : `Put ${e.version} back`, () => cb.install(e.id), { disabled: held })
+              : null)
         : null,
       // Older than the version Filament holds it to (Antigravity before 1.5.1): why, with its Update at hand — or why
       // there's none yet, its maker's feed unread.

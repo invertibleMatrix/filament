@@ -15,6 +15,7 @@
  *   installed: { version: string, at: number } | null, runs: string | null, update: string | null, outdated?: string,
  *   install: { way: "npm" | "script" | "npx" | "uvx" | "binary", line: string, needs: "npm" | "uv" | null } | null,
  *   download: { url: string, program: string } | null, unavailable: boolean, waiting?: string, gone: boolean,
+ *   changed?: { runs: string | null, at: number | null } | null,
  *   installing: { terminal: string, line: string, at: number, version: string | null } | null,
  *   lastInstall: { outcome: "installed" | "failed" | "cancelled", error: string | null, at: number } | null,
  *   models: { count: number, at: number } | null, asking: boolean, modelsError: string | null,

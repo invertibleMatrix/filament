@@ -10,7 +10,7 @@
 // deleted when Filament next starts where it can't be now: Windows keeps a running program's files.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { open, rename, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { commandLine } from "../../core/catalogues.js";
@@ -28,10 +28,13 @@ import { isAgentId, platformTarget } from "./registry.js";
  */
 /**
  * What an install left: the agent's version, how it was installed (a program's `package` is its download's address),
- * and the command that starts it, with the registry's arguments and environment for that version.
+ * and the command that starts it, with the registry's arguments and environment for that version; for a program
+ * Filament downloaded, the program as it settled it (`program`: its size and when it was last written), by which a
+ * program that changed under it since — one that updated itself (agy run outside ACP) — is known (`changed`).
  * @typedef {{ id: string, version: string, way: "npx" | "uvx" | "binary", package: string, command: string, args: string[],
- *   env: Record<string, string>, at: number }} Receipt
+ *   env: Record<string, string>, at: number, program?: ProgramStat }} Receipt
  */
+/** A program's file as it stands: its size in bytes, and when it was last written (ms). @typedef {{ size: number, mtimeMs: number }} ProgramStat */
 /** What a program's download says as it goes, and the stop of the terminal it runs in. @typedef {{ say: (text: string) => void, signal: AbortSignal }} TaskIo */
 
 /** A program's download at most: the registry's largest are a few hundred megabytes. */
@@ -96,6 +99,16 @@ const archiveName = (url) => {
 };
 /** A size as a download's progress says it. @param {number} n */
 const sizeWords = (n) => (n < 1024 * 1024 ? `${n} bytes` : `${(n / (1024 * 1024)).toFixed(1)} MB`);
+
+/** A program's file as it stands now (`ProgramStat`), or null where it is not there. @param {string} file @returns {ProgramStat | null} */
+function statOf(file) {
+  try {
+    const s = statSync(file);
+    return s.isFile() ? { size: s.size, mtimeMs: s.mtimeMs } : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * A program run to its end, its output read: what it printed, or why it failed in words. The terminal's stop kills it.
@@ -170,11 +183,14 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
   /**
    * How a registry agent's version is installed here: npm's package where it has one, else uv's, else its program to
    * download for this computer; null where the registry has no build for it, or names a command outside its download.
-   * @param {RegistryAgent} agent @returns {InstallPlan | null}
+   * `again`: the version installed already goes in again (its program gone, or changed under it), into a folder of its
+   * own beside the one its receipt names (`<version>+<when>`), as an update does: a download that fails or is stopped
+   * leaves the program there as it was, and its processes run on from it until the install settles.
+   * @param {RegistryAgent} agent @param {{ again?: boolean }} [o] @returns {InstallPlan | null}
    */
-  function plan(agent) {
+  function plan(agent, { again = false } = {}) {
     if (!isAgentId(agent.id)) return null;
-    const folder = join(dir, agent.id, agent.version);
+    const folder = join(dir, agent.id, again ? `${agent.version}+${now().toString(36)}` : agent.version);
     if (agent.npx) {
       const argv = ["npm", "install", "--global", "--prefix", folder, `${agent.npx.name}@${agent.npx.version}`];
       return { id: agent.id, version: agent.version, way: "npx", package: agent.npx.name, folder, argv, env: {}, line: commandLine(argv, {}, platform), start: { args: agent.npx.args, env: agent.npx.env } };
@@ -369,8 +385,9 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
    */
   function settle(p) {
     const command = p.way === "npx" ? npmCommand(p) : p.way === "uvx" ? uvCommand(p) : programFound(p);
+    const program = p.way === "binary" ? statOf(command) : null;
     /** @type {Receipt} */
-    const receipt = { id: p.id, version: p.version, way: p.way, package: p.package, command, args: p.start.args, env: p.start.env, at: now() };
+    const receipt = { id: p.id, version: p.version, way: p.way, package: p.package, command, args: p.start.args, env: p.start.env, at: now(), ...(program ? { program } : {}) };
     const file = receiptFile(p.id);
     writeFileSync(`${file}.tmp`, JSON.stringify(receipt, null, 2));
     renameSync(`${file}.tmp`, file);
@@ -408,10 +425,25 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
         Array.isArray(r.args) &&
         r.args.every((/** @type {unknown} */ a) => typeof a === "string") &&
         r.env && typeof r.env === "object" && Object.values(r.env).every((v) => typeof v === "string");
-      return ok ? { id, version: r.version, way: r.way, package: r.package, command: r.command, args: r.args, env: r.env, at: Number(r.at) || 0 } : null;
+      const program = r.way === "binary" && Number.isFinite(r.program?.size) && Number.isFinite(r.program?.mtimeMs) ? { size: Number(r.program.size), mtimeMs: Number(r.program.mtimeMs) } : null;
+      return ok ? { id, version: r.version, way: r.way, package: r.package, command: r.command, args: r.args, env: r.env, at: Number(r.at) || 0, ...(program ? { program } : {}) } : null;
     } catch {
       return null;
     }
+  }
+
+  /**
+   * A program Filament downloaded that changed since it settled it: its file is another size, or was written since —
+   * agy's own updater replaces it in place when it runs outside ACP (s4-probe-agy: 1.5.15 became 1.5.18), and a
+   * person may have put another there. → how it stood and how it stands, or null: one unchanged, one gone (`gone` says
+   * that), one installed some other way, or settled before Filament kept how it stood.
+   * @param {string} id @returns {{ was: ProgramStat, now: ProgramStat } | null}
+   */
+  function changed(id) {
+    const r = receipt(id);
+    if (!r?.program) return null;
+    const now = statOf(r.command);
+    return now && (now.size !== r.program.size || now.mtimeMs !== r.program.mtimeMs) ? { was: r.program, now } : null;
   }
 
   /** Every agent Filament installed, by its receipt. @returns {Receipt[]} */
@@ -449,11 +481,13 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
 
   /**
    * The folders of an agent's versions no receipt names: an update's old one, an install that failed or was stopped.
+   * The one kept is the folder its receipt's command is in (a version put back is in `<version>+<when>`).
    * @param {string} id @returns {Promise<string[]>}  why each that stays does
    */
   async function dropOthers(id) {
     if (!isAgentId(id) || !existsSync(join(dir, id))) return [];
-    const keep = receipt(id)?.version;
+    const r = receipt(id);
+    const keep = r ? relative(join(dir, id), r.command).split(/[\\/]/)[0] : undefined;
     /** @type {string[]} */
     const kept = [];
     for (const v of readdirSync(join(dir, id), { withFileTypes: true }))
@@ -464,15 +498,21 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     return kept;
   }
 
-  /** At Filament's start: what no receipt names goes — an agent's other versions, an agent with no receipt at all. */
+  /**
+   * At Filament's start: what no receipt names goes — an agent's other versions, an agent with no receipt at all; a
+   * program that changed since it was settled (`changed`) is said in the log.
+   */
   async function sweep() {
     if (!existsSync(dir)) return;
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       if (!e.isDirectory() || !isAgentId(e.name)) continue;
-      if (receipt(e.name)) await dropOthers(e.name);
-      else await drop(join(dir, e.name));
+      if (receipt(e.name)) {
+        const moved = changed(e.name);
+        if (moved) log("warn", `agents: ${e.name}'s program changed since Filament installed it (${moved.was.size} bytes then, ${moved.now.size} now): its turns run on what is there`);
+        await dropOthers(e.name);
+      } else await drop(join(dir, e.name));
     }
   }
 
-  return { plan, download, settle, found, receipt, all, remove, dropOthers, sweep };
+  return { plan, download, settle, found, receipt, changed, all, remove, dropOthers, sweep };
 }
