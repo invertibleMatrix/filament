@@ -5,16 +5,21 @@
 // cannot start (a config that does not read, say), and trying every five seconds would only say so for ever; the app
 // says why, and the person tries again. A stop asks Filament first (`/api/shutdown`): only while nothing runs, unless the
 // person chose to stop anyway; then it waits for the process to end, which Filament does once what was in flight finished
-// (its own 20 s), and ends it at 25 s. Before each start again the port is asked: another Filament there is the one the
-// app shows from then on. Plain Node: the child, the questions to the server and the clock come in from the caller
-// (NA-D13).
+// (its own 20 s) and the rest of its stop has run, and ends it past END_WAIT_MS. Before each start again the port is
+// asked: another Filament there is the one the app shows from then on. Plain Node: the child, the questions to the
+// server and the clock come in from the caller (NA-D13).
 
 import { STARTED_ALREADY } from "../../src/cli/listening.js";
+import { STOP_WAIT_MS } from "../../src/core/stop-limits.js";
 
 /** How long after one start the next may come at the soonest (the tray's rule). */
 export const RESTART_GAP_MS = 5000;
-/** How long a stopped server's process may take to end before it is ended: Filament's own drain is 20 s. */
-export const END_WAIT_MS = 25_000;
+/**
+ * How long a stopped server's process may take to end before it is ended: as long as Filament's stop can take — its
+ * drain, then its parts, its background commands' stop among them. 25 s, the drain's 20 s and a little, cut a stop of
+ * those commands short on Windows, and left them running.
+ */
+export const END_WAIT_MS = STOP_WAIT_MS;
 /** Past this a start that has not answered says so; the start goes on (it is no clock on Filament's work). */
 export const LATE_MS = 40_000;
 /** How often a starting server is asked whether it answers. */

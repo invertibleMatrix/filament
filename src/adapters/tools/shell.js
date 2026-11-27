@@ -12,6 +12,8 @@ import { spawn, execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { win32, join } from "node:path";
 import { tmpdir } from "node:os";
+import { performance } from "node:perf_hooks";
+import { SHELL_STOP_MS } from "../../core/stop-limits.js";
 
 /**
  * @typedef {object} Shell
@@ -397,61 +399,134 @@ const TASKKILL = () => win32.join(process.env.SystemRoot || process.env.SYSTEMRO
  */
 const TAG_STOP =
   'for d in /proc/[0-9]*; do while IFS= read -r -d "" v; do if [ "$v" = "$1=1" ]; then rt=; while read -r m; do case "$m" in *msys-2.0.dll*) rt=1; break;; esac; done 2>/dev/null < "$d/maps"; if [ -n "$rt" ]; then kill -9 "${d#/proc/}" 2>/dev/null; echo msys; else read -r w < "$d/winpid"; echo "$w"; fi; break; fi; done 2>/dev/null < "$d/environ"; done';
-const SCAN_TIMEOUT_MS = 5_000;
+/**
+ * How long a pass of TAG_STOP may go quiet: one walks the system's processes in about a second, and says each it kills
+ * as it does — one through a loop that forked as fast as it could killed 85 in 13 s (11-27) —, so one silent this long
+ * is taken for hung, and the next round looks again. A pass still killing goes on: one cut at a fixed 5 s, three times
+ * over, left that loop's last forks running. A cut ends Git Bash's launcher alone: the bash under it scans on until
+ * its next line meets the pipe let go, so it may still kill one more beside the next pass.
+ */
+const SCAN_QUIET_MS = 5_000;
+/**
+ * How long one taskkill runs at most: about 1.9 s on this machine, idle or after a forking loop (11-27). One cut while
+ * /T walks a tree may leave a Windows program's own children, which no pass sees: room, for a busy machine.
+ */
+const TASKKILL_TIMEOUT_MS = 10_000;
+/** The longest a stop of a command takes (TL-D3): on Windows its passes' time and the last one's kill; elsewhere a moment. */
+export const STOP_MS = SHELL_STOP_MS;
+/** How long a Windows stop's passes go on: those through a loop that forked as fast as it could took 22 s (11-27). */
+const PASSES_MS = STOP_MS - TASKKILL_TIMEOUT_MS;
+/** How many rounds of a pass and its kill a Windows stop takes at most: that forking loop's took three. */
+const STOP_ROUNDS = 5;
 
 /**
- * Run one pass of TAG_STOP for `tag`: whether it found any tagged process, and the Windows ids of the Windows
- * programs among them, left for taskkill. Nothing found when the pass cannot run.
- * @param {string} tag @param {string} gitBash
- * @returns {Promise<{ found: boolean, programs: string[] }>}
+ * One pass of a stop: whether it ran through (`ran` — not when it was cut or could not start), whether it found any
+ * tagged process, and the Windows ids of the Windows programs among them, left for taskkill.
+ * @typedef {{ ran: boolean, found: boolean, programs: string[] }} StopPass
  */
-const stopTagged = (tag, gitBash) =>
+
+/**
+ * Run one pass of TAG_STOP for `tag`, cut where it goes quiet for SCAN_QUIET_MS, or at `until`, the passes' end (on
+ * performance.now()'s clock, which no change of the system's time moves).
+ * @param {string} tag @param {string} gitBash @param {number} until
+ * @returns {Promise<StopPass>}
+ */
+const stopTagged = (tag, gitBash, until) =>
   new Promise((done) => {
     let out = "";
-    const finish = () => {
+    let over = false;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    const finish = (/** @type {boolean} */ ran) => {
+      if (over) return;
+      over = true;
       clearTimeout(timer);
       const lines = out.split(/\s+/).filter(Boolean);
-      done({ found: lines.length > 0, programs: lines.filter((w) => /^\d+$/.test(w)) });
+      done({ ran, found: lines.length > 0, programs: lines.filter((w) => /^\d+$/.test(w)) });
     };
-    const timer = setTimeout(() => {
+    const cut = () => {
       try {
         scan?.kill();
       } catch {}
       // Its output pipe is let go with it: the kill ends Git Bash's launcher alone, and the bash that launcher started,
       // still scanning, held the pipe — and the process of Filament, or of a test, with it — until it ended (11-11).
       scan?.stdout?.destroy();
-      finish();
-    }, SCAN_TIMEOUT_MS);
+      finish(false);
+    };
+    const quiet = () => {
+      clearTimeout(timer);
+      if (!over) timer = setTimeout(cut, Math.max(0, Math.min(SCAN_QUIET_MS, until - performance.now())));
+    };
+    quiet();
     /** @type {import("node:child_process").ChildProcess | undefined} */
     let scan;
     try {
       // spawn, not execFile: execFile passes on neither argv0 nor the verbatim line's need for it.
       scan = spawn(gitBash, ["-c", msysQuote(TAG_STOP), "_", tag], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, windowsVerbatimArguments: true, argv0: "bash" });
-      scan.stdout?.on("data", (d) => (out += d));
-      scan.on("close", finish);
-      scan.on("error", finish);
+      scan.stdout?.on("data", (d) => {
+        out += d;
+        quiet();
+      });
+      scan.on("close", () => finish(true));
+      scan.on("error", () => finish(false));
     } catch {
-      finish();
-    }
-  });
-
-/** taskkill /F /T over `pids`: each with the native processes under it. @param {string[]} pids */
-const taskkill = (pids) =>
-  new Promise((done) => {
-    try {
-      execFile(TASKKILL(), ["/F", "/T", ...pids.flatMap((p) => ["/PID", p])], { windowsHide: true }, () => done(undefined));
-    } catch {
-      done(undefined);
+      finish(false);
     }
   });
 
 /**
- * Stop a started command with everything it started (TL-D3). POSIX: its process group. Windows: first every MSYS
- * process carrying its tag, killed the MSYS way (TAG_STOP) — Git Bash's forks are orphaned in Windows' process tree,
- * so /T from the shell alone misses them — then taskkill /T over the tagged Windows programs and the shell itself.
- * The pass repeats while it still finds any (a fork that kill -9 waited out is the next pass's), three at most. Only
- * the process Filament spawned — while Node still holds it, so its id cannot have been reused — and processes carrying
- * its random tag are ever stopped.
+ * taskkill /F /T over `pids`: each with the native processes under it. → whether it ran through: not when it could not
+ * start, nor when it outran its limit, and was ended (what it had killed by then stays killed).
+ * @param {string[]} pids @returns {Promise<boolean>}
+ */
+const taskkill = (pids) =>
+  new Promise((done) => {
+    /** @type {import("node:child_process").ChildProcess | undefined} */
+    let kill;
+    const timer = setTimeout(() => {
+      try {
+        kill?.kill();
+      } catch {}
+      done(false);
+    }, TASKKILL_TIMEOUT_MS);
+    try {
+      // An exit code of its own (a process already gone) is a run through; a code of the spawn's ("ENOENT") is none.
+      kill = execFile(TASKKILL(), ["/F", "/T", ...pids.flatMap((p) => ["/PID", p])], { windowsHide: true }, (/** @type {any} */ e) => {
+        clearTimeout(timer);
+        done(!e || typeof e.code === "number");
+      });
+    } catch {
+      clearTimeout(timer);
+      done(false);
+    }
+  });
+
+/**
+ * The rounds of a Windows stop (TL-D3): a pass of TAG_STOP (`scan`), then taskkill /T (`kill`) over the tagged Windows
+ * programs it named and the shell itself while it still runs (`shell`: its id, or null). The round repeats while a pass
+ * finds any (a fork that kill -9 waited out is the next pass's), and where a pass or its kill did not run through: one
+ * cut short is no proof that nothing is left. `STOP_ROUNDS` at most, begun within PASSES_MS, which each pass is
+ * handed as its end (`scan(until)`): the last one's kill ends by STOP_MS.
+ * @param {{ scan: (until: number) => Promise<StopPass>, kill: (pids: string[]) => Promise<boolean>, shell: () => string | null,
+ *   now?: () => number }} o
+ */
+export async function stopRounds({ scan, kill, shell, now = () => performance.now() }) {
+  const until = now() + PASSES_MS;
+  for (let round = 0; round < STOP_ROUNDS && now() < until; round++) {
+    const pass = await scan(until);
+    const own = shell();
+    const pids = [...(own ? [own] : []), ...pass.programs];
+    const killed = pids.length ? await kill(pids) : true;
+    if (pass.ran && !pass.found && killed) return;
+  }
+}
+
+/**
+ * Stop a started command with everything it started (TL-D3), within STOP_MS. POSIX: its process group. Windows: first
+ * every MSYS process carrying its tag, killed the MSYS way (TAG_STOP) — Git Bash's forks are orphaned in Windows'
+ * process tree, so /T from the shell alone misses them — then taskkill /T over the tagged Windows programs and the
+ * shell itself, in rounds (`stopRounds`). Only the process Filament spawned — while Node still holds it, so its id
+ * cannot have been reused — and processes carrying its random tag are ever stopped.
  * @param {import("node:child_process").ChildProcess} proc @param {string | null} tag @param {string} platform
  */
 async function stopTree(proc, tag, platform) {
@@ -461,11 +536,9 @@ async function stopTree(proc, tag, platform) {
     } catch {}
     return;
   }
-  for (let round = 0; round < 3; round++) {
-    const { found, programs } = GIT_BASH && tag ? await stopTagged(tag, GIT_BASH) : { found: false, programs: [] };
-    const live = proc.pid != null && proc.exitCode === null && proc.signalCode === null;
-    const pids = [...(live ? [String(proc.pid)] : []), ...programs];
-    if (pids.length) await taskkill(pids);
-    if (!found) return;
-  }
+  await stopRounds({
+    scan: (until) => (GIT_BASH && tag ? stopTagged(tag, GIT_BASH, until) : Promise.resolve({ ran: true, found: false, programs: [] })),
+    kill: taskkill,
+    shell: () => (proc.pid != null && proc.exitCode === null && proc.signalCode === null ? String(proc.pid) : null),
+  });
 }

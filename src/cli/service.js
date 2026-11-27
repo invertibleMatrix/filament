@@ -20,6 +20,7 @@ import { CliError, EXIT, clientAt, connect, whereFilament } from "./client.js";
 import { listeningUrl } from "./listening.js";
 import { ownerHeaders } from "../services/owner.js";
 import { pause } from "./flows.js";
+import { STOP_WAIT_MS } from "../core/stop-limits.js";
 import { AGAIN_MS, SUPERVISOR as TASK_SUPERVISOR, TASK, argWord, askStop, logTail, readTaskXml, runRunner, runnerOf, serviceFiles, taskOf, taskXml, unaskStop, writeTaskXml } from "./service-task.js";
 
 /** launchd's label for Filament's job on a Mac: its LaunchAgent's, and its LaunchDaemon's. */
@@ -33,7 +34,8 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 /**
  * How long systemd lets a stop take before it kills what is left: Filament ends what is in flight (up to 20 s), then
- * closes its agents, shells and stores, each bounded (src/server.js `stop`) — under a minute at worst.
+ * closes its agents, shells and stores, each bounded (src/server.js `stop`) — under a minute at worst on Linux, where a
+ * background command's stop is a moment (on Windows it scans for what Git Bash forked: core/stop-limits.js).
  */
 const STOP_SEC = 60;
 
@@ -47,7 +49,7 @@ const HOMEBREW_PATH = "/opt/homebrew/bin:/opt/homebrew/sbin";
  * How a systemd tool runs: Node's spawn — a test runs its stand-ins through its own, where the OS runs no script by its
  * name —, and the system's own folders it is looked for in after the PATH (`system`; Windows' `windows`, where
  * schtasks is): a PATH cut short — cron's, sudo's, a script's — leaves out where systemctl is. `stopMs`: how long a
- * Filament asked to stop is waited for to end — its stop's limit (STOP_SEC), and a little more. `upMs`: how long one
+ * Filament asked to stop is waited for to end — as long as its stop can take (core/stop-limits.js STOP_WAIT_MS). `upMs`: how long one
  * systemd started is waited for to answer — the minute its words say. `againMs`: how long the Windows task's runner
  * waits to start Filament again (systemd's RestartSec). `platform`: the platform whose service runs Filament, where it
  * is not this one's — filament update's tests play Linux's systemd on Windows, whose links stay Windows' own. `uid`:
@@ -57,7 +59,7 @@ export const tools = {
   spawn,
   system: SYSTEM_PATH,
   windows: [join(process.env.SystemRoot || "C:\\Windows", "System32")],
-  stopMs: (STOP_SEC + 30) * 1000,
+  stopMs: STOP_WAIT_MS,
   upMs: 60_000,
   againMs: AGAIN_MS,
   platform: /** @type {NodeJS.Platform | ""} */ (""),
@@ -873,7 +875,7 @@ async function clearWay(r, dataDir, port) {
     if (state.supervisor === "desktop") throw new CliError(`The Filament app runs this data folder's Filament (at ${url}), and starts it again when it stops: quit the app (its tray's Quit) first.`, EXIT.failed);
     // One run by hand — `filament start` in a terminal, tmux: the service takes its place, once no turn runs.
     await ownClient(url, state, dataDir).post("/shutdown", { ifIdle: true });
-    for (const end = Date.now() + (STOP_SEC + 30) * 1000; Date.now() < end && (await stateAt(url, dataDir)); ) await pause(500, r.signal);
+    for (const end = Date.now() + STOP_WAIT_MS; Date.now() < end && (await stateAt(url, dataDir)); ) await pause(500, r.signal);
     if (await stateAt(url, dataDir)) throw new CliError(`The Filament at ${url} was asked to stop, and still answers: stop it (filament stop --force), then run this again.`, EXIT.failed);
     r.out(`Stopped the Filament that ran at ${url}, started by hand: ${onWindows() ? "its scheduled task" : onMac() ? "launchd" : "systemd"} runs it from now on.`);
   }

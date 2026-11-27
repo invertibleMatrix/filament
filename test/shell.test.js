@@ -12,8 +12,12 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { findGitBash, resolveShell, resolvePowerShell, msysQuote, psScriptText, SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME } from "../src/adapters/tools/shell.js";
-import { runHand as runHandRaw, safeEnv, sweepSpills, disposeBackgroundShells, powershellDescription } from "../src/adapters/tools/hands.js";
+import { findGitBash, resolveShell, resolvePowerShell, msysQuote, psScriptText, SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, stopRounds } from "../src/adapters/tools/shell.js";
+import { runHand as runHandRaw, safeEnv, sweepSpills, disposeBackgroundShells, powershellDescription, SHELLS_STOP_MS } from "../src/adapters/tools/hands.js";
+import { DRAIN_MS, SHELL_STOP_MS, STOP_WAIT_MS } from "../src/core/stop-limits.js";
+import { END_WAIT_MS } from "../desktop/lib/supervisor.js";
+import { tools as serviceTools } from "../src/cli/service.js";
+import { startApp } from "./helpers/app.js";
 import { ruleFor, rulesFrom } from "../src/app/agent/rules.js";
 import { gate, argSummary } from "../src/app/agent/tools.js";
 import { permissionShape } from "../src/services/memory/permissions.js";
@@ -95,8 +99,11 @@ const running = (marker) =>
       { encoding: "utf8", windowsHide: true },
     ).trim() || "[]",
   );
-/** A sleep length no other process on the machine carries: 40 seconds and a random fraction, so a leak ends on its own. */
-const marker = () => `40.${String(Math.random()).slice(2, 11).padEnd(9, "7")}`;
+/**
+ * A sleep length no other process on the machine carries: 40 seconds (or `s`) and a random fraction, so a leak ends on
+ * its own. @param {number} [s]
+ */
+const marker = (s = 40) => `${s}.${String(Math.random()).slice(2, 11).padEnd(9, "7")}`;
 
 describe("stopping a command stops everything it started (TL-D3)", { skip: !(GIT_BASH && POWERSHELL) && "needs Git Bash and PowerShell" }, () => {
   // (fails before: taskkill /T from the shell missed what bash forked — Windows' process tree loses MSYS forks)
@@ -106,13 +113,14 @@ describe("stopping a command stops everything it started (TL-D3)", { skip: !(GIT
     await until(() => running(m).length === 0, "the forked sleeps to be gone", { timeoutMs: 8000 });
   });
 
-  // (fails with one round: a fork that lands between the scan and its kill outlives the stop)
+  // (fails with one round: a fork that lands between the scan and its kill outlives the stop; fails before, under load:
+  // yes — each pass was cut at 5 s while it still killed, and three such left the last forks running)
   test("a command forking as fast as it can is stopped with every fork, those that land while the stop runs too", async () => {
-    const m = marker();
+    const m = marker(120);
     await assert.rejects(() => runHand("bash", { command: `while :; do (sleep ${m} &); done`, timeout: 2 }, { root }), /timed out after 2 seconds/);
-    // Some 150 forks, each killed the MSYS way, take this machine about 11 s (x25's probe of 11-24): 25 s still ends well
-    // before a fork's 40 s sleep would end it alone.
-    await until(() => running(m).length === 0, "every forked sleep to be gone", { timeoutMs: 25_000 });
+    // The timeout answers as the stop begins. Its passes through some 130 forks, each killed the MSYS way, take this
+    // machine about 22 s idle (11-27): 60 s still ends well before a fork's 120 s sleep would end it alone.
+    await until(() => running(m).length === 0, "every forked sleep to be gone", { timeoutMs: 60_000 });
   });
 
   // (fails when every tagged process is killed the MSYS way: a Windows program's own children are not MSYS's to see.
@@ -165,6 +173,20 @@ describe("stopping a command stops everything it started (TL-D3)", { skip: !(GIT
     assert.deepEqual(running(m), [], "nothing left the moment bash_kill answered");
   });
 
+  // (fails before: yes — Filament's stop gave its shells' stop 3 s, and one of a command that forked 40 sleeps takes this
+  // machine about 8 s: cut with Filament's process, it left them running, and a stop of no forks at all takes about 4 s)
+  test("Filament's own stop waits for its background shells' stop: nothing of a command that forked 40 sleeps is left when it returns", { timeout: 90_000 }, async () => {
+    const m = marker();
+    const app = await startApp();
+    try {
+      await runHand("bash_background", { command: `for i in $(seq 1 40); do (sleep ${m} &); done; sleep ${m}`, grace: 1 }, { root });
+      await until(() => running(m).filter((p) => p.Name === "sleep.exe").length === 41, "the 41 sleeps to run", { timeoutMs: 20_000 });
+    } finally {
+      await app.stop();
+    }
+    assert.deepEqual(running(m), [], "nothing left the moment Filament's stop returned");
+  });
+
   // (fails before the tags pass safeEnv: the inner Filament's shell lost the outer tag, and its forks outlived the stop)
   test("a shell started inside another — an agent running Filament's own tests — is stopped with the outer one", async () => {
     const m = marker();
@@ -173,6 +195,66 @@ describe("stopping a command stops everything it started (TL-D3)", { skip: !(GIT
     writeFileSync(inner, `import { runHand } from ${JSON.stringify(hands)};\nawait runHand("bash", { command: "(sleep ${m} &) ; sleep ${m}", timeout: 60 }, { root: ${JSON.stringify(root)} }).catch(() => {});\n`);
     await assert.rejects(() => runHand("bash", { command: `node "${inner.replace(/\\/g, "/")}"`, timeout: 4 }, { root }), /timed out after 4 seconds/);
     await until(() => running(m).length === 0, "the inner shell's forks to be gone", { timeoutMs: 8000 });
+  });
+});
+
+describe("a Windows stop's rounds (TL-D3)", () => {
+  /**
+   * The rounds over passes that answer in turn, each kill answering as `kills` say: what each pass and kill was.
+   * @param {import("../src/adapters/tools/shell.js").StopPass[]} passes @param {boolean[]} [kills] @param {() => string | null} [shell]
+   */
+  const rounds = async (passes, kills = [], shell = () => "100") => {
+    /** @type {string[][]} */
+    const killed = [];
+    let scans = 0;
+    await stopRounds({ scan: async () => passes[scans++] ?? passes.at(-1), kill: async (pids) => (killed.push(pids), kills[killed.length - 1] ?? true), shell });
+    return { scans, killed };
+  };
+  const none = { ran: true, found: false, programs: [] };
+
+  test("one round where its pass ran through and found nothing: the shell killed with what it started under it", async () => {
+    assert.deepEqual(await rounds([none]), { scans: 1, killed: [["100"]] });
+    assert.deepEqual(await rounds([none], [], () => null), { scans: 1, killed: [] }, "a shell that ended takes no kill");
+  });
+
+  test("another round while a pass finds any: the programs it named killed with the shell", async () => {
+    assert.deepEqual(await rounds([{ ran: true, found: true, programs: ["7"] }, none]), { scans: 2, killed: [["100", "7"], ["100"]] });
+  });
+
+  // (fails before: yes — a pass that timed out, or could not start, was taken for one that found nothing, and the stop
+  // ended there: what Git Bash forked, which only the pass reaches, was left running)
+  test("a pass cut short is no proof that nothing is left: another round looks again", async () => {
+    assert.deepEqual(await rounds([{ ran: false, found: false, programs: [] }, none]), { scans: 2, killed: [["100"], ["100"]] });
+  });
+
+  // (fails before: yes — a taskkill that hung held the stop for good, and one that failed ended it all the same)
+  test("a kill cut short is no proof either: another round", async () => {
+    assert.deepEqual(await rounds([none, none], [false, true]), { scans: 2, killed: [["100"], ["100"]] });
+  });
+
+  test("five rounds at most, none begun once the passes' time is over: each pass is handed its end, and the last kill ends by STOP_MS", async () => {
+    assert.deepEqual((await rounds([{ ran: false, found: true, programs: [] }])).scans, 5);
+    let t = 1000;
+    /** @type {number[]} */
+    const ends = [];
+    // A pass that runs out the passes' time: the round's kill still comes, and no round after it.
+    /** @type {string[][]} */
+    const kills = [];
+    await stopRounds({ scan: async (until) => (ends.push(until - 1000), (t = until), { ran: false, found: true, programs: [] }), kill: async (pids) => (kills.push(pids), true), shell: () => "100", now: () => t });
+    assert.equal(ends.length, 1);
+    assert.deepEqual(kills, [["100"]]);
+    assert.ok(ends[0] > 0 && ends[0] < STOP_MS, "the passes leave the last kill its time within STOP_MS");
+  });
+
+  // (fails before: yes — the desktop app ended Filament 25 s into its stop, the drain's 20 s and a little: a stop of its
+  // background commands after a drain was cut with its process, and left them running)
+  test("whoever asked for Filament's stop waits as long as it can take: its drain, then its background commands' stop among its parts", () => {
+    assert.equal(STOP_MS, SHELL_STOP_MS);
+    assert.ok(SHELLS_STOP_MS >= SHELL_STOP_MS, "Filament's own stop waits for its shells' stop");
+    // The drain, a sign-in's stop, the shells', eight more parts of 3 s and the doors' 4 s (src/server.js `stop`).
+    assert.ok(DRAIN_MS + 3000 + SHELLS_STOP_MS + 1000 + 8 * 3000 + 4000 < STOP_WAIT_MS, "room for memory's own shutdown");
+    assert.equal(END_WAIT_MS, STOP_WAIT_MS, "the desktop app's supervisor");
+    assert.equal(serviceTools.stopMs, STOP_WAIT_MS, "the service's runner");
   });
 });
 

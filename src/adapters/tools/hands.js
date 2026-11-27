@@ -28,7 +28,7 @@ import { join, resolve, dirname, relative, sep, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { Worker } from "node:worker_threads";
 import { Script, createContext } from "node:vm";
-import { SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, startCommand } from "./shell.js";
+import { SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand } from "./shell.js";
 import { MediaResult, IMAGE_LABELS, IMAGE_MAX_BYTES, imageTypeOf, imageBlock, sizeWords } from "../../core/media.js";
 import { PDFTOTEXT, PDF_PAGES_MAX, pdfPages, pageRange } from "./pdf.js";
 import { editNotebook, isNotebookPath, notebookText, parseNotebook } from "./notebook.js";
@@ -1561,6 +1561,11 @@ const BG_TAIL = 64 * 1024;
 const BG_POLL_MS = 100;
 /** How long Filament's shutdown waits for the stops it sends to other machines, all of them together. */
 const REMOTE_STOPS_MS = 3000;
+/**
+ * The longest `disposeBackgroundShells` takes: each stop here ends within its own limit (shell.js STOP_MS), those sent
+ * to other machines are waited for REMOTE_STOPS_MS. Filament's own stop waits this long, and a moment more.
+ */
+export const SHELLS_STOP_MS = Math.max(STOP_MS, REMOTE_STOPS_MS);
 /** How long a waiting bash_output that ended on output gives the process to exit before it answers (BUG-23). */
 const EXIT_SETTLE_MS = 500;
 /**
@@ -1929,8 +1934,9 @@ export const newsWords = (news) => {
 };
 /** Stop every background shell, with everything each started (the server's stop; the tests' end). An exit Filament's
  *  own stop caused is nobody's to hear: it is neither told nor wakes a chat (HarnessV4_Four_Plan FOC-85). The chats'
- *  come-backs go with them. Those on other machines are sent their stops together, and waited for REMOTE_STOPS_MS at
- *  most: a machine that does not answer holds no shutdown (its command ends there as it sees this Filament gone). */
+ *  come-backs go with them. Each stop here ends within its own limit (shell.js STOP_MS); those on other machines are
+ *  sent their stops together, and waited for REMOTE_STOPS_MS at most: a machine that does not answer holds no shutdown
+ *  (its command ends there as it sees this Filament gone). SHELLS_STOP_MS in all. */
 export const disposeBackgroundShells = async () => {
   const all = [...shells.values()];
   for (const s of all) Object.assign(s, { told: true, stopped: true });

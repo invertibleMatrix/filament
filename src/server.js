@@ -11,6 +11,7 @@ import { removeListening, writeListening } from "./cli/listening.js";
 import { createSelfUpdate } from "./cli/update.js";
 import { contextWindowForModel, findUpstream, aggregateModels } from "./core/routing.js";
 import { priceCard } from "./core/pricing.js";
+import { DRAIN_MS } from "./core/stop-limits.js";
 import { placeOfName } from "./core/model-caps.js";
 import { poolName } from "./core/pool.js";
 import { git, gitAbove, placeOf } from "./adapters/git/snapshot.js";
@@ -142,7 +143,7 @@ import { FLOW_WAITS, TEAM_WAITS, noteRunningAtStop, resumePlan, resumeCutTurns, 
 import { createModelCache } from "./app/models.js";
 import { modelsThatAnswer } from "./app/readiness.js";
 import { createFinish, createLeftSpend } from "./app/finish.js";
-import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellsOf, shellsAttended, sweepSpills, tellLater, untoldOf, wakeDue, wakes } from "./adapters/tools/hands.js";
+import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
 import { createIdleWaker } from "./app/sessions/idle-wake.js";
 import { OWED_HOLD_MAX_MS, OWED_STAGGER_MS, createOwedKeeper, restoreOwed, staleWords, wakeOwedAtStart } from "./app/sessions/owed-wakes.js";
@@ -3988,7 +3989,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     // Stop in order: refuse new model requests, let the turns in flight finish (agent turns take time; cap 20 s), then
     // close the agents and every connection. A chat flowing through Filament at that moment is cut only after the cap.
-    stop({ drainMs = 20000 } = {}) {
+    stop({ drainMs = DRAIN_MS } = {}) {
       // The chats whose harness turn runs now, before the drain fails or cuts them: the next start goes on with them
       // (HarnessV3-TaskGraph-v2 TG2-D85), and with what memory's open has not sent on yet (`noteAtStop`).
       try {
@@ -4039,8 +4040,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           for (const b of agentBridges) b.shutdown();
           // The background shells die with the proxy: a dev server Filament started should not outlive Filament. So do
           // the bash hand's spill files, whose removal timers would die with it (HarnessV3-FixRound F1 item 1). The stop
-          // is awaited — on Windows it scans for what Git Bash forked (HarnessV3-Tools TL-D3) — and bounded like the
-          // flush below.
+          // is awaited — on Windows it scans for what Git Bash forked (HarnessV3-Tools TL-D3) — as long as it can take
+          // (SHELLS_STOP_MS, and a moment more): one given up on sooner was cut with Filament's process, and left the
+          // command running (3 s did, where a stop takes 4 s idle, 8 s with 40 forks). Whoever asked for this stop waits
+          // for it as long as it can take (core/stop-limits.js STOP_WAIT_MS).
           stopWaking();
           stopEnvPass();
           stopLogLost();
@@ -4055,7 +4058,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           idleWake.dispose();
           // The teams beside a chat look at no card past here: the archive closes below.
           besides?.close();
-          await Promise.race([disposeBackgroundShells(), new Promise((r) => setTimeout(r, 3000).unref())]);
+          await Promise.race([disposeBackgroundShells(), new Promise((r) => setTimeout(r, SHELLS_STOP_MS + 1000).unref())]);
           // A worktree's copy ends where it is, its record saying Filament stopped (HarnessV4_Four_Plan FOC-70).
           await Promise.race([copies.stopAll(), new Promise((r) => setTimeout(r, 3000).unref())]);
           disposeSpills();
