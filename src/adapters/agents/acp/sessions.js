@@ -28,7 +28,7 @@ const ANSWERS = new Set(["agent_message_chunk", "agent_thought_chunk", "tool_cal
  * (toolset.js `relayServer`) the relay's variable. Null for any other server.
  * @param {any} s @returns {string | null}
  */
-const ownAddress = (s) => {
+export const ownAddress = (s) => {
   if (s?.name !== "filament") return null;
   if (typeof s.url === "string") return s.url;
   const v = Array.isArray(s.env) ? s.env.find((/** @type {any} */ e) => e?.name === RELAY_ADDRESS_VAR)?.value : null;

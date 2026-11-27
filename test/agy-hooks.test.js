@@ -9,7 +9,7 @@
 // (fixtures/fake-acp-agent.mjs `~agyfile`, `~agyrun`), through a program named agy.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -26,6 +26,29 @@ import { AGY_ALLOW, answerFor, relayHook } from "../src/adapters/agents/acp/agy-
 
 const FAKE_ACP = join(FIXTURES, "fake-acp-agent.mjs");
 const HOOK = `node "${fileURLToPath(new URL("./fixtures/hook.mjs", import.meta.url))}"`;
+
+/** The fake in `root` beside a program named `name`, as the catalogue knows the agent by it (an npm shim on Windows). @param {string} root @param {string} name */
+const programNamed = (root, name) => {
+  const dir = join(root, name);
+  mkdirSync(dir);
+  if (process.platform === "win32") {
+    copyFileSync(FAKE_ACP, join(dir, "fake-acp-agent.mjs"));
+    copyFileSync(join(FIXTURES, "person-words.mjs"), join(dir, "person-words.mjs"));
+    writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
+    return join(dir, `${name}.cmd`);
+  }
+  writeFileSync(join(dir, name), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_ACP}" "$@"\n`);
+  chmodSync(join(dir, name), 0o755);
+  return join(dir, name);
+};
+/** @param {string} file @returns {any[]} */
+const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+/** The text a turn's reply said. @param {string} body */
+const replyOf = (body) =>
+  parseSse(body)
+    .filter(({ event, data }) => event !== "filament_run" && data?.type === "content_block_delta")
+    .map(({ data }) => data.delta?.text ?? "")
+    .join("");
 
 describe("Filament's hooks folder for Antigravity", () => {
   const root = mkdtempSync(join(tmpdir(), "filament-agy-hooks-unit-"));
@@ -218,27 +241,13 @@ describe("Antigravity's own file tools and commands are judged by the chat's swi
   /** Where the fake's model proposes a call it was told to hold (`~tick`), once its file is there. */
   const ticks = join(root, "ticks");
   const logs = { prompts: join(root, "agy-prompts.jsonl"), seen: join(root, "agy-seen.jsonl"), calls: join(root, "agy-calls.jsonl") };
-  /** The fake beside a program named `name`, as the catalogue knows the agent by it (an npm shim on Windows). @param {string} name */
-  const programNamed = (name) => {
-    const dir = join(root, name);
-    mkdirSync(dir);
-    if (process.platform === "win32") {
-      copyFileSync(FAKE_ACP, join(dir, "fake-acp-agent.mjs"));
-      copyFileSync(join(FIXTURES, "person-words.mjs"), join(dir, "person-words.mjs"));
-      writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
-      return join(dir, `${name}.cmd`);
-    }
-    writeFileSync(join(dir, name), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_ACP}" "$@"\n`);
-    chmodSync(join(dir, name), 0o755);
-    return join(dir, name);
-  };
   before(async () => {
     mkdirSync(projDir);
     mkdirSync(ticks);
     shim = await startApp({
       memory: true,
       configure: (cfg) => {
-        const agy = programNamed("agy");
+        const agy = programNamed(root, "agy");
         // Its session's capabilities as agy 1.5.15 declares them (the parity probe's `init`): added folders among them.
         const env = { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_AGY_HOOKS: "1", FAKE_ACP_SESSION_CAPS: "additionalDirectories,close,list,resume", FAKE_ACP_AGY_BRAIN: brainDir, FAKE_ACP_TICK_DIR: ticks, FAKE_ACP_LOG: logs.prompts, FAKE_ACP_SEEN: logs.seen, FAKE_ACP_CALLS: logs.calls };
         cfg.upstreams = [{ id: "agycli", name: "Antigravity", type: "acp", acp: { command: agy, args: [], env, cwdDefault: projDir, permissions: "allow-all", hints: false } }];
@@ -274,18 +283,10 @@ describe("Antigravity's own file tools and commands are judged by the chat's swi
     assert.equal(r.status, 200, await r.clone().text());
     return ask;
   };
-  /** @param {string} file @returns {any[]} */
-  const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
   /** What Antigravity was prompted with, from `from` on. @param {number} from */
   const prompts = (from) => lines(logs.prompts).slice(from).map((p) => String(p.text));
   /** What Antigravity was answered when it asked, from `from` on. @param {number} from */
   const answers = (from) => lines(logs.seen).slice(from).filter((l) => l.what === "permission");
-  /** The text a turn's reply said. @param {string} body */
-  const replyOf = (body) =>
-    parseSse(body)
-      .filter(({ event, data }) => event !== "filament_run" && data?.type === "content_block_delta")
-      .map(({ data }) => data.delta?.text ?? "")
-      .join("");
 
   // (fails before: yes — agy's write_file ran unasked, a Read-only chat's file changed)
   test("a Read-only chat's write: refused at the hook in Filament's words, the file untouched, its turn going on, nothing carried on after", async () => {
@@ -468,4 +469,160 @@ describe("Antigravity's own file tools and commands are judged by the chat's swi
     assert.match(replyOf(await (await turn(id, `~agyfile write ${hooksFile} {}`)).body), /agyfile: refused: .*is in Filament's own folder of hooks, which judges your calls/);
     assert.equal(readFileSync(hooksFile, "utf8"), had);
   });
+});
+
+// A session's hooks folder as it is opened again (t-agy-hooks-reopen): given where it was opened without one, owed while
+// it stays open without it, and its address at the token it is opened again with — a turn's (`#establish`) or a way of
+// its agent's own after a restart (`#openAgain`, here Filament's summary), over HTTP or through the relay over stdio.
+describe("Antigravity's hooks folder as its session opens again", () => {
+  const root = mkdtempSync(join(tmpdir(), "filament-agy-reopen-"));
+  const projDir = join(root, "project");
+  /** @type {string} */
+  let agy;
+  /** The data folders each test's Filaments ran in, kept for its restart: let go of at the end. @type {string[]} */
+  const dataDirs = [];
+  before(() => {
+    mkdirSync(projDir);
+    agy = programNamed(root, "agy");
+  });
+  after(async () => {
+    await removeDirs(...dataDirs, root);
+  });
+
+  /**
+   * Filament with Antigravity on the fake, its session methods as agy 1.5.15 declares them: in `dataDir` where one is
+   * named (a restart), kept for the next. `env` is more of the fake's.
+   * @param {string} calls @param {{ dataDir?: string, env?: Record<string, string> }} [o]
+   */
+  const start = async (calls, { dataDir, env = {} } = {}) => {
+    const shim = await startApp({
+      dataDir,
+      keep: true,
+      configure: (cfg) => {
+        const all = { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_AGY_HOOKS: "1", FAKE_ACP_SESSION_CAPS: "additionalDirectories,close,list,resume", FAKE_ACP_CALLS: calls, ...env };
+        cfg.upstreams = [{ id: "agycli", name: "Antigravity", type: "acp", acp: { command: agy, args: [], env: all, cwdDefault: projDir, permissions: "allow-all", hints: false } }];
+        cfg.routes = [{ match: "agycli/*", upstream: "agycli", upstreamModel: "{1}", enabled: true }];
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+      },
+    });
+    if (!dataDirs.includes(shim.dataDir)) dataDirs.push(shim.dataDir);
+    return shim;
+  };
+  /** A Read-only harness session on Antigravity. @param {Awaited<ReturnType<typeof start>>} shim */
+  const session = async (shim) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "agycli/gemini-3.8-flash-high", preset: "plain", settings: { loop: { permissions: "read-only" } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    return String((await r.json()).id);
+  };
+  /** A harness turn run through: what it said, and the notes on its record. @param {Awaited<ReturnType<typeof start>>} shim @param {string} id @param {string} content */
+  const turn = async (shim, id, content) => {
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
+    assert.equal(res.status, 200);
+    const said = replyOf(await res.text());
+    const rec = await shim.record(String(res.headers.get("x-filament-request-id")));
+    return { said, notes: /** @type {string[]} */ (rec.changes || []) };
+  };
+  /** The session's opens the fake was sent, `session/new` and `session/resume`, in order. @param {string} calls */
+  const opens = (calls) => lines(calls).filter((c) => c.method === "session/new" || c.method === "session/resume");
+  /** The hooks folder among what an open was given. @param {any} open @param {string} dataDir @returns {string | null} */
+  const hooksIn = (open, dataDir) => (open?.dirs || []).find((/** @type {string} */ d) => d.startsWith(join(dataDir, "agent-hooks"))) ?? null;
+  const ADDED = /^acp: session \w{8} was opened before Filament judged Antigravity's own file tools: opened again now, it is given Filament's hooks before its calls/;
+  const OWED = /^acp: session \w{8} was opened before Filament judged Antigravity's own file tools \(write_file, edit_file, read_file\): they run as its own settings let them until it is next opened/;
+  const count = (/** @type {string[]} */ notes, /** @type {RegExp} */ re) => notes.filter((n) => re.test(n)).length;
+
+  // (fails before: no — written for t-agy-hooks-reopen; fails with the reopen's `hooksAdded` off: the note missing)
+  test("a session opened by an agy that ran no folder's hooks is given Filament's as it opens again on one that does: said once, its own write judged from then on", async () => {
+    const calls = join(root, "added-calls.jsonl");
+    const first = await start(calls, { env: { FAKE_ACP_AGY_VERSION: "1.5.14" } });
+    let id = "";
+    try {
+      id = await session(first);
+      await turn(first, id, "hello");
+      assert.equal(hooksIn(opens(calls).at(-1), first.dataDir), null, "agy 1.5.14 runs none: its session opens without them");
+    } finally {
+      await first.stop();
+    }
+    // agy updated itself: Filament starts again on 1.5.15.
+    const shim = await start(calls, { dataDir: first.dataDir });
+    try {
+      const t = await turn(shim, id, "~agyfile write notes.txt hello");
+      const open = opens(calls).at(-1);
+      assert.equal(open.method, "session/resume");
+      assert.ok(hooksIn(open, shim.dataDir), `opened again with the folder: ${JSON.stringify(open.dirs)}`);
+      assert.equal(count(t.notes, ADDED), 1, t.notes.join("\n"));
+      assert.match(t.said, /agyfile: refused: tool call denied by pre-tool hook: Not run: this session is read-only/);
+      assert.ok(!existsSync(join(projDir, "notes.txt")));
+      const next = await turn(shim, id, "again");
+      assert.equal(count(next.notes, ADDED), 0, "said once");
+      assert.deepEqual(opens(calls).at(-1), open, "open as it was opened: not opened again");
+    } finally {
+      await shim.stop();
+    }
+  });
+
+  // (fails before: no — written for t-agy-hooks-reopen; fails with the `hooksOwed` mark off: the note at every turn)
+  test("a session opened while Filament's hooks could not be written goes on without them while it stays open, said once; opened again, it is given them", async () => {
+    const calls = join(root, "owed-calls.jsonl");
+    const shim = await start(calls);
+    const hooksDir = join(shim.dataDir, "agent-hooks");
+    let id = "";
+    try {
+      // A file where the folder of Filament's hooks goes: none of it can be written.
+      writeFileSync(hooksDir, "");
+      id = await session(shim);
+      const one = await turn(shim, id, "hello");
+      assert.ok(one.notes.some((n) => /^acp: Antigravity's own file tools \(write_file, edit_file, read_file\) go judged by nobody in this turn: Filament's hooks before its calls could not be written/.test(n)), one.notes.join("\n"));
+      assert.equal(hooksIn(opens(calls).at(-1), shim.dataDir), null);
+      rmSync(hooksDir);
+      const two = await turn(shim, id, "two");
+      const three = await turn(shim, id, "three");
+      assert.deepEqual([count(two.notes, OWED), count(three.notes, OWED)], [1, 0], [...two.notes, "--", ...three.notes].join("\n"));
+      assert.equal(opens(calls).length, 1, "open as it was opened: not opened again for them");
+    } finally {
+      await shim.stop();
+    }
+    const again = await start(calls, { dataDir: shim.dataDir });
+    try {
+      const t = await turn(again, id, "~agyfile write owed.txt hello");
+      assert.ok(hooksIn(opens(calls).at(-1), again.dataDir), "opened again with the folder");
+      assert.equal(count(t.notes, ADDED), 1, t.notes.join("\n"));
+      assert.match(t.said, /agyfile: refused: .*this session is read-only/);
+      assert.ok(!existsSync(join(projDir, "owed.txt")));
+    } finally {
+      await again.stop();
+    }
+  });
+
+  for (const [over, caps] of /** @type {const} */ ([["over HTTP", "http"], ["through the relay over stdio", "none"]])) {
+    // (fails before: through the relay, yes — its address file kept the token Filament's last start had given; over
+    // HTTP, no: fails with `#openAgain`'s write off)
+    test(`opened again outside a turn after a restart, for Filament's summary, its hook door's address is the one the session was opened again at, ${over}`, async () => {
+      const calls = join(root, `summary-${caps}-calls.jsonl`);
+      const env = { FAKE_ACP_MCP_CAPS: caps };
+      const first = await start(calls, { env });
+      let id = "";
+      let folder = "";
+      try {
+        id = await session(first);
+        await turn(first, id, "hello");
+        folder = hooksIn(opens(calls).at(-1), first.dataDir) || "";
+        assert.ok(folder, "its session holds the folder");
+        assert.equal(readFileSync(addressFileOf(folder), "utf8"), `${opens(calls).at(-1).mcpUrl}\n`, "a turn's: the session's address");
+      } finally {
+        await first.stop();
+      }
+      const shim = await start(calls, { dataDir: first.dataDir, env });
+      try {
+        const had = readFileSync(addressFileOf(folder), "utf8");
+        const upstream = shim.app.config.upstreams.find((/** @type {any} */ u) => u.id === "agycli");
+        await shim.app.acp.summarize({ upstream, cwdHint: projDir, conversationId: `chain:${id}`, instruction: "Summarize the conversation." });
+        const open = opens(calls).at(-1);
+        assert.equal(open.method, "session/resume", "opened again for the summary");
+        assert.ok(open.mcpUrl && `${open.mcpUrl}\n` !== had, "at a new token");
+        assert.equal(readFileSync(addressFileOf(folder), "utf8"), `${open.mcpUrl}\n`);
+      } finally {
+        await shim.stop();
+      }
+    });
+  }
 });

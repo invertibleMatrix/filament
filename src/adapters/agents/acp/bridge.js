@@ -30,7 +30,7 @@ import { agySignIn, readAgyQuota, signInExpired } from "../agy-quota.js";
 import { agentEnv, resolveAgentCommand, PROBE_WAIT_MS } from "../agent-process.js";
 import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabels, typedName } from "./negotiate.js";
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
-import { SessionMap, forkGiven, givenAgain, resumedConversation, newConversation } from "./sessions.js";
+import { SessionMap, forkGiven, givenAgain, ownAddress, resumedConversation, newConversation } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
 import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, planToolset, noteToolset, toolsetMode, withinBudget, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
@@ -3358,9 +3358,10 @@ export class AcpBridge extends TurnBridge {
     const configured = configuredMcpServers(upstream.acp || {});
     const budget = typeof conv.toolsBudget === "number" ? readProfile(proc.initResult, confirmedOf(upstream)).mcpBudget : null;
     givenAgain(conv, withinBudget(configured, budget, { title: agentTitle(upstream) }).servers);
-    // Filament's hooks folder for Antigravity, where it was opened with one: its hook door's address is the new token's.
+    // Filament's hooks folder for Antigravity, where it was opened with one: its hook door's address is the new token's,
+    // whether its server goes over HTTP or through the relay, as a turn writes it (`#agyHooksFor`).
     const hooksAt = hooksFolderOf(conv.opened, this.hooksDir);
-    const ownAt = conv.opened.mcpServers?.find((/** @type {any} */ s) => s?.name === "filament" && typeof s.url === "string")?.url ?? null;
+    const ownAt = (conv.opened.mcpServers || []).map(ownAddress).find(Boolean) ?? null;
     if (hooksAt && ownAt) {
       try {
         writeAgyHooks(hooksAt, { address: ownAt });
