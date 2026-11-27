@@ -423,6 +423,12 @@
       "probe": "agyHooks",
       "seen": "its hook names its artifacts' folder <home>/antigravity-acp/brain/f6ce8f49-0c49-425c-b95b-9be221126f83",
       "at": "2026-11-27"
+    },
+    "lazy.offered": {
+      "value": false,
+      "probe": "lazyCall",
+      "seen": "20 of the probe server's 43 tools given whole; no call_mcp_tool offered",
+      "at": "2026-11-27"
     }
   }
 }

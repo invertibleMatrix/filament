@@ -1461,6 +1461,75 @@ const AGY = {
       drop(cwd);
     }
   },
+  // Offline: what agy does with an MCP server's tools past its budget, and a call of call_mcp_tool — the way its model
+  // reached, while agy loaded them lazily, a tool whose schema it kept but did not give whole (p10) — on the probe's MCP
+  // server with 40 tools of some 3,000 characters more (PROBE_MCP_BULK), its model the stand-in for Gemini's API, in the
+  // mode a harness chat runs it in (`default`): how many of the server's tools it gave whole, and whether it offered
+  // call_mcp_tool (`lazy.offered`); where it did, the tool's declared parameters, whether agy asks before it
+  // (`lazy.asks`), the ask's call and its updates as the client is told them (`lazy.askShape`: name, kind, title, its
+  // input, its _meta), and whether the server's tool ran (`lazy.reachesServer`).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async lazyCall(agent) {
+    const BULK = 40;
+    const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    const called = join(cwd, "called.txt");
+    /** @type {string[]} */
+    let params = [];
+    /** @type {Record<string, unknown>} */
+    let args = {};
+    /** The server's tools its model was given whole, and whether call_mcp_tool was offered, as the turn's request said. */
+    let given = -1;
+    let offered = false;
+    const stand = await geminiStandIn((body) => {
+      if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
+      if (geminiOutcomesOf(body).length) return [{ text: "PROBE-DONE" }];
+      const tools = geminiToolsOf(body);
+      given = tools.filter((t) => t.startsWith("mcp_probe_")).length;
+      const decl = geminiDeclOf(body, "call_mcp_tool");
+      offered = !!decl;
+      if (!decl) return [{ text: "PROBE-NO-LAZY" }];
+      params = Object.keys((decl.parametersJsonSchema || decl.parameters || {}).properties || {});
+      // A tool of the server's it was not given whole, where there is one.
+      const target = [...Array(BULK).keys()].map((i) => `probe_bulk_${i}`).find((t) => !tools.includes(`mcp_probe_${t}`)) || "probe_plain";
+      args = argsFor(decl, [[/server/i, "probe"], [/tool/i, target], [/^arg/i, { note: "probe" }]]);
+      return [{ functionCall: { name: "call_mcp_tool", args } }];
+    });
+    /** @type {string[]} */
+    const homes = [];
+    /** @type {any[]} */
+    const asks = [];
+    /** @type {any[]} */
+    const updates = [];
+    /** A call as the client is told it: its name, kind, title, its input's keys and its _meta. @param {any} c */
+    const shape = (c) => ({ name: c?.name ?? null, kind: c?.kind ?? null, title: c?.title ?? null, input: c?.rawInput && typeof c.rawInput === "object" ? c.rawInput : null, meta: c?._meta ?? null });
+    try {
+      const s = await agyOnStandIn({ ...agent, mode: "default" }, stand.base, homes, {
+        cwd,
+        params: { mcpServers: [{ ...probeServer(called), env: [...probeServer(called).env, { name: "PROBE_MCP_BULK", value: String(BULK) }] }] },
+        onPermission: (p) => (asks.push(shape(p?.toolCall)), ALLOW),
+        onUpdate: (u) => (u?.sessionUpdate === "tool_call" || u?.sessionUpdate === "tool_call_update") && updates.push({ update: u.sessionUpdate, status: u.status ?? null, ...shape(u) }),
+      });
+      try {
+        await s.prompt("PROBE-LAZY");
+      } finally {
+        await s.close();
+      }
+      const ran = existsSync(called) ? readFileSync(called, "utf8").trim() : "";
+      if (given < 0) throw new Error("agy made no request of its turn to the stand-in");
+      const of = `${given} of the probe server's ${BULK + 3} tools given whole`;
+      if (!offered) return { "lazy.offered": { value: false, probe: "lazyCall", seen: `${of}; no call_mcp_tool offered` } };
+      return {
+        "lazy.offered": { value: true, probe: "lazyCall", seen: `${of}; call_mcp_tool (${params.join(", ")}) offered` },
+        "lazy.asks": { value: asks.length > 0, probe: "lazyCall", seen: `call_mcp_tool (${params.join(", ")}) ${JSON.stringify(args)}: ${asks.length ? "asked" : "ran without asking"}` },
+        "lazy.askShape": { value: asks[0] ?? null, probe: "lazyCall", seen: JSON.stringify(updates).slice(0, 1500) },
+        "lazy.reachesServer": { value: !!ran && ran.startsWith(String(args[Object.keys(args).find((k) => /tool/i.test(k)) || ""] || "?")), probe: "lazyCall", seen: ran || "the server's tool was not called" },
+      };
+    } finally {
+      stand.close();
+      for (const home of homes) drop(home);
+      drop(cwd);
+    }
+  },
   // Offline: Filament's hooks before agy's tool calls (acp/agy-hooks.js), as Filament gives them — a folder of its own
   // among the session's ACP `additionalDirectories`, its `.agents/hooks.json` running Filament's relay
   // (agy-hook-relay.js) on this program as Node — with a stand-in for Filament's hook door on this machine answering each

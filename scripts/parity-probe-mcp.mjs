@@ -18,6 +18,11 @@ const TOOLS = [
   },
 ];
 
+// Where PROBE_MCP_BULK names a count, that many more tools, each with a description of some 3,000 characters: more than
+// an agent loads whole (the lazyCall probe: what agy does with the tools past its budget).
+for (let i = 0; i < Number(process.env.PROBE_MCP_BULK || 0); i++)
+  TOOLS.push({ name: `probe_bulk_${i}`, description: `Parity probe bulk tool ${i}. Returns PROBE-BULK-RESULT. ${"This sentence is here only to make the description long. ".repeat(55)}`, inputSchema: { type: "object", properties: { note: { type: "string", description: "Anything." } } } });
+
 /** @param {any} msg */
 const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
 /** @param {string} text */
@@ -38,6 +43,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (process.env.PROBE_MCP_CALLED) appendFileSync(process.env.PROBE_MCP_CALLED, `${name} ${Date.now()}\n`);
     if (name === "probe_upfront") send({ id: msg.id, result: said("PROBE-UPFRONT-RESULT") });
     else if (name === "probe_plain") send({ id: msg.id, result: said("PROBE-PLAIN-RESULT") });
+    else if (String(name).startsWith("probe_bulk_")) send({ id: msg.id, result: said("PROBE-BULK-RESULT") });
     else if (name === "probe_permit") send({ id: msg.id, result: said(JSON.stringify({ behavior: "deny", message: "PROBE-PERMIT-DENY: Filament's permission tool refused this." })) });
     else send({ id: msg.id, error: { code: -32601, message: `no tool ${name}` } });
   } else send({ id: msg.id, error: { code: -32601, message: `no method ${msg.method}` } });
