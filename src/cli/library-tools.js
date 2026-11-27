@@ -59,30 +59,56 @@ function rowIn(list, name, place) {
   return s;
 }
 
+/** The flags a connector's fields take, each with a value. */
+const SERVER_FLAGS = ["command", "args", "cwd", "url", "type", "note"];
+
 /**
- * The server fields the flags give: `--command` (the program, and its arguments where no `--args` names them), `--args`
- * (commas, or a JSON list), `--cwd`, `--url`, `--type sse`, `--note`. Env and headers are refused here: stdin carries them.
+ * The server fields the flags give: `--command` (the program alone: a path with spaces stays one), `--args` (commas, or
+ * a JSON list), `--cwd`, `--url`, `--type sse|http`, `--note` (`--note ""` takes the place's note away). Env and
+ * headers are refused here: stdin carries them. A flag typed with no value — `--args --stdio` reads as one — is a usage
+ * error, never a field dropped unsaid.
  * @param {any} r
  */
 function serverFields(r) {
   for (const k of ["env", "header", "headers"])
     if (r.flags[k] !== undefined) throw new CliError(`a connector's ${k === "env" ? "env" : "headers"} may hold keys, which a command line shows to every program here: hand them in on stdin with --json-stdin ({"env": {"NAME": "value"}}, {"headers": {"Authorization": "…"}})`, EXIT.usage);
+  const bare = SERVER_FLAGS.find((k) => r.flags[k] === true);
+  if (bare) throw new CliError(`--${bare} takes a value${bare === "args" ? ": one that starts with -- goes as --args=--stdio, or as a JSON list (--args '[\"--stdio\"]')" : ""}`, EXIT.usage);
   /** @type {Record<string, any>} */
   const out = {};
   const f = (/** @type {string} */ n) => flagValue(r.flags, n);
-  if (f("command")) {
-    if (f("args")) [out.command, out.args] = [f("command").trim(), listOf(f("args"))];
-    else [out.command, ...out.args] = f("command").trim().split(/\s+/);
-  } else if (f("args")) out.args = listOf(f("args"));
+  if (f("command")) out.command = f("command").trim();
+  if (f("args")) out.args = listOf(f("args"));
   if (f("cwd")) out.cwd = f("cwd");
   if (f("url")) out.url = f("url").trim();
   if (f("type")) {
     if (f("type") !== "sse" && f("type") !== "http") throw new CliError("--type takes sse or http", EXIT.usage);
+    // http: no type, which an edit's merge drops from what it keeps.
     out.type = f("type") === "sse" ? "sse" : undefined;
   }
-  if (f("note")) out.note = f("note");
+  if (typeof r.flags.note === "string") out.note = r.flags.note.trim();
   return out;
 }
+
+/**
+ * An env or headers map as an edit leaves it: the kept one's names (their values the placeholders the route puts
+ * back), under those the body names; a name given null is taken out.
+ * @param {any} kept @param {any} given
+ */
+const mergedMap = (kept, given) => {
+  if (given === undefined) return kept;
+  if (!given || typeof given !== "object" || Array.isArray(given)) return given;
+  const out = { ...(kept && typeof kept === "object" ? kept : {}), ...given };
+  for (const [k, v] of Object.entries(out)) if (v === null) delete out[k];
+  return out;
+};
+
+/** A connector as --json says it: its env's and headers' values never, whatever their names. @param {any} s */
+const withoutValues = (s) => {
+  if (!s?.spec) return s;
+  const hide = (/** @type {any} */ m) => (m && typeof m === "object" ? Object.fromEntries(Object.keys(m).map((k) => [k, "(kept)"])) : m);
+  return { ...s, spec: { ...s.spec, ...(s.spec.env ? { env: hide(s.spec.env) } : {}), ...(s.spec.headers ? { headers: hide(s.spec.headers) } : {}) } };
+};
 
 /** What a connector says, line by line, its env's and headers' values never shown. @param {any} s */
 function connectorLines(s) {
@@ -119,13 +145,13 @@ export async function runConnectors(client, r) {
     const unread = (list.unread || []).map((/** @type {any} */ u) => `  ${u.at}'s list is not read: ${(u.errors || []).join("; ")}`);
     return {
       lines: servers.length ? [`Connectors of ${list.label || place.words}:`, table([["NAME", "KIND", "ON", "FROM", "STATE"], ...rows]), ...(unread.length ? ["Not read:", ...unread] : [])] : [`No connector reaches ${place.words}. filament library connectors add <name> --command <program> or --url <address> adds one.`],
-      json: list,
+      json: { ...list, servers: servers.map(withoutValues) },
     };
   }
   const n = need(name, CONNECTORS_USAGE);
   if (sub === "show") {
     const s = rowIn(list, n, place);
-    return { lines: connectorLines(s), json: s };
+    return { lines: connectorLines(s), json: withoutValues(s) };
   }
   if (sub === "add") {
     if ((list.servers || []).some((/** @type {any} */ s) => s.name === n && s.own)) throw new CliError(`${list.label || place.words} has a connector named ${n} already: filament library connectors edit ${n}${place.flag} changes it`, EXIT.usage);
@@ -134,7 +160,7 @@ export async function runConnectors(client, r) {
     /** @type {any} */
     const done = await client.put(`${route}/${enc(n)}`, body);
     const s = (done.servers || []).find((/** @type {any} */ x) => x.name === n);
-    return { lines: [`Added ${n} for ${place.words}, ${s?.on === false ? "off" : "on"}: its chats get its tools from their next turn.`, `filament library connectors test ${n}${place.flag} connects to it and lists its tools.`], json: s || done };
+    return { lines: [`Added ${n} for ${place.words}, ${s?.on === false ? "off" : "on"}: its chats get its tools from their next turn.`, `filament library connectors test ${n}${place.flag} connects to it and lists its tools.`], json: withoutValues(s) || { ok: true } };
   }
   if (sub === "edit") {
     const s = rowIn(list, n, place);
@@ -146,22 +172,26 @@ export async function runConnectors(client, r) {
     /** @type {Record<string, any>} */
     let entry = body;
     if (!noteOnly) {
-      // The server as it stands, its keys as the placeholders the route puts back, under what the flags change; a new
-      // address drops the program's fields, a new program the address's.
+      // The server as it stands, its keys as the placeholders the route puts back, under what the flags change: env and
+      // headers by name (null takes one out), the rest by field. A new address drops the program's fields; a program
+      // where it had an address drops the address's, its account with them (an account is a server's over HTTP).
       const { name: _n, ...spec } = /** @type {Record<string, any>} */ (s.spec || {});
-      const kept = "url" in body ? { ...spec, command: undefined, args: undefined, cwd: undefined, env: undefined } : "command" in body ? { ...spec, url: undefined, headers: undefined, type: undefined } : spec;
-      entry = Object.fromEntries(Object.entries({ ...kept, ...body }).filter(([, v]) => v !== undefined));
+      const toUrl = "url" in body && !spec.url;
+      const toProgram = "command" in body && !!spec.url;
+      const kept = toUrl ? { ...spec, command: undefined, args: undefined, cwd: undefined, env: undefined } : toProgram ? { ...spec, url: undefined, headers: undefined, type: undefined, account: undefined } : spec;
+      const merged = { ...kept, ...body, env: mergedMap(kept.env, body.env), headers: mergedMap(kept.headers, body.headers) };
+      entry = Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== undefined));
     }
     /** @type {any} */
     const done = await client.put(`${route}/${enc(n)}`, entry);
-    return { lines: [`${n} changed for ${place.words}: ${Object.keys(body).join(", ")}.`], json: (done.servers || []).find((/** @type {any} */ x) => x.name === n) || done };
+    return { lines: [`${n} changed for ${place.words}: ${Object.keys(body).join(", ")}.`], json: withoutValues((done.servers || []).find((/** @type {any} */ x) => x.name === n)) || { ok: true } };
   }
   if (sub === "on" || sub === "off") {
     rowIn(list, n, place);
     /** @type {any} */
     const done = await client.put(`${route}/${enc(n)}`, { enabled: sub === "on" });
     const s = (done.servers || []).find((/** @type {any} */ x) => x.name === n);
-    return { lines: [`${n} is ${s?.on ? "on" : "off"} for ${place.words}, from its chats' next turn.`], json: s || done };
+    return { lines: [`${n} is ${s?.on ? "on" : "off"} for ${place.words}, from its chats' next turn.`], json: withoutValues(s) || { ok: true } };
   }
   if (sub === "test") {
     const s = rowIn(list, n, place);
@@ -173,10 +203,14 @@ export async function runConnectors(client, r) {
   }
   if (sub === "remove") {
     const s = rowIn(list, n, place);
-    if (!s.own) throw new CliError(`${n} comes from ${fromOf(s)}: remove it there, or switch it off here (filament library connectors off ${n}${place.flag})`, EXIT.usage);
-    if (!(await sure(r, `Remove the connector ${n} from ${place.words}?`))) return { lines: ["Nothing removed."], json: { removed: null } };
+    // One that comes from beneath, which this place switched or picked an account for: that word of the place's is
+    // what goes (the page's Clear), and the connector follows the place beneath again.
+    const ownWord = !s.own && (s.switchedHere || s.pickedHere);
+    if (!s.own && !ownWord) throw new CliError(`${n} comes from ${fromOf(s)}: remove it there, or switch it off here (filament library connectors off ${n}${place.flag})`, EXIT.usage);
+    if (!(await sure(r, ownWord ? `Clear ${place.words}'s own switch for ${n}?` : `Remove the connector ${n} from ${place.words}?`))) return { lines: ["Nothing removed."], json: { removed: null } };
     /** @type {any} */
     const done = await client.del(`${route}/${enc(n)}`);
+    if (ownWord) return { lines: [`${place.words[0].toUpperCase()}${place.words.slice(1)} has no word of its own on ${n} now: it follows ${fromOf(s)} again.`], json: { cleared: n } };
     return { lines: [`Removed ${n} from ${place.words}${done?.signedOut ? "; its sign-ins went with it" : ""}.`], json: { removed: n, signedOut: !!done?.signedOut } };
   }
   throw new CliError(`no library connectors command "${sub}" — filament help library`, EXIT.usage);
@@ -216,14 +250,22 @@ export async function runSkills(client, r) {
     } else if (f("git")) body = { git: f("git"), ...(f("ref") ? { ref: f("ref") } : {}) };
     else if (f("make")) body = { make: f("make"), ...(f("description") ? { description: f("description") } : {}) };
     else throw new CliError("say what to add: --path <folder> (a skill's folder, or a folder of them), --git <repository> [--ref <branch>], or --make <name> [--description <words>]", EXIT.usage);
-    // Turned on where it is added, unless --off says to add it alone.
+    // Added off, as the page adds one: what reaches every chat's instructions is turned on by --on, or later by on.
+    const on = r.flags.on === true;
     /** @type {any} */
-    const done = await client.post("/skills", { ...body, place: place.scope, on: r.flags.off !== true });
+    const done = await client.post("/skills", { ...body, place: place.scope, on });
     const added = (done.added || []).map((/** @type {any} */ s) => s.name);
+    const stayedOff = new Set((done.off || []).map((/** @type {any} */ o) => o.name));
+    const turned = on && done.place ? added.filter((/** @type {string} */ s) => !stayedOff.has(s)) : [];
     const off = (done.off || []).map((/** @type {any} */ o) => `  ${o.name} stays off: ${o.why}`);
     const skipped = (done.skipped || []).map((/** @type {any} */ s) => `  ${s.name || s.path || "one"} was not added: ${s.why || s.reason || ""}`);
     return {
-      lines: [added.length ? `Added ${added.join(", ")}${done.place ? `, on for ${place.words}` : ""}.` : "Nothing was added.", ...off, ...skipped, ...(f("make") && added.length ? [`Write its SKILL.md: filament library skills write ${added[0]} < SKILL.md`] : [])],
+      lines: [
+        added.length ? `Added ${added.join(", ")}${turned.length ? `; on for ${place.words}: ${turned.join(", ")}` : `, off: filament library skills on <name>${place.flag} turns one on`}.` : "Nothing was added.",
+        ...off,
+        ...skipped,
+        ...(f("make") && added.length ? [`Write its SKILL.md: filament library skills write ${added[0]} < SKILL.md`] : []),
+      ],
       json: done,
     };
   }
@@ -280,6 +322,14 @@ export async function runPlugins(client, r) {
     /** @type {any} */
     const all = await client.get("/plugins/installed");
     const plugins = all.plugins || [];
+    if (place.scope !== "all") {
+      // At one place: where each stands there, a chat's own switch too (the list's places are your defaults' and the
+      // projects').
+      /** @type {any[]} */
+      const at = await Promise.all(plugins.map((/** @type {any} */ p) => client.get(`/plugins/installed/${enc(p.id)}/on?place=${enc(place.scope)}`).catch(() => null)));
+      const rows = plugins.map((/** @type {any} */ p, /** @type {number} */ i) => [p.id, p.title || p.name, p.version || "", at[i] ? (at[i].on ? "on" : "off") : "?"]);
+      return { lines: plugins.length ? [`Plugins at ${place.words}:`, table([["ID", "NAME", "VERSION", "HERE"], ...rows])] : ["No plugin is installed: Settings › Plugins installs them."], json: { ...all, at: plugins.map((/** @type {any} */ p, /** @type {number} */ i) => ({ id: p.id, ...(at[i] || {}) })) } };
+    }
     const rows = plugins.map((/** @type {any} */ p) => [p.id, p.title || p.name, p.version || "", (p.on || []).filter((/** @type {any} */ x) => x.on).map((/** @type {any} */ x) => x.label).join(", ") || "nowhere"]);
     return { lines: plugins.length ? [table([["ID", "NAME", "VERSION", "ON IN"], ...rows])] : ["No plugin is installed: Settings › Plugins installs them."], json: all };
   }

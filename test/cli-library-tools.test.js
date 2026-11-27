@@ -62,7 +62,10 @@ describe("filament library connectors, skills, plugins and flows, against a runn
     const flagged = await run(["library", "connectors", "add", "demo", "--command", process.execPath, "--args", MCP_FIXTURE, "--env", "TOKEN=s3cret"]);
     assert.equal(flagged.code, EXIT.usage);
     assert.match(flagged.text, /env may hold keys, which a command line shows to every program here: hand them in on stdin with --json-stdin/);
-    const add = await run(["library", "connectors", "add", "demo", "--command", process.execPath, "--args", MCP_FIXTURE, "--note", "for the tests", "--json-stdin"], JSON.stringify({ env: { TOKEN: "s3cret" } }));
+    const bare = await run(["library", "connectors", "add", "demo", "--command", process.execPath, "--args", "--stdio"]);
+    assert.equal(bare.code, EXIT.usage, "a flag left with no value is refused, never dropped unsaid");
+    assert.match(bare.text, /--args takes a value: one that starts with -- goes as --args=--stdio/);
+    const add = await run(["library", "connectors", "add", "demo", "--command", process.execPath, "--args", MCP_FIXTURE, "--note", "for the tests", "--json-stdin"], JSON.stringify({ env: { TOKEN: "s3cret", DATABASE_URL: "postgres://u:hunter2@db/app" } }));
     assert.equal(add.code, EXIT.ok, add.text);
     assert.match(add.out[0], /^Added demo for every chat, on: its chats get its tools from their next turn\./);
     const again = await run(["library", "connectors", "add", "demo", "--url", "https://example.invalid/mcp"]);
@@ -70,8 +73,11 @@ describe("filament library connectors, skills, plugins and flows, against a runn
     const list = await run(["library", "connectors"]);
     assert.match(list.out.join("\n"), /\ndemo +stdio +on +all chats/);
     const show = await run(["library", "connectors", "show", "demo"]);
-    assert.match(show.out.join("\n"), /^demo \(stdio, on, from all chats\)\n {2}program: [^\n]*mcp-server\.mjs\n {2}env: TOKEN \(values kept, not shown\)\n {2}note: for the tests\n/);
+    assert.match(show.out.join("\n"), /^demo \(stdio, on, from all chats\)\n {2}program: [^\n]*mcp-server\.mjs\n {2}env: TOKEN, DATABASE_URL \(values kept, not shown\)\n {2}note: for the tests\n/);
     assert.doesNotMatch(show.text + JSON.stringify(await read("/mcp-servers?scope=all")), /s3cret/, "the key is never said back");
+    const json = [(await run(["library", "connectors", "show", "demo", "--json"])).text, (await run(["library", "connectors", "--json"])).text].join("\n");
+    assert.match(json, /"DATABASE_URL": "\(kept\)"/);
+    assert.doesNotMatch(json, /s3cret|hunter2/, "--json says no env value, whatever its name");
     const edit = await run(["library", "connectors", "edit", "demo", "--note", "echoes for the tests"]);
     assert.equal(edit.code, EXIT.ok, edit.text);
     assert.match((await run(["library", "connectors", "show", "demo"])).out.join("\n"), /note: echoes for the tests/);
@@ -79,7 +85,18 @@ describe("filament library connectors, skills, plugins and flows, against a runn
     assert.equal(args.code, EXIT.ok, args.text);
     /** @type {any} */
     const kept = (await read("/mcp-servers?scope=all")).servers.find((/** @type {any} */ s) => s.name === "demo");
-    assert.deepEqual([kept.spec.args.at(-1), Object.keys(kept.spec.env)], ["--stderr", ["TOKEN"]], "an edit keeps what it does not name, its env too");
+    assert.deepEqual([kept.spec.args.at(-1), Object.keys(kept.spec.env)], ["--stderr", ["TOKEN", "DATABASE_URL"]], "an edit keeps what it does not name, its env too");
+    // Env merges by name (null takes one out), and a new program alone keeps its arguments. Each write past the first
+    // puts TOKEN's hidden value back from what is stored, which the route refuses when none stands behind it.
+    const env = await run(["library", "connectors", "edit", "demo", "--json-stdin"], JSON.stringify({ env: { EXTRA: "1", DATABASE_URL: null } }));
+    assert.equal(env.code, EXIT.ok, env.text);
+    const program = await run(["library", "connectors", "edit", "demo", "--command", process.execPath]);
+    assert.equal(program.code, EXIT.ok, program.text);
+    /** @type {any} */
+    const merged = (await read("/mcp-servers?scope=all")).servers.find((/** @type {any} */ s) => s.name === "demo");
+    assert.deepEqual([merged.spec.args.at(-1), Object.keys(merged.spec.env).sort()], ["--stderr", ["EXTRA", "TOKEN"]]);
+    assert.equal((await run(["library", "connectors", "edit", "demo", "--note", ""])).code, EXIT.ok);
+    assert.doesNotMatch((await run(["library", "connectors", "show", "demo"])).out.join("\n"), /note:/, '--note "" takes the note away');
     const tested = await run(["library", "connectors", "test", "demo"]);
     assert.equal(tested.code, EXIT.ok, tested.text);
     assert.match(tested.out[0], /^demo answered: \d+ tools?/);
@@ -89,10 +106,14 @@ describe("filament library connectors, skills, plugins and flows, against a runn
     assert.match(off.out[0], new RegExp(`^demo is off for chat ${chat}`));
     assert.match((await run(["library", "connectors", "--chat", chat])).out.join("\n"), /\ndemo +stdio +off +all chats/);
     assert.match((await run(["library", "connectors"])).out.join("\n"), /\ndemo +stdio +on +all chats/, "every other chat keeps it on");
+    // Remove at the chat takes out the chat's own switch (the page's Clear): it follows every chat's again.
     const here = await run(["library", "connectors", "remove", "demo", "--chat", chat, "--yes"]);
-    assert.equal(here.code, EXIT.usage);
-    assert.match(here.text, /comes from all chats: remove it there, or switch it off here/);
-    assert.equal((await run(["library", "connectors", "on", "demo", "--chat", chat])).code, EXIT.ok);
+    assert.equal(here.code, EXIT.ok, here.text);
+    assert.equal(here.out[0], `Chat ${chat} has no word of its own on demo now: it follows all chats again.`);
+    assert.match((await run(["library", "connectors", "--chat", chat])).out.join("\n"), /\ndemo +stdio +on +all chats/);
+    const none = await run(["library", "connectors", "remove", "demo", "--chat", chat, "--yes"]);
+    assert.equal(none.code, EXIT.usage);
+    assert.match(none.text, /comes from all chats: remove it there, or switch it off here/);
     assert.equal((await run(["library", "connectors", "remove", "demo"])).code, EXIT.needsPerson, "a removal asks first");
     const gone = await run(["library", "connectors", "remove", "demo", "--yes"]);
     assert.equal(gone.code, EXIT.ok, gone.text);
@@ -101,10 +122,14 @@ describe("filament library connectors, skills, plugins and flows, against a runn
   });
 
   // (fails before: yes — the skill tool only read skills: none was made, turned on or off, or removed on the person's word)
-  test("skills: one made and written from stdin, on where it is added, off for one chat and back to what it inherits, and removed", async () => {
-    const add = await run(["library", "skills", "add", "--make", "release-notes", "--description", "Writes the release notes"]);
+  test("skills: added off as the page adds one, or on with --on; written from stdin, off for one chat and back to what it inherits, and removed", async () => {
+    const quiet = await run(["library", "skills", "add", "--make", "draft-notes"]);
+    assert.equal(quiet.code, EXIT.ok, quiet.text);
+    assert.match(quiet.out[0], /^Added draft-notes, off: filament library skills on <name> turns one on\.\n/);
+    assert.match((await run(["library", "skills"])).out.join("\n"), /\ndraft-notes +off /);
+    const add = await run(["library", "skills", "add", "--make", "release-notes", "--description", "Writes the release notes", "--on"]);
     assert.equal(add.code, EXIT.ok, add.text);
-    assert.match(add.out.join("\n"), /^Added release-notes, on for every chat\.\nWrite its SKILL\.md: filament library skills write release-notes < SKILL\.md$/);
+    assert.match(add.out.join("\n"), /^Added release-notes; on for every chat: release-notes\.\nWrite its SKILL\.md: filament library skills write release-notes < SKILL\.md$/);
     const words = "---\nname: release-notes\ndescription: Writes the release notes from the commits since the last tag\n---\n\n# Release notes\n\n1. Read git log.\n";
     const wrote = await run(["library", "skills", "write", "release-notes"], words);
     assert.equal(wrote.code, EXIT.ok, wrote.text);
@@ -118,9 +143,11 @@ describe("filament library connectors, skills, plugins and flows, against a runn
     const back = await run(["library", "skills", "inherit", "release-notes", "--chat", chat]);
     assert.match(back.out[0], /^release-notes is on \(all chats\) for /);
     assert.equal((await run(["library", "skills", "add"])).code, EXIT.usage, "say what to add");
-    const gone = await run(["library", "skills", "remove", "release-notes", "--yes"]);
-    assert.equal(gone.code, EXIT.ok, gone.text);
-    assert.ok(!(await read("/skills")).skills.some((/** @type {any} */ s) => s.name === "release-notes"));
+    for (const n of ["release-notes", "draft-notes"]) {
+      const gone = await run(["library", "skills", "remove", n, "--yes"]);
+      assert.equal(gone.code, EXIT.ok, gone.text);
+    }
+    assert.ok(!(await read("/skills")).skills.some((/** @type {any} */ s) => s.name === "release-notes" || s.name === "draft-notes"));
   });
 
   test("plugins: none installed is said", async () => {
