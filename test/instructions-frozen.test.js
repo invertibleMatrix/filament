@@ -6,7 +6,7 @@
 // of 11-07: nothing like these should break the cache).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
@@ -22,9 +22,12 @@ describe("instruction files held until a compaction", () => {
   let root;
   /** Another folder the loop may work in, for a chat moved there. @type {string} */
   let other;
+  /** A folder with rules of Claude Code's kind (n5). @type {string} */
+  let ruled;
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "filament-instr-frozen-"));
     other = mkdtempSync(join(tmpdir(), "filament-instr-moved-"));
+    ruled = mkdtempSync(join(tmpdir(), "filament-instr-rules-"));
     writeFileSync(join(root, "AGENTS.md"), "Rule one: answer in English.\n");
     up = await fakeUpstream(async (c) => {
       if (c.kind !== "anthropic") return undefined;
@@ -38,14 +41,14 @@ describe("instruction files held until a compaction", () => {
         cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
         cfg.routes = [{ match: "brain-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
         cfg.memory.autopilot = { enabled: false };
-        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root, other], readerModel: "" };
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root, other, ruled], readerModel: "" };
       },
     });
   });
   after(async () => {
     await shim?.stop();
     await up?.close();
-    await removeDirs(shim?.dataDir, root, other);
+    await removeDirs(shim?.dataDir, root, other, ruled);
   });
   /** A new chat in `cwd`, and its send: one that must go through, or one let fail (`ok` false). @param {string} cwd */
   const chat = async (cwd) => {
@@ -131,6 +134,35 @@ describe("instruction files held until a compaction", () => {
     const after = first("After the move");
     assert.ok(!lastTexts(after).some((t) => t.includes("AGENTS.md changed since")), lastTexts(after).join("\n---\n").slice(0, 600));
     assert.ok(sys(after).includes("Rule three: answer in Spanish."));
+  });
+
+  // (fails before: yes — n5: the loop read no rules folder; and a chat kept before a name joined the list read that name
+  // from disk at every turn, so an edit of it moved the prompt)
+  test("a rule put in .claude/rules mid-chat moves no byte of the prompt and rides the next message; a chat kept before the folder was listed keeps it from its next turn", async () => {
+    mkdirSync(join(ruled, ".claude", "rules"), { recursive: true });
+    writeFileSync(join(ruled, ".claude", "rules", "style.md"), "Use tabs.\n");
+    const { id, send } = await chat(ruled);
+    await send("Rules one");
+    writeFileSync(join(ruled, ".claude", "rules", "new.md"), "Write tests first.\n");
+    await send("Rules two");
+    const [one, two] = ["Rules one", "Rules two"].map(first);
+    assert.ok(sys(one).includes("## .claude/rules/style.md\nUse tabs."), sys(one).slice(-400));
+    assert.equal(sys(two), sys(one), "the prompt as the chat's was written");
+    assert.ok(lastTexts(two).some((t) => t.startsWith("[Filament: .claude/rules/new.md appeared since") && t.includes("Write tests first.")), lastTexts(two).join("\n---\n").slice(0, 600));
+    // A chat whose files were kept before the folder was listed: its next turn reads it, and keeps it from then on.
+    const archive = /** @type {any} */ (shim.app.memory).archive;
+    const read = archive.metaOf(id, ["instructionsRead"]).instructionsRead;
+    const rules = join(ruled, ".claude", "rules");
+    archive.mergeMeta(id, { instructionsRead: { ...read, texts: Object.fromEntries(Object.entries(read.texts).filter(([p]) => !p.startsWith(rules))) }, instructionsTold: null });
+    await send("Rules three");
+    writeFileSync(join(ruled, ".claude", "rules", "zz.md"), "Commit small.\n");
+    writeFileSync(join(ruled, ".claude", "rules", "style.md"), "Use spaces.\n");
+    await send("Rules four");
+    const [three, four] = ["Rules three", "Rules four"].map(first);
+    assert.ok(sys(three).includes("## .claude/rules/new.md\nWrite tests first."), "read anew, the once");
+    assert.equal(sys(four), sys(three), "kept from then on: neither a rule put there since nor an edit moves it");
+    const said = lastTexts(four).filter((t) => t.startsWith("[Filament: .claude/rules/"));
+    assert.deepEqual(said.map((t) => /^\[Filament: (\S+) (\w+)/.exec(t)?.slice(1)), [[".claude/rules/style.md", "changed"], [".claude/rules/zz.md", "appeared"]]);
   });
 });
 

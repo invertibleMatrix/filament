@@ -4,7 +4,7 @@
 // case-insensitive on Windows. A path that does not exist yet is checked through its deepest existing ancestor.
 // Inside it, what another machine's agents never read (`keptFromAgents`): a repository's own `.git` and a credentials
 // folder, by the path's names and where the filesystem resolves it — one rule for every door their reads go through.
-import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, resolve, dirname, join, relative, sep } from "node:path";
 import { credentialFolderOf } from "../../core/secret-files.js";
 
@@ -268,4 +268,49 @@ export function resolveInside(root, p, { fenced = true, reads = [], theirs = fal
   const kept = theirs ? keptFromAgents(abs, bases) : "";
   if (kept) throw Object.assign(new HandError(keptRefusal(`"${p}"`, kept)), { kept });
   return abs;
+}
+
+/** How deep `markdownUnder` reads a folder's subfolders, how many files it lists at most, how many entries it looks at. */
+const LISTED_DEPTH = 8;
+export const LISTED_MAX = 200;
+const LISTED_LOOKS = 2000;
+/**
+ * The Markdown files under a folder (agent/instructions.js: an instruction list's entry that names a folder, as
+ * `.claude/rules` holds Claude Code's rules): each `.md` file in it and its subfolders, linked ones too, by its path from
+ * it with `/`, each folder's names in code-unit order, so every system lists them alike — LISTED_DEPTH folders deep,
+ * LISTED_MAX files and LISTED_LOOKS entries looked at, at most: a link into a large tree costs no more. Null where it
+ * is no folder. @param {string} abs @returns {string[] | null}
+ */
+export function markdownUnder(abs) {
+  try {
+    if (!statSync(abs).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  /** @type {string[]} */
+  const out = [];
+  let looks = 0;
+  /** @param {string} dir @param {string} rel @param {number} depth */
+  const walk = (dir, rel, depth) => {
+    /** @type {string[]} */
+    let names = [];
+    try {
+      names = readdirSync(dir).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (out.length >= LISTED_MAX || ++looks > LISTED_LOOKS) return;
+      const path = join(dir, name);
+      const r = rel ? `${rel}/${name}` : name;
+      try {
+        const st = statSync(path);
+        if (st.isDirectory()) {
+          if (depth < LISTED_DEPTH) walk(path, r, depth + 1);
+        } else if (st.isFile() && name.toLowerCase().endsWith(".md")) out.push(r);
+      } catch {}
+    }
+  };
+  walk(abs, "", 0);
+  return out;
 }

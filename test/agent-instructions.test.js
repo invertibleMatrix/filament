@@ -11,7 +11,8 @@ import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { argSummary } from "../src/app/agent/tools.js";
 import { cardOf } from "../src/core/tool-vocab.js";
-import { instructionsBlock, instructionsChanged, folderInstructions, folderNoteHead, importsOf, ownPin, ownReads, yourFilesCheck, INSTRUCTIONS_FILE_CAP } from "../src/app/agent/instructions.js";
+import { instructionsBlock, instructionsChanged, folderInstructions, folderNoteHead, importsOf, ownPin, ownReads, ruleOf, yourFilesCheck, INSTRUCTIONS_FILE_CAP } from "../src/app/agent/instructions.js";
+import { instructionsOver } from "../src/adapters/tools/patch-hands.js";
 import { agentOwnInstructions } from "../src/core/catalogues.js";
 import { agentContext, instructionsBlocks } from "../src/app/agent-context.js";
 import { agentCompacted, contextState, contextUpdate, openedWith, ownRead, readAgain, readingFor, said, standingFor, stateOf } from "../src/adapters/agents/context.js";
@@ -481,6 +482,175 @@ describe("instruction files from your own folder, the folders above and the fold
     rmSync(root, { recursive: true, force: true });
   });
 
+  /** A repository with Claude Code's own files: CLAUDE.md, CLAUDE.local.md and rules, one of them for some files alone. */
+  const rulesRepo = () => {
+    const base = mkdtempSync(join(tmpdir(), "filament-instr-rules-"));
+    const top = join(base, "repo");
+    mkdirSync(join(top, ".git"), { recursive: true });
+    mkdirSync(join(top, ".claude", "rules", "api"), { recursive: true });
+    mkdirSync(join(top, ".claude", "rules", "b"), { recursive: true });
+    mkdirSync(join(top, "sub", "src", "api"), { recursive: true });
+    writeFileSync(join(top, "CLAUDE.md"), "claude rules\n");
+    writeFileSync(join(top, "CLAUDE.local.md"), "my local rules\n");
+    writeFileSync(join(top, ".claude", "rules", "style.md"), "Use tabs.\n");
+    writeFileSync(join(top, ".claude", "rules", "b", "deep.md"), "---\ndescription: a deep one\n---\nName things plainly.\n");
+    writeFileSync(join(top, ".claude", "rules", "api", "http.md"), '---\npaths:\n  - "src/api/**/*.{ts,js}"\n---\nEvery handler returns JSON.\n');
+    writeFileSync(join(top, ".claude", "rules", "z-empty.md"), "---\ndescription: nothing more\n---\n");
+    writeFileSync(join(top, ".claude", "rules", "notes.txt"), "not a rule\n");
+    return { base, top };
+  };
+  const RULES_FILES = ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", ".claude/rules", ".filament/instructions.md"];
+
+  // (fails before: yes — n5: the loop read neither CLAUDE.local.md nor .claude/rules, which Claude Code reads itself)
+  test("a listed folder stands for each Markdown file in it and its subfolders, in path order, its front matter left out; a rule for some files alone stays out of the prompt; the defaults list CLAUDE.local.md and .claude/rules", async () => {
+    const { KNOBS } = await import("../src/services/session-settings.js");
+    assert.deepEqual(KNOBS["instructions.files"].default, RULES_FILES);
+    const { base, top } = rulesRepo();
+    const doc = { instructions: { files: RULES_FILES } };
+    const b = instructionsBlock(doc, top);
+    assert.deepEqual(b.files.map((f) => f.file), ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules/b/deep.md", ".claude/rules/style.md"]);
+    assert.equal(b.text, "# Project instructions\n## CLAUDE.md\nclaude rules\n\n## CLAUDE.local.md\nmy local rules\n\n## .claude/rules/b/deep.md\nName things plainly.\n\n## .claude/rules/style.md\nUse tabs.");
+    assert.deepEqual(b.missing, ["AGENTS.md", ".filament/instructions.md"], "the folder is there");
+    assert.deepEqual(b.read[join(top, ".claude", "rules")], { file: ".claude/rules", text: "api/http.md\nb/deep.md\nstyle.md\nz-empty.md", folder: true });
+    // From a folder below, the repository's rules are the folder above's.
+    assert.deepEqual(instructionsBlock(doc, join(top, "sub")).files.map((f) => [f.file, f.from]), [["../CLAUDE.md", "above"], ["../CLAUDE.local.md", "above"], ["../.claude/rules/b/deep.md", "above"], ["../.claude/rules/style.md", "above"]]);
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  // (fails before: yes — n5: there was no listed folder to keep)
+  test("a listed folder is kept as the chat looked in it: a rule put there since moves no byte of the prompt and is said once on a message, one for some files alone not at all", () => {
+    const { base, top } = rulesRepo();
+    const doc = { instructions: { files: RULES_FILES } };
+    const first = instructionsBlock(doc, top);
+    writeFileSync(join(top, ".claude", "rules", "new.md"), "Write tests first.\n");
+    writeFileSync(join(top, ".claude", "rules", "api", "more.md"), "---\npaths: src/**/*.ts\n---\nTyped.\n");
+    writeFileSync(join(top, ".claude", "rules", "api", "http.md"), '---\npaths: ["src/api/**/*.ts"]\n---\nEvery handler returns JSON, always.\n');
+    writeFileSync(join(top, ".claude", "rules", "style.md"), "Use spaces.\n");
+    const kept = instructionsBlock(doc, top, { kept: first.read });
+    assert.equal(kept.text, first.text, "the prompt as the chat's was written");
+    const changed = instructionsChanged(first.read, instructionsBlock(doc, top).read, {});
+    assert.deepEqual(changed.map((c) => c.path), [join(top, ".claude", "rules", "style.md"), join(top, ".claude", "rules", "new.md")]);
+    assert.match(changed[0].text, /^\[Filament: \.claude\/rules\/style\.md changed since this chat's instructions were written; .+ It reads now:\n\nUse spaces\.\n\]$/s);
+    assert.match(changed[1].text, /^\[Filament: \.claude\/rules\/new\.md appeared since this chat's instructions were written; they keep no text of it .+\n\nWrite tests first\.\n\]$/s);
+    // Said once: told, it is not said again.
+    assert.deepEqual(instructionsChanged(first.read, instructionsBlock(doc, top).read, Object.fromEntries(changed.map((c) => [c.path, c.hash]))), []);
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  // (fails before: yes — the n5 review, sa_b6ff1a32: a rules folder made mid-chat was said as its listing, its rules never;
+  // a rule said and deleted since was never withdrawn; a change of scope said "gone"; an edit of front matter alone a change)
+  test("a rules folder made mid-chat: each rule in it said as it appears, gone again once deleted; a change of scope said as one; front matter alone no change", () => {
+    const base = mkdtempSync(join(tmpdir(), "filament-instr-made-"));
+    const top = join(base, "repo");
+    mkdirSync(join(top, ".git"), { recursive: true });
+    const doc = { instructions: { files: RULES_FILES } };
+    const first = instructionsBlock(doc, top);
+    const rules = join(top, ".claude", "rules");
+    mkdirSync(rules, { recursive: true });
+    writeFileSync(join(rules, "style.md"), "---\ndescription: house style\n---\nUse tabs.\n");
+    writeFileSync(join(rules, "api.md"), "---\npaths: src/**\n---\nReturn JSON.\n");
+    assert.equal(instructionsBlock(doc, top, { kept: first.read }).text, first.text, "the prompt as the chat's was written");
+    const appeared = instructionsChanged(first.read, instructionsBlock(doc, top).read, {});
+    assert.deepEqual(appeared.map((c) => c.path), [join(rules, "style.md")], "a rule for some files alone is in no prompt");
+    assert.match(appeared[0].text, /^\[Filament: \.claude\/rules\/style\.md appeared since this chat's instructions were written; .+\n\nUse tabs\.\n\]$/s, "its body, its front matter left out");
+    const told = Object.fromEntries(appeared.map((c) => [c.path, c.hash]));
+    rmSync(join(rules, "style.md"));
+    const gone = instructionsChanged(first.read, instructionsBlock(doc, top).read, told);
+    assert.deepEqual(gone.map((c) => c.text), ["[Filament: .claude/rules/style.md is gone again, as it was when this chat's instructions were written: what was said of it since no longer holds.]"]);
+    // A rule kept in the prompt: front matter alone moves nothing; gaining paths, or losing them, is said as such.
+    writeFileSync(join(rules, "style.md"), "Use tabs.\n");
+    const kept = instructionsBlock(doc, top).read;
+    writeFileSync(join(rules, "style.md"), "---\ndescription: now described\n---\nUse tabs.\n");
+    assert.deepEqual(instructionsChanged(kept, instructionsBlock(doc, top).read, {}), [], "its body is the same");
+    writeFileSync(join(rules, "style.md"), "---\npaths: [\"**/*.go\"]\n---\nUse tabs.\n");
+    writeFileSync(join(rules, "api.md"), "Return JSON.\n");
+    const scope = instructionsChanged(kept, instructionsBlock(doc, top).read, {});
+    assert.deepEqual(scope.map((c) => c.text.split("\n")[0]), [
+      "[Filament: .claude/rules/api.md changed since this chat's instructions were written: it held only for the files it named, and now holds for every file. The chat's instructions keep no text of it until the chat's next compaction, and this is what holds now.",
+      "[Filament: .claude/rules/style.md changed since this chat's instructions were written: it now holds only for the files that match **/*.go, and is told as your work first reaches one; what it said for every file no longer holds.]",
+    ]);
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  // (fails before: yes — the n5 review, sa_b6ff1a32: a flow list over lines, a comment after an item and an empty front
+  // matter were misread)
+  test("ruleOf: paths as a block list, a flow list on one line or over several, a scalar; quotes, comments, braces, CRLF and a BOM", () => {
+    assert.deepEqual(ruleOf("---\npaths:\n  - \"src/**/*.{ts,tsx}\"  # the app\n  - lib/*.js\n---\nBody\n"), { paths: ["src/**/*.{ts,tsx}", "lib/*.js"], body: "Body\n" });
+    assert.deepEqual(ruleOf("---\npaths: ['a/**', \"b/*.{js,mjs}\"]\n---\nB").paths, ["a/**", "b/*.{js,mjs}"]);
+    assert.deepEqual(ruleOf("---\npaths:\n  [\n    \"a/**\",\n    \"b/**\",\n  ]\n---\nB").paths, ["a/**", "b/**"]);
+    assert.deepEqual(ruleOf("---\npaths: [\n  a/**, b/**\n]\n---\nB").paths, ["a/**", "b/**"]);
+    assert.deepEqual(ruleOf("---\r\npaths: src/**, docs/**.md\r\n---\r\nB\r\n"), { paths: ["src/**", "docs/**.md"], body: "B\r\n" });
+    assert.deepEqual(ruleOf(`${String.fromCharCode(0xfeff)}---\ndescription: x # y\n---\nB`), { paths: [], body: "B" });
+    assert.deepEqual(ruleOf("---\n---\nB"), { paths: [], body: "B" }, "an empty front matter");
+    assert.deepEqual(ruleOf("No front matter.\n---\n"), { paths: [], body: "No front matter.\n---\n" });
+  });
+
+  // (fails before: yes — the n5 review, sa_b6ff1a32: a patch workspace's overlay holds no rules folder, so its turn was
+  // told none of the repository's rules)
+  test("a patch workspace's listed folder is the repository's: its mark and each of its rules, read there", () => {
+    const base = mkdtempSync(join(tmpdir(), "filament-instr-patch-"));
+    const repo = join(base, "repo");
+    const dest = join(base, "overlay");
+    mkdirSync(join(repo, ".claude", "rules"), { recursive: true });
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    mkdirSync(join(dest, ".git"), { recursive: true });
+    writeFileSync(join(repo, "CLAUDE.md"), "repo claude\n");
+    writeFileSync(join(repo, ".claude", "rules", "style.md"), "Use tabs.\n");
+    const doc = { instructions: { files: RULES_FILES } };
+    const ws = /** @type {any} */ ({ kind: "patch", repo, dest });
+    const over = instructionsOver(instructionsBlock(doc, dest).read, ws);
+    assert.deepEqual(over[join(dest, ".claude", "rules")], { file: ".claude/rules", text: "style.md", folder: true });
+    assert.deepEqual(instructionsBlock(doc, dest, { kept: over }).files.map((f) => f.file), ["CLAUDE.md", ".claude/rules/style.md"]);
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  // (fails before: yes — n5: Claude Code reads .claude/rules itself, yet nothing counted its rule files as its own)
+  test("Claude Code's own read counts each rule file of the chat's folder: none given to it twice, the loop's set between them", () => {
+    const { base, top } = rulesRepo();
+    const home = join(base, "home");
+    mkdirSync(home, { recursive: true });
+    const doc = { instructions: { files: RULES_FILES } };
+    const claude = ownReads(agentOwnInstructions({ acp: { command: "claude-agent-acp" } }), { home });
+    const pin = ownPin(/** @type {any} */ (claude), top, home);
+    assert.deepEqual(Object.values(pin).map((p) => p.file).sort(), [".claude/rules/api/http.md", ".claude/rules/b/deep.md", ".claude/rules/style.md", ".claude/rules/z-empty.md", "CLAUDE.local.md", "CLAUDE.md"]);
+    const loop = instructionsBlock(doc, top, { home });
+    const given = instructionsBlock(doc, top, { home, own: claude });
+    assert.deepEqual(given.files, [], "Claude Code reads every one of them itself");
+    assert.deepEqual([...given.theirs].sort(), [".claude/rules/api/http.md", ".claude/rules/b/deep.md", ".claude/rules/style.md", ".claude/rules/z-empty.md", "CLAUDE.local.md", "CLAUDE.md"]);
+    assert.ok(loop.files.every((f) => given.theirs.includes(f.file)), "the loop's set is what Claude reads");
+    // From a folder below, the rules above are none of its own: they are given to it.
+    const below = instructionsBlock(doc, join(top, "sub"), { home, own: claude });
+    assert.deepEqual(below.files.map((f) => f.file), ["../.claude/rules/b/deep.md", "../.claude/rules/style.md"]);
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  // (fails before: yes — n5: a rule for some files alone was never told)
+  test("a rule for some files alone is told as the agent first works on one it names, from the folder that holds the rules, once; not to an agent that reads it itself", () => {
+    const { base, top } = rulesRepo();
+    const home = join(base, "home");
+    mkdirSync(join(home, "rules"), { recursive: true });
+    writeFileSync(join(home, "rules", "mine.md"), "---\npaths:\n  - \"**/*.md\"\n---\nWrap at 100.\n");
+    writeFileSync(join(top, "sub", "src", "api", "x.ts"), "");
+    mkdirSync(join(top, "sub", ".claude", "rules"), { recursive: true });
+    writeFileSync(join(top, "sub", ".claude", "rules", "sub.md"), "Sub rules for all.\n");
+    writeFileSync(join(top, "sub", ".claude", "rules", "scoped.md"), "---\npaths: [src/api/*.ts]\n---\nSub's API rule.\n");
+    const told = heads();
+    const none = folderInstructions(top, RULES_FILES, [{ path: "README.txt", how: "read" }], told, { home });
+    assert.deepEqual(none.told, [], "no rule names it");
+    const api = folderInstructions(top, RULES_FILES, [{ path: "src/api/routes/a.ts", how: "edit" }], told, { home });
+    assert.deepEqual(api.told.map((t) => [t.file, t.paths]), [[".claude/rules/api/http.md", ["src/api/**/*.{ts,js}"]]]);
+    assert.equal(api.text, `${folderNoteHead(".claude/rules/api/http.md")}\nTold as you edited src/api/routes/a.ts: this rule holds for your work on the files that match src/api/**/*.{ts,js}, beside the project's instructions.\n\nEvery handler returns JSON.\n</folder-instructions>`);
+    assert.deepEqual(folderInstructions(top, RULES_FILES, [{ path: "src/api/b.js", how: "read" }], told, { home }).told, [], "told once while the conversation holds it");
+    // A folder below: its rules for all with its other files, its rule for some from it; the person's own from the chat's.
+    const sub = folderInstructions(top, RULES_FILES, [{ path: "sub/src/api/x.ts", how: "read" }, { path: "notes/a.md", how: "write" }], heads(), { home, userFiles: ["~/rules"] });
+    assert.deepEqual(sub.told.map((t) => t.file), ["sub/.claude/rules/sub.md", "sub/.claude/rules/scoped.md", "~/rules/mine.md"], "the repository's API rule is read from its top: sub/src/api is none of its src/api");
+    assert.match(sub.text, /Told as you read sub\/src\/api\/x\.ts: these hold for your work in sub and the folders below it/);
+    // An agent that reads the chat's folder's rules itself is told none of them; a folder below's are Filament's to tell.
+    const claude = folderInstructions(top, RULES_FILES, [{ path: "sub/src/api/x.ts", how: "read" }, { path: "src/api/routes/a.ts", how: "read" }], heads(), { home, theirs: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"] });
+    assert.deepEqual(claude.told.map((t) => t.file), ["sub/.claude/rules/sub.md", "sub/.claude/rules/scoped.md"]);
+    rmSync(base, { recursive: true, force: true });
+  });
+
   // (fails before: yes — no line said what a folder told the agent)
   test("the turn's steps say a folder's file told, in one quiet line opening to the text", () => {
     const al = alignEvents([{ type: "instructions-told", round: 2, files: [{ file: "src/ui/AGENTS.md", as: "src/ui/app.js", how: "read", chars: 9, text: "ui rules" }] }]);
@@ -559,12 +729,12 @@ describe("instructions and skills through the loop", () => {
     assert.ok(!sys.includes("CLAUDE.md"), "a missing file is not in the prompt");
     const rec = await shim.record(r1.headers.get("x-filament-request-id"));
     assert.deepEqual(rec.agent.instructions.files, ["AGENTS.md"]);
-    assert.deepEqual(rec.agent.instructions.missing, ["CLAUDE.md", ".filament/instructions.md"]);
+    assert.deepEqual(rec.agent.instructions.missing, ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules", ".filament/instructions.md"]);
     assert.deepEqual(rec.agent.instructions.triggered, ["greet"]);
     assert.match(rec.agent.instructions.hash, /^[0-9a-f]{12}$/);
     assert.ok(rec.changes.some((c) => /^agent: instructions in the system prompt — AGENTS\.md \(37 chars\), session text \(9 chars\), 1 skill listed \(hash [0-9a-f]{12}\)$/.test(c)), rec.changes.join("\n"));
     assert.ok(rec.changes.includes("agent: the message tags greet — the agent's to load with the skill tool, nothing of it sent"), rec.changes.join("\n"));
-    assert.ok(rec.changes.some((c) => c === "agent: instruction files not found in the working folder or the folders above it: CLAUDE.md, .filament/instructions.md"));
+    assert.ok(rec.changes.some((c) => c === "agent: instruction files not found in the working folder or the folders above it: CLAUDE.md, CLAUDE.local.md, .claude/rules, .filament/instructions.md"));
 
     // No call: the same prompt, byte for byte.
     const r2 = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "what is 2+2?", stream: false } });
@@ -577,7 +747,7 @@ describe("instructions and skills through the loop", () => {
 
     const row = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/instructions`)).json();
     assert.deepEqual(row.files.map((f) => f.file), ["AGENTS.md"]);
-    assert.deepEqual(row.missing, ["CLAUDE.md", ".filament/instructions.md"]);
+    assert.deepEqual(row.missing, ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules", ".filament/instructions.md"]);
     assert.equal(row.sessionChars, 9);
     assert.deepEqual(row.skills.list.map((s) => s.name), ["greet"]);
     assert.deepEqual(row.skills.on, ["greet"]);

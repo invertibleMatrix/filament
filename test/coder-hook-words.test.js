@@ -375,6 +375,9 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     writeFileSync(join(folder, "ui", "CLAUDE.md"), "UI-CLAUDE: Claude reads this one itself.\n");
     writeFileSync(join(folder, "ui", "app.js"), "export const app = 1;\n");
     writeFileSync(join(folder, "ui", "nav.js"), "export const nav = 1;\n");
+    // A rule of Claude Code's kind for the UI's files alone (n5): told as its work first reaches one.
+    mkdirSync(join(folder, ".claude", "rules"), { recursive: true });
+    writeFileSync(join(folder, ".claude", "rules", "ui.md"), "---\npaths: ui/*.js\n---\nUI-RULE: no inline styles.\n");
     const id = await session();
     /** A turn that reads `file`, then takes its two steps. @param {string} prompt */
     const step = async (prompt) => {
@@ -392,16 +395,18 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     // This fake is no program the catalogue knows, so none of the files is its own: it is given the CLAUDE.md there too,
     // which Claude Code reads itself (instructions.js `ownReads` `below`, agent-instructions.test.js).
     assert.ok(hooked[0].includes('<folder-instructions file="ui/CLAUDE.md">'), hooked[0]);
+    assert.ok(hooked[0].includes('<folder-instructions file=".claude/rules/ui.md">\nTold as you read ui/app.js: this rule holds for your work on the files that match ui/*.js, beside the project\'s instructions.\n\nUI-RULE: no inline styles.\n</folder-instructions>'), hooked[0]);
     assert.deepEqual(queuedIn(calls).slice(first.from.q), [], "nothing queued");
-    assert.ok((await notesOf(first.runId)).includes("acp: ui/AGENTS.md (as it read ui/app.js), ui/CLAUDE.md (as it read ui/app.js) told to cc with its next hook"));
+    assert.ok((await notesOf(first.runId)).includes("acp: ui/AGENTS.md (as it read ui/app.js), ui/CLAUDE.md (as it read ui/app.js), .claude/rules/ui.md (as it read ui/app.js) told to cc with its next hook"));
     const told = (await runEvents(first.runId)).filter((e) => e.type === "instructions-told");
-    assert.deepEqual(told.map((e) => e.files.map((/** @type {any} */ f) => [f.file, f.as, f.how])), [[["ui/AGENTS.md", "ui/app.js", "read"], ["ui/CLAUDE.md", "ui/app.js", "read"]]], "drawn on the run, as the loop's");
+    assert.deepEqual(told.map((e) => e.files.map((/** @type {any} */ f) => [f.file, f.as, f.how])), [[["ui/AGENTS.md", "ui/app.js", "read"], ["ui/CLAUDE.md", "ui/app.js", "read"], [".claude/rules/ui.md", "ui/app.js", "read"]]], "drawn on the run, as the loop's");
     // Its session holds it: another file there tells it nothing.
     const again = await step("~readslashed ui/nav.js");
     assert.deepEqual(hookedIn(calls).slice(again.from.h), [], "told once while its session holds it");
     // Its own compaction may have taken it: told again as its work reaches there.
     const after = await step("~compactthen ~readslashed ui/nav.js");
     assert.ok(hookedIn(calls).slice(after.from.h).some((w) => w.startsWith('<folder-instructions file="ui/AGENTS.md">\nTold as you read ui/nav.js')), hookedIn(calls).slice(after.from.h).join("\n----\n"));
+    rmSync(join(folder, ".claude"), { recursive: true, force: true });
   });
 
   // (fails before: yes — k3's MT-07: a file it read that the person changed was named only at its next turn's start)

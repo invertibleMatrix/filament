@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { DEPENDENCY_DIRS, gitBytes } from "../git/worktree.js";
 import { copyUp, copyUpMany, entriesOf, fetchPatchLfs, inOverlay, overlayFiles, relOf } from "../git/patch.js";
 import { HandError, resolveInside, runHand, tooBigToRead } from "./hands.js";
+import { markdownUnder } from "./fs-fence.js";
 import { globToRegExp } from "../../core/path-glob.js";
 import { keptOut } from "../../core/read-rules.js";
 
@@ -272,17 +273,31 @@ async function patchGlob(ws, input, o) {
  * The instruction files a turn in a patch workspace is told (agent/instructions.js `instructionsBlock`'s `read`, as the
  * turn's own read of its working folder found them): the overlay's folders read from the developer's repository at the
  * same paths, as a worktree of it holds them; none of the folders that hold the overlay (the repository's git folder
- * and up), which a worktree's walk never reaches — its `.git` stops it; the person's own as they were read.
- * @param {Record<string, { file: string, text: string | null }>} read @param {import("../git/patch.js").PatchWorkspace} ws
- * @returns {Record<string, { file: string, text: string | null }>}
+ * and up), which a worktree's walk never reaches — its `.git` stops it; the person's own as they were read. A listed
+ * folder (`.claude/rules`) is the repository's, as it lists there (`markdownUnder`): its mark and each of its files —
+ * the overlay holds such a folder only once one of its files was copied up (the n5 review, sa_b6ff1a32).
+ * @param {Record<string, { file: string, text: string | null, folder?: true }>} read @param {import("../git/patch.js").PatchWorkspace} ws
+ * @returns {Record<string, { file: string, text: string | null, folder?: true }>}
  */
 export function instructionsOver(read, ws) {
-  /** @type {Record<string, { file: string, text: string | null }>} */
+  /** @type {Record<string, { file: string, text: string | null, folder?: true }>} */
   const out = {};
   for (const [abs, r] of Object.entries(read)) {
     const rel = relOf(ws, abs);
-    if (rel != null) out[abs] = { file: r.file, text: textAt(join(ws.repo, ...rel.split("/"))) };
-    else out[abs] = relOf({ ...ws, dest: dirname(abs) }, ws.dest) != null ? { file: r.file, text: null } : r;
+    if (rel == null) {
+      out[abs] = relOf({ ...ws, dest: dirname(abs) }, ws.dest) != null ? { file: r.file, text: null } : r;
+      continue;
+    }
+    // A file of a listed folder the repository's listing put here already stays as it read.
+    if (Object.hasOwn(out, abs)) continue;
+    const there = join(ws.repo, ...rel.split("/"));
+    const listed = markdownUnder(there);
+    if (!listed) {
+      out[abs] = { file: r.file, text: r.folder ? null : textAt(there) };
+      continue;
+    }
+    out[abs] = { file: r.file, text: listed.join("\n"), folder: true };
+    for (const f of listed) out[join(abs, ...f.split("/"))] = { file: `${r.file}/${f}`, text: textAt(join(there, ...f.split("/"))) };
   }
   return out;
 }

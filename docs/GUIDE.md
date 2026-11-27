@@ -8319,9 +8319,15 @@ own. A change reaches every chat that has not chosen its own from its next reque
   agent's calls keeps it hidden either way.
 - **Instructions**: what every chat is also told, the instruction files read, whether skills are offered and from
   which folders, the hooks (one a line, `post-tool(edit) npm run lint`; a line that is not a hook is named and nothing
-  is kept), and whether the agent may read web pages and search the web. A chat keeps its instruction files as its
-  prompt was written with them until its next compaction: one edited meanwhile is told on your next message, once, so
-  what the provider caches holds. A coding agent is given the files its own program does not read — Claude Code reads
+  is kept), and whether the agent may read web pages and search the web. The files read by default are AGENTS.md,
+  CLAUDE.md, CLAUDE.local.md, .claude/rules and .filament/instructions.md, in the chat's folder and each folder above
+  it up to the top of its repository. An entry that names a folder, as .claude/rules does, stands for each Markdown
+  file in it and its subfolders, in path order, its front matter left out; a rule whose front matter lists `paths`
+  (globs, read from the folder that holds the listed folder: the project's for its .claude/rules) holds only for the files they match, and is told as the agent
+  first reads, edits or writes one, as Claude Code reads its rules — so every agent and Filament's own read the same
+  set. A chat keeps its instruction files as its prompt was written with them until its next compaction: one edited
+  meanwhile is told on your next message, once, and so is a rule put in a folder since, so what the provider caches
+  holds. A coding agent is given the files its own program does not read — Claude Code reads
   CLAUDE.md, CLAUDE.local.md, .claude/rules, the CLAUDE.md and CLAUDE.local.md of each folder above, its account
   folder's CLAUDE.md and what they import with `@path` from inside the folder it works in; Codex AGENTS.md, in its
   folder, each folder above and its account folder; Cursor CLAUDE.md, CLAUDE.local.md and AGENTS.md, and Antigravity

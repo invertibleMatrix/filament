@@ -78,7 +78,7 @@ describe("the board's answer: POST /api/sessions/draft-start", () => {
     assert.ok(part.instructions >= estimateTokens(AGENTS), "the instruction file is all there");
     assert.deepEqual(d.instructions.files.map((/** @type {any} */ f) => f.file), ["AGENTS.md"]);
     assert.equal(d.instructions.files[0].chars, AGENTS.length);
-    assert.deepEqual(d.instructions.missing, ["CLAUDE.md", ".filament/instructions.md"], "the defaults it looked for and did not find");
+    assert.deepEqual(d.instructions.missing, ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules", ".filament/instructions.md"], "the defaults it looked for and did not find");
     assert.equal(d.instructions.sessionChars, "Answer in plain English.".length);
     // The system prompt split three ways adds up to what the loop sends: with no memory tools on this app's turn, the
     // prompt, the instructions, the skills and the tools are the loop's fixed part and the recall tool, which memory

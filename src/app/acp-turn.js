@@ -2780,7 +2780,10 @@ export function createAcpTurn(deps) {
       /** @type {string[]} */
       const marked = [];
       const told = { has: (/** @type {string} */ h) => heads.has(h), add: (/** @type {string} */ h) => void (heads.has(h) || (heads.add(h), marked.push(h))) };
-      const r = folderInstructions(workCwd, folderNames, [...new Set(paths)].map((path) => ({ path, how })), told);
+      // A rule that names the files it holds for comes as the call reaches one (n5): but those its own program reads in
+      // the folder it works in (Claude Code's `.claude/rules`), the person's own with them but in another machine's
+      // agents' chat (`instrDoc`).
+      const r = folderInstructions(workCwd, folderNames, [...new Set(paths)].map((path) => ({ path, how })), told, { theirs: agentReads?.files || [], userFiles: instrDoc?.instructions?.userFiles });
       if (!r.text) return null;
       return { ...r, unmark: () => marked.forEach((h) => heads.delete(h)) };
     };

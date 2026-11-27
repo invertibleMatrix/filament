@@ -1345,6 +1345,10 @@ export function createAgentLoopTurn(deps) {
     if (instrChain && instr) {
       if (!instructionsKept) archiveOf.mergeMeta(instrChain, { instructionsRead: { head: compactionHead, root, texts: instr.read }, instructionsTold: null });
       else {
+        // What the prompt read now that the chat kept none of — a name the list gained, a folder listed since (n5) — is
+        // kept from here on as it was read, so a later edit of it moves no byte either.
+        const gained = chatKept ? Object.keys(instr.read).filter((p) => !Object.hasOwn(chatKept, p)) : [];
+        if (gained.length) archiveOf.mergeMeta(instrChain, { instructionsRead: { head: compactionHead, root, texts: { ...chatKept, ...Object.fromEntries(gained.map((p) => [p, instr.read[p]])) } } });
         const toldNow = Number(chainMeta.instructionsTold?.head) === compactionHead && chainMeta.instructionsTold?.hashes ? chainMeta.instructionsTold.hashes : {};
         const changed = instructionsChanged(instructionsKept, instructionsBlock(instrDoc, root).read, toldNow);
         for (const c of changed) {
@@ -2373,12 +2377,13 @@ export function createAgentLoopTurn(deps) {
             ? "agent: the chat's context was compacted with nothing said after it, and nothing is open: recall's list of the turns named with the turn's first request"
             : null,
         // A folder below this one tells its instruction files as the agent first works there (the Designer's answer of
-        // 10-27), redacted as its reads are.
+        // 10-27), redacted as its reads are, and a rule that names the files it holds for is told as the agent first
+        // works on one (n5) — the person's own too, but in another machine's agents' chat (`instrDoc`).
         // A patch's folders hold none of them until read: they are read in the session's folder, at the same paths.
         folderNews: (worked, told) =>
           patchHold && host?.folder
-            ? folderInstructions(host.folder, Array.isArray(doc?.instructions?.files) ? doc.instructions.files : [], worked.map((w) => ({ ...w, path: isAbsolute(w.path) && !relative(root, w.path).startsWith("..") ? relative(root, w.path) : w.path })), told, { redact: redact || undefined })
-            : folderInstructions(root, Array.isArray(doc?.instructions?.files) ? doc.instructions.files : [], worked, told, { redact: redact || undefined }),
+            ? folderInstructions(host.folder, Array.isArray(doc?.instructions?.files) ? doc.instructions.files : [], worked.map((w) => ({ ...w, path: isAbsolute(w.path) && !relative(root, w.path).startsWith("..") ? relative(root, w.path) : w.path })), told, { redact: redact || undefined, userFiles: instrDoc?.instructions?.userFiles })
+            : folderInstructions(root, Array.isArray(doc?.instructions?.files) ? doc.instructions.files : [], worked, told, { redact: redact || undefined, userFiles: instrDoc?.instructions?.userFiles }),
         // What the language server that serves a file says of its problems once the agent wrote or edited it (the owner's
         // LSP of 11-04): asked as the agent's own lsp tool asks, redacted and cut as its answers are.
         problemsOf: (path, { signal }) => runHandFn(LSP, { action: "diagnostics", path }, { root, signal, afterWrite: true }).then(String),
