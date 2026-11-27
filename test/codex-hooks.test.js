@@ -79,15 +79,18 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
   const folder = join(root, "project");
   const ticks = join(root, "ticks");
   const logs = { calls: join(root, "calls.jsonl"), seen: join(root, "seen.jsonl"), plainCalls: join(root, "plain-calls.jsonl") };
+  const powershell = join(root, "powershell.exe");
   before(async () => {
     mkdirSync(folder);
     mkdirSync(ticks);
+    writeFileSync(powershell, "");
     /** @param {Record<string, string>} env */
     const codex = (env) => ({ command: process.execPath, args: [FAKE_CODEX], env: { FAKE_CODEX_TICK_DIR: ticks, ...env }, cwdDefault: folder, permissions: "allow-all" });
     shim = await startApp({
       configure: (cfg) => {
         cfg.upstreams = [
-          { id: "codex", name: "Codex", type: "codex", acp: codex({ FAKE_CODEX_CALLS: logs.calls, FAKE_CODEX_SEEN: logs.seen }) },
+          // A PowerShell of Codex's own outside the working folder, as on Windows, for the scripts it wraps in one.
+          { id: "codex", name: "Codex", type: "codex", acp: codex({ FAKE_CODEX_CALLS: logs.calls, FAKE_CODEX_SEEN: logs.seen, FAKE_CODEX_POWERSHELL: powershell }) },
           { id: "plain", name: "Codex", type: "codex", acp: codex({ FAKE_CODEX_CALLS: logs.plainCalls, FAKE_CODEX_HOOKS: "0" }) },
           { id: "refuser", name: "Codex", type: "codex", acp: codex({ FAKE_CODEX_HOOKS: "refuse" }) },
         ];
@@ -305,6 +308,35 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     const notes = notesOf(await recordOf(t.runId));
     assert.ok(notes.some((n) => /Codex handed back a message sent while it ran; it goes as the next message/.test(n)), notes.join("\n"));
     assert.ok(!notes.some((n) => n.includes("wrote its last reply")), notes.join("\n"));
+  });
+
+  // (fails before: yes — TL-17: the switch refused a Read-only chat's command at Codex's approval alone, whose decline
+  // its model reads as "Rejected by user", none of Filament's words)
+  test("a Read-only chat's command that changes something is refused at Codex's hook in the loop's words: no approval is asked, and its card says why", async () => {
+    const id = await session(undefined, { loop: { permissions: "read-only" } });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~approve");
+    const said = await words(t.res);
+    assert.match(said, /^refused:Not run: this session is read-only/);
+    const seen = lines(logs.seen).slice(from);
+    assert.deepEqual(seen.filter((s) => s.what === "permission"), [], "Codex asked no approval of it");
+    assert.deepEqual(hooksSaid(from).map((s) => [s.event, s.text]), [["PreToolUse", said.slice("refused:".length)]]);
+    const end = (await runEvents(t.runId)).find((e) => e.type === "tool-end" && e.id === "cmd_rm");
+    assert.equal(end?.refused, true, JSON.stringify(end));
+    assert.match(String(end?.reason), /read-only/);
+    const rec = await recordOf(t.runId);
+    assert.deepEqual((rec.changes || []).filter((/** @type {string} */ n) => n.startsWith("permission:")), ["permission: codex asked to run `rm -rf build` — refused (read-only mode)"], "judged once, at its hook");
+  });
+
+  // The hook is handed the command alone, not the shell Codex runs it in: what one of its ways would run stays the
+  // approval's to judge, which names the shell.
+  test("a Read-only chat's command that only reads as the PowerShell script Codex runs is left to Codex's approval, which runs it", async () => {
+    const id = await session(undefined, { loop: { permissions: "read-only" } });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~ps-read-approve");
+    assert.equal(await words(t.res), "decision: accept");
+    assert.deepEqual(hooksSaid(from), [], "its hook let it by");
+    assert.equal(lines(logs.seen).slice(from).filter((s) => s.what === "permission").length, 1, "its approval judged it");
   });
 
   // (fails before: yes — the person's pre-tool, post-tool and turn-end hooks never ran on Codex's calls)

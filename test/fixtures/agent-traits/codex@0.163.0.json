@@ -445,6 +445,29 @@
       "probe": "source",
       "seen": "read from openai/codex at tag rust-v0.163.0, as the stand-in model of the heldBack probe is offered no web search in any mode (its model info gives none): the top-level web_search mode is the thread config key (config/mod.rs resolve_web_search_mode reads config_toml.web_search first), and Disabled leaves no hosted tool (tools/hosted_spec.rs create_web_search_tool returns None for Disabled) and no standalone web.run (tools/spec_plan.rs skips it where web_search_mode is Disabled); Codex took the config in the probe, its turn ran",
       "at": "2026-11-27"
+    },
+    "hooks.preToolBeforeApproval": {
+      "value": true,
+      "probe": "approvals",
+      "seen": "hook PROBE-ASK-BUILD, approval PROBE-ASK-BUILD, hook PROBE-DENY-BUILD",
+      "at": "2026-11-27"
+    },
+    "hooks.preToolDenySkipsApproval": {
+      "value": true,
+      "probe": "approvals",
+      "seen": "hook PROBE-ASK-BUILD, approval PROBE-ASK-BUILD, hook PROBE-DENY-BUILD; the refusal's reason reached the model as custom_tool_call_output",
+      "at": "2026-11-27"
+    },
+    "hooks.preToolCommand": {
+      "value": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "rm -rf PROBE-ASK-BUILD"
+        }
+      },
+      "probe": "approvals",
+      "seen": "on win32; its approval named \"\\\"C:\\\\\\\\Windows\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'rm -rf PROBE-ASK-BUILD'\"",
+      "at": "2026-11-27"
     }
   }
 }

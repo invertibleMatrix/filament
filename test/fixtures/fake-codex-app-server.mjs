@@ -5,7 +5,9 @@
 //   ~holds <n>       the echo's model call reads n tokens: the thread's context holds that
 //   ~work            reasoning, a file read, a command with output, a file change, a plan, then words
 //   ~readboth        one command that reads two files (`cat a.txt b.txt`, two `read` actions), then words
-//   ~approve         a command that asks approval first, with Codex's proposed rule, run or declined by the answer
+//   ~approve         a command that asks approval first, with Codex's proposed rule, run or declined by the answer —
+//                    its hooks around it, where its thread trusts them: one before it that refuses it asks nothing
+//                    (`refused:<reason>`), and one that declined it runs none after it (each ~…-approve below too)
 //   ~patch-approve   a file change that asks approval first
 //   ~more-access     a request for network access
 //   ~subagent        a sub-agent: a spawn call, the child thread's own items, a wait that reports it
@@ -359,6 +361,8 @@ async function called(threadId, turnId, { id, tool, input }, run) {
 }
 /** The calls of each thread under way, their hooks among them: its turn ends after them (`end`). @type {Map<string, number>} */
 const calling = new Map();
+/** What a call's `run` gives for one that failed, which runs no hook after it (`callOnce`). */
+const FAILED = Symbol("failed");
 /** `called`'s call. @param {string} threadId @param {string} turnId @param {{ id: string, tool: string, input: unknown }} call @param {() => Promise<unknown>} run */
 async function callOnce(threadId, turnId, { id, tool, input }, run) {
   const at = { tool_name: tool, tool_input: input, tool_use_id: id };
@@ -369,6 +373,9 @@ async function callOnce(threadId, turnId, { id, tool, input }, run) {
     return { refused };
   }
   const response = await run();
+  // A call that failed — one its approval declined among them — runs no hook after it: Codex runs that one only on a
+  // call's success (codex-rs tools/registry.rs, 0.163).
+  if (response === FAILED) return {};
   const post = await hook(threadId, turnId, "PostToolUse", { ...at, tool_response: response });
   const result = post?.decision === "block" ? String(post.reason || "") : undefined;
   const context = post?.hookSpecificOutput?.additionalContext || undefined;
@@ -649,13 +656,21 @@ async function play(threadId, turnId, text) {
         : script === "read-approve"
           ? { type: "commandExecution", id: "cmd_cat", command: "cat a.txt", cwd: ".", commandActions: [{ type: "read", command: "cat a.txt", name: "a.txt", path: "a.txt" }] }
           : { type: "commandExecution", id: "cmd_ps", command: ps, cwd: ".", commandActions: [{ type: "unknown", command: ps }] };
-    notify("item/started", { threadId, turnId, item: { ...item, status: "inProgress" } });
-    const rule = script === "approve" ? ["rm", "-rf", "build"] : null;
-    const answer = await ask("item/commandExecution/requestApproval", { threadId, turnId, itemId: item.id, command: item.command, cwd: ".", commandActions: item.commandActions, proposedExecpolicyAmendment: rule, startedAtMs: Date.now() });
-    const decision = answer?.result?.decision;
-    const ok = decision === "accept" || decision === "acceptForSession" || !!decision?.acceptWithExecpolicyAmendment;
-    notify("item/completed", { threadId, turnId, item: { ...item, status: ok ? "completed" : "declined", aggregatedOutput: ok ? "done\n" : "", exitCode: ok ? 0 : null } });
-    await say(threadId, turnId, `decision: ${typeof decision === "string" ? decision : JSON.stringify(decision)}`);
+    // Its hooks are handed the command as its model wrote it, before Codex wraps it in its shell (the trait
+    // `hooks.preToolCommand`): the hook before it runs ahead of the approval, and one that refuses it is asked nothing.
+    const bare = script === "approve" ? "rm -rf build" : script === "read-approve" ? "cat a.txt" : script === "ps-approve" ? "Remove-Item -Recurse build" : "Get-Content a.txt | Select-Object -First 2";
+    /** @type {any} */
+    let decision;
+    const hooked = await called(threadId, turnId, { id: item.id, tool: "Bash", input: { command: bare } }, async () => {
+      notify("item/started", { threadId, turnId, item: { ...item, status: "inProgress" } });
+      const rule = script === "approve" ? ["rm", "-rf", "build"] : null;
+      const answer = await ask("item/commandExecution/requestApproval", { threadId, turnId, itemId: item.id, command: item.command, cwd: ".", commandActions: item.commandActions, proposedExecpolicyAmendment: rule, startedAtMs: Date.now() });
+      decision = answer?.result?.decision;
+      const ok = decision === "accept" || decision === "acceptForSession" || !!decision?.acceptWithExecpolicyAmendment;
+      notify("item/completed", { threadId, turnId, item: { ...item, status: ok ? "completed" : "declined", aggregatedOutput: ok ? "done\n" : "", exitCode: ok ? 0 : null } });
+      return ok ? "done\n" : FAILED;
+    });
+    await say(threadId, turnId, hooked.refused !== undefined ? `refused:${hooked.refused}` : `decision: ${typeof decision === "string" ? decision : JSON.stringify(decision)}`);
     return end(threadId, turnId, "completed");
   }
   if (script === "net-approve") {

@@ -601,6 +601,19 @@ export function createCodexReader({ threadId, out, onEvent, notes, turn, version
       kept.set(itemId, { how, why });
     },
     /**
+     * A command of the turn's own thread that the session's switch refused at Codex's hook before it (bridge.js
+     * `#refusedAtHook`): Codex starts no item for a call its hook refused, so its card starts and ends here, refused and
+     * saying why, as one an approval's answer kept from running ends (`notRun`).
+     * @param {string} itemId  the call's id, as the hook names it @param {string} command @param {string} why
+     */
+    hookRefused(itemId, command, why) {
+      if (!itemId || items.has(itemId)) return;
+      keep(itemId, "commandExecution", [itemId]);
+      kept.set(itemId, { how: "refused", why });
+      callEvent(null, commandCall({ command }), itemId);
+      endEvent(null, itemId, false, declined(itemId, ""));
+    },
+    /**
      * The turn's usage, every thread's together (what was billed), and its context: the turn's own thread's last
      * model call against its window. Null when Codex reported none.
      */

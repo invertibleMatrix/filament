@@ -23,7 +23,7 @@ import { flattenMessages, isUserTurn } from "../../../core/wire/flatten.js";
 import { ADDS_HEADER, ADDS_NOTHING_LINE, conversationKey } from "../../../core/conversation.js";
 import { agentLaunchEnv, agentTitle, catalogueSignIn, signInAdvice } from "../../../core/catalogues.js";
 import { accountRecord, codexCredits, codexIdentity, codexMain, codexResetCredits, codexWindows, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
-import { LiveTurn, TurnBridge, addressGiven, addressKept, askingPolicy, describeToolCall, isPolicy, mcpAddress, noteUnanswerable, policyRefused } from "../turn-bridge.js";
+import { LiveTurn, TurnBridge, addressGiven, addressKept, askingPolicy, describeToolCall, isPolicy, mcpAddress, noteUnanswerable, policyRefused, preToolDecision } from "../turn-bridge.js";
 import { ENVELOPES_TOOL, ahead, compacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, notHeldIn, openedWith, ownRead, promptFor, readingFor, said, standingFor, standingText, stateOf, withPromptBlocks } from "../context.js";
 import { fromCodexQuestion, fromElicitation, toCodexQuestion, toElicitation } from "../asks.js";
 import { ClientToolset } from "../client-bridge.js";
@@ -799,14 +799,7 @@ export class CodexBridge extends TurnBridge {
       what === "permissions"
         ? allow ? "granted" : "refused"
         : allow ? "accept" : kept?.how === "stopped" ? "cancel" : "decline";
-    this.log("info", `[codex] approval (${how}) ${call.title} -> ${decision}`);
-    this.permissionLog.push({ at: Date.now(), upstream: upstream.id, policy: how, title: call.title, kind: call.kind, decision });
-    if (this.permissionLog.length > 200) this.permissionLog.shift();
-    this.#op(`agent permission on ${upstream.id}: ${call.kind} → ${decision}`, {
-      sub: "permission",
-      detail: { upstream: upstream.id, policy: how, kind: call.kind, decision },
-      ref: { upstreamId: upstream.id },
-    });
+    this.#permissionSaid(String(upstream.id), how, call, decision);
     if (what === "mcp") return { action: decision, content: null };
     if (what !== "permissions") {
       // Said before the answer goes, so the item Codex ends as declined ends saying why.
@@ -816,6 +809,55 @@ export class CodexBridge extends TurnBridge {
     const p = params.permissions || {};
     if (decision === "refused") return { permissions: {}, scope: "turn" };
     return { permissions: { network: p.network ?? null, fileSystem: p.fileSystem ?? null }, scope: "turn" };
+  }
+
+  /**
+   * How one of Codex's requests was answered, on the log, the permission log and the operations' record.
+   * @param {string} upstreamId @param {string} how @param {{ title: string, kind: string }} call @param {string} decision
+   */
+  #permissionSaid(upstreamId, how, call, decision) {
+    this.log("info", `[codex] approval (${how}) ${call.title} -> ${decision}`);
+    this.permissionLog.push({ at: Date.now(), upstream: upstreamId, policy: how, title: call.title, kind: call.kind, decision });
+    if (this.permissionLog.length > 200) this.permissionLog.shift();
+    this.#op(`agent permission on ${upstreamId}: ${call.kind} → ${decision}`, {
+      sub: "permission",
+      detail: { upstream: upstreamId, policy: how, kind: call.kind, decision },
+      ref: { upstreamId },
+    });
+  }
+
+  /**
+   * Codex's hook before one of its commands, answered by the session's switch where the switch refuses it (TL-17), as
+   * the command's approval would be (`#approve`): Codex runs Filament's hook before its approval of the same command and
+   * asks nothing for one the hook refused, the hook's reason being the refused call's result its model reads (the traits
+   * `hooks.preToolBeforeApproval`, `hooks.preToolDenySkipsApproval`), where an approval's decline reads "Rejected by
+   * user" whatever Filament says. So the switch's refusal goes by the hook, in the words Filament's own loop gives its
+   * model ("Not run: this session is read-only…"), and its card says why (the reader's `hookRefused`). The hook is
+   * handed the command alone (`hooks.preToolCommand`; codex-rs exec_command.rs `pre_tool_use_payload`): not the folder
+   * its model may name for it, nor the shell, Codex's own on Windows being PowerShell. So it refuses only what the
+   * switch refuses however Codex may run it, as a bash command and as a PowerShell script alike, in the session's
+   * folder as Claude Code's hook is judged; anything else, a question among it, is the approval's to judge, which names
+   * both. Plan mode is its policy's, as at the approval; Codex's own edits and other tools stay judged at their
+   * approvals.
+   * @param {LiveTurn} turn @param {any} c  the thread's conversation @param {any} payload  the hook's
+   * @returns {Promise<object | null>}  the hook's refusal, or null for none
+   */
+  async #refusedAtHook(turn, c, payload) {
+    const t = /** @type {any} */ (turn);
+    if (!t.permits || t.plan || t.done || String(payload?.tool_name || "") !== "Bash") return null;
+    const command = payload?.tool_input?.command;
+    if (typeof command !== "string" || !command.trim()) return null;
+    /** @type {import("../turn-bridge.js").LoopCall[][]} */
+    const readings = [[{ name: "bash", input: { command } }], [{ name: "powershell", input: { command } }]];
+    if (!readings.every((calls) => this.judgeNow(turn, calls) === "refuse")) return null;
+    const id = String(payload?.tool_use_id || "");
+    const call = { kind: "execute", title: command };
+    const agent = String(c.upstreamId);
+    const j = await this.judged(turn, readings[process.platform === "win32" ? 1 : 0], { agent, what: describeToolCall(call), call: id || null, signal: t.over?.signal ?? null });
+    if (j.outcome !== "refused") return null;
+    this.#permissionSaid(agent, `the session's switch (${j.mode}): refused, at its pre-tool hook`, call, "decline");
+    if (id) this.#readerOf(String(c.sessionId))?.hookRefused(id, command, String(j.why || ""));
+    return preToolDecision("deny", j.text || `Not run: ${j.why || "Filament"} refused it.`);
   }
 
   /** The reader of the turn a thread's notifications go to: its own, or the turn whose sub-agent it is. @param {string} threadId */
@@ -1858,7 +1900,10 @@ export class CodexBridge extends TurnBridge {
                           return Promise.resolve({});
                         }
                         const own = live.toolsAt?.hookAnswer;
-                        return typeof own === "function" ? own(event, payload, o) : Promise.resolve({});
+                        if (typeof own !== "function") return Promise.resolve({});
+                        // Before a call the turn's own answer leaves undecided, the session's switch (`#refusedAtHook`).
+                        if (event !== "PreToolUse") return own(event, payload, o);
+                        return own(event, payload, o).then(async (/** @type {any} */ said) => (said?.hookSpecificOutput?.permissionDecision ? said : (await this.#refusedAtHook(live, c, payload)) || said));
                       }
                     : null,
                 hookFault: live

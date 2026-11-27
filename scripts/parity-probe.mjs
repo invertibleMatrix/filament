@@ -8,9 +8,9 @@
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
-// Six probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
+// Seven probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
 // `heldBack` sends agy's requests to a stand-in for Gemini's API on this machine (`AGY`); Codex's `ownPrompt`, `hooks`,
-// `lateSteer` and `heldBack` send Codex's requests to a stand-in for the model and read the trait from them (`CODEX`).
+// `approvals`, `lateSteer` and `heldBack` send Codex's requests to a stand-in for the model and read the trait from them (`CODEX`).
 //
 // Probes spend the person's plan: they run only when asked.
 //   node scripts/parity-probe.mjs claude-code                 print the traits found
@@ -1625,6 +1625,69 @@ const CODEX = {
             }
           : {}),
         "hooks.answer": { value: { via, calls: hooks.calls.map((c) => `${c.event} ${c.input.tool_name ?? ""}`.trim()), requests: stand.requests.length }, probe: "hooks" },
+      };
+    } finally {
+      stand.close();
+      hooks.close();
+      drop(home);
+      drop(cwd);
+    }
+  },
+
+  // Filament's pre-tool hook beside Codex's own approval of the same command (s4-refusals, TL-17), with no model called:
+  // the stand-in runs a command Codex asks about before it runs (its thread `untrusted`, as the hooks' probe opens it),
+  // the hook letting it by undecided, then another the hook refuses. Which comes first for the first — the hook or the
+  // approval Codex asks Filament for —, whether the refused one is still asked about, and whether the refusal's reason
+  // reaches the model: so a refusal of the chat's switch can go by the hook, in Filament's words, where an approval's
+  // decline reads as "Rejected by user".
+  /** @returns {Promise<Record<string, Trait>>} */
+  async approvals(agent) {
+    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    /** What happened, in order: each hook and each approval asked, with the word of the command it was for. @type {string[]} */
+    const order = [];
+    const wordOf = (/** @type {unknown} */ x) => (/PROBE-(ASK|DENY)-BUILD/.exec(JSON.stringify(x ?? "")) || [])[0] || "?";
+    /** What the first command was handed as, to its hook and to its approval: the call its hook names, the command its approval does. */
+    const handed = { hook: /** @type {unknown} */ (null), approval: /** @type {unknown} */ (null) };
+    const hooks = await hookToolServer((event, input) => {
+      if (event !== "PreToolUse") return {};
+      const word = wordOf(input.tool_input);
+      if (word === "PROBE-ASK-BUILD" && !handed.hook) handed.hook = { tool_name: input.tool_name ?? null, tool_input: input.tool_input ?? null };
+      order.push(`hook ${word}`);
+      return word === "PROBE-DENY-BUILD" ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "PROBE-PRE-DENY: Filament refused this call." } } : {};
+    });
+    let reached = "";
+    /** A command as the model runs one: by its shell's own tool, else inside exec. @param {any} body @param {number} n @param {string} cmd */
+    const run = (body, n, cmd) =>
+      topToolOf(body, "exec_command") ? { type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name: "exec_command", arguments: JSON.stringify({ cmd }) } : standInRuns(`text(JSON.stringify(await tools.exec_command({ cmd: ${JSON.stringify(cmd)} })));`, n);
+    let step = 0;
+    const stand = await modelStandIn((body, n) => {
+      if (!toolsOf(body).length) return [standInSays("ok", n)];
+      step++;
+      if (step === 1) return [run(body, n, "rm -rf PROBE-ASK-BUILD")];
+      if (step === 2) return [run(body, n, "rm -rf PROBE-DENY-BUILD")];
+      reached ||= carrierOf(body, "PROBE-PRE-DENY");
+      return [standInSays("PROBE-TURN-DONE", n)];
+    });
+    const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
+    try {
+      const s = await open(agent, { cwd, home, hooked: true, thread: { config: { [`mcp_servers.${FILAMENT_SERVER}`]: { url: hooks.url } } }, onPermission: (/** @type {any} */ p) => {
+          if (wordOf(p) === "PROBE-ASK-BUILD" && !handed.approval) handed.approval = p?.command ?? null;
+          order.push(`approval ${wordOf(p)}`);
+          return refuse();
+        } });
+      try {
+        await s.prompt("PROBE-APPROVALS");
+      } finally {
+        await s.close();
+      }
+      const ask = order.filter((o) => o.endsWith("PROBE-ASK-BUILD"));
+      const seen = order.join(", ") || "nothing";
+      return {
+        "hooks.preToolBeforeApproval": { value: ask[0] === "hook PROBE-ASK-BUILD" && ask.includes("approval PROBE-ASK-BUILD"), probe: "approvals", seen },
+        "hooks.preToolDenySkipsApproval": { value: order.includes("hook PROBE-DENY-BUILD") && !order.includes("approval PROBE-DENY-BUILD"), probe: "approvals", seen: `${seen}; the refusal's reason reached the model ${reached ? `as ${reached}` : "in no request after it"}` },
+        // What its pre-tool hook is handed for a command its model ran (`rm -rf PROBE-ASK-BUILD`), beside what its approval
+        // of the same command names, on this machine's system: whether the hook sees the command as its shell runs it.
+        "hooks.preToolCommand": { value: handed.hook, probe: "approvals", seen: `on ${process.platform}; its approval named ${JSON.stringify(handed.approval)}` },
       };
     } finally {
       stand.close();

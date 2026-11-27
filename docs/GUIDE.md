@@ -1597,7 +1597,10 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   (Haiku has no effort option; Filament notices and says so). For Codex, effort goes with each turn, from the levels
   its model lists: `codex/<model>-high`, or your tool's effort picker. Elsewhere effort is ignored with a note.
 - Codex's modes are `agent` and `plan` (`@ask` runs as `plan`); its permission policy becomes Codex's own approval
-  policy and sandbox, and what Codex asks for beyond them comes to Filament's policy (`acp.permissions`). So are
+  policy and sandbox, and what Codex asks for beyond them comes to Filament's policy (`acp.permissions`), or in a
+  Filament chat to its permission mode. Where Codex's thread runs Filament's hooks, a command the mode refuses however
+  Codex may run it (as a shell command or as PowerShell's) is refused at its hook before Codex asks, so its model reads
+  why in Filament's words, as Claude's does: Codex's model reads a no to its own ask as "Rejected by user". So are
   Cursor's SDK's (`@ask` runs as `plan`, never as `agent`); a mode word it has none of runs as `agent`, said in a
   note.
 - `auto` (`cursor/auto`) is the agent's own pick of model: the one it offers as `auto`, or of that kind
