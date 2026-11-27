@@ -48,7 +48,7 @@
 //                    the turn ends after them unless they say ~again; a command each time the test ticks
 //                    (FAKE_CODEX_TICK_DIR); with ~mcpcall <tool> <json>, a call of Filament's tool first (as
 //                    ~mcpcall's below); with ~compactfirst, Codex compacts its context before its words; with
-//                    ~twoedits, it changes two files after them; with ~threefails, `npm test` fails three times in a
+//                    ~twoedits (~threeedits), it changes two files (three) after them; with ~threefails, `npm test` fails three times in a
 //                    row after them — with ~editbetween, a patch of a.txt, then of b.txt, between the runs
 //                    — with ~threefolders, it fails once in each of three folders; with ~onerun, it runs once and passes;
 //                    with ~readfile <path>, it reads the file with `cat`; with ~editfile <path>, it patches the file.
@@ -812,9 +812,11 @@ async function play(threadId, turnId, text) {
       notify("thread/compacted", { threadId, turnId });
     }
     await say(threadId, turnId, "Working on it…");
-    // `~twoedits`: Codex changes two files of its folder before its next step, each change completed.
-    if (/~twoedits\b/.test(text))
-      for (const [id, path] of [["patch_a", "a.txt"], ["patch_b", "b.txt"]]) {
+    // `~twoedits` (`~threeedits`): Codex changes two files (three) of its folder before its next step, each change
+    // completed (core/drift.js STALE_FILES: three is a checklist left stale).
+    const edits = /~threeedits\b/.test(text) ? ["a", "b", "c"] : /~twoedits\b/.test(text) ? ["a", "b"] : [];
+    if (edits.length)
+      for (const [id, path] of edits.map((f) => [`patch_${f}`, `${f}.txt`])) {
         const changes = [{ path, kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-a\n+b\n" }];
         notify("item/started", { threadId, turnId, item: { type: "fileChange", id, changes, status: "inProgress" } });
         notify("item/completed", { threadId, turnId, item: { type: "fileChange", id, changes, status: "completed" } });
