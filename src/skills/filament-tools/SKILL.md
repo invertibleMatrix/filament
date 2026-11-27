@@ -110,6 +110,15 @@ an edit, up to 20 errors join the result.
   **Save and test** keeps it sealed and tests it.
 - **Plugins** bundle MCP servers, skills, agents and hooks: **Add a marketplace…**, **Add from this computer**; turned on
   per place (`plugins.on`). Their hooks stay off until **Run its hooks**. **Check for updates**, **Uninstall…**.
+- **From a shell**, for the person: `filament library connectors` lists what reaches every chat (`--chat <id>` or
+  `--project <folder>` for one place), `show <name>` one, its env's and headers' values never shown. `add <name>
+  --command <program> --args a,b` (or `--url <address>`, `--type sse`; `--note <words>`) adds one; its env and headers,
+  which may hold keys, go on stdin alone (`--json-stdin` with `{"env": {"NAME": "value"}}`), never as a flag. `edit`
+  takes the same fields and keeps the rest; `on`, `off` (for one chat too: its own switch); `test <name>` connects and
+  lists its tools; `remove <name> --yes` takes out the place's own. Adding one, switching one on and a test start a
+  program: the person's press while the desktop app runs. Sign-ins stay Settings › MCP servers'. `filament library
+  plugins` lists the plugins installed; `library plugins on|off <id>` at a place (on is a press); installing stays the
+  page's.
 
 ## Skills
 
@@ -122,6 +131,11 @@ an edit, up to 20 errors join the result.
   in `skill` ranks passages with their book, chapter and page. A PDF needs pdftotext; a scanned one has no text. **×**
   removes a book (the person's file stays). Only Filament writes a skill's `.library` folder.
 - **Craft it in a chat…** (or `/craft <words>`) opens a chat that writes the skill with the person.
+- **From a shell**, for the person: `filament library skills` lists the skills and whether each is on at the place
+  (`--chat <id>`, `--project <folder>`, else every chat); `show <name>` one. `add --path <folder>`, `--git
+  <repository> [--ref <branch>]` or `--make <name> --description <words>` adds one, on where it is added unless
+  `--off`; `filament library skills write <name> < SKILL.md` writes a skill made here; `on`, `off` and `inherit` (back
+  to what the place inherits) at a place; `update <name>`; `remove <name> --yes`.
 
 ## Pictures, artifacts, the browser
 

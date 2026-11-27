@@ -115,6 +115,9 @@ its to retry or skip.
   words. The Flows row lists them with the one Filament ships, *Plan, check, build, hunt* (Product → a Builder's
   architecture and Product's mocks → the Reviewer's gate → Builders → BugHunters). **Forget** takes one of the person's
   away.
+- **From a shell**, for the person: `filament library flows` lists the saved flows, `show <key>` one's steps and
+  boxes; `filament library flows draft <key> --chat <id> <what it is to do>` puts it in that chat as a draft with those
+  words, whose **Start** stays the person's, on its card; `remove <key> --yes` forgets one of the person's.
 - After a restart nothing goes on by itself: the flow says **Stopped by a restart**; **Go on** is the one press. A flow
   that waited at a gate or a review still waits.
 - A chat's flows are in Filament's data folder, `flows/<chat>.json`; saved flows in `flows-saved.json`. **Remove** takes

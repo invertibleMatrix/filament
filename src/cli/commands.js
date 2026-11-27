@@ -13,6 +13,7 @@ import { runUpdate } from "./update.js";
 import { pageLabelOf } from "../services/machine.js";
 import { SET_USAGE, SHOW_USAGE, newChatModelNow, runSet, runShow } from "./set.js";
 import { AGENTS_USAGE, TEAMS_USAGE, runAgents, runTeams } from "./library.js";
+import { CONNECTORS_USAGE, FLOWS_USAGE, PLUGINS_USAGE, SKILLS_USAGE, runConnectors, runFlows, runPlugins, runSkills } from "./library-tools.js";
 
 /**
  * What a command is given: the words after its name, the flags, the data folder, the terminal, and where it writes —
@@ -658,8 +659,8 @@ export const COMMANDS = [
   },
   {
     name: "library",
-    usage: "library agents … | library teams …",
-    summary: "Your saved agents and teams (Library › Agents and teams): list, show, add, edit, remove, and whether your agent may use one by itself",
+    usage: "library agents | teams | connectors | skills | plugins | flows …",
+    summary: "The Library and its kin: saved agents and teams, connectors (MCP servers), skills, plugins and saved flows — list, show, add, change, remove",
     more: [
       `filament ${AGENTS_USAGE}`,
       "  add <tag> --name <name> --good-for <words> [--thinks <words>] [--may read|copy|edit] [--models a,b]",
@@ -672,16 +673,30 @@ export const COMMANDS = [
       "      [--from <key>: a Duplicate of that team]",
       "  edit <key> takes the same fields; a shipped team also --put-back name,lead,members or --reset",
       "  use <key> on|off: whether your agent may start it by itself",
+      `filament ${CONNECTORS_USAGE}`,
+      "  add <name> --command <program> [--args a,b or a JSON list] [--cwd <dir>] | --url <address> [--type sse] [--note <words>]",
+      "      env and headers, which may hold keys, only on stdin: --json-stdin {\"env\": {…}} or {\"headers\": {…}}",
+      "  edit <name> takes the same fields (a note alone on any that reaches the place); on, off; test connects and lists its tools",
+      "  no --chat or --project: every chat (your defaults); sign-ins stay Settings › MCP servers'",
+      `filament ${SKILLS_USAGE}`,
+      "  add --path <folder> | --git <repository> [--ref <branch>] | --make <name> [--description <words>]; on where added unless --off",
+      "  on, off, inherit (back to what the place inherits); write <name> < SKILL.md (a skill you made, from stdin; --file <path>)",
+      `filament ${PLUGINS_USAGE}`,
+      "  installing and uninstalling stay Settings › Plugins'",
+      `filament ${FLOWS_USAGE}`,
+      "  draft puts a saved flow in a chat with its goal: it starts on the person's Start, on its card",
       "--json-stdin hands in the route's JSON body from stdin, under the flags typed (efforts, sees.running, a team's check…).",
       "remove asks first: --yes where no one is at a terminal. A card that runs commands unasked, a team's check, a team your",
-      "agent may start made to change files, and one more agent or team your agent may use by itself are refused here while",
-      "the desktop app runs: they are the person's press in the Library. filament models lists the models' names.",
+      "agent may start made to change files, one more agent or team your agent may use by itself, a connector added, switched",
+      "on or tested, and a plugin switched on are refused here while the desktop app runs: they are the person's press on the",
+      "page. filament models lists the models' names.",
     ].join("\n"),
     async run(r) {
       const [area, ...words] = r.words;
-      if (area !== "agents" && area !== "teams") throw new CliError("usage: filament library agents … | library teams … — filament help library", EXIT.usage);
+      const runs = { agents: runAgents, teams: runTeams, connectors: runConnectors, skills: runSkills, plugins: runPlugins, flows: runFlows };
+      if (!Object.hasOwn(runs, area || "")) throw new CliError("usage: filament library agents | teams | connectors | skills | plugins | flows … — filament help library", EXIT.usage);
       const { client } = await ready(r);
-      const done = await (area === "agents" ? runAgents : runTeams)(client, { ...r, words });
+      const done = await runs[/** @type {keyof typeof runs} */ (area)](client, { ...r, words });
       if (!json(r, done.json)) r.out(done.lines.join("\n"));
     },
   },
