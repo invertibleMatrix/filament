@@ -216,8 +216,40 @@ test("after a restart: a waiting report wakes its chat, a come-back that came me
   }
 });
 
-/** How far past the moment it is kept a timer is set to come in the tests below: past the restart and its sweep. */
-const AHEAD_MS = 6000;
+/**
+ * How far past the moment it is kept a timer is set to come in the tests below, on the clock the restarted Filament's
+ * wake timers run on (`heldClock`): held still, it is still to come at the start however long the restart took, and it
+ * comes as the test moves that clock on by as much.
+ */
+const AHEAD_MS = 60_000;
+/**
+ * A clock for Filament's wake timers (server.js `overrides.wakeClock`) that stands still from when it is made: its time
+ * moves only as `advance` moves it, and each timer that reaches runs then, soonest first — one set as another runs too.
+ * @returns {import("../src/core/ports.js").WakeClock & { advance: (ms: number) => void }}
+ */
+const heldClock = () => {
+  let now = Date.now();
+  /** @type {Set<{ at: number, fn: () => void }>} */
+  const timers = new Set();
+  return {
+    now: () => now,
+    setTimeout: (fn, ms) => {
+      const t = { at: now + Math.max(0, Number(ms) || 0), fn };
+      timers.add(t);
+      return t;
+    },
+    clearTimeout: (t) => void timers.delete(/** @type {any} */ (t)),
+    advance(ms) {
+      now += ms;
+      for (;;) {
+        const next = [...timers].filter((t) => t.at <= now).sort((a, b) => a.at - b.at)[0];
+        if (!next) return;
+        timers.delete(next);
+        next.fn();
+      }
+    },
+  };
+};
 /** A command that ends soon after its turn did: its end wakes its chat. */
 const QUICK = `node -e "setTimeout(()=>{},1500)"`;
 
@@ -269,6 +301,8 @@ const restartRig = async (/** @type {((cfg: any) => void) | undefined} */ base =
   const overrides = { idleWakeMinuteMs: MINUTE_MS, owedStaggerMs: STAGGER_MS };
   let shim = await startApp({ memory: true, keep: true, configure: configure(), overrides });
   const dataDir = shim.dataDir;
+  /** The clock a restart given it (`{ wakeClock: r.held }`) runs its wake timers on; what `idleAhead` and `comeBackAhead` keep is ahead on it. */
+  const held = heldClock();
   const r = {
     get shim() {
       return shim;
@@ -277,6 +311,7 @@ const restartRig = async (/** @type {((cfg: any) => void) | undefined} */ base =
     up,
     configure,
     overrides,
+    held,
     /** A Filament started on `dir` in this one's place, which the caller stopped. @param {string} dir @param {Record<string, unknown>} [more] */
     startOn: async (dir, more = {}) => {
       shim = await startApp({ memory: true, keep: true, dataDir: dir, configure: configure(), overrides: { ...overrides, ...more } });
@@ -308,16 +343,16 @@ const restartRig = async (/** @type {((cfg: any) => void) | undefined} */ base =
       assert.equal(res.status, 200, await res.clone().text());
     },
     owedOf: (/** @type {string} */ id) => shim.app.memory.archive?.metaOf(id, ["owedWakes"])?.owedWakes,
-    /** An idle check-in kept over a command the stop ended, due AHEAD_MS from now. @param {string} id */
+    /** An idle check-in kept over a command the stop ended, due AHEAD_MS on from the held clock's time. @param {string} id */
     idleAhead: (id) =>
       shim.app.memory.archive?.mergeMeta(id, {
-        owedWakes: { ...(r.owedOf(id) || {}), idle: { id: 4242, at: Date.now() + AHEAD_MS, waitMin: 20, streak: 0, commands: [{ id: "bg_dev", command: "npm run dev", startedAt: Date.now() - 60_000 }] } },
+        owedWakes: { ...(r.owedOf(id) || {}), idle: { id: 4242, at: held.now() + AHEAD_MS, waitMin: 20, streak: 0, commands: [{ id: "bg_dev", command: "npm run dev", startedAt: Date.now() - 60_000 }] } },
       }),
-    /** The chat's come-back, kept as its agent set it, due AHEAD_MS from now. @param {string} id */
+    /** The chat's come-back, kept as its agent set it, due AHEAD_MS on from the held clock's time. @param {string} id */
     comeBackAhead: (id) => {
       const kept = r.owedOf(id)?.comeBack;
       assert.ok(kept?.id, `kept as it was set: ${JSON.stringify(r.owedOf(id))}`);
-      shim.app.memory.archive?.mergeMeta(id, { owedWakes: { ...r.owedOf(id), comeBack: { ...kept, at: Date.now() + AHEAD_MS } } });
+      shim.app.memory.archive?.mergeMeta(id, { owedWakes: { ...r.owedOf(id), comeBack: { ...kept, at: held.now() + AHEAD_MS } } });
     },
     /** An idle check-in kept over a command the stop ended, whose time came `ago` before now. @param {string} id @param {number} ago */
     idleOverdue: (id, ago) =>
@@ -352,11 +387,12 @@ test("Go on after a restart off: an idle check-in and a come-back armed again fo
     await r.send(i, "come back later.");
     r.idleAhead(h);
     r.comeBackAhead(i);
-    await r.again((cfg) => (cfg.sessions = { ...cfg.sessions, resumeAfterRestart: false }));
+    await r.again((cfg) => (cfg.sessions = { ...cfg.sessions, resumeAfterRestart: false }), { wakeClock: r.held });
     const swept = await r.shim.app.owedWokenAtStart;
     assert.deepEqual(swept.filter((x) => [h, i].includes(x.chainId)), [], "owed nothing now: their timers wait for their time");
     // Armed again past the sweep: what follows is their time coming.
-    assert.ok(r.owedOf(h)?.idle?.at > Date.now() && r.owedOf(i)?.comeBack?.at > Date.now(), `still waiting for their time: ${JSON.stringify([r.owedOf(h), r.owedOf(i)])}`);
+    assert.ok(r.owedOf(h)?.idle?.at > r.held.now() && r.owedOf(i)?.comeBack?.at > r.held.now(), `still waiting for their time: ${JSON.stringify([r.owedOf(h), r.owedOf(i)])}`);
+    r.held.advance(AHEAD_MS);
     await until(() => (r.owedOf(h)?.untold || []).some((/** @type {any} */ x) => x.id === "idle-4242") || null, "h's check-in told", { timeoutMs: 20_000 });
     await until(() => (r.owedOf(i)?.untold || []).some((/** @type {any} */ x) => x.kind === "wake") || null, "i's come-back told", { timeoutMs: 20_000 });
     await sleepMs(1500);
@@ -394,11 +430,12 @@ test("a chat the person left over a day ago: its idle check-in armed again wakes
     assert.equal(archived.status, 200, await archived.clone().text());
     r.shim.app.memory.archive?.mergeMeta(j, { personAt: Date.now() - 3 * 24 * 60 * 60_000 });
     r.idleAhead(j);
-    await r.again();
+    await r.again(undefined, { wakeClock: r.held });
     const swept = await r.shim.app.owedWokenAtStart;
     assert.deepEqual(swept.filter((x) => x.chainId === k).map((x) => [x.woke, x.why]), [[false, "the person archived it"]], JSON.stringify(swept));
     assert.deepEqual(swept.filter((x) => x.chainId === j), [], "owed nothing now");
-    assert.ok(r.owedOf(j)?.idle?.at > Date.now(), `still waiting for its time: ${JSON.stringify(r.owedOf(j))}`);
+    assert.ok(r.owedOf(j)?.idle?.at > r.held.now(), `still waiting for its time: ${JSON.stringify(r.owedOf(j))}`);
+    r.held.advance(AHEAD_MS);
     await until(() => (r.owedOf(j)?.untold || []).some((/** @type {any} */ x) => x.id === "idle-4242") || null, "j's check-in told", { timeoutMs: 20_000 });
     await sleepMs(1500);
     assert.equal((await r.transcript(j)).turns.length, 1, "j: no turn of Filament's");
@@ -420,9 +457,10 @@ test("a chat the start holds is woken by what comes since: another chat's letter
     const a = await r.chat();
     await r.send(a, "hello");
     r.comeBackAhead(h);
-    await r.again((cfg) => (cfg.sessions = { ...cfg.sessions, resumeAfterRestart: false }));
+    await r.again((cfg) => (cfg.sessions = { ...cfg.sessions, resumeAfterRestart: false }), { wakeClock: r.held });
     assert.deepEqual((await r.shim.app.owedWokenAtStart).filter((x) => x.chainId === h), [], "owed nothing now");
     // Its come-back comes and wakes nothing: the start gave it back, and holds it.
+    r.held.advance(AHEAD_MS);
     await until(() => (r.owedOf(h)?.untold || []).some((/** @type {any} */ x) => x.kind === "wake") || null, "h's come-back told", { timeoutMs: 20_000 });
     await sleepMs(1500);
     assert.equal((await r.transcript(h)).turns.length, 1, "no turn of Filament's");
@@ -456,11 +494,12 @@ test("un-archiving a chat lets go of the start's hold on it: its come-back armed
     await r.archive(k, true);
     r.comeBackAhead(u);
     r.comeBackAhead(k);
-    await r.again((cfg) => (cfg.sessions = { ...cfg.sessions, resumeAfterRestart: false }));
+    await r.again((cfg) => (cfg.sessions = { ...cfg.sessions, resumeAfterRestart: false }), { wakeClock: r.held });
     assert.deepEqual((await r.shim.app.owedWokenAtStart).filter((x) => [u, k].includes(x.chainId)), [], "owed nothing now");
     // The person archives u and brings it back before its come-back's time: the chat is theirs again.
     await r.archive(u, true);
     await r.archive(u, false);
+    r.held.advance(AHEAD_MS);
     const tu = await r.turnsDone(u, 2);
     assert.equal(tu.turns[1].woke, true, "its come-back woke it");
     assert.match(JSON.stringify(tu.turns[1].final), /HEARD-time/);
@@ -498,7 +537,7 @@ test("a team's chat and a flow's box keep what any chat does, and the start goes
     await r.send(box, "hello");
     r.shim.app.memory.archive?.mergeMeta(box, { beside: { flow: "fl_1", ask: "Build it", at: Date.now(), firedBy: "you" } });
     r.shim.app.sessions.saveSubagentQueue(box, [/** @type {any} */ ({ text: REPORT, from: "sa_owed5", description: "Audit", kind: "report", wakes: true })]);
-    await r.again();
+    await r.again(undefined, { wakeClock: r.held });
     const swept = await r.shim.app.owedWokenAtStart;
     assert.deepEqual(
       [team, box].map((id) => swept.filter((x) => x.chainId === id).map((x) => [x.woke, x.why])),
@@ -506,6 +545,7 @@ test("a team's chat and a flow's box keep what any chat does, and the start goes
       JSON.stringify(swept),
     );
     // The team's come-back comes, and wakes nothing either.
+    r.held.advance(AHEAD_MS);
     await until(() => (r.owedOf(team)?.untold || []).some((/** @type {any} */ x) => x.kind === "wake") || null, "the team's come-back told", { timeoutMs: 20_000 });
     await sleepMs(1500);
     assert.deepEqual([(await r.transcript(team)).turns.length, (await r.transcript(box)).turns.length], [1, 1], "no turn of Filament's");

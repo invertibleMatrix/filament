@@ -145,7 +145,8 @@ import { modelsThatAnswer } from "./app/readiness.js";
 import { createFinish, createLeftSpend } from "./app/finish.js";
 import { flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
 import { endsCarriedOut, keepEnding, KILL_MS } from "./adapters/tools/kill-tree.js";
-import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, wakeDue, wakes } from "./adapters/tools/hands.js";
+import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
+import { SYSTEM_WAKE_CLOCK } from "./adapters/tools/wake-clock.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
 import { createIdleWaker } from "./app/sessions/idle-wake.js";
 import { OWED_HOLD_MAX_MS, OWED_STAGGER_MS, createOwedKeeper, restoreOwed, staleWords, wakeOwedAtStart } from "./app/sessions/owed-wakes.js";
@@ -2029,7 +2030,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // leaves as they were kept; a change's keep names none.
   const keepOwed = (/** @type {string} */ chainId, /** @type {import("./app/sessions/owed-wakes.js").OwedPart[] | undefined} */ failed = undefined) =>
     owedKeeper.keep(chainId, { untold: untoldOf(chainId), comeBack: comeBackKept(chainId), idle: idleWake.kept(chainId) }, failed);
+  // The clock a chat's come-back and its idle check-in wait on, and that the start reads to tell a kept one still to
+  // come from one whose time came while Filament was not running (core/ports.js `WakeClock`): the system's, or a test's
+  // held still across a restart (`overrides.wakeClock`, test/owed-wakes-restart.test.js), so a kept timer is still to
+  // come at the start however long the restart took, and comes as the test moves the clock on.
+  const wakeClock = /** @type {import("./core/ports.js").WakeClock} */ (overrides.wakeClock) || SYSTEM_WAKE_CLOCK;
+  useWakeClock(wakeClock);
   const idleWake = createIdleWaker({
+    clock: wakeClock,
     minutes: () => config.get().sessions?.idleWakeMinutes,
     running: (chainId) => [
       ...runningShellsOf(chainId)

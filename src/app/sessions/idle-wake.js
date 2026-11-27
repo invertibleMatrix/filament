@@ -14,6 +14,7 @@
 // wakes a chat after a restart"), and the start arms it again at its time (`restore`): the commands it was set for ran
 // under the Filament that stopped, which ended them, so as its time comes the agent is told that in place of a check-in
 // on them.
+import { SYSTEM_WAKE_CLOCK } from "../../adapters/tools/wake-clock.js";
 
 /** The minutes an agent is left idle with a command running, where none is set. */
 export const IDLE_WAKE_MIN = 5;
@@ -108,19 +109,21 @@ export const idleCutText = () =>
  * end came) — `blocked` then asked with `restored`, as the restart's own word of them waits untold
  * (agent/commands.js `tellStoppedCommands`) and is no other wake. `minuteMs`: a minute's length, a live test's seam
  * (server.js `overrides.idleWakeMinuteMs`) — or each chat's, where a stage gives only the chats it checks in on a short
- * one (test/parity/stage.js).
+ * one (test/parity/stage.js). `clock`: what its timers wait on and the time they read (core/ports.js `WakeClock`),
+ * the system's but where a test holds it still (server.js `overrides.wakeClock`).
  * @param {{ minutes: () => unknown, running: (chat: string) => IdleCommand[], blocked?: (chat: string, o?: { restored?: boolean }) => boolean | "owed",
  *   tell: (chat: string, note: { id: string, text: string, commands: IdleCommand[], kind?: "idle" | "exit" }) => void,
- *   changed?: (chat: string, wake: IdleWake | null) => void, now?: () => number, log?: (level: string, msg: string) => void, minuteMs?: number | ((chat: string) => number) }} o
+ *   changed?: (chat: string, wake: IdleWake | null) => void, clock?: import("../../core/ports.js").WakeClock, log?: (level: string, msg: string) => void, minuteMs?: number | ((chat: string) => number) }} o
  */
-export function createIdleWaker({ minutes, running, blocked = () => false, tell, changed = () => {}, now = Date.now, log = () => {}, minuteMs = 60_000 }) {
+export function createIdleWaker({ minutes, running, blocked = () => false, tell, changed = () => {}, clock = SYSTEM_WAKE_CLOCK, log = () => {}, minuteMs = 60_000 }) {
+  const now = () => clock.now();
   /** A minute's length for the chat. @param {string} chat */
   const minuteOf = (chat) => (typeof minuteMs === "function" ? minuteMs(chat) : minuteMs);
   /**
    * Each chat's timer — one at most: a new one clears the one before —, its id, when, when the turn it was set for
    * ended (`since`: one set again counts from there still), its wait, what ran as it was set; `restored`: armed again
    * as Filament started (`restore`).
-   * @type {Map<string, { id: number, at: number, since: number, waitMin: number, commands: IdleCommand[], timer: any, restored?: boolean }>}
+   * @type {Map<string, { id: number, at: number, since: number, waitMin: number, commands: IdleCommand[], timer: unknown, restored?: boolean }>}
    */
   const armed = new Map();
   /** Each chat's idle wakes in a row with nothing else between them: the back-off's step. @type {Map<string, number>} */
@@ -139,7 +142,7 @@ export function createIdleWaker({ minutes, running, blocked = () => false, tell,
   const clear = (chat, { quiet = false } = {}) => {
     const a = armed.get(chat);
     if (!a) return false;
-    clearTimeout(a.timer);
+    clock.clearTimeout(a.timer);
     armed.delete(chat);
     if (!quiet) say(chat, null);
     return true;
@@ -156,8 +159,7 @@ export function createIdleWaker({ minutes, running, blocked = () => false, tell,
     const waitMin = idleWaitMinutes(base, streak.get(chat) ?? 0);
     const id = again?.id ?? ++seq;
     const at = now() + waitMin * minuteOf(chat);
-    const timer = setTimeout(() => fire(chat), waitMin * minuteOf(chat));
-    timer.unref?.();
+    const timer = clock.setTimeout(() => fire(chat), waitMin * minuteOf(chat));
     armed.set(chat, { id, at, since: again ? again.since : now(), waitMin, commands, timer, ...(again?.restored ? { restored: true } : {}) });
     say(chat, { at, commands });
     return { at, minutes: waitMin };
@@ -266,8 +268,7 @@ export function createIdleWaker({ minutes, running, blocked = () => false, tell,
       if (Number(k.streak) > 0) streak.set(chat, Number(k.streak));
       const commands = (Array.isArray(k.commands) ? k.commands : []).map((c) => ({ id: String(c.id), command: String(c.command || ""), startedAt: Number(c.startedAt) || 0 }));
       const wait = at - now();
-      const timer = wait > 0 ? setTimeout(() => fire(chat), wait) : null;
-      timer?.unref?.();
+      const timer = wait > 0 ? clock.setTimeout(() => fire(chat), wait) : null;
       const waitMin = Number(k.waitMin) || 0;
       armed.set(chat, { id: Number(k.id) || ++seq, at, since: Number(k.since) || at - waitMin * minuteOf(chat), waitMin, commands, timer, restored: true });
       if (timer) say(chat, { at, commands });
@@ -280,7 +281,7 @@ export function createIdleWaker({ minutes, running, blocked = () => false, tell,
     pending: () => armed.size,
     /** Every timer dropped: Filament stopping. */
     dispose() {
-      for (const a of armed.values()) clearTimeout(a.timer);
+      for (const a of armed.values()) clock.clearTimeout(a.timer);
       armed.clear();
       streak.clear();
       owedHeld.clear();

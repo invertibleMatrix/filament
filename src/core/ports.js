@@ -6,6 +6,14 @@
 /** @typedef {() => number} Clock  milliseconds since the epoch, injected so pure code never reads `Date.now()` itself */
 
 /**
+ * The clock Filament's wake timers run on — a chat's come-back (adapters/tools/hands.js) and its idle check-in
+ * (app/sessions/idle-wake.js) — and that the start reads to tell a kept one still to come from one whose time came
+ * while Filament was not running: the time, and a timer that holds no process open. The system's everywhere
+ * (adapters/tools/wake-clock.js); a test's, held still across a restart, through server.js `overrides.wakeClock`.
+ * @typedef {{ now: Clock, setTimeout: (fn: () => void, ms: number) => unknown, clearTimeout: (timer: unknown) => void }} WakeClock
+ */
+
+/**
  * One call to memory's model. Implemented by the memory service's `callModel`, which routes to memory's model for the
  * chat the call names (`chainId`), records the child request and applies the caller's timeout.
  * @typedef {(call: { system: string, user: string, purpose: string, chainId?: string }) => Promise<string>} Summarizer

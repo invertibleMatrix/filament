@@ -30,6 +30,7 @@ import { Worker } from "node:worker_threads";
 import { Script, createContext } from "node:vm";
 import { SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand } from "./shell.js";
 import { endsCarriedOut } from "./kill-tree.js";
+import { SYSTEM_WAKE_CLOCK } from "./wake-clock.js";
 import { MediaResult, IMAGE_LABELS, IMAGE_MAX_BYTES, imageTypeOf, imageBlock, sizeWords } from "../../core/media.js";
 import { PDFTOTEXT, PDF_PAGES_MAX, pdfPages, pageRange } from "./pdf.js";
 import { editNotebook, isNotebookPath, notebookText, parseNotebook } from "./notebook.js";
@@ -1995,7 +1996,7 @@ export const newsWords = (news) => {
 export const disposeBackgroundShells = async () => {
   const all = [...shells.values()];
   for (const s of all) Object.assign(s, { told: true, stopped: true });
-  for (const c of comeBacks.values()) clearTimeout(c.timer);
+  for (const c of comeBacks.values()) c.timer.clear();
   comeBacks.clear();
   shells.clear();
   untold.clear();
@@ -2027,7 +2028,7 @@ export const endChatShells = async (session) => {
     }
   const c = comeBacks.get(session);
   if (c) {
-    clearTimeout(c.timer);
+    c.timer.clear();
     comeBacks.delete(session);
     comeBackChanged(session);
   }
@@ -2059,7 +2060,7 @@ export const stopChatShells = async (session) => {
     }
   const c = comeBacks.get(session);
   if (c) {
-    clearTimeout(c.timer);
+    c.timer.clear();
     comeBacks.delete(session);
     comeBackChanged(session);
   }
@@ -2315,10 +2316,25 @@ export const tellLater = (owner, { id, command, code, text, kind = "exit", resto
  * "wake") — at the main agent's next step while a turn of it runs, else in a turn the waker sends the chat. The person's
  * Stop drops them, and so does their Cancel (`cancelComeBack`). Each set, replace, drop and time that comes is heard
  * (`onComeBackChange`): the page shows the come-back while it waits (the Designer's of 10-27), and the chat keeps it
- * across a restart (`comeBackKept`, `keepComeBack`; the nudge map of 11-10).
- * @type {Map<string, { id: string, at: number, setAt: number, note: string, timer: ReturnType<typeof setTimeout> }>}
+ * across a restart (`comeBackKept`, `keepComeBack`; the nudge map of 11-10). Each waits on the wake clock (`useWakeClock`).
+ * @type {Map<string, { id: string, at: number, setAt: number, note: string, timer: WakeTimer }>}
  */
 const comeBacks = new Map();
+/**
+ * The clock the come-backs run on (core/ports.js `WakeClock`), one for the process as their map is: the system's,
+ * else the one the app was made with (server.js `overrides.wakeClock`), which each app sets as it is made.
+ */
+let wakeClock = SYSTEM_WAKE_CLOCK;
+/** The come-backs set from now on wait on `clock`; none, the system's. @param {import("../../core/ports.js").WakeClock | null | undefined} clock */
+export const useWakeClock = (clock) => {
+  wakeClock = clock || SYSTEM_WAKE_CLOCK;
+};
+/** @typedef {{ clear: () => void }} WakeTimer  a come-back's timer, cleared on the clock it was set on */
+/** `fn` in `ms` on `clock`, as a timer cleared there. @param {import("../../core/ports.js").WakeClock} clock @param {() => void} fn @param {number} ms @returns {WakeTimer} */
+const wakeTimer = (clock, fn, ms) => {
+  const t = clock.setTimeout(fn, ms);
+  return { clear: () => clock.clearTimeout(t) };
+};
 /**
  * A chat's come-back as Filament says it while it waits: when, on Filament's clock, and the agent's note.
  * @typedef {{ at: number, note: string }} ComeBack
@@ -2358,9 +2374,9 @@ const comeBackChanged = (session) => {
 export const comeBackLater = (session, { seconds, note }) => {
   const s = Math.min(COME_BACK_MAX_S, Math.max(COME_BACK_MIN_S, Math.round(Number(seconds) || 0)));
   const was = comeBacks.get(session) || null;
-  if (was) clearTimeout(was.timer);
+  if (was) was.timer.clear();
   const id = `wake_${(++comeBackSeq).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const setAt = Date.now();
+  const setAt = wakeClock.now();
   armComeBack(session, { id, at: setAt + s * 1000, setAt, note });
   return { at: setAt + s * 1000, seconds: s, replaced: was ? { at: was.at, note: was.note } : null };
 };
@@ -2371,25 +2387,25 @@ export const comeBackLater = (session, { seconds, note }) => {
  */
 const COME_BACK_LOOK_MS = 60_000;
 /**
- * A chat's come-back waiting for its time, `at`: as it comes, its note is told (`comeBackCame`).
+ * A chat's come-back waiting for its time, `at`: as it comes, its note is told (`comeBackCame`). It waits, and looks
+ * again, on the wake clock it was armed on.
  * @param {string} session @param {{ id: string, at: number, setAt: number, note: string }} c
  */
 const armComeBack = (session, { id, at, setAt, note }) => {
+  const clock = wakeClock;
   const look = () => {
     const c = comeBacks.get(session);
     if (c?.id !== id) return;
-    const left = at - Date.now();
+    const left = at - clock.now();
     if (left > 0) {
-      c.timer = setTimeout(look, Math.min(left, COME_BACK_LOOK_MS));
-      c.timer.unref?.();
+      c.timer = wakeTimer(clock, look, Math.min(left, COME_BACK_LOOK_MS));
       return;
     }
     comeBacks.delete(session);
     comeBackCame(session, { id, at, setAt, note });
     comeBackChanged(session);
   };
-  const timer = setTimeout(look, Math.min(Math.max(0, at - Date.now()), COME_BACK_LOOK_MS));
-  timer.unref?.();
+  const timer = wakeTimer(clock, look, Math.min(Math.max(0, at - clock.now()), COME_BACK_LOOK_MS));
   comeBacks.set(session, { id, at, setAt, note, timer });
   comeBackChanged(session);
 };
@@ -2400,8 +2416,9 @@ const armComeBack = (session, { id, at, setAt, note }) => {
  *   `down`: told as Filament starts — it wakes nothing now: the start's sweep wakes its chat
  */
 const comeBackCame = (session, { id, at, setAt, note }, { down = false } = {}) => {
-  const was = down ? ` It was due ${minutesAgo(Date.now() - at)} ago, while Filament was not running, so it comes late.` : "";
-  tellLater({ session, agent: null }, { id, command: "", code: null, kind: "wake", text: `[Filament: the time you set has come — ${minutesAgo(Date.now() - setAt)} ago you asked to come back to this chat.${was} Your note: ${note}]` }, { now: !down });
+  const now = wakeClock.now();
+  const was = down ? ` It was due ${minutesAgo(now - at)} ago, while Filament was not running, so it comes late.` : "";
+  tellLater({ session, agent: null }, { id, command: "", code: null, kind: "wake", text: `[Filament: the time you set has come — ${minutesAgo(now - setAt)} ago you asked to come back to this chat.${was} Your note: ${note}]` }, { now: !down });
 };
 /** A stretch in words, a minute at least: "10 min", "1 h", "24 h", "2 h 5 min". @param {number} ms */
 const minutesAgo = (ms) => {
@@ -2426,7 +2443,7 @@ export const comeBackKept = (session) => {
  */
 export const keepComeBack = (session, c) => {
   if (!session || !c?.id || comeBacks.has(session) || stillUntold({ session, agent: null }, c.id)) return null;
-  if (c.at > Date.now()) {
+  if (c.at > wakeClock.now()) {
     armComeBack(session, c);
     return "armed";
   }
@@ -2446,7 +2463,7 @@ export const cancelComeBack = (session) => {
   else untold.delete(k);
   const was = comeBacks.get(session);
   if (!was) return null;
-  clearTimeout(was.timer);
+  was.timer.clear();
   comeBacks.delete(session);
   comeBackChanged(session);
   return { id: was.id, at: was.at, note: was.note };
