@@ -14,6 +14,7 @@ import { pageLabelOf } from "../services/machine.js";
 import { SET_USAGE, SHOW_USAGE, newChatModelNow, runSet, runShow } from "./set.js";
 import { AGENTS_USAGE, TEAMS_USAGE, runAgents, runTeams } from "./library.js";
 import { CONNECTORS_USAGE, FLOWS_USAGE, PLUGINS_USAGE, SKILLS_USAGE, runConnectors, runFlows, runPlugins, runSkills } from "./library-tools.js";
+import { ROUTES_USAGE, runKeySet, runKeyShow, runRoutes } from "./provider-tools.js";
 
 /**
  * What a command is given: the words after its name, the flags, the data folder, the terminal, and where it writes —
@@ -303,19 +304,31 @@ export const COMMANDS = [
   },
   {
     name: "keys",
-    usage: "keys [list | add [provider] | test <id> | remove <id>]",
-    summary: "Your providers' API keys: list them, add one (typed as stars), try one, remove one",
+    usage: "keys [list | add [provider] | show <id> | set <id> <field> <value> | test <id> | remove <id>]",
+    summary: "Your providers and their API keys: list them, add one (typed as stars), show or change one, try one, remove one",
     more: [
       "filament keys                 the providers with a key, each masked",
       "filament keys add [provider]  add a key: anthropic, openai, openrouter… (asked where not named); --plan <id> where it has",
       "                              several, --prefix <name> for its models' prefix; the key is typed as stars, or",
       "                              piped in with --key-stdin — never given on the command line; --no-test adds it untried",
+      "filament keys show <id>       its fields: address, key (set or not), prefix, billing, the models it hides, its routes",
+      "filament keys set <id> <field> <value>   one field, as Settings › Providers sets it: name, enabled (on|off), baseUrl,",
+      "                              type, billing (metered|plan|default), authStyle, wireApi, modelsPath, discoverModels,",
+      "                              hiddenModels and models (a,b or none), prefix",
+      "filament keys set <id> key    a new key, typed as stars or piped in with --key-stdin",
+      "filament keys set <id> headers --json-stdin   headers from stdin, {\"Name\": \"value\"}, by name (null takes one out)",
+      "                              an address moved while its key is kept is the person's press while the desktop app runs",
       "filament keys test <id>       ask the provider whether the key works",
       "filament keys remove <id>     remove it (--yes asks nothing; --also removes the routes that name it too)",
     ].join("\n"),
     async run(r) {
       const [sub = "list", arg] = r.words;
       const { client, ctx } = await ready(r);
+      if (sub === "show" || sub === "set") {
+        const done = sub === "show" ? await runKeyShow(client, r, arg) : await runKeySet(client, r, r.words.slice(1));
+        if (!json(r, done.json)) r.out(done.lines.join("\n"));
+        return;
+      }
       if (sub === "list") {
         /** @type {any[]} */
         const ups = ((await client.get("/upstreams")).upstreams || []).filter((/** @type {any} */ u) => !u.agent);
@@ -455,6 +468,23 @@ export const COMMANDS = [
       const list = all.filter((/** @type {any} */ x) => (said ? x.answers === true : x.source !== "effort-variant"));
       if (json(r, list.map((x) => ({ id: x.id, upstream: x.upstream, label: x.label || null, codingAgent: !!x.codingAgent })))) return;
       r.out(list.length ? table([["MODEL", "FROM"], ...list.map((x) => [x.id, x.upstream])]) : "No model can answer yet: filament keys add, or filament agents.");
+    },
+  },
+  {
+    name: "routes",
+    usage: ROUTES_USAGE,
+    summary: "Where each model goes first and its backups in order, and a model's backups set, as Settings › Providers does",
+    more: [
+      "filament routes                  failover on or off, the models with backups, and the routes set in the console",
+      "filament routes show <model>     where it goes first, its backups, the route that takes it",
+      "filament routes backups <model> <provider>=<model there> …   its backups in order (--none: none)",
+      "a backup is a provider's API: a coding agent is none. Failover: filament settings set rules.resilience.failover true.",
+      "The routes set in the console stay the console's; a provider's prefix moves with filament keys set <id> prefix <name>.",
+    ].join("\n"),
+    async run(r) {
+      const { client } = await ready(r);
+      const done = await runRoutes(client, r);
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
     },
   },
   {
@@ -768,7 +798,7 @@ export const COMMANDS = [
     name: "settings",
     usage: "settings get <path> | settings set <path> <value> | settings show (--chat <id> | --project <p> | --defaults)",
     summary: "Read or change one of Filament's settings by its path (agentLoop.permissions, memory.enabled…); show a chat's, a project's or your defaults'",
-    more: "settings set takes the fields of server, agentLoop, observability, alerts, memory, ui, telemetry and experimental, and sessions.resumeAfterRestart, sessions.idleWakeMinutes and sessions.commitTrailer; settings get reads any path, a credential masked. A value is true, false, a number, JSON, or words. A change that lets agents do more (a looser mode, a root folder, a way in) is refused here while the desktop app runs: it is the person's press there. A credential is never set here: the console's Settings seals it. settings show --chat <id>, --project <folder | name | id> or --defaults lists the settings a chat's /settings lists, there: what is not Filament's default, a setting or a prefix named after show, or every one with --all, each with where it comes from; filament set changes one.",
+    more: "settings set takes the fields of server, agentLoop, observability, alerts, memory, ui, telemetry and experimental, the request rules every model's requests are shaped by (rules: rules.resilience.failover, rules.cache.ttl, rules.effort.default…, as the console's Rules page sets them; a provider's or a route's own overrides stay there), and sessions.resumeAfterRestart, sessions.idleWakeMinutes and sessions.commitTrailer; settings get reads any path, a credential masked. A value is true, false, a number, JSON, or words. A change that lets agents do more (a looser mode, a root folder, a way in) is refused here while the desktop app runs: it is the person's press there. A credential is never set here: the console's Settings seals it, and the console sets the headers every request is sent with (rules.headers.set). settings show --chat <id>, --project <folder | name | id> or --defaults lists the settings a chat's /settings lists, there: what is not Filament's default, a setting or a prefix named after show, or every one with --all, each with where it comes from; filament set changes one.",
     async run(r) {
       const [sub, path, ...rest] = r.words;
       const { client } = await ready(r);

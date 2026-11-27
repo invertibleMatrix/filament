@@ -42,6 +42,10 @@ it; `filament` stands for it here.
 | A provider's key | `filament keys add [provider] [--plan <id>] [--prefix <name>] [--no-test]` — the person runs it | no |
 | Is that key right | `filament keys test <id>` | no — it calls the provider |
 | Remove a key | `filament keys remove <id> [--also]` (asks; `--also` takes its routes) | no |
+| A provider's fields: address, key set or not, prefix, billing, the models it hides, the routes that name it | `filament keys show <id>` | yes |
+| A provider's field changed (its name, switch, address, billing, hidden models, prefix…), a new key, its headers | `filament keys set <id> <field> <value>`, `keys set <id> key` (stars, or `--key-stdin`), `keys set <id> headers --json-stdin` (skill **filament-proxy**) | no |
+| Where each model goes first, its backups, failover | `filament routes`, `routes show <model>` | yes |
+| A model's backups set | `filament routes backups <model> <provider>=<model there> …` (`--none` for none) | no |
 | Find, install, connect a coding agent | `filament agents detect`, `agents install <id>`, `agents connect <id>` | no |
 | Sign an agent in, check, out | `filament agents sign-in <id> [--account <name>] [--way <id>] [--no-open]`, `agents check <id>`, `agents sign-out <id>` | no |
 | An agent off | `filament agents off <id>` | no |
@@ -63,7 +67,8 @@ it; `filament` stands for it here.
 when that is what the person wants.
 
 Your shell runs only these without asking, and only with `--json` or `--help` as flags: `status`, `models`, `chats`,
-`agents [list]`, `keys [list]`, `memory [show]`, `settings get <path>`, `help`, `--version`. Every other command, and
+`agents [list]`, `keys [list]`, `keys show <id>`, `routes [list]`, `routes show <model>`, `memory [show]`, `settings
+get <path>`, `help`, `--version`. Every other command, and
 any other flag (`--machine`, `--data-dir`), asks the person first, and should. Nothing these print holds a key: a key
 shows as `set`, or masked.
 
@@ -73,9 +78,11 @@ Another machine's Filament: `--machine <name>` after `filament connect` (skill *
 ## Settings by path
 
 `filament settings get|set <path> <value>` reaches the sections `server`, `agentLoop`, `observability`, `alerts`,
-`memory`, `ui`, `telemetry` and `experimental`, and `sessions.resumeAfterRestart`, `sessions.idleWakeMinutes`,
-`sessions.commitTrailer`. A value is true, false, a number, JSON or words. A credential is never set here, and a host
-or port change takes effect at the next restart.
+`memory`, `ui`, `telemetry` and `experimental`, the request rules (`rules.resilience.failover`, `rules.cache.ttl`,
+`rules.effort.default`…, as the console's Rules page sets them; a provider's or a route's own overrides stay the
+console's), and `sessions.resumeAfterRestart`, `sessions.idleWakeMinutes`, `sessions.commitTrailer`. A value is true,
+false, a number, JSON or words. A credential is never set here (nor `rules.headers.set`, the headers every request is
+sent with), and a host or port change takes effect at the next restart.
 
 - **New chats' permission mode** is Settings › Permissions › **New chats start in** (Read-only, Ask before changes,
   Edit automatically — the default —, Full access); it writes your defaults' `loop.permissions`, which

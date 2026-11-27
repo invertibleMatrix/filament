@@ -15,9 +15,14 @@ description: Filament as a model proxy other tools connect to — Claude Code, C
 4. Backups are used only with failover on (`rules.resilience.failover`, off at first).
 5. Routes, upstreams and rules change in the console (then **Save changes**), the console's Assistant (then
    **Apply**), the harness's Settings › Providers (**Add a provider**, **Backups ›**, the failover switch), or the
-   admin API; `filament keys add` and `keys remove --also` make and remove a provider with its route, and
-   `filament agents connect` / `agents off` a coding agent's. Never through `filament settings set`.
-6. Keys are typed by the person: `filament keys add <provider>`.
+   admin API. From a shell: `filament keys add` and `keys remove --also` make and remove a provider with its route,
+   `filament keys set <id> <field> <value>` changes one field (`name`, `enabled`, `baseUrl`, `billing`,
+   `hiddenModels`, `models`, `prefix`…; `keys show <id>` says them), `filament routes backups <model>
+   <provider>=<model there>` sets a model's backups, `filament settings set rules.<path> <value>` a request rule
+   (`rules.resilience.failover true`), and `filament agents connect` / `agents off` a coding agent's. A route the
+   console set by hand stays the console's.
+6. Keys are typed by the person: `filament keys add <provider>`, or a new one with `filament keys set <id> key`
+   (stars at a terminal, or piped in with `--key-stdin`). A key or a header's value is never a word on a command line.
 
 ## Connecting a tool
 
@@ -64,7 +69,9 @@ description: Filament as a model proxy other tools connect to — Claude Code, C
   upstream cools down (`rules.resilience.cooldownBaseSeconds` 10 s, doubling, at most
   `rules.resilience.cooldownMaxSeconds` 300 s) and is tried last, not skipped; 401, 403 and 404 (a refused key, a
   model it does not have) take the next entry without a cooldown.
-- Per-model backups: **Backups ›** on a model's row in Settings › Providers. A coding agent's model takes none.
+- Per-model backups: **Backups ›** on a model's row in Settings › Providers, or `filament routes backups <model>
+  <provider>=<model there> …` (`--none` takes them away; `filament routes` lists the models with backups). A coding
+  agent's model takes none.
 
 ## Add a provider, step by step
 

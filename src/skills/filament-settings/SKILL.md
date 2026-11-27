@@ -17,10 +17,13 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
    comes from; from a shell, `filament set <path> <value>` with `--chat <id>`, `--project <folder>` or `--defaults`.
    A chat's sheets (its Overview, its context ring, the Start board) change the same values.
 5. **Filament** pages hold Filament's own configuration; `filament settings set <path> <value>` sets the same fields
-   (server, agentLoop, observability, alerts, memory, ui, telemetry, experimental, and `sessions.resumeAfterRestart`,
-   `sessions.idleWakeMinutes`, `sessions.commitTrailer`); `filament settings get <path>` reads any.
+   (server, agentLoop, observability, alerts, memory, ui, telemetry, experimental, the request rules the console's
+   Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`…, never `rules.headers.set`), and
+   `sessions.resumeAfterRestart`, `sessions.idleWakeMinutes`, `sessions.commitTrailer`); `filament settings get
+   <path>` reads any.
 6. A change that lets agents do more (a looser mode, a root folder, a way in) is refused from a shell while the
-   desktop app runs: it is the person's press on the page. A key is never set from a shell.
+   desktop app runs: it is the person's press on the page. A key is never a word on a command line: typed as stars,
+   or piped in (`filament keys set <id> key --key-stdin`).
 7. Saved agents, teams, skills and connectors are not in Settings: they are in the **Library** (the left bar's foot).
 
 ## Basics (this browser)
@@ -41,7 +44,9 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
 
 - **Providers**: each provider with its key (sealed; **Replace**), plan, models (a tick keeps one in the picker, **Ping**,
   **Agents at once** 1 to 64, **Tune ›**, **Backups ›**), **Add a provider**. Above them **Use backups when a provider
-  fails** (`rules.resilience.failover`). From a shell: `filament keys add`, `filament keys list`. Skill
+  fails** (`rules.resilience.failover`). From a shell: `filament keys add`, `filament keys list`, `filament keys show
+  <id>`, `filament keys set <id> <field> <value>` (a provider's name, switch, address, billing, hidden models,
+  prefix…), `filament routes backups <model> <provider>=<model there>` (a model's **Backups ›**). Skill
   **filament-proxy**.
 - **Coding agents**: Claude Code, Codex, Cursor and ACP agents: connect or install, each account (**Turn off**, **Turn
   on**), plan left, models with Agents at once. Skill **filament-setup**.

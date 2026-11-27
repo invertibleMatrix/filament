@@ -89,7 +89,9 @@ describe("PATCH /api/config/fields", () => {
   // (fails before: yes — no such route)
   test("only the sections the harness draws take writes, never a credential, and a write must name something", async () => {
     const cases = [
-      [{ set: { "routes": [] } }, "routes is not one of the settings set here (server, agentLoop, observability, alerts, memory, ui, telemetry, experimental)"],
+      [{ set: { "routes": [] } }, "routes is not one of the settings set here (server, agentLoop, observability, alerts, memory, ui, telemetry, experimental, rules)"],
+      [{ set: { "rules.headers.set": { "X-Org": "a" } } }, "rules.headers.set holds credentials, which are not set here: the console's Rules sets it"],
+      [{ set: { "rules.speed.models": "claude-(" } }, "rules.speed.models is a pattern (a regular expression): Invalid regular expression: /claude-(/: Unterminated group"],
       [{ set: { "server": {} } }, "server is not a setting"],
       [{ set: { "server.nothing": 1 } }, "server.nothing is not a setting"],
       [{ set: { "server.inboundKeys": ["k"] } }, "server.inboundKeys holds credentials, which are not set here"],
