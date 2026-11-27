@@ -78,6 +78,48 @@ export function itemCall(item) {
 }
 
 /**
+ * The files an `apply_patch` call's patch changes, by its headers (`*** Add File: <path>`, `*** Update File: <path>`
+ * with a `*** Move to: <path>` after it where it moves, `*** Delete File: <path>`), in the shape of a file change's
+ * changes (`fileCall`). @param {string} patch
+ * @returns {{ path: string, kind: { type: "add" | "update" | "delete", move_path?: string } }[]}
+ */
+export function patchChanges(patch) {
+  /** @type {{ path: string, kind: { type: "add" | "update" | "delete", move_path?: string } }[]} */
+  const out = [];
+  for (const line of String(patch || "").split(/\r?\n/)) {
+    const head = /^\*\*\* (Add|Update|Delete) File: (.+)$/.exec(line);
+    if (head) {
+      out.push({ path: head[2].trim(), kind: { type: /** @type {"add" | "update" | "delete"} */ (head[1].toLowerCase()) } });
+      continue;
+    }
+    const moved = /^\*\*\* Move to: (.+)$/.exec(line);
+    const last = out.at(-1);
+    if (moved && last?.kind.type === "update") last.kind.move_path = moved[1].trim();
+  }
+  return out;
+}
+
+/**
+ * The cards of a call Codex's hook before it names, for one that hook refused, which Codex starts no item for: by its
+ * hook's tool (codex-rs: `Bash` for a command, `apply_patch` for a patch — handed as `{ command }` — and an MCP server's
+ * tool as `mcp__<server>__<tool>`), each the card its item would have drawn. A patch is a card a file, its id as a file
+ * change's cards are (`<id>#<n>`); a patch no header of which reads, one card of the call. Ids keyed by the hook's.
+ * @param {string} id  the call's id, as the hook names it @param {string} tool @param {any} input
+ * @returns {{ id: string, call: { toolName: string, kind: string, title: string, rawInput: any, locations?: { path: string }[] } }[]}
+ */
+export function hookCalls(id, tool, input) {
+  if (tool === "Bash") return [{ id, call: commandCall({ command: String(input?.command ?? "") }) }];
+  if (tool === "apply_patch") {
+    const files = patchChanges(String(input?.command ?? ""));
+    if (files.length) return files.map((change, i) => ({ id: `${id}#${i}`, call: fileCall(change) }));
+    return [{ id, call: { toolName: "apply_patch", kind: "edit", title: "Apply a patch", rawInput: input ?? {} } }];
+  }
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(tool);
+  if (mcp) return [{ id, call: itemCall({ type: "mcpToolCall", server: mcp[1], tool: mcp[2], arguments: input ?? {} }) || { toolName: tool, kind: "other", title: tool, rawInput: input ?? {} } }];
+  return [{ id, call: { toolName: tool || "tool", kind: "other", title: tool || "tool", rawInput: input ?? {} } }];
+}
+
+/**
  * What a finished call said, for its card: an MCP result's content, a dynamic tool's text, an image's file, or why
  * Codex could not make it. @param {any} item
  */

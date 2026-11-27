@@ -150,7 +150,7 @@ const ASK_IDS = new WeakMap();
  * false where a sub-agent's card goes without the Space (SA2).
  * @typedef {{ chain: string | null, turn: string | null, graph: boolean, report?: boolean, asksLead?: string, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, memoryWorks?: boolean, rowless?: boolean, visuals?: boolean, artifacts?: boolean, spaceOn?: boolean, space?: false, model?: string, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } },
  *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>,
- *   hookAnswer?: (event: string, payload: any, o?: HookHold) => Promise<object>, askAnswer?: (payload: any, o?: HookHold) => Promise<{ text: string, why: string } | null>,
+ *   hookAnswer?: (event: string, payload: any, o?: HookHold) => Promise<object>, askAnswer?: (payload: any, o?: HookHold) => Promise<{ text: string, why: string, how?: "vetoed" | "refused" } | null>,
  *   none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[],
  *   redact?: ((text: string) => string) | null }} ToolsAt  `redact`: the chat's redaction as the turn read its settings
  *   at its start (k15), which Filament's answers fall back on where the settings cannot be read now
@@ -159,8 +159,16 @@ const ASK_IDS = new WeakMap();
  * What the hook door hands the turn answering a hook (http/agent-hooks.js): `signal`, aborted once the agent hangs the
  * hook up unanswered; `holding`, the turn holds the hook for the person's answer, which the door then waits for until
  * the event's own time less a margin — the ms it gives, by which the turn hands its question over; `sent`, whether the
- * turn's own answer was written to the agent — false for a hang-up, and for `{}` the door said in its place.
- * @typedef {{ signal?: AbortSignal | null, holding?: (() => number) | null, sent?: Promise<boolean> | null }} HookHold
+ * turn's own answer was written to the agent — false for a hang-up, and for `{}` the door said in its place; `refused`,
+ * told by the turn as it refuses the call a hook before it is about, and how (`HookRefusal`), for a bridge whose agent
+ * starts no card for a call its hook refused (Codex's).
+ * @typedef {{ signal?: AbortSignal | null, holding?: (() => number) | null, sent?: Promise<boolean> | null, refused?: ((r: HookRefusal) => void) | null }} HookHold
+ */
+/**
+ * How the turn refused a call before it ran, as the loop ends that call's card (loop.js): `vetoed` by the person's
+ * objection, else `refused` — by one of their pre-tool hooks (`hook`, its label), or by a rule of the loop's (`why`).
+ * `said`: the words its model reads in the call's place.
+ * @typedef {{ how: "vetoed" | "refused", why: string, hook?: string, said: string }} HookRefusal
  */
 /**
  * One of the chat's own MCP servers (`plugins.mcp`): over stdio or streamable HTTP. `load` is Filament's own loop's

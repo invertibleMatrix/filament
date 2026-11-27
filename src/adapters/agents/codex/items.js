@@ -5,7 +5,7 @@
 // thread of its own (`collabAgentToolCall`): the child thread's items reach the card of the call that spawned it.
 
 import { isAbsolute, join } from "node:path";
-import { changeInput, commandCall, fileCall, itemCall, itemFailed, itemResult } from "../../../core/codex-items.js";
+import { changeInput, commandCall, fileCall, hookCalls, itemCall, itemFailed, itemResult } from "../../../core/codex-items.js";
 import { saysCache } from "../../../core/cache-facts.js";
 
 /** A plan step's status, in the agent events' words. */
@@ -188,7 +188,11 @@ export function createCodexReader({ threadId, out, onEvent, notes, turn, version
   const items = new Map();
   /** @param {string} id @param {string} type @param {string[]} [calls] */
   const keep = (id, type, calls = []) => items.set(id, { type, streamed: "", said: "", calls, files: [] });
-  /** The items an approval's answer kept from running, by id, and how (`notRun`). @type {Map<string, { how: string, why: string }>} */
+  /**
+   * The items an approval's answer or a hook before them kept from running, by id, and how (`notRun`, `hookRefused`):
+   * what refused it (`why`), the person's hook that did (`hook`), and the words its model read in its place (`said`).
+   * @type {Map<string, { how: string, why: string, hook?: string, said?: string }>}
+   */
   const kept = new Map();
   /** Each child thread's sub-agent card: the call that spawned it (or the last that gave it work), and its newest
    *  message's words, which are what it reports. */
@@ -232,7 +236,7 @@ export function createCodexReader({ threadId, out, onEvent, notes, turn, version
    */
   const declined = (id, words) => {
     const k = kept.get(id);
-    return k ? { notRun: k.how, ...(k.why ? { why: k.why } : {}) } : { content: [{ type: "content", content: { type: "text", text: words } }] };
+    return k ? { notRun: k.how, ...(k.why ? { why: k.why } : {}), ...(k.hook ? { hook: k.hook } : {}), ...(k.said ? { said: k.said } : {}) } : { content: [{ type: "content", content: { type: "text", text: words } }] };
   };
   /** @param {string | null} sub @param {string} id @param {boolean} ok @param {Record<string, unknown>} [more] */
   const endEvent = (sub, id, ok, more = {}) => {
@@ -679,17 +683,24 @@ export function createCodexReader({ threadId, out, onEvent, notes, turn, version
       kept.set(itemId, { how, why });
     },
     /**
-     * A command of the turn's own thread that the session's switch refused at Codex's hook before it (bridge.js
-     * `#refusedAtHook`): Codex starts no item for a call its hook refused, so its card starts and ends here, refused and
-     * saying why, as one an approval's answer kept from running ends (`notRun`).
-     * @param {string} itemId  the call's id, as the hook names it @param {string} command @param {string} why
+     * A call of the turn's own thread refused at Codex's hook before it — by the turn's own rules (the person's
+     * objection, their pre-tool hooks, the sleep rule) or by the session's switch (bridge.js `#refusedAtHook`): Codex
+     * starts no item for a call its hook refused, so its cards start and end here, as the call's item would have drawn
+     * them (`hookCalls`: a command, a patch's files, an MCP tool's call), ended as the loop ends a call it refused —
+     * vetoed, or refused saying why —, the words its model read in its place their result.
+     * @param {string} itemId  the call's id, as the hook names it @param {string} tool  the hook's `tool_name`
+     * @param {any} input  the hook's `tool_input` @param {import("../turn-bridge.js").HookRefusal} r
      */
-    hookRefused(itemId, command, why) {
+    hookRefused(itemId, tool, input, r) {
       if (!itemId || items.has(itemId)) return;
-      keep(itemId, "commandExecution", [itemId]);
-      kept.set(itemId, { how: "refused", why });
-      callEvent(null, commandCall({ command }), itemId);
-      endEvent(null, itemId, false, declined(itemId, ""));
+      const cards = hookCalls(itemId, tool, input);
+      keep(itemId, tool === "Bash" ? "commandExecution" : tool === "apply_patch" ? "fileChange" : "hookRefused", cards.map((c) => c.id));
+      for (const { id, call } of cards) {
+        kept.set(id, { how: r.how, why: r.why, ...(r.hook ? { hook: r.hook } : {}), said: r.said });
+        // A call that never ran: the turn says nothing at it (acp-turn.js `callCame`), as the loop reminds only calls that run.
+        callEvent(null, call, id, { refusedAhead: true });
+        endEvent(null, id, false, declined(id, ""));
+      }
     },
     /**
      * The turn's usage, every thread's together (what was billed), and its context: the turn's own thread's last

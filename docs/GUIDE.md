@@ -5483,7 +5483,9 @@ but its screenshots are files in the temp folder, outside the project, which the
   Codex's next command, patch or MCP call with your words (Codex says no more of which calls its model proposed
   together); one sent as it writes its last reply goes into its turn as its Stop hook lets it end, marked as having
   come after that reply, and Codex goes on with it as yours — unless words you typed before it still wait, or it
-  carries pictures: then it goes as your next message. Esc never stops anything. Settings › General changes
+  carries pictures: then it goes as your next message. Codex shows no call its hook refused, so Filament draws its
+  card: vetoed, or refused by your pre-tool hook or a rule (a sleep while its sub-agents work), as the loop's are.
+  Esc never stops anything. Settings › General changes
   both keys: with *Send with Ctrl+Enter* that key sends and the veto is in the ⌄ menu, and with *Wait for the turn's
   end* a message joins the chat's queue instead of steering. A turn that does not stop
   within a few seconds offers **Force stop**, which ends it on what it holds. That holds for a turn this page did

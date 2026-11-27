@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODEX_HOOK_INPUTS, codexHookAnswer, codexHookFlags, hookTrustOf } from "../src/adapters/agents/codex/hooks.js";
 import { HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
+import { SLEEP_REFUSAL, SLEEP_REFUSAL_REASON } from "../src/app/agent/tools.js";
 import { parseSse, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
@@ -348,6 +349,43 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     assert.equal(await words(t.res), `refused:Not run: the pre-tool hook \`${cmd}\` blocked Bash — not on main. Take that into account before proposing it again.`);
   });
 
+  // (fails before: yes — t-codex-hook-cards: Codex starts no item for a call its hook refused, so a command the turn's
+  // own rules refused there left no card on the page; the switch's alone drew one)
+  test("a command the person's objection refuses at Codex's hook leaves its card, vetoed as the loop's, its result the words its model read", async () => {
+    fresh();
+    const id = await session();
+    const t = await turn(id, "~hooked");
+    await ran(t.runId);
+    await steer(t.runId, { kind: "veto", text: "not on main", from: "harness" });
+    await tick();
+    done();
+    await words(t.res);
+    const evs = await runEvents(t.runId);
+    const start = evs.find((e) => e.type === "tool-start" && e.id === "tick_1");
+    assert.ok(start, JSON.stringify(evs.filter((e) => String(e.type).startsWith("tool"))));
+    const end = evs.find((e) => e.type === "tool-end" && e.id === "tick_1");
+    assert.deepEqual([end?.ok, end?.vetoed, end?.refused], [false, true, undefined], JSON.stringify(end));
+    // Filament's copy of the turn answers the call in the words its model read.
+    const work = (await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript?work=1`)).json()).turns.at(-1).work;
+    const result = work.flatMap((/** @type {any} */ m) => (Array.isArray(m.content) ? m.content : [])).find((/** @type {any} */ b) => b?.type === "tool_result" && b.tool_use_id === "tick_1");
+    const text = typeof result?.content === "string" ? result.content : (result?.content || []).map((/** @type {any} */ c) => c.text || "").join("");
+    assert.equal(text, 'Not run: the developer objected before it ran — "not on main". Weigh that before proposing it again.', JSON.stringify(work));
+  });
+
+  test("a command the person's pre-tool hook blocks at Codex's hook leaves its card, refused by that hook", async () => {
+    fresh();
+    done();
+    const cmd = hook("block not on main");
+    const t = await turn(await session(undefined, { hooks: [{ on: "pre-tool", tool: "bash", command: cmd }] }), "~hooked echo hi");
+    await words(t.res);
+    const evs = await runEvents(t.runId);
+    const start = evs.find((e) => e.type === "tool-start" && String(e.id).startsWith("hooked_"));
+    assert.ok(start, JSON.stringify(evs.filter((e) => String(e.type).startsWith("tool"))));
+    const end = evs.find((e) => e.type === "tool-end" && e.id === start.id);
+    // Named by its command, as the loop's card names the hook that blocked its call.
+    assert.deepEqual([end?.ok, end?.refused, end?.hook], [false, true, cmd], JSON.stringify(end));
+  });
+
   test("a post-tool hook sees Codex's command by Filament's names, and what it says goes with the hook after it", async () => {
     fresh();
     done();
@@ -514,5 +552,51 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     // Between turns, the hooked thread's hook carries on.
     const between = await rpc(hooked, "tools/call", { name: HOOK_TOOL, arguments: { event: "Stop", stop_hook_active: false } });
     assert.deepEqual(JSON.parse(between.result.content[0].text), {});
+  });
+});
+
+describe("a Codex turn whose chat launches Filament's sub-agents, with Filament's hooks", () => {
+  /** @type {Awaited<ReturnType<typeof startApp>>} */
+  let shim;
+  const root = mkdtempSync(join(tmpdir(), "filament-codex-sleep-"));
+  const folder = join(root, "project");
+  /** The file the sub-agent's turn waits for (`~waitfor`). */
+  const gate = join(root, "sub-gate");
+  before(async () => {
+    mkdirSync(folder);
+    shim = await startApp({
+      memory: true,
+      configure: (cfg) => {
+        cfg.upstreams = [{ id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [FAKE_CODEX], env: {}, cwdDefault: folder, permissions: "allow-all" } }];
+        cfg.routes = [{ match: "codex/*", upstream: "codex", upstreamModel: "{1}", enabled: true }];
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+        cfg.memory.autopilot = { enabled: false };
+        cfg.memory.engine = { ...(cfg.memory.engine || {}), autoInstall: false };
+      },
+    });
+  });
+  after(async () => {
+    await shim.stop();
+    await removeDirs(root);
+  });
+
+  // (fails before: yes — t-codex-hook-cards: a command the sleep rule refused at Codex's hook left no card)
+  test("a plain sleep while a sub-agent Codex launched runs is refused at its hook in the loop's words, and leaves its card, refused saying why", async () => {
+    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "codex/gpt-6-astra", preset: "plain" } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const id = String((await made.json()).id);
+    const launch = { description: "Hold", prompt: `~waitfor ${gate}`, run_in_background: true };
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: `~mcpcall agent ${JSON.stringify(launch)}\n~thenshell sleep 30`, stream: true, runEvents: true } });
+    assert.equal(res.status, 200);
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const runEvents = async () => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
+    const end = await until(async () => (await runEvents()).find((/** @type {any} */ e) => e.type === "tool-end" && String(e.id).startsWith("then_")) || null, "the sleep's card to end");
+    writeFileSync(gate, "");
+    let said = "";
+    for (const { event, data } of parseSse(await res.text())) if (event !== "filament_run" && data?.type === "content_block_delta") said += data.delta?.text ?? "";
+    assert.ok(said.includes(`refused:${SLEEP_REFUSAL}`), said);
+    const evs = await runEvents();
+    assert.ok(evs.some((/** @type {any} */ e) => e.type === "tool-start" && e.id === end.id), "its card started");
+    assert.deepEqual([end.ok, end.refused, end.reason], [false, true, SLEEP_REFUSAL_REASON], JSON.stringify(end));
   });
 });

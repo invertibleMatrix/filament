@@ -486,7 +486,7 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
   /**
    * How a call ends that a hook before it kept from running ahead of the agent's word of it (`read.notRun`): Claude Code
    * posts its hook while its adapter's announcement of the call is still on its way. Ended as the call comes.
-   * @type {Map<string, { how: "declined" | "refused" | "stopped", why: string, from: { subagent: string } | null }>}
+   * @type {Map<string, { how: "declined" | "refused" | "vetoed" | "stopped", why: string, from: { subagent: string } | null }>}
    */
   const endsAhead = new Map();
   /**
@@ -751,10 +751,10 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
   };
   /**
    * A call its permission's answer kept from running ends there (`declined`: the person's answer; `refused`: a rule's,
-   * the switch's or the permission policy's, `why` saying which; `stopped`: the turn stopped while it was asked): such
-   * an agent says nothing more of a call it never ran. One that ended is left as it is; one not yet announced ends as it
-   * is (`endsAhead`).
-   * @param {string} toolCallId @param {"declined" | "refused" | "stopped"} how @param {string} why
+   * the switch's or the permission policy's, `why` saying which; `vetoed`: the person's objection, at the agent's ask;
+   * `stopped`: the turn stopped while it was asked): such an agent says nothing more of a call it never ran. One that
+   * ended is left as it is; one not yet announced ends as it is (`endsAhead`).
+   * @param {string} toolCallId @param {"declined" | "refused" | "vetoed" | "stopped"} how @param {string} why
    * @param {{ subagent: string } | null} [from]  the sub-agent whose session asked
    */
   read.notRun = (toolCallId, how, why, from = null) => {

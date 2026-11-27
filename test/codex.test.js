@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { FIXTURES } from "./helpers/app.js";
 import { until, removeDirs } from "./helpers/wait.js";
 import { createCodexReader, readsOnly, changeLines, changeDiff } from "../src/adapters/agents/codex/items.js";
-import { commandCall, fileCall } from "../src/core/codex-items.js";
+import { commandCall, fileCall, hookCalls, patchChanges } from "../src/core/codex-items.js";
 import { READS_ON_WINDOWS, CodexBridge, codexPolicy, expandCodexModels, selectCodexModel, codexError } from "../src/adapters/agents/codex/bridge.js";
 import { codexProfile } from "../src/adapters/agents/codex/app-server.js";
 import { CODEX_SCHEMA } from "../src/adapters/agents/codex/schema-pin.js";
@@ -87,6 +87,35 @@ describe("Codex's reader", () => {
     const held = reader.itemEnd("never", 60_000, [null, stop.signal]);
     stop.abort();
     assert.equal(await held, false);
+  });
+
+  // (fails before: yes — t-codex-hook-cards: only a command the switch refused drew a card; a patch or an MCP tool's call
+  // its hook refused drew none, and a refusal drew no vetoed card nor the words its model read)
+  test("a call its hook refused, which Codex starts no item for, draws the cards its item would have — a command, a patch a card a file, an MCP tool's — ended as the turn refused it", () => {
+    const { reader, events } = reading();
+    reader.hookRefused("c1", "Bash", { command: "rm -rf build" }, { how: "vetoed", why: "the developer's objection", said: "Not run: the developer objected." });
+    const patch = "*** Begin Patch\n*** Add File: new.txt\n+hi\n*** Update File: old.txt\n*** Move to: moved.txt\n@@\n-a\n+b\n*** Delete File: gone.txt\n*** End Patch";
+    reader.hookRefused("p1", "apply_patch", { command: patch }, { how: "refused", why: "the pre-tool hook `x`", hook: "`x`", said: "Not run: the hook blocked it." });
+    reader.hookRefused("m1", "mcp__github__create_issue", { title: "t" }, { how: "refused", why: "a rule", said: "Not run: a rule refused it." });
+    reader.hookRefused("c1", "Bash", { command: "rm -rf build" }, { how: "refused", why: "again", said: "x" });
+    const calls = events.filter((e) => e.type === "tool" && e.phase === "call").map((e) => [e.id, e.toolName, e.title]);
+    assert.deepEqual(calls, [
+      ["c1", "bash", "rm -rf build"],
+      ["p1#0", "write", "Write new.txt"],
+      ["p1#1", "edit", "Edit moved.txt"],
+      ["p1#2", "", "Delete"],
+      ["m1", "mcp__github__create_issue", "create_issue"],
+    ], "each once, the one drawn already never again");
+    const ends = events.filter((e) => e.type === "tool" && e.phase === "update").map((e) => [e.id, e.status, e.notRun, e.hook ?? null, e.said]);
+    assert.deepEqual(ends, [
+      ["c1", "failed", "vetoed", null, "Not run: the developer objected."],
+      ["p1#0", "failed", "refused", "`x`", "Not run: the hook blocked it."],
+      ["p1#1", "failed", "refused", "`x`", "Not run: the hook blocked it."],
+      ["p1#2", "failed", "refused", "`x`", "Not run: the hook blocked it."],
+      ["m1", "failed", "refused", null, "Not run: a rule refused it."],
+    ]);
+    assert.deepEqual(patchChanges("no headers here"), []);
+    assert.deepEqual(hookCalls("q", "apply_patch", { command: "garbled" }).map((c) => [c.id, c.call.title]), [["q", "Apply a patch"]], "a patch none of whose headers reads: one card of the call");
   });
 
   test("the turn's own last message is waited for by its words, each after the one the last wait took; and a sub-agent's thread till it is known", async () => {

@@ -11186,8 +11186,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         const command = run.shells.get(String(e.id));
         if (command !== undefined) {
           run.shells.delete(String(e.id));
-          // A command refused, declined or never run has no end of its own; one that ran has its exit, or none (a timeout).
-          if (!e.refused && !e.declined && !e.notRun) run.ran.push({ command, exit: typeof e.exitCode === "number" ? e.exitCode : null });
+          // A command refused, declined, vetoed or never run has no end of its own; one that ran has its exit, or none (a
+          // timeout).
+          if (!e.refused && !e.declined && !e.vetoed && !e.notRun) run.ran.push({ command, exit: typeof e.exitCode === "number" ? e.exitCode : null });
         }
         toParent(sa, { ...(sa.remote ? toolEndThere(e) : e), type: "subagent-tool-end" });
       } else if (e?.type === "tool-errors") {

@@ -667,8 +667,9 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
 
   /**
    * @param {Call} c
-   * @param {{ ok: boolean, stopped?: boolean, notRun?: "declined" | "refused" | "stopped", why?: string }} how  `notRun`:
-   *   its permission's answer kept it from running (`why`: what refused it), or the turn stopped while it was asked
+   * @param {{ ok: boolean, stopped?: boolean, notRun?: "declined" | "refused" | "vetoed" | "stopped", why?: string, hook?: string }} how  `notRun`:
+   *   its permission's answer kept it from running (`why`: what refused it; `hook`: the person's hook that did), the
+   *   person's objection did (`vetoed`), or the turn stopped while it was asked
    */
   const end = (c, how) => {
     if (c.ended) return;
@@ -702,7 +703,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       ...(!how.notRun && result ? { preview: cut(result, previewChars) } : {}),
       ...(c.exitCode != null ? { exitCode: c.exitCode } : {}),
       ...(how.stopped ? { stopped: true } : {}),
-      ...(how.notRun === "declined" ? { declined: true } : how.notRun === "refused" ? { refused: true, ...(how.why ? { reason: how.why } : {}) } : how.notRun === "stopped" ? { notRun: true } : {}),
+      // As the loop ends a call it kept from running (loop.js): a hook's refusal names the hook, a rule's says why.
+      ...(how.notRun === "declined" ? { declined: true } : how.notRun === "refused" ? { refused: true, ...(how.hook ? { hook: how.hook } : how.why ? { reason: how.why } : {}) } : how.notRun === "vetoed" ? { vetoed: true } : how.notRun === "stopped" ? { notRun: true } : {}),
       ...(c.file ? { file: inRoot(c.file) } : {}),
       ...(kept?.images.length ? { images: kept.images } : {}),
       ...(kept?.notKept ? { imagesNotKept: kept.notKept } : {}),
@@ -868,11 +870,12 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     const asker = asking.findIndex((s) => runsAs(/** @type {Call} */ (c), s.name));
     if (asker >= 0) asking.splice(asker, 1)[0].found(!c.nested);
     if (ev.terminalOutput?.output) addOutput(c, String(ev.terminalOutput.output));
-    // A call its permission's answer kept from running (the bridge's word, not the agent's: such an agent says nothing
-    // more of it), answered in the archive as the loop answers one; one the turn's stop came before is Stopped.
-    if (ev.notRun === "declined" || ev.notRun === "refused" || ev.notRun === "stopped") {
-      if (!c.ended) c.result = notRunWords(ev.notRun, String(ev.why || ""));
-      end(c, { ok: false, notRun: ev.notRun, why: String(ev.why || ""), ...(ev.notRun === "stopped" ? { stopped: true } : {}) });
+    // A call its permission's answer, or a hook before it, kept from running (the bridge's word, not the agent's: such an
+    // agent says nothing more of it), answered in the archive as the loop answers one — in the words its model read in
+    // its place, where the bridge knows them (`said`); one the turn's stop came before is Stopped.
+    if (ev.notRun === "declined" || ev.notRun === "refused" || ev.notRun === "vetoed" || ev.notRun === "stopped") {
+      if (!c.ended) c.result = typeof ev.said === "string" && ev.said ? ev.said : notRunWords(ev.notRun, String(ev.why || ""));
+      end(c, { ok: false, notRun: ev.notRun, why: String(ev.why || ""), ...(typeof ev.hook === "string" && ev.hook ? { hook: ev.hook } : {}), ...(ev.notRun === "stopped" ? { stopped: true } : {}) });
     } else if (c.status === "completed" || c.status === "failed") end(c, { ok: c.status === "completed" });
   };
 

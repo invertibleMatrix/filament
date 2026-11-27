@@ -851,9 +851,10 @@ export class CodexBridge extends TurnBridge {
    * both. Plan mode is its policy's, as at the approval; Codex's own edits and other tools stay judged at their
    * approvals.
    * @param {LiveTurn} turn @param {any} c  the thread's conversation @param {any} payload  the hook's
+   * @param {Promise<boolean> | null} [sent]  whether the hook's answer reached Codex (`HookHold.sent`)
    * @returns {Promise<object | null>}  the hook's refusal, or null for none
    */
-  async #refusedAtHook(turn, c, payload) {
+  async #refusedAtHook(turn, c, payload, sent = null) {
     const t = /** @type {any} */ (turn);
     if (!t.permits || t.plan || t.done || String(payload?.tool_name || "") !== "Bash") return null;
     const command = payload?.tool_input?.command;
@@ -867,8 +868,25 @@ export class CodexBridge extends TurnBridge {
     const j = await this.judged(turn, readings[process.platform === "win32" ? 1 : 0], { agent, what: describeToolCall(call), call: id || null, signal: t.over?.signal ?? null });
     if (j.outcome !== "refused") return null;
     this.#permissionSaid(agent, `the session's switch (${j.mode}): refused, at its pre-tool hook`, call, "decline");
-    if (id) this.#readerOf(String(c.sessionId))?.hookRefused(id, command, String(j.why || ""));
-    return preToolDecision("deny", j.text || `Not run: ${j.why || "Filament"} refused it.`);
+    const said = j.text || `Not run: ${j.why || "Filament"} refused it.`;
+    this.#cardsRefused(c, payload, { how: "refused", why: String(j.why || ""), said }, sent);
+    return preToolDecision("deny", said);
+  }
+
+  /**
+   * The cards of a call of the thread's own refused at Codex's hook before it, which Codex starts no item for: drawn by
+   * the turn's reader as the call's item would have drawn them, ended as refused (items.js `hookRefused`) — once the
+   * refusal reached Codex (`sent`), as a hook the door answered `{}` in its place (hung up, or late) leaves the call to
+   * Codex, which may run it and draw it itself. A call the hook names no id of draws none.
+   * @param {any} c  the thread's conversation @param {any} payload  the hook's
+   * @param {import("../turn-bridge.js").HookRefusal} r @param {Promise<boolean> | null} [sent]
+   */
+  #cardsRefused(c, payload, r, sent = null) {
+    const id = String(payload?.tool_use_id || "");
+    if (!id) return;
+    const draw = () => this.#readerOf(String(c.sessionId))?.hookRefused(id, String(payload?.tool_name || ""), payload?.tool_input, r);
+    if (sent) void sent.then((ok) => ok && draw());
+    else draw();
   }
 
   /** The reader of the turn a thread's notifications go to: its own, or the turn whose sub-agent it is. @param {string} threadId */
@@ -2028,9 +2046,15 @@ export class CodexBridge extends TurnBridge {
                     }
                     const own = live.toolsAt?.hookAnswer;
                     if (typeof own !== "function") return {};
-                    // Before a call the turn's own answer leaves undecided, the session's switch (`#refusedAtHook`).
                     if (event !== "PreToolUse") return own(event, payload, o);
-                    return own(event, payload, o).then(async (/** @type {any} */ said) => (said?.hookSpecificOutput?.permissionDecision ? said : (await this.#refusedAtHook(live, c, payload)) || said));
+                    // A call the turn's own rules refuse — the person's objection, their pre-tool hooks, the sleep rule —
+                    // Codex starts no item for: its cards are drawn here, ended as the turn refused it (`hookRefused`).
+                    /** @type {import("../turn-bridge.js").HookRefusal | null} */
+                    let refusal = null;
+                    const said = /** @type {any} */ (await own(event, payload, { ...o, refused: (r) => void (refusal = r) }));
+                    if (said?.hookSpecificOutput?.permissionDecision === "deny" && refusal) this.#cardsRefused(c, payload, refusal, o.sent);
+                    // Before a call the turn's own answer leaves undecided, the session's switch (`#refusedAtHook`).
+                    return said?.hookSpecificOutput?.permissionDecision ? said : (await this.#refusedAtHook(live, c, payload, o.sent)) || said;
                   }
                 : null,
             hookFault: live

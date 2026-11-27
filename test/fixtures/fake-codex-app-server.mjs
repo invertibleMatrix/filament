@@ -652,6 +652,13 @@ async function play(threadId, turnId, text) {
   if (script === "reroute") notify("model/rerouted", { threadId, turnId, fromModel: "gpt-6-astra", toModel: "gpt-6-nano", reason: "capacity" });
   if (script === "mcpcall") {
     await mcpCall(threadId, turnId, text);
+    // `~thenshell <command>`, on a line of its own: a command after the call, its hooks around it, said back as
+    // `~shell`'s is (`refused:<reason>`, else `ran`).
+    const then = /^~thenshell (.+)$/m.exec(text)?.[1]?.trim();
+    if (then) {
+      const h = await command(threadId, turnId, { type: "commandExecution", id: `then_${randomUUID().slice(0, 6)}`, command: then, cwd: ".", status: "completed", commandActions: [{ type: "unknown", command: then }], aggregatedOutput: "", exitCode: 0, durationMs: 2 });
+      await say(threadId, turnId, h.refused !== undefined ? `refused:${h.refused}` : "ran");
+    }
     return end(threadId, turnId, "completed");
   }
   if (env.FAKE_CODEX_FAIL_QUIET === "1") {

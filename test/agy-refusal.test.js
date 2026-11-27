@@ -179,6 +179,9 @@ describe("Antigravity's turn goes on past a call Filament refused, with Filament
     assert.deepEqual(answers(asked).map((a) => a.outcome?.optionId), ["deny"]);
     const events = await runEvents(t.runId);
     assert.ok(events.some((/** @type {any} */ e) => e.type === "steer-read" && e.kinds?.includes("veto")), "the objection read, its words having reached agy's model");
+    // (fails before: yes — the review of t-codex-hook-cards, sa_05cc015a: its card ended refused, not vetoed as the loop's)
+    const ends = events.filter((/** @type {any} */ e) => e.type === "tool-end" && (e.vetoed || e.refused));
+    assert.deepEqual(ends.map((/** @type {any} */ e) => [e.ok, !!e.vetoed, !!e.refused]), [[false, true, false]], "its card vetoed, as the loop's");
     const notes = await notesOf(t.runId);
     assert.ok(notes.some((n) => n.includes("the developer objected to Antigravity's calls before they ran")), notes.join("\n"));
   });

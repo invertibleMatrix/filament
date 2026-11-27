@@ -1925,7 +1925,7 @@ export class AcpBridge extends TurnBridge {
        * it has them.
        */
       let refusedText = "";
-      /** The refusal of the turn's own rules at the ask, where they made one (`#askRuled`). @type {{ text: string, why: string } | null} */
+      /** The refusal of the turn's own rules at the ask, where they made one (`#askRuled`). @type {{ text: string, why: string, how?: "vetoed" | "refused" } | null} */
       let ruled = null;
       /** Told whether that refusal's words reached the agent's model: the rules' `sent`. @type {((ok: boolean) => void) | null} */
       let ruledHeard = null;
@@ -2051,7 +2051,9 @@ export class AcpBridge extends TurnBridge {
       if (failing) how = `${how}; no reject offered, so the request fails rather than cancel the turn`;
       this.#permissionSaid(upstream.id, how, params?.toolCall, d.outcome.optionId || d.outcome.outcome);
       const end = kept;
-      if (end && callId) this.#toTurn(params.sessionId, (read, from) => read.notRun(callId, end.how, end.why, from));
+      // Its card ends as the loop's would: one the person's objection refused, vetoed.
+      const shown = end?.how === "refused" && ruled?.how === "vetoed" ? /** @type {const} */ ("vetoed") : end?.how;
+      if (end && shown && callId) this.#toTurn(params.sessionId, (read, from) => read.notRun(callId, shown, end.why, from));
       const words = end?.how === "refused" ? refusedText || `Not run: ${end.why || "Filament"} refused it.` : end?.how === "declined" ? refusedText || null : null;
       // In a harness chat, a refusal of the switch's — or the person's no with their words — that ends the agent's turn
       // before its model reads a word of Filament's, whatever the answer carries (`refusalEndsTurn`): its words carry
@@ -4146,7 +4148,7 @@ export class AcpBridge extends TurnBridge {
    * of the rules is said on the turn's record once, and leaves the call to the switch.
    * @param {LiveTurn} turn @param {any[]} calls  the loop's calls (`loopCalls`) @param {string} callId
    * @param {(heard: (ok: boolean) => void) => void} heard
-   * @returns {Promise<{ text: string, why: string } | null>}
+   * @returns {Promise<{ text: string, why: string, how?: "vetoed" | "refused" } | null>}
    */
   async #askRuled(turn, calls, callId, heard) {
     const rules = turn.toolsAt?.askAnswer;

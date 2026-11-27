@@ -294,8 +294,8 @@ export function announceable(title, kind, status) {
 /**
  * A call its permission's answer kept from running (an agent event's `notRun`), as the archive answers it and an
  * outside client's chat says it: the person declined it, something refused it (`why`: a rule, the switch, the
- * policy), or the turn stopped while it was asked — the loop's words for a call a stop came before, which the page
- * reads as Stopped.
+ * policy), the person objected before it ran (`vetoed`), or the turn stopped while it was asked — the loop's words for
+ * a call a stop came before, which the page reads as Stopped.
  * @param {string} how @param {string} why
  */
 export const notRunWords = (how, why) =>
@@ -303,7 +303,9 @@ export const notRunWords = (how, why) =>
     ? "Not run: the developer declined it."
     : how === "stopped"
       ? "Not run: the developer stopped the turn before it ran."
-      : `Not run: ${why || "the permission policy"} refused it.`;
+      : how === "vetoed"
+        ? "Not run: the developer objected before it ran."
+        : `Not run: ${why || "the permission policy"} refused it.`;
 
 // Plans arrive whole on every update. The first one is shown as a checklist; afterwards only the steps that
 // changed state are announced, so a ten-step plan does not repeat ten lines every time one box is ticked.
