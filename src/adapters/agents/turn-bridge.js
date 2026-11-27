@@ -818,8 +818,30 @@ export class TurnBridge {
      * @type {import("../../core/ports.js").AgentTools | null}
      */
     this.agentTools = null;
+    /**
+     * What a chat's privacy settings redact, as they stand (the server's hook; sessions/service.js `redactorFor`): it
+     * throws where they cannot be read. Without it, the running turn's redaction as it read them.
+     * @type {((chainId: string) => ((text: string) => string) | null) | null}
+     */
+    this.redactOf = null;
     /** The upstreams and words a warning said were no policy (`policyOf`), each said once. @type {Set<string>} */
     this.policyTold = new Set();
+  }
+  /**
+   * The redaction what Filament's own hands answer an agent outside Filament's MCP door goes through (p19): an ACP
+   * agent's fs/read_text_file and its terminals' output, Cursor SDK's own Read, Bash and the rest — as the door's hands
+   * (http/mcp.js) and Filament's tools (agent-tools.js) do (k15, TL-16). The chat's, read as its settings stand now: the
+   * turn's — one that ran on past its turn's end is still that chat's —, else `chain`, the one the session's
+   * conversation was last given. Null where it redacts nothing; throws where its settings cannot be read, so the call
+   * runs nothing (core/redact.js SETTINGS_UNREAD).
+   * @param {LiveTurn | null | undefined} turn @param {string | null} [chain]
+   * @returns {((text: string) => string) | null}
+   */
+  handsRedaction(turn, chain = null) {
+    const at = /** @type {any} */ (turn)?.toolsAt;
+    const chat = at?.chain ?? chain ?? null;
+    if (this.redactOf && chat) return this.redactOf(chat);
+    return at?.redact ?? null;
   }
   /**
    * An upstream's permission policy (`acp.permissions`), allow-all where it names none. A word that is none of the

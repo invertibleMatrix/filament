@@ -10,7 +10,7 @@ import { AREAS, CHANNELS, CONTRACT, FOLDED, scoreOf } from "../src/core/parity/c
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 /** The plan's tasks an item may name as closing it (the task graph of 11-26). */
-const PLAN = new Set(["k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k11", "k13", "k14", "k15", "k16", "n1", "n2", "n3", "n4", "n5", "n6", "n7"]);
+const PLAN = new Set(["k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k11", "k13", "k14", "k15", "k16", "n1", "n2", "n3", "n4", "n5", "n6", "n7", "p19"]);
 /** Every row of the hand score of 11-25 (the notes behind a3 and a4), not counting those it marked as not applying. */
 const HAND = [
   ...[1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23].map((n) => `SS${n}`),

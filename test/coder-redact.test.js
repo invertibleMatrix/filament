@@ -4,7 +4,9 @@
 // end that comes later too — goes through the chat's redaction before it leaves Filament, and where the chat's settings
 // cannot be read the call runs nothing; Claude's own tools' results reach its model through it by its hook after each
 // call (`updatedToolOutput`), which never waits on the rest of that hook's answer; and Filament's copy of every coding
-// agent's call keeps to it, as the loop's archive does. Claude-shaped fake: fixtures/fake-acp-agent.mjs `~ownread`.
+// agent's call keeps to it, as the loop's archive does; what Filament's hands answer an agent outside the MCP door — an
+// ACP agent's fs/read_text_file and terminals (p19) — goes through it too, its chat as the bridge reads it
+// (`handsRedaction`). Claude-shaped fake: fixtures/fake-acp-agent.mjs `~ownread`.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -177,6 +179,35 @@ describe("Filament's side of a coding agent's results", () => {
     }
   });
 
+  // (fails before: yes — p19: no such reading; the hands' answers outside the MCP door went as they were)
+  test("the bridge's redaction for its hands: the turn's chat as its settings stand, a run past its turn's end still that chat's, else the chat given; unread, it throws; without the server's reading, the turn's own", () => {
+    const bridge = new AcpBridge({ log: () => {} });
+    try {
+      let unread = false;
+      /** @type {string[]} */
+      const asked = [];
+      bridge.redactOf = (chain) => {
+        asked.push(chain);
+        if (unread) throw new Error("the settings could not be read");
+        return chain === "c9" ? redact : null;
+      };
+      const turn = new LiveTurn({ toolsAt: { chain: "c9", turn: null, graph: false } });
+      assert.equal(bridge.handsRedaction(turn)?.(SECRET), "[redacted]");
+      turn.finish({}, null);
+      assert.equal(bridge.handsRedaction(turn, "other")?.(SECRET), "[redacted]", "a run past its turn's end: still that turn's chat");
+      assert.equal(bridge.handsRedaction(null, "c9")?.(SECRET), "[redacted]", "between turns: the chat its conversation was given");
+      assert.equal(bridge.handsRedaction(null, "plain"), null);
+      assert.equal(bridge.handsRedaction(null, null), null, "no chat known: nothing to read");
+      assert.deepEqual(asked, ["c9", "c9", "c9", "plain"]);
+      unread = true;
+      assert.throws(() => bridge.handsRedaction(turn), /could not be read/);
+      bridge.redactOf = null;
+      assert.equal(bridge.handsRedaction(new LiveTurn({ toolsAt: { chain: "c9", turn: null, graph: false, redact } }))?.(SECRET), "[redacted]", "the turn's own, as it read the chat's settings");
+    } finally {
+      bridge.shutdown();
+    }
+  });
+
   // (fails before: yes — once its turn was let go of, a session's calls named no chat, and went unredacted)
   test("the bridge: a session's answers go by its running turn's chat and redaction, and between turns by the chat its conversation was last given", () => {
     const bridge = new AcpBridge({ log: () => {} });
@@ -207,6 +238,9 @@ describe("a coding agent's own tools under the chat's redaction", () => {
   const hooksOff = join(folder, "hooks-off");
   before(async () => {
     writeFileSync(join(folder, "a.env"), `key=${SECRET}\n`);
+    // What the fake reads through its client's fs/read_text_file (`~readfile`) and runs through a terminal (`~runargs`).
+    writeFileSync(join(folder, "README.md"), `key=${SECRET}\n`);
+    writeFileSync(join(folder, "say.js"), `console.log("token ${SECRET}");\n`);
     mkdirSync(join(hooksOff, ".claude"), { recursive: true });
     writeFileSync(join(hooksOff, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
     writeFileSync(join(hooksOff, "a.env"), `key=${SECRET}\n`);
@@ -309,6 +343,19 @@ describe("a coding agent's own tools under the chat's redaction", () => {
     const ran = (await turn(id, `~mcpcall Bash ${JSON.stringify({ command })}`)).said.split(" echo(")[0];
     assert.match(ran, /mcp:…[a-z]*\] \.\.\./, ran);
     assert.ok(!ran.includes("9q "), ran);
+  });
+
+  // (fails before: yes — p19: what an ACP agent read through its client's file and terminal services reached it as it was)
+  test("an ACP agent's fs/read_text_file and its terminal's output, which Filament's hands answer outside the MCP door, reach it with the hidden text taken out", async () => {
+    const id = await chat("nt/fake-a", { ...redacting, loop: { permissions: "auto" } });
+    const read = (await turn(id, "~readfile")).said;
+    assert.match(read, /read:key=\[redacted\]/, read);
+    const ran = (await turn(id, "~runargs")).said;
+    assert.match(ran, /argv:token \[redacted\]\(exit 0\)/, ran);
+    assert.ok(!`${read}${ran}`.includes(SECRET), `${read}${ran}`);
+    // A chat that redacts nothing reads its file as it is.
+    const plain = (await turn(await chat("nt/fake-a", { loop: { permissions: "auto" } }), "~readfile")).said;
+    assert.match(plain, new RegExp(`read:key=${SECRET}`), plain);
   });
 
   // (fails before: yes — Filament kept the result as the agent gave it, on the run and in the archive)

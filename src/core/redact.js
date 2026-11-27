@@ -89,6 +89,12 @@ export function redactHeaders(h) {
 }
 
 /**
+ * A call of any of Filament's tools or hands where the chat's settings could not be read: nothing says what to redact,
+ * so nothing is run (k15, TL-16).
+ */
+export const SETTINGS_UNREAD = "Not run: Filament could not read this chat's settings now, so it cannot keep its secrets out of the answer.";
+
+/**
  * A session's own redaction (`privacy.redact`, HarnessV2 §5.8): every pattern — a regular expression written as a
  * string — replaced with [redacted] wherever it matches, before a model reads the text. Built once per turn. A pattern
  * that does not compile, or that matches the empty string (it would match between every two characters), is left out;

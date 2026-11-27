@@ -8256,8 +8256,9 @@ own. A change reaches every chat that has not chosen its own from its next reque
   allow* and after how many, the folders the agent may also read without asking (a whole path, or **Browse…**), the
   rules in words with **Forget** (rules are made where the agent asks; none are written here), the commands it never
   runs, the text hidden from the model (one regular expression a line) and the check run after each edit. A coding
-  agent's model has that text hidden from what Filament's tools answer it, a background command's output among them;
-  Claude Code's also from what its own tools give it, through Filament's hook after each call, wherever its settings
+  agent's model has that text hidden from what Filament's tools answer it, a background command's output among them,
+  and from what Filament's hands read or run for it however it calls them (Cursor's custom tools, an ACP agent's file
+  reads and terminals); Claude Code's also from what its own tools give it, through Filament's hook after each call, wherever its settings
   let that hook reach it (the turn's record says where they do not) — save a call that fails, whose error Claude Code
   lets no hook rewrite; another agent's own tools' results reach its model as they are. Filament's copy of every
   agent's calls keeps it hidden either way.

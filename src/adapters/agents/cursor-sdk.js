@@ -20,6 +20,7 @@ import { widenedWords } from "../git/sparse.js";
 import { modelLabels, planVariant, resolveMode } from "./acp/negotiate.js";
 import { MODE_ALIASES } from "./acp/configure.js";
 import { flattenMessages } from "../../core/wire/flatten.js";
+import { SETTINGS_UNREAD } from "../../core/redact.js";
 import { composePrompt, countTaken, told } from "./acp/prompt.js";
 import { ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SKILLS_TOOL, agentCompacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, promptFor, said, standingFor, stateOf } from "./context.js";
 import { compactionOf, earlierTriesOf, moveFor, seenOf } from "./compactions.js";
@@ -2003,7 +2004,38 @@ export class CursorSdkBridge extends TurnBridge {
     }
   }
 
+  /**
+   * Filament's own hands as the SDK's custom tools, each answer — an error's too — through the chat's redaction, read
+   * before the call runs (`handsRedaction`, p19): one whose chat's settings cannot be read runs nothing.
+   * @param {LiveTurn} turn @param {any} upstream @param {string} cwd
+   */
   #customTools(turn, upstream, cwd) {
+    /** @type {Record<string, any>} */
+    const hands = this.#hands(turn, upstream, cwd);
+    return Object.fromEntries(
+      Object.entries(hands).map(([name, t]) => [
+        name,
+        {
+          ...t,
+          execute: async (/** @type {any} */ a) => {
+            /** @type {((text: string) => string) | null} */
+            let clean;
+            try {
+              clean = this.handsRedaction(turn);
+            } catch {
+              return { content: [{ type: "text", text: SETTINGS_UNREAD }], isError: true };
+            }
+            const r = await t.execute(a);
+            if (!clean) return r;
+            const c = clean;
+            return typeof r === "string" ? c(r) : { ...r, content: (r?.content || []).map((/** @type {any} */ p) => (p?.type === "text" ? { ...p, text: c(String(p.text ?? "")) } : p)) };
+          },
+        },
+      ]),
+    );
+  }
+
+  #hands(turn, upstream, cwd) {
     const live = () => (this.turns.get(turn.sessionId) === turn && !turn.done ? turn : null);
     // A turn with a permission switch has each call judged by it, or nothing done: a run that goes on past its turn —
     // one its stop could not cancel — has no switch left to ask, and went by the upstream's policy, allow-all by

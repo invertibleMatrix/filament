@@ -6,7 +6,8 @@
 //   the person's MCP servers, whose calls nothing could judge;
 // - every turn with a switch runs on Filament's hands, so a switch moved mid-turn is the one that judges the next call,
 //   and a run that goes on past its turn has nothing done for it;
-// - Filament's Bash runs a line in the shell that read it.
+// - Filament's Bash runs a line in the shell that read it;
+// - what Filament's hands answer goes through the chat's redaction (p19).
 import "./helpers/clean-env.js";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -17,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
 import { createAgentPermits } from "../src/app/agent-permits.js";
+import { redactorOf } from "../src/core/redact.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -229,6 +231,38 @@ test("a run that goes on past its turn has nothing judged for it: Filament's han
     assert.equal(existsSync(join(c.dir, "late.txt")), false, "nothing written");
   } finally {
     delete process.env.FAKE_SDK_LATE;
+    c.bridge.shutdown();
+  }
+});
+
+// (fails before: yes — p19: the custom tools' answers reached Cursor as they were, outside the MCP door's redaction)
+test("Filament's hands as Cursor's custom tools answer through the chat's redaction, read as each call begins: unread, nothing is run", async () => {
+  const c = chatOn("redact");
+  const SECRET = "sk-parity7f3k9q";
+  const redact = /** @type {(text: string) => string} */ (redactorOf(["sk-parity[0-9a-z]+"]));
+  let unread = false;
+  c.bridge.redactOf = (chain) => {
+    if (unread) throw new Error("the settings could not be read");
+    return chain === "c1" ? redact : null;
+  };
+  try {
+    c.set("auto");
+    writeFileSync(join(c.dir, "README.md"), `key=${SECRET}\n`);
+    const read = await c.run("~custom read", "redact", { toolsAt: { chain: "c1" } });
+    assert.match(read.text, /custom-read:key=\[redacted\]/, read.text);
+    const ran = await c.run(`~bash:node -e "console.log('token ${SECRET}')"~ then say so`, "redact", { toolsAt: { chain: "c1" } });
+    const said = lines().filter((e) => e.event === "bash" && e.agentId === ran.sessionId).at(-1);
+    assert.match(said.result, /^token \[redacted\]/, said.result);
+    assert.ok(!`${read.text}${said.result}`.includes(SECRET), "nothing of the secret in what the hands answered");
+    // Another chat's redacts nothing: its file reads as it is.
+    const plain = await c.run("~custom read", "plain", { toolsAt: { chain: "c2" } });
+    assert.match(plain.text, new RegExp(`custom-read:key=${SECRET}`), plain.text);
+    unread = true;
+    const refused = await c.run(`~bash:node -e "require('fs').writeFileSync('made.txt','')"~ then say so`, "redact", { toolsAt: { chain: "c1" } });
+    const none = lines().filter((e) => e.event === "bash" && e.agentId === refused.sessionId).at(-1);
+    assert.equal(none.result, "Not run: Filament could not read this chat's settings now, so it cannot keep its secrets out of the answer.");
+    assert.equal(existsSync(join(c.dir, "made.txt")), false, "nothing was run");
+  } finally {
     c.bridge.shutdown();
   }
 });

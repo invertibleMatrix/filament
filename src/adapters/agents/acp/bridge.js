@@ -18,6 +18,7 @@ import { agyFileOf, agyHookCall, agyHooksFolder, agyOwnArtifact, insideOf, prune
 import { AGY_ALLOW, agyDeny } from "./agy-hook-relay.js";
 import { pushNote, appendNotes, cwdSourceText } from "../../../core/notes.js";
 import { mainCounted } from "../../../core/answering-model.js";
+import { SETTINGS_UNREAD } from "../../../core/redact.js";
 import { agentArgs, agentKey, agentLaunchEnv, agentTitle, catalogueSignIn, confirmedOf, pagesRefused, signInAdvice } from "../../../core/catalogues.js";
 import { accountRecord, agyIdentity, claudeExtra, claudeIdentity, claudeUsageExtra, claudeUsageWindows, claudeWindow, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
 import { classifyFailure, saysSignedOut } from "./failures.js";
@@ -4309,8 +4310,25 @@ export class AcpBridge extends TurnBridge {
       const w = await widenFor(String(path || "")).catch(() => null);
       if (w) note(w.ok ? `acp: Filament brought ${w.added.map((f) => `${f}/`).join(", ")} into the agent's sparse copy for ${w.rel}` : `acp: ${w.rel} lies outside the agent's sparse copy, and ${w.folder}/ could not be brought in (${w.error})`);
     };
+    /**
+     * What the agent reads of a file or a terminal, through its client's tools or Filament's own hands, goes through the
+     * chat's redaction (`handsRedaction`, p19): its turn's chat, else the one its conversation was last given. Read
+     * before the read runs; a chat whose settings cannot be read is answered nothing run.
+     * @returns {((text: string) => string) | null}
+     */
+    const cleaned = () => {
+      const root = this.#rootOf(String(params.sessionId || ""));
+      let chain = null;
+      for (const c of this.convs.values()) if (c.sessionId === root && c.toolsChain) chain = c.toolsChain;
+      try {
+        return this.handsRedaction(turn, chain);
+      } catch {
+        throw Object.assign(new Error(SETTINGS_UNREAD), { code: -32000 });
+      }
+    };
     switch (method) {
       case "fs/read_text_file": {
+        const clean = cleaned();
         if (viaClient && turn.clientTools.has("read")) {
           await widen(params.path);
           const text = await this.askClient(turn, {
@@ -4324,14 +4342,15 @@ export class AcpBridge extends TurnBridge {
               return ClientToolset.parseReadResult(t);
             },
           });
-          return { content: text };
+          return { content: clean ? clean(text) : text };
         }
         // A session writing Filament's summary reads as it needs to: the summary is Filament's own work, which changes
         // nothing — nor does its widen, which checks out committed files alone. A fork that weighs is judged as any read.
         if (writing !== "summary")
           await this.permitLocal(turn, upstream, "read", params.path, { chat: this.#inChat(params.sessionId) });
         await widen(params.path);
-        return this.hands.readTextFile(params);
+        const read = await this.hands.readTextFile(params);
+        return clean ? { ...read, content: clean(String(read?.content ?? "")) } : read;
       }
       case "fs/write_text_file": {
         if (viaClient && turn.clientTools.has("write")) {
@@ -4402,8 +4421,9 @@ export class AcpBridge extends TurnBridge {
       case "terminal/output": {
         const term = p.terminals.get(params.terminalId);
         if (!term) throw Object.assign(new Error("unknown terminal"), { code: -32602 });
+        const clean = cleaned();
         return {
-          output: term.output,
+          output: clean ? clean(String(term.output ?? "")) : term.output,
           truncated: !!term.truncated,
           ...(term.exit ? { exitStatus: term.exit } : {}),
         };

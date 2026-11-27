@@ -42,6 +42,7 @@ import { COME_BACK_OFF, COME_BACK_SWITCHED_OFF, COME_BACK_TOOL, comeBackCall } f
 import { SKILL_TOOL, skillAnswer } from "./agent/skills.js";
 import { CODER_LSP_TOOL, LSP, runLsp } from "./agent/lsp-tool.js";
 import { lspSubject } from "../core/tool-vocab.js";
+import { SETTINGS_UNREAD } from "../core/redact.js";
 import { CRAFT_OFF, CRAFT_TOOL, craftAtOf, craftCall } from "./agent/craft-tool.js";
 import { dismissAnswer, dismisses, otherThanDismiss, writesLetter } from "./agent/envelopes.js";
 import { browserArgWords } from "../core/browser.js";
@@ -143,8 +144,8 @@ const LSP_OFF = "Not run: this session is given no language server tool.";
 const LSP_SWITCHED_OFF = "Not run: the developer switched the lsp tool off for this chat. Use grep and read instead.";
 /** A call to it where the chat's settings could not be read: nothing says which servers it has, nor its switch. */
 const LSP_UNREAD = "Not run: Filament could not read this chat's settings now. Use grep and read instead.";
-/** A call of any of Filament's tools where the chat's settings could not be read: nothing says what to redact. */
-export const SETTINGS_UNREAD = "Not run: Filament could not read this chat's settings now, so it cannot keep its secrets out of the answer.";
+/** A call of any of Filament's tools where the chat's settings could not be read (core/redact.js). */
+export { SETTINGS_UNREAD };
 /** The crafter's tool, in a crafter chat alone (agent/craft-tool.js): its first message names it. */
 const CRAFT_DEF = defOf(CRAFT_TOOL);
 /**

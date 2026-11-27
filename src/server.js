@@ -962,6 +962,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     redactOf: (chainId) => deps.sessions?.redactorFor(chainId) ?? null,
   });
   bridge.agentTools = agentTools;
+  // What Filament's own hands answer an agent outside the MCP door goes through its chat's redaction (p19).
+  bridge.redactOf = (chainId) => deps.sessions?.redactorFor(chainId) ?? null;
   // Seeding a new agent session from the archive instead of from the client's history: a hook rather than an import,
   // so the bridge works with memory off and both stay testable alone. Read-only: it never creates a chain, as the agent path archives no turns of its own.
   // Without the upstream's own budget, the seed takes half the window Filament knows for the agent's model (AC-R1).
@@ -1013,6 +1015,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Filament's own tools reach every agent: Codex over the MCP server too, Cursor's SDK as its custom tools.
   sdkBridge.agentTools = agentTools;
   codexBridge.agentTools = agentTools;
+  // Cursor's SDK calls Filament's own hands as its custom tools, outside the MCP door: their answers keep to the chat's
+  // redaction as the door's do (p19). Codex reaches Filament's hands through the door alone.
+  sdkBridge.redactOf = bridge.redactOf;
   mcp.contextFor = (token) => bridge.contextForMcpToken(token) || codexBridge.contextForMcpToken(token);
   // What Filament's tools say in full where an ACP agent's budget shortens them (Antigravity's), for its context.
   bridge.toolGuideFor = (token) => mcp.guideFor(token);
