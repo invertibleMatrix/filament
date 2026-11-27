@@ -119,6 +119,46 @@ export function startedUnder(procs, root, since) {
   return by.has(root) ? fresh(root) : [];
 }
 
+/**
+ * How far before a clock read just before a spawn Windows may say the process was made: one tick of a coarse system
+ * clock (15.6 ms) with room to spare. Measured 11-27: 48 shells made 1–2 ms after it, none before.
+ */
+const SPAWN_SLACK_MS = 50;
+
+/**
+ * What Windows' table still holds of shells Filament started (adapters/tools/shell.js; its watcher, shell-reaper.js): a
+ * shell that still runs (made where Filament started it), and each shell's children made between its start and its
+ * end, or `endedAt` — a process made under a shell's id after that shell ended is another's —, with everything under
+ * those. A shell gone leaves its children nobody's, so only the times tell them. → their ids, each once.
+ * @param {{ pid: number, ppid: number, startedAt: number }[]} table
+ * @param {{ pid?: number, at: number, ended?: number }[]} shells  `at`: the clock read just before its spawn; `ended`: when it was seen to end
+ * @param {number} endedAt  the latest any of them can have made a process
+ * @returns {number[]}
+ */
+export function orphansOf(table, shells, endedAt) {
+  /** @type {Map<number, typeof table>} */
+  const byParent = new Map();
+  for (const r of table) byParent.set(r.ppid, [...(byParent.get(r.ppid) || []), r]);
+  /** @type {Set<number>} */
+  const out = new Set();
+  /** @param {(typeof table)[number]} r */
+  const under = (r) => {
+    if (out.has(r.pid)) return;
+    out.add(r.pid);
+    // A live parent's id is its own: its children are those made after it.
+    for (const c of byParent.get(r.pid) || []) if (c.startedAt >= r.startedAt) under(c);
+  };
+  for (const e of shells) {
+    if (!e.pid) continue;
+    const until = Math.min(e.ended ?? endedAt, endedAt);
+    const made = (/** @type {(typeof table)[number]} */ r) => r.startedAt >= e.at - SPAWN_SLACK_MS && r.startedAt <= until;
+    const shell = table.find((r) => r.pid === e.pid && made(r));
+    if (shell) under(shell);
+    else for (const c of byParent.get(e.pid) || []) if (made(c)) under(c);
+  }
+  return [...out];
+}
+
 /** One process in two tables: the same id, begun at the same time — to ps's whole second. @param {Proc} a @param {Proc} b */
 const same = (a, b) => a.pid === b.pid && Math.abs(a.startedAt - b.startedAt) < 1500;
 

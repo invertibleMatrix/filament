@@ -4665,7 +4665,9 @@ processes bash forked included. One exception: a process that clears its own env
 cannot be found; it dies at its next write to the output Filament has let go of. On Windows the stop looks again
 while its look for what the command started did not finish (a busy machine starts Git Bash slowly) and while the
 shell outlives its kill, three looks at most; what it still could not tell ended is said in `bash_kill`'s answer and,
-for a command another machine's agents ran, in Filament's log. Where Filament itself ends without stopping its
+for a command another machine's agents ran, in Filament's log. A PowerShell or cmd.exe command whose shell ended
+before its stop leaves what it started there (with `Start-Process` or `start`) nobody's child: the stop finds it in
+Windows' process table by the shell it came from and when, and stops it too. Where Filament itself ends without stopping its
 commands (killed, crashed, the app forced to quit, or its stop cut short), a small watcher it started beside it ends
 them the same way, everything they started included, and the next start says in Filament's log (System tab) how many
 it stopped.

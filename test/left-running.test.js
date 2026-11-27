@@ -2,7 +2,7 @@
 // What a coding agent left running when its turn was stopped (HarnessV4_Tasks B13): what the command had started is
 // read at the stop, before the agent hears its cancel; what of it still runs after is ended where the command was the
 // one thing the agent's process was doing, and said on the turn; where the agent did other work meanwhile nothing is
-// ended, and what still runs is named.
+// ended, and what still runs is named. And what a shell of Filament's that ended left running (`orphansOf`).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
-import { leftRunning, leftRunningWords, listProcesses, readPsRows, readWindowsRows, startedSince, startedUnder, stillRunning } from "../src/adapters/agents/left-running.js";
+import { leftRunning, leftRunningWords, listProcesses, orphansOf, readPsRows, readWindowsRows, startedSince, startedUnder, stillRunning } from "../src/adapters/agents/left-running.js";
 import { FAKE_ACP_AGENT } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
@@ -90,6 +90,30 @@ describe("the system's process table, read", () => {
     // Another process that took an id meanwhile is none of them; ps's whole second is the same process.
     assert.deepEqual(stillRunning([...gone(62, 70, 71, 72), { pid: 71, ppid: 1, startedAt: 9000, name: "other" }], was), []);
     assert.deepEqual(stillRunning([...gone(62, 70, 71, 72), { pid: 71, ppid: 1, startedAt: 1400, name: "node" }], was).map((b) => b.pid), [71]);
+  });
+});
+
+describe("what a shell of Filament's left running (orphansOf)", () => {
+  // (fails before: no — a guard: a process given a shell's id after the shell ended is never taken for it)
+  test("a dead shell's children made while it ran, with all under them; never a child of a process given its id since; a shell that still runs, with its tree", () => {
+    const table = [
+      { pid: 11, ppid: 10, startedAt: 2_000 }, // the dead shell's child
+      { pid: 12, ppid: 11, startedAt: 2_500 }, // under it
+      { pid: 13, ppid: 11, startedAt: 1_500 }, // under 11's id, but made before 11: another's
+      { pid: 14, ppid: 10, startedAt: 6_000 }, // made under 10's id after the shell ended: another's
+      { pid: 15, ppid: 10, startedAt: 900 }, // made under 10's id before Filament started the shell: another's
+      { pid: 20, ppid: 1, startedAt: 3_001 }, // a shell that still runs
+      { pid: 21, ppid: 20, startedAt: 3_100 },
+      { pid: 30, ppid: 1, startedAt: 100 }, // a process with a listed shell's id, made long before it
+      { pid: 31, ppid: 30, startedAt: 200 },
+    ];
+    const shells = [
+      { pid: 10, at: 1_000, ended: 5_000 },
+      { pid: 20, at: 3_000 },
+      { pid: 30, at: 9_000 },
+    ];
+    assert.deepEqual(orphansOf(table, shells, 10_000).sort(), [11, 12, 20, 21]);
+    assert.deepEqual(orphansOf(table, [{ pid: 10, at: 1_000 }], 4_000).sort(), [11, 12], "its end unsaid, the latest is the one given");
   });
 });
 

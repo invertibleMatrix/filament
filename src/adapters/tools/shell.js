@@ -17,6 +17,7 @@ import { performance } from "node:perf_hooks";
 import { SHELL_STOP_MS } from "../../core/stop-limits.js";
 import { durationWords } from "../../core/text.js";
 import { TASKKILL_MS } from "./kill-tree.js";
+import { listProcesses, orphansOf } from "../agents/left-running.js";
 
 /**
  * @typedef {object} Shell
@@ -545,7 +546,10 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
   // A stop that could not tell leaves it for the watcher.
   const watched = proc.pid ? listWithWatcher({ key: tag || `group-${proc.pid}`, at, pid: proc.pid, ...(tag ? { tag } : { group: proc.pid }) }) : null;
   let stopping = false;
+  /** When its shell was seen to end. @type {number | null} */
+  let exitedAt = null;
   proc.once("exit", () => {
+    exitedAt = Date.now();
     watched?.ended();
     if (!stopping) watched?.done();
   });
@@ -568,7 +572,11 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
     // A stop after its shell ended (exec's at every end, a kept background shell's at the shutdown, bash_kill's) ends
     // what the shell left: Filament's end meanwhile leaves that to the watcher.
     watched?.stopping();
-    const left = await stopTree(proc, tag, platform, letGo);
+    // A Windows shell outside MSYS that ended before its stop leaves what it started nobody's child, carrying a tag
+    // MSYS cannot read (a program PowerShell's Start-Process or cmd's start ran): its children made while it ran are
+    // looked for in Windows' table. A Git Bash's are MSYS's, which its tag finds; a shell that runs takes its tree.
+    const gone = platform === "win32" && shell.kind !== "git-bash" && exitedAt !== null && proc.pid ? { pid: proc.pid, at, ended: exitedAt } : null;
+    const left = await stopTree(proc, tag, platform, letGo, gone);
     letGo();
     if (!left) watched?.done();
     return left;
@@ -810,24 +818,41 @@ export async function stopRounds(proc, io) {
  * Stop a started command with everything it started (TL-D3), within STOP_MS. POSIX: its process group. Windows:
  * `stopRounds` — first every MSYS process carrying its tag, killed the MSYS way (TAG_STOP): Git Bash's forks are
  * orphaned in Windows' process tree, so /T from the shell alone misses them; then taskkill /T over the tagged Windows
- * programs and the shell itself. Only the process Filament spawned — while Node still holds it, so its id cannot have
- * been reused — and processes carrying its random tag are ever stopped. `killed`: told once its first kill has run.
- * → what it could not tell ended ("" for nothing).
+ * programs and the shell itself; beside them, where its shell outside MSYS had ended (`gone`), its children made while
+ * it ran, with all under them (left-running.js `orphansOf`). Only the process Filament spawned — while Node still holds
+ * it, so its id cannot have been reused —, processes carrying its random tag, and those Windows says that shell made
+ * between its spawn and its end are ever stopped. `killed`: told once its first kill has run. → what it could not tell
+ * ended ("" for nothing).
  * @param {import("node:child_process").ChildProcess} proc @param {string | null} tag @param {string} platform
- * @param {() => void} [killed]
+ * @param {() => void} [killed] @param {{ pid: number, at: number, ended: number } | null} [gone]
  * @returns {Promise<string>}
  */
-async function stopTree(proc, tag, platform, killed) {
+async function stopTree(proc, tag, platform, killed, gone = null) {
   if (platform !== "win32") {
     try {
       if (proc.pid != null) process.kill(-proc.pid, "SIGKILL");
     } catch {}
     return "";
   }
-  return stopRounds(proc, {
+  const rounds = stopRounds(proc, {
     scan: (round, until) => (GIT_BASH && tag ? tagRound(tag, GIT_BASH, round, until) : Promise.resolve({ found: false, programs: [], sure: true })),
     kill: taskkillPids,
     gone: (p) => goneWithin(p, GONE_MS),
     killed,
   });
+  return (await Promise.all([rounds, gone ? leftByShell(gone) : ""])).filter(Boolean).join("; ");
+}
+
+/**
+ * What a shell that ended left running, stopped: its children made while it ran, with all under them, read from
+ * Windows' table (within its wait, LIST_WAIT_MS, well inside STOP_MS). → what could not be told ended ("" for nothing).
+ * @param {{ pid: number, at: number, ended: number }} shell
+ * @returns {Promise<string>}
+ */
+async function leftByShell(shell) {
+  /** @type {string[]} */
+  const unread = [];
+  const pids = orphansOf(await listProcesses({ log: (_l, t) => unread.push(t) }), [shell], Date.now());
+  const kill = pids.length ? await taskkillPids(pids.map(String)) : { through: true, why: "" };
+  return [...unread, kill.through ? "" : kill.why].filter(Boolean).join("; ");
 }

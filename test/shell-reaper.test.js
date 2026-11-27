@@ -1,6 +1,6 @@
 // @ts-check
 // What ends Filament's commands where Filament ends without stopping them (adapters/tools/shell-reaper.js,
-// t-shell-crash): the orphans' walk of Windows' process table on made-up rows, the words its report makes, and, on this
+// t-shell-crash; its walk of Windows' process table is left-running.test.js's): the words its report makes, and, on this
 // machine, a process that starts commands as Filament does and is killed with no stop, while a stop is under way, or
 // while a stop begun after its shell ended is — nothing of its commands is left, and what was stopped is reported; and
 // a watcher that cannot run is said once, and not started again at every command.
@@ -11,35 +11,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { POWERSHELL, reapedWords, SHELL } from "../src/adapters/tools/shell.js";
-import { orphansOf } from "../src/adapters/tools/shell-reaper.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { until } from "./helpers/wait.js";
 
 const SHELL_URL = new URL("../src/adapters/tools/shell.js", import.meta.url).href;
-
-describe("the orphans of a Filament's commands (shell-reaper.js orphansOf)", () => {
-  // (fails before: no — a guard: a process given a shell's id after the shell ended is never taken for it)
-  test("a dead shell's children made while it ran, with all under them; never a child of a process given its id since; a shell that still runs, with its tree", () => {
-    const table = [
-      { pid: 11, ppid: 10, startedAt: 2_000 }, // the dead shell's child
-      { pid: 12, ppid: 11, startedAt: 2_500 }, // under it
-      { pid: 13, ppid: 11, startedAt: 1_500 }, // under 11's id, but made before 11: another's
-      { pid: 14, ppid: 10, startedAt: 6_000 }, // made under 10's id after the shell ended: another's
-      { pid: 15, ppid: 10, startedAt: 900 }, // made under 10's id before Filament started the shell: another's
-      { pid: 20, ppid: 1, startedAt: 3_001 }, // a shell that still runs
-      { pid: 21, ppid: 20, startedAt: 3_100 },
-      { pid: 30, ppid: 1, startedAt: 100 }, // a process with a listed shell's id, made long before it
-      { pid: 31, ppid: 30, startedAt: 200 },
-    ];
-    const listed = [
-      { key: "a", pid: 10, at: 1_000, ended: 5_000 },
-      { key: "b", pid: 20, at: 3_000 },
-      { key: "c", pid: 30, at: 9_000 },
-    ];
-    assert.deepEqual(orphansOf(table, listed, 10_000).sort(), [11, 12, 20, 21]);
-    assert.deepEqual(orphansOf(table, [{ key: "a", pid: 10, at: 1_000 }], 4_000).sort(), [11, 12], "unsaid, its end is Filament's");
-  });
-});
 
 describe("what the watcher stopped, said at the next start (shell.js reapedWords)", () => {
   // (fails before: yes — nothing said what the watcher stopped, nor whether it could)

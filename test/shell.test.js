@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { findGitBash, resolveShell, resolvePowerShell, msysQuote, psScriptText, SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, stopRounds, stopTagged } from "../src/adapters/tools/shell.js";
+import { findGitBash, resolveShell, resolvePowerShell, msysQuote, psScriptText, SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand, stopRounds, stopTagged } from "../src/adapters/tools/shell.js";
 import { EventEmitter } from "node:events";
 import { TASKKILL_MS } from "../src/adapters/tools/kill-tree.js";
 import { runHand as runHandRaw, safeEnv, sweepSpills, disposeBackgroundShells, powershellDescription, SHELLS_STOP_MS } from "../src/adapters/tools/hands.js";
@@ -175,6 +175,16 @@ describe("stopping a command stops everything it started (TL-D3)", { skip: !(GIT
     await until(() => running(m).filter((p) => p.Name === "sleep.exe").length === 2, "both sleeps to run", { timeoutMs: 8000 });
     assert.equal(await runHand("bash_kill", { id }, { root }), `Background shell ${id} stopped.`);
     assert.deepEqual(running(m), [], "nothing left the moment bash_kill answered");
+  });
+
+  // (fails before: yes — PowerShell gone, nothing walked to what it started: no tag MSYS can read, no live tree for /T)
+  test("a stop of a PowerShell command whose shell ended stops what it left running, started with Start-Process", async () => {
+    const m = marker();
+    const c = startCommand(/** @type {any} */ (POWERSHELL), `Start-Process -WindowStyle Hidden -FilePath '${process.execPath}' -ArgumentList '-e', '"setTimeout(() => {}, 40000) /*${m}*/"'`, { cwd: root, env: safeEnv() });
+    await new Promise((r) => (c.proc.exitCode !== null ? r(undefined) : c.proc.once("exit", r)));
+    await until(() => running(m).length === 1, "the node it started to run", { timeoutMs: 15_000 });
+    assert.equal(await c.stop(), "");
+    assert.deepEqual(running(m), [], "nothing left the moment the stop answered");
   });
 
   // (fails before: yes — Filament's stop gave its shells' stop 3 s, and one of a command that forked 40 sleeps takes this
