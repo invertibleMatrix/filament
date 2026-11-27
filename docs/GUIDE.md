@@ -1503,6 +1503,11 @@ question to the person too — Claude Code's AskUserQuestion, Codex's `request_u
 sub-agents have no ask. A Codex sub-agent is served Filament's tools as one on Claude Code is: its
 `background_command`, and the envelope that writes whoever launched it.
 
+A tool of Filament's you switch off for a chat is named to its agent as off, and Codex's own of the kind goes with it:
+with Filament's question off, its `request_user_input` and `request_user_input_async`; with web search off, its
+`web_search`, each by its thread's config. A thread whose switches moved opens again, its record naming what it holds
+back. Antigravity has no setting that holds its own back, so they stay.
+
 While Filament's co-author line is on (Settings › Agent loop, the default), every agent is asked to end its commits
 with it and to add no line of its own, and Claude Code's own attribution carries it. Qoder writes no line of
 its own. Codex's comes from your ChatGPT workspace's setting, and Cursor's from **Attribute commits to
@@ -4624,7 +4629,10 @@ no button.
 
 **A coding agent's long commands.** Claude Code, Codex and Cursor get Filament's `background_command` in a harness
 chat (and as a team's lead). Its words tell the agent to use it for every command that can take more than a minute —
-a test suite, a build, an install — instead of the foreground or its own background option. Filament runs the command
+a test suite, a build, an install — instead of the foreground or its own background option. Claude Code's own
+background tasks are off in such a chat; Codex's own (`exec_command` with `write_stdin`) and Antigravity's
+(`run_command`) stay, as no setting of theirs parts their background from their shell, so the words alone ask for
+Filament's. Filament runs the command
 itself, in the bash tool's shell and the agent's folder, and answers at once with its id; the agent goes on working.
 When the command ends, its result reaches the agent **whole**, never as an envelope: the exit code, how long it ran,
 the last 80 lines of its output (at most 8,000 characters), and the file with all of it when that was cut. While its

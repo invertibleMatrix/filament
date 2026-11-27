@@ -8,6 +8,7 @@ import { CONTRACT } from "../src/core/parity/contract.js";
 import { AGENTS, BOUNDARIES, judge, judgeAll, readingOf } from "../src/core/parity/harness.js";
 import { SENDER_NOT_SAID, traitsOf } from "../src/core/parity/traits.js";
 import { TOOL_PROBES } from "./parity/tools.js";
+import { probes as startProbes } from "./parity/start.js";
 
 const claude = traitsOf("claude-code");
 const codex = traitsOf("codex");
@@ -103,4 +104,15 @@ test("TL-05 says why an agent's own background stands where a probe saw no confi
   // An agent no probe tried a config of says only what stands.
   const agy = traitsOf("antigravity-acp");
   assert.deepEqual(TOOL_PROBES["TL-05"].test?.(seen, { agent: "antigravity", record: agy }), { met: false, why: "its own run_command, manage_task stand beside background_command" });
+});
+
+// (fails before: yes — TL-15 named Antigravity's own question and sub-agent tools standing in a sub-agent, not that a
+// probe saw no config of its own hold them back, as TL-08 and TL-09 say)
+test("TL-15 says which of a sub-agent's own tools stand because no config of the agent's holds them back", () => {
+  const seen = [{ step: "subagent", boundary: /** @type {const} */ ("options"), facts: { offered: ["background_command", "envelope"] } }];
+  const agy = traitsOf("antigravity-acp");
+  assert.deepEqual(startProbes(/** @type {any} */ ({}))["TL-15"].test?.(seen, { agent: "antigravity", record: agy }), {
+    met: false,
+    why: "none of Filament's; its own stand: ask_question, invoke_subagent, run_workflow: a probe saw no config of antigravity-acp@1.5.15's hold back its own ask, subagents",
+  });
 });

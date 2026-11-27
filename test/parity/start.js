@@ -208,6 +208,8 @@ export const probes = (stage) => ({
       if (ctx.agent === "native") return { met: true, why: "none offered" };
       /** @type {string[]} */
       const own = [];
+      /** The kinds standing that a probe saw no config of the agent's hold back (`tools.held.<kind>` false). @type {string[]} */
+      const unheld = [];
       for (const [kind, claude] of /** @type {[string, string[]][]} */ ([["ask", ["AskUserQuestion"]], ["checklist", ["TodoWrite"]], ["subagents", ["Agent", "Task"]]])) {
         const has = trait(ctx.record, `tools.own.${kind}`);
         // A kind a probe saw it has no tool of is none left standing.
@@ -219,10 +221,12 @@ export const probes = (stage) => ({
         }
         // Held back by its own config, as a probe verified it (Codex's thread config).
         if (heldByConfig(o, ctx, kind).held) continue;
+        if (trait(ctx.record, `tools.held.${kind}`) === false) unheld.push(kind);
         if (!Array.isArray(has)) own.push(`${kind} (unprobed)`);
         else own.push(...has);
       }
-      return { met: !own.length, why: own.length ? `none of Filament's; its own stand: ${own.join(", ")}` : "none of Filament's, and its own held back" };
+      const why = `none of Filament's; its own stand: ${own.join(", ")}${unheld.length ? `: a probe saw no config of ${of(ctx)}'s hold back its own ${unheld.join(", ")}` : ""}`;
+      return { met: !own.length, why: own.length ? why : "none of Filament's, and its own held back" };
     },
   },
   // The tool list stays the same as the mode changes: the same tools, and the session not opened again.
