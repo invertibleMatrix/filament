@@ -3,6 +3,8 @@
 //   node hook.mjs block <note>         → {"verdict":"block","note":<note>}
 //   node hook.mjs note                 → {"note":"saw <event> of <tool>"}
 //   node hook.mjs rewrite <path>       → {"args":{...input, path}}   (pre-tool only)
+//   node hook.mjs command <text>       → {"args":{...input, command: <text>}}   (pre-tool only)
+//   node hook.mjs timeout <s>          → {"args":{...input, timeout: <s>}}   (pre-tool only)
 //   node hook.mjs exit <code> <text>   → prints <text>, exits with <code> (no JSON)
 //   node hook.mjs record <file> [...]  → appends the stdin JSON as one line to <file>, then behaves as the rest says
 //   node hook.mjs sleep <ms>           → waits, then allows
@@ -22,6 +24,8 @@ const mode = args[0] || "allow";
 if (mode === "block") console.log(JSON.stringify({ verdict: "block", note: args.slice(1).join(" ") || "blocked by the test hook" }));
 else if (mode === "note") console.log(JSON.stringify({ note: `saw ${event.event} of ${event.tool}` }));
 else if (mode === "rewrite") console.log(JSON.stringify({ args: { ...(event.input || {}), path: args[1] || "rewritten.txt" } }));
+else if (mode === "command") console.log(JSON.stringify({ args: { ...(event.input || {}), command: args.slice(1).join(" ") } }));
+else if (mode === "timeout") console.log(JSON.stringify({ args: { ...(event.input || {}), timeout: Number(args[1]) || 60 } }));
 else if (mode === "exit") {
   console.log(args.slice(2).join(" ") || `exit ${args[1]}`);
   process.exit(Number(args[1]) || 0);

@@ -12,7 +12,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFi
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { claudeCall, claudeMatches, claudeNames, claudeStdin, claudeVerdict, filamentArgs, filamentCalls, hooksSeeCall, patchCalls, patchRewritten } from "../src/core/plugin-hooks.js";
+import { callRewritten, claudeCall, claudeMatches, claudeNames, claudeStdin, claudeVerdict, filamentArgs, filamentCalls, hooksSeeCall, patchCalls, patchRewritten } from "../src/core/plugin-hooks.js";
+import { shellPatchCommand } from "../src/core/codex-items.js";
 import { hooksFor, runHook } from "../src/app/agent/hooks.js";
 import { hookProblem } from "../src/services/session-settings.js";
 import { createPlugins } from "../src/app/plugins.js";
@@ -555,4 +556,39 @@ test("a hook's rewrite of one file of Codex's patch is the patch that makes it, 
   const del = ["*** Begin Patch", "*** Delete File: x", "*** End Patch", ""].join("\n");
   assert.equal(patchRewritten(del, cwd, 0, { path: join(cwd, "x"), edits: [] }), null, "a deletion that takes its mark off");
   assert.equal(patchRewritten(del, cwd, 0, { path: join(cwd, "y"), edits: [], deleted: true }), ["*** Begin Patch", `*** Delete File: ${join(cwd, "y")}`, "*** End Patch", ""].join("\n"));
+});
+
+// (fails before: yes — t-codex-rewrite: a rewrite reached Codex as a refusal alone, never as the input it runs)
+test("a hook's rewrite of one of Codex's calls is the input Codex runs: a command, a file of its patch or of one its shell runs, an MCP tool's arguments; none where no input makes it", () => {
+  const cwd = resolve("/work");
+  // A command, `command` alone, as Codex's hook takes one.
+  assert.deepEqual(callRewritten("Bash", { command: "ls" }, cwd, 0, { command: "ls -a" }), { command: "ls -a" });
+  assert.equal(callRewritten("Bash", { command: "ls" }, cwd, 0, { command: "ls", timeout: 5 }), null, "a field Codex's hook takes none for");
+  assert.equal(callRewritten("Bash", { command: "ls" }, cwd, 1, { command: "ls -a" }), null, "no call there");
+  assert.equal(callRewritten("Bash", { command: "ls" }, cwd, 0, { path: "x", content: "" }), null, "another tool's");
+  // A file of its apply_patch: the patch that makes it.
+  const patch = ["*** Begin Patch", "*** Update File: a.txt", "@@", "-a", "+b", "*** Add File: n.txt", "+hi", "*** End Patch", ""].join("\n");
+  assert.deepEqual(callRewritten("apply_patch", { command: patch }, cwd, 1, { path: join(cwd, "n.txt"), content: "HELLO\n" }), { command: patch.replace("+hi", "+HELLO") });
+  assert.equal(callRewritten("apply_patch", { command: patch }, cwd, 0, { path: join(cwd, "a.txt"), edits: [] }), null, "an update no patch makes");
+  // A file of a patch its shell runs: the command that applies the patch that makes it, in the folder its cd named.
+  const body = ["*** Begin Patch", "*** Add File: n.txt", "+hi", "*** End Patch"].join("\n");
+  const shell = (/** @type {string} */ cd, /** @type {string} */ text = body) => `${cd ? `cd ${cd} && ` : ""}apply_patch <<'EOF'\n${text}\nEOF`;
+  const shellPatches = { shellPatches: true };
+  assert.deepEqual(callRewritten("Bash", { command: shell("") }, cwd, 1, { path: join(cwd, "n.txt"), content: "HELLO\n" }, shellPatches), { command: shell("", body.replace("+hi", "+HELLO")) });
+  assert.deepEqual(callRewritten("Bash", { command: shell('"my dir"') }, cwd, 1, { path: join(cwd, "my dir", "n.txt"), content: "HELLO\n" }, shellPatches), { command: shell("'my dir'", body.replace("+hi", "+HELLO")) });
+  // Its command itself, the first of them: the command as rewritten.
+  assert.deepEqual(callRewritten("Bash", { command: shell("") }, cwd, 0, { command: "ls" }, shellPatches), { command: "ls" });
+  // An MCP tool's: its arguments as given.
+  assert.deepEqual(callRewritten("mcp__docs__search", { q: "a" }, cwd, 0, { q: "b", limit: 3 }), { q: "b", limit: 3 });
+});
+
+test("a patch as a command Codex's shell applies it by: a heredoc its lines never end, in the folder named in quotes the shell reads back", () => {
+  const body = ["*** Begin Patch", "*** Add File: n.txt", "+hi", "*** End Patch"].join("\n");
+  assert.equal(shellPatchCommand(`${body}\n`), `apply_patch <<'EOF'\n${body}\nEOF`);
+  assert.equal(shellPatchCommand(body, "sub"), `cd 'sub' && apply_patch <<'EOF'\n${body}\nEOF`);
+  assert.equal(shellPatchCommand(body, "it's"), `cd "it's" && apply_patch <<'EOF'\n${body}\nEOF`);
+  assert.equal(shellPatchCommand(body, `it's $HOME`), null, "a folder no quotes keep as it is");
+  // A line the heredoc's end would read as: another end.
+  const ends = ["*** Begin Patch", "*** Add File: n.txt", "+hi", "EOF", "*** End Patch"].join("\n");
+  assert.equal(shellPatchCommand(ends), `apply_patch <<'EOF1'\n${ends}\nEOF1`);
 });

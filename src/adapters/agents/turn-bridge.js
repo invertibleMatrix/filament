@@ -110,6 +110,13 @@ export const hookTimeoutS = (event) => (event === "PreToolUse" ? HOOK_ASK_S : WO
  */
 export const preToolDecision = (decision, words) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: decision, permissionDecisionReason: words } });
 /**
+ * A pre-tool hook's answer that runs the call as a hook of the person's rewrote it (`allow` with `updatedInput`, the
+ * input as the agent's hook takes it), for an agent that runs a hook's rewrite and asks its own approval of what it
+ * runs after (`Steer.rewrites`) — never Claude Code's, whose `allow` skips its ask.
+ * @param {Record<string, unknown>} input
+ */
+export const preToolRewritten = (input) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: input } });
+/**
  * The address of an agent's hook for one event: under its session's own MCP address (`mcpAddress`), so its token is the
  * hook's capability as it is the tools', and the door finds the session's turn by it.
  * @param {string} mcpUrl  the session's MCP address @param {string} event
@@ -167,8 +174,9 @@ const ASK_IDS = new WeakMap();
 /**
  * How the turn refused a call before it ran, as the loop ends that call's card (loop.js): `vetoed` by the person's
  * objection, else `refused` — by one of their pre-tool hooks (`hook`, its label), or by a rule of the loop's (`why`).
- * `said`: the words its model reads in the call's place.
- * @typedef {{ how: "vetoed" | "refused", why: string, hook?: string, said: string }} HookRefusal
+ * `said`: the words its model reads in the call's place. `input`: the call as the person's hooks left it, where one
+ * rewrote it before it was refused (`Steer.rewrites`), whose cards are drawn from it.
+ * @typedef {{ how: "vetoed" | "refused", why: string, hook?: string, said: string, input?: Record<string, any> }} HookRefusal
  */
 /**
  * One of the chat's own MCP servers (`plugins.mcp`): over stdio or streamable HTTP. `load` is Filament's own loop's
@@ -228,9 +236,12 @@ const ASK_IDS = new WeakMap();
  * with the prompt its end sends where none came; an agent without it runs that hook at every end. `shellPatches`: with
  * `hooks`, a patch its model runs through its shell (`apply_patch <<'EOF'`) the agent applies itself, its hooks seeing
  * the command alone (Codex 0.163: codex-rs apply-patch invocation.rs): the person's hooks see that command's patch as
- * its files' calls too (core/codex-items.js `shellPatch`).
+ * its files' calls too (core/codex-items.js `shellPatch`). `rewrites`: with `hooks`, a hook before a call may hand the
+ * call back rewritten (`preToolRewritten`), which the agent runs as given, asking its own approval of it after, and its
+ * hook after it names (Codex 0.163: the probe's `hooks.preToolRewriteRuns`, `hooks.preToolRewriteApproval`,
+ * `hooks.postToolSeesRewrite`): a person's hook that rewrites a call runs it rewritten, as the loop does.
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, shellPatches?: true, prompts?: true, fork?: SteerFork }} Steer
+ * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork }} Steer
  */
 /**
  * The most bytes of Filament's words (UTF-8) one answer of the agent's hook after a call, and of the one as its turn

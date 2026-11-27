@@ -280,6 +280,24 @@ const SHELL_PATCH = new RegExp(String.raw`^\s*(?:apply_patch|applypatch)${HEREDO
 const SHELL_PATCH_CD = new RegExp(String.raw`^\s*cd[ \t]+(?<cd>'[^'\n]*'|"[^"$\x60\\\n]*"|[^\s'"&|;<>()$\x60\\]+)[ \t]*&&\s*(?:apply_patch|applypatch)(?:[ \t]+[^\s'"<>|&;()]+)*${HEREDOC}`);
 
 /**
+ * The command Codex applies as this patch itself, `shellPatch` turned round: `apply_patch` with the patch in a quoted
+ * heredoc whose delimiter no line of it is, after `cd <folder> &&` where it names one, the folder a raw string or a
+ * quoted one. Null where none reads back as the patch in that folder (a folder with both quotes in it).
+ * @param {string} patch @param {string | null} [cd] @returns {string | null}
+ */
+export function shellPatchCommand(patch, cd = null) {
+  const body = patch.endsWith("\n") ? patch.slice(0, -1) : patch;
+  const lines = body.split("\n").map((l) => l.replace(/\r$/, ""));
+  let delimiter = "EOF";
+  for (let n = 1; lines.includes(delimiter); n++) delimiter = `EOF${n}`;
+  const folder = cd === null ? "" : !/['\n]/.test(cd) ? `'${cd}'` : !/["$`\\\n]/.test(cd) ? `"${cd}"` : null;
+  if (folder === null) return null;
+  const command = `${folder ? `cd ${folder} && ` : ""}apply_patch <<'${delimiter}'\n${body}\n${delimiter}`;
+  const back = shellPatch(command);
+  return back && back.patch === body && back.cd === cd ? command : null;
+}
+
+/**
  * The files an `apply_patch` call's patch changes (`readPatch`), none for one Codex refuses.
  * @param {string} patch @returns {PatchFile[]}
  */

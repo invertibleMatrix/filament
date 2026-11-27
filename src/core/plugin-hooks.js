@@ -8,7 +8,7 @@
 // it be, as in Claude, where a hook that fails otherwise is no block. Its matcher matches the tool by either name.
 
 import { isAbsolute, resolve } from "node:path";
-import { patchSection, patchText, readPatch, shellPatch } from "./codex-items.js";
+import { patchSection, patchText, readPatch, shellPatch, shellPatchCommand } from "./codex-items.js";
 
 /** @param {unknown} v @returns {v is Record<string, any>} */
 const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -286,6 +286,35 @@ export function patchRewritten(patch, cwd, index, input) {
   const text = patchText(read.files.map((x, i) => (i === c.file ? section : x.section)), read.environment);
   const back = callsOfPatch(readPatch(text), cwd).map((x) => ({ tool: x.tool, input: x.input }));
   return stable(back) === stable(wanted) ? text : null;
+}
+
+/**
+ * A coding agent's call with one of its calls as the loop names them (`filamentCalls`, by its place) as a hook of the
+ * person's rewrote it, in the input the agent's hook takes back (Codex's `updatedInput`): a file of a patch, the patch
+ * that makes the rewrite (`patchRewritten`) — Codex's apply_patch's `command`, or a command its shell applies it by
+ * (`shellPatchCommand`, in the folder the command named) —; the call itself, the rewrite in the agent's own fields
+ * (`claudeCall`) where they read back as it, a command `command` alone, as Codex's hook takes one. Null where no input
+ * of the agent's makes it.
+ * @param {string} name  the agent's tool @param {any} input  its call's input, as its hook was handed it @param {string} cwd
+ * @param {number} index @param {Record<string, any>} args  the call rewritten, in Filament's fields @param {{ shellPatches?: boolean }} [o]
+ * @returns {Record<string, any> | null}
+ */
+export function callRewritten(name, input, cwd, index, args, o = {}) {
+  const i = isObject(input) ? input : {};
+  const c = filamentCalls(name, i, cwd, o)[index];
+  if (!c || !isObject(args)) return null;
+  if (c.patch) {
+    const patch = patchRewritten(c.patch.text, c.patch.cwd, c.patch.index, args);
+    if (!patch) return null;
+    if (name === CODEX_PATCH) return { ...i, command: patch };
+    const shell = shellPatch(String(i.command ?? ""));
+    const command = shell ? shellPatchCommand(patch, shell.cd) : null;
+    return command ? { ...i, command } : null;
+  }
+  const back = claudeCall(c.tool, args);
+  if (back.name !== name || (name === "Bash" && Object.keys(back.input).some((k) => k !== "command"))) return null;
+  const read = filamentCall(name, back.input);
+  return read.tool === c.tool && stable(read.input) === stable(args) ? back.input : null;
 }
 
 /** A value as JSON, its objects' keys in order: two that say the same are the same. @param {unknown} v */

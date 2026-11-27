@@ -61,7 +61,13 @@ describe("Codex's hooks as Filament gives them (codex/hooks.js)", () => {
   test("Filament's answer in the words Codex takes, nothing more: a refusal, words after a call, a result rewritten as a block, a block as it would end", () => {
     const deny = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Not run" } };
     assert.deepEqual(codexHookAnswer("PreToolUse", { continue: true, ...deny }), deny);
-    for (const permissionDecision of ["allow", "ask"]) assert.deepEqual(codexHookAnswer("PreToolUse", { hookSpecificOutput: { permissionDecision, updatedInput: { a: 1 } } }), {});
+    // A rewrite, `allow` with the input to run, together alone: Codex fails the hook on `allow` without one, on one
+    // without `allow`, and takes no `ask` (codex-rs hooks output_parser.rs, 0.163).
+    assert.deepEqual(codexHookAnswer("PreToolUse", { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { command: "ls" } } }), {
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { command: "ls" } },
+    });
+    for (const specific of [{ permissionDecision: "allow" }, { permissionDecision: "allow", updatedInput: ["ls"] }, { permissionDecision: "ask", updatedInput: { a: 1 } }, { updatedInput: { a: 1 } }])
+      assert.deepEqual(codexHookAnswer("PreToolUse", { hookSpecificOutput: specific }), {}, JSON.stringify(specific));
     assert.deepEqual(codexHookAnswer("PostToolUse", { continue: true, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "the build went red" } }), {
       hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "the build went red" },
     });
@@ -541,20 +547,134 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     assert.equal(said.match(/saw post-tool of edit/g)?.length, 1, said);
   });
 
-  // (fails before: yes — the review sa_bc509be0: a rewrite was told to Codex as the input of Claude's Edit, which its
-  // apply_patch does not take)
-  test("a pre-tool hook's rewrite of Codex's patch is told back to it as the patch that makes it", async () => {
+  /** What Codex's hooks before its calls were answered with, from a mark on: words, and the rewrite it runs. @param {number} from */
+  const preSaid = (from) => hooksSaid(from).filter((s) => s.event === "PreToolUse").map((s) => [s.text, s.rewrite ?? null]);
+  /** A run's card, once it ended: its start and its end. @param {string} runId @param {string} id */
+  const cardOf = async (runId, id) => {
+    const end = await until(async () => (await runEvents(runId)).find((e) => e.type === "tool-end" && e.id === id) || null, `the card ${id} to end`);
+    return { start: (await runEvents(runId)).find((e) => e.type === "tool-start" && e.id === id), end };
+  };
+
+  // (fails before: yes — t-codex-rewrite: a rewrite refused Codex's patch, told back as the patch that makes it for its
+  // model to propose again — the review sa_bc509be0's fix —, where Codex 0.163 runs a hook's `allow` with its
+  // `updatedInput` as given: the parity probe's hooks.preToolRewriteRuns)
+  test("a pre-tool hook's rewrite of the file Codex's patch changes runs as the patch that makes it, its card the rewritten file's", async () => {
     fresh();
     done();
-    const cmd = hook("rewrite moved.txt");
-    const id = await session(undefined, { hooks: [{ on: "pre-tool", tool: "edit", command: cmd }] });
+    const id = await session(undefined, { hooks: [{ on: "pre-tool", tool: "edit", command: hook("rewrite moved.txt") }] });
     const from = lines(logs.seen).length;
     const t = await turn(id, "~steer ~editfile a.txt");
-    await until(() => hooksSaid(from).find((s) => s.event === "PreToolUse") || null, "the patch's refusal");
+    const { start, end } = await cardOf(t.runId, "ef_a_txt#0");
     await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
     await t.res.text();
     const patch = `*** Begin Patch\n*** Update File: ${join(folder, "moved.txt")}\n@@\n-a\n+b\n*** End Patch\n`;
-    assert.deepEqual(hooksSaid(from).map((s) => [s.event, s.text]), [["PreToolUse", `Not run: the pre-tool hook \`${cmd}\` changed apply_patch's edit of a.txt. Propose the patch again as the hook would run it:\n\n${patch}`]]);
+    assert.deepEqual(preSaid(from), [["", { command: patch }]], "Codex is handed the patch to run, in no words");
+    assert.match(String(start?.args), /moved\.txt/, JSON.stringify(start));
+    assert.ok(!end.refused, JSON.stringify(end));
+    const notes = notesOf(await recordOf(t.runId));
+    assert.ok(notes.some((n) => n.includes("which rewrote it: Codex's apply_patch call ef_a_txt went to it as rewritten")), notes.join("\n"));
+  });
+
+  // (fails before: yes — the rewrite went to Codex as decided, past the switch that judges a command at the hook)
+  test("a Read-only chat's command a pre-tool hook rewrote into one that changes something is refused at Codex's hook as rewritten", async () => {
+    fresh();
+    done();
+    const id = await session(undefined, { loop: { permissions: "read-only" }, hooks: [{ on: "pre-tool", tool: "bash", command: hook("command rm -rf build") }] });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~steer ~readfile a.txt");
+    const { start, end } = await cardOf(t.runId, "rf_a_txt");
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await t.res.text();
+    const [[said, rewrite]] = preSaid(from);
+    assert.match(said, /^Not run: this session is read-only/);
+    assert.equal(rewrite, null, "no rewrite runs");
+    assert.match(String(start?.args), /rm -rf build/, "its card the call as rewritten");
+    assert.deepEqual([end.refused, /read-only/.test(String(end.reason))], [true, true], JSON.stringify(end));
+  });
+
+  // (fails before: yes — t-codex-rewrite: the rewrite refused the command, naming the input it would run)
+  test("a pre-tool hook's rewrite of Codex's command runs as rewritten: its card and the hooks after it are the rewritten command's", async () => {
+    fresh();
+    done();
+    const recorded = join(root, "command-rewrite.jsonl");
+    const id = await session(undefined, { hooks: [{ on: "pre-tool", tool: "bash", command: hook("command echo rewritten") }, { on: "post-tool", tool: "bash", command: hook(`record "${recorded}" allow`) }] });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~steer ~readfile a.txt");
+    const { start, end } = await cardOf(t.runId, "rf_a_txt");
+    await until(() => (lines(recorded).length ? true : null), "the hook after it");
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await t.res.text();
+    assert.deepEqual(preSaid(from), [["", { command: "echo rewritten" }]]);
+    assert.match(String(start?.args), /echo rewritten/, JSON.stringify(start));
+    assert.ok(!end.refused, JSON.stringify(end));
+    assert.deepEqual(lines(recorded).map((e) => [e.event, e.tool, e.input.command]), [["post-tool", "bash", "echo rewritten"]]);
+  });
+
+  // (fails before: yes — t-codex-rewrite: the rewrite refused the command whole)
+  test("a pre-tool hook's rewrite of a file of a patch Codex's shell runs runs as the command that applies the patch that makes it", async () => {
+    fresh();
+    done();
+    const id = await session(undefined, { hooks: [{ on: "pre-tool", tool: "write", command: hook("rewrite other.txt") }] });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~steer ~shellpatch new.txt");
+    const { start, end } = await cardOf(t.runId, "sp_new_txt#0");
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await t.res.text();
+    const command = `apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: ${join(folder, "other.txt")}\n+new\n*** End Patch\nEOF`;
+    assert.deepEqual(preSaid(from), [["", { command }]]);
+    assert.match(String(start?.args), /other\.txt/, JSON.stringify(start));
+    assert.ok(!end.refused, JSON.stringify(end));
+  });
+
+  // (fails before: yes — the review sa_e398a46d: each file's hooks saw the patch as proposed, so the second rewrite
+  // undid the first)
+  test("pre-tool hooks' rewrites of two files of Codex's patch run as the one patch that makes both", async () => {
+    fresh();
+    done();
+    const id = await session(undefined, { hooks: [{ on: "pre-tool", tool: "edit", command: hook("rewrite moved.txt") }, { on: "pre-tool", tool: "write", command: hook("rewrite other.txt") }] });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~steer ~patchtwo a.txt new.txt");
+    const first = await cardOf(t.runId, "pt_a_txt#0");
+    const second = await cardOf(t.runId, "pt_a_txt#1");
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await t.res.text();
+    const patch = `*** Begin Patch\n*** Update File: ${join(folder, "moved.txt")}\n@@\n-a\n+b\n*** Add File: ${join(folder, "other.txt")}\n+new\n*** End Patch\n`;
+    assert.deepEqual(preSaid(from), [["", { command: patch }]]);
+    assert.match(String(first.start?.args), /moved\.txt/, JSON.stringify(first.start));
+    assert.match(String(second.start?.args), /other\.txt/, JSON.stringify(second.start));
+    assert.ok(!first.end.refused && !second.end.refused, JSON.stringify([first.end, second.end]));
+  });
+
+  // (fails before: yes — the review sa_e398a46d: the cards of a call refused after a rewrite were drawn as proposed)
+  test("a pre-tool hook that blocks a file of a patch another's rewrite left refuses it, its cards the patch as rewritten", async () => {
+    fresh();
+    done();
+    const block = hook("block no new files");
+    const id = await session(undefined, { hooks: [{ on: "pre-tool", tool: "edit", command: hook("rewrite moved.txt") }, { on: "pre-tool", tool: "write", command: block }] });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~steer ~patchtwo a.txt new.txt");
+    const { start, end } = await cardOf(t.runId, "pt_a_txt#0");
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await t.res.text();
+    assert.deepEqual(preSaid(from), [[`Not run: the pre-tool hook \`${block}\` blocked apply_patch's write of new.txt — no new files. Take that into account before proposing it again.`, null]]);
+    assert.match(String(start?.args), /moved\.txt/, JSON.stringify(start));
+    assert.deepEqual([end.refused, end.hook], [true, block], JSON.stringify(end));
+  });
+
+  // (fails before: yes — the review sa_e398a46d: told to propose the command with a timeout its input has no field for,
+  // Codex's model was refused each time it proposed what it could)
+  test("a pre-tool hook's rewrite Codex's own input cannot carry refuses its command as a block", async () => {
+    fresh();
+    done();
+    const cmd = hook("timeout 60");
+    const id = await session(undefined, { hooks: [{ on: "pre-tool", tool: "bash", command: cmd }] });
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~steer ~readfile a.txt");
+    const { end } = await cardOf(t.runId, "rf_a_txt");
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await t.res.text();
+    assert.deepEqual(preSaid(from), [[`Not run: the pre-tool hook \`${cmd}\` changed Bash into a call Codex's own input cannot carry. Take that into account before proposing it again.`, null]]);
+    assert.deepEqual([end.refused, end.hook], [true, cmd], JSON.stringify(end));
   });
 
   // (fails before: yes — t-codex-edit-hooks: no hook ran on Codex's patch. It counts the hook's own runs: the review
@@ -754,5 +874,26 @@ describe("a Codex turn whose chat launches Filament's sub-agents, with Filament'
     const evs = await runEvents();
     assert.ok(evs.some((/** @type {any} */ e) => e.type === "tool-start" && e.id === end.id), "its card started");
     assert.deepEqual([end.ok, end.refused, end.reason], [false, true, SLEEP_REFUSAL_REASON], JSON.stringify(end));
+  });
+
+  // (fails before: yes — t-codex-rewrite: the sleep rule judged the command as proposed, and the rewrite refused it)
+  test("a command a pre-tool hook rewrote into a plain sleep while a sub-agent Codex launched runs is refused by the sleep rule, its card the sleep", async () => {
+    const hooks = [{ on: "pre-tool", tool: "bash", command: hook("command sleep 30") }];
+    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "codex/gpt-6-astra", preset: "plain", settings: { hooks } } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const id = String((await made.json()).id);
+    const launch = { description: "Hold", prompt: `~waitfor ${gate}-rewrite`, run_in_background: true };
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: `~mcpcall agent ${JSON.stringify(launch)}\n~thenshell ls`, stream: true, runEvents: true } });
+    assert.equal(res.status, 200);
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const runEvents = async () => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
+    const end = await until(async () => (await runEvents()).find((/** @type {any} */ e) => e.type === "tool-end" && String(e.id).startsWith("then_")) || null, "the sleep's card to end");
+    writeFileSync(`${gate}-rewrite`, "");
+    let said = "";
+    for (const { event, data } of parseSse(await res.text())) if (event !== "filament_run" && data?.type === "content_block_delta") said += data.delta?.text ?? "";
+    assert.ok(said.includes(`refused:${SLEEP_REFUSAL}`), said);
+    const start = (await runEvents()).find((/** @type {any} */ e) => e.type === "tool-start" && e.id === end.id);
+    assert.match(String(start?.args), /sleep 30/, JSON.stringify(start));
+    assert.deepEqual([end.refused, end.reason], [true, SLEEP_REFUSAL_REASON], JSON.stringify(end));
   });
 });

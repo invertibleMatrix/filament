@@ -364,6 +364,13 @@ export const preToolRepatch = (o, name, patch, folder = null) =>
  * line break, an edit of every match. @param {HookOutcome} o @param {string} name  the change, as `apply_patch's write of b.txt`
  */
 export const preToolUnpatched = (o, name) => `Not run: the pre-tool hook ${hookLabel(o)} changed ${name} into a change no patch can make${o.note ? ` — ${o.note}` : ""}. Take that into account before proposing it again.`;
+/**
+ * The words a pre-tool hook's rewrite refuses a coding agent's call with where the agent runs a rewrite but its own input
+ * cannot carry this one (a command's timeout, which Codex's hook takes no field for): told to propose it, the agent
+ * could never make the call as rewritten. @param {HookOutcome} o @param {string} name  the call's tool, as the model named it
+ * @param {string} agent
+ */
+export const preToolUncarried = (o, name, agent) => `Not run: the pre-tool hook ${hookLabel(o)} changed ${name} into a call ${agent}'s own input cannot carry${o.note ? ` — ${o.note}` : ""}. Take that into account before proposing it again.`;
 /** What a post-tool hook's block puts in place of the call's result. @param {HookOutcome} o */
 export const withheldWords = (o) => `Result withheld by the post-tool hook ${hookLabel(o)}${o.note ? `: ${o.note}` : ""}.`;
 /** What a post-tool hook that allowed said, beside the call's result. @param {HookOutcome} o */

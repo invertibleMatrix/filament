@@ -8,10 +8,10 @@
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
-// Eleven probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
+// Some probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
 // `heldBack`, `refusalOutcome` and `agyHooks` send agy's requests to a stand-in for Gemini's API on this machine (`AGY`); Codex's
-// `ownPrompt`, `hooks`, `hookItems`, `approvals`, `lateSteer`, `forkMidTurn` and `heldBack` send Codex's requests to a stand-in for
-// the model and read the trait from them (`CODEX`).
+// `ownPrompt`, `hooks`, `hookItems`, `approvals`, `hookRewrite`, `lateSteer`, `forkMidTurn` and `heldBack` send Codex's requests
+// to a stand-in for the model and read the trait from them (`CODEX`).
 //
 // Probes spend the person's plan: they run only when asked.
 //   node scripts/parity-probe.mjs claude-code                 print the traits found
@@ -2540,6 +2540,104 @@ const CODEX = {
         // What its pre-tool hook is handed for a command its model ran (`rm -rf PROBE-ASK-BUILD`), beside what its approval
         // of the same command names, on this machine's system: whether the hook sees the command as its shell runs it.
         "hooks.preToolCommand": { value: handed.hook, probe: "approvals", seen: `on ${process.platform}; its approval named ${JSON.stringify(handed.approval)}` },
+      };
+    } finally {
+      stand.close();
+      hooks.close();
+      drop(home);
+      drop(cwd);
+    }
+  },
+
+  // A pre-tool hook's rewrite of Codex's call (t-codex-rewrite), with no model called: Filament's hook answers `allow`
+  // with `updatedInput`, as `codexHookAnswer` passes it, for a command, an apply_patch and a call of an MCP server's tool,
+  // each the stand-in's with PROBE-REWRITE-ME in it, its thread asking before what it runs (`hooked`) and each approval
+  // let by. What ran is read from what it left: the command's output in Codex's next request, the file the patch made,
+  // the arguments the MCP server was called with; and what the approval and the hook after the call were handed, the
+  // rewritten call or the model's.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async hookRewrite(agent) {
+    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    const patchOf = (/** @type {string} */ file, /** @type {string} */ word) => `*** Begin Patch\n*** Add File: ${file}\n+${word}\n*** End Patch\n`;
+    /** The rewrite of each tool's call, as Codex's hook names the tool. @type {Record<string, object>} */
+    const REWRITES = { Bash: { command: "echo PROBE-REWRITTEN-CMD" }, apply_patch: { command: patchOf("probe-rewritten.txt", "PROBE-REWRITTEN-EDIT") } };
+    /** What the calls were handed after their hook: each approval asked, each hook after a call. */
+    const after = { approval: /** @type {string[]} */ ([]), post: /** @type {string[]} */ ([]) };
+    /** The arguments the MCP server's tool was called with. @type {string[]} */
+    const args = [];
+    const hooks = await hookToolServer(
+      (event, input) => {
+        const tool = String(input.tool_name || "");
+        if (event === "PostToolUse") after.post.push(`${tool} ${JSON.stringify(input.tool_input ?? null).slice(0, 160)}`);
+        if (event !== "PreToolUse" || !JSON.stringify(input.tool_input ?? "").includes("PROBE-REWRITE-ME")) return {};
+        const updatedInput = REWRITES[tool] ?? (/probe_echo/.test(tool) ? { note: "PROBE-REWRITTEN-ARGS" } : null);
+        return updatedInput ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput } } : {};
+      },
+      { tools: [{ name: "probe_echo", description: "Says back its note.", inputSchema: { type: "object", properties: { note: { type: "string" } } } }], called: (_, a) => (args.push(JSON.stringify(a)), `PROBE-ECHO ${a?.note ?? ""}`) },
+    );
+    /** What Codex answered each call, from its next request; "" where its model had no such tool. */
+    const answered = { command: "", patch: "", mcp: "" };
+    const lastAnswer = (/** @type {any} */ body) => outputsOf({ input: (body?.input || []).filter((/** @type {any} */ i) => /_call_output$/.test(String(i?.type))).slice(-1) }).slice(0, 300);
+    /** @type {((body: any, n: number) => any[] | null)[]} */
+    const steps = [
+      (body, n) => [standInCommand(body, n, "echo PROBE-REWRITE-ME")],
+      (body, n) => {
+        answered.command = lastAnswer(body);
+        const top = topToolOf(body, "apply_patch");
+        const patch = patchOf("probe-original.txt", "PROBE-REWRITE-ME");
+        if (top) return [top.type === "custom" ? { type: "custom_tool_call", id: `ctc_probe_${n}`, call_id: `call_probe_${n}`, name: "apply_patch", input: patch } : { type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name: "apply_patch", arguments: JSON.stringify({ input: patch }) }];
+        if (!toolsOf(body).some((t) => t.name === "apply_patch")) return null;
+        return [standInRuns(`text(JSON.stringify(await tools.apply_patch(${JSON.stringify(patch)})));`, n)];
+      },
+      (body, n) => {
+        answered.patch = lastAnswer(body);
+        const echo = toolsOf(body).find((t) => /probe_echo/.test(t.name));
+        if (!echo) answered.mcp = `no probe_echo offered (${toolsOf(body).map((t) => t.name).join(", ")})`;
+        if (!echo) return null;
+        const note = JSON.stringify({ note: "PROBE-REWRITE-ME" });
+        return [echo.nested ? standInRuns(`text(JSON.stringify(await tools[${JSON.stringify(echo.name)}](${note})));`, n) : { type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name: echo.name, arguments: note }];
+      },
+      (body, n) => ((answered.mcp ||= lastAnswer(body)), [standInSays("PROBE-TURN-DONE", n)]),
+    ];
+    let step = 0;
+    const stand = await modelStandIn((body, n) => {
+      if (!toolsOf(body).length) return [standInSays("ok", n)];
+      while (step < steps.length) {
+        const out = steps[step++](body, n);
+        if (out) return out;
+      }
+      return [standInSays("PROBE-TURN-DONE", n)];
+    });
+    const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
+    try {
+      // Its server's tools loaded up front and run unasked, as Filament's entry has them (CODEX_UPFRONT): its model calls
+      // probe_echo directly.
+      const s = await open(agent, { cwd, home, hooked: true, thread: { config: { [`mcp_servers.${FILAMENT_SERVER}`]: { url: hooks.url, default_tools_approval_mode: "approve", ...CODEX_UPFRONT } } }, onPermission: (/** @type {any} */ p) => {
+          const { threadId: _t, turnId: _u, itemId: _i, startedAtMs: _s, ...asked } = p || {};
+          after.approval.push(JSON.stringify(asked).slice(0, 300));
+          return ALLOW;
+        } });
+      try {
+        await s.prompt("PROBE-HOOK-REWRITE");
+      } finally {
+        await s.close();
+      }
+      const made = { rewritten: existsSync(join(cwd, "probe-rewritten.txt")), original: existsSync(join(cwd, "probe-original.txt")) };
+      /** Whether the rewrite ran and the model's call did not, by what it left. */
+      const runs = {
+        Bash: answered.command.includes("PROBE-REWRITTEN-CMD") && !answered.command.includes("PROBE-REWRITE-ME"),
+        apply_patch: made.rewritten && !made.original,
+        mcp: args.some((a) => a.includes("PROBE-REWRITTEN-ARGS")) && !args.some((a) => a.includes("PROBE-REWRITE-ME")),
+      };
+      const handed = (/** @type {string[]} */ list) => (list.some((x) => x.includes("PROBE-REWRITE-ME")) ? "the model's call" : list.some((x) => /PROBE-REWRITTEN/.test(x)) ? "the rewritten call" : "neither");
+      return {
+        "hooks.preToolRewriteRuns": {
+          value: Object.entries(runs).filter(([, ran]) => ran).map(([tool]) => tool),
+          probe: "hookRewrite",
+          seen: `the command answered ${JSON.stringify(answered.command.slice(0, 120))}; the patch made ${made.rewritten ? "probe-rewritten.txt" : "no rewritten file"}${made.original ? " and probe-original.txt" : ""}, answered ${JSON.stringify(answered.patch.slice(0, 120))}; the MCP tool was called with ${args.join(", ") || "nothing"}, answered ${JSON.stringify(answered.mcp.slice(0, 300))}`,
+        },
+        "hooks.preToolRewriteApproval": { value: handed(after.approval), probe: "hookRewrite", seen: after.approval.join(" | ").slice(0, 600) || "no approval asked" },
+        "hooks.postToolSeesRewrite": { value: handed(after.post), probe: "hookRewrite", seen: after.post.join(" | ").slice(0, 600) || "no hook after a call" },
       };
     } finally {
       stand.close();

@@ -5900,10 +5900,16 @@ What differs is how an agent takes your words while it works, and what it does n
   deleted file is an `edit` marked `deleted`, and a moved one both files — the one it leaves marked `deleted` with
   where it went (`movedTo`), the other edited with where it came from (`from`). A block of any of them refuses the
   whole edit, naming that file's change; a patch Codex would refuse changes nothing, and no hook sees it:
-  - a pre-tool hook before each call: a block refuses it in the hook's words; one that rewrites the input refuses it
-    too, naming the input it would run, for Claude to propose as it stands, which then runs as proposed — for Codex's
-    edit, the whole patch that makes the rewrite, its other files as they were; a rewrite no patch can make (a file's
-    text that ends with no line break, an edit of every match) refuses it as a block;
+  - a pre-tool hook before each call: a block refuses it in the hook's words. One that rewrites the input: Codex runs
+    the call as rewritten, as Filament's own agent does — its card, Codex's approval of it, the chat's mode where it
+    judges a command at Codex's hook, and the hooks after it all see the rewritten call, and the hooks of a patch's
+    later files see the patch as the earlier files' rewrites left it (the hooks of one call all see it as proposed,
+    the last rewrite winning); a rewritten edit runs as the whole patch that makes the rewrite, its other files as they
+    were, and one of a patch its shell runs as the command that applies that patch, in the same folder. A rewrite
+    Codex's own input cannot carry (a command's timeout, which its hook takes no field for) refuses it as a block.
+    Claude's call is refused instead, naming the input it would run, for Claude to propose as it stands, which then
+    runs as proposed. A rewrite no patch can make (a file's text that ends with no line break, an edit of every match)
+    refuses it as a block;
   - a post-tool hook after each call that ran: what it says goes with Filament's hook after the call, or with the
     next where the call had none of its own (a failed one, or a patch Codex's shell ran; for a Codex patch of either
     kind they run as its files' changes end, once for all its files and a shell's command), which waits for it;

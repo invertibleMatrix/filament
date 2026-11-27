@@ -538,6 +538,28 @@
       "probe": "ownPrompt",
       "seen": "the instructions of the server whose entry loads its tools up front",
       "at": "2026-11-27"
+    },
+    "hooks.preToolRewriteRuns": {
+      "value": [
+        "Bash",
+        "apply_patch",
+        "mcp"
+      ],
+      "probe": "hookRewrite",
+      "seen": "the command answered \"Script completed\\nWall time 0.3 seconds\\nOutput:\\n\\n{\\\"chunk_id\\\":\\\"31e625\\\",\\\"wall_time_seconds\\\":0.082248,\\\"exit_code\\\":0,\\\"origina\"; the patch made probe-rewritten.txt, answered \"Script completed\\nWall time 0.6 seconds\\nOutput:\\n\\n{}\"; the MCP tool was called with {\"note\":\"PROBE-REWRITTEN-ARGS\"}, answered \"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\\n{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"PROBE-ECHO PROBE-REWRITTEN-ARGS\\\"}]}\"",
+      "at": "2026-11-27"
+    },
+    "hooks.preToolRewriteApproval": {
+      "value": "the rewritten call",
+      "probe": "hookRewrite",
+      "seen": "{\"kind\":\"command\",\"environmentId\":\"local\",\"command\":\"\\\"C:\\\\\\\\Windows\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'echo PROBE-REWRITTEN-CMD'\",\"cwd\":\"C:\\\\Users\\\\Razer\\\\AppData\\\\Local\\\\Temp\\\\filament-scratch\\\\231972-BquYII\\\\filament-parity-PROBE-FOLDER-qsj0iB\",\"commandActions\" | {\"reason\":null,\"grantRoot\":null}",
+      "at": "2026-11-27"
+    },
+    "hooks.postToolSeesRewrite": {
+      "value": "the rewritten call",
+      "probe": "hookRewrite",
+      "seen": "Bash {\"command\":\"echo PROBE-REWRITTEN-CMD\"} | apply_patch {\"command\":\"*** Begin Patch\\n*** Add File: probe-rewritten.txt\\n+PROBE-REWRITTEN-EDIT\\n*** End Patch\\n\"} | mcp__filament__probe_echo {\"note\":\"PROBE-REWRITTEN-ARGS\"}",
+      "at": "2026-11-27"
     }
   }
 }

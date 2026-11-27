@@ -18,7 +18,8 @@ export const FILAMENT_SERVER = "filament";
 /**
  * The events Filament's hooks are given at, each with the fields of Codex's input to it that the hook hands on, by
  * name: a whole value of `${field}` keeps its JSON type (`tool_input` an object, `stop_hook_active` a boolean). Before
- * a call: the person's objection and their own pre-tool hooks refuse it (app/acp-turn.js `preToolOwn`). After one and
+ * a call: the person's objection and their own pre-tool hooks refuse it, or their hooks rewrite it, which Codex runs as
+ * rewritten (app/acp-turn.js `preToolOwn`). After one and
  * as the turn would end: what the turn owes the agent (`hookSaid`). Before a compaction: the person's own pre-compact
  * hooks (k8). Not as the person's message goes in, where Filament has nothing to say.
  */
@@ -92,9 +93,12 @@ const wordsOf = (v) => (typeof v === "string" ? v : JSON.stringify(v ?? null));
 /**
  * Filament's answer to one of Codex's hooks — the door's, in the words Claude Code takes (http/agent-hooks.js) — in
  * those Codex 0.163 acts on, and nothing else of it: Codex fails a hook whose answer holds what it does not take. Before
- * a call, a refusal: its reason is the refused call's result ("Command blocked by PreToolUse hook: <reason>…"); Codex
- * takes no `allow`, `ask` or rewritten input, and Filament gives none for a call Codex asks the person about itself
- * (its approval requests reach the chat's switch). After a call, Filament's words, which its model reads as a developer
+ * a call, a refusal: its reason is the refused call's result ("Command blocked by PreToolUse hook: <reason>…"); or the
+ * call's input rewritten, `allow` with `updatedInput`, which it takes together alone (hooks/src/engine/output_parser.rs:
+ * `allow` without the input fails the hook, as the input without `allow` does) and runs as given — a command's and a
+ * patch's `command`, an MCP tool's arguments —, asking its own approval of it after (the parity probe's `hookRewrite`).
+ * It takes no `ask`, and Filament gives none for a call Codex asks the person about itself (its approval requests reach
+ * the chat's switch). After a call, Filament's words, which its model reads as a developer
  * message after the call; and the call's result rewritten (k15): Codex takes no rewrite of a result, but a block's
  * reason stands in its place, so the result with the text the chat hides taken out goes as one — its words alone,
  * without Codex's own lines around a command's output. As the turn would end, a block, whose reason its model reads as
@@ -104,10 +108,11 @@ const wordsOf = (v) => (typeof v === "string" ? v : JSON.stringify(v ?? null));
  */
 export function codexHookAnswer(event, body) {
   const out = body?.hookSpecificOutput && typeof body.hookSpecificOutput === "object" ? body.hookSpecificOutput : {};
-  if (event === "PreToolUse")
-    return out.permissionDecision === "deny"
-      ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: String(out.permissionDecisionReason || "") } }
-      : {};
+  if (event === "PreToolUse") {
+    if (out.permissionDecision === "deny") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: String(out.permissionDecisionReason || "") } };
+    const rewritten = out.updatedInput;
+    return out.permissionDecision === "allow" && rewritten && typeof rewritten === "object" && !Array.isArray(rewritten) ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: rewritten } } : {};
+  }
   if (event === "PostToolUse") {
     const context = typeof out.additionalContext === "string" && out.additionalContext ? { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: out.additionalContext } } : {};
     const rewritten = "updatedToolOutput" in out ? { decision: "block", reason: wordsOf(out.updatedToolOutput) } : {};

@@ -17,7 +17,7 @@ import { clientConversationId, chainRefOf } from "../core/conversation.js";
 import { estimateBodyTokens } from "../core/tokens.js";
 import { flattenMessages } from "../core/wire/flatten.js";
 import { ClientToolset, extractToolResults, isActionId } from "../adapters/agents/client-bridge.js";
-import { loopCalls, preToolDecision } from "../adapters/agents/turn-bridge.js";
+import { loopCalls, preToolDecision, preToolRewritten } from "../adapters/agents/turn-bridge.js";
 import { cardHandedOver, checkAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
 import { ActivityRenderer, describeStopReason, mapStopReason } from "./acp-render.js";
 import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
@@ -74,8 +74,8 @@ import { openingPictures, readJudge } from "./agent/attach.js";
 import { createLeadTurn, heardBlock, leadGone, leadWords } from "./agent-lead.js";
 import { createLaunchTurn } from "./agent-launch.js";
 import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands, commandsStillRun } from "./agent/commands.js";
-import { createLoopHooks, describeHook, hookContext, hookEvent, hookLabel, hookRefusal, hooksFor, postToolNote, preToolRefusal, preToolRepatch, preToolRewrite, preToolUnpatched, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
-import { CODEX_PATCH, claudeCall, filamentCalls, filamentResult, hooksSeeCall, patchRewritten } from "../core/plugin-hooks.js";
+import { createLoopHooks, describeHook, hookContext, hookEvent, hookLabel, hookRefusal, hooksFor, postToolNote, preToolRefusal, preToolRepatch, preToolRewrite, preToolUncarried, preToolUnpatched, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
+import { CODEX_PATCH, callRewritten, claudeCall, filamentCalls, filamentResult, hooksSeeCall, patchRewritten } from "../core/plugin-hooks.js";
 import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, leadLaunchKey, plainSleepSeconds, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS } from "./agent/tools.js";
 import { LATE_OBJECTION, objectedWords, objectionPictures } from "../core/refusal-words.js";
 import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } from "./agent/still-open.js";
@@ -998,16 +998,20 @@ export function createAcpTurn(deps) {
      * judge. The person's objection, taken off the run's mailbox at the agent's next call of its own, refuses each call
      * of the message that call came in with their words (`objectedWords`), as the loop's veto refuses the round it read
      * it before, and is read once that refusal reached the agent (`objectionHeard`); a sub-agent of the agent's own works
-     * on, as one of the loop's does inside its call. The person's pre-tool hooks run, a block or a rewrite refusing it. A
-     * foreground shell's plain sleep while what the turn owes runs — a sub-agent it launched in the background — is
-     * refused in the loop's words (SLEEP_REFUSAL, MT-15), as loop.js refuses its own.
+     * on, as one of the loop's does inside its call. The person's pre-tool hooks run: a block refuses it, and so does a
+     * rewrite where the agent runs none. A foreground shell's plain sleep while what the turn owes runs — a sub-agent it
+     * launched in the background — is refused in the loop's words (SLEEP_REFUSAL, MT-15), as loop.js refuses its own.
      * `how` and `hook`: as the loop ends the call's card — vetoed by the objection, refused by a hook that blocked it (its
-     * command, as loop.js names it) or for a reason (a rule, a hook's rewrite, which the loop would run instead).
+     * command, as loop.js names it) or for a reason (a rule, a hook's rewrite, which the loop would run instead). Where the
+     * agent runs a hook's rewrite (`may.rewrites`), the call as the person's hooks rewrote it instead (`rewrite`, in the
+     * input its hook takes back); one refused after a rewrite names the call as the hooks left it (`input`), which its
+     * cards are drawn from.
      * @param {any} payload  the call in Claude's terms, as its hook is handed it: `tool_use_id`, `tool_name`, `tool_input`
      * @param {import("../adapters/agents/turn-bridge.js").HookHold} [o]  `sent`: the refusal reached the agent's model
-     * @returns {Promise<{ text: string, why: string, how: "vetoed" | "refused", hook?: string } | null>}
+     * @param {{ rewrites?: boolean }} [may]
+     * @returns {Promise<{ text: string, why: string, how: "vetoed" | "refused", hook?: string, input?: Record<string, any> } | { rewrite: Record<string, any>, why: string } | null>}
      */
-    const preCallOwn = async (payload, o = {}) => {
+    const preCallOwn = async (payload, o = {}, may = {}) => {
       const call = String(payload?.tool_use_id || "");
       const tool = String(payload?.tool_name || "");
       /** @type {any} */
@@ -1054,19 +1058,44 @@ export function createAcpTurn(deps) {
       // runs through its shell besides that command's (`shellPatches`) —: the first a hook blocks or rewrites refuses the
       // call whole, named by that file's change. A rewrite of one comes back as the patch that makes it
       // (`patchRewritten`), its other files as they stood; one no patch makes is refused as a block.
+      // An agent that runs a hook's rewrite (`rewrites`, Codex's) runs the call as rewritten instead, as the loop runs
+      // it: each hook's rewrite, in the agent's input (`callRewritten`), is the call the hooks of what follows judge — a
+      // patch's next file of the patch that makes it —, and the call goes as the last left it (`rewrite`). A rewrite of a
+      // patch no input of the agent's makes is refused as before; one of another call, which the agent could never make
+      // as told (a command's timeout), as a block (`preToolUncarried`). Refused after a rewrite, it is named as the hooks
+      // left it (`input`).
+      /** The call as the person's hooks left it: rewritten where one rewrote it and the agent runs it so (`rewrittenBy`). @type {Record<string, any>} */
+      let runs = input;
+      /** The hooks that rewrote it, by their labels. @type {string[]} */
+      const rewrittenBy = [];
+      /** A refusal, naming the call as the hooks left it where one rewrote it. @template {{ text: string }} R @param {R} r */
+      const refusing = (r) => (rewrittenBy.length ? { ...r, input: runs } : r);
       if (personHooks && callHooksOn() && tool && hooksSeeCall(tool)) {
-        for (const given of filamentCalls(tool, input, workCwd, { shellPatches: !!steerNow?.shellPatches })) {
+        const shellPatches = { shellPatches: !!steerNow?.shellPatches };
+        let calls = filamentCalls(tool, input, workCwd, shellPatches);
+        for (let at = 0; at < calls.length; at++) {
+          const given = calls[at];
           if (!hooksFor(mem?.sit?.settings, "pre-tool", { tool: given.tool }).length) continue;
           o.holding?.();
           const ran = await personHooks.pre(given.tool, given.input, run.agent?.round() ?? 0);
           heardHooks(ran);
           const named = given.what ? `${tool}'s ${given.what}` : tool;
           const blocked = ran.find((x) => x.verdict === "block");
-          if (blocked) return { text: preToolRefusal(blocked, named), why: `the pre-tool hook ${hookLabel(blocked)}`, how: "refused", hook: blocked.command };
+          if (blocked) return refusing({ text: preToolRefusal(blocked, named), why: `the pre-tool hook ${hookLabel(blocked)}`, how: /** @type {const} */ ("refused"), hook: blocked.command });
           const rewrote = ran.filter((x) => x.args).at(-1);
           const asTold = rewritesTold.has(`${given.tool}\u0000${canonical(given.input)}`);
           if (!rewrote || asTold || canonical(rewrote.args) === canonical(given.input)) continue;
+          const next = may.rewrites ? callRewritten(tool, runs, workCwd, at, /** @type {Record<string, any>} */ (rewrote.args), shellPatches) : null;
+          if (next) {
+            // One that reads as the call it was rewrote nothing.
+            if (canonical(next) === canonical(runs)) continue;
+            runs = next;
+            rewrittenBy.push(hookLabel(rewrote));
+            calls = filamentCalls(tool, next, workCwd, shellPatches);
+            continue;
+          }
           const of = given.patch;
+          if (!of && may.rewrites) return refusing({ text: preToolUncarried(rewrote, tool, agentName), why: `the pre-tool hook ${hookLabel(rewrote)}, whose rewrite ${agentName}'s call cannot carry`, how: /** @type {const} */ ("refused"), hook: rewrote.command });
           if (!of) {
             rewritesTold.add(`${given.tool}\u0000${canonical(rewrote.args)}`);
             return { text: preToolRewrite(rewrote, tool, claudeCall(given.tool, rewrote.args).input), why: `the pre-tool hook ${hookLabel(rewrote)}, which rewrote it`, how: "refused" };
@@ -1074,30 +1103,47 @@ export function createAcpTurn(deps) {
           const patch = patchRewritten(of.text, of.cwd, of.index, /** @type {Record<string, any>} */ (rewrote.args));
           // One that reads as the call it was rewrote nothing.
           if (patch === of.text) continue;
-          if (!patch) return { text: preToolUnpatched(rewrote, named), why: `the pre-tool hook ${hookLabel(rewrote)}, whose rewrite no patch makes`, how: "refused", hook: rewrote.command };
+          if (!patch) return refusing({ text: preToolUnpatched(rewrote, named), why: `the pre-tool hook ${hookLabel(rewrote)}, whose rewrite no patch makes`, how: /** @type {const} */ ("refused"), hook: rewrote.command });
           // As the patch told reads: what Codex proposes as told runs as it stands.
           const told = filamentCalls(CODEX_PATCH, { command: patch }, of.cwd)[of.index];
           if (told) rewritesTold.add(`${told.tool}\u0000${canonical(told.input)}`);
-          return { text: preToolRepatch(rewrote, named, patch, of.cwd === workCwd ? null : of.cwd), why: `the pre-tool hook ${hookLabel(rewrote)}, which rewrote it`, how: "refused" };
+          return refusing({ text: preToolRepatch(rewrote, named, patch, of.cwd === workCwd ? null : of.cwd), why: `the pre-tool hook ${hookLabel(rewrote)}, which rewrote it`, how: /** @type {const} */ ("refused") });
         }
       }
-      if ((tool === "Bash" || tool === "PowerShell") && input.run_in_background !== true && (plainSleepSeconds(input.command) ?? 0) >= SLEEP_REFUSE_SECONDS && turnInbox?.owed?.()) {
+      // The command that would run: as the hooks left it.
+      if ((tool === "Bash" || tool === "PowerShell") && runs.run_in_background !== true && (plainSleepSeconds(runs.command) ?? 0) >= SLEEP_REFUSE_SECONDS && turnInbox?.owed?.()) {
         (rec.priorChanges ||= []).push(`acp: ${agentName}'s ${tool} call ${call || "(no id)"} was refused: ${SLEEP_REFUSAL_REASON}`);
-        return { text: SLEEP_REFUSAL, why: SLEEP_REFUSAL_REASON, how: "refused" };
+        return refusing({ text: SLEEP_REFUSAL, why: SLEEP_REFUSAL_REASON, how: /** @type {const} */ ("refused") });
       }
+      if (rewrittenBy.length) return { rewrite: runs, why: `the pre-tool hook${rewrittenBy.length === 1 ? "" : "s"} ${rewrittenBy.join(", ")}, which rewrote it` };
       return null;
     };
     /**
      * The turn's answer to Claude Code's or Codex's hook before one of its agent's calls (k2): `preCallOwn`'s refusal as
-     * the hook's deny, and how, to the hook's holder (`refused`): Codex starts no card for a call its hook refused.
+     * the hook's deny, and how, to the hook's holder (`refused`): Codex starts no card for a call its hook refused. Its
+     * rewrite, where the agent runs one (`Steer.rewrites`), as the call to run (`preToolRewritten`): the agent's card, its
+     * approval and its hook after it are the rewritten call's, and the session's switch judges it as rewritten after
+     * this, at the agent's bridge. Taken as rewritten once the answer reached the agent (`sent`): one the door answered
+     * `{}` in its place leaves the call as proposed.
      * @param {any} payload @param {import("../adapters/agents/turn-bridge.js").HookHold} [o]
      */
     const preToolOwn = async (payload, o = {}) => {
       const id = String(payload?.tool_use_id || "");
-      if (id) hookedCalls.set(id, { tool: String(payload?.tool_name || ""), input: payload?.tool_input });
-      const v = await preCallOwn(payload, o);
+      const tool = String(payload?.tool_name || "");
+      if (id) hookedCalls.set(id, { tool, input: payload?.tool_input });
+      const v = await preCallOwn(payload, o, { rewrites: !!steerNow?.hooks && !!steerNow.rewrites });
       if (!v) return null;
-      o.refused?.({ how: v.how, why: v.why, ...(v.hook ? { hook: v.hook } : {}), said: v.text });
+      if ("rewrite" in v) {
+        const rewrite = v.rewrite;
+        const taken = () => {
+          if (id) hookedCalls.set(id, { tool, input: rewrite });
+          (rec.priorChanges ||= []).push(`acp: ${v.why}: ${agentName}'s ${tool} call ${id || "(no id)"} went to it as rewritten`);
+        };
+        if (o.sent) void o.sent.then((ok) => ok && taken());
+        else taken();
+        return preToolRewritten(rewrite);
+      }
+      o.refused?.({ how: v.how, why: v.why, ...(v.hook ? { hook: v.hook } : {}), said: v.text, ...(v.input ? { input: v.input } : {}) });
       return preToolDecision("deny", v.text);
     };
     /**
@@ -1539,8 +1585,10 @@ export function createAcpTurn(deps) {
       // (`preCallOwn`), answered at the ask as at Claude Code's hook — a refusal and why, or null, the switch's to judge.
       askAnswer: async (/** @type {any} */ payload, /** @type {import("../adapters/agents/turn-bridge.js").HookHold} */ o) => {
         const said = await preCallOwn(payload, o);
-        if (said && payload?.tool_use_id) refusedCalls.add(String(payload.tool_use_id));
-        return said;
+        // Asked with no rewrite to run (`may.rewrites` off): a refusal, or nothing.
+        const refusal = said && "text" in said ? said : null;
+        if (refusal && payload?.tool_use_id) refusedCalls.add(String(payload.tool_use_id));
+        return refusal;
       },
       ...(ownCall ? { none: true } : {}),
     };

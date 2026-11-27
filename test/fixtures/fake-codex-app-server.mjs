@@ -342,7 +342,7 @@ const hookHash = (/** @type {string} */ event) => `sha256:fake-${event}-${flagHo
 const trustedIn = (config) => new Set([...flagHooks.keys()].filter((e) => config?.["hooks.state"]?.[hookKey(e)]?.trusted_hash === hookHash(e)));
 /** What Codex takes of a hook's answer, by its event: a key past these fails the hook. */
 const TAKES = /** @type {Record<string, { top: string[], specific?: string[] }>} */ ({
-  PreToolUse: { top: ["hookSpecificOutput"], specific: ["hookEventName", "permissionDecision", "permissionDecisionReason"] },
+  PreToolUse: { top: ["hookSpecificOutput"], specific: ["hookEventName", "permissionDecision", "permissionDecisionReason", "updatedInput"] },
   PostToolUse: { top: ["decision", "reason", "hookSpecificOutput"], specific: ["hookEventName", "additionalContext"] },
   Stop: { top: ["decision", "reason"] },
   PreCompact: { top: [] },
@@ -355,6 +355,9 @@ const takes = (event, out) => {
   if (out.decision !== undefined && out.decision !== "block") return false;
   const s = out.hookSpecificOutput;
   if (s !== undefined && (!t.specific || typeof s !== "object" || Object.keys(s).some((k) => !t.specific?.includes(k)))) return false;
+  // A rewrite, `allow` with the input, taken together alone (codex-rs hooks output_parser.rs).
+  const rewrite = s?.updatedInput !== undefined;
+  if (rewrite || s?.permissionDecision === "allow") return s?.permissionDecision === "allow" && rewrite && !!s.updatedInput && typeof s.updatedInput === "object" && !Array.isArray(s.updatedInput);
   return s?.permissionDecision === undefined || s.permissionDecision === "deny";
 };
 /**
@@ -383,8 +386,9 @@ async function hook(threadId, turnId, event, fields) {
     return null;
   }
   const text = out.hookSpecificOutput?.additionalContext ?? out.hookSpecificOutput?.permissionDecisionReason ?? out.reason ?? "";
-  if (text || out.decision) seen("hook", threadId, { event, text: String(text), ...(out.decision ? { decision: out.decision } : {}), ...(fields.tool_name ? { tool: fields.tool_name } : {}) });
-  seen("hook-answered", threadId, { event, said: !!(text || out.decision), ...(fields.tool_name ? { tool: fields.tool_name } : {}) });
+  const rewrite = out.hookSpecificOutput?.updatedInput;
+  if (text || out.decision || rewrite) seen("hook", threadId, { event, text: String(text), ...(out.decision ? { decision: out.decision } : {}), ...(rewrite ? { rewrite } : {}), ...(fields.tool_name ? { tool: fields.tool_name } : {}) });
+  seen("hook-answered", threadId, { event, said: !!(text || out.decision || rewrite), ...(fields.tool_name ? { tool: fields.tool_name } : {}) });
   return out;
 }
 /** What the thread's model heard, for a summary of it. @param {string} threadId @param {string} text */
@@ -395,9 +399,11 @@ const heardBy = (threadId, text) => {
 /**
  * One of Codex's own calls, with its hooks around it: refused before it runs (`refused`, the reason its model reads as
  * the call's result), else run (`run` gives its result as the hook after it reads it), then the hook's block standing in
- * its result's place (`result`) and its words for the model after the call (`context`).
+ * its result's place (`result`) and its words for the model after the call (`context`). A hook's rewrite (`allow` with
+ * `updatedInput`) runs as given: `run` is handed the input to run, the model's or the rewrite, and so is the hook after it
+ * (Codex 0.163: the parity probe's `hookRewrite`).
  * @param {string} threadId @param {string} turnId @param {{ id: string, tool: string, input: unknown }} call
- * @param {() => Promise<unknown>} run
+ * @param {(input: any) => Promise<unknown>} run
  * @returns {Promise<{ refused?: string, result?: string, context?: string }>}
  */
 async function called(threadId, turnId, { id, tool, input }, run, o = {}) {
@@ -410,22 +416,30 @@ async function called(threadId, turnId, { id, tool, input }, run, o = {}) {
 }
 /** The calls of each thread under way, their hooks among them: its turn ends after them (`end`). @type {Map<string, number>} */
 const calling = new Map();
+/**
+ * The files a patch changes, as its headers name them, in a file change's words: its text, or a command with it in a
+ * heredoc. @param {string} patch
+ */
+const changesOf = (patch) =>
+  [...patch.matchAll(/^\*\*\* (Add|Update|Delete) File: (.+)$/gm)].map(([, kind, path]) => ({ path: path.trim(), kind: kind === "Update" ? { type: "update", move_path: null } : { type: kind.toLowerCase() }, diff: kind === "Delete" ? "" : "@@ -1 +1 @@\n-a\n+b\n" }));
 /** What a call's `run` gives for one that failed, which runs no hook after it (`callOnce`). */
 const FAILED = Symbol("failed");
 /**
  * `called`'s call. `noPost`: a call Codex runs no hook after — a patch its shell ran, which it applied itself (codex-rs
  * exec_command.rs: no hook command for it).
- * @param {string} threadId @param {string} turnId @param {{ id: string, tool: string, input: unknown }} call @param {() => Promise<unknown>} run @param {{ noPost?: boolean }} [o]
+ * @param {string} threadId @param {string} turnId @param {{ id: string, tool: string, input: unknown }} call @param {(input: any) => Promise<unknown>} run @param {{ noPost?: boolean }} [o]
  */
 async function callOnce(threadId, turnId, { id, tool, input }, run, o = {}) {
-  const at = { tool_name: tool, tool_input: input, tool_use_id: id };
-  const pre = await hook(threadId, turnId, "PreToolUse", at);
+  const pre = await hook(threadId, turnId, "PreToolUse", { tool_name: tool, tool_input: input, tool_use_id: id });
   if (pre?.hookSpecificOutput?.permissionDecision === "deny") {
     const refused = String(pre.hookSpecificOutput.permissionDecisionReason || "");
     heardBy(threadId, `blocked:${refused}`);
     return { refused };
   }
-  const response = await run();
+  const rewrite = pre?.hookSpecificOutput?.permissionDecision === "allow" ? pre.hookSpecificOutput.updatedInput : undefined;
+  const runs = rewrite && typeof rewrite === "object" ? rewrite : input;
+  const at = { tool_name: tool, tool_input: runs, tool_use_id: id };
+  const response = await run(runs);
   // A call that failed — one its approval declined among them — runs no hook after it: Codex runs that one only on a
   // call's success (codex-rs tools/registry.rs, 0.163).
   if (response === FAILED || o.noPost) return {};
@@ -509,11 +523,13 @@ function ticks(threadId, turnId) {
 
 /**
  * A command of the model's, run as Codex runs one: its hooks around it (`called`), its output what its hook after it is
- * handed; words that hook gave its model are answered as words steered into its turn are (`onSteer`).
+ * handed; words that hook gave its model are answered as words steered into its turn are (`onSteer`). A command its hook
+ * rewrote runs, and its item says, as rewritten.
  * @param {string} threadId @param {string} turnId @param {any} item
  */
 async function command(threadId, turnId, item) {
-  const h = await called(threadId, turnId, { id: item.id, tool: "Bash", input: { command: item.command } }, async () => (whole(threadId, turnId, item), String(item.aggregatedOutput || "")));
+  const ran = (/** @type {any} */ given) => (given?.command && given.command !== item.command ? { ...item, command: given.command, commandActions: [{ type: "unknown", command: given.command }] } : item);
+  const h = await called(threadId, turnId, { id: item.id, tool: "Bash", input: { command: item.command } }, async (given) => (whole(threadId, turnId, ran(given)), String(item.aggregatedOutput || "")));
   if (h.context) running.get(threadId)?.onSteer?.(h.context);
   return h;
 }
@@ -582,12 +598,15 @@ async function mcpCall(threadId, turnId, text) {
   /** @type {string} */
   let answer = "";
   // Its hooks around it, as Codex runs them around an MCP server's tool (`mcp__<server>__<tool>`, the result whole).
-  const hooked = await called(threadId, turnId, { id: item.id, tool: `mcp__filament__${asked[1]}`, input: args }, async () => {
+  // A call its hook rewrote goes with the rewrite as its arguments (codex-rs mcp.rs `with_updated_hook_input`).
+  const hooked = await called(threadId, turnId, { id: item.id, tool: `mcp__filament__${asked[1]}`, input: args }, async (/** @type {any} */ given) => {
+    const sent = given && typeof given === "object" ? given : args;
+    Object.assign(item, { arguments: sent });
     notify("item/started", { threadId, turnId, item: { ...item, status: "inProgress" } });
     // The call goes out a moment after its item started, as Codex's does: the two reach Filament by two ways.
     await new Promise((r) => setTimeout(r, 50));
     const r = url
-      ? await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: asked[1], arguments: args } }) })
+      ? await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: asked[1], arguments: sent } }) })
           .then((x) => x.json())
           .catch((e) => ({ error: { message: e.message } }))
       : { error: { message: "no MCP server" } };
@@ -896,10 +915,12 @@ async function play(threadId, turnId, text) {
      * @param {string} id @param {any[]} changes @param {string} patch @param {string} [tool] @param {boolean} [fails]
      */
     const patched = async (id, changes, patch, tool = "apply_patch", fails = false) => {
-      // One its shell ran has no hook after it, as Codex runs none there; nor has one that failed.
-      const h = await called(threadId, turnId, { id, tool, input: { command: patch } }, async () => {
-        notify("item/started", { threadId, turnId, item: { type: "fileChange", id, changes, status: "inProgress" } });
-        notify("item/completed", { threadId, turnId, item: { type: "fileChange", id, changes, status: fails ? "failed" : "completed" } });
+      // One its shell ran has no hook after it, as Codex runs none there; nor has one that failed. One its hook rewrote
+      // changes the files the rewrite names, as its headers name them.
+      const h = await called(threadId, turnId, { id, tool, input: { command: patch } }, async (given) => {
+        const now = typeof given?.command === "string" && given.command !== patch ? changesOf(given.command) : changes;
+        notify("item/started", { threadId, turnId, item: { type: "fileChange", id, changes: now, status: "inProgress" } });
+        notify("item/completed", { threadId, turnId, item: { type: "fileChange", id, changes: now, status: fails ? "failed" : "completed" } });
         return fails ? FAILED : "";
       }, { noPost: tool !== "apply_patch" });
       if (h.context) running.get(threadId)?.onSteer?.(h.context);

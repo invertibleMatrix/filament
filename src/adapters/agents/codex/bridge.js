@@ -2059,9 +2059,16 @@ export class CodexBridge extends TurnBridge {
                     /** @type {import("../turn-bridge.js").HookRefusal | null} */
                     let refusal = null;
                     const said = /** @type {any} */ (await own(event, payload, { ...o, refused: (r) => void (refusal = r) }));
-                    if (said?.hookSpecificOutput?.permissionDecision === "deny" && refusal) this.#cardsRefused(c, payload, refusal, o.sent);
-                    // Before a call the turn's own answer leaves undecided, the session's switch (`#refusedAtHook`).
-                    return said?.hookSpecificOutput?.permissionDecision ? said : (await this.#refusedAtHook(live, c, payload, o.sent)) || said;
+                    const decided = said?.hookSpecificOutput?.permissionDecision;
+                    // Drawn as the call the hooks left it: one rewritten before its refusal, as rewritten.
+                    const r = /** @type {import("../turn-bridge.js").HookRefusal | null} */ (refusal);
+                    if (decided === "deny" && r) this.#cardsRefused(c, r.input ? { ...payload, tool_input: r.input } : payload, r, o.sent);
+                    // Before a call the turn's own answer leaves undecided, the session's switch (`#refusedAtHook`); before
+                    // one the person's hooks rewrote, the switch judges the call as it will run, as the loop's judges a
+                    // rewrite: this hook is Filament's last word on it before it runs, and Codex's approval may ask nothing.
+                    const rewrite = decided === "allow" ? said.hookSpecificOutput.updatedInput : undefined;
+                    if (decided && !rewrite) return said;
+                    return (await this.#refusedAtHook(live, c, rewrite ? { ...payload, tool_input: rewrite } : payload, o.sent)) || said;
                   }
                 : null,
             hookFault: live
@@ -2620,8 +2627,9 @@ export class CodexBridge extends TurnBridge {
       // of its calls, so the one alone (agent-run.js `messageOf`). Words steered while its Stop hook runs reach its model
       // within the turn, as the user's, once the hook lets it end (the parity probe's `lateSteer`, Codex 0.163): the
       // person's objection to its last reply goes in there (`atStop`, TE-02). A patch its model runs through its shell Codex
-      // applies itself, its hooks seeing the command alone (`shellPatches`).
-      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), hookMost: CODEX_HOOK_MOST, vetoes: /** @type {const} */ (true), atStop: /** @type {const} */ (true), shellPatches: /** @type {const} */ (true) } : {};
+      // applies itself, its hooks seeing the command alone (`shellPatches`). A hook's rewrite of a call it runs as given,
+      // asking its own approval of it after (`rewrites`, the probe's `hookRewrite`).
+      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), hookMost: CODEX_HOOK_MOST, vetoes: /** @type {const} */ (true), atStop: /** @type {const} */ (true), shellPatches: /** @type {const} */ (true), rewrites: /** @type {const} */ (true) } : {};
       // A fork of the thread weighs the person's note while Codex works on (k16, MT-20), where its version forks a thread
       // and Filament's hooks reach the turn: the fork's verdict goes to Codex with them, as Filament's own words do.
       const forks = !!hooked.hooks && codexProfile(proc.version).sessions.fork ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ s) => this.#weighFork(turn, upstream, prompt, s) } } : {};
