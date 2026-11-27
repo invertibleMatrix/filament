@@ -1349,10 +1349,12 @@ export function createAcpTurn(deps) {
       const found = call && !post?.withheld ? await errorsAfter(call, name, payload?.tool_input, true, o.holding) : null;
       const posted = [post?.text, found?.text].filter(Boolean).join("\n\n");
       if (found) onSent(found.heard, found.missed);
-      // What the turn's last calls left owed of the drift watch — a command failing a third time, a file changed outside
-      // the writes, its checklist standing still, the unplanned line — goes with its Stop hook, as the loop's ride the last
-      // call's own result: no next call would carry it (k17).
-      if (event === "Stop" && (failingOwed || strayOwed.length || staleOwed || unplannedOwed)) await stepWords({ type: "turn-end" }, true);
+      // What the calls that ended since the last one came owe of the drift watch — a command failing a third time, a file
+      // changed outside the writes, its checklist standing still, the unplanned line — goes with this hook, as the loop's
+      // ride the call's own result: as its turn would end, where no next call would carry it (k17); after a call, where
+      // the agent ended it ahead of its hook after it — Codex, whose hook waits for that end (codex/bridge.js
+      // `#hookReadUp`) —, so its model hears it before its next call, not after.
+      if ((event === "Stop" || event === "PostToolUse") && (failingOwed || strayOwed.length || staleOwed || unplannedOwed)) await stepWords({ type: event === "Stop" ? "turn-end" : "call-end" }, event === "Stop" ? "end" : "after");
       const seen = event === "PostToolUse" && memChain && !ownCycle && !host ? agentSightings(memChain) : null;
       const own = seen && CLAUDE_FILE_TOOLS.has(name) ? payload?.tool_input?.file_path || payload?.tool_input?.notebook_path : null;
       if (seen && typeof own === "string" && own) await sightFile(seen, resolve(workCwd, own));
@@ -2612,11 +2614,13 @@ export function createAcpTurn(deps) {
      * chat's own agent's; what no answer carried by the turn's end goes with it, but what comes back after a compaction,
      * which waits for the next turn's start. Each is said on the record once it went in, and memory records its reminders
      * then; where none can go now, memory is not asked, and an unplanned line that did not go waits for the next call,
-     * judged again there. `atEnd`: its Stop hook came, and no call is left to carry what the turn's last calls owe
-     * (`hookOwed`): only a hook takes them then — words queued at a turn with no step left would run as a prompt of their
-     * own. @param {any} ev  the call @param {boolean} [atEnd]
+     * judged again there. `byHook`: a hook came that takes what the calls that ended since the last one came owe
+     * (`hookOwed`) — "end", its Stop hook, no call being left to carry them; "after", its hook after a call whose end came
+     * first: only a hook takes them then — words queued at a turn with no step left would run as a prompt of their own,
+     * and steered at a call's end they would go after its next. @param {any} ev  the call
+     * @param {"" | "end" | "after"} [byHook]
      */
-    const stepWords = async (ev, atEnd = false) => {
+    const stepWords = async (ev, byHook = "") => {
       const steer = steerNow;
       const reader = readerOf(steer?.at ?? null, opensNow() ?? declaredOwn());
       const via = viaOf("action", reader);
@@ -2624,10 +2628,10 @@ export function createAcpTurn(deps) {
       /** @type {{ owe: (o: import("./agent/tool-tail.js").Owed) => void, how: string, took: "tail" | "hook" } | null} */
       const later =
         runStatus ? null
-        : via === "hook" ? { owe: (o) => hookWords.owe(HOOKED, o), how: atEnd ? "with its Stop hook" : "with its next hook", took: "hook" }
+        : via === "hook" ? { owe: (o) => hookWords.owe(HOOKED, o), how: byHook === "end" ? "with its Stop hook" : byHook === "after" ? "with its hook after that call" : "with its next hook", took: "hook" }
         : via === "tool-answer" && !host && memChain && deps.toolTails ? { owe: (o) => deps.toolTails?.owe(/** @type {string} */ (memChain), o), how: "with Filament's next tool answer to it", took: "tail" }
         : null;
-      if (atEnd && later?.took !== "hook") return;
+      if (byHook && later?.took !== "hook") return;
       const steers = !!steer && (steer.at === "queued" || steer.at === "live") && !handedBack && !runStatus;
       const reminded = later || steers ? remindedBy(ev) : [];
       const unplanned = unplannedOwed && unplannedNow();

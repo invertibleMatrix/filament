@@ -5819,11 +5819,11 @@ What differs is how an agent takes your words while it works, and what it does n
     with the hook Filament gives Codex after its next call, or with its Stop hook as its turn would end: Codex reads
     them as Filament's, never as yours. Codex says what a hook is about before it runs it (a call's start and end, its
     last message as its turn would end, a sub-agent's start), but the two reach Filament by different ways, so a hook
-    waits up to 2 seconds for it: what Filament has to say by then (a command that failed a third time, say, said
-    after the call that follows it) goes with that hook, not a later one, and a sub-agent's hooks are never taken for
-    the turn's. Where a wait ran out, the turn's record says so, and the turn waits no more for that kind of hook.
-    Filament gives its hooks as Codex starts, and trusts them in the config of each thread it opens with its own MCP
-    server, never in yours; your own hooks and what you trusted run beside them. A
+    waits up to 2 seconds for it: what a call brings up (a command that failed a third time, say) goes with that
+    call's own hook, before Codex calls again, as Filament's own agent reads it on that call's result, and a
+    sub-agent's hooks are never taken for the turn's. Where a wait ran out, the turn's record says so, and the turn
+    waits no more for that kind of hook. Filament gives its hooks as Codex starts, and trusts them in the config of
+    each thread it opens with its own MCP server, never in yours; your own hooks and what you trusted run beside them. A
     thread without them takes Filament's words into its running turn as it takes yours: a Codex that lists no hooks,
     or one that would not start with them, and the record of the turn that opened the thread says why.
   - Both keep a hook's words whole only up to about 10,000 characters: past that, Claude Code shows its model the first

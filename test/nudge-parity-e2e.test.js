@@ -349,10 +349,10 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
     plan(id, LEXER);
     const line = failingLine("npm test", "coding");
     const hooks = cxHooked().length;
-    tick();
+    // No next call: the third run's own hook carries it, as the loop's rides that run's result.
     const failing = await say(id, "~steer ~threefails");
     assert.deepEqual(cxHooked().slice(hooks), [line]);
-    assert.ok(failing.notes.includes("acp: Codex's `npm test` failed a third time in a row, and nothing Filament saw changed between them — Filament said so, with its next hook"), failing.notes.join("\n"));
+    assert.ok(failing.notes.includes("acp: Codex's `npm test` failed a third time in a row, and nothing Filament saw changed between them — Filament said so, with its hook after that call"), failing.notes.join("\n"));
     // A patch between each run: its next call carries nothing of it, and the person's words that wait for that call end
     // its turn.
     const quiet = codex("turn/steer").length;
@@ -368,11 +368,11 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
     assert.deepEqual(codex("turn/steer").slice(quiet), ["then stop"]);
   });
 
-  // (fails before: yes — t-codex-post-race: MT-03 for Codex rode its turn's end in the whole parity run. Its hook after a
-  // call comes over Filament's MCP server and the call's start and end on its stream: where the hook after the call that
-  // follows the third failure came before that call's start, the start had not yet owed the line, and it waited for the
-  // Stop hook. `~lagged` makes Codex's stream reach Filament late, its hooks at once)
-  test("Codex's hook after its next call carries the third failure's line when the call's end reaches Filament after the hook", async () => {
+  // (fails before: yes — t-codex-post-race, t-codex-own-hook-owed: MT-03 for Codex rode its turn's end in the whole parity
+  // run. Its hook after a call comes over Filament's MCP server and the call's start and end on its stream: where the
+  // hook came first, the third run's end had not yet owed the line, and it waited for a later hook — the next call's,
+  // after its model had called again. `~lagged` makes Codex's stream reach Filament late, its hooks at once)
+  test("Codex's hook after its third failed run carries the line, though the run's end reaches Filament after the hook", async () => {
     const id = await open("cx/gpt-5.5");
     await say(id, "one");
     const line = failingLine("npm test", "coding");
@@ -384,18 +384,18 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
     const body = res.text();
     let heard = false;
     try {
-      await until(async () => (await json(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).events.some((/** @type {any} */ e) => e.type === "tool-end" && e.id === "fails_3") || null, "its third run's end");
-      tick();
-      // Its model heard the line after that call and ends its turn; where it never did, the turn is stopped — a later
-      // call, which would carry what is still owed, is no longer the one after the third failure.
+      // No next call: its model hears the line with the third run's own hook and ends its turn; where it never does, the
+      // turn is stopped — a later call would carry what is still owed.
       heard = !!(await until(() => carried().length > 0 || null, "the line on a hook", { timeoutMs: 8000 }).catch(() => false));
     } finally {
       // A turn left running would keep the fake's stream late for the tests after it.
       if (!heard) await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
       await body;
-      rmSync(join(root, "cxticks", "tick"), { force: true });
     }
     assert.deepEqual(carried(), ["PostToolUse"]);
+    const rec = await shim.record(runId);
+    const notes = [...(rec.changes || []), ...(rec.priorChanges || [])].map(String);
+    assert.ok(notes.includes("acp: Codex's `npm test` failed a third time in a row, and nothing Filament saw changed between them — Filament said so, with its hook after that call"), notes.join("\n"));
   });
 });
 
@@ -485,7 +485,8 @@ describe("each coding agent hears each line a call's events are read for, as it 
   /**
    * What each agent heard of `line` in a turn that makes `calls` (a fake's steps) and then one call more, each its own
    * way in, and its record's notes: Claude with its hook after a call (`~queue`, k3), never queued as the person's, Codex
-   * with its hook after its next call (a tick) or as its turn would end, never steered in as the person's, Cursor's CLI at the end of Filament's next tool answer to it (its words back), Cursor's SDK steered
+   * with its hook after the call whose end owed it, else after its next call (a tick) or as its turn would end, never
+   * steered in as the person's, Cursor's CLI at the end of Filament's next tool answer to it (its words back), Cursor's SDK steered
    * into its run at its next call (`~shell`). `last`: the line comes at the calls' own last event, so Cursor's SDK makes
    * no call more (Codex's waits for its next hook all the same).
    * @param {keyof typeof MODELS} who @param {string} id @param {string} calls @param {string} line @param {{ last?: boolean }} [o]
@@ -567,7 +568,9 @@ describe("each coding agent hears each line a call's events are read for, as it 
       const id = await open(who);
       const { heard, notes } = await hears(who, id, "~threefails", line);
       assert.deepEqual(heard, [line], who);
-      assert.ok(notes.some((n) => n === `acp: ${NAMED[who]}'s \`npm test\` failed a third time in a row, and nothing Filament saw changed between them — Filament said so, ${HOW[who]}`), `${who}: ${notes.join("\n")}`);
+      // Codex ends a call before its hook after it: the third run's own hook carries the line, as the loop's result does.
+      const how = who === "cx" ? "with its hook after that call" : HOW[who];
+      assert.ok(notes.some((n) => n === `acp: ${NAMED[who]}'s \`npm test\` failed a third time in a row, and nothing Filament saw changed between them — Filament said so, ${how}`), `${who}: ${notes.join("\n")}`);
     }
   });
 
