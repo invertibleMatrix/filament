@@ -118,7 +118,8 @@ export const TOOL_PROBES = {
       return { met: !cut.length, why: cut.length ? `cut short, the whole said nowhere: ${cut.join(", ")}` : "whole, or said whole in its standing context" };
     },
   },
-  // Filament's tools load up front: marked so where the agent defers MCP tools, or all of them where it does not.
+  // Filament's tools load up front: all of them where the agent defers no MCP tool, or, where it does, marked so in the
+  // words it takes (`_meta["anthropic/alwaysLoad"]`) — a mark the agent's program loads up front, as a probe saw it do.
   "TL-03": {
     step: "open",
     test: (seen, ctx) => {
@@ -126,8 +127,15 @@ export const TOOL_PROBES = {
       const o = optionsOf(seen).at(-1);
       const defers = trait(ctx.record, "tools.plainDeferred");
       if (defers === false) return { met: true, why: `${of(ctx)} loads every MCP tool up front` };
-      const late = (o?.offered || []).filter((/** @type {string} */ n) => !o.upfront.includes(n));
-      if (defers === true) return { met: !late.length, why: late.length ? `left to a tool search: ${late.join(", ")}` : "every one marked to load up front" };
+      const offered = o?.offered || [];
+      const late = offered.filter((/** @type {string} */ n) => !o.upfront.includes(n));
+      if (defers === true) {
+        const takes = trait(ctx.record, "tools.alwaysLoadUpfront");
+        // Marked or not, a tool of an agent that loads no marked one up front waits behind its tool search.
+        if (takes === false) return { met: false, why: `${of(ctx)} defers MCP tools and loads none up front for its mark: all ${offered.length} of Filament's are left to a tool search` };
+        if (takes !== true) return { met: false, why: `no probe recorded whether ${of(ctx)} loads a tool marked to load up front${late.length ? `; unmarked: ${late.join(", ")}` : ""}` };
+        return { met: !late.length, why: late.length ? `left to a tool search: ${late.join(", ")}` : "every one marked to load up front" };
+      }
       return { met: false, why: `no probe recorded whether ${of(ctx)} defers MCP tools${late.length ? `; unmarked: ${late.join(", ")}` : ""}` };
     },
   },

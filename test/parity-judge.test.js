@@ -113,6 +113,21 @@ test("TL-05 says why an agent's own background stands where a probe saw no confi
   assert.deepEqual(TOOL_PROBES["TL-05"].test?.(seen, { agent: "antigravity", record: agy }), { met: false, why: "its own run_command, manage_task stand beside background_command" });
 });
 
+// (fails before: yes — t-parity-codex-harness: TL-03 counted Filament's mark, which Codex 0.163.0 does not load up front
+// for, as Filament's tools loaded up front, and Codex met it)
+test("TL-03 counts the mark to load up front only where the agent's program loads a marked tool up front", () => {
+  const seen = [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: ["tasks", "envelope", "agent"], upfront: ["tasks", "envelope", "agent"] } }];
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "codex", record: codex }), { met: false, why: "codex@0.163.0 defers MCP tools and loads none up front for its mark: all 3 of Filament's are left to a tool search" });
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "claude-code", record: claude }), { met: true, why: "every one marked to load up front" });
+  const unmarked = [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: ["tasks", "envelope"], upfront: ["tasks"] } }];
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(unmarked, { agent: "claude-code", record: claude }), { met: false, why: "left to a tool search: envelope" });
+  // A program no probe saw load a marked tool up front, or not.
+  const untried = /** @type {any} */ ({ ...claude, traits: { ...claude?.traits, "tools.alwaysLoadUpfront": undefined } });
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "claude-code", record: untried }), { met: false, why: "no probe recorded whether claude-code@0.93.0 loads a tool marked to load up front" });
+  // Antigravity defers none.
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "antigravity", record: traitsOf("antigravity-acp") }), { met: true, why: "antigravity-acp@1.5.15 loads every MCP tool up front" });
+});
+
 // (fails before: yes — TL-15 named Antigravity's own question and sub-agent tools standing in a sub-agent, not that a
 // probe saw no config of its own hold them back, as TL-08 and TL-09 say)
 test("TL-15 says which of a sub-agent's own tools stand because no config of the agent's holds them back", () => {
