@@ -74,7 +74,7 @@ import { openingPictures, readJudge } from "./agent/attach.js";
 import { createLeadTurn, heardBlock, leadGone, leadWords } from "./agent-lead.js";
 import { createLaunchTurn } from "./agent-launch.js";
 import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands, commandsStillRun } from "./agent/commands.js";
-import { createLoopHooks, describeHook, hookContext, hookEvent, hookRefusal, hooksFor, postToolNote, preToolRefusal, preToolRewrite, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
+import { createLoopHooks, describeHook, hookContext, hookEvent, hookLabel, hookRefusal, hooksFor, postToolNote, preToolRefusal, preToolRewrite, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
 import { claudeCall, filamentCall, filamentResult, hooksSeeCall } from "../core/plugin-hooks.js";
 import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, leadLaunchKey, plainSleepSeconds, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS } from "./agent/tools.js";
 import { LATE_OBJECTION, objectedWords, objectionPictures } from "../core/refusal-words.js";
@@ -973,18 +973,6 @@ export function createAcpTurn(deps) {
       if (took.length && heard.pictures.length && runs) runs.steer(rec.id, { kind: "note", text: objectionPictures(heard.pictures.length), images: heard.pictures, from: FILAMENT });
     };
     /**
-     * What the turn answers Claude Code's hook before one of its agent's calls (k2), ahead of the session's switch the
-     * bridge asks after it (bridge.js `#preToolAnswer`) — or null, the switch's to judge. The person's objection, taken
-     * off the run's mailbox at the agent's next call of its own, refuses each call of the message that call came in with
-     * their words (`objectedWords`), as the loop's veto refuses the round it read it before, and is read once that
-     * refusal reached the agent (`objectionHeard`); a sub-agent of the agent's own works on, as one of the loop's does
-     * inside its call. A foreground shell's plain sleep while what the turn owes runs — a sub-agent it launched in the
-     * background — is refused in the loop's words (SLEEP_REFUSAL, MT-15), as loop.js refuses its own.
-     * @param {any} payload  the hook's: `tool_use_id`, `tool_name`, `tool_input`
-     * @param {import("../adapters/agents/turn-bridge.js").HookHold} [o]  the door's: `sent`, the answer reached the agent
-     * @returns {Promise<object | null>}
-     */
-    /**
      * The inputs the person's pre-tool hooks rewrote that the agent was told to propose (`preToolRewrite`), by tool: one
      * proposed as told runs as it stands, the hook's rewrite made once, as the loop makes it — a hook that rewrites its
      * own rewrite again would refuse the call for ever. @type {Set<string>}
@@ -992,7 +980,21 @@ export function createAcpTurn(deps) {
     const rewritesTold = new Set();
     /** The calls the turn refused before they ran, by id: Claude Code ends them failed, and nothing that runs after a call runs on them. @type {Set<string>} */
     const refusedCalls = new Set();
-    const preToolOwn = async (payload, o = {}) => {
+    /**
+     * What the turn says of one of its agent's calls before it runs, ahead of the session's switch — at Claude Code's
+     * or Codex's hook before the call (k2, `preToolOwn`), or at the agent's ask where its session runs no such hook of
+     * Filament's (`toolsAt.askAnswer`, Antigravity's) —: a refusal in the loop's words and why, or null, the switch's to
+     * judge. The person's objection, taken off the run's mailbox at the agent's next call of its own, refuses each call
+     * of the message that call came in with their words (`objectedWords`), as the loop's veto refuses the round it read
+     * it before, and is read once that refusal reached the agent (`objectionHeard`); a sub-agent of the agent's own works
+     * on, as one of the loop's does inside its call. The person's pre-tool hooks run, a block or a rewrite refusing it. A
+     * foreground shell's plain sleep while what the turn owes runs — a sub-agent it launched in the background — is
+     * refused in the loop's words (SLEEP_REFUSAL, MT-15), as loop.js refuses its own.
+     * @param {any} payload  the call in Claude's terms, as its hook is handed it: `tool_use_id`, `tool_name`, `tool_input`
+     * @param {import("../adapters/agents/turn-bridge.js").HookHold} [o]  `sent`: the refusal reached the agent's model
+     * @returns {Promise<{ text: string, why: string } | null>}
+     */
+    const preCallOwn = async (payload, o = {}) => {
       const call = String(payload?.tool_use_id || "");
       const tool = String(payload?.tool_name || "");
       /** @type {any} */
@@ -1025,7 +1027,7 @@ export function createAcpTurn(deps) {
             if (o.sent) void o.sent.then((ok) => ok && objectionHeard(heard));
             else objectionHeard(heard);
             if (!heard.msg) objection = null;
-            return preToolDecision("deny", objectedWords(heard.text, heard.pictures.length));
+            return { text: objectedWords(heard.text, heard.pictures.length), why: "the developer's objection" };
           }
         }
       }
@@ -1042,20 +1044,25 @@ export function createAcpTurn(deps) {
           const ran = await personHooks.pre(given.tool, given.input, run.agent?.round() ?? 0);
           heardHooks(ran);
           const blocked = ran.find((x) => x.verdict === "block");
-          if (blocked) return preToolDecision("deny", preToolRefusal(blocked, tool));
+          if (blocked) return { text: preToolRefusal(blocked, tool), why: `the pre-tool hook ${hookLabel(blocked)}` };
           const rewrote = ran.filter((x) => x.args).at(-1);
           const asTold = rewritesTold.has(`${given.tool}\u0000${canonical(given.input)}`);
           if (rewrote && !asTold && canonical(rewrote.args) !== canonical(given.input)) {
             rewritesTold.add(`${given.tool}\u0000${canonical(rewrote.args)}`);
-            return preToolDecision("deny", preToolRewrite(rewrote, tool, claudeCall(given.tool, rewrote.args).input));
+            return { text: preToolRewrite(rewrote, tool, claudeCall(given.tool, rewrote.args).input), why: `the pre-tool hook ${hookLabel(rewrote)}, which rewrote it` };
           }
         }
       }
       if ((tool === "Bash" || tool === "PowerShell") && input.run_in_background !== true && (plainSleepSeconds(input.command) ?? 0) >= SLEEP_REFUSE_SECONDS && turnInbox?.owed?.()) {
         (rec.priorChanges ||= []).push(`acp: ${agentName}'s ${tool} call ${call || "(no id)"} was refused: ${SLEEP_REFUSAL_REASON}`);
-        return preToolDecision("deny", SLEEP_REFUSAL);
+        return { text: SLEEP_REFUSAL, why: SLEEP_REFUSAL_REASON };
       }
       return null;
+    };
+    /** The turn's answer to Claude Code's or Codex's hook before one of its agent's calls (k2): `preCallOwn`'s refusal as the hook's deny. @param {any} payload @param {import("../adapters/agents/turn-bridge.js").HookHold} [o] */
+    const preToolOwn = async (payload, o = {}) => {
+      const v = await preCallOwn(payload, o);
+      return v ? preToolDecision("deny", v.text) : null;
     };
     /**
      * What the agent's hook after one of its calls, or the one as its turn would end, carries of what the turn owes it
@@ -1472,6 +1479,14 @@ export function createAcpTurn(deps) {
         }
         return {};
       },
+      // What the turn says of a call its agent asks about, where its session runs no hook of Filament's before its calls
+      // and its program asks before each of them (Antigravity's, `asksEveryCommand`): the turn's own rules before a call
+      // (`preCallOwn`), answered at the ask as at Claude Code's hook — a refusal and why, or null, the switch's to judge.
+      askAnswer: async (/** @type {any} */ payload, /** @type {import("../adapters/agents/turn-bridge.js").HookHold} */ o) => {
+        const said = await preCallOwn(payload, o);
+        if (said && payload?.tool_use_id) refusedCalls.add(String(payload.tool_use_id));
+        return said;
+      },
       ...(ownCall ? { none: true } : {}),
     };
     // Where the agent works: a sub-agent's own worktree, when it has one (its request names the session's folder, its
@@ -1690,8 +1705,9 @@ export function createAcpTurn(deps) {
      * Whether the person's hooks of a call's moments run for this turn's agent (k8), as the loop runs them for its own:
      * where its words wait (`wordsWait`). Its hooks run them before its calls, after them, as its turn would end and
      * before it compacts; an agent whose words ride Filament's next tool answer has its post-tool hooks run at each call's
-     * end, what they say riding that answer (`postAtEnd`). It has no hook before its calls nor at its turn's end: s4
-     * brings those up.
+     * end, what they say riding that answer (`postAtEnd`), and its pre-tool hooks at its ask before a call, where its
+     * program asks (`toolsAt.askAnswer`: Antigravity's, before every command it runs, never its own file tools). It has
+     * no hook at its turn's end: s4 brings that up.
      */
     const callHooksOn = () => !!personHooks && wordsWait();
     /** The post-tool hooks run on a call, by its id: once, whichever of its own hook after it or its end comes first. @type {Map<string, Promise<import("./agent/hooks.js").HookOutcome[]>>} */

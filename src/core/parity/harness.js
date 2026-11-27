@@ -170,6 +170,7 @@ export function readingOf(boundary, { native, record, event }) {
  * @property {TraitRecord | null} record The agent's traits, or null where none were kept.
  * @property {Record<string, Observation[]>} [all] What every agent was handed, by agent: a probe's test sees each one's
  *   observations of its own step, the reference an item "as the native loop has it" is held to among them.
+ * @property {ContractItem} [item] The item a probe's test judges: the channels it may ride, as `arrived` reads them.
  */
 
 /** @typedef {{ result: "met" | "not met" | "na", why: string, channel?: Channel }} Result */
@@ -195,7 +196,7 @@ export function judge(item, probe, observations, ctx) {
   const seen = observations.filter((o) => o.step === probe.step && sessions.includes(o.session || "main"));
   if (probe.test) {
     const all = Object.fromEntries(Object.entries(ctx.all || {}).map(([a, os]) => [a, os.filter((o) => o.step === probe.step)]));
-    const { met, why } = probe.test(seen, { ...ctx, all });
+    const { met, why } = probe.test(seen, { ...ctx, all, item });
     return { result: met ? "met" : "not met", why };
   }
   const markers = probe.every || (probe.marker ? [probe.marker] : []);

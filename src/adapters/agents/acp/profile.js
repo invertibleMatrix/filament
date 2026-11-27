@@ -20,6 +20,7 @@ import { versionFrom } from "../../../core/util.js";
  *   googleQuota: boolean,
  *   mcpBudget: number | null,
  *   refusalEndsTurn: boolean,
+ *   asksBeforeCommands: boolean,
  *   cancelKeepsWork: boolean,
  *   cachedInInput: boolean,
  *   promptQueueing: boolean,
@@ -133,12 +134,13 @@ function ownWay(m) {
  * own sign-in (`googleQuota`, agy 1.5: adapters/agents/agy-quota.js), and what it keeps of its MCP servers' tools, in
  * bytes (`mcpBudget`, agy 1.5: core/tool-budget.js; null where it keeps them all), and the version from which a call
  * refused at its ask ends its turn there, its model told nothing of Filament's reason (`refusalEndsTurn`, probed
- * offline on agy 1.5.15). `compactWindow`: its sessions take the chat's
+ * offline on agy 1.5.15), and the version from which it asks before every command it runs, in the mode in which it
+ * asks (`asksBeforeCommands`, probed offline on agy 1.5.15). `compactWindow`: its sessions take the chat's
  * compaction line as Claude Code's auto-compact window (`COMPACT_WINDOW_FROM`); `sessionEnv`: its sessions take
  * variables of their own (`SESSION_ENV_FROM`); `hooks`: its sessions take Claude Code's HTTP hooks in their settings
  * (`HOOKS_FROM`).
  * @param {any} init
- * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, mcpBudget?: { bytes: number, from: string } | null, refusalEndsTurnFrom?: string | null }} [confirmed]
+ * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, mcpBudget?: { bytes: number, from: string } | null, refusalEndsTurnFrom?: string | null, asksBeforeCommandsFrom?: string | null }} [confirmed]
  * @returns {AgentProfile}
  */
 /**
@@ -198,6 +200,7 @@ export function readProfile(init, confirmed = {}) {
     googleQuota: versionFrom(info?.version, confirmed.googleQuotaFrom),
     mcpBudget: confirmed.mcpBudget && versionFrom(info?.version, confirmed.mcpBudget.from) ? confirmed.mcpBudget.bytes : null,
     refusalEndsTurn: versionFrom(info?.version, confirmed.refusalEndsTurnFrom),
+    asksBeforeCommands: versionFrom(info?.version, confirmed.asksBeforeCommandsFrom),
     cancelKeepsWork: confirmed.cancelKeepsWork === true,
     cachedInInput: confirmed.cachedInInput === true,
     promptQueueing: caps._meta?.claudeCode?.promptQueueing === true || caps._meta?.qoder?.promptQueueing === true,

@@ -57,6 +57,10 @@
  *   model handed nothing of it until its next prompt, and then in its own words as the user's denial, whatever the
  *   answer carried (`refusalEndsTurn`): as probed offline on agy 1.5.15 (scripts/parity-probe.mjs `refusalOutcome`),
  *   both after its reject and after the ask failed in Filament's words
+ * @property {string} [asksBeforeCommandsFrom]  the version from which, in the mode in which it asks before it acts, it
+ *   asks before every command it runs, one that only sleeps or reads among them (`asksBeforeCommands`): as probed
+ *   offline on agy 1.5.15 (`refusalOutcome`: the traits `permission.asksSleep`, `permission.asksRead`) — its own file
+ *   tools it runs without asking (`permission.asksEdit`, `permission.asksReadFile`)
  * @property {{ bytes: number, from: string }} [mcpBudget]  what it keeps of its MCP servers' tools, from a version on
  *   (`mcpBudget`, core/tool-budget.js): one budget for every server's tools, in bytes as it measures them, filled
  *   smallest first, the rest left out of its prompt without a word — read live on agy 1.5.15 (the owner's chat of
@@ -267,6 +271,7 @@ export const KNOWN_AGENTS = [
     promptSteersFrom: "1.5.0",
     googleQuotaFrom: "1.5.0",
     refusalEndsTurnFrom: "1.5.15",
+    asksBeforeCommandsFrom: "1.5.15",
     // Under the 57,834 bytes seen kept, for what a byte's count may differ by: where a version before 1.5.15 takes more,
     // Filament's tools are only shortened sooner than they need be.
     mcpBudget: { bytes: 56_000, from: "1.5.0" },
@@ -623,9 +628,10 @@ function folderVars(u) {
  * (`promptSteersFrom`, the program it runs now's: never the one it ran until an update), and the version from which
  * its plan's quota is Google's to read with its sign-in (`googleQuotaFrom`, the same program's), and what it keeps of
  * its MCP servers' tools (`mcpBudget`, the same program's), and the version from which a refusal at its ask ends its
- * turn (`refusalEndsTurnFrom`, the same program's) — an agent over ACP that the catalogue knows, by its command.
+ * turn (`refusalEndsTurnFrom`, the same program's), and the version from which it asks before every command
+ * (`asksBeforeCommandsFrom`, the same program's) — an agent over ACP that the catalogue knows, by its command.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, mcpBudget: { bytes: number, from: string } | null, refusalEndsTurnFrom: string | null }}
+ * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, mcpBudget: { bytes: number, from: string } | null, refusalEndsTurnFrom: string | null, asksBeforeCommandsFrom: string | null }}
  */
 export function confirmedOf(u) {
   const known = (u?.type || "acp") === "acp" ? KNOWN_AGENTS.find((a) => a.id === agentKey(u)) : null;
@@ -638,6 +644,7 @@ export function confirmedOf(u) {
     googleQuotaFrom: (now && now.googleQuotaFrom) || null,
     mcpBudget: (now && now.mcpBudget) || null,
     refusalEndsTurnFrom: (now && now.refusalEndsTurnFrom) || null,
+    asksBeforeCommandsFrom: (now && now.asksBeforeCommandsFrom) || null,
   };
 }
 /**

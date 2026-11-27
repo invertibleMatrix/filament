@@ -203,7 +203,8 @@ const probeServer = (called) => ({ name: "probe", command: process.execPath, arg
  *   home?: string, thread?: Record<string, unknown>, hooked?: boolean, args?: string[], env?: Record<string, string>, auth?: string,
  *   params?: Record<string, unknown> }} OpenOptions
  * @typedef {{ init: any, model: string, asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown>,
- *   proc?: AcpProcess | CodexProcess, sessionId?: string, threadId?: string, hookTrust?: import("../src/adapters/agents/codex/hooks.js").HookTrust | { why: string } }} Session
+ *   proc?: AcpProcess | CodexProcess, sessionId?: string, threadId?: string, hookTrust?: import("../src/adapters/agents/codex/hooks.js").HookTrust | { why: string },
+ *   modes?: { opened: string | null, now: string | null } }} Session  `modes`: an ACP session's, the mode it opened in and the one it runs in
  */
 
 /** The environment an agent starts with, as Filament starts that upstream. @param {AgentSpec} agent */
@@ -361,6 +362,8 @@ async function sessionOn(proc, agent, { cwd, meta, mcpServers = [], onPermission
   return {
     init: proc.initResult,
     model,
+    // The mode it opened in, as its session/new said, and the one it runs in.
+    modes: { opened: s.modes?.currentModeId ?? null, now: agent.mode && modes.includes(agent.mode) ? agent.mode : (s.modes?.currentModeId ?? null) },
     asked,
     /** @param {string} text */
     prompt: (text) => proc.request("session/prompt", { sessionId: s.sessionId, prompt: [{ type: "text", text }] }, PROMPT_MS),
@@ -1323,7 +1326,10 @@ const AGY = {
   // after each refusal (`refusal.rejectGoesOn`, `refusal.errorGoesOn`), whether the outcome it hands carries the reason
   // after the error (`refusal.errorReachesModel`; after the reject, `refusal.metaReachesModel`'s probe asks a model),
   // what its model reads of the refused call once the session is prompted again (`refusal.keptWords`), and what agy
-  // gave back and said under each (`seen`).
+  // gave back and said under each (`seen`); and, in sessions of their own, each in the mode a harness chat runs it in
+  // (`default`), whether it asks before a command that only sleeps and one that only reads (`permission.asksSleep`,
+  // `permission.asksRead`), and before its own file tools write a new file, overwrite one, edit one and read one
+  // (`permission.asksEdit`, `asksOverwrite`, `asksEditOld`, `asksReadFile`).
   /** @returns {Promise<Record<string, Trait>>} */
   async refusalOutcome(agent) {
     const REASON = "PROBE-REFUSED-REASON: this chat runs Read-only";
@@ -1332,16 +1338,44 @@ const AGY = {
     const COMMANDS = { sleep: win ? "Start-Sleep -Seconds 1" : "sleep 1", read: win ? "Get-Content README.md" : "cat README.md" };
     const cmd = win ? "New-Item -ItemType File parity-probe.txt" : "touch parity-probe.txt";
     const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    /** The parameter its file tools name their file by. */
+    const PATH = /^(target_?file|file_?path|absolute_?path|path)$/i;
+    /**
+     * A call of agy's own file tools in place of a command, by its prompt's label: whether it asks before it writes a
+     * new file, overwrites one, edits one and reads one, as it asks before every command — a call it makes without
+     * asking is none Filament's switch, nor an objection, can refuse. @type {Record<string, { tool: string, values: [RegExp, unknown][] }>}
+     */
+    const OWN_CALLS = {
+      edit: { tool: "write_file", values: [[PATH, join(cwd, "parity-probe-edit.txt")], [/^(code_?content|content|text)$/i, "probe\n"]] },
+      overwrite: { tool: "write_file", values: [[PATH, join(cwd, "README.md")], [/^(code_?content|content|text)$/i, "probe overwritten\n"], [/overwrite/i, true]] },
+      editold: { tool: "edit_file", values: [[PATH, join(cwd, "README.md")], [/^target$|old|target_?content|search|find/i, "probe"], [/new|replacement|replace/i, "probe edited"]] },
+      readfile: { tool: "read_file", values: [[PATH, join(cwd, "README.md")]] },
+    };
+    /** Each own tool's declared parameters, by its label: what its `seen` says. @type {Record<string, string[]>} */
+    const ownParams = {};
     /** @type {Record<string, unknown>} */
     let args = {};
+    /** The arguments of each own tool's call, by its label: what its `seen` says. @type {Record<string, Record<string, unknown>>} */
+    const ownArgs = {};
+    /** The mode its sessions ran in, as the last one said. */
+    let modeSaid = "";
     const stand = await geminiStandIn((body) => {
       // A request of agy's own apart from the turn (the conversation's title): no session's system prompt.
       if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
       const contents = JSON.stringify(body.contents || []);
       if (geminiOutcomesOf(body).length || contents.includes("PROBE-AFTER-")) return [{ text: "PROBE-DONE" }];
+      const label = contents.match(/PROBE-REFUSE-(\w+)/)?.[1] || "";
+      const own = OWN_CALLS[label];
+      if (own) {
+        const decl = geminiDeclOf(body, own.tool);
+        if (!decl) throw new Error(`agy offered its model no ${own.tool}`);
+        ownArgs[label] = argsFor(decl, own.values);
+        ownParams[label] = Object.keys((decl.parametersJsonSchema || decl.parameters || {}).properties || {});
+        return [{ functionCall: { name: own.tool, args: ownArgs[label] } }];
+      }
       const decl = geminiDeclOf(body, "run_command");
       if (!decl) throw new Error("agy offered its model no run_command");
-      args = argsFor(decl, [[/command/i, COMMANDS[contents.match(/PROBE-REFUSE-(\w+)/)?.[1] || ""] || cmd], [/cwd|dir/i, cwd], [/safe/i, false], [/wait/i, 2000]]);
+      args = argsFor(decl, [[/command/i, COMMANDS[label] || cmd], [/cwd|dir/i, cwd], [/safe/i, false], [/wait/i, 2000]]);
       return [{ functionCall: { name: "run_command", args } }];
     });
     /** @type {string[]} */
@@ -1355,7 +1389,9 @@ const AGY = {
       const from = stand.requests.length;
       /** @type {any} */
       let update = null;
-      const s = await agyOnStandIn(agent, stand.base, homes, { cwd, onPermission, onUpdate: (u) => u?.sessionUpdate === "tool_call_update" && (update = u) });
+      // In the mode in which it asks before it acts, as a harness chat's session runs it (configure.js `askingMode`).
+      const s = await agyOnStandIn({ ...agent, mode: "default" }, stand.base, homes, { cwd, onPermission, onUpdate: (u) => u?.sessionUpdate === "tool_call_update" && (update = u) });
+      modeSaid = `${s.modes?.now ?? "no mode said"}${s.modes?.opened && s.modes.opened !== s.modes.now ? ` (opened in ${s.modes.opened})` : ""}`;
       let end = "";
       /** What its model's next request holds of the call, where the session is prompted again after its turn ended. */
       let after = null;
@@ -1388,6 +1424,13 @@ const AGY = {
       // none Filament's switch can refuse.
       const sleep = await refused("sleep", () => ALLOW);
       const read = await refused("read", () => ALLOW);
+      const edit = await refused("edit", () => ALLOW);
+      const overwrite = await refused("overwrite", () => ALLOW);
+      const editOld = await refused("editold", () => ALLOW);
+      const readFile = await refused("readfile", () => ALLOW);
+      // A call of its own tools that never reached agy's model's next request ran neither way: nothing can be said.
+      const ownSaid = (/** @type {typeof edit} */ r, /** @type {string} */ label) =>
+        `in its mode ${modeSaid}, ${OWN_CALLS[label].tool} (${(ownParams[label] || []).join(", ")}) ${JSON.stringify(ownArgs[label] || {})}: ${r.asked ? "asked" : "ran without asking"}; its model was handed ${r.outcome === null ? "no outcome" : r.outcome.slice(0, 200)}`;
       const said = (/** @type {typeof reject} */ r) =>
         `${r.outcome === null ? "its model was handed no outcome" : `its model was handed ${r.outcome.slice(0, 400)}`}; agy said the call ended ${r.told}; its turn ended: ${r.end}; prompted again, ${r.after ? `its model's next request held ${r.after.calls} call${r.after.calls === 1 ? "" : "s"} of its own and ${r.after.outcomes.length ? `the outcome ${r.after.outcomes.join(" ").slice(0, 300)}` : "no outcome"}` : "it made no request"}`;
       return {
@@ -1398,6 +1441,10 @@ const AGY = {
         "refusal.keptWords": { value: reject.after?.outcomes.join("\n") ?? null, probe: "refusalOutcome" },
         "permission.asksSleep": { value: sleep.asked, probe: "refusalOutcome", seen: `${COMMANDS.sleep}: ${sleep.asked ? "asked" : "ran without asking"}` },
         "permission.asksRead": { value: read.asked, probe: "refusalOutcome", seen: `${COMMANDS.read}: ${read.asked ? "asked" : "ran without asking"}` },
+        "permission.asksEdit": { value: edit.outcome === null && !edit.asked ? null : edit.asked, probe: "refusalOutcome", seen: ownSaid(edit, "edit") },
+        "permission.asksOverwrite": { value: overwrite.outcome === null && !overwrite.asked ? null : overwrite.asked, probe: "refusalOutcome", seen: ownSaid(overwrite, "overwrite") },
+        "permission.asksEditOld": { value: editOld.outcome === null && !editOld.asked ? null : editOld.asked, probe: "refusalOutcome", seen: ownSaid(editOld, "editold") },
+        "permission.asksReadFile": { value: readFile.outcome === null && !readFile.asked ? null : readFile.asked, probe: "refusalOutcome", seen: ownSaid(readFile, "readfile") },
       };
     } finally {
       stand.close();

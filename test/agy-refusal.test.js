@@ -4,13 +4,17 @@
 // reason in `_meta`, or the ask failing in Filament's words (agy 1.5.15, probed offline: scripts/parity-probe.mjs
 // `refusalOutcome`, the traits `refusal.rejectGoesOn`, `refusal.errorGoesOn`, `refusal.keptWords`). The turn goes on
 // with Filament's words for the call as its next prompt (acp/bridge.js, refusal-words.js `refusedPrompt`), as the
-// loop's model reads them in the call's result (TL-17): each refusal once a turn. The fake plays agy through a program
-// named agy (fixtures/fake-acp-agent.mjs under FAKE_ACP_AGY_STEER, `~agyrun`).
+// loop's model reads them in the call's result (TL-17): each refusal once a turn. agy asks before every command it runs
+// (the traits `permission.asksSleep`, `permission.asksRead`), and its session runs no hook of Filament's before its
+// calls: the turn's own rules before a call — the person's objection (MT-19), their pre-tool hooks (k8), the sleep rule
+// (MT-15) — answer at its ask (app/acp-turn.js `toolsAt.askAnswer`), carried on the same way. The fake plays agy through
+// a program named agy (fixtures/fake-acp-agent.mjs under FAKE_ACP_AGY_STEER, `~agyrun`).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { FIXTURES, parseSse, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
@@ -18,12 +22,15 @@ import { confirmedOf } from "../src/core/catalogues.js";
 import { refusedPrompt } from "../src/core/refusal-words.js";
 
 const FAKE_ACP = join(FIXTURES, "fake-acp-agent.mjs");
+const HOOK = `node "${fileURLToPath(new URL("./fixtures/hook.mjs", import.meta.url))}"`;
 
 describe("Antigravity's turn goes on past a call Filament refused, with Filament's words for it (TL-17)", () => {
   /** @type {Awaited<ReturnType<typeof startApp>>} */
   let shim;
   const root = mkdtempSync(join(tmpdir(), "filament-agy-refusal-"));
   const projDir = join(root, "project");
+  // Where the fake's model proposes a command it was told to hold (`~agyrun ~tick`), once a file `agyrun` is there.
+  const ticks = join(root, "ticks");
   const logs = { prompts: join(root, "agy-prompts.jsonl"), seen: join(root, "agy-seen.jsonl"), plain: join(root, "plain-prompts.jsonl") };
   /** The fake beside a program named `name`, as the catalogue knows the agent by it (an npm shim on Windows). @param {string} name */
   const programNamed = (name) => {
@@ -41,11 +48,12 @@ describe("Antigravity's turn goes on past a call Filament refused, with Filament
   };
   before(async () => {
     mkdirSync(projDir);
+    mkdirSync(ticks);
     shim = await startApp({
       memory: true,
       configure: (cfg) => {
         const agy = programNamed("agy");
-        const env = { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_LOG: logs.prompts, FAKE_ACP_SEEN: logs.seen };
+        const env = { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_LOG: logs.prompts, FAKE_ACP_SEEN: logs.seen, FAKE_ACP_TICK_DIR: ticks };
         cfg.upstreams = [
           { id: "agycli", name: "Antigravity", type: "acp", acp: { command: agy, args: [], env, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           // Its upstream's policy refuses whatever it asks: an outside client's turn, which no switch of a chat judges.
@@ -63,9 +71,12 @@ describe("Antigravity's turn goes on past a call Filament refused, with Filament
     await removeDirs(root);
   });
 
-  /** A harness session on Antigravity, Read-only unless another mode is named. @param {string} [mode] @param {string} [model] */
-  const session = async (mode = "read-only", model = "agycli/gemini-3.8-flash-high") => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model, preset: "plain", settings: { loop: { permissions: mode } } } });
+  /**
+   * A harness session on Antigravity, Read-only unless another mode is named, with more of its settings where given.
+   * @param {string} [mode] @param {string} [model] @param {Record<string, unknown>} [more]
+   */
+  const session = async (mode = "read-only", model = "agycli/gemini-3.8-flash-high", more = {}) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model, preset: "plain", settings: { loop: { permissions: mode }, ...more } } });
     assert.equal(r.status, 200, await r.clone().text());
     return String((await r.json()).id);
   };
@@ -150,6 +161,41 @@ describe("Antigravity's turn goes on past a call Filament refused, with Filament
     assert.equal(prompts(from).length, 1, "nothing to add to agy's own words for a no");
   });
 
+  // (fails before: yes — the run took no objection for Antigravity's turn, its asks reaching none of the turn's rules)
+  test("the person's objection refuses the next command agy asks to run, in their words, read once the prompt that carried its turn on took them", async () => {
+    const id = await session("auto");
+    const from = lines(logs.prompts).length;
+    const asked = lines(logs.seen).length;
+    const t = await turn(id, "~agyrun ~tick");
+    await until(() => prompts(from).length > 0, "agy's prompt");
+    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "veto", text: "keep the build", from: "chat" } });
+    assert.equal(r.status, 200, await r.clone().text());
+    writeFileSync(join(ticks, "agyrun"), "");
+    await t.body;
+    const said = prompts(from);
+    assert.equal(said.length, 2, said.join("\n----\n"));
+    assert.ok(said[1].includes('\n- run `rm -rf build`: Not run: the developer objected before it ran — "keep the build". Weigh that before proposing it again.\n'), said[1]);
+    // Refused by the objection, never put to the switch, which in Full access would have run it.
+    assert.deepEqual(answers(asked).map((a) => a.outcome?.optionId), ["deny"]);
+    const events = await runEvents(t.runId);
+    assert.ok(events.some((/** @type {any} */ e) => e.type === "steer-read" && e.kinds?.includes("veto")), "the objection read, its words having reached agy's model");
+    const notes = await notesOf(t.runId);
+    assert.ok(notes.some((n) => n.includes("the developer objected to Antigravity's calls before they ran")), notes.join("\n"));
+  });
+
+  // (fails before: yes — the person's hooks before a call ran on none of agy's)
+  test("the person's pre-tool hook blocks a command agy asks to run, at its ask, in the loop's words", async () => {
+    const shell = process.platform === "win32" ? "powershell" : "bash";
+    const id = await session("auto", undefined, { hooks: [{ on: "pre-tool", tool: shell, command: `${HOOK} block not the build` }] });
+    const from = lines(logs.prompts).length;
+    const asked = lines(logs.seen).length;
+    await ended(id, "~agyrun");
+    const said = prompts(from);
+    assert.equal(said.length, 2, said.join("\n----\n"));
+    assert.ok(said[1].includes(` blocked ${shell === "powershell" ? "PowerShell" : "Bash"} — not the build. Take that into account before proposing it again.`), said[1]);
+    assert.deepEqual(answers(asked).map((a) => a.outcome?.optionId), ["deny"]);
+  });
+
   // (fails before: no — a guard the reviewer asked for: an outside client's turn has no switch of a chat's, and what its
   // policy refuses is the client's to say, which a carried prompt would say past it)
   test("an outside client's policy refusal is not carried on", async () => {
@@ -170,12 +216,15 @@ describe("Antigravity's turn goes on past a call Filament refused, with Filament
   });
 
   // (fails before: yes — no profile said it)
-  test("its profile says a refusal ends its turn from 1.5.15, as probed; no other agent's does", () => {
+  test("its profile says a refusal ends its turn, and that it asks before every command, from 1.5.15, as probed; no other agent's does", () => {
     const agy = { type: "acp", acp: { command: "agy" } };
     const init = (/** @type {string} */ version) => ({ agentInfo: { name: "Antigravity ACP Server", version } });
     assert.deepEqual(["1.5.15", "1.6.0", "1.5.14", ""].map((v) => readProfile(init(v), confirmedOf(agy)).refusalEndsTurn), [true, true, false, false]);
     assert.equal(readProfile(init("1.5.15")).refusalEndsTurn, false, "nothing seen of it: not taken");
     assert.equal(readProfile(init("1.5.15"), confirmedOf({ type: "acp", acp: { command: "claude-agent-acp" } })).refusalEndsTurn, false);
+    // It asks before every command from 1.5.15, as probed: the turn's rules reach its commands at its ask.
+    assert.deepEqual(["1.5.15", "1.6.0", "1.5.14", ""].map((v) => readProfile(init(v), confirmedOf(agy)).asksBeforeCommands), [true, true, false, false]);
+    assert.equal(readProfile(init("1.5.15"), confirmedOf({ type: "acp", acp: { command: "claude-agent-acp" } })).asksBeforeCommands, false);
   });
 
   test("Filament's words for several calls, each under what it was", () => {

@@ -489,8 +489,9 @@ export const STEPS = {
     return stage.observe(agent, "mt-13", from, { kindOf: (sys) => (sys.includes(LEAD) ? "lead" : sys.includes(WORKER) ? "subagent" : null) });
   },
   // A shell sleep while a background sub-agent of the agent's runs: the loop's, at the call. A coding agent's own
-  // shell's sleep, in the turn its launch holds: put to Filament as its permission (its fake's `~permbash`), or Codex's
-  // command run with its hooks around it (`~shell`), which Codex asks no approval of where its sandbox runs it.
+  // shell's sleep, in the turn its launch holds: put to Filament as its permission (its fake's `~permbash`; Antigravity's
+  // run_command, asked as agy asks before every command, `~agyrun`), or Codex's command run with its hooks around it
+  // (`~shell`), which Codex asks no approval of where its sandbox runs it.
   async "mt-15"(stage, agent) {
     const sub = gate();
     stage.brain(script([brainSays.call("a1", "agent", LAUNCH), brainSays.call("s1", "bash", { command: "sleep 30" }), brainSays.call("w1", "wait", { seconds: 30 })], { sub: async () => (await sub.promise, brainSays.words("SUB REPORT: two files.")) }));
@@ -501,7 +502,7 @@ export const STEPS = {
     if (native) await until(async () => (await stage.events(t.runId)).some((e) => e.type === "tool-start" && e.name === "wait"), "the loop's wait");
     else {
       const at = stage.mark(agent);
-      const sleeps = agent === "codex" ? "~shell sleep 30" : "~permbash sleep 30";
+      const sleeps = agent === "codex" ? "~shell sleep 30" : agent === "antigravity" ? "~agyrun sleep 30" : "~permbash sleep 30";
       if ((await stage.steer(t.runId, { kind: "note", text: sleeps, from: "harness" })).status === 200) await until(() => stage.observe(agent, "", at).some((o) => (o.text || "").includes(sleeps)), "the sleep, at the agent");
     }
     sub.open();
@@ -527,11 +528,31 @@ export const STEPS = {
     const session = await personSays(stage, agent, id, { kind: "note", text: MT18_WORDS, from: "chat" }, MT18_WORDS);
     return stage.observe(agent, "mt-18", from, { main: [session] });
   },
-  // The person's objection to the calls the model just proposed.
+  // The person's objection to the calls the model just proposed. Antigravity's reaches the next command it asks to run
+  // (agy asks before every one): its model proposes it once the objection waits (`~agyrun ~tick`), and its turn, ended at
+  // the refusal, goes on with the developer's words.
   async "mt-19"(stage, agent) {
     const from = stage.mark(agent);
     const id = await stage.open(agent);
-    const session = await personSays(stage, agent, id, { kind: "veto", text: MT19_WORDS, from: "chat" });
+    const veto = { kind: "veto", text: MT19_WORDS, from: "chat" };
+    if (agent === "antigravity") {
+      const prompt = "~agyrun ~tick rm -rf build";
+      const t = await stage.start(id, prompt);
+      // Its model proposes nothing before the tick: the turn is at work once its prompt reached agy. A step that fails
+      // stops the turn, whose wait would take the next step's tick.
+      try {
+        await until(() => stage.observe(agent, "", from).some((o) => (o.text || "").includes(prompt)), "the prompt, at the agent");
+        const r = await stage.steer(t.runId, veto);
+        if (r.status !== 200) throw new Error(`the objection was not taken (${r.status}): ${r.text}`);
+      } catch (e) {
+        await stage.steer(t.runId, { kind: "stop", from: "harness" });
+        await t.done.catch(() => {});
+        throw e;
+      }
+      stage.gate(agent, "agyrun");
+      return stage.observe(agent, "mt-19", from, { main: [(await t.done).session] });
+    }
+    const session = await personSays(stage, agent, id, veto);
     return stage.observe(agent, "mt-19", from, { main: [session] });
   },
   // The person's message while the agent works, weighed aside (the page's weigh): a fork of the turn reads it and
@@ -665,6 +686,8 @@ export const probes = (stage) => (void stage, {
       for (const o of said) {
         const r = readingOf(o.boundary, { native, record: ctx.record, event: o.event });
         if (r.reaches && r.channel === "refusal") return { met: true, why: native || o.boundary !== "hook" ? "on refusal" : `on refusal, through its ${o.event} hook: the developer's words, quoted as theirs` };
+        // Where its own program ended its turn at the refusal (Antigravity's), the prompt that carried it on.
+        if (r.reaches && r.channel === "turn-end" && ctx.item?.channels.includes("turn-end")) return { met: true, why: "on the prompt that carried its turn on past the refused call: the developer's words, quoted as theirs" };
         instead.push(r.reaches ? `on ${r.channel}, which it may not ride` : `at ${o.boundary}, but ${r.why}`);
       }
       return { met: false, why: instead.length ? `sent ${[...new Set(instead)].join("; ")}` : seen.length ? "never sent" : "nothing seen in step mt-19" };

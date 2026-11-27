@@ -1792,12 +1792,24 @@ async function handle(m) {
     // Refused, by its deny or by its ask failing, whatever the answer carried, the call ends failed in agy's own words
     // and its turn ends there, its model told nothing more: those words are what its model reads of the call at its next
     // prompt (the trait `refusal.keptWords`), which FAKE_ACP_SEEN keeps (`kept`). `~again` after it: its next prompt,
-    // whatever it says, runs the same command once more, as a model that tries again what it was refused.
+    // whatever it says, runs the same command once more, as a model that tries again what it was refused. `~tick`: its
+    // model proposes the command only once FAKE_ACP_TICK_DIR's `agyrun` is there — a gate of its own, apart from the
+    // `tick` other turns take —, so what the person says meanwhile (an objection) waits for its ask.
     const agyRun = agySteers ? /~agyrun\b(.*)$/im.exec(text) : null;
     const agyAgain = agySteers && !agyRun ? s.agyAgain : null;
     if (agyRun || agyAgain) {
-      const command = agyAgain || agyRun?.[1].replace(/~again\b/gi, "").trim() || "rm -rf build";
+      const command = agyAgain || agyRun?.[1].replace(/~again\b|~tick\b/gi, "").trim() || "rm -rf build";
       s.agyAgain = agyRun && /~again\b/i.test(agyRun[1]) ? command : null;
+      const tickAt = agyRun && /~tick\b/i.test(agyRun[1]) && process.env.FAKE_ACP_TICK_DIR ? join(process.env.FAKE_ACP_TICK_DIR, "agyrun") : null;
+      if (tickAt) {
+        // Its prompt runs while it waits (`agyAt`): a session/cancel meanwhile answers it cancelled, and the wait ends
+        // with no tick taken, which a later turn's is.
+        s.agyAt = m.id;
+        while (!existsSync(tickAt) && !dying && s.agyAt === m.id) await new Promise((r) => setTimeout(r, 20));
+        if (s.agyAt !== m.id) return;
+        s.agyAt = null;
+        rmSync(tickAt, { force: true });
+      }
       const input = { CommandLine: command, WaitMsBeforeAsync: 2000, toolSummary: "Run it" };
       const tc = { toolCallId: `call_agyrun${agyAgain ? 2 : 1}`, status: "pending", kind: "execute", title: command, rawInput: input };
       notify(sessionId, { sessionUpdate: "tool_call", ...tc });

@@ -1607,7 +1607,12 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   a message of its own: which call it refused, and its own loop's words for why and what to do instead. Each reason
   carries a turn on once, whichever call it refused, and three such messages at most: a call refused again for a reason
   it was told of ends the turn. A no you give on its card with words goes on the same way, your words with it; a bare
-  no ends its turn, as Antigravity ends it.
+  no ends its turn, as Antigravity ends it. Filament's own rules before a call answer there too, as they answer Claude
+  Code's hook: your objection (Object, while it works) refuses the next command it asks to run, in your words, and
+  is read once they reached its model; your pre-tool hooks run on its commands, a block refusing one; and a plain
+  sleep while one of its background sub-agents runs is refused, its model told to call `wait`. Antigravity's own file
+  tools (writing, editing and reading a file of its folder) run without asking, so none of these reaches them: an
+  objection waits past them for its next command, or goes as your next message once its turn ends.
 - `auto` (`cursor/auto`) is the agent's own pick of model: the one it offers as `auto`, or of that kind
   (Cursor's `auto-smart`), switched to on each turn, since Cursor opens a session on the model it was last switched
   to. An agent offering none keeps its session's model.

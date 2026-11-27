@@ -129,7 +129,9 @@ const ASK_IDS = new WeakMap();
  * call over MCP came in, on the turn's run; `callIsOwn`: whether a call over MCP came in the agent's own call or a
  * sub-agent's of its own, claiming none. `hookAnswer`: what the turn answers one of its agent's hooks, by the event and
  * its payload (http/agent-hooks.js) — `{}`, carry on, where it has nothing to say; `signal`, the agent hung the hook up,
- * and `holding`, the turn holds the hook for the person's answer (`HookHold`). `none`: a call of Filament's own (HarnessV4_Tasks C33), whose session is
+ * and `holding`, the turn holds the hook for the person's answer (`HookHold`). `askAnswer`: what the turn says of a call
+ * its agent asks about where its session runs no hook of Filament's before its calls — a refusal in the loop's words and
+ * why, or null, the switch's to judge —, its `sent` once the words reached the agent's model. `none`: a call of Filament's own (HarnessV4_Tasks C33), whose session is
  * offered none of Filament's tools, memory's among them. `mcp`: the chat's own MCP servers (`plugins.mcp`, as its
  * settings hold them) and `dirs`: the folders it adds for reading (`loop.addedFolders`, as they passed), which the
  * agent's session opens with (HarnessV4_Overnight_Plan OV-D15, OV-D23). `confined`: the turn is for a caller that
@@ -142,7 +144,8 @@ const ASK_IDS = new WeakMap();
  * false where a sub-agent's card goes without the Space (SA2).
  * @typedef {{ chain: string | null, turn: string | null, graph: boolean, report?: boolean, asksLead?: string, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, memoryWorks?: boolean, rowless?: boolean, visuals?: boolean, artifacts?: boolean, spaceOn?: boolean, space?: false, model?: string, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } },
  *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>,
- *   hookAnswer?: (event: string, payload: any, o?: HookHold) => Promise<object>, none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[],
+ *   hookAnswer?: (event: string, payload: any, o?: HookHold) => Promise<object>, askAnswer?: (payload: any, o?: HookHold) => Promise<{ text: string, why: string } | null>,
+ *   none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[],
  *   redact?: ((text: string) => string) | null }} ToolsAt  `redact`: the chat's redaction as the turn read its settings
  *   at its start (k15), which Filament's answers fall back on where the settings cannot be read now
  */
@@ -302,7 +305,8 @@ export class LiveTurn {
     /**
      * Calls kept from running at the agent's ask — Filament's refusals, the person's no with their words — whose words
      * its model has not read, where its own program ends its turn at such a call (`refusalEndsTurn`): what each was, and
-     * Filament's words for it, which carry the turn on (refusal-words.js `refusedPrompt`). @type {{ what: string, text: string }[]}
+     * Filament's words for it, which carry the turn on (refusal-words.js `refusedPrompt`), and `heard`, told whether they
+     * reached its model so (an objection is read on the run only then). @type {{ what: string, text: string, heard?: (ok: boolean) => void }[]}
      */
     this.untold = [];
     /** The mode the agent goes back to when a yes to its plan moves it on to another: the turn's asking mode. @type {string | null} */

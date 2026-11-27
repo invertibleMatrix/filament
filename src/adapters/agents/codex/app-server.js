@@ -40,6 +40,8 @@ export function codexProfile(version) {
     mcpBudget: null,
     // A declined approval goes back to its model ("Rejected by user"), and its turn goes on.
     refusalEndsTurn: false,
+    // What it asks about is its approvals' to say; the turn's rules reach its calls at its hook before each (codex/hooks.js).
+    asksBeforeCommands: false,
     cancelKeepsWork: false,
     cachedInInput: false,
     promptQueueing: false,
