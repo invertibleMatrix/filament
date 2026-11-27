@@ -79,6 +79,16 @@ const HOOKS = Object.freeze({
 });
 
 /**
+ * Whether a probe saw an agent's program call a hook of Filament's: over HTTP (Claude Code's settings hooks), as a tool
+ * of Filament's MCP server (Codex's `mcp_tool` hooks, codex/hooks.js), or as a command of Filament's relay that posts to
+ * its hook door (Antigravity's `.agents/hooks.json`, acp/agy-hooks.js).
+ * @param {TraitRecord | null} record
+ */
+export function callsFilamentHooks(record) {
+  return ["hooks.http", "hooks.mcpTool", "hooks.relay"].some((name) => trait(record, name, false) === true);
+}
+
+/**
  * How an agent's model reads what was handed at a boundary: the contract's channel, the framing it arrives in, and
  * whether Filament's words reach the model at all (`why` where they do not).
  * @typedef {{ channel: Channel, framing: Framing, reaches: boolean, why?: string }} Reading
@@ -123,10 +133,7 @@ export function readingOf(boundary, { native, record, event }) {
       const hook = HOOKS[event || ""];
       if (!hook) throw new Error(`a hook boundary names its hook: ${event}`);
       const of = record ? `${record.agent}@${record.version}` : "";
-      // Filament's hooks reach the agent as it calls them: over HTTP (Claude Code's settings hooks), or as a tool of
-      // Filament's MCP server (Codex's `mcp_tool` hooks, codex/hooks.js).
-      const called = trait(record, "hooks.http", false) === true || trait(record, "hooks.mcpTool", false) === true;
-      if (!called) return dropped(hook.channel, of ? `no probe saw ${of} call a hook of Filament's` : "ACP has no hooks");
+      if (!callsFilamentHooks(record)) return dropped(hook.channel, of ? `no probe saw ${of} call a hook of Filament's` : "ACP has no hooks");
       if (trait(record, hook.reaches, false) !== true) return dropped(hook.channel, `no probe saw ${of} give its model what its ${event} hook said`);
       return as(hook.channel);
     }

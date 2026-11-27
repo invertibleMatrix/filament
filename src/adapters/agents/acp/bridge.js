@@ -7,13 +7,15 @@
 import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { ClientToolset } from "../client-bridge.js";
 import { terminalLine } from "../../tools/shell.js";
 import { fromAgentPlan, fromCursorPlan, fromCursorQuestion, fromElicitation, handOverCard, toCursorPlan, toCursorQuestion, toElicitation, toPermission } from "../asks.js";
 import { claudeCall } from "../../../core/plugin-hooks.js";
-import { CLAUDE_READS, LiveTurn, TurnBridge, WEIGH_READ_REFUSED, WEIGH_REFUSAL, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, isPolicy, loopCalls, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
+import { CLAUDE_READS, LiveTurn, TurnBridge, WEIGH_READ_REFUSED, WEIGH_REFUSAL, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, isPolicy, loopCalls, mcpAddress, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
+import { agyFileOf, agyHookCall, agyHooksFolder, agyOwnArtifact, insideOf, pruneAgyHooks, writeAgyHooks } from "./agy-hooks.js";
+import { AGY_ALLOW, agyDeny } from "./agy-hook-relay.js";
 import { pushNote, appendNotes, cwdSourceText } from "../../../core/notes.js";
 import { mainCounted } from "../../../core/answering-model.js";
 import { agentArgs, agentKey, agentLaunchEnv, agentTitle, catalogueSignIn, confirmedOf, pagesRefused, signInAdvice } from "../../../core/catalogues.js";
@@ -109,6 +111,21 @@ const KEYED_SAYS = "Anthropic lists it for this account's API key; Claude Code d
 const dirsOf = (opened) => {
   const dirs = opened?.sessionMeta?.additionalDirectories;
   return Array.isArray(dirs) && dirs.length ? { additionalDirectories: dirs } : {};
+};
+/**
+ * Whether a session was opened with Filament's hooks folder for Antigravity (agy-hooks.js) among its folders.
+ * @param {any} opened  the conversation's `opened` @param {string | null} folder
+ */
+const hooksHeld = (opened, folder) => !!folder && Array.isArray(opened?.sessionMeta?.additionalDirectories) && opened.sessionMeta.additionalDirectories.includes(folder);
+/**
+ * The hooks folder of Filament's a session was opened with, among its folders: one directly under `root` (the
+ * bridge's `hooksDir`), or null.
+ * @param {any} opened  the conversation's `opened` @param {string | null} root
+ * @returns {string | null}
+ */
+const hooksFolderOf = (opened, root) => {
+  const dirs = opened?.sessionMeta?.additionalDirectories;
+  return (root && Array.isArray(dirs) && dirs.find((d) => typeof d === "string" && dirname(d) === join(root))) || null;
 };
 /**
  * How long the plan's usage, read last (Claude's `/usage`, Antigravity's quota from Google: `#askUsage`), stands before
@@ -213,6 +230,8 @@ const readOnlyMode = (c) => READ_ONLY_MODES.find((m) => c.availableModes?.includ
  * no ask comes, and the card goes.
  */
 const HANDED_CLAIM_MS = 10_000;
+/** What Antigravity's model reads of a call its hook brought after its turn ended — its Stop, a fault — unjudged. */
+const AGY_TURN_ENDED = "Not run: the turn ended before this call was judged.";
 
 /**
  * Whether an update is work a turn draws (AC3-9): words or a thought that say something, a call, a plan — the agent's
@@ -632,12 +651,15 @@ function addSpent(into, from) {
 
 export class AcpBridge extends TurnBridge {
   /**
-   * @param {{ log?: (...a: any[]) => void, stateFile?: string | null, profilesFile?: string | null, taskNoticeMs?: number,
+   * @param {{ log?: (...a: any[]) => void, stateFile?: string | null, profilesFile?: string | null, hooksDir?: string | null, taskNoticeMs?: number,
    *   agyQuota?: { signIn?: typeof agySignIn, read?: typeof readAgyQuota } }} [o]
-   *   `taskNoticeMs`: a test's TASK_NOTICE_MS; `agyQuota`: a test's stand-ins for Antigravity's sign-in and Google's answer
+   *   `hooksDir`: where the folders of Filament's hooks for Antigravity go (agy-hooks.js), one a conversation — none
+   *   without it; `taskNoticeMs`: a test's TASK_NOTICE_MS; `agyQuota`: a test's stand-ins for Antigravity's sign-in and
+   *   Google's answer
    */
-  constructor({ log = () => {}, stateFile = null, profilesFile = null, taskNoticeMs = TASK_NOTICE_MS, agyQuota = {} } = {}) {
+  constructor({ log = () => {}, stateFile = null, profilesFile = null, hooksDir = null, taskNoticeMs = TASK_NOTICE_MS, agyQuota = {} } = {}) {
     super({ log });
+    this.hooksDir = hooksDir;
     this.#noticeMs = taskNoticeMs;
     this.procs = new Map(); // key -> AcpProcess
     this.profiles = new ProfileStore({ file: profilesFile, log }); // upstream id -> what its agent declared, last read
@@ -2191,6 +2213,14 @@ export class AcpBridge extends TurnBridge {
    * @type {WeakMap<LiveTurn, Map<string, PreJudged>>}
    */
   #preJudged = new WeakMap();
+  /**
+   * The calls Antigravity's hook before them brought to the turn (`#agyHookAnswer`), by the turn and the call's id: the
+   * turn's own rules met them there, so its ask for one of them, where it asks, puts it to them no second time
+   * (`#askRuled`). @type {WeakMap<LiveTurn, Set<string>>}
+   */
+  #agyHooked = new WeakMap();
+  /** Whether the hooks folders no conversation holds were let go of since the bridge started (`#agyHooksFor`). */
+  #hooksPruned = false;
   /** How many of each session's requests the agent waits on are being answered now (`#answering`), by its root session. @type {Map<string, number>} */
   #asking = new Map();
   /**
@@ -3327,6 +3357,16 @@ export class AcpBridge extends TurnBridge {
     const configured = configuredMcpServers(upstream.acp || {});
     const budget = typeof conv.toolsBudget === "number" ? readProfile(proc.initResult, confirmedOf(upstream)).mcpBudget : null;
     givenAgain(conv, withinBudget(configured, budget, { title: agentTitle(upstream) }).servers);
+    // Filament's hooks folder for Antigravity, where it was opened with one: its hook door's address is the new token's.
+    const hooksAt = hooksFolderOf(conv.opened, this.hooksDir);
+    const ownAt = conv.opened.mcpServers?.find((/** @type {any} */ s) => s?.name === "filament" && typeof s.url === "string")?.url ?? null;
+    if (hooksAt && ownAt) {
+      try {
+        writeAgyHooks(hooksAt, { address: ownAt });
+      } catch (/** @type {any} */ e) {
+        this.log("warn", `[acp] Filament's hooks for session ${String(conv.sessionId).slice(0, 8)} could not be written as it opens again (${e?.message || e}): its own file tools are refused until its next turn`);
+      }
+    }
     // And the person's own headers its settings carried, which the record keeps none of, as their settings read now:
     // Filament's ask after them where its model calls go to Filament's door now — known by Filament's places, else by
     // the address its own server was given the session at.
@@ -3934,11 +3974,91 @@ export class AcpBridge extends TurnBridge {
    * @returns {Promise<object>}
    */
   async #hookAnswer(live, c, event, payload, o = {}) {
+    // Antigravity's, in its own shape (agy-hook-relay.js): its call under `toolCall`, its event's name beside it.
+    if (payload?.toolCall && typeof payload.hookEventName === "string") return this.#agyHookAnswer(live, c, payload, o);
     const own = live.toolsAt?.hookAnswer;
     if (typeof own !== "function") return {};
     const said = await own(event, payload, o);
     if (event !== "PreToolUse" || /** @type {any} */ (said)?.hookSpecificOutput?.permissionDecision) return said;
     return this.#preToolAnswer(live, c, payload, o);
+  }
+  /**
+   * The folder of Filament's hooks for a conversation with Antigravity, written as it should stand now (agy-hooks.js
+   * `writeAgyHooks`: its hook door's address at the session's token), or null where its session takes none: an agent
+   * whose program runs no folder's hooks before its calls (`toolHooks`, from agy 1.5.15) or takes no added folders, a
+   * turn no chat's switch judges (an outside client's: its upstream's policy answers what its agent asks, as before),
+   * Filament's server not offered, or not over HTTP, which its hook posts to. Written where it cannot be, said on the
+   * record, and none: its own file tools then go judged by nobody, as before. The folders no conversation holds go first,
+   * once a start.
+   * @param {{ can: import("./profile.js").AgentProfile, turn: LiveTurn, plan: { wantMcp: boolean, mcpToken: string }, mcpBase: unknown, convKey: string, title: string, notes: string[] }} o
+   * @returns {string | null}
+   */
+  #agyHooksFor({ can, turn, plan, mcpBase, convKey, title, notes }) {
+    if (!this.hooksDir || !can.toolHooks || !can.sessions.additionalDirectories || !turn.permits || !plan.wantMcp || !/^https?:\/\//i.test(String(mcpBase || ""))) return null;
+    const folder = agyHooksFolder(this.hooksDir, convKey);
+    try {
+      if (!this.#hooksPruned) {
+        this.#hooksPruned = true;
+        const gone = pruneAgyHooks(this.hooksDir, new Set([folder, ...[...this.convs.keys()].map((k) => agyHooksFolder(/** @type {string} */ (this.hooksDir), String(k)))]));
+        if (gone.length) this.log("debug", `[acp] let go of ${gone.length} folder(s) of Filament's hooks no conversation holds`);
+      }
+      writeAgyHooks(folder, { address: mcpAddress(/** @type {string} */ (mcpBase), plan.mcpToken) });
+      return folder;
+    } catch (/** @type {any} */ e) {
+      notes.push(`acp: ${title}'s own file tools (write_file, edit_file, read_file) go judged by nobody in this turn: Filament's hooks before its calls could not be written (${String(e?.message || e).slice(0, 200)})`);
+      return null;
+    }
+  }
+  /**
+   * Antigravity's hook before one of its calls (agy-hooks.js), in its words: `{ decision: "allow" }` runs it, and
+   * `{ decision: "deny", reason }` refuses it, its model reading the reason as the call's result and its turn going on
+   * (probed offline on agy 1.5.15). Every call meets the turn's own rules first — the person's objection, their pre-tool
+   * hooks, the sleep rule (`toolsAt.hookAnswer`, as Claude Code's hook is answered). One the switch does not read from
+   * the hook (`agyHookCall` null: its MCP servers' tools, its tasks, its questions) meets them by agy's own name, which
+   * only the objection reads, and goes on unmarked to agy's own ask, where it asks, which meets the rest and the switch as
+   * before (`#askRuled`, `permission`). One it reads (its commands, its file tools, its web search) meets them as each of
+   * the loop's calls it is read as, in Claude's terms, and once they are met it is marked so its ask, should one come,
+   * is the switch's alone; then the session's
+   * switch, judged to the end there (`#hookJudged`): its own file tools it runs asking nobody, so a card goes up from
+   * the hook and the hook holds for its answer, and a call the switch runs is allowed — its ask for a command, where it
+   * asks, still comes, and takes that judgement, no second card. Its own artifacts (`agyOwnArtifact`: the plans and
+   * notes it keeps in its app-data, never in the session's folders) are agy's, not the switch's, as Claude Code's plan
+   * file is its own. Refused whatever the mode: a write of Filament's own hooks folder (the bridge's `hooksDir`), which
+   * judges its calls, and any call once the turn ended — its Stop, a fault — before it was judged.
+   * @param {LiveTurn} live @param {any} c  the session's conversation @param {any} payload  the hook's
+   * @param {import("../turn-bridge.js").HookHold} [o]
+   * @returns {Promise<object>}
+   */
+  async #agyHookAnswer(live, c, payload, o = {}) {
+    if (payload.hookEventName !== "PreToolUse") return AGY_ALLOW;
+    if (live.done) return agyDeny(AGY_TURN_ENDED);
+    const tc = agyHookCall(payload);
+    const calls = tc ? loopCalls(tc, String(c.upstreamId), process.platform, this.ownListed.get(String(c.mcpToken || "")), serverNames(c)) : null;
+    const read = !!tc && Array.isArray(calls);
+    const file = read ? agyFileOf(payload) : null;
+    if (file && this.hooksDir && payload.toolCall?.name !== "read_file" && insideOf(this.hooksDir, file)) return agyDeny(`Not run: ${file} is in Filament's own folder of hooks, which judges your calls; no call may change it.`);
+    const id = String(payload.toolCall?.id || "");
+    const own = live.toolsAt?.hookAnswer;
+    if (typeof own === "function") {
+      // One the switch does not read from the hook goes to them by agy's own name: the person's objection refuses it, as
+      // any call of the message; their hooks and the sleep rule read none of agy's own names, and meet an MCP server's
+      // tool at its ask, under the server's name.
+      const args = payload.toolCall?.args && typeof payload.toolCall.args === "object" ? payload.toolCall.args : {};
+      const asked = read ? /** @type {any[]} */ (calls).map((x) => claudeCall(x.name, x.input)) : [{ name: String(payload.toolCall?.name || ""), input: args }];
+      for (const as of asked) {
+        const said = /** @type {any} */ (await own("PreToolUse", { tool_use_id: id, tool_name: as.name, tool_input: as.input }, o));
+        if (said?.hookSpecificOutput?.permissionDecision === "deny") return agyDeny(String(said.hookSpecificOutput.permissionDecisionReason || "Not run: Filament refused it."));
+      }
+    }
+    if (live.done) return agyDeny(AGY_TURN_ENDED);
+    if (!read || !tc) return AGY_ALLOW;
+    const met = this.#agyHooked.get(live) || new Set();
+    this.#agyHooked.set(live, met.add(id));
+    if (!live.permits) return AGY_ALLOW;
+    const folders = [String(live.conv?.cwd || c.cwd || ""), ...(dirsOf(c.opened).additionalDirectories || [])].filter(Boolean);
+    if (agyOwnArtifact(payload, folders)) return AGY_ALLOW;
+    const words = await this.#hookJudged(live, c, tc, calls, o, { asksAfter: false });
+    return words == null ? AGY_ALLOW : agyDeny(words);
   }
   /**
    * What the turn's own rules before a call say at its agent's ask (app/acp-turn.js `toolsAt.askAnswer`: the person's
@@ -3955,7 +4075,8 @@ export class AcpBridge extends TurnBridge {
    */
   async #askRuled(turn, calls, callId, heard) {
     const rules = turn.toolsAt?.askAnswer;
-    if (typeof rules !== "function" || turn.done || turn.conv?.opened?.sessionMeta?._meta?.claudeCode?.options?.settings?.hooks?.PreToolUse) return null;
+    // Antigravity's hook before the call brought it to them already (`#agyHookAnswer`): its ask is the switch's alone.
+    if (typeof rules !== "function" || turn.done || turn.conv?.opened?.sessionMeta?._meta?.claudeCode?.options?.settings?.hooks?.PreToolUse || this.#agyHooked.get(turn)?.has(String(callId))) return null;
     /** @type {(ok: boolean) => void} */
     let told = () => {};
     const sent = new Promise((/** @type {(ok: boolean) => void} */ resolve) => (told = resolve));
@@ -3999,16 +4120,33 @@ export class AcpBridge extends TurnBridge {
    * @param {import("../turn-bridge.js").HookHold} [o]
    * @returns {Promise<object>}
    */
-  async #preToolAnswer(turn, c, payload, { signal = null, holding = null, sent = null } = {}) {
+  async #preToolAnswer(turn, c, payload, o = {}) {
     if (!turn.permits || turn.done) return {};
     const tc = claudeHookCall(payload);
     if (!tc) return {};
     const calls = loopCalls(tc, String(c.upstreamId), process.platform, this.ownListed.get(String(c.mcpToken || "")), serverNames(c));
     if (!Array.isArray(calls)) return {};
+    const words = await this.#hookJudged(turn, c, tc, calls, o, { asksAfter: true });
+    return words == null ? {} : preToolDecision("deny", words);
+  }
+  /**
+   * A call judged by the session's switch at its agent's hook before it (`#preToolAnswer`, `#agyHookAnswer`): the
+   * words of its refusal, in the loop's words, or null where nothing refuses it. `asksAfter`: the agent's own ask
+   * follows the hook, where its own rules ask (Claude Code's) — a call that only reads, or one the switch asks about with
+   * nobody to put it to, is left to it, and a card still standing as the hook lets go is handed to it; without, the
+   * call is judged to the end here (Antigravity's, whose own file tools it runs asking nobody), a card nobody answered
+   * before the hook's time ran out, or the agent hung it up, its refusal. A run stays judged for an ask of the agent's
+   * own, should one come.
+   * @param {LiveTurn} turn @param {any} c  the session's conversation @param {any} tc  the ACP tool call
+   * @param {any[]} calls  the loop's (`loopCalls`) @param {import("../turn-bridge.js").HookHold} hold
+   * @param {{ asksAfter: boolean }} o
+   * @returns {Promise<string | null>}
+   */
+  async #hookJudged(turn, c, tc, calls, { signal = null, holding = null, sent = null }, { asksAfter }) {
     const root = String(turn.conv?.cwd || "");
     const now = this.judgeNow(turn, calls);
-    if (now === "run" && turn.permits.onlyReads?.(calls, root)) return {};
-    if (now === "ask" && (!turn.asker || !holding)) return {};
+    if (now === "run" && turn.permits?.onlyReads?.(calls, root)) return null;
+    if (asksAfter && now === "ask" && (!turn.asker || !holding)) return null;
     const id = String(tc.toolCallId);
     const agent = String(turn.proc?.agentName || c.upstreamId);
     const what = askedWhat(calls, tc);
@@ -4052,6 +4190,12 @@ export class AcpBridge extends TurnBridge {
     const handOver = (why) => {
       if (answered || handed) return;
       handed = why;
+      // No ask of the agent's own follows (`asksAfter`): the card goes with the hook, the call not run.
+      if (!asksAfter) {
+        pre.delete(id);
+        withdrawn.abort();
+        return;
+      }
       if (card) {
         handOverCard(card);
         this.askHanded(turn, card, why);
@@ -4086,13 +4230,14 @@ export class AcpBridge extends TurnBridge {
     signal?.removeEventListener("abort", hungUp);
     if (!j) {
       const when = handed === "hung up" ? `before ${agent} hung its pre-tool hook up` : `within the pre-tool hook's ${Math.round(held / 3_600_000) || "<1"} h`;
-      turn.sayer()({ type: "note", text: `permission: ${agent}'s request to ${what} was not answered ${when}: ${agent}'s own ask takes the card as it stands, and the words of a Deny go to it as the person's next words` });
-      return {};
+      turn.sayer()({ type: "note", text: `permission: ${agent}'s request to ${what} was not answered ${when}: ${asksAfter ? `${agent}'s own ask takes the card as it stands, and the words of a Deny go to it as the person's next words` : "not run"}` });
+      if (!asksAfter) this.#toTurn(c.sessionId, (read, from) => read.notRun(id, "stopped", "", from));
+      return asksAfter ? null : `Not run: nobody answered your request to ${what} ${when}.`;
     }
     // A run stays judged, for an ask of the agent's own that its settings still make, and goes with the turn.
-    if (j.outcome === "run") return {};
+    if (j.outcome === "run") return null;
     pre.delete(id);
-    if (j.outcome === "cancelled") return {};
+    if (j.outcome === "cancelled") return asksAfter ? null : `Not run: your request to ${what} was not answered.`;
     const end = { how: j.outcome, why: j.outcome === "refused" ? String(j.why || "") : "" };
     const said = () => {
       this.#permissionSaid(String(c.upstreamId), `the session's switch (${j.mode}): ${j.outcome}, at its pre-tool hook`, tc, "deny");
@@ -4100,7 +4245,7 @@ export class AcpBridge extends TurnBridge {
     };
     if (sent) void sent.then((ok) => ok && said());
     else said();
-    return preToolDecision("deny", j.outcome === "refused" ? j.text || `Not run: ${j.why || "Filament"} refused it.` : declinedWords(j.words, j.by));
+    return j.outcome === "refused" ? j.text || `Not run: ${j.why || "Filament"} refused it.` : declinedWords(j.words, j.by);
   }
   /**
    * The turn's calls judged at Claude Code's hook before them (`#preJudged`), let go of with the turn: a run no ask of
@@ -4310,8 +4455,15 @@ export class AcpBridge extends TurnBridge {
     keepOpening = false,
     bare = false,
     signal = null,
+    hooksAt = null,
   }) {
     let conv = this.convs.get(convKey);
+    // Filament's hooks folder for Antigravity, among `sessionMeta`'s folders (`hooksAt`), which every open carries. A
+    // session opened before without it takes it as it is opened again anyway — a restart, another model —: its agent's
+    // system prompt names one folder more from then (probed offline on agy 1.5.15: a resume or a load that adds a
+    // folder adds its line), its prompt cache written once more, said on the record — never left judged by nobody for
+    // the rest of its life. One still open in its process waits for that.
+    let hooksAdded = false;
     // What the chat's session published as it came in: the commands a session that takes its place is read against
     // until it says its own (`#commandsFor`).
     const commandsWas = Array.isArray(conv?.commands) ? conv.commands : null;
@@ -4396,6 +4548,7 @@ export class AcpBridge extends TurnBridge {
       // stayed open (the owner's of 11-07: nothing per message breaks the cache).
       const was = keepOpening ? promptIn(conv.opened?.sessionMeta) : null;
       kept = !!was && (!was.prompt.append || Object.keys(stateOf(conv.given).sys).length > 0);
+      hooksAdded = !!hooksAt && !!conv.opened && !hooksHeld(conv.opened, hooksAt);
       const meta = kept && was ? withPrompt(sessionMeta, was.prompt, was.at) : sessionMeta;
       const from = conv.procKey;
       try {
@@ -4443,6 +4596,7 @@ export class AcpBridge extends TurnBridge {
         this.#closeSession(from, conv.sessionId);
         conv = null;
         kept = false;
+        hooksAdded = false;
       }
     } else if (conv) reused = true;
     let created = false;
@@ -4484,7 +4638,7 @@ export class AcpBridge extends TurnBridge {
     const seed = seeded ? (archSeed ? `, seeded from Filament's archive (${archSeed.turns} turn${archSeed.turns === 1 ? "" : "s"})` : `, seeded with ${owed.length} earlier messages`) : "";
     if (created) notes.push(`acp: new session ${conv.sessionId.slice(0, 8)}${seed}`);
     else if (!resumed) notes.push(`acp: session ${conv.sessionId.slice(0, 8)} reused (turn ${conv.turns + 1})${seed}`);
-    return { conv, reused, seeded, resumed, archSeed, offeredNow, kept, cwd, composed: seeded && base != null ? base : null, commandsWas };
+    return { conv, reused, seeded, resumed, archSeed, offeredNow, kept, hooksAdded, cwd, composed: seeded && base != null ? base : null, commandsWas };
   }
 
   /**
@@ -4867,14 +5021,18 @@ export class AcpBridge extends TurnBridge {
     // The chat's added folders, named where the agent takes none of its own (SS-02, core/added-folders.js).
     const addedNamed = () => (context ? addedBlocks(can.sessions.additionalDirectories ? [] : turn.toolsAt?.dirs || []) : []);
     const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(plan.offNamed) : []), ...addedNamed(), ...(wantMcp ? guided(mcpToken) : [])];
+    // Filament's hooks before Antigravity's tool calls (t-agy-own-edits, agy-hooks.js): a folder of Filament's for the
+    // conversation, among the folders its session opens with, whose hook carries each call to the session's hook door.
+    const hooksAt = this.#agyHooksFor({ can, turn, plan, mcpBase, convKey, title: agentTitle(upstream), notes });
     // What the session opens with besides its folder and its servers: Filament's `_meta`, and the folders it may read
     // (`additionalDirectories`, OV-D23), which every open carries whole — a load or resume without them has none.
+    const folders = [...plan.dirs, ...(hooksAt ? [hooksAt] : [])];
     const sessionMeta = {
       // Antigravity's own channel takes no `snapshot`: an append a session opens again with replaces the one it kept.
       ...(can.systemPrompt
         ? withPrompt(plan.sessionMeta, { ...(opening.length ? { append: standingText(opening) } : {}), ...(can.systemPromptAt === "antigravity" ? {} : { snapshot: false }) }, can.systemPromptAt)
         : plan.sessionMeta),
-      ...(plan.dirs.length ? { additionalDirectories: plan.dirs } : {}),
+      ...(folders.length ? { additionalDirectories: folders } : {}),
     };
     const mode = modeOverride || acp.mode || "agent";
 
@@ -4900,6 +5058,7 @@ export class AcpBridge extends TurnBridge {
       keepOpening: !flipped && !chatMoved,
       bare,
       signal,
+      hooksAt,
     }).catch((e) => {
       // A stop while the session waited for another chat's turn on it (the bug report's H9), or as it opened: the turn
       // ends there.
@@ -4913,6 +5072,12 @@ export class AcpBridge extends TurnBridge {
     cwd = cwdNow;
     turn.sessionId = conv.sessionId;
     turn.conv = conv;
+    if (established.hooksAdded) notes.push(`acp: session ${conv.sessionId.slice(0, 8)} was opened before Filament judged ${agentTitle(upstream)}'s own file tools: opened again now, it is given Filament's hooks before its calls, which names one folder more in its system prompt, so its prompt cache was written once more`);
+    // A session still open as it was opened before them keeps going without them until it is opened again.
+    else if (hooksAt && !offeredNow && !hooksHeld(conv.opened, hooksAt) && !conv.hooksOwed) {
+      conv.hooksOwed = true;
+      notes.push(`acp: session ${conv.sessionId.slice(0, 8)} was opened before Filament judged ${agentTitle(upstream)}'s own file tools (write_file, edit_file, read_file): they run as its own settings let them until it is next opened, which gives it Filament's hooks before its calls`);
+    }
     // A process let go of while the session opened (`letGo`) holds it for this turn only: the chat opens it in the
     // next one, as a chat whose turn runs when its process is let go of does (the bug report's H11).
     if (proc.retire) conv.procKey = null;
@@ -5280,8 +5445,11 @@ export class AcpBridge extends TurnBridge {
       // objection waits past them for its next ask, or its turn's end.
       const asking = askingMode(conv);
       const askVetoes = !given?.PreToolUse && rulesAtAsk(readProfile(proc.initResult, confirmedOf(upstream))) && !!asking && conv.mode === asking && typeof turn.toolsAt?.askAnswer === "function" && !!turn.permits;
+      // Antigravity given Filament's hooks before its calls (`#agyHookAnswer`): their objection refuses the next call it
+      // makes, in any mode, its own file tools among them, and its model reads their words as that call's result.
+      const agyVetoes = hooksHeld(conv.opened, hooksAt) && typeof turn.toolsAt?.hookAnswer === "function";
       const hooked = {
-        ...((given?.PreToolUse && answered) || askVetoes ? { vetoes: /** @type {const} */ (true) } : {}),
+        ...((given?.PreToolUse && answered) || askVetoes || agyVetoes ? { vetoes: /** @type {const} */ (true) } : {}),
         ...(given?.PostToolUse && given?.Stop && answered ? { hooks: /** @type {const} */ (true), hookMost: CLAUDE_HOOK_MOST } : {}),
         ...(forks ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ signal) => this.#weighFork(turn, upstream, prompt, signal) } } : {}),
       };

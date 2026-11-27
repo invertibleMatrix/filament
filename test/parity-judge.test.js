@@ -44,6 +44,11 @@ test("each agent's program reads a boundary as its traits say, and an unprobed o
   // One that calls no hook of Filament's.
   const hookless = /** @type {any} */ ({ ...codex, traits: { ...codex?.traits, "hooks.mcpTool": { value: false, probe: "hooks" } } });
   assert.match(String(readingOf("hook", { native: false, record: hookless, event: "PostToolUse" }).why), /^no probe saw codex@\S+ call a hook of Filament's/);
+  // Antigravity calls Filament's hook before its calls through Filament's relay, and a refusal there reaches its model;
+  // nothing it says after a call is probed yet.
+  const agy = traitsOf("antigravity-acp");
+  assert.deepEqual(readingOf("hook", { native: false, record: agy, event: "PreToolUse" }), { channel: "refusal", framing: "filament", reaches: true });
+  assert.match(String(readingOf("hook", { native: false, record: agy, event: "PostToolUse" }).why), /^no probe saw antigravity-acp@\S+ give its model what its PostToolUse hook said/);
   // No record: ACP's guarantees.
   assert.equal(readingOf("queued", { native: false, record: null }).framing, "person");
   assert.equal(readingOf("permission", { native: false, record: null }).why, "ACP carries no words of the client's on a refusal to the model");

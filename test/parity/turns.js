@@ -15,7 +15,7 @@ import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
 import { PLAN_OFFER_WAITS } from "../../src/app/sessions/service.js";
 import { IDLE_AT_END_MARK, REPORT_ASK } from "../../src/core/task-graph.js";
 import { DATE_MARK } from "../../src/core/date-words.js";
-import { trait } from "../../src/core/parity/traits.js";
+import { callsFilamentHooks } from "../../src/core/parity/harness.js";
 import { FIXTURES } from "../helpers/app.js";
 import { until } from "../helpers/wait.js";
 import { SUB_LOOP, brainSays, systemOf } from "./stage.js";
@@ -386,7 +386,8 @@ export const STEPS = {
   // The person objects while the agent writes its final reply. Claude Code takes a veto (k2): it comes once its last call
   // ended, as its last words wait to go; so does Codex, whose hooks Filament runs (`~hooked`: a command, its words, then
   // its end once its gate `done` is open). Another coding agent's turn takes none: their words go as the page sends them
-  // there (app.js `agentTurn`), a note, into its held turn.
+  // there (app.js `agentTurn`), a note, into its held turn. Antigravity calls Filament's hook before its calls, which
+  // refuses them with an objection, but none as its turn would end (t-agy-turn-hooks): its TE-02 is not met yet.
   async "te-02"(stage, agent) {
     const objection = { kind: "veto", text: "PARITY-TE02: no, keep the old name", from: "chat" };
     const from = stage.mark(agent);
@@ -596,7 +597,7 @@ export const probes = (stage) => (
       step: "te-02",
       marker: "(objection, arrived after your reply)",
       na: (ctx) =>
-        ctx.agent === "native" || trait(ctx.record, "hooks.http", false) === true || trait(ctx.record, "hooks.mcpTool", false) === true
+        ctx.agent === "native" || callsFilamentHooks(ctx.record)
           ? null
           : `${ctx.record ? `${ctx.record.agent}@${ctx.record.version}` : ctx.agent} takes no objection: no hook of Filament's runs before its calls, so what the person types while it works goes as a note`,
     },

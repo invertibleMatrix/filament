@@ -187,6 +187,12 @@ export async function openStage() {
     const caps = trait(traitsOf(agent), "acp.sessionCapabilities");
     return Array.isArray(caps) && caps.length ? { FAKE_ACP_SESSION_CAPS: caps.join(",") } : {};
   };
+  /**
+   * Whether Antigravity's fake runs the hooks of the folders its session is opened with before its tool calls, as the
+   * probe recorded agy doing (`hooks.addedFolder`, scripts/parity-probe.mjs `agyHooks`): Filament gives it its own.
+   * @returns {Record<string, string>}
+   */
+  const agyHooksOf = () => (trait(traitsOf("antigravity-acp"), "hooks.addedFolder") === true ? { FAKE_ACP_AGY_HOOKS: "1" } : {});
   /** Each agent: the route its chats take, and how Filament runs it. */
   const AGENTS = /** @type {const} */ ({
     native: { model: "agent/brain-model" },
@@ -228,7 +234,7 @@ export async function openStage() {
           { id: "claude", name: "Claude", type: "acp", acp: { command: claudeProgram, args: [], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_STOP_HOOK: "1", FAKE_ACP_COMPACT_HOOK: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code"), ...capsOf("claude-code") }), ...at } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step"), FAKE_ACP_MCP_GATE: join(gateOf("cursor"), "mcp"), ...capsOf("cursor") }), ...at } },
-          { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity"), ...capsOf("antigravity-acp") }), ...at } },
+          { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity"), ...capsOf("antigravity-acp"), ...agyHooksOf() }), ...at } },
           { id: "acp", name: "Some agent", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("acp", { FAKE_ACP_TICK_DIR: gateOf("acp"), FAKE_ACP_MCP_GATE: join(gateOf("acp"), "mcp") }), ...at } },
           // `brain-plain` takes no tools, as some models a person runs the loop on: a turn on it is offered none.
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "brain-model": { input: 1, output: 1, contextTokens: 200000 }, "brain-plain": { input: 1, output: 1, contextTokens: 200000, tools: false } } },

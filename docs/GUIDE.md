@@ -1624,17 +1624,30 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   has none of runs as `agent`, said in a note. Where Codex's thread runs Filament's hooks, a command the mode refuses
   however Codex may run it (as a shell command or as PowerShell's) is refused at its hook before Codex asks, so its
   model reads why in Filament's words, as Claude's does: Codex's model reads a no to its own ask as "Rejected by user".
-- Antigravity asks before every command it runs, one that only reads or sleeps too. A call Filament refuses there ends
-  its turn, and its model reads only that the user denied it. So in a Filament chat, Filament carries the turn on with
-  a message of its own: which call it refused, and its own loop's words for why and what to do instead. Each reason
-  carries a turn on once, whichever call it refused, and three such messages at most: a call refused again for a reason
-  it was told of ends the turn. A no you give on its card with words goes on the same way, your words with it; a bare
-  no ends its turn, as Antigravity ends it. Filament's own rules before a call answer there too, as they answer Claude
-  Code's hook: your objection (Object, while it works) refuses the next command it asks to run, in your words, and
-  is read once they reached its model; your pre-tool hooks run on its commands, a block refusing one; and a plain
-  sleep while one of its background sub-agents runs is refused, its model told to call `wait`. Antigravity's own file
-  tools (writing, editing and reading a file of its folder) run without asking, so none of these reaches them: an
-  objection waits past them for its next command, or goes as your next message once its turn ends.
+- Antigravity runs its own file tools (writing, editing and reading a file) without asking anyone, in every mode it
+  has. So in a Filament chat, Antigravity 1.5.15 and later is given Filament's hook before each of its tool calls: a
+  folder of Filament's own (under its data folder's `agent-hooks`, one per chat), among the folders its session opens
+  with, whose hook hands each call to the chat. The chat judges it there as its own agent's call: Read-only refuses its
+  writes and lets its reads run, Ask puts the card up (with the change's diff) and holds the call for your answer, your
+  rules and pre-tool hooks run on it, and your objection (Object, while it works) refuses its next call, of any kind.
+  A refusal reaches its model in Filament's words as that call's result, and its turn goes on. Its commands meet the
+  same at the hook first; Antigravity still asks before running one, and that ask takes the hook's judgement, with no
+  second card. The tools of its MCP servers go on to its own ask, judged there as before. Its own plans and notes,
+  which it keeps in its app data (never in your project's folders), are its own and run in any mode, as Claude Code's
+  plan file does. Where Filament cannot be reached, or no turn of the chat runs to judge, its file tools are refused,
+  and so is a call the turn's Stop came before. The folder shows among its workspaces: nothing of Antigravity's, Auto
+  included, may change it. A session opened before this is given the folder the next time it is opened again (after a
+  restart, or another model), which writes its prompt cache once more; until then its file tools run as before, and its
+  record says so.
+- A call Filament refuses at Antigravity's own ask ends its turn there, and its model reads only that the user denied
+  it: the tools of the MCP servers it asks about, and the commands of a session given none of Filament's hooks. So in a
+  Filament chat, Filament carries the turn on with a message of its own: which call it refused, and its own loop's
+  words for why and what to do instead. Each reason carries a turn on once, whichever call it refused, and three such
+  messages at most: a call refused again for a reason it was told of ends the turn. A no you give on its card with
+  words goes on the same way, your words with it; a bare no ends its turn, as Antigravity ends it. Where its session has
+  no hook of Filament's, Filament's own rules before a call answer at its ask instead: your objection refuses the next
+  command it asks to run, your pre-tool hooks run on its commands, and a plain sleep while one of its background
+  sub-agents runs is refused, its model told to call `wait`.
 - `auto` (`cursor/auto`) is the agent's own pick of model: the one it offers as `auto`, or of that kind
   (Cursor's `auto-smart`), switched to on each turn, since Cursor opens a session on the model it was last switched
   to. An agent offering none keeps its session's model.

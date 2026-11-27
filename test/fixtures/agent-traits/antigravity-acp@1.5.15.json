@@ -322,6 +322,107 @@
       "probe": "refusalOutcome",
       "seen": "in its mode default, read_file (ByteOffset, EndLine, Path, StartLine) {\"Path\":\"C:\\\\Users\\\\Razer\\\\AppData\\\\Local\\\\Temp\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:30:05+05:00\\nCompleted At: 2026-11-27T09:30:05+05:00\\nShowing lines 1-1 of 1\\n1: probe edited overwritten\"}",
       "at": "2026-11-27"
+    },
+    "hooks.addedFolder": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "Filament's relay posted to /mcp/probe-token/hooks/PreToolUse: {\"conversationId\":\"f6ce8f49-0c49-425c-b95b-9be221126f83\",\"hookEventName\":\"PreToolUse\",\"lastUserInput\":\"PROBE-CALL-write-denied\",\"modelName\":\"gemini-3.8-flash-low\",\"stepIdx\":2,\"toolCall\":{\"args\":{\"Content\":\"probe\\n\",\"Path\":\"C:\\\\Users\\\\Razer\\\\AppData\\\\Local\\\\Temp\\\\filament-parity-PROBE-FOLDER-4qpQXb\\\\parity-probe-write-denied.txt\"},\"id\":\"a13a82a8-ffed-48df-94d8-d1f227632489\",\"name\":\"write_file\"},}",
+      "at": "2026-11-27"
+    },
+    "hooks.denyGoesOn": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "the file was not written; its model was handed {\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: PROBE-HOOK-REASON: this chat runs Read-only\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.denyWords": {
+      "value": "{\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: PROBE-HOOK-REASON: this chat runs Read-only\"}",
+      "probe": "agyHooks",
+      "at": "2026-11-27"
+    },
+    "hooks.allowRuns": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "its model was handed {\"output\":\"Created At: 2026-11-27T11:44:53+05:00\\nCompleted At: 2026-11-27T11:44:53+05:00\\nCreated file.\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.allowSkipsAsk": {
+      "value": false,
+      "probe": "agyHooks",
+      "seen": "run_command allowed at the hook: agy asked 1 time(s) after it",
+      "at": "2026-11-27"
+    },
+    "hooks.sameCallId": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "the hook's call 2cfe6588-d79e-4bed-a2f0-f2bb3246d62c, its asks' 2cfe6588-d79e-4bed-a2f0-f2bb3246d62c",
+      "at": "2026-11-27"
+    },
+    "hooks.noDecisionRefuses": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "a hook answering {}: its model was handed {\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: \"}",
+      "at": "2026-11-27"
+    },
+    "hooks.resumeTakesFolder": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "opened without the folder, resumed with it: 1 call(s) reached the door; written",
+      "at": "2026-11-27"
+    },
+    "hooks.resumeNamesFolder": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "3 system prompts; the first does not name the folder, the last names it",
+      "at": "2026-11-27"
+    },
+    "hooks.relay": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "agy ran Filament's relay, which posted its call write_file to /mcp/probe-token/hooks/PreToolUse",
+      "at": "2026-11-27"
+    },
+    "hooks.preToolDenyReachesModel": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "its model was handed {\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: PROBE-HOOK-REASON: this chat runs Read-only\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.oddPaths": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "Filament's folder and its relay under \"filament-parity-agy hooks-Józef Ünï-zmOQRQ\", its hook run as the desktop app's (ELECTRON_RUN_AS_NODE): its relay reached the door",
+      "at": "2026-11-27"
+    },
+    "hooks.failedRefuses": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "a hook that exits 1: the file was not written; its model was handed {\"error\":\"Encountered error in tool execution: JSON hook \\\"jsonhook__probe_PreToolUse_0_0\\\" failed: command failed: exit status 1, stderr: \"}",
+      "at": "2026-11-27"
+    },
+    "hooks.timeoutRefuses": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "a hook given 2 s that answers allow after 6 s: the file was not written, its prompt done in 5 s; its model was handed {\"error\":\"Encountered error in tool execution: JSON hook \\\"jsonhook__probe_PreToolUse_0_0\\\" failed: command failed: exit status 1, stderr: \"}",
+      "at": "2026-11-27"
+    },
+    "hooks.longWaitHolds": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "Filament's hook (its time 86400 s) answered allow after 100 s: the file was written, its prompt done in 102 s; its model was handed {\"output\":\"Created At: 2026-11-27T11:45:11+05:00\\nCompleted At: 2026-11-27T11:46:51+05:00\\nCreated file.\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.denyOverAllow": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "the workspace's hook allowing, Filament's refusing: the file was not written; its model was handed {\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: PROBE-HOOK-REASON: this chat runs Read-only\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.artifactsAt": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "its hook names its artifacts' folder <home>/antigravity-acp/brain/f6ce8f49-0c49-425c-b95b-9be221126f83",
+      "at": "2026-11-27"
     }
   }
 }

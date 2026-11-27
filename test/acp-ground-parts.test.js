@@ -52,6 +52,7 @@ describe("an agent's profile (AC0-1)", () => {
       mcpBudget: null,
       refusalEndsTurn: false,
       asksBeforeCommands: false,
+      toolHooks: false,
       cancelKeepsWork: false,
       cachedInInput: false,
       promptQueueing: true,

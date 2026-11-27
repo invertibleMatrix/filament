@@ -675,7 +675,8 @@ export function loopCalls(tc, agent, platform = process.platform, own = null, se
     const every = raw.replace_all === true;
     return { path, edits: own.filter((d) => typeof d.oldText === "string" && d.oldText).map((d) => ({ oldText: d.oldText, newText: String(d.newText ?? ""), replaceAll: every })) };
   };
-  if (kind === "edit" || kind === "delete" || kind === "move") return each(tool === "Write" ? "write" : "edit", changeOf);
+  // A file written whole: Claude's Write, Antigravity's write_file that adds nothing to one (its hook's, agy-hooks.js).
+  if (kind === "edit" || kind === "delete" || kind === "move") return each(tool === "Write" || (tool === "write_file" && raw.Append !== true) ? "write" : "edit", changeOf);
   if (kind === "fetch")
     return typeof raw.query === "string" && typeof raw.url !== "string" ? [{ name: "web_search", input: { query: raw.query } }] : [{ name: "web_fetch", input: { url: String(raw.url ?? title) } }];
   if (kind === "read") return each("read");

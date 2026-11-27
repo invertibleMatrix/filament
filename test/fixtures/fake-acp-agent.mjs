@@ -4,7 +4,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { request as httpRequest } from "node:http";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { personWords } from "./person-words.mjs";
 let buf = "";
@@ -429,6 +430,68 @@ const listed = (su) => (su?.mcpList || []).map((t) => ({ name: t.name, upfront: 
 /** What a session opens with besides its folder, as the parity harness reads it. */
 const openedWith = (p, su) => { const o = p?._meta?.claudeCode?.options || {}; return { cwd: p?.cwd ?? null, dirs: p?.additionalDirectories || [], mcpInstructions: su?.mcpSaid ?? null, system: p?._meta?.systemPrompt?.append ?? p?._meta?.antigravity?.systemPrompt?.append ?? null, claude: p?._meta?.claudeCode ? { disallowedTools: o.disallowedTools || [], tools: o.tools ?? null, env: o.env || {}, settings: o.settings || null } : null, disableBuiltInTools: !!p?._meta?.disableBuiltInTools, servers: (p?.mcpServers || []).map((x) => x?.name), tools: listed(su) }; };
 const call = (method, sessionId, extra = {}) => process.env.FAKE_ACP_CALLS && appendFileSync(process.env.FAKE_ACP_CALLS, JSON.stringify({ method, sessionId, pid: process.pid, ...extra }) + "\n");
+/** The folders a session was opened with besides its own (ACP's `additionalDirectories`). @param {any} params */
+const dirsOf = (params) => (Array.isArray(params?.additionalDirectories) ? params.additionalDirectories.filter((d) => typeof d === "string") : []);
+// FAKE_ACP_AGY_HOOKS (with FAKE_ACP_AGY_STEER): agy 1.5.15's hooks before its tool calls, as probed offline
+// (scripts/parity-probe.mjs `agyHooks`): the PreToolUse hooks of each folder's `.agents/hooks.json` — its workspace's
+// and those its session was opened with — run as commands through the system's shell (`cmd /s /c` on Windows), in that
+// `.agents` folder, each handed the call as JSON (`toolCall`: `id`, `name`, `args`) and read from its output: `allow`
+// runs it; `deny` refuses it with its reason, and so does an answer with no decision, or a hook that fails, its model
+// reading why as the call's result, its turn going on. Without it, the fake runs no hooks, as a session that was given
+// none: its file tools run asking nobody, its commands asked about.
+const agyHooks = !!process.env.FAKE_ACP_AGY_HOOKS;
+/**
+ * The folder a conversation's artifacts are kept in, as agy's hook names it (`artifactDirectoryPath`: its app-data's
+ * brain/<conversation>), under FAKE_ACP_AGY_BRAIN, else its own temp folder's. @param {string} sessionId
+ */
+const agyBrainOf = (sessionId) => join(process.env.FAKE_ACP_AGY_BRAIN || join(tmpdir(), "fake-agy-brain"), sessionId);
+/**
+ * What agy's hooks before a call say of it: null where it runs, else the words its model reads of it.
+ * @param {string} sessionId @param {any} s  the session @param {string} name @param {any} args @param {string} id
+ * @returns {Promise<string | null>}
+ */
+async function agyHookRefusal(sessionId, s, name, args, id) {
+  const payload = { artifactDirectoryPath: agyBrainOf(sessionId), conversationId: sessionId, cwd: s.cwd, hookEventName: "PreToolUse", stepIdx: 1, toolCall: { args, id, name }, workspacePaths: [s.cwd, ...(s.dirs || [])] };
+  for (const dir of [s.cwd, ...(s.dirs || [])]) {
+    const at = join(dir, ".agents");
+    let file = null;
+    try {
+      file = JSON.parse(readFileSync(join(at, "hooks.json"), "utf8"));
+    } catch {
+      continue;
+    }
+    for (const [group, events] of Object.entries(file || {})) {
+      for (const [i, entry] of (events?.PreToolUse || []).entries()) {
+        if (entry?.matcher && entry.matcher !== "*" && !new RegExp(`^(?:${entry.matcher})$`).test(name)) continue;
+        for (const [j, h] of (entry?.hooks || []).entries()) {
+          if (h?.type !== "command" || !h.command) continue;
+          const ran = await new Promise((resolve) => {
+            const child = spawn(h.command, { cwd: at, shell: true, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+            let out = "";
+            let err = "";
+            const timer = setTimeout(() => child.kill(), (Number(h.timeout) || 30) * 1000);
+            child.stdout.on("data", (d) => (out += d));
+            child.stderr.on("data", (d) => (err += d));
+            child.on("error", (e) => resolve({ code: -1, out, err: e.message }));
+            child.on("close", (code) => {
+              clearTimeout(timer);
+              resolve({ code, out, err });
+            });
+            child.stdin.end(JSON.stringify(payload));
+          });
+          seen("agy hook", sessionId, { tool: name, id, code: ran.code, out: ran.out.trim() });
+          if (ran.code !== 0) return `JSON hook "jsonhook__${group}_PreToolUse_${i}_${j}" failed: command failed: exit status ${ran.code}, stderr: ${ran.err}`;
+          let said = {};
+          try {
+            said = JSON.parse(ran.out);
+          } catch {}
+          if (said?.decision !== "allow") return `tool call denied by pre-tool hook: ${said?.decision === "deny" ? String(said.reason ?? "") : ""}`;
+        }
+      }
+    }
+  }
+  return null;
+}
 // Whether Claude settings turn every hook off (`disableAllHooks`), as Claude Code reads them — the session folder's own,
 // and its account folder's where a test names one (CLAUDE_CONFIG_DIR: never the person's own ~/.claude): then it runs
 // none of the hooks its session's settings give.
@@ -653,11 +716,11 @@ async function handle(m) {
   if (m.method === "logout" && homeLogin) { rmSync(homeLogin, { force: true }); reply({}); return write({ jsonrpc: "2.0", method: "_auth/status_update", params: { authStatus: AUTH.none } }); }
   if (m.method === "session/new" && process.env.FAKE_ACP_NEW_CRASH) return process.stderr.write("[session/create] fake: the session store is locked\n", () => die(1));
   if (m.method === "session/new" && homeLogin && homeAuth().kind === "none") return write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "Authentication required" } });
-  if (m.method === "session/new") { const id = `sess_${Math.random().toString(36).slice(2, 10)}`; sessions.set(id, { cwd: m.params.cwd, prompts: [], mcp: (m.params.mcpServers || []).length, mcpUrl: ownUrl(m.params) || null, mcpStdio: ownStdio(m.params), disableBuiltIn: !!m.params._meta?.disableBuiltInTools, raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, persist: m.params._meta?.claudeCode?.options?.persistSession ?? null, hooks: hooksOf(m.params) }); call("session/new", id, given(m.params));
+  if (m.method === "session/new") { const id = `sess_${Math.random().toString(36).slice(2, 10)}`; sessions.set(id, { cwd: m.params.cwd, prompts: [], mcp: (m.params.mcpServers || []).length, mcpUrl: ownUrl(m.params) || null, mcpStdio: ownStdio(m.params), disableBuiltIn: !!m.params._meta?.disableBuiltInTools, raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, persist: m.params._meta?.claudeCode?.options?.persistSession ?? null, hooks: hooksOf(m.params), dirs: dirsOf(m.params) }); call("session/new", id, given(m.params));
     if (process.env.FAKE_ACP_SLOW_NEW_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_ACP_SLOW_NEW_MS)));
     await connectMcp(sessions.get(id)); seen("open", id, openedWith(m.params, sessions.get(id))); whenCommands(id, () => sayCommands(id)); if (agy) return offered(agySession(id, sessions.get(id))); if (process.env.FAKE_ACP_PARAMS) return offered({ sessionId: id, modes: { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "plan" }] }, configOptions: paramPicker ? paramOpts(sessions.get(id)) : variantOpts() }); if (process.env.FAKE_ACP_CONFIG) return offered({ sessionId: id, modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }, { id: "bypassPermissions" }] }, configOptions: [{ id: "model", type: "select", currentValue: "default", options: [{ value: "default", name: "Default (recommended)", description: "Opus (1M context)" }, { value: "opus[1m]", name: "Opus (1M context)", description: "Opus 5 with 1M context · Best for everyday, complex tasks" }, { value: "sonnet", name: "Sonnet 5", description: "Sonnet 5 · Efficient for routine tasks" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] });
     return offered({ sessionId: id, modes: { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "ask" }] }, models: process.env.FAKE_ACP_NO_MODELS ? undefined : { currentModelId: process.argv.includes("--model") ? process.argv[process.argv.indexOf("--model") + 1] : "fake-default", availableModels: [{ modelId: "fake-a" }, { modelId: "fake-b" }] } }); }
-  if (m.method === "session/load") { call("session/load", m.params.sessionId, given(m.params)); if (m.params.sessionId === "sess_busy") return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "Claude Code process exited with code 1. stderr: Error: Session sess_busy is running as a background session (sess_busy). Run `claude attach sess_busy` to open it, or `claude stop sess_busy` first to resume it here." } } }); if (!process.env.FAKE_ACP_ALLOW_LOAD) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "load not supported" } }); sessions.set(m.params.sessionId, { cwd: m.params.cwd, prompts: [], loaded: true, mcp: (m.params.mcpServers || []).length, mcpUrl: given(m.params).mcpUrl || null, mcpStdio: ownStdio(m.params), raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, hooks: hooksOf(m.params) }); await connectMcp(sessions.get(m.params.sessionId)); whenCommands(m.params.sessionId, () => sayCommands(m.params.sessionId)); if (process.env.FAKE_ACP_LATE_REPLAY) { const sid = m.params.sessionId; const told = [{ sessionUpdate: "user_message_chunk", content: { type: "text", text: "REPLAYED the old question" } }, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "REPLAYED an old thought" } }, { sessionUpdate: "tool_call", toolCallId: "old_read", title: "REPLAYED old.md", kind: "read", status: "completed", locations: [] }, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "REPLAYED the old answer" } }]; told.forEach((u, i) => setTimeout(() => notify(sid, u), 100 * (i + 1))); } return reply(process.env.FAKE_ACP_CONFIG ? { modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }, { id: "bypassPermissions" }] }, configOptions: [{ id: "model", type: "select", currentValue: "default", options: [{ value: "default", name: "Default (recommended)", description: "Opus (1M context)" }, { value: "opus[1m]", name: "Opus (1M context)", description: "Opus 5 with 1M context · Best for everyday, complex tasks" }, { value: "sonnet", name: "Sonnet 5", description: "Sonnet 5 · Efficient for routine tasks" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] } : {}); }
+  if (m.method === "session/load") { call("session/load", m.params.sessionId, given(m.params)); if (m.params.sessionId === "sess_busy") return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "Claude Code process exited with code 1. stderr: Error: Session sess_busy is running as a background session (sess_busy). Run `claude attach sess_busy` to open it, or `claude stop sess_busy` first to resume it here." } } }); if (!process.env.FAKE_ACP_ALLOW_LOAD) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "load not supported" } }); sessions.set(m.params.sessionId, { cwd: m.params.cwd, prompts: [], loaded: true, mcp: (m.params.mcpServers || []).length, mcpUrl: given(m.params).mcpUrl || null, mcpStdio: ownStdio(m.params), raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, hooks: hooksOf(m.params), dirs: dirsOf(m.params) }); await connectMcp(sessions.get(m.params.sessionId)); whenCommands(m.params.sessionId, () => sayCommands(m.params.sessionId)); if (process.env.FAKE_ACP_LATE_REPLAY) { const sid = m.params.sessionId; const told = [{ sessionUpdate: "user_message_chunk", content: { type: "text", text: "REPLAYED the old question" } }, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "REPLAYED an old thought" } }, { sessionUpdate: "tool_call", toolCallId: "old_read", title: "REPLAYED old.md", kind: "read", status: "completed", locations: [] }, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "REPLAYED the old answer" } }]; told.forEach((u, i) => setTimeout(() => notify(sid, u), 100 * (i + 1))); } return reply(process.env.FAKE_ACP_CONFIG ? { modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }, { id: "bypassPermissions" }] }, configOptions: [{ id: "model", type: "select", currentValue: "default", options: [{ value: "default", name: "Default (recommended)", description: "Opus (1M context)" }, { value: "opus[1m]", name: "Opus (1M context)", description: "Opus 5 with 1M context · Best for everyday, complex tasks" }, { value: "sonnet", name: "Sonnet 5", description: "Sonnet 5 · Efficient for routine tasks" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] } : {}); }
   // A session reattached without its history replayed, and one let go of (sent only where they are declared).
   // A session resumed while it is open here, under FAKE_ACP_SAVED_DIR, is torn down and opened again with what the
   // resume gives it, as Claude's adapter does with a live session opened with other settings: Claude Code's exit writes
@@ -665,7 +728,7 @@ async function handle(m) {
   // FAKE_ACP_REOPENS_ON: the resumed session runs on that model and says so. FAKE_ACP_REOPENS_SAYS: it says that model
   // and runs on its default, as Claude Code did on 11-17 with a model it could not restore (its adapter named it all the same).
   if (m.method === "session/resume" && process.env.FAKE_ACP_SAVED_DIR && sessions.get(m.params.sessionId)?.modelsSpent) { const live = sessions.get(m.params.sessionId); savedTotals.set(m.params.sessionId, { costSpent: live.costSpent, modelsSpent: structuredClone(live.modelsSpent) }); }
-  if (m.method === "session/resume") { call("session/resume", m.params.sessionId, given(m.params)); if (process.env.FAKE_ACP_RESUME_FAIL) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "this session cannot be resumed" } } }); const fork = forks.get(m.params.sessionId); sessions.set(m.params.sessionId, { cwd: m.params.cwd, prompts: fork ? [...fork.prompts] : [], loaded: true, mcp: (m.params.mcpServers || []).length, mcpUrl: given(m.params).mcpUrl || null, mcpStdio: ownStdio(m.params), raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, hooks: hooksOf(m.params) }); await connectMcp(sessions.get(m.params.sessionId)); whenCommands(m.params.sessionId, () => sayCommands(m.params.sessionId)); Object.assign(sessions.get(m.params.sessionId), structuredClone(savedTotals.get(m.params.sessionId) || {})); const says = process.env.FAKE_ACP_REOPENS_SAYS; const on = process.env.FAKE_ACP_REOPENS_ON || says; if (says) Object.assign(sessions.get(m.params.sessionId), { model: "default", config: { model: "default" } }); else if (on) Object.assign(sessions.get(m.params.sessionId), { model: on, config: { model: on } }); return reply({ modes: { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "ask" }] }, ...(on ? { configOptions: [{ id: "model", type: "select", currentValue: on, options: [{ value: "default" }, { value: "opus[1m]" }, { value: "sonnet" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] } : {}) }); }
+  if (m.method === "session/resume") { call("session/resume", m.params.sessionId, given(m.params)); if (process.env.FAKE_ACP_RESUME_FAIL) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "this session cannot be resumed" } } }); const fork = forks.get(m.params.sessionId); sessions.set(m.params.sessionId, { cwd: m.params.cwd, prompts: fork ? [...fork.prompts] : [], loaded: true, mcp: (m.params.mcpServers || []).length, mcpUrl: given(m.params).mcpUrl || null, mcpStdio: ownStdio(m.params), raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, hooks: hooksOf(m.params), dirs: dirsOf(m.params) }); await connectMcp(sessions.get(m.params.sessionId)); whenCommands(m.params.sessionId, () => sayCommands(m.params.sessionId)); Object.assign(sessions.get(m.params.sessionId), structuredClone(savedTotals.get(m.params.sessionId) || {})); const says = process.env.FAKE_ACP_REOPENS_SAYS; const on = process.env.FAKE_ACP_REOPENS_ON || says; if (says) Object.assign(sessions.get(m.params.sessionId), { model: "default", config: { model: "default" } }); else if (on) Object.assign(sessions.get(m.params.sessionId), { model: on, config: { model: on } }); return reply({ modes: { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "ask" }] }, ...(on ? { configOptions: [{ id: "model", type: "select", currentValue: on, options: [{ value: "default" }, { value: "opus[1m]" }, { value: "sonnet" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] } : {}) }); }
   // FAKE_ACP_FORK_GATE: a fork is asked (logged, `fork asked`), and made once that file exists.
   if (m.method === "session/fork") { const from = sessions.get(m.params.sessionId); if (!from) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "unknown session" } }); const forkGate = process.env.FAKE_ACP_FORK_GATE; if (forkGate) { call("fork asked", m.params.sessionId); while (!existsSync(forkGate)) await new Promise((r) => setTimeout(r, 10)); } const id = `fork_${Math.random().toString(36).slice(2, 10)}`; forks.set(id, { prompts: [...from.prompts] }); call("session/fork", id, { from: m.params.sessionId, ...given(m.params) }); sessions.set(id, { cwd: m.params.cwd, prompts: [...from.prompts], forkOf: m.params.sessionId, mcp: (m.params.mcpServers || []).length, mcpUrl: ownUrl(m.params) || null, mcpStdio: ownStdio(m.params), raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, hooks: hooksOf(m.params), ...(from.mode ? { mode: from.mode } : {}) }); await connectMcp(sessions.get(id)); const offer = from.offer || {}; const su = sessions.get(id); if (offer.modes) { su.offer = offer; su.mode ||= from.mode || offer.modes.currentModeId; } return reply({ sessionId: id, ...(offer.modes ? { modes: { ...offer.modes, currentModeId: from.mode || offer.modes.currentModeId } } : {}), ...(offer.configOptions ? { configOptions: offer.configOptions } : {}), ...(offer.models ? { models: offer.models } : {}) }); }
   if (m.method === "session/delete") { if (process.env.FAKE_ACP_DELETE_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_ACP_DELETE_MS))); call("session/delete", m.params.sessionId); sessions.delete(m.params.sessionId); forks.delete(m.params.sessionId); return reply({}); }
@@ -1813,6 +1876,15 @@ async function handle(m) {
       const input = { CommandLine: command, WaitMsBeforeAsync: 2000, toolSummary: "Run it" };
       const tc = { toolCallId: `call_agyrun${agyAgain ? 2 : 1}`, status: "pending", kind: "execute", title: command, rawInput: input };
       notify(sessionId, { sessionUpdate: "tool_call", ...tc });
+      // Its hooks before the call first (FAKE_ACP_AGY_HOOKS): one that refuses it ends the call failed in their words,
+      // which its model reads, and its turn goes on — here, to its words on it. One that allows it leaves its ask.
+      const hookSaid = agyHooks ? await agyHookRefusal(sessionId, s, "run_command", input, tc.toolCallId) : null;
+      if (hookSaid) {
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text: hookSaid } }] });
+        seen("hook", sessionId, { event: "PreToolUse", text: hookSaid, tool: "run_command" });
+        agySays(sessionId, `agyrun: refused: ${hookSaid}`);
+        return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
+      }
       const r = await askClient("session/request_permission", { sessionId, toolCall: tc, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] });
       if (r?.outcome?.optionId === "allow") {
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "completed", content: [{ type: "content", content: { type: "text", text: "Command exited with code 0." } }] });
@@ -1822,6 +1894,80 @@ async function handle(m) {
       const denied = `permission check failed for command "${command}": user denied permission to run command:\n${command}\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action.`;
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text: denied } }] });
       seen("kept", sessionId, { text: `Encountered error in tool execution: ${denied}` });
+      return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
+    }
+    // `~agyfile <write|append|edit|read> <path> [words]`: agy's model calls one of its own file tools as agy 1.5.15 runs
+    // them, asking nobody in any mode (the traits `permission.asksEdit`, `permission.asksReadFile`): write_file the
+    // words whole (`append`: added to the file), edit_file replacing the file's `TODO` with them, read_file; a path
+    // `~brain/<file>` is one of its own artifacts, in the folder its hook names (`agyBrainOf`). Its hooks before the
+    // call (FAKE_ACP_AGY_HOOKS) run first: one that refuses it ends the call failed in their words, its turn going on to
+    // its words on it (`agyfile: refused: …`); else it acts, and says what it did (`agyfile: wrote …`, the text read).
+    const agyFile = agySteers ? /~agyfile\s+(write|append|edit|read)\s+(\S+)(?:[ \t]+([^\n]*))?$/im.exec(text) : null;
+    if (agyFile) {
+      const [, how, rel, words = "written by agy"] = agyFile;
+      const path = rel.startsWith("~brain/") ? join(agyBrainOf(sessionId), rel.slice("~brain/".length)) : /^([a-z]:[\\/]|\/)/i.test(rel) ? rel : join(s.cwd, rel);
+      if (rel.startsWith("~brain/")) mkdirSync(dirname(path), { recursive: true });
+      const name = how === "read" ? "read_file" : how === "edit" ? "edit_file" : "write_file";
+      const args = how === "read" ? { Path: path } : how === "edit" ? { Path: path, Target: "TODO", Replacement: words } : { Path: path, Content: words, Overwrite: true, ...(how === "append" ? { Append: true } : {}) };
+      const tc = { toolCallId: `call_agyfile${(s.agyFiles = (s.agyFiles || 0) + 1)}`, status: "pending", kind: how === "read" ? "read" : "edit", title: `${name} ${rel}`, rawInput: args, locations: [{ path }] };
+      notify(sessionId, { sessionUpdate: "tool_call", ...tc });
+      const hookSaid = agyHooks ? await agyHookRefusal(sessionId, s, name, args, tc.toolCallId) : null;
+      if (hookSaid) {
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text: hookSaid } }] });
+        seen("hook", sessionId, { event: "PreToolUse", text: hookSaid, tool: name });
+        agySays(sessionId, `agyfile: refused: ${hookSaid}`);
+        return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
+      }
+      let done = "";
+      try {
+        if (how === "read") done = `read ${rel}: ${readFileSync(path, "utf8")}`;
+        else if (how === "edit") {
+          writeFileSync(path, readFileSync(path, "utf8").replace("TODO", words));
+          done = `edited ${rel}`;
+        } else if (how === "append") {
+          appendFileSync(path, words);
+          done = `added to ${rel}`;
+        } else {
+          writeFileSync(path, words);
+          done = `wrote ${rel}`;
+        }
+      } catch (e) {
+        done = `failed: ${e.message}`;
+      }
+      notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: done.startsWith("failed") ? "failed" : "completed" });
+      agySays(sessionId, `agyfile: ${done}`);
+      return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
+    }
+    // `~agymcp <server>_<tool>`: agy's model calls a tool of an MCP server's, as agy 1.5 calls one (read live on
+    // 1.5.14: named `mcp_<server>_<tool>`, its arguments with agy's toolSummary beside them): its hooks before the call
+    // first (FAKE_ACP_AGY_HOOKS), as for its own tools, then its ask. Allowed, it says it ran (no server is called);
+    // refused at either, the call ends failed and its turn there, in words saying which. `~tick` after it: its model
+    // calls the tool only once FAKE_ACP_TICK_DIR's `agymcp` is there, so what the person says meanwhile waits for it.
+    const agyMcp = agySteers ? /~agymcp\s+(\S+)(.*)$/im.exec(text) : null;
+    if (agyMcp) {
+      const tickAt = /~tick\b/i.test(agyMcp[2]) && process.env.FAKE_ACP_TICK_DIR ? join(process.env.FAKE_ACP_TICK_DIR, "agymcp") : null;
+      if (tickAt) {
+        s.agyAt = m.id;
+        while (!existsSync(tickAt) && !dying && s.agyAt === m.id) await new Promise((r) => setTimeout(r, 20));
+        if (s.agyAt !== m.id) return;
+        s.agyAt = null;
+        rmSync(tickAt, { force: true });
+      }
+      const name = `mcp_${agyMcp[1]}`;
+      const args = { text: "hi", toolSummary: "Echo the words" };
+      const tc = { toolCallId: `call_agymcp${(s.agyMcps = (s.agyMcps || 0) + 1)}`, name, args, status: "pending", kind: "other", title: `Run ${name}`, rawInput: args };
+      notify(sessionId, { sessionUpdate: "tool_call", ...tc });
+      const hookSaid = agyHooks ? await agyHookRefusal(sessionId, s, name, args, tc.toolCallId) : null;
+      if (hookSaid) {
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text: hookSaid } }] });
+        seen("hook", sessionId, { event: "PreToolUse", text: hookSaid, tool: name });
+        agySays(sessionId, `agymcp: refused at its hook: ${hookSaid}`);
+        return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
+      }
+      const r = await askClient("session/request_permission", { sessionId, toolCall: tc, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] });
+      const ran = r?.outcome?.optionId === "allow";
+      notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: ran ? "completed" : "failed" });
+      agySays(sessionId, ran ? `agymcp: ran ${name}` : `agymcp: refused at its ask: ${JSON.stringify(r?._meta ?? r?.__error ?? r?.outcome ?? null)}`);
       return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
     }
     if (/~elicit\b/i.test(text)) {

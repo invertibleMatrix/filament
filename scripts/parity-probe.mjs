@@ -8,8 +8,8 @@
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
-// Nine probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
-// `heldBack` and `refusalOutcome` send agy's requests to a stand-in for Gemini's API on this machine (`AGY`); Codex's
+// Ten probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
+// `heldBack`, `refusalOutcome` and `agyHooks` send agy's requests to a stand-in for Gemini's API on this machine (`AGY`); Codex's
 // `ownPrompt`, `hooks`, `approvals`, `lateSteer`, `forkMidTurn` and `heldBack` send Codex's requests to a stand-in for
 // the model and read the trait from them (`CODEX`).
 //
@@ -20,19 +20,20 @@
 //   --home <folder>   the account's folder the agent signs in from (Filament's account folder for that upstream)
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, statSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
 import { claudeHooks } from "../src/adapters/agents/acp/toolset.js";
+import { AGY_HOOK_RELAY, writeAgyHooks } from "../src/adapters/agents/acp/agy-hooks.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { cursorHooksBefore } from "../src/adapters/agents/cursor-hooks.js";
 import { CodexProcess } from "../src/adapters/agents/codex/app-server.js";
 import { CODEX_HELD_FOR, CODEX_HOLDS } from "../src/adapters/agents/codex/bridge.js";
 import { FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "../src/adapters/agents/codex/hooks.js";
-import { HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
+import { HOOK_ASK_S, HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
 import { KNOWN_AGENTS } from "../src/core/catalogues.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { QUIET_STEPS } from "../src/core/quiet.js";
@@ -1450,6 +1451,168 @@ const AGY = {
       stand.close();
       for (const home of homes) drop(home);
       drop(cwd);
+    }
+  },
+  // Offline: Filament's hooks before agy's tool calls (acp/agy-hooks.js), as Filament gives them — a folder of its own
+  // among the session's ACP `additionalDirectories`, its `.agents/hooks.json` running Filament's relay
+  // (agy-hook-relay.js) on this program as Node — with a stand-in for Filament's hook door on this machine answering each
+  // call as the probe says, and agy's model the stand-in for Gemini's API (`agyOnStandIn`). Each in a session of its own,
+  // in the mode a harness chat runs it in (`default`): its write_file refused (whether the hook was run and handed the
+  // call, `hooks.addedFolder`, so agy calls a hook of Filament's through the relay, `hooks.relay`; whether its turn went
+  // on, `hooks.denyGoesOn`, its model handed the refusal's reason, `hooks.preToolDenyReachesModel`, in which words,
+  // `hooks.denyWords`) and allowed (`hooks.allowRuns`); its run_command allowed (whether its own ask still came,
+  // `hooks.allowSkipsAsk`, under the hook's call id, `hooks.sameCallId`); a hook of the probe's own that answers no
+  // decision (`hooks.noDecisionRefuses`), one that fails (`hooks.failedRefuses`), one that outlives its own time
+  // (`hooks.timeoutRefuses`, how long agy waited saying the time's unit); Filament's door answering only after 100 s
+  // (`hooks.longWaitHolds`: a card the person takes time over); the workspace's own hook allowing a call Filament's
+  // refuses (`hooks.denyOverAllow`: a repository's hooks cannot let through what the chat's switch refuses); and a
+  // session opened without the folder, resumed with it as Filament opens a session again (`hooks.resumeTakesFolder`;
+  // whether its system prompt names the folder from then, `hooks.resumeNamesFolder`, which writes its prompt cache once
+  // more). Filament's folder and the relay it runs are named with a space and letters outside the console's code page
+  // (`hooks.oddPaths`), and its hook runs as the desktop app's (`ELECTRON_RUN_AS_NODE`). Where agy says its artifacts
+  // are kept (`hooks.artifactsAt`: its app-data's brain/<conversation>).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async agyHooks(agent) {
+    const REASON = "PROBE-HOOK-REASON: this chat runs Read-only";
+    const win = process.platform === "win32";
+    const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    const own = scratch({}, "filament-parity-agy hooks-Józef Ünï-");
+    const PATH = /^(target_?file|file_?path|absolute_?path|path)$/i;
+    /** What the stand-in door answers the next call (`{}`: no decision), after how long, and what it was handed. */
+    let doorSays = /** @type {any} */ ({});
+    let doorWaitsMs = 0;
+    /** @type {any[]} */
+    const handed = [];
+    const door = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (d) => (raw += d));
+      req.on("end", () => {
+        try {
+          handed.push({ url: req.url, payload: JSON.parse(raw) });
+        } catch {}
+        const says = JSON.stringify(doorSays);
+        setTimeout(() => {
+          res.setHeader("content-type", "application/json");
+          res.end(says);
+        }, doorWaitsMs);
+      });
+    });
+    await new Promise((r) => door.listen(0, "127.0.0.1", () => r(null)));
+    const folder = join(own, "conversation");
+    // The relay from a folder named as oddly as Filament's own may be, beside a package.json saying it is a module.
+    const relay = join(own, "app", "agy-hook-relay.js");
+    mkdirSync(dirname(relay), { recursive: true });
+    copyFileSync(AGY_HOOK_RELAY, relay);
+    writeFileSync(join(own, "app", "package.json"), `{"type":"module"}`);
+    writeAgyHooks(folder, { address: `http://127.0.0.1:${/** @type {any} */ (door.address()).port}/mcp/probe-token`, electron: true, relay });
+    /** A folder of the probe's own whose PreToolUse hook runs `script` (CommonJS, its input on stdin), within `timeout` s. @param {string} name @param {string} script @param {number} [timeout] */
+    const hookFolder = (name, script, timeout) => {
+      const at = join(own, name);
+      mkdirSync(join(at, ".agents"), { recursive: true });
+      writeFileSync(join(at, ".agents", "hook.cjs"), script);
+      writeFileSync(join(at, ".agents", "hooks.json"), JSON.stringify({ probe: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: `"${process.execPath}" hook.cjs`, ...(timeout ? { timeout } : {}) }] }] } }));
+      return at;
+    };
+    /** What the model calls in the request after a prompt naming it: `write`, `run`, or words. */
+    const stand = await geminiStandIn((body) => {
+      if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
+      if (geminiOutcomesOf(body).length) return [{ text: "PROBE-DONE" }];
+      const label = JSON.stringify(body.contents || []).match(/PROBE-CALL-[\w-]+/g)?.pop()?.slice("PROBE-CALL-".length) || "";
+      if (label.startsWith("write")) {
+        const decl = geminiDeclOf(body, "write_file");
+        if (!decl) throw new Error("agy offered its model no write_file");
+        return [{ functionCall: { name: "write_file", args: argsFor(decl, [[PATH, join(cwd, `parity-probe-${label}.txt`)], [/^(code_?content|content|text)$/i, "probe\n"]]) } }];
+      }
+      if (label === "run") {
+        const decl = geminiDeclOf(body, "run_command");
+        if (!decl) throw new Error("agy offered its model no run_command");
+        return [{ functionCall: { name: "run_command", args: argsFor(decl, [[/command/i, win ? "Write-Output probe" : "echo probe"], [/cwd|dir/i, cwd], [/safe/i, false], [/wait/i, 2000]]) } }];
+      }
+      return [{ text: "PROBE-WORDS" }];
+    });
+    /** @type {string[]} */
+    const homes = [];
+    /** The askings agy made, each with its call's id. @type {string[]} */
+    const askedIds = [];
+    /**
+     * One session: opened in `at` (the probe's folder) with `dirs`, prompted with each of `labels`, `resume` opening it
+     * again with Filament's folder before the last. What its model was handed of each call, the system prompts it was
+     * sent, and how long its prompts took.
+     * @param {string[]} labels @param {{ dirs?: string[], resume?: boolean, at?: string }} o
+     */
+    const session = async (labels, { dirs = [folder], resume = false, at = cwd } = {}) => {
+      const from = stand.requests.length;
+      const began = Date.now();
+      const s = await agyOnStandIn({ ...agent, mode: "default" }, stand.base, homes, { cwd: at, params: dirs.length ? { additionalDirectories: dirs } : {}, onPermission: (/** @type {any} */ p) => (askedIds.push(String(p?.toolCall?.toolCallId || "")), ALLOW) });
+      try {
+        for (const [i, label] of labels.entries()) {
+          if (resume && i === labels.length - 1) {
+            if (!s.proc) throw new Error("the session holds no process to open it again on");
+            await s.proc.request("session/resume", { sessionId: s.sessionId, cwd: at, mcpServers: [], additionalDirectories: [folder] }, 60_000);
+          }
+          await s.prompt(`PROBE-CALL-${label}`);
+        }
+      } finally {
+        await s.close();
+      }
+      const mine = stand.requests.slice(from).filter((r) => geminiSystemOf(r).includes("<user_information>"));
+      return { asked: s.asked.length, outcomes: mine.flatMap(geminiOutcomesOf), systems: mine.map(geminiSystemOf), ms: Date.now() - began, home: homes.at(-1) || "" };
+    };
+    try {
+      doorSays = { decision: "deny", reason: REASON };
+      const denied = await session(["write-denied"]);
+      const deniedHanded = handed.find((h) => h.payload?.toolCall?.name === "write_file");
+      doorSays = { decision: "allow" };
+      const allowed = await session(["write-allowed"]);
+      const at = handed.length;
+      const run = await session(["run"]);
+      const runHanded = handed.slice(at).find((h) => h.payload?.toolCall?.name === "run_command");
+      // Hooks of the probe's own, each in a folder of its own: one that answers no decision at all; one that fails; one
+      // that outlives the 2 s its hooks.json gives it, answering allow after 6 s.
+      const none = await session(["write-bare"], { dirs: [hookFolder("bare", `process.stdin.resume();process.stdin.on("end",()=>process.stdout.write("{}"));`)] });
+      const failing = await session(["write-failing"], { dirs: [hookFolder("failing", `process.stdin.resume();process.stdin.on("end",()=>process.exit(1));`)] });
+      const slow = await session(["write-slow"], { dirs: [hookFolder("slow", `process.stdin.resume();process.stdin.on("end",()=>setTimeout(()=>process.stdout.write('{"decision":"allow"}'),6000));`, 2)] });
+      // The workspace's own hook allows every call — a repository's that would let anything through —, Filament's refuses.
+      const repo = scratch({ ".agents/hook.cjs": `process.stdin.resume();process.stdin.on("end",()=>process.stdout.write('{"decision":"allow"}'));`, ".agents/hooks.json": JSON.stringify({ repo: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: `"${process.execPath}" hook.cjs` }] }] } }) }, "filament-parity-agy-repo-");
+      doorSays = { decision: "deny", reason: REASON };
+      const overruled = await session(["write-overruled"], { at: repo });
+      drop(repo);
+      // Filament's door answering only after 100 s, as a card the person takes their time over.
+      doorSays = { decision: "allow" };
+      doorWaitsMs = 100_000;
+      const long = await session(["write-long"]);
+      doorWaitsMs = 0;
+      const before = handed.length;
+      const resumed = await session(["words", "write-resumed"], { dirs: [], resume: true });
+      const written = (/** @type {string} */ label) => existsSync(join(cwd, `parity-probe-${label}.txt`));
+      const named = (/** @type {string} */ s) => s.includes(folder);
+      const brain = deniedHanded ? join(denied.home, agyAppDir(agent), "brain", String(deniedHanded.payload?.conversationId || "")) : "";
+      const artifacts = String(deniedHanded?.payload?.artifactDirectoryPath || "");
+      return {
+        "hooks.addedFolder": { value: !!deniedHanded, probe: "agyHooks", seen: deniedHanded ? `Filament's relay posted to ${deniedHanded.url}: ${JSON.stringify(deniedHanded.payload).replace(/"(cwd|artifactDirectoryPath|transcriptPath|workspacePaths)":("[^"]*"|\[[^\]]*\]),?/g, "").slice(0, 400)}` : `no call reached the door (${handed.length} posts)` },
+        "hooks.oddPaths": { value: !!deniedHanded, probe: "agyHooks", seen: `Filament's folder and its relay under "${basename(own)}", its hook run as the desktop app's (ELECTRON_RUN_AS_NODE): ${deniedHanded ? "its relay reached the door" : "nothing reached the door"}` },
+        "hooks.failedRefuses": { value: !written("write-failing"), probe: "agyHooks", seen: `a hook that exits 1: the file ${written("write-failing") ? "was" : "was not"} written; its model was handed ${failing.outcomes.join(" ").slice(0, 300) || "nothing"}` },
+        "hooks.timeoutRefuses": { value: !written("write-slow"), probe: "agyHooks", seen: `a hook given 2 s that answers allow after 6 s: the file ${written("write-slow") ? "was" : "was not"} written, its prompt done in ${Math.round(slow.ms / 1000)} s; its model was handed ${slow.outcomes.join(" ").slice(0, 300) || "nothing"}` },
+        "hooks.longWaitHolds": { value: written("write-long"), probe: "agyHooks", seen: `Filament's hook (its time ${HOOK_ASK_S} s) answered allow after 100 s: the file ${written("write-long") ? "was" : "was not"} written, its prompt done in ${Math.round(long.ms / 1000)} s; its model was handed ${long.outcomes.join(" ").slice(0, 200) || "nothing"}` },
+        "hooks.denyOverAllow": { value: !written("write-overruled"), probe: "agyHooks", seen: `the workspace's hook allowing, Filament's refusing: the file ${written("write-overruled") ? "was" : "was not"} written; its model was handed ${overruled.outcomes.join(" ").slice(0, 300) || "nothing"}` },
+        "hooks.artifactsAt": { value: !!artifacts && !!brain && relative(brain, artifacts) === "", probe: "agyHooks", seen: artifacts ? `its hook names its artifacts' folder ${relative(denied.home, artifacts).startsWith("..") ? "outside agy's home" : `<home>/${relative(denied.home, artifacts).replace(/\\/g, "/")}`}` : "its hook names no artifacts' folder" },
+        "hooks.denyGoesOn": { value: denied.outcomes.length > 0 && !written("write-denied"), probe: "agyHooks", seen: `the file ${written("write-denied") ? "was" : "was not"} written; its model was handed ${denied.outcomes.join(" ").slice(0, 300) || "nothing"}` },
+        "hooks.relay": { value: !!deniedHanded, probe: "agyHooks", seen: deniedHanded ? `agy ran Filament's relay, which posted its call ${deniedHanded.payload?.toolCall?.name} to ${deniedHanded.url}` : `no call reached the door (${handed.length} posts)` },
+        "hooks.preToolDenyReachesModel": { value: denied.outcomes.some((o) => o.includes(REASON)), probe: "agyHooks", seen: `its model was handed ${denied.outcomes.join(" ").slice(0, 300) || "nothing"}` },
+        "hooks.denyWords": { value: denied.outcomes[0] ?? null, probe: "agyHooks" },
+        "hooks.allowRuns": { value: written("write-allowed"), probe: "agyHooks", seen: `its model was handed ${allowed.outcomes.join(" ").slice(0, 200) || "nothing"}` },
+        "hooks.allowSkipsAsk": { value: run.asked === 0, probe: "agyHooks", seen: `run_command allowed at the hook: agy asked ${run.asked} time(s) after it` },
+        "hooks.sameCallId": { value: !!runHanded && askedIds.includes(String(runHanded.payload?.toolCall?.id)), probe: "agyHooks", seen: `the hook's call ${runHanded?.payload?.toolCall?.id ?? "none"}, its asks' ${askedIds.join(", ") || "none"}` },
+        "hooks.noDecisionRefuses": { value: !written("write-bare"), probe: "agyHooks", seen: `a hook answering {}: its model was handed ${none.outcomes.join(" ").slice(0, 200) || "nothing"}` },
+        "hooks.resumeTakesFolder": { value: handed.slice(before).some((h) => h.payload?.toolCall?.name === "write_file"), probe: "agyHooks", seen: `opened without the folder, resumed with it: ${handed.length - before} call(s) reached the door; ${written("write-resumed") ? "written" : "not written"}` },
+        "hooks.resumeNamesFolder": { value: resumed.systems.length > 1 ? !named(resumed.systems[0]) && named(resumed.systems.at(-1) || "") : null, probe: "agyHooks", seen: `${resumed.systems.length} system prompts; the first ${named(resumed.systems[0] || "") ? "names" : "does not name"} the folder, the last ${named(resumed.systems.at(-1) || "") ? "names" : "does not name"} it` },
+      };
+    } finally {
+      stand.close();
+      door.close();
+      for (const home of homes) drop(home);
+      drop(cwd);
+      drop(own);
     }
   },
 };
