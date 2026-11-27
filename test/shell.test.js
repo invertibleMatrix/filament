@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { findGitBash, resolveShell, resolvePowerShell, msysQuote, psScriptText, SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME } from "../src/adapters/tools/shell.js";
+import { findGitBash, resolveShell, resolvePowerShell, msysQuote, psScriptText, stopRounds, stopTagged, SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME } from "../src/adapters/tools/shell.js";
+import { EventEmitter } from "node:events";
 import { runHand as runHandRaw, safeEnv, sweepSpills, disposeBackgroundShells, powershellDescription } from "../src/adapters/tools/hands.js";
 import { ruleFor, rulesFrom } from "../src/app/agent/rules.js";
 import { gate, argSummary } from "../src/app/agent/tools.js";
@@ -121,7 +122,9 @@ describe("stopping a command stops everything it started (TL-D3)", { skip: !(GIT
     const m = marker();
     const command = `node -e "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 40000)', '${m}'], { stdio: 'ignore', detached: true }); setTimeout(() => {}, 60000)"`;
     await assert.rejects(() => runHand("bash", { command, timeout: 3 }, { root }), /timed out after 3 seconds/);
-    await until(() => running(m).length === 0, "node and the node it started to be gone", { timeoutMs: 8000 });
+    // The call answers as the stop begins, so this wait holds the whole stop, whose first look starts Git Bash: slow
+    // under load (8 s ran out in a 16-file run of 11-27). 25 s still ends well before the inner node's own 40 s.
+    await until(() => running(m).length === 0, "node and the node it started to be gone", { timeoutMs: 25_000 });
   });
 
   // (fails before: what a process printed after the call answered — here one no stop reaches, ticking until the stop
@@ -297,6 +300,75 @@ describe("a rule on bash speaks for powershell, and the gate asks for it (TL-D5)
     assert.equal(/** @type {any} */ (g).question, "May I run this PowerShell script? `Get-Process` — answer /allow to run it, or say what to do instead.");
     assert.equal(gate("auto", "powershell", { command: "Get-Process" }).verdict, "run");
     assert.equal(argSummary("powershell", { command: "Get-Process   -Name node" }), "Get-Process -Name node");
+  });
+});
+
+describe("the Windows stop's passes (stopRounds)", () => {
+  /** A spawned shell as Node holds it: its id, its end once `end()` is called. */
+  const shellProc = () => {
+    const p = /** @type {any} */ (new EventEmitter());
+    Object.assign(p, { pid: 4242, exitCode: null, signalCode: null, kill: () => true });
+    p.end = () => {
+      p.exitCode = 1;
+      p.emit("exit", 1, null);
+    };
+    return p;
+  };
+  /** The passes' io over fakes, each call kept: `looks` are the scans' answers in turn, the last repeated. */
+  const ioOf = (/** @type {any} */ p, /** @type {any[]} */ looks, /** @type {{ kill?: (pids: string[]) => string, direct?: () => void }} */ o = {}) => {
+    const calls = { scans: 0, kills: /** @type {string[][]} */ ([]), directs: 0, killedAfter: /** @type {number[]} */ ([]) };
+    return {
+      calls,
+      io: {
+        scan: async () => looks[Math.min(calls.scans++, looks.length - 1)],
+        kill: async (/** @type {string[]} */ pids) => (calls.kills.push(pids), o.kill ? o.kill(pids) : (p.end(), "")),
+        gone: async (/** @type {any} */ q) => q.exitCode !== null,
+        direct: () => (calls.directs++, o.direct?.()),
+        killed: () => void calls.killedAfter.push(calls.kills.length),
+      },
+    };
+  };
+  const CLEAN = { found: false, programs: [], sure: true };
+
+  // (fails before: yes — the 11-26 full suite: a look that ran out of time found nothing, the stop ended there, and the
+  // copies-route command's shell, bash and node lived on, its copy's folder busy and the suite held open)
+  test("a look that ran out of time says nothing: the stop looks again, and a believed clean pass ends it", async () => {
+    const p = shellProc();
+    const { io, calls } = ioOf(p, [{ found: false, programs: [], sure: false }, CLEAN]);
+    assert.equal(await stopRounds(p, io), "");
+    assert.deepEqual([calls.scans, calls.kills], [2, [["4242"]]]);
+    // (fails before: yes — the pipes went only after every pass, and under load an untagged process held them past
+    // the call's 10 s; the load run of 11-27) The first kill is told once, so the pipes go then.
+    assert.deepEqual(calls.killedAfter, [1], "told once, after the first pass's kill");
+  });
+
+  // (fails before: yes — a taskkill that missed the shell was taken as done, with nothing looking again)
+  test("a shell that outlives taskkill is ended directly, and the next pass looks for what it started", async () => {
+    const p = shellProc();
+    const { io, calls } = ioOf(p, [CLEAN, { found: true, programs: ["777"], sure: true }, CLEAN], { kill: () => "taskkill exited 128", direct: () => p.end() });
+    assert.equal(await stopRounds(p, io), "");
+    assert.deepEqual([calls.directs, calls.scans, calls.kills], [1, 3, [["4242"], ["777"]]], "the program the second look found goes to taskkill");
+  });
+
+  // (fails before: yes — the second read of x77: a look whose bash never started closed at once, found nothing, and was
+  // believed)
+  test("a real look is believed only where its end came through: one for a tag nobody carries is; one that closes without its end, or never starts, is not", { skip: !GIT_BASH && "no Git Bash on this machine" }, async () => {
+    const tag = `FILAMENT_SHELL_${"0".repeat(16)}`;
+    assert.deepEqual(await stopTagged(tag, SHELL.file, 30_000), { found: false, programs: [], sure: true });
+    // A program that starts and ends at once, printing nothing of the look: node, refusing bash's arguments.
+    assert.deepEqual(await stopTagged(tag, process.execPath, 30_000), { found: false, programs: [], sure: false });
+    assert.deepEqual(await stopTagged(tag, join(root, "no-such-bash.exe"), 30_000), { found: false, programs: [], sure: false });
+  });
+
+  test("a shell nothing ends: three passes, then words that say so and why", async () => {
+    const p = shellProc();
+    const { io, calls } = ioOf(p, [CLEAN], { kill: () => "taskkill did not finish in 10 s" });
+    assert.equal(await stopRounds(p, io), "its shell (4242) still runs after taskkill and a direct kill (taskkill did not finish in 10 s)");
+    assert.equal(calls.scans, 3);
+    const q = shellProc();
+    q.end();
+    const busy = ioOf(q, [{ found: true, programs: [], sure: true }]);
+    assert.equal(await stopRounds(q, busy.io), "what it started was still being found on the last pass", "a shell gone, its forks still turning up");
   });
 });
 

@@ -339,14 +339,23 @@ export function execRoutes(a) {
    * setsid, or daemonized, is out of its reach —; on Windows every process MSYS started that carries the shell's tag,
    * found by Git Bash, with what it started, and taskkill /T over the shell while it lives — a program another Windows
    * program started detached once the shell had exited, or with no Git Bash anything that outlived the shell, is out of
-   * its reach). Once: an exec's end and its stop each ask for it.
+   * its reach). Once: an exec's end and its stop each ask for it, and each waits for the one stop (`treeStop`), which
+   * may run on after the exec is "ended" — its shell gone, the passes still looking — and holds its copy till done.
    * @param {any} x
    */
   const stopTree = (x) => {
-    if (!x.stop || x.treeStopped) return Promise.resolve();
-    x.treeStopped = true;
-    return x.stop().catch(() => {});
+    if (!x.stop) return Promise.resolve();
+    // What the stop could not tell ended is said in the log, where a folder kept busy after it is looked into.
+    x.treeStop ||= x.stop().then(
+      (/** @type {unknown} */ left) => void (left && a.log?.("warn", `exec ${x.id}: its stop could not tell everything it started ended: ${left}`)),
+      () => {},
+    ).finally(() => {
+      x.treeStopped = true;
+    });
+    return x.treeStop;
   };
+  /** Whether an exec still works, or its stop still runs. @param {any} x */
+  const stillThere = (x) => x.state !== "ended" || (!!x.treeStop && !x.treeStopped);
 
   /** Its clock, from now: the ask's while it asks, the command's own once it runs. @param {any} x @param {string} words */
   const clock = (x, words) => {
@@ -478,12 +487,14 @@ export function execRoutes(a) {
   // …and so does what runs in a copy let go (services/copies.js), its stop waited for before the folder is removed.
   a.remoteCopies?.onCleared?.(async (/** @type {import("../../services/copies.js").Cleared} */ { keys }) => {
     const inside = (/** @type {string} */ cwd) => !!cwd && keys.some((f) => inFolder(folderKeyOf(cwd), f));
-    const there = [...execs.values()].filter((x) => x.state !== "ended" && inside(x.cwd));    await Promise.all(there.map((x) => halt(x, "stopped", "the copy it ran in was let go")));
+    const there = [...execs.values()].filter((x) => stillThere(x) && inside(x.cwd));
+    await Promise.all(there.map((x) => (x.state !== "ended" ? halt(x, "stopped", "the copy it ran in was let go") : x.treeStop)));
   });
-  // A command in a copy, asking or running, holds that copy while it goes on (services/copies.js `holdWhile`).
+  // A command in a copy, asking or running, holds that copy while it goes on (services/copies.js `holdWhile`), and
+  // while its stop still runs.
   a.remoteCopies?.holdWhile?.((/** @type {string} */ folder) => {
     const k = folderKeyOf(folder);
-    return [...execs.values()].some((x) => x.state !== "ended" && !!x.cwd && inFolder(folderKeyOf(x.cwd), k));
+    return [...execs.values()].some((x) => stillThere(x) && !!x.cwd && inFolder(folderKeyOf(x.cwd), k));
   });
 
   return [
@@ -566,7 +577,8 @@ export function execRoutes(a) {
           /** @type {{ stdout: ReturnType<typeof redactedFlow>, stderr: ReturnType<typeof redactedFlow> }} */ flows: /** @type {any} */ (null),
           /** @type {((event: any) => void) | null} */ hear: null,
           /** @type {any} */ proc: null,
-          /** @type {(() => Promise<void>) | null} */ stop: null,
+          /** @type {(() => Promise<unknown>) | null} */ stop: null,
+          /** @type {Promise<void> | null} */ treeStop: null,
           treeStopped: false,
           exited: false,
           /** @type {{ ended: Ended, reason: string } | null} */ halting: null,

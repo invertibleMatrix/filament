@@ -4597,7 +4597,10 @@ PowerShell 7 when `pwsh` is on your PATH, else Windows PowerShell 5.1, for proce
 it asks like `bash` does, and a rule you set on `bash` (allow, ask or deny) speaks for `powershell` and
 `bash_background` too. When a command times out, is stopped or is killed, everything it started stops with it, the
 processes bash forked included. One exception: a process that clears its own environment (`env -i …`) and detaches
-cannot be found; it dies at its next write to the output Filament has let go of.
+cannot be found; it dies at its next write to the output Filament has let go of. On Windows the stop looks again
+while its look for what the command started did not finish (a busy machine starts Git Bash slowly) and while the
+shell outlives its kill, three looks at most; what it still could not tell ended is said in `bash_kill`'s answer and,
+for a command another machine's agents ran, in Filament's log.
 
 **Background commands.** `bash_background` starts a dev server, a watcher or a long build and returns at once with
 its early output (`grace`: how many seconds it waits for that, 1.5 unless set, 5 at most); `watch`, a regular

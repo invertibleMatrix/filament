@@ -1575,7 +1575,7 @@ const BG_HOLD = 4096;
  */
 /** @type {ShellOwner} */
 const NO_OWNER = Object.freeze({ session: "", agent: null });
-/** @typedef {{ proc: any, stop: () => Promise<void>, out: string, read: number, produced: number, exited: number | null, command: string, cwd: string, startedAt: number, endedAt: number | null, onOutput: ((text: string) => void) | null, watchers: Set<(text: string) => void>, owner: ShellOwner, told: boolean, logPath: string | null, endWatch?: (() => void) | null, ceilinged?: string, machine?: string | null, why?: string, stopped?: boolean }} BackgroundShell  `ceilinged`: stopped at its ceiling, of that span (`runCommand`); `machine`: the machine it runs on, where that is another (`keepRemoteShell`), and `why`: how it ended there, where it did not exit on its own; `stopped`: a stop ended it — its agent's, the person's, its chat's going, Filament's own —, so its exit is no failure of its own */
+/** @typedef {{ proc: any, stop: () => Promise<unknown>, out: string, read: number, produced: number, exited: number | null, command: string, cwd: string, startedAt: number, endedAt: number | null, onOutput: ((text: string) => void) | null, watchers: Set<(text: string) => void>, owner: ShellOwner, told: boolean, logPath: string | null, endWatch?: (() => void) | null, ceilinged?: string, machine?: string | null, why?: string, stopped?: boolean }} BackgroundShell  `ceilinged`: stopped at its ceiling, of that span (`runCommand`); `machine`: the machine it runs on, where that is another (`keepRemoteShell`), and `why`: how it ended there, where it did not exit on its own; `stopped`: a stop ended it — its agent's, the person's, its chat's going, Filament's own —, so its exit is no failure of its own */
 /** @type {Map<string, BackgroundShell>} */
 const shells = new Map();
 let shellSeq = 0;
@@ -1976,7 +1976,7 @@ const startShell = (command, root, owner, shell) => {
  * (`onEnd`, a coding agent's background_command: HarnessV4_Background_Plan BG1), which then hears it once, as it
  * stands then; a stop by its agent or by Filament is nobody's to hear. `logPath`: all of its output goes there too,
  * up to BG_LOG_MAX_BYTES (BG-D8).
- * @param {any} proc @param {() => Promise<void>} stop
+ * @param {any} proc @param {() => Promise<unknown>} stop
  * `ceiling`: stopped once it runs `inMs` more, its end told as that (`runCommand`, a command its timeout sent here).
  * `machine`: the machine it runs on, where that is another (`keepRemoteShell`).
  * @param {{ command: string, cwd: string, owner: ShellOwner, dec: StringDecoder, out?: string, produced?: number, onEnd?: ((end: ShellNow) => void) | null, logPath?: string | null, ceiling?: { inMs: number, words: string } | null, machine?: string | null }} o
@@ -2711,8 +2711,9 @@ const opBashKill = async (input, opts = {}) => {
   shells.delete(String(input.id));
   sawExit(s, String(input.id));
   shellsChanged(s.owner.session);
-  await s.stop();
-  return `Background shell ${input.id} stopped${s.machine ? ` on ${s.machine}` : ""}.`;
+  const left = await s.stop();
+  // What the stop could not tell ended is the agent's to know: a folder it holds may stay busy.
+  return `Background shell ${input.id} stopped${s.machine ? ` on ${s.machine}` : ""}.${typeof left === "string" && left ? ` Filament could not tell everything it started ended: ${left}.` : ""}`;
 };
 
 
