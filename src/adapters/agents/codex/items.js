@@ -472,10 +472,69 @@ export function createCodexReader({ threadId, out, onEvent, notes, turn, version
   };
 
   /**
-   * One notification of the turn's threads.
+   * The items whose end the reader has read, by Codex's id — gone to the turn's events, or kept with a child thread's
+   * notifications until its spawn is matched (`early`).
+   * @type {Set<string>}
+   */
+  const endsRead = new Set();
+  /** The words of the turn's own model's messages whose end the reader has read, in order: the turn's thread's, of this turn. @type {string[]} */
+  const saidRead = [];
+  /** Where the next message a hook as the turn would end names is looked for: after the one the last such hook named (`saidEnd`). */
+  let saidFrom = 0;
+  /** Who waits for what the reader has read (`until`): each asked again after every notification. @type {Set<() => void>} */
+  const watching = new Set();
+
+  /**
+   * One notification of the turn's threads; what it says gone to the turn's events (`onEvent`) before it counts as read.
    * @param {string} method @param {any} params
    */
   function read(method, params) {
+    const item = method === "item/completed" ? params?.item : null;
+    try {
+      readOne(method, params);
+    } finally {
+      if (item?.id) endsRead.add(String(item.id));
+      // An earlier turn of the thread (one a stop left behind) may still end its message after this one began.
+      const turnOf = String(params?.turnId || "");
+      if (item?.type === "agentMessage" && String(params?.threadId || "") === threadId && (!turnId || !turnOf || turnOf === turnId)) saidRead.push(String(item.text ?? ""));
+      for (const look of [...watching]) look();
+    }
+  }
+
+  /**
+   * Until `seen` holds of what the reader has read — true —, `ms` at most or until a signal aborts — false.
+   * @param {() => boolean} seen @param {number} ms @param {(AbortSignal | null | undefined)[]} signals @returns {Promise<boolean>}
+   */
+  function until(seen, ms, signals) {
+    if (seen()) return Promise.resolve(true);
+    const live = signals.filter((s) => !!s);
+    if (live.some((s) => s.aborted)) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      /** @param {boolean} ok */
+      const done = (ok) => {
+        clearTimeout(timer);
+        for (const s of live) s.removeEventListener("abort", gone);
+        watching.delete(look);
+        resolve(ok);
+      };
+      const look = () => void (seen() && done(true));
+      const gone = () => done(false);
+      const timer = setTimeout(gone, ms);
+      for (const s of live) s.addEventListener("abort", gone, { once: true });
+      watching.add(look);
+    });
+  }
+
+  /** Whether a notification is this turn's: its thread's, or a sub-agent thread's it spawned. @param {string} tid @param {any} params */
+  function owns(tid, params) {
+    if (!tid) return false;
+    if (tid === threadId || children.has(tid) || early.has(tid)) return true;
+    const parent = String(params?.thread?.parentThreadId || "");
+    return !!parent && (parent === threadId || children.has(parent));
+  }
+
+  /** @param {string} method @param {any} params */
+  function readOne(method, params) {
     const p = params || {};
     const tid = String(p.threadId || p.thread?.id || "");
     if (tid !== threadId && !children.has(tid)) {
@@ -576,18 +635,37 @@ export function createCodexReader({ threadId, out, onEvent, notes, turn, version
     read,
     ended,
     threadId,
+    /**
+     * Until the reader has read the end of Codex's item `id` — true —, `ms` at most or until a signal aborts — false:
+     * Codex sends a call's end before it runs its hook after that call, and the hook comes another way (bridge.js
+     * `#mcpAt`). @param {string} id @param {number} ms @param {(AbortSignal | null | undefined)[]} [signals]
+     */
+    itemEnd: (id, ms, signals = []) => until(() => endsRead.has(id), ms, signals),
+    /**
+     * Until the reader has read the end of a message of the turn's own model's in those words — as `itemEnd`: Codex
+     * ends its last message before its hook as its turn would end, which names it by its words alone
+     * (`last_assistant_message`). One read before the message the last such hook named is not it: a turn its hook kept
+     * going may end in the same words again.
+     * @param {string} words @param {number} ms @param {(AbortSignal | null | undefined)[]} [signals]
+     */
+    async saidEnd(words, ms, signals = []) {
+      const at = () => saidRead.indexOf(words, saidFrom);
+      if (!(await until(() => at() >= 0, ms, signals))) return false;
+      saidFrom = at() + 1;
+      return true;
+    },
+    /**
+     * Until a thread is the turn's, or a sub-agent's of it (`owns`) — as `itemEnd`: a sub-agent thread's start comes
+     * on Codex's stream before its first call, whose hook comes another way.
+     * @param {string} tid @param {number} ms @param {(AbortSignal | null | undefined)[]} [signals]
+     */
+    threadKnown: (tid, ms, signals = []) => until(() => owns(tid, null), ms, signals),
     /** The turn's id, once known. @param {string} [id] */
     turnId(id) {
       if (id) turnId ||= id;
       return turnId;
     },
-    /** Whether a notification is this turn's: its thread's, or a sub-agent thread's it spawned. @param {string} tid @param {any} params */
-    owns(tid, params) {
-      if (!tid) return false;
-      if (tid === threadId || children.has(tid) || early.has(tid)) return true;
-      const parent = String(params?.thread?.parentThreadId || "");
-      return !!parent && (parent === threadId || children.has(parent));
-    },
+    owns,
     /** The items a file change approval is for, as their cards say them. @param {string} itemId */
     itemOf(itemId) {
       return items.get(itemId) || null;

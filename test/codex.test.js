@@ -65,6 +65,62 @@ describe("Codex's reader", () => {
     assert.equal((await reader.ended).status, "completed");
   });
 
+  // (fails before: yes — t-codex-post-race: the reader had no way to wait for an item's end; a wait keyed by the turn's
+  // card ids never sees a file change's, whose cards are `<id>#<n>` and whose hook names `<id>`)
+  test("an item's end is waited for by Codex's id — a file change's too, whose cards are its files'", async () => {
+    const { reader, hear, events } = reading();
+    const edit = reader.itemEnd("p", 5000);
+    const run = reader.itemEnd("c", 5000);
+    hear("item/started", { item: { type: "fileChange", id: "p", changes: [], status: "inProgress" } });
+    hear("item/completed", { item: { type: "fileChange", id: "p", status: "completed", changes: [{ path: "a.txt", kind: { type: "add" }, diff: "x\n" }, { path: "b.txt", kind: { type: "add" }, diff: "y\n" }] } });
+    assert.equal(await edit, true);
+    assert.deepEqual(events.filter((e) => e.type === "tool" && e.status === "completed").map((e) => e.id), ["p#0", "p#1"]);
+    hear("item/started", { item: { type: "commandExecution", id: "c", command: "true", status: "inProgress", commandActions: [] } });
+    hear("item/completed", { item: { type: "commandExecution", id: "c", command: "true", status: "completed", exitCode: 0, aggregatedOutput: "", commandActions: [] } });
+    assert.equal(await run, true);
+    assert.equal(await reader.itemEnd("c", 5000), true, "an end read already: at once");
+    // One that never comes: its bound, or a signal's abort, says so.
+    const at = Date.now();
+    assert.equal(await reader.itemEnd("never", 50), false);
+    assert.ok(Date.now() - at < 2000);
+    const stop = new AbortController();
+    const held = reader.itemEnd("never", 60_000, [null, stop.signal]);
+    stop.abort();
+    assert.equal(await held, false);
+  });
+
+  test("the turn's own last message is waited for by its words, each after the one the last wait took; and a sub-agent's thread till it is known", async () => {
+    const { reader, hear } = reading();
+    hear("turn/started", { turn: { id: "U" } });
+    const said = reader.saidEnd("All done.", 5000);
+    // A sub-agent's message in those words is not the turn's own, nor one an earlier turn of the thread ended late.
+    hear("item/started", { item: spawn("s1") });
+    reader.read("thread/started", { thread: { id: "K", parentThreadId: "T" } });
+    hear("item/completed", { threadId: "K", turnId: "V", item: { type: "agentMessage", id: "k1", text: "All done." } });
+    hear("item/completed", { turnId: "OLD", item: { type: "agentMessage", id: "o1", text: "All done." } });
+    hear("item/started", { item: { type: "agentMessage", id: "m1", text: "" } });
+    hear("item/agentMessage/delta", { itemId: "m1", delta: "All done." });
+    let over = false;
+    void said.then(() => (over = true));
+    await new Promise((r) => setImmediate(r));
+    assert.equal(over, false, "not on another's words, nor before its own message ended");
+    hear("item/completed", { item: { type: "agentMessage", id: "m1", text: "All done." } });
+    assert.equal(await said, true);
+    // A turn its hook kept going that ends in the same words: the message the last wait took is not its.
+    assert.equal(await reader.saidEnd("All done.", 50), false);
+    const again = reader.saidEnd("All done.", 5000);
+    hear("item/completed", { item: { type: "agentMessage", id: "m2", text: "All done." } });
+    assert.equal(await again, true);
+    assert.equal(await reader.saidEnd("Something else.", 50), false);
+    // A thread: the turn's at once; a sub-agent's once its start is read; one never said, at its bound.
+    assert.equal(await reader.threadKnown("T", 50), true);
+    const child = reader.threadKnown("L", 5000);
+    hear("item/started", { item: spawn("s2") });
+    reader.read("thread/started", { thread: { id: "L", parentThreadId: "T" } });
+    assert.equal(await child, true);
+    assert.equal(await reader.threadKnown("Z", 50), false);
+  });
+
   test("a reasoning item is drawn once: as its summary or its text, whichever came first; a whole one from its end", () => {
     const { hear, events } = reading();
     hear("item/started", { item: { type: "reasoning", id: "r1", summary: [], content: [] } });

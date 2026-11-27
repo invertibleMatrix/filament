@@ -367,6 +367,36 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
     rmSync(join(root, "cxticks", "tick"), { force: true });
     assert.deepEqual(codex("turn/steer").slice(quiet), ["then stop"]);
   });
+
+  // (fails before: yes — t-codex-post-race: MT-03 for Codex rode its turn's end in the whole parity run. Its hook after a
+  // call comes over Filament's MCP server and the call's start and end on its stream: where the hook after the call that
+  // follows the third failure came before that call's start, the start had not yet owed the line, and it waited for the
+  // Stop hook. `~lagged` makes Codex's stream reach Filament late, its hooks at once)
+  test("Codex's hook after its next call carries the third failure's line when the call's end reaches Filament after the hook", async () => {
+    const id = await open("cx/gpt-5.5");
+    await say(id, "one");
+    const line = failingLine("npm test", "coding");
+    const from = lines(join(root, "cx-seen.jsonl")).length;
+    /** Filament's answers to Codex's hooks in this turn that carried the line, by event. */
+    const carried = () => lines(join(root, "cx-seen.jsonl")).slice(from).filter((s) => s.what === "hook" && String(s.text || "").includes(line)).map((s) => String(s.event));
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "~steer ~threefails ~lagged", stream: true, runEvents: true } });
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    let heard = false;
+    try {
+      await until(async () => (await json(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).events.some((/** @type {any} */ e) => e.type === "tool-end" && e.id === "fails_3") || null, "its third run's end");
+      tick();
+      // Its model heard the line after that call and ends its turn; where it never did, the turn is stopped — a later
+      // call, which would carry what is still owed, is no longer the one after the third failure.
+      heard = !!(await until(() => carried().length > 0 || null, "the line on a hook", { timeoutMs: 8000 }).catch(() => false));
+    } finally {
+      // A turn left running would keep the fake's stream late for the tests after it.
+      if (!heard) await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+      await body;
+      rmSync(join(root, "cxticks", "tick"), { force: true });
+    }
+    assert.deepEqual(carried(), ["PostToolUse"]);
+  });
 });
 
 describe("each coding agent hears each line a call's events are read for, as it streams its calls", () => {

@@ -66,6 +66,9 @@
 // Filament's hooks run as Codex runs them where a thread trusts them (`flagHooks`): around `~work`'s commands, each
 // tick's, and `~mcpcall`'s; as a completed turn would end (Stop: a block goes on, `went on:<reason>`, and words
 // steered while it runs are heard once it answers, `heard:<words>`); before a compaction. FAKE_CODEX_HOOKS=0 is a Codex without hooks; FAKE_CODEX_HOOKS=refuse, one that will not start with them.
+// In a turn's words, whatever it runs, until the turn ends (`turnDials`): ~lagged, all Codex sends on its stream reaches
+// Filament 300 ms late, as under load, while its hooks, which come another way, go at once; ~noend, a command's end
+// never reaches Filament; ~strangerhooks, its hooks name a thread Codex never said.
 // A turn/start on a thread a turn runs on goes into that turn, its words as turn/steer's, and the turn it names never
 // starts: Codex as seen live (the bug report's X5).
 // Filament's summary instruction (HarnessV3-ACP AC5-4) is answered with what the thread heard before it, in the shape
@@ -143,8 +146,37 @@ const threads = new Map();
  *  (`refusesAtStop`). @type {Map<string, { id: string, onInterrupt: (() => void) | null, onSteer?: ((text: string, pictures?: number) => void) | null, review?: boolean, stopping?: boolean, refusesAtStop?: boolean }>} */
 const running = new Map();
 
+/**
+ * What a turn's words say of how Codex's stream and hooks go, for that thread until the turn ends (`play`, `end`):
+ * `lagged`, Filament reads Codex's stream late, as under load — all sent there reaches it LAG_MS late, in order —,
+ * while its hooks, which come another way, go at once; `noend`, a command's end never reaches Filament (`whole`);
+ * `strangerhooks`, its hooks name a thread Codex never said on its stream (`hook`).
+ * @type {Map<string, Set<string>>}
+ */
+const turnDials = new Map();
+/** Whether a turn of the thread says the dial. @param {string} threadId @param {string} dial */
+const dialed = (threadId, dial) => !!turnDials.get(threadId)?.has(dial);
+const DIALS = ["lagged", "noend", "strangerhooks"];
+/** Whether any thread's turn makes the stream lag. */
+const lagging = () => [...turnDials.values()].some((d) => d.has("lagged"));
+const LAG_MS = 300;
+/** What waits to be written, in the order sent, each line once it is due. @type {{ line: string, at: number }[]} */
+const lagged = [];
+/** @type {NodeJS.Timeout | null} */
+let lagTimer = null;
+const drainLagged = () => {
+  lagTimer = null;
+  while (lagged.length && lagged[0].at <= Date.now()) process.stdout.write(/** @type {{ line: string }} */ (lagged.shift()).line);
+  if (lagged.length) lagTimer = setTimeout(drainLagged, Math.max(0, lagged[0].at - Date.now()));
+};
 /** @param {any} msg */
-const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
+const send = (msg) => {
+  const line = JSON.stringify(msg) + "\n";
+  const lag = lagging();
+  if (!lag && !lagged.length) return void process.stdout.write(line);
+  lagged.push({ line, at: Date.now() + (lag ? LAG_MS : 0) });
+  if (!lagTimer) drainLagged();
+};
 /** @param {string} method @param {any} params */
 const notify = (method, params) => send({ method, params });
 /**
@@ -250,12 +282,12 @@ function usage(threadId, turnId, input, cached, output) {
 /** An item that starts and ends at once. @param {string} threadId @param {string} turnId @param {any} item */
 function whole(threadId, turnId, item) {
   notify("item/started", { threadId, turnId, item: { ...item, status: "inProgress" } });
-  notify("item/completed", { threadId, turnId, item });
+  if (!(dialed(threadId, "noend") && item.type === "commandExecution")) notify("item/completed", { threadId, turnId, item });
 }
 
 /** The threads whose words are streaming: a test's tick waits for them (`ticks`). @type {Map<string, number>} */
 const speaking = new Map();
-/** What each thread's model said last: a Stop hook's `last_assistant_message`. @type {Map<string, string>} */
+/** What each thread's model said last this turn: a Stop hook's `last_assistant_message`. @type {Map<string, string>} */
 const lastSaid = new Map();
 
 /**
@@ -320,7 +352,7 @@ async function hook(threadId, turnId, event, fields) {
   const h = flagHooks.get(event);
   if (!h || !t?.hooks?.has(event) || !t.mcpUrl || h.server !== "filament") return null;
   /** @type {Record<string, unknown>} */
-  const full = { session_id: threadId, turn_id: turnId, cwd: t.cwd, hook_event_name: event, model: "gpt-6-astra", permission_mode: "default", ...fields };
+  const full = { session_id: dialed(threadId, "strangerhooks") ? "thr_stranger" : threadId, turn_id: turnId, cwd: t.cwd, hook_event_name: event, model: "gpt-6-astra", permission_mode: "default", ...fields };
   const args = Object.fromEntries(Object.entries(h.input).map(([k, v]) => [k, /^\$\{(\w+)\}$/.test(v) ? (full[v.slice(2, -1)] ?? null) : v]));
   const r = await fetch(t.mcpUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: h.tool, arguments: args } }) })
     .then((x) => x.json())
@@ -481,6 +513,7 @@ function end(threadId, turnId, status, error = null) {
   const over = () => {
     running.delete(threadId);
     notify("turn/completed", { threadId, turn: { id: turnId, status, error, items: [] } });
+    turnDials.delete(threadId);
   };
   // Never in the middle of a call: a call under way, its hooks with it, ends first, as Codex's turn ends only between them.
   if (status === "completed" && threads.get(threadId)?.hooks?.has("Stop")) return idle(threadId).then(() => stopHooks(threadId, turnId)).then(over);
@@ -554,7 +587,11 @@ async function mcpCall(threadId, turnId, text) {
 
 /** @param {string} threadId @param {string} turnId @param {string} text */
 async function play(threadId, turnId, text) {
+  const dials = DIALS.filter((d) => new RegExp(`~${d}\\b`).test(text));
+  if (dials.length) turnDials.set(threadId, new Set(dials));
   notify("turn/started", { threadId, turn: { id: turnId, status: "inProgress", items: [] } });
+  // A Stop hook names the turn's own last message, none where its model said nothing this turn.
+  lastSaid.delete(threadId);
   if (text.startsWith("[Filament: this conversation has reached its compaction line.")) {
     if (env.FAKE_CODEX_SUMMARY_TRIES === "1") {
       const item = { type: "commandExecution", id: "cmd_sum", command: "touch notes.md", cwd: ".", commandActions: [{ type: "unknown", command: "touch notes.md" }] };
@@ -978,7 +1015,7 @@ async function play(threadId, turnId, text) {
     if (now && /~stoprefuses\b/.test(text)) now.refusesAtStop = true;
     // `~cached`: its first model call read the thread from the provider's cache.
     if (/~cached\b/.test(text)) usage(threadId, turnId, 1200, 9000, 40);
-    const command = (/~hooked (.+)$/m.exec(text)?.[1] || "").replace(/~stoprefuses\b|~cached\b/g, "").trim() || "echo hooked";
+    const command = (/~hooked (.+)$/m.exec(text)?.[1] || "").replace(/~stoprefuses\b|~cached\b|~lagged\b|~noend\b|~strangerhooks\b/g, "").trim() || "echo hooked";
     const item = { type: "commandExecution", id: `hooked_${randomUUID().slice(0, 6)}`, command, cwd: ".", status: "completed", commandActions: [{ type: "unknown", command }], aggregatedOutput: "hooked\n", exitCode: 0, durationMs: 2 };
     const h = await called(threadId, turnId, { id: item.id, tool: "Bash", input: { command } }, async () => (whole(threadId, turnId, item), "hooked\n"));
     await say(threadId, turnId, h.refused !== undefined ? `refused:${h.refused}` : ["ran", h.result !== undefined ? `result:${h.result}` : "", h.context ? `context:${h.context}` : ""].filter(Boolean).join("\n"));

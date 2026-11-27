@@ -486,6 +486,40 @@
       "probe": "forkMidTurn",
       "seen": "instructions the same, tools the same",
       "at": "2026-11-27"
+    },
+    "hooks.postToolItems": {
+      "value": [
+        {
+          "tool": "Bash",
+          "started": true,
+          "ended": true
+        },
+        {
+          "tool": "Bash",
+          "started": true,
+          "ended": true
+        },
+        {
+          "tool": "apply_patch",
+          "started": true,
+          "ended": true
+        }
+      ],
+      "probe": "hookItems",
+      "seen": "ran quick, long, apply_patch; hooks before Bash, Bash, apply_patch; Bash {\"command\":\"echo PROBE-QUICK\"}: started and ended by its answer; Bash {\"command\":\"node -e \\\"setTimeout(()=>{},12000)\\\"\"}: started and ended by its answer; apply_patch {\"command\":\"*** Begin Patch\\n*** Add File: probe-items.txt\\n+PROBE-ITEMS\\n*** En: started and ended by its answer; the long command's exec said that it yielded, its output then polled to its end; offered exec, apply_patch, create_goal, exec_command, get_goal, list_mcp_resource_templates, list_mcp_resources, read_mcp_resource, update_goal, view_image, write_stdin, clock__curr_time, wait, request_user_input, request_user_input_async, sleep, followup_task, interrupt_agent, list_agents, send_message, spawn_agent, wait_agent",
+      "at": "2026-11-27"
+    },
+    "hooks.stopAfterMessage": {
+      "value": true,
+      "probe": "hookItems",
+      "seen": "1 of 1 hooks as its turn would end came after its last message's item, by its words",
+      "at": "2026-11-27"
+    },
+    "hooks.sessionIsThread": {
+      "value": true,
+      "probe": "hookItems",
+      "seen": "7 of 7 hooks named the thread's own id",
+      "at": "2026-11-27"
     }
   }
 }

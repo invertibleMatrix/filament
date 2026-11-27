@@ -8,9 +8,9 @@
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
-// Ten probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
+// Eleven probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
 // `heldBack`, `refusalOutcome` and `agyHooks` send agy's requests to a stand-in for Gemini's API on this machine (`AGY`); Codex's
-// `ownPrompt`, `hooks`, `approvals`, `lateSteer`, `forkMidTurn` and `heldBack` send Codex's requests to a stand-in for
+// `ownPrompt`, `hooks`, `hookItems`, `approvals`, `lateSteer`, `forkMidTurn` and `heldBack` send Codex's requests to a stand-in for
 // the model and read the trait from them (`CODEX`).
 //
 // Probes spend the person's plan: they run only when asked.
@@ -42,6 +42,11 @@ import { scratchDir } from "../test/helpers/scratch.js";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PROBE_MCP = fileURLToPath(new URL("./parity-probe-mcp.mjs", import.meta.url));
 const PROMPT_MS = 300_000;
+/**
+ * How long Codex's hook is held for what Codex said before it to be read off its stream: after a call, the item of its
+ * call's id complete (`hooks.postToolItems`); as its turn would end, its last message's (`hooks.stopAfterMessage`).
+ */
+const POST_END_MS = 3000;
 /** The account's folder the agent signs in from (`--home`), as Filament starts that upstream; null: the person's own. @type {string | null} */
 let accountHome = null;
 /** The version the probes run on, as the agent says it (`main`): the version whose records an offline probe reads. @type {string | null} */
@@ -429,9 +434,11 @@ async function hookServer(answer) {
  * Filament's own is not (http/mcp.js) — answers the hooks Codex calls it for: each call's event and its input's keys
  * kept, `answer`'s words (Claude Code's, as the hook door gives them) put in Codex's own (`codexHookAnswer`), as
  * Filament puts them, once they come (an answer may wait).
+ * `tools`: tools of its own it lists beside, each answered by `called` with its arguments' words.
  * @param {(event: string, input: any) => any} answer
+ * @param {{ tools?: { name: string, description: string, inputSchema: object }[], called?: (name: string, args: any) => string }} [o]
  */
-async function hookToolServer(answer) {
+async function hookToolServer(answer, { tools = [], called = () => "" } = {}) {
   /** @type {{ event: string, keys: string[], input: any }[]} */
   const calls = [];
   const server = createServer((req, res) => {
@@ -448,7 +455,8 @@ async function hookToolServer(answer) {
       if (m.id == null) return res.writeHead(202).end();
       const reply = (/** @type {any} */ body) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...body }));
       if (m.method === "initialize") return reply({ result: { protocolVersion: m.params?.protocolVersion || "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "parity-probe", version: "0" } } });
-      if (m.method === "tools/list") return reply({ result: { tools: [] } });
+      if (m.method === "tools/list") return reply({ result: { tools } });
+      if (m.method === "tools/call" && tools.some((t) => t.name === m.params?.name)) return reply({ result: { content: [{ type: "text", text: called(String(m.params.name), m.params.arguments || {}) }] } });
       if (m.method === "tools/call" && m.params?.name === HOOK_TOOL) {
         const input = m.params.arguments || {};
         const event = String(input.event || "");
@@ -1966,6 +1974,123 @@ const CODEX = {
       return traits;
     } finally {
       stand.close();
+      drop(home);
+      drop(cwd);
+    }
+  },
+
+  // What Codex has said as its hook comes, with no model called (as `hooks`): the stand-in runs a quick command, then a
+  // long one past the yield it gives it and a poll of its output (`write_stdin`), an edit with its apply_patch, and a
+  // tool of Filament's server where its model is offered one, then ends its turn with words. Each hook after a call is
+  // held POST_END_MS at most while the item of its call's id is waited for, each as its turn would end while an item of
+  // its last message's words is: whether they had been read by its answer. Codex sends nothing of its turn while it
+  // waits on a hook, so what was read by then Codex sent before it ran the hook; whether it had been read as the hook
+  // came is the probe's own race with Codex's stream, Filament's too (codex/bridge.js `#hookReadUp`), and kept nowhere.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async hookItems(agent) {
+    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    /** What Codex's notifications said of each item, by id. @type {Map<string, { started: boolean, ended: boolean }>} */
+    const items = new Map();
+    /** Each hook after a call: what of its call had been read by its answer. @type {{ tool: string, input: string, started: boolean, ended: boolean }[]} */
+    const posts = [];
+    /** The calls of Codex's its hook before a call ran for, by tool. @type {string[]} */
+    const pre = [];
+    /** The words of each of its model's messages whose item completed. @type {Set<string>} */
+    const said = new Set();
+    /** Each hook as its turn would end: whether an item of its last message's words had completed by its answer. @type {boolean[]} */
+    const stops = [];
+    /** The thread each hook named (`session_id`), which Filament reads as whose the hook is. @type {string[]} */
+    const named = [];
+    /** Until `read` holds, POST_END_MS at most. @param {() => boolean} read */
+    const held = async (read) => {
+      for (const until = Date.now() + POST_END_MS; !read() && Date.now() < until; ) await new Promise((r) => setTimeout(r, 20));
+      return read();
+    };
+    const hooks = await hookToolServer(
+      async (event, input) => {
+        named.push(String(input.session_id ?? ""));
+        if (event === "PreToolUse") pre.push(String(input.tool_name || ""));
+        if (event === "Stop") {
+          const words = input.last_assistant_message;
+          stops.push(typeof words === "string" && (await held(() => said.has(words))));
+        }
+        if (event !== "PostToolUse") return {};
+        const id = String(input.tool_use_id || "");
+        await held(() => !!items.get(id)?.ended);
+        const by = items.get(id) || { started: false, ended: false };
+        posts.push({ tool: String(input.tool_name || ""), input: JSON.stringify(input.tool_input ?? null).slice(0, 80), ...by });
+        return {};
+      },
+      { tools: [{ name: "probe_echo", description: "Says back PROBE-ECHO.", inputSchema: { type: "object", properties: {} } }], called: () => "PROBE-ECHO" },
+    );
+    const long = `node -e "setTimeout(()=>{},12000)"`;
+    /** What the stand-in ran, by step: where its model had no such tool, the step is left out. @type {string[]} */
+    const ran = [];
+    /** What the long command's exec answered (its session, whether the poll ran), and the tools the model was offered. */
+    const saw = { long: "", tools: /** @type {string[]} */ ([]) };
+    /** @type {((body: any, n: number) => any[] | null)[]} */
+    const steps = [
+      (body, n) => ((saw.tools = toolsOf(body).map((t) => t.name)), ran.push("quick"), [standInCommand(body, n, "echo PROBE-QUICK")]),
+      (body, n) => {
+        // A command past its yield, then a poll of it, in one exec: the poll needs the session the first answer names.
+        if (!toolsOf(body).some((t) => t.name === "exec")) return null;
+        ran.push("long");
+        return [standInRuns(`const r = await tools.exec_command({ cmd: ${JSON.stringify(long)}, yield_time_ms: 1000 }); const s = /session[_ ]?id\\D{0,4}(\\d+)/i.exec(JSON.stringify(r))?.[1]; const w = s ? await tools.write_stdin({ session_id: Number(s), chars: "", yield_time_ms: 15000 }) : null; text(JSON.stringify({ s, w: !!w, r: JSON.stringify(r).slice(0, 120) }));`, n)];
+      },
+      (body, n) => {
+        // Its words without what changes each run (its session's number, its times): whether it yielded, and was polled.
+        if (ran.includes("long")) {
+          const answer = outputsOf({ input: (body?.input || []).filter((/** @type {any} */ i) => /_call_output$/.test(String(i?.type))).slice(-1) });
+          saw.long = /"s":"\d+"/.test(answer) ? `that it yielded, its output then polled${/"w":true/.test(answer) ? " to its end" : " in vain"}` : "that it ran to its end before yielding";
+        }
+        const patch = `*** Begin Patch\n*** Add File: probe-items.txt\n+PROBE-ITEMS\n*** End Patch\n`;
+        if (!toolsOf(body).some((t) => t.name === "apply_patch")) return null;
+        ran.push("apply_patch");
+        return [topToolOf(body, "apply_patch") ? { type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name: "apply_patch", arguments: JSON.stringify({ input: patch }) } : standInRuns(`text(JSON.stringify(await tools.apply_patch(${JSON.stringify(patch)})));`, n)];
+      },
+      (body, n) => {
+        const echo = toolsOf(body).find((t) => /probe_echo/.test(t.name));
+        if (!echo) return null;
+        ran.push(echo.nested ? `${echo.name} inside exec` : echo.name);
+        return [echo.nested ? standInRuns(`text(JSON.stringify(await tools[${JSON.stringify(echo.name)}]({})));`, n) : { type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name: echo.name, arguments: "{}" }];
+      },
+    ];
+    let step = 0;
+    const stand = await modelStandIn((body, n) => {
+      if (!toolsOf(body).length) return [standInSays("ok", n)];
+      while (step < steps.length) {
+        const out = steps[step++](body, n);
+        if (out) return out;
+      }
+      return [standInSays("PROBE-TURN-DONE", n)];
+    });
+    const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
+    try {
+      const s = await open(agent, { cwd, home, hooked: true, thread: { config: { [`mcp_servers.${FILAMENT_SERVER}`]: { url: hooks.url } } } });
+      s.proc?.on("notification", (/** @type {string} */ method, /** @type {any} */ p) => {
+        const id = p?.item?.id ? String(p.item.id) : "";
+        if (!id || (method !== "item/started" && method !== "item/completed")) return;
+        if (method === "item/completed" && p.item.type === "agentMessage") said.add(String(p.item.text ?? ""));
+        const was = items.get(id) || { started: false, ended: false };
+        items.set(id, method === "item/started" ? { ...was, started: true } : { started: true, ended: true });
+      });
+      try {
+        await s.prompt("PROBE-HOOK-ITEMS");
+      } finally {
+        await s.close();
+      }
+      const words = (/** @type {typeof posts[number]} */ p) => `${p.tool} ${p.input}: ${p.ended ? "started and ended" : p.started ? "started, not ended" : "no item"} by its answer`;
+      return {
+        "hooks.postToolItems": { value: posts.map(({ tool, started, ended }) => ({ tool, started, ended })), probe: "hookItems", seen: `ran ${ran.join(", ")}; hooks before ${pre.join(", ") || "none"}; ${posts.map(words).join("; ") || "no hook after a call"}; the long command's exec said ${saw.long || "nothing"}; offered ${saw.tools.join(", ")}` },
+        // Whether an item of its last message's words had completed by each hook's answer as its turn would end.
+        ...(stops.length ? { "hooks.stopAfterMessage": { value: stops.every(Boolean), probe: "hookItems", seen: `${stops.filter(Boolean).length} of ${stops.length} hooks as its turn would end came after its last message's item, by its words` } } : {}),
+        // Whether each hook of the thread named it by its own id: a hook that names another is read as no call of the
+        // turn's own thread (codex/bridge.js `#hookReadUp`).
+        ...(named.length && s.threadId ? { "hooks.sessionIsThread": { value: named.every((id) => id === s.threadId), probe: "hookItems", seen: `${named.filter((id) => id === s.threadId).length} of ${named.length} hooks named the thread's own id` } } : {}),
+      };
+    } finally {
+      stand.close();
+      hooks.close();
       drop(home);
       drop(cwd);
     }

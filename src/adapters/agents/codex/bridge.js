@@ -256,6 +256,11 @@ const MODELS_TTL = 3600_000;
  * team's lead's wait answers within it (HarnessV3-ACP AC6-4).
  */
 const TOOL_TIMEOUT_SEC = 600;
+/**
+ * The longest Codex's hook waits for the turn's reader to read what Codex says first, on its stream (`#hookReadUp`): as
+ * long as a call over MCP waits to see its call (agent-run.js `CALL_SEEN_MS`).
+ */
+const CALL_END_MS = 2000;
 const short = (/** @type {unknown} */ id) => String(id || "").slice(0, 8);
 /** The words an approval question is phrased for, by what Codex asks. */
 const ASKS = /** @type {const} */ (["command", "file", "permissions"]);
@@ -869,6 +874,51 @@ export class CodexBridge extends TurnBridge {
   /** The reader of the turn a thread's notifications go to: its own, or the turn whose sub-agent it is. @param {string} threadId */
   #readerOf(threadId) {
     return [...this.readers].find((r) => r.reader.owns(threadId, null))?.reader || null;
+  }
+
+  /**
+   * Codex's hook held, CALL_END_MS at most for each, until the turn's reader has read what Codex's stream says before
+   * it, the hook coming over Filament's server: the hook's thread, where it is not the turn's own (a sub-agent's starts
+   * on the stream before its first call); then, of the turn's own thread, the end of the call a hook after it names
+   * (the trait `hooks.postToolItems`), or as the turn would end, the end of its last message, which that hook names by
+   * its words (`hooks.stopAfterMessage`). So the hook is answered knowing whose call it is and what the call owes. A
+   * wait in vain — Codex's stream far behind, or a kind of hook the probe never saw keep that order — is said on the
+   * turn's record and in the log, the hook answered all the same, and the turn waits no more for what it waited for:
+   * that thread, that tool's calls, its last message. A stop of the turn or of the hook ends the wait unsaid.
+   * @param {LiveTurn} live @param {any} c  the thread's conversation @param {ReturnType<typeof createCodexReader>} reader
+   * @param {string} event @param {any} payload @param {(AbortSignal | null | undefined)[]} signals
+   * @returns {Promise<"own" | "sub" | "none">}  whose the hook is: the turn's own thread's, a sub-agent thread's of it,
+   *   or a thread the stream never said was either
+   */
+  async #hookReadUp(live, c, reader, event, payload, signals) {
+    const t = /** @type {any} */ (live);
+    /** What a wait of the turn's ran out for: waited for no more. @type {Set<string>} */
+    const gaveUp = (t.hookGaveUp ||= new Set());
+    /**
+     * Until `read`, unless the turn gave up on `key`; one in vain gives up on it, said. @param {string} key
+     * @param {(ms: number, signals: (AbortSignal | null | undefined)[]) => Promise<boolean>} read @param {string} what
+     */
+    const waited = async (key, read, what) => {
+      if (gaveUp.has(key)) return false;
+      if (await read(CALL_END_MS, signals)) return true;
+      if (signals.some((s) => s?.aborted)) return false;
+      gaveUp.add(key);
+      (t.notes ||= []).push(`codex: ${what}`);
+      this.log("info", `[codex] ${short(c.sessionId)}: ${what}`);
+      return false;
+    };
+    const waitedFor = `${CALL_END_MS / 1000} s waited`;
+    const tid = String(payload?.session_id || "");
+    if (tid && tid !== c.sessionId && tid !== reader.threadId) {
+      const known = await waited(`thread:${tid}`, (ms, s) => reader.threadKnown(tid, ms, s), `a hook of thread ${short(tid)} came before Codex's stream had said whose it was (${waitedFor}): it and its thread's later hooks carry on, Filament's hooks answering the turn's own thread's calls alone`);
+      return known || reader.owns(tid, null) ? "sub" : "none";
+    }
+    const call = event === "PostToolUse" ? String(payload?.tool_use_id || "") : "";
+    const tool = String(payload?.tool_name || "a tool");
+    if (call) await waited(`call:${tool}`, (ms, s) => reader.itemEnd(call, ms, s), `a hook after a ${tool} call came before Codex's stream had said the call ended (${waitedFor}): what its end brought up goes with a later hook, and the hooks after its later ${tool} calls this turn wait for none`);
+    const words = event === "Stop" && typeof payload?.last_assistant_message === "string" ? payload.last_assistant_message : "";
+    if (words) await waited("said", (ms, s) => reader.saidEnd(words, ms, s), `the hook as its turn would end came before Codex's stream had said its last message ended (${waitedFor}), and was answered without it`);
+    return "own";
   }
 
   /**
@@ -1959,22 +2009,25 @@ export class CodexBridge extends TurnBridge {
       // read off the process the turn runs on, which may have been let go of since (`letGo`), else the upstream's.
       // A hook of a sub-agent thread of Codex's own, which opens with its thread's config, is none of the turn's
       // calls: it carries on, said once on the record — the turn's objection, its owed words and its turn-end are its
-      // main thread's.
+      // main thread's. Codex says on its stream what a hook is about before it runs the hook, which comes over this
+      // server: the hook waits for the turn's reader to have read it (`#hookReadUp`).
       ...(hooksIn((live?.proc ?? this.procs.get(c.upstreamId))?.opened.get(c.sessionId))
         ? {
             hookTool: codexHookAnswer,
             hookAnswer:
               live && typeof live.toolsAt?.hookAnswer === "function"
-                ? (/** @type {string} */ event, /** @type {any} */ payload, /** @type {import("../turn-bridge.js").HookHold} */ o = {}) => {
-                    const tid = String(payload?.session_id || "");
-                    if (tid && tid !== c.sessionId && [...this.readers].find((r) => r.turn === live)?.reader.owns(tid, null)) {
+                ? async (/** @type {string} */ event, /** @type {any} */ payload, /** @type {import("../turn-bridge.js").HookHold} */ o = {}) => {
+                    const reader = [...this.readers].find((r) => r.turn === live)?.reader;
+                    const whose = reader ? await this.#hookReadUp(live, c, reader, event, payload, [o.signal, live.over.signal]) : "own";
+                    if (whose === "none") return {};
+                    if (whose === "sub") {
                       const t = /** @type {any} */ (live);
                       if (!t.subHooked) (t.notes ||= []).push("codex: the hooks of a sub-agent thread of Codex's own carried on: Filament's hooks answer its main thread's calls alone");
                       t.subHooked = true;
-                      return Promise.resolve({});
+                      return {};
                     }
                     const own = live.toolsAt?.hookAnswer;
-                    if (typeof own !== "function") return Promise.resolve({});
+                    if (typeof own !== "function") return {};
                     // Before a call the turn's own answer leaves undecided, the session's switch (`#refusedAtHook`).
                     if (event !== "PreToolUse") return own(event, payload, o);
                     return own(event, payload, o).then(async (/** @type {any} */ said) => (said?.hookSpecificOutput?.permissionDecision ? said : (await this.#refusedAtHook(live, c, payload)) || said));

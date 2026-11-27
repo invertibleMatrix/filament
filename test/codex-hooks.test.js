@@ -385,6 +385,23 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     assert.match(said, /heard:The language server found an error in bad\.js/);
   });
 
+  // (fails before: no — it guards t-codex-post-race's wait: one keyed by the turn's card ids, as its first try was (the
+  // review sa_9671303f), waited 2 s at every edit, a file change's cards being its files', `<id>#<n>`, never the id its
+  // hook names)
+  test("Codex's hook after its edit is answered at once: the end it waits for is the file change's, by Codex's id", async () => {
+    fresh();
+    done();
+    const from = lines(logs.seen).length;
+    const id = await session();
+    const t = await turn(id, "~steer ~editfile a.txt");
+    await until(() => lines(logs.seen).slice(from).find((s) => s.what === "hook-answered" && s.event === "PostToolUse" && s.tool === "apply_patch") || null, "the hook after Codex's edit");
+    await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await t.res.text();
+    // A wait that ran out is said on the record (bridge.js `#hookReadUp`).
+    const notes = notesOf(await recordOf(t.runId));
+    assert.ok(!notes.some((n) => n.includes("before Codex's stream had said")), notes.join("\n"));
+  });
+
   test("a turn-end hook that blocks keeps Codex's turn going with its words, by its Stop hook, once a turn", async () => {
     fresh();
     done();
@@ -392,6 +409,50 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     const t = await turn(await session(undefined, { hooks: [{ on: "turn-end", command: cmd }] }), "~hooked echo hi");
     assert.equal(await words(t.res), `ranwent on:[Filament turn-end hook \`${cmd}\` → block, exit 0]\nrun the tests first`);
     assert.deepEqual((await recordOf(t.runId)).acp?.hooks, { PreToolUse: 1, PostToolUse: 1, Stop: 2 });
+  });
+
+  // (fails before: yes — t-codex-post-race: Codex ends its last message before its hook as its turn would end, the trait
+  // `hooks.stopAfterMessage`, but the two reach Filament by different ways; where the hook came first, the block's words
+  // were kept ahead of the message they answer, and the hook was answered before what came ahead of it on the stream)
+  test("a turn-end hook's block is kept after Codex's last message, though Codex's stream reaches Filament late", async () => {
+    fresh();
+    done();
+    const cmd = hook("block run the tests first");
+    const id = await session(undefined, { hooks: [{ on: "turn-end", command: cmd }] });
+    const t = await turn(id, "~hooked echo hi ~lagged");
+    const blocked = `[Filament turn-end hook \`${cmd}\` → block, exit 0]\nrun the tests first`;
+    assert.equal(await words(t.res), `ranwent on:${blocked}`);
+    const kept = (await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript?work=1`)).json()).turns.at(-1);
+    /** @param {any} m */
+    const said = (m) => `${m.role}:${(Array.isArray(m.content) ? m.content : []).filter((/** @type {any} */ b) => b.type === "text").map((/** @type {any} */ b) => b.text).join("|")}`;
+    const order = [...kept.work, kept.final].map(said).filter((s) => !s.endsWith(":"));
+    assert.ok(order.indexOf("assistant:ran") >= 0 && order.indexOf("assistant:ran") < order.findIndex((s) => s.includes(blocked)), order.join("\n"));
+    const notes = notesOf(await recordOf(t.runId));
+    assert.ok(!notes.some((n) => n.includes("before Codex's stream had said")), notes.join("\n"));
+  });
+
+  // (fails before: no — it guards the bounds of t-codex-post-race's waits: what Codex's stream never says holds each kind
+  // of hook up once a turn, said once, and is answered all the same)
+  test("a hook whose call's end never reaches Filament is answered after its wait, and the turn's later ones of that tool wait for none, said once", async () => {
+    fresh();
+    const t = await turn(await session(), "~hooked echo hi ~noend");
+    await tick();
+    done();
+    assert.match(await words(t.res), /^ran/);
+    const late = notesOf(await recordOf(t.runId)).filter((n) => n.includes("before Codex's stream had said"));
+    assert.deepEqual(late, ["codex: a hook after a Bash call came before Codex's stream had said the call ended (2 s waited): what its end brought up goes with a later hook, and the hooks after its later Bash calls this turn wait for none"]);
+  });
+
+  test("the hooks of a thread Codex's stream never names carry on after one wait, none of them the turn's, said once", async () => {
+    fresh();
+    done();
+    const cmd = hook("block not on main");
+    const t = await turn(await session(undefined, { hooks: [{ on: "pre-tool", tool: "bash", command: cmd }] }), "~hooked echo hi ~strangerhooks");
+    assert.equal(await words(t.res), "ran");
+    const rec = await recordOf(t.runId);
+    const late = notesOf(rec).filter((n) => n.includes("before Codex's stream had said"));
+    assert.deepEqual(late, ["codex: a hook of thread thr_stra came before Codex's stream had said whose it was (2 s waited): it and its thread's later hooks carry on, Filament's hooks answering the turn's own thread's calls alone"]);
+    assert.equal(rec.acp?.hooks?.PreToolUse, undefined, "none reached the turn");
   });
 
   test("a Codex that lists no hooks runs as before: its thread trusts none, the record says why, and the composer offers no objection", async () => {
@@ -408,14 +469,17 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     assert.notEqual((await runOf(t.runId)).meta.vetoes, true);
   });
 
-  test("the hooks of a sub-agent thread of Codex's own carry on: the turn's hooks are its main thread's, and the record says so", async () => {
-    const cmd = hook("block not on main");
-    const t = await turn(await session(undefined, { hooks: [{ on: "pre-tool", tool: "bash", command: cmd }] }), "~subagent");
-    assert.match(await words(t.res), /The sub-agent counted 2 files\.$/);
-    const rec = await recordOf(t.runId);
-    assert.ok(notesOf(rec).includes("codex: the hooks of a sub-agent thread of Codex's own carried on: Filament's hooks answer its main thread's calls alone"), notesOf(rec).join("\n"));
-    assert.equal(rec.acp?.hooks?.PreToolUse, undefined, "none reached the turn");
-  });
+  // (the lagged one fails before: yes — t-codex-post-race: a sub-agent thread's start comes on Codex's stream before its
+  // first call, whose hook comes another way; where the hook came first, it was answered as the main thread's)
+  for (const lag of ["", " ~lagged"])
+    test(`the hooks of a sub-agent thread of Codex's own carry on: the turn's hooks are its main thread's, and the record says so${lag ? " — its thread's start reaching Filament after its hook" : ""}`, async () => {
+      const cmd = hook("block not on main");
+      const t = await turn(await session(undefined, { hooks: [{ on: "pre-tool", tool: "bash", command: cmd }] }), `~subagent${lag}`);
+      assert.match(await words(t.res), /The sub-agent counted 2 files\.$/);
+      const rec = await recordOf(t.runId);
+      assert.ok(notesOf(rec).includes("codex: the hooks of a sub-agent thread of Codex's own carried on: Filament's hooks answer its main thread's calls alone"), notesOf(rec).join("\n"));
+      assert.equal(rec.acp?.hooks?.PreToolUse, undefined, "none reached the turn");
+    });
 
   test("a Codex that will not start with Filament's hooks among its flags starts again without them, and its turn runs as before", async () => {
     fresh();
