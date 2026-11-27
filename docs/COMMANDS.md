@@ -25,7 +25,7 @@ One objective per session, sized before it starts. Proposing a goal spends one m
 |---|---|---|---|
 | `/goal <text>` | `/goal <text>` | api, agent | Propose the goal. Filament sizes it with one model call (the chat's own model when it is a plain route, else memory's model) and proposes the achievable slice; the goal stays proposed. |
 | `/goal accept` | `/goal accept` | api, agent | Activate the proposed slice: your next message carries it, the system prompt from the next compaction on, and in a Filament chat its first round starts. |
-| `/goal go` | `/goal go` · `/goal hold` | agent | Drive an active goal on — after the agent said done or blocked, your Stop, a hold, your words to the agent, or its 20 rounds or 2 hours — with 20 rounds or 2 hours more; hold stops it starting rounds by itself. |
+| `/goal go` | `/goal go` · `/goal hold` | api, agent | In a chat Filament runs (an outside client's turns are its own to send): drive an active goal on — after the agent said done or blocked, your Stop, a hold, your words to the agent, or its 20 rounds or 2 hours — with 20 rounds or 2 hours more; hold stops it starting rounds by itself. |
 | `/goal slice <text>` | `/goal slice <text>` | api, agent | Rewrite the slice in your own words, before or after accepting (after: the block changes on the next request). |
 | `/goal status` | `/goal` · `/goal status` | api, agent | The goal, its estimate and slice, and its drive: the round it is at, or why it halted and what goes on. |
 | `/goal done` | `/goal done` · `/goal abandon` | api, agent | Close the goal (kept on the session's record); your next message says so, and the block leaves the system prompt at the next compaction. |
@@ -163,8 +163,16 @@ Long-term memory across every model and client. Answered by Filament, the upstre
 | `@mem prefer` | `@mem prefer <text>` | api, agent | Keep a preference by hand, as your word. |
 | `@mem procedure` | `@mem procedure How to <goal>: 1. <step> 2. <step>` | api, agent | Keep a way to do a thing by hand, as your word; it replaces the other ways to its goal. |
 | `@mem forget` | `@mem forget <id>` | api, agent | Remove a memory item by the id shown in recall results. |
+| `@mem confirm` | `@mem confirm <id>` | api, agent | A memory is right: it counts as your word from now on. |
+| `@mem correct` | `@mem correct <id> <what is true now>` | api, agent | New words for a memory: they replace it as your correction, and the sessions shown the old one hear of it. |
+| `@mem history` | `@mem history <id>` | api, agent | Every change to a memory item: when, who, why. |
+| `@mem curate` | `@mem curate` | api, agent | Tidy this project's memory now: a curator pass, named so it can be undone. |
+| `@mem undo` | `@mem undo <r>` | api, agent | Take a curator pass back by the name its reply gave; a memory changed since is left as it is. |
+| `@mem inbox` | `@mem inbox` · `@mem questions` | api, agent | Memory's questions for you, each with what it proposes. |
+| `@mem accept` | `@mem accept <q>` · `@mem reject <q>` | api, agent | Answer one of memory's questions: accept does what it proposes, reject closes it for good. |
 | `@mem off` | `@mem off` · `@mem on` | api, agent | Memory for this chat: off recalls nothing into it and learns nothing from it (the archive still records). |
 | `@mem new` | `@mem new` | api, agent | Start a fresh memory session in this chat: the next message starts a fresh chain with a fresh briefing, linked to a session of the folder its agent loads in that first turn. A chat of the harness's own goes on as itself; New chat starts fresh. |
+| `@mem help` | `@mem help` · `@mem` | api, agent | Memory's commands, each in a line. |
 
 ## In a chat with a coding agent
 

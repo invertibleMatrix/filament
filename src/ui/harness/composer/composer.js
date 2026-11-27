@@ -22,7 +22,7 @@ import { menu } from "../lib/ui.js";
 import { createModeSwitch } from "./mode.js";
 import { createModelSelect, shownName } from "./model.js";
 import { createEffortControl, splitEffortLane, lastTuning } from "./effort.js";
-import { locate, tuningOf, planWrite, planReset, heldFlat, fitLevel, memberFor, familyName, prettyModel } from "../lib/families.js";
+import { locate, tuningOf, planWrite, planReset, heldFlat, fitLevel, memberFor, familyName, prettyModel, levelWords } from "../lib/families.js";
 import { createAttachments } from "./attachments.js";
 import { foldToFit } from "./bar-fit.js";
 import { createQueue, queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "./queue.js";
@@ -57,7 +57,7 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
 /**
  * @param {HTMLElement} host
  * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "veto", o?: { queued?: boolean, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, modeSwitch?: boolean, via?: import("./queue.js").SendVia }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), whyRefused?: () => { said: string, again: boolean }, onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
- *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void, onLive?: () => void, onHeldChange?: () => void, onTakeOver?: () => void,
+ *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void, onLive?: () => void, onHeldChange?: () => void, newChatEffort?: () => string | null, onTakeOver?: () => void,
  *   onForgetRule?: (rule: import("./mode.js").RuleRow) => void, onModel?: (name: string) => void,
  *   onPlanDetails?: () => void,
  *   agentCards?: () => import("../lib/agent-cards.js").AgentCard[], askFacts?: () => import("./ask-line.js").AskFacts,
@@ -237,6 +237,34 @@ export function createComposer(host, cb) {
   /** The chat whose own truth the tuning control was last painted from (its document, or a new chat's held tuning). */
   let facesOf = /** @type {any} */ (null);
   const currentChat = () => cb.getChat?.() ?? null;
+  /**
+   * A new chat's effort: the one picked in it, else your defaults' `model.effort` (`cb.newChatEffort`), as its mode
+   * follows New chats start in until it is picked; an untouched chat sends none, so it follows them after it starts too.
+   */
+  const newChatEffort = () => {
+    const c = currentChat();
+    return c?.effortTouched ? c.pickedEffort ?? null : cb.newChatEffort?.() || null;
+  };
+  /**
+   * Whose effort a new chat's control shows: your defaults' until one is picked in it — said only on a model whose
+   * effort is a setting, and with the level shown where that is not theirs (the nearest this model takes, or one
+   * capped without extended thinking).
+   */
+  const newChatNote = () => {
+    const def = cb.newChatEffort?.() || null;
+    if (currentChat()?.effortTouched || !def) return "the new chat";
+    const now = tuningNow();
+    if (!now || now.at.family.effort?.via !== "setting") return "the new chat";
+    const shown = now.tuning.effort;
+    return shown && shown !== def ? `your defaults say ${levelWords(def)}: ${levelWords(shown)} on this model until you change it` : "from your defaults until you change it";
+  };
+  /** A new chat's effort picked, or put back on your defaults (`touched` false). @param {boolean} touched @param {string | null} [level] */
+  const pickNewEffort = (touched, level = null) => {
+    const c = currentChat();
+    if (!c || c.chainId) return;
+    c.effortTouched = touched;
+    c.pickedEffort = touched ? level : null;
+  };
 
   /**
    * The model in force, located among the families, with the tuning it runs with: the session's settings — or, for a
@@ -258,7 +286,7 @@ export function createComposer(host, cb) {
     return {
       at,
       tuning: tuningOf(at, {
-        effort: f.effort?.via === "setting" ? fitLevel(f.effort.levels, last.effort) : null,
+        effort: f.effort?.via === "setting" ? fitLevel(f.effort.levels, newChatEffort()) : null,
         fast: last.speed === "fast" && f.speed?.via === "setting",
         flex: last.speed === "flex" && f.speed?.via === "setting",
         window: f.window?.via === "setting" && f.window.options.includes(last.window) ? last.window : null,
@@ -279,6 +307,10 @@ export function createComposer(host, cb) {
    */
   const writeTuning = (f, want, changed) => {
     if (!viewSettings || !cb.onSettingsWrite) {
+      if (!viewSettings) {
+        if (changed === "effort") pickNewEffort(true, want.effort ?? null);
+        effort.setNote(newChatNote());
+      }
       const member = memberFor(f, want, changed);
       if (member.id !== shownName(model.name().trim())) { model.set(member.id); markModel(); cb.onSettingChange?.("model.name", member.id); }
       repaintTuning();
@@ -297,7 +329,8 @@ export function createComposer(host, cb) {
    *  names the model only. @param {any} f */
   const pickFamily = (f) => {
     const now = tuningNow();
-    const before = now ? now.tuning : now === null ? lastTuning() : effort.family() ? effort.tuning() : NO_TUNING;
+    // From a model no family knows: this browser's last tuning, at the new chat's own effort where the chat is new.
+    const before = now ? now.tuning : now === null ? (viewSettings ? lastTuning() : { ...lastTuning(), effort: newChatEffort() }) : effort.family() ? effort.tuning() : NO_TUNING;
     writeTuning(f, {
       effort: f.effort ? fitLevel(f.effort.levels, before.effort) : null,
       speed: f.speed?.options?.includes(before.speed) ? before.speed : "standard",
@@ -310,6 +343,10 @@ export function createComposer(host, cb) {
     const f = effort.family();
     if (!f) return;
     if (!viewSettings || !cb.onSettingsWrite) {
+      if (!viewSettings) {
+        pickNewEffort(false);
+        effort.setNote(newChatNote());
+      }
       const plan = planReset(f, { eff: { name: model.name().trim() } });
       if (plan.name !== shownName(model.name().trim())) { model.set(plan.name); markModel(); cb.onSettingChange?.("model.name", plan.name); }
       repaintTuning();
@@ -894,7 +931,7 @@ export function createComposer(host, cb) {
     viewSettings = hasSession ? s : null;
     if (!hasSession) {
       if (!live) paintPlaceholder();
-      effort.setNote("the new chat");
+      effort.setNote(newChatNote());
       mode.setRules([]);
       repaintTuning();
       facesOf = currentChat();
@@ -1290,7 +1327,7 @@ export function createComposer(host, cb) {
       // source "from the model name", and any choice writes the split form.
       const lane = effortLane(m);
       model.set(lane ? lane.base : m);
-      effort.setNote(lane ? "from the model name" : null);
+      effort.setNote(lane ? "from the model name" : viewSettings ? null : newChatNote());
       markModel();
       repaintTuning();
     },
@@ -1308,6 +1345,14 @@ export function createComposer(host, cb) {
     effortValue() {
       return effort.family()?.effort?.via === "setting" ? effort.value() : "";
     },
+    /**
+     * Whether the model shown spells its level in its ids: a new chat's create on it says its effort as none (null)
+     * whether or not one was picked — your defaults' level, added to the member's id, would name another model
+     * (`x-low-high`; lib/families.js `planWrite`).
+     */
+    effortInName() {
+      return effort.family()?.effort?.via === "name";
+    },
     /** The rest of a new chat's held tuning, as the create call's flat settings: only what differs from the defaults. */
     heldSettings() {
       const now = tuningNow();
@@ -1322,6 +1367,12 @@ export function createComposer(host, cb) {
     setPermissionNote(note) { mode.setNote(note); },
     /** Whose effort the control is showing ("from the model name"), for its title. @param {string | null} note */
     setEffortNote(note) { effort.setNote(note); },
+    /** Your defaults read anew: a new chat that stands on them shows their effort (`newChatEffort`). */
+    newChatDefaultsRead() {
+      if (viewSettings) return;
+      effort.setNote(newChatNote());
+      repaintTuning();
+    },
     /** The controls' faces from the session view (D6), and the pills' visibility before a session exists (D9). */
     setSessionView,
     /** @param {any[]} models */

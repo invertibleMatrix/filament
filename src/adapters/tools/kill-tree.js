@@ -4,8 +4,8 @@
 import { spawn } from "node:child_process";
 import { durationWords } from "../../core/text.js";
 
-/** How long taskkill may take: one that hangs past it would hold every stop that waits for the kill. */
-const TASKKILL_MS = 10_000;
+/** How long taskkill may take: one that hangs past it would hold every stop that waits for the kill (shell.js's too). */
+export const TASKKILL_MS = 10_000;
 
 /**
  * End `child` with its tree. On Windows a bare kill leaves what the child started running, so the tree goes through

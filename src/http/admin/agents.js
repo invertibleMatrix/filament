@@ -201,6 +201,11 @@ export function agentCardRoutes(a) {
       guard(async (r) => {
         const b = await objectBody(r);
         if (!b) return sendJson(r.res, 400, { error: NEW_BODY });
+        // A copy that names no commands of its own takes its source's (agent-cards.js `create`): one that runs commands
+        // unasked is a press as a body naming them is (press.js `runsUnasked`; the second read of x81b).
+        const source = b.from !== undefined && b.mayRun === undefined ? cards.find(b.from) : null;
+        const unpressed = source && (source.mayRun || []).some((/** @type {unknown} */ c) => String(c ?? "").trim()) ? pressRefused(r.req) : null;
+        if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
         const card = cards.create(b);
         ops.record("config", `agent \`@${card.tag}\` created${card.from ? ` (a copy of \`@${card.from}\`)` : ""}`, { sub: "agent-save", detail: { tag: card.tag, from: card.from || null } });
         told(card.tag);

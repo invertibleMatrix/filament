@@ -299,14 +299,15 @@ export function errorBanner(message, cb = {}) {
  * from a compaction's summary; `suggested` the form a message sent past the card carries, `session` the session's own
  * (`context.carry`); `window`/`usable` the new side's window and line; `own` what that agent's own prompt and tools
  * take, where a turn measured it. `handoff`: what the model that answered last can write first — Filament's summary by
- * the loop's model (`summary`), or written by a coding agent in its session (`self`) —, by whom, and its cache's clock.
+ * the loop's model (`summary`), or written by a coding agent in its session (`self`) —, by whom, and its cache's clock;
+ * `side`: what the side model can write first, Filament's summary of its copy (`side`, the owner's of 11-27).
  * `loop`: the new side is a model Filament calls, which reads the copy as composed (`held` its weight), so the card
  * offers Send as it is and the handoff, `suggested` naming one ("send", "handoff"); `fromAgent` where a coding agent
  * answered last.
- * @typedef {{ way: "summary" | "self", by: string, cache: { state: "warm" | "cold" | "none", idleMs: number, ttlMs: number, leftMs: number } | null }} Handoff
+ * @typedef {{ way: "summary" | "self" | "side", by: string, cache: { state: "warm" | "cold" | "none", idleMs: number, ttlMs: number, leftMs: number } | null }} Handoff
  * @typedef {{ from: { upstream: string, name: string, model: string | null }, to: { upstream: string, name: string, model: string | null },
  *   account: boolean, sameModel: boolean, resumes?: boolean, compacted: boolean, suggested: string, session: string,
- *   window: number | null, usable: number | null, own: number | null, handoff?: Handoff | null, loop?: boolean,
+ *   window: number | null, usable: number | null, own: number | null, handoff?: Handoff | null, side?: Handoff | null, loop?: boolean,
  *   fromAgent?: boolean, answeredBefore?: boolean, held?: number | null }} SwitchAsk
  */
 
@@ -946,8 +947,9 @@ export function carryChoices(pv, ask) {
  * where the new side goes on in its own session (`resumes`): it is handed the turns it missed, which the preview's
  * figures, of the whole copy, do not weigh.
  * Where the model that answered last can write a summary first (`handoff`; the owner's of 11-08), it is listed after
- * the forms, chosen first where no form fits. Into a model Filament calls (`loop`) there is no form to choose: Send as it
- * is, the copy as composed with what it weighs, and the handoff — the one the server suggests chosen first.
+ * the forms, chosen first where no form fits; the side model's (`side`; the owner's of 11-27) after it, chosen first
+ * there where no handoff is listed. Into a model Filament calls (`loop`) there is no form to choose: Send as it is, the
+ * copy as composed with what it weighs, and the handoffs — the one the server suggests chosen first.
  * @param {any} pv  the session's compose preview @param {SwitchAsk} q
  * @returns {SwitchOptions}
  */
@@ -957,17 +959,19 @@ export function switchChoices(pv, q) {
     const fits = !held || !q.usable || held < q.usable;
     const size = !held ? "" : fits ? `≈${fmt.n(held)} tokens` : `≈${fmt.n(held)} tokens, past the line at ${fmt.n(Number(q.usable))}: room is made first`;
     const handoff = q.handoff && q.suggested === "handoff";
+    const side = !!q.side && (q.suggested === "side" || (q.suggested === "handoff" && !q.handoff));
     return {
       ways: [
         {
           id: "send",
           label: "Send as it is",
           sub: [size, q.compacted ? "the summary, then every turn since, as it stands" : "every turn as it stands"].filter(Boolean).join(" · "),
-          recommended: !handoff,
+          recommended: !handoff && !side,
           disabled: false,
           title: fits ? "" : "The copy does not fit under the line, so room is made before the message goes",
         },
         ...(q.handoff ? [handoffChoice(q, !!handoff)] : []),
+        ...(q.side ? [sideChoice(q, side)] : []),
       ],
       suggest: "send",
     };
@@ -980,7 +984,7 @@ export function switchChoices(pv, q) {
     return { id, weighs, fits: weighs == null || !q.usable || weighs <= q.usable };
   });
   const noneFits = rows.every((r) => !r.fits);
-  const first = q.handoff && noneFits ? "handoff" : q.account ? rows.find((r) => r.fits)?.id || "plain" : SWITCH_FORMS.includes(q.suggested) ? q.suggested : "words";
+  const first = q.handoff && noneFits ? "handoff" : q.side && noneFits ? "side" : q.account ? rows.find((r) => r.fits)?.id || "plain" : SWITCH_FORMS.includes(q.suggested) ? q.suggested : "words";
   return {
     ways: [...rows.map((r) => {
       const named = CARRY_WORDS.find((x) => x.id === r.id);
@@ -993,8 +997,26 @@ export function switchChoices(pv, q) {
         disabled: false,
         title: r.fits ? "" : "The new session cannot take this form under its line, so the session makes room before the message goes",
       };
-    }), ...(q.handoff ? [handoffChoice(q, first === "handoff")] : [])],
+    }), ...(q.handoff ? [handoffChoice(q, first === "handoff")] : []), ...(q.side ? [sideChoice(q, first === "side")] : [])],
     suggest: "compact",
+  };
+}
+
+/**
+ * The side model's summary as a switch's card lists it (the owner's of 11-27): `context.compaction.model`, else memory's
+ * model, writes Filament's summary of its copy first, and the side switched to starts from it.
+ * @param {SwitchAsk} q @param {boolean} first
+ * @returns {SwitchChoice}
+ */
+function sideChoice(q, first) {
+  const s = /** @type {Handoff} */ (q.side);
+  return {
+    id: "side",
+    label: `Summary by ${s.by} first`,
+    sub: `the side model reads Filament's copy · ${q.to.name} starts from the summary`,
+    recommended: first,
+    disabled: false,
+    title: `${s.by}, the side model, writes Filament's summary of its copy; then the message goes`,
   };
 }
 

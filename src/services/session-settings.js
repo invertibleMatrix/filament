@@ -150,6 +150,12 @@ export function mergePluginsOn(lists) {
 export const SKILLS_ON = "skills.on";
 /** A skill's name in Filament: a letter or digit, then letters, digits, `.`, `_` and `-`; a plugin's own `<plugin>:<name>` is not one. */
 export const SKILL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/**
+ * The skills Filament turns on itself, beneath your defaults (the owner's word of 11-26): filament-skill, the index of
+ * Filament's own skills, so every agent can look Filament up before it guesses. A layer turns one off as it turns off
+ * any skill, with { name, enabled: false }, and that word stays.
+ */
+export const SKILLS_ON_SHIPPED = Object.freeze([Object.freeze({ name: "filament-skill" })]);
 /** The most skills one layer's `skills.on` names. */
 const SKILLS_ON_MAX = 256;
 
@@ -325,7 +331,7 @@ export const KNOBS = {
   "instructions.files": K("list", ["AGENTS.md", "CLAUDE.md", ".filament/instructions.md"], 5, "Files looked for in the chat's folder and each folder above it up to the top of its repository (paths relative to each), outermost first, and placed at the end of the loop's system prompt, byte-stable, each capped at 24,000 characters; a missing file is skipped, and one that holds what another told before it holds is told once. A folder below the chat's is told its files with the round's results when the agent first reads, edits or writes a file there, and again once a compaction has dropped them. The Prompt pane shows the block. A coding agent is given, in its standing context, those its own program does not read (each agent's own, as probed: Claude Code reads CLAUDE.md, CLAUDE.local.md and .claude/rules), a file that changes said again ahead of its next prompt.", { scope: "repo", reach: "filament" }),
   "instructions.userFiles": K("list", [], 5, "Files of your own read in every chat wherever it works, and placed before the project's instruction files in the loop's system prompt: one path each, ~ for your home folder (a path that names no root is read from it too), each capped at 24,000 characters; a missing file is skipped. None by default: a file written for another agent, as ~/.claude/CLAUDE.md is for Claude Code, brings that agent's rules with it. A coding agent is given those its own program does not read: Claude Code reads its account folder's CLAUDE.md itself.", { scope: "mode", reach: "filament", example: "[\"~/.claude/CLAUDE.md\"]" }),
   "instructions.session": K("string", "", 5, "Free text placed after the instruction files in the system prompt, for this session alone; a coding agent is given it in its standing context.", { scope: "mode", reach: "filament" }),
-  "skills.on": K("list", [], 5, "Your skills (Library › Skills) that are on here: [{ name, enabled? }], each by its name there. The lists of your defaults, a Space of your own that shows the project, the project and the chat add up by name: a narrower one turns a skill on, or off with { name, enabled: false }. A skill on is named in every agent's instructions — Filament's own and a coding agent's, which loads it with Filament's skill tool (one in the agent's own skill folders it loads with its own) —, rides whole on a turn whose message names one of its triggers or types /<name>, and its folder's files are read with the same tool.", { scope: "repo", reach: "filament" }),
+  "skills.on": K("list", SKILLS_ON_SHIPPED, 5, "Your skills (Library › Skills) that are on here: [{ name, enabled? }], each by its name there. Filament turns filament-skill on beneath them all. The lists of your defaults, a Space of your own that shows the project, the project and the chat add up by name: a narrower one turns a skill on, or off with { name, enabled: false }. A skill on is named in every agent's instructions — Filament's own and a coding agent's, which loads it with Filament's skill tool (one in the agent's own skill folders it loads with its own) —, rides whole on a turn whose message names one of its triggers or types /<name>, and its folder's files are read with the same tool.", { scope: "repo", reach: "filament" }),
   "hooks": K("list", [], 5, "Commands run in the project folder at pre-tool (before a hand runs; may block or rewrite its input), post-tool (after; may annotate or block the result), turn-end (may send the turn back for one more round), session-start (the first turn, again after a block; may refuse it), prompt-submit (your message, before the model reads it; may refuse it, and a note rides it), pre-compact (before a compaction folds the turn's work; told, never a block) and subagent-end (a sub-agent about to finish; may send it back): [{ on, tool?, command, timeoutMs? }]. The hook reads the event as JSON on stdin and answers { verdict: allow|block, args?, note? } on stdout; no JSON = allow, a non-zero exit = block with the output as the note. A pre-tool hook runs before the call is judged: a rewrite is the call loop.rules, the mode and your answer judge, and asked about where it asks. Every run is audited and shown as a card.", { scope: "repo", reach: "filament" }),
   "plugins.mcp": K("list", [], 5, "Your MCP servers, for whichever engine answers: [{ name, command, args?, env?, cwd? }] over stdio or [{ name, url, headers? }] over streamable HTTP. The lists of your defaults, the project and the chat add up by name: a narrower one adds a server, replaces one of its name, switches one on or off with { name, enabled }, or picks the account a remote one signs in with by { name, account } (main is the first; a server may say account itself), or how its tools reach the loop by { name, load }; a server may say enabled: false to be kept off. An env value or header whose name looks like a credential is never shown again: it reads __SECRET__, and __SECRET__ written back keeps it. The loop offers their tools as mcp__<name>__<tool>: a server whose load is core every tool in full with every request; any other (load on-demand, the default) each tool by its name in the prompt, which the agent loads and calls through its mcp tool, so a server costs its names until it is used. A server that does not answer is left out with a note; loop.rules can name its tools. A coding agent in a harness chat is given them as its session opens, beside its upstream's own mcpServers (on one name this list's wins): over ACP without a cwd, which ACP cannot carry, and an HTTP one only where the agent takes MCP over HTTP; Codex and Cursor's SDK way take them whole. A change reaches the agent at the next turn. A team's lead gets none. `filament` is Filament's own server's name.", { scope: "repo", reach: "filament" }),
   "plugins.web.fetch": K("bool", true, 5, "The web_fetch hand: GET a public http(s) URL, the page as text (HTML stripped, at most 24,000 bytes of it per call, 20 s). On by default, as every tool is in a new chat. It runs in every mode, read-only included — a URL can carry words out of the session, so a loop.rules entry web_fetch(*) ask asks first.", { scope: "mode", reach: "filament" }),
@@ -1010,6 +1016,7 @@ const parallelOn = (cfg) => cfg?.experimental?.parallelizeTasks === true;
  * defaults' list weighed against what held for a new chat until now, the config's own list under it.
  * Or names a mode, or opens a door, in a way the above did not read (the second read of 11-12): a route that gives the
  * names it catches a coding agent's mode, new, changed or left the names of one that stood ahead of it (`modeRoutes`);
+ * the model new chats start on (`ui.newChatModel`) naming a mode, new or changed;
  * the model endpoints asking for no key, a host name added to those a browser may reach Filament under (`doorsOf`);
  * the web hands let reach this computer's own addresses (`reachesPrivate`). A route that names no mode, the key asked
  * for again, a name taken out and that reach switched off are no press. Or gives the person's consent to more agents
@@ -1033,6 +1040,10 @@ export function configAsksLess(was, now) {
   const passed = passedOf(was);
   if (passedOf(now).some((n) => !passed.includes(n))) return true;
   if (keysMove(was, now)) return true;
+  // The model new chats start on (Settings › General) names a mode as your defaults' model.name does: the message
+  // box takes it, and its send carries the app's press.
+  const [startedOn, startsOn] = [String(was?.ui?.newChatModel || ""), String(now?.ui?.newChatModel || "")];
+  if (namesMode(startsOn) && startsOn !== startedOn) return true;
   return [globalLayer, ownDefaults].some((layer) => {
     const [a, b] = [layer(was), layer(now)];
     const named = namesMode(b["model.name"]) && a["model.name"] !== b["model.name"];
@@ -1233,8 +1244,9 @@ export function resolveSettings({ global = {}, space = {}, project = {}, session
   if (sources[FOLDERS_KNOB] !== "default") flat[FOLDERS_KNOB] = mergeFolders([g[FOLDERS_KNOB], p[FOLDERS_KNOB], s[FOLDERS_KNOB]]);
   // And the plugins on, by id (HarnessV4_SpacesPlugins_Plan B3): what each brings is app/plugins.js's to add.
   if (sources[PLUGINS_ON] !== "default") flat[PLUGINS_ON] = mergePluginsOn([g[PLUGINS_ON], sp[PLUGINS_ON], p[PLUGINS_ON], s[PLUGINS_ON]]);
-  // And your skills on, by name (HarnessV4_Skills_Plan S1-6): their files are app/skill-store.js's to add.
-  if (sources[SKILLS_ON] !== "default") flat[SKILLS_ON] = mergeSkillsOn([g[SKILLS_ON], sp[SKILLS_ON], p[SKILLS_ON], s[SKILLS_ON]]);
+  // And your skills on, by name (HarnessV4_Skills_Plan S1-6), above the ones Filament turns on itself: their files are
+  // app/skill-store.js's to add.
+  if (sources[SKILLS_ON] !== "default") flat[SKILLS_ON] = mergeSkillsOn([SKILLS_ON_SHIPPED, g[SKILLS_ON], sp[SKILLS_ON], p[SKILLS_ON], s[SKILLS_ON]]);
   // And the language servers, by name: the ones Filament knows and the plugins' are adapters/lsp/servers.js's to add.
   if (sources[LSP_KNOB] !== "default") flat[LSP_KNOB] = mergeLspServers([g[LSP_KNOB], p[LSP_KNOB], s[LSP_KNOB]]);
   return { effective: unflatten(flat), flat, sources, live, hash: settingsHash(flat), layers: { session: unflatten(s), project: unflatten(p), global: unflatten(g) } };
@@ -1246,7 +1258,8 @@ export function resolveSettings({ global = {}, space = {}, project = {}, session
  * built. The permission mode is included as a behavioral boundary marker even though it shapes no bytes (the prompt
  * and the tools are mode-invariant; the gate enforces the mode at call time). A knob at its default of null counts for
  * nothing: a knob added later moves no chat's hash, where each drew a "Settings changed" row with no change in every
- * chat after the update that brought it (the review of fe6b8d579).
+ * chat after the update that brought it (the review of fe6b8d579). So do the skills Filament turns on itself
+ * (`SKILLS_ON_SHIPPED`) while they are on: `skills.on` hashes as your own list, and only one turned off says so.
  * @param {Record<string, any>} flat
  */
 export function settingsHash(flat) {
@@ -1255,6 +1268,14 @@ export function settingsHash(flat) {
     if (path.startsWith("display.") || KNOBS[path].turns === false) continue;
     if (KNOBS[path].phase > BUILT_PHASE) continue;
     if (flat[path] == null && KNOBS[path].default === null) continue;
+    if (path === SKILLS_ON && Array.isArray(flat[path])) {
+      const list = /** @type {{ name?: unknown }[]} */ (flat[path]);
+      const named = (/** @type {{ name?: unknown }} */ e, /** @type {string} */ name) => typeof e?.name === "string" && e.name.toLowerCase() === name.toLowerCase();
+      parts.push(`${path}=${JSON.stringify(list.filter((e) => !SKILLS_ON_SHIPPED.some((x) => named(e, x.name))))}`);
+      const off = SKILLS_ON_SHIPPED.filter((x) => !list.some((e) => named(e, x.name))).map((x) => x.name);
+      if (off.length) parts.push(`${path}.shippedOff=${JSON.stringify(off)}`);
+      continue;
+    }
     parts.push(`${path}=${JSON.stringify(flat[path] ?? null)}`);
   }
   return shortHash(parts.join("\n"), 16);
@@ -1515,8 +1536,11 @@ export function knobByName(text) {
   const byLower = Object.fromEntries(Object.keys(KNOBS).map((p) => [p.toLowerCase(), p]));
   if (byLower[q]) return { path: byLower[q] };
   const ends = Object.keys(KNOBS).filter((p) => p.toLowerCase().endsWith("." + q));
-  if (ends.length === 1) return { path: ends[0] };
-  if (ends.length > 1) return { candidates: ends.sort() };
+  // A name that is a group of settings too is no one setting: `model` ends context.compaction.model and heads
+  // model.name, model.effort and the rest, and each it could mean is said (the second read of x81a).
+  const under = ends.length ? Object.keys(KNOBS).filter((p) => p.toLowerCase().startsWith(q + ".")) : [];
+  if (ends.length === 1 && !under.length) return { path: ends[0] };
+  if (ends.length) return { candidates: [...ends, ...under].sort() };
   const close = Object.keys(KNOBS)
     .map((p) => ({ p, d: Math.min(editDistance(q, p), editDistance(q, p.split(".").pop() || p)) }))
     .sort((a, b) => a.d - b.d || a.p.localeCompare(b.p));

@@ -17,7 +17,7 @@ import { applyWords } from "./lib/stream.js";
 import { TAB_ID, acting, whenShown, writerClaim } from "./lib/tab.js";
 import { createWaitingQueue, waitingStore, waitingOwes, holderFromView, waitingToast, MOVE_WINDOW } from "./waiting.js";
 import { settingsFollower } from "./live-topic.js";
-import { state, chatOf, putChat, parkedNewChat, newChatId,recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, startModel, applySessionView, onSessionView, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork } from "./state.js";
+import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork } from "./state.js";
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
@@ -1734,6 +1734,26 @@ onBus((msg) => {
 followEngine(onBus, { read: () => api("/memory/engine"), onSaid: (now) => { state.memoryEngine = now; widgets.paint(); } });
 /** Whether the accounts were read once: a fresh start's model waits for them (`pickFirstModel`). */
 let accountsRead = false;
+/** The model the page itself put on the unborn chat it opened on (`startModel`, `pickFirstModel`): while the message
+ *  box still holds it, the configuration and the catalogue, read later, pick again (`pickStart`). Null once anything
+ *  else moved the box's model (the person's pick, another chat opened) or that chat was born: never again the page's. */
+let startPicked = /** @type {string | null} */ ("");
+/** Whether the page is putting its own pick in the box, which lets nothing go. */
+let pickingStart = false;
+/** The page's own pick on the chat it opened on: put in the box, and kept as the page's. @param {string} name */
+const pageSets = (name) => {
+  pickingStart = true;
+  try {
+    composer.setModel(name);
+  } finally {
+    pickingStart = false;
+  }
+  startPicked = composer.modelName();
+};
+/** The box's model moved: by anything but the page's own pick, the chat it opened on is the page's no more. @param {string} name */
+const startMoved = (name) => {
+  if (!pickingStart && startPicked !== null && name !== startPicked) startPicked = null;
+};
 // The coding agents' accounts and their plans' windows (HarnessV3-ACP AC3-6), read again whenever one moves.
 followAccounts(onBus, { read: () => api("/agent-accounts"), onSaid: (rows) => { state.accounts = rows; accountsRead = true; accountsMoved(); pickFirstModel(); } });
 /**
@@ -1742,11 +1762,26 @@ followAccounts(onBus, { read: () => api("/agent-accounts"), onSaid: (rows) => { 
  * and the accounts are read, so the choice is never a coding agent the picker hides (the owner's of 10-30).
  */
 function pickFirstModel() {
+  pickStart();
   if (composer.modelName() || !accountsRead || !state.models.length) return;
   const name = firstModel(state.models, state.accounts);
   if (!name) return;
-  composer.setModel(name);
+  if (startPicked !== null && !chatOf(state.currentId)?.chainId) pageSets(name);
+  else composer.setModel(name);
   rememberModel(baseModelOf(name));
+}
+/**
+ * The unborn chat the page opened on, its model still the page's own pick, starts on "New chats start on" as the
+ * configuration and the catalogue say it now: a chosen model the picker turns out not to offer is let go, for the one
+ * used last or else the first the picker offers (`pickFirstModel`).
+ */
+function pickStart() {
+  if (startPicked === null || chatOf(state.currentId)?.chainId || composer.modelName() !== startPicked) {
+    startPicked = null;
+    return;
+  }
+  const now = startPickNow(state.models, startPicked);
+  if (now != null) pageSets(now);
 }
 
 /**
@@ -2099,9 +2134,10 @@ async function compactAndSend(chat, turn, choice, once, carry) {
 /**
  * A switch's handoff (the owner's of 11-08): the model that answered the chat's last turn writes its summary first —
  * Filament's by the loop's model, from its cache while it is warm; a coding agent's in its own session (the compaction
- * `by: "last"`) —, then the refused message goes past the card, the side switched to starting from the summary. While it
- * is written the turn says so (`makingRoom`), as Compact and send's does; one that could not be written answers the words
- * of why, and the card asks again.
+ * `by: "last"`) —, or the side model writes Filament's summary of its copy (`side`, the owner's of 11-27: the compaction
+ * `once: { writer: "model" }`), then the refused message goes past the card, the side switched to starting from the
+ * summary. While it is written the turn says so (`makingRoom`), as Compact and send's does; one that could not be
+ * written answers the words of why, and the card asks again.
  * @param {any} chat @param {any} turn @param {import("./conversation/interaction.js").Handoff} handoff
  * @returns {Promise<boolean | string>}
  */
@@ -2112,7 +2148,9 @@ async function handoffAndSend(chat, turn, handoff) {
   /** @type {boolean | string} */
   let made = false;
   try {
-    made = await compactNow(chat, { ...(handoff.way === "summary" ? { method: "summary", once: { writer: "session" } } : { way: handoff.way }), by: "last", sending: true });
+    made = handoff.way === "side"
+      ? await compactNow(chat, { method: "summary", once: { writer: "model" }, sending: true })
+      : await compactNow(chat, { ...(handoff.way === "summary" ? { method: "summary", once: { writer: "session" } } : { way: handoff.way }), by: "last", sending: true });
   } finally {
     if (made !== true) {
       turn.makingRoom = 0;
@@ -2629,7 +2667,7 @@ async function runOnFirst(chat, text, attachments) {
   if (typeof call !== "function") return refuse("Run on starts a chat on another machine from the desktop app alone");
   const shown = () => chatOf(state.currentId) === chat;
   try {
-    return await startThere(chat, { text, folder, model: composer.modelName() || "", tune: runOnTune(composer.effortValue(), composer.heldSettings(), chat.held) }, {
+    return await startThere(chat, { text, folder, model: composer.modelName() || "", tune: runOnTune(composer.effortValue(), composer.heldSettings(), chat.held, !!chat.effortTouched || composer.effortInName()) }, {
       places: (f) => runOnPlaces(f, true),
       running: () => runOnRunning(),
       shown,
@@ -2766,6 +2804,7 @@ const transcript = createTimeline(shell.convFrame, {
   onSwitch: (chat, turn, form, ask) => {
     if (turnRunsIn(chat)) return false;
     if (form === "handoff" && ask?.switch?.handoff) return handoffAndSend(chat, turn, ask.switch.handoff);
+    if (form === "side" && ask?.switch?.side) return handoffAndSend(chat, turn, ask.switch.side);
     if (form === "send") return sendAsked(chat, turn, { sendAsIs: true });
     return sendAsked(chat, turn, { carry: form });
   },
@@ -2990,7 +3029,7 @@ const transcript = createTimeline(shell.convFrame, {
       const chat = chatOf(state.currentId);
       const folder = folderIn.value.trim() || chat?.cwd || "";
       if (!chat || chat.chainId) return null;
-      const body = sessionStartBody(chat, folder, composer.modelName() || chat.model || lastModel(), "", composer.permissionMode?.() || "", composer.effortValue(), composer.heldSettings());
+      const body = sessionStartBody(effortSaid(chat), folder, composer.modelName() || chat.model || lastModel(), "", composer.permissionMode?.() || "", composer.effortValue(), composer.heldSettings());
       return folder ? body : { ...body, outside: true };
     },
     text: () => composer.draft(),
@@ -3290,6 +3329,8 @@ const composer = createComposer(shell.dock, {
     if (!chatOf(state.currentId)?.chainId) transcript.startChanged();
   },
   onHeldChange: () => transcript.startChanged(),
+  // A new chat's effort until one is picked in it: your defaults' (`loadNewChatMode`).
+  newChatEffort: () => state.newChatEffort,
   // The controls are views of the session's settings (Facade D6): a change writes at once through the one
   // writer. A chat with no session yet holds the choice — the composer keeps it, the create call sends it.
   onSettingChange: async (path, value) => {
@@ -3326,7 +3367,10 @@ const composer = createComposer(shell.dock, {
   },
   onTakeOver: () => claimWriting("take"),
   // Whose plan the next turn spends follows the model chosen (HarnessV3-ACP AC3-6).
-  onModel: () => accountsMoved(),
+  onModel: (name) => {
+    startMoved(name);
+    accountsMoved();
+  },
   onPlanDetails: () => widgets.show("account"),
   // The permission switch's Forget (HarnessV3-AtHome AH-D7): the row as listed goes to the server, which dismisses a
   // remembered permission (kept, never deleted) or takes a written rule off its layer; the answer is the document after.
@@ -6886,18 +6930,30 @@ function showStanding(chat) {
   composer.setPermissionNote(note);
 }
 
-/** Read "New chats start in" (HS-D48) from your defaults, and show it on the unborn chat that stands on it. A read
- *  that fails keeps what was read before: the create call sends no mode, so the server's value decides anyway. */
+/** Read "New chats start in" (HS-D48) and your defaults' effort, and show them on the unborn chat that stands on them.
+ *  A read that fails keeps what was read before: the create call sends neither untouched, so the server's values
+ *  decide anyway. */
 async function loadNewChatMode() {
   try {
-    const mode = (await api("/defaults/settings"))?.flat?.["loop.permissions"];
+    const flat = (await api("/defaults/settings"))?.flat || {};
+    const mode = flat["loop.permissions"];
+    const effort = flat["model.effort"];
     state.newChatMode = typeof mode === "string" && mode ? mode : null;
+    state.newChatEffort = typeof effort === "string" && effort ? effort : null;
   } catch {
     return;
   }
+  composer.newChatDefaultsRead();
   const chat = chatOf(state.currentId);
   if (chat) showStanding(chat);
 }
+
+/**
+ * The chat as its create says its effort (`sessionStartBody`): picked in it, or on a model whose ids spell the level
+ * (`effortInName`), where none goes as null so your defaults' level is never added to the member's id.
+ * @param {any} chat
+ */
+const effortSaid = (chat) => (chat.effortTouched || !composer.effortInName() ? chat : { ...chat, effortTouched: true });
 
 /**
  * The chat's session on the server, created at the first send (`POST /api/sessions`): the folder becomes the
@@ -6930,7 +6986,7 @@ async function ensureSession(chat, model, permissions = "", effort = "", title =
  * @returns {Promise<string>}
  */
 async function makeSession(chat, model, permissions, effort, title) {
-  const row = await api("/sessions", { method: "POST", body: sessionStartBody(chat, chat.cwd, model, title, permissions, effort, composer.heldSettings()) });
+  const row = await api("/sessions", { method: "POST", body: sessionStartBody(effortSaid(chat), chat.cwd, model, title, permissions, effort, composer.heldSettings()) });
   if (title) chat.title = row.title || title;
   // What was typed while the session was made goes with the chat to its session's draft, and the files attached with
   // it. It is read before the chat's folder can move to a worktree: the Start's words are kept with the folder they were
@@ -9693,7 +9749,7 @@ async function boot() {
       })
       .catch(() => {});
   const model = startModel(state.models);
-  if (model) composer.setModel(model);
+  if (model) pageSets(model);
   // The sessions list paints first and never waits for the rest: a cold model discovery across every upstream took
   // four seconds on the owner's machine (HarnessV2 F16) and the sidebar used to sit behind it. The models land in
   // the composer whenever they arrive; the state and the spend pill likewise.
@@ -9704,6 +9760,11 @@ async function boot() {
     state.platform = String(st.platform || "");
     heardDevice(st);
     teamsSwitched();
+    // "New chats start on" is the data folder's (state.js): the chat the page opened on, unborn and its model the
+    // page's own pick since, starts on it once the configuration says it; a browser's own choice from before is let go
+    // where the data folder names one.
+    pickStart();
+    letGoOwnNewChatModel();
   };
   /**
    * /api/state read again after a read that failed, a second and then twice as long each time to half a minute, until

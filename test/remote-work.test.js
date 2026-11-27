@@ -66,7 +66,7 @@ test("Run on between two Filaments: asked first, sent with its uncommitted work,
     // Off there: said, with the pill to switch on.
     const off = await sendTo(null);
     assert.equal(off.status, 422, await off.clone().text());
-    assert.match(String((await off.json()).error), /lets no chat of yours run there: switch Run on on/);
+    assert.match(String((await off.json()).error), /lets no chat of yours run there: switch Agents on for it on its card in Settings › Remote access here, or Run on for this machine in .+'s$/);
     assert.equal((await there.api(`/api/remote/devices/${encodeURIComponent(minted.device.id)}`, { method: "PATCH", body: { grants: { copies: true } } })).status, 200);
 
     // Asked first: what goes, the file in no commit named.

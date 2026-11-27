@@ -48,8 +48,8 @@ curl -fsSL https://github.com/invertibleMatrix/filament/releases/latest/download
 ```
 
 It reads the newest release's `latest-server.yml`, downloads the tarball it names (about 370 MB), checks its SHA-512
-against it, and unpacks it. It needs `curl` or `wget`, `tar`, `gzip`, and `sha512sum` or `openssl`; it says which are
-missing, and installs nothing until they are there. The checksum catches a damaged download. It does not catch a
+against it, and unpacks it. It needs `curl` or `wget`, `tar`, `gzip`, `sha512sum` or `openssl`, and `base64`, `od`,
+`mktemp`, `readlink` and `ln`; it says which are missing, and installs nothing until they are there. The checksum catches a damaged download. It does not catch a
 dishonest mirror: the file of checksums and the tarball come from the same place.
 
 **On arm64** the same command installs arm64's build: `uname -m` says `aarch64`, and the installer reads
@@ -137,8 +137,8 @@ loginctl enable-linger $USER          # some systems need: sudo loginctl enable-
 |---|---|
 | `filament service status` | Whether it runs and starts at boot, what it runs, lingering, and its log's last lines. `--json` too |
 | `filament service logs` | Follows its log (journalctl), until Ctrl+C |
-| `filament service uninstall` | Stops it, once no turn runs (`--force`: now), and removes the unit |
-| `filament stop` · `filament restart` | Go through `systemctl --user` while systemd runs Filament, so systemd does not start again what you stopped. Both wait for running turns unless `--force`; a Filament whose stop hangs past a minute and a half is restarted by systemd all the same |
+| `filament service uninstall` | Stops it and removes the unit; while a turn runs it is refused with exit 5 (`--force`: stops it now) |
+| `filament stop` · `filament restart` | Go through `systemctl --user` while systemd runs Filament, so systemd does not start again what you stopped. While a turn, a sub-agent or a compaction runs, both are refused with exit 5 and say what holds them, nothing stopped; `--force` stops it now and cuts what runs. A Filament whose stop hangs past a minute and a half is restarted by systemd all the same |
 
 **Without systemd** (a container, WSL without systemd), run `filament start` under a supervisor of your own: a
 container's restart policy, or `tmux` or `screen`. `filament stop` stops it; nothing starts it again.
@@ -383,8 +383,9 @@ is undone, as `install.sh` does. A version a run was stopped partway through rem
 **Keep it running.** `filament service install` registers Task Scheduler's task `\Filament\Filament`. It starts at
 boot with no one logged in, as you without your password (S4U: it reaches no network share, and Windows' Credential
 Manager is closed to it). Its runner starts Filament again 3 s after it ends by itself, as systemd does. Registering
-the task takes an administrator: a PowerShell opened as administrator, or SSH as one. `filament service status`,
-`logs` and `uninstall` work as on Linux, and its log is `<data folder>\service\server.log`. With its task installed,
+the task takes an administrator: a PowerShell opened as administrator, or SSH as one; so does removing it
+(`filament service uninstall`). `filament service status`, `logs` and `uninstall` work as on Linux otherwise, and its
+log is `<data folder>\service\server.log`. With its task installed,
 `filament start`, `stop` and `restart` go through its runner.
 
 **Your network.** Windows Firewall lets no one in to Filament's ports until a rule does. In a PowerShell opened as

@@ -21,6 +21,8 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { parseSkillFile, loadSkills, triggeredSkills, skillsSections, skillAnswer, pluginLine, calledNotes, calledWords } from "../src/app/agent/skills.js";
 
 const text = (blocks) => (blocks || []).filter((b) => b?.type === "text").map((b) => b.text).join("");
+/** Filament's own index turned off in a chat, where a test means only the skills it names (or none). */
+const OFF_INDEX = Object.freeze({ name: "filament-skill", enabled: false });
 const toolUse = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });
 const reply = (blocks, stop = "end_turn", model = "brain-model") =>
   anthropicReply("", { model, stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
@@ -536,7 +538,7 @@ describe("instructions and skills through the loop", () => {
   // otherwise and the provider wrote the whole chat to its cache again; then its text rode the message — the owner's of
   // 11-07: a tag is the agent's to load on demand)
   test("the system prompt the model gets ends with the instruction files, the session text and the skills catalogue, the same every turn; a tagged skill is the agent's to load, nothing of it sent; the record names the block; the row shows what is in force", async () => {
-    const created = await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain", settings: { instructions: { session: "Be brief." }, skills: { on: [{ name: "greet" }] } } } })).json();
+    const created = await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain", settings: { instructions: { session: "Be brief." }, skills: { on: [{ name: "greet" }, OFF_INDEX] } } } })).json();
     const id = created.id;
     /** @type {string[]} */
     const systems = [];
@@ -586,7 +588,7 @@ describe("instructions and skills through the loop", () => {
   // (fails before: yes — HarnessV4_SpacesPlugins_Plan B4: a skill reached the model only when the developer's message
   // named a trigger; a Claude or Codex skill, written to be picked by its description, never loaded)
   test("the model loads a skill itself: the skill tool is offered where skills are listed, its result is the skill whole with its folder; an unknown name is answered with the names there are", async () => {
-    const created = await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain", settings: { skills: { on: [{ name: "greet" }] } } } })).json();
+    const created = await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain", settings: { skills: { on: [{ name: "greet" }, OFF_INDEX] } } } })).json();
     /** @type {any[]} */
     const results = [];
     brain = (call) => {
@@ -650,7 +652,7 @@ describe("instructions and skills through the loop", () => {
   test("a session with no instructions and skills off adds nothing to the prompt and says nothing on the record", async () => {
     const dir = join(root, "empty");
     mkdirSync(dir, { recursive: true });
-    const created = await (await shim.api("/api/sessions", { method: "POST", body: { cwd: dir, model: "agent/brain-model", preset: "plain" } })).json();
+    const created = await (await shim.api("/api/sessions", { method: "POST", body: { cwd: dir, model: "agent/brain-model", preset: "plain", settings: { skills: { on: [OFF_INDEX] } } } })).json();
     let system = "";
     brain = (call) => {
       system = Array.isArray(call.body.system) ? call.body.system.map((b) => b.text).join("") : String(call.body.system || "");

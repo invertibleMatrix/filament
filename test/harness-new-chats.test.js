@@ -14,7 +14,7 @@ import { renderInstructions } from "../src/ui/harness/settings/instructions.js";
 import { renderMemoryChats } from "../src/ui/harness/settings/memory-chats.js";
 import { SECTIONS } from "../src/ui/harness/settings/page.js";
 import { MODES } from "../src/ui/harness/composer/mode.js";
-import { state, startModel, setNewChatModelPref, rememberModel } from "../src/ui/harness/state.js";
+import { state, startModel, startPickNow, setNewChatModelPref, rememberModel } from "../src/ui/harness/state.js";
 import { MemoryBrain } from "../src/services/memory/brain.js";
 import { Archive } from "../src/services/memory/archive.js";
 
@@ -490,6 +490,44 @@ describe("a new chat's start", () => {
     } finally {
       delete (/** @type {any} */ (globalThis).localStorage);
     }
+  });
+
+  // (fails before: yes — the page picked again only where the message box held the boot's own pick, so a fresh device
+  // whose catalogue landed first never took the data folder's model, and one the catalogue did not offer, taken at its
+  // word before the list was read, stayed; x81a's second read)
+  test("the chat the page opened on picks again as the configuration and the catalogue land", () => {
+    /** @type {Map<string, string>} */
+    const kept = new Map();
+    /** @type {any} */ (globalThis).localStorage = { getItem: (/** @type {string} */ k) => kept.get(k) ?? null, setItem: (/** @type {string} */ k, /** @type {string} */ v) => kept.set(k, v), removeItem: (/** @type {string} */ k) => kept.delete(k) };
+    const config = state.config;
+    try {
+      const models = [{ id: "glm-5.3" }, { id: "kimi-k3" }];
+      state.config = { ui: { newChatModel: "" } };
+      assert.equal(startPickNow(models, "glm-5.3"), null, "nothing chosen and nothing used last: the first offered stays");
+      state.config = { ui: { newChatModel: "kimi-k3" } };
+      assert.equal(startPickNow(models, "glm-5.3"), "kimi-k3", "the data folder's, over the first the picker offered");
+      assert.equal(startPickNow(models, "kimi-k3"), null, "already on it");
+      state.config = { ui: { newChatModel: "gone/model" } };
+      assert.equal(startPickNow([], ""), "gone/model", "before the catalogue is read, taken at its word");
+      assert.equal(startPickNow(models, "gone/model"), "", "the catalogue offers it not and nothing was used last: let go, for the first offered");
+      rememberModel("glm-5.3");
+      assert.equal(startPickNow(models, "gone/model"), "glm-5.3", "or the one used last");
+    } finally {
+      state.config = config;
+      delete (/** @type {any} */ (globalThis).localStorage);
+    }
+  });
+
+  // (fails before: yes — the page's own pick stayed its own after the person picked or another chat opened, so a later
+  // read could put a new chat back on the model new chats start on over the person's pick; the second read of x81b; the
+  // page needs a browser, so its wiring is held by its source)
+  test("the page's own pick on the chat it opened on is let go once anything else moves the box's model", () => {
+    const app = readFileSync(join(import.meta.dirname, "..", "src", "ui", "harness", "app.js"), "utf8");
+    assert.match(app, /const pageSets = \(name\) => \{\s*pickingStart = true;\s*try \{\s*composer\.setModel\(name\);\s*\} finally \{\s*pickingStart = false;\s*\}\s*startPicked = composer\.modelName\(\);/, "the page's own pick is marked as it is made");
+    assert.match(app, /const startMoved = \(name\) => \{\s*if \(!pickingStart && startPicked !== null && name !== startPicked\) startPicked = null;/, "any other move lets it go");
+    assert.match(app, /onModel: \(name\) => \{\s*startMoved\(name\);/, "every move of the box's model is weighed");
+    assert.match(app, /function pickStart\(\) \{\s*if \(startPicked === null \|\| chatOf\(state\.currentId\)\?\.chainId \|\| composer\.modelName\(\) !== startPicked\) \{\s*startPicked = null;\s*return;/, "a chat born, or a box the page no longer holds, is the page's no more");
+    assert.doesNotMatch(app, /composer\.setModel\(now\)/, "a pick again is the page's own, through pageSets");
   });
 
   // (fails before: yes — HS-3)

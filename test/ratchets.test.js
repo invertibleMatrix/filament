@@ -301,6 +301,17 @@ describe("ratchets: the module map", () => {
     const long = rows.filter((r) => r.text.length > 500).map((r) => `${r.at} ${r.text.length} characters`);
     assert.deepEqual(long, [], "rows past 500 characters");
   });
+  // (fails before: yes — `plugins on|off` in the guide's table, a skill's and a map's split their cells at the bare pipe,
+  // which a code span does not shield in a table)
+  test("a table row in the guide, the maps and the skills splits no code span at a bare pipe", () => {
+    const skills = readdirSync(join(ROOT, "src", "skills")).map((d) => `src/skills/${d}/SKILL.md`).filter((f) => existsSync(join(ROOT, f)));
+    const bare = ["docs/GUIDE.md", ...MAPS, ...skills].flatMap((f) =>
+      read(f)
+        .split("\n")
+        .flatMap((line, i) => (line.startsWith("|") ? (line.match(/`[^`]*`/g) || []).filter((span) => /(^|[^\\])\|/.test(span)).map((span) => `${f}:${i + 1} ${span.slice(0, 60)}`) : [])),
+    );
+    assert.deepEqual(bare, [], "code spans in table rows whose | needs a backslash before it");
+  });
   test("docs/ARCHITECTURE.md links every module map", () => {
     const index = read("docs/ARCHITECTURE.md");
     assert.ok(MAPS.length >= 10, "the maps are read");

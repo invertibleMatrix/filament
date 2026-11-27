@@ -5,6 +5,7 @@ import {
   KNOBS, BUILT_PHASE, RESULTS_BY_FORM, LOOP_TOOL_NAMES, flatten, unflatten, validateLayer, resolveSettings, settingsHash,
   applyPatch, globalLayer, resolveChainSettings, ruleProblem, hookProblem, mcpServerProblem,
 } from "../src/services/session-settings.js";
+import { shortHash } from "../src/core/hash.js";
 
 test("every knob has a phase, a doc and a default that passes its own check", () => {
   for (const [path, k] of Object.entries(KNOBS)) {
@@ -114,6 +115,25 @@ test("the hash changes with a live knob, not with display; identical documents h
   assert.equal(settingsHash(before), base.hash, "a knob added at null moves no hash");
   assert.notEqual(resolveSettings({ session: { context: { results: "status" }, subagents: { parallelize: true } } }).hash, base.hash, "set, it moves it");
   assert.notEqual(resolveSettings({ session: { context: { results: "status" }, subagents: { parallelize: false } } }).hash, base.hash, "set off too");
+});
+
+// (fails before: yes — the review of 263db2d93: filament-skill, on from Filament, moved every chat's hash, and each drew
+// a "Settings changed" row with no change after the update that brought it)
+test("the skills Filament turns on move no chat's hash while on; one turned off moves it", () => {
+  // The hash with `skills.on` taken as its list stands, no skill of Filament's own left out: each chat's hash until
+  // filament-skill shipped on.
+  const before = (/** @type {Record<string, any>} */ flat) =>
+    shortHash(Object.keys(KNOBS).sort().filter((p) => !p.startsWith("display.") && KNOBS[p].turns !== false && KNOBS[p].phase <= BUILT_PHASE && !(flat[p] == null && KNOBS[p].default === null)).map((p) => `${p}=${JSON.stringify(flat[p] ?? null)}`).join("\n"), 16);
+  const base = resolveSettings({ session: { context: { results: "status" } } });
+  assert.deepEqual(base.flat["skills.on"], [{ name: "filament-skill" }]);
+  assert.equal(base.hash, before({ ...base.flat, "skills.on": [] }), "nothing set hashes as its list of none did");
+  const own = resolveSettings({ session: { context: { results: "status" }, skills: { on: [{ name: "greet" }] } } });
+  assert.deepEqual(own.flat["skills.on"], [{ name: "filament-skill" }, { name: "greet" }]);
+  assert.equal(own.hash, before({ ...own.flat, "skills.on": [{ name: "greet" }] }), "a chat's own list hashes as it did");
+  const off = resolveSettings({ session: { context: { results: "status" }, skills: { on: [{ name: "Filament-Skill", enabled: false }] } } });
+  assert.deepEqual(off.flat["skills.on"], []);
+  assert.notEqual(off.hash, base.hash, "turned off, it moves");
+  assert.equal(resolveSettings({ session: { context: { results: "status" }, skills: { on: [{ name: "filament-skill" }] } } }).hash, base.hash, "named on where it is on anyway, it does not");
 });
 
 test("applyPatch sets, unsets (inherit again), reports changes with liveness, refuses bad patches whole", () => {

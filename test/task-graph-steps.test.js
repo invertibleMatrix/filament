@@ -76,6 +76,29 @@ describe("a step and its sub-tasks", () => {
     assert.deepEqual(readyOf(d.graph), ["s2"]);
   });
 
+  // (fails before: yes — the friction of 11-27: Next named the graph's first ready task, a parked step's, over the next
+  // task of the work under way)
+  test("Next of yours is near the work just ended: a task the done freed, else a sibling, else what follows its step, before a parked step's first", () => {
+    const tasks = [
+      { id: "later", name: "Later, parked" },
+      { id: "w", name: "The work" },
+      { id: "after", name: "After the work" },
+      { id: "p1", name: "A parked one", under: "later" },
+      { id: "w1", name: "First", under: "w" },
+      { id: "w2", name: "Second", under: "w", needs: ["w1"] },
+      { id: "w3", name: "Third", under: "w" },
+    ];
+    /** One sub-task started and marked done. @param {any} g @param {string} id */
+    const finish = (g, id) => ok(call(ok(call(g, { action: "start", ids: [id] })).graph, { action: "done", id, summary: "x" }));
+    const d1 = finish(ok(call(null, { action: "add", goal: "g", tasks }, 0)).graph, "w1");
+    assert.match(d1.text, /^Done: w1\. Next of yours: w2 "Second" — start it/, "the one it freed");
+    const d2 = finish(d1.graph, "w2");
+    assert.match(d2.text, /^Done: w2\. Next of yours: w3 "Third" — start it/, "its sibling under the same step");
+    const d3 = finish(d2.graph, "w3");
+    assert.match(d3.text, /^Done: w3\. w is done with it: every sub-task of it is\. Next of yours: after "After the work" — start it/, "what follows its step, not p1");
+    assert.match(finish(d3.graph, "after").text, /Next of yours: p1 "A parked one"/, "the graph's first, once nothing follows");
+  });
+
   test("a step's work is its sub-tasks: its start, done and pause are refused in words; a done waits on the step's needs too", () => {
     const g = mapped();
     assert.equal(no(call(g, { action: "start", ids: ["s1"] })), "s1 is a step: its work is its sub-tasks — start c1, c2, c3 as their needs allow, and s1 runs as they do");

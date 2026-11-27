@@ -98,6 +98,15 @@ test("headers: redact-thinking removed, client betas merged, claude-code identit
   assert.equal(hdr["x-app"], "cli"); assert.match(hdr["user-agent"], /^claude-cli/); assert.equal(hdr["x-api-key"], "k"); assert.equal(hdr["authorization"], undefined);
 });
 
+// (fails before: yes — the second read of x81e: the list forwarded any name but six, Filament's own headers and a
+// proxy's credentials with them)
+test("headers: forwardClient never forwards a caller's credentials or Filament's own headers, whatever it names", () => {
+  const r2 = mergeRules({ headers: { forwardClient: ["x-request-id", "proxy-authorization", "X-Filament-Admin", "x-filament-cwd", "authorization"] } });
+  const hdr = shapeHeaders({ rules: r2, inbound: { "x-request-id": "r1", "proxy-authorization": "Basic p", "x-filament-admin": "t", "x-filament-cwd": "/w", authorization: "Bearer c" }, format: "openai", upstreamHeaders: {}, auth: {} });
+  assert.equal(hdr["x-request-id"], "r1");
+  for (const n of ["proxy-authorization", "x-filament-admin", "x-filament-cwd", "authorization"]) assert.equal(hdr[n], undefined, n);
+});
+
 test("forceStream on/off reports the client preference", () => {
   const r2 = mergeRules({ params: { forceStream: "on" } });
   const s = shapeAnthropic({ body: agentBody({ stream: false }), rules: r2, requested: req("claude-fable-5-1") });

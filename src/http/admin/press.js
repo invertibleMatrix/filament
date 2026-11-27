@@ -446,6 +446,7 @@ export const PRESS_TABLE = [
   ["GET /subagents/model-problem", READS],
   // A saved agent the main agent could not ask by itself, named (`namesMore`): it runs the commands its card names unasked.
   ["PUT /subagents/ask", kept("agents.js")],
+  // A copy that takes its source's commands is weighed where the source is known (agents.js).
   ["POST /agents", body(runsUnasked)],
   ["PUT /agents/:tag", body(runsUnasked)],
   ["DELETE /agents/:tag", NARROWS],

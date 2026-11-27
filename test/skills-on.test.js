@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KNOBS, SPACE_KNOBS, mergeSkillsOn, resolveSettings, skillOnProblem, validateLayer } from "../src/services/session-settings.js";
+import { KNOBS, SKILLS_ON_SHIPPED, SPACE_KNOBS, mergeSkillsOn, resolveSettings, skillOnProblem, validateLayer } from "../src/services/session-settings.js";
 import { createSkillStore } from "../src/app/skill-store.js";
 import { loadSkills } from "../src/app/agent/skills.js";
 
@@ -28,10 +28,24 @@ test("resolved through the layers: on for all chats, off in a project, back on i
   const project = { skills: { on: [{ name: "pdf", enabled: false }] } };
   const space = { skills: { on: [{ name: "linear-notes" }] } };
   const at = (/** @type {any} */ layers) => resolveSettings(layers).effective.skills.on.map((/** @type {any} */ s) => s.name);
-  assert.deepEqual(at({ global }), ["pdf", "books"]);
-  assert.deepEqual(at({ global, space, project }), ["books", "linear-notes"]);
-  assert.deepEqual(at({ global, space, project, session: { skills: { on: [{ name: "pdf", enabled: true }] } } }), ["pdf", "books", "linear-notes"]);
-  assert.deepEqual(resolveSettings({}).effective.skills.on, []);
+  assert.deepEqual(at({ global }), ["filament-skill", "pdf", "books"]);
+  assert.deepEqual(at({ global, space, project }), ["filament-skill", "books", "linear-notes"]);
+  assert.deepEqual(at({ global, space, project, session: { skills: { on: [{ name: "pdf", enabled: true }] } } }), ["filament-skill", "pdf", "books", "linear-notes"]);
+  assert.deepEqual(resolveSettings({}).effective.skills.on, [{ name: "filament-skill" }]);
+});
+
+// (fails before: yes — the owner's word of 11-26: no skill was on with nothing set, so no agent knew Filament's own
+// skills were there to read)
+test("filament-skill is on from Filament with nothing set, under every layer; turned off at your defaults, a project or a chat it stays off there", () => {
+  assert.deepEqual(SKILLS_ON_SHIPPED, [{ name: "filament-skill" }]);
+  const at = (/** @type {any} */ layers) => resolveSettings(layers).effective.skills.on.map((/** @type {any} */ s) => s.name);
+  const off = { skills: { on: [{ name: "filament-skill", enabled: false }] } };
+  assert.deepEqual(at({}), ["filament-skill"], "with nothing set");
+  assert.deepEqual(at({ global: { skills: { on: [{ name: "pdf" }] } } }), ["filament-skill", "pdf"], "beneath a list of your own, not hidden by it");
+  assert.deepEqual(at({ global: off }), [], "off at your defaults");
+  assert.deepEqual(at({ project: off }), [], "off in a project");
+  assert.deepEqual(at({ session: off }), [], "off in a chat");
+  assert.deepEqual(at({ global: off, session: { skills: { on: [{ name: "filament-skill", enabled: true }] } } }), ["filament-skill"], "on again in a chat");
 });
 
 test("the store hands the loader the files of those on; a skill on that is gone is said", () => {

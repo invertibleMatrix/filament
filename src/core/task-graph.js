@@ -1958,11 +1958,12 @@ function atOnceWords(graph, via, helping = helpersWork) {
  * 11-10: an agent that drifted in a long context, with no compaction to remind it, hears only its tools' answers — and an
  * id alone says nothing to it): the first of its own that is ready, in the graph's order. "" where one of its own runs,
  * or none is ready. A step's is not its own work, nor one a helper works on now (`helping`); once its helper ended it
- * is, so it holds Next back as any of its own at work does. @param {Graph} graph @param {"tasks" | "checklist"} via
- * @param {HelperAtWork} [helping]
+ * is, so it holds Next back as any of its own at work does. `after`: the tasks the done or the tick ended and those it
+ * made ready, which Next is near (`nextOwn`). @param {Graph} graph @param {"tasks" | "checklist"} via
+ * @param {HelperAtWork} [helping] @param {NextNear} [after]
  */
-function nextWords(graph, via, helping = helpersWork) {
-  const r = nextOwn(graph, helping);
+function nextWords(graph, via, helping = helpersWork, after = {}) {
+  const r = nextOwn(graph, helping, after);
   if (!r) return "";
   return `Next of yours: ${r.id} "${cut(r.name, 80)}" — ${via === "checklist" && r.checklist ? "its item to doing" : "start it"} as you take it up.`;
 }
@@ -1970,13 +1971,29 @@ function nextWords(graph, via, helping = helpersWork) {
  * The task `nextWords` names, or null: the first of the planner's own that is ready, where none of its own is at work.
  * One that waits with a helper at work on it is that helper's; one whose helper ended is the planner's to start (the
  * review of 67038d835: any helper it ever had kept it from being named for good).
- * @param {Graph} graph @param {HelperAtWork} [helping] @returns {Task | null}
+ * Of those, the one nearest the work just ended (`after`; the friction of 11-27: finishing a step's last sub-task named a
+ * parked step's first task, the graph's first ready one, over the next task of the work under way): a task the done made
+ * ready, then one under the same step as a task it ended, then the first ready after the ended one's place in the graph
+ * (its step's, for a sub-task), then the graph's first. By the graph's shape alone, never a task's words.
+ * @param {Graph} graph @param {HelperAtWork} [helping] @param {NextNear} [after] @returns {Task | null}
  */
-function nextOwn(graph, helping = helpersWork) {
+function nextOwn(graph, helping = helpersWork, { ended = [], freed = [] } = {}) {
   if (ownRunning(graph, helping).length) return null;
   const steps = kidsOf(graph);
-  return ready(graph).find((t) => t.by === "you" && !(t.helper && helping(t.helper.agent)) && !steps.has(t.id)) ?? null;
+  const mine = ready(graph).filter((t) => t.by === "you" && !(t.helper && helping(t.helper.agent)) && !steps.has(t.id));
+  if (!mine.length) return null;
+  const byId = indexOf(graph);
+  const place = new Map(graph.tasks.map((t, i) => [t.id, i]));
+  const made = new Set(freed);
+  const unders = new Set(ended.map((id) => byId.get(id)?.under).filter(Boolean));
+  // Where the ended work sits: a sub-task by its step's place, so the step's next of kin follows it.
+  const at = Math.max(-1, ...ended.map((id) => place.get(byId.get(id)?.under || id) ?? -1));
+  /** @param {Task} t */
+  const near = (t) => (made.has(t.id) ? 0 : t.under && unders.has(t.under) ? 1 : at >= 0 && (place.get(t.under || t.id) ?? -1) > at ? 2 : 3);
+  // The first of the nearest, in the graph's order (`ready`'s).
+  return mine.reduce((best, t) => (near(t) < near(best) ? t : best));
 }
+/** @typedef {{ ended?: string[], freed?: string[] }} NextNear  the tasks a done or a tick ended, and those it made ready */
 
 /** The graph's work: its tasks but the dropped, a step counted by its sub-tasks (11-06). @param {Graph} graph */
 const liveWork = (graph) => {
@@ -3835,8 +3852,9 @@ function done(graph, i, at, crew, fields, helping = helpersWork, { personAt = nu
   // done made ready, that it did; and the line of how the work stands, the ready ones none of those named.
   const named = new Set(side ? sideToSay(next, crew, side.on, { shared: side.shared }, helping) : []);
   // A lead does no work itself: nothing of its own comes next.
-  const coming = led(crew) ? null : nextOwn(next, helping);
-  const then = coming && !named.has(coming.id) ? nextWords(next, "tasks", helping) : "";
+  const after = { ended: [...marked.map((m) => m.id), ...ended], freed: now };
+  const coming = led(crew) ? null : nextOwn(next, helping, after);
+  const then = coming && !named.has(coming.id) ? nextWords(next, "tasks", helping, after) : "";
   if (coming) named.add(coming.id);
   const fresh = now.filter((id) => !named.has(id));
   for (const id of fresh) named.add(id);
@@ -5157,7 +5175,10 @@ export function applyPlan(graph, items, { at, crew, solo = false, planning = fal
     answer,
     atOnce: began ? atOnceWords(next, "checklist", helping) : "",
     // A tick that ended one (11-10): what comes next of its own, by name.
-    next: !led(crew) && (said.done.length || said.checking.length || ended.length) ? nextWords(next, "checklist", helping) : "",
+    next:
+      !led(crew) && (said.done.length || said.checking.length || ended.length)
+        ? nextWords(next, "checklist", helping, { ended: [...said.done, ...said.checking, ...ended], freed: ((had) => ready(next).filter((t) => !had.has(t.id)).map((t) => t.id))(new Set(open ? ready(open).map((t) => t.id) : [])) })
+        : "",
     now: afterText(next, personAt),
   };
   const text = [parts.answer, parts.atOnce, parts.next, parts.now].filter(Boolean).join(" ");

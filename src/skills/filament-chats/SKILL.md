@@ -1,0 +1,179 @@
+---
+name: filament-chats
+description: Filament's harness, its chat app — the left bar (Now, Pinned, Projects, the Library), starting a chat (the Start, Works in, worktrees, who runs it), the permission modes and their asks, the composer and every chat command, a running turn (steer, veto, stop, the queue), archiving, where a chat works (Changes, Outputs, the panes, moving to a worktree, rewind), and the context window and compaction. Load it when the person asks how to start, steer, stop, undo, archive or tidy a chat, why the agent asks or does not ask, what a command does, or how earlier turns are kept.
+---
+
+# Chats in Filament's harness
+
+The harness is Filament's own chat app (`filament open` in a browser, or the desktop app's window). Filament owns
+each conversation: its archive is the transcript, and every request is built from it under the chat's settings.
+
+## In six lines
+
+1. The permission modes, by their labels and ids: **Read-only** (`read-only`), **Edit automatically** (`edit`, the
+   default), **Ask before changes** (`ask`), **Full access** (`auto`). "Plan" and "Full control" are not modes.
+2. A chat's mode is its own: the shield chip by the model, Ctrl+K (`ask`…), or `/set loop.permissions <mode>`. New
+   chats start in Settings › Permissions › **New chats start in**.
+3. Filament only reads git: it never commits, stages, pushes or merges. Commits are the person's (or the agent's,
+   when asked).
+4. `/rewind` (or Esc twice in an empty box) goes back to before a message: files, conversation, or both.
+5. A message past the chat's context line waits for room: the card offers the ways to make it.
+6. Read the instruments before guessing: the context ring, `/status`, `/cost`.
+
+## The left bar
+
+- **New chat** at the top. **Now**: **Needs you** (asks, cards, errors, failed agents), **Working** (each running chat,
+  its round, its agents), **Done** (the newest three, **Earlier**, **Clear**). Alt+N opens the first that needs you.
+  Rows only open things: nothing in the bar answers or sends.
+- **Pinned**, then **Projects** (the **+** adds one; the filter groups by project or time: *Now on top*, *Show
+  archived*, *Rounds and agents*). A chat's marks: a spinner (working), blue (finished since you looked), red (its
+  last turn failed), orange (waits for you).
+- A chat's right-click: Pin, Rename, Archive, Mark as unread, Copy path, Copy session ID, Fork, Load into a new chat,
+  Delete.
+- **The Library** at the foot: **Agents and teams**, **Skills**, **Memory**, **Plugins & Connectors**, **Artifacts**.
+- Keys: **Ctrl+K** searches chats and actions and changes the open chat in words (`ask`, `max`, `sonnet`, `mem off`,
+  `1m`); **Ctrl+F** finds in the chat; **Ctrl+O** opens a folder; **Ctrl+B** hides the bar.
+
+## Starting a chat: the Start
+
+- With no folder (*Work outside a project*), a chat lives in **Everything**, Filament's own folder. A folder outside
+  `agentLoop.roots` is refused.
+- After a folder: three questions, the first request, then the cards. A change is held for this chat (a blue dot,
+  **↺**) and nothing runs until Send.
+  - **Who runs it**: *The agent itself* or *A lead and its team* (teams: Experimental).
+  - **Works in**: *This folder*, *Another worktree*, *A new worktree* (named from the message, `filament-<name>`
+    beside the folder, made at send from the last commit; uncommitted files stay where they are; the worktree
+    template `worktree.copy` copies ignored things like `.env` or `node_modules`).
+  - **Starts from**: your defaults.
+- The cards: **Memory**, **Tools** (the mode, each tool, connectors), **Sub-agents**, **Skills**, **Compaction**,
+  **Instructions** (**Also tell it…** writes `instructions.session`).
+- The engine: Filament's own loop on an API model, or a coding agent (Claude Code, Codex, Cursor, Antigravity, Qoder),
+  which builds its own context. The mode, memory, skills, MCP servers and Filament's tools reach both.
+- The model and effort chips sit in the composer (effort `low` … `max`, or the model's default; **Auto**).
+
+## Permission modes and asks
+
+- In every mode, commands that only read run unasked (`ls`, `grep`, `git status/log/diff`…); a `$` variable makes a
+  command ask; writes inside `.git` ask even in Edit automatically and Full access; `privacy.bashDeny` patterns are
+  refused always.
+- Edit automatically edits in its folder and runs read-only commands; it asks before other commands and before writing
+  outside its folder. Ask before changes asks before every edit and command. Full access asks nothing but a write
+  inside `.git`, a command a rule of yours sets to ask or review, and the risky commands **Second look** reviews
+  (`loop.secondLook`); a coding agent whose ask offers only an allow-always asks in every mode.
+- The ask card: **Allow**, **Always allow in this project**, **Deny** (with a reason the model reads). The shield
+  chip's menu lists the rules in force, each with **Forget**.
+- Settings › Permissions › **New chats start in** writes your defaults' `loop.permissions`, over the config's
+  `agentLoop.permissions`. While the desktop app runs, Full access from a shell is refused: it needs the person's press.
+- While a team that only reads is in charge, the chip reads Read-only whatever the chat's mode.
+- Picking a mode while a question waits answers it: the action is judged again under the new mode. **Allow** given
+  after the chat went Read-only is refused.
+- The shield chip's menu lists **Remembered rules**: commands always allowed in this chat, then the project's, each in
+  words with **Forget**. There is no rule form: rules are made where the agent asks.
+- The rest of Settings › Permissions (each for all chats or a project): **Learn from approvals**
+  (`loop.learnedPermissions.enabled`; off, it asks every time), **Offered in Memory after**
+  (`loop.learnedPermissions.afterApprovals`), **Folders it may also read** (`loop.addedFolders`, read without asking),
+  **Second look before risky commands** (`loop.secondLook`: deploys, migrations, force pushes, DROP… ask in every mode,
+  with the Reviewer's five lines on the card), **Commands it never runs** (`privacy.bashDeny`), **Text hidden from the
+  model** (`privacy.redact`), **Check after each edit** (`loop.verify.afterEdits`). Skill **filament-settings**.
+
+## While a turn runs
+
+- **Enter** steers: a note the agent reads at its next step. **Ctrl+Enter** vetoes the current direction. The lit
+  **Stop** stops the turn; one that does not stop within seconds offers **Force stop**. Esc never stops anything.
+  Settings › General › **Send with** and **A message while the agent works** change both (with *Wait for the turn's
+  end* a message joins the queue).
+- The ⌄ beside Send: **Interrupt and send**, **Stop and compact** (Compact alone waits for the turn's end), **Weigh
+  aside first** (`/steer-fork`, Filament's loop only; `loop.steerFork` for every message): a fork of the turn sorts a
+  correction, a question or more work (more work becomes *proposed* tasks on the Plan).
+- A message the agent has not read yet keeps **Edit** and **Delete** on its bubble. Pictures go into a running turn;
+  other files, and a message no turn can take, wait in the **queue** over the box and go in order when the turn ends,
+  in another chat too. The queue pauses after a stop, a failure or a question, and says why: **Continue** sends the
+  next.
+- In a coding agent's chat, Enter's message goes as that agent takes one: Claude Code queues it for its next step,
+  Codex takes it into the running turn, Antigravity takes the turn over with it, Cursor's CLI takes it at its next
+  step, Qoder keeps it in the queue until the turn ends. Filament holds it until the agent's next tool call (with
+  **Edit** and **Delete** until then); its bubble says how the agent has it.
+- A command card has **Run in background**; the capsule's **Commands** lists each with **Stop**.
+- A turn runs until the model ends it, the person stops it, or a call fails: no round cap and no clock.
+
+## Archiving
+
+- Right-click a chat › **Archive**; Settings › General › **Auto-archive old chats** (after 3, 7, 14 or 30 days; only
+  finished, unpinned chats with nothing unread); a project's menu › **Archive project**.
+- An archived chat takes no turn Filament starts by itself: a command's end, a report, a letter, a come-back, a
+  check-in and a goal's next round wait for its next turn. An archived project runs no routine or watcher.
+- **Unarchive**: Settings › **Archived chats**, or the chat's right-click once the left bar's filter has *Show
+  archived* on. Writing in an archived chat brings it back too.
+
+## The composer and its commands
+
+- Tags in the box: `@file` (fuzzy), `@file#L10-40`, `@#symbol` (through a language server), a past chat by `@`/`#`
+  (`[title](chat:<id>)`), `$skill`.
+- `/status` (where the model goes, spend, health; in an agent chat its agent, model, mode, effort and context),
+  `/cost`, `/help`.
+- `/goal <text>` sizes a goal and proposes a slice; `/goal accept`, `go`, `hold`, `slice <text>`, `status`, `done`.
+  It drives round by round until the agent ends `[goal: done]` or `[goal: blocked: …]`, or Stop, hold, the person's
+  message, 20 rounds or 2 hours.
+- `/subagent <task>` (`model=`, `may=`, `start=ask|job|review|catchup`, `as=<tag>`…), `/subagent list|stop|apply <id>`;
+  `/btw <question>` asks a reviewer aside (the main agent never sees it).
+- `/set <path> <value>`, `/unset <path>`, `/settings [all|prefix]`: this chat's own layer.
+- `/team`, `/team <name>`, `/team off` (Experimental › Teams); `/graph`, `/plan [words]`, `/flow <words>`.
+- `/steer-fork <message>` weighs a message in a fork of the running turn (Filament's loop only).
+- `/craft <words>` opens the skill crafter; `/rewind`; `/welcome` (the tour).
+- Room: `/compact [what to keep]` (and `/clear` in a coding agent's chat), `/autofit [30-95|status]`, `/compaction`.
+- A coding agent's chat: `/sessions`, `/resume <id or words>`, `/new`, `/commands` (the agent's own, which pass
+  through), `/autocompact`.
+- Model-name suffixes: `-low` … `-max`, `-fast`, `@plan` / `@ask` (a coding agent's own mode), `#<session id>`.
+  Any other `/…` goes to the model as text.
+
+## Where a chat works
+
+- The header reads *folder › chat*; **Open in** offers editors, the file manager, Copy path.
+- The branch chip under the box (`⑂ main ↑2 ↓1`, `+N −N`) opens **Changes**; its card has **Open Changes** and **Move
+  to a worktree…**.
+- **Changes**: uncommitted files by the agent that wrote them, then other changes; sub-agents' copies with **Apply**;
+  other chats' worktrees. **Outputs**: files agents wrote that git does not show.
+- **Move to a worktree…** takes the uncommitted files this chat's agents changed into a new worktree and resets them
+  in the old folder; **Move back** until a turn runs there.
+- A project's folders: the Space's **⋯** › **Folders and worktrees…** (or the project's menu); **Remove worktree…**
+  only where nothing would be lost; Filament's own footprint and **Clean up…** at its foot.
+- **The panes** beside the conversation: Changes, Outputs, Files, Terminal, Run (*Rounds*, *Calls*, *For
+  developers*), Next request (what the next message sends), and an agent's thread (**Open beside**). The header's
+  **Changes** and **Terminal** buttons, the rest in **⋯** with **Layout** (**Grid as they open**, **One column**, **Tabs
+  in one pane**; **Beside**, **Over the chat**, **Auto**) and **Hide panes**. A tile's **⋯**: move, close, **Pop out**,
+  and in the desktop app **In a window of its own**. Each chat keeps its own panes.
+- Keys: Ctrl+Alt+B shows or hides the panes, Ctrl+Shift+D Changes, Ctrl+J the Terminal, Ctrl+Alt+F floats or docks
+  them, F6 moves between the parts, Alt+W closes the pane you are in.
+
+## Context and compaction
+
+- The context ring shows the window by part. **Your line** (`context.compaction.thresholdPercent`, 85 by default);
+  **Then**: ask or just do it (`context.compaction.mode`); **The way**: a summary or a fold
+  (`context.compaction.method`); **Summaries written by** (`context.compaction.writer`, `context.compaction.model`);
+  tool results kept or a line (`context.results`). Settings › Context for every new chat; the ring's **How earlier
+  turns are kept** for this chat. **Change…** sets a model's window for every chat on it.
+- Past the line, the message waits: *Make room before this message?* — same model, side model, instant fold, or the
+  agent's own way; **Compact and send** or **Not now**.
+- **Back after a break** (`context.compaction.resumeQuestion`): a message once the cache went cold (five minutes or an
+  hour, by its route) reads the whole chat again at full price, so the card asks first; *Send as it is* stops it.
+- **After an update** (`context.compaction.changeQuestion`): once what the chat sends ahead of its history changed
+  (Filament updated, a connector, a tool, a skill, the web or the browser switched), the card asks *Update the session
+  before this message?*; **Just send from now on** stops it.
+- **Compact now…** on the ring, or `/compaction`, brings the card up by hand.
+- After a compaction: a row "turns 1–4 compacted · 380k → 41k" with **Show summary** and **Undo** until the next send.
+- Sub-agents compact on their own at 85% of their window. Switching a coding agent's account or model asks first:
+  the card lists the forms the new session can carry the turns in and, where a summary would leave the chat smaller,
+  **Summary by** the model that answered last, and **Summary by** the side model (`context.compaction.model`, else
+  memory's), written from Filament's copy, which works even when the account left behind has reached its limit.
+- Two windows on one chat: the first writes, the other follows until it types.
+
+## Common questions
+
+- **"It keeps asking me"**: the chat's mode (the chip), **Always allow in this project**, or New chats start in.
+- **"My message didn't send"**: it is past the line; answer the card.
+- **"Where are the edits?"**: Changes, or Outputs for files outside git. Filament never commits.
+- **"I want this off main"**: **Move to a worktree…**, or Works in › A new worktree at the start.
+- **"Go back"**: `/rewind`, or Esc twice in an empty box.
+- **"Stop it now"**: **Stop**, then **Force stop** if it holds; Esc stops nothing.
+- **"My message is stuck over the box"**: the queue paused (a stop, a failure, a question): **Continue**.
+- **"Where did my old chat go?"**: archived (Settings › Archived chats, **Unarchive**).

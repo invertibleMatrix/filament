@@ -784,10 +784,11 @@ const FIND_VALUE = set("-name", "-iname", "-path", "-ipath", "-wholename", "-iwh
  * Filament's own command line (src/cli): the forms that only ask the Filament that runs what it is — over this machine's
  * loopback, the data folder its own default — and their flags that only shape the answer. Never one that changes it,
  * signs in or starts an agent (doctor), prints the key, or reads a config it would write (where); never `--data-dir`,
- * whose folder could name another address to call. Each form's words after its name: the list of their choices.
+ * whose folder could name another address to call. Each form's words after its name: the list of their choices, `*`
+ * one word of any text (a provider's id, a model's name), never a flag.
  * @type {Record<string, readonly (readonly string[])[]>}
  */
-const FILAMENT_READS = Object.freeze({ status: [[]], models: [[]], chats: [[]], agents: [[], ["list"]], keys: [[], ["list"]], memory: [[], ["show"]] });
+const FILAMENT_READS = Object.freeze({ status: [[]], models: [[]], chats: [[]], agents: [[], ["list"]], keys: [[], ["list"], ["show", "*"]], routes: [[], ["list"], ["show", "*"]], memory: [[], ["show"]] });
 const FILAMENT_FLAGS = set("--json", "--help", "-h");
 
 /**
@@ -844,8 +845,8 @@ function filamentCli(args) {
   const bad = flags.find((f) => !FILAMENT_FLAGS.has(f));
   if (bad) return no(`filament ${bad}: of its flags, only --json and --help are read here`);
   const reads =
-    form === "help" ? rest.length <= 1 : form === "settings" ? rest.length === 2 && rest[0] === "get" : Object.hasOwn(FILAMENT_READS, form) && FILAMENT_READS[/** @type {keyof typeof FILAMENT_READS} */ (form)].some((c) => c.length === rest.length && c.every((x, i) => x === rest[i]));
-  return reads ? YES : no(`filament ${[form, ...rest].join(" ")} is not one of its forms that only read: status, models, chats, agents, keys, memory, settings get <path>, help`);
+    form === "help" ? rest.length <= 1 : form === "settings" ? rest.length === 2 && rest[0] === "get" : Object.hasOwn(FILAMENT_READS, form) && FILAMENT_READS[/** @type {keyof typeof FILAMENT_READS} */ (form)].some((c) => c.length === rest.length && c.every((x, i) => x === "*" || x === rest[i]));
+  return reads ? YES : no(`filament ${[form, ...rest].join(" ")} is not one of its forms that only read: status, models, chats, agents, keys, keys show <id>, routes, routes show <model>, memory, settings get <path>, help`);
 }
 
 /** @type {Record<string, (args: Word[], at: Place) => Verdict>} */

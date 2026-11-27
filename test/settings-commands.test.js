@@ -48,7 +48,11 @@ describe("Phase 2B: the value grammar and name matching (D10/D9)", () => {
     assert.deepEqual(knobByName("stubChars"), { path: "context.view.stubChars" });
     assert.deepEqual(knobByName("STUBCHARS"), { path: "context.view.stubChars" }, "matching is case-insensitive both ways");
     assert.deepEqual(knobByName("Compaction.Model"), { path: "context.compaction.model" });
-    assert.deepEqual(knobByName("model"), { path: "context.compaction.model" });
+    // (fails before: yes — `model` was the compaction's model, the one setting it ends, though it heads the chat's own
+    // model.name; the second read of x81a)
+    const model = knobByName("model");
+    assert.ok(!("path" in model) && "candidates" in model, "a name that is a group of settings too is no one setting");
+    assert.ok(model.candidates.includes("context.compaction.model") && model.candidates.includes("model.name"));
     assert.deepEqual(knobByName("mode"), { candidates: ["context.compaction.mode", "engine.mode"] });
     const near = knobByName("stubcharss");
     assert.ok(Array.isArray(near.suggestions) && near.suggestions.includes("context.view.stubChars"));

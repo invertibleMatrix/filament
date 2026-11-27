@@ -27,7 +27,7 @@ import { isRetired } from "./archive.js";
 import { ROLES, filamentRole, speaksForUser } from "./port.js";
 import { EngineOutbox } from "./outbox.js";
 import { holdsValue, slotNorm, aboutUser, USER_SLOT } from "./slots.js";
-import { PROCEDURE_CHARS, PROCEDURE_FORM, asProcedure, goalOfProcedure, procedureHead, procedureSlot } from "./procedures.js";
+import { PROCEDURE_CHARS, asProcedure, goalOfProcedure, procedureHead, procedureRefusal, procedureSlot } from "./procedures.js";
 import { AnchorCheck, anchorsFor, namedPaths, worstOf } from "./anchors.js";
 import { pitfallsOf, callShapes, shapesToMatch, triggerTool, callText, holdsWay, callCarries, sameTrigger, commandOf } from "./triggers.js";
 import { valuesOf, withinFolder } from "./values.js";
@@ -5405,7 +5405,7 @@ export class MemoryBrain {
     if (!kinds.includes(kind)) throw new Error(`${KIND_REFUSAL}${kinds.slice(0, -1).join(", ")} or ${kinds.at(-1)}, not "${clip(String(kind), 40)}"`);
     // A procedure (M5-6) is kept as one reads, "How to <goal>: 1. … 2. …", in its goal's slot.
     const p = kind === "procedure" ? asProcedure(text) : null;
-    if (kind === "procedure" && !p) throw new Error(`memory: ${PROCEDURE_FORM}`);
+    if (kind === "procedure" && !p) throw new Error(procedureRefusal(text));
     const heard = model && String(quote || "").trim() ? this.#heard(quote, { text: p ? p.text : text, chainId, turnId, finder, helper }) : null;
     const said = heard && "turn" in heard ? heard : null;
     const it = this.addItem(

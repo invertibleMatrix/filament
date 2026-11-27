@@ -435,7 +435,7 @@ export const RULES = group(
         "array",
         ["anthropic-beta", "x-request-id", "x-session-id", "x-client-request-id"],
         "Inbound headers copied to the upstream request (allowlist).",
-        "Authentication headers are never forwarded; the upstream's own credentials are used.",
+        "Authentication headers (authorization, proxy-authorization, x-api-key, cookie) and Filament's own x-filament-* headers are never forwarded; the upstream's own credentials are used.",
         { itemType: "string" },
       ),
     }),
@@ -1072,7 +1072,7 @@ export const ROUTE = group("A route maps a model name the agent asks for to an u
     "string",
     "",
     "Model-name pattern the agent sends.",
-    "Exact name, or a glob with `*` (for example `claude-*`). An effort suffix is stripped before matching when `effort.stripSuffix` is on. First matching route wins, top to bottom.",
+    "Exact name, a glob with `*` (for example `claude-*`), or `re:` and a regular expression (`re:^gpt-5(\\.\\d)?$`, its groups as a glob's parts), any case. An effort suffix is stripped before matching when `effort.stripSuffix` is on. First matching route wins, top to bottom.",
   ),
   upstream: p("string", "", "Upstream id.", "Must reference an existing upstream."),
   upstreamModel: p(
@@ -1893,6 +1893,12 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
   memory: MEMORY,
   alerts: ALERTS,
   ui: group("The harness page's own choices that hold for this data folder, in the app and in a browser alike.", {
+    newChatModel: p(
+      "string",
+      "",
+      "The model new chats start on (Settings › General › New chats start on).",
+      "Empty: each browser's message box starts on the model it used last. A model named: every new chat starts on it while the picker offers it, on every device and from `filament chat` alike; a chat's own picker still changes it for that chat.",
+    ),
     welcome: group("The welcome tour: ten steps that set Filament up and show what it does.", {
       seen: p(
         "boolean",

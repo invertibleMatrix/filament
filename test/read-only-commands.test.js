@@ -578,13 +578,18 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
 
   // (fails before: yes — Filament's command line was no program known to only read: an agent's `filament status` asked)
   test("Filament's own command line: the forms that only ask the Filament that runs — never one that changes it, prints its key or names another folder", () => {
-    for (const c of ["filament status", "filament status --json", "filament models", "filament chats --json", "filament agents", "filament agents list", "filament keys", "filament keys list --json", "filament memory", "filament settings get agentLoop.permissions", "filament help", "filament help keys", "filament keys --help", "filament --version", "filament -v"]) yes(c);
+    for (const c of ["filament status", "filament status --json", "filament models", "filament chats --json", "filament agents", "filament agents list", "filament keys", "filament keys list --json", "filament keys show anthropic", "filament keys show openrouter --json", "filament routes", "filament routes list", "filament routes show claude-opus-5-5", "filament memory", "filament settings get agentLoop.permissions", "filament help", "filament help keys", "filament keys --help", "filament --version", "filament -v"]) yes(c);
     for (const [c, why] of /** @type {[string, RegExp][]} */ ([
       ["filament", /^filament with no command starts Filament$/],
       ["filament --json", /^filament with no command starts Filament$/],
       ["filament start", /^filament start is not one of its forms that only read/],
       ["filament keys add anthropic --key-stdin", /^filament --key-stdin: of its flags, only --json and --help are read here$/],
       ["filament keys add anthropic", /^filament keys add anthropic is not one of its forms/],
+      ["filament keys set anthropic enabled off", /^filament keys set anthropic enabled off is not one of its forms/],
+      ["filament keys show", /^filament keys show is not one of its forms/],
+      ["filament keys show a b", /^filament keys show a b is not one of its forms/],
+      ["filament routes backups claude-opus-5-5 --none", /^filament --none: of its flags, only --json and --help/],
+      ["filament routes backups claude-opus-5-5 spare=x", /^filament routes backups claude-opus-5-5 spare=x is not one of its forms/],
       ["filament agents sign-in codex", /^filament agents sign-in codex is not one/],
       ["filament chat hello", /^filament chat hello is not one/],
       ["filament settings set agentLoop.permissions auto", /^filament settings set/],

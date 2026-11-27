@@ -276,7 +276,7 @@ test("memory's questions, answered in place", async () => {
 });
 
 test("Add: remembered as the owner's word where the page stands; Save waits for words; a refusal keeps them to fix", async () => {
-  const FORM = 'memory: a procedure reads "How to <goal>: 1. <step> 2. <step>"';
+  const FORM = 'memory: it does not begin with "How to"; a procedure reads "How to <goal>: 1. <step> 2. <step>"';
   const { body, calls, toasts } = await open({
     posts: (path, b) => {
       if (path !== "/memory/remember") return { ok: true };

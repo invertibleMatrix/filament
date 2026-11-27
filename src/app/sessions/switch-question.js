@@ -11,12 +11,15 @@
 // 11-08): its instructions and tools are built for the model now, and it reads the conversation from Filament's copy.
 // Where the model that answered last can write a summary first (`handoff`), the card offers it: from its cache while it
 // is warm, for the new one to start from — only where that summary would leave the chat smaller (the owner's of 11-09).
+// The side model (`context.compaction.model`, else memory's) can write one too, from Filament's copy (`side`): the way
+// on where the login that answered last can write none, its plan's limit reached (the owner's of 11-27).
 
 /**
- * What the model that answered last can write before the chat moves on, the head Filament's copy starts from:
- * Filament's summary by the loop's model (`summary`), or written by a coding agent in the session it holds (`self`);
- * `by` its name, `cache` its cache's clock as the message was sent (null where nothing says).
- * @typedef {{ way: "summary" | "self", by: string,
+ * What can be written before the chat moves on, the head Filament's copy starts from: by the model that answered last,
+ * Filament's summary by the loop's model (`summary`) or written by a coding agent in the session it holds (`self`); or
+ * Filament's summary of its copy by the side model (`side`). `by` its name, `cache` its cache's clock as the message
+ * was sent (null where nothing says, and for the side model, which reads the copy afresh).
+ * @typedef {{ way: "summary" | "self" | "side", by: string,
  *   cache: { state: "warm" | "cold" | "none", idleMs: number, ttlMs: number, leftMs: number } | null }} Handoff
  */
 
@@ -33,7 +36,8 @@
  * own where the message goes without the card (Send as it is); `session`: the session's choice (`context.carry`).
  * `window`/`usable`: the window of the side switched to and the session's line in it; `own`: what that agent's own
  * prompt and tools take, as a turn of it measured last — the card weighs each form with it. `handoff`: what the model
- * that answered last can write first, or null — none where its summary would leave the chat no smaller.
+ * that answered last can write first, or null — none where its summary would leave the chat no smaller; `side`: what
+ * the side model can write first, from Filament's copy, or null, on the same terms.
  * `loop`: the side switched to is a model Filament calls, which reads the copy as composed — no form to choose —,
  * `held` what that weighs, `fromAgent` where a coding agent answered last, `answeredBefore` where the model switched to
  * answered an earlier turn of the chat (what it cached then may still be warm); asked only where a handoff can be
@@ -41,7 +45,7 @@
  * agent, what the handover will carry (`handedOf`), read from the handover itself.
  * @typedef {{ from: SwitchSide, to: SwitchSide, account: boolean, sameModel: boolean, resumes: boolean, compacted: boolean,
  *   suggested: string, session: string, window: number | null, usable: number | null, own: number | null,
- *   handoff?: Handoff | null, loop?: boolean, fromAgent?: boolean, answeredBefore?: boolean, held?: number | null, handed?: Handed[] }} SwitchQuestion
+ *   handoff?: Handoff | null, side?: Handoff | null, loop?: boolean, fromAgent?: boolean, answeredBefore?: boolean, held?: number | null, handed?: Handed[] }} SwitchQuestion
  */
 
 /**
@@ -95,7 +99,9 @@ export function switchWords(q) {
   const to = q.to.name;
   const copy = q.compacted ? "the summary of the newest compaction, then every turn since" : "every turn so far";
   const h = q.handoff;
-  const handoff = h ? ` ${h.by} can write a summary of it first${h.cache?.state === "warm" ? ", from its cache while it is still warm" : ""}, for ${to} to start from.` : "";
+  const s = q.side;
+  const handoff = (h ? ` ${h.by} can write a summary of it first${h.cache?.state === "warm" ? ", from its cache while it is still warm" : ""}, for ${to} to start from.` : "")
+    + (s ? h ? ` Or ${s.by}, the side model, can write it from Filament's copy.` : ` ${s.by}, the side model, can write a summary of it first from Filament's copy, for ${to} to start from.` : "");
   if (q.loop) {
     // Filament's loop builds its instructions and tools for the model; a model it calls without its loop takes none, and
     // a coding agent's calls reach it with their results, in whatever form its request carries them.

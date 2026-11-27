@@ -169,16 +169,19 @@ const TUNED = new Set(["model.effort", "model.fast", "model.flex", "model.window
 /**
  * A new chat's tuning as the desk bridge's `create` takes it there: its effort, and the held tuning as the create
  * call's flat settings say it (lib/families.js `heldFlat`) — fast, flex, its window, a thinking budget. The board's held
- * changes win over the composer's, as a send here (session-start.js `sessionStartBody`).
+ * changes win over the composer's, as a send here (session-start.js `sessionStartBody`). The effort goes only where it
+ * was picked for the chat (`picked`), Auto as null over that machine's defaults; untouched, that machine's own defaults
+ * decide, as its New chats start in does for the mode.
  * @param {string} effort  the composer's @param {Record<string, any>} held  the composer's held tuning
  * @param {Record<string, any> | null} [board]  the Start board's held changes
- * @returns {{ effort?: string, fast?: true, flex?: true, window?: number, thinking?: number }}
+ * @param {boolean} [picked]  the effort was picked in the chat, or its model's ids spell the level
+ * @returns {{ effort?: string | null, fast?: true, flex?: true, window?: number, thinking?: number }}
  */
-export function runOnTune(effort, held, board = null) {
+export function runOnTune(effort, held, board = null, picked = false) {
   const h = { ...(held || {}), ...Object.fromEntries(Object.entries(board || {}).filter(([k]) => TUNED.has(k))) };
-  const e = typeof h["model.effort"] === "string" && h["model.effort"] ? h["model.effort"] : effort;
+  const e = typeof h["model.effort"] === "string" && h["model.effort"] ? h["model.effort"] : picked ? effort || null : undefined;
   return {
-    ...(e ? { effort: String(e) } : {}),
+    ...(e !== undefined ? { effort: e ? String(e) : null } : {}),
     ...(h["model.fast"] === true ? { fast: /** @type {true} */ (true) } : {}),
     ...(h["model.flex"] === true ? { flex: /** @type {true} */ (true) } : {}),
     ...(Number.isInteger(h["model.window"]) && h["model.window"] > 0 ? { window: h["model.window"] } : {}),
@@ -236,12 +239,12 @@ export function whyWords(p, { here, last, running = 0, model = "" }) {
  * @returns {{ pick: Place | null, why: string }}
  */
 export function autoPick(places, { running = new Map(), model = "" } = {}) {
-  if (!places?.machines.length) return { pick: null, why: "No machine is kept for this Filament's agents: switch Run on on for one in Settings › Remote access" };
+  if (!places?.machines.length) return { pick: null, why: "No machine is kept for this Filament's agents: switch Agents on for one on its card in Settings › Remote access" };
   const here = places.here;
   const ok = places.machines.filter((p) => usable(p, here));
   if (!ok.length) {
     const away = places.machines.filter((p) => !p.answers);
-    return { pick: null, why: away.length === places.machines.length ? "No machine answers now" : "No machine that answers takes a chat of yours: update Filament there, or switch Run on on for it" };
+    return { pick: null, why: away.length === places.machines.length ? "No machine answers now" : "No machine that answers takes a chat of yours: update Filament there, or switch Agents on for it in Settings › Remote access" };
   }
   const scored = ok.map((p, i) => ({ p, i, n: pointsOf(p, { here, running: running.get(p.id) || 0, model }) }));
   scored.sort((a, b) => b.n - a.n || (b.p.id === places.last ? 1 : 0) - (a.p.id === places.last ? 1 : 0) || a.i - b.i);
@@ -312,7 +315,7 @@ export function copyRefusal(place, me) {
   const who = me.json?.who;
   if (who !== "device") return `This app reaches ${place.name} ${who === "tailnet" ? "by your tailnet login" : "through a tunnel"}, not as a paired Full device, and your chat in a copy there starts from one: pair ${place.name} as Full with Add a machine`;
   if (place.maker && me.json?.device !== place.maker)
-    return `This window is not the device that made this Filament's agents' device on ${place.name}, and your chat in a copy there starts from that one: in Settings › Remote access, forget ${place.name}'s agents' device and switch Run on on for it again`;
+    return `This window is not the device that made this Filament's agents' device on ${place.name}, and your chat in a copy there starts from that one: on ${place.name}'s card in Settings › Remote access, press Forget, then switch Agents on for it again`;
   return "";
 }
 

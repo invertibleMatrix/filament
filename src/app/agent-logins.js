@@ -29,6 +29,9 @@ import { agentEnv, resolveAgentCommand } from "../adapters/agents/agent-process.
 import { SECRET_ENV_RE } from "../services/config/secrets.js";
 import { changeConfig, failure } from "./config-change.js";
 
+/** A variable's name that ends in a credential's word: what an account added beside another leaves behind of it. */
+const CREDENTIAL_NAME = /(?:^|_)(?:API_?KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/i;
+
 /** How long a sign-in in the browser waits for the person before it stops by itself. */
 export const BROWSER_WAIT_MS = 15 * 60_000;
 /** How long a reading of an agent's sign-in serves before a page's read of the accounts reads it again. */
@@ -194,27 +197,34 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    * An account added beside an agent's (HarnessV3-ACP AC3-7): a copy of the agent's upstream — its command,
    * arguments, environment and settings — named `<agent> · <name>`, with a folder of its own under the data folder
    * (none on Cursor's SDK route, which starts with no key), its route placed as detection places an agent's, and its
-   * agent's model list to start from. It isn't signed in: the page signs it in next.
+   * agent's model list to start from. It isn't signed in: the page signs it in next, so it takes none of the keys its
+   * source keeps in its environment, under a variable its key's ways name or one named as a credential (`copyLeaves`;
+   * the second reads of x81f and x89: a copy started signed in as its source). An agent turned off takes none — Connect turns it on
+   * first —, and no account takes the name another of its agent's has, its source's included, nor Default. Every check
+   * is made on the configuration as it stands after the ways are read, so a rename or a removal meanwhile counts.
    * @param {{ from: string, name: string }} o
-   * @returns {any}  the new upstream
+   * @returns {Promise<any>}  the new upstream
    */
-  function add({ from, name }) {
+  async function add({ from, name }) {
+    const first = upstreamOf(String(from || ""));
+    if (!first) throw failure(404, "no such coding agent");
+    mustRun(first);
+    const ways = await waysOf(first, false);
     const base = upstreamOf(String(from || ""));
     if (!base) throw failure(404, "no such coding agent");
     mustRun(base);
     const why = oneAccount(base);
     if (why) throw failure(400, why);
-    const label = String(name || "").trim().replace(/\s+/g, " ");
-    if (!label || label.length > 40) throw failure(400, "name the account: 1 to 40 characters");
+    if (base.enabled === false && !accountIsOff(base)) throw Object.assign(failure(409, `${agentName(base)} is off: Connect turns it on, then add an account`), { off: true });
+    const label = labelOf(base, name);
     const slug = slugOf(label);
     if (!slug) throw failure(400, "name the account with a letter or a number in it");
     const style = accountStyle(base);
     const id = accountId(base, slug);
+    const keys = copyLeaves(base, ways);
     const cfg = config.get();
     if ((cfg.upstreams || []).some((/** @type {any} */ u) => u.id === id))
       throw failure(409, `there is already an upstream with the id ${id}: name the account another way`);
-    if ((cfg.upstreams || []).some((/** @type {any} */ u) => isAgentUpstream(u) && agentKey(u) === agentKey(base) && String(u.acp?.account || "").toLowerCase() === label.toLowerCase()))
-      throw failure(409, `${agentName(base)} already has an account named ${label}`);
     const home = style === "folder" ? join(root, id) : "";
     const next = structuredClone(cfg);
     const copy = structuredClone(base);
@@ -223,6 +233,10 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     copy.enabled = true;
     if (style === "key") copy.apiKey = "";
     copy.acp = { ...(copy.acp || {}), account: label };
+    if (keys.length && copy.acp.env) {
+      copy.acp.env = { ...copy.acp.env };
+      for (const k of keys) delete copy.acp.env[k];
+    }
     // Made from an account turned off (the Default set aside): the new one is on, with no mark of being turned off.
     delete copy.acp.accountOff;
     delete copy.acp.turnedOff;
@@ -241,13 +255,28 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     return copy;
   }
 
+  /**
+   * An account's name as typed, checked: 1 to 40 characters, never Default (the agent's own account's), and none another
+   * account of its agent has, in any case — so a name picks one account (`account` in Settings and `--account` alike).
+   * A rename may keep its own name in another case; an account added beside `u` may not take `u`'s.
+   * @param {any} u  the agent's account it is copied from, or the one it renames @param {unknown} name
+   * @param {{ renames?: boolean }} [o]
+   */
+  function labelOf(u, name, { renames = false } = {}) {
+    const label = String(name || "").trim().replace(/\s+/g, " ");
+    if (!label || label.length > 40) throw failure(400, "name the account: 1 to 40 characters");
+    if (label.toLowerCase() === "default") throw failure(409, `Default is ${agentName(u)}'s own account: name this one another way`);
+    const taken = (config.get().upstreams || []).find((/** @type {any} */ x) => !(renames && x.id === u.id) && isAgentUpstream(x) && agentKey(x) === agentKey(u) && String(x.acp?.account || "").toLowerCase() === label.toLowerCase());
+    if (taken) throw failure(409, `${agentName(u)} already has an account named ${taken.acp.account}`);
+    return label;
+  }
+
   /** An added account renamed: its name changes, its id and its route stay. @param {string} id @param {string} name */
   function rename(id, name) {
     const u = upstreamOf(id);
     if (!u) throw failure(404, "no such coding agent");
     if (!u.acp?.account) throw failure(400, `${agentTitle(u)} is the agent's Default account: it keeps its name`);
-    const label = String(name || "").trim().replace(/\s+/g, " ");
-    if (!label || label.length > 40) throw failure(400, "name the account: 1 to 40 characters");
+    const label = labelOf(u, name, { renames: true });
     const next = structuredClone(config.get());
     const t = next.upstreams.find((/** @type {any} */ x) => x.id === id);
     t.name = `${agentName(u)} · ${label}`;
@@ -418,6 +447,14 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    * @param {any} u @param {SignInWay[]} ways @returns {string[]}
    */
   const keyVars = (u, ways) => [...new Set(ways.flatMap((w) => (w.kind === "key" && w.variable && u.acp?.env?.[w.variable] ? [w.variable] : [])))];
+  /**
+   * The variables an added account leaves behind of its source's: its pasted keys (`keyVars`) and every one whose name
+   * ends in a credential's word (`CREDENTIAL_NAME`: `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`,
+   * `GOOGLE_APPLICATION_CREDENTIALS`), a key set by hand under a name no way reports among them. Settings that only
+   * hold such a word (`MAX_THINKING_TOKENS`, `GIT_AUTHOR_NAME`, `SSH_AUTH_SOCK`) go with the copy.
+   * @param {any} u @param {SignInWay[]} ways @returns {string[]}
+   */
+  const copyLeaves = (u, ways) => [...new Set([...keyVars(u, ways), ...Object.keys(u.acp?.env && typeof u.acp.env === "object" ? u.acp.env : {}).filter((k) => CREDENTIAL_NAME.test(k))])];
 
   /**
    * A key the agent reads from a variable (an ACP agent's `env_var`, the review of 11-10): kept in the account's

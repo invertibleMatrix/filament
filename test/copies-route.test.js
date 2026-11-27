@@ -4,7 +4,7 @@
 // machine's person alone, takes the copies and the chats their agents worked in there.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
@@ -113,6 +113,11 @@ test("their copy: a chat of theirs starts in it without Full control, roots list
     const after = await (await there.api("/api/remote/devices")).json();
     assert.equal(after.devices.find((/** @type {any} */ d) => d.id === id)?.copies, undefined);
   } finally {
+    // A command whose stop missed (seen once under the full suite's load, x77) holds its folder, and this test's process
+    // with it, for good: it is ended here, so the test fails in words instead of holding the suite open.
+    try {
+      process.kill(Number(readFileSync(join(base, "copies", "From Laptop", "widgets", "1", "pid.txt"), "utf8")));
+    } catch {}
     await two.stop();
     await up.close();
   }

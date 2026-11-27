@@ -264,9 +264,9 @@ export function noneSays(data) {
 
 /**
  * Where new chats start, as Settings › General keeps it (state.js): the model chosen for them, or "" for the one used
- * last; and the effort a new chat starts from (composer/effort.js `lastTuning`), "" its model's own.
- * @typedef {{ get: () => string, set: (m: string) => void, last: () => string, effort: () => string, thinking: () => boolean,
- *   setEffort: (level: string, thinkingOn?: boolean) => void }} StartPref
+ * last; and the effort a new chat starts from (your defaults' `model.effort`), "" its model's own.
+ * @typedef {{ get: () => string, set: (m: string) => unknown, last: () => string, effort: () => string, thinking: () => boolean,
+ *   setEffort: (level: string, thinkingOn?: boolean) => unknown }} StartPref
  */
 
 /** The main agent, its helpers and the teams, each with an example. */
@@ -401,7 +401,26 @@ export function openWelcome(o, io = {}) {
   // Wherever the tour has a model chosen, the composer's picker (the owner's of 11-06): never a list of names.
   const pickModel = io.modelSelect || createModelSelect;
   /** @type {StartPref} */
-  const pref = io.pref || { get: newChatModelPref, set: setNewChatModelPref, last: lastModel, effort: () => lastTuning().effort || "", thinking: () => lastTuning().thinking === "on", setEffort: rememberEffort };
+  /**
+   * How hard new chats think, kept in your defaults' `model.effort` (as `filament set model.effort high --defaults` sets
+   * it), which a new chat follows until one is picked in it; extended thinking stays this browser's. It never throws: a
+   * write refused comes back, the level read before put back. @param {string} level @param {boolean} [thinkingOn]
+   * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
+   */
+  const setDefaultEffort = async (level, thinkingOn = false) => {
+    const was = state.newChatEffort;
+    state.newChatEffort = level || null;
+    try {
+      await call("/defaults/settings", { method: "PATCH", body: level ? { patch: { model: { effort: level } } } : { unset: ["model.effort"] } });
+      // This browser's extended thinking with it, once the level is kept: a refused one turns none on.
+      rememberEffort(level, thinkingOn);
+      return { ok: true };
+    } catch (/** @type {any} */ e) {
+      state.newChatEffort = was;
+      return { ok: false, error: String(e?.message || e) };
+    }
+  };
+  const pref = io.pref || { get: newChatModelPref, set: setNewChatModelPref, last: lastModel, effort: () => state.newChatEffort || "", thinking: () => lastTuning().thinking === "on", setEffort: setDefaultEffort };
   const N = WELCOME_STEPS.length;
   let at = Math.max(0, Math.min(N - 1, Math.floor(Number(o.step) || 0)));
   /** The steps visited: ticked on the rail. */
@@ -869,6 +888,18 @@ export function openWelcome(o, io = {}) {
       const said = m("p", { class: "wel-said", role: "status" });
       const shown = () => pref.get() || pref.last();
       const words = () => (pref.get() ? "Every new chat starts on it." : pref.last() ? "The message box's model now: choose one, and every new chat starts on it." : "None chosen yet: choose one, and every new chat starts on it.");
+      /** A choice kept for the data folder: one the server refused is said where the step says what it did, and the
+       *  row shows what stands. @param {string} name */
+      const keep = (name) => {
+        const r = /** @type {any} */ (pref.set(name));
+        if (r && typeof r.then === "function")
+          void r.then((/** @type {any} */ done) => {
+            if (!done || done.ok !== false) return;
+            row.show(shown(), words(), levelOf(shown()));
+            said.textContent = `New chats start on was not kept: ${done.error}`;
+            modelFact();
+          });
+      };
       const row = makeRow({
         named: "New chats start on",
         // The chip stands at the page's left: the picker opens from its left edge, over the page, not the rail.
@@ -878,13 +909,13 @@ export function openWelcome(o, io = {}) {
         defaultDesc: "Start on the model the message box had last",
         onPick: (picked) => {
           const name = pref.effort() ? atLevel(picked, pref.effort()) : picked;
-          pref.set(name);
+          keep(name);
           row.show(name, words(), levelOf(name));
           said.textContent = `New chats start on ${modelName(name)}.`;
           modelFact();
         },
         onDefault: () => {
-          pref.set("");
+          keep("");
           row.show(shown(), words(), levelOf(shown()));
           said.textContent = "New chats start on the model the message box had last.";
           modelFact();
@@ -897,10 +928,17 @@ export function openWelcome(o, io = {}) {
             const was = shown();
             const at = modelAt(was);
             // A level that runs capped without extended thinking turns thinking on with it, as the composer's pick does.
-            pref.setEffort(level, !!level && at?.family.thinking?.via === "setting" && needsThinking(at.family, level));
+            const kept = /** @type {any} */ (pref.setEffort(level, !!level && at?.family.thinking?.via === "setting" && needsThinking(at.family, level)));
+            if (kept && typeof kept.then === "function")
+              void kept.then((/** @type {any} */ done) => {
+                if (!done || done.ok !== false) return;
+                row.show(shown(), words(), levelOf(shown()));
+                said.textContent = `How hard it thinks was not kept: ${done.error}`;
+                modelFact();
+              });
             // A model that spells its level in its id: the member at that level is where new chats start, and shows its own.
             const name = atLevel(was, level);
-            if (name !== was) pref.set(name);
+            if (name !== was) keep(name);
             if (at?.family.effort?.via === "name") row.show(name, words(), levelOf(name));
             const lv = levelOf(name);
             said.textContent = !level
@@ -916,8 +954,12 @@ export function openWelcome(o, io = {}) {
         said,
         m("p", { class: "wel-muted" }, "Settings › General keeps where new chats start."),
       );
-      void Promise.all([call("/models?all=1"), call("/state").catch(() => null)]).then(([c, st]) => {
+      // Your defaults read with the models, where they are the ones it sets: a tour opened before the page first read
+      // them shows their effort, not Default.
+      void Promise.all([call("/models?all=1"), call("/state").catch(() => null), io.pref ? null : call("/defaults/settings").catch(() => null)]).then(([c, st, d]) => {
         if (!box.isConnected) return;
+        const kept = d?.flat?.["model.effort"];
+        if (d) state.newChatEffort = typeof kept === "string" && kept ? kept : null;
         cat.models = withProviders(c?.models || c?.data || [], st);
         cat.families = c?.families || [];
         if (!cat.models.length) {

@@ -4,6 +4,7 @@
 // localStorage. A chat's shape is the one the transcript renders; `live` is what a streaming reply fills. The
 // conversation itself lives on the server (the session's archive chain); a chat here is a view onto it.
 import { store } from "../lib/store.js";
+import { api } from "./lib/api.js";
 
 /** @typedef {object} Chat
  * @property {string} id  the chat's own id on this page (a session gets its chain id at creation; the chat keeps its own)
@@ -76,6 +77,8 @@ import { store } from "../lib/store.js";
  * @property {string | null} [heldPerm]  the held changes' own `loop.permissions`, for the picker's standing
  * @property {boolean} [permTouched]  the person picked a mode for this chat: it is sent at creation; untouched, the chat follows "New chats start in" (HS-D48)
  * @property {string | null} [pickedPerm]  that mode, which the composer's one switch shows again when the chat is selected
+ * @property {boolean} [effortTouched]  the person picked an effort for this chat: it is sent at creation; untouched, the chat follows your defaults' `model.effort`
+ * @property {string | null} [pickedEffort]  that effort (null: Auto), which the composer shows again when the chat is selected
  * @property {{ folder: string, path?: string, cwd?: string, name?: string, branch?: string, make?: boolean, typed?: boolean, fromMessage?: string, off?: string[], copy?: string[] }} [worksIn]
  *   where in its folder's repository the chat will work, held until the first send (HarnessV4_Git_Plan step 5): a
  *   place (`path`, the chat's folder in it `cwd`), or a new worktree (`make`, its `name`, `typed` when you typed it,
@@ -115,6 +118,9 @@ export const state = {
    *  read at boot and after every saved change. A new chat's switch stands on it until the person picks; null until
    *  read. @type {string | null} */
   newChatMode: null,
+  /** Your defaults' `model.effort`, read with `newChatMode`: a new chat's effort until one is picked in it; null for
+   *  none, or until read. @type {string | null} */
+  newChatEffort: null,
   /** Where memory's engine stands (GET /api/memory/engine, then the events feed's `engine`): the Memory widget's pill shows an install's percent (HarnessV3-AtHome AH-D2). Null until read. */
   memoryEngine: /** @type {any} */ (null),
   /** The coding agents' accounts and their plans' windows (GET /api/agent-accounts, read again on the feed's `accounts`): the Account instrument, the plan's notice, the picker's tabs and the limit card read them (HarnessV3-ACP AC3-6). */
@@ -262,11 +268,45 @@ export function forgetFolder(folder) {
 export const lastModel = () => store.get(MODEL_KEY) || "";
 /** @param {string} m */
 export const rememberModel = (m) => store.set(MODEL_KEY, String(m || ""));
-/** "New chats start on" (Settings › General, HarnessV4_Settings_Plan HS-D16): a model chosen there, or "" for the one
- *  used last — today's way, the default. */
-export const newChatModelPref = () => store.get(NEW_CHAT_MODEL_KEY) || "";
-/** @param {string} m  "" goes back to the one used last */
-export const setNewChatModelPref = (m) => store.set(NEW_CHAT_MODEL_KEY, String(m || ""));
+/** "New chats start on" (Settings › General, HarnessV4_Settings_Plan HS-D16): the data folder's (`ui.newChatModel`),
+ *  so every device, the app and the command line start on the one model — a model chosen, or "" for the one used last,
+ *  the default. A browser's own choice, kept before the data folder held one, counts for that browser alone while the
+ *  data folder names none (`letGoOwnNewChatModel`): written there it could undo a newer "the one used last" chosen on
+ *  another device, which the data folder cannot tell from none chosen. */
+export const newChatModelPref = () => String(state.config?.ui?.newChatModel || "") || store.get(NEW_CHAT_MODEL_KEY) || "";
+/** The page's copy of the configuration with "New chats start on" as kept. @param {string} name */
+const keptNewChatModel = (name) => {
+  state.config = { ...(state.config || {}), ui: { ...(state.config?.ui || {}), newChatModel: name } };
+};
+/**
+ * "New chats start on" chosen: kept for the data folder, and this browser's own choice let go. It never throws: what
+ * the server refused (a view-only device's page writes no setting) comes back, the page's copy as it was.
+ * @param {string} m  "" goes back to the one used last
+ * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
+ */
+export async function setNewChatModelPref(m) {
+  const name = String(m || "");
+  const was = String(state.config?.ui?.newChatModel || "");
+  const own = store.get(NEW_CHAT_MODEL_KEY) || "";
+  keptNewChatModel(name);
+  store.set(NEW_CHAT_MODEL_KEY, "");
+  try {
+    await api("/config/fields", { method: "PATCH", body: { set: { "ui.newChatModel": name } } });
+    return { ok: true };
+  } catch (/** @type {any} */ e) {
+    keptNewChatModel(was);
+    store.set(NEW_CHAT_MODEL_KEY, own);
+    return { ok: false, error: String(e?.message || e) };
+  }
+}
+/**
+ * A browser's own "New chats start on", kept before the data folder held one, let go once the page has read a
+ * configuration that names a model: the data folder's wins. While it names none, this browser's own still counts here,
+ * and nowhere else; a pick in Settings › General writes the data folder's and lets it go (`setNewChatModelPref`).
+ */
+export function letGoOwnNewChatModel() {
+  if (state.config?.ui?.newChatModel && store.get(NEW_CHAT_MODEL_KEY)) store.set(NEW_CHAT_MODEL_KEY, "");
+}
 /**
  * The model a new chat starts on: the one chosen for new chats while the picker offers it, else the one used last
  * (HC-90, HC-91). Before the catalogue is read, a chosen model is taken at its word.
@@ -276,6 +316,20 @@ export function startModel(models) {
   const chosen = newChatModelPref();
   if (chosen && (!models.length || models.some((x) => String(x?.id ?? x) === chosen))) return chosen;
   return lastModel();
+}
+/**
+ * What the unborn chat the page opened on starts on now, its model still the page's own pick (`picked`), as the
+ * configuration and the catalogue say it now: the model new chats start on, else the one used last; "" where the pick
+ * is one the picker turns out not to offer and nothing stands in its place (the first offered then: `pickFirstModel`);
+ * null to leave it as it is.
+ * @param {readonly any[]} models  the catalogue's rows, or none yet @param {string} picked
+ * @returns {string | null}
+ */
+export function startPickNow(models, picked) {
+  const chosen = startModel(models);
+  if (chosen && chosen !== picked) return chosen;
+  if (!chosen && picked && models.length && !models.some((x) => String(x?.id ?? x) === picked)) return "";
+  return null;
 }
 export const lastSidebarOpen = () => store.get(SIDEBAR_KEY) !== "1";
 /** @param {boolean} on */

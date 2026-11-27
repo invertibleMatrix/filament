@@ -976,7 +976,7 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
       const at = await call(`/skills/${encodeURIComponent(s.name)}/on?place=${encodeURIComponent(p.place)}`).catch(() => null);
       if (!at) return null;
       const el = m("div", { class: `mcps-row${at.on ? "" : " is-off"}` },
-        m("div", { class: "mcps-text" }, m("span", { class: "mcps-name" }, p.label), !at.here && at.on && at.from ? m("span", { class: "mcps-sub" }, at.from === "all" ? "from all chats" : "from its Space") : null),
+        m("div", { class: "mcps-text" }, m("span", { class: "mcps-name" }, p.label), !at.here && at.on && at.from ? m("span", { class: "mcps-sub" }, at.from === "all" ? "from all chats" : at.from === "filament" ? "from Filament" : "from its Space") : null),
         switchEl(m, !!at.on, `${s.name} for ${p.label}`, async () => {
           try {
             await call(`/skills/${encodeURIComponent(s.name)}/on`, { method: "POST", body: { place: p.place, on: !at.on } });

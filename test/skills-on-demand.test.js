@@ -180,7 +180,8 @@ describe("skills on demand through Filament", () => {
   // (fails before: yes — the owner's of 11-07: the agent's load turned the skill on for the chat, its next compaction
   // listed it, and a $tilemaps rode the message whole; before 11-06 the load was refused)
   test("a chat with no skill on finds one in the Library by words and loads it on demand, turning nothing on; a $<name> sends no text", async () => {
-    const chat = await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain" } })).json();
+    // None on: Filament's own index turned off too.
+    const chat = await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain", settings: { skills: { on: [{ name: "filament-skill", enabled: false }] } } } })).json();
     /** @type {{ system: string, tools: string[], results: string[], last: string }[]} */
     const seen = [];
     brain = async (call) => {

@@ -435,9 +435,10 @@ export function upstreamRoutes(a) {
       async (r) => {
         const body = await r.json();
         try {
-          return sendJson(r.res, 200, { agent: await agentRow(logins.add({ from: String(body?.from || ""), name: String(body?.name || "") })) });
+          return sendJson(r.res, 200, { agent: await agentRow(await logins.add({ from: String(body?.from || ""), name: String(body?.name || "") })) });
         } catch (/** @type {any} */ e) {
-          return sendJson(r.res, e?.status || 500, { error: e?.message || String(e) });
+          // `off`: the agent is turned off, for the command line to name its own way back on.
+          return sendJson(r.res, e?.status || 500, { error: e?.message || String(e), ...(e?.off ? { off: true } : {}) });
         }
       },
     ],

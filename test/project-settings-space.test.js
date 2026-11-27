@@ -45,7 +45,7 @@ test("a project's settings say what the Space that shows it passes down, as the 
   const r = await shim.api(`/api/projects/${encodeURIComponent(api)}/settings`);
   assert.equal(r.status, 200, await r.clone().text());
   const { resolved } = await r.json();
-  assert.deepEqual([resolved.flat["skills.on"], resolved.sources["skills.on"]], [[{ name: "books" }, { name: "pdf" }], "project"], "the Space's books with the project's pdf; grids, which the project turned off, is not there");
+  assert.deepEqual([resolved.flat["skills.on"], resolved.sources["skills.on"]], [[{ name: "filament-skill" }, { name: "books" }, { name: "pdf" }], "project"], "Filament's own, the Space's books with the project's pdf; grids, which the project turned off, is not there");
   const own = await (await shim.api(`/api/projects/${encodeURIComponent(work)}/settings`)).json();
-  assert.deepEqual(own.resolved.flat["skills.on"], [{ name: "books" }, { name: "grids" }], "the Space's own project says its own");
+  assert.deepEqual(own.resolved.flat["skills.on"], [{ name: "filament-skill" }, { name: "books" }, { name: "grids" }], "the Space's own project says its own");
 });

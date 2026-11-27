@@ -15,7 +15,7 @@ import { localDay } from "../../services/records.js";
 import { LISTED_KINDS, CLAIM_STATES, CLAIM_FILTER_KEYS, isKindRefusal } from "../../services/memory/brain.js";
 import { isRetired } from "../../services/memory/archive.js";
 import { allowsAlways } from "../../services/memory/permissions.js";
-import { PROCEDURE_FORM } from "../../services/memory/procedures.js";
+import { isProcedureRefusal } from "../../services/memory/procedures.js";
 import { OUTCOME_DAYS, OUTCOME_KINDS } from "../../services/memory/outcomes.js";
 import { METRIC_DAYS, METRIC_DAYS_MAX } from "../../services/memory/metrics.js";
 import { WALK_VERSION, onlyGone, ownChangesOf, turnsChanged, walkOf } from "../../adapters/git/changes.js";
@@ -408,7 +408,7 @@ export function memoryRoutes(a) {
           );
         },
         // A procedure that does not read as one is the caller's to fix (M5-6), and so is a kind no claim is (H4).
-        (m) => (m === `memory: ${PROCEDURE_FORM}` || isKindRefusal(m) ? { status: 400, error: m } : null),
+        (m) => (isProcedureRefusal(m) || isKindRefusal(m) ? { status: 400, error: m } : null),
       ),
     ],
     [

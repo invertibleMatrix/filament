@@ -12,10 +12,10 @@
 // both change is git's to say (HarnessV4_Space_Plan SG-D5): `lanes` reads it as the page does (app/space-lanes.js). One tool of
 // Filament's own, the same for both engines: the loop offers it, and a coding agent reaches it over Filament's MCP
 // server or as Cursor's custom tools (agent-tools.js). Offered from the chat's first message wherever the chat belongs
-// to a project, unless its
-// `loop.tools` switch is off (team_v2_plan TV2-D7: every tool from the first message, so a chat's tools never change
-// under its cache — and a coding agent reads Filament's tools only as it connects). A call made after the person
-// switched it off is refused in words. An agent cannot delete a task: that is the person's.
+// to a project that has a Space, unless its `loop.tools` switch is off. Whether it has one is read at each message, so
+// a Space made or deleted adds or takes the tool at the chat's next one: the one change of its tools under its cache
+// (team_v2_plan TV2-D7 keeps every other tool from the first message). A coding agent reads Filament's tools only as it
+// connects. A call made after the person switched it off is refused in words. An agent cannot delete a task: that is the person's.
 // Every request of such a chat carries the tool, so its words are a door (HarnessV4_SpaceDoor_Plan, E39): the everyday
 // five whole, each guided action named in a few words; `guide` gives the rest when asked, its fields riding `with`.
 // What it writes is the store's (services/spaces.js), which tells an open Space.

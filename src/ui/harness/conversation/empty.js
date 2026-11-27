@@ -464,7 +464,8 @@ export function createEmptyState(cb) {
             ? [{ key: "unread", label: "Your machines could not be read", desc: "Open this menu again to read them anew", icon: "network", disabled: true }]
             : [{ key: "reading", label: "Reading your machines…", icon: "network", disabled: true }]),
         { type: "separator" },
-        { key: "settings", label: "Switch Run on on for a machine…", desc: "Settings › Remote access, on that machine's line", icon: "settings", onClick: () => r.settings() },
+        // Run on comes with Agents on the machine's card here; Run on alone is that machine's switch, on this one's card there.
+        { key: "settings", label: "Let your chats run on a machine…", desc: "Settings › Remote access: Agents on its card, for what this machine may do there", icon: "settings", onClick: () => r.settings() },
       ];
     };
     const m = menu(items(r.known(folder)), { anchor: runOnChip, side: "top", align: "start", width: 320 });

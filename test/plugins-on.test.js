@@ -314,7 +314,7 @@ describe("through a turn", () => {
     const system = (/** @type {any} */ b) => (Array.isArray(b.system) ? b.system.map((x) => x.text).join("") : String(b.system || ""));
     // (fails before: each of its skills and commands rode the prompt in a line of its own)
     assert.match(system(first), /# Plugins\n.*\n- fixture — A plugin for tests \(1 skill, 1 command; connector fixture-notes\)/s);
-    assert.ok(!system(first).includes("fixture:greet") && !system(first).includes("# Skills"), "the plugin's skills are not listed until it is loaded");
+    assert.ok(!system(first).includes("fixture:greet") && !/^- fixture:/m.test(system(first)), "the plugin's skills are not listed until it is loaded (Filament's own index is, on from Filament)");
     const names = first.tools.map((/** @type {any} */ x) => x.name);
     assert.ok(names.includes("skill") && names.includes("mcp"), names.join(", "));
     assert.ok(!names.some((/** @type {string} */ n) => n.startsWith("mcp__")), "on demand: its server's tools ride by name only");

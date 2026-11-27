@@ -583,7 +583,7 @@ describe("the picker offers no agent nobody is signed in to (ui/lib/accounts.js 
   // so its wiring is held by its source)
   test("the harness chooses a fresh start's model once both the catalogue and the accounts are read", () => {
     const app = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "ui", "harness", "app.js"), "utf8");
-    assert.match(app, /function pickFirstModel\(\) \{\s*if \(composer\.modelName\(\) \|\| !accountsRead \|\| !state\.models\.length\) return;\s*const name = firstModel\(state\.models, state\.accounts\);/);
+    assert.match(app, /function pickFirstModel\(\) \{\s*pickStart\(\);\s*if \(composer\.modelName\(\) \|\| !accountsRead \|\| !state\.models\.length\) return;\s*const name = firstModel\(state\.models, state\.accounts\);/);
     assert.match(app, /onSaid: \(rows\) => \{ state\.accounts = rows; accountsRead = true; accountsMoved\(\); pickFirstModel\(\); \}/, "the accounts read");
     assert.match(app, /state\.families = models\.families \|\| \[\];\s*\/\/ [^\n]*\n\s*pickFirstModel\(\);/, "the catalogue painted");
   });

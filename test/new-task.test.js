@@ -87,12 +87,12 @@ describe("the board's answer: POST /api/sessions/draft-start", () => {
     const extra = part.prompt + part.instructions + part.skills + part.tools - d.loopFixed;
     assert.ok(Math.abs(extra - estimateTokens(JSON.stringify(recallToolDef("anthropic")))) <= 2, `${extra}: ${JSON.stringify(d.parts)}`);
     assert.equal(part.memory, 0, "autopilot is off in this app: memory records the turns and adds nothing to the request");
-    assert.deepEqual(d.skills.list.map((/** @type {any} */ s) => s.name), ["deploy"]);
+    assert.deepEqual(d.skills.list.map((/** @type {any} */ s) => s.name), ["filament-skill", "deploy"], "Filament's own index, on beneath every layer, and the task's");
     assert.deepEqual(d.skills.triggered, []);
     assert.ok(d.tools.offered.includes("read") && d.tools.offered.includes("agent"), d.tools.offered.join(","));
     assert.deepEqual(d.tools.off, []);
     assert.equal("context.strategy" in d.flat, false, "no choice of how earlier turns go: every turn whole until a compaction");
-    assert.deepEqual(d.flat["skills.on"], [{ name: "deploy" }]);
+    assert.deepEqual(d.flat["skills.on"], [{ name: "filament-skill" }, { name: "deploy" }]);
     assert.equal(d.sources["skills.on"], "session", "a held change is marked as this task's");
     assert.equal(up.received.length, 0, "no model was called (NT-D11)");
     assert.equal((await (await shim.api("/api/memory/projects")).json()).projects?.length ?? 0, projectsBefore, "no project row conjured");
@@ -104,7 +104,7 @@ describe("the board's answer: POST /api/sessions/draft-start", () => {
   test("no model chosen yet: the skills on here are still named, and one turned off is not among them", async () => {
     const d = await draft({ cwd: root, model: "", settings: { skills: { on: [{ name: "deploy" }, { name: "lint", enabled: false }] } }, text: "hi" });
     assert.notEqual(d.engine.kind, "agent");
-    assert.deepEqual([d.skills.on, d.skills.list.map((/** @type {any} */ s) => s.name)], [["deploy"], ["deploy"]]);
+    assert.deepEqual([d.skills.on, d.skills.list.map((/** @type {any} */ s) => s.name)], [["filament-skill", "deploy"], ["filament-skill", "deploy"]]);
   });
 
   // (the owner's of 11-07: a tag is the agent's to load on demand — before, it rode the message whole)
@@ -156,7 +156,7 @@ describe("the board's answer: POST /api/sessions/draft-start", () => {
     const d = await draft({ cwd: root, model: "brain-model", settings: { ...SETTINGS, loop: { tools: { bash: false } } }, text: "x" });
     assert.deepEqual(Object.keys(d.base).sort(), ["instructions.session", "loop.tools", "skills.on"], "the changed settings, the model's name not among them");
     assert.equal(d.base["loop.tools"], null, "the start switches no tool off");
-    assert.deepEqual(d.base["skills.on"], []);
+    assert.deepEqual(d.base["skills.on"], [{ name: "filament-skill" }], "what Filament turns on itself");
     assert.deepEqual(d.flat["loop.tools"], { bash: false }, "the answer's own value is the draft's");
     assert.deepEqual((await draft({ cwd: root, model: "brain-model", text: "x" })).base, {});
   });

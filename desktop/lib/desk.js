@@ -159,8 +159,8 @@ const OPS = Object.freeze(
       }),
     /**
      * A new chat there, in its folder; on its model, in its mode and with its tuning where named (`tune`: its effort,
-     * fast, flex, its window, a thinking budget — Run on's, the composer's for that chat) — a press there where it asks
-     * less. @param {any} p
+     * null for Auto, fast, flex, its window, a thinking budget — Run on's, the composer's for that chat) — a press there
+     * where it asks less. @param {any} p
      */
     create: (p) => {
       const cwd = typeof p.cwd === "string" ? p.cwd.trim() : "";
@@ -174,7 +174,8 @@ const OPS = Object.freeze(
       if (t.effort != null && (typeof t.effort !== "string" || !/^[a-z][a-z-]{0,19}$/.test(t.effort))) return bad("tune.effort is an effort's name");
       if ((t.fast != null && t.fast !== true) || (t.flex != null && t.flex !== true)) return bad("tune.fast and tune.flex are true where on");
       if (!whole(t.window, 100_000_000) || !whole(t.thinking, 10_000_000)) return bad("tune.window and tune.thinking are whole numbers of tokens");
-      const model = { ...(t.effort ? { effort: t.effort } : {}), ...(t.fast ? { fast: true } : {}), ...(t.flex ? { flex: true } : {}), ...(t.window ? { window: t.window } : {}), ...(t.thinking ? { thinking: { budget: t.thinking } } : {}) };
+      // An effort of null is Auto picked for the chat: it stands over that machine's defaults, as a send here.
+      const model = { ...(t.effort ? { effort: t.effort } : t.effort === null ? { effort: null } : {}), ...(t.fast ? { fast: true } : {}), ...(t.flex ? { flex: true } : {}), ...(t.window ? { window: t.window } : {}), ...(t.thinking ? { thinking: { budget: t.thinking } } : {}) };
       const settings = { ...(p.mode ? { loop: { permissions: p.mode } } : {}), ...(Object.keys(model).length ? { model } : {}) };
       const title = String(p.title ?? "").trim();
       const body = { cwd, ...(p.model ? { model: p.model } : {}), ...(title ? { title } : { autoTitle: true }), ...(Object.keys(settings).length ? { settings } : {}) };

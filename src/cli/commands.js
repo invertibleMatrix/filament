@@ -6,11 +6,16 @@ import { spawn } from "node:child_process";
 import { CliError, EXIT, connect, whereFilament } from "./client.js";
 import { connectRemote, connectTo, disconnect, machineOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
 import { askChoice, askLine, askYes, readAll } from "./ask.js";
-import { accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, named, openPage, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
+import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, named, openPage, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
 import { runSetup } from "./setup.js";
 import { runService, startUnit, underSystemd } from "./service.js";
 import { runUpdate } from "./update.js";
 import { pageLabelOf } from "../services/machine.js";
+import { SET_USAGE, SHOW_USAGE, newChatModelNow, runSet, runShow } from "./set.js";
+import { AGENTS_USAGE, TEAMS_USAGE, runAgents, runTeams } from "./library.js";
+import { CONNECTORS_USAGE, FLOWS_USAGE, PLUGINS_USAGE, SKILLS_USAGE, runConnectors, runFlows, runPlugins, runSkills } from "./library-tools.js";
+import { ROUTES_USAGE, runKeySet, runKeyShow, runRoutes } from "./provider-tools.js";
+import { SPACE_USAGE, runSpace } from "./space-tools.js";
 
 /**
  * What a command is given: the words after its name, the flags, the data folder, the terminal, and where it writes —
@@ -300,19 +305,31 @@ export const COMMANDS = [
   },
   {
     name: "keys",
-    usage: "keys [list | add [provider] | test <id> | remove <id>]",
-    summary: "Your providers' API keys: list them, add one (typed as stars), try one, remove one",
+    usage: "keys [list | add [provider] | show <id> | set <id> <field> <value> | test <id> | remove <id>]",
+    summary: "Your providers and their API keys: list them, add one (typed as stars), show or change one, try one, remove one",
     more: [
       "filament keys                 the providers with a key, each masked",
       "filament keys add [provider]  add a key: anthropic, openai, openrouter… (asked where not named); --plan <id> where it has",
       "                              several, --prefix <name> for its models' prefix; the key is typed as stars, or",
       "                              piped in with --key-stdin — never given on the command line; --no-test adds it untried",
+      "filament keys show <id>       its fields: address, key (set or not), prefix, billing, the models it hides, its routes",
+      "filament keys set <id> <field> <value>   one field, as Settings › Providers sets it: name, enabled (on|off), baseUrl,",
+      "                              type, billing (metered|plan|default), authStyle, wireApi, modelsPath, discoverModels,",
+      "                              hiddenModels and models (a,b or none), prefix",
+      "filament keys set <id> key    a new key, typed as stars or piped in with --key-stdin",
+      "filament keys set <id> headers --json-stdin   headers from stdin, {\"Name\": \"value\"}, by name (null takes one out)",
+      "                              an address moved while its key is kept is the person's press while the desktop app runs",
       "filament keys test <id>       ask the provider whether the key works",
       "filament keys remove <id>     remove it (--yes asks nothing; --also removes the routes that name it too)",
     ].join("\n"),
     async run(r) {
       const [sub = "list", arg] = r.words;
       const { client, ctx } = await ready(r);
+      if (sub === "show" || sub === "set") {
+        const done = sub === "show" ? await runKeyShow(client, r, arg) : await runKeySet(client, r, r.words.slice(1));
+        if (!json(r, done.json)) r.out(done.lines.join("\n"));
+        return;
+      }
       if (sub === "list") {
         /** @type {any[]} */
         const ups = ((await client.get("/upstreams")).upstreams || []).filter((/** @type {any} */ u) => !u.agent);
@@ -345,8 +362,8 @@ export const COMMANDS = [
   },
   {
     name: "agents",
-    usage: "agents [list | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id>]",
-    summary: "Your coding agents (Claude Code, Codex…): find them, install, connect, sign in",
+    usage: "agents [list | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id> | account add|rename|on|off|remove <id>]",
+    summary: "Your coding agents (Claude Code, Codex…): find them, install, connect, sign in, and their accounts",
     more: [
       "filament agents               the coding agents on this computer, and who each is signed in as",
       "filament agents detect        look again for the ones installed",
@@ -357,6 +374,11 @@ export const COMMANDS = [
       "filament agents sign-out <id> sign it out",
       "--account <name>              one of an agent's accounts (Default, or one you added in Settings › Coding agents)",
       "                              for sign-in, check and sign-out; check alone reads each that is on",
+      "filament agents account add <id> <name>   another account beside the agent's Default (a folder of its own where the",
+      "                              agent keeps its login in one; a name no other account has), then: agents sign-in <id> --account <name>",
+      "filament agents account rename <id> --account <name> <new name>; account on|off <id> --account <name> (off keeps",
+      "                              its sign-in, and runs nothing on it); account remove <id> --account <name> (asks;",
+      "                              --yes asks nothing). The Default keeps its name and stays: agents off <id> turns it off",
     ].join("\n"),
     async run(r) {
       const [sub = "list", arg] = r.words;
@@ -392,10 +414,14 @@ export const COMMANDS = [
         r.out(found.length ? `Installed: ${found.join(", ")}${d.added?.length ? ` — added ${d.added.join(", ")}` : ""}.` : "No coding agent is installed on this computer: filament agents install <id>.");
         return;
       }
+      if (sub === "account") {
+        r.out((await runAccount(client, { words: r.words.slice(1), flags: r.flags, term: r.term })).join("\n"));
+        return;
+      }
       const id = need(arg, `agents ${sub} <id>`);
       if (sub === "sign-in") return (await signIn(ctx, id)) ? EXIT.ok : EXIT.failed;
       if (sub === "sign-out") {
-        const row = await accountOf(client, id, { account: flagValue(r.flags, "account"), term: r.term });
+        const row = await accountOf(client, id, { account: accountFlag(r.flags), term: r.term });
         await client.post(`/agent-accounts/${encodeURIComponent(row.upstream)}/sign-out`, {});
         r.out(`${row.name} is signed out.`);
         return;
@@ -403,7 +429,7 @@ export const COMMANDS = [
       if (sub === "check") {
         // Each account of the agent, or the one --account names: signed in where one on is. One off is said so, never
         // read — the person turned it off, and the server has no such agent on to ask.
-        const { name, rows, several } = await accountsNamed(client, id, flagValue(r.flags, "account"));
+        const { name, rows, several } = await accountsNamed(client, id, accountFlag(r.flags));
         let on = 0;
         let any = false;
         for (const row of rows) {
@@ -455,6 +481,43 @@ export const COMMANDS = [
     },
   },
   {
+    name: "routes",
+    usage: ROUTES_USAGE,
+    summary: "Where each model goes first and its backups in order, and a model's backups set, as Settings › Providers does",
+    more: [
+      "filament routes                  failover on or off, the models with backups, and the routes set in the console",
+      "filament routes show <model>     where it goes first, its backups, the route that takes it",
+      "filament routes backups <model> <provider>=<model there> …   its backups in order (--none: none)",
+      "a backup is a provider's API: a coding agent is none. Failover: filament settings set rules.resilience.failover true.",
+      "The routes set in the console stay the console's; a provider's prefix moves with filament keys set <id> prefix <name>.",
+    ].join("\n"),
+    async run(r) {
+      const { client } = await ready(r);
+      const done = await runRoutes(client, r);
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
+    },
+  },
+  {
+    name: "space",
+    usage: SPACE_USAGE,
+    summary: "The model a Space's agents run on, its effort and what an app's ask does; the model a routine runs on",
+    more: [
+      "filament space settings                   Settings › Space: every Space's model, effort and asks, and the Spaces with their own",
+      "filament space settings --project <p>     one Space's own, and what its agents run on now",
+      "filament space set model <name>           every Space's (with --project, that Space's own); effort low…max; asks ask, run or chat",
+      "                                          (--unset, or \"\", takes one away)",
+      "filament space routines --project <p>     its routines and watchers: id, state, when, the model each runs on",
+      "filament space routine <id> --project <p> one; routine <id> model <name> [--effort <level>] picks its model (--unset: the Space's)",
+      "A model that names a coding agent's mode, and asks run (an app's ask runs at once), are the person's press while the",
+      "desktop app runs. A routine is proposed by an agent (the space tool) and switched on by the person on its card.",
+    ].join("\n"),
+    async run(r) {
+      const { client } = await ready(r);
+      const done = await runSpace(client, r);
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
+    },
+  },
+  {
     name: "memory",
     usage: "memory [on | off | model <name | auto | off>]",
     summary: "Memory: whether it is on, and the model it learns your chats with",
@@ -490,21 +553,60 @@ export const COMMANDS = [
   },
   {
     name: "chats",
-    usage: "chats [--json]",
-    summary: "Your newest chats in the harness: each one's id, when, title and project",
+    usage: "chats [archived] | chats stop|archive|unarchive|pin|unpin <id> | chats rename <id> <title>",
+    summary: "Your newest chats in the harness (each one's id, when, title and project); one stopped, archived, pinned or renamed",
+    more: [
+      "filament chats                     the newest 20, pinned ones marked; chats archived lists the archived ones",
+      "filament chats stop <id> [--force] stops the turn that runs there, as its Stop does (--force: Force stop)",
+      "filament chats archive <id>        hides it from the list, as Archive does; unarchive brings it back",
+      "filament chats pin <id>            keeps it at the top of its project; unpin lets it go",
+      "filament chats rename <id> <title> its name in the list; filament set display.title --unset --chat <id> clears it",
+      "Deleting a chat stays the harness's (its ⋯ › Delete…): it cannot be undone.",
+    ].join("\n"),
     async run(r) {
       const { client } = await ready(r);
-      /** @type {any[]} */
-      const list = (await client.get("/memory/sessions?limit=20&client=harness")).sessions || [];
-      if (json(r, list.map((s) => ({ id: s.id, title: s.title || "", project: s.projectName || s.cwd || "", lastAt: s.lastAt || null, turns: s.turns || 0 })))) return;
-      r.out(list.length ? table([["ID", "WHEN", "TITLE", "PROJECT"], ...list.map((s) => [s.id, when(s.lastAt), String(s.title || s.preview || "").slice(0, 60), s.projectName || ""])]) : "No chats yet: filament chat --model <name> <message> starts one.");
+      const [sub = "", id, ...rest] = r.words;
+      if (!sub || sub === "archived") {
+        /** @type {any[]} */
+        const list = (await client.get(`/memory/sessions?limit=20&client=harness${sub === "archived" ? "&archived=only" : ""}`)).sessions || [];
+        if (json(r, list.map((s) => ({ id: s.id, title: s.title || "", project: s.projectName || s.cwd || "", lastAt: s.lastAt || null, turns: s.turns || 0, pinned: !!s.pinned })))) return;
+        const title = (/** @type {any} */ s) => `${s.pinned ? "(pinned) " : ""}${String(s.title || s.preview || "")}`.slice(0, 60);
+        r.out(list.length ? table([["ID", "WHEN", "TITLE", "PROJECT"], ...list.map((s) => [s.id, when(s.lastAt), title(s), s.projectName || ""])]) : sub === "archived" ? "No chat is archived." : "No chats yet: filament chat --model <name> <message> starts one.");
+        return;
+      }
+      const usage = "chats stop|archive|unarchive|pin|unpin <id> | chats rename <id> <title>";
+      need(id, usage);
+      const chat = `/sessions/${encodeURIComponent(String(id))}`;
+      if (sub === "stop") {
+        /** @type {any} */
+        const done = await client.post(`${chat}/stop`, r.flags.force === true ? { force: true } : {});
+        const stopped = !!done?.stopped || (Array.isArray(done?.runs) && done.runs.length > 0);
+        if (!json(r, done)) r.out(stopped ? `Chat ${id}: its turn is ${r.flags.force === true ? "force-stopped" : "stopped"}.` : `Chat ${id} has no turn running.`);
+        return;
+      }
+      /** @type {Record<string, [string, any, string]>} */
+      const display = {
+        archive: ["archived", true, `Chat ${id} is archived: filament chats archived lists it; filament chats unarchive ${id} brings it back.`],
+        unarchive: ["archived", false, `Chat ${id} is back in the list.`],
+        pin: ["pinned", true, `Chat ${id} is pinned.`],
+        unpin: ["pinned", false, `Chat ${id} is no longer pinned.`],
+        rename: ["title", rest.join(" ").trim(), `Chat ${id} is named "${rest.join(" ").trim()}".`],
+      };
+      if (!Object.hasOwn(display, sub)) throw new CliError(`no chats command "${sub}" — usage: filament ${usage}`, EXIT.usage);
+      const [key, value, words] = display[sub];
+      if (sub === "rename" && !value) throw new CliError(`say its name: filament chats rename ${id} <title>`, EXIT.usage);
+      // The sidebar's own write (display.*, PATCH /sessions/:id/settings): the chat's layer, which a turn running there
+      // does not hold up.
+      /** @type {any} */
+      const done = await client.patch(`${chat}/settings`, { patch: { display: { [key]: value } } });
+      if (!json(r, { id, [key]: value, settings: done?.flat ? { [`display.${key}`]: done.flat[`display.${key}`] } : undefined })) r.out(words);
     },
   },
   {
     name: "chat",
     usage: "chat [--chat <id>] [--model <name>] [--folder <path>] <message>",
     summary: "Send a chat its message and print the reply as it comes (a new chat where --chat names none)",
-    more: "A new chat runs in --folder (this folder where none is given) on --model (filament models lists them). The reply prints as it comes; what the agent runs is said on stderr. The message is the words after the flags, or stdin where there are none. Its chat's id is said at the end: --chat <id> goes on with it. A chat whose turn runs refuses (exit 5). Where the agent asks you something — a permission, a question — at a terminal it is asked here, its answers numbered, and the turn goes on; with no terminal the command says so and ends (exit 4), naming the ask: answer it in the harness (filament open), where the turn waits, or by its id (POST /api/sessions/<chat>/asks/<ask>/answer).",
+    more: "A new chat runs in --folder (this folder where none is given) on --model (filament models lists them), else on the model new chats start on where one is chosen (filament set model.name <model> --defaults). The reply prints as it comes; what the agent runs is said on stderr. The message is the words after the flags, or stdin where there are none. Its chat's id is said at the end: --chat <id> goes on with it. A chat whose turn runs refuses (exit 5). Where the agent asks you something — a permission, a question — at a terminal it is asked here, its answers numbered, and the turn goes on; with no terminal the command says so and ends (exit 4), naming the ask: answer it in the harness (filament open), where the turn waits, or by its id (POST /api/sessions/<chat>/asks/<ask>/answer).",
     async run(r) {
       const { client } = await ready(r);
       let content = r.words.join(" ").trim();
@@ -512,8 +614,16 @@ export const COMMANDS = [
       need(content, "chat [--chat <id>] [--model <name>] [--folder <path>] <message>");
       let id = flagValue(r.flags, "chat");
       if (!id) {
+        // With no --model, the model new chats start on (Settings › General, `ui.newChatModel`), where one is chosen and
+        // the picker offers it; one it does not offer now is said, and Filament picks as for a chat with none.
+        let model = flagValue(r.flags, "model");
+        if (!model) {
+          const start = await newChatModelNow(client);
+          model = start.model;
+          if (start.notOffered) r.err(`(new chats start on ${start.notOffered}, which is not offered now — filament models lists what is; this chat starts on Filament's pick)`);
+        }
         /** @type {any} */
-        const made = await client.post("/sessions", { cwd: flagValue(r.flags, "folder") || (client.remote ? await folderThere(client) : process.cwd()), ...(flagValue(r.flags, "model") ? { model: flagValue(r.flags, "model") } : {}) });
+        const made = await client.post("/sessions", { cwd: flagValue(r.flags, "folder") || (client.remote ? await folderThere(client) : process.cwd()), ...(model ? { model } : {}) });
         id = String(made.id);
       }
       const chat = `/sessions/${encodeURIComponent(id)}`;
@@ -647,13 +757,86 @@ export const COMMANDS = [
     },
   },
   {
+    name: "library",
+    usage: "library agents | teams | connectors | skills | plugins | flows …",
+    summary: "The Library and its kin: saved agents and teams, connectors (MCP servers), skills, plugins and saved flows — list, show, add, change, remove",
+    more: [
+      `filament ${AGENTS_USAGE}`,
+      "  add <tag> --name <name> --good-for <words> [--thinks <words>] [--may read|copy|edit] [--models a,b]",
+      "      [--sees none|folded|window] [--tools-off shell,browser,web,mcp,visuals,space] [--may-run <command or JSON list>]",
+      "      [--from <tag>: a copy of that agent]",
+      "  edit <tag> takes the same fields; a shipped agent also --put-back <fields> or --reset (as it ships)",
+      "  use <tag> on|off: whether your agent may use it by itself, in every chat that has not chosen its own",
+      `filament ${TEAMS_USAGE}`,
+      "  add <name> --lead <tag> --members <tag,tag…> [--models a,b: the workers run on] [--lead-models a,b] [--read-only on|off]",
+      "      [--from <key>: a Duplicate of that team]",
+      "  edit <key> takes the same fields; a shipped team also --put-back name,lead,members or --reset",
+      "  use <key> on|off: whether your agent may start it by itself",
+      `filament ${CONNECTORS_USAGE}`,
+      "  add <name> --command <program> [--args a,b, or a JSON list] [--cwd <dir>] | --url <address> [--type sse] [--note <words>]",
+      "      the program alone: its arguments in --args (--args=--stdio, or a JSON list, for one that starts with --)",
+      "      env and headers, which may hold keys, only on stdin: --json-stdin {\"env\": {…}} or {\"headers\": {…}}",
+      "  edit <name> takes the same fields and keeps the rest (env and headers by name; null takes one out; --note \"\" clears)",
+      "  on, off; test connects and lists its tools; remove on one from beneath clears the place's own switch",
+      "  no --chat or --project: every chat (your defaults); sign-ins stay Settings › MCP servers'",
+      `filament ${SKILLS_USAGE}`,
+      "  add --path <folder> | --git <repository> [--ref <branch>] | --make <name> [--description <words>]; added off, --on turns it on",
+      "  on, off, inherit (back to what the place inherits); write <name> < SKILL.md (a skill you made, from stdin; --file <path>)",
+      `filament ${PLUGINS_USAGE}`,
+      "  installing and uninstalling stay Settings › Plugins'",
+      `filament ${FLOWS_USAGE}`,
+      "  draft puts a saved flow in a chat with its goal: it starts on the person's Start, on its card",
+      "--json-stdin hands in the route's JSON body from stdin, under the flags typed (efforts, sees.running, a team's check…).",
+      "remove asks first: --yes where no one is at a terminal. A card that runs commands unasked, a team's check, a team your",
+      "agent may start made to change files, one more agent or team your agent may use by itself, a connector added, changed,",
+      "switched on or tested, and a plugin switched on are refused here while the desktop app runs: they are the person's press on the",
+      "page. filament models lists the models' names.",
+    ].join("\n"),
+    async run(r) {
+      const [area, ...words] = r.words;
+      const runs = { agents: runAgents, teams: runTeams, connectors: runConnectors, skills: runSkills, plugins: runPlugins, flows: runFlows };
+      if (!Object.hasOwn(runs, area || "")) throw new CliError("usage: filament library agents | teams | connectors | skills | plugins | flows … — filament help library", EXIT.usage);
+      const { client } = await ready(r);
+      const done = await runs[/** @type {keyof typeof runs} */ (area)](client, { ...r, words });
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
+    },
+  },
+  {
+    name: "set",
+    usage: SET_USAGE,
+    summary: "Change a setting of one chat, of a project's chats, or your defaults for every chat (model.effort, loop.permissions…), as a chat's /set does",
+    more: [
+      "The setting is named as a chat's /set names it: its dotted name, or an ending of it alone (effort for model.effort).",
+      "filament set model.effort high --defaults         every chat that has not chosen its own, from its next request",
+      "filament set loop.permissions ask --chat <id>      one chat, from its next turn (filament chats lists their ids)",
+      "filament set privacy.learn off --project <folder>  a project's chats; a project holds only its repository's own",
+      "                                                    settings (privacy.learn, privacy.index…), and says so",
+      "filament set model.name <model> --defaults         the model new chats start on, on every device (ui.newChatModel)",
+      "filament set model.effort --unset --chat <id>      back to what the layers below say",
+      "filament settings show --defaults | --chat <id> | --project <p>  what holds there, each with where it comes from",
+      "A value is typed as /set takes it: on or off, a number, a word, JSON for a list. A change that lets agents do more",
+      "unasked (a looser mode, fewer commands refused, the second look off) is refused here while the desktop app runs:",
+      "it is the person's press there.",
+    ].join("\n"),
+    async run(r) {
+      const { client } = await ready(r);
+      const done = await runSet(client, r);
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
+    },
+  },
+  {
     name: "settings",
-    usage: "settings get <path> | settings set <path> <value>",
-    summary: "Read or change one of Filament's settings by its path (agentLoop.permissions, memory.enabled…)",
-    more: "The paths are the Settings pages' rows: server, agentLoop, observability, alerts and memory. A value is true, false, a number, JSON, or words. A credential is never set here: the console's Settings seals it.",
+    usage: "settings get <path> | settings set <path> <value> | settings show (--chat <id> | --project <p> | --defaults)",
+    summary: "Read or change one of Filament's settings by its path (memory.enabled, telemetry.enabled…); show a chat's, a project's or your defaults'",
+    more: "settings set takes the fields of server, agentLoop, observability, alerts, memory, ui, telemetry and experimental, the request rules every model's requests are shaped by (rules: rules.resilience.failover, rules.cache.ttl, rules.effort.default…, as the console's Rules page sets them; a provider's or a route's own overrides stay there), and sessions.resumeAfterRestart, sessions.idleWakeMinutes and sessions.commitTrailer; settings get reads any path, a credential masked. A value is true, false, a number, JSON, or words. A change that lets agents do more (a looser mode, a root folder, a way in) is refused here while the desktop app runs: it is the person's press there. A credential is never set here: the console's Settings seals it, and the console sets the headers every request is sent with (rules.headers.set). settings show --chat <id>, --project <folder | name | id> or --defaults lists the settings a chat's /settings lists, there: what is not Filament's default, a setting or a prefix named after show, or every one with --all, each with where it comes from; filament set changes one.",
     async run(r) {
       const [sub, path, ...rest] = r.words;
       const { client } = await ready(r);
+      if (sub === "show") {
+        const done = await runShow(client, { words: r.words.slice(1), flags: r.flags });
+        if (!json(r, done.json)) r.out(done.lines.join("\n"));
+        return;
+      }
       if (sub === "get") {
         need(path, "settings get <path>");
         // Its masked secrets left out: no part of a key or a token, whoever reads it (the review of 9fc83b83a).
@@ -672,7 +855,7 @@ export const COMMANDS = [
         r.out([...(done.changes || [`${path} set`]), ...(done.restartNeeded ? ["It takes once Filament starts again."] : [])].join("\n"));
         return;
       }
-      throw new CliError("usage: filament settings get <path> | settings set <path> <value>", EXIT.usage);
+      throw new CliError(`usage: filament settings get <path> | settings set <path> <value> | ${SHOW_USAGE}`, EXIT.usage);
     },
   },
   {
@@ -765,10 +948,11 @@ export const COMMANDS = [
     more: [
       "filament update                the newest release, of the kind installed (with the memory engine, or without) and",
       "                               for the machine its build is for: downloaded, checked by the SHA-512 its feed gives",
-      "                               (latest-server.yml; arm64's, a Windows host's latest-server-win32-x64.yml) and",
-      "                               unpacked beside the version that runs; current then points at it, and the Filament",
-      "                               its service runs (systemd; a Windows host's scheduled task) restarts on it once no",
-      "                               turn runs (--force: now). One started by hand is told to start again",
+      "                               (latest-server.yml; arm64's, a Windows host's latest-server-win32-x64.yml, a Mac's",
+      "                               latest-server-darwin-arm64.yml) and unpacked beside the version that runs; current",
+      "                               then points at it, and the Filament its service runs (systemd; a Windows host's",
+      "                               scheduled task; a Mac's launchd) restarts on it once no turn runs (--force: now).",
+      "                               One started by hand is told to start again",
       "filament update --check        only say whether a newer one is out",
       "filament update --version <v>  that release, older or newer — one kept beside is pointed at again, nothing downloaded",
       "filament update --back         current back to the version kept before, restarted the same way",
@@ -808,7 +992,7 @@ export const COMMANDS = [
   },
   {
     name: "connect",
-    usage: "connect <link> | connect <address> <code> [--fingerprint <SHA-256>] [--name <this device>]",
+    usage: "connect <link> | connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]",
     summary: "Connect this command line to the Filament on another machine, by the link its `filament pair` or Settings › Remote access shows",
     more: "The device token it is handed is kept in remotes.json in this machine's data folder (yours alone to read) and never said. Then any command goes there with --machine <its name> (or --url <its address>, or FILAMENT_MACHINE): filament status --machine <name>. The machine at the address is asked who it is first, so the token goes to the one it was paired with alone. Over the network it is https: the link carries the certificate's fingerprint, and this command line trusts that certificate alone; an https address without the link takes --fingerprint, the one Settings › Remote access shows there (with none, the certificate's is said and nothing is sent). Plain http is for an address on this machine (an SSH tunnel).",
     async run(r) {

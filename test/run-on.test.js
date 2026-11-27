@@ -53,7 +53,8 @@ describe("Auto", () => {
     assert.match(autoPick(placesOf([{ ...b, models: ["other"] }]), { model: "mine" }).why, /your model does not answer there/);
     assert.deepEqual(autoPick(placesOf([off])), { pick: null, why: "No machine answers now" });
     assert.match(autoPick(placesOf([old])).why, /takes a chat of yours/);
-    assert.match(autoPick(placesOf([])).why, /switch Run on on/);
+    assert.match(autoPick(placesOf([])).why, /switch Agents on for one on its card in Settings › Remote access$/);
+    assert.match(autoPick(placesOf([old])).why, /switch Agents on for it in Settings › Remote access$/);
   });
 
   test("a machine named is never swapped: one that does not answer is said so", () => {
@@ -321,9 +322,13 @@ describe("the page's send (startThere)", () => {
 
   // (fails before: yes — the review of x21: the composer's effort and tuning were dropped without a word)
   test("the composer's effort and tuning go with the chat there", async () => {
-    const tune = runOnTune("high", { "model.fast": true, "model.window": 1_000_000, "model.thinking.budget": 16000, "model.other": 1 });
+    const tune = runOnTune("high", { "model.fast": true, "model.window": 1_000_000, "model.thinking.budget": 16000, "model.other": 1 }, null, true);
     assert.deepEqual(tune, { effort: "high", fast: true, window: 1_000_000, thinking: 16000 });
     assert.deepEqual(runOnTune("", {}), {});
+    // (fails before: yes — the second read of x84: an untouched chat's effort, this machine's defaults' level on its
+    // chip, was pinned there, and Auto picked went as nothing, so that machine's defaults won over it)
+    assert.deepEqual(runOnTune("high", {}), {}, "untouched: that machine's own defaults decide");
+    assert.deepEqual(runOnTune("", {}, null, true), { effort: null }, "Auto picked: null over that machine's defaults");
     // The Start board's held effort and tuning go too, over the composer's, as a send here; its others are refused.
     assert.deepEqual(runOnTune("high", { "model.fast": true }, { "model.effort": "low", "model.window": 200_000, "loop.permissions": "auto" }), { effort: "low", fast: true, window: 200_000 });
     assert.deepEqual(runOnStart({ held: { "model.effort": "low", "model.fast": true, "loop.permissions": "auto" } }, "/w/r"), { folder: "/w/r", mode: "auto" });
@@ -418,7 +423,7 @@ test("the page's send: plain words alone go there; the model is read as the send
   assert.ok(ask.indexOf("chat.runOn || chat.runOnBusy") > 0 && ask.indexOf("chat.runOn || chat.runOnBusy") < ask.indexOf("await readySession("), "asking agents before the first message there is refused before any session is made");
   const first = app.slice(app.indexOf("async function runOnFirst("), app.indexOf("function allowRunOnSend("));
   assert.match(first, /^async function runOnFirst\(chat, text, attachments\) \{\s+if \(chat\.runOnBusy\) return refuse\(/, "a second send while one goes is refused in words");
-  assert.match(first, /return await startThere\(chat, \{ text, folder, model: composer\.modelName\(\) \|\| "", tune: runOnTune\(composer\.effortValue\(\), composer\.heldSettings\(\), chat\.held\) \}, \{/, "the model and its tuning read before any wait");
+  assert.match(first, /return await startThere\(chat, \{ text, folder, model: composer\.modelName\(\) \|\| "", tune: runOnTune\(composer\.effortValue\(\), composer\.heldSettings\(\), chat\.held, !!chat\.effortTouched \|\| composer\.effortInName\(\)\) \}, \{/, "the model and its tuning read before any wait, its effort where picked");
   assert.match(first, /keep: \(words\) => keepStartWords\(chat, words\)/);
   assert.match(first, /open: \(m, chain\) => \(shown\(\) \? sidebar\.openOnMachine\(/, "opened in place only while the chat is shown");
   assert.match(app, /set: \(choice, name\) => \{\s+const c = chatOf\(state\.currentId\);\s+(?:\/\/[^\n]*\n\s+)*if \(!c \|\| c\.chainId \|\| c\.runOnBusy\) return;/, "the choice holds while its send goes");

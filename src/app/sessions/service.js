@@ -1254,13 +1254,41 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return { way: "summary", by: inner, cache: modelCache(chain, cfg, routed, last, settings.effective.model?.cacheTtl) };
   };
   /**
+   * What the side model can write before the chat moves on (the owner's of 11-27: an account switch offered no summary
+   * by another model, though memory's model could have written one while the login that answered last could not):
+   * Filament's summary of its copy by `context.compaction.model`, else memory's model — the compaction with `once:
+   * { writer: "model" }`, as the model switched to (`to`). Null where it can write none: no turn since the newest
+   * compaction, no side model, the model that answered last (its own summary is `handoffOf`'s) or the one switched to,
+   * one no route reaches or no upstream of its route can answer now — and where its summary would leave the chat no
+   * smaller (`handoffShrinks`).
+   * @param {any} chain @param {any} cfg @param {any} settings @param {any[]} all @param {any[]} turns
+   * @param {any[]} compactions @param {string} to  the model the chat moves to
+   * @returns {Promise<import("./switch-question.js").Handoff | null>}
+   */
+  const sideHandoffOf = async (chain, cfg, settings, all, turns, compactions, to) => {
+    const head = compactionHead(compactions);
+    if (!turns.some((t) => t.n > (head ? Number(head.to_turn) : 0))) return null;
+    const toInner = parseAgentModel(to)?.model || to;
+    const by = String(compactor.writerFor({ doc: onceDoc(settings.effective, { writer: "model" }), sessionModel: toInner, cache: null, transcriptTokens: 0, outTokens: 0 }).side?.model || "").trim();
+    if (!by) return null;
+    const last = String((turns.findLast((t) => !t.meta?.own) || turns.at(-1))?.model || "").trim();
+    if (sameModel(cfg, by, to) || sameModel(cfg, by, toInner) || (last && (sameModel(cfg, by, last) || sameModel(cfg, by, parseAgentModel(last)?.model || last)))) return null;
+    const inner = parseAgentModel(by)?.model || by;
+    const base = parseModelSuffix(inner, cfg.rules).base;
+    if (!findRoute(cfg, base) && !findRoute(cfg, inner)) return null;
+    if (upstreamsOffProblem(cfg, findRoute(cfg, base) ? base : inner)) return null;
+    if (!(await handoffShrinks(chain, cfg, settings, all, turns, compactions, to, { writer: "model" }))) return null;
+    return { way: "side", by, cache: null };
+  };
+  /**
    * Whether a switch's handoff would make the chat smaller (the owner's of 11-09: on a short chat the model that
    * answered last wrote its summary, and the compactor refused it after the call as leaving the chat no smaller — the
    * tokens spent, and the card back): the plan `compact` weighs with `by: "last"` — the chat as that model's session,
    * its writer the handoff's (`once`) —, its summary's figure under what the chat holds now, the compactor's own
    * refusal turned round. What fails to weigh offers none, said in the log.
    * @param {any} chain @param {any} cfg @param {any} settings @param {any[]} all @param {any[]} turns  the turns the model reads
-   * @param {any[]} compactions @param {string} name  the model that answered last
+   * @param {any[]} compactions @param {string} name  the model as whose session the chat is weighed: the one that
+   *   answered last, or for the side model's summary (`sideHandoffOf`) the one switched to
    * @param {{ writer: string } | null} once
    */
   const handoffShrinks = async (chain, cfg, settings, all, turns, compactions, name, once) => {
@@ -2969,6 +2997,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           own: ownShareOf(viewed, String(agentUp), cwd) ?? (accountSwitch ? ownShareOf(viewed, String(lastUp), cwd) : null),
           // None where the agent goes on in its own session: a summary first would move the copy's head, and drop it.
           handoff: resumes ? null : await handoffOf(chain, cfg, settings, all, viewed, compactions, cwd, model),
+          side: resumes ? null : await sideHandoffOf(chain, cfg, settings, all, viewed, compactions, model),
         };
         throw refusal(409, switchWords(q), { switchQuestion: q });
       }
@@ -3186,6 +3215,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // summary would leave the chat no smaller (the owner's of 11-09).
       const loopHandoff = loopIn && lastRow ? await handoffOf(chain, cfg, settings, all, viewed, compactions, cwd, model) : null;
       if (loopHandoff && lastRow) {
+        // The side model's summary is listed beside it where it can write one (the owner's of 11-27).
+        const loopSide = await sideHandoffOf(chain, cfg, settings, all, viewed, compactions, model);
         const held = c.report.sentTokens + c.report.fixedTokens;
         // Past the line as the composition's own is: at it, or over.
         const fits = !c.report.usable || held < c.report.usable;
@@ -3211,6 +3242,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           own: null,
           held,
           handoff: loopHandoff,
+          side: loopSide,
           ...(handed ? { handed: handedOf(handed) } : {}),
         };
         throw refusal(409, switchWords(q), { switchQuestion: q });

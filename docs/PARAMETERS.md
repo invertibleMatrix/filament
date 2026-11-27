@@ -157,7 +157,7 @@ Outbound HTTP headers.
 | `rules.headers.remove` | array | `[]` | Header names to remove from the upstream request. | Applied last, after everything else. |
 | `rules.headers.anthropicBetaAdd` | array | `[]` | Beta flags to add to the `anthropic-beta` header. | Merged with forwarded client flags; duplicates are removed. |
 | `rules.headers.anthropicBetaRemove` | array | `["redact-thinking-2026-02-12"]` | Beta flags to remove from the `anthropic-beta` header. | `redact-thinking-2026-02-12` makes Anthropic return thinking blocks with empty text; removing it is what makes thinking visible. |
-| `rules.headers.forwardClient` | array | `["anthropic-beta","x-request-id","x-session-id","x-client-request-id"]` | Inbound headers copied to the upstream request (allowlist). | Authentication headers are never forwarded; the upstream's own credentials are used. |
+| `rules.headers.forwardClient` | array | `["anthropic-beta","x-request-id","x-session-id","x-client-request-id"]` | Inbound headers copied to the upstream request (allowlist). | Authentication headers (authorization, proxy-authorization, x-api-key, cookie) and Filament's own x-filament-* headers are never forwarded; the upstream's own credentials are used. |
 
 ## Server
 
@@ -329,7 +329,7 @@ Qoder account credentials. Filled automatically by the login flow on the Upstrea
 
 A route maps a model name the agent asks for to an upstream and a model there.
 
-| `routes[].match` | string | `` | Model-name pattern the agent sends. | Exact name, or a glob with `*` (for example `claude-*`). An effort suffix is stripped before matching when `effort.stripSuffix` is on. First matching route wins, top to bottom. |
+| `routes[].match` | string | `` | Model-name pattern the agent sends. | Exact name, a glob with `*` (for example `claude-*`), or `re:` and a regular expression (`re:^gpt-5(\.\d)?$`, its groups as a glob's parts), any case. An effort suffix is stripped before matching when `effort.stripSuffix` is on. First matching route wins, top to bottom. |
 | `routes[].upstream` | string | `` | Upstream id. | Must reference an existing upstream. |
 | `routes[].upstreamModel` | string | `{model}` | Model name to send upstream. | `{model}` is replaced with the matched name without suffix, e.g. `anthropic/{model}` for OmniRoute's prefixed ids. `{1}`, `{2}`… are the parts matched by each `*` in `match`, so `direct/claude-*` can be sent as `claude-{1}`. This lets several routes address the same upstream model under different names. |
 | `routes[].format` | enum (`auto`, `anthropic`, `openai`) | `auto` | Wire format sent to the upstream for this route. | `auto`: the agent's own format when the upstream speaks it, otherwise the one it does speak (translated). `anthropic` or `openai` forces that format; requests in the other format are translated (see `rules.translate`). |
@@ -510,6 +510,7 @@ Alerts: Filament comes to find you when something needs attention (a banner on e
 
 The harness page's own choices that hold for this data folder, in the app and in a browser alike.
 
+| `ui.newChatModel` | string | `` | The model new chats start on (Settings › General › New chats start on). | Empty: each browser's message box starts on the model it used last. A model named: every new chat starts on it while the picker offers it, on every device and from `filament chat` alike; a chat's own picker still changes it for that chat. |
 
 ### ui.welcome
 

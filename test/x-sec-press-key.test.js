@@ -749,6 +749,15 @@ describe("the press key, on one Filament", () => {
     const yes = await call("/api/agents/presser", { method: "PUT", headers: PRESS, body: { mayRun: ["npm test"] } });
     assert.equal(yes.status, 200, yes.text);
     assert.deepEqual(await runs(), ["npm test"]);
+    // (fails before: yes — a copy that named no commands took its source's, unweighed; the second read of x81b)
+    const copied = async () => (await call("/api/agents")).json.saved.some((/** @type {any} */ c) => c.tag === "presser-copy");
+    refused(await call("/api/agents", { method: "POST", body: { tag: "presser-copy", from: "presser" } }), "a copy that takes its source's commands");
+    assert.equal(await copied(), false, "no copy was saved");
+    const none = await call("/api/agents", { method: "POST", body: { tag: "presser-copy", from: "presser", mayRun: [] } });
+    assert.equal(none.status, 200, `a copy that runs none is no press: ${none.text}`);
+    assert.equal((await call("/api/agents/presser-copy", { method: "DELETE" })).status, 200);
+    assert.equal((await call("/api/agents", { method: "POST", headers: PRESS, body: { tag: "presser-copy", from: "presser" } })).status, 200, "pressed, it is saved");
+    assert.equal((await call("/api/agents/presser-copy", { method: "DELETE" })).status, 200);
     assert.equal((await call("/api/agents/presser", { method: "DELETE" })).status, 200, "deleted with no key");
     refused(await call("/api/skills/craft", { method: "POST", body: { words: "a skill for releases", cwd: root, model: "coder/agent@bypassPermissions" } }), "a crafter's chat on a model that names a mode");
     const crafted = await call("/api/skills/craft", { method: "POST", body: { words: "a skill for releases", cwd: root, model: "agent/brain-model" } });

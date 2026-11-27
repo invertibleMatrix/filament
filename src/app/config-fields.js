@@ -3,15 +3,18 @@
 // write names the fields it changes, a value set or one put back to Filament's default, and is made against the
 // configuration as it stands, so a page read before another window's change never undoes it. A page that read the
 // configuration at an older version (`base`) is refused only when one of the fields it names changed since, with what
-// changed. Only the sections those pages draw take writes here, and never a credential: the inbound keys have their
-// own routes, the admin token is the console's.
+// changed. Only the sections those pages draw, and the request rules the console's Rules page sets, take writes here,
+// and never a credential: the inbound keys have their own routes, the admin token and the headers every request is
+// sent with are the console's.
 import { CONFIG_SCHEMA } from "../core/schema.js";
 import { normalizeConfig } from "../services/config/store.js";
 import { describeDiff } from "../services/config/diff.js";
 import { changeConfig, changedSince, changeLines, failure } from "./config-change.js";
 
-/** The sections the harness draws, the only ones written here. */
-export const FIELD_SECTIONS = Object.freeze(["server", "agentLoop", "observability", "alerts", "memory", "ui", "telemetry", "experimental"]);
+/** The sections the harness draws, and the request rules the console's Rules page sets: the only ones written here. */
+export const FIELD_SECTIONS = Object.freeze(["server", "agentLoop", "observability", "alerts", "memory", "ui", "telemetry", "experimental", "rules"]);
+/** Fields of those that may hold keys under any name, set in the console alone: the headers every request is sent with. */
+const KEYED_FIELDS = new Set(["rules.headers.set"]);
 /** Single fields of other sections a page draws (the owner's of 11-09): Agent loop's three rows of `sessions`, never
  *  its map of your defaults, which Settings › New chats writes. */
 const FIELD_LEAVES = Object.freeze(["sessions.resumeAfterRestart", "sessions.idleWakeMinutes", "sessions.commitTrailer"]);
@@ -33,6 +36,7 @@ export function fieldLeaf(path) {
   for (const k of keys) node = k !== "_doc" && node && typeof node === "object" && !isLeaf(node) ? node[k] : undefined;
   if (!isLeaf(node)) throw failure(400, `${path} is not a setting`);
   if (node.type === "secret" || node.itemType === "secret") throw failure(400, `${path} holds credentials, which are not set here`);
+  if (KEYED_FIELDS.has(String(path))) throw failure(400, `${path} holds credentials, which are not set here: the console's Rules sets it`);
   return node;
 }
 
@@ -57,6 +61,15 @@ export function fieldValue(path, leaf, v) {
     if (options && !options.includes(s)) throw failure(400, `${path} is one of ${options.join(", ")}`);
     return s;
   }
+  if (leaf.type === "regex") {
+    if (typeof v !== "string") throw failure(400, `${path} is a pattern (a regular expression)`);
+    try {
+      new RegExp(v);
+    } catch (/** @type {any} */ e) {
+      throw failure(400, `${path} is a pattern (a regular expression): ${e?.message || e}`);
+    }
+    return v;
+  }
   if (leaf.type === "array" || leaf.type === "list") {
     if (!Array.isArray(v)) throw failure(400, `${path} is a list`);
     if (leaf.itemType === "string") {
@@ -68,7 +81,10 @@ export function fieldValue(path, leaf, v) {
       if (bad !== undefined) throw failure(400, `${path} takes only ${options?.join(", ")}: not ${JSON.stringify(bad)}`);
       return [...new Set(v)];
     }
-    // A list of objects: the configuration's own check judges it, as a whole save's does.
+    // A list of objects: each item an object, its fields of the types its shape names — a `match` the shape names given,
+    // and a pattern that compiles (the second read of x81e: `[null]` passed the configuration's own check, and every
+    // request that read the list failed) —, then the configuration's own check judges it, as a whole save's does.
+    if (leaf.itemShape) v.forEach((it, i) => itemProblem(path, i, leaf.itemShape, it));
     return structuredClone(v);
   }
   if (leaf.type === "map") {
@@ -76,6 +92,34 @@ export function fieldValue(path, leaf, v) {
     return structuredClone(v);
   }
   throw failure(400, `${path} is not set here`);
+}
+
+/**
+ * An item of a list of objects checked against its shape (the schema's `itemShape`), refused in words where it fails.
+ * @param {string} path @param {number} i @param {Record<string, string>} shape @param {unknown} it
+ */
+function itemProblem(path, i, shape, it) {
+  const at = `${path}[${i}]`;
+  if (!it || typeof it !== "object" || Array.isArray(it)) throw failure(400, `${at} is an object: ${Object.keys(shape).join(", ")}`);
+  const item = /** @type {Record<string, unknown>} */ (it);
+  if ("match" in shape && !("match" in item)) throw failure(400, `${at} names its match`);
+  for (const [f, type] of Object.entries(shape)) {
+    if (!(f in item)) continue;
+    const x = item[f];
+    const fails =
+      type === "regex" || type === "string" ? typeof x !== "string"
+      : type === "array" || type === "string[]" ? !Array.isArray(x)
+      : type === "map" ? !x || typeof x !== "object" || Array.isArray(x)
+      : false;
+    if (fails) throw failure(400, `${at}.${f} is ${type === "regex" ? "a pattern" : type === "map" ? "an object" : type === "string" ? "text" : "a list"}`);
+    if (type === "regex") {
+      try {
+        new RegExp(/** @type {string} */ (x));
+      } catch (/** @type {any} */ e) {
+        throw failure(400, `${at}.${f} is a pattern (a regular expression): ${e?.message || e}`);
+      }
+    }
+  }
 }
 
 /** @param {any} doc @param {string} path @param {any} value */

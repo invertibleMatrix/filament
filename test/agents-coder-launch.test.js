@@ -847,7 +847,8 @@ describe("through the app", () => {
     // The loop's working rules (the parity plan's k6) and its care with actions, which no probe saw this agent's own
     // program give (s4-standing), the task graph's words (always on), then the agent tool's (HarnessV4_AgentTools_Plan
     // AT-D1), then Filament's co-author line, on as it ships (the owner's of 11-10), and the environment as captured.
-    const id = await newSession({ subagents: { pool: [{ model: "m-1", seats: 4 }] } }, "plain-1");
+    // Filament's skill index, on as it ships too, is turned off here: its line is filament-skills.test.js's to hold.
+    const id = await newSession({ subagents: { pool: [{ model: "m-1", seats: 4 }] }, skills: { on: [{ name: "filament-skill", enabled: false }] } }, "plain-1");
     await whole(id, "plain first");
     const first = /** @type {any} */ (promptWith("plain first"));
     const env = environmentBlock(coderEnvironmentText(await TEST_ENVIRONMENT(folder))).text;
