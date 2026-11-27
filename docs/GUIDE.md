@@ -4698,7 +4698,9 @@ ahead of your next message — "with 1 background shell exit" under the message,
 answers the agent's question carries nothing ahead of it: the agent hears of the exit at its next step after your
 answer. An agent on the side hears of its own while it works; what it left running is told to the main agent. A
 command the agent stopped with `bash_kill`, or whose end it read, wakes nothing; neither do the commands Filament's own
-stop ends. At most 20 such ends (with a watch's lines and come-backs) wait untold for an agent; past that the oldest go,
+stop ends. A `bash_kill` of one that had already ended reads its end as `bash_output` does, and stops what it left
+running. An end the agent read is not told it again, even where a turn that carried it failed and gave it back; one
+the main agent read of an agent on the side's goes to that agent alone. At most 20 such ends (with a watch's lines and come-backs) wait untold for an agent; past that the oldest go,
 Filament's log says so, and the next one told to the agent starts with how many earlier ones went untold.
 
 **Send a running command to the background.** A `bash` or `powershell` command holds the agent until it ends. While it
@@ -4746,7 +4748,10 @@ neither ends nor sends its report while one of its commands still runs, an hour 
 coding agent is told which still run as its turn would end, once each — Claude Code and Codex with Filament's hook,
 another with a prompt Filament sends then, in the same turn — as Filament's own sub-agent is told, so it stops one it
 no longer needs rather than hold its report for it.
-`background_command` with the id alone shows the output so far, and with `stop: true` stops it, so that no result comes;
+`background_command` with the id alone shows the output so far — or, once the command has ended, its result, whole
+(one that just exited is read once the last of its output came), which then reaches that agent no more another way:
+not beside its next tool call, not in its run, not with the chat's next turn (Filament's own agent reading one with
+`bash_output` is the same) —, and with `stop: true` stops it, so that no result comes;
 `list: true` alone lists the chat's commands still running, each with its id; `description` names one in a few words;
 `machine` (and `cwd` there) runs it on another machine (*The tool's fields*, above). A coding agent that works as one
 of Filament's sub-agents gets it too. A command still running when Filament stops is stopped with it.

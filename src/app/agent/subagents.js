@@ -93,7 +93,7 @@ import { CHECK_NOT_RUN, CHECK_RETURNS, FOLDER_NOT_CHECKED, MERGE_NOT_CHECKED, TA
 import { RUN_CHECK_OFF, runCheckAnswer } from "./run-check.js";
 import { rulesFrom } from "./rules.js";
 import { namesOutside } from "../agent-permits.js";
-import { runOwnCommand, runningShells, stopShell, tellLater } from "../../adapters/tools/hands.js";
+import { onEndShown, runOwnCommand, runningShells, stopShell, tellLater } from "../../adapters/tools/hands.js";
 import { SUBJECT_CHARS, envelopeLine, subjectOf } from "./envelopes.js";
 import { ANSWERED_THERE, SEND_COPY, UNREACHABLE_AFTER_MS, UNREACHABLE_AGAIN_MS, createRemoteAgents, fencedThere, sendsKept, unreachableWords, wordsThere } from "./remote-agents.js";
 import { unnoticed } from "../../core/notices.js";
@@ -1636,6 +1636,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {Set<(what?: string) => void>} wake  a waiting loop's arrival hooks: called when a delivery lands in
  *   `inbox` — with what it is where that is no report: "told", "notice", "letter", or what a graph's word is about
  *   (`cameOf`) — and, with "look", when a look at its workers is due
+ * @property {Set<(id: string) => void>} shown  who took of `inbox` for its agent and may give it back unheard
+ *   (`Inbox.onShown`): told the id of a background command whose end the agent was shown another way (`commandShown`)
  * @property {ReturnType<typeof createLooks> | null} looks  its looks at its running workers, when its lead reads along
  * @property {((sa: Subagent) => import("./looks.js").Watched) | null} watched  a running worker as its looks read it
  * @property {() => boolean | null} opens  whether its agent opens envelopes now — it has the envelope tool: another
@@ -1661,6 +1663,9 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {(key: string) => Picture} [picture]  a picture one of the session's agents drew, by its name or its id
  *   (HarnessV4_DesignPass_Plan UX1): its code whole, or the pictures there are
  * @property {() => Envelope[]} sealed  the session's sealed envelopes, oldest first
+ * @property {(fn: (id: string) => void) => () => void} [onShown]  call `fn` with the id of a background command whose end
+ *   its agent was shown another way (`commandShown`, t-end-read-twice), so what was taken of it and never heard goes
+ *   too; answers how to stop
  * @property {(listed: readonly number[]) => Envelope[]} fresh  of the envelopes the turn's start listed (`listed`, their
  *   numbers), the letters sealed while no turn read them: told now, so no take says them again — each one's card is
  *   drawn with that list
@@ -2625,6 +2630,31 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       log("warn", `sub-agents: session ${chainId}: its waiting messages could not be kept for a restart (${e.message})`);
     }
   };
+  /**
+   * The session's agent was shown a background command's end another way — it read it by its id, or stopped it
+   * (hands.js `onEndShown`; t-end-read-twice): the end handed in for it (`commandEnd`), still unread, goes — from the
+   * running turn's inbox and what waits for the next — with its way back, so neither its next step nor the chat's next
+   * turn says it again. A sub-agent's are its run's (commands.js `attendCommands`).
+   * @param {string} chainId @param {string} id  the command's shell
+   */
+  const commandShown = (chainId, id) => {
+    const c = chains.get(chainId);
+    if (!c) return;
+    const shown = (/** @type {Delivery} */ d) => d.kind === "shell" && d.from === id;
+    // What its turn took and has not yet handed its agent, or may give back unheard, goes there (agent-inbox.js).
+    for (const fn of [...(c.turn?.shown || [])]) fn(id);
+    const inbox = c.turn ? c.turn.inbox : [];
+    const gone = [...inbox.filter(shown), ...c.queue.filter(shown)];
+    if (!gone.length) return;
+    if (c.turn) c.turn.inbox = inbox.filter((d) => !shown(d));
+    c.queue = c.queue.filter((d) => !shown(d));
+    for (const d of gone) if (d.handed) c.backs.delete(d.handed);
+    persist(chainId);
+    log("info", `sub-agents: session ${chainId}: background command ${id}'s end, read by its agent, is told it no more`);
+  };
+  const stopHearingShown = onEndShown((e) => {
+    if (e.agent === null) commandShown(e.session, e.id);
+  });
 
   /** Per session: the reports kept aside for the developer, as the session keeps them (loaded once). @type {Map<string, HeldReport[]>} */
   const helds = new Map();
@@ -9275,7 +9305,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     openTurn({ chainId, runId, cwd, mode, model, thinking, fork, cache = null, emit = null, lead = false, round = null, owes = null, before = null, looks: reading = null, opens = null, attach: attachFrom = null }) {
       const c = chainState(chainId);
       /** @type {LiveTurn} */
-      const live = { runId, runs: new Set([...(before?.runs || []), runId]), inbox: c.queue.splice(0), own: new Set(before?.own || []), fork, cache, emit, lead, launched: Number(before?.launched) || 0, round, closed: false, wake: new Set(), looks: null, watched: null, opens: opens || (() => true) };
+      const live = { runId, runs: new Set([...(before?.runs || []), runId]), inbox: c.queue.splice(0), own: new Set(before?.own || []), fork, cache, emit, lead, launched: Number(before?.launched) || 0, round, closed: false, wake: new Set(), shown: new Set(), looks: null, watched: null, opens: opens || (() => true) };
       c.turn = live;
       // A turn going on after its pause: its card's clock starts over (held-launch.js `pause`).
       if (before) holds.pause(chainId, turnKey(live), false);
@@ -9682,6 +9712,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             return out.map((d) => ({ ...counted(d, live.runs), opened: true }));
           },
           picture: (key) => pictureOf(chainId, key),
+          onShown: (fn) => {
+            live.shown.add(fn);
+            return () => void live.shown.delete(fn);
+          },
           sealed: () => c.sealed.map(envelopeView),
           waitOpens: () => {
             const keeps = keepsLetters(chainId, c);
@@ -10487,6 +10521,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      */
     shutdown() {
       stopping = true;
+      stopHearingShown();
       // The cards' clocks stop: a card unanswered as Filament stops starts nothing.
       holds.close();
       // The folder's checks after a lead's applies end too: each apply stands unchecked, said with its session's next turn.

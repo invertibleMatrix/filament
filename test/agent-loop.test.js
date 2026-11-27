@@ -412,7 +412,8 @@ describe("the agent loop", () => {
       assert.match(results[1], /LATE/, "waiting read the late output");
       // With its last line, or by the poll after it (the exit's settle with the last line is bash-output-exit.test.js's).
       assert.match(results[2], /exited with code 0/, "the shell's exit is reported: a second poll sees it");
-      assert.match(results[3], new RegExp(`Background shell ${bgId} stopped`), "kill stops it");
+      // Its exit seen, the kill has nothing to stop but what it left, and says so with its end (t-end-read-twice).
+      assert.match(results[3], new RegExp(`^Background shell ${bgId} had already ended, so there was nothing to stop but what it left running\\.\\n\\[${bgId} exited with code 0\\]`), "the kill says it had ended");
       assert.match(results[4], /one/, "the sync command's result carries its output");
       assert.match(results[4], /two/);
       const evts = await eventsOf(r.headers.get("x-filament-request-id"));

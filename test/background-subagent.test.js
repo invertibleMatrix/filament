@@ -116,6 +116,59 @@ test("a sub-agent's command stopped by the person, or by the session's agent, wh
   }
 });
 
+// (fails before: yes — t-end-read-twice: a sub-agent that read its command's end by its id heard it again in its run)
+test("a sub-agent that read its command's end by its id hears it no more in its run; the session's agent's read leaves it the sub-agent's to hear", async () => {
+  const commands = createBackgroundCommands({ registry: () => ({ commandEnd: () => ({ ok: false }) }), graceMs: 50 });
+  const owner = { session: "c-sub-read", agent: "subagent:sa_00000009" };
+  const lt = attendCommands(owner, { emit: () => {}, note: () => {} });
+  /** @param {string | null} agent */
+  const ctx = (agent) => ({ chain: owner.session, cwd: tmpdir(), permit: allow, agent });
+  const start = async () => String(/bg_[0-9a-z]+/.exec((await commands.call({ command: node("setTimeout(()=>{console.log('done');process.exit(0)},300)") }, ctx(owner.agent))).text)?.[0] || "");
+  try {
+    const own = await start();
+    await arrives(lt, "its end in its run");
+    assert.match((await commands.call({ id: own }, ctx(owner.agent))).text, /exited with code 0 after \d+ s\.\]\nIts output:\ndone$/);
+    assert.deepEqual(lt.take({}), [], "read: its run says nothing of it");
+    const theirs = await start();
+    await arrives(lt, "the second one's end in its run");
+    await commands.call({ id: theirs }, ctx(null));
+    const heard = lt.take({});
+    assert.equal(heard.length, 1, "the session's agent read it, not the sub-agent: its run still hears it");
+    assert.match(heard[0], new RegExp(`${theirs} ended`));
+  } finally {
+    lt.close();
+  }
+});
+
+// (fails before: yes — the review of t-end-read-twice, sa_79d4ebf4: an end its run took and gave back unheard came back
+// after the sub-agent read it; one the session's agent read went back to it as its run ended unheard)
+test("a sub-agent's end its run took, read by its id, comes back with nothing given back; one the session's agent read goes nowhere as its run ends unheard", async () => {
+  /** @type {string[]} */
+  const toSession = [];
+  const commands = createBackgroundCommands({ registry: () => ({ commandEnd: (/** @type {string} */ _c, /** @type {any} */ r) => (toSession.push(r.id), { ok: false }) }), graceMs: 50 });
+  const owner = { session: "c-sub-back", agent: "subagent:sa_0000000a" };
+  const lt = attendCommands(owner, { emit: () => {}, note: () => {} });
+  /** @param {string | null} agent */
+  const ctx = (agent) => ({ chain: owner.session, cwd: tmpdir(), permit: allow, agent });
+  const start = async () => String(/bg_[0-9a-z]+/.exec((await commands.call({ command: node("setTimeout(()=>{console.log('done');process.exit(0)},300)") }, ctx(owner.agent))).text)?.[0] || "");
+  const main = { session: owner.session, agent: null };
+  try {
+    const own = await start();
+    await arrives(lt, "its end in its run");
+    assert.equal(lt.take({}).length, 1, "taken");
+    await commands.call({ id: own }, ctx(owner.agent));
+    lt.unheard();
+    assert.deepEqual(lt.take({}), [], "read: nothing of it given back");
+    const theirs = await start();
+    await arrives(lt, "the second one's end in its run");
+    await commands.call({ id: theirs }, ctx(null));
+  } finally {
+    lt.close();
+  }
+  assert.deepEqual(toSession, [], "the session's agent read it: its run's end hands it nothing");
+  assert.deepEqual(peekShellExits(main), []);
+});
+
 /** A gate a command waits on: a file in the commands' folder, opened by the test. @param {string} what */
 const gateNamed = (what) => `filament-${what}-${process.pid}-${Date.now()}`;
 /** @param {string} gate */

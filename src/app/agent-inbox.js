@@ -154,6 +154,13 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
   /** A message that ends the agent's wait. @param {import("../services/runs.js").SteerMessage} m */
   const ends = (m) => !told.has(m.id) && reach(m) != null;
 
+  // A command's end its agent was shown another way — it read it by its id (t-end-read-twice) — goes from what was taken
+  // and not heard, so the next prompt or the session's next turn does not say it again.
+  const offShown =
+    door.inbox.onShown?.((id) => {
+      for (const list of [pending, handed]) for (let i = list.length - 1; i >= 0; i--) if (list[i].kind === "shell" && list[i].from === id) list.splice(i, 1);
+    }) || null;
+
   /** @param {number} ms @returns {Promise<string>} */
   const pause = (ms) =>
     new Promise((resolve) => {
@@ -416,6 +423,7 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
       const unheard = pending.splice(0);
       const back = unheard.filter((d) => !fleeting.has(d));
       const dropped = unheard.length - back.length;
+      offShown?.();
       door.inbox.back(back);
       door.close();
       if (back.length) note(`agent: ${back.length} message${back.length === 1 ? "" : "s"} from Filament never reached ${reader} — its turn ended first — and wait${back.length === 1 ? "s" : ""} for the session's next turn`);

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runHand, disposeBackgroundShells, peekShellExits, tellShellExits, takeShellExits, attendShells, outputWaitMs, runningShellsOf, firstMatch, onUntoldLost, tellLater, UNTIL_TEST_MS, UNTIL_WAIT_MS } from "../src/adapters/tools/hands.js";
+import { runHand, disposeBackgroundShells, peekShellExits, tellShellExits, takeShellExits, untellShellExits, attendShells, outputWaitMs, runningShellsOf, firstMatch, onUntoldLost, tellLater, UNTIL_TEST_MS, UNTIL_WAIT_MS } from "../src/adapters/tools/hands.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 import { alignEvents, shellExitWords } from "../src/ui/harness/lib/labels.js";
@@ -287,6 +287,53 @@ test("an exit told and then read: a read that sees an exit already queued takes 
   await exitsFor(owner);
   assert.match(await run("bash_output", { id }, { owner }), /exited with code 0/);
   assert.deepEqual(peekShellExits(owner), [], "the read showed the exit");
+});
+
+// (fails before: yes — the review of t-end-read-twice, sa_1bf472cc: a turn that took an exit and failed gave it back
+// after the agent had read the shell by its id, and it was told again)
+test("an exit a failed turn gives back is told no more where the agent read the shell in between", async () => {
+  const owner = { session: "N4b", agent: null };
+  const id = await start("setTimeout(()=>process.exit(0),300)", owner);
+  await exitsFor(owner);
+  const told = tellShellExits(owner, [id]);
+  assert.match(await run("bash_output", { id }, { owner }), /exited with code 0/);
+  untellShellExits(owner, told);
+  assert.deepEqual(peekShellExits(owner), [], "read since: not given back");
+});
+
+// (fails before: yes — the review of t-end-read-twice, sa_1bf472cc: bash_kill of a shell that had ended let its exit go
+// untold and unseen)
+test("bash_kill of a shell that had ended shows its end, told it no more", async () => {
+  const owner = { session: "N4c", agent: null };
+  const id = await start("setTimeout(()=>{console.log('built');process.exit(2)},300)", owner);
+  await exitsFor(owner);
+  const out = await run("bash_kill", { id }, { owner });
+  assert.match(out, new RegExp(`^Background shell ${id} had already ended, so there was nothing to stop but what it left running\\.\\n\\[${id} exited with code 2\\]\\nbuilt`), out);
+  assert.deepEqual(peekShellExits(owner), []);
+});
+
+// (fails before: yes — the review of t-end-read-twice, sa_1bf472cc: a read that waited for an exited shell's end stopped
+// watching for until first, and said no line matched while the line it named came as the output drained)
+test("bash_output's until watches the lines that come as an exited shell's output drains", async () => {
+  const owner = { session: "N4d", agent: null };
+  const out = await run("bash_background", { command: "(sleep 1; echo READY) & sleep 0.5", grace: 0.01 }, { owner });
+  const id = idOf(out);
+  const read = await run("bash_output", { id, until: "READY", wait: 10 }, { owner });
+  assert.match(read, new RegExp(`^\\[${id} exited with code 0 — this line matched until: READY\\]`), read);
+});
+
+// (fails before: yes — the review of t-end-read-twice, sa_1bf472cc: the main agent read a sub-agent's shell by its id;
+// the sub-agent's turn ended without taking its exit, which went to the main agent and was told again)
+test("a sub-agent's exit the main agent read goes to it no more as the sub-agent's turn ends untold", async () => {
+  const sub = { session: "N4e", agent: "subagent:sa_9" };
+  const main = { session: "N4e", agent: null };
+  const leave = attendShells(sub);
+  const id = await start("setTimeout(()=>process.exit(0),300)", sub);
+  await exitsFor(sub);
+  assert.match(await run("bash_output", { id }, { owner: main }), /exited with code 0/);
+  assert.deepEqual(peekShellExits(sub).map((x) => x.id), [id], "the sub-agent still hears it");
+  leave();
+  assert.deepEqual(peekShellExits(main), [], "its turn over: not the main agent's to hear again");
 });
 
 // (fails before: yes — there were no notices)

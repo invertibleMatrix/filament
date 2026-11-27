@@ -5,7 +5,7 @@
 // of HarnessV4_Four_Plan E21), or with the person's next message after a Stop. Never sealed (BG-D2): the agent that
 // started a command almost always needs its output, and an envelope would only add a round trip. Filament's own loop
 // has bash_background for the same work.
-import { ENV_WORDS, TIMED_OUT_CEILING_MS, onShellsChange, runningShells, runningShellsOf, shellNow, startCommandShell, stopShell, tellLater, watchCommand, watchPattern, watchShown } from "../../adapters/tools/hands.js";
+import { ENV_WORDS, TIMED_OUT_CEILING_MS, endShown, onEndShown, onShellsChange, runningShells, runningShellsOf, shellAtEnd, shellNow, startCommandShell, stopShell, tellLater, watchCommand, watchPattern, watchShown } from "../../adapters/tools/hands.js";
 import { SHELL } from "../../adapters/tools/shell.js";
 import { redactSecrets } from "../../core/redact.js";
 import { headChars, listed } from "../../core/text.js";
@@ -154,8 +154,10 @@ const outputLines = (s, sofar, clean = null) => {
  */
 /**
  * A run's ear (`attendCommands`): `hear` takes an end or a watch's lines into it, `waits` whether a watch's lines it took
- * still wait unheard, `drop` drops them — an answer showed them whole.
- * @typedef {{ hear: (end: Heard) => void, waits: (id: string) => boolean, drop: (id: string) => void }} RunEar
+ * still wait unheard, `drop` drops them — an answer showed them whole; `shown` drops a command's end it has not heard,
+ * which its sub-agent was shown another way (t-end-read-twice); `sessionShown` marks one the session's agent was shown:
+ * its sub-agent still hears it, but should its run end first, it goes back to nobody.
+ * @typedef {{ hear: (end: Heard) => void, waits: (id: string) => boolean, drop: (id: string) => void, shown: (id: string) => void, sessionShown: (id: string) => void }} RunEar
  */
 /**
  * The sub-agents whose run hears its own commands now (`attendCommands`), by session and sub-agent.
@@ -164,6 +166,14 @@ const outputLines = (s, sofar, clean = null) => {
 const hearing = new Map();
 /** @param {import("../../adapters/tools/hands.js").ShellOwner} owner */
 const hearingKey = (owner) => `${owner.session}\n${owner.agent ?? ""}`;
+// A sub-agent shown a command's end — it read it by its id, or stopped it — does not hear it again in its run
+// (t-end-read-twice): the end that waits there for it goes. The session's agent's own wait in the registry's door,
+// which drops them itself (subagents.js `commandShown`); one of a sub-agent's it read waits in that run all the same,
+// but goes back to it no more.
+onEndShown((e) => {
+  if (e.agent !== null) return hearing.get(hearingKey({ session: e.session, agent: e.agent }))?.shown(e.id);
+  for (const [k, ear] of hearing) if (k.startsWith(`${e.session}\n`)) ear.sessionShown(e.id);
+});
 /**
  * The run of the sub-agent that started a command, where one hears its commands now: what someone else's stop of it —
  * the person's, the session's agent's — is said into (the bug hunt of 11-08: its run's wait for the command ended on
@@ -269,6 +279,8 @@ export function attendCommands(owner, { emit, note, heldMs = COMMANDS_HELD_MS })
   const pending = [];
   /** What the newest take handed out, until the next: `unheard` puts it back. @type {Heard[]} */
   let handed = [];
+  /** The commands whose end the session's agent read (`RunEar.sessionShown`): unheard as its run ends, theirs goes nowhere. */
+  const sessionSaw = new Set();
   /** Who waits for an end to be heard. @type {Set<() => void>} */
   const bell = new Set();
   const ring = () => {
@@ -298,6 +310,13 @@ export function attendCommands(owner, { emit, note, heldMs = COMMANDS_HELD_MS })
     waits: (id) => pending.some((d) => d.id === id),
     drop(id) {
       for (let i = pending.length - 1; i >= 0; i--) if (pending[i].id === id && pending[i].kind === "lines") pending.splice(i, 1);
+    },
+    shown(id) {
+      // One its turn took and may give back unheard (`unheard`) goes too.
+      for (const list of [pending, handed]) for (let i = list.length - 1; i >= 0; i--) if (list[i].id === id && list[i].kind !== "lines") list.splice(i, 1);
+    },
+    sessionShown(id) {
+      sessionSaw.add(id);
     },
   };
   hearing.set(key, ear);
@@ -369,7 +388,8 @@ export function attendCommands(owner, { emit, note, heldMs = COMMANDS_HELD_MS })
       if (hearing.get(key) === ear) hearing.delete(key);
       for (const stop of [...owing]) stop();
       // What its run ended before it heard is the session's agent's, as every later end is.
-      const back = pending.splice(0);
+      // One the session's agent read already is told to it no more (t-end-read-twice).
+      const back = pending.splice(0).filter((d) => d.kind === "lines" || !sessionSaw.has(d.id));
       for (const d of back) d.back();
       const ends = back.filter((d) => d.kind !== "lines").length;
       const lines = back.length - ends;
@@ -693,7 +713,27 @@ const listText = (chain, agent) => {
 const gone = (id) =>
   `No background command "${id}" in this chat: it ended more than 5 minutes ago (its result reached you then), it was stopped, or Filament restarted since.`;
 
-/** Its output so far, or its end (BG-D9). @param {string} id @param {import("../../adapters/tools/hands.js").ShellOwner} owner @param {Clean} clean */
+/**
+ * An ended command's end as a read shows it: once its end came — one that exited still drains its last lines, its end
+ * not yet placed (hands.js `shellAtEnd`) — and then told no more where it waits for `owner` (`endShown`,
+ * t-end-read-twice): the running turn's door, its run, the chat's next turn. One gone meanwhile (a stop) reads as it
+ * stood. @param {string} id @param {import("../../adapters/tools/hands.js").ShellOwner} owner
+ * @param {import("../../adapters/tools/hands.js").ShellNow} s  as it stood @returns {Promise<import("../../adapters/tools/hands.js").ShellNow>}
+ */
+const shownEnd = async (id, owner, s) => {
+  try {
+    const at = await shellAtEnd(id, owner);
+    endShown(id, owner);
+    return at;
+  } catch {
+    return s;
+  }
+};
+
+/**
+ * Its output so far, or its end (BG-D9) — which, read, the agent is told no more where it waits for it (`shownEnd`).
+ * @param {string} id @param {import("../../adapters/tools/hands.js").ShellOwner} owner @param {Clean} clean
+ */
 const readOne = async (id, owner, clean) => {
   /** @type {import("../../adapters/tools/hands.js").ShellNow} */
   let s;
@@ -702,7 +742,7 @@ const readOne = async (id, owner, clean) => {
   } catch {
     return { text: gone(id), isError: true };
   }
-  if (!s.running) return { text: endText(s, null, clean) };
+  if (!s.running) return { text: endText(await shownEnd(id, owner, s), null, clean) };
   return { text: [`[${id} is still running${s.machine ? ` on ${s.machine}` : ""}, for ${tookWords(Date.now() - s.startedAt)}: \`${shown(s.command, clean)}\`.]`, ...outputLines(s, " so far", clean)].join("\n") };
 };
 
@@ -715,7 +755,7 @@ const stopOne = async (id, owner, clean) => {
   } catch {
     return { text: gone(id), isError: true };
   }
-  if (!s.running) return { text: `${id} had already ended, so there was nothing to stop.\n${endText(s, null, clean)}` };
+  if (!s.running) return { text: `${id} had already ended, so there was nothing to stop.\n${endText(await shownEnd(id, owner, s), null, clean)}` };
   // The session's agent stopping a sub-agent's: that sub-agent's run, waiting on it, hears it (`starterHears`).
   const by = owner.agent === null ? runningShellsOf(owner.session).find((x) => x.id === id)?.agent ?? null : null;
   const into = by ? starterHears({ session: owner.session, agent: by }) : null;

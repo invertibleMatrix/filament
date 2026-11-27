@@ -8,7 +8,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_COMMAND, BACKGROUND_COMMAND_TOOL, TAIL_CHARS, createBackgroundCommands, endText, runningRecord, stopByPerson, tailOf, tellStoppedCommands, tookWords } from "../src/app/agent/commands.js";
-import { comeBackLater, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, onShellWake, peekShellExits, runningShellsOf, tellLater, tellShellExits } from "../src/adapters/tools/hands.js";
+import { comeBackLater, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, onShellWake, peekShellExits, runHand, runningShellsOf, shellNow, tellLater, tellShellExits } from "../src/adapters/tools/hands.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { createLaunchTurn } from "../src/app/agent-launch.js";
 import { createLeadTurn } from "../src/app/agent-lead.js";
@@ -170,9 +170,11 @@ const atWork = (chain, { owes = null } = {}) => {
   const ctx = /** @type {any} */ ({ chain, cwd: root, upstream: "u", turn: null, graph: false, launch: true, permit: allow });
   return {
     registry,
+    door,
     turn,
     events,
     start: async (/** @type {string} */ command) => idOf((await tools.call(BACKGROUND_COMMAND, { command }, ctx)).text),
+    read: async (/** @type {string} */ id) => (await tools.call(BACKGROUND_COMMAND, { id }, ctx)).text,
     stop: (/** @type {string} */ id) => tools.call(BACKGROUND_COMMAND, { id, stop: true }, ctx),
     wait: async (/** @type {number} */ seconds) => (await tools.call("wait", { seconds }, ctx)).text,
   };
@@ -377,6 +379,113 @@ test("read: still running, with its output so far; stop: said, and its result ne
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(ends.length, 0, "a stop sends no result");
   assert.match((await call(commands, { id })).text, /it ended more than 5 minutes ago \(its result reached you then\), it was stopped, or Filament restarted since\./);
+});
+
+/** Until something waits in a turn's door. @param {any} door @param {string} what */
+const doorHas = (door, what) => Promise.race([door.inbox.arrival(), new Promise((_, no) => setTimeout(() => no(new Error(`timed out waiting for ${what}`)), 15_000).unref())]);
+
+// (fails before: yes — t-end-read-twice: an end the agent read by its id waited in the running turn's door all the same,
+// and its next step said it again)
+test("an end the chat's agent read by its id is told it no more: the running turn's door lets it go, its way back with it", async () => {
+  const w = atWork("c-read");
+  const id = await w.start(node("setTimeout(()=>{console.log('built');process.exit(0)},300)"));
+  await doorHas(w.door, "its end in the running turn's door");
+  assert.match(await w.read(id), new RegExp(`^\\[Filament: your background command ${id} ended — \`node -e .+\` exited with code 0 after \\d+ s\\.\\]\\nIts output:\\nbuilt$`));
+  assert.deepEqual(w.turn.take({ seal: true }), [], "its next step says nothing of it");
+  // One read while it still runs is told as it ends, as ever.
+  const later = await w.start(node("setTimeout(()=>{console.log('tested');process.exit(0)},900)"));
+  assert.match(await w.read(later), new RegExp(`^\\[${later} is still running`));
+  await doorHas(w.door, "the later one's end");
+  const told = w.turn.take({ seal: true });
+  assert.equal(told.length, 1, told.join("\n"));
+  assert.match(told[0], new RegExp(`^\\[Filament: your background command ${later} ended — .+\\nIts output:\\ntested$`, "s"));
+  w.door.close();
+  assert.deepEqual(peekShellExits({ session: "c-read", agent: null }), [], "nor, the turn over, the chat's next turn");
+  assert.equal(w.registry.queued("c-read"), 0);
+});
+
+// (fails before: yes — t-end-read-twice: one told with the chat's next turn was told all the same after its read)
+test("an end read by its id where no turn took it: the chat's next turn says nothing of it", async () => {
+  const { ends, registry } = fakeRegistry(false);
+  const commands = createBackgroundCommands({ registry: () => registry, graceMs: 50 });
+  const id = idOf((await call(commands, { command: node("setTimeout(()=>{console.log('done');process.exit(0)},300)") }, "c-read-later")).text);
+  const owner = { session: "c-read-later", agent: null };
+  await until(() => (peekShellExits(owner).length ? true : null), "the end, untold", { timeoutMs: 15_000 });
+  assert.equal(ends.length, 1);
+  assert.match((await call(commands, { id }, "c-read-later")).text, /exited with code 0 after \d+ s\.\]\nIts output:\ndone$/);
+  assert.deepEqual(peekShellExits(owner), [], "read: not told again");
+});
+
+// (fails before: yes — the review of t-end-read-twice, sa_79d4ebf4: an end its turn took and gave back unheard sat in the
+// turn's own keeping, where the door's drop never reached it, and was said with its next prompt all the same)
+test("an end its turn took, read by its id before or after the turn gave it back unheard, is said neither at its next step nor at the chat's next turn", async () => {
+  const w = atWork("c-read-back");
+  const id = await w.start(node("setTimeout(()=>{console.log('built');process.exit(0)},300)"));
+  await doorHas(w.door, "its end in the running turn's door");
+  assert.equal(w.turn.take({ seal: true }).length, 1, "taken");
+  w.turn.unheard();
+  assert.match(await w.read(id), /exited with code 0 after \d+ s\.\]\nIts output:\nbuilt$/);
+  assert.deepEqual(w.turn.take({ seal: true }), [], "given back, then read: not said again");
+  const next = await w.start(node("setTimeout(()=>{console.log('tested');process.exit(0)},300)"));
+  await doorHas(w.door, "the next one's end");
+  assert.equal(w.turn.take({ seal: true }).length, 1, "taken");
+  assert.match(await w.read(next), /Its output:\ntested$/);
+  w.turn.unheard();
+  assert.deepEqual(w.turn.take({ seal: true }), [], "read, then given back: not said again");
+  w.turn.close();
+  assert.equal(w.registry.queued("c-read-back"), 0, "nor kept for the chat's next turn");
+  assert.deepEqual(peekShellExits({ session: "c-read-back", agent: null }), []);
+});
+
+// (fails before: yes — t-end-read-twice: a stop of one that had already ended showed its end, which the next step said again)
+test("a stop of a command that had already ended shows its end once: its next step says nothing of it", async () => {
+  const w = atWork("c-stop-ended");
+  const id = await w.start(node("setTimeout(()=>{console.log('built');process.exit(0)},300)"));
+  await doorHas(w.door, "its end in the running turn's door");
+  const r = await w.stop(id);
+  assert.match(r.text, new RegExp(`^${id} had already ended, so there was nothing to stop\\.\\n\\[Filament: your background command ${id} ended — .+\\nIts output:\\nbuilt$`, "s"), r.text);
+  assert.deepEqual(w.turn.take({ seal: true }), []);
+  w.door.close();
+  assert.deepEqual(peekShellExits({ session: "c-stop-ended", agent: null }), []);
+});
+
+// (fails before: yes — the review of t-end-read-twice, sa_79d4ebf4: a command that exited while what it started still held
+// its output runs no more before its end is placed; a read then showed it without its last lines and marked it told, and
+// its end was never placed — or, the mark left off, its end was said again)
+test("a command read as it exited, its output still held by what it started: the read waits for its end, shown whole and once", async () => {
+  const w = atWork("c-read-gap");
+  // Its shell exits at once; the job it left holds the pipe for 6 s, past EXIT_DRAIN_MS, which ends it.
+  const id = await w.start("sleep 6 & echo last line");
+  const read = /** @type {string} */ (
+    await until(
+      async () => {
+        const t = await w.read(id);
+        return /still running/.test(t) ? null : t;
+      },
+      "its read once it ran no more",
+      { timeoutMs: 15_000 },
+    )
+  );
+  // The job started after the shell did: a read within 5 s of the shell's start came before it let the pipe go.
+  assert.ok(Date.now() - shellNow(id, { session: "c-read-gap", agent: null }).startedAt < 5000, "read as its output drained, before the job let the pipe go");
+  assert.match(read, new RegExp(`^\\[Filament: your background command ${id} ended — .+ exited with code 0 after \\d+ s\\.\\]\\nIts output:\\nlast line$`, "s"), read);
+  // Its end placed — by the read's wait, or after it, where a read that did not wait would see it said again.
+  await until(() => shellNow(id, { session: "c-read-gap", agent: null }).endedAt != null, "its end placed", { timeoutMs: 15_000 });
+  assert.deepEqual(w.turn.take({ seal: true }), [], "its end was placed, and is not said again");
+  w.door.close();
+  assert.deepEqual(peekShellExits({ session: "c-read-gap", agent: null }), []);
+});
+
+// (fails before: yes — t-end-read-twice: a coding agent's command, its end in the running turn's door, read by the
+// native loop's bash_output after the chat moved to it, was said again at its next step)
+test("a coding agent's command read with the loop's bash_output: the running turn's door lets its end go", async () => {
+  const w = atWork("c-read-loop");
+  const id = await w.start(node("setTimeout(()=>{console.log('ok');process.exit(0)},300)"));
+  await doorHas(w.door, "its end in the running turn's door");
+  const out = String(await runHand("bash_output", { id }, { root, owner: { session: "c-read-loop", agent: null } }));
+  assert.match(out, new RegExp(`^\\[${id} exited with code 0\\]\\nok`), out);
+  assert.deepEqual(w.turn.take({ seal: true }), [], "its next step says nothing of it");
+  w.door.close();
 });
 
 // (fails before: yes — the owner's plan of 11-02, Phase 4: an agent past a compaction had no way to see which of the

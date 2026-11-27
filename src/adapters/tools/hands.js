@@ -1580,7 +1580,7 @@ const BG_HOLD = 4096;
  */
 /** @type {ShellOwner} */
 const NO_OWNER = Object.freeze({ session: "", agent: null });
-/** @typedef {{ proc: any, stop: () => Promise<unknown>, out: string, read: number, produced: number, exited: number | null, command: string, cwd: string, startedAt: number, endedAt: number | null, onOutput: ((text: string) => void) | null, watchers: Set<(text: string) => void>, owner: ShellOwner, told: boolean, logPath: string | null, endWatch?: (() => void) | null, unwatch?: ((item: string) => void) | null, retell?: (() => void) | null, ceilinged?: string, machine?: string | null, why?: string, stopped?: boolean }} BackgroundShell  `ceilinged`: stopped at its ceiling, of that span (`runCommand`); `machine`: the machine it runs on, where that is another (`keepRemoteShell`), and `why`: how it ended there, where it did not exit on its own; `stopped`: a stop ended it — its agent's, the person's, its chat's going, Filament's own —, so its exit is no failure of its own; `unwatch`: its watch's item was shown whole, so it is not told (`watchShown`); `retell`: its watch's item, untold, is told again to whoever hears it now (`attendShells`) */
+/** @typedef {{ proc: any, stop: () => Promise<unknown>, out: string, read: number, produced: number, exited: number | null, command: string, cwd: string, startedAt: number, endedAt: number | null, onOutput: ((text: string) => void) | null, watchers: Set<(text: string) => void>, owner: ShellOwner, told: boolean, shownTo?: Set<string>, logPath: string | null, endWatch?: (() => void) | null, unwatch?: ((item: string) => void) | null, retell?: (() => void) | null, ceilinged?: string, machine?: string | null, why?: string, stopped?: boolean }} BackgroundShell  `ceilinged`: stopped at its ceiling, of that span (`runCommand`); `machine`: the machine it runs on, where that is another (`keepRemoteShell`), and `why`: how it ended there, where it did not exit on its own; `stopped`: a stop ended it — its agent's, the person's, its chat's going, Filament's own —, so its exit is no failure of its own; `unwatch`: its watch's item was shown whole, so it is not told (`watchShown`); `retell`: its watch's item, untold, is told again to whoever hears it now (`attendShells`) */
 /** @type {Map<string, BackgroundShell>} */
 const shells = new Map();
 let shellSeq = 0;
@@ -1790,34 +1790,82 @@ export const attendShells = (owner) => {
     // An exit that came as the turn ended, after its last step took the exits, wakes the chat; the person's Cancel of a
     // come-back waits for the next turn (`wakes`).
     const main = ownerKey(mainOf(owner));
+    // What the session's agent was shown already goes to it no more (`sessionSaw`).
+    const moved = owner.agent !== null ? mine.filter((x) => !sessionSaw.has(x)) : mine;
     if (owner.agent !== null) {
       untold.delete(k);
       // What the cap let go of its items goes with them, said to the main agent.
       const lost = untoldLost.get(k);
       untoldLost.delete(k);
       if (lost) untoldLost.set(main, (untoldLost.get(main) || 0) + lost);
-      untold.set(main, withinMax([...(untold.get(main) || []), ...mine], main));
+      if (moved.length) untold.set(main, withinMax([...(untold.get(main) || []), ...moved], main));
       // A watch's lines were in the sub-agent's words ("you watch for"): the session's agent hears them in its own, the
       // sub-agent named (`watchShell`).
-      for (const x of mine) if (x.kind === "lines") shells.get(x.id.replace(/:watch$/, ""))?.retell?.();
+      for (const x of moved) if (x.kind === "lines") shells.get(x.id.replace(/:watch$/, ""))?.retell?.();
     }
-    if (!attending.has(main) && mine.some(wakes)) wakeChat(owner.session);
+    if (!attending.has(main) && moved.some(wakes)) wakeChat(owner.session);
   };
 };
 /** Who is told of an exit of a shell `owner` started: itself while its turn runs, else the main agent. @param {ShellOwner} owner */
 const toldTo = (owner) => (owner.agent !== null && !attending.has(ownerKey(owner)) ? mainOf(owner) : owner);
-/** `s`'s item `id` was shown: it is not told. @param {BackgroundShell} s @param {string} id */
-const unTell = (s, id) => {
-  for (const k of [ownerKey(s.owner), ownerKey(mainOf(s.owner))]) {
+/**
+ * `s`'s item `id` was shown: it is not told — to `by`, where the agent shown it is known (the review of
+ * t-end-read-twice, sa_79d4ebf4: a sub-agent's read let the session's agent's go, which it never saw), else to anyone.
+ * @param {BackgroundShell} s @param {string} id @param {ShellOwner | null} [by]
+ */
+const unTell = (s, id, by = null) => {
+  for (const k of by ? [ownerKey(by)] : [ownerKey(s.owner), ownerKey(mainOf(s.owner))]) {
     const list = (untold.get(k) || []).filter((x) => x.id !== id);
     if (list.length) untold.set(k, list);
     else untold.delete(k);
   }
+  // The session's agent shown a sub-agent's: that sub-agent still hears it, but should its turn end first, it goes to
+  // the session's agent no more (`attendShells`; the review of t-end-read-twice, sa_1bf472cc).
+  if (by && by.agent === null && s.owner.agent !== null) for (const x of untold.get(ownerKey(s.owner)) || []) if (x.id === id) sessionSaw.add(x);
 };
-/** `s` is seen to have ended: it is not told. @param {BackgroundShell} s @param {string} id */
-const sawExit = (s, id) => {
+/** A sub-agent's items the session's agent was shown another way (`unTell`). @type {WeakSet<UntoldItem>} */
+const sessionSaw = new WeakSet();
+/**
+ * Who hears that an agent was shown a background shell's end — it read it by its id, or its start answered with it —
+ * or stopped it (`sawExit`): where that end waits for the same agent another way, it is told it no more
+ * (t-end-read-twice) — the running turn's door the sub-agents' registry keeps for a chat's agent, a sub-agent's run
+ * (app/agent/commands.js). `agent`: the agent shown it, null for the session's main agent.
+ * @type {Set<(e: { session: string, id: string, agent: string | null }) => void>}
+ */
+const shownHearers = new Set();
+/**
+ * Call `fn` each time an agent is shown a background shell's end, or stops it. Answers how to stop hearing it.
+ * @param {(e: { session: string, id: string, agent: string | null }) => void} fn @returns {() => void}
+ */
+export const onEndShown = (fn) => {
+  shownHearers.add(fn);
+  return () => void shownHearers.delete(fn);
+};
+/**
+ * `s` is seen to have ended: it is not told — by the shells, nor where it waits for `by`, the agent shown it, another
+ * way (`onEndShown`). A chat's stop names nobody: it tells nothing.
+ * @param {BackgroundShell} s @param {string} id @param {ShellOwner | null} [by]
+ */
+const sawExit = (s, id, by = null) => {
   s.told = true;
-  unTell(s, id);
+  unTell(s, id, by?.session ? by : null);
+  if (!by?.session) return;
+  (s.shownTo ??= new Set()).add(ownerKey(by));
+  for (const fn of [...shownHearers]) {
+    try {
+      fn({ session: by.session, id, agent: by.agent ?? null });
+    } catch {}
+  }
+};
+/**
+ * `owner` was shown the end of its background shell `id` another way than the shells' own (a coding agent's
+ * background_command, app/agent/commands.js, once `shellAtEnd` read it): it is told it no more (`sawExit`). Nothing
+ * where its end has not come yet: marked told then, it would never be placed. By the shells' rule of who may reach it
+ * (`shellFor`). @param {unknown} id @param {ShellOwner} owner
+ */
+export const endShown = (id, owner) => {
+  const s = shellFor(id, owner);
+  if (s.endedAt != null) sawExit(s, String(id), owner);
 };
 /**
  * A background shell's exit as its agent is told: `text` is the line the model reads, the rest is for the page —
@@ -1893,12 +1941,16 @@ let givingBack = false;
  * @param {ShellOwner} owner @param {{ items: readonly UntoldItem[], lost: number }} told
  */
 export const untellShellExits = (owner, { items, lost }) => {
-  const fresh = items.filter((x) => !givenBack.has(x));
-  if (!fresh.length) return;
-  for (const x of fresh) givenBack.add(x);
   const k = ownerKey(owner);
-  // What the cap had let go was said with the first of them.
-  if (lost && fresh[0] === items[0]) untoldLost.set(k, (untoldLost.get(k) || 0) + lost);
+  // An exit its agent was shown since — it read the shell by its id — is told it no more (`sawExit`; the review of
+  // t-end-read-twice, sa_1bf472cc).
+  const shown = (/** @type {UntoldItem} */ x) => (x.kind || "exit") === "exit" && !!shells.get(x.id)?.shownTo?.has(k);
+  const unseen = items.filter((x) => !givenBack.has(x));
+  if (!unseen.length) return;
+  for (const x of unseen) givenBack.add(x);
+  // What the cap had let go was said with the first of them — whether or not that one goes back.
+  if (lost && unseen[0] === items[0]) untoldLost.set(k, (untoldLost.get(k) || 0) + lost);
+  const fresh = unseen.filter((x) => !shown(x));
   givingBack = true;
   try {
     for (const x of fresh) restoreOf.get(x)?.();
@@ -2139,6 +2191,27 @@ const shellFor = (id, owner) => {
  * without a code, has ended all the same. @param {{ proc: any, exited: number | null, endedAt?: number | null }} s
  */
 const isRunning = (s) => s.proc.exitCode == null && s.exited == null && s.endedAt == null;
+/** What a wait for an end gives past EXIT_DRAIN_MS, for the timer that ends it then to fire. */
+const END_SPARE_MS = 250;
+/**
+ * Until `s`'s end came, once its process exited: what it printed still drains for up to EXIT_DRAIN_MS, its end — its
+ * last output, its caller's delivery (`onEnd`), the untold exit — not yet come (the review of t-end-read-twice,
+ * sa_79d4ebf4: a read in that moment showed the end short of its last lines, and marked it told before it was placed,
+ * so it was never told whole). One still running, or ended, answers at once. @param {BackgroundShell} s
+ */
+const endCame = async (s) => {
+  const until = Date.now() + EXIT_DRAIN_MS + END_SPARE_MS;
+  while (!isRunning(s) && s.endedAt == null && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+};
+/**
+ * How `owner`'s background shell `id` stands once its end came, where its process exited (`endCame`): read whole, and
+ * placed where it goes before anything says it was shown. @param {unknown} id @param {ShellOwner} owner @returns {Promise<ShellNow>}
+ */
+export const shellAtEnd = async (id, owner) => {
+  const s = shellFor(id, owner);
+  await endCame(s);
+  return nowOf(String(id), s);
+};
 /** The most a background command's file of its whole output holds (BG-D8): a runaway must not fill the drive. */
 export const BG_LOG_MAX_BYTES = 20 * 1024 * 1024;
 /** How long that file is kept from the command's start: removed at Filament's stop before then. */
@@ -2494,6 +2567,7 @@ const opBashBackground = async (input, root, opts = {}) => {
   const graceMs = Math.max(0, Math.min(5, Number(input.grace) > 0 ? Number(input.grace) : 1.5)) * 1000;
   const until = Date.now() + graceMs;
   while (isRunning(s) && Date.now() < until) await new Promise((r) => setTimeout(r, BG_POLL_MS));
+  await endCame(s);
   const running = isRunning(s);
   // What the start text shows is read: the model's next bash_output must return only what lands after this.
   const end = settledEnd(s, running && !!opts.redact);
@@ -2507,7 +2581,7 @@ const opBashBackground = async (input, root, opts = {}) => {
   // One on another machine says which, and how long Filament there lets it run (remote-commands.js asks for that).
   const on = s.machine ? ` on ${s.machine}` : "";
   if (!running) {
-    sawExit(s, id);
+    if (s.endedAt != null) sawExit(s, id, opts.owner);
     return `Background shell ${id} already finished${on} (${s.why || `exit code ${s.proc.exitCode ?? s.exited ?? "?"}`}). Output:\n\n${early || "(no output)"}`;
   }
   const there = s.machine ? ` Filament on ${s.machine} stops it ${spanWords(TIMED_OUT_CEILING_MS)} after it started there.` : "";
@@ -2820,6 +2894,9 @@ const opBashOutput = async (input, opts = {}) => {
       const settleUntil = Math.min(until, Date.now() + EXIT_SETTLE_MS);
       while (isRunning(s) && Date.now() < settleUntil) await new Promise((r) => setTimeout(r, 20));
     }
+    // One that exited and still drains is read once its end came: its last lines with it — streamed, and watched for
+    // `until` — and its end placed (`endCame`).
+    await endCame(s);
   } finally {
     if (live) s.onOutput = null;
     if (watch) s.watchers.delete(watch.feed);
@@ -2828,7 +2905,7 @@ const opBashOutput = async (input, opts = {}) => {
   const end = Math.max(s.read, settledEnd(s, running && !!opts.redact));
   const fresh = outputBetween(s, s.read, end, opts.redact);
   s.read = end;
-  if (!running) sawExit(s, String(input.id));
+  if (!running && s.endedAt != null) sawExit(s, String(input.id), opts.owner);
   const hit = watch ? (running ? watch.hit() : watch.end()) : null;
   // One its timeout sent to the background, stopped at its ceiling: Filament's stop, not a failure of its own. One on
   // another machine says which, and how it ended there where it did not exit on its own.
@@ -2850,16 +2927,24 @@ const opBashOutput = async (input, opts = {}) => {
 /** @param {any} input @param {{ owner?: ShellOwner | null }} [opts] */
 const opBashKill = async (input, opts = {}) => {
   const s = shellFor(input.id, opts.owner);
+  // One that had ended — or exited, and still drains (`endCame`) — is read as bash_output reads it: its end shown, and
+  // told it no more where it waits for its reader (the review of t-end-read-twice, sa_1bf472cc: the kill let it go, its
+  // end never placed or never seen). What it left running is stopped all the same.
+  await endCame(s);
+  const read = !isRunning(s) && s.endedAt != null ? await opBashOutput({ id: input.id }, opts) : null;
   s.stopped = true;
   // Its stop is nobody's to hear: no line its watch would catch as it ends, as a chat's stop tells none (`stopChatShells`).
   s.endWatch = null;
   s.watchers.clear();
   shells.delete(String(input.id));
-  sawExit(s, String(input.id));
+  // A stop is no showing of its end: whatever of it waits elsewhere for its agent stays (`onEndShown`).
+  if (!read) sawExit(s, String(input.id));
   shellsChanged(s.owner.session);
   const left = await s.stop();
   // What the stop could not tell ended is the agent's to know: a folder it holds may stay busy.
-  return `Background shell ${input.id} stopped${s.machine ? ` on ${s.machine}` : ""}.${typeof left === "string" && left ? ` Filament could not tell everything it started ended: ${left}.` : ""}`;
+  const unsure = typeof left === "string" && left ? ` Filament could not tell everything it started ended: ${left}.` : "";
+  const on = s.machine ? ` on ${s.machine}` : "";
+  return read ? `Background shell ${input.id} had already ended${on}, so there was nothing to stop but what it left running.${unsure}\n${read}` : `Background shell ${input.id} stopped${on}.${unsure}`;
 };
 
 
