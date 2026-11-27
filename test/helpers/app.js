@@ -5,12 +5,12 @@
 // The app runs in the test's process: what a coding agent's terminal set there is taken out first (`clean-env.js`).
 import "./clean-env.js";
 import http from "node:http";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "../../src/server.js";
 import { houseAuth } from "../../src/services/house.js";
+import { scratchDir } from "./scratch.js";
 import { removeDirs } from "./wait.js";
 import { defaultConfig } from "../../src/config.js";
 import { SHELL, POWERSHELL } from "../../src/adapters/tools/shell.js";
@@ -431,7 +431,8 @@ export async function startApp({
   onShutdown = undefined,
   supervisor = null,
 } = {}) {
-  const dataDir = reuse || mkdtempSync(join(tmpdir(), "filament-e2e-"));
+  // In the test process's own scratch folder: one killed before its stop leaves it to the next run's sweep (t-test-scratch).
+  const dataDir = reuse || scratchDir("filament-e2e-");
   const cfg = defaultConfig();
   cfg.server.port = 0;
   cfg.server.inboundKeys = [key];
