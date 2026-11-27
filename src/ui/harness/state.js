@@ -77,6 +77,8 @@ import { api } from "./lib/api.js";
  * @property {string | null} [heldPerm]  the held changes' own `loop.permissions`, for the picker's standing
  * @property {boolean} [permTouched]  the person picked a mode for this chat: it is sent at creation; untouched, the chat follows "New chats start in" (HS-D48)
  * @property {string | null} [pickedPerm]  that mode, which the composer's one switch shows again when the chat is selected
+ * @property {boolean} [effortTouched]  the person picked an effort for this chat: it is sent at creation; untouched, the chat follows your defaults' `model.effort`
+ * @property {string | null} [pickedEffort]  that effort (null: Auto), which the composer shows again when the chat is selected
  * @property {{ folder: string, path?: string, cwd?: string, name?: string, branch?: string, make?: boolean, typed?: boolean, fromMessage?: string, off?: string[], copy?: string[] }} [worksIn]
  *   where in its folder's repository the chat will work, held until the first send (HarnessV4_Git_Plan step 5): a
  *   place (`path`, the chat's folder in it `cwd`), or a new worktree (`make`, its `name`, `typed` when you typed it,
@@ -116,6 +118,9 @@ export const state = {
    *  read at boot and after every saved change. A new chat's switch stands on it until the person picks; null until
    *  read. @type {string | null} */
   newChatMode: null,
+  /** Your defaults' `model.effort`, read with `newChatMode`: a new chat's effort until one is picked in it; null for
+   *  none, or until read. @type {string | null} */
+  newChatEffort: null,
   /** Where memory's engine stands (GET /api/memory/engine, then the events feed's `engine`): the Memory widget's pill shows an install's percent (HarnessV3-AtHome AH-D2). Null until read. */
   memoryEngine: /** @type {any} */ (null),
   /** The coding agents' accounts and their plans' windows (GET /api/agent-accounts, read again on the feed's `accounts`): the Account instrument, the plan's notice, the picker's tabs and the limit card read them (HarnessV3-ACP AC3-6). */

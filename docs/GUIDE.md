@@ -94,7 +94,8 @@ step's name the rail says what is set (*3 models*, *Opus 5.5 · High*, *Edit aut
   first among the providers. Connect is a quiet button; a sign-in, the one thing yours to do, stands out.
 - **Default model:** the composer's model picker with the message box's own effort chip beside it — its levels, Auto,
   and what each means — on the model new chats start on: Settings › General's *New chats start on*; Use the default goes
-  back to the model the message box had last. With nothing to answer yet, it leads back to Connect a model.
+  back to the model the message box had last. The effort it sets is your defaults' (`model.effort`), which every new
+  chat starts from. With nothing to answer yet, it leads back to Connect a model.
 - **How it asks:** the four modes as cards, from the least the agent may do to the most — Read-only, Ask before
   changes, Edit automatically (Filament's default), Full access, warned of — the one new chats start in lit; a pick
   writes Settings › Permissions' *New chats start in*.
@@ -5352,6 +5353,10 @@ but its screenshots are files in the temp folder, outside the project, which the
   card**, where that model is set. **Always allow** is not
   offered for them and no allow rule or brief lifts them; a command Filament can tell only
   reads is not asked about, and an agent nobody can answer is refused. A coding agent's request asks the same way.
+- **How hard it thinks** (the effort chip beside the model): a new chat shows your defaults' effort (`model.effort`,
+  set by the welcome tour's *How hard it thinks* or `filament set model.effort high --defaults`), and until you pick
+  one its tip says so ("from your defaults until you change it"). Untouched, its first message sends no effort, so the
+  chat follows your defaults now and after they change; a level picked, or Auto, is that chat's alone.
 - **When the agent asks you**: its question appears above the composer. When the answer is one of a few, the agent
   offers them as rows, its recommendation first: pick one (click, or ↑/↓ and Enter) and that choice is your answer,
   or pick **Other…** and answer in your own words. Another client sees the same choices numbered in the reply. The

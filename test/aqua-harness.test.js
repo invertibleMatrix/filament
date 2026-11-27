@@ -234,7 +234,7 @@ test("a remembered effort is read as this build writes it: a level by its own na
 });
 
 test("the create call carries the held tuning — never over the board's changes of the same knob", () => {
-  const body = sessionStartBody({}, "C:/p", "claude-opus-5-5", "t", "", "max", { "model.fast": true, "model.window": 1000000, "model.thinking.budget": 16000 });
+  const body = sessionStartBody({ effortTouched: true }, "C:/p", "claude-opus-5-5", "t", "", "max", { "model.fast": true, "model.window": 1000000, "model.thinking.budget": 16000 });
   assert.deepEqual(body.settings?.model, { effort: "max", fast: true, window: 1000000, thinking: { budget: 16000 } });
   const kept = sessionStartBody({ held: { "model.fast": false } }, "C:/p", "m", "", "", "", { "model.fast": true });
   assert.equal(kept.settings?.model?.fast, false, "the board's change wins");

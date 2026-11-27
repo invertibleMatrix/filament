@@ -104,15 +104,15 @@ test("the effort levels are the setting's values, bare — the composer's model 
 });
 
 test("sessionStartBody: effort joins the held settings unless the board holds its own, and the model goes unsuffixed (FC 11)", () => {
-  const same = sessionStartBody({ held: { "model.effort": "high" } }, "C:/p", "m", "t", "edit", "low");
+  const same = sessionStartBody({ held: { "model.effort": "high" }, effortTouched: true }, "C:/p", "m", "t", "edit", "low");
   assert.equal(same.model, "m");
   assert.equal(same.settings?.model?.effort, "high", "the board's own effort is not overwritten");
-  const changed = sessionStartBody({}, "C:/p", "m", "t", "edit", "low");
+  const changed = sessionStartBody({ effortTouched: true }, "C:/p", "m", "t", "edit", "low");
   const flatEffort = JSON.stringify(changed.settings);
-  assert.match(flatEffort, /"effort":"low"/, "a changed effort is written as model.effort");
+  assert.match(flatEffort, /"effort":"low"/, "an effort picked in the chat is written as model.effort");
   assert.ok(!/-low|-high|-xhigh|-max/.test(changed.model), "body.model is never a suffixed name");
-  const untouched = sessionStartBody({}, "C:/p", "m", "t", "edit", "");
-  assert.equal("settings" in untouched, false, "an untouched effort and an untouched mode are not sent: the chat follows your defaults (HS-D48)");
+  const untouched = sessionStartBody({}, "C:/p", "m", "t", "edit", "low");
+  assert.equal("settings" in untouched, false, "an untouched effort and an untouched mode are not sent, whatever the chip shows: the chat follows your defaults (HS-D48, x84)");
   const picked = sessionStartBody({ permTouched: true }, "C:/p", "m", "t", "edit", "");
   assert.match(JSON.stringify(picked.settings), /"permissions":"edit"/, "a mode picked for the chat is held");
 });

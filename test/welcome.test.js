@@ -127,7 +127,7 @@ const open = (routes = {}, o = {}) => {
       onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => toasts.push([msg, kind]),
       ...(o.pickFolder ? { pickFolder: o.pickFolder, folders: o.folders } : {}),
     },
-    { api, pref: start.pref, ...(o.later ? { later: o.later } : {}), ...(o.now ? { now: o.now } : {}), ...(o.modelRow ? { modelRow: o.modelRow } : {}), ...(o.modelSelect ? { modelSelect: o.modelSelect } : {}) },
+    { api, ...(o.ownPref ? {} : { pref: start.pref }), ...(o.later ? { later: o.later } : {}), ...(o.now ? { now: o.now } : {}), ...(o.modelRow ? { modelRow: o.modelRow } : {}), ...(o.modelSelect ? { modelSelect: o.modelSelect } : {}) },
   );
   return { t, calls, done, steps, kept, examples, signIns, settings, started, sessions, toasts, agents, accounts, p: start.p };
 };
@@ -501,6 +501,56 @@ describe("the welcome tour", () => {
     press("Connect a model");
     assert.ok(q(".wel-connect"), "nothing to choose: it leads to Connect a model");
     closeIt();
+  });
+
+  // (fails before: yes — the step kept the level in this browser alone, so the command line, another device and a new
+  // chat's create never saw it; x84)
+  test("Default model: How hard it thinks is your defaults' model.effort, written there; Default unsets it, and a refused write puts the level back", async () => {
+    /** @type {any} */
+    let made = null;
+    /** @type {any[]} */
+    const shown = [];
+    const modelRow = (/** @type {any} */ opts) => {
+      made = opts;
+      return { row: doc.document.createElement("div"), show: (/** @type {any[]} */ ...a) => void shown.push(a), relist: () => {}, model: () => "", effort: () => "", ready: () => true, say: () => {}, hold: () => {} };
+    };
+    const families = [{ id: "a/opus", upstream: "a", effort: { levels: ["low", "medium", "high", "max"], via: "setting" }, members: [{ id: "a/opus" }] }];
+    const was = { effort: state.newChatEffort, config: state.config };
+    state.newChatEffort = "high";
+    state.config = { ...(state.config || {}), ui: { ...(state.config?.ui || {}), newChatModel: "a/opus" } };
+    let refuse = false;
+    try {
+      const { calls } = open(
+        {
+          "GET /models?all=1": { models: [{ id: "a/opus" }], families },
+          "PATCH /defaults/settings": () => {
+            if (refuse) throw new Error("a view-only device writes no setting");
+            return { ok: true };
+          },
+        },
+        { step: stepOf("model"), modelRow, ownPref: true },
+      );
+      await settle();
+      assert.equal(shown.at(-1)[2], "high", "the level your defaults hold");
+      const writes = () => calls.filter((c) => c.method === "PATCH" && c.path === "/defaults/settings").map((c) => c.body);
+      made.effort.onPick("max");
+      await settle();
+      assert.deepEqual(writes(), [{ patch: { model: { effort: "max" } } }]);
+      assert.equal(state.newChatEffort, "max");
+      made.effort.onPick("");
+      await settle();
+      assert.deepEqual(writes().at(-1), { unset: ["model.effort"] }, "Default: the model's own, your defaults' level let go");
+      assert.equal(state.newChatEffort, null);
+      refuse = true;
+      made.effort.onPick("low");
+      await settle();
+      assert.equal(state.newChatEffort, null, "the level read before");
+      assert.match(text(q(".wel-model .wel-said")), /How hard it thinks was not kept: a view-only device writes no setting/);
+      closeIt();
+    } finally {
+      state.newChatEffort = was.effort;
+      state.config = was.config;
+    }
   });
 
   // (fails before: yes — a coding agent's model whose ids spell the level was named by its id, "Opus Low", its effort

@@ -37,12 +37,12 @@ export function worksInPart(choice) {
 
 /**
  * The body the first send carries (D15): `settings` only when something is actually held — the board's changes,
- * plus `model.effort` where the picker holds one, and `loop.permissions` ONLY when the person picked a mode for this
- * chat: an untouched switch sends nothing, so the chat follows "New chats start in" — now and after it changes
- * (HarnessV4_Settings_Plan HS-D48). The model is the base name — never a suffixed one (Facade D6, FC 11). Where the
+ * plus `loop.permissions` and `model.effort` ONLY where the person picked a mode or an effort for this chat: an
+ * untouched switch sends nothing, so the chat follows "New chats start in" and your defaults' effort — now and after
+ * they change (HarnessV4_Settings_Plan HS-D48). The model is the base name — never a suffixed one (Facade D6, FC 11). Where the
  * chat works (`worksInPart`): a place's folder stands for `cwd`, a new worktree rides as `worktree`, made from `cwd`
  * by the create.
- * @param {{ held?: Record<string, any>, permTouched?: boolean, worksIn?: any, from?: { space: string } }} chat  the held choice
+ * @param {{ held?: Record<string, any>, permTouched?: boolean, effortTouched?: boolean, worksIn?: any, from?: { space: string } }} chat  the held choice
  * @param {string} cwd @param {string} model @param {string} [title]
  * @param {string} [perm]  the composer's permission mode at send time ("" = the default)
  * @param {string} [effort]  the composer's effort at send time ("" = Default)
@@ -63,7 +63,9 @@ export function sessionStartBody(chat, cwd, model, title = "", perm = "", effort
   // The picker contributes `loop.permissions` only once the person picked — and never over a board change of the
   // same knob, which the held changes already hold.
   if (perm && chat.permTouched && !("loop.permissions" in flat)) flat["loop.permissions"] = perm;
-  if (effort && !("model.effort" in flat)) flat["model.effort"] = effort;
+  // The effort likewise: an untouched picker sends none, so the chat follows your defaults' `model.effort`; one picked
+  // goes, Auto as an explicit null over theirs.
+  if (chat.effortTouched && !("model.effort" in flat)) flat["model.effort"] = effort || null;
   for (const [k, v] of Object.entries(held || {})) if (v !== undefined && v !== null && !(k in flat)) flat[k] = v;
   if (Object.keys(flat).length) body.settings = nestLayer(flat);
   return body;

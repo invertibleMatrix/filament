@@ -3329,6 +3329,8 @@ const composer = createComposer(shell.dock, {
     if (!chatOf(state.currentId)?.chainId) transcript.startChanged();
   },
   onHeldChange: () => transcript.startChanged(),
+  // A new chat's effort until one is picked in it: your defaults' (`loadNewChatMode`).
+  newChatEffort: () => state.newChatEffort,
   // The controls are views of the session's settings (Facade D6): a change writes at once through the one
   // writer. A chat with no session yet holds the choice — the composer keeps it, the create call sends it.
   onSettingChange: async (path, value) => {
@@ -6916,15 +6918,20 @@ function showStanding(chat) {
   composer.setPermissionNote(note);
 }
 
-/** Read "New chats start in" (HS-D48) from your defaults, and show it on the unborn chat that stands on it. A read
- *  that fails keeps what was read before: the create call sends no mode, so the server's value decides anyway. */
+/** Read "New chats start in" (HS-D48) and your defaults' effort, and show them on the unborn chat that stands on them.
+ *  A read that fails keeps what was read before: the create call sends neither untouched, so the server's values
+ *  decide anyway. */
 async function loadNewChatMode() {
   try {
-    const mode = (await api("/defaults/settings"))?.flat?.["loop.permissions"];
+    const flat = (await api("/defaults/settings"))?.flat || {};
+    const mode = flat["loop.permissions"];
+    const effort = flat["model.effort"];
     state.newChatMode = typeof mode === "string" && mode ? mode : null;
+    state.newChatEffort = typeof effort === "string" && effort ? effort : null;
   } catch {
     return;
   }
+  composer.newChatDefaultsRead();
   const chat = chatOf(state.currentId);
   if (chat) showStanding(chat);
 }
