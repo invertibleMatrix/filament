@@ -435,7 +435,7 @@ export const RULES = group(
         "array",
         ["anthropic-beta", "x-request-id", "x-session-id", "x-client-request-id"],
         "Inbound headers copied to the upstream request (allowlist).",
-        "Authentication headers are never forwarded; the upstream's own credentials are used.",
+        "Authentication headers (authorization, proxy-authorization, x-api-key, cookie) and Filament's own x-filament-* headers are never forwarded; the upstream's own credentials are used.",
         { itemType: "string" },
       ),
     }),

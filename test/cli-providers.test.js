@@ -21,6 +21,9 @@ describe("filament keys show and set, routes and settings set rules, against a r
         cfg.upstreams = [
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "first-key-0001", enabled: true },
           { id: "n", name: "Spare", type: "anthropic", baseUrl: up.url, apiKey: "second-key-0002", enabled: true },
+          // Two of one name: a word that names both names neither.
+          { id: "o1", name: "Twin", type: "anthropic", baseUrl: up.url, apiKey: "twin-key-0003", enabled: true },
+          { id: "o2", name: "Twin", type: "anthropic", baseUrl: up.url, apiKey: "twin-key-0004", enabled: true },
         ];
         cfg.routes = [{ match: "brain-model", upstream: "m", upstreamModel: "brain-model", enabled: true }];
       },
@@ -41,6 +44,8 @@ describe("filament keys show and set, routes and settings set rules, against a r
   };
   /** @param {string} id */
   const provider = async (id) => /** @type {any} */ ((await (await shim.api("/api/upstreams")).json()).upstreams.find((/** @type {any} */ u) => u.id === id));
+  /** A provider as the running Filament keeps it, its values whole. @param {string} id */
+  const stored = (id) => /** @type {any} */ (shim.app).config.upstreams.find((/** @type {any} */ u) => u.id === id);
 
   // (fails before: yes — a provider was added or removed from the command line, never changed: an agent asked to hide a
   // model or rename a provider could only say the steps)
@@ -49,6 +54,18 @@ describe("filament keys show and set, routes and settings set rules, against a r
     assert.equal(show.code, EXIT.ok, show.text);
     assert.match(show.out.join("\n"), /^m \(m, anthropic, on\)\n {2}address: http[^\n]*\n {2}key: set\n/);
     assert.doesNotMatch(show.text, /first-key/);
+    // --json says no part of a key off the person's terminal, as `filament keys` does: an agent's shell runs it unasked.
+    const masked = String((await provider("m")).key.masked);
+    assert.ok(masked.length > 4, "the route masks it");
+    const json = await run(["keys", "show", "m", "--json"]);
+    assert.equal(JSON.parse(json.out.join("\n")).key.stored, true);
+    assert.ok(!json.text.includes(masked) && !/"masked"/.test(json.text), json.text);
+    const twin = await run(["keys", "set", "Twin", "enabled", "off"]);
+    assert.equal(twin.code, EXIT.usage);
+    assert.match(twin.text, /"Twin" names 2 providers: o1, o2 — name one by its id/);
+    assert.equal((await provider("o1")).enabled, true, "neither changed");
+    assert.equal((await run(["keys", "set", "o2", "billing", "Plan"])).code, EXIT.ok, "a field's word in any case");
+    assert.equal((await provider("o2")).billing, "plan");
     const named = await run(["keys", "set", "m", "name", "Main", "account"]);
     assert.equal(named.code, EXIT.ok, named.text);
     assert.equal(named.out[0], 'Main account changed: name: "Main account".');
@@ -92,8 +109,12 @@ describe("filament keys show and set, routes and settings set rules, against a r
     const less = await run(["keys", "set", "m", "headers", "--json-stdin"], JSON.stringify({ "X-Org": null }));
     assert.equal(less.code, EXIT.ok, less.text);
     assert.deepEqual(Object.keys((await provider("m")).headers), ["Authorization"]);
-    assert.equal((await run(["keys", "set", "m", "headers", "--json-stdin"], JSON.stringify({ "X-Team": "core" }))).code, EXIT.ok, "a kept header's hidden value is put back by the route");
+    assert.equal((await run(["keys", "set", "m", "headers", "--json-stdin"], JSON.stringify({ "X-Team": "core" }))).code, EXIT.ok);
     assert.deepEqual(Object.keys((await provider("m")).headers).sort(), ["Authorization", "X-Team"]);
+    assert.equal(stored("m").headers.Authorization, "Bearer zzz-secret", "a kept header's hidden value is put back by the route, never its placeholder");
+    // A name in other letters is the kept one, under its kept spelling.
+    assert.equal((await run(["keys", "set", "m", "headers", "--json-stdin"], JSON.stringify({ "x-team": null, authorization: "Bearer new-secret" }))).code, EXIT.ok);
+    assert.deepEqual(stored("m").headers, { Authorization: "Bearer new-secret" });
   });
 
   // (fails before: yes — a model's backups were Settings › Providers' alone)
@@ -113,6 +134,30 @@ describe("filament keys show and set, routes and settings set rules, against a r
     const none = await run(["routes", "backups", "brain-model", "--none"]);
     assert.equal(none.code, EXIT.ok, none.text);
     assert.equal(none.out[0], "brain-model's backups: none.");
+  });
+
+  // (fails before: yes — the second read of x81e: a variant its lead's backups do not cover had its backups written to
+  // the lead, and kept none)
+  test("routes: a variant its lead's backups do not cover gets its own, and says so", async () => {
+    /** @type {any[]} */
+    const puts = [];
+    const view = {
+      failover: false,
+      version: 7,
+      providers: [{ id: "n", name: "Spare" }],
+      routes: [],
+      models: [{ id: "kimi", lead: "kimi-k3", members: [{ id: "kimi-k3" }, { id: "kimi-k3-fast" }], alone: ["kimi-k3-fast"], upstream: { id: "m", name: "m", enabled: true }, sent: "kimi-k3", backups: [{ name: "Spare", sent: "kimi-k3" }], can: true }],
+    };
+    const client = { get: async () => view, put: async (/** @type {string} */ _p, /** @type {any} */ b) => (puts.push(b), view) };
+    const { runRoutes } = await import("../src/cli/provider-tools.js");
+    const r = (/** @type {string[]} */ words) => ({ words, flags: {}, term: { output: {} } });
+    const shown = await runRoutes(client, r(["show", "kimi-k3-fast"]));
+    assert.match(shown.lines.join("\n"), /^kimi-k3-fast \(a variant of kimi-k3, whose backups do not cover it\)/);
+    const set = await runRoutes(client, r(["backups", "kimi-k3-fast", "Spare=kimi-k3-fast"]));
+    assert.deepEqual(puts.at(-1), { name: "kimi-k3-fast", backups: [{ upstream: "n", upstreamModel: "kimi-k3-fast" }], base: 7 });
+    assert.equal(set.lines[0], "kimi-k3-fast's backups: Spare as kimi-k3-fast.");
+    await runRoutes(client, r(["backups", "kimi-k3", "Spare=other"]));
+    assert.equal(puts.at(-1).name, "kimi-k3", "the lead's own go to the lead");
   });
 
   // (fails before: yes — settings set took eight sections, and the request rules were the console's alone)

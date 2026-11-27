@@ -81,7 +81,10 @@ export function fieldValue(path, leaf, v) {
       if (bad !== undefined) throw failure(400, `${path} takes only ${options?.join(", ")}: not ${JSON.stringify(bad)}`);
       return [...new Set(v)];
     }
-    // A list of objects: the configuration's own check judges it, as a whole save's does.
+    // A list of objects: each item an object, its fields of the types its shape names — a `match` the shape names given,
+    // and a pattern that compiles (the second read of x81e: `[null]` passed the configuration's own check, and every
+    // request that read the list failed) —, then the configuration's own check judges it, as a whole save's does.
+    if (leaf.itemShape) v.forEach((it, i) => itemProblem(path, i, leaf.itemShape, it));
     return structuredClone(v);
   }
   if (leaf.type === "map") {
@@ -89,6 +92,34 @@ export function fieldValue(path, leaf, v) {
     return structuredClone(v);
   }
   throw failure(400, `${path} is not set here`);
+}
+
+/**
+ * An item of a list of objects checked against its shape (the schema's `itemShape`), refused in words where it fails.
+ * @param {string} path @param {number} i @param {Record<string, string>} shape @param {unknown} it
+ */
+function itemProblem(path, i, shape, it) {
+  const at = `${path}[${i}]`;
+  if (!it || typeof it !== "object" || Array.isArray(it)) throw failure(400, `${at} is an object: ${Object.keys(shape).join(", ")}`);
+  const item = /** @type {Record<string, unknown>} */ (it);
+  if ("match" in shape && !("match" in item)) throw failure(400, `${at} names its match`);
+  for (const [f, type] of Object.entries(shape)) {
+    if (!(f in item)) continue;
+    const x = item[f];
+    const fails =
+      type === "regex" || type === "string" ? typeof x !== "string"
+      : type === "array" || type === "string[]" ? !Array.isArray(x)
+      : type === "map" ? !x || typeof x !== "object" || Array.isArray(x)
+      : false;
+    if (fails) throw failure(400, `${at}.${f} is ${type === "regex" ? "a pattern" : type === "map" ? "an object" : type === "string" ? "text" : "a list"}`);
+    if (type === "regex") {
+      try {
+        new RegExp(/** @type {string} */ (x));
+      } catch (/** @type {any} */ e) {
+        throw failure(400, `${at}.${f} is a pattern (a regular expression): ${e?.message || e}`);
+      }
+    }
+  }
 }
 
 /** @param {any} doc @param {string} path @param {any} value */

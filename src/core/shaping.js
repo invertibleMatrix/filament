@@ -608,7 +608,8 @@ export function shapeHeaders({ rules, inbound, format, upstreamHeaders, auth, re
   h["accept"] = "text/event-stream, application/json";
   for (const name of rules.headers.forwardClient || []) {
     const n = name.toLowerCase();
-    if (["authorization", "x-api-key", "cookie", "host", "content-length", "connection"].includes(n))
+    // A caller's credentials and Filament's own headers never go on, whatever the list names (the second read of x81e).
+    if (["authorization", "proxy-authorization", "x-api-key", "cookie", "host", "content-length", "connection"].includes(n) || n.startsWith("x-filament-"))
       continue;
     if (inbound[n] != null && n !== "anthropic-beta") h[n] = inbound[n];
   }

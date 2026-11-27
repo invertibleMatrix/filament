@@ -157,7 +157,7 @@ Outbound HTTP headers.
 | `rules.headers.remove` | array | `[]` | Header names to remove from the upstream request. | Applied last, after everything else. |
 | `rules.headers.anthropicBetaAdd` | array | `[]` | Beta flags to add to the `anthropic-beta` header. | Merged with forwarded client flags; duplicates are removed. |
 | `rules.headers.anthropicBetaRemove` | array | `["redact-thinking-2026-02-12"]` | Beta flags to remove from the `anthropic-beta` header. | `redact-thinking-2026-02-12` makes Anthropic return thinking blocks with empty text; removing it is what makes thinking visible. |
-| `rules.headers.forwardClient` | array | `["anthropic-beta","x-request-id","x-session-id","x-client-request-id"]` | Inbound headers copied to the upstream request (allowlist). | Authentication headers are never forwarded; the upstream's own credentials are used. |
+| `rules.headers.forwardClient` | array | `["anthropic-beta","x-request-id","x-session-id","x-client-request-id"]` | Inbound headers copied to the upstream request (allowlist). | Authentication headers (authorization, proxy-authorization, x-api-key, cookie) and Filament's own x-filament-* headers are never forwarded; the upstream's own credentials are used. |
 
 ## Server
 
