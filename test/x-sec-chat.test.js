@@ -28,15 +28,24 @@ import { COMPACTION_HEADER } from "../src/adapters/agents/compactions.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { peekShellExits, runningShellsOf, tellLater, wakeDue } from "../src/adapters/tools/hands.js";
-import { SHELL } from "../src/adapters/tools/shell.js";
+import { SHELL, STOP_MS } from "../src/adapters/tools/shell.js";
 import { TIME_WAKE_LINE } from "../src/app/sessions/wake.js";
-import { scaledMs } from "./helpers/wait.js";
+import { scaledMs, until } from "./helpers/wait.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
 /** Filament's own loop on the model: a chat's tools and asks are its. */
 const MODEL = "agent/m-1";
 /** A stretch, for what must not happen meanwhile or the most a thing is given, as long as a busy machine needs (`scaledMs`). @param {number} ms */
 const sleep = (ms) => new Promise((r) => setTimeout(r, scaledMs(ms)));
+/** Whether the process `pid` still runs (one of another user's answers EPERM, and runs). @param {number} pid */
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return /** @type {any} */ (e)?.code === "EPERM";
+  }
+};
 
 /** @param {any} m */
 const textOf = (m) => (typeof m?.content === "string" ? m.content : (Array.isArray(m?.content) ? m.content : []).map((/** @type {any} */ b) => (b?.type === "text" ? b.text : "")).join(""));
@@ -299,19 +308,25 @@ describe("another machine's agents' chat", () => {
 
   // (fails before: yes — the background command ran on after the grant went off, and its Node wrote the file)
   test("its grant switched off ends a background command it started, with what that command started", async () => {
+    const pidFile = join(base, "background-pid.txt");
     const marker = join(base, "background-ran.txt");
     const id = await theirChat();
-    await theirTurn(id, `CALLS<<${JSON.stringify([["bash_background", { command: later(marker, 6000) }]])}>>`);
+    // What the command starts says it runs, by its id, and would write its marker only long after any stop has ended:
+    // the chat lets go of its shells at once and their stop goes on (hands.js `stopChatShells`), which a loaded machine
+    // takes seconds over — a marker due sooner raced it (t-grant-race).
+    const command = `node -e "require('fs').writeFileSync('${slashed(pidFile)}', String(process.pid)); setTimeout(function(){require('fs').writeFileSync('${slashed(marker)}','ran')}, 120000)"`;
+    await theirTurn(id, `CALLS<<${JSON.stringify([["bash_background", { command }]])}>>`);
     // A command asks in Edit: the agents' press, through the asks route, lets it run.
     const [ask] = (await (await agents(`${S(id)}/asks`)).json()).asks;
     if (ask) assert.equal((await agents(`${S(id)}/asks/${encodeURIComponent(ask.id)}/answer`, { method: "POST", body: { allow: true } })).status, 200);
-    for (let i = 0; i < 50 && !runningShellsOf(id).length; i++) await sleep(100);
-    assert.equal(runningShellsOf(id).length, 1, "its command runs");
+    await until(() => (runningShellsOf(id).length === 1 && existsSync(pidFile) && readFileSync(pidFile, "utf8").trim() ? true : null), "its command, and what it started, running", { timeoutMs: 15_000 });
+    const pid = Number(readFileSync(pidFile, "utf8").trim());
     await grant(false);
     try {
-      for (let i = 0; i < 30 && runningShellsOf(id).length; i++) await sleep(100);
-      assert.equal(runningShellsOf(id).length, 0, "its command ended with the grant");
-      assert.equal(await written(marker, 6500), false, "what it started ended with it");
+      await until(() => (runningShellsOf(id).length === 0 ? true : null), "its command ended with the grant");
+      // What it started ends with the stop, within the most a stop takes, however loaded the machine.
+      await until(() => (alive(pid) ? null : true), `what it started (${pid}) ended with it`, { timeoutMs: STOP_MS + 5_000 });
+      assert.equal(existsSync(marker), false);
     } finally {
       await grant(true);
     }
