@@ -91,6 +91,17 @@ export function callsFilamentHooks(record) {
 }
 
 /**
+ * Whether a probe saw an agent's program give its model the instructions of Filament's MCP server: any server's, or
+ * those of a server whose tools load up front for its config entry, as Filament's entry asks (`tools.upfrontByConfig`,
+ * which TL-03 holds a session to; Codex's: a server's instructions describe its tools where they are said).
+ * @param {TraitRecord | null} record
+ */
+export function instructionsReach(record) {
+  const entry = trait(record, "tools.upfrontByConfig", false);
+  return trait(record, "mcp.instructionsReachModel", false) === true || (trait(record, "mcp.instructionsReachModelUpfront", false) === true && !!entry && typeof entry === "object");
+}
+
+/**
  * How an agent's model reads what was handed at a boundary: the contract's channel, the framing it arrives in, and
  * whether Filament's words reach the model at all (`why` where they do not).
  * @typedef {{ channel: Channel, framing: Framing, reaches: boolean, why?: string }} Reading
@@ -148,7 +159,7 @@ export function readingOf(boundary, { native, record, event }) {
     case "summary-ask":
       return as("summary", "none");
     case "mcp-instructions":
-      if (trait(record, "mcp.instructionsReachModel", false) === true) return as("system");
+      if (instructionsReach(record)) return as("system");
       return dropped("system", record ? `no probe saw ${record.agent}@${record.version} give its model an MCP server's instructions` : "ACP leaves an MCP server's instructions to the agent");
     case "options":
       return as("tool-list", "none");

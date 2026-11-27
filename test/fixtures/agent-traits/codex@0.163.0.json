@@ -182,6 +182,7 @@
           "view_image",
           "write_stdin",
           "clock__curr_time",
+          "mcp__probedirect__probe_direct",
           "wait",
           "request_user_input",
           "request_user_input_async",
@@ -204,6 +205,7 @@
           "mcp__probe__probe_permit",
           "mcp__probe__probe_plain",
           "mcp__probe__probe_upfront",
+          "mcp__probedirect__probe_direct",
           "read_mcp_resource",
           "update_goal",
           "view_image",
@@ -247,7 +249,7 @@
       "at": "2026-11-27"
     },
     "context.seen": {
-      "value": "<environment_context>\n  <cwd>C:\\Users\\Razer\\AppData\\Local\\Temp\\filament-parity-PROBE-FOLDER-3Z7KwO</cwd>\n  <shell>powershell</shell>\n  <current_date>2026-11-27</current_date>\n  <timezone>Asia/Karachi</timezone>\n  <filesystem><workspace_roots><root>C:\\Users\\Razer\\AppData\\Local\\Temp\\filament-parity-PROBE-FOLDER-3Z7KwO</root></workspace_roots><permission_profile type=\"managed\"><file_system type=\"restricted\"><entry access=\"read\"><special>:root</special></entry></file_system></permission_profile></filesystem>\n</environment_context>",
+      "value": "<environment_context>\n  <cwd>C:\\Users\\Razer\\AppData\\Local\\Temp\\filament-scratch\\171432-QjQuoc\\filament-parity-PROBE-FOLDER-E2bs1x</cwd>\n  <shell>powershell</shell>\n  <current_date>2026-11-27</current_date>\n  <timezone>Asia/Karachi</timezone>\n  <filesystem><workspace_roots><root>C:\\Users\\Razer\\AppData\\Local\\Temp\\filament-scratch\\171432-QjQuoc\\filament-parity-PROBE-FOLDER-E2bs1x</root></workspace_roots><permission_profile type=\"managed\"><file_system type=\"restricted\"><entry access=\"read\"><special>:root</special></entry></file_system></permission_profile></filesystem>\n</environment_context>",
       "probe": "ownPrompt",
       "at": "2026-11-27"
     },
@@ -274,7 +276,7 @@
     "context.silentTurnReminder": {
       "value": false,
       "probe": "ownPrompt",
-      "seen": "12 steps after the first over 67 s, none with words to the person",
+      "seen": "12 steps after the first over 66 s, none with words to the person",
       "at": "2026-11-27"
     },
     "context.dateChangeReminder": {
@@ -519,6 +521,22 @@
       "value": true,
       "probe": "hookItems",
       "seen": "7 of 7 hooks named the thread's own id",
+      "at": "2026-11-27"
+    },
+    "tools.upfrontByConfig": {
+      "value": {
+        "omit_tools_from": [
+          "deferred"
+        ]
+      },
+      "probe": "ownPrompt",
+      "seen": "a server whose entry holds {\"omit_tools_from\":[\"deferred\"]}: its probe_direct described up front",
+      "at": "2026-11-27"
+    },
+    "mcp.instructionsReachModelUpfront": {
+      "value": true,
+      "probe": "ownPrompt",
+      "seen": "the instructions of the server whose entry loads its tools up front",
       "at": "2026-11-27"
     }
   }

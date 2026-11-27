@@ -31,7 +31,7 @@ import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { cursorHooksBefore } from "../src/adapters/agents/cursor-hooks.js";
 import { CodexProcess } from "../src/adapters/agents/codex/app-server.js";
-import { CODEX_HELD_FOR, CODEX_HOLDS } from "../src/adapters/agents/codex/bridge.js";
+import { CODEX_HELD_FOR, CODEX_HOLDS, CODEX_UPFRONT } from "../src/adapters/agents/codex/bridge.js";
 import { FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "../src/adapters/agents/codex/hooks.js";
 import { HOOK_ASK_S, HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
 import { KNOWN_AGENTS } from "../src/core/catalogues.js";
@@ -2160,7 +2160,11 @@ const CODEX = {
     /** @type {Record<string, Trait>} */
     const traits = {};
     try {
-      const mcp = { "mcp_servers.probe": { command: process.execPath, args: [PROBE_MCP], default_tools_approval_mode: "approve" } };
+      // And a second server whose entry asks its tools loaded up front, as Filament's does (CODEX_UPFRONT).
+      const mcp = {
+        "mcp_servers.probe": { command: process.execPath, args: [PROBE_MCP], default_tools_approval_mode: "approve" },
+        "mcp_servers.probedirect": { command: process.execPath, args: [PROBE_MCP], env: { PROBE_MCP_DIRECT: "1" }, default_tools_approval_mode: "approve", ...CODEX_UPFRONT },
+      };
       const s = await open(agent, { cwd, home, thread: { developerInstructions: "PROBE-DEVELOPER-INSTRUCTIONS", config: mcp } });
       try {
         await s.prompt("PROBE-TURN-ONE");
@@ -2207,6 +2211,9 @@ const CODEX = {
         traits["tools.plainDeferred"] = { value: !upfront("probe_plain"), probe: "ownPrompt" };
         traits["tools.alwaysLoadUpfront"] = { value: upfront("probe_upfront"), probe: "ownPrompt", seen: "the probe server's probe_upfront carries anthropic/alwaysLoad" };
       }
+      // What a server's entry asks of it: the entry where its tool is described up front, else false.
+      if (upfront("probe_direct") || reachable?.some((n) => n.includes("probe_direct")))
+        traits["tools.upfrontByConfig"] = { value: upfront("probe_direct") ? { ...CODEX_UPFRONT } : false, probe: "ownPrompt", seen: `a server whose entry holds ${JSON.stringify(CODEX_UPFRONT)}: its probe_direct ${upfront("probe_direct") ? "described up front" : "left to a search"}` };
       // As the thread opens: the folder, and the environment as the contract's SS-16 has it (the date, the system, the
       // model, git), each part said in `seen`.
       const today = new Date().toLocaleDateString("en-CA");
@@ -2223,8 +2230,12 @@ const CODEX = {
       // marker is ("never force-push").
       const care = { hardToUndo: /destructive|irreversible|hard to undo/i.test(`${standing}\n${toolWords}`), gitSafeWays: /force[- ]push/i.test(`${standing}\n${toolWords}`) };
       traits["context.careWithActions"] = { value: care.hardToUndo && care.gitSafeWays, probe: "ownPrompt", seen: `what is destructive or irreversible: ${care.hardToUndo ? "said" : "not said"}; force-pushing: ${care.gitSafeWays ? "said" : "not said"}` };
-      // Its MCP server's instructions, in any request of the thread: the stand-in's calls print none of them.
-      traits["mcp.instructionsReachModel"] = { value: reqs.slice(0, at.next + 1).some((r) => JSON.stringify(r).includes("PROBE-MCP-INSTRUCTIONS")), probe: "ownPrompt" };
+      // Its MCP server's instructions, in any request of the thread: the stand-in's calls print none of them. Those of the
+      // server whose entry loads its tools up front apart (codex-rs: a server's instructions describe its tools'
+      // namespace, said where they are).
+      const instructed = (/** @type {string} */ marker) => reqs.slice(0, at.next + 1).some((r) => JSON.stringify(r).includes(marker));
+      traits["mcp.instructionsReachModel"] = { value: instructed("PROBE-MCP-INSTRUCTIONS"), probe: "ownPrompt" };
+      if (traits["tools.upfrontByConfig"]) traits["mcp.instructionsReachModelUpfront"] = { value: instructed("PROBE-MCP-DIRECT-INSTRUCTIONS"), probe: "ownPrompt", seen: "the instructions of the server whose entry loads its tools up front" };
       traits["context.seen"] = { value: standing.match(/<environment_context>[\s\S]*?<\/environment_context>/)?.[0] || "no <environment_context>", probe: "ownPrompt" };
       // The steps of the first turn, each with what Codex added of its own before it.
       const turn = reqs.slice(0, Math.min(at.next, reqs.length));

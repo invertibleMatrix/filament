@@ -563,6 +563,8 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     const url = start.params.config["mcp_servers.filament"].url;
     assert.match(url, /^http:\/\/127\.0\.0\.1:9\/mcp\/[0-9a-f]{24}$/);
     assert.equal(start.params.config["mcp_servers.filament"].default_tools_approval_mode, "approve", "Filament's tools run without Codex asking the person first");
+    // (fails before: yes — t-codex-upfront: Codex left every one of Filament's tools to its tool search)
+    assert.deepEqual(start.params.config["mcp_servers.filament"].omit_tools_from, ["deferred"], "and loads them up front");
     assert.equal(said("cx"), `hello\n\n${RECALL}`);
     assert.deepEqual(first.out.given.system, ["briefing"]);
     const ctx = bridge.contextForMcpToken(url.split("/").pop());

@@ -6,6 +6,7 @@
 // agent launches a sub-agent. `read-only`: a chat that opens in Read-only mode. `mode`: a chat whose mode changes
 // between two turns.
 import { join } from "node:path";
+import { instructionsReach } from "../../src/core/parity/harness.js";
 import { trait } from "../../src/core/parity/traits.js";
 import { FIXTURES } from "../helpers/app.js";
 import { PLANTED, brainSays } from "./stage.js";
@@ -101,7 +102,7 @@ const standingText = (seen) => seen.filter((o) => STANDING.has(o.boundary)).map(
 const filesProbe = (files) => ({
   step: "open",
   test: (seen, ctx) => {
-    const told = seen.filter((o) => STANDING.has(o.boundary) && (o.boundary !== "mcp-instructions" || trait(ctx.record, "mcp.instructionsReachModel") === true)).map((o) => o.text || "").join("\n");
+    const told = seen.filter((o) => STANDING.has(o.boundary) && (o.boundary !== "mcp-instructions" || instructionsReach(ctx.record))).map((o) => o.text || "").join("\n");
     /** @type {string[]} */
     const missing = [];
     /** @type {string[]} */
@@ -185,7 +186,7 @@ export const probes = (stage) => ({
   "TL-13": {
     step: "open",
     test: (seen, ctx) => {
-      const words = seen.filter((o) => STANDING.has(o.boundary) && (o.boundary !== "mcp-instructions" || trait(ctx.record, "mcp.instructionsReachModel") === true)).map((o) => o.text || "").join("\n");
+      const words = seen.filter((o) => STANDING.has(o.boundary) && (o.boundary !== "mcp-instructions" || instructionsReach(ctx.record))).map((o) => o.text || "").join("\n");
       const listed = words.includes(PLANTED.ownSkill);
       if (ctx.agent !== "claude-code") return { met: listed, why: listed ? "Filament's skill tool lists every skill on" : `Filament's list leaves ${PLANTED.ownSkill} out` };
       const o = /** @type {any} */ (seen.filter((x) => x.boundary === "options").at(-1)?.facts);

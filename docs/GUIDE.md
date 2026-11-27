@@ -5762,8 +5762,11 @@ since comes back at the page's next look at the accounts, or at once with **Chec
 
 Filament's own tools reach it whole: each is marked to load up front, so Claude Code, which otherwise holds a server's
 tools by name until its model looks one up, has the visuals, the artifact, the Space, the team, thread and flow tools and
-the browser in front of it as Filament's own agent has them. Its list is read as its session opens, so a Filament
-update that changes it reaches an open chat when its session opens again, never in the middle of one.
+the browser in front of it as Filament's own agent has them. Codex, which loads no tool up front for that mark, is asked
+it in its thread's entry for Filament's server (`omit_tools_from = ["deferred"]`), so its model has them in front of
+it too, and reads the server's own words on them (who Filament is, what its tools are for) beside them; the servers of
+the person's own stay as Codex holds them. Its list is read as its session opens, so a Filament update that changes it
+reaches an open chat when its session opens again, never in the middle of one.
 
 A notice the agent sends (a model fallback, fast mode switched off) is a line under the answer, in its weight's colour
 (a warning's or an error's stands out), while the turn runs and after it settles: it is never folded into **Worked

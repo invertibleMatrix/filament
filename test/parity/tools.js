@@ -118,8 +118,9 @@ export const TOOL_PROBES = {
       return { met: !cut.length, why: cut.length ? `cut short, the whole said nowhere: ${cut.join(", ")}` : "whole, or said whole in its standing context" };
     },
   },
-  // Filament's tools load up front: all of them where the agent defers no MCP tool, or, where it does, marked so in the
-  // words it takes (`_meta["anthropic/alwaysLoad"]`) — a mark the agent's program loads up front, as a probe saw it do.
+  // Filament's tools load up front: all of them where the agent defers no MCP tool, or, where it does, asked so by
+  // Filament's server's entry in the session's config (Codex's `omit_tools_from`), or marked so in the words it takes
+  // (`_meta["anthropic/alwaysLoad"]`) — an entry or a mark the agent's program loads up front for, as a probe saw it do.
   "TL-03": {
     step: "open",
     test: (seen, ctx) => {
@@ -130,6 +131,14 @@ export const TOOL_PROBES = {
       const offered = o?.offered || [];
       const late = offered.filter((/** @type {string} */ n) => !o.upfront.includes(n));
       if (defers === true) {
+        // What Filament's server's entry asks, where a probe saw that entry load a server's tools up front.
+        const byConfig = trait(ctx.record, "tools.upfrontByConfig");
+        if (byConfig && typeof byConfig === "object") {
+          const wanted = Object.entries(byConfig);
+          const missing = wanted.filter(([k, v]) => JSON.stringify(o?.ownServer?.[k]) !== JSON.stringify(v)).map(([k, v]) => `${k}=${JSON.stringify(v)}`);
+          if (!missing.length) return { met: true, why: `all ${offered.length} loaded up front: Filament's server's entry holds ${wanted.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ")}` };
+          return { met: false, why: `Filament's server's entry was opened without ${missing.join(", ")}, which ${of(ctx)} loads its tools up front for` };
+        }
         const takes = trait(ctx.record, "tools.alwaysLoadUpfront");
         // Marked or not, a tool of an agent that loads no marked one up front waits behind its tool search.
         if (takes === false) return { met: false, why: `${of(ctx)} defers MCP tools and loads none up front for its mark: all ${offered.length} of Filament's are left to a tool search` };

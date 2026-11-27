@@ -14,6 +14,8 @@ import { probes as midturnProbes } from "./parity/midturn.js";
 
 const claude = traitsOf("claude-code");
 const codex = traitsOf("codex");
+/** A record no probe saw load a server's tools up front for its entry. @param {any} r @returns {any} */
+const marks = (r) => ({ ...r, traits: { ...r?.traits, "tools.upfrontByConfig": undefined } });
 const item = (/** @type {string} */ id) => /** @type {import("../src/core/parity/contract.js").ContractItem} */ (CONTRACT.find((i) => i.id === id));
 
 test("the six agents, each named once; every boundary has a reading", () => {
@@ -117,7 +119,8 @@ test("TL-05 says why an agent's own background stands where a probe saw no confi
 // for, as Filament's tools loaded up front, and Codex met it)
 test("TL-03 counts the mark to load up front only where the agent's program loads a marked tool up front", () => {
   const seen = [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: ["tasks", "envelope", "agent"], upfront: ["tasks", "envelope", "agent"] } }];
-  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "codex", record: codex }), { met: false, why: "codex@0.163.0 defers MCP tools and loads none up front for its mark: all 3 of Filament's are left to a tool search" });
+  // A Codex no probe saw load a server's tools up front for its entry (below): its mark alone.
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "codex", record: marks(codex) }), { met: false, why: "codex@0.163.0 defers MCP tools and loads none up front for its mark: all 3 of Filament's are left to a tool search" });
   assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "claude-code", record: claude }), { met: true, why: "every one marked to load up front" });
   const unmarked = [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: ["tasks", "envelope"], upfront: ["tasks"] } }];
   assert.deepEqual(TOOL_PROBES["TL-03"].test?.(unmarked, { agent: "claude-code", record: claude }), { met: false, why: "left to a tool search: envelope" });
@@ -126,6 +129,26 @@ test("TL-03 counts the mark to load up front only where the agent's program load
   assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "claude-code", record: untried }), { met: false, why: "no probe recorded whether claude-code@0.93.0 loads a tool marked to load up front" });
   // Antigravity defers none.
   assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "antigravity", record: traitsOf("antigravity-acp") }), { met: true, why: "antigravity-acp@1.5.15 loads every MCP tool up front" });
+});
+
+// (fails before: yes — t-codex-upfront: Codex 0.163 loads a server's tools up front for its config entry's
+// `omit_tools_from`, which Filament's entry did not hold, and TL-03 read no entry)
+test("TL-03 counts what Filament's server's entry asks where a probe saw that entry load a server's tools up front", () => {
+  const facts = { offered: ["tasks", "envelope", "agent"], upfront: [] };
+  const entry = { default_tools_approval_mode: "approve", tool_timeout_sec: 600, omit_tools_from: ["deferred"] };
+  const loads = /** @type {any} */ ({ ...codex, traits: { ...codex?.traits, "tools.upfrontByConfig": { value: { omit_tools_from: ["deferred"] } } } });
+  const open = (/** @type {any} */ ownServer) => [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { ...facts, ownServer } }];
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(open(entry), { agent: "codex", record: loads }), { met: true, why: 'all 3 loaded up front: Filament\'s server\'s entry holds omit_tools_from=["deferred"]' });
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(open({ ...entry, omit_tools_from: undefined }), { agent: "codex", record: loads }), { met: false, why: 'Filament\'s server\'s entry was opened without omit_tools_from=["deferred"], which codex@0.163.0 loads its tools up front for' });
+  // A probe that saw the entry load nothing up front: the mark is weighed as before.
+  const not = /** @type {any} */ ({ ...codex, traits: { ...codex?.traits, "tools.upfrontByConfig": { value: false } } });
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(open(entry), { agent: "codex", record: not }), { met: false, why: "codex@0.163.0 defers MCP tools and loads none up front for its mark: all 3 of Filament's are left to a tool search" });
+  // Codex 0.163 as probed.
+  assert.equal(TOOL_PROBES["TL-03"].test?.(open(entry), { agent: "codex", record: codex })?.met, true);
+  // And the server's instructions reach its model where its tools are loaded up front, as they describe them there;
+  // those of a server whose tools wait for a search do not.
+  assert.equal(readingOf("mcp-instructions", { native: false, record: codex }).reaches, true);
+  assert.equal(readingOf("mcp-instructions", { native: false, record: marks(codex) }).reaches, false);
 });
 
 // (fails before: yes — TL-15 named Antigravity's own question and sub-agent tools standing in a sub-agent, not that a

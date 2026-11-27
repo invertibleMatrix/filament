@@ -212,6 +212,17 @@ const listedAt = async (url) => {
     .catch(() => null);
   return (r?.result?.tools || []).map((/** @type {any} */ t) => ({ name: t.name, upfront: t._meta?.["anthropic/alwaysLoad"] === true, description: t.description || "", params: paramsOf(t.inputSchema) }));
 };
+/**
+ * What a thread's server says of itself as it connects (MCP's `instructions`), which Codex says where it describes that
+ * server's tools: none where nothing is logged. @param {string | null} url @returns {Promise<string | null>}
+ */
+const instructionsAt = async (url) => {
+  if (!url || !env.FAKE_CODEX_SEEN) return null;
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "codex-mcp-client", version: "0.163.0" } } }) })
+    .then((x) => x.json())
+    .catch(() => null);
+  return typeof r?.result?.instructions === "string" ? r.result.instructions : null;
+};
 /** A request of the fake's own, answered by Filament. @param {string} method @param {any} params */
 const ask = (method, params) =>
   new Promise((resolve) => {
@@ -1205,7 +1216,10 @@ async function handle(msg) {
       threads.set(id, { id, cwd: p.cwd, name: null, parent: null, mcpUrl: p.config?.["mcp_servers.filament"]?.url || null, hooks: trustedIn(p.config) });
       // The thread's own config beside its servers: what of Codex's own it holds back (bridge.js CODEX_HOLDS).
       const config = Object.fromEntries(Object.entries(p.config || {}).filter(([k, v]) => !k.startsWith("mcp_servers.") && typeof v !== "object"));
-      seen("open", id, { cwd: p.cwd ?? null, system: p.developerInstructions ?? null, servers: Object.keys(p.config || {}).filter((k) => /^mcp_servers\.[^.]+$/.test(k)).map((k) => k.slice(12)), tools: await listedAt(threads.get(id)?.mcpUrl ?? null), hooks: [...trustedIn(p.config)], config });
+      // And Filament's server's entry, less its address, which carries the thread's token: how Codex is to offer its
+      // tools (bridge.js CODEX_UPFRONT).
+      const { url: _url, ...ownServer } = p.config?.["mcp_servers.filament"] || {};
+      seen("open", id, { cwd: p.cwd ?? null, system: p.developerInstructions ?? null, servers: Object.keys(p.config || {}).filter((k) => /^mcp_servers\.[^.]+$/.test(k)).map((k) => k.slice(12)), tools: await listedAt(threads.get(id)?.mcpUrl ?? null), mcpInstructions: await instructionsAt(threads.get(id)?.mcpUrl ?? null), hooks: [...trustedIn(p.config)], config, ownServer: p.config?.["mcp_servers.filament"] ? ownServer : null });
       reply({ thread: { id, cwd: p.cwd }, model: env.FAKE_CODEX_THREAD_MODEL || p.model || "gpt-6-astra", sandbox: sandboxOf(p.sandbox), approvalPolicy: p.approvalPolicy, cwd: p.cwd });
       return notify("thread/started", { thread: { id, cwd: p.cwd, parentThreadId: null } });
     }

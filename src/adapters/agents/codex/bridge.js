@@ -257,6 +257,13 @@ const MODELS_TTL = 3600_000;
  */
 const TOOL_TIMEOUT_SEC = 600;
 /**
+ * What Filament's server entry asks of how Codex offers its tools (TL-03): loaded up front, never left to a search of
+ * its tools (codex-rs 0.163 spec_plan.rs: a server's `omit_tools_from` takes the deferred surface away, so its tools are
+ * direct, in code mode too). The parity probe reads that it holds (`ownPrompt`, the trait `tools.upfrontByConfig`). A
+ * Codex before it reads no such key, and leaves them deferred.
+ */
+export const CODEX_UPFRONT = Object.freeze({ omit_tools_from: Object.freeze(["deferred"]) });
+/**
  * The longest Codex's hook waits for the turn's reader to read what Codex says first, on its stream (`#hookReadUp`): as
  * long as a call over MCP waits to see its call (agent-run.js `CALL_SEEN_MS`).
  */
@@ -2246,7 +2253,7 @@ export class CodexBridge extends TurnBridge {
       // Filament's hooks, which call its server (codex/hooks.js), trusted in the thread that has it: the turn's words
       // mid-turn go with them (`hooked` below).
       const trusted = "why" in hookTrust ? {} : { [HOOKS_STATE]: hookTrust.state };
-      return { ...settings, config: { ...own, [OWN_SERVER]: { url: mcpAddress(String(mcpBase), mcpToken), default_tools_approval_mode: "approve", tool_timeout_sec: TOOL_TIMEOUT_SEC }, ...trusted } };
+      return { ...settings, config: { ...own, [OWN_SERVER]: { url: mcpAddress(String(mcpBase), mcpToken), default_tools_approval_mode: "approve", tool_timeout_sec: TOOL_TIMEOUT_SEC, omit_tools_from: [...CODEX_UPFRONT.omit_tools_from] }, ...trusted } };
     };
 
     // The compaction this agent's session of the chat stands on, as a harness turn names it (AC5-1, HarnessV4_Tasks
