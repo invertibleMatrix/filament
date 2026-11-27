@@ -53,7 +53,8 @@ describe("Auto", () => {
     assert.match(autoPick(placesOf([{ ...b, models: ["other"] }]), { model: "mine" }).why, /your model does not answer there/);
     assert.deepEqual(autoPick(placesOf([off])), { pick: null, why: "No machine answers now" });
     assert.match(autoPick(placesOf([old])).why, /takes a chat of yours/);
-    assert.match(autoPick(placesOf([])).why, /switch Run on on/);
+    assert.match(autoPick(placesOf([])).why, /switch Agents on for one on its card in Settings › Remote access$/);
+    assert.match(autoPick(placesOf([old])).why, /switch Agents on for it in Settings › Remote access$/);
   });
 
   test("a machine named is never swapped: one that does not answer is said so", () => {

@@ -12,7 +12,7 @@
 // both change is git's to say (HarnessV4_Space_Plan SG-D5): `lanes` reads it as the page does (app/space-lanes.js). One tool of
 // Filament's own, the same for both engines: the loop offers it, and a coding agent reaches it over Filament's MCP
 // server or as Cursor's custom tools (agent-tools.js). Offered from the chat's first message wherever the chat belongs
-// to a project, unless its
+// to a project that has a Space (read at each message: a Space made or deleted adds or takes it), unless its
 // `loop.tools` switch is off (team_v2_plan TV2-D7: every tool from the first message, so a chat's tools never change
 // under its cache — and a coding agent reads Filament's tools only as it connects). A call made after the person
 // switched it off is refused in words. An agent cannot delete a task: that is the person's.

@@ -146,14 +146,14 @@ did not type.
 | `filament` or `npm start` | Run the server (default command `start`). |
 | `filament setup` | Set Filament up at a terminal, a step at a time, each one skippable: start Filament if none runs; connect and sign in the coding agents you have (Claude Code, Codex…); add a provider's API key, typed as stars; memory on or off and the cheap side model it learns with — and why it wants one; then where it stands, and the harness opened, paired as `filament open` pairs it. |
 | `filament status` | Whether Filament runs, where and since when, how many models can answer, the keys (masked at a terminal; to an agent's shell or a script only `set`), the coding agents and who each is signed in as, and memory. `--json` also says its ways in over https as they stand: `network` (asked for, the port it listens on, why not) and `tailnet` (asked for, served, why not). |
-| `filament keys` · `keys add [provider]` · `keys show <id>` · `keys set <id> <field> <value>` · `keys test <id>` · `keys remove <id>` | Your providers and their keys. `add` asks which provider (or takes its id: `anthropic`, `openai`, `openrouter`…), its plan where it has several (`--plan`), and the key, typed as stars — or reads it from stdin with `--key-stdin`; a key is never taken from the command line, which a shell's history keeps. It then asks the provider whether the key works (`--no-test` skips that). `show` says one provider's fields (its address, whether its key is set, its prefix, billing, the models it hides, the routes that name it); `set` changes one as Settings › Providers does: `name`, `enabled` (on or off), `baseUrl`, `type`, `billing` (metered, plan or default), `authStyle`, `wireApi`, `modelsPath`, `discoverModels`, `hiddenModels` and `models` (names with commas, or none), `prefix`. `keys set <id> key` takes a new key typed as stars or piped in (`--key-stdin`); `keys set <id> headers --json-stdin` takes headers from stdin by name (null takes one out), their values never said back. An address moved while its key is kept is the person's press while the desktop app runs. `remove` asks first (`--yes` does not). |
-| `filament agents` · `agents connect <id>` · `agents sign-in <id>` · `agents check <id>` · `agents sign-out <id>` · `agents install <id>` · `agents off <id>` · `agents detect` · `agents account add\|rename\|on\|off\|remove <id>` | Your coding agents. `account add <id> <name>` adds another account beside the agent's Default as Settings › Coding agents' **Add account** does — with a folder of its own where the agent keeps its login in one, none of its Default's keys, and a name no other account of the agent has, never Default; an agent that is off takes none until it is connected again: `sign-in <id> --account <name>` signs it in next. `account rename`, `on` and `off` (off keeps its sign-in and runs nothing on it) and `remove` (asks first; `--yes` does not) take `--account <name>`; the Default keeps its name and stays, and `agents off` turns the agent off. `sign-in` opens the agent's page in your browser and waits for it (a code to type there, where it has one), or gives you the line to run in a terminal and checks once you press Enter; `--way` picks a sign-in where it has several, and a key's way (`--way api-key`) asks for the key, typed as stars, or takes it piped in with `--key-stdin`; `--no-open` only prints the page's address. Over SSH, or on a server with no display, it opens nothing and prints the page: for Codex pick ChatGPT on another device (`--way chatgpt-code`) and type its code in any browser; Claude Code's line runs in another SSH terminal. |
+| `filament keys` · `keys add [provider]` · `keys show <id>` · `keys set <id> <field> <value>` · `keys test <id>` · `keys remove <id>` | Your providers and their keys. `add` asks which provider (or takes its id: `anthropic`, `openai`, `openrouter`…), its plan where it has several (`--plan`), its models' prefix (`--prefix`), and the key, typed as stars — or reads it from stdin with `--key-stdin`; a key is never taken from the command line, which a shell's history keeps. It then asks the provider whether the key works (`--no-test` skips that). `show` says one provider's fields (its address, whether its key is set, its prefix, billing, the models it hides, the routes that name it); `set` changes one as Settings › Providers does: `name`, `enabled` (on or off), `baseUrl`, `type`, `billing` (metered, plan or default), `authStyle`, `wireApi`, `modelsPath`, `discoverModels`, `hiddenModels` and `models` (names with commas, or none), `prefix`. `keys set <id> key` takes a new key typed as stars or piped in (`--key-stdin`); `keys set <id> headers --json-stdin` takes headers from stdin by name (null takes one out), their values never said back. An address moved while its key is kept is the person's press while the desktop app runs. `remove` asks first (`--yes` does not); a provider a route names stays, said with the routes, until `--also` removes them with it. `keys` alone (or `keys list`) lists them, each key masked at your terminal and only `set` to an agent's shell or a script. |
+| `filament agents` · `agents connect <id>` · `agents sign-in <id>` · `agents check <id>` · `agents sign-out <id>` · `agents install <id>` · `agents off <id>` · `agents detect` · `agents account add\|rename\|on\|off\|remove <id>` | Your coding agents. `account add <id> <name>` adds another account beside the agent's Default as Settings › Coding agents' **Add account** does — with a folder of its own where the agent keeps its login in one, none of its Default's keys, and a name no other account of the agent has, never Default; an agent that is off takes none until it is connected again: `sign-in <id> --account <name>` signs it in next. `account rename`, `on` and `off` (off keeps its sign-in and runs nothing on it) and `remove` (asks first; `--yes` does not) take `--account <name>`; the Default keeps its name and stays, and `agents off` turns the agent off. `sign-in` opens the agent's page in your browser and waits for it (a code to type there, where it has one), or gives you the line to run in a terminal and checks once you press Enter; `--way` picks a sign-in where it has several, and a key's way (`--way api-key`) asks for the key, typed as stars, or takes it piped in with `--key-stdin`; `--no-open` only prints the page's address. `sign-in`, `check` and `sign-out` take `--account <name or id>` for an account other than the Default. Over SSH, or on a server with no display, it opens nothing and prints the page: for Codex pick ChatGPT on another device (`--way chatgpt-code`) and type its code in any browser; Claude Code's line runs in another SSH terminal. |
 | `filament models` | The models a chat can run on, each as the message box takes it. |
 | `filament routes` · `routes show <model>` · `routes backups <model> <provider>=<model there> …` | Whether failover is on, the models with backups (where each goes first, then its backups in order) and the routes set in the console; one model's; a model's backups set as **Backups ›** in Settings › Providers sets them (`--none`: none). A backup is a provider's API, never a coding agent. Failover is `filament settings set rules.resilience.failover true`; the console's own routes stay the console's. |
 | `filament space [settings]` · `space set model\|effort\|asks <value>` · `space routines` · `space routine <id> [model <name>]`, with `--project <folder, name or id>` | Settings › Space from the command line: the model every Space's agents run on where a Space sets none, its effort and what an app's ask does (`ask`, `run` or `chat`); with `--project`, one Space's own, as its ⋯ › **Space settings…** sets them (`--unset` takes one away). `routines` lists a Space's routines and watchers with the model each runs on; `routine <id> model <name> [--effort <level>]` picks a routine's model as its sheet does (`--unset`: its Space's). A model that names a coding agent's mode, and `asks run`, are the person's press while the desktop app runs; a routine is proposed and switched on on its card. |
-| `filament memory` · `memory on` · `memory off` · `memory model <name or auto>` | Memory, and the model it learns with. |
+| `filament memory` · `memory on` · `memory off` · `memory model <name, auto or off>` | Memory, and the model it learns with (`off`: it learns nothing from finished sessions, and still records them). |
 | `filament chats` · `chats archived` · `chats stop\|archive\|unarchive\|pin\|unpin <id>` · `chats rename <id> <title>` · `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | Your newest chats (pinned ones marked; `archived` lists the archived); one's turn stopped (`--force`: Force stop), archived or back, pinned or let go, or renamed, as the sidebar and Stop do (deleting one stays the harness's); send one its message (a new chat where `--chat` names none, on `--model` or else the model new chats start on while the picker offers it), the reply printed as it comes. The message may come on stdin, and goes as typed, past the questions a send can ask in the harness. Where the agent asks you something — a permission, a question, a sub-agent's call — at a terminal it is asked there, its answers numbered, and the turn goes on; with no terminal (or a form of several questions) the command says so and ends (exit 4), naming the ask's id: answer it in the harness, where the turn waits, or by `POST /api/sessions/<chat>/asks/<ask>/answer`. Ctrl+C stops watching; the turn goes on. |
-| `filament settings get <path>` · `settings set <path> <value>` | One setting by its path, as Settings' rows name it (`agentLoop.permissions`, `memory.enabled`…), and the request rules the console's Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`; a pattern is checked before it is kept). A credential is never set here, nor the headers every request is sent with (`rules.headers.set`). |
+| `filament settings get <path>` · `settings set <path> <value>` | One setting by its path, as Settings' rows name it (`memory.enabled`, `telemetry.enabled`…), and the request rules the console's Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`; a pattern is checked before it is kept). A credential is never set here, nor the headers every request is sent with (`rules.headers.set`). |
 | `filament library agents` · `library agents show\|add\|edit\|remove\|use <tag>` · `library teams` · `library teams show\|add\|edit\|remove\|use <key>` | Library › Agents and teams from the command line. `add` makes a saved agent (`--name`, `--good-for`, `--thinks`, `--may read\|copy\|edit`, `--models a,b` first choice first, `--sees none\|folded\|window`, `--tools-off`, `--may-run`, `--from <tag>` to copy one) or a team (`<name> --lead <tag> --members <tag,tag…>`, `--models` its workers run on, `--lead-models`, `--read-only on\|off`, `--from <key>` to Duplicate one); `edit` takes the same flags (a seat `--members` names again keeps its own name, line, model and effort), and a shipped one `--put-back <fields>` or `--reset`; `--json-stdin` hands in the whole card or team as JSON (each model's effort, a seat's line, a team's check). `use <tag or key> on\|off` is the page's *Your agent may use it*. `remove` asks first (`--yes` does not). What the Library's page weighs is weighed here: a card that runs commands unasked, a team's check, a team your agent may start made to change files, and one more agent or team your agent may use by itself are your press while the desktop app runs. |
 | `filament library connectors` · `library skills` · `library plugins` · `library flows`, each `list`, `show` and the rest, with `--chat <id>` or `--project <folder, name or id>` (else every chat) | Connectors (MCP servers), skills and plugins at a place, and the saved flows, from the command line. `connectors add <name> --command <program> --args a,b` (the program alone; its arguments in `--args`, a JSON list where one holds a comma or starts with `--`) or `--url <address>` (`--type sse`, `--note`) adds one; its env and headers, which may hold keys, go on stdin alone (`--json-stdin`), and `show` never says their values; `edit` keeps what it does not name (env and headers by name, `null` taking one out; `--note ""` clears the note); `on`, `off`, `test` (connects and lists its tools), `remove` (on one that comes from beneath, the place's own switch). `skills add --path <folder>`, `--git <repository>` or `--make <name>` (added off, as on the page; `--on` turns it on where it is added), `skills write <name> < SKILL.md`, `on`, `off`, `inherit`, `update`, `remove`. `plugins` says where each is on (at `--chat` or `--project`, there), `plugins on\|off <id>`. `flows draft <key> --chat <id> <goal>` puts a saved flow in a chat as a draft, whose Start stays yours. Removals ask first (`--yes`). A connector added, changed (but for its note), switched on or tested, and a plugin switched on, are your press while the desktop app runs, as on their pages; sign-ins and installs stay the pages'. |
 | `filament set <setting> <value>` · `set <setting> --unset` · `settings show`, each with `--chat <id>`, `--project <folder, name or id>` or `--defaults` | A chat's settings as its own `/set` and `/settings` say them: one chat's, a project's chats', or your defaults for every chat that has not chosen its own, from its next request (`filament set model.effort high --defaults`). The setting is named as `/set` names it, its dotted name or an ending of it alone (an ending of several, or a group's name as `model` is, is said back with each it could mean), and its value typed as `/set` takes it. A project holds only its repository's own settings (`privacy.learn`, `privacy.index`…) and refuses the rest in words. `set model.name <model> --defaults` is the model new chats start on, Settings › General's *New chats start on*. `settings show` lists what is not Filament's default there, each with where it comes from; a setting or a prefix after `show` narrows it, `--all` lists every one. A change that lets agents do more unasked is refused here while the desktop app runs: it is your press there, as on the page. |
@@ -161,14 +161,14 @@ did not type.
 | `filament service install` · `service status` · `service logs` · `service uninstall` | On a Linux server: run Filament under systemd's user manager — started at boot, and again 3 s after it ends by itself. `install` writes `~/.config/systemd/user/filament.service` (no root) running the installed Filament by its stable path (`~/.local/share/filament/current`, so an update starts at the next restart) on this data folder, with `--port` where given; a Filament run by hand is stopped first, once no turn runs. Starting at boot with no one logged in needs lingering — `loginctl enable-linger $USER`, which it checks and says. `status` (`--json`) says whether it runs and starts at boot, what it runs, lingering and its log's last lines; `logs` follows the log (journalctl). Refused where there is no systemd user manager (WSL without systemd, a container). On a Windows host installed by `install.ps1`: Task Scheduler's task `\Filament\Filament`, registered from `<data folder>\service\task.xml` to start at boot with no one logged in, as you without your password (S4U: it reaches no network share, and Credential Manager is closed to it). Registering and removing it takes an administrator: a PowerShell opened as administrator, or SSH as one. Its runner starts Filament again 3 s after it ends by itself, less and less often where it ends as it starts; its log is `<data folder>\service\server.log`, which `logs` follows. `status --json` has Linux's keys. One task a machine: a task another data folder's is refused. With it installed, `filament start`, `stop` and `restart` go through it. On a Mac installed by `install.sh`: launchd's LaunchAgent `~/Library/LaunchAgents/com.filamentdev.server.plist` (no root), its runner starting Filament as a Windows host's does, at login; `install` writes its LaunchDaemon beside the runner's files and says the one `sudo` line that installs it, which starts Filament at boot with no one logged in. `status --json` has Linux's keys, `linger` saying whether the LaunchDaemon is installed, and `bootLine` its `sudo` line where the one installed is none or another. `filament start`, `stop` and `restart` go through its runner, with no `sudo`. With the app, on a Mac or a Windows PC, the Filament app starts at logon. |
 | `filament pair [--view]` | On the machine Filament runs on — its own Filament, whatever `FILAMENT_MACHINE` says: a code good for five minutes and one claim, with a link for each address the network's listener answers at (Settings › Remote access › Reach this machine on my network) and the tailnet's where Filament is served there — what Settings › Remote access makes. Reached another way, an SSH tunnel say, there is no link: `connect` takes the address and the code. A link on the network comes with the certificate's fingerprint, which the browser's warning must show; a tailnet link has none. While the Filament app runs there, the code is made in the app instead (Settings › Remote access › Pair with a code › Make a code). The device it pairs drives this Filament as you do; `--view` pairs one that reads alone (see [Remote access](#remote-access-this-filament-from-another-machine)). |
 | `filament update [--check \| --version <v> \| --back] [--force \| --wait]` | On a Linux server or a Mac installed by `install.sh`, or a Windows host installed by `install.ps1`: the newest release of the kind installed, its SHA-512 checked, `current` pointed at it, and the Filament its service runs (systemd, a Windows host's scheduled task, or a Mac's launchd) restarted on it once no turn runs (`--force`: now; `--wait`: wait for the turn). `--check` only says whether one is out, `--version` takes that release and `--back` goes to the version kept before. A version that does not come up is left for the one before ([Filament on a server](server.md#7-update-and-roll-back)). |
-| `filament connect <link>` · `connect <address> <code> [--fingerprint <SHA-256>] [--name <this device>]` | On another machine: connect its command line to the Filament the link names. That Filament is asked who it is first, the code claimed, and the device's token kept in this machine's data folder (`remotes.json`, yours alone to read), never printed. Over https it trusts the certificate the link names, or `--fingerprint`, and no other; an address with no scheme is https, and plain http goes to an address on the machine itself alone. Connected to that machine already, the device it had signs out there; one that says a kept machine's id from another address takes its place only where the two are shown to be one machine: the kept address, asked with the token kept for it, lists the device just claimed, or, where it no longer answers as itself, the new address lists the device kept for it. The token just claimed goes to the address it was claimed at alone. Else two machines may say one id, the device just claimed signs out, and `filament disconnect` comes first. |
+| `filament connect <link>` · `connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]` | On another machine: connect its command line to the Filament the link names. That Filament is asked who it is first, the code claimed, and the device's token kept in this machine's data folder (`remotes.json`, yours alone to read), never printed. Over https it trusts the certificate the link names, or `--fingerprint`, and no other; an address with no scheme is https, and plain http goes to an address on the machine itself alone. Connected to that machine already, the device it had signs out there; one that says a kept machine's id from another address takes its place only where the two are shown to be one machine: the kept address, asked with the token kept for it, lists the device just claimed, or, where it no longer answers as itself, the new address lists the device kept for it. The token just claimed goes to the address it was claimed at alone. Else two machines may say one id, the device just claimed signs out, and `filament disconnect` comes first. |
 | `--machine <name>` · `--url <address>` | Send any command to a machine `connect` connected (`FILAMENT_MACHINE` does the same): `filament status --machine Workstation`. Its token goes only to the machine it was paired with — another answering at that address is refused (exit 3) — and a device revoked there is said so, with how to connect again. `setup` and `pair` run on their own machine, `stop` quits no other machine's app, and `chat` needs no inbound key there — with no `--folder`, it works in that machine's newest chat's folder. `open` says the browser pairs on its own. |
 | `filament machines` · `filament disconnect <machine>` | The machines this command line is connected to, and beside them the agents' devices the desktop app keeps (`agent` in the `as` column); sign out of one there, and forget it. `disconnect`, as `--machine`, names your own device for a machine: the agents' device goes by Revoke on this machine's card in that machine's Settings › Remote access, or, while it does not answer, by **Forget** on the line *What this machine may do on <machine>* in the app's. |
 | `filament devices` · `devices revoke <device>` · `devices rename <device> <name>` | The devices paired with this Filament — this computer's browsers paired by `filament open`, other machines' browsers, apps and command lines, and their agents' devices — with what each may do and when it was last seen; revoke one (its token stops, and what it holds open closes) or rename it. |
 | `filament help <command>` | One command's words in full. `--json` gives a command's answer as JSON. Its exit code: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs you (a terminal, a browser), 5 busy (a turn runs), 6 another Filament of the data folder starts or runs (`filament start`), 130 stopped. |
-| `node bin/filament.js print-key` | Print the current inbound API key — masked, unless `--reveal` at a terminal. |
-| `node bin/filament.js where` | Print the data folder and the config file path. |
-| `node bin/filament.js doctor` | Check everything in one go: config, data folder, the running server (whether it took this data folder's owner key, programs here let in with no key, calls that came without it, and the other loopback address taken), every coding agent (command found, handshake, session, models, login), the housekeeping detection, and the settings that bite (permissions with the client bridge, allowlist entries). Add `--turn` for one real one-word turn per agent (costs a little), `--agent <id>` for one agent. Every problem comes with the fix. |
+| `filament print-key` | Print the current inbound API key — masked, unless `--reveal` at a terminal. From a checkout, `node bin/filament.js print-key`, as for `where` and `doctor`. |
+| `filament where` | Print the data folder and the config file path; a data folder not there yet is made. |
+| `filament doctor` | Check everything in one go: config, data folder, the running server (whether it took this data folder's owner key, programs here let in with no key, calls that came without it, and the other loopback address taken), every coding agent (command found, handshake, session, models, login), the housekeeping detection, and the settings that bite (permissions with the client bridge, allowlist entries). Add `--turn` for one real one-word turn per agent (costs a little), `--agent <id>` for one agent. Every problem comes with the fix. |
 | `--port <n>` | Listen on another port for this run (the config's `server.port` is the permanent setting). `--port 0` asks the system for a free port, and the start-up line says which it got; anything that is not a port is refused in words. |
 | `--host <h>` | Listen on another interface for this run. |
 | `--data-dir <path>` | Use another data folder. The environment variable `FILAMENT_DATA_DIR` does the same. Without either, a git checkout uses its own (see [Where things live](#where-things-live)). |
@@ -230,7 +230,7 @@ the chats, the agents and the terminal run where Filament runs, and the other ma
   paired here learned that key at their connections, and go on (one that never connected while the old certificate
   stood pairs again); a browser warns once more. **Certificate key › New key…** makes a new key (only for
   one that may have been copied): every machine and command line paired over the network then pairs again. On Windows the row says what Windows Firewall lets through, and Allow makes a rule for its ports — on Private
-  networks, from your local subnet — after Windows asks you to confirm; a network Windows calls Public lets nothing in
+  and Domain networks, from your local subnet — after Windows asks you to confirm; a network Windows calls Public lets nothing in
   until you make it Private. This address serves Filament's pages to the devices paired with it, and its artifacts at
   the next port, 20344 (*Artifacts: pages the agent keeps*); the model endpoints, MCP and an app's hooks still answer
   on this machine alone. Plain http on the network pairs nothing — the
@@ -393,10 +393,10 @@ paired again the same way, from a new link: its old sign-in there is signed out 
 machine's **⋯** in the menu (or a right-click on it), This computer's too, holds **Colour** and **Icon** (Desktop,
 Laptop, Server, Cloud, Home or Terminal): until you choose, a machine wears a colour its id picks — the same in every
 window — and a desktop's icon. Its colour is its icon's in the top bar and the menu, and its dot beside its row in
-the tray's menu. Another machine's **⋯** also holds **Disconnect**: the machine stays in the menu, marked disconnected,
-its pairing and its sign-in kept, but this window asks nothing of it — no notifications of its chats, no page of it
-open, no SSH tunnel — until you pick it again (or **Connect** in its **⋯**), after a restart too. **Remove** there takes
-it out of the window and forgets its sign-in here. A machine that cannot be reached shows why, and **Switch machine**
+the tray's menu. Another machine's **⋯** also holds **Disconnect Studio**: the machine stays in the menu, marked
+disconnected, its pairing and its sign-in kept, but this window asks nothing of it — no notifications of its chats, no
+page of it open, no SSH tunnel — until you pick it again (or **Connect Studio** in its **⋯**), after a restart too.
+**Remove Studio from this window…** there takes it out of the window and forgets its sign-in here. A machine that cannot be reached shows why, and **Switch machine**
 takes you to another. One whose Filament is too old or too new for this app says which to update, at once: **Update
 Filament on** it — a server's from here, with its button there (below); the Filament app there updates itself —, with **Open its page** to
 use it meanwhile, or **Update this app**, which opens Settings › About here. It opens as usual once the two work
@@ -454,7 +454,9 @@ machine gone from your list only where that fails.
 **Every machine in one list.** Once another machine is kept, This computer's left bar lists every machine's chats,
 not its own alone. Now's **Needs you**, **Working** and **Done** hold the other machines' rows among this computer's,
 the newest first, each with its machine's icon in its colour and its name; Now's count says what needs you anywhere, in
-the list and on its button while the list is hidden.
+the list and on its button while the list is hidden. A row of a Space there that names no chat (a button it runs)
+stays on that machine's page; a Space here of the same repository takes its news (*From your other machines*, in the
+Space's part of the harness's section).
 Under **Projects**, a chat on another machine stands with the project here of the same repository — its git remote
 names it, on GitHub, GitLab or any host; two folders that are only paths say nothing across machines — and the rest
 stand in projects of their own, a repository on two machines as one. Each machine tells this computer as a turn begins
@@ -517,8 +519,10 @@ agents they are, as its Settings › Remote access › This machine names it (el
 below), and it starts with nothing allowed. On the machine worked on, Settings › Remote access › Machines shows it on
 that machine's card, on the line *What <machine> may do on this machine*, with a pill for each thing it may do here (its whole
 meaning on its tooltip),
-**Agents** first, then **Run on** (a copy for your own chat, below), each off until this computer or a full device
-paired with it presses it; the agents' device switches nothing itself. With Agents on, their chats:
+**Agents** first, then **Run on** (a copy for your own chat, below), **Models** (their chats use this machine's models,
+[below](#models-from-your-other-machines)), **Without asking**, **Coding agents** and **Full control**, each off until this
+computer or a full device paired with it presses it; the agents' device switches nothing itself. With Agents on,
+their chats:
 
 - start inside a folder `agentLoop.roots` lists, where it lists any, else inside the folders of your own projects and
   chats on that machine — never a home folder or what holds one, a drive's root, Filament's data folder, a folder on
@@ -535,7 +539,7 @@ paired with it presses it; the agents' device switches nothing itself. With Agen
 - run in the mode of the chat that sent them, a sub-agent's chat and a single command alike (else in that machine's
   own, Settings › Permissions › New chats start in), with memory off, their
   sub-agents' too: nothing of your other chats reaches them. What a chat asks waits there, and their device answers it by the asks route ([Admin
-  API](#admin-api-api)), so it comes to the person in the chat that launched them. *Auto* is judged as *edit* for them —
+  API](#admin-api-api)), so it comes to the person in the chat that launched them. *Auto* (Full access) is judged as *edit* for them —
   their commands ask, in their chats on Filament's own agent or on a coding agent, their sub-agents and single commands
   run there, and Filament runs no command task or check of theirs, nor lifts an ask for a command a brief grants —
   until **Without asking**, another pill on their device's line, is on: then *auto* runs their work as it runs
@@ -648,12 +652,15 @@ started there, and brings what it changed back into the folder as uncommitted ed
 and one that cannot come through stops it with a choice per file, nothing written.
 
 In the desktop app, a new chat's Start says where it runs, beside its project: *Start a new chat in widgets on
-**This computer***. Press it for **This computer**, each machine whose Run on or Agents is on for this Filament (each
-says whether it answers, how idle it is and why it would or would not take your chat), or **Auto**, which picks the
+**This computer***. Press it for **This computer**, each machine this Filament's agents keep a device on — Agents
+switched on for it here, now or before — (each says whether it answers, how idle it is and why it would or would not
+take your chat: one whose Agents and Run on are both off there takes none), or **Auto**, which picks the
 idlest of them that takes a chat of yours — a clean clone at your commit counts most, then any clone, how idle it is,
 its memory free and the chats at work there; your model not answering there counts against it; a tie goes where the
-project ran last — and says its pick on the chip, *Auto → Studio*, and why on its hover. **Switch Run on on for a
-machine…** opens Settings › Remote access. The choice is the new chat's, and the send never changes it: a machine you
+project ran last — and says its pick on the chip, *Auto → Studio*, and why on its hover. **Let your chats run on a
+machine…** opens Settings › Remote access: **Agents** on that machine's card, on its line *What this machine may do on
+Studio*, lets your chats run there, Run on with it. Run on alone is switched on the other machine: **Run on** on this
+computer's card there. The choice is the new chat's, and the send never changes it: a machine you
 named that does not answer is said so, and your message is back in the box; machines that could not be read are said
 so too, and read again at the send. Auto holds the machine its chip named while that machine still takes your chat,
 though another grows idler meanwhile; one that no longer takes it is replaced at the send, which says which and why,
@@ -668,7 +675,7 @@ folder's place in it —; else in a copy of this folder sent with your work, ask
 many files and how much, the first of those in no commit, what stays here and why, Git LFS's), and named here, so what
 it changes can come back. A copy goes only from the app paired with that machine as the Full device that made this
 Filament's agents' device there: a tailnet login or a tunnel with no device there is told so before anything is
-sent, and another device of yours is told to forget that machine's agents' device and switch Run on on again. The
+sent, and another device of yours is told to press Forget on that machine's card and switch Agents on for it again. The
 chat starts on your model; where that machine does not have it, the send says so and names the model it would start
 on, and nothing goes until you send again. Then the message goes, and the chat opens in
 place. A message that did not go leaves the chat standing there and your words back in the box: send them again, and
@@ -1045,10 +1052,15 @@ Every tool needs three things from Filament. All three are on the console's Home
 | Base URL (Anthropic format) | `http://127.0.0.1:20300/v1` for a tool that adds `/messages`; `http://127.0.0.1:20300` for Claude Code and the Anthropic SDKs, which add `/v1/messages` themselves |
 | Base URL (OpenAI format) | `http://127.0.0.1:20300/v1` (same address; Filament serves both formats on one port) |
 | API key | The inbound key shown on the console's Home page (hidden behind the eye button; the Copy button copies it). |
-| Model | Any name a route accepts, for example `claude-opus-5`, `claude-opus-5-xhigh`, `cursor/composer-2.5`, `cc/sonnet`, `qd/qmodel_38max`. |
+| Model | Any name a route accepts, for example `claude-opus-5`, `claude-opus-5-xhigh`, `cursor/composer-2.5`, `claude-code/sonnet`, `qd/qmodel_38max`. |
 
 In the harness, **Settings › Connect other apps** has both addresses with Copy, the keys, and a block to copy for
-Claude Code, Codex or an SDK.
+Claude Code, Codex or an SDK: for Claude Code, `env` with `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` in
+`~/.claude/settings.json` (or a project's `.claude/settings.json`), then `/model` picks one Filament serves; for
+Codex, a `filament` model provider in `~/.codex/config.toml` on the `/v1` address with `wire_api = "responses"` and
+`env_key = "FILAMENT_KEY"`, the key set in that variable where Codex starts; for an SDK, the two values for
+Anthropic's or OpenAI's client. Each block says `<your inbound key>` where the key goes: Copy beside a key, shown
+masked, puts it on the clipboard and nowhere else.
 
 ### Which endpoint for what?
 
@@ -1092,11 +1104,12 @@ model name:
 | Piece | Values | Example | What it does |
 |---|---|---|---|
 | effort suffix | `-low`, `-medium`, `-high`, `-xhigh`, `-max` | `claude-opus-5-xhigh` | Sets the reasoning effort for this request. Wins over what the tool sends. The suffix is removed before routing, so `claude-opus-5-xhigh` still matches the route `claude-*` (`rules.effort.stripSuffix`). |
-| speed suffix | `-fast` | `claude-opus-5-fast`, `claude-opus-5-xhigh-fast` | Anthropic fast mode (Opus 5 / Opus 4.8 only, about 2.5× faster, about twice the price). Downgraded to normal speed elsewhere, with a note on the request. |
+| speed suffix | `-fast` | `claude-opus-5-fast`, `claude-opus-5-xhigh-fast` | Anthropic fast mode (Opus 5.5, Opus 5 and Opus 4.8 only, about 2.5× faster, about twice the price). Downgraded to normal speed elsewhere, with a note on the request. |
+| flex suffix | `-flex` | `gpt-x-flex`, `gpt-x-flex-high` | A provider's cheaper, slower tier, where the model's row on the Upstreams page declares flex with the fields to ask for it (OpenAI's `service_tier: "flex"`, on an OpenAI-format wire). Nothing built in declares one: elsewhere `-flex` stays part of the model's own name. |
 | agent mode | `@agent`, `@plan`, `@ask`, or the agent's own mode id | `cursor/composer-2.5@plan` | For coding agents: full tool access, read-only planning, or question mode. Also works in the middle of a chat. |
-| session | `#<first characters of an id>` | `cc/sonnet#3716601d` | For coding agents: continue the agent's own session whose id starts with that text (for example one you began in Claude Code's terminal). Home → Agents lists them, as a Filament chat's `/sessions` does. |
+| session | `#<first characters of an id>` | `claude-code/sonnet#3716601d` | For coding agents: continue the agent's own session whose id starts with that text (for example one you began in Claude Code's terminal). Home → Agents lists them, as a Filament chat's `/sessions` does. |
 
-The pieces combine: `cursor/grok-4.6-xhigh@plan`, `cc/opus-max#3716601d`. Suffixes are recognised in any order at
+The pieces combine: `cursor/grok-4.6-xhigh@plan`, `claude-code/opus-max#3716601d`. Suffixes are recognised in any order at
 the end of the name. When an upstream cannot honour a piece (an agent that does not have that model or mode, a
 provider that ignores effort) Filament keeps the nearest thing and tells you in a one-line italic note under the reply
 (agent chats) or in the request's change list (console).
@@ -1128,7 +1141,7 @@ A route maps a model-name pattern to an upstream and the model name to use there
 | `enabled` | Disabled routes are skipped. |
 | route `rules` | Overrides of any rule field for this route only. |
 
-Order matters: routes are tried top to bottom. A specific route (`cc/**` for Claude Code) must sit above a broad one
+Order matters: routes are tried top to bottom. A specific route (`claude-code/**` for Claude Code) must sit above a broad one
 (`claude-*`); the Routes page has arrows to move rows and warns when a route is shadowed. The Routes page also has a
 "Try a model name" box that tells you which route a name would hit, and a plain-language editor per route (which
 upstream, which model, backups, format, rule overrides).
@@ -1250,7 +1263,8 @@ usage windows; each turn's record keeps them.
 ### Agents that ship pre-configured
 
 Fresh installs contain all of them but Antigravity, which Filament downloads itself. Claude Code, Codex and Cursor are
-on where their CLI is found (press **Detect installed agents** after installing one); Qoder and Qoder CN are added off,
+on where their CLI is found (after installing one, press **Detect installed agents** on the console's Upstreams page,
+or run `filament agents detect`); Qoder and Qoder CN are added off,
 and **Connect** in Settings → Coding agents turns one on. Of Cursor's two ways in, the CLI (`agent acp`) is the one on
 by default: Cursor's own permission requests come to Filament, and it signs in with `agent login` rather than an API
 key. Its SDK is the second way, behind **Settings › Experimental › Cursor through its SDK**, off by default: see
@@ -1550,7 +1564,7 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   activity); Home → Agents lists them for any chat. Claude Code lists every chat you ever started in its
   terminal.
 - In a Filament chat, `/resume <id or a few words of its title>` attaches the chat to that session; in any chat, so
-  does the model name `cc/sonnet#3716601d`. A session that is open in a terminal right now cannot be attached (Claude
+  does the model name `claude-code/sonnet#3716601d`. A session that is open in a terminal right now cannot be attached (Claude
   Code refuses with "running as a background session"); close it there first.
 - In a Filament chat, `/new` starts a fresh session for this chat. The earlier messages in the window are not sent
   along. Another tool's chat is a plain proxy with memory: its commands go to the agent as typed, except memory's
@@ -1970,8 +1984,8 @@ In a chat Filament runs with an **API model** (Anthropic, OpenAI-compatible, Qod
 | `/cost` | Cost, durations, usage by model and cache statistics for this chat. |
 | `/help` | The list plus the model-name tricks. |
 
-In a chat Filament runs, the harness's, Filament answers more: `/set`, `/unset`, `/settings`, `/team`,
-`/graph`, `/autofit`, `/subagent` and `/btw` on any route, `/compact` on an API model, and `/autocompact` on a coding
+In a chat Filament runs, the harness's, Filament answers more: `/set`, `/unset`, `/settings`, `/team` (with
+Settings › Experimental › Teams on; off, it says so, and `/team off` still works), `/graph`, `/autofit`, `/subagent` and `/btw` on any route, `/compact` on an API model, and `/autocompact` on a coding
 agent; the harness's own box reads `/compaction`, `/flow`, `/plan`, `/craft` and `/rewind` (§23). [COMMANDS.md](COMMANDS.md)
 lists them all. Anything else that starts with `/` is sent to the model or agent as text.
 
@@ -2154,8 +2168,8 @@ own device.
 | `POST /v1/messages/count_tokens` | Token count for a request, answered by Filament's local estimate over the session's view — no provider is ever contacted for a count. |
 | `POST /v1/chat/completions` (also `/chat/completions`) | OpenAI Chat Completions, streaming or not. |
 | `POST /v1/responses` (also `/responses`) | OpenAI Responses API, streaming or not (translated to Chat Completions and back; the request record says so). |
-| `POST /v1/embeddings` | Routed by model name to an OpenAI-compatible upstream. |
-| `GET /v1/models` | The advertised model list; Anthropic shape when the request carries `anthropic-version`, OpenAI shape otherwise. |
+| `POST /v1/embeddings` (also `/embeddings`) | Routed by model name to an OpenAI-compatible upstream. |
+| `GET /v1/models` (also `/models`) | The advertised model list; Anthropic shape when the request carries `anthropic-version` or asks `?format=anthropic`, OpenAI shape otherwise. |
 | `GET /health` | `{ ok, version, uptimeMs }`, no key needed. |
 | `POST /mcp/memory` (and `DELETE`) | Filament's memory for any agent, over MCP Streamable HTTP (chapter 22, *Memory for any agent*). It needs one of your inbound keys when any is set; with none, it answers this computer alone: Filament's own calls, and a program here that sends the owner key — any program here where `server.loopbackTrust` is `legacy`. A client with an inbound key reads its own project's sessions alone, unless it also sends the owner key or the admin token, or any program here is let in (`legacy`). |
 
@@ -2199,7 +2213,7 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
 | `POST /api/models/ping` | Send a tiny request through a route to one model. |
 | `GET /api/upstreams/<id>/test`, `POST /api/upstreams/test` | Connectivity test for a saved upstream, or for a draft in the body: each `__SECRET__` of a draft — its key, an extra header, a coding agent's environment credential — is the saved upstream's, the one it was read as (`renamedFrom` for one renamed and not yet saved); the models listing sends the upstream's extra headers under its key. While the desktop app runs, a draft that stands for no saved upstream, or that names another program, address or header than the saved one, is tested from the app's window alone (403 elsewhere on this computer). |
 | `POST /api/health/<id>/reset` | Clear an upstream's cooldown and every concurrency cap its models learned from a 429. |
-| `POST /api/failover` | Turn failover on or off (`{ enabled }`). |
+| `GET /api/failover`, `POST /api/failover` | Whether failover is on, and each route that has backups with the chain it tries; POST turns failover on or off (`{ enabled }`) and answers the same. |
 | `GET /api/model-routes` | Every model in the pickers with its provider, where it goes first and its backups, the routes not drawn on a model, whether failover is on, and the version. |
 | `PUT /api/model-routes` | Set one model's backups: `{ "name", "backups": [{ "upstream", "upstreamModel" }], "base" }`. An empty list takes them off. Refused 409 only when the route that catches that name changed since `base`; 400 for a coding agent, an unknown provider or a repeated entry. |
 | `GET /api/keys`, `POST /api/keys/rotate` | The inbound keys in clear, and rotation: this computer alone (a device and the admin token are refused), with the app's key while the desktop app runs. |
@@ -2214,7 +2228,7 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
 | `GET /api/remote-work`, `GET /api/remote-work/places?folder=`, `POST /api/remote-work`, `POST /api/remote-work/<id>/chat`, `POST /api/remote-work/<id>/check`, `POST /api/remote-work/<id>/back`, `DELETE /api/remote-work/<id>` | Run on, from this machine: `places` says where a chat in the folder may run — the folder in git (`here`), each machine kept for this Filament's agents (whether it answers and takes a chat of yours in a copy, its CPUs and load, memory, models and clones of the repository, what its grants let this Filament read), and the one it went to last (`last`). `{ machine, folder }` sends the folder's repository — uncommitted work and files in no commit with it, what stays here as a sub-agent's copy leaves it — to a machine kept for this Filament's agents, whose **Run on** or **Agents** is on there, and has it placed there for a chat of yours (`work.cwd`, where your device there starts it). The first send of a repository to a machine answers 409 with `ask` (the files, those in no commit, what stays here, and how many files Git LFS keeps, whose content stays here); the same body with `allow: { ask }`, that ask's `id`, sends it — its size is measured before any bundle is built, and it names the first 200 files in no commit and counts them all —, and a later send asks again only for a new file in no commit, or for LFS. `…/chat` `{ chat }` names the chat started there; `…/check` `{ seen? }` looks at what it changed there that the folder has not taken — the files, how each would come in, those that would stop it and the capture (`at`), nothing written; kept on the record as `waiting`, with `seen`, the chat's newest moment there the desk saw —; `…/back` brings what it changed into the folder as uncommitted edits, from where the last bring back left it — a file both sides changed stops it, nothing written (409 `conflicts` and `at`, the capture they came with), until `choices` by path (`yours`, `its`, `both`) or `overlap` (`markers`, `mine`) names a way with that `at` — changed there since, it says `moved` with what stops it now, nothing written; a file the folder will not take says so in `error`, nothing written and no choice to make (`partial` and `stuck`, the files to check by hand, where it could not all be put back); put back there as it went, the folder goes back too; 410 once its copy there went, or the folder here; 409 with `kind: "runs"` while a turn of its chat still runs there. A send or a bring back runs while its call stays open: one closed stops it. `DELETE` forgets it here, and its copy there stays that machine's to clear. Sends and bring backs are presses. |
 | `POST /api/remote/agent-device` | A full device makes its own machine's agents a device here: `{ device, machine, token }`, the token this once, its grant off. A second one replaces the first. |
 | `/api/transfers/*` | Another machine's agents' device alone: its folders sent here as bundles and placed as copies (`POST /api/transfers/place`, `for: "person"` a copy for a chat of yours its app starts, Run on), and what a chat changed in a copy captured to go back. |
-| `GET /api/update`, `POST /api/update` | This Filament's version and whether this machine updates itself (installed by `install.sh` and run by systemd, or by `install.ps1` and run by its scheduled task); `{ version }` installs that release and restarts once no turn runs, as another machine's desk asks (202; 409 where this machine does not update itself, an update runs already, an installed one waits for its restart, or the version runs here already or is older than the one that runs; 400 for a version that is none; 502 where systemd, or a Windows host, does not start it). The person's alone, and a press. |
+| `GET /api/update`, `POST /api/update` | This Filament's version and whether this machine updates itself (installed by `install.sh` and run by systemd, or by launchd on a Mac, or by `install.ps1` and run by its scheduled task); `{ version }` installs that release and restarts once no turn runs, as another machine's desk asks (202; 409 where this machine does not update itself, an update runs already, an installed one waits for its restart, or the version runs here already or is older than the one that runs; 400 for a version that is none; 502 where systemd, or a Windows host, does not start it). The person's alone, and a press. |
 | `POST /api/exec`, `GET /api/exec/<id>`, `POST /api/exec/<id>/stop`, `POST /api/exec/<id>/answer` | A command run here and followed: a press, or another machine's agents' as their grant and fence let them; 413 above 32 KB of words, 429 past 8 at once from one caller or 32 in all. |
 | `POST /api/artifacts/<name>/pass` | An artifact's address for Open in browser, Copy link or a link in a chat, under a pass of its own (`{ still: true }`: its still preview's, which writes nothing) where this computer's programs need the owner key; as it is otherwise. |
 | `GET /.well-known/filament` | This machine's id and name, its version, and the wire it speaks with the oldest it still speaks (`protocol`, `protocolLowest`), to anyone: what the pairing page, `filament connect` and another machine's app ask before a code or a token is sent. |
@@ -2604,7 +2618,7 @@ longer kept is "Filament (its own calls)".
 | Images were not sent | That agent does not accept images. | The cheat sheet says which do; Cursor and Claude Code do. |
 | `/resume` says the session is "running as a background session" | Claude Code refuses to open a session that is open in a terminal. | Close it there, then resume. |
 | `/resume` says "a turn runs on that session now" | Another chat's turn runs on that session (each chat resumed it), or Filament is writing its summary there. | Send `/resume` again once that turn has ended. |
-| Codex shows "not logged in" | Its CLI has no login on this machine. | Press **Log in** on the Upstreams page (`codex login`). |
+| Codex shows "not logged in" | Its CLI has no login on this machine. | Press **Sign in** on its card in Settings › Coding agents (the console's Upstreams page calls it **Log in**), or run `filament agents sign-in codex`. |
 | Qoder cloud shows "credits used up" | Your account's credits for the period are gone. | Wait for the reset date shown on the card, or route to a backup. |
 | Requests say "cooling down" and go to a backup | The primary failed recently; the cooldown doubles with each failure. | Nothing, or press Reset on the health panel once the provider recovers. |
 | The health panel says "can't serve" | The provider said your account's allowance is used up, or refused your account or its key; sub-agents skip it, and its title gives the provider's words (§16). | Top up, or wait for the reset the pill counts down; fix the key in Settings; or press reset to try it again now. |
@@ -2672,29 +2686,22 @@ gets the earlier turns handed over once; going back from an agent strips its uns
 ## 21. For developers
 
 ```
-src/server.js     HTTP server: model endpoints, admin API, static UI, request lifecycle
-src/rules.js      request shaping (thinking, effort, speed, params, cache, tools, headers)
-src/translate.js  Anthropic ↔ OpenAI translation, both directions, JSON and SSE
-src/proxy.js      forwarding, streaming, usage extraction
-src/upstreams.js  routes, model discovery, upstream URLs and auth
-src/resilience.js health board: cooldowns, strategies
-src/acp.js        ACP client: agents, sessions, commands, attachments
-src/qoder.js      Qoder cloud protocol
-src/usage.js      request records, in-memory aggregates, JSONL log
-src/daily.js      durable per-day usage store
-src/config.js     load / save / validate / redact configuration
-src/secrets.js    encryption at rest
-src/schema.js     every parameter with its documentation (the UI, PARAMETERS.md and validation come from here)
-src/templates.js  the template catalogue
-src/assistant.js  the configuration assistant and its tools
-src/ui/           the console and the harness (plain HTML, CSS, JavaScript; no build step)
-tray/             the app's icon and the app window's launcher (filament-app.ps1)
-test/             node --test suites with fake upstreams and a fake ACP agent
+src/core/      pure functions: wire formats and translation, shaping rules, routing, tokens, the schema
+src/services/  long-lived state that owns its storage: config, records, health, daily usage, memory
+src/adapters/  the outside world behind ports: providers, Qoder, coding agents, the tool hands
+src/app/       use cases: the request pipeline, chat commands, the agent loop and sub-agents, sessions
+src/http/      the router, guards, the admin API by area, SSE, MCP; src/cli/ the command line
+src/ui/        the console and the harness (plain HTML, CSS, JavaScript; no build step)
+src/skills/    Filament's own skills, offered to agents
+src/server.js  the composition root
+desktop/       the desktop app (Electron); tray/ the app window's launcher (filament-app.ps1)
+test/          node --test suites with fake upstreams and a fake ACP agent
 ```
 
-`npm test` runs everything without network access. `npm run docs` regenerates the parameter and template references
+[ARCHITECTURE.md](ARCHITECTURE.md) says what each layer may import, and [docs/architecture/](architecture/root.md)
+maps every file. `npm test` runs everything without network access. `npm run docs` regenerates the parameter and template references
 from the schema. Pull requests should keep a request's hot path free of buffering and every new parameter documented
-in `src/schema.js`.
+in `src/core/schema.js`.
 
 ## 22. Long-term memory
 
@@ -2728,8 +2735,8 @@ at an existing folder adopts it.
 wants none of it sends `x-filament-memory: off` with its requests, or is named in `memory.capture.excludeClients` by
 its user agent; a folder in `memory.capture.excludeFolders` is never captured or recalled — Settings › Memory, with a
 project picked under *Applies to*, has **Leave this project out of memory**, which puts the project's folder in that
-list and takes it out again; `@mem off` mutes one chat. Memory's one switch for everything is Settings › Experimental's
-**Use memory**: off, nothing is recalled, learned or offered as a tool, in any chat or app, and every turn is still
+list and takes it out again; `@mem off` mutes one chat. Memory's switch for everything is Settings › Experimental's
+**Use memory** (`filament memory off` sets it too): off, nothing is recalled, learned or offered as a tool, in any chat or app, and every turn is still
 kept.
 A chat that memory leaves out still runs under its own settings: its rules, its redaction, its permission mode and its
 other knobs hold as in any chat, and in a harness chat the commands you type (`/set`, `/compact` and the
@@ -3351,7 +3358,7 @@ The Builder says what it found with the space tool's `repro`, and that is a row 
 in its box; in the project's folder, said on the button, where the chat's folder was not recorded) and **Open the
 lane** — or *Couldn't reproduce* — what it tried and its questions for the reporter, with **Review & send…** where it
 drafted them as a reply (only your Send sends it), else **Copy the questions** — Copy again once the draft was sent or
-discarded, its line saying *sent* — and Open the lane. One result per lane: a second report replaces the first. The report's own row stays until you mark it done.
+discarded, its line saying *sent* — and Open the lane. One result per chat: its second report replaces its first. The report's own row stays until you mark it done.
 
 *Lanes.* A lane is a folder or worktree of the project that a chat works in — the chat's folder is there, or its
 agents wrote there —, and its main folder always is one. **Folders and worktrees…** (the page's **⋯**, or the
@@ -3446,7 +3453,7 @@ of their cache —, What happened's **⋯** has Tell the chats… and the week's
 *The agents' side.* Every chat of a project with a Space offers its agent a `space` tool: it reads the board
 and What happened, adds, takes and moves tasks, and writes a line. Agents cannot remove tasks. Which files two lanes
 both change is git's to say, on the page; agents claim nothing. The tool rides every request of the chat, so it is
-kept small: those five, with an example each, and the rest of what the Space does — drafts, routines and watchers, a
+kept small: those five, each with its fields (the `board` topic of its guide gives an example of each), and the rest of what the Space does — drafts, routines and watchers, a
 reproduction — named in a few words. Its **guide** gives the rest when the agent asks
 (`{"action":"guide","topic":"routine"}`: the call
 whole, every field and its limit), and a call made wrong is refused with the right one, so a weaker model learns it
@@ -3833,8 +3840,9 @@ the same, everything it will do — its words whole, when with its first time, w
 file and sends nothing; it may write drafts and lines in What happened", or "Writes in a lane of its own, a worktree made
 for each run: what it changed waits there for you, like any lane's"), the model it runs on and the chat it was
 made in — with **Ask for a change…** (that chat, its box begun), **Not now** and **Switch on**. **Runs on** is the model
-picker, on the model of the chat that proposed it (said so, with its provider): choose another, or **Use the default**
-for the model new chats of the project start on, and it is kept at once — said in What happened, and kept through a
+picker, which says whose its model is, with its provider: the one you choose there; else its Space's (this Space's
+own, or every Space's from Settings › Space); else the model of the chat that proposed it. **Use the default** drops
+your choice, and it follows its Space's again. A choice is kept at once — said in What happened, and kept through a
 change the chat makes later; a model that cannot run says why ("Can't run now: …"), and **Switch on** waits until it
 can. What it does, for one that is on, has the same picker. A routine the chat
 changes later goes back to Proposed, off, until you switch it on again. A routine may also **act through connections**:
@@ -4572,8 +4580,13 @@ off, which the loop does not run) has the tools, the sub-agents, the skills and 
 Every LLM route in the model picker runs Filament's **agent loop** here: the model plus hands that Filament runs in your
 project folder — `read`, `write`, `edit`, `grep`, `glob`, `bash`, web fetch and web search, and the memory tools. One
 turn is a series of rounds (decide, act, observe) until the model answers without asking for a tool, needs you, or is
-stopped. Coding agents (`cursor/…`, `cc/…`) are in the same picker and run as themselves. The loop is always on: it
+stopped. Coding agents (`cursor/…`, `claude-code/…`) are in the same picker and run as themselves. The loop is always on: it
 is Filament's own, and no setting turns it off.
+
+Beside the hands: `delegate_read` has a cheaper model read up to 20 files (about 200,000 characters) and answer one
+question in a paragraph or two with file references, so the files never fill the agent's own context; `web_search`
+takes up to five searches at once in `queries`, their results merged with duplicates removed; and `mcp_resources`
+lists and reads what your MCP servers offer as resources, reading alone.
 
 **The shell on Windows.** `bash` runs **Git Bash** (Git for Windows' bash, found from the `git` on your PATH or its
 usual install folders), so the model's bash works as written: `grep`, `sed`, `find`, pipes, `/dev/null`. Without Git
@@ -4584,8 +4597,9 @@ it asks like `bash` does, and a rule you set on `bash` (allow, ask or deny) spea
 processes bash forked included. One exception: a process that clears its own environment (`env -i …`) and detaches
 cannot be found; it dies at its next write to the output Filament has let go of.
 
-**Background commands.** `bash_background` starts a dev server, a watcher or a long build and returns at once;
-`bash_output` reads what it printed since. With `until` (a regular expression) the read waits for the line that matters
+**Background commands.** `bash_background` starts a dev server, a watcher or a long build and returns at once with
+its early output (`grace`: how many seconds it waits for that, 1.5 unless set, 5 at most); `watch`, a regular
+expression, tells the agent each new line of its output that matches as it comes. `bash_output` reads what it printed since. With `until` (a regular expression) the read waits for the line that matters
 — the server's "listening", the tests' summary — up to five minutes, and your Stop ends the wait. A background command
 that ends without the agent having read its end is told to it once, in one line (the command, its exit code, how much
 output is unread): at its next step while its turn runs; once its turn has ended, the chat goes on by itself, as
@@ -4631,8 +4645,10 @@ the last 80 lines of its output (at most 8,000 characters), and the file with al
 turn runs, the result comes beside the answer of its next tool call; once its turn has ended, the chat goes on by
 itself, as for any background command above, and after your Stop it rides with your next message. The chat draws
 the end as a background shell's row. The call is judged as a `bash` command by the chat's permission switch.
-`background_command` with the id alone shows the output so far, and with `stop: true` stops it, so that no result comes.
-A command still running when Filament stops is stopped with it.
+`background_command` with the id alone shows the output so far, and with `stop: true` stops it, so that no result comes;
+`list: true` alone lists the chat's commands still running, each with its id; `description` names one in a few words;
+`machine` (and `cwd` there) runs it on another machine (*The tool's fields*, above). A coding agent that works as one
+of Filament's sub-agents gets it too. A command still running when Filament stops is stopped with it.
 
 **Coming back later.** A chat's agent comes back to it by itself with `come_back`: it sets a time, a minute to a day
 out, and a note on what to check or do then (a deploy to settle, a CI run, a usage limit that resets). Once the time
@@ -4860,8 +4876,10 @@ Code's edits over the bridge show the same way; a Codex edit outside git names o
 A call that failed opens on its error, never on a change it did not make. An old turn read back from the archive
 opens the same way.
 
-**How far the hands reach.** `read`, `write`, `edit`, `grep` and `glob` stay inside the project folder: a write or an
-edit that resolves outside it asks first in *edit* and *ask*, through a symlink or junction too, and the check is
+**How far the hands reach.** `read`, `write`, `edit`, `grep` and `glob` stay inside the project folder. A read, grep or
+glob may also reach the folders the project or your defaults add for reading (`loop.addedFolders`; a run that only
+reads, its repository's worktrees too), and beyond them is refused. A write or an
+edit that resolves outside the project folder asks first in *edit* and *ask*, through a symlink or junction too, and the check is
 case-insensitive on Windows; such a yes is never learned. Under *auto* that fence is off. `bash` is different by nature: it runs a real shell with *your* user rights, starting in the
 folder, so a command can `cd ..` and reach anything you could reach. It does not inherit your environment whole (next
 paragraph). A long output keeps its tail, where errors live, and the whole of it goes to a temp file that is deleted
@@ -5145,7 +5163,8 @@ it reopens no coding agent's session.
 **Skills the agent loads.** The skills your chats list (Library › Skills) ride as one line each — a name and
 what it is for — and the agent loads one itself through the small `skill` tool when a request matches its description:
 the skill's words come back as a tool result, with its folder, so the cached prefix never moves. A skill your message
-names still rides whole for that turn, and the record says "agent: the skill deploy loaded". A plugin on rides as one
+names (`$deploy`) the agent loads with `skill` too, unless it already has it; only a chat with no `skill` tool (a model
+that takes no tools) has it ride whole on that message, and the record says "agent: the skill deploy loaded". A plugin on rides as one
 line under **# Plugins**, however much it holds — its name, what it is for, how many skills and commands it has and its
 connectors —, and the agent loads it by its name through `skill` when a request fits it: its skills and commands come
 back with what each is for, and it then loads the one it needs by its full name (`superpowers:tdd`). A chat starts with
@@ -5261,8 +5280,11 @@ for updates. Without the three `--no-category-…` flags it offers 29 tools, abo
 traces, network requests and emulation. `--slim` offers three (navigate, run a script, screenshot; about 350 tokens),
 but its screenshots are files in the temp folder, outside the project, which the agent doesn't see.
 
-- **Permission mode** (the chip beside the model): *read-only* (looks, never changes), *edit* (file changes run, shell
-  commands ask first; the default), *ask* (every change and command asks) and *auto* (nothing asks). A file change
+- **Permission mode** (the chip beside the model): *read-only* (**Read-only**: looks, never changes), *edit* (**Edit
+  automatically**: file changes in its folder and commands that only read run; other commands, and a write outside
+  its folder, ask first; the default), *ask* (**Ask before changes**: every change and command asks, but a command
+  that only reads) and *auto* (**Full access**: nothing asks). This guide names each as settings write it
+  (`read-only`, `edit`, `ask`, `auto`). A file change
   inside a repository's `.git` folder asks in *edit* and *auto* too, and is never remembered: git runs what it finds
   there, and Filament reads every repository an agent writes in. A new chat
   starts in the mode the Start holds for it, else the one **Settings › Permissions › New chats start in** says, and until you
@@ -5840,7 +5862,9 @@ statuses, charts, tables) and the tables they read. A tile may read Filament's o
 model and by minute, the calls running now, and sessions by day; the view says which it reads. A status tile shows
 one row's value in words, with how long ago and red or green beside the word that says it. A dashboard made for a
 project's Space may also read commands, or a connection's tools, by itself once you keep it there (see *Dashboards* under the Space). A **Design** is screens of HTML
-laid on a canvas at a phone's, a tablet's or a desktop's size. A Dashboard and a Design change by asking.
+laid on a canvas at a phone's, a tablet's or a desktop's size. A Dashboard and a Design change by asking. An **App**
+is a page the agent writes whole, its own HTML, CSS and JavaScript, with a dashboard's sources, watches and buttons
+(see *Apps* under the Space).
 
 **Artifacts from Claude desktop.** A Claude Code chat made in Claude desktop's Code tab can hold calls to Claude
 desktop's own artifact tool, whose pages live on claude.ai. Imported (Settings › Import), each call is a row of its
@@ -7186,8 +7210,9 @@ agent's own model, at its effort), and briefs it
 from the task, word for word: its goal,
 its steps,
 its acceptance check and what the tasks it needs reported. The task's agent ends with a report; when it reports done
-— and the task's check, where it has one, passes (below) — Filament merges its change into your folder, one task at a
-time. A file it changed that its task
+— and the task's check, where it has one, passes (below) — its change waits in its own copy, never written into your
+folder by itself, and the tasks that need it wait with it: the main agent's apply (`apply_changes`), or your **Apply N
+files** on its card, merges it into your folder, one task at a time in the graph's order. A file it changed that its task
 did not name merges with the rest and is named apart, to the main agent and on the task's card. Each end reaches the
 main agent as a message: done, or failed — a failed or blocked report, the check not met, no report, a run that failed,
 a change that did not merge — with its choices: send it back with a note, take it on itself, re-plan around it, or drop
@@ -7346,7 +7371,8 @@ each run's exit and time. A worker stopped on its provider (out of allowance, it
 once, in one line with the provider's words and the choices: a new worker on the next row of its list (your agent's model
 for your agent's own tasks), or the same one once the provider serves again.
 
-**The folder's check at each merge.** When Filament merges a worker's change into your folder, it checks the folder with
+**The folder's check at each merge.** When a worker's change is applied (the main agent's apply, or your Apply) and
+Filament merges it into your folder, it checks the folder with
 it, as it does a team lead's own apply: the change's own check (where it passed on that very work), every command that
 passed in your folder at an earlier merge or apply — a check of the planner's own task joins them once it passes — and
 the session's `loop.verify.afterEdits`, each once, in a git worktree of a snapshot of the folder after the merge; a red
@@ -7951,9 +7977,9 @@ levels are the composer's. `/set` and the other chat commands change the same
 settings from the composer (see [docs/COMMANDS.md](COMMANDS.md)). Defaults for every new session come from the console
 (Settings, Rules, Memory) and, for how earlier turns reach the model, from the harness's own Settings › Context, which
 lies over them. The gear at the bottom of the sidebar opens the harness's own settings: the basics (general,
-appearance, shortcuts, archived chats); models and agents (providers, coding agents, models); how new chats behave
-(permissions, instructions, context, memory); and Filament itself (connect other apps, the agent loop, data
-and privacy, usage, import, the feature board, about). Your saved agents and teams, your skills and your
+appearance, keyboard shortcuts, archived chats); models and agents (providers, coding agents); how new chats behave
+(permissions, instructions, language servers, context, memory); and Filament itself (connect other apps, remote
+access, the agent loop, Space, data and privacy, usage stats, import, the feature board, experimental, about). Your saved agents and teams, your skills and your
 connectors are not listed there: they are in the **Library**, at the left bar's foot, and the search still finds them
 ("mcp" or "connectors" finds Connectors, on Library › Plugins & Connectors), opening the Library at them. **Memory** stays, as how memory behaves; what it holds is Library › Memory.
 
@@ -8007,8 +8033,8 @@ own. A change reaches every chat that has not chosen its own from its next reque
   prompt was written with them until its next compaction: one edited meanwhile is told on your next message, once, so
   what the provider caches holds.
 - **Context**: how earlier turns reach the model (see *Your defaults* under Context, above).
-- **Memory**: memory is on in every chat, every part of it, and no row here turns it or a part off (its one off
-  switch is Settings › Experimental's). Under a project: **Leave this project out of memory** — its folder goes into
+- **Memory**: memory is on in every chat, every part of it, and no row here turns it or a part off (its off
+  switch is Settings › Experimental's, which `filament memory off` sets too). Under a project: **Leave this project out of memory** — its folder goes into
   the folders memory leaves out, so its chats get no capture, no recall and no memory in their sub-agents' briefs,
   in Filament and in any app working there — and whether memory reads its chats and they are searchable; then
   memory's model with its effort, a row to *Other agents* on Connect other apps, and at the foot memory's engine
@@ -8107,9 +8133,11 @@ meanwhile elsewhere to the same setting is said and shown, never undone.
   chat, your consent to your agent starting independent tasks on sub-agents itself (see *Parallelize tasks*); off, it
   asks you on a card first: they start on your Accept, or after 60 seconds if you say nothing; One at a time keeps the
   work with your agent (see *Work in parallel: the card*). **Weigh your messages aside**, under *While your agent works*: your default for new
-  chats, off unless turned on (see *A message weighed aside*). **Teams**, under *Teams*: off by default; on, teams are
+  chats, off unless turned on (see *A message weighed aside*). **Cursor through its SDK**: off by default; on,
+  Settings › Coding agents offers Cursor's SDK beside its CLI, an account per API key Cursor makes, and off, an SDK
+  account you have stays in your settings, its models out of the pickers (see [Cursor, and its SDK behind Experimental](#cursor-and-its-sdk-behind-experimental)). **Teams**, under *Teams*: off by default; on, teams are
   offered everywhere, and off, nothing offers one (see *Teams*). **Use memory**, under *Memory*: on by default, and the
-  one switch that turns memory off — for every chat and every app that uses Filament nothing is recalled, learned or
+  switch that turns memory off, as `filament memory off` does — for every chat and every app that uses Filament nothing is recalled, learned or
   offered as a tool, and memory's engine stops; every turn is still kept, and what memory holds is there again once
   it is on.
 - **About**: the version; in the desktop app, **Updates** with **Check now** (see *Updates* above); how long Filament has run; **Restart Filament** where the desktop app

@@ -168,7 +168,7 @@ export const KINDS = {
     cosmetic: [],
   },
   memory: {
-    names: ["filament_memory", "filament_recall", "filament_remember", "filament_forget", "filament_sessions", "filament_load"],
+    names: ["filament_memory_search", "filament_memory_grep", "filament_memory_load", "filament_memory_sessions", "filament_memory_remember", "filament_memory_correct", "filament_memory_confirm", "filament_memory_close", "filament_memory_forget", "filament_recall"],
     fields: {},
     cosmetic: [],
   },

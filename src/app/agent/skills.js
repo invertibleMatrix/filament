@@ -4,9 +4,10 @@
 // catalogue rides every agent's instructions in a fixed budget however many are on (`skillLines`, the owner's word of
 // 10-27: "no context should be bloated for an agent no matter how many skills there are"), each line with the skill's
 // triggers, which the model reads to choose the skill a request needs — no word of the person's loads one (the memory
-// upgrade's a4); a skill whose name is typed as $<name> (or /<name>) rides whole for that turn, so the model has the
-// procedure in front of it exactly when it is called; the skill tool finds one by words — among those on, and the
-// Library's off here, which a load turns on for the chat (the owner's of 11-06) —, loads one, and reads the files of its
+// upgrade's a4); a skill whose name is typed as $<name> (or /<name>) is the agent's to load with the skill tool, and
+// rides whole on that message only in a turn offered no skill tool (`calledNotes`); the skill tool finds one by words —
+// among those on, and the Library's off here (the owner's of 11-06), which a load reads and turns nothing on —, loads
+// one, and reads the files of its
 // folder — and a skill's library (step 2), its books' parts ranked by the words asked. A skill's text is read when it is
 // loaded, not to list it.
 import { readFileSync, readdirSync, statSync, existsSync, realpathSync, openSync, readSync, closeSync } from "node:fs";

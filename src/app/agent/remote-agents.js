@@ -99,6 +99,12 @@ const FOLLOW_TRIES = 5;
  */
 export const unreachableWords = (machine) => `unreachable: it may still be running on ${machine}`;
 /**
+ * Why a machine takes no chat of the person's (Run on): this Filament's agents' device there has neither grant. Agents
+ * on that machine's card here switches it on, Run on with it; Run on alone is that machine's switch, on this one's card.
+ * @param {string} machine
+ */
+const noRunOnWords = (machine) => `${machine} lets no chat of yours run there: switch Agents on for it on its card in Settings › Remote access here, or Run on for this machine in ${machine}'s`;
+/**
  * How long a turn's stream may say nothing at all before it counts as dropped and its run's events are read instead: a
  * network that loses its packets without a word holds a socket open for good. The other Filament pings every 15 s of
  * silence (its reply's heartbeat, `agentHeartbeatMs`; its runs' streams, runs.js HEARTBEAT_MS): three pings missed.
@@ -740,7 +746,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
       try {
         c = await clientOf(m);
       } catch (/** @type {any} */ e) {
-        if (e?.grant) throw new Error(`${m.name} lets no chat of yours run there: switch Run on on for this machine in Settings › Remote access on ${m.name}`);
+        if (e?.grant) throw new Error(noRunOnWords(m.name));
         throw e;
       }
       if (!takes(c, "person-copy")) throw new Error(`${m.name} runs no chat of yours in a copy yet: update Filament there`);
@@ -805,7 +811,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
                 : null,
             });
           } catch (/** @type {any} */ e) {
-            return /** @type {RunOnPlace} */ ({ ...base, answers: false, words: e?.grant ? `${m.name} lets no chat of yours run there: switch Run on on for this machine in Settings › Remote access on ${m.name}` : wordsThere(e?.message || e, ERROR_CHARS), personCopy: false });
+            return /** @type {RunOnPlace} */ ({ ...base, answers: false, words: e?.grant ? noRunOnWords(m.name) : wordsThere(e?.message || e, ERROR_CHARS), personCopy: false });
           }
         }),
       );

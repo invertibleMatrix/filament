@@ -827,7 +827,7 @@ export const COMMANDS = [
   {
     name: "settings",
     usage: "settings get <path> | settings set <path> <value> | settings show (--chat <id> | --project <p> | --defaults)",
-    summary: "Read or change one of Filament's settings by its path (agentLoop.permissions, memory.enabled…); show a chat's, a project's or your defaults'",
+    summary: "Read or change one of Filament's settings by its path (memory.enabled, telemetry.enabled…); show a chat's, a project's or your defaults'",
     more: "settings set takes the fields of server, agentLoop, observability, alerts, memory, ui, telemetry and experimental, the request rules every model's requests are shaped by (rules: rules.resilience.failover, rules.cache.ttl, rules.effort.default…, as the console's Rules page sets them; a provider's or a route's own overrides stay there), and sessions.resumeAfterRestart, sessions.idleWakeMinutes and sessions.commitTrailer; settings get reads any path, a credential masked. A value is true, false, a number, JSON, or words. A change that lets agents do more (a looser mode, a root folder, a way in) is refused here while the desktop app runs: it is the person's press there. A credential is never set here: the console's Settings seals it, and the console sets the headers every request is sent with (rules.headers.set). settings show --chat <id>, --project <folder | name | id> or --defaults lists the settings a chat's /settings lists, there: what is not Filament's default, a setting or a prefix named after show, or every one with --all, each with where it comes from; filament set changes one.",
     async run(r) {
       const [sub, path, ...rest] = r.words;
@@ -992,7 +992,7 @@ export const COMMANDS = [
   },
   {
     name: "connect",
-    usage: "connect <link> | connect <address> <code> [--fingerprint <SHA-256>] [--name <this device>]",
+    usage: "connect <link> | connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]",
     summary: "Connect this command line to the Filament on another machine, by the link its `filament pair` or Settings › Remote access shows",
     more: "The device token it is handed is kept in remotes.json in this machine's data folder (yours alone to read) and never said. Then any command goes there with --machine <its name> (or --url <its address>, or FILAMENT_MACHINE): filament status --machine <name>. The machine at the address is asked who it is first, so the token goes to the one it was paired with alone. Over the network it is https: the link carries the certificate's fingerprint, and this command line trusts that certificate alone; an https address without the link takes --fingerprint, the one Settings › Remote access shows there (with none, the certificate's is said and nothing is sent). Plain http is for an address on this machine (an SSH tunnel).",
     async run(r) {

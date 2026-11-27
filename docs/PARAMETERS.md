@@ -329,7 +329,7 @@ Qoder account credentials. Filled automatically by the login flow on the Upstrea
 
 A route maps a model name the agent asks for to an upstream and a model there.
 
-| `routes[].match` | string | `` | Model-name pattern the agent sends. | Exact name, or a glob with `*` (for example `claude-*`). An effort suffix is stripped before matching when `effort.stripSuffix` is on. First matching route wins, top to bottom. |
+| `routes[].match` | string | `` | Model-name pattern the agent sends. | Exact name, a glob with `*` (for example `claude-*`), or `re:` and a regular expression (`re:^gpt-5(\.\d)?$`, its groups as a glob's parts), any case. An effort suffix is stripped before matching when `effort.stripSuffix` is on. First matching route wins, top to bottom. |
 | `routes[].upstream` | string | `` | Upstream id. | Must reference an existing upstream. |
 | `routes[].upstreamModel` | string | `{model}` | Model name to send upstream. | `{model}` is replaced with the matched name without suffix, e.g. `anthropic/{model}` for OmniRoute's prefixed ids. `{1}`, `{2}`… are the parts matched by each `*` in `match`, so `direct/claude-*` can be sent as `claude-{1}`. This lets several routes address the same upstream model under different names. |
 | `routes[].format` | enum (`auto`, `anthropic`, `openai`) | `auto` | Wire format sent to the upstream for this route. | `auto`: the agent's own format when the upstream speaks it, otherwise the one it does speak (translated). `anthropic` or `openai` forces that format; requests in the other format are translated (see `rules.translate`). |

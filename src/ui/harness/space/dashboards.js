@@ -245,7 +245,7 @@ export function dashboardsPart(ctx) {
   }
 
   /**
-   * The tab's ⋯: Pause or Resume, What it may do, Show on Your Space (S5b: its status tiles in At a glance, off until you
+   * The tab's ⋯: Pause or Resume, What it may do, Show on Home (S5b: its status tiles in At a glance, off until you
    * switch it on; there only where its live version has one), Change with an agent…, Open in Artifacts, Remove from this
    * Space — which a draft in a project with no Space yet is not in.
    * @param {SpaceDashboard} d @param {HTMLElement} anchor

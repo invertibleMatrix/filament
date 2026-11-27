@@ -1072,7 +1072,7 @@ export const ROUTE = group("A route maps a model name the agent asks for to an u
     "string",
     "",
     "Model-name pattern the agent sends.",
-    "Exact name, or a glob with `*` (for example `claude-*`). An effort suffix is stripped before matching when `effort.stripSuffix` is on. First matching route wins, top to bottom.",
+    "Exact name, a glob with `*` (for example `claude-*`), or `re:` and a regular expression (`re:^gpt-5(\\.\\d)?$`, its groups as a glob's parts), any case. An effort suffix is stripped before matching when `effort.stripSuffix` is on. First matching route wins, top to bottom.",
   ),
   upstream: p("string", "", "Upstream id.", "Must reference an existing upstream."),
   upstreamModel: p(

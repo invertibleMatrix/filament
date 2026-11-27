@@ -79,8 +79,8 @@ export function commandCatalog(cfg = {}) {
       {
         command: `${w.goal} go`,
         forms: [`${w.goal} go`, `${w.goal} hold`],
-        where: ["agent"],
-        summary: `Drive an active goal on — after the agent said done or blocked, your Stop, a hold, your words to the agent, or its ${DRIVE_ROUNDS} rounds or ${DRIVE_TIME} — with ${DRIVE_ROUNDS} rounds or ${DRIVE_TIME} more; hold stops it starting rounds by itself.`,
+        where: ["api", "agent"],
+        summary: `In a chat Filament runs (an outside client's turns are its own to send): drive an active goal on — after the agent said done or blocked, your Stop, a hold, your words to the agent, or its ${DRIVE_ROUNDS} rounds or ${DRIVE_TIME} — with ${DRIVE_ROUNDS} rounds or ${DRIVE_TIME} more; hold stops it starting rounds by itself.`,
       },
       {
         command: `${w.goal} slice <text>`,
@@ -479,6 +479,36 @@ export function commandCatalog(cfg = {}) {
         summary: "Remove a memory item by the id shown in recall results.",
       },
       {
+        command: `${w.mem} history`,
+        forms: [`${w.mem} history <id>`],
+        where: ["api", "agent"],
+        summary: "Every change to a memory item: when, who, why.",
+      },
+      {
+        command: `${w.mem} curate`,
+        forms: [`${w.mem} curate`],
+        where: ["api", "agent"],
+        summary: "Tidy this project's memory now: a curator pass, named so it can be undone.",
+      },
+      {
+        command: `${w.mem} undo`,
+        forms: [`${w.mem} undo <r>`],
+        where: ["api", "agent"],
+        summary: "Take a curator pass back by the name its reply gave; a memory changed since is left as it is.",
+      },
+      {
+        command: `${w.mem} inbox`,
+        forms: [`${w.mem} inbox`, `${w.mem} questions`],
+        where: ["api", "agent"],
+        summary: "Memory's questions for you, each with what it proposes.",
+      },
+      {
+        command: `${w.mem} accept`,
+        forms: [`${w.mem} accept <q>`, `${w.mem} reject <q>`],
+        where: ["api", "agent"],
+        summary: "Answer one of memory's questions: accept does what it proposes, reject closes it for good.",
+      },
+      {
         command: `${w.mem} off`,
         forms: [`${w.mem} off`, `${w.mem} on`],
         where: ["api", "agent"],
@@ -490,6 +520,12 @@ export function commandCatalog(cfg = {}) {
         forms: [`${w.mem} new`],
         where: ["api", "agent"],
         summary: "Start a fresh memory session in this chat: the next message starts a fresh chain with a fresh briefing, linked to a session of the folder its agent loads in that first turn. A chat of the harness's own goes on as itself; New chat starts fresh.",
+      },
+      {
+        command: `${w.mem} help`,
+        forms: [`${w.mem} help`, w.mem],
+        where: ["api", "agent"],
+        summary: "Memory's commands, each in a line.",
       },
     ],
   });

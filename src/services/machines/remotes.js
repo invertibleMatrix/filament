@@ -243,7 +243,7 @@ export const shownRemote = (r) => ({ name: r.name, url: r.url, machine: r.machin
 /**
  * The address, the code and the certificate's fingerprint a pairing's link gives — in its fragment
  * (`#code=XXXX-XXXX&fp=<64 hex digits>`) — or the code typed beside a bare address, which wins. An address with no
- * scheme is http.
+ * scheme is https, or plain http where it is this machine's.
  * @param {string} link @param {string} [typed]
  * @returns {{ url: string, code: string, fingerprint: string }}
  */

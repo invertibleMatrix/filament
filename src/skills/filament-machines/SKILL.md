@@ -114,8 +114,8 @@ stay there whatever is switched on.
 ## Run on: a new chat on another machine
 
 - The Start's chip reads "Start a new chat in <project> on **This computer**". Its menu: **This computer**, **Auto**,
-  each machine (its hover says why it would or would not take the chat), **Switch Run on on for a machine…**.
-  Desktop app only, and the chat needs a folder.
+  each machine this Filament's agents keep a device on (its hover says why it would or would not take the chat),
+  **Let your chats run on a machine…** (Settings › Remote access here). Desktop app only, and the chat needs a folder.
 - **Auto** picks by a clean clone at your commit, how idle and how free the machine is, how many chats work there, and
   whether your model answers there; the chip says "Auto → Studio" and why.
 - **Where it runs**: a clean clone there at your commit, with nothing uncommitted here, runs the chat in that clone;
@@ -129,7 +129,8 @@ stay there whatever is switched on.
 - The chat keeps its mode (else that machine's **New chats start in**), effort and model; a model that does not
   answer there stops the send once and names the one it would use. The first message is words alone: attachments,
   a brief, `/flow`, `/plan`, `/goal`, `/steer-fork` and @names are refused.
-- The machine must allow it: on it, this computer's card, **Run on** (or **Agents**, which holds it).
+- The machine must allow it. Here: **Agents** on its card, on the line "What this machine may do on <name>" (Run on
+  comes with it). Or on it: this computer's card, **Run on** alone.
 
 ## Bring back: a Run on chat's changes, here
 
