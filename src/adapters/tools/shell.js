@@ -444,7 +444,7 @@ const stopTagged = (tag, gitBash, until) =>
       const lines = out.split(/\s+/).filter(Boolean);
       done({ ran, found: lines.length > 0, programs: lines.filter((w) => /^\d+$/.test(w)) });
     };
-    const cut = () => {
+    const cutPass = () => {
       try {
         scan?.kill();
       } catch {}
@@ -455,7 +455,7 @@ const stopTagged = (tag, gitBash, until) =>
     };
     const quiet = () => {
       clearTimeout(timer);
-      if (!over) timer = setTimeout(cut, Math.max(0, Math.min(SCAN_QUIET_MS, until - performance.now())));
+      if (!over) timer = setTimeout(cutPass, Math.max(0, Math.min(SCAN_QUIET_MS, until - performance.now())));
     };
     quiet();
     /** @type {import("node:child_process").ChildProcess | undefined} */
