@@ -322,7 +322,8 @@ const signedOutHere = () => (!!process.env.FAKE_ACP_SIGNED_IN && !existsSync(pro
 // opens), its modes, and that model at each level in the classic list. FAKE_ACP_CALLS records each option a session is
 // set to (`session/set_config_option`, with its `configId` and `value`) and its `logout`.
 const agy = !!process.env.FAKE_ACP_AGY;
-// FAKE_ACP_AGY_STEER: agy 1.5 as read live on 1.5.14 (its name and version at its start): in a `~agysteer` turn a prompt
+// FAKE_ACP_AGY_STEER: agy 1.5 as read live on 1.5.14 and probed offline on 1.5.15, the version it names itself at its
+// start: in a `~agysteer` turn a prompt
 // sent while it works takes the turn over — the running prompt is answered at once (`end_turn`, what it spent so far)
 // and the work goes on as the new one's, which says the words back (`heard:<words>`) and ends, unless they say
 // `~again`. With `~agycall <tool> <json>` its steps are calls of Filament's tools, and a prompt that takes the turn
@@ -638,7 +639,7 @@ async function handle(m) {
   /** A session's opening answer, kept on it as what it offers: a fork of it answers with the same, as Claude's adapter (0.93.0) answers its fork. */
   const offered = (/** @type {any} */ result) => { const su = sessions.get(result.sessionId); if (su) su.offer = { modes: result.modes, configOptions: result.configOptions, models: result.models }; return reply(result); };
   if (m.method === "initialize" && process.env.FAKE_ACP_INIT_GATE) while (!existsSync(process.env.FAKE_ACP_INIT_GATE)) await new Promise((r) => setTimeout(r, 20));
-  if (m.method === "initialize") { paramPicker = !!m.params?.clientCapabilities?._meta?.parameterizedModelPicker; clientCaps = m.params?.clientCapabilities || {}; reply({ protocolVersion: 1, agentCapabilities: { loadSession: !process.env.FAKE_ACP_NO_LOAD, promptCapabilities: { image: true, embeddedContext: !!process.env.FAKE_ACP_EMBED }, ...(process.env.FAKE_ACP_MCP_CAPS ? { mcpCapabilities: { http: process.env.FAKE_ACP_MCP_CAPS === "http", sse: false } } : {}), ...(process.env.FAKE_ACP_SESSION_CAPS ? { sessionCapabilities: Object.fromEntries(process.env.FAKE_ACP_SESSION_CAPS.split(",").map((c) => [c, {}])) } : {}), ...(process.env.FAKE_ACP_QODER_QUEUE ? { _meta: { qoder: { promptQueueing: true } } } : {}), ...(process.env.FAKE_ACP_AGY_PROMPT || agy ? { _meta: { antigravity: { tier: true, systemPrompt: { append: true } } } } : {}), ...(process.env.FAKE_ACP_CLAUDE || authStatus ? { _meta: { ...(process.env.FAKE_ACP_CLAUDE ? { claudeCode: { promptQueueing: true } } : {}), ...(authStatus ? { authStatus: {} } : {}) } } : {}), ...(homeLogin || agy ? { auth: { logout: {} } } : {}) }, authMethods: ownWays ? ownWays.filter((w) => !w?._meta?.["terminal-auth"] || clientCaps._meta?.["terminal-auth"] === true) : agy ? AGY_WAYS : homeLogin ? (clientCaps.auth?.terminal ? TERMINAL_WAYS : []) : [{ id: "fake_login", name: "Fake" }], agentInfo: agySteers ? { name: "Antigravity ACP Server", version: "1.5.14" } : process.env.FAKE_ACP_CLAUDE_VERSION ? { name: "@agentclientprotocol/claude-agent-acp", version: process.env.FAKE_ACP_CLAUDE_VERSION } : { name: "fake-acp", version: "1.0" }, ...(process.env.FAKE_ACP_STEERING ? { _meta: { steering: { supported: true } } } : {}) }); if (authStatus) setTimeout(() => saysWho(), Number(process.env.FAKE_ACP_AUTH_DELAY_MS || 5)); if (process.env.FAKE_ACP_INIT_EXIT_MS) setTimeout(() => process.stderr.write("fake agent: gone at its start.\n", () => die(3)), Number(process.env.FAKE_ACP_INIT_EXIT_MS)); return; }
+  if (m.method === "initialize") { paramPicker = !!m.params?.clientCapabilities?._meta?.parameterizedModelPicker; clientCaps = m.params?.clientCapabilities || {}; reply({ protocolVersion: 1, agentCapabilities: { loadSession: !process.env.FAKE_ACP_NO_LOAD, promptCapabilities: { image: true, embeddedContext: !!process.env.FAKE_ACP_EMBED }, ...(process.env.FAKE_ACP_MCP_CAPS ? { mcpCapabilities: { http: process.env.FAKE_ACP_MCP_CAPS === "http", sse: false } } : {}), ...(process.env.FAKE_ACP_SESSION_CAPS ? { sessionCapabilities: Object.fromEntries(process.env.FAKE_ACP_SESSION_CAPS.split(",").map((c) => [c, {}])) } : {}), ...(process.env.FAKE_ACP_QODER_QUEUE ? { _meta: { qoder: { promptQueueing: true } } } : {}), ...(process.env.FAKE_ACP_AGY_PROMPT || agy ? { _meta: { antigravity: { tier: true, systemPrompt: { append: true } } } } : {}), ...(process.env.FAKE_ACP_CLAUDE || authStatus ? { _meta: { ...(process.env.FAKE_ACP_CLAUDE ? { claudeCode: { promptQueueing: true } } : {}), ...(authStatus ? { authStatus: {} } : {}) } } : {}), ...(homeLogin || agy ? { auth: { logout: {} } } : {}) }, authMethods: ownWays ? ownWays.filter((w) => !w?._meta?.["terminal-auth"] || clientCaps._meta?.["terminal-auth"] === true) : agy ? AGY_WAYS : homeLogin ? (clientCaps.auth?.terminal ? TERMINAL_WAYS : []) : [{ id: "fake_login", name: "Fake" }], agentInfo: agySteers ? { name: "Antigravity ACP Server", version: "1.5.15" } : process.env.FAKE_ACP_CLAUDE_VERSION ? { name: "@agentclientprotocol/claude-agent-acp", version: process.env.FAKE_ACP_CLAUDE_VERSION } : { name: "fake-acp", version: "1.0" }, ...(process.env.FAKE_ACP_STEERING ? { _meta: { steering: { supported: true } } } : {}) }); if (authStatus) setTimeout(() => saysWho(), Number(process.env.FAKE_ACP_AUTH_DELAY_MS || 5)); if (process.env.FAKE_ACP_INIT_EXIT_MS) setTimeout(() => process.stderr.write("fake agent: gone at its start.\n", () => die(3)), Number(process.env.FAKE_ACP_INIT_EXIT_MS)); return; }
   if (m.method === "authenticate") {
     call("authenticate", null, { methodId: m.params?.methodId ?? null });
     if (process.env.FAKE_ACP_AUTHENTICATE === "wait") return;
@@ -1785,6 +1786,32 @@ async function handle(m) {
     // Cursor's questions, each asked as a permission (Skip its refusal) when its client refuses them, as cursor-agent
     // does. `~cursorplan`: the plan Cursor proposes.
     const heard = (what) => { notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: what } }); return reply({ stopReason: "end_turn" }); };
+    // `~agyrun [command]`: agy's model runs a command (`rm -rf build` where the prompt names none) as agy 1.5.15 runs one,
+    // as probed offline (scripts/parity-probe.mjs `refusalOutcome`): announced as its run_command and asked before it
+    // runs — it asks before every command, one that only sleeps or reads too. Allowed, it runs, and the turn says so.
+    // Refused, by its deny or by its ask failing, whatever the answer carried, the call ends failed in agy's own words
+    // and its turn ends there, its model told nothing more: those words are what its model reads of the call at its next
+    // prompt (the trait `refusal.keptWords`), which FAKE_ACP_SEEN keeps (`kept`). `~again` after it: its next prompt,
+    // whatever it says, runs the same command once more, as a model that tries again what it was refused.
+    const agyRun = agySteers ? /~agyrun\b(.*)$/im.exec(text) : null;
+    const agyAgain = agySteers && !agyRun ? s.agyAgain : null;
+    if (agyRun || agyAgain) {
+      const command = agyAgain || agyRun?.[1].replace(/~again\b/gi, "").trim() || "rm -rf build";
+      s.agyAgain = agyRun && /~again\b/i.test(agyRun[1]) ? command : null;
+      const input = { CommandLine: command, WaitMsBeforeAsync: 2000, toolSummary: "Run it" };
+      const tc = { toolCallId: `call_agyrun${agyAgain ? 2 : 1}`, status: "pending", kind: "execute", title: command, rawInput: input };
+      notify(sessionId, { sessionUpdate: "tool_call", ...tc });
+      const r = await askClient("session/request_permission", { sessionId, toolCall: tc, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] });
+      if (r?.outcome?.optionId === "allow") {
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "completed", content: [{ type: "content", content: { type: "text", text: "Command exited with code 0." } }] });
+        agySays(sessionId, `agyrun: ran ${command}`);
+        return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
+      }
+      const denied = `permission check failed for command "${command}": user denied permission to run command:\n${command}\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action.`;
+      notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text: denied } }] });
+      seen("kept", sessionId, { text: `Encountered error in tool execution: ${denied}` });
+      return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
+    }
     if (/~elicit\b/i.test(text)) {
       if (!clientCaps.elicitation?.form) return heard("elicit: no forms");
       const options = [{ label: "Postgres", description: "relational" }, { label: "SQLite", description: "a file" }];

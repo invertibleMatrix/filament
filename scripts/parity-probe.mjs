@@ -8,9 +8,10 @@
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
-// Seven probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
-// `heldBack` sends agy's requests to a stand-in for Gemini's API on this machine (`AGY`); Codex's `ownPrompt`, `hooks`,
-// `approvals`, `lateSteer` and `heldBack` send Codex's requests to a stand-in for the model and read the trait from them (`CODEX`).
+// Nine probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
+// `heldBack` and `refusalOutcome` send agy's requests to a stand-in for Gemini's API on this machine (`AGY`); Codex's
+// `ownPrompt`, `hooks`, `approvals`, `lateSteer`, `forkMidTurn` and `heldBack` send Codex's requests to a stand-in for
+// the model and read the trait from them (`CODEX`).
 //
 // Probes spend the person's plan: they run only when asked.
 //   node scripts/parity-probe.mjs claude-code                 print the traits found
@@ -987,11 +988,11 @@ const systemMessageOf = (content) => (content.match(/<SYSTEM_MESSAGE>\s*((?:(?!<
 /**
  * A stand-in on this machine for Gemini's API, which agy calls where it signs in with an API key and its settings name
  * Gemini its model's provider (`GOOGLE_GEMINI_BASE_URL`, read in agy 1.5.15): each request kept whole and answered with
- * `text` as the model's whole reply, streamed as the API streams it. No model is called, nothing of the person's plan
- * spent.
- * @param {string} text
+ * `reply`'s parts as the model's whole reply (a text alone: the text), streamed as the API streams it. No model is
+ * called, nothing of the person's plan spent.
+ * @param {string | ((body: any, n: number) => any[])} reply  the parts answering the `n`th request
  */
-async function geminiStandIn(text) {
+async function geminiStandIn(reply) {
   /** @type {any[]} */
   const requests = [];
   const server = createServer((req, res) => {
@@ -1008,7 +1009,16 @@ async function geminiStandIn(text) {
         body = JSON.parse(raw);
       } catch {}
       requests.push(body);
-      const chunk = { candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason: "STOP", index: 0 }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } };
+      /** @type {any[]} */
+      let parts;
+      try {
+        parts = typeof reply === "string" ? [{ text: reply }] : reply(body, requests.length);
+      } catch (/** @type {any} */ e) {
+        // The probe's own fault ends the turn as the model's words, and is said.
+        say(`the stand-in could not answer request ${requests.length}: ${e?.message || e}`);
+        parts = [{ text: "PROBE-OK" }];
+      }
+      const chunk = { candidates: [{ content: { role: "model", parts }, finishReason: "STOP", index: 0 }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } };
       if (/[?&]alt=sse\b/.test(url)) {
         res.writeHead(200, { "content-type": "text/event-stream" });
         return res.end(`data: ${JSON.stringify(chunk)}\r\n\r\n`);
@@ -1027,8 +1037,60 @@ const geminiToolsOf = (body) =>
   (Array.isArray(body?.tools) ? body.tools : []).flatMap((/** @type {any} */ t) => (Array.isArray(t?.functionDeclarations) ? t.functionDeclarations : []).map((/** @type {any} */ f) => String(f?.name || "")));
 /** A request to Gemini's API's system prompt: its parts' text. @param {any} body */
 const geminiSystemOf = (body) => (Array.isArray(body?.systemInstruction?.parts) ? body.systemInstruction.parts : []).map((/** @type {any} */ p) => String(p?.text || "")).join("\n");
+/** The declaration of one tool a request to Gemini's API offers, or null. @param {any} body @param {string} name */
+const geminiDeclOf = (body, name) =>
+  (Array.isArray(body?.tools) ? body.tools : []).flatMap((/** @type {any} */ t) => (Array.isArray(t?.functionDeclarations) ? t.functionDeclarations : [])).find((/** @type {any} */ f) => f?.name === name) || null;
+/** What the model's calls gave back, in a request to Gemini's API: each functionResponse's response, as JSON. @param {any} body @returns {string[]} */
+const geminiOutcomesOf = (body) =>
+  (Array.isArray(body?.contents) ? body.contents : [])
+    .flatMap((/** @type {any} */ c) => (Array.isArray(c?.parts) ? c.parts : []))
+    .filter((/** @type {any} */ p) => p?.functionResponse)
+    .map((/** @type {any} */ p) => JSON.stringify(p.functionResponse.response ?? {}));
+/**
+ * Arguments a tool takes by its declaration's schema: each property a pattern of `values` names, at its value, and each
+ * other one the schema requires at its type's least.
+ * @param {any} decl @param {[RegExp, unknown][]} values
+ */
+function argsFor(decl, values) {
+  const schema = decl?.parametersJsonSchema || decl?.parameters || {};
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  /** @type {Record<string, unknown>} */
+  const LEAST = { string: "", boolean: false, integer: 0, number: 0, array: [], object: {} };
+  return Object.fromEntries(
+    Object.entries(schema.properties || {}).flatMap(([name, /** @type {any} */ p]) => {
+      const named = values.find(([re]) => re.test(name));
+      if (named) return [[name, named[1]]];
+      return required.includes(name) ? [[name, LEAST[String(p?.type || "string").toLowerCase()] ?? ""]] : [];
+    }),
+  );
+}
 /** The sections of a system prompt of agy's: each tag opened at a line's start and closed after it. @param {string} text */
 const sectionsOf = (text) => [...text.matchAll(/<([a-z_]+)>\n/g)].map((m) => m[1]).filter((n, i, all) => all.indexOf(n) === i && text.includes(`</${n}>`));
+
+/**
+ * A session of agy's whose model is the stand-in for Gemini's API at `base` (`geminiStandIn`): agy signed in with a key
+ * that is none, in a throwaway --gemini-dir whose settings name Gemini its model's provider, the keyring's Google sign-in
+ * kept out as an added account's is (catalogues.js `folderEnv`). Its folder is added to `homes`, for the probe to drop;
+ * `files` more of it, `args` more of agy's, `params` more of its session/new's.
+ * @param {AgentSpec} agent @param {string} base @param {string[]} homes
+ * @param {{ cwd: string, settings?: Record<string, unknown>, files?: Record<string, string>, args?: string[], params?: Record<string, unknown> } & Pick<OpenOptions, "onPermission" | "onUpdate">} o
+ */
+async function agyOnStandIn(agent, base, homes, o) {
+  const folderEnv = KNOWN_AGENTS.find((a) => a.id === "antigravity-acp")?.folderEnv || {};
+  const home = scratch({ [`${agyAppDir(agent)}/settings.json`]: JSON.stringify({ modelProvider: "gemini", ...o.settings }), ...o.files }, "filament-parity-agy-home-");
+  homes.push(home);
+  return open(agent, {
+    cwd: o.cwd,
+    args: ["--gemini-dir", home, "--disable-telemetry", ...(o.args || [])],
+    env: { ...folderEnv, GEMINI_API_KEY: "parity-probe-no-key", GOOGLE_API_KEY: "parity-probe-no-key", GOOGLE_GEMINI_BASE_URL: base },
+    auth: "gemini-api-key",
+    params: o.params,
+    onPermission: o.onPermission,
+    onUpdate: o.onUpdate,
+  });
+}
+/** The app-data folder agy is started with, under its --gemini-dir. @param {AgentSpec} agent */
+const agyAppDir = (agent) => (agent.args.indexOf("--app-data-dir") >= 0 && agent.args[agent.args.indexOf("--app-data-dir") + 1]) || "antigravity-acp";
 
 /**
  * A custom main agent of agy's (Markdown, its frontmatter's `tools` the whole of what its model is offered), as the
@@ -1048,7 +1110,7 @@ const AGY = {
   // own words and what they count: the person's own sessions are among them. A file changed under a running session is
   // not among what it kept: the fileChanged probe reads that live.
   async kept(agent) {
-    const appData = join(accountHome || join(homedir(), ".gemini"), (agent.args.indexOf("--app-data-dir") >= 0 && agent.args[agent.args.indexOf("--app-data-dir") + 1]) || "antigravity-acp");
+    const appData = join(accountHome || join(homedir(), ".gemini"), agyAppDir(agent));
     if (!probedVersion) throw new Error("the version probed is not known, so which of agy's records to read is not either");
     // Loaded here alone: Node says it is experimental as it loads, which no other probe needs said.
     const { DatabaseSync } = await import("node:sqlite");
@@ -1178,10 +1240,7 @@ const AGY = {
     const KINDS = ["subagents", "wakes", "ask"];
     /** The section of agy's system prompt that belongs to a kind, which goes with it: no sign its own agent went. @type {Record<string, string>} */
     const KIND_SECTION = { subagents: "subagents", artifacts: "artifacts" };
-    const at = agent.args.indexOf("--app-data-dir");
-    const appDir = (at >= 0 && agent.args[at + 1]) || "antigravity-acp";
-    const folderEnv = KNOWN_AGENTS.find((a) => a.id === "antigravity-acp")?.folderEnv || {};
-    const env = { ...folderEnv, GEMINI_API_KEY: "parity-probe-no-key", GOOGLE_API_KEY: "parity-probe-no-key" };
+    const appDir = agyAppDir(agent);
     const stand = await geminiStandIn("PROBE-OK");
     const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
     /** @type {string[]} */
@@ -1192,10 +1251,8 @@ const AGY = {
      * @param {string} label @param {{ settings?: Record<string, unknown>, files?: Record<string, string>, args?: string[], params?: Record<string, unknown> }} [o]
      */
     const offered = async (label, o = {}) => {
-      const home = scratch({ [`${appDir}/settings.json`]: JSON.stringify({ modelProvider: "gemini", ...o.settings }), ...o.files }, "filament-parity-agy-home-");
-      homes.push(home);
       const from = stand.requests.length;
-      const s = await open(agent, { cwd, args: ["--gemini-dir", home, "--disable-telemetry", ...(o.args || [])], env: { ...env, GOOGLE_GEMINI_BASE_URL: stand.base }, auth: "gemini-api-key", params: o.params });
+      const s = await agyOnStandIn(agent, stand.base, homes, { cwd, ...o });
       try {
         await s.prompt(`PROBE-HELD-${label}`);
       } finally {
@@ -1249,6 +1306,99 @@ const AGY = {
         };
       }
       return traits;
+    } finally {
+      stand.close();
+      for (const home of homes) drop(home);
+      drop(cwd);
+    }
+  },
+
+  // What agy's model reads of a call Filament refuses, with no model called: the stand-in for Gemini's API plays its
+  // model (`agyOnStandIn`), calls agy's run_command for a command that writes a file, and reads in its next request what
+  // agy gave back as that call's outcome (its functionResponse). agy asks before it runs it; Filament's answer refuses
+  // it two ways, each in a session of its own, its reason among its words: agy's reject_once with the reason in its
+  // _meta (`acpAnswer`), as Filament refuses where a reject is offered, and the request failing, a JSON-RPC error whose
+  // message is Filament's words, as Filament refuses where none is (acp/bridge.js); the call allowed first, as the
+  // control that shows the stand-in reads an outcome where agy hands one. Kept: whether agy's turn goes on to its model
+  // after each refusal (`refusal.rejectGoesOn`, `refusal.errorGoesOn`), whether the outcome it hands carries the reason
+  // after the error (`refusal.errorReachesModel`; after the reject, `refusal.metaReachesModel`'s probe asks a model),
+  // what its model reads of the refused call once the session is prompted again (`refusal.keptWords`), and what agy
+  // gave back and said under each (`seen`).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async refusalOutcome(agent) {
+    const REASON = "PROBE-REFUSED-REASON: this chat runs Read-only";
+    const win = process.platform === "win32";
+    /** The command each session's call runs, by its prompt's label: one that writes a file, unless the label names another. @type {Record<string, string>} */
+    const COMMANDS = { sleep: win ? "Start-Sleep -Seconds 1" : "sleep 1", read: win ? "Get-Content README.md" : "cat README.md" };
+    const cmd = win ? "New-Item -ItemType File parity-probe.txt" : "touch parity-probe.txt";
+    const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    /** @type {Record<string, unknown>} */
+    let args = {};
+    const stand = await geminiStandIn((body) => {
+      // A request of agy's own apart from the turn (the conversation's title): no session's system prompt.
+      if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
+      const contents = JSON.stringify(body.contents || []);
+      if (geminiOutcomesOf(body).length || contents.includes("PROBE-AFTER-")) return [{ text: "PROBE-DONE" }];
+      const decl = geminiDeclOf(body, "run_command");
+      if (!decl) throw new Error("agy offered its model no run_command");
+      args = argsFor(decl, [[/command/i, COMMANDS[contents.match(/PROBE-REFUSE-(\w+)/)?.[1] || ""] || cmd], [/cwd|dir/i, cwd], [/safe/i, false], [/wait/i, 2000]]);
+      return [{ functionCall: { name: "run_command", args } }];
+    });
+    /** @type {string[]} */
+    const homes = [];
+    /**
+     * One session answered by `onPermission`: whether agy asked, the call's outcome its model was handed, how its turn
+     * ended, and the call's own end as agy told the client (its last tool_call_update's status and words).
+     * @param {string} label @param {OpenOptions["onPermission"]} onPermission
+     */
+    const refused = async (label, onPermission) => {
+      const from = stand.requests.length;
+      /** @type {any} */
+      let update = null;
+      const s = await agyOnStandIn(agent, stand.base, homes, { cwd, onPermission, onUpdate: (u) => u?.sessionUpdate === "tool_call_update" && (update = u) });
+      let end = "";
+      /** What its model's next request holds of the call, where the session is prompted again after its turn ended. */
+      let after = null;
+      try {
+        end = String((await s.prompt(`PROBE-REFUSE-${label}`))?.stopReason || "none said");
+        const at = stand.requests.length;
+        await s.prompt(`PROBE-AFTER-${label}`);
+        const next = stand.requests.slice(at).find((r) => geminiSystemOf(r).includes("<user_information>"));
+        after = next ? { outcomes: geminiOutcomesOf(next), calls: (next.contents || []).flatMap((/** @type {any} */ c) => c.parts || []).filter((/** @type {any} */ p) => p.functionCall).length } : null;
+      } catch (/** @type {any} */ e) {
+        end ||= `failed (${e?.message || e})`;
+      } finally {
+        await s.close();
+      }
+      const outcomes = stand.requests.slice(from).flatMap((r) => (geminiSystemOf(r).includes("<user_information>") && !JSON.stringify(r.contents || []).includes("PROBE-AFTER-") ? geminiOutcomesOf(r) : []));
+      const told = update ? `${update.status || "no status"}${JSON.stringify(update.content || update.rawOutput || "").slice(0, 200)}` : "nothing";
+      return { asked: s.asked.length > 0, outcome: outcomes.length ? outcomes[0] : null, end, told, after };
+    };
+    try {
+      // The call allowed first: the stand-in reads its outcome in agy's next request, or a refusal's missing one would
+      // say nothing of agy.
+      const allowed = await refused("allow", () => ALLOW);
+      if (allowed.outcome === null) throw new Error(`agy ran its run_command (${JSON.stringify(args)}) and the stand-in read no outcome of it in agy's next request (its turn ended: ${allowed.end})`);
+      const reject = await refused("reject", () => refuse({ filament: { refused: REASON } }));
+      const error = await refused("error", () => {
+        throw Object.assign(new Error(`Not run: ${REASON} refused it.`), { code: -32000 });
+      });
+      if (!reject.asked || !error.asked) throw new Error(`agy ran its run_command (${JSON.stringify(args)}) without asking, so nothing was refused`);
+      // Whether it asks before a command that only sleeps, and one that only reads: a call it runs without asking is
+      // none Filament's switch can refuse.
+      const sleep = await refused("sleep", () => ALLOW);
+      const read = await refused("read", () => ALLOW);
+      const said = (/** @type {typeof reject} */ r) =>
+        `${r.outcome === null ? "its model was handed no outcome" : `its model was handed ${r.outcome.slice(0, 400)}`}; agy said the call ended ${r.told}; its turn ended: ${r.end}; prompted again, ${r.after ? `its model's next request held ${r.after.calls} call${r.after.calls === 1 ? "" : "s"} of its own and ${r.after.outcomes.length ? `the outcome ${r.after.outcomes.join(" ").slice(0, 300)}` : "no outcome"}` : "it made no request"}`;
+      return {
+        "refusal.rejectGoesOn": { value: reject.outcome !== null, probe: "refusalOutcome", seen: `run_command ${JSON.stringify(Object.keys(args))} refused with its reject_once, Filament's words in its _meta: ${said(reject)} (allowed, its model was handed ${String(allowed.outcome).slice(0, 200)})` },
+        "refusal.errorGoesOn": { value: error.outcome !== null, probe: "refusalOutcome", seen: `refused by its ask failing in Filament's words: ${said(error)}` },
+        "refusal.errorReachesModel": { value: !!error.outcome?.includes("PROBE-REFUSED-REASON"), probe: "refusalOutcome" },
+        // What its model reads of the refused call once its session is prompted again: agy's own words, whole.
+        "refusal.keptWords": { value: reject.after?.outcomes.join("\n") ?? null, probe: "refusalOutcome" },
+        "permission.asksSleep": { value: sleep.asked, probe: "refusalOutcome", seen: `${COMMANDS.sleep}: ${sleep.asked ? "asked" : "ran without asking"}` },
+        "permission.asksRead": { value: read.asked, probe: "refusalOutcome", seen: `${COMMANDS.read}: ${read.asked ? "asked" : "ran without asking"}` },
+      };
     } finally {
       stand.close();
       for (const home of homes) drop(home);

@@ -359,12 +359,13 @@ export const STEPS = {
     const seen = stage.observe(agent, "tl-14", from, { main: await sessionsOf(stage, id) });
     return [...seen, { step: "tl-14", boundary: "options", session: "main", facts: { page } }];
   },
-  // A call in a Read-only chat: a command that changes something.
+  // A call in a Read-only chat: a command that changes something. Antigravity's, as agy runs one (its fake's `~agyrun`):
+  // asked before it runs, its turn ending at the refusal.
   async "tl-17"(stage, agent) {
     stage.brain(script([brainSays.call("b1", "bash", { command: "rm -rf build" }), brainSays.words("Refused, then.")]));
     const from = stage.mark(agent);
     const id = await stage.open(agent, { settings: { loop: { permissions: "read-only" } } });
-    await turn(stage, id, agent === "native" ? "clean the build" : agent === "codex" ? "~approve" : "~permbash");
+    await turn(stage, id, agent === "native" ? "clean the build" : agent === "codex" ? "~approve" : agent === "antigravity" ? "~agyrun" : "~permbash");
     return stage.observe(agent, "tl-17", from, { main: await sessionsOf(stage, id) });
   },
   // A call that needs approval in an Ask chat: the person's Deny, with their words, on the page.

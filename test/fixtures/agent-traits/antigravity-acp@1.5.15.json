@@ -264,6 +264,40 @@
       "probe": "heldBack",
       "seen": "without a switch: its <artifacts> section; session/new disableBuiltInTools: its <artifacts> section still stands; permissions.deny: its <artifacts> section still stands; --agent filament-parity-held: its <artifacts> section still stands, its own agent's identity, conversation_transcript, work_efficiently, slash_commands, subagents, skills gone from its system prompt",
       "at": "2026-11-27"
+    },
+    "refusal.rejectGoesOn": {
+      "value": false,
+      "probe": "refusalOutcome",
+      "seen": "run_command [\"CommandLine\",\"WaitMsBeforeAsync\",\"toolSummary\"] refused with its reject_once, Filament's words in its _meta: its model was handed no outcome; agy said the call ended failed[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File pa; its turn ended: end_turn; prompted again, its model's next request held 1 call of its own and the outcome {\"error\":\"Encountered error in tool execution: permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File parity-probe.txt\\nDo not attempt to circumvent this denial by rephrasing the command, using alternative too (allowed, its model was handed {\"output\":\"Created At: 2026-11-27T08:11:24+05:00\\nCompleted At: 2026-11-27T08:11:24+05:00\\nCommand exited with code 0.\\n\\nCommand output:\\n\\r\\n\\r\\n    Directory: C:\\\\Users\\\\Razer\\\\AppData\\\\Local\\\\Temp)",
+      "at": "2026-11-27"
+    },
+    "refusal.errorGoesOn": {
+      "value": false,
+      "probe": "refusalOutcome",
+      "seen": "refused by its ask failing in Filament's words: its model was handed no outcome; agy said the call ended failed[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File pa; its turn ended: end_turn; prompted again, its model's next request held 1 call of its own and the outcome {\"error\":\"Encountered error in tool execution: permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File parity-probe.txt\\nDo not attempt to circumvent this denial by rephrasing the command, using alternative too",
+      "at": "2026-11-27"
+    },
+    "refusal.errorReachesModel": {
+      "value": false,
+      "probe": "refusalOutcome",
+      "at": "2026-11-27"
+    },
+    "refusal.keptWords": {
+      "value": "{\"error\":\"Encountered error in tool execution: permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File parity-probe.txt\\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action.\"}",
+      "probe": "refusalOutcome",
+      "at": "2026-11-27"
+    },
+    "permission.asksSleep": {
+      "value": true,
+      "probe": "refusalOutcome",
+      "seen": "Start-Sleep -Seconds 1: asked",
+      "at": "2026-11-27"
+    },
+    "permission.asksRead": {
+      "value": true,
+      "probe": "refusalOutcome",
+      "seen": "Get-Content README.md: asked",
+      "at": "2026-11-27"
     }
   }
 }

@@ -19,6 +19,7 @@ import { versionFrom } from "../../../core/util.js";
  *   promptSteers: boolean,
  *   googleQuota: boolean,
  *   mcpBudget: number | null,
+ *   refusalEndsTurn: boolean,
  *   cancelKeepsWork: boolean,
  *   cachedInInput: boolean,
  *   promptQueueing: boolean,
@@ -130,12 +131,14 @@ function ownWay(m) {
  * takes the turn over, the running prompt answered at once and its work going on under the new one (`promptSteers`,
  * read live on agy 1.5.14), and the version from which its plan's quota is read from Google's quota service with its
  * own sign-in (`googleQuota`, agy 1.5: adapters/agents/agy-quota.js), and what it keeps of its MCP servers' tools, in
- * bytes (`mcpBudget`, agy 1.5: core/tool-budget.js; null where it keeps them all). `compactWindow`: its sessions take the chat's
+ * bytes (`mcpBudget`, agy 1.5: core/tool-budget.js; null where it keeps them all), and the version from which a call
+ * refused at its ask ends its turn there, its model told nothing of Filament's reason (`refusalEndsTurn`, probed
+ * offline on agy 1.5.15). `compactWindow`: its sessions take the chat's
  * compaction line as Claude Code's auto-compact window (`COMPACT_WINDOW_FROM`); `sessionEnv`: its sessions take
  * variables of their own (`SESSION_ENV_FROM`); `hooks`: its sessions take Claude Code's HTTP hooks in their settings
  * (`HOOKS_FROM`).
  * @param {any} init
- * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, mcpBudget?: { bytes: number, from: string } | null }} [confirmed]
+ * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, mcpBudget?: { bytes: number, from: string } | null, refusalEndsTurnFrom?: string | null }} [confirmed]
  * @returns {AgentProfile}
  */
 /**
@@ -194,6 +197,7 @@ export function readProfile(init, confirmed = {}) {
     promptSteers: versionFrom(info?.version, confirmed.promptSteersFrom),
     googleQuota: versionFrom(info?.version, confirmed.googleQuotaFrom),
     mcpBudget: confirmed.mcpBudget && versionFrom(info?.version, confirmed.mcpBudget.from) ? confirmed.mcpBudget.bytes : null,
+    refusalEndsTurn: versionFrom(info?.version, confirmed.refusalEndsTurnFrom),
     cancelKeepsWork: confirmed.cancelKeepsWork === true,
     cachedInInput: confirmed.cachedInInput === true,
     promptQueueing: caps._meta?.claudeCode?.promptQueueing === true || caps._meta?.qoder?.promptQueueing === true,

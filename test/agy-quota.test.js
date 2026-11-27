@@ -349,7 +349,7 @@ describe("Antigravity's plan through the app (fake agy 1.5, a stand-in for Googl
       ["gemini-models", "Weekly · Gemini", 3.4, "ok", ["gemini-*"]],
     ]);
     assert.ok(g.calls.length >= 2);
-    assert.ok(g.calls.every((c) => /^Filament\/\S+ antigravity\/1\.5\.14 \S+\/\S+$/.test(c.agent)), g.calls[0].agent);
+    assert.ok(g.calls.every((c) => /^Filament\/\S+ antigravity\/1\.5\.15 \S+\/\S+$/.test(c.agent)), g.calls[0].agent);
     assert.deepEqual((await check("agy")).checked, { read: true, said: "Checked just now: Antigravity's plan is as it was." });
     const text = JSON.stringify(await (await shim.api("/api/agent-accounts")).json());
     assert.ok(!text.includes(TOKEN), "the sign-in's token is in no answer");

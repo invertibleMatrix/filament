@@ -1598,11 +1598,16 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   its model lists: `codex/<model>-high`, or your tool's effort picker. Elsewhere effort is ignored with a note.
 - Codex's modes are `agent` and `plan` (`@ask` runs as `plan`); its permission policy becomes Codex's own approval
   policy and sandbox, and what Codex asks for beyond them comes to Filament's policy (`acp.permissions`), or in a
-  Filament chat to its permission mode. Where Codex's thread runs Filament's hooks, a command the mode refuses however
-  Codex may run it (as a shell command or as PowerShell's) is refused at its hook before Codex asks, so its model reads
-  why in Filament's words, as Claude's does: Codex's model reads a no to its own ask as "Rejected by user". So are
-  Cursor's SDK's (`@ask` runs as `plan`, never as `agent`); a mode word it has none of runs as `agent`, said in a
-  note.
+  Filament chat to its permission mode. So are Cursor's SDK's (`@ask` runs as `plan`, never as `agent`); a mode word it
+  has none of runs as `agent`, said in a note. Where Codex's thread runs Filament's hooks, a command the mode refuses
+  however Codex may run it (as a shell command or as PowerShell's) is refused at its hook before Codex asks, so its
+  model reads why in Filament's words, as Claude's does: Codex's model reads a no to its own ask as "Rejected by user".
+- Antigravity asks before every command it runs, one that only reads or sleeps too. A call Filament refuses there ends
+  its turn, and its model reads only that the user denied it. So in a Filament chat, Filament carries the turn on with
+  a message of its own: which call it refused, and its own loop's words for why and what to do instead. Each reason
+  carries a turn on once, whichever call it refused, and three such messages at most: a call refused again for a reason
+  it was told of ends the turn. A no you give on its card with words goes on the same way, your words with it; a bare
+  no ends its turn, as Antigravity ends it.
 - `auto` (`cursor/auto`) is the agent's own pick of model: the one it offers as `auto`, or of that kind
   (Cursor's `auto-smart`), switched to on each turn, since Cursor opens a session on the model it was last switched
   to. An agent offering none keeps its session's model.

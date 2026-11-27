@@ -38,6 +38,8 @@ export function codexProfile(version) {
     promptSteers: false,
     googleQuota: false,
     mcpBudget: null,
+    // A declined approval goes back to its model ("Rejected by user"), and its turn goes on.
+    refusalEndsTurn: false,
     cancelKeepsWork: false,
     cachedInInput: false,
     promptQueueing: false,

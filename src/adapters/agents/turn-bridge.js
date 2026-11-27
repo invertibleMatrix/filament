@@ -299,6 +299,12 @@ export class LiveTurn {
     this.toolsAt = toolsAt;
     /** The plan the agent proposed was sent back to it (HarnessV3-ACP AC3-3): its agent ends the turn, which isn't a cancel. */
     this.planBack = false;
+    /**
+     * Calls kept from running at the agent's ask — Filament's refusals, the person's no with their words — whose words
+     * its model has not read, where its own program ends its turn at such a call (`refusalEndsTurn`): what each was, and
+     * Filament's words for it, which carry the turn on (refusal-words.js `refusedPrompt`). @type {{ what: string, text: string }[]}
+     */
+    this.untold = [];
     /** The mode the agent goes back to when a yes to its plan moves it on to another: the turn's asking mode. @type {string | null} */
     this.planMode = null;
     /**

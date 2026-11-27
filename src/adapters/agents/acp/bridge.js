@@ -37,7 +37,7 @@ import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, guideBlocks, modeAh
 import { handsOffOf, toolsOffBlocks } from "../../../core/tools-off.js";
 import { addedBlocks } from "../../../core/added-folders.js";
 import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR_ANSWERS, isProgressFrame, ledgerSpend, readingOf, growth, serverNames } from "./updates.js";
-import { declinedWords } from "../../../core/refusal-words.js";
+import { declinedWords, refusedPrompt } from "../../../core/refusal-words.js";
 import { createNextStep, nextStepPrompt } from "./next-step.js";
 import { createQueued } from "./queued.js";
 import { createOpenEnd } from "./open-end.js";
@@ -500,6 +500,11 @@ const queuesWords = (profile) => profile.promptQueueing && profile.rawMessages;
  * refuses.
  */
 const ASK_SETTLE_MS = 60;
+/**
+ * The most prompts that carry one turn on past calls kept from running, where the agent's turn ends at each
+ * (`refusalEndsTurn`): each reason goes once a turn already, and this bounds reasons that differ at every call.
+ */
+const REFUSALS_CARRIED = 3;
 
 /**
  * Where the agent's session makes room by itself, for a turn's result (HarnessV4_Tasks U3-2): the line it was opened
@@ -1871,6 +1876,11 @@ export class AcpBridge extends TurnBridge {
        *  refused it, and the switch's question a stop or a hang-up left unanswered stops it with the turn.
        *  @type {{ how: "declined" | "refused" | "stopped", why: string } | null} */
       let kept = null;
+      /**
+       * A refusal of the switch's, or a no that said why, in the words Filament's own loop gives its model for it, where
+       * it has them.
+       */
+      let refusedText = "";
       // Filament's own hand is what its server listed at the session's own address, never a server's name alone.
       const calls = turn?.permits && !turn.done ? loopCalls(tc, upstream.id, process.platform, this.ownListed.get(String(turn.conv?.mcpToken || "")), serverNames(turn.conv)) : null;
       if (writing) {
@@ -1914,6 +1924,9 @@ export class AcpBridge extends TurnBridge {
         }
         const j = pre ? await pre.judging : await this.judged(turn, calls, { agent: agentName, what, call: callId, signal, always: onlyAlways });
         if (pre) signal?.removeEventListener("abort", pre.withdraw);
+        if (j.outcome === "refused" && j.text) refusedText = j.text;
+        // A no that says why, in the words Filament's own loop gives its model for it (as `#preToolAnswer` does).
+        if (j.outcome === "declined" && j.words) refusedText = declinedWords(j.words, j.by);
         const option = j.outcome === "cancelled" ? null : optionFor(options, j.outcome === "run") || (j.outcome === "run" && onlyAlways && j.asked ? alwaysOf(options) : null);
         d = pick(option);
         how = `the session's switch (${j.mode}): ${j.outcome}`;
@@ -1984,8 +1997,14 @@ export class AcpBridge extends TurnBridge {
       this.#permissionSaid(upstream.id, how, params?.toolCall, d.outcome.optionId || d.outcome.outcome);
       const end = kept;
       if (end && callId) this.#toTurn(params.sessionId, (read, from) => read.notRun(callId, end.how, end.why, from));
-      if (failing && end)
-        throw Object.assign(new Error(end.how === "declined" ? "Not run: the person declined it." : `Not run: ${end.why || "Filament"} refused it.`), { code: -32000 });
+      const words = end?.how === "refused" ? refusedText || `Not run: ${end.why || "Filament"} refused it.` : end?.how === "declined" ? refusedText || null : null;
+      // In a harness chat, a refusal of the switch's — or the person's no with their words — that ends the agent's turn
+      // before its model reads a word of Filament's, whatever the answer carries (`refusalEndsTurn`): its words carry
+      // the turn on (`refusedPrompt`), as the loop's model reads them in the call's result. A bare no needs none: the
+      // agent's own words for it say the user denied it.
+      if (words && turn?.permits && !turn.done && readProfile(p.initResult, confirmedOf(upstream)).refusalEndsTurn)
+        turn.untold.push({ what: Array.isArray(calls) ? askedWhat(calls, tc) : describeToolCall(tc), text: words });
+      if (failing && end) throw Object.assign(new Error(words ?? "Not run: the person declined it."), { code: -32000 });
       return d;
     };
     p.onRequest("session/request_permission", (/** @type {any} */ params, /** @type {{ signal: AbortSignal }} */ ctx) => this.#answering(params?.sessionId, () => permission(params, ctx)));
@@ -5275,11 +5294,36 @@ export class AcpBridge extends TurnBridge {
         results.push(carried);
         resultsAt = heardAt(carried);
       }
-      // The prompts the person's words took the turn over with: it goes on until the last is answered.
-      while (overtaken && overtaken.read < overtaken.sent.length) {
-        const taken = await overtaken.sent[overtaken.read++];
-        if (taken === null) continue;
-        const r = await andFollowup(taken);
+      /** Filament's words the turn went on with already: each carries it on once, whichever call they refused. @type {Set<string>} */
+      const carriedPast = new Set();
+      let carriedOn = 0;
+      for (;;) {
+        // The prompts the person's words took the turn over with: it goes on until the last is answered.
+        while (overtaken && overtaken.read < overtaken.sent.length) {
+          const taken = await overtaken.sent[overtaken.read++];
+          if (taken === null) continue;
+          const r = await andFollowup(taken);
+          results.push(r);
+          resultsAt = heardAt(r);
+        }
+        // A turn that ended at calls Filament refused, its model told nothing of Filament's words for them, where its own
+        // program ends its turn there (`refusalEndsTurn`), goes on with them as its next prompt (`refusedPrompt`), as the
+        // loop's model reads them in each call's result (TL-17) — a prompt the person's words can take over too. Each
+        // reason once a turn, whichever call it refused: a model that asks again for what it was told no to ends there,
+        // as its own words for the refusal say it may; and REFUSALS_CARRIED prompts at most, for reasons that differ at
+        // each call (a person's hook that names the call).
+        const refused = turn.untold.splice(0).filter((r) => !carriedPast.has(r.text));
+        if (!refused.length || results.at(-1)?.stopReason !== "end_turn" || signal?.aborted) break;
+        if (carriedOn >= REFUSALS_CARRIED) {
+          notes.push(`acp: ${agentTitle(upstream)}'s turn ended at a call kept from running after ${REFUSALS_CARRIED} prompts that carried it on past others: it ends there`);
+          break;
+        }
+        carriedOn++;
+        for (const r of refused) carriedPast.add(r.text);
+        notes.push(`acp: ${agentTitle(upstream)}'s turn ended at ${refused.length === 1 ? "a call" : `${refused.length} calls`} kept from running, its model told none of Filament's words for ${refused.length === 1 ? "it" : "them"}: the turn went on with them`);
+        const carried = ask([{ type: "text", text: refusedPrompt(refused) }]);
+        if (overtaken) overtaken.running = carried;
+        const r = await carried;
         results.push(r);
         resultsAt = heardAt(r);
       }
