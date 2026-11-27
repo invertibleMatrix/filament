@@ -513,10 +513,22 @@ export function listWithWatcher(add) {
   };
 }
 
+/** The stops of commands under way (`startCommand`'s `stop`), each until it is carried out. @type {Set<Promise<string>>} */
+const stopsUnderWay = new Set();
+/**
+ * Settles once every stop of a command under way now has been carried out, each within STOP_MS. Filament's own stop
+ * waits for them beside those it begins: a command whose stop a chat's delete, a kill, its turn's stop or its ceiling
+ * began has often left Filament's lists already, and on Windows the folder it works in stays held until it has ended,
+ * for whoever stopped Filament to remove next (t-idle-eperm).
+ * @returns {Promise<void>}
+ */
+export const stopsCarriedOut = () => Promise.allSettled([...stopsUnderWay]).then(() => {});
+
 /**
  * Start `command` in `shell`, in `cwd`, stdin closed and both output streams piped. Answers the process and `stop`,
- * which stops it with everything it started. A PowerShell script goes through a temporary file, removed when the
- * process exits. Throws when the shell cannot be spawned at all.
+ * which stops it with everything it started, kept among the stops under way until it is carried out
+ * (`stopsCarriedOut`). A PowerShell script goes through a temporary file, removed when the process exits. Throws when
+ * the shell cannot be spawned at all.
  * @param {Shell | PowerShell} shell @param {string} command
  * @param {{ cwd: string, env: Record<string, string | undefined>, platform?: string }} o
  */
@@ -566,8 +578,17 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
     proc.stdout?.destroy();
     proc.stderr?.destroy();
   };
+  // Kept among the stops under way until carried out, for Filament's own stop to wait on (`stopsCarriedOut`).
   /** @returns {Promise<string>} */
-  const stop = async () => {
+  const stop = () => {
+    const carried = carry();
+    stopsUnderWay.add(carried);
+    const done = () => void stopsUnderWay.delete(carried);
+    carried.then(done, done);
+    return carried;
+  };
+  /** @returns {Promise<string>} */
+  const carry = async () => {
     stopping = true;
     // A stop after its shell ended (exec's at every end, a kept background shell's at the shutdown, bash_kill's) ends
     // what the shell left: Filament's end meanwhile leaves that to the watcher.

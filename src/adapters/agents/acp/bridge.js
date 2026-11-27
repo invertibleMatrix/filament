@@ -6267,6 +6267,12 @@ export class AcpBridge extends TurnBridge {
     return dropped.length;
   }
 
+  /**
+   * Its sessions' agents and its usage readers end, each with its tree. → once their kills are carried out (kill-tree.js:
+   * taskkill done, on Windows), for a stop to wait on: there a folder an agent works in stays held until its process has
+   * ended (t-idle-eperm). The agents it had let go are killed with them (`stopLetGo`), and not waited for.
+   * @returns {Promise<void>}
+   */
   shutdown() {
     clearInterval(this.timer);
     // The map is written as it stands, the chats with work running used until now, and kept whole: it outlives the
@@ -6277,11 +6283,11 @@ export class AcpBridge extends TurnBridge {
     // is written.
     for (const p of this.procs.values()) this.#closesCut(p);
     this.convs.flush();
-    for (const p of this.procs.values()) p.kill();
+    const kills = [...this.procs.values(), ...this.#usageProcs].map((p) => p.kill());
     this.procs.clear();
-    for (const p of this.#usageProcs) p.kill();
     this.stopLetGo();
     for (const sid of [...this.#between.keys()]) this.#dropHeld(sid);
     this.#cycles.clear();
+    return Promise.all(kills).then(() => {});
   }
 }

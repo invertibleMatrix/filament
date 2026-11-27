@@ -12,7 +12,7 @@ import { readFileSync, existsSync, renameSync, writeFileSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { TurnBridge, LiveTurn, WRITING_REFUSAL } from "./turn-bridge.js";
-import { killTree } from "../tools/kill-tree.js";
+import { TASKKILL_MS, killTree } from "../tools/kill-tree.js";
 import { ClientToolset } from "./client-bridge.js";
 import { determineCwd, extractImages, findSession } from "./acp/bridge.js";
 import { widenFor } from "../git/worktree.js";
@@ -949,19 +949,28 @@ export class CursorSdkBridge extends TurnBridge {
     this.sweepTurns(now);
     return dropped;
   }
+  /**
+   * Its agents close. → once each close has settled, for a stop to wait on, as the other bridges' kills are (t-idle-eperm),
+   * and as long as a kill may take (TASKKILL_MS) at most: the SDK's close has no limit of its own, and one that hung
+   * would hold every stop of Filament's.
+   * @returns {Promise<void>}
+   */
   shutdown() {
     clearInterval(this.timer);
     // The map is written as it stands, the chats with work running used until now: a save still waiting would end with
     // the process (the bug report's H10).
     this.usedUntilNow(this.convs);
     this.#write();
+    /** @type {Promise<unknown>[]} */
+    const closes = [];
     for (const a of this.agents.values()) {
       try {
-        a.close?.();
+        closes.push(Promise.resolve(a.close?.()));
       } catch {}
     }
     this.agents.clear();
     this.openedWith.clear();
+    return Promise.race([Promise.allSettled(closes), new Promise((r) => setTimeout(r, TASKKILL_MS).unref())]).then(() => {});
   }
 
   // Resolves with the finished turn, or with { clientAction, turn } when the agent needs the client's hands first.

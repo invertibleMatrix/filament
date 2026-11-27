@@ -1526,15 +1526,21 @@ export class CodexBridge extends TurnBridge {
     this.sweepTurns(now);
     return dropped;
   }
+  /**
+   * Its app-servers end, each with its tree. → once their kills are carried out, for a stop to wait on: on Windows a
+   * folder a thread works in stays held until its process has ended (t-idle-eperm).
+   * @returns {Promise<void>}
+   */
   shutdown() {
     clearInterval(this.timer);
     // The map is written as it stands, the chats with work running used until now: a save still waiting would end with
     // the process (the bug report's H10).
     this.usedUntilNow(this.convs);
     this.#write();
-    for (const p of this.procs.values()) p.kill();
+    const kills = [...this.procs.values()].map((p) => p.kill());
     this.procs.clear();
     this.stopLetGo();
+    return Promise.all(kills).then(() => {});
   }
 
   /** Resolves with the finished turn, or with { clientAction, turn } when the turn needs the client's hands first. @param {any} opts */

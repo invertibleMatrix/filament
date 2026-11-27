@@ -4053,7 +4053,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           await Promise.race([logins.stopAll(), new Promise((r) => setTimeout(r, 3000).unref())]);
           // So does an agent's install: its folder is deleted at the next start.
           codingAgents.stopAll();
-          for (const b of agentBridges) b.shutdown();
+          // Its agents end with their trees, waited for beside the background shells below: on Windows a folder an agent
+          // works in stays held until its process has ended, and whoever stopped Filament may remove it next
+          // (t-idle-eperm). Each kill ends within taskkill's own limit (kill-tree.js TASKKILL_MS), under the shells'.
+          const agentsEnded = Promise.all(agentBridges.map((b) => b.shutdown()));
           // The background shells die with the proxy: a dev server Filament started should not outlive Filament. So do
           // the bash hand's spill files, whose removal timers would die with it (HarnessV3-FixRound F1 item 1). The stop
           // is awaited — on Windows it scans for what Git Bash forked (HarnessV3-Tools TL-D3) — as long as it can take
@@ -4074,7 +4077,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           idleWake.dispose();
           // The teams beside a chat look at no card past here: the archive closes below.
           besides?.close();
-          await Promise.race([disposeBackgroundShells(), new Promise((r) => setTimeout(r, SHELLS_STOP_MS + 1000).unref())]);
+          await Promise.race([Promise.all([disposeBackgroundShells(), agentsEnded]), new Promise((r) => setTimeout(r, SHELLS_STOP_MS + 1000).unref())]);
           // A worktree's copy ends where it is, its record saying Filament stopped (HarnessV4_Four_Plan FOC-70).
           await Promise.race([copies.stopAll(), new Promise((r) => setTimeout(r, 3000).unref())]);
           disposeSpills();
