@@ -49,6 +49,8 @@ it; `filament` stands for it here.
 | Find, install, connect a coding agent | `filament agents detect`, `agents install <id>`, `agents connect <id>` | no |
 | Sign an agent in, check, out | `filament agents sign-in <id> [--account <name>] [--way <id>] [--no-open]`, `agents check <id>`, `agents sign-out <id>` | no |
 | An agent off | `filament agents off <id>` | no |
+| An agent's accounts: one added beside its Default, renamed, turned off or on, removed | `filament agents account add <id> <name>`, `account rename\|on\|off\|remove <id> --account <name>` | no |
+| The model a Space's agents run on, its effort, what an app's ask does; a routine's model | `filament space settings [--project <folder>]`, `space set model\|effort\|asks <value> [--project <folder>]`, `space routines --project <folder>`, `space routine <id> model <name> --project <folder>` (skill **filament-spaces**) | `settings`, `routines` and `routine <id>` only read |
 | Memory on or off, its model | `filament memory on`, `memory off`, `memory model <name, auto or off>` | no |
 | A setting changed | `filament settings set <path> <value>` | no |
 | The saved agents and teams, one whole | `filament library agents`, `library agents show <tag>`, `library teams`, `library teams show <key>` | yes |
@@ -131,8 +133,10 @@ sent with), and a host or port change takes effect at the next restart.
 2. A connected agent's card: what it does in a chat (a chip per capability), its models (**Refresh**; each with
    **Agents at once**), and its accounts. An account's row: who it runs as, a meter per plan window and when it was
    heard, **Sign in**, **Sign out**, **Use a reset credit** where its plan is spent and it holds one, **Check now**, and
-   in its menu **Sign in again**, **Rename**, **Remove**, **Turn off**.
-3. **Add account** names one and signs it in at once (`filament agents sign-in <id> --account <name>`).
+   in its menu **Sign in again**, **Rename**, **Remove**, **Turn off** (from a shell: `filament agents account
+   rename|on|off|remove <id> --account <name>`; the Default keeps its name and stays).
+3. **Add account** names one and signs it in at once (from a shell: `filament agents account add <id> <name>`, then
+   `filament agents sign-in <id> --account <name>`).
 4. The card's menu turns the agent off (accounts kept; **Turn on** brings it back), links its docs, and for one Filament
    installed says its version, updates it and removes it.
 

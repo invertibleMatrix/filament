@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { CliError, EXIT, connect, whereFilament } from "./client.js";
 import { connectRemote, connectTo, disconnect, machineOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
 import { askChoice, askLine, askYes, readAll } from "./ask.js";
-import { accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, named, openPage, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
+import { accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, named, openPage, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
 import { runSetup } from "./setup.js";
 import { runService, startUnit, underSystemd } from "./service.js";
 import { runUpdate } from "./update.js";
@@ -15,6 +15,7 @@ import { SET_USAGE, SHOW_USAGE, newChatModelNow, runSet, runShow } from "./set.j
 import { AGENTS_USAGE, TEAMS_USAGE, runAgents, runTeams } from "./library.js";
 import { CONNECTORS_USAGE, FLOWS_USAGE, PLUGINS_USAGE, SKILLS_USAGE, runConnectors, runFlows, runPlugins, runSkills } from "./library-tools.js";
 import { ROUTES_USAGE, runKeySet, runKeyShow, runRoutes } from "./provider-tools.js";
+import { SPACE_USAGE, runSpace } from "./space-tools.js";
 
 /**
  * What a command is given: the words after its name, the flags, the data folder, the terminal, and where it writes —
@@ -361,8 +362,8 @@ export const COMMANDS = [
   },
   {
     name: "agents",
-    usage: "agents [list | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id>]",
-    summary: "Your coding agents (Claude Code, Codex…): find them, install, connect, sign in",
+    usage: "agents [list | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id> | account add|rename|on|off|remove <id>]",
+    summary: "Your coding agents (Claude Code, Codex…): find them, install, connect, sign in, and their accounts",
     more: [
       "filament agents               the coding agents on this computer, and who each is signed in as",
       "filament agents detect        look again for the ones installed",
@@ -373,6 +374,11 @@ export const COMMANDS = [
       "filament agents sign-out <id> sign it out",
       "--account <name>              one of an agent's accounts (Default, or one you added in Settings › Coding agents)",
       "                              for sign-in, check and sign-out; check alone reads each that is on",
+      "filament agents account add <id> <name>   another account beside the agent's Default, with a folder of its own,",
+      "                              then: agents sign-in <id> --account <name>",
+      "filament agents account rename <id> --account <name> <new name>; account on|off <id> --account <name> (off keeps",
+      "                              its sign-in, and runs nothing on it); account remove <id> --account <name> (asks;",
+      "                              --yes asks nothing). The Default keeps its name and stays: agents off <id> turns it off",
     ].join("\n"),
     async run(r) {
       const [sub = "list", arg] = r.words;
@@ -406,6 +412,10 @@ export const COMMANDS = [
         if (json(r, d)) return;
         const found = (d.agents || []).filter((/** @type {any} */ a) => a.installed).map((/** @type {any} */ a) => a.id);
         r.out(found.length ? `Installed: ${found.join(", ")}${d.added?.length ? ` — added ${d.added.join(", ")}` : ""}.` : "No coding agent is installed on this computer: filament agents install <id>.");
+        return;
+      }
+      if (sub === "account") {
+        r.out((await runAccount(client, { words: r.words.slice(1), flags: r.flags, term: r.term })).join("\n"));
         return;
       }
       const id = need(arg, `agents ${sub} <id>`);
@@ -484,6 +494,26 @@ export const COMMANDS = [
     async run(r) {
       const { client } = await ready(r);
       const done = await runRoutes(client, r);
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
+    },
+  },
+  {
+    name: "space",
+    usage: SPACE_USAGE,
+    summary: "The model a Space's agents run on, its effort and what an app's ask does; the model a routine runs on",
+    more: [
+      "filament space settings                   Settings › Space: every Space's model, effort and asks, and the Spaces with their own",
+      "filament space settings --project <p>     one Space's own, and what its agents run on now",
+      "filament space set model <name>           every Space's (with --project, that Space's own); effort low…max; asks ask, run or chat",
+      "                                          (--unset, or \"\", takes one away)",
+      "filament space routines --project <p>     its routines and watchers: id, state, when, the model each runs on",
+      "filament space routine <id> --project <p> one; routine <id> model <name> [--effort <level>] picks its model (--unset: the Space's)",
+      "A model that names a coding agent's mode, and asks run (an app's ask runs at once), are the person's press while the",
+      "desktop app runs. A routine is proposed by an agent (the space tool) and switched on by the person on its card.",
+    ].join("\n"),
+    async run(r) {
+      const { client } = await ready(r);
+      const done = await runSpace(client, r);
       if (!json(r, done.json)) r.out(done.lines.join("\n"));
     },
   },

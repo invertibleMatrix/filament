@@ -214,6 +214,54 @@ export async function accountOf(client, word, { account = "", term = null, signI
 }
 
 /**
+ * `filament agents account add|rename|on|off|remove` (x81f): a coding agent's accounts as Settings › Coding agents
+ * keeps them (POST, PATCH and DELETE /agent-accounts, its on and off) — one added beside the agent's Default, a copy of
+ * its Default's program and settings with a folder of its own, signed in next with `agents sign-in --account`. The
+ * Default keeps its name and is never removed: turning the agent off is `agents off`. → the lines to say.
+ * @param {import("./client.js").Client} client @param {{ words: string[], flags: Record<string, string | true>, term: any }} r
+ *   its words after `account`
+ * @returns {Promise<string[]>}
+ */
+export async function runAccount(client, r) {
+  const [what = "", word = "", ...words] = r.words;
+  const usage = "usage: filament agents account add <id> <name> | account rename <id> --account <name> <new name> | account on|off|remove <id> --account <name>";
+  if (!["add", "rename", "on", "off", "remove"].includes(what) || !word) throw new CliError(usage, EXIT.usage);
+  const enc = encodeURIComponent;
+  if (what === "add") {
+    const name = words.join(" ").trim();
+    if (!name) throw new CliError(`name the account: filament agents account add ${word} <name>`, EXIT.usage);
+    /** @type {any[]} */
+    const entries = (await client.get("/coding-agents")).entries || [];
+    const entry = entries.find((e) => named(word, e.id, e.name));
+    if (!entry) throw new CliError(`no coding agent "${word}" — ${entries.map((e) => e.id).join(", ")}`, EXIT.usage);
+    if (!entry.primary) throw new CliError(`${entry.name} is ${entry.state}: filament agents connect ${entry.id} first`, EXIT.usage);
+    /** @type {any} */
+    const done = await client.post("/agent-accounts", { from: entry.primary, name });
+    const row = done.agent || {};
+    return [`Added ${row.name || `${entry.name} · ${name}`}, not signed in yet: filament agents sign-in ${entry.id} --account ${/\s/.test(name) ? `"${name}"` : name} signs it in.`];
+  }
+  const row = await accountOf(client, word, { account: flagValue(r.flags, "account"), term: r.term });
+  const called = `${row.name}`;
+  if (what === "rename") {
+    const name = words.join(" ").trim();
+    if (!name) throw new CliError(`give its new name: filament agents account rename ${word} --account ${accountWord(row)} <new name>`, EXIT.usage);
+    await client.patch(`/agent-accounts/${enc(row.upstream)}`, { name });
+    return [`${called} is named ${name} now.`];
+  }
+  if (what === "on" || what === "off") {
+    await client.post(`/agent-accounts/${enc(row.upstream)}/${what}`, {});
+    return [what === "off" ? `${called} is off: Filament runs nothing on it, and its models leave the pickers. Its sign-in is kept.` : `${called} is on again.`];
+  }
+  if (r.flags.yes !== true) {
+    if (!r.term?.tty) throw new CliError(`removing ${called} asks first: add --yes`, EXIT.needsPerson);
+    if (!(await askYes(r.term, `Remove ${called}, its sign-in and the folder Filament made for it?`, { fallback: false }))) return ["Nothing removed."];
+  }
+  /** @type {any} */
+  const gone = await client.del(`/agent-accounts/${enc(row.upstream)}`);
+  return [`Removed ${called}${gone?.folder ? `, and its folder ${gone.folder}` : ""}.${gone?.kept ? ` ${gone.kept[0].toUpperCase()}${gone.kept.slice(1)}.` : ""}`];
+}
+
+/**
  * A coding agent's accounts, as `status` and `agents` say them: who those on are signed in as — each by its label
  * where it has several —, and the others after (`apart`): off, or not signed in. A connected agent has one on at the
  * least (coding-agents.js `stateOf`); one with every account off is "off" itself.

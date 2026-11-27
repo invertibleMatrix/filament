@@ -89,7 +89,13 @@ repository's Space on another machine comes in marked *another machine*.
 - The chip under the Space's name, or its ⋯ › **Space settings…**: the model its agents run on by themselves (a
   routine's run, an app's ask in the background) with its effort, and **When an app asks an agent** (*Ask me first: run
   it here, or open a chat*, *Run it at once, in the background*, *Open a chat with its words*). Settings › **Space**
-  sets every Space's default, lists **Spaces with their own** with **Use these**, and holds **Pause all**.
+  sets every Space's default, lists **Spaces with their own** with **Use these**, and holds **Pause all**. From a
+  shell: `filament space settings [--project <folder>]`, `filament space set model|effort|asks <value> [--project
+  <folder>]` (`--unset` takes one away); a model naming a coding agent's mode, and `asks run`, are the person's press
+  while the desktop app runs.
+- A routine's own model is the person's choice on its sheet; asked for it, `filament space routine <id> model <name>
+  [--effort <level>] --project <folder>` sets it (`--unset`: the Space's), and `filament space routines --project
+  <folder>` lists each with the model it runs on.
 - The Space's **Connectors…**: this project's connectors with what in the Space uses each, **Add connector**, **Test**,
   **Sign in**. A server's ⋯ › **Sign in with another account…** keeps a second account (*work*); **Use work** picks it for
   all chats, this project or a chat from the next message; **↺** puts it back; **Sign out of work** signs out of that
