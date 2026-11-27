@@ -5605,6 +5605,10 @@ but its screenshots are files in the temp folder, outside the project, which the
   on showing as running. A reply is recorded once it is whole, so a turn cut
   while its first reply was still arriving kept nothing, and its line says that. An agent on the side that was running
   reads **Cut off** too, with its rounds, its calls and the last whole thing it said, read from its own run's log.
+  When Filament stops cleanly (you quit it, or it updates), it gives running turns up to 20 seconds to finish. A turn of
+  Filament's own agent loop still running after that is cut, and what it was running ends with it: a command it ran
+  in your project's folder does not outlive Filament, nor hold the folder after it. The turn reads failed, *Filament
+  stopped while this turn ran*, with everything it did kept, and Filament goes on with it after the restart the same way.
 - **What a chat was owed comes after a restart too.** Each chat keeps what waits for its agent while no turn runs —
   a background command's end, the lines a watch caught, another agent's report, a letter — and what will wake it: the
   time it set to come back, Filament's check-in on its idle agent, a driving goal's next round. As Filament starts

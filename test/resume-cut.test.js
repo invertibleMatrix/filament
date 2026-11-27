@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { disposeBackgroundShells, peekShellExits, tellLater, untellShellExits } from "../src/adapters/tools/hands.js";
 import { keepCutTurns } from "../src/app/sessions/cut-turns.js";
 import { CUT_AGAIN, FLOW_WAITS, RESUME_LINE, RUNNING_AT_STOP, TEAM_WAITS, isResumeMessage, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop } from "../src/app/sessions/resume-cut.js";
 import { Archive } from "../src/services/memory/archive.js";
@@ -16,6 +17,7 @@ import { createRunLog } from "../src/services/runs.js";
 import { textOfMessage } from "../src/core/messages.js";
 import { openTurnWords, RESUMED_WORDS } from "../src/ui/harness/lib/labels.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
+import { textDelta, textOpen } from "./helpers/sse.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
 /** @param {string} text */
@@ -566,6 +568,190 @@ describe("through the app: a restart while a turn ran", () => {
       const tr = await (await shim.api(`/api/sessions/${id}/transcript`)).json();
       assert.ok(tr.turns[0].failed, "the first turn failed on the stop's refusal");
       assert.deepEqual([tr.turns[1].resumed, textOfMessage(tr.turns[1].final)], [true, "FINISHED AFTER THE RESTART"]);
+    } finally {
+      await shim.stop().catch(() => {});
+      await up.close();
+      await removeDirs(dataDir, folder);
+    }
+  });
+
+  // (fails before: yes — t-stop-loop: a command that outlived the drain ran on past Filament's stop, its turn never
+  // ended, and what the turn had done reached no history: the next start went on without it)
+  test("a clean stop past its drain cuts a turn mid-command: the command ends with the stop, the turn fails in Filament's words keeping its work, and the next start goes on with it", async () => {
+    let n = 0;
+    const up = await fakeUpstream((call) => {
+      if (call.kind !== "anthropic") return undefined;
+      n++;
+      // Round 1 runs a command that would take a minute, and one after it; the stop comes while the first runs.
+      if (n === 1)
+        return anthropicReply("", {
+          model: "m-1",
+          stop: "tool_use",
+          blocks: [
+            { type: "text", text: "Building the sheet." },
+            { type: "tool_use", id: "b1", name: "bash", input: { command: `node -e "require('fs').writeFileSync('started.txt', '1'); setTimeout(() => {}, 60000)"` } },
+            { type: "tool_use", id: "b2", name: "bash", input: { command: "echo after" } },
+          ],
+        });
+      return anthropicReply("FINISHED AFTER THE RESTART", { model: "m-1" });
+    });
+    const folder = mkdtempSync(join(tmpdir(), "filament-resume-cwd-"));
+    const configure = (/** @type {any} */ cfg) => {
+      configOf(folder, up, true)(cfg);
+      cfg.agentLoop.permissions = "auto";
+    };
+    let shim = await startApp({ memory: true, keep: true, configure });
+    const dataDir = shim.dataDir;
+    try {
+      const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1", preset: "plain" } })).json()).id);
+      const turn = shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "turn 1: build the sheet", stream: true } }).then((r) => r.text()).catch(() => "");
+      await until(() => existsSync(join(folder, "started.txt")), "the command runs", { timeoutMs: 30_000 });
+      const began = Date.now();
+      await shim.stop({ drainMs: 500 });
+      assert.ok(Date.now() - began < 40_000, "the stop did not wait out the command");
+      await turn;
+      assert.equal(n, 1, "the cut turn asked its model nothing more");
+      shim = await startApp({ memory: true, keep: true, dataDir, configure });
+      assert.deepEqual((await shim.app.resumedAtStart).map((/** @type {any} */ o) => [o.chainId, o.went]), [[id, true]]);
+      await until(async () => {
+        const tr = await (await shim.api(`/api/sessions/${id}/transcript`)).json();
+        return tr.turns.length === 2 && !tr.turns[1].open;
+      }, "the turn Filament sent ended");
+      const history = up.received.filter((c) => c.kind === "anthropic").at(-1)?.body.messages.map(textOfMessage).join("\n") || "";
+      assert.match(history, /turn 1: build the sheet[\s\S]*Building the sheet\.[\s\S]*Not run: Filament stopped before it ran\.[\s\S]*this turn failed: [\s\S]*Filament stopped while this turn ran[\s\S]*Filament restarted while your last turn was running/);
+      const tr = await (await shim.api(`/api/sessions/${id}/transcript`)).json();
+      assert.ok(tr.turns[0].failed, "the cut turn failed, in Filament's words");
+      assert.deepEqual([tr.turns[1].resumed, textOfMessage(tr.turns[1].final)], [true, "FINISHED AFTER THE RESTART"]);
+    } finally {
+      await shim.stop().catch(() => {});
+      await up.close();
+      await removeDirs(dataDir, folder);
+    }
+  });
+
+  // (fails before: yes — the review of t-stop-loop: the cut turn's message, which carried the command's end, stays in the
+  // next start's history as a turn the restart cut off, and the stop's wait for the cut turns kept the end it gave back
+  // too: the turn that went on heard it twice)
+  test("a turn the stop cut in its first model call keeps the command's end its message carried: the turn that goes on hears it once, in the cut turn's message", async () => {
+    /** @type {() => void} */
+    let release = () => {};
+    const held = new Promise((r) => (release = () => r(undefined)));
+    let n = 0;
+    const up = await fakeUpstream(async (call) => {
+      if (call.kind !== "anthropic") return undefined;
+      // The cut turn's first call never answers: the stop cuts it.
+      if (++n === 1) await held;
+      return anthropicReply("TOLD AFTER THE RESTART", { model: "m-1" });
+    });
+    const folder = mkdtempSync(join(tmpdir(), "filament-resume-cwd-"));
+    let shim = await startApp({ memory: true, keep: true, configure: configOf(folder, up, true) });
+    const dataDir = shim.dataDir;
+    try {
+      const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1", preset: "plain" } })).json()).id);
+      // A command's end waits untold, to ride the chat's next turn (wake: false, so nothing sends a turn for it).
+      tellLater({ session: id, agent: null }, { id: "bg_owed", command: "make sheet", code: 0, text: "[Filament: your background command bg_owed ended (exit 0): the sheet is built]" }, { wake: false });
+      const turn = shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "turn 1: check the sheet", stream: true } }).then((r) => r.text()).catch(() => "");
+      const first = await until(() => up.received.find((c) => c.kind === "anthropic"), "the turn's first model call");
+      assert.match(first?.body.messages.map(textOfMessage).join("\n") || "", /the sheet is built/, "its first request carried the end");
+      const given = shim.app.sessions.turnsEnded();
+      await shim.stop({ drainMs: 500 });
+      await turn;
+      release();
+      // The next start is a new process, which holds nothing of this one's: what the cut turn gave back after the stop
+      // had cleared the commands' registry would otherwise still be there for the next app in this one.
+      await given;
+      await disposeBackgroundShells();
+      shim = await startApp({ memory: true, keep: true, dataDir, configure: configOf(folder, up, true) });
+      assert.deepEqual((await shim.app.resumedAtStart).map((/** @type {any} */ o) => [o.chainId, o.went]), [[id, true]]);
+      await until(async () => {
+        const tr = await (await shim.api(`/api/sessions/${id}/transcript`)).json();
+        return tr.turns.length === 2 && !tr.turns[1].open;
+      }, "the turn Filament sent ended");
+      const said = up.received.filter((c) => c.kind === "anthropic").at(-1)?.body.messages.map(textOfMessage).join("\n") || "";
+      assert.match(said, /the sheet is built\]\nturn 1: check the sheet/, "the cut turn's message, with the end it carried, is in the history");
+      assert.equal(said.split("the sheet is built").length - 1, 1, "the end is heard once");
+    } finally {
+      release();
+      await shim.stop().catch(() => {});
+      await up.close();
+      await removeDirs(dataDir, folder);
+    }
+  });
+
+  // (fails before: yes — the review of t-stop-loop: the stop stopped keeping what the chats are owed while the turns it
+  // cut were still ending, so what one gave back as it ended lived in memory alone, and the next start never told it)
+  test("what a chat's turn the stop cut gives back as it ends is kept for the next start, however long after the cut it ends", async () => {
+    const up = await fakeUpstream(() => anthropicReply("ok", { model: "m-1" }));
+    const folder = mkdtempSync(join(tmpdir(), "filament-resume-cwd-"));
+    let shim = await startApp({ memory: true, keep: true, configure: configOf(folder, up, true) });
+    const dataDir = shim.dataDir;
+    try {
+      const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1", preset: "plain" } })).json()).id);
+      // The chat's turn ends a moment after the stop cut it, and gives back what its start had taken that no history
+      // holds, as a loop's turn cut in its first call gives back its start's news (turn.js `startTook`).
+      const ends = shim.app.sessions.turnsEnded;
+      const item = { id: "bg_owed", command: "make sheet", code: 0, agent: null, text: "[Filament: your background command bg_owed ended (exit 0): the sheet is built]", quiet: true };
+      shim.app.sessions.turnsEnded = () =>
+        ends()
+          .then(() => new Promise((r) => setTimeout(r, 300)))
+          .then(() => untellShellExits({ session: id, agent: null }, { items: [item], lost: 0 }));
+      await shim.stop({ drainMs: 500 });
+      // The next start is a new process, which holds nothing of this one's.
+      await disposeBackgroundShells();
+      shim = await startApp({ memory: true, keep: true, dataDir, configure: configOf(folder, up, true) });
+      await until(() => peekShellExits({ session: id, agent: null }).some((x) => x.id === "bg_owed") || null, "the end, kept, waiting untold for the chat's next turn");
+    } finally {
+      await shim.stop().catch(() => {});
+      await up.close();
+      await removeDirs(dataDir, folder);
+    }
+  });
+
+  // (fails before: yes — the review of t-stop-loop: a round the stop cut as it streamed dropped what it had said, which
+  // the person had read: the kept turn and the history after the restart went without it)
+  test("a round the stop cuts as it streams keeps what it had said: the next start's history holds its words", async () => {
+    const enc = new TextEncoder();
+    let n = 0;
+    const up = await fakeUpstream((call) => {
+      if (call.kind !== "anthropic") return undefined;
+      n++;
+      if (n === 1) return anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [{ type: "tool_use", id: "r1", name: "read", input: { path: "sheet.txt" } }] });
+      if (n > 2) return anthropicReply("FINISHED AFTER THE RESTART", { model: "m-1" });
+      // Round 2 says a few words, then holds its stream open: the stop cuts it there.
+      const parts = [...textOpen(), textDelta("Half the sheet checks out")];
+      let i = 0;
+      const body = new ReadableStream({ pull: (c) => (i < parts.length ? c.enqueue(enc.encode(parts[i++])) : new Promise(() => {})) });
+      return /** @type {any} */ ({ status: 200, headers: { "content-type": "text/event-stream" }, body });
+    });
+    const folder = mkdtempSync(join(tmpdir(), "filament-resume-cwd-"));
+    writeFileSync(join(folder, "sheet.txt"), "rows\n");
+    const configure = (/** @type {any} */ cfg) => {
+      configOf(folder, up, true)(cfg);
+      cfg.agentLoop.permissions = "auto";
+    };
+    let shim = await startApp({ memory: true, keep: true, configure });
+    const dataDir = shim.dataDir;
+    try {
+      const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1", preset: "plain" } })).json()).id);
+      const turn = shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "turn 1: check the sheet", stream: true } });
+      // The words reach the page before the stop.
+      const reader = /** @type {ReadableStreamDefaultReader<Uint8Array>} */ ((await turn).body?.getReader());
+      let seen = "";
+      await until(async () => {
+        const { value, done } = await reader.read();
+        seen += new TextDecoder().decode(value || new Uint8Array());
+        return done || seen.includes("Half the sheet checks out");
+      }, "the round's words on the page");
+      await shim.stop({ drainMs: 500 });
+      await reader.cancel().catch(() => {});
+      shim = await startApp({ memory: true, keep: true, dataDir, configure });
+      assert.deepEqual((await shim.app.resumedAtStart).map((/** @type {any} */ o) => o.went), [true]);
+      await until(async () => {
+        const tr = await (await shim.api(`/api/sessions/${id}/transcript`)).json();
+        return tr.turns.length === 2 && !tr.turns[1].open;
+      }, "the turn Filament sent ended");
+      const history = up.received.filter((c) => c.kind === "anthropic").at(-1)?.body.messages.map(textOfMessage).join("\n") || "";
+      assert.match(history, /turn 1: check the sheet[\s\S]*rows[\s\S]*Half the sheet checks out[\s\S]*Filament stopped while this turn ran[\s\S]*Filament restarted while your last turn was running/);
     } finally {
       await shim.stop().catch(() => {});
       await up.close();

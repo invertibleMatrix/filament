@@ -1896,10 +1896,10 @@ export function askAnswerWords(t, running) {
   return heard || (running ? "Waiting for your answer" : t?.noResult ? "The answer was not kept." : "No answer provided");
 }
 
-/** Whether an archived result is the loop's answer for a call the developer's stop came before (F2 item 12), or the
- *  client's hang-up (the bug report's P5). @param {unknown} result */
+/** Whether an archived result is the loop's answer for a call the developer's stop came before (F2 item 12), the
+ *  client's hang-up (the bug report's P5), or Filament's own stop (t-stop-loop). @param {unknown} result */
 export function notRunResult(result) {
-  return /^Not run: the (developer stopped the turn|client disconnected) before it ran\.$/.test(String(result ?? ""));
+  return /^Not run: (the developer stopped the turn|the client disconnected|Filament stopped) before it ran\.$/.test(String(result ?? ""));
 }
 
 /** Whether an archived result is a call the developer vetoed before it ran: Vetoed after a reload, as it was live —

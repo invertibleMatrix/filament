@@ -285,9 +285,9 @@ describe("a Windows stop's rounds (TL-D3)", () => {
   test("whoever asked for Filament's stop waits as long as it can take: its drain, then its background commands' stop among its parts", () => {
     assert.equal(STOP_MS, SHELL_STOP_MS);
     assert.ok(SHELLS_STOP_MS >= SHELL_STOP_MS, "Filament's own stop waits for its shells' stop");
-    // The drain, a sign-in's stop, the shells', seven more parts of 3 s, memory's engine's 12 s, the doors' 4 s and the
-    // ends still under way at its close (src/server.js `stop`).
-    assert.ok(DRAIN_MS + 3000 + SHELLS_STOP_MS + 1000 + 7 * 3000 + 12_000 + 4000 + KILL_MS < STOP_WAIT_MS, "room to spare");
+    // The drain, a sign-in's stop, the cut turns' ends, the shells', seven more parts of 3 s, memory's engine's 12 s, the
+    // doors' 4 s and the ends still under way at its close (src/server.js `stop`).
+    assert.ok(DRAIN_MS + 3000 + KILL_MS + SHELLS_STOP_MS + 1000 + 7 * 3000 + 12_000 + 4000 + KILL_MS < STOP_WAIT_MS, "room to spare");
     assert.equal(END_WAIT_MS, STOP_WAIT_MS, "the desktop app's supervisor");
     assert.equal(serviceTools.stopMs, STOP_WAIT_MS, "the service's runner");
   });

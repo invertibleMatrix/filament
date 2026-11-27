@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
-import { runAgentTurn } from "../src/app/agent/loop.js";
+import { STOP_CUT_WHY, StopCut, runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 import { archivedStubs } from "../src/ui/harness/conversation/tools/render.js";
 import { until } from "./helpers/wait.js";
@@ -16,6 +16,7 @@ import { until } from "./helpers/wait.js";
 const NOT_RUN = "Not run: the developer stopped the turn before it ran.";
 const FORCE_CUT = "Stopped: the developer force-stopped the turn while this call ran; its result was not kept.";
 const GONE = "Not run: the client disconnected before it ran.";
+const STOPPED = "Not run: Filament stopped before it ran.";
 const use = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });
 const reply = (/** @type {any[]} */ content) => ({ ok: true, status: 200, json: { content, stop_reason: content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn", usage: { input_tokens: 10, output_tokens: 5 } }, id: null });
 /** The results the turn's newest message gives, by call id, in their order. @param {any} out */
@@ -402,6 +403,23 @@ test("a hang-up while a reply's tools run answers every call of it: the conversa
   assert.deepEqual(answers(out), [["r1", "read ran"], ["r2", GONE]]);
   // After a reload the page draws the call as it drew it live: a Stopped stub, not run.
   assert.deepEqual(archivedStubs([{ id: "r2", name: "write", isError: true, result: GONE }]).map((x) => [x.state, x.notRun]), [["stopped", true]]);
+});
+
+// (fails before: yes — t-stop-loop: Filament's stop cut a turn as its client's hang-up, said so to the model of the
+// turn that goes on with it, and its end said the client disconnected)
+test("Filament's stop while a reply's tools run answers every call of it in Filament's words, and the turn's end says Filament stopped", async () => {
+  const gone = new AbortController();
+  const out = await runAgentTurn(args({
+    call: async () => reply([use("r1", "read", { path: "a.txt" }), use("r2", "write", { path: "b.txt", content: "x" })]),
+    runHand: async (/** @type {string} */ name, /** @type {any} */ input) => {
+      if (input.path === "a.txt") gone.abort(new StopCut());
+      return `${name} ran`;
+    },
+    signal: gone.signal,
+  }));
+  assert.deepEqual([out.status, out.error], ["aborted", STOP_CUT_WHY]);
+  assert.deepEqual(answers(out), [["r1", "read ran"], ["r2", STOPPED]]);
+  assert.deepEqual(archivedStubs([{ id: "r2", name: "write", isError: true, result: STOPPED }]).map((x) => [x.state, x.notRun]), [["stopped", true]]);
 });
 
 // (fails before: yes — the same after a pause: the resumed turn's hang-up left the parked reply's later calls open)

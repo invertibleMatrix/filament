@@ -9,7 +9,7 @@
 // to the team's tools (team-tools.js) as plain JSON, and its workers are sub-agents served here in host mode.
 import { statSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { runAgentTurn } from "./loop.js";
+import { STOP_CUT_WHY, StopCut, cutByStop, runAgentTurn } from "./loop.js";
 import { withRetries } from "../../core/retry.js";
 import { QUIET_STEPS } from "../../core/quiet.js";
 import { ENVELOPE, FORK_REFUSALS, REPORT_NOT_YOURS, WEIGH_REFUSALS, cardOffTools, cardRefusals, isAllowCommand, keepsAgentsMachine, loopToolArgs, permissionMode, SUBAGENT_OFF, unansweredAs } from "./tools.js";
@@ -616,11 +616,32 @@ export function createAgentLoopTurn(deps) {
   const lspPool = deps.lspPool || createLspPool({ log: (level, msg) => log(level, msg) });
   // What is still open in each chat (agent/still-open.js): the app's, else one over the registry and memory's archive.
   const stillOpen = deps.stillOpen || createStillOpen({ registry: deps.subagents || null, archive: () => /** @type {any} */ (memory)?.archive || null });
+  /** The loop's turns in flight, by their request's id: each one's hang-up, and its end, its record closed (`cutAll`). @type {Map<string, { cut: AbortController, ended: Promise<void> }>} */
+  const inFlight = new Map();
+
+  /**
+   * One turn of the loop, among those in flight until it has ended: its record is closed by then (`cutAll`).
+   * @param {AgentTurnArgs} args
+   */
+  async function turn(args) {
+    const id = String(args.rec?.id ?? "");
+    /** @type {() => void} */
+    let ended = () => {};
+    if (id && args.clientAbort) inFlight.set(id, { cut: args.clientAbort, ended: new Promise((r) => (ended = () => r(undefined))) });
+    try {
+      return await runTurn(args);
+    } finally {
+      inFlight.delete(id);
+      ended();
+    }
+  }
 
   /** @param {AgentTurnArgs} args */
-  async function turn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, runEvents = false, earlier = null, weights = null, handover = null }) {
+  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, runEvents = false, earlier = null, weights = null, handover = null }) {
     /** When this request began: its outcome's time (M7-D48). */
     const startedAt = Date.now();
+    /** Why its request was cut: Filament's stop (`cutAll`), else its client's hang-up. */
+    const goneWords = () => (cutByStop(clientAbort?.signal) ? STOP_CUT_WHY : "client disconnected");
     const cfg = config();
     // The session the turn's own tools ride and its bookkeeping is kept on — its graph, artifacts, pictures, browser,
     // pause, Environment: memory's chain where its prepare names it, else the session the request belongs to — where
@@ -2496,7 +2517,7 @@ export function createAgentLoopTurn(deps) {
         detail: { model, error: String(e.message).slice(0, 160) },
         ref: { requestId: rec.id },
       });
-      return failWith(aborted ? "client disconnected" : `agent loop failed: ${e.message}`, aborted ? "aborted" : "error");
+      return failWith(aborted ? goneWords() : `agent loop failed: ${e.message}`, aborted ? "aborted" : "error");
     } finally {
       // A fork still weighing a note stops: the run's end marks the note unread.
       asides?.close();
@@ -2646,8 +2667,12 @@ export function createAgentLoopTurn(deps) {
     const prep = memState?.prep;
     if (ended && prep?.chain && !prep.silent)
       memory.recordOutcome({ chain: prep.chain, turn: prep.turn || prep.launchTurn || null, request: rec.id, kind: host ? (host.team ? "worker" : "subagent") : "turn", agent: host ? host.card.tag : null, model, counts: spent.counts, ended, rounds: t.rounds, tokensIn: spent.tokensIn, tokensOut: spent.tokensOut, usd: spent.usd, ms: spent.ms });
-    if (out.status === "aborted") return failWith("client disconnected", "aborted", { input: t.firstIn, output: t.totalOut });
-    if (out.status === "failed") {
+    // A turn Filament's stop cut (`cutAll`) ends as a hang-up ends it, yet keeps its work as a failed turn does: the next
+    // start goes on with it (memory `cutAtStop`), its work and why it ended in its history (t-stop-loop). A hang-up's
+    // turn keeps nothing.
+    const byStop = out.status === "aborted" && cutByStop(clientAbort?.signal);
+    if (out.status === "aborted" && !byStop) return failWith("client disconnected", "aborted", { input: t.firstIn, output: t.totalOut });
+    if (out.status === "failed" || byStop) {
       // A session's turn that failed after doing work stays in the history (HarnessV3-FailurePoints §6 item 1): its
       // work, and why it failed with what it had said, which the next turn reads as its reply (`modelTurnsOf`). One
       // that did nothing drops out, and Retry sends it again. A sub-agent's calls are memory-quiet and open no turn:
@@ -2661,7 +2686,8 @@ export function createAgentLoopTurn(deps) {
           log("warn", `${rec.id} the failed turn's work was not kept: ${e.message}`);
         }
       }
-      return failWith(out.error || "agent loop failed", "error", { input: t.firstIn, output: t.totalOut }, out.failure ?? null);
+      // Filament's stop is never its provider's failure: its record ends aborted, which the health board leaves be.
+      return failWith(out.error || "agent loop failed", byStop ? "aborted" : "error", { input: t.firstIn, output: t.totalOut }, out.failure ?? null);
     }
     // Round one's cache columns ride along: the client's usage and the parent record then say what the first
     // upstream call actually read/wrote — an agent turn without them reads as "no cache ever" in the meter.
@@ -2727,6 +2753,18 @@ export function createAgentLoopTurn(deps) {
   }
   return {
     turn,
+    /**
+     * Filament's stop, its drain over, cuts the loop's turns still running (t-stop-loop): each as its client's hang-up
+     * cuts it (`StopCut`), never as the person's Stop, so what it runs — a command, a model call, a foreground
+     * sub-agent — ends with it. A session's turn keeps its work as a failed one, and the next start goes on with it, as
+     * with one a restart cut. → once each has ended, its record closed.
+     * @returns {Promise<void>}
+     */
+    cutAll: () => {
+      const cut = [...inFlight.values()];
+      for (const t of cut) t.cut.abort(new StopCut());
+      return Promise.all(cut.map((t) => t.ended)).then(() => {});
+    },
     close: () => Promise.all([mcpPool.closeAll(), lspPool.closeAll()]).then(() => {}),
     /**
      * The project's names an `@#` in the message box asks for (`projectSymbols`), by the language servers of a chat

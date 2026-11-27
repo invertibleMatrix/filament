@@ -846,6 +846,8 @@ async function loopTurn(a, ctl) {
     return endWith("budget-stopped", { kind: which, text: line });
   };
   const aborted = () => !!signal?.aborted;
+  /** The turn's end on its request's cut, in Filament's words where its stop cut it (`StopCut`), else the hang-up's. */
+  const endGone = () => endWith("aborted", null, cutWhy(signal));
   // A stop from the harness (a `stop` steer) cuts the round's in-flight work at once — the model call, a running
   // command, a foreground sub-agent — instead of waiting for a decision point that a long command or a held stream
   // never reaches (2026-09-30: a 600 s command ran out its own timeout under a stop). The client's hang-up stays
@@ -1486,7 +1488,7 @@ async function loopTurn(a, ctl) {
       // Every tool_use keeps its result, or the archived trajectory (and the next turn's history, a sub-agent's
       // follow-up's) carries an open call its provider refuses (the bug report's P5: a hang-up left them open).
       if (aborted()) {
-        results.push(...notRun(calls.slice(i), NOT_RUN_GONE));
+        results.push(...notRun(calls.slice(i), cutByStop(signal) ? NOT_RUN_STOP : NOT_RUN_GONE));
         return { results, pause: null, stop: true };
       }
       if (stopCut()) {
@@ -2766,7 +2768,7 @@ async function loopTurn(a, ctl) {
       if (!told && mailbox?.next) told = mailbox.next().then(() => "message");
       const got = await Promise.race([settled, ...(landed ? [landed] : []), ...(told ? [told] : []), new Promise((res) => setTimeout(res, 1000, "tick").unref?.())]);
       if (got === "settled") return null;
-      if (aborted()) return endWith("aborted", null, "the client disconnected");
+      if (aborted()) return endGone();
       // A stop ends the wait, its message read or not: a Force stop's end took it (the bug report's L4: the forced turn
       // waited on, then ran its turn-end hooks).
       if (stopCut()) return stopHere();
@@ -2979,7 +2981,7 @@ async function loopTurn(a, ctl) {
    *  point read them). */
   const stopHere = () => stopped(readMail().find((m) => m.kind === "stop") || { text: "" });
   /** The turn's end when the hang-up or a stop cut what it waited on between rounds: a compaction's summary. */
-  const endCut = () => (aborted() ? endWith("aborted", null, "the client disconnected") : stopHere());
+  const endCut = () => (aborted() ? endGone() : stopHere());
   /**
    * After a round in which a writing hand ran (write, edit, or a command — a command may write anything): each place
    * it wrote in goes onto a hidden ref, so a fork at this turn can rewind the files with the conversation, and the
@@ -3063,7 +3065,7 @@ async function loopTurn(a, ctl) {
   // A throw the loop did not end on itself — a fault in Filament's own code — fails the turn on what the loop holds, as a
   // Force stop ends it: its work kept, its open calls answered (HarnessV3-FailurePoints §6 item 1).
   ctl.fail = (e) => {
-    if (aborted()) return endWith("aborted", null, "the client disconnected");
+    if (aborted()) return endGone();
     answerOpen(FAILED_CUT, false);
     if (inFlight) inFlight();
     else sink.endBlock();
@@ -3115,7 +3117,7 @@ async function loopTurn(a, ctl) {
     if (rest.stop) {
       await snapshotRound(rest.results, { final: true });
       convo.push({ role: "user", content: inReplyOrder(convo.at(-1), rest.results) });
-      return endWith("aborted", null, "the client disconnected");
+      return endGone();
     }
     if (rest.cut) {
       await snapshotRound(rest.results);
@@ -3223,7 +3225,7 @@ async function loopTurn(a, ctl) {
   if (whereHeld) notes.push("agent: where the agent stands on its task graph came back with the summary at the head of this request — not said again with its first request");
 
   for (;;) {
-    if (aborted()) return endWith("aborted", null, "the client disconnected");
+    if (aborted()) return endGone();
     if (stopCut()) return stopHere();
     // Sub-agents: the developer's paused launch holds the round until it reports. Whatever arrived rides the newest
     // message of the turn's own work — never the client's message, which the archive holds as it was sent — so a
@@ -3527,7 +3529,11 @@ async function loopTurn(a, ctl) {
      * @param {any} e
      */
     const classified = (e) => {
-      if (aborted()) return endWith("aborted", null, "the client disconnected");
+      if (aborted()) {
+        // A call Filament's stop cut keeps what it had streamed as the reply, as a stop's does: the turn keeps its work.
+        if (cutByStop(signal)) cutHere();
+        return endGone();
+      }
       // The harness's stop cut the call: what streamed stays on the page, and the turn ends stopped in its words.
       if (stopCut()) {
         cutHere();
@@ -3562,7 +3568,10 @@ async function loopTurn(a, ctl) {
     }
     let r = got.r;
     let j = r.json;
-    if (aborted()) return endWith("aborted", null, "the client disconnected");
+    if (aborted()) {
+      if (cutByStop(signal)) cutHere();
+      return endGone();
+    }
     // A call the stop cut that answered instead of throwing, or a wait to try again it cut; a reply that came back
     // whole goes on to preflight(), which stops the turn before any of its tools run.
     if (stopCut() && (!r.ok || !j || !Array.isArray(j.content))) {
@@ -3921,7 +3930,7 @@ async function loopTurn(a, ctl) {
     if (ran.stop) {
       await snapshotRound(ran.results, { final: true });
       convo.push({ role: "user", content: inReplyOrder(convo.at(-1), ran.results) });
-      return endWith("aborted", null, "the client disconnected");
+      return endGone();
     }
     if (ran.cut) {
       await snapshotRound(ran.results);
@@ -4090,6 +4099,28 @@ export const READS_AT_ONCE = 10;
 const NOT_RUN = "Not run: the developer stopped the turn before it ran.";
 /** A call the client's hang-up came before (the bug report's P5): the harness reads it as Not run too. */
 const NOT_RUN_GONE = "Not run: the client disconnected before it ran.";
+/** A call Filament's stop came before: the harness reads it as Not run too. */
+const NOT_RUN_STOP = "Not run: Filament stopped before it ran.";
+/** Why a turn Filament's stop cut ended, as its end and its failure say it. */
+export const STOP_CUT_WHY = "Filament stopped while this turn ran, and its stop cut what the turn was running";
+/**
+ * What Filament's stop cuts a turn still running with, as its request's hang-up (turn.js `cutAll`, t-stop-loop): an
+ * abort, as every cut reads one (health.js `isAbortError`), whose words a call it rejects says. The turn ends as a
+ * hang-up ends it, in Filament's words rather than the client's, and keeps its work as a failed turn.
+ */
+export class StopCut extends Error {
+  constructor() {
+    super(STOP_CUT_WHY);
+    this.name = "AbortError";
+  }
+}
+/** Whether Filament's stop cut a turn's request (`StopCut`). @param {AbortSignal | null | undefined} signal */
+export const cutByStop = (signal) => !!signal?.aborted && signal.reason instanceof StopCut;
+/**
+ * Why a turn's request was cut, as its end says it: Filament's stop (`StopCut`), else its client's hang-up.
+ * @param {AbortSignal | null | undefined} signal
+ */
+export const cutWhy = (signal) => (cutByStop(signal) ? STOP_CUT_WHY : "the client disconnected");
 /** A call a Force stop found running: its result never came back (the harness reads these words as Stopped too). */
 const FORCE_CUT = "Stopped: the developer force-stopped the turn while this call ran; its result was not kept.";
 const FAILED_CUT = "Not finished: the turn failed while this call ran; its result was not kept.";

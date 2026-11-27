@@ -58,7 +58,7 @@ describe("the server says a failure's words in two parts", () => {
     assert.deepEqual(ended("anthropic"), { type: "api_error", message: `${HEAD} ${MORE}`, failure: { head: HEAD, more: MORE } });
     assert.deepEqual(ended("openai"), { message: `${HEAD} ${MORE}`, type: "server_error", failure: { head: HEAD, more: MORE } });
     const turn = readFileSync("src/app/agent/turn.js", "utf8");
-    assert.match(turn, /return failWith\(out\.error \|\| "agent loop failed", "error", \{ input: t\.firstIn, output: t\.totalOut \}, out\.failure \?\? null\);/);
+    assert.match(turn, /return failWith\(out\.error \|\| "agent loop failed", byStop \? "aborted" : "error", \{ input: t\.firstIn, output: t\.totalOut \}, out\.failure \?\? null\);/);
     assert.match(turn, /const parts = failure\?\.head \? \{ head: failure\.head, more: failure\.more \|\| "" \} : null;\n\s*if \(!res\.writableEnded\) \{\n\s*if \(reply\.headersSent\) reply\.endWithError\(message, null, parts\);\n\s*else \{\n\s*const body = errorBody\(format, status, message\);\n\s*sendJson\(res, status, parts \? \{ \.\.\.body, error: \{ \.\.\.body\.error, failure: parts \} \} : body,/);
     assert.match(readFileSync("src/app/agent/subagents.js", "utf8"), /type: "subagent-end", agentId: sa\.id,[^\n]*\.\.\.\(o\.failure\?\.head \? \{ failure: \{ head: o\.failure\.head, more: o\.failure\.more \|\| "" \} \} : \{\}\) \}\);/);
   });

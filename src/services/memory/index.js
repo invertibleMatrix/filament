@@ -267,6 +267,8 @@ export class MemoryService {
    * @type {Set<string>}
    */
   #cutAtStop = new Set();
+  /** Whether Filament's stop has cut the turns still running (`cutAtStop`, `stopCut`). */
+  #stopCut = false;
   constructor({
     getConfig,
     dataDir,
@@ -1418,7 +1420,18 @@ export class MemoryService {
    * with no mark. One that finished meanwhile lets its mark go, as any does.
    */
   cutAtStop() {
+    this.#stopCut = true;
     for (const id of this.#turnsRunning.keys()) this.#cutAtStop.add(id);
+  }
+
+  /**
+   * Whether Filament's stop has cut the turns still running (`cutAtStop`): a turn's row that still reads as running from
+   * here keeps its mark, and the next start reads it as one the restart cut off (shapes.js `cutOffBefore`), its message
+   * whole in the model's history (sessions/service.js `carriedEnded`). No request begins a turn after it: the stop's
+   * drain refuses every one.
+   */
+  get stopCut() {
+    return this.#stopCut;
   }
 
   /**

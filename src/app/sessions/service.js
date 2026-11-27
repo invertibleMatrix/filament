@@ -3855,7 +3855,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const stands = archive().getChain(chain.id);
       if (!stands || rows.some((t) => t.meta?.command || refusedTurn(t)) || pausedNow(stands)) return;
       if (!rows.length && !failed && !live.cancel.signal.aborted) return;
-      const kept = modelTurnsOf(/** @type {any[]} */ (rows.map((t) => ({ meta: t.meta || {}, finished: t.final_hash != null, work: t.work || [], final: null }))), bootAt).length > 0;
+      // The history is read as the next turn will read it. A turn Filament's stop cut keeps its running mark, and the
+      // next start's history holds it as one the restart cut off, its message whole with what it carried: nothing goes
+      // back, or that turn hears it twice (memory `stopCut`).
+      const readAt = memory?.stopCut ? Infinity : bootAt;
+      const kept = modelTurnsOf(/** @type {any[]} */ (rows.map((t) => ({ meta: t.meta || {}, finished: t.final_hash != null, work: t.work || [], final: null }))), readAt).length > 0;
       if (kept) return void wakeEnded?.(chain.id, true);
       const stopped = live.cancel.signal.aborted || rows.some((t) => t.meta?.stopped) || stoppedSince(stands);
       const back = exits && stopped ? { ...exits, items: exits.items.filter((x) => x.kind !== "wake" && x.kind !== "idle") } : exits;
@@ -6881,6 +6885,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     offerPlanInTurn,
     /** The chats whose harness turn runs now: a clean stop notes them (HarnessV3-TaskGraph-v2 TG2-D85). */
     running: () => [...liveTurns.keys()],
+    /**
+     * → once each harness turn running now has given its chat back, its end's bookkeeping done — what it gave back as
+     * it ended among it: Filament's stop waits for it before what keeps the chats' owed wakes stops (t-stop-loop).
+     * @returns {Promise<void>}
+     */
+    turnsEnded: () => Promise.all([...liveTurns.values()].map((l) => l.ended)).then(() => {}),
     skipWait,
     ownTurn,
     transcript,

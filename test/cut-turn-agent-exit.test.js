@@ -6,7 +6,8 @@
 // running nor failed — was no turn the next start went on with (resume-cut.js `stoppedTurns`): the restart dropped it.
 // Through a real Filament on the fake ACP agent, stopped and started again on its data, each order forced: memory's
 // close held until the turn's record has closed, or the agent's end held until memory has closed. Also here: a turn the
-// agent began by itself during the drain, which the stop's note as it began could not name.
+// agent began by itself during the drain, which the stop's note as it began could not name; and what a cut turn's message
+// carried, which the agent hears once after the restart.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -14,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, FAKE_ACP_AGENT } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { disposeBackgroundShells, tellLater } from "../src/adapters/tools/hands.js";
 import { RESUME_LINE } from "../src/app/sessions/resume-cut.js";
 
 /** JSON lines of a file, oldest first. @param {string} file @returns {any[]} */
@@ -180,6 +182,38 @@ test("the stop closes memory first: the agent's exit comes after, and the next s
     await wentOn(c);
   } finally {
     await c.r.close();
+  }
+});
+
+// (fails before: yes — the review of t-stop-loop: the cut turn's message, which carried the command's end, stays in the
+// next start's history as a turn the restart cut off, and the stop's wait for the cut turns kept the end it gave back
+// too: the agent heard it twice)
+test("a turn the stop cuts keeps the command's end its message carried: the agent hears it once after the restart, in the cut turn's message", async () => {
+  const r = await rig();
+  try {
+    const gate = join(r.root, "gate");
+    const id = await r.chat();
+    await r.send(id, "hello");
+    // A command's end waits untold, to ride the chat's next turn (wake: false, so nothing sends a turn for it).
+    tellLater({ session: id, agent: null }, { id: "bg_owed", command: "make sheet", code: 0, text: "[Filament: your background command bg_owed ended (exit 0): the sheet is built]" }, { wake: false });
+    await r.start(id, `check the sheet ~waitfor ${gate}`);
+    assert.ok(lines(join(r.root, "prompts.jsonl")).some((p) => String(p.text).includes("the sheet is built")), "the cut turn's message carried the end");
+    const given = r.app.sessions.turnsEnded();
+    await r.stop(1000);
+    // The next start is a new process, which holds nothing of this one's: what the cut turn gave back after the stop had
+    // cleared the commands' registry would otherwise still be there for the next app in this one.
+    await given;
+    await disposeBackgroundShells();
+    writeFileSync(gate, "");
+    assert.deepEqual(await r.again(), [[id, true]], "the start went on with the cut turn");
+    await wentOnIn(r, id);
+    const goesOn = lines(join(r.root, "prompts.jsonl")).filter((p) => String(p.text).includes(RESUME_LINE.slice(0, 60)));
+    assert.equal(goesOn.length, 1, "one turn went on");
+    const said = String(goesOn[0].text);
+    assert.match(said, /the sheet is built\]\ncheck the sheet/, "the cut turn's message, with the end it carried, is in the history");
+    assert.equal(said.split("the sheet is built").length - 1, 1, "the end is heard once");
+  } finally {
+    await r.close();
   }
 });
 

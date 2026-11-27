@@ -315,3 +315,40 @@ test("a shell of the terminal pane is among the ends Filament's stop waits for l
     await removeDirs(dir);
   }
 });
+
+// (fails before: yes — t-stop-loop: nothing cut a native turn's foreground command at Filament's stop, which only its
+// turn's signal stops: it ran on past the stop, its folder held, until Filament's process ended)
+test("a command the native loop runs as Filament stops ends with it: the chat's folder is removable at once", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-stop-loop-"));
+  const started = join(dir, "started.txt");
+  const command = `node -e "require('fs').writeFileSync('started.txt', '1'); setTimeout(() => {}, 60000)"`;
+  const up = await fakeUpstream(async (call) => {
+    if (call.kind !== "anthropic" || !call.body?.tools?.length) return anthropicReply("A title", { model: "m-1" });
+    return anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [{ type: "tool_use", id: "b-1", name: "bash", input: { command } }] });
+  });
+  const shim = await startApp({
+    configure: (cfg) => {
+      cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
+      cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
+      cfg.agentLoop = { ...cfg.agentLoop, enabled: true, permissions: "auto", roots: [dir], readerModel: "" };
+    },
+  });
+  let stopped = false;
+  try {
+    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: dir, model: "m-1", preset: "plain" } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const id = String((await made.json()).id);
+    const r = await shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "run it", stream: true, runEvents: true } });
+    assert.equal(r.status, 200);
+    void r.text().catch(() => {});
+    await until(() => existsSync(started) || null, "its command runs", { timeoutMs: 30_000 });
+    stopped = true;
+    await shim.stop({ drainMs: 500 });
+    rmSync(dir, { recursive: true, force: true });
+    assert.equal(existsSync(dir), false);
+  } finally {
+    if (!stopped) await shim.stop();
+    await up.close();
+    await removeDirs(dir);
+  }
+});

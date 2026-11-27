@@ -4056,6 +4056,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           } catch (/** @type {any} */ e) {
             log("warn", `sessions: the turns the stop cuts could not be noted (${e?.message || e})`);
           }
+          // The native loop's turns still running are cut now, as a hang-up cuts them, never as the person's Stop: what
+          // each runs ends with it — a command in the chat's folder that would hold it till Filament's process ended —,
+          // and a session's turn keeps its work as a failed one, which the next start goes on with (t-stop-loop). Waited
+          // for below.
+          const loopsCut = agentLoop.cutAll();
           // A sign-in under way stops first: Cursor's waiting on its page, Codex's in an app-server about to close.
           await Promise.race([logins.stopAll(), new Promise((r) => setTimeout(r, 3000).unref())]);
           // So does an agent's install: its folder is deleted at the next start.
@@ -4065,6 +4070,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // (t-idle-eperm). Each end has its own limit — an agent's kill KILL_MS, a terminal's command stop STOP_MS —, inside
           // the shells' race below.
           const agentsEnded = Promise.all(agentBridges.map((b) => b.shutdown()));
+          // The cut turns end, the loop's and the chats', before what keeps the chats' owed wakes stops: what one gives
+          // back as it ends that no history holds — the news a loop's turn cut in its first call had taken (turn.js
+          // `startTook`) — the next start hears only if it is kept. What a chat's message carried stays in the cut turn's
+          // message, which the next start's history holds (sessions/service.js `carriedEnded`). The cut ends foreground
+          // commands alone, so nothing this stop clears is kept as owed. A loop's turn ends at once but for its round's
+          // last snapshot, a coding agent's as its agent's kill does: KILL_MS.
+          await Promise.race([Promise.all([loopsCut, sessions.turnsEnded()]), new Promise((r) => setTimeout(r, KILL_MS).unref())]);
           // The background shells die with the proxy: a dev server Filament started should not outlive Filament. So do
           // the bash hand's spill files, whose removal timers would die with it (HarnessV3-FixRound F1 item 1). The stop
           // is awaited — on Windows it scans for what Git Bash forked (HarnessV3-Tools TL-D3) — as long as it can take
