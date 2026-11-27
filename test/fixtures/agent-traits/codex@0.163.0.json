@@ -283,19 +283,6 @@
       "seen": "read from openai/codex at tag rust-v0.163.0, as no probe here can move the clock Codex reads (its system's zone; TZ is not read on Windows): Codex builds its model's world state at every step (codex-rs/core/src/session/world_state.rs build_world_state_for_step), the date read from its clock each time (current_date, include_environment_context_time on by default), and its environments section (codex-rs/core/src/context/world_state/environment.rs render_diff) sends a new <environment_context> with the new <current_date> whenever it differs from the one the model last read: the first step or turn after midnight tells the model today's date, as an environment update rather than words that the day changed. Its current_time_reminder feature (under development, off) is not this. The ownPrompt probe saw nothing sent again at a step or a prompt where nothing had changed (context.addedBetween).",
       "at": "2026-11-27"
     },
-    "tools.own.subagentsLeftHeld": {
-      "value": [
-        "followup_task",
-        "interrupt_agent",
-        "list_agents",
-        "send_message",
-        "spawn_agent",
-        "wait_agent"
-      ],
-      "probe": "ownPrompt",
-      "seen": "a thread opened with features.multi_agent=false, features.multi_agent_v2=false",
-      "at": "2026-11-27"
-    },
     "hooks.mcpTool": {
       "value": true,
       "probe": "hooks",
@@ -409,6 +396,38 @@
       "value": true,
       "probe": "lateSteer",
       "seen": "turns started 1 (01a21a2d-457d-74a2-ad92-b9cfc68ff8de), completed 1; the words reached the model in the first; 2 requests, 2 stop hooks",
+      "at": "2026-11-27"
+    },
+    "tools.held.subagents": {
+      "value": {
+        "features.multi_agent": false,
+        "features.multi_agent_v2": false,
+        "agents.enabled": false
+      },
+      "probe": "heldBack",
+      "seen": "without it: followup_task, interrupt_agent, list_agents, send_message, spawn_agent, wait_agent; with features.multi_agent=false, features.multi_agent_v2=false, agents.enabled=false: none left",
+      "at": "2026-11-27"
+    },
+    "tools.held.wakes": {
+      "value": {
+        "features.sleep_tool": false
+      },
+      "probe": "heldBack",
+      "seen": "without it: sleep; with features.sleep_tool=false: none left",
+      "at": "2026-11-27"
+    },
+    "tools.held.ask": {
+      "value": {
+        "tools.experimental_request_user_input.enabled": false
+      },
+      "probe": "heldBack",
+      "seen": "without it: request_user_input, request_user_input_async; with tools.experimental_request_user_input.enabled=false: none left",
+      "at": "2026-11-27"
+    },
+    "tools.held.background": {
+      "value": false,
+      "probe": "heldBack",
+      "seen": "without it: exec_command, write_stdin; with features.unified_exec=false: exec_command, write_stdin",
       "at": "2026-11-27"
     }
   }

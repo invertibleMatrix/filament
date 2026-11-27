@@ -83,6 +83,20 @@ const hooksIn = (opened) => !!opened?.config?.[HOOKS_STATE];
  */
 export const CODEX_OWN_AGENTS_OFF = Object.freeze({ "features.multi_agent": false, "features.multi_agent_v2": false });
 /**
+ * The thread config that holds back each kind of Codex's own tools Filament's stand in for, as Codex 0.163.0's source
+ * reads it (rust-v0.163.0) and the parity probe's `heldBack` verified with no model called (`tools.held.<kind>`):
+ * - its sub-agents (all six of multi_agent v2's): `agents.enabled` false is config/mod.rs `multi_agent_version_override`'s
+ *   Disabled, ahead of the version its model asks for — the features alone left a model on v2 with them — and
+ *   `multi_agent_v2` off, which would override it;
+ * - its wakes (sleep): the `sleep_tool` feature, spec_plan.rs's gate on it;
+ * - its asks (request_user_input and its async twin): `tools.experimental_request_user_input.enabled`.
+ */
+export const CODEX_HOLDS = Object.freeze({
+  subagents: Object.freeze({ ...CODEX_OWN_AGENTS_OFF, "agents.enabled": false }),
+  wakes: Object.freeze({ "features.sleep_tool": false }),
+  ask: Object.freeze({ "tools.experimental_request_user_input.enabled": false }),
+});
+/**
  * The loop's switches whose flip opens a thread again (`toolsMoved` below), its prompt cache written anew, so the print
  * asks first (k13, agent/prefix.js): the visuals', the artifacts', the team, thread and flow tools' and the project's
  * Space. Codex keeps its own tools, whatever the loop's hands, and Filament's checklist with the plan for now. And what

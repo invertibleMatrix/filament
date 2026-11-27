@@ -8,9 +8,9 @@
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
-// Four probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran (`AGY`), and
-// Codex's `ownPrompt`, `hooks` and `lateSteer` send Codex's requests to a stand-in for the model on this machine and read
-// the trait from them (`CODEX`).
+// Five probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran (`AGY`), and
+// Codex's `ownPrompt`, `hooks`, `lateSteer` and `heldBack` send Codex's requests to a stand-in for the model on this
+// machine and read the trait from them (`CODEX`).
 //
 // Probes spend the person's plan: they run only when asked.
 //   node scripts/parity-probe.mjs claude-code                 print the traits found
@@ -29,7 +29,7 @@ import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { cursorHooksBefore } from "../src/adapters/agents/cursor-hooks.js";
 import { CodexProcess } from "../src/adapters/agents/codex/app-server.js";
-import { CODEX_OWN_AGENTS_OFF } from "../src/adapters/agents/codex/bridge.js";
+import { CODEX_HOLDS } from "../src/adapters/agents/codex/bridge.js";
 import { FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "../src/adapters/agents/codex/hooks.js";
 import { HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
@@ -1234,8 +1234,8 @@ const CODEX = {
   // prints), what it says of the folder, the date, the system, the model, git, and of care before what is hard to undo.
   // Then, the stand-in playing the model: a file read with its shell and changed as the read's outcome comes back, a
   // stretch of steps with no words to the person past its own instructions' minute, the file changed again before the
-  // next prompt; what Codex adds of its own between steps and turns is kept. And a thread opened with Filament's hold on
-  // its sub-agents (bridge.js CODEX_OWN_AGENTS_OFF): which of their tools are left.
+  // next prompt; what Codex adds of its own between steps and turns is kept. What holds its own tools back is
+  // `heldBack`'s.
   // Not read here: whether it tells its model of a new day, as the probe cannot move the clock Codex reads; that trait
   // is kept from its source at the version's tag (`probe: "source"`).
   /** @returns {Promise<Record<string, Trait>>} */
@@ -1245,8 +1245,8 @@ const CODEX = {
     /** A stretch of steps with no words to the person, and how long the stand-in thinks at each: past a minute in all. */
     const STRETCH = 12;
     const THINK_MS = 6_000;
-    /** Where each turn's requests begin, and the request after whose read the file changed (1-based; 0: none). */
-    const at = { next: Infinity, held: Infinity, changedAt: 0 };
+    /** Where the next turn's requests begin, and the request after whose read the file changed (1-based; 0: none). */
+    const at = { next: Infinity, changedAt: 0 };
     let phase = "open";
     const stand = await modelStandIn(async (body, n) => {
       if (phase !== "open" || !toolsOf(body).some((t) => t.name === "exec")) return [standInSays("ok", n)];
@@ -1275,14 +1275,6 @@ const CODEX = {
         await s.prompt("PROBE-TURN-TWO");
       } finally {
         await s.close();
-      }
-      phase = "held";
-      at.held = stand.requests.length;
-      const held = await open(agent, { cwd, home, thread: { config: { ...mcp, ...CODEX_OWN_AGENTS_OFF } } });
-      try {
-        await held.prompt("PROBE-HELD");
-      } finally {
-        await held.close();
       }
       const reqs = stand.requests;
       const first = reqs[0];
@@ -1356,13 +1348,6 @@ const CODEX = {
         const lasted = Math.round((stand.times[turn.length - 1] - stand.times[0]) / 1000);
         traits["context.silentTurnReminder"] = { value: added.some((x) => x.added.some((w) => /\b(update|commentary|progress|where things stand)\b/i.test(w))), probe: "ownPrompt", seen: `${steps.length} steps after the first over ${lasted} s, none with words to the person` };
       }
-      // The sub-agent tools a thread opened with Filament's hold on them still offers: [] where it holds them all.
-      if (reqs[at.held])
-        traits["tools.own.subagentsLeftHeld"] = {
-          value: toolsOf(reqs[at.held]).map((t) => t.name).filter((n) => CODEX_TOOL_KINDS.subagents.includes(n)),
-          probe: "ownPrompt",
-          seen: `a thread opened with ${Object.entries(CODEX_OWN_AGENTS_OFF).map(([k, v]) => `${k}=${v}`).join(", ")}`,
-        };
       return traits;
     } finally {
       stand.close();
@@ -1539,6 +1524,66 @@ const CODEX = {
     } finally {
       stand.close();
       hooks.close();
+      drop(home);
+      drop(cwd);
+    }
+  },
+
+  // Which thread config holds back each kind of Codex's own tools that Filament's stand in for (bridge.js CODEX_HOLDS),
+  // with no model called: a thread opened as it is, then one with each kind's config, the stand-in printing every tool
+  // its exec can call in each. A kind is held where none of its tools is described or reachable under its config while
+  // some are without it; its config is kept (`tools.held.<kind>`), else false. Its own background sessions too
+  // (exec_command, write_stdin), under the one feature that might part them from its shell: never held where that
+  // leaves them.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async heldBack(agent) {
+    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    /** Each kind's config to try: Filament's, and the background's candidate. @type {Record<string, Record<string, unknown>>} */
+    const TRIES = { ...CODEX_HOLDS, background: { "features.unified_exec": false } };
+    const stand = await modelStandIn((body, n) => {
+      if (!toolsOf(body).some((t) => t.name === "exec") || outputsOf(body).includes("PROBE-ALL-TOOLS")) return [standInSays("ok", n)];
+      return [standInRuns(`text("PROBE-ALL-TOOLS " + JSON.stringify(ALL_TOOLS.map((t) => t.name)));`, n)];
+    });
+    const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
+    /**
+     * Every tool a thread opened with `config` offers its model, described or reachable by its exec; null where its
+     * exec never printed them. @param {Record<string, unknown>} config @param {string} label
+     */
+    const toolsUnder = async (config, label) => {
+      const from = stand.requests.length;
+      const s = await open(agent, { cwd, home, thread: { config } });
+      try {
+        await s.prompt(`PROBE-HELD-${label}`);
+      } finally {
+        await s.close();
+      }
+      const reqs = stand.requests.slice(from).filter((r) => toolsOf(r).length);
+      const printed = reqs.map((r) => outputsOf(r).match(/PROBE-ALL-TOOLS (\[.*\])/)).find(Boolean);
+      return printed ? [...new Set([...toolsOf(reqs[0]).map((t) => t.name), ...JSON.parse(printed[1])])] : null;
+    };
+    try {
+      const plain = await toolsUnder({}, "plain");
+      if (!plain) throw new Error("Codex's exec never printed its tools");
+      /** @type {Record<string, Trait>} */
+      const traits = {};
+      for (const [kind, config] of Object.entries(TRIES)) {
+        const names = /** @type {readonly string[]} */ (CODEX_TOOL_KINDS[/** @type {keyof typeof CODEX_TOOL_KINDS} */ (kind)]);
+        const without = plain.filter((n) => names.includes(n));
+        const under = await toolsUnder(config, kind);
+        const left = under ? under.filter((n) => names.includes(n)) : null;
+        const held = !!left && !left.length && without.length > 0;
+        const said = Object.entries(config).map(([k, v]) => `${k}=${v}`).join(", ");
+        // What else the config moved, so a hold that takes a hand with it is seen.
+        const moved = under ? [...under.filter((n) => !plain.includes(n)).map((n) => `+${n}`), ...plain.filter((n) => !under.includes(n) && !names.includes(n)).map((n) => `-${n}`)] : [];
+        traits[`tools.held.${kind}`] = {
+          value: held ? config : false,
+          probe: "heldBack",
+          seen: `without it: ${without.join(", ") || "none"}; with ${said}: ${left ? left.join(", ") || "none left" : "its exec printed nothing"}${moved.length ? `; it also moved ${moved.join(", ")}` : ""}`,
+        };
+      }
+      return traits;
+    } finally {
+      stand.close();
       drop(home);
       drop(cwd);
     }
