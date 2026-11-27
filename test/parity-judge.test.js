@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { CONTRACT } from "../src/core/parity/contract.js";
 import { AGENTS, BOUNDARIES, judge, judgeAll, readingOf } from "../src/core/parity/harness.js";
 import { SENDER_NOT_SAID, traitsOf } from "../src/core/parity/traits.js";
+import { TOOL_PROBES } from "./parity/tools.js";
 
 const claude = traitsOf("claude-code");
 const codex = traitsOf("codex");
@@ -92,4 +93,14 @@ test("every item needs a probe, and a probe names an item", () => {
   const { ["SS-01"]: _, ...missing } = all;
   assert.throws(() => judgeAll(missing, [], ctx), /SS-01 has no probe/);
   assert.throws(() => judgeAll({ ...all, "XX-01": { step: "s", marker: "M" } }, [], ctx), /probes for no contract item: XX-01/);
+});
+
+// (fails before: yes — hb-background: TL-05 said Codex's own exec_command and write_stdin stand beside background_command,
+// not that a probe saw no config part them from its shell, which is why they stand)
+test("TL-05 says why an agent's own background stands where a probe saw no config part it from its shell", () => {
+  const seen = [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: ["background_command"] } }];
+  assert.deepEqual(TOOL_PROBES["TL-05"].test?.(seen, { agent: "codex", record: codex }), { met: false, why: "its own exec_command, write_stdin stand beside background_command: a probe saw no config part them from its shell" });
+  // An agent no probe tried a config of says only what stands.
+  const agy = traitsOf("antigravity-acp");
+  assert.deepEqual(TOOL_PROBES["TL-05"].test?.(seen, { agent: "antigravity", record: agy }), { met: false, why: "its own run_command, manage_task stand beside background_command" });
 });

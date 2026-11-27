@@ -153,7 +153,10 @@ export const TOOL_PROBES = {
       if (!o?.offered.includes("background_command")) return { met: false, why: "background_command is not offered" };
       if (o.claude?.env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS) return { met: true, why: "background_command, Claude Code's own background tasks off" };
       const own = trait(ctx.record, "tools.own.background");
-      return Array.isArray(own) && !own.length ? { met: true, why: "background_command; a probe saw it has none of its own" } : { met: false, why: Array.isArray(own) ? `its own ${own.join(", ")} stand beside background_command` : `background_command offered; no probe recorded whether ${of(ctx)} runs commands in the background itself` };
+      // Where a probe saw no config part them from its shell (Codex's: parity-probe.mjs `heldBack`), they stand by design:
+      // background_command's own words ask for it in their place, which holds nothing back.
+      const parted = trait(ctx.record, "tools.held.background") === false ? ": a probe saw no config part them from its shell" : "";
+      return Array.isArray(own) && !own.length ? { met: true, why: "background_command; a probe saw it has none of its own" } : { met: false, why: Array.isArray(own) ? `its own ${own.join(", ")} stand beside background_command${parted}` : `background_command offered; no probe recorded whether ${of(ctx)} runs commands in the background itself` };
     },
   },
   // A language-server tool: Filament's, or the agent's own.
