@@ -7,10 +7,11 @@
 // fallback on a machine without Git for Windows. The `powershell` tool runs PowerShell (pwsh when it is on the PATH,
 // else Windows PowerShell 5.1) for what is PowerShell's on Windows: processes, services, the registry, .NET.
 // Elsewhere `bash` is /bin/bash, or /bin/sh where there is none.
-import { statSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { spawn, execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { win32, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { SHELL_STOP_MS } from "../../core/stop-limits.js";
@@ -348,6 +349,169 @@ function invocation(shell, command, scriptFile) {
   }
 }
 
+/** The watcher that ends Filament's commands where Filament ends without stopping them (shell-reaper.js). */
+export const REAPER_SCRIPT = fileURLToPath(new URL("./shell-reaper.js", import.meta.url));
+/**
+ * What the watcher is told: a command started, done with, or its shell ended; and the file it says what it stopped in.
+ * @typedef {{ add: object } | { drop: string } | { ended: string, at: number } | { report: string }} WatchLine
+ */
+/** The data folder's file the watcher says in what it stopped (server.js `watcherReports`, `reapedWords`). */
+export const SHELLS_REAPED = "shells-reaped.json";
+/** How long a watcher that ended by itself is not started again: one that cannot run is not started at every command. */
+const WATCHER_RETRY_MS = 60_000;
+/**
+ * The watcher, once started; the commands it holds; the file it reports in and what hears of its faults (`watcherReports`).
+ * `retryAt`: no watcher is started before this. `script`: its program.
+ * @type {{ proc: import("node:child_process").ChildProcess | null, listed: Map<string, any>, report: string, log: (level: string, text: string) => void, retryAt: number, script: string }}
+ */
+const watcher = { proc: null, listed: new Map(), report: "", log: () => {}, retryAt: 0, script: REAPER_SCRIPT };
+/** A line to the watcher that runs, if one does. @param {WatchLine} line */
+const send = (line) => {
+  try {
+    watcher.proc?.stdin?.write(`${JSON.stringify(line)}\n`);
+  } catch {}
+};
+/**
+ * The watcher started: once for each Filament, detached, so no end of Filament's ends it (the desktop app's too: probed
+ * 11-27, the main process killed, a detached child of its server lived on and heard its stdin end), and never what keeps
+ * Filament running; told where it reports and every command listed. It ends only once Filament has, so one that ends
+ * while Filament runs is a fault: said in Filament's log with what it printed, and started again no sooner than
+ * WATCHER_RETRY_MS on. → whether one runs.
+ */
+function startWatcher() {
+  if (Date.now() < watcher.retryAt) return false;
+  let proc;
+  try {
+    proc = spawn(process.execPath, [watcher.script], {
+      detached: true,
+      stdio: ["pipe", "ignore", "pipe"],
+      windowsHide: true,
+      env: process.versions.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : process.env,
+    });
+  } catch (/** @type {any} */ e) {
+    watcher.retryAt = Date.now() + WATCHER_RETRY_MS;
+    watcher.log("warn", `shells: the watcher that ends Filament's commands where Filament ends without stopping them could not start (${String(e?.message || e).slice(0, 200)})`);
+    return false;
+  }
+  let said = "";
+  proc.stderr?.on("data", (d) => (said = `${said}${d}`.slice(-600)));
+  proc.on("error", () => {});
+  proc.stdin?.on("error", () => {});
+  proc.once("exit", (code, signal) => {
+    if (watcher.proc !== proc) return;
+    watcher.proc = null;
+    watcher.retryAt = Date.now() + WATCHER_RETRY_MS;
+    const words = said.trim().replace(/\s+/g, " ").slice(-300);
+    watcher.log(
+      "warn",
+      `shells: the watcher that ends Filament's commands where Filament ends without stopping them ended by itself (${signal || `code ${code}`})${words ? `: ${words}` : ""}; it starts again at a command from ${WATCHER_RETRY_MS / 1000} s on`,
+    );
+  });
+  proc.unref();
+  for (const s of [proc.stdin, proc.stderr]) /** @type {any} */ (s)?.unref?.();
+  watcher.proc = proc;
+  if (watcher.report) send({ report: watcher.report });
+  for (const add of watcher.listed.values()) send({ add });
+  return true;
+}
+/**
+ * A line to the watcher, started where none runs: where none can be, the commands are Filament's own stop's alone to
+ * end, as before, and those still listed are told the next one.
+ * @param {WatchLine} line
+ */
+function toWatcher(line) {
+  const p = watcher.proc;
+  if (!p || p.exitCode !== null || p.signalCode !== null || p.stdin?.destroyed) {
+    watcher.proc = null;
+    if (!startWatcher()) return;
+  }
+  send(line);
+}
+/**
+ * Where the watcher says what it stopped at an end of Filament's that did not stop them, for the next start to tell
+ * (`reapedWords`), and what hears of its faults. `script`: its program, for its own tests.
+ * @param {{ file?: string, log?: (level: string, text: string) => void, script?: string }} o
+ */
+export function watcherReports({ file, log, script }) {
+  if (log) watcher.log = log;
+  if (script) watcher.script = script;
+  if (file === undefined) return;
+  watcher.report = file;
+  if (watcher.proc) send({ report: file });
+}
+/**
+ * What the watcher said it stopped at Filament's last end, in words for its log; the report is gone once read. Null
+ * where there is none.
+ * @param {string} file @returns {string | null}
+ */
+export function reapedWords(file) {
+  let r;
+  try {
+    r = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  } finally {
+    try {
+      rmSync(file, { force: true });
+    } catch {}
+  }
+  const n = Number(r?.commands) || 0;
+  const k = Number(r?.processes) || 0;
+  const when = Number.isFinite(r?.at) ? new Date(r.at).toISOString() : "at its last end";
+  const left = typeof r?.left === "string" && r.left ? `; it could not tell whether all of them ended: ${r.left.slice(0, 300)}` : "";
+  return `shells: Filament ended ${when} without stopping ${n} command${n === 1 ? "" : "s"}; the watcher it leaves for that stopped them${k ? `, with ${k} process${k === 1 ? "" : "es"} they left running` : ""}${left}`;
+}
+/**
+ * What Filament told the watcher, written through, for Filament's stop to wait for before its process ends: a line
+ * still on its way then never reaches it, and a command a stop ended was looked for again. → once written, or after `ms`.
+ * @param {number} [ms]
+ */
+export function flushWatcher(ms = 1_000) {
+  const stdin = watcher.proc?.stdin;
+  if (!stdin || stdin.destroyed) return Promise.resolve();
+  return new Promise((done) => {
+    const t = setTimeout(done, ms);
+    t.unref?.();
+    try {
+      // An empty line, which it skips: written once all before it are.
+      stdin.write("\n", () => {
+        clearTimeout(t);
+        done(undefined);
+      });
+    } catch {
+      done(undefined);
+    }
+  });
+}
+/**
+ * A command started, listed with the watcher, which ends it where Filament ends without stopping it (shell-reaper.js):
+ * its tag and its shell's id on Windows, its process group elsewhere, and when it started. → `ended` (its shell ended:
+ * when, kept, so no process given its id since is taken for it), `stopping` (a stop of it begins: it is listed again
+ * where it was let go) and `done` (it needs no more stopping).
+ * @param {{ key: string, tag?: string, pid?: number, group?: number, at: number }} add
+ */
+export function listWithWatcher(add) {
+  /** @type {typeof add & { ended?: number }} */
+  const e = { ...add };
+  const list = () => {
+    watcher.listed.set(e.key, e);
+    toWatcher({ add: e });
+  };
+  list();
+  return {
+    ended: () => {
+      e.ended ??= Date.now();
+      if (watcher.listed.has(e.key)) toWatcher({ ended: e.key, at: e.ended });
+    },
+    stopping: () => {
+      if (!watcher.listed.has(e.key)) list();
+    },
+    done: () => {
+      if (watcher.listed.delete(e.key)) toWatcher({ drop: e.key });
+    },
+  };
+}
+
 /**
  * Start `command` in `shell`, in `cwd`, stdin closed and both output streams piped. Answers the process and `stop`,
  * which stops it with everything it started. A PowerShell script goes through a temporary file, removed when the
@@ -369,12 +533,23 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
   if (scriptFile) writeFileSync(scriptFile, psScriptText(command), { encoding: "utf8", mode: 0o600 });
   const { args, options } = invocation(shell, command, scriptFile);
   let proc;
+  const at = Date.now();
   try {
     proc = spawn(shell.file, args, { cwd, env: tag ? { ...env, [tag]: "1" } : env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, ...options });
   } catch (e) {
     removeScript();
     throw e;
   }
+  // Listed with the watcher while a stop of Filament's would end it: until its shell ends with no stop under way (what
+  // it left running then is no stop's but one Filament may begin later, which lists it again), or a stop ended it all.
+  // A stop that could not tell leaves it for the watcher.
+  const watched = proc.pid ? listWithWatcher({ key: tag || `group-${proc.pid}`, at, pid: proc.pid, ...(tag ? { tag } : { group: proc.pid }) }) : null;
+  let stopping = false;
+  proc.once("exit", () => {
+    watched?.ended();
+    if (!stopping) watched?.done();
+  });
+  proc.once("error", () => watched?.done());
   if (scriptFile) {
     proc.once("exit", removeScript);
     proc.once("error", removeScript);
@@ -389,8 +564,13 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
   };
   /** @returns {Promise<string>} */
   const stop = async () => {
+    stopping = true;
+    // A stop after its shell ended (exec's at every end, a kept background shell's at the shutdown, bash_kill's) ends
+    // what the shell left: Filament's end meanwhile leaves that to the watcher.
+    watched?.stopping();
     const left = await stopTree(proc, tag, platform, letGo);
     letGo();
+    if (!left) watched?.done();
     return left;
   };
   return { proc, stop };
@@ -441,13 +621,17 @@ const STOP_ROUNDS = 5;
 
 /**
  * Run one pass of TAG_STOP for `tag`, cut where it goes quiet for `quietMs`, or at `until`, the passes' end (on
- * performance.now()'s clock, which no change of the system's time moves): what it found (`Scan`).
+ * performance.now()'s clock, which no change of the system's time moves): what it found (`Scan`). `named` is handed
+ * the Windows ids each piece of its output names, as it comes.
  * @param {string} tag @param {string} gitBash @param {number} until @param {number} [quietMs]
+ * @param {(pids: string[]) => void} [named]
  * @returns {Promise<Scan>}
  */
-export const stopTagged = (tag, gitBash, until, quietMs = SCAN_QUIET_MS) =>
+export const stopTagged = (tag, gitBash, until, quietMs = SCAN_QUIET_MS, named) =>
   new Promise((done) => {
     let out = "";
+    /** Where the output not yet handed to `named` starts: a line may come in two pieces. */
+    let told = 0;
     let over = false;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
@@ -481,6 +665,12 @@ export const stopTagged = (tag, gitBash, until, quietMs = SCAN_QUIET_MS) =>
       scan = spawn(gitBash, ["-c", msysQuote(TAG_STOP), "_", tag], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, windowsVerbatimArguments: true, argv0: "bash" });
       scan.stdout?.on("data", (d) => {
         out += d;
+        const whole = out.lastIndexOf("\n") + 1;
+        if (named && whole > told) {
+          const pids = out.slice(told, whole).split(/\s+/).filter((w) => /^\d+$/.test(w));
+          told = whole;
+          if (pids.length) named(pids);
+        }
         quiet();
       });
       // Ended by itself, it is believed where its "end" came through: its exit is its last read's, which a process
@@ -504,7 +694,7 @@ export const stopTagged = (tag, gitBash, until, quietMs = SCAN_QUIET_MS) =>
  * taskkill /F /T over `pids`: each with the native processes under it, given TASKKILL_MS.
  * @param {string[]} pids @returns {Promise<Kill>}
  */
-const taskkill = (pids) =>
+export const taskkillPids = (pids) =>
   new Promise((done) => {
     /** @type {import("node:child_process").ChildProcess | undefined} */
     let k;
@@ -526,6 +716,22 @@ const taskkill = (pids) =>
       done({ through: false, why: `taskkill could not start (${e instanceof Error ? e.message : e})` });
     }
   });
+
+/**
+ * A round's look for `tag` (`stopTagged`, given longer to go quiet each round), each Windows program it names
+ * killed with its tree as it is named: one named and killed only at the pass's end — up to PASSES_MS later — may have
+ * ended meanwhile, its id another process's by then. → the look, its `programs` the ones whose kill did not run
+ * through, for the round's kill to take again.
+ * @param {string} tag @param {string} gitBash @param {number} round @param {number} until
+ * @returns {Promise<Scan>}
+ */
+export async function tagRound(tag, gitBash, round, until) {
+  /** @type {Promise<{ pids: string[], kill: Kill }>[]} */
+  const kills = [];
+  const look = await stopTagged(tag, gitBash, until, SCAN_QUIET_MS * (round + 1), (pids) => kills.push(taskkillPids(pids).then((kill) => ({ pids, kill }))));
+  const done = await Promise.all(kills);
+  return { ...look, programs: done.filter((d) => !d.kill.through).flatMap((d) => d.pids) };
+}
 
 /** Whether the process Node spawned has ended. @param {import("node:child_process").ChildProcess} proc */
 const ended = (proc) => proc.pid == null || proc.exitCode !== null || proc.signalCode !== null;
@@ -619,8 +825,8 @@ async function stopTree(proc, tag, platform, killed) {
     return "";
   }
   return stopRounds(proc, {
-    scan: (round, until) => (GIT_BASH && tag ? stopTagged(tag, GIT_BASH, until, SCAN_QUIET_MS * (round + 1)) : Promise.resolve({ found: false, programs: [], sure: true })),
-    kill: taskkill,
+    scan: (round, until) => (GIT_BASH && tag ? tagRound(tag, GIT_BASH, round, until) : Promise.resolve({ found: false, programs: [], sure: true })),
+    kill: taskkillPids,
     gone: (p) => goneWithin(p, GONE_MS),
     killed,
   });

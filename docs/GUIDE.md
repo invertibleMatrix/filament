@@ -4665,7 +4665,10 @@ processes bash forked included. One exception: a process that clears its own env
 cannot be found; it dies at its next write to the output Filament has let go of. On Windows the stop looks again
 while its look for what the command started did not finish (a busy machine starts Git Bash slowly) and while the
 shell outlives its kill, three looks at most; what it still could not tell ended is said in `bash_kill`'s answer and,
-for a command another machine's agents ran, in Filament's log.
+for a command another machine's agents ran, in Filament's log. Where Filament itself ends without stopping its
+commands (killed, crashed, the app forced to quit, or its stop cut short), a small watcher it started beside it ends
+them the same way, everything they started included, and the next start says in Filament's log (System tab) how many
+it stopped.
 
 **Background commands.** `bash_background` starts a dev server, a watcher or a long build and returns at once with
 its early output (`grace`: how many seconds it waits for that, 1.5 unless set, 5 at most); `watch`, a regular

@@ -143,6 +143,7 @@ import { FLOW_WAITS, TEAM_WAITS, noteRunningAtStop, resumePlan, resumeCutTurns, 
 import { createModelCache } from "./app/models.js";
 import { modelsThatAnswer } from "./app/readiness.js";
 import { createFinish, createLeftSpend } from "./app/finish.js";
+import { flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
 import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
 import { createIdleWaker } from "./app/sessions/idle-wake.js";
@@ -3956,6 +3957,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // The bash hand's spill files a Filament that was killed before its stop left behind, past their 30 minutes.
           const swept = sweepSpills();
           if (swept) log("info", `removed ${swept} command output file${swept === 1 ? "" : "s"} an earlier Filament left in the temp folder`);
+          // What the watcher of Filament's commands stopped as the last Filament here ended without stopping them, said
+          // once (adapters/tools/shell-reaper.js); and where it says so at this one's end, and who hears of its faults.
+          const reaped = reapedWords(join(dataDir, SHELLS_REAPED));
+          if (reaped) log("warn", reaped);
+          watcherReports({ file: join(dataDir, SHELLS_REAPED), log: (l, t) => log(l, t) });
           // The coding agents' folders no install names: an update's old version, an install stopped half way.
           void installs.sweep();
           // The models a sub-agent's launch reads (HarnessV4_Tasks E23): read now, so the first launch finds its
@@ -4145,6 +4151,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           unkeepData();
           // The network's listener closes with what it holds open: a device's terminal, its stream.
           await Promise.race([Promise.all([lan.close(), artLan.close(), tailnet.close()]), new Promise((r) => setTimeout(r, 2000).unref())]);
+          // What Filament told the watcher of its commands is written through before its process ends: a line cut then
+          // has it look again, as Filament ends, for commands a stop ended.
+          await flushWatcher();
           if (twin.listening) {
             twin.close();
             twin.closeIdleConnections?.();
