@@ -1484,13 +1484,20 @@ commands, under this upstream's permission policy.
 ### Their own sub-agents and commit lines
 
 Where a chat gives its agent Filament's agent tool, or the agent leads a team, the agent's own sub-agent tool is off:
-its helpers are Filament's sub-agents, which the chat shows, waits for and applies. Claude Code's Agent and Task,
-Codex's sub-agents (its `multi_agent` features) and the `task` tool of Cursor's SDK go off for that session; Qoder's
-`Agent` and `Workflow` through `--disallowed-tools`, in a process Filament starts for such chats, apart from the one a
-chat without Filament's agent tool runs in, where they stay. The turn's record says so once a process. Cursor's CLI and
-Antigravity take no such switch Filament knows: their words ask them to use Filament's tool in place of their own.
-Antigravity's (`invoke_subagent`, `define_subagent`, `manage_subagents`, `send_message`, `run_workflow`) stay, as no
-setting of its turns them off.
+its helpers are Filament's sub-agents, which the chat shows, waits for and applies. So it is in each of Filament's
+sub-agents, which launch none of their own. Claude Code's Agent and Task, Codex's sub-agents (all six of its
+multi-agent tools, `agents.enabled` off in the thread's config) and the `task` tool of Cursor's SDK go off for that
+session; Qoder's `Agent` and `Workflow` through `--disallowed-tools`, in a process Filament starts for such chats, apart
+from the one a chat without Filament's agent tool runs in, where they stay. The turn's record says so once a process.
+Cursor's CLI and Antigravity take no such switch Filament knows: their words ask them to use Filament's tool in place
+of their own. Antigravity's (`invoke_subagent`, `define_subagent`, `manage_subagents`, `send_message`, `run_workflow`)
+stay, as no setting of its turns them off.
+
+Their own timers go the same way where Filament's come_back stands in for them, and in a sub-agent, whose run ends
+with its report: Claude Code's Cron and ScheduleWakeup tools, Codex's `sleep`. A sub-agent goes without its own
+question to the person too — Claude Code's AskUserQuestion, Codex's `request_user_input` — as Filament's own
+sub-agents have no ask. A Codex sub-agent is served Filament's tools as one on Claude Code is: its
+`background_command`, and the envelope that writes whoever launched it.
 
 While Filament's co-author line is on (Settings › Agent loop, the default), every agent is asked to end its commits
 with it and to add no line of its own, and Claude Code's own attribution carries it. Qoder writes no line of

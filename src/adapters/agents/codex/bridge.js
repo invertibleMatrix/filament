@@ -104,8 +104,16 @@ export const CODEX_HOLDS = Object.freeze({
  * memory's tools and the skill tool.
  */
 export const CODEX_SESSION_SWITCHES = Object.freeze(["show_visual", "artifact", "space", "team", "flow", "thread", "browser", "memory", "skill"]);
+/** @typedef {keyof typeof CODEX_HOLDS} CodexHeld */
+/** Each kind of Codex's own tools held back, as a thread's record says it. @type {Record<CodexHeld, string>} */
+const HELD_WORDS = Object.freeze({ subagents: "sub-agents", wakes: "sleep", ask: "question to the person" });
+/**
+ * The kinds of Codex's own tools a thread was opened holding back: those whose config it was opened with whole.
+ * @param {any} opened  what it was opened with @returns {CodexHeld[]}
+ */
+const heldIn = (opened) => /** @type {CodexHeld[]} */ (Object.keys(CODEX_HOLDS)).filter((k) => Object.entries(CODEX_HOLDS[k]).every(([key, v]) => opened?.config?.[key] === v));
 /** Whether a thread was opened without Codex's own sub-agents. @param {any} opened  what it was opened with */
-const ownOffIn = (opened) => opened?.config?.["features.multi_agent"] === false;
+const ownOffIn = (opened) => heldIn(opened).includes("subagents");
 /** The person's own Codex config: its `config.toml`, in the CODEX_HOME the upstream's process reads. @param {any} upstream */
 const codexConfigFile = (upstream) => join(String(agentLaunchEnv(upstream).CODEX_HOME || process.env.CODEX_HOME || "").trim() || join(homedir(), ".codex"), "config.toml");
 /**
@@ -1950,9 +1958,19 @@ export class CodexBridge extends TurnBridge {
     // And its chat's project has its Space, made and switched on (the owner's of 11-08, h3): made partway through, it
     // reaches the thread at the next message; switched off or deleted, it goes the same way.
     const spaceWanted = !!turn.toolsAt?.spaceOn;
-    const wantMcp = !!mcpBase && (memoryWanted || graphWanted || reportWanted || !!asksLeadWanted || teamWanted || !!launchWanted || visualsWanted || artifactsWanted || besideWanted || threadWanted || flowWanted || browserWanted || skillsWanted || spaceWanted);
-    // Its own sub-agents off where Filament's agent tool or its team stands in for them (`CODEX_OWN_AGENTS_OFF`).
-    const ownHeld = wantMcp && (teamWanted || !!launchWanted);
+    // A sub-agent of Filament's is served Filament's tools as one on Claude Code is (acp/toolset.js): its
+    // background_command, and its envelope to whoever launched it.
+    const subWanted = !!turn.toolsAt?.by;
+    const wantMcp = !!mcpBase && (subWanted || memoryWanted || graphWanted || reportWanted || !!asksLeadWanted || teamWanted || !!launchWanted || visualsWanted || artifactsWanted || besideWanted || threadWanted || flowWanted || browserWanted || skillsWanted || spaceWanted);
+    // Codex's own tools held back where Filament's stand in for them (`CODEX_HOLDS`), as Claude Code's are
+    // (acp/toolset.js `blocked`): its sub-agents where Filament's agent tool or its team is given, and in every sub-agent;
+    // its sleep where Filament's server serves a chat's agent, which comes back with come_back, or a sub-agent, whose run
+    // ends with its report — a lead keeps it, as no come_back stands in for it; and a sub-agent's question to the person,
+    // as the loop's sub-agent goes without ask.
+    /** @type {Record<CodexHeld, boolean>} */
+    const holds = { subagents: subWanted || (wantMcp && (teamWanted || !!launchWanted)), wakes: wantMcp && ((!!launchWanted && !teamWanted) || subWanted), ask: subWanted };
+    const heldKinds = /** @type {CodexHeld[]} */ (Object.keys(CODEX_HOLDS)).filter((k) => holds[k]);
+    const ownHeld = holds.subagents;
     // The standing context (AC4-1) goes in the developer instructions at every open, after the client's own: the chat's
     // instruction files as they stand now (k5b) — what a thread loaded again read otherwise is said ahead of its prompt.
     // The chat's Read-only mode stands in it, as for an ACP agent (acp/prompt.js `modeBlocks`, SS-29): the switch where a
@@ -1982,7 +2000,7 @@ export class CodexBridge extends TurnBridge {
     // Its model calls that the person's own config sends through Filament's door ask it to add nothing (`addsNothingAt`):
     // the door known by Filament's places, a turn given no address of Filament's too, else by the turn's own.
     const doorAsk = addsNothingAt(upstream, filamentsDoor(this.ownPlaces, mcpBase));
-    const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...(ownHeld ? CODEX_OWN_AGENTS_OFF : {}), ...doorAsk.asks };
+    const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...Object.assign({}, ...heldKinds.map((k) => CODEX_HOLDS[k])), ...doorAsk.asks };
     const openWith = () => {
       if (!mcpToken) return Object.keys(own).length ? { ...settings, config: own } : settings;
       this.pendingMcp.set(mcpToken, { cwd, upstream: { id: upstream.id, name: upstream.name || upstream.id, acp }, chain: turn.toolsAt?.chain ?? null, graph: graphWanted, report: reportWanted, asksLead: asksLeadWanted || null, team: teamWanted, reads: readsWanted, launch: !!launchWanted && !teamWanted, held: ownHeld, visuals: visualsWanted, artifacts: artifactsWanted, beside: besideWanted, thread: threadWanted, flow: flowWanted, browser: browserWanted, skills: skillsWanted, ...(turn.toolsAt?.leftOut ? { leftOut: true } : {}), confined: turn.toolsAt?.confined === true, ...(turn.toolsAt?.by ? { by: turn.toolsAt.by } : {}), ...(turn.toolsAt?.space === false ? { space: false } : {}), at: Date.now() });
@@ -2059,9 +2077,10 @@ export class CodexBridge extends TurnBridge {
     // Another machine's agents' chat whose Full control was switched since the thread opened (app/acp-turn.js `fenced`):
     // Codex keeps a loaded thread's MCP servers as they were, the person's own config's on or off with them.
     const fenceMoved = !!conv && (conv.fenced === true) !== fenced;
-    // A thread loaded with its own sub-agents on or off other than this turn wants them: Codex keeps a loaded thread's
-    // features as it opened.
-    const ownMoved = !!conv && proc.opened.has(conv.sessionId) && ownOffIn(proc.opened.get(conv.sessionId)) !== ownHeld;
+    // A thread loaded holding back other of its own tools than this turn wants held: Codex keeps a loaded thread's
+    // features and tools as it opened.
+    const heldWas = conv && proc.opened.has(conv.sessionId) ? heldIn(proc.opened.get(conv.sessionId)) : null;
+    const ownMoved = !!heldWas && heldWas.join() !== heldKinds.join();
     if (conv && proc.loaded.has(conv.sessionId) && (toolsMoved || chatMoved || lineMoved || fenceMoved || ownMoved)) {
       proc.loaded.delete(conv.sessionId);
       proc.opened.delete(conv.sessionId);
@@ -2070,7 +2089,7 @@ export class CodexBridge extends TurnBridge {
       if (why.length) notes.push(`codex: thread ${short(conv.sessionId)} opened again: ${why.join(" and ")} changed the tools it takes`);
       if (fenceMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: another machine's agents' chat, its Full control switched ${fenced ? "off" : "on"}, takes the person's own Codex MCP servers ${fenced ? "off" : "on"}`);
       if (lineMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: it opened with ${lineHeld ? `a compaction line of ${Number(lineHeld).toLocaleString()} tokens` : "no compaction line"}, and Codex keeps a loaded thread's auto-compact limit as it opened`);
-      if (ownMoved && !toolsMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: it opened with Codex's own sub-agents ${ownHeld ? "on, which Filament's agent tool stands in for now" : "off, and Filament's agent tool is not offered now"}`);
+      if (ownMoved && !toolsMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: it opened holding back Codex's own ${heldWas?.map((k) => HELD_WORDS[k]).join(", ") || "nothing"}, and Filament's tools stand in for its ${heldKinds.map((k) => HELD_WORDS[k]).join(", ") || "nothing"} now`);
     }
     if (conv && proc.loaded.has(conv.sessionId)) {
       reused = true;

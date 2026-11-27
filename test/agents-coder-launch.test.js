@@ -1023,6 +1023,9 @@ describe("the tool through Codex and through Cursor's SDK", () => {
       // (fails before: yes — the owner's of 11-10: Codex's own sub-agents (spawn_agent and the rest) stood beside
       // Filament's agent tool, and its words offered them where they fit)
       assert.deepEqual([start.params.config["features.multi_agent"], start.params.config["features.multi_agent_v2"]], [false, false], "Codex's own sub-agents off beside Filament's");
+      // (fails before: yes — hb-codex-apply: the features alone left a model on multi_agent v2 its six sub-agent tools,
+      // and its sleep stood beside Filament's come_back: the parity probe's heldBack)
+      assert.deepEqual([start.params.config["agents.enabled"], start.params.config["features.sleep_tool"], start.params.config["tools.experimental_request_user_input.enabled"]], [false, false, undefined], "all of them, and its sleep; its question to the person stays the chat's");
       assert.equal(ctx.held, true, "and its server's words say so");
       assert.deepEqual(tools.list(ctx).map((t) => t.name), ["agent", "wait", "envelope"]);
       // (fails before: yes — HarnessV4_Envelopes_Plan EN3: no bridge said whether its agent could open an envelope)
@@ -1055,8 +1058,35 @@ describe("the tool through Codex and through Cursor's SDK", () => {
       assert.equal(heard("thread/resume").length, 3);
       assert.equal(heard("thread/resume")[2].params.config?.["mcp_servers.filament"], undefined, "no server of Filament's where it has no tool to give");
       assert.equal(heard("thread/resume")[2].params.config?.["features.multi_agent"], undefined, "and Codex's own sub-agents back on");
+      assert.deepEqual([heard("thread/resume")[2].params.config?.["agents.enabled"], heard("thread/resume")[2].params.config?.["features.sleep_tool"]], [undefined, undefined], "and its sleep");
       assert.equal(alone.out.opensEnvelopes, false, "nor an envelope tool: a result would come whole (EN-D10)");
       assert.equal(said(), `${UPDATE_HEAD}\n\n${PARALLEL_OFF_GONE}\n\n${LAUNCH_GONE}\n\n---\non my own`);
+    } finally {
+      bridge.shutdown();
+    }
+  });
+
+  // (fails before: yes — hb-codex-apply: a sub-agent's Codex thread was served no tool of Filament's unless something
+  // else asked for one, and kept its own sub-agents, sleep and question to the person)
+  test("Codex: a sub-agent's thread holds back Codex's own sub-agents, sleep and question, and is served Filament's background_command and envelope", async () => {
+    const bridge = new CodexBridge({ log: () => {}, stateFile: join(dir, "codex-sub-sessions.json") });
+    // Filament's commands, which a sub-agent's background_command runs (agent-tools.js `runsCommands`).
+    const subTools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => ({ offer: () => now, asks: () => now.asks }), membersOf: () => null, commands: /** @type {any} */ ({}) });
+    bridge.agentTools = subTools;
+    const up = { id: "cx", name: "cx", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: join(dir, "cx-sub.jsonl") }, cwdDefault: dir, permissions: "allow-all" } };
+    const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: "map the folder" }] };
+    try {
+      await bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: "sub", onEvent: () => {}, mcpBase: MCP_BASE, context: agentContext({ format: "anthropic", body, graph: false }), toolsAt: { chain: "c1", turn: "t1", graph: false, team: false, launch: "", by: { id: "lead-run", exchange: 1 } } });
+      const [start] = lines(join(dir, "cx-sub.jsonl")).filter((m) => m.method === "thread/start");
+      const c = start.params.config;
+      assert.deepEqual(
+        [c["features.multi_agent"], c["features.multi_agent_v2"], c["agents.enabled"], c["features.sleep_tool"], c["tools.experimental_request_user_input.enabled"]],
+        [false, false, false, false, false],
+      );
+      const url = c["mcp_servers.filament"]?.url;
+      assert.ok(url, "Filament's server rides its config");
+      const names = subTools.list(/** @type {any} */ (bridge.contextForMcpToken(url.split("/").pop()))).map((t) => t.name);
+      assert.ok(names.includes("background_command") && names.includes("envelope"), names.join(", "));
     } finally {
       bridge.shutdown();
     }
