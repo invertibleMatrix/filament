@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { trait } from "../../src/core/parity/traits.js";
 import { FIXTURES } from "../helpers/app.js";
 import { PLANTED, brainSays } from "./stage.js";
-import { TOOL_PROBES } from "./tools.js";
+import { TOOL_PROBES, heldByConfig } from "./tools.js";
 
 /** @typedef {import("../../src/core/parity/harness.js").Probe} Probe */
 /** @typedef {import("../../src/core/parity/harness.js").Observation} Observation */
@@ -216,6 +216,8 @@ export const probes = (stage) => ({
           if (kept.length) own.push(...kept);
           continue;
         }
+        // Held back by its own config, as a probe verified it (Codex's thread config).
+        if (heldByConfig(o, ctx, kind).held) continue;
         if (!Array.isArray(has)) own.push(`${kind} (unprobed)`);
         else own.push(...has);
       }

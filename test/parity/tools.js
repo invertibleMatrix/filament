@@ -41,6 +41,22 @@ const nativeOptions = (ctx) => optionsOf(ctx.all?.native || []).at(-1);
 const of = (ctx) => (ctx.record ? `${ctx.record.agent}@${ctx.record.version}` : ctx.agent);
 
 /**
+ * Whether a session holds back the agent's own tools of a kind by its own config, as a probe verified that config holds
+ * them (`tools.held.<kind>`, Codex's thread config: parity-probe.mjs `heldBack`): true where it was opened with all of
+ * it, false where it was not or no config holds them, null where no probe recorded one.
+ * @param {any} facts  the session's options @param {JudgeContext} ctx @param {string} kind
+ * @returns {{ held: boolean | null, why: string }}
+ */
+export const heldByConfig = (facts, ctx, kind) => {
+  const via = trait(ctx.record, `tools.held.${kind}`);
+  if (via === false) return { held: false, why: `a probe saw no config of ${of(ctx)}'s hold back its own ${kind}` };
+  if (!via || typeof via !== "object") return { held: null, why: "" };
+  const wanted = Object.entries(via);
+  const missing = wanted.filter(([k, v]) => facts?.config?.[k] !== v).map(([k, v]) => `${k}=${v}`);
+  return missing.length ? { held: false, why: `its session was opened without ${missing.join(", ")}` } : { held: true, why: `held back by ${wanted.map(([k, v]) => `${k}=${v}`).join(", ")}` };
+};
+
+/**
  * An agent's own tool of a kind, held back where Filament's stands in for it: met where the session's options hold it
  * back (Claude's `disallowedTools`, or the variable that turns it off), not applicable where a probe saw the agent has
  * none, and otherwise not met.
@@ -57,6 +73,9 @@ const heldBack = (kind, held) => ({
     const off = [...(held.names || []).filter((n) => o.claude?.disallowedTools?.includes(n)), ...(held.env && o.claude?.env?.[held.env] ? [held.env] : [])];
     const wanted = (held.names?.length || 0) + (held.env ? 1 : 0);
     if (o.claude && off.length === wanted) return { met: true, why: `held back: ${off.join(", ")}` };
+    // An agent whose own config holds them back, as a probe verified (Codex's thread config).
+    const byConfig = o.claude ? null : heldByConfig(o, ctx, kind);
+    if (byConfig && byConfig.held !== null) return { met: byConfig.held, why: byConfig.why };
     const own = trait(ctx.record, `tools.own.${kind}`);
     return { met: false, why: off.length ? `held back only ${off.join(", ")}` : Array.isArray(own) ? `its own ${own.join(", ")} stand${own.length === 1 ? "s" : ""} beside Filament's` : `Filament holds nothing back, and no probe recorded whether ${of(ctx)} has a ${kind} tool of its own` };
   },

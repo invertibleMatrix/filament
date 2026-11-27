@@ -481,7 +481,7 @@ export async function openStage() {
         if (l.what === "open") {
           if (l.system) out.push({ step, boundary: "system", text: String(l.system), session });
           if (l.mcpInstructions) out.push({ step, boundary: "mcp-instructions", text: String(l.mcpInstructions), session });
-          out.push({ step, boundary: "options", session, facts: { cwd: l.cwd ?? null, dirs: l.dirs || [], offered: l.tools.map((/** @type {any} */ t) => t.name), upfront: l.tools.filter((/** @type {any} */ t) => t.upfront).map((/** @type {any} */ t) => t.name), descriptions: Object.fromEntries(l.tools.map((/** @type {any} */ t) => [t.name, t.description])), params: Object.fromEntries(l.tools.map((/** @type {any} */ t) => [t.name, t.params || {}])), claude: l.claude ?? null, servers: l.servers || [], disableBuiltInTools: !!l.disableBuiltInTools } });
+          out.push({ step, boundary: "options", session, facts: { cwd: l.cwd ?? null, dirs: l.dirs || [], offered: l.tools.map((/** @type {any} */ t) => t.name), upfront: l.tools.filter((/** @type {any} */ t) => t.upfront).map((/** @type {any} */ t) => t.name), descriptions: Object.fromEntries(l.tools.map((/** @type {any} */ t) => [t.name, t.description])), params: Object.fromEntries(l.tools.map((/** @type {any} */ t) => [t.name, t.params || {}])), claude: l.claude ?? null, servers: l.servers || [], disableBuiltInTools: !!l.disableBuiltInTools, config: l.config ?? null } });
         } else if (l.what === "prompt") {
           // A turn Filament started by itself: one begun past the wake's mark with no turn of the stage's since.
           const wake = how.wakeFrom;

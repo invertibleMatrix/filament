@@ -1059,7 +1059,9 @@ async function handle(msg) {
       if (env.FAKE_CODEX_SLOW_START_MS) await new Promise((r) => setTimeout(r, Number(env.FAKE_CODEX_SLOW_START_MS)));
       const id = randomUUID();
       threads.set(id, { id, cwd: p.cwd, name: null, parent: null, mcpUrl: p.config?.["mcp_servers.filament"]?.url || null, hooks: trustedIn(p.config) });
-      seen("open", id, { cwd: p.cwd ?? null, system: p.developerInstructions ?? null, servers: Object.keys(p.config || {}).filter((k) => /^mcp_servers\.[^.]+$/.test(k)).map((k) => k.slice(12)), tools: await listedAt(threads.get(id)?.mcpUrl ?? null), hooks: [...trustedIn(p.config)] });
+      // The thread's own config beside its servers: what of Codex's own it holds back (bridge.js CODEX_HOLDS).
+      const config = Object.fromEntries(Object.entries(p.config || {}).filter(([k, v]) => !k.startsWith("mcp_servers.") && typeof v !== "object"));
+      seen("open", id, { cwd: p.cwd ?? null, system: p.developerInstructions ?? null, servers: Object.keys(p.config || {}).filter((k) => /^mcp_servers\.[^.]+$/.test(k)).map((k) => k.slice(12)), tools: await listedAt(threads.get(id)?.mcpUrl ?? null), hooks: [...trustedIn(p.config)], config });
       reply({ thread: { id, cwd: p.cwd }, model: env.FAKE_CODEX_THREAD_MODEL || p.model || "gpt-6-astra", sandbox: sandboxOf(p.sandbox), approvalPolicy: p.approvalPolicy, cwd: p.cwd });
       return notify("thread/started", { thread: { id, cwd: p.cwd, parentThreadId: null } });
     }
