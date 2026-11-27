@@ -1,12 +1,9 @@
 // @ts-check
 // An agent's traits for the parity program: what its own program does with what Filament sends it, recorded by live
 // probes (scripts/parity-probe.mjs) per agent and version in test/fixtures/agent-traits/<agent>@<version>.json, never
-// assumed. The conformance harness plays an agent from them; the score of an agent is read against them.
-import { readdirSync, readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-export const TRAITS_DIR = fileURLToPath(new URL("../../../test/fixtures/agent-traits/", import.meta.url));
+// assumed. The conformance harness plays an agent from them; the score of an agent is read against them. Pure: which of
+// an agent's records holds at a version, and one trait's value; the harness reads the records from disk
+// (test/parity/records.js).
 
 /**
  * What a probe records as a code word's sender where the word reached the model and it named no sender: nothing of
@@ -28,31 +25,15 @@ export function versionOrder(a, b) {
 }
 
 /**
- * Every record kept for an agent, oldest version first.
- * @param {string} agent
- * @param {string} [dir]
- * @returns {TraitRecord[]}
- */
-export function recordsOf(agent, dir = TRAITS_DIR) {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f.startsWith(`${agent}@`) && f.endsWith(".json"))
-    .map((f) => /** @type {TraitRecord} */ (JSON.parse(readFileSync(join(dir, f), "utf8"))))
-    .sort((a, b) => versionOrder(a.version, b.version));
-}
-
-/**
- * An agent's traits at a version: the record for that version, else the newest kept below it (a trait holds until a
- * probe of a later version says otherwise), else null.
- * @param {string} agent
+ * Which of an agent's records holds at a version: the record for that version, else the newest kept below it (a trait
+ * holds until a probe of a later version says otherwise), else null.
+ * @param {TraitRecord[]} records  oldest version first
  * @param {string} [version] Left out: the newest kept.
- * @param {string} [dir]
  * @returns {TraitRecord | null}
  */
-export function traitsOf(agent, version, dir = TRAITS_DIR) {
-  const all = recordsOf(agent, dir);
-  if (!version) return all[all.length - 1] || null;
-  const upTo = all.filter((r) => versionOrder(r.version, version) <= 0);
+export function recordAt(records, version) {
+  if (!version) return records[records.length - 1] || null;
+  const upTo = records.filter((r) => versionOrder(r.version, version) <= 0);
   return upTo[upTo.length - 1] || null;
 }
 

@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { CONTRACT } from "../../src/core/parity/contract.js";
 import { AGENTS, judge, judgeAll } from "../../src/core/parity/harness.js";
-import { traitsOf } from "../../src/core/parity/traits.js";
+import { traitsOf } from "./records.js";
 import { openStage } from "./stage.js";
 
 /** @typedef {import("../../src/core/parity/harness.js").Observation} Observation */

@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TRAITS_DIR, recordsOf, trait, traitsOf, versionOrder } from "../src/core/parity/traits.js";
+import { trait, versionOrder } from "../src/core/parity/traits.js";
+import { TRAITS_DIR, recordsOf, traitsOf } from "./parity/records.js";
 
 test("versions compare as numbers", () => {
   assert.ok(versionOrder("0.93.0", "0.110.0") < 0);

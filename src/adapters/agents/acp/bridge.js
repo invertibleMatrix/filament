@@ -1641,7 +1641,7 @@ export class AcpBridge extends TurnBridge {
    * process that runs. Claude Code reads its plugins as a session opens and holds them until it opens again. Null where
    * no session is open so: the turn reads them as the one it opens will.
    * @param {{ upstream: any, format: string, body: any, cwdHint?: string | null, conversationId?: string | null }} args
-   * @returns {import("../../../app/agent-plugins.js").OwnPlugins | null}
+   * @returns {import("../../../core/plugins.js").OwnPlugins | null}
    */
   pluginsHeld({ upstream, format, body, cwdHint, conversationId }) {
     const c = this.peekByRequest({ upstream, format, body, cwdHint, conversationId });

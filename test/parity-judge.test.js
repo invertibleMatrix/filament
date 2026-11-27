@@ -6,7 +6,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CONTRACT } from "../src/core/parity/contract.js";
 import { AGENTS, BOUNDARIES, judge, judgeAll, readingOf } from "../src/core/parity/harness.js";
-import { SENDER_NOT_SAID, traitsOf } from "../src/core/parity/traits.js";
+import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
+import { traitsOf } from "./parity/records.js";
 import { TOOL_PROBES } from "./parity/tools.js";
 import { probes as startProbes } from "./parity/start.js";
 

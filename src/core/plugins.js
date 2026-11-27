@@ -33,6 +33,12 @@ export const PLUGIN_LIMITS = Object.freeze({ name: 64, title: 120, text: 600, en
  */
 
 /**
+ * What of the chat's plugins a coding agent's own program runs itself (app/agent-plugins.js, plug-twice): their ids
+ * (`name@marketplace`), and whether it runs their hooks too.
+ * @typedef {{ ids: string[], hooks: boolean }} OwnPlugins
+ */
+
+/**
  * A marketplace's list: its name, words, owner, its plugins, and the names it renamed (Claude's `renames`, old → new).
  * @typedef {{ name: string, title: string, description: string, owner: string, plugins: MarketEntry[],
  *   renames: Record<string, string> }} Marketplace

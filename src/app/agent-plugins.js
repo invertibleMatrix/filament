@@ -12,11 +12,7 @@ import { agentEnv } from "../adapters/agents/agent-process.js";
 import { claudePluginsOn } from "../adapters/agents/acp/toolset.js";
 import { agentKey, agentLaunchEnv } from "../core/catalogues.js";
 
-/**
- * What of the chat's plugins an agent's own program runs itself: their ids (`name@marketplace`), and whether it runs
- * their hooks too.
- * @typedef {{ ids: string[], hooks: boolean }} OwnPlugins
- */
+/** What of the chat's plugins an agent's own program runs itself (core/plugins.js). @typedef {import("../core/plugins.js").OwnPlugins} OwnPlugins */
 
 /** @type {OwnPlugins} */
 const NONE = Object.freeze({ ids: /** @type {string[]} */ ([]), hooks: true });
