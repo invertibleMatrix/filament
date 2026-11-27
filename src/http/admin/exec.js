@@ -418,6 +418,14 @@ export function execRoutes(a) {
   };
 
   /**
+   * Stop an exec wherever it stands, → once its stop is carried out (t-grant-load): one not ended halts, and one another
+   * stop had begun to halt (its stop row's, its timeout's, a revoke's) or that has ended is waited for by its tree's stop
+   * (`stopTree`) — `halt` answers at once for one already halting. What waits on a folder's freedom waits on this.
+   * @param {any} x @param {Ended} ended @param {string} reason
+   */
+  const haltDone = (x, ended, reason) => (x.state !== "ended" ? Promise.resolve(halt(x, ended, reason)).then(() => stopTree(x)) : x.treeStop || Promise.resolve());
+
+  /**
    * A running command whose stream is gone waits for its caller to read it again by its id: `graceMs` from now, each
    * read of its caller's starting that over (GET /exec/:id); unread past it, it is stopped as one whose caller hung up.
    * Its pipes are read on meanwhile — no reader paces it now, and its copy is bounded. The shutdown stops it as it
@@ -488,7 +496,7 @@ export function execRoutes(a) {
   a.remoteCopies?.onCleared?.(async (/** @type {import("../../services/copies.js").Cleared} */ { keys }) => {
     const inside = (/** @type {string} */ cwd) => !!cwd && keys.some((f) => inFolder(folderKeyOf(cwd), f));
     const there = [...execs.values()].filter((x) => stillThere(x) && inside(x.cwd));
-    await Promise.all(there.map((x) => (x.state !== "ended" ? halt(x, "stopped", "the copy it ran in was let go") : x.treeStop)));
+    await Promise.all(there.map((x) => haltDone(x, "stopped", "the copy it ran in was let go")));
   });
   // Filament's stop halts what still asks or runs here in the part of it that waits for commands (server.js `onStop`),
   // beside its own shells: begun as it closes the streams after that, these stops were waited for by nothing and could
@@ -496,7 +504,7 @@ export function execRoutes(a) {
   /** Why Filament's stop ended it, as it stood. @param {any} x */
   const shutWords = (x) =>
     x.state === "asking" ? "Filament here shut down before it ran" : x.held ? "Filament here shut down while it ran on with its stream gone" : "Filament here shut down while it ran";
-  a.onStop?.(() => Promise.all([...execs.values()].filter(stillThere).map((x) => (x.state !== "ended" ? Promise.resolve(halt(x, "closed", shutWords(x))).then(() => stopTree(x)) : x.treeStop))));
+  a.onStop?.(() => Promise.all([...execs.values()].filter(stillThere).map((x) => haltDone(x, "closed", shutWords(x)))));
   // A command in a copy, asking or running, holds that copy while it goes on (services/copies.js `holdWhile`), and
   // while its stop still runs.
   a.remoteCopies?.holdWhile?.((/** @type {string} */ folder) => {

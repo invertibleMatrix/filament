@@ -18,7 +18,8 @@ import { pinnedFetch } from "../src/cli/pinned.js";
 import * as execModule from "../src/http/admin/exec.js";
 import { EXEC_KEPT_CHARS, EXEC_LIVE_IN_ALL, EXEC_LIVE_PER_CALLER, execRoutes } from "../src/http/admin/exec.js";
 import { createRouter } from "../src/http/router.js";
-import { SHELL } from "../src/adapters/tools/shell.js";
+import { SHELL, STOP_MS } from "../src/adapters/tools/shell.js";
+import { folderKeyOf } from "../src/services/copies.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
 
@@ -90,7 +91,10 @@ const waitFor = async (fn, ms = 15_000) => {
   return fn();
 };
 
-/** Whether a process runs. @param {number} pid */
+/**
+ * Whether a process runs. A halted command's is waited for STOP_MS, the most its stop takes: on Windows a while under
+ * load. @param {number} pid
+ */
 const alive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -281,7 +285,7 @@ test("a stop kills the command with what it started, and its exit says it was st
   assert.equal(stopped.status, 200);
   const after = await stopped.json();
   assert.deepEqual([after.state, after.ended, after.reason], ["ended", "stopped", "stopped by Filament agents on Laptop"]);
-  assert.ok(await waitFor(() => !alive(pid), 10_000), `node ${pid} is gone`);
+  assert.ok(await waitFor(() => !alive(pid), STOP_MS), `node ${pid} is gone`);
   const exit = await s.until((e) => e.type === "exit");
   assert.equal(exit?.ended, "stopped");
   assert.equal((await agents.call(`/api/exec/${id}/stop`, { method: "POST", body: {} })).status, 409, "an ended exec is stopped once");
@@ -297,7 +301,7 @@ test("a timeout stops a command that runs past it, and ends an ask nobody answer
   const exit = await s.until((e) => e.type === "exit", 20_000);
   assert.equal(exit?.ended, "timeout");
   assert.match(exit.reason, /ran past its timeout of 2500 ms/);
-  assert.ok(await waitFor(() => !alive(pid), 10_000), `node ${pid} is gone`);
+  assert.ok(await waitFor(() => !alive(pid), STOP_MS), `node ${pid} is gone`);
   // An ask unanswered: it waits out the timeout, and never runs.
   await mode("ask");
   try {
@@ -495,7 +499,7 @@ test("a grant switched off and a revoke stop that device's running commands", as
   assert.ok(await waitFor(() => existsSync(join(root, "pid-grant.txt"))), "it runs");
   const gPid = Number(readFileSync(join(root, "pid-grant.txt"), "utf8"));
   assert.equal((await there.api(`/api/remote/devices/${encodeURIComponent(others.id)}`, { method: "PATCH", body: { grants: { agents: false } } })).status, 200);
-  assert.ok(await waitFor(() => !alive(gPid), 10_000), `node ${gPid} is gone`);
+  assert.ok(await waitFor(() => !alive(gPid), STOP_MS), `node ${gPid} is gone`);
   assert.ok(await waitFor(gs.closed, 5000), "its stream ends");
   const gEnd = await endOf(gId);
   assert.deepEqual([gEnd.state, gEnd.ended], ["ended", "revoked"]);
@@ -507,7 +511,7 @@ test("a grant switched off and a revoke stop that device's running commands", as
   assert.ok(await waitFor(() => existsSync(join(root, "pid-revoke.txt"))), "it runs");
   const pid = Number(readFileSync(join(root, "pid-revoke.txt"), "utf8"));
   assert.equal((await there.api(`/api/remote/devices/${encodeURIComponent(agents.id)}`, { method: "DELETE" })).status, 200);
-  assert.ok(await waitFor(() => !alive(pid), 10_000), `node ${pid} is gone`);
+  assert.ok(await waitFor(() => !alive(pid), STOP_MS), `node ${pid} is gone`);
   assert.ok(await waitFor(s.closed, 5000), "its stream ends");
   const end = await endOf(id);
   assert.deepEqual([end.state, end.ended, end.reason], ["ended", "revoked", "the agents' device that started it was revoked"]);
@@ -528,7 +532,7 @@ test("Full control switched off stops that device's running commands; another pi
   await new Promise((res) => setTimeout(res, 400));
   assert.ok(alive(pid), "Models moved: it runs on");
   assert.equal((await there.api(path, { method: "PATCH", body: { grants: { full: false } } })).status, 200);
-  assert.ok(await waitFor(() => !alive(pid), 10_000), `node ${pid} is gone`);
+  assert.ok(await waitFor(() => !alive(pid), STOP_MS), `node ${pid} is gone`);
   assert.ok(await waitFor(s.closed, 5000), "its stream ends");
   const end = await endOf(id);
   assert.deepEqual([end.state, end.ended], ["ended", "revoked"]);
@@ -734,7 +738,8 @@ test("the end of an exec stops what it left running in the background, holding n
   const pid = Number(readFileSync(join(root, "pid-bg.txt"), "utf8"));
   assert.ok(pid > 0, "its id");
   try {
-    assert.ok(await waitFor(() => !alive(pid), 10_000), `node ${pid}, started in the background, is gone`);
+    // Its end's stop of what it left takes STOP_MS at most, on Windows a while under load.
+    assert.ok(await waitFor(() => !alive(pid), STOP_MS), `node ${pid}, started in the background, is gone`);
   } finally {
     if (alive(pid)) process.kill(pid);
   }
@@ -822,6 +827,33 @@ test("Filament's stop halts what another machine's agents run here in the part t
     await c.done;
     const after = (await json("GET", `/exec/${c.id()}`)).body;
     assert.deepEqual([after.state, after.ended, after.reason], ["ended", "closed", "Filament here shut down while it ran"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+// (fails before: yes — t-grant-load: a copy let go waited on `halt` alone, which answers at once for an exec another stop
+// had begun to halt — its stop row's, its timeout's, a revoke's —, so the copy's folder went while its command still held it)
+test("a copy let go waits for the stop of a command in it that another stop had begun: once it settles, the folder is removable at once", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-exec-cleared-"));
+  /** @type {((c: { keys: string[] }) => Promise<unknown>)[]} */
+  const cleared = [];
+  const { call, json } = rows({}, { remoteCopies: { onCleared: (/** @type {any} */ fn) => void cleared.push(fn) } });
+  try {
+    const c = call("POST", "/exec", { body: { cwd: dir, command: forever("pid.txt") } });
+    assert.ok(await waitFor(() => existsSync(join(dir, "pid.txt")), 10_000), "it runs");
+    // Its stop row begins its stop, which nothing here waits for…
+    const stopping = call("POST", `/exec/${c.id()}/stop`);
+    // …and the copy it runs in is let go meanwhile.
+    assert.equal(cleared.length, 1, "the exec rows hear a copy let go");
+    await Promise.all(cleared.map((fn) => fn({ keys: [folderKeyOf(dir)] })));
+    // No retries: a held folder throws.
+    rmSync(dir, { recursive: true, force: true });
+    assert.equal(existsSync(dir), false);
+    await stopping.done;
+    await c.done;
+    const after = (await json("GET", `/exec/${c.id()}`)).body;
+    assert.deepEqual([after.state, after.ended], ["ended", "stopped"]);
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }

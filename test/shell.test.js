@@ -187,14 +187,21 @@ describe("stopping a command stops everything it started (TL-D3)", { skip: !(GIT
     assert.deepEqual(running(m), [], "nothing left the moment the stop answered");
   });
 
+  /** The most the command's 80 forks are given: one takes Git Bash a second or more on a machine under load. */
+  const FORKS_MS = 60_000;
+  /** The test's own time: its forks, its sleeps counted, and Filament's stop at its longest (STOP_WAIT_MS). */
+  const FORKS_TEST_MS = FORKS_MS + 15_000 + STOP_WAIT_MS;
   // (fails before: yes — Filament's stop gave its shells' stop 3 s, and one of a command that forked 40 sleeps takes this
   // machine about 8 s: cut with Filament's process, it left them running, and a stop of no forks at all takes about 4 s)
-  test("Filament's own stop waits for its background shells' stop: nothing of a command that forked 40 sleeps is left when it returns", { timeout: 90_000 }, async () => {
+  test("Filament's own stop waits for its background shells' stop: nothing of a command that forked 40 sleeps is left when it returns", { timeout: FORKS_TEST_MS }, async () => {
     const m = marker();
+    const forked = join(root, `forked-${m}`);
     const app = await startApp();
     try {
-      await runHand("bash_background", { command: `for i in $(seq 1 40); do (sleep ${m} &); done; sleep ${m}`, grace: 1 }, { root });
-      await until(() => running(m).filter((p) => p.Name === "sleep.exe").length === 41, "the 41 sleeps to run", { timeoutMs: 20_000 });
+      // The command says once its loop has forked all 40: Git Bash forks slowly, seconds each on a loaded machine.
+      await runHand("bash_background", { command: `for i in $(seq 1 40); do (sleep ${m} &); done; echo > 'forked-${m}'; sleep ${m}`, grace: 1 }, { root });
+      await until(() => existsSync(forked) || null, "the command to fork its 40 sleeps", { timeoutMs: FORKS_MS });
+      await until(() => running(m).filter((p) => p.Name === "sleep.exe").length === 41, "the 41 sleeps to run", { timeoutMs: 15_000 });
     } finally {
       await app.stop();
     }

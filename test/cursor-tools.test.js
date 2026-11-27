@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,6 +12,8 @@ import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
 import { openTaskWorktree, releaseTaskWorktree } from "../src/adapters/git/worktree.js";
 import { FIXTURES } from "./helpers/app.js";
 import { copyMeta } from "./helpers/copies.js";
+import { removeDirs, until as waitUntil } from "./helpers/wait.js";
+import { STOP_MS } from "../src/adapters/tools/shell.js";
 
 const SDK = () => import(pathToFileURL(join(FIXTURES, "fake-cursor-sdk.mjs")).href);
 /** @type {string} */ let dir;
@@ -27,9 +29,9 @@ before(async () => {
   const [[, chat]] = [...bridge.convs];
   tools = /** @type {any} */ (bridge.agents.get(chat.agentId))._customTools;
 });
-after(() => {
-  bridge.shutdown();
-  rmSync(dir, { recursive: true, force: true });
+after(async () => {
+  await bridge.shutdown();
+  await removeDirs(dir);
 });
 
 // (fails before: yes — the Edit read and wrote the raw text: an old_string with LF lines missed a CRLF file, and a file
@@ -61,11 +63,10 @@ const alive = (pid) => {
     return false;
   }
 };
-/** @param {() => boolean} ok @param {string} what */
-const until = async (ok, what) => {
-  for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 25));
-  assert.ok(ok(), what);
-};
+/** @param {() => boolean} ok @param {string} what @param {number} [timeoutMs] */
+const until = (ok, what, timeoutMs = 10_000) => waitUntil(() => ok() || null, what, { timeoutMs });
+/** How long the stopped command would run by itself: well past the most a command's stop takes (shell.js STOP_MS). */
+const COMMAND_MS = STOP_MS + 60_000;
 
 // (fails before: yes — HarnessV4_Tasks B13, seen live on 2026-10-11: a stop cancelled Cursor's run and left the
 // command Filament's own hands ran for it going — 90 s of it, to its end, the turn long over)
@@ -76,8 +77,8 @@ test("Bash: a stop of the turn ends the command Filament's hands run for it, and
   const upstream = { id: "cur-stop", name: "cur-stop", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-all", clientBridge: "full" } };
   const stop = new AbortController();
   try {
-    // The command writes its process's id, then waits a minute: nothing but the stop ends it sooner.
-    const command = `node -e "require('fs').writeFileSync('pid.txt',String(process.pid));setTimeout(()=>{},60000)"`;
+    // The command writes its process's id, then waits past the most its stop may take: nothing but the stop ends it sooner.
+    const command = `node -e "require('fs').writeFileSync('pid.txt',String(process.pid));setTimeout(()=>{},${COMMAND_MS})"`;
     const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: `~bash:${command}~ then say so` }] };
     const turn = bridge.run({ upstream, modelId: "grok-4.6", format: "anthropic", body, conversationId: "stop-chat", signal: stop.signal, onEvent: () => {} });
     await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").length > 0, "the command started");
@@ -87,8 +88,9 @@ test("Bash: a stop of the turn ends the command Filament's hands run for it, and
     stop.abort();
     const out = await turn;
     assert.equal(out.stopReason, "cancelled");
-    await until(() => !alive(pid), "the command's process ended with the turn");
-    assert.ok(Date.now() - at < 10_000, `ended by the stop, not by its own minute (${Date.now() - at} ms)`);
+    // A command's stop takes STOP_MS at most, on Windows a while under load: the process has ended by then.
+    await until(() => !alive(pid), "the command's process ended with the turn", STOP_MS);
+    assert.ok(Date.now() - at < COMMAND_MS, `ended by the stop, not by its own time (${Date.now() - at} ms)`);
     // What the tool answered Cursor's run, which no longer listens: the output so far, and why it ended.
     const said = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((e) => e.event === "bash");
     await until(() => !!said(), "the tool answered");

@@ -344,13 +344,18 @@ test("a sub-agent's later run takes up its watch: what the session's agent still
 // (fails before: yes — the t-sub-watch review, finding 1: a line caught while the start still answered went into the run
 // at once, where an agent that takes what comes at once took it ahead of the answer that showed it)
 test("a sub-agent's watched line its start's answer shows whole never reaches its run, not even while the start answers", async () => {
-  const commands = createBackgroundCommands({ registry: () => ({ commandEnd: () => ({ ok: false }) }), graceMs: scaledMs(3000) });
+  // The command prints its line and ends: the start answers at its end, which shows the line whole, inside a grace only a
+  // command that never ended would see out — however long a loaded machine takes to start it, the line comes while the
+  // start still answers.
+  const graceMs = scaledMs(30_000);
+  const commands = createBackgroundCommands({ registry: () => ({ commandEnd: () => ({ ok: false }) }), graceMs });
+  const at = Date.now();
   const owner = { session: "c-sub-watch-start", agent: "subagent:sa_0000000b" };
   const lt = attendCommands(owner, { emit: () => {}, note: () => {} });
   /** @type {string[]} */
   const took = [];
   let answered = false;
-  const call = commands.call({ command: node("console.log('listening');setInterval(()=>{},1000)"), watch: "listening" }, { chain: owner.session, cwd: tmpdir(), permit: allow, agent: owner.agent });
+  const call = commands.call({ command: node("console.log('listening');process.exit(0)"), watch: "listening" }, { chain: owner.session, cwd: tmpdir(), permit: allow, agent: owner.agent });
   void call.finally(() => (answered = true));
   while (!answered) {
     took.push(...lt.take({}));
@@ -359,7 +364,8 @@ test("a sub-agent's watched line its start's answer shows whole never reaches it
   const r = await call;
   const id = String(/bg_[0-9a-z]+/.exec(r.text)?.[0] || "");
   try {
-    assert.match(r.text, /Its output so far:\nlistening/, r.text);
+    assert.match(r.text, /exited with code 0 after \d+ s\.\]\nIts output:\nlistening$/, r.text);
+    assert.ok(Date.now() - at < graceMs, "the start answered at the command's end");
     await new Promise((res) => setTimeout(res, scaledMs(200)));
     took.push(...lt.take({}));
     assert.deepEqual(took, [], "the answer showed it");
