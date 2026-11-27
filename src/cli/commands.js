@@ -493,14 +493,53 @@ export const COMMANDS = [
   },
   {
     name: "chats",
-    usage: "chats [--json]",
-    summary: "Your newest chats in the harness: each one's id, when, title and project",
+    usage: "chats [archived] | chats stop|archive|unarchive|pin|unpin <id> | chats rename <id> <title>",
+    summary: "Your newest chats in the harness (each one's id, when, title and project); one stopped, archived, pinned or renamed",
+    more: [
+      "filament chats                     the newest 20, pinned ones marked; chats archived lists the archived ones",
+      "filament chats stop <id> [--force] stops the turn that runs there, as its Stop does (--force: Force stop)",
+      "filament chats archive <id>        hides it from the list, as Archive does; unarchive brings it back",
+      "filament chats pin <id>            keeps it at the top of its project; unpin lets it go",
+      "filament chats rename <id> <title> its name in the list; filament set display.title --unset --chat <id> clears it",
+      "Deleting a chat stays the harness's (its ⋯ › Delete…): it cannot be undone.",
+    ].join("\n"),
     async run(r) {
       const { client } = await ready(r);
-      /** @type {any[]} */
-      const list = (await client.get("/memory/sessions?limit=20&client=harness")).sessions || [];
-      if (json(r, list.map((s) => ({ id: s.id, title: s.title || "", project: s.projectName || s.cwd || "", lastAt: s.lastAt || null, turns: s.turns || 0 })))) return;
-      r.out(list.length ? table([["ID", "WHEN", "TITLE", "PROJECT"], ...list.map((s) => [s.id, when(s.lastAt), String(s.title || s.preview || "").slice(0, 60), s.projectName || ""])]) : "No chats yet: filament chat --model <name> <message> starts one.");
+      const [sub = "", id, ...rest] = r.words;
+      if (!sub || sub === "archived") {
+        /** @type {any[]} */
+        const list = (await client.get(`/memory/sessions?limit=20&client=harness${sub === "archived" ? "&archived=only" : ""}`)).sessions || [];
+        if (json(r, list.map((s) => ({ id: s.id, title: s.title || "", project: s.projectName || s.cwd || "", lastAt: s.lastAt || null, turns: s.turns || 0, pinned: !!s.pinned })))) return;
+        const title = (/** @type {any} */ s) => `${s.pinned ? "(pinned) " : ""}${String(s.title || s.preview || "")}`.slice(0, 60);
+        r.out(list.length ? table([["ID", "WHEN", "TITLE", "PROJECT"], ...list.map((s) => [s.id, when(s.lastAt), title(s), s.projectName || ""])]) : sub === "archived" ? "No chat is archived." : "No chats yet: filament chat --model <name> <message> starts one.");
+        return;
+      }
+      const usage = "chats stop|archive|unarchive|pin|unpin <id> | chats rename <id> <title>";
+      need(id, usage);
+      const chat = `/sessions/${encodeURIComponent(String(id))}`;
+      if (sub === "stop") {
+        /** @type {any} */
+        const done = await client.post(`${chat}/stop`, r.flags.force === true ? { force: true } : {});
+        const stopped = !!done?.stopped || (Array.isArray(done?.runs) && done.runs.length > 0);
+        if (!json(r, done)) r.out(stopped ? `Chat ${id}: its turn is ${r.flags.force === true ? "force-stopped" : "stopped"}.` : `Chat ${id} has no turn running.`);
+        return;
+      }
+      /** @type {Record<string, [string, any, string]>} */
+      const display = {
+        archive: ["archived", true, `Chat ${id} is archived: filament chats archived lists it; filament chats unarchive ${id} brings it back.`],
+        unarchive: ["archived", false, `Chat ${id} is back in the list.`],
+        pin: ["pinned", true, `Chat ${id} is pinned.`],
+        unpin: ["pinned", false, `Chat ${id} is no longer pinned.`],
+        rename: ["title", rest.join(" ").trim(), `Chat ${id} is named "${rest.join(" ").trim()}".`],
+      };
+      if (!Object.hasOwn(display, sub)) throw new CliError(`no chats command "${sub}" — usage: filament ${usage}`, EXIT.usage);
+      const [key, value, words] = display[sub];
+      if (sub === "rename" && !value) throw new CliError(`say its name: filament chats rename ${id} <title>`, EXIT.usage);
+      // The sidebar's own write (display.*, PATCH /sessions/:id/settings): the chat's layer, which a turn running there
+      // does not hold up.
+      /** @type {any} */
+      const done = await client.patch(`${chat}/settings`, { patch: { display: { [key]: value } } });
+      if (!json(r, { id, [key]: value, settings: done?.flat ? { [`display.${key}`]: done.flat[`display.${key}`] } : undefined })) r.out(words);
     },
   },
   {

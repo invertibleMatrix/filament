@@ -45,7 +45,7 @@ description: A project's Space in Filament, and Spaces of the person's own — t
 | `take` | `id`: the agent's own, in Doing (say so in the log if it was another chat's) |
 | `move` | `id` with `to`, `line`, `parked` |
 | `log` | `text`, optional `task` |
-| `needs` | none: the rows; `{id, done}`; `{id, discard: true}`; `{ask: "keep"|"on"|"resume"|"tell", why}` asks the person's press |
+| `needs` | none: the rows; `{id, done}`; `{id, discard: true}`; `{ask: "keep"\|"on"\|"resume"\|"tell", why}` asks the person's press |
 | `dashboard`, `app` | list, or `name` with `read`, `pause`, `press`/`do` with `args`, `stop`, `log`, `tool` |
 | `lanes` | the lanes, each chat's id, the overlaps |
 | `draft` | `title`, `connection`, `tool`, `args` (with `"{words}"`), `words`, `where`, `id` to rewrite one |

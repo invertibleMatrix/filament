@@ -132,7 +132,7 @@ Memory's off switch is Experimental's **Use memory** (`filament memory on|off`).
 | **Memory's model** | Which model that is, with a link to Settings › Memory |
 | **Parallelize tasks** | `experimental.parallelizeTasks`; one chat's own is `subagents.parallelize` |
 | **Weigh your messages aside** | `loop.steerFork` |
-| **Use memory** | `filament memory on|off` |
+| **Use memory** | `filament memory on\|off` |
 | **Cursor through its SDK** | `experimental.cursorSdk` |
 | **Teams** | `experimental.teams` |
 | About › **Version**, **Updates**, **Running for**, **Restart Filament**, **Open the console**, **Records** | |

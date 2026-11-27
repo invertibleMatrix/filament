@@ -33,7 +33,8 @@ it; `filament` stands for it here.
 | The coding agents, each account and who it is signed in as | `filament agents [list]` | yes |
 | The providers with a key (masked) | `filament keys [list]` | yes |
 | Memory, and the model it learns with | `filament memory [show]` | yes |
-| The newest chats | `filament chats [--json]` | yes |
+| The newest chats | `filament chats [--json]`, `chats archived` | yes |
+| A chat's turn stopped; a chat archived or back, pinned or let go, renamed | `filament chats stop\|archive\|unarchive\|pin\|unpin <id>`, `chats rename <id> <title>` | no |
 | One setting | `filament settings get <path>` | yes |
 | What a chat, a project's chats or every new chat runs with, and where each value comes from | `filament settings show --chat <id>`, `--project <folder>` or `--defaults` (`--all`, or a setting after `show`) | yes |
 | Everything checked: config, the running server, every agent | `filament doctor` (`--turn` runs one real word per agent and costs a little; `--agent <id>`) | yes, once the data folder exists (see below) |
@@ -49,7 +50,7 @@ it; `filament` stands for it here.
 | The saved agents and teams, one whole | `filament library agents`, `library agents show <tag>`, `library teams`, `library teams show <key>` | yes |
 | A saved agent or a team made, changed, removed, or used by your agent | `filament library agents add\|edit\|remove\|use <tag>`, `library teams add\|edit\|remove\|use <key>` (skills **filament-agents**, **filament-teams**) | no |
 | The connectors, skills and plugins at a place, the saved flows | `filament library connectors`, `library skills`, `library plugins`, `library flows` (`--chat <id>`, `--project <folder>`) | yes |
-| A connector added, changed, switched, tested or removed; a skill added, written, switched or removed; a plugin switched; a saved flow drafted into a chat | `filament library connectors add|edit|on|off|test|remove <name>`, `library skills add|write|on|off|inherit|remove`, `library plugins on|off <id>`, `library flows draft <key> --chat <id> <goal>` (skills **filament-tools**, **filament-flows**) | no |
+| A connector added, changed, switched, tested or removed; a skill added, written, switched or removed; a plugin switched; a saved flow drafted into a chat | `filament library connectors add\|edit\|on\|off\|test\|remove <name>`, `library skills add\|write\|on\|off\|inherit\|remove`, `library plugins on\|off <id>`, `library flows draft <key> --chat <id> <goal>` (skills **filament-tools**, **filament-flows**) | no |
 | A chat's setting, a project's or every new chat's (effort, mode, the model new chats start on) | `filament set <setting> <value> --chat <id>`, `--project <folder>` or `--defaults`; `--unset` for the layers below | no |
 | Open the harness in a browser, paired | `filament open [console] [--no-open]` | no |
 | Send a chat a message | `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | no |

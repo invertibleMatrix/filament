@@ -12,6 +12,7 @@ import { readAll } from "./ask.js";
 import { flagValue } from "./flows.js";
 import { bodyIn, listOf, need, sure, table } from "./library.js";
 import { projectOf } from "./set.js";
+import { clip } from "../core/text.js";
 
 const PLACE = "[--chat <id> | --project <folder | name | id>]";
 export const CONNECTORS_USAGE = `library connectors [list | show <name> | add <name> | edit <name> | on <name> | off <name> | test <name> | remove <name>] ${PLACE}`;
@@ -40,10 +41,7 @@ async function placeIn(client, flags) {
 
 const enc = encodeURIComponent;
 /** A line cut to a length, on one line. @param {unknown} s @param {number} n */
-const cut = (s, n) => {
-  const t = String(s ?? "").replace(/\s+/g, " ").trim();
-  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
-};
+const oneLine = (s, n) => clip(String(s ?? ""), n);
 
 // ── Connectors (MCP servers) ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -52,7 +50,7 @@ const fromOf = (s) =>
   s.from === "plugin" ? `plugin ${s.pluginTitle || s.plugin}` : s.from === "global" ? "all chats" : s.from === "space" ? `the Space ${s.spaceName || ""}`.trim() : s.from === "project" ? "the project" : s.from === "session" ? "this chat" : String(s.from || "");
 
 /** A connector's last test, or its sign-in, in a few words. @param {any} s */
-const stateOf = (s) => (s.waits ? `waits for ${cut(s.waits, 40)}` : s.test ? (s.test.ok ? `answered: ${s.test.words}` : `failed: ${cut(s.test.words, 50)}`) : s.signIn?.state ? `sign-in: ${s.signIn.state}` : "");
+const stateOf = (s) => (s.waits ? `waits for ${oneLine(s.waits, 40)}` : s.test ? (s.test.ok ? `answered: ${s.test.words}` : `failed: ${oneLine(s.test.words, 50)}`) : s.signIn?.state ? `sign-in: ${s.signIn.state}` : "");
 
 /** The row a name names at the place, or a usage error naming the list. @param {any} list @param {string} name @param {Place} place */
 function rowIn(list, name, place) {
@@ -200,7 +198,7 @@ export async function runSkills(client, r) {
   if (sub === "list") {
     /** @type {any} */
     const all = await client.get(`/skills?place=${enc(place.scope)}`);
-    const rows = (all.skills || []).map((/** @type {any} */ s) => [s.name, skillOn(s.on), s.fromWords || s.kind || "", cut(s.description, 70)]);
+    const rows = (all.skills || []).map((/** @type {any} */ s) => [s.name, skillOn(s.on), s.fromWords || s.kind || "", oneLine(s.description, 70)]);
     const plugins = (all.plugins || []).map((/** @type {any} */ p) => `  ${p.title || p.name} (${p.on ? "on" : "off"}): ${[...(p.skills || []), ...(p.commands || [])].join(", ")}`);
     return {
       lines: [`Skills at ${all.place?.label || place.words} (${all.count ?? "?"} of at most ${all.most ?? "?"} reach a chat there):`, table([["NAME", "HERE", "FROM", "WHAT IT IS FOR"], ...rows]), ...(plugins.length ? ["From plugins:", ...plugins] : [])],
@@ -326,7 +324,7 @@ export async function runFlows(client, r) {
     const lines = [`${f.name} (\`${f.key}\`, ${f.shipped ? "ships with Filament" : "yours"})`];
     (f.steps || []).forEach((/** @type {any} */ s, /** @type {number} */ i) => {
       lines.push(`  ${i + 1}. ${s.why || "a step"}`);
-      for (const b of s.boxes || []) lines.push(`     @${b.agent}${b.model ? ` on ${b.model}` : ""}${b.gate ? ", a gate" : ""}${b.readOnly ? ", read-only" : ""}: ${cut(b.words, 90)}`);
+      for (const b of s.boxes || []) lines.push(`     @${b.agent}${b.model ? ` on ${b.model}` : ""}${b.gate ? ", a gate" : ""}${b.readOnly ? ", read-only" : ""}: ${oneLine(b.words, 90)}`);
     });
     return { lines, json: f };
   }
