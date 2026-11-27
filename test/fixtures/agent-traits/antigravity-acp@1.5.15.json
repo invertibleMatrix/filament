@@ -240,6 +240,30 @@
       },
       "probe": "kept",
       "at": "2026-11-27"
+    },
+    "tools.held.subagents": {
+      "value": false,
+      "probe": "heldBack",
+      "seen": "without a switch: invoke_subagent, run_workflow, swarm; session/new disableBuiltInTools: invoke_subagent, run_workflow, swarm still offered; permissions.deny: invoke_subagent, run_workflow, swarm still offered; --agent filament-parity-held: held back, its own agent's identity, conversation_transcript, work_efficiently, slash_commands, subagents, skills gone from its system prompt",
+      "at": "2026-11-27"
+    },
+    "tools.held.wakes": {
+      "value": false,
+      "probe": "heldBack",
+      "seen": "without a switch: schedule; session/new disableBuiltInTools: schedule still offered; permissions.deny: schedule still offered; --agent filament-parity-held: held back, its own agent's identity, conversation_transcript, work_efficiently, slash_commands, subagents, skills gone from its system prompt",
+      "at": "2026-11-27"
+    },
+    "tools.held.ask": {
+      "value": false,
+      "probe": "heldBack",
+      "seen": "without a switch: ask_question; session/new disableBuiltInTools: ask_question still offered; permissions.deny: ask_question still offered; --agent filament-parity-held: held back, its own agent's identity, conversation_transcript, work_efficiently, slash_commands, subagents, skills gone from its system prompt",
+      "at": "2026-11-27"
+    },
+    "tools.held.artifacts": {
+      "value": false,
+      "probe": "heldBack",
+      "seen": "without a switch: its <artifacts> section; session/new disableBuiltInTools: its <artifacts> section still stands; permissions.deny: its <artifacts> section still stands; --agent filament-parity-held: its <artifacts> section still stands, its own agent's identity, conversation_transcript, work_efficiently, slash_commands, subagents, skills gone from its system prompt",
+      "at": "2026-11-27"
     }
   }
 }

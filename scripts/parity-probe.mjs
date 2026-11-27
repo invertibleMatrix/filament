@@ -8,9 +8,9 @@
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
-// Five probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran (`AGY`), and
-// Codex's `ownPrompt`, `hooks`, `lateSteer` and `heldBack` send Codex's requests to a stand-in for the model on this
-// machine and read the trait from them (`CODEX`).
+// Six probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
+// `heldBack` sends agy's requests to a stand-in for Gemini's API on this machine (`AGY`); Codex's `ownPrompt`, `hooks`,
+// `lateSteer` and `heldBack` send Codex's requests to a stand-in for the model and read the trait from them (`CODEX`).
 //
 // Probes spend the person's plan: they run only when asked.
 //   node scripts/parity-probe.mjs claude-code                 print the traits found
@@ -32,6 +32,7 @@ import { CodexProcess } from "../src/adapters/agents/codex/app-server.js";
 import { CODEX_HELD_FOR, CODEX_HOLDS } from "../src/adapters/agents/codex/bridge.js";
 import { FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "../src/adapters/agents/codex/hooks.js";
 import { HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
+import { KNOWN_AGENTS } from "../src/core/catalogues.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { QUIET_STEPS } from "../src/core/quiet.js";
 
@@ -195,9 +196,11 @@ const probeServer = (called) => ({ name: "probe", command: process.execPath, arg
  * `home`: Codex's CODEX_HOME for the session, in place of the account's; `thread`: more of a Codex thread's settings as
  * it starts (`thread/start`), as Filament opens one; `hooked`: Codex started with Filament's hooks as its launch flags
  * and its thread trusting them, as Filament starts and opens them (codex/hooks.js), the trust read or why there is none
- * kept as the session's `hookTrust`.
+ * kept as the session's `hookTrust`. For an ACP agent: `args` after its own, `env` over its environment, `auth` the
+ * sign-in method it authenticates with before its session, `params` more of its `session/new`'s.
  * @typedef {{ cwd: string, meta?: any, mcpServers?: any[], onPermission?: (p: any) => Answer | Promise<Answer>, onUpdate?: (u: any) => void,
- *   home?: string, thread?: Record<string, unknown>, hooked?: boolean }} OpenOptions
+ *   home?: string, thread?: Record<string, unknown>, hooked?: boolean, args?: string[], env?: Record<string, string>, auth?: string,
+ *   params?: Record<string, unknown> }} OpenOptions
  * @typedef {{ init: any, model: string, asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown>,
  *   proc?: AcpProcess | CodexProcess, sessionId?: string, hookTrust?: import("../src/adapters/agents/codex/hooks.js").HookTrust | { why: string } }} Session
  */
@@ -303,10 +306,26 @@ async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, hom
  * @param {OpenOptions} o
  * @returns {Promise<Session>}
  */
-async function openAcp(agent, { cwd, meta, mcpServers = [], onPermission = () => ALLOW, onUpdate }) {
-  const proc = new AcpProcess({ command: agent.command, args: agent.args, env: envOf(agent), cwd, log: () => {} });
+async function openAcp(agent, { cwd, meta, mcpServers = [], onPermission = () => ALLOW, onUpdate, args = [], env = {}, auth, params = {} }) {
+  const proc = new AcpProcess({ command: agent.command, args: [...agent.args, ...args], env: { ...envOf(agent), ...env }, cwd, log: () => {} });
   proc.start();
+  try {
+    return await sessionOn(proc, agent, { cwd, meta, mcpServers, onPermission, onUpdate, auth, params });
+  } catch (e) {
+    // A session that never opened leaves no process behind to hold its folders.
+    await ended(proc);
+    throw e;
+  }
+}
+
+/**
+ * The session `openAcp` opens on its agent's process, once it is started.
+ * @param {AcpProcess} proc @param {AgentSpec} agent @param {OpenOptions} o
+ * @returns {Promise<Session>}
+ */
+async function sessionOn(proc, agent, { cwd, meta, mcpServers = [], onPermission = () => ALLOW, onUpdate, auth, params = {} }) {
   await proc.initialize();
+  if (auth) await proc.request("authenticate", { methodId: auth }, 60_000);
   /** @type {string[]} */
   const asked = [];
   proc.onRequest("session/request_permission", async (/** @type {any} */ p) => {
@@ -325,7 +344,7 @@ async function openAcp(agent, { cwd, meta, mcpServers = [], onPermission = () =>
     else if (u.sessionUpdate === "tool_call") texts.push("\n");
     onUpdate?.(u);
   });
-  const s = await proc.request("session/new", { cwd, mcpServers, ...(meta ? { _meta: meta } : {}) }, 180_000);
+  const s = await proc.request("session/new", { cwd, mcpServers, ...params, ...(meta ? { _meta: meta } : {}) }, 180_000);
   // The mode Filament sets it in (configure.js `applySessionSettings`), where it offers that one and opened in another.
   const modes = (s.modes?.availableModes || []).map((/** @type {any} */ m) => m.id);
   if (agent.mode && !modes.includes(agent.mode)) say(`no mode ${agent.mode} offered (${modes.join(", ") || "none"}; opened in ${s.modes?.currentModeId ?? "none said"})`);
@@ -913,6 +932,8 @@ const AGY_TOOL_KINDS = Object.freeze({
   invoke_subagent: ["subagents"],
   // A Python script that launches many agents.
   run_workflow: ["subagents"],
+  // Its built-in swarm plugin's: adds agents to a swarm working on a shared message board.
+  swarm: ["subagents"],
   schedule: ["wakes"],
   ask_question: ["ask"],
   define_subagent: [],
@@ -959,6 +980,59 @@ function declaredIn(runs) {
  */
 const systemMessageOf = (content) => (content.match(/<SYSTEM_MESSAGE>\s*((?:(?!<SYSTEM_MESSAGE>)[\s\S])*?)\s*<\/SYSTEM_MESSAGE>/)?.[1] ?? content).trim();
 
+/**
+ * A stand-in on this machine for Gemini's API, which agy calls where it signs in with an API key and its settings name
+ * Gemini its model's provider (`GOOGLE_GEMINI_BASE_URL`, read in agy 1.5.15): each request kept whole and answered with
+ * `text` as the model's whole reply, streamed as the API streams it. No model is called, nothing of the person's plan
+ * spent.
+ * @param {string} text
+ */
+async function geminiStandIn(text) {
+  /** @type {any[]} */
+  const requests = [];
+  const server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => (raw += d));
+    req.on("end", () => {
+      const url = String(req.url || "");
+      if (req.method !== "POST" || !/:(streamGenerateContent|generateContent)\b/.test(url)) {
+        res.writeHead(404);
+        return res.end();
+      }
+      let body = {};
+      try {
+        body = JSON.parse(raw);
+      } catch {}
+      requests.push(body);
+      const chunk = { candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason: "STOP", index: 0 }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } };
+      if (/[?&]alt=sse\b/.test(url)) {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        return res.end(`data: ${JSON.stringify(chunk)}\r\n\r\n`);
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(url.includes(":streamGenerateContent") ? [chunk] : chunk));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", () => r(null)));
+  const port = /** @type {any} */ (server.address()).port;
+  return { base: `http://127.0.0.1:${port}`, requests, close: () => server.close() };
+}
+
+/** The tools a request to Gemini's API declares, by name. @param {any} body @returns {string[]} */
+const geminiToolsOf = (body) =>
+  (Array.isArray(body?.tools) ? body.tools : []).flatMap((/** @type {any} */ t) => (Array.isArray(t?.functionDeclarations) ? t.functionDeclarations : []).map((/** @type {any} */ f) => String(f?.name || "")));
+/** A request to Gemini's API's system prompt: its parts' text. @param {any} body */
+const geminiSystemOf = (body) => (Array.isArray(body?.systemInstruction?.parts) ? body.systemInstruction.parts : []).map((/** @type {any} */ p) => String(p?.text || "")).join("\n");
+/** The sections of a system prompt of agy's: each tag opened at a line's start and closed after it. @param {string} text */
+const sectionsOf = (text) => [...text.matchAll(/<([a-z_]+)>\n/g)].map((m) => m[1]).filter((n, i, all) => all.indexOf(n) === i && text.includes(`</${n}>`));
+
+/**
+ * A custom main agent of agy's (Markdown, its frontmatter's `tools` the whole of what its model is offered), as the
+ * heldBack probe tries it. @param {string} name @param {string[]} tools
+ */
+const agyAgentOf = (name, tools) =>
+  `---\nname: ${name}\ndescription: The parity probe's main agent: agy's own tools, but those of the kinds Filament's stand in for.\nmainAgent: true\nsubagent: false\ntools: [${tools.join(", ")}]\n---\n# Filament parity probe\n\nThe parity probe's agent.\n`;
+
 /** Antigravity's probes. @type {Record<string, Probe>} */
 const AGY = {
   // What agy's own program gave its model, read from what it kept of the sessions it already ran: no session opened, no
@@ -970,7 +1044,7 @@ const AGY = {
   // own words and what they count: the person's own sessions are among them. A file changed under a running session is
   // not among what it kept: the fileChanged probe reads that live.
   async kept(agent) {
-    const appData = join(accountHome || join(homedir(), ".gemini"), agent.args[agent.args.indexOf("--app-data-dir") + 1] || "antigravity-acp");
+    const appData = join(accountHome || join(homedir(), ".gemini"), (agent.args.indexOf("--app-data-dir") >= 0 && agent.args[agent.args.indexOf("--app-data-dir") + 1]) || "antigravity-acp");
     if (!probedVersion) throw new Error("the version probed is not known, so which of agy's records to read is not either");
     // Loaded here alone: Node says it is experimental as it loads, which no other probe needs said.
     const { DatabaseSync } = await import("node:sqlite");
@@ -1082,6 +1156,100 @@ const AGY = {
         probe: "kept",
       },
     };
+  },
+
+  // Whether a switch agy takes holds back its own tools of the kinds Filament's stand in for, with no model called: its
+  // sessions' requests go to a stand-in for Gemini's API on this machine (`geminiStandIn`), agy signed in with a key that
+  // is none, in a throwaway --gemini-dir, the keyring's Google sign-in kept out as an added account's is (catalogues.js
+  // `folderEnv`). A plain session, then one under each switch tried: session/new's disableBuiltInTools, deny rules in its
+  // settings, and a custom main agent whose `tools` list leaves those kinds' tools out (agents/ in its app-data folder,
+  // found by `--agent`; by no path). A switch holds a kind where none of the kind's tools is offered under it while some
+  // are without it, its artifacts where its <artifacts> section goes, and keeps agy's own agent where its system prompt
+  // keeps every section the plain one has but the kind's own (`KIND_SECTION`). Kept as `tools.held.<kind>`: true where
+  // one holds the kind and keeps agy's own agent — which Filament gives none of yet, so the harness judges it by what
+  // stands —, else false; what each did said (`seen`). A try that fails is said, the others kept.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async heldBack(agent) {
+    /** @type {readonly string[]} */
+    const KINDS = ["subagents", "wakes", "ask"];
+    /** The section of agy's system prompt that belongs to a kind, which goes with it: no sign its own agent went. @type {Record<string, string>} */
+    const KIND_SECTION = { subagents: "subagents", artifacts: "artifacts" };
+    const at = agent.args.indexOf("--app-data-dir");
+    const appDir = (at >= 0 && agent.args[at + 1]) || "antigravity-acp";
+    const folderEnv = KNOWN_AGENTS.find((a) => a.id === "antigravity-acp")?.folderEnv || {};
+    const env = { ...folderEnv, GEMINI_API_KEY: "parity-probe-no-key", GOOGLE_API_KEY: "parity-probe-no-key" };
+    const stand = await geminiStandIn("PROBE-OK");
+    const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    /** @type {string[]} */
+    const homes = [];
+    /**
+     * What a session opened so offers its model: its own tools and its system prompt's sections, from its turn's request
+     * — the one whose system prompt tells the session (<user_information>), not its title's —; null where it made none.
+     * @param {string} label @param {{ settings?: Record<string, unknown>, files?: Record<string, string>, args?: string[], params?: Record<string, unknown> }} [o]
+     */
+    const offered = async (label, o = {}) => {
+      const home = scratch({ [`${appDir}/settings.json`]: JSON.stringify({ modelProvider: "gemini", ...o.settings }), ...o.files }, "filament-parity-agy-home-");
+      homes.push(home);
+      const from = stand.requests.length;
+      const s = await open(agent, { cwd, args: ["--gemini-dir", home, "--disable-telemetry", ...(o.args || [])], env: { ...env, GOOGLE_GEMINI_BASE_URL: stand.base }, auth: "gemini-api-key", params: o.params });
+      try {
+        await s.prompt(`PROBE-HELD-${label}`);
+      } finally {
+        await s.close();
+      }
+      const req = stand.requests.slice(from).find((r) => geminiSystemOf(r).includes("<user_information>"));
+      return req ? { tools: geminiToolsOf(req), sections: sectionsOf(geminiSystemOf(req)) } : null;
+    };
+    try {
+      const plain = await offered("plain");
+      if (!plain?.tools.length) throw new Error("agy made no request to the stand-in that declared its tools");
+      const unplaced = plain.tools.filter((n) => !(n in AGY_TOOL_KINDS));
+      if (unplaced.length) say(`heldBack: no kind is known for ${unplaced.join(", ")}, so the custom agent keeps them`);
+      const toolsOfKind = (/** @type {string} */ kind) => plain.tools.filter((n) => (AGY_TOOL_KINDS[n] || []).includes(/** @type {any} */ (kind)));
+      const ofKinds = plain.tools.filter((n) => KINDS.some((k) => toolsOfKind(k).includes(n)));
+      const name = "filament-parity-held";
+      /** @type {[string, Parameters<typeof offered>[1]][]} */
+      const TRIES = [
+        ["session/new disableBuiltInTools", { params: { disableBuiltInTools: true } }],
+        ["permissions.deny", { settings: { permissions: { deny: ofKinds } } }],
+        [`--agent ${name}`, { files: { [`${appDir}/agents/${name}.md`]: agyAgentOf(name, plain.tools.filter((n) => !ofKinds.includes(n))) }, args: ["--agent", name] }],
+      ];
+      /** @type {{ label: string, tools: string[] | null, dropped: string[], failed?: string }[]} */
+      const under = [];
+      for (const [label, o] of TRIES) {
+        try {
+          const got = await offered(label.replace(/\W+/g, "-"), o);
+          under.push({ label, tools: got?.tools || null, dropped: got ? plain.sections.filter((s) => !got.sections.includes(s)) : [] });
+        } catch (/** @type {any} */ e) {
+          say(`heldBack: ${label}: ${e?.message || e}`);
+          under.push({ label, tools: null, dropped: [], failed: String(e?.message || e) });
+        }
+      }
+      /** @type {Record<string, Trait>} */
+      const traits = {};
+      for (const kind of [...KINDS, "artifacts"]) {
+        const own = kind === "artifacts" ? [] : toolsOfKind(kind);
+        if (kind !== "artifacts" && !own.length) continue;
+        if (kind === "artifacts" && !plain.sections.includes("artifacts")) continue;
+        const tries = under.map((u) => {
+          const left = u.tools ? (kind === "artifacts" ? (u.dropped.includes("artifacts") ? [] : ["its <artifacts> section"]) : u.tools.filter((n) => own.includes(n))) : null;
+          // What of its own agent went beside the kind's own section.
+          const others = u.dropped.filter((s) => s !== KIND_SECTION[kind]);
+          const what = u.failed ? `it failed (${u.failed})` : !left ? "it made no request" : left.length ? `${left.join(", ")} still ${kind === "artifacts" ? "stands" : "offered"}` : "held back";
+          return { ...u, holds: !!left && !left.length, keepsOwn: !others.length, said: `${u.label}: ${what}${u.dropped.length ? `, its own agent's ${u.dropped.join(", ")} gone from its system prompt` : ""}` };
+        });
+        traits[`tools.held.${kind}`] = {
+          value: tries.some((t) => t.holds && t.keepsOwn),
+          probe: "heldBack",
+          seen: `without a switch: ${kind === "artifacts" ? "its <artifacts> section" : own.join(", ")}; ${tries.map((t) => t.said).join("; ")}`,
+        };
+      }
+      return traits;
+    } finally {
+      stand.close();
+      for (const home of homes) drop(home);
+      drop(cwd);
+    }
   },
 };
 

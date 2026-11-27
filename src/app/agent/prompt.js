@@ -1076,16 +1076,20 @@ export const PROMPT = Object.freeze({
  * agent-worker.js `workerWords`) says its own ambiguity, permission, messages and report, and a lead's (`lead`:
  * agent-lead.js) how it leads besides, as the loop's prompt has them: those are left out. `ask`: the main agent's own
  * tool for a question to the person (catalogues.js `agentOwnAsk`), which the loop's line on when to ask names (k4, SS-08);
- * none, no such line.
- * @param {{ part?: boolean, lead?: boolean, ask?: string | null }} [o]
+ * none, no such line. `wakes`: the agent's own timer tool, which nothing Filament gives it holds back (catalogues.js
+ * `agentOwnWakes`, TL-09), given where come_back stands in: a main agent's line asks it to come back with come_back in
+ * its place, a part's that it sets none, its run ending with its report.
+ * @param {{ part?: boolean, lead?: boolean, ask?: string | null, wakes?: string | null }} [o]
  */
-export function coderRules({ part = false, lead = false, ask = null } = {}) {
+export function coderRules({ part = false, lead = false, ask = null, wakes = null } = {}) {
   const main = !part && !lead;
   return [
     !lead && PROMPT.headWork,
     !lead && PROMPT.work,
     main && PROMPT.ambiguity,
     main && ask && `- Use ${ask} ${ASK_WHEN} Filament puts the question on the developer's page, and the turn waits for their answer, which comes back as its result.`,
+    main && wakes && `- To come back to this chat later, use Filament's come_back rather than your client's own ${wakes}: the developer sees it on their page and can cancel it, and a restart of Filament keeps it.`,
+    part && wakes && `- Set no timer with your client's own ${wakes}: your run ends with your report, and nothing of Filament's waits for it to fire.`,
     main && PROMPT.permission,
     main && PROMPT.steering,
     PROMPT.coderStop,

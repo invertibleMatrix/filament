@@ -44,13 +44,13 @@ import { lookIn } from "./second-look.js";
 import { eventJson, followRunEvents, typedByDeveloper } from "../services/runs.js";
 import { createTurnTree } from "./turn-tree.js";
 import { answerAgentCommand, noteForeignCommand, parseAgentCommand } from "./commands/acp.js";
-import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, instructionsBlocks, nudgesBlock, startBlocks, whereBlock } from "./agent-context.js";
+import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, instructionsBlocks, nudgesBlock, startBlocks, wakesNamed, whereBlock } from "./agent-context.js";
 import { lookSecondsOf, mcpServerProblem, readsAlong } from "../services/session-settings.js";
 import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
 import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
-import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions } from "../core/catalogues.js";
+import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes } from "../core/catalogues.js";
 import { coderEnvironmentText, createEnvironmentKeeper } from "./agent/environment.js";
 import { agentEnv } from "../adapters/agents/agent-process.js";
 import { agentOwnPlugins, leftWords, ownPluginsOf, readsOwnPlugins, samePlugins, withoutPlugins } from "./agent-plugins.js";
@@ -661,15 +661,18 @@ export function createAcpTurn(deps) {
             store: envChain ? (facts) => memory.archive?.mergeMeta?.(envChain, { environment: facts }) : null,
           })
         : null;
+    // The loop's working rules, in its words for the seat it holds (k6): Filament's own call and an outside client's go without.
+    const seat = mem?.sit?.composed && !ownCall ? (host ? "part" : leadTeam ? "lead" : "main") : null;
     const context = agentContext({
       format,
       body,
       graph: graphOn,
       trailer: commitTrailer,
-      // The loop's working rules, in its words for the seat it holds (k6): Filament's own call and an outside client's go without.
-      work: mem?.sit?.composed && !ownCall ? (host ? "part" : leadTeam ? "lead" : "main") : null,
+      work: seat,
       // The agent's own question tool, which the main agent's rules name as the loop's say when to ask (k4, SS-08).
       ask: agentOwnAsk(upstream),
+      // Its own timer, which nothing Filament gives it holds back (TL-09), named where come_back stands in for it.
+      wakes: wakesNamed(agentOwnWakes(upstream), { seat, launch: !!launchOffer, theirs }),
       care: !ownSays.care,
       environment: envFacts ? coderEnvironmentText(envFacts) : null,
       instructions: agentInstructions,

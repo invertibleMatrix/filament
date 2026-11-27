@@ -88,6 +88,10 @@
  * @property {string} [ownAsk]  its own tool for a question to the person, which Filament puts on the page as its ask, as
  *   the parity probe saw its program have it (scripts/parity-probe.mjs `ownTools`): the loop's line on when to ask names
  *   it in its standing context (`agentOwnAsk`). An agent with none here is told no such line
+ * @property {string} [ownWakes]  its own timer tool, where no switch the parity probe tried holds that back beside
+ *   Filament's come_back (scripts/parity-probe.mjs `heldBack`, `tools.held.wakes` false): where come_back stands in, a
+ *   main agent's rules ask it to come back with come_back in its place, a sub-agent's to set none (`agentOwnWakes`). An
+ *   agent whose own Filament holds back, or that has none, is named none here
  * @property {OwnContext} [ownContext]  what its own program's prompt tells its model of the session, as the parity probe
  *   saw it (scripts/parity-probe.mjs `context`, kept in test/fixtures/agent-traits): Filament's standing context gives
  *   it the rest (`agentOwnContext`). An agent with none here is given it all
@@ -243,7 +247,7 @@ export const KNOWN_AGENTS = [
     registry: "antigravity-acp",
     docs: "https://antigravity.google/docs/ide/extensions",
     notes:
-      "Google's Antigravity CLI as an ACP server (agy acp), downloaded from Google's release feed into Filament's own folder (Install on its card; Update when Google ships a newer one). Signs in with Google, Gemini Enterprise, a Gemini API key or Gemini Enterprise Agent Platform: its card offers its own ways; an account added beside the first signs in with Google in a terminal (agy acp --login), its sign-in kept in its own folder. Its models are the ones your plan lists once signed in, each at a thinking level. On Windows it runs its commands in Windows PowerShell. It has sub-agent tools of its own, which no setting of its turns off. Its harness keeps a program in ~/.gemini/antigravity/bin, whatever its folder.",
+      "Google's Antigravity CLI as an ACP server (agy acp), downloaded from Google's release feed into Filament's own folder (Install on its card; Update when Google ships a newer one). Signs in with Google, Gemini Enterprise, a Gemini API key or Gemini Enterprise Agent Platform: its card offers its own ways; an account added beside the first signs in with Google in a terminal (agy acp --login), its sign-in kept in its own folder. Its models are the ones your plan lists once signed in, each at a thinking level. On Windows it runs its commands in Windows PowerShell. It has sub-agent tools and a timer of its own, which none of its settings turns off: in your chats Filament asks it to use Filament's agent tool and come_back instead. Its harness keeps a program in ~/.gemini/antigravity/bin, whatever its folder.",
     home: "GEMINI_HOME",
     homeArg: "--gemini-dir",
     // agy 1.5 keeps every folder's Google sign-in in one entry of the system's keyring, unless it takes itself to run
@@ -265,6 +269,9 @@ export const KNOWN_AGENTS = [
     ownInstructions: { files: ["AGENTS.md", "GEMINI.md"] },
     // Probed on 1.5.15: its ask_question, which reaches Filament as ACP's elicitation form, Filament's ask on the page.
     ownAsk: "ask_question",
+    // Probed on 1.5.15 (heldBack, offline): its schedule, which none of the switches tried holds back but a custom main
+    // agent in place of its own.
+    ownWakes: "schedule",
     // Probed on 1.5.15: no care with actions; of the environment its system, date and model, never git.
     ownContext: { care: false, environment: false },
     account: "Your Google account (or a Gemini API key)",
@@ -668,6 +675,16 @@ export function agentOwnInstructions(u, env = {}) {
 export function agentOwnAsk(u) {
   if (u?.type === "cursor-sdk") return null;
   return currentAgent(u)?.ownAsk || null;
+}
+/**
+ * An upstream's agent's own timer tool that stays beside Filament's come_back (`ownWakes`), or null where the catalogue
+ * names none: Filament holds it back, or no probe saw one.
+ * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
+ * @returns {string | null}
+ */
+export function agentOwnWakes(u) {
+  if (u?.type === "cursor-sdk") return null;
+  return currentAgent(u)?.ownWakes || null;
 }
 /**
  * What an upstream's agent's own prompt tells its model of the session (`ownContext`), each false where the catalogue

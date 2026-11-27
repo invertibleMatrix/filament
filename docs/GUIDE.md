@@ -1489,9 +1489,13 @@ sub-agents, which launch none of their own. Claude Code's Agent and Task, Codex'
 multi-agent tools, `agents.enabled` off in the thread's config) and the `task` tool of Cursor's SDK go off for that
 session; Qoder's `Agent` and `Workflow` through `--disallowed-tools`, in a process Filament starts for such chats, apart
 from the one a chat without Filament's agent tool runs in, where they stay. The turn's record says so once a process.
-Cursor's CLI and Antigravity take no such switch Filament knows: their words ask them to use Filament's tool in place
-of their own. Antigravity's (`invoke_subagent`, `define_subagent`, `manage_subagents`, `send_message`, `run_workflow`)
-stay, as no setting of its turns them off.
+Cursor's CLI and Antigravity take no such switch Filament gives: their words ask them to use Filament's tool in place
+of their own. Antigravity's (`invoke_subagent`, `run_workflow`, its `swarm`) stay, with its timer (`schedule`) and its
+question (`ask_question`): of the switches tried — its session's `disableBuiltInTools`, deny rules in its settings, a
+custom agent of its own — only the custom agent leaves them out, and that agent would stand in for Antigravity's own,
+its own prompt with it, so Filament keeps Antigravity as it is. Where come_back is offered, its words ask it to come back
+with come_back rather than its `schedule`, and a sub-agent's that it sets no timer; its questions already reach you as
+Filament's.
 
 Their own timers go the same way where Filament's come_back stands in for them, and in a sub-agent, whose run ends
 with its report: Claude Code's Cron and ScheduleWakeup tools, Codex's `sleep`. A sub-agent goes without its own

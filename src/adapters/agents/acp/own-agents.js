@@ -10,8 +10,12 @@
  * Qoder (read in qodercli 1.1.50): `--disallowed-tools`, repeated, takes a tool out of what the model sees — its `Agent`,
  * and `Workflow`, which runs sub-agents from a script where its server switches it on. Others take no such switch at
  * start: Codex and Cursor's SDK per session (codex/bridge.js, cursor-sdk.js); Cursor's CLI and Antigravity none Filament
- * knows, so they are asked in words. Antigravity 1.4.5 (read signed in): its `invoke_subagent`, `define_subagent`,
- * `manage_subagents`, `send_message` and `run_workflow` stay whatever its settings say, which take `auth` and `gcp` alone.
+ * takes, so they are asked in words. Antigravity 1.5.15 (scripts/parity-probe.mjs `heldBack`, offline): its
+ * `invoke_subagent`, `run_workflow` and `swarm` stay offered under session/new's `disableBuiltInTools` (its program's
+ * own words: "not supported by the default agent yet") and under deny rules in its settings; of the switches tried, only
+ * a custom main agent's `tools` list leaves them out, and that agent stands in for Antigravity's own — its identity and
+ * five more sections of its system prompt go, and it is a process's (`--agent`, which its program says it ignores for a
+ * conversation it resumes) — so Filament gives none.
  */
 import { agentKey } from "../../../core/catalogues.js";
 

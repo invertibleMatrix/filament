@@ -12,7 +12,7 @@ import { sessionWindowFor } from "../../core/model-families.js";
 import { findRoute, findUpstream } from "../../core/routing.js";
 import { teamRow } from "../../core/roster.js";
 import { foldedTeamWords } from "../../core/folded-teams.js";
-import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, nativeCapable } from "../../core/catalogues.js";
+import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, nativeCapable } from "../../core/catalogues.js";
 import { agentEnv } from "../../adapters/agents/agent-process.js";
 import { BRIEFING_TOKENS, isAgentUpstream } from "../../core/schema.js";
 import { harnessRunsLoop, engineProblem } from "../engine.js";
@@ -267,7 +267,7 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
   const workTokens =
     agent && ownSays
       ? estimateTokens(
-          [workBlock(seat, agentOwnAsk(agentUp)).text, ...(ownSays.care ? [] : [careBlock(seat).text]), ...(!ownSays.environment && environment ? [environmentBlock(coderEnvironmentText(environment)).text] : [])].join("\n\n"),
+          [workBlock(seat, agentOwnAsk(agentUp), agentOwnWakes(agentUp)).text, ...(ownSays.care ? [] : [careBlock(seat).text]), ...(!ownSays.environment && environment ? [environmentBlock(coderEnvironmentText(environment)).text] : [])].join("\n\n"),
         )
       : 0;
   const tools = [...own, ...memTools, ...recall];

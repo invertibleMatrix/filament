@@ -11,9 +11,9 @@ import { FAKE_ACP_AGENT } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { liftMemoryBlocks } from "../src/services/memory/brain.js";
-import { agentContext, CODER_GRAPH_TEXT } from "../src/app/agent-context.js";
+import { agentContext, CODER_GRAPH_TEXT, wakesNamed } from "../src/app/agent-context.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
-import { agentOwnAsk, agentOwnContext } from "../src/core/catalogues.js";
+import { agentOwnAsk, agentOwnContext, agentOwnWakes } from "../src/core/catalogues.js";
 import { coderEnvironmentText, environmentText } from "../src/app/agent/environment.js";
 import {
   CONTEXT_HEAD,
@@ -119,6 +119,35 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     // Codex's and Antigravity's own, as their probes saw them (s4-standing, SS-08).
     assert.equal(agentOwnAsk({ type: "codex", acp: { command: "codex" } }), "request_user_input");
     assert.equal(agentOwnAsk({ type: "acp", acp: { command: "agy" } }), "ask_question");
+  });
+
+  // (fails before: yes — hb-agy, TL-09: Antigravity's own schedule stands beside Filament's come_back, as nothing it
+  // takes holds it back but a custom agent in place of its own, and its words never said which to use)
+  test("a main agent whose own timer stays beside come_back is asked to come back with come_back; none where Filament holds it back", () => {
+    const body = { system: "Be brief.", messages: [{ role: "user", content: "hi" }] };
+    const wakes = agentOwnWakes({ type: "acp", acp: { command: "agy" } });
+    assert.equal(wakes, "schedule", "Antigravity's, as the heldBack probe saw nothing hold it back");
+    // Claude Code's Cron and ScheduleWakeup and Codex's sleep are held back where come_back stands in (toolset.js, codex/bridge.js).
+    for (const command of ["claude-agent-acp", "some-agent"]) assert.equal(agentOwnWakes({ type: "acp", acp: { command } }), null, command);
+    assert.equal(agentOwnWakes({ type: "codex", acp: { command: "codex" } }), null, "Codex's sleep is held back");
+    const line = "- To come back to this chat later, use Filament's come_back rather than your client's own schedule: the developer sees it on their page and can cancel it, and a restart of Filament keeps it.";
+    const text = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main", ask: "ask_question", wakes }).standing[0].text;
+    assert.ok(text.includes(`Filament puts the question on the developer's page, and the turn waits for their answer, which comes back as its result.\n${line}\n${PROMPT.permission}`), text);
+    assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing[0].text.includes("come_back"), "none without a timer of its own to name");
+    for (const who of /** @type {const} */ (["part", "lead"])) assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: who, wakes }).standing.some((b) => b.text.includes(line)), `${who}: no come_back of its own`);
+    // A sub-agent's run ends with its report: it sets no timer of its own.
+    const part = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "part", wakes }).standing[0].text;
+    assert.ok(part.includes(`${PROMPT.work}\n- Set no timer with your client's own schedule: your run ends with your report, and nothing of Filament's waits for it to fire.\n`), part);
+    assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "lead", wakes }).standing[0].text.includes("schedule"), "a lead keeps its own");
+    // Named where come_back stands in for it: a main agent given the agent tool in the person's own chat (agent-tools.js
+    // `comesBack`), and a sub-agent; never a lead, a main agent without the agent tool, or another machine's agents' chat.
+    // (fails before: yes — the reviewer's finding: the line went to every main agent, come_back offered or not)
+    const named = (/** @type {any} */ o) => wakesNamed(wakes, { launch: true, theirs: false, ...o });
+    assert.deepEqual(
+      [named({ seat: "main" }), named({ seat: "part", launch: false }), named({ seat: "lead" }), named({ seat: "main", launch: false }), named({ seat: "main", theirs: true }), named({ seat: null })],
+      ["schedule", "schedule", null, null, null, null],
+    );
+    assert.equal(wakesNamed(null, { seat: "main", launch: true, theirs: false }), null, "none of its own");
   });
 
   // (fails before: yes — s4-standing, SS-14 and SS-16: Codex and Antigravity, whose own programs give neither, never heard
