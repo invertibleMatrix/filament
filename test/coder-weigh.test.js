@@ -9,7 +9,8 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { FAKE_ACP_AGENT, parseSse, startApp } from "./helpers/app.js";
 import { callsIn } from "./helpers/fake-calls.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -20,6 +21,8 @@ import { weighingRefusal } from "../src/app/agent-tools.js";
 import { FORK_REFUSALS, WEIGH_REFUSALS } from "../src/app/agent/tools.js";
 import { CODER_STEER_FORK_NOTE, coderForkPrompt, coderSteerGate, readVerdict } from "../src/app/agent/steer-fork.js";
 import { STEER_FORK_NOTE, STEER_FORK_VERDICTS } from "../src/app/agent/subagents.js";
+
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 
 describe("what a coding agent's fork is given and may do (k16)", () => {
   /** @param {string} url */
@@ -315,5 +318,111 @@ describe("a fork of Claude's session weighs the person's note while it works (k1
     assert.deepEqual([why.as, why.why], ["straight", "this turn weighs no message aside"]);
     for (const g of ["q1", "q2", "end"]) open(g);
     await words(h.res);
+  });
+});
+
+describe("a fork of Codex's thread weighs the person's note while it works (k16, MT-20)", () => {
+  /** @type {Awaited<ReturnType<typeof startApp>>} */
+  let shim;
+  const root = mkdtempSync(join(tmpdir(), "filament-codex-weigh-"));
+  const folder = join(root, "project");
+  const ticks = join(root, "ticks");
+  const logs = { calls: join(root, "calls.jsonl"), seen: join(root, "seen.jsonl") };
+  before(async () => {
+    mkdirSync(folder);
+    mkdirSync(ticks);
+    shim = await startApp({
+      configure: (cfg) => {
+        const env = { FAKE_CODEX_CALLS: logs.calls, FAKE_CODEX_SEEN: logs.seen, FAKE_CODEX_TICK_DIR: ticks };
+        cfg.upstreams = [{ id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env, cwdDefault: folder, permissions: "allow-all" } }];
+        cfg.routes = [{ match: "codex/*", upstream: "codex", upstreamModel: "{1}", enabled: true }];
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+      },
+    });
+  });
+  after(async () => {
+    await shim.stop();
+    await removeDirs(root);
+  });
+
+  const session = async () => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "codex/gpt-6-astra", preset: "plain", settings: { loop: { permissions: "auto" } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    return String((await r.json()).id);
+  };
+  /** @param {string} id @param {string} content */
+  const turn = async (id, content) => {
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
+    assert.equal(res.status, 200);
+    return { res, runId: String(res.headers.get("x-filament-request-id")) };
+  };
+  /** @param {string} runId @returns {Promise<any[]>} */
+  const runEvents = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
+  /** @param {string} runId @param {(e: any) => boolean} pick @param {string} what */
+  const said = (runId, pick, what) => until(async () => (await runEvents(runId)).find(pick) || null, what);
+  /** @param {string} file @returns {any[]} */
+  const lines = (file) => callsIn(file);
+  /** @param {Response} res */
+  const words = async (res) => {
+    let out = "";
+    for (const { event, data } of parseSse(await res.text())) if (event !== "filament_run" && data?.type === "content_block_delta") out += data.delta?.text ?? "";
+    return out;
+  };
+  /** @param {string} runId */
+  const notesOf = async (runId) => {
+    const rec = await until(async () => {
+      const x = await shim.record(runId);
+      return x?.acp?.run ? x : null;
+    }, "the turn's record");
+    return [...(rec.changes || []), ...(rec.priorChanges || [])].map(String);
+  };
+  /** An address's token. @param {string} url */
+  const tokenOf = (url) => String(url).replace(/^.*\/mcp\/([^/?]+).*$/, "$1");
+
+  // (fails before: yes — MT-20 for Codex: its turn weighed no note; it went in as one, at its next step)
+  test("a fork of the thread, opened as it was at an address of its own, weighs the note while Codex works; its plan and letter reach Codex", async () => {
+    const id = await session();
+    const from = { calls: lines(logs.calls).length, seen: lines(logs.seen).length };
+    const t = await turn(id, "~hooked ~cached");
+    await said(t.runId, (e) => e.type === "round-cache", "Codex's call, read from its cache");
+    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "note", text: "Read the docs folder too. ~more ~forktries", from: "chat", weigh: true } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const note = String((await r.json()).message.id);
+    const aside = await said(t.runId, (e) => e.type === "steer-aside" && e.id === note && e.as !== "weighing", "the verdict");
+    assert.equal(aside.as, "work", JSON.stringify(aside));
+    assert.deepEqual(aside.tasks, [{ id: "docs", name: "Read the docs folder" }], "its plan, proposed on the chat's graph");
+    assert.match(aside.letter, /^While you worked, the person wrote: "Read the docs folder too\. ~more ~forktries"/);
+    // It changes nothing: a command it asks approval for is refused, and of Filament's own tools at its address only
+    // those that read answer it; none of its calls is the turn's.
+    const [tried] = lines(logs.seen).slice(from.seen).filter((s) => s.what === "fork tried");
+    assert.equal(tried.approval, "decline");
+    assert.equal(tried.tasks, FORK_REFUSALS.tasks);
+    assert.equal(tried.recallError, false, `recall reads: ${tried.recall}`);
+    assert.ok(!(await runEvents(t.runId)).some((e) => e.type === "tool-start" && /^wf_/.test(String(e.id))), "none of the fork's calls is the turn's");
+    const calls = lines(logs.calls).slice(from.calls);
+    const started = calls.find((c) => c.method === "thread/start");
+    const forked = calls.find((c) => c.method === "thread/fork");
+    const opened = lines(logs.seen).slice(from.seen).find((s) => s.what === "open");
+    assert.equal(forked?.params.threadId, opened?.sessionId, "a fork of the chat's thread");
+    // Ephemeral and read-only, whatever it asks refused; opened as the thread was, Filament's server at an address of its
+    // own and none of its hooks trusted.
+    assert.deepEqual([forked.params.ephemeral, forked.params.sandbox, forked.params.approvalPolicy], [true, "read-only", "untrusted"]);
+    const own = (/** @type {any} */ c) => c.params.config["mcp_servers.filament"];
+    assert.notEqual(tokenOf(own(forked).url), tokenOf(own(started).url));
+    assert.equal(forked.params.config["hooks.state"], undefined, "none of Filament's hooks trusted in it");
+    assert.equal(forked.params.developerInstructions, started.params.developerInstructions);
+    const [fork] = lines(logs.seen).slice(from.seen).filter((s) => s.what === "weigh fork");
+    assert.ok(fork.heard.some((/** @type {string} */ p) => p.includes("~hooked")), "what the thread heard, as it stood");
+    assert.equal(fork.message, "Read the docs folder too. ~more ~forktries");
+    assert.equal(tokenOf(fork.mcpUrl), tokenOf(own(forked).url));
+    writeFileSync(join(ticks, "done"), "");
+    const reply = await words(t.res);
+    // The fork's letter, sealed, reached Codex in the same turn: its line with its Stop hook, as any letter that lands as
+    // it would end.
+    assert.match(reply, /^ran.*went on:\[Filament: envelope 1, sealed — from the fork that weighed the person's message: .*this is the one sealed now\.\]/s);
+    await until(() => lines(logs.calls).some((c) => c.method === "thread/unsubscribe" && c.params?.threadId === fork.sessionId) || null, "the fork let go of");
+    const notes = await notesOf(t.runId);
+    assert.ok(notes.some((n) => /a fork of Codex's session weighs the person's message aside while it works on/.test(n)), JSON.stringify(notes));
+    assert.ok(notes.some((n) => /a fork of Codex's session weighed the person's notes aside: .* tokens in, 9,000 of them read from the cache, 40 out/.test(n)), JSON.stringify(notes));
   });
 });

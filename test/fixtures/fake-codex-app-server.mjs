@@ -59,7 +59,10 @@
 //   ~review          a review turn, which takes no words (turn/steer refused) and runs until interrupted; it ticks too
 //   ~hooked [<cmd>]  a command with its hooks around it, what they said said back (`refused:`, `ran`, `result:`,
 //                    `context:`); with FAKE_CODEX_TICK_DIR, a command each tick until the file `done` is there; with
-//                    ~stoprefuses, words steered while its Stop hook runs are refused
+//                    ~stoprefuses, words steered while its Stop hook runs are refused; with ~cached, its first model
+//                    call read from the provider's cache
+//   ~shell <cmd>     its model runs one command with its shell, its hooks around it, then ends: `refused:<reason>`
+//                    where its hook before it refused it, else `ran`
 // Filament's hooks run as Codex runs them where a thread trusts them (`flagHooks`): around `~work`'s commands, each
 // tick's, and `~mcpcall`'s; as a completed turn would end (Stop: a block goes on, `went on:<reason>`, and words
 // steered while it runs are heard once it answers, `heard:<words>`); before a compaction. FAKE_CODEX_HOOKS=0 is a Codex without hooks; FAKE_CODEX_HOOKS=refuse, one that will not start with them.
@@ -565,6 +568,40 @@ async function play(threadId, turnId, text) {
     await say(threadId, turnId, `<analysis>Going through it.</analysis>\n<summary>The thread heard: ${(threads.get(threadId)?.heard || []).slice(0, -1).join(" | ")}</summary>`);
     return end(threadId, turnId, "completed");
   }
+  // A fork that weighs the person's message beside its thread's running turn (k16, steer-fork.js CODER_STEER_FORK_NOTE):
+  // it says what it was forked with and heard (`weigh fork`), then its verdict, a message of its own: a question's
+  // (`~asks`), more work's (`~more`), else a correction. Read from the thread's cache, as a fork of it is.
+  if (text.startsWith("[Filament: from here on you are a fork of the agent whose conversation is above: a copy")) {
+    const message = text.slice(text.lastIndexOf("\n\n") + 2);
+    const t = threads.get(threadId);
+    seen("weigh fork", threadId, { heard: (t?.heard || []).slice(0, -1), message, mcpUrl: t?.mcpUrl ?? null, hooks: [...(t?.hooks || [])], ephemeral: t?.ephemeral === true });
+    // `~forktries`: it first runs a command that asks approval, then calls Filament's tasks and recall over its own MCP
+    // address, and says each answer (`fork tried`).
+    if (/~forktries\b/.test(message)) {
+      const item = { type: "commandExecution", id: "wf_rm", command: "rm -rf build", cwd: ".", commandActions: [{ type: "unknown", command: "rm -rf build" }] };
+      notify("item/started", { threadId, turnId, item: { ...item, status: "inProgress" } });
+      const answer = await ask("item/commandExecution/requestApproval", { threadId, turnId, itemId: item.id, command: item.command, cwd: ".", commandActions: item.commandActions, startedAtMs: Date.now() });
+      notify("item/completed", { threadId, turnId, item: { ...item, status: answer?.result?.decision === "accept" ? "completed" : "declined" } });
+      /** @param {string} name @param {any} args */
+      const mcp = (name, args) => (t?.mcpUrl ? fetch(t.mcpUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name, arguments: args } }) }).then((x) => x.json()).catch((e) => ({ error: { message: e.message } })) : Promise.resolve(null));
+      /** @param {any} r */
+      const said = (r) => (r?.result?.content || []).map((/** @type {any} */ c) => c.text).join("") || r?.error?.message || null;
+      const tasks = await mcp("tasks", { action: "show" });
+      const recall = await mcp("filament_recall", {});
+      seen("fork tried", threadId, { approval: answer?.result?.decision ?? null, tasks: said(tasks), recall: said(recall), recallError: recall?.result?.isError === true });
+    }
+    usage(threadId, turnId, 30, 9000, 40);
+    await say(
+      threadId,
+      turnId,
+      /~asks\b/.test(message)
+        ? "Verdict: question\nThe docs folder has three files.\nLetter: The person asked what the docs folder holds; it changes nothing of your work."
+        : /~more\b/.test(message)
+          ? 'Verdict: work\n```json\n[{"id": "docs", "name": "Read the docs folder"}]\n```\nLetter: The person wants the docs read too: take them after this.'
+          : "Verdict: correction",
+    );
+    return end(threadId, turnId, "completed");
+  }
   const script = /~([a-z-]+)/.exec(text)?.[1] || "";
   // A thread a `~nextfails` turn marked: this turn fails on the plan's usage limit, saying nothing and spending nothing.
   const marked = threads.get(threadId);
@@ -924,6 +961,12 @@ async function play(threadId, turnId, text) {
     await say(threadId, turnId, "Starting…");
     process.exit(3);
   }
+  if (script === "shell") {
+    const cmd = /~shell (.+)$/m.exec(text)?.[1]?.trim() || "true";
+    const h = await command(threadId, turnId, { type: "commandExecution", id: `sh_${randomUUID().slice(0, 6)}`, command: cmd, cwd: ".", status: "completed", commandActions: [{ type: "unknown", command: cmd }], aggregatedOutput: "", exitCode: 0, durationMs: 2 });
+    await say(threadId, turnId, h.refused !== undefined ? `refused:${h.refused}` : "ran");
+    return end(threadId, turnId, "completed");
+  }
   if (script === "hooked") {
     // A command with its hooks around it, what they said of it said back: `refused:<reason>`, else `ran` with the
     // result that stood in its place (`result:`) and the words after it (`context:`); then, where the test ticks
@@ -931,7 +974,9 @@ async function play(threadId, turnId, text) {
     // its Stop hook runs are refused, as by a Codex whose turn ended first.
     const now = running.get(threadId);
     if (now && /~stoprefuses\b/.test(text)) now.refusesAtStop = true;
-    const command = (/~hooked (.+)$/m.exec(text)?.[1] || "").replace(/~stoprefuses\b/, "").trim() || "echo hooked";
+    // `~cached`: its first model call read the thread from the provider's cache.
+    if (/~cached\b/.test(text)) usage(threadId, turnId, 1200, 9000, 40);
+    const command = (/~hooked (.+)$/m.exec(text)?.[1] || "").replace(/~stoprefuses\b|~cached\b/g, "").trim() || "echo hooked";
     const item = { type: "commandExecution", id: `hooked_${randomUUID().slice(0, 6)}`, command, cwd: ".", status: "completed", commandActions: [{ type: "unknown", command }], aggregatedOutput: "hooked\n", exitCode: 0, durationMs: 2 };
     const h = await called(threadId, turnId, { id: item.id, tool: "Bash", input: { command } }, async () => (whole(threadId, turnId, item), "hooked\n"));
     await say(threadId, turnId, h.refused !== undefined ? `refused:${h.refused}` : ["ran", h.result !== undefined ? `result:${h.result}` : "", h.context ? `context:${h.context}` : ""].filter(Boolean).join("\n"));

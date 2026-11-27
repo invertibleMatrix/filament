@@ -5397,8 +5397,11 @@ but its screenshots are files in the temp folder, outside the project, which the
   Claude's session, opened as the session was, so it reads Claude's cache too; it reads with Read, Grep and Glob, and
   with Filament's memory and skills, only what this chat's permissions would let be read without asking you, and
   Filament refuses it every other tool. A call Claude was still running when you sent the message is not in the
-  fork's copy. With no turn running, while a turn waits for your answer, in a chat on another coding agent, or on
-  Claude Code where its own settings keep Filament's hooks out or it leads a team, `/steer-fork` is refused and stays
+  fork's copy. In a chat on Codex the fork is a fork of its thread, opened as the thread was, so it reads Codex's cache
+  too: in Codex's read-only sandbox, whatever it asks to run or change refused, with Filament's own tools that only
+  read. With no turn running, while a turn waits for your answer, in a chat on another coding agent, on Claude Code
+  where its own settings keep Filament's hooks out or it leads a team, or on Codex where its thread runs none of
+  Filament's hooks, `/steer-fork` is refused and stays
   in the box, and *Weigh aside first* is not in the menu. The message's bubble reads
   *Weighing this aside*. A correction of the work at hand (stop that, the file is elsewhere) reaches the agent at the
   step after the fork sorts it — a step or so later than unweighed. Messages are weighed one at a time, in the order you sent them, so a correction sent after a

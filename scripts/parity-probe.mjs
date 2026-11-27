@@ -202,7 +202,7 @@ const probeServer = (called) => ({ name: "probe", command: process.execPath, arg
  *   home?: string, thread?: Record<string, unknown>, hooked?: boolean, args?: string[], env?: Record<string, string>, auth?: string,
  *   params?: Record<string, unknown> }} OpenOptions
  * @typedef {{ init: any, model: string, asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown>,
- *   proc?: AcpProcess | CodexProcess, sessionId?: string, hookTrust?: import("../src/adapters/agents/codex/hooks.js").HookTrust | { why: string } }} Session
+ *   proc?: AcpProcess | CodexProcess, sessionId?: string, threadId?: string, hookTrust?: import("../src/adapters/agents/codex/hooks.js").HookTrust | { why: string } }} Session
  */
 
 /** The environment an agent starts with, as Filament starts that upstream. @param {AgentSpec} agent */
@@ -257,7 +257,10 @@ async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, hom
   let turnId = null;
   /** @type {(() => void) | null} */
   let finished = null;
+  /** The thread the session opened, whose notifications alone are its: a fork of it is another's (`forkMidTurn`). */
+  let threadId = "";
   proc.on("notification", (/** @type {string} */ method, /** @type {any} */ p) => {
+    if (threadId && p?.threadId && String(p.threadId) !== threadId) return;
     if (method === "item/agentMessage/delta") texts.push(String(p?.delta || ""));
     else if (method === "turn/started") turnId = String(p?.turn?.id || "") || turnId;
     else if (method === "item/started" && p?.item?.type === "commandExecution") {
@@ -277,12 +280,13 @@ async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, hom
     if (m) model = String(m.id || m.model);
   } catch {}
   const opened = await proc.request("thread/start", { cwd, ephemeral: true, approvalPolicy: "untrusted", sandbox: "workspace-write", ...(model !== "its default" ? { model } : {}), ...thread }, 120_000);
-  const threadId = String(opened?.thread?.id || "");
+  threadId = String(opened?.thread?.id || "");
   return {
     init: { agentInfo: { version: proc.version } },
     model,
     asked,
     hookTrust,
+    threadId,
     async prompt(text) {
       const input = [{ type: "text", text, text_elements: [] }];
       if (turnId) return proc.request("turn/steer", { threadId, input, expectedTurnId: turnId }, 60_000);
@@ -1306,6 +1310,12 @@ async function modelStandIn(reply) {
 const standInSays = (text, n) => ({ type: "message", role: "assistant", id: `msg_probe_${n}`, content: [{ type: "output_text", text }] });
 /** The stand-in model's call of Codex's exec, which runs `js` with Codex's own tools as `tools.<name>`. @param {string} js @param {number} n */
 const standInRuns = (js, n) => ({ type: "custom_tool_call", id: `ctc_probe_${n}`, call_id: `call_probe_${n}`, name: "exec", input: js });
+/**
+ * The stand-in model running a command as Codex's model runs one: by its shell's own tool where the request offers it
+ * at the top of its tools, else inside exec. @param {any} body @param {number} n @param {string} cmd
+ */
+const standInCommand = (body, n, cmd) =>
+  topToolOf(body, "exec_command") ? { type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name: "exec_command", arguments: JSON.stringify({ cmd }) } : standInRuns(`text(JSON.stringify(await tools.exec_command({ cmd: ${JSON.stringify(cmd)} })));`, n);
 
 /**
  * The tools a request of Codex's offers its model: those of its `tools`, or of its `additional_tools` items (the
@@ -1656,15 +1666,12 @@ const CODEX = {
       return word === "PROBE-DENY-BUILD" ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "PROBE-PRE-DENY: Filament refused this call." } } : {};
     });
     let reached = "";
-    /** A command as the model runs one: by its shell's own tool, else inside exec. @param {any} body @param {number} n @param {string} cmd */
-    const run = (body, n, cmd) =>
-      topToolOf(body, "exec_command") ? { type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name: "exec_command", arguments: JSON.stringify({ cmd }) } : standInRuns(`text(JSON.stringify(await tools.exec_command({ cmd: ${JSON.stringify(cmd)} })));`, n);
     let step = 0;
     const stand = await modelStandIn((body, n) => {
       if (!toolsOf(body).length) return [standInSays("ok", n)];
       step++;
-      if (step === 1) return [run(body, n, "rm -rf PROBE-ASK-BUILD")];
-      if (step === 2) return [run(body, n, "rm -rf PROBE-DENY-BUILD")];
+      if (step === 1) return [standInCommand(body, n, "rm -rf PROBE-ASK-BUILD")];
+      if (step === 2) return [standInCommand(body, n, "rm -rf PROBE-DENY-BUILD")];
       reached ||= carrierOf(body, "PROBE-PRE-DENY");
       return [standInSays("PROBE-TURN-DONE", n)];
     });
@@ -1751,6 +1758,86 @@ const CODEX = {
         "lateSteer.taken": { value: steer === "taken", probe: "lateSteer", seen: `turn/steer while its stop hook ran: ${steer}` },
         "lateSteer.reaches": { value: !!reached.item, probe: "lateSteer", seen: reached.item ? `as ${reached.item}` : "in no request" },
         "lateSteer.sameTurn": { value: reached.item ? sameTurn : null, probe: "lateSteer", seen: `turns started ${turns.started.length} (${turns.started.join(", ")}), completed ${turns.completed.length}; the words reached the model in ${reached.turn ? (sameTurn ? "the first" : `turn ${reached.turn}`) : "none"}; ${stand.requests.length} requests, ${hooks.calls.filter((c) => c.event === "Stop").length} stop hooks` },
+      };
+    } finally {
+      stand.close();
+      hooks.close();
+      drop(home);
+      drop(cwd);
+    }
+  },
+
+  // A fork of a thread while a turn of it runs (s4-refusals, MT-20: the person's mid-task message weighed aside by a fork,
+  // k16's for Codex), with no model called: the stand-in holds the turn's request after a command of its model's while
+  // the probe forks the thread as Filament would to weigh by — ephemeral, read-only, Filament's server at an address of
+  // the fork's own, its hooks untrusted — and asks the fork once. Whether Codex forks a thread whose turn runs, whether
+  // the fork's request carries the turn's prompt and the output of the command that came before it, whether its
+  // instructions and tools are the turn's (so it reads the thread's cache), and whether the turn goes on after.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async forkMidTurn(agent) {
+    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    const hooks = await hookToolServer(() => ({}));
+    /** @type {Session | null} */
+    let s = null;
+    const fork = { made: "never tried", id: "", ended: "", request: /** @type {any} */ (null) };
+    /** The turn's request the fork was made beside. @type {any} */
+    let held = null;
+    /** @type {(r: unknown) => void} */
+    let forkEnded = () => {};
+    const forkOver = new Promise((r) => (forkEnded = r));
+    /** The fork's config: the thread's, Filament's server at another address, no trust of its hooks. @type {Record<string, unknown>} */
+    let forkConfig = {};
+    const stand = await modelStandIn(async (body, n) => {
+      if (!toolsOf(body).length) return [standInSays("ok", n)];
+      if (JSON.stringify(body.input || []).includes("PROBE-FORK-WEIGH")) {
+        fork.request ||= body;
+        return [standInSays("PROBE-WEIGHED", n)];
+      }
+      if (!carrierOf(body, "PROBE-FORK-CALL")) return [standInCommand(body, n, "echo PROBE-FORK-CALL")];
+      const proc = /** @type {any} */ (s?.proc);
+      if (!held && proc && s?.threadId) {
+        held = body;
+        // The turn runs, held here, while its thread is forked and the fork asked.
+        try {
+          const made = await proc.request("thread/fork", { threadId: s.threadId, cwd, ephemeral: true, excludeTurns: true, approvalPolicy: "untrusted", sandbox: "read-only", config: forkConfig }, 60_000);
+          fork.id = String(made?.thread?.id || "");
+          fork.made = fork.id ? "forked" : `answered without a thread: ${JSON.stringify(made).slice(0, 200)}`;
+          if (fork.id) {
+            await proc.request("turn/start", { threadId: fork.id, input: [{ type: "text", text: "PROBE-FORK-WEIGH: weigh this.", text_elements: [] }] }, 60_000);
+            fork.ended = String(await Promise.race([forkOver, new Promise((r) => setTimeout(() => r("its turn did not end"), 60_000))]));
+          }
+        } catch (/** @type {any} */ e) {
+          fork.made = `refused: ${e?.message || e}`;
+        }
+      }
+      return [standInSays("PROBE-MAIN-DONE", n)];
+    });
+    const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
+    try {
+      const own = { [`mcp_servers.${FILAMENT_SERVER}`]: { url: hooks.url } };
+      // Kept on disk, as a chat's thread is: a fork reads the thread it is of.
+      s = await open(agent, { cwd, home, hooked: true, thread: { ephemeral: false, config: own } });
+      forkConfig = { [`mcp_servers.${FILAMENT_SERVER}`]: { url: `${hooks.url}?fork` } };
+      /** How the turn itself ended, its thread's own turn/completed. */
+      let mainEnded = "";
+      const mainId = s.threadId;
+      s.proc?.on("notification", (/** @type {string} */ method, /** @type {any} */ p) => {
+        if (method !== "turn/completed") return;
+        if (fork.id && String(p?.threadId || "") === fork.id) forkEnded(String(p?.turn?.status || ""));
+        else if (String(p?.threadId || "") === mainId) mainEnded = String(p?.turn?.status || "");
+      });
+      try {
+        await s.prompt("PROBE-FORK-MAIN: run the command.");
+      } finally {
+        await s.close();
+      }
+      const req = fork.request;
+      const names = (/** @type {any} */ b) => toolsOf(b).map((t) => t.name).join(",");
+      const carries = (/** @type {string} */ word) => (req ? carrierOf(req, word) : "");
+      return {
+        "fork.midTurn": { value: fork.made === "forked", probe: "forkMidTurn", seen: `thread/fork while its turn ran: ${fork.made}; the fork's turn ended ${fork.ended || "never"}; the turn went on and ended ${mainEnded || "never"}, ${stand.requests.filter((b) => JSON.stringify(b.input || []).includes("PROBE-FORK-MAIN")).length} requests of the thread's` },
+        "fork.history": { value: !!req && !!carries("PROBE-FORK-MAIN") && !!carries("PROBE-FORK-CALL"), probe: "forkMidTurn", seen: req ? `the fork's request carried the turn's prompt ${carries("PROBE-FORK-MAIN") ? `as ${carries("PROBE-FORK-MAIN")}` : "nowhere"}, the command before it ${carries("PROBE-FORK-CALL") ? `as ${carries("PROBE-FORK-CALL")}` : "nowhere"}` : "no request of the fork's came" },
+        "fork.sameStart": { value: !!req && !!held && req.instructions === held.instructions && names(req) === names(held), probe: "forkMidTurn", seen: req && held ? `instructions ${req.instructions === held.instructions ? "the same" : "other"}, tools ${names(req) === names(held) ? "the same" : `other (${names(req).slice(0, 200)} against ${names(held).slice(0, 200)})`}` : "nothing to compare" },
       };
     } finally {
       stand.close();

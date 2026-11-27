@@ -475,6 +475,10 @@ export class CodexBridge extends TurnBridge {
     this.summaries = new Map();
     /** The chats a summary is being written for: Filament's tools refuse their calls meanwhile (AC5-4). @type {Set<CodexConv>} */
     this.writing = new Set();
+    /** Fork thread -> its reader, while it weighs the person's note beside a running turn (k16, `#weighFork`). @type {Map<string, ReturnType<typeof createCodexReader>>} */
+    this.weighs = new Map();
+    /** The address each weighing fork was given, by its token: its chat's thread and the turn it was forked under (`#weighAt`). @type {Map<string, { conv: CodexConv, parent: LiveTurn }>} */
+    this.weighing = new Map();
     /** A chat's thread -> what reads it while Codex compacts it, asked to (HarnessV3-ACP AC5-5). @type {Map<string, { read: (method: string, params: any) => void }>} */
     this.compacting = new Map();
     /** The archive's version of a chat, for seeding a new thread (the server's hook; null without memory). */
@@ -686,9 +690,9 @@ export class CodexBridge extends TurnBridge {
     }
     const tid = String(params.threadId || params.thread?.id || "");
     if (!tid) return;
-    // A fork writing Filament's summary (AC5-4), and any thread it starts, are the summary's own; a thread compacting
-    // itself, asked to (AC5-5), its compaction's.
-    for (const r of this.summaries.values()) if (r.owns(tid, params)) return r.read(method, params);
+    // A fork writing Filament's summary (AC5-4) or weighing the person's note (k16), and any thread it starts, are that
+    // fork's own; a thread compacting itself, asked to (AC5-5), its compaction's.
+    for (const r of [...this.summaries.values(), ...this.weighs.values()]) if (r.owns(tid, params)) return r.read(method, params);
     const compacting = this.compacting.get(tid);
     if (compacting) return compacting.read(method, params);
     if (method === "thread/name/updated" && typeof params.threadName === "string" && params.threadName.trim())
@@ -744,17 +748,19 @@ export class CodexBridge extends TurnBridge {
     const call = this.#askedFor(what, params);
     const agentName = String(upstream.name || upstream.id);
     const switched = !!turn?.permits && !turn.plan && !turn.done;
-    // A fork writing Filament's summary (HarnessV3-ACP AC5-4) reads only: whatever it asks is refused.
+    // A fork writing Filament's summary (HarnessV3-ACP AC5-4), or weighing the person's note (k16), reads only: whatever
+    // it asks is refused.
     const writing = [...this.summaries.values()].some((r) => r.owns(String(params.threadId || ""), null));
+    const weighs = [...this.weighs.values()].some((r) => r.owns(String(params.threadId || ""), null));
     let allow = false;
     let how = policy;
     /** How a command or a change the answer keeps from running ends: the person's no declines it, a refusal refuses it
      *  (`why`: what refused it), and a question a stop or a hang-up left unanswered stops it with the turn.
      *  @type {{ how: "declined" | "refused" | "stopped", why: string } | null} */
     let kept = null;
-    if (writing) {
-      how = "refused: Codex writes Filament's summary, which reads only";
-      kept = { how: "refused", why: "Filament, as Codex writes its summary" };
+    if (writing || weighs) {
+      how = weighs ? "refused: a fork of the thread weighs the person's message, and reads only" : "refused: Codex writes Filament's summary, which reads only";
+      kept = { how: "refused", why: weighs ? "Filament, as the fork weighs the person's message" : "Filament, as Codex writes its summary" };
     } else if (switched) {
       const j = await this.judged(turn, this.#loopCallsOf(upstream, what, params), { agent: agentName, what: describeToolCall(call), call: params.itemId ? String(params.itemId) : null, signal });
       allow = j.outcome === "run";
@@ -1626,6 +1632,26 @@ export class CodexBridge extends TurnBridge {
     const conv = this.convs.get(convKey);
     if (!conv || !this.#ownAt(conv, upstream)) throw new Error("Codex holds no open thread of this chat to write the summary in");
     const proc = await this.#openAgain(upstream, conv, signal);
+    this.writing.add(conv);
+    try {
+      const r = await this.#askFork(proc, upstream, conv, { config: proc.opened.get(conv.sessionId)?.config, text: instruction, signal, held: this.summaries, what: "for Filament's summary", stopped: "stopped while Codex wrote the summary" });
+      return { text: r.text, how: "fork", usage: r.usage };
+    } finally {
+      this.writing.delete(conv);
+    }
+  }
+  /**
+   * A fork of a chat's thread, asked once: its words and what it spent. Ephemeral, opened as the thread was — its
+   * developer instructions, `config` (Filament's server among it, where the thread has it) — on the model and effort its
+   * turns run, so Codex reads its warm cache; in Codex's read-only sandbox, whatever it asks refused (`#approve`), and
+   * none of Filament's hooks trusted in it (codex/hooks.js): it is none of a turn's. Its reader is kept in `held` while
+   * it runs (its notifications go there), `what` says what it is for on the record, and a stop interrupts its turn,
+   * `stopped` saying so. Let go of however it ends; the app-server is not let go of meanwhile (the bug report's P3).
+   * @param {CodexProcess} proc @param {any} upstream @param {CodexConv} conv
+   * @param {{ config: Record<string, unknown> | undefined, text: string, signal: AbortSignal | null, held: Map<string, ReturnType<typeof createCodexReader>>, what: string, stopped: string }} o
+   * @returns {Promise<{ text: string, usage: ReturnType<ReturnType<typeof createCodexReader>["usage"]>["usage"] }>}
+   */
+  async #askFork(proc, upstream, conv, { config, text, signal, held, what, stopped }) {
     const settings = proc.opened.get(conv.sessionId);
     const out = { text: "", tools: [], linesAdded: 0, linesRemoved: 0, title: null, agentModel: null, error: null };
     let forkId = "";
@@ -1638,15 +1664,11 @@ export class CodexBridge extends TurnBridge {
       if (turnId) void proc.request("turn/interrupt", { threadId: forkId, turnId }, 15000).catch(() => {});
     };
     signal?.addEventListener("abort", interrupt, { once: true });
-    // The app-server is not let go of while Codex writes (the bug report's P3).
     const free = this.working(proc, upstream.id);
-    this.writing.add(conv);
     try {
-      // Codex asks before anything its read-only sandbox would not run, and the answer is no (`#approve`). Filament's
-      // hooks are not trusted in it (codex/hooks.js): it is none of a turn's.
       const made = await proc.request(
         "thread/fork",
-        { ...settings, ...(settings?.config ? { config: Object.fromEntries(Object.entries(settings.config).filter(([k]) => k !== HOOKS_STATE)) } : {}), threadId: conv.sessionId, cwd: conv.cwd, ephemeral: true, excludeTurns: true, approvalPolicy: "untrusted", sandbox: "read-only", ...(conv.modelId ? { model: conv.modelId } : {}) },
+        { ...settings, ...(config ? { config: Object.fromEntries(Object.entries(config).filter(([k]) => k !== HOOKS_STATE)) } : {}), threadId: conv.sessionId, cwd: conv.cwd, ephemeral: true, excludeTurns: true, approvalPolicy: "untrusted", sandbox: "read-only", ...(conv.modelId ? { model: conv.modelId } : {}) },
         0,
         signal,
       );
@@ -1654,33 +1676,75 @@ export class CodexBridge extends TurnBridge {
       if (!forkId) throw new Error("Codex forked no thread (its thread/fork answered without one)");
       const r = createCodexReader({ threadId: forkId, out, onEvent: () => {}, notes: [], turn: { bridgePlan: () => false }, version: proc.version });
       reader = r;
-      this.summaries.set(forkId, r);
-      this.#op(`forked a Codex thread on ${upstream.id} for Filament's summary (${short(forkId)})`, {
+      held.set(forkId, r);
+      this.#op(`forked a Codex thread on ${upstream.id} ${what} (${short(forkId)})`, {
         sub: "fork",
         detail: { upstream: upstream.id, method: "thread/fork", sessionId: forkId, from: conv.sessionId },
         ref: { upstreamId: upstream.id, sessionId: forkId },
       });
       if (signal?.aborted) throw new Error("stopped before Codex was asked");
-      const res = await proc.request("turn/start", { threadId: forkId, input: [{ type: "text", text: instruction, text_elements: [] }], ...(conv.effort ? { effort: conv.effort } : {}) });
+      const res = await proc.request("turn/start", { threadId: forkId, input: [{ type: "text", text, text_elements: [] }], ...(conv.effort ? { effort: conv.effort } : {}) });
       r.turnId(String(res?.turn?.id || ""));
       // A stop while the turn was being started had no turn to interrupt yet.
       if (signal?.aborted) interrupt();
-      const exit = proc.ending("its summary");
+      const exit = proc.ending(`its fork ${what}`);
       unhook = exit.unhook;
       const ended = /** @type {any} */ (await Promise.race([r.ended, exit.gone]));
-      if (signal?.aborted || String(ended?.status) === "interrupted") throw new Error("stopped while Codex wrote the summary");
+      if (signal?.aborted || String(ended?.status) === "interrupted") throw new Error(stopped);
       if (String(ended?.status) === "failed") throw codexError(ended?.error || out.error);
-      return { text: out.text, how: "fork", usage: r.usage().usage };
+      return { text: out.text, usage: r.usage().usage };
     } finally {
       unhook();
-      this.writing.delete(conv);
       signal?.removeEventListener("abort", interrupt);
-      if (forkId) this.summaries.delete(forkId);
+      if (forkId) held.delete(forkId);
       // An app-server let go of meanwhile stops once the fork is let go of.
       void (forkId && !proc.exited
         ? proc.request("thread/unsubscribe", { threadId: forkId }, 15000).catch((e) => this.log("debug", `[codex] thread/unsubscribe ${short(forkId)}: ${e.message}`))
         : Promise.resolve()
       ).finally(free);
+    }
+  }
+
+  /**
+   * Whether a fork of a running turn's thread may weigh the person's note now (k16 for Codex, the turn's `steer.fork`,
+   * MT-20): true, or why not in words — the turn is ending, no app-server holds its thread open, its version forks no
+   * thread, or the thread was opened without Filament's server, whose address a fork is given one of its own of.
+   * Codex 0.163 forks a thread while a turn of it runs, the fork reading the turn's prompt and the calls before it with
+   * the thread's instructions and tools (the traits `fork.midTurn`, `fork.history`, `fork.sameStart`).
+   * @param {LiveTurn} turn @returns {true | string}
+   */
+  #forkable(turn) {
+    const t = /** @type {any} */ (turn);
+    if (t.done) return "the turn is ending";
+    const proc = t.proc;
+    if (!proc || proc.exited) return "no app-server of Codex's holds its thread open now";
+    if (!codexProfile(proc.version).sessions.fork) return "this version of Codex forks no thread";
+    const own = /** @type {any} */ (proc.opened.get(String(t.conv?.sessionId || ""))?.config?.[OWN_SERVER]);
+    if (typeof own?.url !== "string" || !addressGiven(addressKept(own.url))) return "the thread holds no address of Filament's to give a fork its own";
+    return true;
+  }
+  /**
+   * A fork of a running turn's thread weighs the person's note while Codex works on (k16 for Codex, the forked steer,
+   * MT-20): forked as the thread stands (`#askFork`), Filament's server at an address of the fork's own (`#weighAt`),
+   * so nothing it calls is taken for the turn's and its calls are refused but reading; prompted once; → its words and
+   * what it spent. A stop (`signal`) interrupts it; it is let go of however it ends.
+   * @param {LiveTurn} turn @param {any} upstream @param {string} prompt @param {AbortSignal} signal
+   * @returns {Promise<{ text: string, usage: { input: number, cacheRead: number, cacheWrite: number, output: number } | null }>}
+   */
+  async #weighFork(turn, upstream, prompt, signal) {
+    const can = this.#forkable(turn);
+    if (can !== true) throw new Error(can);
+    const t = /** @type {any} */ (turn);
+    const conv = /** @type {CodexConv} */ (t.conv);
+    const proc = /** @type {CodexProcess} */ (t.proc);
+    const config = /** @type {Record<string, any>} */ (proc.opened.get(conv.sessionId)?.config || {});
+    const given = /** @type {{ url: string, token: string }} */ (addressGiven(addressKept(String(config[OWN_SERVER].url))));
+    this.weighing.set(given.token, { conv, parent: turn });
+    try {
+      const r = await this.#askFork(proc, upstream, conv, { config: { ...config, [OWN_SERVER]: { ...config[OWN_SERVER], url: given.url } }, text: prompt, signal, held: this.weighs, what: "to weigh the person's message", stopped: "stopped while the fork weighed the message" });
+      return { text: r.text, usage: r.usage ? { input: r.usage.input, cacheRead: r.usage.cacheRead, cacheWrite: r.usage.cacheWrite, output: r.usage.output } : null };
+    } finally {
+      this.weighing.delete(given.token);
     }
   }
 
@@ -1825,102 +1889,121 @@ export class CodexBridge extends TurnBridge {
   /**
    * Where Filament's tools stand for a thread given this MCP token (HarnessV3-ACP AC4-2, AC4-5): its chat's session and
    * the turn running in it, and the graph's tool where the thread was given it. Codex runs its own commands and edits,
-   * so the file tools are never its (`native: false`). Null for a token no thread has.
+   * so the file tools are never its (`native: false`). A fork weighing the person's note holds an address of its own
+   * (`#weighAt`). Null for a token no thread has.
    * @param {string} token @returns {import("../../../core/ports.js").McpContext | null}
    */
   contextForMcpToken(token) {
     if (!token) return null;
-    for (const c of this.convs.values())
-      if (c.mcpToken === token) {
-        const turn = this.turns.get(c.sessionId) || null;
-        const live = turn && !turn.done ? turn : null;
-        return {
-          conv: c,
-          turn,
-          cwd: c.cwd,
-          upstream: { id: c.upstreamId, name: c.upstreamId, acp: this.latestAcp.get(c.upstreamId) || {} },
-          native: false,
-          chain: turn?.toolsAt?.chain ?? null,
-          turnId: live?.toolsAt?.turn ?? null,
-          graph: c.toolsGraph === true,
-          report: c.toolsReport === true,
-          asksLead: c.toolsAsksLead || null,
-          team: c.toolsTeam === true,
-          launch: !!c.toolsLaunch,
-          // Codex's own sub-agents off beside Filament's (`CODEX_OWN_AGENTS_OFF`), so the words say so plainly.
-          held: !!c.toolsLaunch && ownOffIn(c.opened),
-          reads: c.toolsReads === true,
-          visuals: c.toolsVisuals === true,
-          artifacts: c.toolsArtifacts === true,
-          beside: c.toolsBeside === true,
-          thread: c.toolsThread === true,
-          flow: c.toolsFlow === true,
-          browser: c.toolsBrowser === true,
-          skills: c.toolsSkills === true,
-          // The sub-agent, and a card without the Space, as its newest turn says them: the token the thread opened with
-          // goes as it opens (the bug hunt of 11-08: its calls were nobody's, and the Space its card has none of given).
-          by: turn?.toolsAt?.by ?? null,
-          ...(turn?.toolsAt?.space === false ? { space: false } : {}),
-          // A chat Memory settings leave out, as its newest turn says: none of memory's tools.
-          leftOut: turn?.toolsAt?.leftOut === true,
-          // A caller that reaches its own project's sessions alone, as its newest turn says; with none to place the caller
-          // (a restart, a turn ended long ago), unsaid: Filament's server keeps memory's tools to the project then.
-          ...(turn ? { confined: turn.toolsAt?.confined === true } : {}),
-          patienceMs: TOOL_TIMEOUT_SEC * 1000,
-          // What the call says once it is done goes to the request it came in under, should the turn end meanwhile (`sayer`).
-          emit: live ? live.sayer() : null,
-          // A call of Filament's own that acts for the agent — the browser — judged by the chat's switch (AT-D7).
-          permit: (/** @type {any[]} */ calls, /** @type {string} */ what) => this.permitCalls(live, { id: c.upstreamId, name: c.upstreamId }, calls, what),
-          judgeNow: (/** @type {any[]} */ calls) => this.judgeNow(live, calls),
-          modeNow: () => this.modeNow(live),
-          // A command's ask on another machine, put to the person on the turn's card (the remote-agents plan's c-tools),
-          // and the session's rule that asks first for one.
-          askPerson: (/** @type {any} */ form, /** @type {any} */ o) => this.askPerson(live, form, o),
-          rulesAsk: (/** @type {any[]} */ calls) => this.rulesAsk(live, calls),
-          // A fork of the thread writes Filament's summary (AC5-4): Filament's tools refuse their calls.
-          writing: this.writing.has(c),
-          // Its hooks, where the thread trusts Filament's (codex/hooks.js): calls of the hook tool, answered by the running
-          // turn (its `toolsAt.hookAnswer`, app/acp-turn.js) through the hook door, in Codex's words; none between turns.
-          // A fault of Filament's own in answering one is said on that turn's record, once a turn. The thread's trust is
-          // read off the process the turn runs on, which may have been let go of since (`letGo`), else the upstream's.
-          // A hook of a sub-agent thread of Codex's own, which opens with its thread's config, is none of the turn's
-          // calls: it carries on, said once on the record — the turn's objection, its owed words and its turn-end are its
-          // main thread's.
-          ...(hooksIn((live?.proc ?? this.procs.get(c.upstreamId))?.opened.get(c.sessionId))
-            ? {
-                hookTool: codexHookAnswer,
-                hookAnswer:
-                  live && typeof live.toolsAt?.hookAnswer === "function"
-                    ? (/** @type {string} */ event, /** @type {any} */ payload, /** @type {import("../turn-bridge.js").HookHold} */ o = {}) => {
-                        const tid = String(payload?.session_id || "");
-                        if (tid && tid !== c.sessionId && [...this.readers].find((r) => r.turn === live)?.reader.owns(tid, null)) {
-                          const t = /** @type {any} */ (live);
-                          if (!t.subHooked) (t.notes ||= []).push("codex: the hooks of a sub-agent thread of Codex's own carried on: Filament's hooks answer its main thread's calls alone");
-                          t.subHooked = true;
-                          return Promise.resolve({});
-                        }
-                        const own = live.toolsAt?.hookAnswer;
-                        if (typeof own !== "function") return Promise.resolve({});
-                        // Before a call the turn's own answer leaves undecided, the session's switch (`#refusedAtHook`).
-                        if (event !== "PreToolUse") return own(event, payload, o);
-                        return own(event, payload, o).then(async (/** @type {any} */ said) => (said?.hookSpecificOutput?.permissionDecision ? said : (await this.#refusedAtHook(live, c, payload)) || said));
-                      }
-                    : null,
-                hookFault: live
-                  ? (/** @type {string} */ why) => {
-                      if (live.hookFaulted || live.done) return;
-                      live.hookFaulted = true;
-                      // The turn's notes (`#turnOn`), which its record keeps.
-                      const t = /** @type {any} */ (live);
-                      (t.notes ||= []).push(`codex: ${why}`);
-                    }
-                  : null,
-              }
-            : {}),
-        };
-      }
+    const w = this.weighing.get(token);
+    if (w) return this.#weighAt(w);
+    for (const c of this.convs.values()) if (c.mcpToken === token) return this.#mcpAt(c);
     const p = this.pendingMcp.get(token);
     return p ? { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: false, chain: p.chain, turnId: null, graph: p.graph, report: p.report, asksLead: p.asksLead || null, team: p.team, reads: p.reads === true, launch: p.launch, held: p.launch === true && p.held === true, visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), patienceMs: TOOL_TIMEOUT_SEC * 1000, emit: null } : null;
+  }
+  /**
+   * Where Filament's tools stand for a chat's thread (`contextForMcpToken`).
+   * @param {CodexConv} c @returns {import("../../../core/ports.js").McpContext}
+   */
+  #mcpAt(c) {
+    const turn = this.turns.get(c.sessionId) || null;
+    const live = turn && !turn.done ? turn : null;
+    return {
+      conv: c,
+      turn,
+      cwd: c.cwd,
+      upstream: { id: c.upstreamId, name: c.upstreamId, acp: this.latestAcp.get(c.upstreamId) || {} },
+      native: false,
+      chain: turn?.toolsAt?.chain ?? null,
+      turnId: live?.toolsAt?.turn ?? null,
+      graph: c.toolsGraph === true,
+      report: c.toolsReport === true,
+      asksLead: c.toolsAsksLead || null,
+      team: c.toolsTeam === true,
+      launch: !!c.toolsLaunch,
+      // Codex's own sub-agents off beside Filament's (`CODEX_OWN_AGENTS_OFF`), so the words say so plainly.
+      held: !!c.toolsLaunch && ownOffIn(c.opened),
+      reads: c.toolsReads === true,
+      visuals: c.toolsVisuals === true,
+      artifacts: c.toolsArtifacts === true,
+      beside: c.toolsBeside === true,
+      thread: c.toolsThread === true,
+      flow: c.toolsFlow === true,
+      browser: c.toolsBrowser === true,
+      skills: c.toolsSkills === true,
+      // The sub-agent, and a card without the Space, as its newest turn says them: the token the thread opened with
+      // goes as it opens (the bug hunt of 11-08: its calls were nobody's, and the Space its card has none of given).
+      by: turn?.toolsAt?.by ?? null,
+      ...(turn?.toolsAt?.space === false ? { space: false } : {}),
+      // A chat Memory settings leave out, as its newest turn says: none of memory's tools.
+      leftOut: turn?.toolsAt?.leftOut === true,
+      // A caller that reaches its own project's sessions alone, as its newest turn says; with none to place the caller
+      // (a restart, a turn ended long ago), unsaid: Filament's server keeps memory's tools to the project then.
+      ...(turn ? { confined: turn.toolsAt?.confined === true } : {}),
+      patienceMs: TOOL_TIMEOUT_SEC * 1000,
+      // What the call says once it is done goes to the request it came in under, should the turn end meanwhile (`sayer`).
+      emit: live ? live.sayer() : null,
+      // A call of Filament's own that acts for the agent — the browser — judged by the chat's switch (AT-D7).
+      permit: (/** @type {any[]} */ calls, /** @type {string} */ what) => this.permitCalls(live, { id: c.upstreamId, name: c.upstreamId }, calls, what),
+      judgeNow: (/** @type {any[]} */ calls) => this.judgeNow(live, calls),
+      modeNow: () => this.modeNow(live),
+      // A command's ask on another machine, put to the person on the turn's card (the remote-agents plan's c-tools),
+      // and the session's rule that asks first for one.
+      askPerson: (/** @type {any} */ form, /** @type {any} */ o) => this.askPerson(live, form, o),
+      rulesAsk: (/** @type {any[]} */ calls) => this.rulesAsk(live, calls),
+      // A fork of the thread writes Filament's summary (AC5-4): Filament's tools refuse their calls.
+      writing: this.writing.has(c),
+      // Its hooks, where the thread trusts Filament's (codex/hooks.js): calls of the hook tool, answered by the running
+      // turn (its `toolsAt.hookAnswer`, app/acp-turn.js) through the hook door, in Codex's words; none between turns.
+      // A fault of Filament's own in answering one is said on that turn's record, once a turn. The thread's trust is
+      // read off the process the turn runs on, which may have been let go of since (`letGo`), else the upstream's.
+      // A hook of a sub-agent thread of Codex's own, which opens with its thread's config, is none of the turn's
+      // calls: it carries on, said once on the record — the turn's objection, its owed words and its turn-end are its
+      // main thread's.
+      ...(hooksIn((live?.proc ?? this.procs.get(c.upstreamId))?.opened.get(c.sessionId))
+        ? {
+            hookTool: codexHookAnswer,
+            hookAnswer:
+              live && typeof live.toolsAt?.hookAnswer === "function"
+                ? (/** @type {string} */ event, /** @type {any} */ payload, /** @type {import("../turn-bridge.js").HookHold} */ o = {}) => {
+                    const tid = String(payload?.session_id || "");
+                    if (tid && tid !== c.sessionId && [...this.readers].find((r) => r.turn === live)?.reader.owns(tid, null)) {
+                      const t = /** @type {any} */ (live);
+                      if (!t.subHooked) (t.notes ||= []).push("codex: the hooks of a sub-agent thread of Codex's own carried on: Filament's hooks answer its main thread's calls alone");
+                      t.subHooked = true;
+                      return Promise.resolve({});
+                    }
+                    const own = live.toolsAt?.hookAnswer;
+                    if (typeof own !== "function") return Promise.resolve({});
+                    // Before a call the turn's own answer leaves undecided, the session's switch (`#refusedAtHook`).
+                    if (event !== "PreToolUse") return own(event, payload, o);
+                    return own(event, payload, o).then(async (/** @type {any} */ said) => (said?.hookSpecificOutput?.permissionDecision ? said : (await this.#refusedAtHook(live, c, payload)) || said));
+                  }
+                : null,
+            hookFault: live
+              ? (/** @type {string} */ why) => {
+                  if (live.hookFaulted || live.done) return;
+                  live.hookFaulted = true;
+                  // The turn's notes (`#turnOn`), which its record keeps.
+                  const t = /** @type {any} */ (live);
+                  (t.notes ||= []).push(`codex: ${why}`);
+                }
+              : null,
+          }
+        : {}),
+    };
+  }
+  /**
+   * Where Filament's tools stand for a fork that weighs the person's note beside a running turn (k16 for Codex, MT-20):
+   * as for the thread it was forked from, under the turn it was forked under — its chat, its flags —, so the server
+   * lists it the same tools and words, which the provider's cache holds; but bound to no turn: none of its calls is the
+   * turn's, nothing it says reaches the turn's events, it asks nobody, its calls are refused but reading (http/mcp.js
+   * `weighs`), and no hook of Filament's runs in it.
+   * @param {{ conv: CodexConv, parent: LiveTurn }} w @returns {import("../../../core/ports.js").McpContext}
+   */
+  #weighAt(w) {
+    const { hookTool: _tool, hookAnswer: _answer, hookFault: _fault, ...base } = /** @type {any} */ (this.#mcpAt(w.conv));
+    return { ...base, turn: null, turnId: null, emit: null, permit: null, judgeNow: null, modeNow: null, askPerson: null, rulesAsk: null, writing: false, weighs: true };
   }
 
   /**
@@ -2454,11 +2537,15 @@ export class CodexBridge extends TurnBridge {
       // within the turn, as the user's, once the hook lets it end (the parity probe's `lateSteer`, Codex 0.163): the
       // person's objection to its last reply goes in there (`atStop`, TE-02).
       const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), hookMost: CODEX_HOOK_MOST, vetoes: /** @type {const} */ (true), atStop: /** @type {const} */ (true) } : {};
+      // A fork of the thread weighs the person's note while Codex works on (k16, MT-20), where its version forks a thread
+      // and Filament's hooks reach the turn: the fork's verdict goes to Codex with them, as Filament's own words do.
+      const forks = !!hooked.hooks && codexProfile(proc.version).sessions.fork ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ s) => this.#weighFork(turn, upstream, prompt, s) } } : {};
       /** @type {import("../turn-bridge.js").Steer} */
       const steer = {
         at: "live",
         images: true,
         ...hooked,
+        ...forks,
         send: countTaken(conv, userTurns, async (text, images = []) => {
           const expectedTurnId = await startedAs;
           if (!expectedTurnId) return false;

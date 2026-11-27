@@ -489,7 +489,8 @@ export const STEPS = {
     return stage.observe(agent, "mt-13", from, { kindOf: (sys) => (sys.includes(LEAD) ? "lead" : sys.includes(WORKER) ? "subagent" : null) });
   },
   // A shell sleep while a background sub-agent of the agent's runs: the loop's, at the call. A coding agent's own
-  // shell's sleep, put to Filament as its permission (its fake's `~permbash`), in the turn its launch holds.
+  // shell's sleep, in the turn its launch holds: put to Filament as its permission (its fake's `~permbash`), or Codex's
+  // command run with its hooks around it (`~shell`), which Codex asks no approval of where its sandbox runs it.
   async "mt-15"(stage, agent) {
     const sub = gate();
     stage.brain(script([brainSays.call("a1", "agent", LAUNCH), brainSays.call("s1", "bash", { command: "sleep 30" }), brainSays.call("w1", "wait", { seconds: 30 })], { sub: async () => (await sub.promise, brainSays.words("SUB REPORT: two files.")) }));
@@ -500,7 +501,7 @@ export const STEPS = {
     if (native) await until(async () => (await stage.events(t.runId)).some((e) => e.type === "tool-start" && e.name === "wait"), "the loop's wait");
     else {
       const at = stage.mark(agent);
-      const sleeps = "~permbash sleep 30";
+      const sleeps = agent === "codex" ? "~shell sleep 30" : "~permbash sleep 30";
       if ((await stage.steer(t.runId, { kind: "note", text: sleeps, from: "harness" })).status === 200) await until(() => stage.observe(agent, "", at).some((o) => (o.text || "").includes(sleeps)), "the sleep, at the agent");
     }
     sub.open();
@@ -543,12 +544,13 @@ export const STEPS = {
     const said = { kind: "note", text: "Read the docs folder too.", from: "chat", weigh: true };
     const from = stage.mark(agent);
     const id = await stage.open(agent);
-    if (agent === "claude-code") {
-      const t = await stage.start(id, "~cached ~queue");
-      await until(async () => (await stage.events(t.runId)).some((e) => e.type === "round-cache"), "Claude's call, read from its cache");
+    // Claude's session and Codex's thread fork (k16): the fork's letter, opened at the next turn, says it.
+    if (agent === "claude-code" || agent === "codex") {
+      const t = await stage.start(id, agent === "codex" ? "~hooked ~cached" : "~cached ~queue");
+      await until(async () => (await stage.events(t.runId)).some((e) => e.type === "round-cache"), "its call, read from its cache");
       await stage.steer(t.runId, { ...said, text: `${said.text} ~more` });
       await until(async () => (await stage.events(t.runId)).some((e) => e.type === "steer-aside" && e.as !== "weighing"), "the fork's verdict");
-      for (const g of ["q1", "q2", "end"]) stage.gate(agent, g);
+      for (const g of agent === "codex" ? ["done"] : ["q1", "q2", "end"]) stage.gate(agent, g);
       const first = (await t.done).session;
       const opened = await stage.start(id, `~mcpcall envelope ${JSON.stringify({ count: 1 })}`);
       return stage.observe(agent, "mt-20", from, { main: [first, (await opened.done).session] });

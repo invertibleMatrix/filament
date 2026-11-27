@@ -468,6 +468,24 @@
       "probe": "approvals",
       "seen": "on win32; its approval named \"\\\"C:\\\\\\\\Windows\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'rm -rf PROBE-ASK-BUILD'\"",
       "at": "2026-11-27"
+    },
+    "fork.midTurn": {
+      "value": true,
+      "probe": "forkMidTurn",
+      "seen": "thread/fork while its turn ran: forked; the fork's turn ended completed; the turn went on and ended completed, 3 requests of the thread's",
+      "at": "2026-11-27"
+    },
+    "fork.history": {
+      "value": true,
+      "probe": "forkMidTurn",
+      "seen": "the fork's request carried the turn's prompt as message user, the command before it as custom_tool_call",
+      "at": "2026-11-27"
+    },
+    "fork.sameStart": {
+      "value": true,
+      "probe": "forkMidTurn",
+      "seen": "instructions the same, tools the same",
+      "at": "2026-11-27"
     }
   }
 }
