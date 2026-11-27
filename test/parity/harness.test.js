@@ -13,7 +13,7 @@ import { writeFileSync } from "node:fs";
 import { CONTRACT } from "../../src/core/parity/contract.js";
 import { AGENTS, judge, judgeAll } from "../../src/core/parity/harness.js";
 import { traitsOf } from "./records.js";
-import { openStage } from "./stage.js";
+import { openStage, runStep } from "./stage.js";
 
 /** @typedef {import("../../src/core/parity/harness.js").Observation} Observation */
 /** @typedef {import("../../src/core/parity/harness.js").Probe} Probe */
@@ -65,11 +65,11 @@ test("every agent through every step; every item judged", { timeout: 1_800_000 }
     process.stderr.write(`parity: ${agent.name} (${n + 1} of ${agents.length}), ${names.length} steps\n`);
     for (const [k, [name, step]] of Object.entries(steps).entries()) {
       process.stderr.write(`parity: ${id} step ${k + 1}/${names.length} ${name}\n`);
-      try {
-        all[id].push(...(await step(stage, id)));
-      } catch (e) {
-        failed[id][name] = e instanceof Error ? e.stack || e.message : String(e);
-      }
+      // What it left at work is stopped before the next step starts (`runStep`): a fault stays the step's own.
+      const r = await runStep(stage, step, id);
+      all[id].push(...r.seen);
+      if (r.fault) failed[id][name] = r.fault;
+      if (r.stopped.length) process.stderr.write(`parity: ${id} step ${name} left ${r.stopped.join(", ")} at work: stopped${r.stuck.length ? `, ${r.stuck.join(", ")} never ended` : ""}\n`);
     }
   }
   /** @type {Record<string, Record<string, Result>>} */

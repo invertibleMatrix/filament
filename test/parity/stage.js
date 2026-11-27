@@ -258,6 +258,8 @@ export async function openStage() {
   let shim = await startFilament();
   /** Which agent each chat the stage opened runs on. @type {Map<string, keyof typeof AGENTS>} */
   const chats = new Map();
+  /** The chats the stage opened, in order: a step's are those after the mark it began at (`chatMark`, `settle`). @type {string[]} */
+  const opened = [];
   /** @param {string} path @param {any} [init] */
   const json = async (path, init) => (await shim.api(path, init)).json();
   /** @param {string} path @param {any} body */
@@ -308,7 +310,36 @@ export async function openStage() {
       const r = await json("/api/sessions", { method: "POST", body: { cwd: projDir, model: AGENTS[agent].model, preset: "plain", ...more } });
       if (!r.id) throw new Error(`no chat on ${agent}: ${JSON.stringify(r)}`);
       chats.set(String(r.id), agent);
+      opened.push(String(r.id));
       return String(r.id);
+    },
+    /** Where the chats a step opens begin (`settle`). */
+    chatMark: () => opened.length,
+    /**
+     * What a step left at work, stopped (`runStep`): a turn still running in a chat opened since `mark` — one a step that
+     * faulted or returned early left waiting at its agent's gate, which would take the next step's tick (the run of
+     * 11-27: mt-19's `~agyrun ~tick` turn took mt-20's, and a three-agent run hung at mt-24) — is stopped as the person's
+     * Stop stops it, forced where that has not ended it within SETTLE_MS, and waited for. → the chats stopped, and those
+     * still at work after all.
+     * @param {number} mark @returns {Promise<{ stopped: string[], stuck: string[] }>}
+     */
+    async settle(mark) {
+      const live = async (/** @type {string} */ id) => !!(await json(`/api/sessions/${encodeURIComponent(id)}/live-state`)).live;
+      const ended = (/** @type {string} */ id) => until(async () => !(await live(id)) || null, `${id}'s turn to end`, { timeoutMs: SETTLE_MS }).then(() => true, () => false);
+      /** @type {string[]} */
+      const stopped = [];
+      /** @type {string[]} */
+      const stuck = [];
+      for (const id of opened.slice(mark)) {
+        if (!(await live(id))) continue;
+        stopped.push(id);
+        for (const force of [false, true]) {
+          await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: force ? { force } : {} });
+          if (await ended(id)) break;
+          if (force) stuck.push(id);
+        }
+      }
+      return { stopped, stuck };
     },
     /**
      * The chat's step brings Filament's idle check-in about: a minute of its wait is 400 ms, where every other chat's is
@@ -564,6 +595,32 @@ export async function openStage() {
 /** @typedef {Awaited<ReturnType<typeof openStage>>} Stage */
 /** @typedef {keyof Stage["AGENTS"]} AgentId */
 /** A scripted step: what it brings about on one agent, and what that agent was handed. @typedef {(stage: Stage, agent: AgentId) => Promise<Observation[]>} Step */
+
+/** How long a stop of what a step left at work may take to end it, before it is forced (`settle`). */
+const SETTLE_MS = 10_000;
+
+/**
+ * One step on one agent, as the harness runs each (harness.test.js): what it brought about, or the fault it threw; then
+ * what it left at work stopped (`stage.settle`), so nothing of it runs into the next step — a fault stays the step's
+ * own. One that left a turn no stop ends faulted too.
+ * @param {Stage} stage @param {Step} step @param {AgentId} agent
+ * @returns {Promise<{ seen: Observation[], fault: string | null, stopped: string[], stuck: string[] }>}
+ */
+export async function runStep(stage, step, agent) {
+  const mark = stage.chatMark();
+  /** @type {Observation[]} */
+  let seen = [];
+  /** @type {string | null} */
+  let fault = null;
+  try {
+    seen = await step(stage, agent);
+  } catch (e) {
+    fault = e instanceof Error ? e.stack || e.message : String(e);
+  }
+  const { stopped, stuck } = await stage.settle(mark);
+  if (stuck.length) fault ??= `it left ${stuck.join(", ")} at work, which no stop ended`;
+  return { seen, fault, stopped, stuck };
+}
 
 /** A reply of the native loop's model: words, or a call of its tools. */
 export const brainSays = {

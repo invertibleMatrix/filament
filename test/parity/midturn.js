@@ -539,17 +539,11 @@ export const STEPS = {
     if (agent === "antigravity") {
       const prompt = "~agyrun ~tick rm -rf build";
       const t = await stage.start(id, prompt);
-      // Its model proposes nothing before the tick: the turn is at work once its prompt reached agy. A step that fails
-      // stops the turn, whose wait would take the next step's tick.
-      try {
-        await until(() => stage.observe(agent, "", from).some((o) => (o.text || "").includes(prompt)), "the prompt, at the agent");
-        const r = await stage.steer(t.runId, veto);
-        if (r.status !== 200) throw new Error(`the objection was not taken (${r.status}): ${r.text}`);
-      } catch (e) {
-        await stage.steer(t.runId, { kind: "stop", from: "harness" });
-        await t.done.catch(() => {});
-        throw e;
-      }
+      // Its model proposes nothing before the tick: the turn is at work once its prompt reached agy. Where the step
+      // fails, the stage stops the turn (`runStep`), whose wait would take the next step's tick.
+      await until(() => stage.observe(agent, "", from).some((o) => (o.text || "").includes(prompt)), "the prompt, at the agent");
+      const r = await stage.steer(t.runId, veto);
+      if (r.status !== 200) throw new Error(`the objection was not taken (${r.status}): ${JSON.stringify(r.body)}`);
       stage.gate(agent, "agyrun");
       return stage.observe(agent, "mt-19", from, { main: [(await t.done).session] });
     }
