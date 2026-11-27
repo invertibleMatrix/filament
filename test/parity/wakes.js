@@ -64,6 +64,12 @@ const heldBy = (gate) => `node -e "const fs=require('fs');setInterval(()=>fs.exi
 /** A command that prints READY once its gate is there, and runs on. @param {string} gate */
 const readyAt = (gate) => `node -e "const fs=require('fs');const t=setInterval(()=>{if(fs.existsSync('${gate}')){clearInterval(t);console.log('READY');setInterval(()=>{},1000)}},50)"`;
 
+/**
+ * Whether a turn of the transcript carried a command's end: of what rode with it from the shells (`shellExits`), more
+ * than a watch's lines, a come-back's note, Filament's check-in and the person's Cancel. @param {any} t
+ */
+const ended = (t) => (t.shellExits || 0) > (t.shellWatch || 0) + (t.shellWake || 0) + (t.shellIdle || 0) + (t.shellCancel || 0);
+
 /** A chat's transcript, as the page reads it. @param {Stage} stage @param {string} id @returns {Promise<any>} */
 const transcriptOf = async (stage, id) => (await stage.shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript`)).json();
 
@@ -84,11 +90,14 @@ async function sessionsOf(stage, id) {
 }
 
 /**
- * A chat on an agent whose first turn ended, and the mark of where Filament's own turns begin after it.
+ * A chat on an agent whose first turn ended, and the mark of where Filament's own turns begin after it. `checksIn`: the
+ * step brings Filament's idle check-in about (`stage.checksIn`).
  * @param {Stage} stage @param {AgentId} agent @param {string} content @param {Record<string, unknown>} [more]
+ * @param {{ checksIn?: boolean }} [o]
  */
-const firstTurn = async (stage, agent, content, more = {}) => {
+const firstTurn = async (stage, agent, content, more = {}, { checksIn = false } = {}) => {
   const id = await stage.open(agent, more);
+  if (checksIn) stage.checksIn(id);
   await turn(stage, id, content);
   return { id, woke: stage.mark(agent) };
 };
@@ -123,7 +132,7 @@ export const STEPS = {
     const from = stage.mark(agent);
     const { id, woke } = await firstTurn(stage, agent, agent === "native" ? "start the build" : mcp("background_command", { command, description: "the build" }));
     writeFileSync(gate, "");
-    await stage.turns(id, 2);
+    await stage.turnWith(id, ended, "the command's end");
     return seenOf(stage, agent, "wk-01", from, woke, id);
   },
   // A command that prints the line it watches for after the turn: the native loop's bash_background and a coding agent's
@@ -136,7 +145,7 @@ export const STEPS = {
     const { id, woke } = await firstTurn(stage, agent, agent === "native" ? "start the server" : mcp("background_command", { command, description: "the server", watch: "^READY" }));
     writeFileSync(gate, "");
     try {
-      await stage.turns(id, 2);
+      await stage.turnWith(id, (t) => t.shellWatch > 0, "the watched line");
     } finally {
       await endChatShells(id);
     }
@@ -163,9 +172,9 @@ export const STEPS = {
     const command = heldBy(gateFile(stage, `wk-04-${agent}`));
     stage.brain(script([brainSays.call("bg1", "bash_background", { command, grace: 0.1 }), brainSays.words("Started; waiting on it.")]));
     const from = stage.mark(agent);
-    const { id, woke } = await firstTurn(stage, agent, agent === "native" ? "start the build" : mcp("background_command", { command, description: "the build" }));
+    const { id, woke } = await firstTurn(stage, agent, agent === "native" ? "start the build" : mcp("background_command", { command, description: "the build" }), {}, { checksIn: true });
     try {
-      await stage.turns(id, 2);
+      await stage.turnWith(id, (t) => t.shellIdle > 0, "Filament's check-in");
     } finally {
       await endChatShells(id);
     }

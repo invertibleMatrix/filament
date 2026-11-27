@@ -210,6 +210,8 @@ export async function openStage() {
   const agyProgram = programNamed(root, "agy");
   /** How far ahead the clock runs that what is still open for a chat's agent is weighed by (`stillOpenAhead`). */
   let ahead = 0;
+  /** The chats of the steps that bring Filament's idle check-in about (`checksIn`): theirs comes after 400 ms. @type {Set<string>} */
+  const checkingIn = new Set();
   /** The days the stage's clock stands past the one its chats' Environment section states (`daysOn`). */
   let days = 0;
   /** Today as the stage's clock states it (n3): the fixed environment's day, `days` on. */
@@ -225,9 +227,11 @@ export async function openStage() {
       summarizer: "",
       keep: true,
       ...(dataDir ? { dataDir } : {}),
-      // A minute of an idle check-in's wait is this long here, so a check-in comes within a step; what is still open is
-      // weighed by a clock a step may run ahead.
-      overrides: { idleWakeMinuteMs: 400, stillOpenNow: () => Date.now() + ahead, today },
+      // A minute of an idle check-in's wait is 400 ms in the chats of the steps that bring a check-in about
+      // (`checksIn`), so it comes within the step; a real minute in every other: no check-in comes ahead of the wake a
+      // step waits for, as none would five minutes after a turn. What is still open is weighed by a clock a step may run
+      // ahead.
+      overrides: { idleWakeMinuteMs: (/** @type {string} */ chat) => (checkingIn.has(chat) ? 400 : 60_000), stillOpenNow: () => Date.now() + ahead, today },
       configure: (cfg) => {
         const at = { cwdDefault: projDir, permissions: "allow-all", hints: false };
         // Claude runs its hook before each call and its Stop hook as every turn would end, as Claude Code does.
@@ -307,6 +311,11 @@ export async function openStage() {
       return String(r.id);
     },
     /**
+     * The chat's step brings Filament's idle check-in about: a minute of its wait is 400 ms, where every other chat's is
+     * a real one. Said before the turn that ends with its command running. @param {string} id
+     */
+    checksIn: (/** @type {string} */ id) => void checkingIn.add(id),
+    /**
      * A turn sent, once it ends: its words, its record's notes, and the agent session it ran in. `extra` goes in the
      * turn's body as the page sends it (overrules, settingsPatch, sendAsIs, plan…).
      * @param {string} id @param {string} content @param {Record<string, unknown>} [extra]
@@ -353,6 +362,25 @@ export async function openStage() {
           return (t.turns?.length ?? 0) >= n && t.turns.slice(0, n).every((/** @type {any} */ x) => x.final);
         },
         `${n} turns of ${id} to end`,
+        { timeoutMs },
+      );
+      return t;
+    },
+    /**
+     * Until a turn of the chat that `carries` what a step brought about has ended — the transcript's word of what rode
+     * with it (`shellWatch`, `shellExits`…) —: the event the step waits for, not a count of its turns, which another
+     * turn of Filament's own would meet first. Its transcript then.
+     * @param {string} id @param {(turn: any) => boolean} carries @param {string} what @param {number} [timeoutMs]
+     */
+    async turnWith(id, carries, what, timeoutMs = 20_000) {
+      /** @type {any} */
+      let t = null;
+      await until(
+        async () => {
+          t = await json(`/api/sessions/${encodeURIComponent(id)}/transcript`);
+          return (t.turns || []).some((/** @type {any} */ x) => x.final && carries(x));
+        },
+        `a turn of ${id} carrying ${what} to end`,
         { timeoutMs },
       );
       return t;

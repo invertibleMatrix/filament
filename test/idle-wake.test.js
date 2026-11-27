@@ -51,7 +51,7 @@ describe("the idle waker", () => {
   beforeEach(() => mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 }));
   afterEach(() => mock.timers.reset());
 
-  /** @param {{ minutes?: () => unknown }} [o] */
+  /** @param {{ minutes?: () => unknown, minuteMs?: number | ((chat: string) => number) }} [o] */
   const rig = (o = {}) => {
     /** @type {Record<string, ReturnType<typeof cmd>[]>} */
     const runs = {};
@@ -70,9 +70,25 @@ describe("the idle waker", () => {
       blocked: (chat) => blocked.has(chat) || (owing.has(chat) ? "owed" : false),
       tell: (chat, note) => void told.push({ chat, ...note }),
       changed: (chat, wake) => void changes.push([chat, wake]),
+      ...(o.minuteMs !== undefined ? { minuteMs: o.minuteMs } : {}),
     });
     return { w, runs, blocked, owing, told, changes, set: (/** @type {unknown} */ m) => void (minutes = m) };
   };
+
+  // (fails before: yes — t-parity-wk02-flake: a minute was one length for every chat, so the parity stage's short one
+  // checked in on chats whose step waited for another wake, and came first under load)
+  test("a minute's length may be each chat's: the chat given a short one is told at its time, another not", () => {
+    const r = rig({ minuteMs: (chat) => (chat === "quick" ? 400 : MIN) });
+    r.runs.quick = [cmd("bg_1", "npm test", 0)];
+    r.runs.slow = [cmd("bg_2", "npm run dev", 0)];
+    assert.deepEqual(r.w.ended("quick"), { at: T0 + 5 * 400, minutes: 5 });
+    assert.deepEqual(r.w.ended("slow"), { at: T0 + 5 * MIN, minutes: 5 });
+    mock.timers.tick(5 * 400);
+    assert.deepEqual(r.told.map((t) => t.chat), ["quick"]);
+    assert.match(r.told[0].text, /^\[Filament: 5 min since your turn ended/, "its minutes counted by its own minute");
+    mock.timers.tick(5 * MIN);
+    assert.deepEqual(r.told.map((t) => t.chat), ["quick", "slow"]);
+  });
 
   test("armed as a turn ends with a command running: told once after 5 min, not before; nothing armed where none runs", () => {
     const r = rig();

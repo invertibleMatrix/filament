@@ -2046,8 +2046,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       keepOwed(chainId);
     },
     log,
-    // A live test's minute (test/idle-wake-live.test.js): a real one everywhere else.
-    minuteMs: Math.max(50, Number(overrides.idleWakeMinuteMs) || 60_000),
+    // A live test's minute (test/idle-wake-live.test.js), or each chat's (the parity stage's): a real one everywhere else.
+    minuteMs:
+      typeof overrides.idleWakeMinuteMs === "function"
+        ? (/** @type {string} */ chat) => Math.max(50, Number(overrides.idleWakeMinuteMs(chat)) || 60_000)
+        : Math.max(50, Number(overrides.idleWakeMinuteMs) || 60_000),
   });
   // A chat's watchers, for the line over its box (the plan of 11-11, its w8): its transcript carries the list, and each
   // change of a Space that moves a chat's list says it again, whole, on the `turns` topic, which every page hears. The

@@ -5,8 +5,8 @@
 // own calls of Filament's tools —, and its probe finds what reached the agent. A coding agent makes one call of
 // Filament's a turn (its fake's `~mcpcall`), so a step that walks the task graph does it a turn a call on every agent.
 // A turn that ends with a command of the chat's running arms Filament's check-in on it a minute later (400 ms on the
-// stage): a step that leaves one stops it — after that check-in, where the step brings it about —, so no wake of its
-// chat reaches a later step.
+// stage where the step brings it about, `stage.checksIn`; a real minute elsewhere): a step that leaves one stops it —
+// after that check-in, where the step brings it about —, so no wake of its chat reaches a later step.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runningShellsOf, startCommandShell, stopShell } from "../../src/adapters/tools/hands.js";
@@ -198,6 +198,7 @@ export const STEPS = {
   async "ts-02"(stage, agent) {
     const from = stage.mark(agent);
     const id = await stage.open(agent);
+    stage.checksIn(id);
     command(stage, id);
     const r = await calling(stage, agent, id, "tasks", { action: "offer", depth: "deep" });
     const wakeFrom = stage.mark(agent);
