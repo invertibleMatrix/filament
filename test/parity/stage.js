@@ -5,8 +5,7 @@
 // knows nothing of, and Filament's own loop on a scripted model — and what each was handed read back as the harness's
 // observations (src/core/parity/harness.js): each at the boundary it crossed, in the session it went to.
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CONTEXT_HEAD, UPDATE_HEAD } from "../../src/adapters/agents/context.js";
 import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
@@ -17,6 +16,7 @@ import { projectIdOf } from "../../src/core/project-id.js";
 import { EVIDENCE_HEAD } from "../../src/services/memory/brain.js";
 import { newGoal } from "../../src/services/memory/goal.js";
 import { FAKE_ACP_AGENT, FIXTURES, TEST_CLOCK, anthropicReply, fakeUpstream, startApp } from "../helpers/app.js";
+import { scratchDir } from "../helpers/scratch.js";
 import { removeDirs, until } from "../helpers/wait.js";
 
 /** @typedef {import("../../src/core/parity/harness.js").Observation} Observation */
@@ -139,7 +139,8 @@ function programNamed(root, name) {
  * for its end; `observe` reads what an agent was handed since a mark.
  */
 export async function openStage() {
-  const root = mkdtempSync(join(tmpdir(), "filament-parity-"));
+  // In the run's own scratch folder: a run that never reaches `stop` leaves it to the next run's sweep (t-parity-leak).
+  const root = scratchDir("filament-parity-");
   const projDir = join(root, "project");
   mkdirSync(projDir);
   // The project's instruction files, of every kind an agent may read itself, and the person's own.

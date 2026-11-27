@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { AREAS } from "../src/core/parity/contract.js";
 import { AGENTS } from "../src/core/parity/harness.js";
 import { baselineOf, ratchet, scoreOfRun } from "../src/core/parity/ratchet.js";
+import { sweepScratch } from "../test/helpers/scratch.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HARNESS = join(ROOT, "test", "parity", "harness.test.js");
@@ -80,10 +81,17 @@ function runHarness(o, results, log) {
       out.write(`${line}\n`);
       if (line.startsWith("parity: ")) progress(line);
     });
+  // Ctrl-C reaches the harness too: this waits for it to end, and the folders it left go as at any of its ends.
+  const held = () => {};
+  process.on("SIGINT", held);
   return new Promise((done) =>
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
+      process.off("SIGINT", held);
       if (open) process.stdout.write("\n");
-      out.end(() => done(code ?? 1));
+      // However the harness ended (a stage that never reached its stop: killed on a timeout, stopped), the folders it
+      // left go now, its process gone (t-parity-leak).
+      for (const dir of sweepScratch({ retries: 10 })) out.write(`parity: removed ${dir}, which the harness left\n`);
+      out.end(() => done(code ?? (signal ? 130 : 1)));
     }),
   );
 }

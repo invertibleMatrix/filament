@@ -20,8 +20,8 @@
 //   --home <folder>   the account's folder the agent signs in from (Filament's account folder for that upstream)
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, statSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
@@ -37,6 +37,7 @@ import { HOOK_ASK_S, HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
 import { KNOWN_AGENTS } from "../src/core/catalogues.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { QUIET_STEPS } from "../src/core/quiet.js";
+import { scratchDir } from "../test/helpers/scratch.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PROBE_MCP = fileURLToPath(new URL("./parity-probe-mcp.mjs", import.meta.url));
@@ -172,9 +173,13 @@ const acpAnswer = (p, a) =>
     ? { outcome: { outcome: "selected", optionId: optionOf(p, ["allow_once", "allow_always"])?.optionId } }
     : { outcome: { outcome: "selected", optionId: optionOf(p, ["reject_once", "reject_always"])?.optionId }, ...(a.meta ? { _meta: a.meta } : {}) };
 
-/** A throwaway folder outside the repository, its name after `prefix`. @param {Record<string, string>} [files] @param {string} [prefix] */
+/**
+ * A throwaway folder outside the repository, its name after `prefix`: in the run's own scratch folder, which a probe
+ * stopped half way leaves to the next run's sweep (t-parity-leak).
+ * @param {Record<string, string>} [files] @param {string} [prefix]
+ */
 function scratch(files = {}, prefix = "filament-parity-") {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = scratchDir(prefix);
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(dir, path, ".."), { recursive: true });
     writeFileSync(join(dir, path), text);
