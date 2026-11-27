@@ -10,6 +10,7 @@ import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { traitsOf } from "./parity/records.js";
 import { TOOL_PROBES } from "./parity/tools.js";
 import { probes as startProbes } from "./parity/start.js";
+import { probes as midturnProbes } from "./parity/midturn.js";
 
 const claude = traitsOf("claude-code");
 const codex = traitsOf("codex");
@@ -116,4 +117,21 @@ test("TL-15 says which of a sub-agent's own tools stand because no config of the
     met: false,
     why: "none of Filament's; its own stand: ask_question, invoke_subagent, run_workflow: a probe saw no config of antigravity-acp@1.5.15's hold back its own ask, subagents",
   });
+});
+
+// (fails before: yes — Antigravity's MT-20 said only "never sent", not that its program declares no fork to weigh the
+// note in)
+test("MT-20 names a mid-task fork out of reach where the agent's program declares no session fork", () => {
+  const mt20 = CONTRACT.find((i) => i.id === "MT-20");
+  assert.ok(mt20);
+  const probe = midturnProbes(/** @type {any} */ ({}))["MT-20"];
+  const agy = traitsOf("antigravity-acp");
+  const said = [{ step: "mt-20", boundary: /** @type {const} */ ("prompt"), text: "Read the docs folder too." }];
+  assert.deepEqual(judge(mt20, probe, said, { agent: "antigravity", record: agy }), {
+    result: "not met",
+    why: "never sent: out of reach — antigravity-acp@1.5.15 declares no session fork (its session capabilities: additionalDirectories, close, list, load, resume), so no fork can weigh the note beside its turn, which takes it as the person's words",
+  });
+  // A fork's letter that arrived is met, whatever the capabilities say.
+  const letter = [{ step: "mt-20", boundary: /** @type {const} */ ("tool-answer"), text: "[Filament: While you worked, the person wrote …]" }];
+  assert.equal(judge(mt20, probe, letter, { agent: "antigravity", record: agy }).result, "met");
 });

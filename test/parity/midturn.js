@@ -14,7 +14,8 @@ import { PROMPT } from "../../src/app/agent/prompt.js";
 import { WAITS_LONG_MS } from "../../src/app/agent/still-open.js";
 import { QUIET_MARK } from "../../src/core/quiet.js";
 import { STALE_MARK } from "../../src/core/drift.js";
-import { readingOf } from "../../src/core/parity/harness.js";
+import { judge, readingOf } from "../../src/core/parity/harness.js";
+import { trait } from "../../src/core/parity/traits.js";
 import { FIXTURES, anthropicReply } from "../helpers/app.js";
 import { gate, until } from "../helpers/wait.js";
 import { brainSays, script, systemOf } from "./stage.js";
@@ -693,7 +694,20 @@ export const probes = (stage) => (void stage, {
       return { met: false, why: instead.length ? `sent ${[...new Set(instead)].join("; ")}` : seen.length ? "never sent" : "nothing seen in step mt-19" };
     },
   },
-  "MT-20": { step: "mt-20", marker: "While you worked, the person wrote" },
+  // A fork weighs the note where the agent's program forks a session beside its running turn (Claude's, Codex's thread);
+  // one whose program declares no fork (agy 1.5.15's session capabilities) is out of reach, and the judge says so: its
+  // note goes in as the person's words (MT-18).
+  "MT-20": {
+    step: "mt-20",
+    test: (seen, ctx) => {
+      if (!ctx.item) throw new Error("MT-20's test is handed its item");
+      const r = judge(ctx.item, { step: "mt-20", marker: "While you worked, the person wrote" }, seen, ctx);
+      if (r.result === "met") return { met: true, why: r.why };
+      const caps = ctx.agent === "native" ? null : trait(ctx.record, "acp.sessionCapabilities");
+      const unforked = Array.isArray(caps) && !caps.includes("fork");
+      return { met: false, why: unforked ? `${r.why}: out of reach — ${ctx.record ? `${ctx.record.agent}@${ctx.record.version}` : ctx.agent} declares no session fork (its session capabilities: ${caps.join(", ")}), so no fork can weigh the note beside its turn, which takes it as the person's words` : r.why };
+    },
+  },
   "MT-21": { step: "mt-21", marker: "a watcher the person switched on to review this chat" },
   "MT-22": { step: "mt-22", marker: "[Filament: the developer overrules PM's answer" },
   // A stretch of steps with no words to the person (core/quiet.js); Claude Code's own program says it to its model in
