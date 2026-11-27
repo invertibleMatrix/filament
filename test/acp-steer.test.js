@@ -19,6 +19,7 @@ import { startApp, parseSse } from "./helpers/app.js";
 import { removeDirs, scaledMs, until } from "./helpers/wait.js";
 import { agentTakesWords, alignEvents, canTakeBack, steerWords } from "../src/ui/harness/lib/labels.js";
 import { createNextStep, nextStepPrompt } from "../src/adapters/agents/acp/next-step.js";
+import { BACKGROUND_COMMAND } from "../src/app/agent/commands.js";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const FAKE_ACP = join(FIXTURES, "fake-acp-agent.mjs");
@@ -43,7 +44,7 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
   const projDir = join(root, "project");
   /** The file a `~askslow` turn of agy's waits for before it announces its command. */
   const agyAskGate = join(root, "agy-ask-gate");
-  const logs = { steers: join(root, "steers-calls.jsonl"), steerPrompts: join(root, "steers-prompts.jsonl"), codex: join(root, "codex-calls.jsonl"), cursor: join(root, "cursor-prompts.jsonl"), agy: join(root, "agy-calls.jsonl") };
+  const logs = { steers: join(root, "steers-calls.jsonl"), steerPrompts: join(root, "steers-prompts.jsonl"), codex: join(root, "codex-calls.jsonl"), cursor: join(root, "cursor-prompts.jsonl"), agy: join(root, "agy-calls.jsonl"), agySeen: join(root, "agy-seen.jsonl") };
   /** The file a `~steps` turn's first step waits for: until it is written, the step runs. */
   const stepGate = join(root, "step-gate");
   /**
@@ -91,7 +92,7 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
           { id: "nocmds", name: "nocmds", type: "acp", acp: acp({ FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.steers, FAKE_ACP_COMMANDS_GATE: answersGate, FAKE_ACP_NO_COMMANDS: "1" }) },
           { id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP], env: {}, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "cursorcli", name: "Cursor", type: "acp", acp: { command: programNamed("cursor-agent"), args: [], env: { FAKE_ACP_STEP_GATE: stepGate, FAKE_ACP_LOG: logs.cursor, FAKE_ACP_SLOW_MS: "1500" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
-          { id: "agycli", name: "Antigravity", type: "acp", acp: { command: programNamed("agy"), args: [], env: { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: ticks, FAKE_ACP_CALLS: logs.agy, FAKE_ACP_AGY_ASK_GATE: agyAskGate }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "agycli", name: "Antigravity", type: "acp", acp: { command: programNamed("agy"), args: [], env: { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: ticks, FAKE_ACP_CALLS: logs.agy, FAKE_ACP_SEEN: logs.agySeen, FAKE_ACP_AGY_ASK_GATE: agyAskGate }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [FAKE_CODEX], env: { FAKE_CODEX_CALLS: logs.codex, FAKE_CODEX_TICK_DIR: ticks }, cwdDefault: projDir, permissions: "allow-all" } },
         ];
         cfg.routes = ["steers", "slowstop", "heldsteer", "latecmds", "nocmds", "plainacp", "cursorcli", "agycli", "codex"].map((u) => ({ match: `${u}/*`, upstream: u, upstreamModel: "{1}", enabled: true }));
@@ -701,6 +702,66 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.equal(evs.at(-1).status, "done");
     const rec = await recordOf(runId);
     assert.ok(rec.changes.includes("acp: a note of Filament's went to Antigravity with Filament's next tool answer to it"), rec.changes.join("\n"));
+  });
+
+  // (fails before: yes — t-agy-host-tail: a sub-agent's turn owed no tail of Filament's tool answers, so its command's
+  // end went to its agy as a prompt that took its turn over, which its model reads as the next message of whoever it
+  // works for)
+  test("Antigravity as a sub-agent: its background command's end, landing while it works, goes with Filament's next tool answer to it, never as a prompt that takes its turn over; the developer's message still does", async () => {
+    const id = await session("agycli/gemini-3.8-flash-high");
+    const from = lines(logs.agy).length;
+    const seenFrom = lines(logs.agySeen).length;
+    /** The prompts agy took over its turn with in this test. */
+    const prompts = () => lines(logs.agy).slice(from).filter((c) => c.method === "agy prompt").map((c) => String(c.words));
+    /** What Filament's background_command answered it in this test, in order. */
+    const answers = () => lines(logs.agySeen).slice(seenFrom).filter((c) => c.what === "answer" && c.tool === BACKGROUND_COMMAND).map((c) => String(c.text));
+    // Past what its start waits for, which answers a quick command's end itself.
+    const command = `node -e "setTimeout(()=>{console.log('BUILD DONE');process.exit(0)},3000)"`;
+    // Its first call starts the command; each of its steps after that lists the chat's commands, a call of Filament's
+    // tools announced as agy 1.5 announces one.
+    const prompt = `Build it. ~mcpcall ${BACKGROUND_COMMAND} ${JSON.stringify({ command, description: "the build" })}\n~agysteer ~agycall ${BACKGROUND_COMMAND} ${JSON.stringify({ list: true })}`;
+    const spawn = await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`, { method: "POST", body: { prompt, description: "Build", model: "agycli/gemini-3.8-flash-high", deliver: false } });
+    assert.equal(spawn.status, 200, await spawn.clone().text());
+    const sa = (await spawn.json()).subagent;
+    /** The sub-agent as its session lists it. */
+    const listed = async () => (await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`)).json()).subagents.find((/** @type {any} */ x) => x.id === sa.id);
+    const started = String(await until(() => answers()[0] || null, "the command to start"));
+    const bg = String(/bg_[0-9a-z]+/.exec(started)?.[0] || "");
+    assert.ok(bg, started);
+    /** Its next step, once the one before it was made. */
+    const step = () => void (existsSync(join(ticks, "tick")) || writeFileSync(join(ticks, "tick"), ""));
+    // Its steps go on until one's answer carries the end, or the end takes its turn over.
+    const carried = String(
+      await until(() => {
+        if (prompts().length) return "a prompt";
+        step();
+        return answers().slice(1).find((a) => a.includes(`your background command ${bg} ended`)) || null;
+      }, "a step's answer to carry the command's end", { timeoutMs: 20_000 }),
+    );
+    assert.deepEqual(prompts(), [], "no prompt of its own");
+    assert.match(carried, new RegExp(`\\[Filament: your background command ${bg} ended — \`node -e .+\` exited with code 0 after \\d+ s\\.\\]\\nIts output:\\nBUILD DONE`), carried);
+    // The developer's words take its turn over as theirs, framed as the run relays them.
+    const runId = String((await listed()).runId);
+    const sent = await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents/${encodeURIComponent(sa.id)}/message`, { method: "POST", body: { text: "then stop" } });
+    assert.equal(sent.status, 200, await sent.clone().text());
+    // What the developer typed waits for its next call (HarnessV4_Tasks C34), and the prompt it takes over with may make
+    // one more before its answer: its steps go on, one at a time, until its run ends.
+    const ran = await until(async () => {
+      const s = await listed();
+      if (s && s.status !== "running") return s;
+      step();
+      return null;
+    }, "the sub-agent's run to end", { timeoutMs: 30_000 });
+    rmSync(join(ticks, "tick"), { force: true });
+    assert.equal(ran.status, "done", JSON.stringify(ran));
+    assert.equal(prompts().length, 1, prompts().join("\n---\n"));
+    assert.match(prompts()[0], /then stop/);
+    assert.doesNotMatch(prompts()[0], /background command/);
+    assert.equal(answers().filter((a) => a.includes(`your background command ${bg} ended`)).length, 1, "its end said once");
+    const evs = await runEvents(runId);
+    assert.deepEqual(evs.filter((e) => e.type === "shell-exit").map((e) => e.shells.map((/** @type {any} */ s) => [s.id, s.code])), [[[bg, 0]]], "the end said on its run, as the shells' row");
+    const rec = await recordOf(runId);
+    assert.ok(rec.changes.includes("acp: 1 message from Filament went to Antigravity with Filament's next tool answer to it"), rec.changes.join("\n"));
   });
 
   // (fails before: yes — s4-observed: agy's own read and edit name no tool Filament knows, and agy takes no hooks: the

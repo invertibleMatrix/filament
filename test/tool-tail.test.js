@@ -1,13 +1,14 @@
 // @ts-check
 // What a coding agent's turn owes the end of Filament's next tool answer to it (tool-tail.js; checkpoint.js
 // "tool-answer"): Cursor's CLI takes words only once a step ended, so what comes mid-turn rides the chat's own agent's
-// next answer from Filament's tools — never a sub-agent's, nor another chat's — said once it went, kept where none came.
+// next answer from Filament's tools — never a sub-agent's, nor another chat's — said once it went, kept where none came;
+// a sub-agent's own turn owes its own tail (`tailOf`), which only its calls' answers take.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { createAgentRun } from "../src/app/agent-run.js";
-import { CUT_LINE, REST_LINE, createToolTails, cutWords } from "../src/app/agent/tool-tail.js";
+import { CUT_LINE, REST_LINE, createToolTails, cutWords, tailOf } from "../src/app/agent/tool-tail.js";
 
 // (fails before: yes — the nudge map of 11-10, c-via: a reader whose words wait for a step's end heard nothing of what
 // came mid-turn; the loop's own rides its next tool result)
@@ -32,6 +33,25 @@ test("owed words ride the end of the chat's own agent's next answer, once; a sub
   tails.drop("c1");
   assert.deepEqual(marks, ["said", "dropped"]);
   assert.equal(tails.owes("c1"), false);
+});
+
+// (fails before: yes — t-agy-host-tail: a sub-agent's turn owed no tail, and every call that named a sub-agent took none)
+test("a sub-agent's own turn owes its own tail: only its calls' answers take it — never the chat's agent's, another sub-agent's, or a task's report that names none", async () => {
+  const tails = createToolTails();
+  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => /** @type {any} */ ({ apply: () => ({ ok: true, text: "Added t1." }) }), turns: createAgentTurns(), subagents: () => null, membersOf: () => null, tails });
+  const at = { chain: "c1", turn: null, graph: true, report: false, cwd: "/w", upstream: "cli" };
+  const add = { action: "add", goal: "Ship it", tasks: [{ id: "t1" }] };
+  /** @param {string} id */
+  const by = (id) => ({ by: { id, exchange: 1, name: id } });
+  tails.owe(tailOf("c1", "sa_1"), { text: "[Filament: your background command bg_1 ended.]" });
+  tails.owe("c1", { text: "[Filament: the chat's own.]" });
+  assert.equal((await tools.call("tasks", add, { ...at, ...by("sa_2") })).text, "Added t1.", "another sub-agent's");
+  assert.equal((await tools.call("tasks", add, { ...at, report: true })).text, "Added t1.", "a task's report that names no sub-agent");
+  assert.equal((await tools.call("tasks", add, { ...at, asksLead: "w1" })).text, "Added t1.", "a worker's that names none");
+  assert.equal((await tools.call("tasks", add, { ...at, ...by("sa_1") })).text, "Added t1.\n\n[Filament: your background command bg_1 ended.]", "its own");
+  assert.equal((await tools.call("tasks", add, { ...at, ...by("sa_1") })).text, "Added t1.", "once");
+  assert.equal((await tools.call("tasks", add, at)).text, "Added t1.\n\n[Filament: the chat's own.]", "the chat's agent's own, untouched by the sub-agent's call");
+  assert.equal(tailOf("c1"), "c1", "the chat's agent's tail is the chat's");
 });
 
 // (fails before: yes — the review of bcc37fbb7, sa_ea3782cd: owed words were fixed as they were owed, so an unplanned

@@ -2,7 +2,8 @@
 // The tail of Filament's next tool answer (checkpoint.js `viaOf`, "tool-answer"; DIVERGENCE next-tool-answer): an agent
 // that takes words only once a step ended — Cursor's command-line agent, whose steer cancels the step it is on — hears
 // what comes mid-turn after the answer of the next call it makes of Filament's tools. Its turn owes the words here, by
-// its chat; the chat's agent's next answer from Filament takes them; the turn's end lets go of what none took. The same
+// its chat — a sub-agent's by the sub-agent too (`tailOf`); that agent's next answer from Filament takes them; the
+// turn's end lets go of what none took. The same
 // queue holds what a turn owes its agent's next hook after a call ("hook", DIVERGENCE next-hook: acp-turn.js), which
 // hears whether its answer reached the agent (`sent`).
 
@@ -48,6 +49,14 @@ export function cutWords(text, most) {
   const at = block > 0 && block >= lo / 2 ? block : line > 0 && line >= lo / 2 ? line : lo;
   return { now: `${text.slice(0, at).trimEnd()}\n\n${CUT_LINE}`, rest: `${REST_LINE}\n\n${text.slice(at).replace(/^\n+/, "")}` };
 }
+
+/**
+ * Whose tail it is, as a turn owes it and a call's answer takes it: the chat's own agent's, by its chat; a sub-agent of
+ * Filament's that runs on a coding agent, by its chat and its own id — its words are its own turn's, never the chat's
+ * agent's, nor another sub-agent's of the chat.
+ * @param {string} chain @param {string | null} [sub]  the sub-agent's id
+ */
+export const tailOf = (chain, sub = null) => (sub ? `${chain}\nsubagent:${sub}` : chain);
 
 export function createToolTails() {
   /** @type {Map<string, Owed[]>} */

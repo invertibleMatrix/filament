@@ -80,7 +80,7 @@ import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWh
 import { LATE_OBJECTION, objectedWords, objectionPictures } from "../core/refusal-words.js";
 import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } from "./agent/still-open.js";
 import { READERS, compose, textOf, viaOf } from "./agent/checkpoint.js";
-import { createToolTails, cutWords } from "./agent/tool-tail.js";
+import { createToolTails, cutWords, tailOf } from "./agent/tool-tail.js";
 import { CHATS_AGENT, createSkillsBack } from "./agent/skills-back.js";
 import { sealedListText } from "./agent/envelopes.js";
 import { livePlan, planIn, reattachBlock, skillLoadOf } from "./sessions/reattach.js";
@@ -2112,15 +2112,21 @@ export function createAcpTurn(deps) {
       return now;
     };
     /**
+     * Whose tail of Filament's next tool answer this turn owes (tool-tail.js `tailOf`): the chat's own agent's, or a
+     * sub-agent's of Filament's, whose calls say whose they are (agent-tools.js `tailed`) — never the chat agent's.
+     */
+    const tailAt = memChain ? tailOf(memChain, host ? String(host.id) : null) : null;
+    /**
      * What the running prompt owes the tail of Filament's next tool answer to the chat's own agent, where its way in takes
      * words as a prompt of their own, which its model reads as the person's (checkpoint.js "tool-answer", `prompts`):
      * Filament's notes and what landed at its door (`deliver`, `pumpReports`) — the counterpart of `hookWords`, let go as
-     * they are when the way in moves. It rides the chat's tail (tool-tail.js) as one, owed there while any of it waits.
-     * Null where the turn has no tail: a sub-agent's, whose answers carry none. A step's words owe the chat's tail
-     * themselves (`stepWords`), judged as they go, whenever that is.
+     * they are when the way in moves. It rides the turn's tail (tool-tail.js) as one, owed there while any of it waits:
+     * the chat's agent's, or a sub-agent's own, which only its calls' answers take (`tailAt`). Null where the turn has no
+     * chat. A step's words owe that tail themselves (`stepWords`), judged as they go, whenever that is.
      */
-    const tailWords = !host && memChain && deps.toolTails ? (() => {
+    const tailWords = tailAt && deps.toolTails ? (() => {
       const tails = deps.toolTails;
+      const at = tailAt;
       const words = createToolTails();
       let riding = false;
       return {
@@ -2129,7 +2135,7 @@ export function createAcpTurn(deps) {
           words.owe(HOOKED, o);
           if (riding) return;
           riding = true;
-          tails.owe(memChain, { text: () => ((riding = false), words.take(HOOKED)), dropped: () => void (riding = false) });
+          tails.owe(at, { text: () => ((riding = false), words.take(HOOKED)), dropped: () => void (riding = false) });
         },
         drop: () => words.drop(HOOKED),
       };
@@ -2165,7 +2171,8 @@ export function createAcpTurn(deps) {
       const gone = () => steerNow !== steer || forced || !!runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted;
       await workedOut();
       if (gone()) return;
-      const seen = memChain && !ownCycle ? agentSightings(memChain) : null;
+      // What the chat's agent read is the chat's: a sub-agent's next hook says none of it either (`hookOwed`).
+      const seen = memChain && !ownCycle && !host ? agentSightings(memChain) : null;
       const files = seen?.size ? await newsOf(seen, workCwd) : null;
       if (gone()) return;
       const errors = errorsLater();
@@ -2193,7 +2200,7 @@ export function createAcpTurn(deps) {
         },
       });
     };
-    if (memChain && !host) deps.toolTails?.prepare(memChain, tailReady);
+    if (tailAt) deps.toolTails?.prepare(tailAt, tailReady);
     // The person's pictures this turn, as its agent's `attach` numbers them (attach.js): its message's, then those of the
     // messages it took into the turn, in the order it took them (`settled`).
     /** @type {import("./agent/attach.js").TurnPicture[]} */
@@ -2632,8 +2639,9 @@ export function createAcpTurn(deps) {
      * — judged again now, a plan made since lets it go (the hunt of c-unplanned, sa_0b8ff31c). How it goes follows from
      * the reader (`via`): into the running turn where the agent takes words while it works, queued or live; at the end of
      * Filament's next tool answer to it where it takes them only once a step ended (`tool-answer`, tool-tail.js) — the
-     * chat's own agent's; what no answer carried by the turn's end goes with it, but what comes back after a compaction,
-     * which waits for the next turn's start. Each is said on the record once it went in, and memory records its reminders
+     * chat's own agent's, or a sub-agent's own (`tailAt`); what no answer carried by the turn's end goes with it, but
+     * what comes back after a compaction, which waits for the next turn's start. Each is said on the record once it went
+     * in, and memory records its reminders
      * then; where none can go now, memory is not asked, and an unplanned line that did not go waits for the next call,
      * judged again there. `byHook`: a hook came that takes what the calls that ended since the last one came owe
      * (`hookOwed`) — "end", its Stop hook, no call being left to carry them; "after", its hook after a call whose end came
@@ -2646,12 +2654,12 @@ export function createAcpTurn(deps) {
       const steer = steerNow;
       const reader = readerOf(steer?.at ?? null, opensNow() ?? declaredOwn());
       const via = viaOf("action", reader);
-      // Owed for later as one: Filament's next tool answer to the chat's own agent, or its next hook (k3), the turn's own.
+      // Owed for later as one: Filament's next tool answer to the turn's agent (`tailAt`), or its next hook (k3).
       /** @type {{ owe: (o: import("./agent/tool-tail.js").Owed) => void, how: string, took: "tail" | "hook" } | null} */
       const later =
         runStatus ? null
         : via === "hook" ? { owe: (o) => hookWords.owe(HOOKED, o), how: byHook === "end" ? "with its Stop hook" : byHook === "after" ? "with its hook after that call" : byHook === "model" ? "with its hook before its next model call" : "with its next hook", took: "hook" }
-        : via === "tool-answer" && !host && memChain && deps.toolTails ? { owe: (o) => deps.toolTails?.owe(/** @type {string} */ (memChain), o), how: "with Filament's next tool answer to it", took: "tail" }
+        : via === "tool-answer" && tailAt && deps.toolTails ? { owe: (o) => deps.toolTails?.owe(tailAt, o), how: "with Filament's next tool answer to it", took: "tail" }
         : null;
       if (byHook && later?.took !== "hook") return;
       const steers = !!steer && (steer.at === "queued" || steer.at === "live") && !handedBack && !runStatus;
@@ -4744,6 +4752,9 @@ export function createAcpTurn(deps) {
     // back: a chat's name may be read from it (memory's `messageSent`, app/chat-namer.js).
     if (!localReply && !continuing && mem?.prep?.chain && mem.prep.turn) /** @type {any} */ (memory).messageSent?.(String(mem.prep.chain), Number(mem.prep.turn));
     if (localReply) {
+      // No agent runs, so no answer of Filament's goes to it: what this turn would work out as one goes lets go now, as
+      // the run's end lets go of it (a sub-agent's own tail would stay with nothing to take it).
+      if (tailAt) deps.toolTails?.prepare(tailAt, null, tailReady);
       onEvent({ type: "text", own: true, text: localReply });
       result = {
         notes: [
@@ -5092,9 +5103,9 @@ export function createAcpTurn(deps) {
         /** @type {{ close: () => void } | null} */ (weigher)?.close();
         // What no answer of Filament's carried to an agent that takes words only once a step ended goes with the turn —
         // but what comes back after its compaction, which waits for its next turn's start (`stepWords`).
-        if (memChain && !host) {
-          deps.toolTails?.drop(memChain);
-          deps.toolTails?.prepare(memChain, null, tailReady);
+        if (tailAt) {
+          deps.toolTails?.drop(tailAt);
+          deps.toolTails?.prepare(tailAt, null, tailReady);
         }
         openEnded(agentFailed);
         planEnded();

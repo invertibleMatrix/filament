@@ -5840,9 +5840,12 @@ What differs is how an agent takes your words while it works, and what it does n
     runs Filament's hooks folder (agy 1.5.15 and later), with Filament's hook before its next model call, which comes
     after the calls before it ended, so its model reads them after those calls' results, or with its Stop hook as its
     turn would end, which keeps it going: it reads them as Filament's, never as yours, whole (40,000 characters were
-    seen to reach it whole). Its hooks are the chat's session's own: one that names another conversation (as one of
-    its own sub-agents' would) carries none of them. A turn that ends at a call refused at
-    its own ask runs no such hook, so what its Stop would have carried goes with Filament's prompt after it. Each hook is
+    seen to reach it whole); where its session runs none, at the end of Filament's next tool answer to it. An
+    Antigravity that runs one of Filament's sub-agents hears its own the same way (its commands' ends, say), never as
+    a prompt of their own, and the answers of its calls carry none of the chat's; the messages you or the agent that
+    launched it send it still go as a prompt. Its hooks are the chat's session's own: one that names another
+    conversation (as one of its own sub-agents' would) carries none of them. A turn that ends at a call refused at its
+    own ask runs no such hook, so what its Stop would have carried goes with Filament's prompt after it. Each hook is
     answered once Filament has read all Antigravity said before it; where Antigravity is slow to show that (2
     seconds), the turn's record says so and its later hooks wait no more. Your words that come as it wrote its last
     reply go in as your prompt while that Stop hook runs, and it takes them once the hook lets the turn end.

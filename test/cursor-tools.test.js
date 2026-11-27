@@ -326,3 +326,28 @@ test("Filament's own tools, called once the agent's session holds no turn, are c
     bridge.agentTools = was;
   }
 });
+
+// (fails before: yes — the review of t-agy-host-tail, sa_4c50af83: once its turn had ended, a sub-agent's call named the
+// chat but no sub-agent, so it stood for the chat's own agent — the answer taking what the chat's turn owed its agent)
+test("a sub-agent's call of Filament's own tools once its turn ended still names the sub-agent, as it names the chat", async () => {
+  /** @type {any[]} */
+  const seen = [];
+  const was = bridge.agentTools;
+  bridge.agentTools = /** @type {any} */ ({
+    list: () => [{ name: "tasks", description: "the task graph", inputSchema: { type: "object", properties: {} } }],
+    has: (/** @type {string} */ name) => name === "tasks",
+    call: async (/** @type {string} */ _name, /** @type {any} */ _args, /** @type {any} */ ctx) => (seen.push(ctx), { text: "ok" }),
+  });
+  try {
+    const upstream = { id: "cur-sub-late", name: "cur-sub-late", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-all", clientBridge: "full" } };
+    const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: "hello" }] };
+    const by = { id: "sa_1", exchange: 1, name: "helper" };
+    await bridge.run({ upstream, modelId: "grok-4.6", format: "anthropic", body, conversationId: "sub-late-chat", toolsAt: { chain: "c1", turn: "t1", graph: true, by }, onEvent: () => {} });
+    const chat = /** @type {any} */ ([...bridge.convs.values()].at(-1));
+    const own = /** @type {any} */ (bridge.agents.get(chat.agentId))._customTools;
+    assert.equal(await own.tasks.execute({ action: "show" }), "ok");
+    assert.deepEqual(seen.map((c) => [c.chain, c.by?.id ?? null, c.turn]), [["c1", "sa_1", null]], "the sub-agent's, of no running turn");
+  } finally {
+    bridge.agentTools = was;
+  }
+});

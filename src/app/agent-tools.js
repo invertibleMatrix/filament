@@ -41,6 +41,7 @@ import { RUN_CHECK_OFF, RUN_CHECK_TOOL } from "./agent/run-check.js";
 import { COME_BACK_OFF, COME_BACK_SWITCHED_OFF, COME_BACK_TOOL, comeBackCall } from "./agent/come-back.js";
 import { SKILL_TOOL, skillAnswer } from "./agent/skills.js";
 import { CODER_LSP_TOOL, LSP, runLsp } from "./agent/lsp-tool.js";
+import { tailOf } from "./agent/tool-tail.js";
 import { lspSubject } from "../core/tool-vocab.js";
 import { SETTINGS_UNREAD } from "../core/redact.js";
 import { CRAFT_OFF, CRAFT_TOOL, craftAtOf, craftCall } from "./agent/craft-tool.js";
@@ -256,8 +257,9 @@ const TURN_NAMES = new Set(/** @type {string[]} */ ([TEAM_AGENT_TOOL.name, WORKE
  *   `skills`: a chat's skills for the agent of an upstream — the chat's folders and its plugins on, less the agent's
  *   own folders — read at each call (HarnessV4_Skills_Plan S1-1). `craft`: the crafter chats, whose agent alone has the
  *   craft tool (agent/craft-tool.js). `dismiss`: a chat's Still open (agent/still-open.js), whose lines its agent's
- *   envelope dismisses. `tails`: what a chat's turn owes its agent at the end of its next answer from Filament
- *   (agent/tool-tail.js): an agent that takes words only once a step ended hears what comes mid-turn there.
+ *   envelope dismisses. `tails`: what a chat's turn owes its agent at the end of its next answer from Filament, and a
+ *   sub-agent's turn its own (agent/tool-tail.js): an agent that takes words only once a step ended hears what comes
+ *   mid-turn there.
  *   `lsp`: the language servers kept warm (adapters/lsp/pool.js), and a chat as its document says it now: whether its
  *   switch (`loop.tools.lsp`) is on, and its servers, its own and its plugins' — none where the document cannot be read.
  *   `redactOf`: what a chat's privacy settings redact (`privacy.redact`, k15), read at each call; it throws where they
@@ -705,7 +707,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       return r.media?.length ? { text: words, media: r.media } : { text: words };
     },
   };
-  // What its turn owes the chat's own agent rides the end of each answer (`tails`, checkpoint.js "tool-answer"). Every
+  // What its turn owes the agent that called rides the end of each answer (`tails`, checkpoint.js "tool-answer"). Every
   // answer, an error's too — one a tool threw among them, answered as an error here rather than by the transport —,
   // leaves Filament through the chat's redaction (`privacy.redact`, k15, the parity contract's TL-16), as the loop's
   // sources redact what enters its turn: read before the call, so a chat whose settings cannot be read is refused before
@@ -733,22 +735,24 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
     },
   };
   /**
-   * The answer with what the chat's turn owes its agent at its end (tool-tail.js): only the chat's own agent's — never a
-   * sub-agent's, a graph task's or a worker's, whose words are their own turn's, nor that of a sub-agent of the agent's
-   * own, which calls over the agent's session: the run says whose call it came in (`callIsOwn`), and where it cannot
-   * tell, the answer takes them; nor a fork's that weighs the person's note beside the turn (`weighs`, k16); and none on
-   * a call given up, whose answer reaches nobody.
+   * The answer with what the turn of the agent that called owes it at its end (tool-tail.js): the chat's own agent's
+   * turn's, or a sub-agent's of Filament's own (`by`, `tailOf`) — each takes only its own, never another's: a graph task's
+   * or a worker's that says no sub-agent takes none; nor does a sub-agent of the agent's own, which calls over the
+   * agent's session: the run says whose call it came in (`callIsOwn`), and where it cannot tell, the answer takes them;
+   * nor a fork's that weighs the person's note beside the turn (`weighs`, k16); and none on a call given up, whose
+   * answer reaches nobody.
    * @template {{ text: string }} R @param {R} r @param {string} name @param {AgentToolCtx} ctx @returns {Promise<R>}
    */
   async function tailed(r, name, ctx) {
-    if (!tails || !ctx.chain || ctx.by || ctx.report || ctx.asksLead || ctx.weighs || ctx.signal?.aborted || !(tails.owes(ctx.chain) || tails.prepares(ctx.chain))) return r;
+    const at = !ctx.chain ? null : ctx.by?.id ? tailOf(ctx.chain, String(ctx.by.id)) : ctx.report || ctx.asksLead ? null : ctx.chain;
+    if (!tails || !at || ctx.weighs || ctx.signal?.aborted || !(tails.owes(at) || tails.prepares(at))) return r;
     // What the turn works out as the answer goes, owed ahead of what it takes (tool-tail.js `prepare`): owed words a
     // sub-agent's call leaves wait for the agent's own next answer, so whose call it is is asked only where any are.
-    await tails.ready(ctx.chain);
-    if (ctx.signal?.aborted || !tails.owes(ctx.chain)) return r;
+    await tails.ready(at);
+    if (ctx.signal?.aborted || !tails.owes(at)) return r;
     if (ctx.callIsOwn && (await ctx.callIsOwn(name)) === false) return r;
     if (ctx.signal?.aborted) return r;
-    const more = tails.take(ctx.chain);
+    const more = tails.take(at);
     return more ? { ...r, text: r.text ? `${r.text}\n\n${more}` : more } : r;
   }
 }
