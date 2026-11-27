@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { world, servedAs, memoryLines } from "./fixtures/memory-world.mjs";
-import { asProcedure, procedureSlot, procedureHead, stepsOf, PROCEDURE_CHARS, PROCEDURE_FORM } from "../src/services/memory/procedures.js";
+import { asProcedure, isProcedureRefusal, procedureProblem, procedureSlot, procedureHead, stepsOf, PROCEDURE_CHARS, PROCEDURE_FORM } from "../src/services/memory/procedures.js";
 import { goalCover } from "../src/services/memory/brain.js";
 import { memoryCommand } from "../src/app/commands/mem.js";
 import { executeMemoryTool, memoryToolDefs } from "../src/app/memory-tools.js";
@@ -174,7 +174,21 @@ test("remember refuses a procedure that does not read as one; @mem procedure and
   proceduresWorld(async (w, { prompts, answer }) => {
     const { sit, prep } = await w.session("a").send("hello there, starting work");
     const projectId = sit.project.id;
-    await assert.rejects(w.svc.brain.remember("cut it with npm", { kind: "procedure", projectId, by: "owner" }), new RegExp(`memory: ${PROCEDURE_FORM.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    const form = PROCEDURE_FORM.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await assert.rejects(w.svc.brain.remember("cut it with npm", { kind: "procedure", projectId, by: "owner" }), new RegExp(`^Error: memory: it does not begin with "How to"; ${form}$`));
+    // (fails before: yes — x82: every refusal said the form alone, never what was wrong)
+    const refused = async (/** @type {string} */ text) => {
+      const e = await w.svc.brain.remember(text, { kind: "procedure", projectId, by: "owner" }).then(() => null, (/** @type {any} */ x) => x);
+      assert.ok(e && isProcedureRefusal(e.message), String(e?.message));
+      return e.message.replace(/^memory: /, "").replace(`; ${PROCEDURE_FORM}`, "");
+    };
+    assert.equal(await refused(`How to ${"a".repeat(141)}: 1. npm test 2. npm publish`), "its goal is 141 characters, 120 at most");
+    assert.equal(await refused("How to cut a release 1. npm test 2. npm publish"), "no colon ends its goal");
+    assert.equal(await refused("How to cut a release:"), "it lists no step after its goal");
+    assert.equal(await refused("How to ##: 1. npm test 2. npm publish"), "its goal names nothing: 3 characters at least, with a word in them");
+    assert.equal(await refused(`How to cut a release: ${"x".repeat(1300)}`), `its first step is too long: a procedure keeps ${PROCEDURE_CHARS} characters`);
+    assert.equal(procedureProblem("How to cut a release: 1. npm test", { least: 2 }), "it lists 1 step, 2 at least");
+    assert.equal(procedureProblem(RELEASE_TEXT), "", "one that reads as a procedure has none");
     const said = await memoryCommand(w.svc, "@mem procedure How to reset the db: stop the server; delete data/dev.sqlite; npm run seed", sit);
     assert.match(said.text, /^Stored as a procedure \(`i\d+`\)\.$/m);
     const kept = w.svc.archive.items.standing(projectId).find((/** @type {any} */ it) => it.kind === "procedure");

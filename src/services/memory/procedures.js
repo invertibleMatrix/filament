@@ -85,6 +85,27 @@ export function asProcedure(text, o) {
 }
 
 /**
+ * Why a text does not read as a procedure, in words: what is missing or too long; "" when it reads as one.
+ * @param {string} text @param {{ least?: number }} [o]
+ */
+export function procedureProblem(text, { least = 1 } = {}) {
+  const t = String(text ?? "");
+  if (!/^\s*how to\s/i.test(t)) return 'it does not begin with "How to"';
+  const m = HEAD.exec(t);
+  if (!m) return "no colon ends its goal";
+  const g = String(m[1]).replace(/\s+/g, " ").replace(/[\s?.!:]+$/, "").trim();
+  if (g.length > GOAL_CHARS) return `its goal is ${g.length} characters, ${GOAL_CHARS} at most`;
+  if (!goalOf(m[1])) return "its goal names nothing: 3 characters at least, with a word in them";
+  const steps = stepsOf(m[2]);
+  if (steps.length < least) return steps.length ? `it lists ${steps.length} step${steps.length === 1 ? "" : "s"}, ${least} at least` : "it lists no step after its goal";
+  return shapeProcedure(m[1], steps, { least }) ? "" : `its first step is too long: a procedure keeps ${PROCEDURE_CHARS} characters`;
+}
+/** What `remember` throws for a procedure that does not read as one: why, then the form. @param {string} text */
+export const procedureRefusal = (text) => `memory: ${procedureProblem(text) || "it does not read as one"}; ${PROCEDURE_FORM}`;
+/** Whether an error's words are `procedureRefusal`'s. @param {string} words */
+export const isProcedureRefusal = (words) => String(words).startsWith("memory: ") && String(words).endsWith(`; ${PROCEDURE_FORM}`);
+
+/**
  * A procedure as the dossier lists it: its goal and how many steps — the steps are left to recall, which serves them to
  * a task that names the goal, and to search. A text that does not read as one is itself.
  * @param {string} text

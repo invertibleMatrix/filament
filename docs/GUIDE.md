@@ -2941,7 +2941,8 @@ for; the record keeps the counts, never the words.
 `@mem status`, `@mem recall <words>`, `@mem sessions <words>` (no words = recent; each row shows which session it
 continues), `@mem load <n|id> [chat|summary|full|compact|lineage]` (attaches the session to your next message — in the harness,
 a chat picked from the box's `@` or `#` list is tagged instead: see *A past chat in a message*),
-`@mem remember <text>` (a fact), `@mem rule <text>`, `@mem prefer <text>`, `@mem procedure How to <goal>: 1. … 2. …`, `@mem forget <id>` (retires it, kept as history), `@mem history <id>` (every change to a
+`@mem remember <text>` (a fact), `@mem rule <text>`, `@mem prefer <text>`, `@mem procedure How to <goal>: 1. … 2. …` (one that does not read so is refused, saying what is wrong: no "How to",
+no colon after the goal, a goal past 120 characters, no step), `@mem forget <id>` (retires it, kept as history), `@mem history <id>` (every change to a
 memory: when, who, why), `@mem curate` (tidy this project's memory now) and `@mem undo <r>` (take a pass back),
 `@mem inbox` with `@mem accept <q>` / `@mem reject <q>` (memory's questions for you), `@mem off` / `@mem on` (this
 chat), `@mem new` (start a fresh memory session here; a chat of the harness's own goes on as itself, and New chat starts fresh), `@mem help`. Views: `chat` = your inputs and the final answers, `summary` = inputs plus per-turn
