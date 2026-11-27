@@ -429,6 +429,159 @@
       "probe": "lazyCall",
       "seen": "20 of the probe server's 43 tools given whole; no call_mcp_tool offered",
       "at": "2026-11-27"
+    },
+    "hooks.postHanded": {
+      "value": "{\"error\":\"\",\"hookEventName\":\"PostToolUse\",\"lastUserInput\":\"PROBE-CALL-run\",\"modelName\":\"gemini-3.8-flash-low\",\"stepIdx\":2,\"toolCall\":{\"args\":{\"CommandLine\":\"Write-Output probe\",\"WaitMsBeforeAsync\":2000,\"toolSummary\":\"\"},\"id\":\"bc10c94b-af43-4a31-baf1-35a9eb7fe2e1\",\"name\":\"run_command\"},}",
+      "probe": "agyTurnHooks",
+      "seen": "1 PostToolUse hook(s) for one run_command",
+      "at": "2026-11-27"
+    },
+    "hooks.preHanded": {
+      "value": [
+        "{\"hookEventName\":\"PreInvocation\",\"initialNumSteps\":1,\"invocationNum\":0,\"lastUserInput\":\"PROBE-CALL-run\",\"modelName\":\"gemini-3.8-flash-low\",}",
+        "{\"hookEventName\":\"PreInvocation\",\"initialNumSteps\":4,\"invocationNum\":1,\"lastUserInput\":\"PROBE-CALL-run\",\"modelName\":\"gemini-3.8-flash-low\",}",
+        "{\"hookEventName\":\"PreInvocation\",\"initialNumSteps\":7,\"invocationNum\":0,\"lastUserInput\":\"PROBE-CALL-words\",\"modelName\":\"gemini-3.8-flash-low\",}"
+      ],
+      "probe": "agyTurnHooks",
+      "seen": "3 PreInvocation hook(s) for 3 model calls over two turns",
+      "at": "2026-11-27"
+    },
+    "hooks.preKept": {
+      "value": [
+        1,
+        2,
+        3
+      ],
+      "probe": "agyTurnHooks",
+      "seen": "the last request (3 in all, the second turn's last) still held PROBE-PRE-1, PROBE-PRE-2, PROBE-PRE-3",
+      "at": "2026-11-27"
+    },
+    "hooks.preKeepsSystem": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "1 distinct system prompt(s) over 3 requests",
+      "at": "2026-11-27"
+    },
+    "hooks.stopHanded": {
+      "value": [
+        "{\"continuationActive\":false,\"error\":\"\",\"executionNum\":0,\"fullyIdle\":true,\"hookEventName\":\"Stop\",\"lastUserInput\":\"PROBE-CALL-words\",\"modelName\":\"gemini-3.8-flash-low\",\"terminationReason\":\"NO_TOOL_CALL\",}",
+        "{\"continuationActive\":false,\"error\":\"\",\"executionNum\":1,\"fullyIdle\":true,\"hookEventName\":\"Stop\",\"lastUserInput\":\"PROBE-CALL-words\",\"modelName\":\"gemini-3.8-flash-low\",\"terminationReason\":\"NO_TOOL_CALL\",}"
+      ],
+      "probe": "agyTurnHooks",
+      "seen": "2 Stop hook(s)",
+      "at": "2026-11-27"
+    },
+    "hooks.postAfterItsEnd": {
+      "value": false,
+      "probe": "agyTurnHooks",
+      "seen": "its hook after call 12ff061d-f35f-4449-aded-8860452dbc8d held 1 s: its stream had said [\"pending\",\"in_progress\"] of call 12ff061d-f35f-4449-aded-8860452dbc8d",
+      "at": "2026-11-27"
+    },
+    "hooks.preAfterCallEnd": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "its hook before the model call after it held 1 s: its stream had said [\"pending\",\"in_progress\",\"completed\"] of call 12ff061d-f35f-4449-aded-8860452dbc8d",
+      "at": "2026-11-27"
+    },
+    "hooks.readUpWhileHeld": {
+      "value": {
+        "answered": true,
+        "preSaidEnd": true,
+        "stopSaidWords": true
+      },
+      "probe": "agyTurnHooks",
+      "seen": "a request of Filament's own while its hooks were held: before its next model call {\"error\":\"Method not found: _filament/read_up\",\"ms\":1,\"said\":[\"pending\",\"in_progress\",\"completed\"]}; at its Stop {\"error\":\"Method not found: _filament/read_up\",\"ms\":0,\"said\":\"PROBE-DONE\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.injectMost": {
+      "value": null,
+      "probe": "agyTurnHooks",
+      "seen": "a 40,000-character system message: its end reached the model",
+      "at": "2026-11-27"
+    },
+    "hooks.stopReasonMost": {
+      "value": null,
+      "probe": "agyTurnHooks",
+      "seen": "a 40,000-character Stop reason: its end reached the model",
+      "at": "2026-11-27"
+    },
+    "hooks.rereadAfterOpen": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "its folder's hooks.json given a PreInvocation hook after the session's first prompt: its second prompt's model call ran it (1 PreInvocation hook(s))",
+      "at": "2026-11-27"
+    },
+    "hooks.stopAfterMessage": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "its Stop held 1 s: its stream had said \"PROBE-DONE\"",
+      "at": "2026-11-27"
+    },
+    "hooks.lateAtStop": {
+      "value": {
+        "readBeforeStopAnswered": false,
+        "firstAnsweredBeforeStopAnswered": true,
+        "firstAnsweredBeforeRead": true,
+        "places": [
+          {
+            "role": "user",
+            "text": "<USER_REQUEST>\nPROBE-LATE-WORDS\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: <time>.\n</ADDITIONAL_METADATA>"
+          }
+        ]
+      },
+      "probe": "agyTurnHooks",
+      "seen": "a prompt sent while its Stop was held: {\"answered\":{\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1,\"cachedReadTokens\":0,\"cachedWriteTokens\":0,\"thoughtTokens\":0,\"totalTokens\":2}}}; its model read it in request 3 of 3; 2 Stop hook(s)",
+      "at": "2026-11-27"
+    },
+    "hooks.postToolContextReachesModel": {
+      "value": false,
+      "probe": "agyTurnHooks",
+      "seen": "none of five shapes of an answer (injectSteps, additionalContext, systemMessage, reason, hookSpecificOutput) reached its model (2 requests)",
+      "at": "2026-11-27"
+    },
+    "hooks.preModelContextReachesModel": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "{\"request\":0,\"of\":3,\"places\":[{\"at\":1,\"of\":2,\"role\":\"user\",\"part\":\"text\",\"text\":\"The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\\n\\n<SYSTEM_MESSAGE>\\nThe following system message was injected by a PreInvocation hook:\\nPROBE-PRE-1\\n</SYSTEM_MESSAGE>\"}]}",
+      "at": "2026-11-27"
+    },
+    "hooks.stopReasonReachesModel": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "{\"request\":1,\"of\":2,\"places\":[{\"at\":2,\"of\":3,\"role\":\"user\",\"part\":\"text\",\"text\":\"The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\\n\\n<SYSTEM_MESSAGE>\\nStop hook blocked termination: PROBE-STOP-REASON\\n</SYSTEM_MESSAGE>\"}]}",
+      "at": "2026-11-27"
+    },
+    "hooks.injectKeepsPlace": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "with a system message injected before each model call, each request began with the whole of the one before (3 over two turns); with none injected, {\"kept\":true,\"requests\":2}",
+      "at": "2026-11-27"
+    },
+    "hooks.conversationIsSession": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "3 PreInvocation hook(s) named its ACP session's id as their conversationId",
+      "at": "2026-11-27"
+    },
+    "hooks.preAfterStopContinue": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "2 PreInvocation hook(s) for 2 model calls, its Stop having kept the turn going once",
+      "at": "2026-11-27"
+    },
+    "hooks.stopAfterAskRefused": {
+      "value": false,
+      "probe": "agyTurnHooks",
+      "seen": "its run_command refused at its ask: 0 Stop hook(s), 1 PreInvocation hook(s) for 1 model call(s); it answered [{\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1,\"cachedReadTokens\":0,\"cachedWriteTokens\":0,\"thoughtTokens\":0,\"totalTokens\":2}}]",
+      "at": "2026-11-27"
+    },
+    "hooks.stopsWhenTakenOver": {
+      "value": [
+        "taking over"
+      ],
+      "probe": "agyTurnHooks",
+      "seen": "a prompt sent as its hook before its next model call was held, after its command: 1 Stop hook(s), naming [\"PROBE-CALL-words\"]; the first prompt {\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1,\"cachedReadTokens\":0,\"cachedWriteTokens\":0,\"thoughtTo, the second {\"answered\":{\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1,\"cachedReadTokens\":0,\"cachedWriteTokens\":",
+      "at": "2026-11-27"
     }
   }
 }

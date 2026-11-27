@@ -387,8 +387,9 @@ export const STEPS = {
   // The person objects while the agent writes its final reply. Claude Code takes a veto (k2): it comes once its last call
   // ended, as its last words wait to go; so does Codex, whose hooks Filament runs (`~hooked`: a command, its words, then
   // its end once its gate `done` is open). Another coding agent's turn takes none: their words go as the page sends them
-  // there (app.js `agentTurn`), a note, into its held turn. Antigravity calls Filament's hook before its calls, which
-  // refuses them with an objection, but none as its turn would end (t-agy-turn-hooks): its TE-02 is not met yet.
+  // there (app.js `agentTurn`), a note, into its held turn. Antigravity calls Filament's hooks before its calls and as
+  // its turn would end (t-agy-turn-hooks): its turn runs a command, says its words on it, and ends once its gate
+  // `agydone` is open (`~agyrun … ~done`), its Stop hook then taking the objection in.
   async "te-02"(stage, agent) {
     const objection = { kind: "veto", text: "PARITY-TE02: no, keep the old name", from: "chat" };
     const from = stage.mark(agent);
@@ -414,11 +415,11 @@ export const STEPS = {
       const r = await run.done;
       return stage.observe(agent, "te-02", from, { main: [r.session] });
     }
-    if (agent === "codex") {
-      const run = await stage.start(id, "~hooked echo renamed");
+    if (agent === "codex" || agent === "antigravity") {
+      const run = await stage.start(id, agent === "codex" ? "~hooked echo renamed" : "~agyrun echo renamed ~done");
       await until(async () => (await stage.events(run.runId)).some((e) => e.type === "tool-end"), "its last call's end");
       await stage.steer(run.runId, objection);
-      stage.gate(agent, "done");
+      stage.gate(agent, agent === "codex" ? "done" : "agydone");
       const r = await run.done;
       return stage.observe(agent, "te-02", from, { main: [r.session] });
     }

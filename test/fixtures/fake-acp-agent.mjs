@@ -327,7 +327,7 @@ const agy = !!process.env.FAKE_ACP_AGY;
 // start: in a `~agysteer` turn a prompt
 // sent while it works takes the turn over — the running prompt is answered at once (`end_turn`, what it spent so far)
 // and the work goes on as the new one's, which says the words back (`heard:<words>`) and ends, unless they say
-// `~again`. With `~agycall <tool> <json>` its steps are calls of Filament's tools, and a prompt that takes the turn
+// `~again`; with `~agymcp <server>_<tool>` in them, it makes that call first (`agyMcpCall`). With `~agycall <tool> <json>` its steps are calls of Filament's tools, and a prompt that takes the turn
 // over takes one such step before its answer. With `~ask` the turn first asks before a command (`run_command`, as agy asks): a prompt sent while that
 // question waits is refused, as agy refuses one. With `~askslow` it announces the command once FAKE_ACP_AGY_ASK_GATE (a
 // file) is there and asks 150 ms later, refusing a prompt meanwhile too, as one that comes after it chose to ask.
@@ -438,8 +438,10 @@ const dirsOf = (params) => (Array.isArray(params?.additionalDirectories) ? param
 // and those its session was opened with — run as commands through the system's shell (`cmd /s /c` on Windows), in that
 // `.agents` folder, each handed the call as JSON (`toolCall`: `id`, `name`, `args`) and read from its output: `allow`
 // runs it; `deny` refuses it with its reason, and so does an answer with no decision, or a hook that fails, its model
-// reading why as the call's result, its turn going on. Without it, the fake runs no hooks, as a session that was given
-// none: its file tools run asking nobody, its commands asked about.
+// reading why as the call's result, its turn going on. Its hooks before each model call and as its turn would end too,
+// as probed offline (`agyTurnHooks`): `agyBeforeModel`, `agyAtStop`. Without it, the fake runs no hooks, as a session
+// that was given none: its file tools run asking nobody, its commands asked about. A request it has no method for (as
+// Filament's `_filament/read_up`) is answered at once, as agy answers one, after all it wrote before.
 const agyHooks = !!process.env.FAKE_ACP_AGY_HOOKS;
 /**
  * The folder a conversation's artifacts are kept in, as agy's hook names it (`artifactDirectoryPath`: its app-data's
@@ -447,12 +449,14 @@ const agyHooks = !!process.env.FAKE_ACP_AGY_HOOKS;
  */
 const agyBrainOf = (sessionId) => join(process.env.FAKE_ACP_AGY_BRAIN || join(tmpdir(), "fake-agy-brain"), sessionId);
 /**
- * What agy's hooks before a call say of it: null where it runs, else the words its model reads of it.
- * @param {string} sessionId @param {any} s  the session @param {string} name @param {any} args @param {string} id
- * @returns {Promise<string | null>}
+ * The hooks of `event` in the `.agents/hooks.json` of agy's folders — its workspace's and those its session was opened
+ * with —, in order, each read again as it comes, as agy 1.5.15 reads them (the probe's `hooks.rereadAfterOpen`): a
+ * call's in the groups whose matcher takes the tool's `name` (PreToolUse), the others' a list of their own.
+ * @param {any} s  the session @param {string} event @param {string} [name]
+ * @returns {{ label: string, at: string, hook: { command: string, timeout?: number } }[]}
  */
-async function agyHookRefusal(sessionId, s, name, args, id) {
-  const payload = { artifactDirectoryPath: agyBrainOf(sessionId), conversationId: sessionId, cwd: s.cwd, hookEventName: "PreToolUse", stepIdx: 1, toolCall: { args, id, name }, workspacePaths: [s.cwd, ...(s.dirs || [])] };
+const agyHooksFor = (s, event, name = "") => {
+  const out = [];
   for (const dir of [s.cwd, ...(s.dirs || [])]) {
     const at = join(dir, ".agents");
     let file = null;
@@ -462,36 +466,163 @@ async function agyHookRefusal(sessionId, s, name, args, id) {
       continue;
     }
     for (const [group, events] of Object.entries(file || {})) {
-      for (const [i, entry] of (events?.PreToolUse || []).entries()) {
+      const listed = Array.isArray(events?.[event]) ? events[event] : [];
+      if (event !== "PreToolUse") {
+        for (const [i, h] of listed.entries()) if (h?.type === "command" && h.command) out.push({ label: `jsonhook__${group}_${event}_${i}`, at, hook: h });
+        continue;
+      }
+      for (const [i, entry] of listed.entries()) {
         if (entry?.matcher && entry.matcher !== "*" && !new RegExp(`^(?:${entry.matcher})$`).test(name)) continue;
-        for (const [j, h] of (entry?.hooks || []).entries()) {
-          if (h?.type !== "command" || !h.command) continue;
-          const ran = await new Promise((resolve) => {
-            const child = spawn(h.command, { cwd: at, shell: true, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-            let out = "";
-            let err = "";
-            const timer = setTimeout(() => child.kill(), (Number(h.timeout) || 30) * 1000);
-            child.stdout.on("data", (d) => (out += d));
-            child.stderr.on("data", (d) => (err += d));
-            child.on("error", (e) => resolve({ code: -1, out, err: e.message }));
-            child.on("close", (code) => {
-              clearTimeout(timer);
-              resolve({ code, out, err });
-            });
-            child.stdin.end(JSON.stringify(payload));
-          });
-          seen("agy hook", sessionId, { tool: name, id, code: ran.code, out: ran.out.trim() });
-          if (ran.code !== 0) return `JSON hook "jsonhook__${group}_PreToolUse_${i}_${j}" failed: command failed: exit status ${ran.code}, stderr: ${ran.err}`;
-          let said = {};
-          try {
-            said = JSON.parse(ran.out);
-          } catch {}
-          if (said?.decision !== "allow") return `tool call denied by pre-tool hook: ${said?.decision === "deny" ? String(said.reason ?? "") : ""}`;
-        }
+        for (const [j, h] of (entry?.hooks || []).entries()) if (h?.type === "command" && h.command) out.push({ label: `jsonhook__${group}_${event}_${i}_${j}`, at, hook: h });
       }
     }
   }
+  return out;
+};
+/**
+ * One of agy's hooks run as a command through the system's shell, in its `.agents` folder, handed `payload` as JSON:
+ * what it wrote, and how it ended (-1 where it could not start; killed past its timeout). Its output is its answer.
+ * @param {{ at: string, hook: { command: string, timeout?: number } }} h @param {object} payload
+ * @returns {Promise<{ code: number | null, out: string, err: string, said: any }>}
+ */
+const agyHookRun = ({ at, hook }, payload) =>
+  new Promise((resolve) => {
+    const child = spawn(hook.command, { cwd: at, shell: true, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    let out = "";
+    let err = "";
+    const timer = setTimeout(() => child.kill(), (Number(hook.timeout) || 30) * 1000);
+    const said = () => {
+      try {
+        return JSON.parse(out);
+      } catch {
+        return null;
+      }
+    };
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", (e) => resolve({ code: -1, out, err: e.message, said: null }));
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code, out, err, said: said() });
+    });
+    child.stdin.end(JSON.stringify(payload));
+  });
+/** What each of agy's hooks is handed of its session, beside its event's own. @param {string} sessionId @param {any} s */
+const agyHookBase = (sessionId, s) => ({ artifactDirectoryPath: agyBrainOf(sessionId), conversationId: sessionId, cwd: s.cwd, lastUserInput: s.agyLastInput ?? "", workspacePaths: [s.cwd, ...(s.dirs || [])] });
+/**
+ * What agy's hooks before a call say of it: null where it runs, else the words its model reads of it.
+ * @param {string} sessionId @param {any} s  the session @param {string} name @param {any} args @param {string} id
+ * @returns {Promise<string | null>}
+ */
+async function agyHookRefusal(sessionId, s, name, args, id) {
+  const payload = { ...agyHookBase(sessionId, s), hookEventName: "PreToolUse", stepIdx: 1, toolCall: { args, id, name } };
+  for (const h of agyHooksFor(s, "PreToolUse", name)) {
+    const ran = await agyHookRun(h, payload);
+    seen("agy hook", sessionId, { event: "PreToolUse", tool: name, id, code: ran.code, out: ran.out.trim() });
+    if (ran.code !== 0) return `JSON hook "${h.label}" failed: command failed: exit status ${ran.code}, stderr: ${ran.err}`;
+    if (ran.said?.decision !== "allow") return `tool call denied by pre-tool hook: ${ran.said?.decision === "deny" ? String(ran.said.reason ?? "") : ""}`;
+  }
   return null;
+}
+/**
+ * agy's hooks before one of its model calls (FAKE_ACP_AGY_HOOKS), as probed offline (scripts/parity-probe.mjs
+ * `agyTurnHooks`): each handed the call's number in its turn (`invocationNum`: 0 for a prompt's first, then one more
+ * after each step of calls), after the calls before it ended; the system messages an answer injects (`injectSteps`, a
+ * `systemMessage` each) its model reads after the results of those calls — FAKE_ACP_SEEN keeps each (`hook`, event
+ * PreInvocation) — and keeps for the rest of its session. A hook that fails, or answers nothing, injects nothing.
+ * → the words its model read.
+ * @param {string} sessionId @param {any} s
+ * @returns {Promise<string[]>}
+ */
+async function agyBeforeModel(sessionId, s) {
+  if (!agyHooks) return [];
+  const payload = { ...agyHookBase(sessionId, s), hookEventName: "PreInvocation", invocationNum: s.agyInvocation++, initialNumSteps: s.prompts.length };
+  const read = [];
+  for (const h of agyHooksFor(s, "PreInvocation")) {
+    const ran = await agyHookRun(h, payload);
+    seen("agy hook", sessionId, { event: "PreInvocation", code: ran.code, out: ran.out.trim() });
+    const steps = ran.code === 0 && Array.isArray(ran.said?.injectSteps) ? ran.said.injectSteps : [];
+    for (const words of steps.map((x) => x?.systemMessage?.systemMessage).filter((t) => typeof t === "string" && t)) {
+      seen("hook", sessionId, { event: "PreInvocation", text: words });
+      read.push(words);
+    }
+  }
+  (s.agyInjected ||= []).push(...read);
+  return read;
+}
+/**
+ * agy's hooks as its turn would end (FAKE_ACP_AGY_HOOKS), after its last words, as probed offline: `continue` with a
+ * reason keeps the turn going, its model reading the reason (FAKE_ACP_SEEN `hook`, event Stop), its words on it said
+ * back (`stop:<reason>`) before its hooks are asked again (`executionNum` one more); at most five times, a guard on the
+ * fake alone. Not once the turn no longer `going()` (another prompt took it over, a cancel ended it). → once its hooks
+ * let the turn end.
+ * @param {string} sessionId @param {any} s @param {() => boolean} [going]
+ */
+async function agyAtStop(sessionId, s, going = () => true) {
+  if (!agyHooks) return;
+  for (let n = 0; n < 5; n++) {
+    const payload = { ...agyHookBase(sessionId, s), hookEventName: "Stop", continuationActive: false, error: "", executionNum: n, fullyIdle: true, terminationReason: "NO_TOOL_CALL" };
+    let reason = "";
+    for (const h of agyHooksFor(s, "Stop")) {
+      const ran = await agyHookRun(h, payload);
+      seen("agy hook", sessionId, { event: "Stop", code: ran.code, out: ran.out.trim() });
+      if (ran.code === 0 && ran.said?.decision === "continue" && typeof ran.said.reason === "string" && ran.said.reason) reason = ran.said.reason;
+    }
+    if (!reason || !going()) return;
+    seen("hook", sessionId, { event: "Stop", text: reason });
+    // The model call that reads the reason has its hook before it, as each has (the probe's `hooks.preAfterStopContinue`).
+    await agyBeforeModel(sessionId, s);
+    agySays(sessionId, `stop:${reason} `);
+  }
+}
+/**
+ * agy's model calls a tool of an MCP server's (`~agymcp`), as agy 1.5 calls one: named `mcp_<server>_<tool>`, its
+ * hooks before the call first (FAKE_ACP_AGY_HOOKS), then its ask. Allowed, it says it ran (no server is called), its
+ * hook before the model call that reads the result running; refused at its hook, its model reads why and says so;
+ * refused at its ask, it says so and its turn ends there, no hook of a model call or of its turn's end running, as
+ * `~agyrun`'s (the probe's `hooks.stopAfterAskRefused`). → whether its turn goes on to end of its own.
+ * @param {string} sessionId @param {any} s @param {string} serverTool
+ * @returns {Promise<boolean>}
+ */
+async function agyMcpCall(sessionId, s, serverTool) {
+  const name = `mcp_${serverTool}`;
+  const args = { text: "hi", toolSummary: "Echo the words" };
+  const tc = { toolCallId: `call_agymcp${(s.agyMcps = (s.agyMcps || 0) + 1)}`, name, args, status: "pending", kind: "other", title: `Run ${name}`, rawInput: args };
+  notify(sessionId, { sessionUpdate: "tool_call", ...tc });
+  const hookSaid = agyHooks ? await agyHookRefusal(sessionId, s, name, args, tc.toolCallId) : null;
+  if (hookSaid) {
+    notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text: hookSaid } }] });
+    seen("hook", sessionId, { event: "PreToolUse", text: hookSaid, tool: name });
+    await agyBeforeModel(sessionId, s);
+    agySays(sessionId, `agymcp: refused at its hook: ${hookSaid}`);
+    return true;
+  }
+  const r = await askClient("session/request_permission", { sessionId, toolCall: tc, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] });
+  const ran = r?.outcome?.optionId === "allow";
+  notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: ran ? "completed" : "failed" });
+  if (ran) await agyBeforeModel(sessionId, s);
+  agySays(sessionId, ran ? `agymcp: ran ${name}` : `agymcp: refused at its ask: ${JSON.stringify(r?._meta ?? r?.__error ?? r?.outcome ?? null)}`);
+  return ran;
+}
+/**
+ * An agy prompt's turn as it ends of its own (FAKE_ACP_AGY_HOOKS): its hooks at Stop first (`agyAtStop`), while which
+ * it still runs (`agyAt`) — a prompt sent meanwhile takes the turn over, answering this one at once, as agy 1.5.15
+ * answers it, and goes on once those hooks let the turn end (`agyStopping`; the probe's `hooks.lateAtStop`); a cancel
+ * answers it cancelled —, then its answer, where nothing answered it meanwhile.
+ * @param {any} m  the prompt @param {any} result @param {any} [out]
+ */
+async function agyEnds(m, result, out) {
+  const s = sessions.get(m.params?.sessionId);
+  if (!s) return write({ jsonrpc: "2.0", id: m.id, result }, out);
+  s.agyAt = m.id;
+  let stopped = () => {};
+  s.agyStopping = new Promise((r) => (stopped = r));
+  await agyAtStop(m.params.sessionId, s, () => s.agyAt === m.id);
+  s.agyStopping = null;
+  stopped();
+  if (s.agyAt !== m.id) return;
+  s.agyAt = null;
+  write({ jsonrpc: "2.0", id: m.id, result }, out);
 }
 // Whether Claude settings turn every hook off (`disableAllHooks`), as Claude Code reads them — the session folder's own,
 // and its account folder's where a test names one (CLAUDE_CONFIG_DIR: never the person's own ~/.claude): then it runs
@@ -673,7 +804,7 @@ let ticked = 0;
 // (`named`), ahead of it, and the hook after it (`after`), which runs before the call's end, as Claude Code runs it —,
 // and whether its model may call now (`ready`): not while its answer to words it took is still to come. Antigravity's
 // tick is a call of Filament's tools (`~agycall`): how it is announced (`shape`), and the call made before its end
-// (`after`).
+// (`after`); what follows its end before its model's next call (`ended`: agy's hook before that call).
 const tickWhile = (sessionId, alive, around = null) => {
   const tickDir = process.env.FAKE_ACP_TICK_DIR;
   if (!tickDir) return;
@@ -689,6 +820,7 @@ const tickWhile = (sessionId, alive, around = null) => {
     notify(sessionId, { sessionUpdate: "tool_call", toolCallId: id, ...(around?.shape || { title: "tick", kind: "think" }), status: "in_progress" });
     if (around?.after) await around.after(id);
     notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
+    if (around?.ended) await around.ended(id);
     busy = false;
   }, 20);
 };
@@ -699,7 +831,8 @@ process.stdin.setEncoding("utf8");
 process.stdin.on("data", (d) => { buf += d; let nl; while ((nl = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1); if (line) handle(JSON.parse(line)); } });
 async function handle(m) {
   if (m.id != null && (m.result !== undefined || m.error !== undefined) && !m.method) { const r = pendingPerm.get(m.id); if (r) { pendingPerm.delete(m.id); r(m.error ? { __error: m.error } : m.result); } return; }
-  const reply = (result, out) => write({ jsonrpc: "2.0", id: m.id, result }, out);
+  // A prompt of agy's whose turn ends of its own runs its hooks at Stop first (`agyEnds`).
+  const reply = (result, out) => (m.method === "session/prompt" && result?.stopReason === "end_turn" && agyHooks ? agyEnds(m, result, out) : write({ jsonrpc: "2.0", id: m.id, result }, out));
   /** A session's opening answer, kept on it as what it offers: a fork of it answers with the same, as Claude's adapter (0.93.0) answers its fork. */
   const offered = (/** @type {any} */ result) => { const su = sessions.get(result.sessionId); if (su) su.offer = { modes: result.modes, configOptions: result.configOptions, models: result.models }; return reply(result); };
   if (m.method === "initialize" && process.env.FAKE_ACP_INIT_GATE) while (!existsSync(process.env.FAKE_ACP_INIT_GATE)) await new Promise((r) => setTimeout(r, 20));
@@ -803,25 +936,50 @@ async function handle(m) {
       call("agy prompt", sessionId, { words });
       write({ jsonrpc: "2.0", id: s.agyAt, result: { stopReason: "end_turn", usage: agySpent(100, 10) } });
       s.agyAt = m.id;
+      s.agyLastInput = words;
       const last = !/~again\b/.test(words);
       const work = s.agyCall;
+      // Sent while its hooks at Stop ran (FAKE_ACP_AGY_HOOKS), it goes on once they let the turn end, its model reading
+      // the words as the person's; its model's call that reads them has its hook before it, as each has.
+      const stopping = s.agyStopping;
+      const heardThem = async () => {
+        await stopping;
+        s.agyInvocation = 0;
+        await agyBeforeModel(sessionId, s);
+        agySays(sessionId, `heard:${words} `);
+      };
       if (work) {
         // A turn whose steps call Filament's tools (`~agycall`) goes on under the new prompt: one step of its own, then
         // its answer — unless another prompt took the turn over meanwhile, which answers it.
         setTimeout(async () => {
-          agySays(sessionId, `heard:${words} `);
+          await heardThem();
           if (!last) return;
           const id = `agystep_${m.id}`;
           notify(sessionId, { sessionUpdate: "tool_call", toolCallId: id, ...work.shape, status: "in_progress" });
           await work.step();
           notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
           if (s.agyAt !== m.id) return;
+          await agyBeforeModel(sessionId, s);
+          if (s.agyAt !== m.id) return;
           s.agyAt = null;
-          write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn", usage: agySpent(200, 20) } });
+          reply({ stopReason: "end_turn", usage: agySpent(200, 20) });
         }, 20);
         return;
       }
-      setTimeout(() => { agySays(sessionId, `heard:${words} `); if (last) { s.agyAt = null; write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn", usage: agySpent(200, 20) } }); } }, 20);
+      setTimeout(async () => {
+        await heardThem();
+        if (!last || s.agyAt !== m.id) return;
+        // `~agymcp <server>_<tool>` in its words: its model calls that tool on them, as a `~agymcp` turn does — refused
+        // at its ask, the turn ends there, no hook of its end running.
+        const mcp = /~agymcp\s+(\S+)/.exec(words);
+        if (mcp && !(await agyMcpCall(sessionId, s, mcp[1]))) {
+          if (s.agyAt === m.id) s.agyAt = null;
+          return write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn", usage: agySpent(200, 20) } });
+        }
+        if (s.agyAt !== m.id) return;
+        s.agyAt = null;
+        reply({ stopReason: "end_turn", usage: agySpent(200, 20) });
+      }, 20);
       return;
     }
     if (s.queueing) { const words = prompt.map((p) => p.text || "").join(""); const pictures = prompt.filter((p) => p.type === "image"); call("queued prompt", sessionId, { words, ...(pictures.length ? { images: pictures.length } : {}) }); s.open?.add(m.id); s.queueing.push({ id: m.id, words, pictures }); s.onQueued?.(); return; }
@@ -836,6 +994,27 @@ async function handle(m) {
     if (process.env.FAKE_ACP_OVERFLOW_SEEDED && /Earlier conversation \(from another assistant/.test(sent)) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: `Internal error: Prompt is too long${most > 1 ? `: ${most + 200} tokens > ${most} maximum` : ""}`, data: { errorKind: "invalid_request" } } });
     const text = personWords(sent);
     s.prompts.push(text);
+    // agy's hook before its prompt's first model call (`agyBeforeModel`), and after each step of calls below
+    // (`agyStepped`) before the model call that reads their results.
+    const agyStepped = () => (agySteers ? agyBeforeModel(sessionId, s) : Promise.resolve([]));
+    // agy's model goes on once FAKE_ACP_TICK_DIR's file `name` is there (taken, for the next turn's), its prompt running
+    // meanwhile (`agyAt`): a cancel answers it cancelled, and a prompt sent then takes the turn over, either ending the
+    // wait with no file taken. → whether it goes on.
+    const agyGate = async (/** @type {string} */ name) => {
+      if (!process.env.FAKE_ACP_TICK_DIR) return true;
+      const at = join(process.env.FAKE_ACP_TICK_DIR, name);
+      s.agyAt = m.id;
+      while (!existsSync(at) && !dying && s.agyAt === m.id) await new Promise((r) => setTimeout(r, 20));
+      if (s.agyAt !== m.id) return false;
+      s.agyAt = null;
+      rmSync(at, { force: true });
+      return true;
+    };
+    if (agySteers) {
+      s.agyLastInput = sent;
+      s.agyInvocation = 0;
+      await agyStepped();
+    }
     // `~cleared`: the session's running totals begin again first, as Claude Code's /clear begins them (`costSoFar`) —
     // by model too, its results counted from nothing, under a Claude session of its own — and it says so in its raw
     // `conversation_reset` (below, once the prompt's echo is out), which names a new conversation.
@@ -1858,22 +2037,15 @@ async function handle(m) {
     // prompt (the trait `refusal.keptWords`), which FAKE_ACP_SEEN keeps (`kept`). `~again` after it: its next prompt,
     // whatever it says, runs the same command once more, as a model that tries again what it was refused. `~tick`: its
     // model proposes the command only once FAKE_ACP_TICK_DIR's `agyrun` is there — a gate of its own, apart from the
-    // `tick` other turns take —, so what the person says meanwhile (an objection) waits for its ask.
+    // `tick` other turns take —, so what the person says meanwhile (an objection) waits for its ask. `~done`: its turn
+    // ends, past its words on a command it ran, only once `agydone` is there, so what the person says as it wrote them
+    // waits for its turn's end.
     const agyRun = agySteers ? /~agyrun\b(.*)$/im.exec(text) : null;
     const agyAgain = agySteers && !agyRun ? s.agyAgain : null;
     if (agyRun || agyAgain) {
-      const command = agyAgain || agyRun?.[1].replace(/~again\b|~tick\b/gi, "").trim() || "rm -rf build";
+      const command = agyAgain || agyRun?.[1].replace(/~again\b|~tick\b|~done\b/gi, "").trim() || "rm -rf build";
       s.agyAgain = agyRun && /~again\b/i.test(agyRun[1]) ? command : null;
-      const tickAt = agyRun && /~tick\b/i.test(agyRun[1]) && process.env.FAKE_ACP_TICK_DIR ? join(process.env.FAKE_ACP_TICK_DIR, "agyrun") : null;
-      if (tickAt) {
-        // Its prompt runs while it waits (`agyAt`): a session/cancel meanwhile answers it cancelled, and the wait ends
-        // with no tick taken, which a later turn's is.
-        s.agyAt = m.id;
-        while (!existsSync(tickAt) && !dying && s.agyAt === m.id) await new Promise((r) => setTimeout(r, 20));
-        if (s.agyAt !== m.id) return;
-        s.agyAt = null;
-        rmSync(tickAt, { force: true });
-      }
+      if (agyRun && /~tick\b/i.test(agyRun[1]) && !(await agyGate("agyrun"))) return;
       const input = { CommandLine: command, WaitMsBeforeAsync: 2000, toolSummary: "Run it" };
       const tc = { toolCallId: `call_agyrun${agyAgain ? 2 : 1}`, status: "pending", kind: "execute", title: command, rawInput: input };
       notify(sessionId, { sessionUpdate: "tool_call", ...tc });
@@ -1883,19 +2055,24 @@ async function handle(m) {
       if (hookSaid) {
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text: hookSaid } }] });
         seen("hook", sessionId, { event: "PreToolUse", text: hookSaid, tool: "run_command" });
+        await agyStepped();
         agySays(sessionId, `agyrun: refused: ${hookSaid}`);
         return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
       }
       const r = await askClient("session/request_permission", { sessionId, toolCall: tc, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] });
       if (r?.outcome?.optionId === "allow") {
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "completed", content: [{ type: "content", content: { type: "text", text: "Command exited with code 0." } }] });
+        await agyStepped();
         agySays(sessionId, `agyrun: ran ${command}`);
+        if (agyRun && /~done\b/i.test(agyRun[1]) && !(await agyGate("agydone"))) return;
         return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
       }
       const denied = `permission check failed for command "${command}": user denied permission to run command:\n${command}\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action.`;
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text: denied } }] });
       seen("kept", sessionId, { text: `Encountered error in tool execution: ${denied}` });
-      return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
+      // Its turn ends at the refusal, its model asked nothing more, and no hook of its runs as it ends (the probe's
+      // `hooks.stopAfterAskRefused`).
+      return write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn", usage: agySpent(100, 10) } });
     }
     // `~agyfile <write|append|edit|read> <path> [words]`: agy's model calls one of its own file tools as agy 1.5.15 runs
     // them, asking nobody in any mode (the traits `permission.asksEdit`, `permission.asksReadFile`): write_file the
@@ -1916,6 +2093,7 @@ async function handle(m) {
       if (hookSaid) {
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text: hookSaid } }] });
         seen("hook", sessionId, { event: "PreToolUse", text: hookSaid, tool: name });
+        await agyStepped();
         agySays(sessionId, `agyfile: refused: ${hookSaid}`);
         return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
       }
@@ -1936,6 +2114,7 @@ async function handle(m) {
         done = `failed: ${e.message}`;
       }
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: done.startsWith("failed") ? "failed" : "completed" });
+      await agyStepped();
       agySays(sessionId, `agyfile: ${done}`);
       return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
     }
@@ -1946,30 +2125,9 @@ async function handle(m) {
     // calls the tool only once FAKE_ACP_TICK_DIR's `agymcp` is there, so what the person says meanwhile waits for it.
     const agyMcp = agySteers ? /~agymcp\s+(\S+)(.*)$/im.exec(text) : null;
     if (agyMcp) {
-      const tickAt = /~tick\b/i.test(agyMcp[2]) && process.env.FAKE_ACP_TICK_DIR ? join(process.env.FAKE_ACP_TICK_DIR, "agymcp") : null;
-      if (tickAt) {
-        s.agyAt = m.id;
-        while (!existsSync(tickAt) && !dying && s.agyAt === m.id) await new Promise((r) => setTimeout(r, 20));
-        if (s.agyAt !== m.id) return;
-        s.agyAt = null;
-        rmSync(tickAt, { force: true });
-      }
-      const name = `mcp_${agyMcp[1]}`;
-      const args = { text: "hi", toolSummary: "Echo the words" };
-      const tc = { toolCallId: `call_agymcp${(s.agyMcps = (s.agyMcps || 0) + 1)}`, name, args, status: "pending", kind: "other", title: `Run ${name}`, rawInput: args };
-      notify(sessionId, { sessionUpdate: "tool_call", ...tc });
-      const hookSaid = agyHooks ? await agyHookRefusal(sessionId, s, name, args, tc.toolCallId) : null;
-      if (hookSaid) {
-        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text: hookSaid } }] });
-        seen("hook", sessionId, { event: "PreToolUse", text: hookSaid, tool: name });
-        agySays(sessionId, `agymcp: refused at its hook: ${hookSaid}`);
-        return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
-      }
-      const r = await askClient("session/request_permission", { sessionId, toolCall: tc, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] });
-      const ran = r?.outcome?.optionId === "allow";
-      notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: ran ? "completed" : "failed" });
-      agySays(sessionId, ran ? `agymcp: ran ${name}` : `agymcp: refused at its ask: ${JSON.stringify(r?._meta ?? r?.__error ?? r?.outcome ?? null)}`);
-      return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
+      if (/~tick\b/i.test(agyMcp[2]) && !(await agyGate("agymcp"))) return;
+      const goesOn = await agyMcpCall(sessionId, s, agyMcp[1]);
+      return goesOn ? reply({ stopReason: "end_turn", usage: agySpent(100, 10) }) : write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn", usage: agySpent(100, 10) } });
     }
     if (/~elicit\b/i.test(text)) {
       if (!clientCaps.elicitation?.form) return heard("elicit: no forms");
@@ -2289,14 +2447,17 @@ async function handle(m) {
         const path = join(s.cwd, file);
         begins(id, "Edit", "edit", "Edit", `Edit ${file}`, { file_path: path, old_string: "a", new_string: "b" }, { path });
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", ...named("Edit") });
+        await agyStepped();
       }
     // `~threefails` outside a `~queue` turn: the agent runs `npm test` three times, each a call that failed, before what
     // follows; `~onerun`: once, and it passes. Each as an agent that names no tool says a command: its call titled with
-    // the command, of kind "execute", its input the command (Claude's as `begins` streams one).
+    // the command, of kind "execute", its input the command (Claude's as `begins` streams one). Each is a model call's
+    // step of its own: agy's hook before the next model call follows each one's end (`agyStepped`).
     if (!(claude && /~queue3?\b/i.test(text)))
       for (const [id, ok] of [...(/~threefails\b/i.test(text) ? [["tf1", false], ["tf2", false], ["tf3", false]] : []), ...(/~onerun\b/i.test(text) ? [["or1", true]] : [])]) {
         begins(id, "Bash", "execute", "Terminal", "npm test", { command: "npm test" });
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: ok ? "completed" : "failed", content: [{ type: "content", content: { type: "text", text: ok ? "3 passing" : "1 failing" } }], ...named("Bash", ok ? {} : { terminal_exit: { exit_code: 1, signal: null } }) });
+        await agyStepped();
       }
     // `~readslashed <file>`: the agent reads a file of its folder, naming it with forward slashes and by way of `./`, as
     // an agent's tool may spell a path its edit spells the folder's own way. `~editnative <file>`: it writes a line at
@@ -2367,6 +2528,7 @@ async function handle(m) {
       if (claude) await afterHook(s, sessionId, "PostToolUse", { tool_name: `mcp__filament__${mcpCall[1]}`, tool_input: JSON.parse(mcpCall[2]), tool_response: r.result?.content || [], tool_use_id: callId });
       if (rawCall) res(callId, answer);
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: callId, status: r.error || r.result?.isError ? "failed" : "completed" });
+      await agyStepped();
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${answer} ` } });
       if (rawCall) asst(`m_${callId}_said`, [{ type: "text", text: `${answer} ` }]);
     }
@@ -2393,7 +2555,8 @@ async function handle(m) {
             },
           }
         : null;
-      tickWhile(sessionId, () => s.agyAt != null, s.agyCall ? { shape: s.agyCall.shape, after: s.agyCall.step } : null);
+      // No step while its hooks at Stop run (`agyStopping`): its model calls nothing then.
+      tickWhile(sessionId, () => s.agyAt != null, { ...(s.agyCall ? { shape: s.agyCall.shape, after: s.agyCall.step } : {}), ready: () => !s.agyStopping, ended: () => agyBeforeModel(sessionId, s) });
       if (/~ask(slow)?\b/.test(text)) {
         const slow = /~askslow\b/.test(text);
         const gate = process.env.FAKE_ACP_AGY_ASK_GATE;
@@ -2896,5 +3059,7 @@ async function handle(m) {
     if (process.env.FAKE_ACP_CONFIG) { notify(sessionId, { sessionUpdate: "usage_update", used: 24627, size: 200000, cost: costSoFar(s, 0.0309) }); return reply({ stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 46, cachedReadTokens: 100, cachedWriteTokens: 24471, totalTokens: 24627 }, _meta: { quota: { model_usage: [{ model: answersOn(s), token_count: { inputTokens: 10, outputTokens: 46, cachedInputTokens: 100, cachedWriteTokens: 24471 } }] } } }); }
     return reply({ stopReason: "end_turn" });
   }
+  // FAKE_ACP_UNKNOWN_LATE_MS: said that late, as an agent's that is slow to read what it is sent.
+  if (process.env.FAKE_ACP_UNKNOWN_LATE_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_ACP_UNKNOWN_LATE_MS)));
   write({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: `unknown method ${m.method}` } });
 }

@@ -62,7 +62,7 @@ export const BOUNDARIES = Object.freeze({
  * @property {string} [text] The words handed over.
  * @property {SessionKind} [session] The session it went to (default: the person's own chat).
  * @property {"filament" | "agent"} [by]
- * @property {string} [event] The hook a `hook` boundary answered (PreToolUse, PostToolUse, UserPromptSubmit, Stop).
+ * @property {string} [event] The hook a `hook` boundary answered (PreToolUse, PostToolUse, UserPromptSubmit, PreInvocation, Stop).
  * @property {Record<string, unknown>} [facts] What an `options` boundary carried, by name.
  */
 
@@ -75,6 +75,8 @@ const HOOKS = Object.freeze({
   PreToolUse: { channel: "refusal", reaches: "hooks.preToolDenyReachesModel" },
   PostToolUse: { channel: "hook-context", reaches: "hooks.postToolContextReachesModel" },
   UserPromptSubmit: { channel: "hook-context", reaches: "hooks.promptContextReachesModel" },
+  // Before a model call (Antigravity's PreInvocation): what it injects is read after the results of the calls before it.
+  PreInvocation: { channel: "hook-context", reaches: "hooks.preModelContextReachesModel" },
   Stop: { channel: "turn-end", reaches: "hooks.stopReasonReachesModel" },
 });
 

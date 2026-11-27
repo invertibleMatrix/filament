@@ -19,7 +19,7 @@ import { objectionPictures } from "../src/core/refusal-words.js";
 import { createAgentHookDoor, HOOK_ANSWER_MS, PRE_COMPACT_ANSWER } from "../src/http/agent-hooks.js";
 import { SUMMARY_KEEPS, SUMMARY_SHAPE } from "../src/app/sessions/compaction.js";
 import { pathShown } from "../src/http/front-door.js";
-import { HOOK_EVENTS, HOOK_TIMEOUT_S, HOOK_WORK_S, LiveTurn, hookAddress, hookTimeoutS } from "../src/adapters/agents/turn-bridge.js";
+import { CLAUDE_HOOK_EVENTS, HOOK_EVENTS, HOOK_TIMEOUT_S, HOOK_WORK_S, LiveTurn, hookAddress, hookTimeoutS } from "../src/adapters/agents/turn-bridge.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { SessionMap } from "../src/adapters/agents/acp/sessions.js";
 import { HOOKS_FROM, readProfile } from "../src/adapters/agents/acp/profile.js";
@@ -89,7 +89,7 @@ describe("the door, over HTTP", () => {
     assert.equal(page.status, 403, "a page of another site reaches no hook");
     const bad = await post(TOKEN, "Notification", payload);
     assert.equal(bad.status, 404, "an event Filament takes no hook at");
-    assert.match((await bad.json()).error, /PreToolUse, PostToolUse, UserPromptSubmit, Stop, PreCompact/);
+    assert.match((await bad.json()).error, /PreToolUse, PostToolUse, UserPromptSubmit, PreInvocation, Stop, PreCompact/);
     const get = await fetch(`${t.url}/mcp/${TOKEN}/hooks/PreToolUse`);
     assert.equal(get.status, 405);
     const big = await post(TOKEN, "PostToolUse", JSON.stringify({ tool_response: "x".repeat(5000) }));
@@ -215,8 +215,10 @@ describe("the session's options", () => {
   test("a Claude session offered Filament's server carries a hook at each event under its MCP address; without the server, or on an adapter before the one read, none", () => {
     const { p, settings, notes } = plan(HOOKS_FROM);
     assert.equal(p.wantMcp, true);
-    assert.deepEqual(Object.keys(settings.hooks), [...HOOK_EVENTS]);
-    for (const event of HOOK_EVENTS)
+    // (fails before: yes — t-agy-turn-hooks gave the door Antigravity's PreInvocation, and every Claude session's settings
+    // a hook at that event, which Claude Code has none of)
+    assert.deepEqual(Object.keys(settings.hooks), ["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "PreCompact"]);
+    for (const event of CLAUDE_HOOK_EVENTS)
       assert.deepEqual(settings.hooks[event], [{ hooks: [{ type: "http", url: `http://127.0.0.1:20399/mcp/tok/hooks/${event}`, timeout: hookTimeoutS(event) }] }], "no matcher: every tool's calls");
     // (fails before: yes — every hook had HOOK_TIMEOUT_S, so a call waiting for the person's answer outran its hook)
     // (fails before: yes — k8: the person's own hooks after a call, as its turn would end and before a compaction ran
@@ -346,7 +348,7 @@ describe("end to end, with Claude's fake adapter", () => {
       assert.ok(reopened, "opened again outside a turn");
       const url = String(reopened.mcpUrl);
       assert.notEqual(url, open.mcpUrl, "at a new token");
-      for (const event of HOOK_EVENTS) assert.equal(reopened.settings?.hooks?.[event]?.[0]?.hooks?.[0]?.url, `${url}/hooks/${event}`, event);
+      for (const event of CLAUDE_HOOK_EVENTS) assert.equal(reopened.settings?.hooks?.[event]?.[0]?.hooks?.[0]?.url, `${url}/hooks/${event}`, event);
       assert.equal(two.contextForMcpToken(url.split("/").pop())?.conv?.sessionId, first.sessionId, "the new token finds the session");
     } finally {
       one.shutdown();

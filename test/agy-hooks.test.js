@@ -20,7 +20,7 @@ import { FIXTURES, parseSse, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { confirmedOf } from "../src/core/catalogues.js";
-import { HOOK_ASK_S, loopCalls } from "../src/adapters/agents/turn-bridge.js";
+import { HOOK_ASK_S, HOOK_WORK_S, loopCalls } from "../src/adapters/agents/turn-bridge.js";
 import { addressFileOf, agyFileOf, agyHookCall, agyHookFiles, agyHooksFolder, agyOwnArtifact, insideOf, pruneAgyHooks, writeAgyHooks } from "../src/adapters/agents/acp/agy-hooks.js";
 import { AGY_ALLOW, answerFor, relayHook } from "../src/adapters/agents/acp/agy-hook-relay.js";
 
@@ -56,14 +56,16 @@ describe("Filament's hooks folder for Antigravity", () => {
 
   // (fails before: yes — on Windows the hook ran a batch file, which cmd reads in the console's code page: a path's
   // letters outside it were lost, and every hook failed)
-  test("its hook runs the relay for every call, given a day for the person's answer — on Windows its whole command line, elsewhere a launcher —; the address sits beside the folder", () => {
+  test("its hook runs the relay for every call, given a day for the person's answer, and before each model call and as its turn would end, given the door's time for those — on Windows its whole command line, elsewhere a launcher —; the address sits beside the folder", () => {
     const folder = join(root, "a b");
     const win = agyHookFiles(folder, { address: "http://127.0.0.1:5/mcp/tok", execPath: "C:\\Program Files\\Filament\\Filament.exe", electron: true, platform: "win32", relay: "C:\\Program Files\\Filament\\relay.js" });
     assert.ok(!("why" in win));
     assert.equal(win.launcher, null);
     const hooks = JSON.parse(win.files[join(folder, ".agents", "hooks.json")]);
     const command = `set "ELECTRON_RUN_AS_NODE=1"&& "C:\\Program Files\\Filament\\Filament.exe" "C:\\Program Files\\Filament\\relay.js" "${addressFileOf(folder)}"`;
-    assert.deepEqual(hooks, { filament: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command, timeout: HOOK_ASK_S }] }] } });
+    const relayed = (/** @type {number} */ timeout) => ({ type: "command", command, timeout });
+    // None after a call: nothing of its answer reaches agy's model (the probe's `hooks.postToolContextReachesModel`).
+    assert.deepEqual(hooks, { filament: { PreToolUse: [{ matcher: "*", hooks: [relayed(HOOK_ASK_S)] }], PreInvocation: [relayed(HOOK_WORK_S)], Stop: [relayed(HOOK_WORK_S)] } });
     assert.deepEqual(Object.keys(win.files).sort(), [join(folder, ".agents", "hooks.json"), addressFileOf(folder)].sort());
     // Filament on Node itself: the same line, led by its `set`, so it never begins with a quote `cmd /s` would take off.
     const plain = agyHookFiles(folder, { address: "x", execPath: "C:\\Program Files\\nodejs\\node.exe", electron: false, platform: "win32", relay: "C:\\r.js" });
@@ -191,6 +193,24 @@ describe("Filament's hooks folder for Antigravity", () => {
     assert.match((await said(address, { hookEventName: "PreToolUse", ...write })).reason, /^Not run: Filament could not judge this call \(Filament could not be reached/);
     assert.deepEqual(await said(address, { hookEventName: "PreToolUse", ...run }), AGY_ALLOW);
     assert.match((await said(join(root, "none.address"), { hookEventName: "PreToolUse", ...write })).reason, /its address could not be read/);
+  });
+
+  // (fails before: yes — every hook was answered as one before a call: agy's hook before a model call and its Stop were
+  // answered `allow`, carrying none of Filament's words)
+  test("the relay before a model call and as agy's turn would end: Filament's words as agy takes them, else nothing; nothing after a call", async () => {
+    const pre = { hookEventName: "PreInvocation", invocationNum: 1 };
+    const stop = { hookEventName: "Stop", executionNum: 0 };
+    const injected = { injectSteps: [{ systemMessage: { systemMessage: "Filament: the words" } }] };
+    assert.deepEqual(answerFor(pre, { body: injected, why: "" }), injected);
+    // Only words: a step of another shape, or none, injects nothing; Filament unreachable refuses nothing either.
+    assert.deepEqual(answerFor(pre, { body: { injectSteps: [{ systemMessage: { systemMessage: "" } }, { other: 1 }] }, why: "" }), {});
+    assert.deepEqual(answerFor(pre, { body: {}, why: "" }), {});
+    assert.deepEqual(answerFor(pre, { body: null, why: "Filament could not be reached" }), {});
+    assert.deepEqual(answerFor(stop, { body: { decision: "continue", reason: "Filament: more" }, why: "" }), { decision: "continue", reason: "Filament: more" });
+    assert.deepEqual(answerFor(stop, { body: { decision: "continue", reason: "" }, why: "" }), {});
+    assert.deepEqual(answerFor(stop, { body: { decision: "block", reason: "Claude's shape" }, why: "" }), {});
+    assert.deepEqual(answerFor(stop, { body: null, why: "no turn" }), {});
+    assert.deepEqual(answerFor({ hookEventName: "PostToolUse", toolCall: { id: "c", name: "write_file", args: {} } }, { body: null, why: "no turn" }), {});
   });
 
   // (fails before: yes — agy's plans and notes in its own app-data were judged as the project's files: refused in a
@@ -625,4 +645,227 @@ describe("Antigravity's hooks folder as its session opens again", () => {
       }
     });
   }
+});
+
+// Antigravity's hooks before its model calls and as its turn would end carry Filament's words (t-agy-turn-hooks), as
+// probed offline on agy 1.5.15 (scripts/parity-probe.mjs `agyTurnHooks`): its hook after a call carries nothing to its
+// model, so what the turn owes after its calls goes with its hook before its next model call (a system message it
+// reads after their results), and what keeps its turn going with its Stop (`continue`, the reason read the same way);
+// the person's words as it wrote its last reply go in as a prompt while that Stop runs, which agy takes once the hook
+// lets the turn end. Each hook is answered once what agy wrote before it was read (bridge.js `#readUp`). The fake plays
+// them under FAKE_ACP_AGY_HOOKS (fixtures/fake-acp-agent.mjs `agyBeforeModel`, `agyAtStop`).
+describe("Antigravity's hooks before its model calls and as its turn would end carry Filament's words", () => {
+  /** @type {Awaited<ReturnType<typeof startApp>>} */
+  let shim;
+  const root = mkdtempSync(join(tmpdir(), "filament-agy-turn-hooks-"));
+  const projDir = join(root, "project");
+  const ticks = join(root, "ticks");
+  const logs = { prompts: join(root, "agy-prompts.jsonl"), seen: join(root, "agy-seen.jsonl"), calls: join(root, "agy-calls.jsonl") };
+  before(async () => {
+    mkdirSync(projDir);
+    mkdirSync(ticks);
+    writeFileSync(join(projDir, "readme.txt"), "the readme");
+    shim = await startApp({
+      configure: (cfg) => {
+        const agy = programNamed(root, "agy");
+        const env = { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_AGY_HOOKS: "1", FAKE_ACP_SESSION_CAPS: "additionalDirectories,close,list,resume", FAKE_ACP_TICK_DIR: ticks, FAKE_ACP_LOG: logs.prompts, FAKE_ACP_SEEN: logs.seen, FAKE_ACP_CALLS: logs.calls };
+        const upstream = (/** @type {string} */ id, /** @type {Record<string, string>} */ more = {}) => ({ id, name: "Antigravity", type: "acp", acp: { command: agy, args: [], env: { ...env, ...more }, cwdDefault: projDir, permissions: "allow-all", hints: false } });
+        // `agyslow`: one that answers a request it has no method for only past Filament's wait for it.
+        cfg.upstreams = [upstream("agycli"), upstream("agyslow", { FAKE_ACP_UNKNOWN_LATE_MS: "2500" })];
+        cfg.routes = ["agycli", "agyslow"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+      },
+    });
+  });
+  after(async () => {
+    await shim.stop();
+    await removeDirs(root);
+  });
+
+  /** An Auto harness session on Antigravity. @param {Record<string, unknown>} [settings] @param {string} [upstream] */
+  const session = async (settings = {}, upstream = "agycli") => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: `${upstream}/gemini-3.8-flash-high`, preset: "plain", settings: { loop: { permissions: "auto" }, ...settings } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    return String((await r.json()).id);
+  };
+  /** A harness turn: its run's id, and its reply's text to come. @param {string} id @param {string} content */
+  const turn = async (id, content) => {
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
+    assert.equal(res.status, 200);
+    return { runId: String(res.headers.get("x-filament-request-id")), said: res.text().then(replyOf) };
+  };
+  /** @param {string} runId */
+  const runEvents = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
+  /** Where the logs stand now. */
+  const mark = () => ({ prompts: lines(logs.prompts).length, seen: lines(logs.seen).length });
+  /** What agy was prompted with since `from`. @param {{ prompts: number }} from */
+  const prompts = (from) => lines(logs.prompts).slice(from.prompts).map((p) => String(p.text));
+  /** What Filament's hooks gave agy's model since `from`, by event. @param {{ seen: number }} from */
+  const hooksSaid = (from) => lines(logs.seen).slice(from.seen).filter((l) => l.what === "hook");
+  /** The hooks of `event` agy ran since `from`, with what each answered. @param {{ seen: number }} from @param {string} event */
+  const hooksRan = (from, event) => lines(logs.seen).slice(from.seen).filter((l) => l.what === "agy hook" && l.event === event);
+  /** The notes on a turn's record, once written. @param {string} runId @returns {Promise<string[]>} */
+  const notesOf = async (runId) => {
+    const rec = await until(async () => {
+      const r = await shim.record(runId);
+      return r?.acp?.run ? r : null;
+    }, "the turn's record");
+    return [...(rec.changes || []), ...(rec.priorChanges || [])].map(String);
+  };
+  /** `text` as a pattern of itself. @param {string} text */
+  const literally = (text) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+
+  // (fails before: yes — agy was given no hook before its model calls: the third failure's line waited for Filament's
+  // next tool answer to it, or for the prompt its turn's end sent, which its model read as the person's)
+  test("a command failing a third time: Filament's line goes with agy's hook before its next model call, right after that call, once, and no prompt carries it", async () => {
+    const id = await session();
+    const from = mark();
+    const t = await turn(id, "~threefails");
+    await t.said;
+    const told = hooksSaid(from);
+    assert.deepEqual(told.map((h) => h.event), ["PreInvocation"], JSON.stringify(told));
+    assert.match(told[0].text, /`npm test` failed a third time in a row/);
+    // Its hook before each model call — its first, then one after each command — and the line with the one after the third.
+    assert.deepEqual(hooksRan(from, "PreInvocation").map((h) => /failed a third time/.test(h.out)), [false, false, false, true]);
+    assert.equal(prompts(from).length, 1, "its model read the line before its next step: no prompt carries it");
+    assert.ok((await notesOf(t.runId)).some((n) => /with its hook before its next model call/.test(n)));
+  });
+
+  // (fails before: yes — the person's post-tool hooks never ran on agy's calls, whose hook after a call reaches no model)
+  test("the person's post-tool hook sees agy's command by Filament's names, and what it says goes with agy's hook before its next model call", async () => {
+    const ran = join(root, "post-seen.jsonl");
+    const cmd = `${HOOK} record "${ran}" note`;
+    const from = mark();
+    const t = await turn(await session({ hooks: [{ on: "post-tool", tool: "bash", command: cmd }] }), "~agyrun echo hi");
+    assert.match(await t.said, /agyrun: ran echo hi/);
+    assert.deepEqual(lines(ran).map((e) => [e.event, e.tool, e.input?.command]), [["post-tool", "bash", "echo hi"]]);
+    const told = hooksSaid(from).filter((h) => h.event === "PreInvocation");
+    assert.equal(told.length, 1, JSON.stringify(hooksSaid(from)));
+    assert.match(told[0].text, literally(`[hook ${cmd}: saw post-tool of bash]`));
+  });
+
+  // (fails before: yes — agy's turn ended, and the block went with a prompt Filament sent after it, its model reading
+  // it as the person's)
+  test("a turn-end hook that blocks keeps agy's turn going with its words, by its Stop, once a turn", async () => {
+    const cmd = `${HOOK} block run the tests first`;
+    const from = mark();
+    const t = await turn(await session({ hooks: [{ on: "turn-end", command: cmd }] }), "~agyfile read readme.txt");
+    const blocked = `[Filament turn-end hook \`${cmd}\` → block, exit 0]\nrun the tests first`;
+    assert.equal(await t.said, `agyfile: read readme.txt: the readmestop:${blocked} `);
+    assert.deepEqual(hooksSaid(from).map((h) => [h.event, h.text]), [["Stop", blocked]]);
+    assert.equal(hooksRan(from, "Stop").length, 2, "asked again once it went on, and let it end");
+    assert.equal(prompts(from).length, 1, "no prompt after its turn");
+  });
+
+  // (fails before: yes — TE-02: an objection that came as agy wrote its last reply waited for a next call that never
+  // came, and went as a prompt after its turn)
+  test("the person's objection as agy wrote its last reply goes into its turn while its Stop runs, which agy takes as theirs once that hook lets the turn end", async () => {
+    const from = mark();
+    const t = await turn(await session(), "~agyrun echo renamed ~done");
+    await until(async () => (await runEvents(t.runId)).some((/** @type {any} */ e) => e.type === "tool-end"), "its command's end");
+    await until(() => hooksRan(from, "PreInvocation").length >= 2, "its hook before the model call after its command");
+    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "veto", text: "keep the old name", from: "chat" } });
+    assert.equal(r.status, 200, await r.clone().text());
+    writeFileSync(join(ticks, "agydone"), "");
+    const said = await t.said;
+    assert.match(said, /agyrun: ran echo renamed.*heard:\(objection, arrived after your reply\) keep the old name/s);
+    const sent = lines(logs.seen).slice(from.seen).filter((l) => l.what === "prompt");
+    assert.deepEqual(sent.map((p) => p.running), [false, true], "sent while its turn ran: at its Stop");
+    assert.match(sent[1].text, /^\(objection, arrived after your reply\) keep the old name/);
+    assert.ok((await notesOf(t.runId)).some((n) => /their words went into its turn before its Stop hook let it end/.test(n)));
+  });
+
+  // (fails before: no — it guards the bound of `#readUp`: fails with its `readUpMissed` mark off, said at every hook)
+  test("an agy that answers Filament's read-up late: its hook is answered after the wait all the same, said once on the record, its later hooks waiting no more", async () => {
+    const from = mark();
+    const t = await turn(await session({}, "agyslow"), "~agyfile read readme.txt");
+    assert.match(await t.said, /^agyfile: read readme\.txt: the readme$/);
+    assert.ok(hooksRan(from, "PreInvocation").length >= 2 && hooksRan(from, "Stop").length === 1);
+    const notes = (await notesOf(t.runId)).filter((n) => /did not answer within 2000 ms as one of its hooks came/.test(n));
+    assert.equal(notes.length, 1, notes.join("\n"));
+  });
+
+  // (fails before: yes — the review sa_fe020f30: agy's first hook of a prompt comes ahead of any word or call of its,
+  // by which alone the prompt is taken as read, so the files it named as changed were named again in that hook's
+  // system message; that hook now carries nothing)
+  test("files agy read that changed since are named once, with its prompt, never again by its hook before that prompt's first model call", async () => {
+    writeFileSync(join(projDir, "news.txt"), "first");
+    const id = await session();
+    await (await turn(id, "~agyfile read news.txt")).said;
+    writeFileSync(join(projDir, "news.txt"), "changed by the person");
+    const from = mark();
+    await (await turn(id, "hello")).said;
+    assert.match(String(lines(logs.prompts).slice(from.prompts)[0]?.prompt), /news\.txt/, "its prompt names the file");
+    assert.deepEqual(hooksSaid(from).filter((h) => /news\.txt/.test(h.text)), [], "no hook names it again");
+  });
+
+  // (fails before: yes — the review sa_fe020f30: a hook of another conversation's was answered as the turn's: its Stop
+  // ran the person's turn-end hooks, keeping that conversation going with their block, which the turn's own end then
+  // never carried)
+  test("a hook of another conversation's than the turn's session — one of agy's own sub-agents' — is answered with nothing, and the turn's own Stop still carries what keeps it going", async () => {
+    const cmd = `${HOOK} block run the tests first`;
+    const id = await session({ hooks: [{ on: "turn-end", command: cmd }] });
+    const from = mark();
+    const t = await turn(id, "~agyrun echo hi ~tick");
+    await until(() => prompts(from).length > 0, "agy's prompt");
+    const folder = lines(logs.calls).filter((c) => c.method === "session/new").at(-1)?.dirs?.find((/** @type {string} */ d) => d.startsWith(join(shim.dataDir, "agent-hooks")));
+    assert.ok(folder, "its session holds Filament's folder");
+    const door = readFileSync(addressFileOf(folder), "utf8").trim();
+    const stranger = async (/** @type {string} */ event) => {
+      const r = await fetch(`${door}/hooks/${event}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hookEventName: event, conversationId: "a-sub-agent-of-its-own", invocationNum: 0, executionNum: 0 }) });
+      return r.json();
+    };
+    assert.deepEqual(await stranger("PreInvocation"), {});
+    assert.deepEqual(await stranger("Stop"), {});
+    writeFileSync(join(ticks, "agyrun"), "");
+    assert.match(await t.said, /agyrun: ran echo hi.*stop:\[Filament turn-end hook/s);
+  });
+
+  // (fails before: yes — the review sa_fe020f30 and the probe's `hooks.stopAfterAskRefused`: agy runs no Stop where a
+  // refusal at its own ask ends its turn, and a session given Filament's hooks folder was taken to have run it: the
+  // person's turn-end hooks never ran)
+  test("a turn agy ends at a call refused at its own ask, which runs no Stop, has the person's turn-end hooks by Filament's prompt after it", async () => {
+    const ran = join(root, "turn-end-seen.jsonl");
+    const cmd = `${HOOK} record "${ran}" block run the tests first`;
+    const id = await session({ loop: { permissions: "ask" }, hooks: [{ on: "turn-end", command: cmd }] });
+    const from = mark();
+    const t = await turn(id, "~agymcp github_list_issues");
+    const ask = await until(async () => (await runEvents(t.runId)).find((/** @type {any} */ e) => e.type === "ask") || null, "the card");
+    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/answer`, { method: "POST", body: { ask: ask.id, outcome: "answered", answers: { permission: { chosen: ["deny"] } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    assert.match(await t.said, /agymcp: refused at its ask/);
+    assert.equal(hooksRan(from, "Stop").length, 1, "none as the refusal ended its turn: one, for Filament's prompt after it");
+    assert.equal(lines(ran).length, 1, "the person's turn-end hook ran once");
+    const sent = prompts(from);
+    assert.equal(sent.length, 2, JSON.stringify(sent));
+    assert.match(String(lines(logs.prompts).slice(from.prompts)[1]?.prompt), /\[Filament turn-end hook `[^`]+` → block, exit 0\]\nrun the tests first/);
+  });
+
+  // (fails before: yes — the review sa_fe020f30: whether agy's Stop came was the run's first prompt's to say, so a prompt
+  // that took the turn over at that Stop and ended at a refusal of its own ask was taken to have run it: the person's
+  // turn-end hooks never ran)
+  test("a prompt that took agy's turn over at its Stop and ends at a call refused at its own ask has the person's turn-end hooks by Filament's prompt after it", async () => {
+    const ran = join(root, "overtaken-turn-end-seen.jsonl");
+    const cmd = `${HOOK} record "${ran}" block run the tests first`;
+    const id = await session({ loop: { permissions: "ask" }, hooks: [{ on: "turn-end", command: cmd }] });
+    const from = mark();
+    const t = await turn(id, "~agyrun echo hi ~done");
+    /** The run's `n`th card, answered `chosen`. @param {number} n @param {"allow" | "deny"} chosen */
+    const card = async (n, chosen) => {
+      const ask = await until(async () => (await runEvents(t.runId)).filter((/** @type {any} */ e) => e.type === "ask")[n] || null, `card ${n + 1}`);
+      const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/answer`, { method: "POST", body: { ask: ask.id, outcome: "answered", answers: { permission: { chosen: [chosen] } } } });
+      assert.equal(r.status, 200, await r.clone().text());
+    };
+    // Its command reads nothing it may not and writes nothing: Ask runs it unasked, so the one card is the MCP tool's.
+    await until(() => hooksRan(from, "PreInvocation").length >= 2, "its hook before the model call after its command");
+    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "veto", text: "~agymcp github_list_issues", from: "chat" } });
+    assert.equal(r.status, 200, await r.clone().text());
+    writeFileSync(join(ticks, "agydone"), "");
+    await card(0, "deny");
+    const said = await t.said;
+    assert.match(said, /heard:\(objection, arrived after your reply\) ~agymcp github_list_issues.*agymcp: refused at its ask/s);
+    assert.equal(hooksRan(from, "Stop").length, 2, "its first prompt's, none as the refusal ended the prompt that took it over, and Filament's prompt's after it");
+    assert.equal(lines(ran).length, 1, "the person's turn-end hook ran once");
+    assert.match(String(lines(logs.prompts).slice(from.prompts).at(-1)?.prompt), /\[Filament turn-end hook `[^`]+` → block, exit 0\]\nrun the tests first/);
+  });
 });

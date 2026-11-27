@@ -233,6 +233,18 @@ const readOnlyMode = (c) => READ_ONLY_MODES.find((m) => c.availableModes?.includ
 const HANDED_CLAIM_MS = 10_000;
 /** What Antigravity's model reads of a call its hook brought after its turn ended — its Stop, a fault — unjudged. */
 const AGY_TURN_ENDED = "Not run: the turn ended before this call was judged.";
+/**
+ * A request of Filament's own Antigravity has no method for, answered after all it wrote before (`#readUp`), and how
+ * long its answer is waited for, in ms: it answers at once.
+ */
+const READ_UP = "_filament/read_up";
+const READ_UP_MS = 2000;
+/**
+ * The most bytes of Filament's words one answer of Antigravity's hook before a model call, and of its Stop, carries
+ * whole (turn-bridge.js `HookMost`): none it was seen to cut — 40,000 characters reached its model whole (the probe's
+ * `hooks.injectMost`, `hooks.stopReasonMost`).
+ */
+const AGY_HOOK_MOST = Object.freeze({ PostToolUse: null, Stop: null });
 
 /**
  * Whether an update is work a turn draws (AC3-9): words or a thought that say something, a call, a plan — the agent's
@@ -3976,8 +3988,9 @@ export class AcpBridge extends TurnBridge {
    * @returns {Promise<object>}
    */
   async #hookAnswer(live, c, event, payload, o = {}) {
-    // Antigravity's, in its own shape (agy-hook-relay.js): its call under `toolCall`, its event's name beside it.
-    if (payload?.toolCall && typeof payload.hookEventName === "string") return this.#agyHookAnswer(live, c, payload, o);
+    // Antigravity's, in its own shape (agy-hook-relay.js): its event's name in its own spelling (`hookEventName`, where
+    // Claude Code's and Codex's say `hook_event_name`), a call under `toolCall`.
+    if (typeof payload?.hookEventName === "string") return this.#agyHookAnswer(live, c, payload, o);
     const own = live.toolsAt?.hookAnswer;
     if (typeof own !== "function") return {};
     const said = await own(event, payload, o);
@@ -4032,7 +4045,8 @@ export class AcpBridge extends TurnBridge {
    * @returns {Promise<object>}
    */
   async #agyHookAnswer(live, c, payload, o = {}) {
-    if (payload.hookEventName !== "PreToolUse") return AGY_ALLOW;
+    if (payload.hookEventName === "PreInvocation" || payload.hookEventName === "Stop") return this.#agyTurnHook(live, payload.hookEventName, payload, o);
+    if (payload.hookEventName !== "PreToolUse") return {};
     if (live.done) return agyDeny(AGY_TURN_ENDED);
     const tc = agyHookCall(payload);
     const calls = tc ? loopCalls(tc, String(c.upstreamId), process.platform, this.ownListed.get(String(c.mcpToken || "")), serverNames(c)) : null;
@@ -4061,6 +4075,65 @@ export class AcpBridge extends TurnBridge {
     if (agyOwnArtifact(payload, folders)) return AGY_ALLOW;
     const words = await this.#hookJudged(live, c, tc, calls, o, { asksAfter: false });
     return words == null ? AGY_ALLOW : agyDeny(words);
+  }
+  /**
+   * Antigravity's hook before one of its model calls, or as its turn would end (t-agy-turn-hooks): what the turn owes its
+   * agent, as Claude Code's hook after a call and its Stop carry it (app/acp-turn.js `toolsAt.hookAnswer`). Before a
+   * model call — after the calls that ended since its last, whose results it reads —, what they owe and what came
+   * meanwhile, as a system message its model reads after those results (agy's `injectSteps`; the probe's
+   * `hooks.preModelContextReachesModel`): its hook after a call carries nothing to its model, and runs before its stream
+   * says the call ended (`hooks.postToolContextReachesModel`, `hooks.postAfterItsEnd`), so it is given none. As its turn
+   * would end, what keeps it going (`continue`, its model reading the reason the same way: `hooks.stopReasonReachesModel`). What agy said before
+   * the hook is read first (`#readUp`): those calls' ends, its last words. Answered with nothing: where the newest
+   * prompt went without Filament's folder (`turnHooks`), one left from an earlier turn running them still; and a hook of
+   * another conversation's than the turn's session — each names its own (`conversationId`, the session's id for the
+   * session's own: the probe's `hooks.conversationIsSession`) —, as agy's own sub-agents', none of whose calls or ends
+   * are the turn's to carry its words or keep it going.
+   * @param {LiveTurn} live @param {"PreInvocation" | "Stop"} event @param {any} payload @param {import("../turn-bridge.js").HookHold} o
+   * @returns {Promise<object>}
+   */
+  async #agyTurnHook(live, event, payload, o) {
+    const own = live.toolsAt?.hookAnswer;
+    if (live.done || !live.turnHooks || typeof own !== "function") return {};
+    const of = payload?.conversationId;
+    if (typeof of === "string" && of && live.sessionId && of !== live.sessionId) return {};
+    await this.#readUp(live);
+    if (live.done) return {};
+    // Which of its model calls on its prompt this is: its first carries nothing (app/acp-turn.js `hookAnswer`).
+    const said = /** @type {any} */ (await own(event, event === "PreInvocation" ? { invocationNum: payload?.invocationNum } : {}, o));
+    if (event === "Stop") return said?.decision === "block" && typeof said.reason === "string" && said.reason ? { decision: "continue", reason: said.reason } : {};
+    const words = said?.hookSpecificOutput?.additionalContext;
+    return typeof words === "string" && words ? { injectSteps: [{ systemMessage: { systemMessage: words } }] } : {};
+  }
+  /**
+   * What agy said before it ran one of its hooks, read before the hook is answered: the hook comes by Filament's door,
+   * its stream by its stdout, and under load the one may come first — a call's end after the hook before the next model
+   * call that owes its words, a turn's last words after the Stop that would keep it going. A request of Filament's own
+   * on that stdout is answered after all agy wrote before it, which is read by then, the turn having taken it in as it
+   * was read (agent-process.js `request`): one agy has no method for (`READ_UP`), which it says at once, its hook held or
+   * not (the probe's `hooks.readUpWhileHeld`). Unanswered within READ_UP_MS, said on the turn's record once, and the hook
+   * is answered from what was read by then. Its clock ends only after a turn of the event loop's reading: where
+   * Filament itself was held up past it, the answer that waits on the pipe is read first, and counts — a stall of its
+   * own runs its timers ahead of what came meanwhile.
+   * @param {LiveTurn} live
+   */
+  async #readUp(live) {
+    const proc = live.proc;
+    if (!proc || proc.exited || live.readUpMissed) return;
+    // Its word that it has no such method (an error of the protocol's, by its code) is the answer read for; its process
+    // ending leaves nothing more to read. The request's own bound only lets go of one never answered.
+    const answered = proc.request(READ_UP, {}, READ_UP_MS * 10).then(
+      () => true,
+      (/** @type {any} */ e) => typeof e?.code === "number" || !!proc.exited,
+    );
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    const late = new Promise((r) => (timer = setTimeout(() => setImmediate(() => r(false)), READ_UP_MS)));
+    const inTime = await Promise.race([answered, late]);
+    clearTimeout(timer);
+    if (inTime || proc.exited || live.readUpMissed) return;
+    live.readUpMissed = true;
+    (live.notes ||= []).push(`acp: Antigravity did not answer within ${READ_UP_MS} ms as one of its hooks came, so what it said before that hook may not have been read: the hook was answered from what was read by then, and this turn waits for that no more`);
   }
   /**
    * What the turn's own rules before a call say at its agent's ask (app/acp-turn.js `toolsAt.askAnswer`: the person's
@@ -5423,6 +5496,9 @@ export class AcpBridge extends TurnBridge {
           if (overtaken.closed || signal?.aborted || !was) return false;
           let ran = false;
           was.then(() => (ran = true), () => (ran = true));
+          // A prompt written to the agent, as the turn's first is: what that one's hooks said came for it no more
+          // (app/acp-turn.js `endHookCame`), and what it carries has yet to reach it.
+          onEvent({ type: "step", step: "sent" });
           const answer = prompted(steerPrompt(text, images)).then(
             (a) => a,
             (e) => {
@@ -5466,12 +5542,18 @@ export class AcpBridge extends TurnBridge {
       // objection waits past them for its next ask, or its turn's end.
       const asking = askingMode(conv);
       const askVetoes = !given?.PreToolUse && rulesAtAsk(readProfile(proc.initResult, confirmedOf(upstream))) && !!asking && conv.mode === asking && typeof turn.toolsAt?.askAnswer === "function" && !!turn.permits;
-      // Antigravity given Filament's hooks before its calls (`#agyHookAnswer`): their objection refuses the next call it
-      // makes, in any mode, its own file tools among them, and its model reads their words as that call's result.
+      // Antigravity given Filament's hooks folder (`#agyHookAnswer`): their objection refuses the next call it makes, in
+      // any mode, its own file tools among them, and its model reads their words as that call's result. Filament's own
+      // words go with its hook before its next model call, and with its Stop, whole (`#agyTurnHook`), its folder's hooks
+      // read again as each turn writes them (the probe's `hooks.rereadAfterOpen`), a session opened before them too; and
+      // the person's words that came as its last reply went out go in as a prompt while its Stop runs, which it takes once
+      // that hook lets the turn end (`hooks.lateAtStop`, TE-02).
       const agyVetoes = hooksHeld(conv.opened, hooksAt) && typeof turn.toolsAt?.hookAnswer === "function";
+      turn.turnHooks = agyVetoes;
       const hooked = {
         ...((given?.PreToolUse && answered) || askVetoes || agyVetoes ? { vetoes: /** @type {const} */ (true) } : {}),
         ...(given?.PostToolUse && given?.Stop && answered ? { hooks: /** @type {const} */ (true), hookMost: CLAUDE_HOOK_MOST } : {}),
+        ...(agyVetoes ? { hooks: /** @type {const} */ (true), hookMost: AGY_HOOK_MOST, beforeModel: /** @type {const} */ (true), atStop: /** @type {const} */ (true), endsUnhooked: /** @type {const} */ (true) } : {}),
         ...(forks ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ signal) => this.#weighFork(turn, upstream, prompt, signal) } } : {}),
       };
       // Words that take the turn over go as a prompt of their own, which agy's model reads as the person's: Filament's

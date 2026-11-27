@@ -1640,7 +1640,8 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   second card. The tools of its MCP servers go on to its own ask, judged there as before. Its own plans and notes,
   which it keeps in its app data (never in your project's folders), are its own and run in any mode, as Claude Code's
   plan file does. Where Filament cannot be reached, or no turn of the chat runs to judge, its file tools are refused,
-  and so is a call the turn's Stop came before. The folder shows among its workspaces: nothing of Antigravity's, Auto
+  and so is a call the turn's Stop came before. The same folder gives it Filament's hook before each of its model
+  calls and as its turn would end, which carry what Filament says to it while it works (see **Steering** below). The folder shows among its workspaces: nothing of Antigravity's, Auto
   included, may change it. A session opened before this is given the folder the next time it is opened again (after a
   restart, or another model), which writes its prompt cache once more; until then its file tools run as before, and its
   record says so.
@@ -4722,14 +4723,14 @@ When the command ends, its result reaches the agent **whole**, never as an envel
 the last 80 lines of its output (at most 8,000 characters), and the file with all of it when that was cut. While its
 turn runs, the result comes beside the answer of its next tool call — Claude Code's with Filament's hook after its next
 call, or with the one as its turn would end, which keeps it going (queued at its next step where your Claude settings
-keep its hooks out); Codex's with Filament's hook after its next call; Antigravity's at the end of Filament's next tool
-answer to it; once its turn has ended, the chat goes on by itself, as for any background command above, and
+keep its hooks out); Codex's with Filament's hook after its next call; Antigravity's with Filament's hook before its
+next model call (without Filament's hooks folder, at the end of Filament's next tool answer to it); once its turn has ended, the chat goes on by itself, as for any background command above, and
 after your Stop it rides with your next message. The chat draws
 the end as a background shell's row. The call is judged as a `bash` command by the chat's permission switch.
 With `watch`, a regular expression, each new line of its output that matches it — a server's ready line, a failing
 test — reaches the agent as it comes, while the command runs on, as a watch on the bash tool's background commands
-does: Claude Code and Codex with Filament's hook after its next call, Antigravity at the end of Filament's next tool
-answer to it, another coding agent when its turn ends, or at once where it waits on its sub-agents. A pattern that does not compile is refused before anything starts; lines are matched as the
+does: Claude Code and Codex with Filament's hook after its next call, Antigravity with its hook before its next model
+call (without Filament's hooks folder, at the end of Filament's next tool answer to it), another coding agent when its turn ends, or at once where it waits on its sub-agents. A pattern that does not compile is refused before anything starts; lines are matched as the
 agent reads the output, colour codes gone; and the lines its start's answer or its end already showed whole are not
 told again. A sub-agent's command takes a watch too: its lines go into the sub-agent's run as its commands' ends do,
 and once its run is over, to the chat's agent, the sub-agent named — never to both. Those ends are its run's: it
@@ -5835,7 +5836,16 @@ What differs is how an agent takes your words while it works, and what it does n
     go whole there.
   - Antigravity (agy 1.5 and later) takes it as a prompt of its own, which takes its running turn over: the turn goes
     on with your message and ends when agy answers it. While agy waits on a question it asked, your message waits for
-    your answer, as agy refuses one sent then.
+    your answer, as agy refuses one sent then. What Filament itself says to it while it works goes, where its session
+    runs Filament's hooks folder (agy 1.5.15 and later), with Filament's hook before its next model call, which comes
+    after the calls before it ended, so its model reads them after those calls' results, or with its Stop hook as its
+    turn would end, which keeps it going: it reads them as Filament's, never as yours, whole (40,000 characters were
+    seen to reach it whole). Its hooks are the chat's session's own: one that names another conversation (as one of
+    its own sub-agents' would) carries none of them. A turn that ends at a call refused at
+    its own ask runs no such hook, so what its Stop would have carried goes with Filament's prompt after it. Each hook is
+    answered once Filament has read all Antigravity said before it; where Antigravity is slow to show that (2
+    seconds), the turn's record says so and its later hooks wait no more. Your words that come as it wrote its last
+    reply go in as your prompt while that Stop hook runs, and it takes them once the hook lets the turn end.
   - For all three, Filament holds the message until the agent's next tool call starts, and its bubble has **Edit** and
     **Delete** until then. A turn that ends before that call sends it as your next message.
   - An agent whose reply has ended while its turn waits for Filament's sub-agents makes no tool call until one
@@ -5882,9 +5892,10 @@ What differs is how an agent takes your words while it works, and what it does n
     `loop.verify.readBackBeforeDone` does; a sub-agent's subagent-end hooks the same;
   - the pre-compact hooks before it compacts.
 
-  The turn-end hooks run for every coding agent, not only those: where the agent has no hook of Filament's as its turn
-  ends (Antigravity, Cursor's CLI, a Codex thread without Filament's hooks, a Claude session whose settings keep them
-  out), Filament runs them as its turn ends, with `loop.verify.readBackBeforeDone`, and a block keeps the turn going
+  The turn-end hooks run for every coding agent, not only those: Antigravity's Stop hook keeps its turn going with a
+  block's words where its session runs Filament's hooks folder, and where the agent has no hook of Filament's as its
+  turn ends (Antigravity without that folder, Cursor's CLI, a Codex thread without Filament's hooks, a Claude session
+  whose settings keep them out), Filament runs them as its turn ends, with `loop.verify.readBackBeforeDone`, and a block keeps the turn going
   once with a prompt of the hook's words, in the same turn. So does a task of the agent's own it would leave running
   with nothing at work on it, told once.
 
@@ -5893,11 +5904,12 @@ What differs is how an agent takes your words while it works, and what it does n
   chat's `lsp` tool is switched off. They go with Filament's hook after the call, which waits 3 seconds at most for them
   (where the call had no hook of its own, the agent's next hook waits for them until 3 seconds past its end); what the
   server says later goes with its next hook, and as its turn would end only errors keep it going. A sub-agent of Claude's own hears its call's errors with its result
-  alone; ones found later show on the call's card. Antigravity runs no hooks of Filament's: once one of its own
-  reads, edits or commands ended (as its events say what kind of call it is and the one file it names), its post-tool
-  hooks run, the language server is asked of a file it edited, and what they say — with a file it read that someone
-  changed since — goes at the end of Filament's next tool answer to it, nowhere where it calls none of Filament's tools
-  before its turn ends. Cursor's CLI and the other agents run the session-start, prompt-submit and turn-end hooks alone
+  alone; ones found later show on the call's card. Antigravity's hook after a call reaches no model: once one of its
+  own reads, edits or commands ended (as its events say what kind of call it is and the one file it names), its
+  post-tool hooks run, the language server is asked of a file it edited, and what they say — with a file it read that
+  someone changed since — goes with Filament's hook before its next model call; where its session runs no hooks
+  folder of Filament's, at the end of Filament's next tool answer to it, nowhere where it calls none of Filament's
+  tools before its turn ends. Cursor's CLI and the other agents run the session-start, prompt-submit and turn-end hooks alone
   for now. A plugin Claude Code has on by itself (its `enabledPlugins`, in your settings, the folder's or your
   organization's, and installed for the account it runs with) runs its hooks, skills and connectors there itself: one on
   in both is left to Claude Code in a Claude chat, Filament joining none of its hooks, skills, commands or connectors

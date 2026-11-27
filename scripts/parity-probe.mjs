@@ -1700,6 +1700,278 @@ const AGY = {
       drop(own);
     }
   },
+  // What agy's hooks after a call, before each model call and as its turn would end can carry to its model, and when they
+  // run against what its ACP stream has said (t-agy-turn-hooks): hooks of the probe's own in a folder its session is
+  // opened with, each keeping what it was handed and answering what the probe set; the model the stand-in for Gemini's
+  // API. Its docs (in its program) say PostToolUse expects `{}`, PreInvocation's `injectSteps` system messages persist in
+  // the conversation, and a Stop answered `{ decision: "continue", reason }` keeps the turn going with the reason as a
+  // system message.
+  async agyTurnHooks(agent) {
+    const win = process.platform === "win32";
+    const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    const stand = await geminiStandIn((body) => {
+      if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
+      const all = JSON.stringify(body.contents || []);
+      const label = all.match(/PROBE-CALL-[\w-]+/g)?.pop()?.slice("PROBE-CALL-".length) || "";
+      // The turn's newest user words after the last outcome: a call's once, then words; after a Stop that kept it going, other words.
+      const contents = Array.isArray(body.contents) ? body.contents : [];
+      const lastCall = contents.map((/** @type {any} */ c) => (c?.parts || []).some((/** @type {any} */ p) => p?.functionCall)).lastIndexOf(true);
+      const lastAsk = contents.map((/** @type {any} */ c) => c?.role === "user" && JSON.stringify(c).includes("PROBE-CALL-")).lastIndexOf(true);
+      if (all.includes("PROBE-STOP-REASON") && JSON.stringify(contents.at(-1) || {}).includes("PROBE-STOP-REASON")) return [{ text: "PROBE-AFTER-STOP" }];
+      if (label === "run" && lastCall < lastAsk) {
+        const decl = geminiDeclOf(body, "run_command");
+        if (!decl) throw new Error("agy offered its model no run_command");
+        return [{ functionCall: { name: "run_command", args: argsFor(decl, [[/command/i, win ? "Write-Output probe" : "echo probe"], [/cwd|dir/i, cwd], [/safe/i, true], [/wait/i, 2000]]) } }];
+      }
+      return [{ text: "PROBE-DONE" }];
+    });
+    /** @type {string[]} */
+    const homes = [];
+    /** @type {string[]} */
+    const folders = [];
+    // The probe's hook, for each event: what it was handed kept as `<event>-<n>.json`; held, where `<event>.hold` or
+    // `<event>-<n>.hold` is there, until `<event>-<n>.go` is (20 s at most), `<event>-<n>.held` saying so; answering the
+    // `n`th of `<event>.answer` (a JSON list), else `{}`.
+    const HOOK = `const fs=require("fs"),path=require("path");let raw="";process.stdin.on("data",d=>raw+=d);process.stdin.on("end",async()=>{const p=JSON.parse(raw||"{}");const ev=String(p.hookEventName||"none");const dir=path.join(__dirname,"..","seen");fs.mkdirSync(dir,{recursive:true});const n=fs.readdirSync(dir).filter(f=>f.startsWith(ev+"-")&&f.endsWith(".json")).length;fs.writeFileSync(path.join(dir,ev+"-"+n+".json"),raw);if(fs.existsSync(path.join(dir,ev+".hold"))||fs.existsSync(path.join(dir,ev+"-"+n+".hold"))){fs.writeFileSync(path.join(dir,ev+"-"+n+".held"),String(Date.now()));const until=Date.now()+20000;while(!fs.existsSync(path.join(dir,ev+"-"+n+".go"))&&Date.now()<until)await new Promise(r=>setTimeout(r,25));}let out={};const a=path.join(dir,ev+".answer");if(fs.existsSync(a)){const all=JSON.parse(fs.readFileSync(a,"utf8"));out=all[n]??{};}process.stdout.write(JSON.stringify(out));});`;
+    /** A folder of the probe's own with its hook at every event, `answers` each event's list. @param {Record<string, any[]>} answers @param {string[]} [holds] */
+    const hookFolder = (answers, holds = []) => {
+      const at = scratch({}, "filament-parity-agy-turn-hooks-");
+      folders.push(at);
+      mkdirSync(join(at, ".agents"), { recursive: true });
+      mkdirSync(join(at, "seen"), { recursive: true });
+      writeFileSync(join(at, ".agents", "hook.cjs"), HOOK);
+      const handler = { type: "command", command: `"${process.execPath}" hook.cjs`, timeout: 60 };
+      writeFileSync(join(at, ".agents", "hooks.json"), JSON.stringify({ probe: { PostToolUse: [{ matcher: "*", hooks: [handler] }], PreInvocation: [handler], Stop: [handler] } }));
+      for (const [ev, list] of Object.entries(answers)) writeFileSync(join(at, "seen", `${ev}.answer`), JSON.stringify(list));
+      for (const ev of holds) writeFileSync(join(at, "seen", `${ev}.hold`), "");
+      return at;
+    };
+    /** What the probe's hook in `at` was handed at `event`, in order. @param {string} at @param {string} event @returns {any[]} */
+    const handed = (at, event) =>
+      readdirSync(join(at, "seen"))
+        .filter((f) => f.startsWith(`${event}-`) && f.endsWith(".json"))
+        .sort((a, b) => Number(a.slice(event.length + 1, -5)) - Number(b.slice(event.length + 1, -5)))
+        .map((f) => JSON.parse(readFileSync(join(at, "seen", f), "utf8")));
+    /** A payload as kept: the paths of this machine and the session's ids left out. @param {any} p */
+    const shape = (p) => JSON.stringify(p).replace(/"(cwd|artifactDirectoryPath|transcriptPath|workspacePaths|conversationId)":("[^"]*"|\[[^\]]*\]),?/g, "").slice(0, 500);
+    /**
+     * One session in `at`'s hooks, prompted with each of `labels`: the turn's requests (title calls left out), the ACP
+     * updates in order, each prompt's answer, its session's id. `during(s, updates, first)`: run as the first prompt is
+     * sent, beside it, `first` its answer to come. `onPermission`: how its asks are answered, allowed unless it says so.
+     * @param {string} at @param {string[]} labels @param {(s: Session, updates: any[], first: Promise<any>) => Promise<unknown>} [during]
+     * @param {() => any} [onPermission]
+     */
+    const session = async (at, labels, during, onPermission = () => ALLOW) => {
+      const from = stand.requests.length;
+      /** @type {any[]} */
+      const updates = [];
+      const s = await agyOnStandIn({ ...agent, mode: "default" }, stand.base, homes, { cwd, params: { additionalDirectories: [at] }, onPermission, onUpdate: (u) => updates.push({ ...u, at: Date.now() }) });
+      /** @type {any[]} */
+      const answers = [];
+      /** @type {any} */
+      let beside = null;
+      try {
+        for (const [i, label] of labels.entries()) {
+          const p = s.prompt(`PROBE-CALL-${label}`);
+          if (i === 0 && during) beside = await during(s, updates, p);
+          answers.push(await p.catch((/** @type {any} */ e) => ({ error: String(e?.message || e) })));
+        }
+      } finally {
+        await s.close();
+      }
+      const mine = stand.requests.slice(from).filter((r) => geminiSystemOf(r).includes("<user_information>"));
+      return { requests: mine, updates, answers, beside, sessionId: String(/** @type {any} */ (s).sessionId) };
+    };
+    /**
+     * Whether each request of a session's begins with the whole of the one before it — what a prompt cache keeps — and
+     * where the first that does not parts from it. @param {any[]} requests
+     */
+    const appendOnly = (requests) => {
+      for (let i = 1; i < requests.length; i++) {
+        const was = Array.isArray(requests[i - 1].contents) ? requests[i - 1].contents : [];
+        const now = Array.isArray(requests[i].contents) ? requests[i].contents : [];
+        const at = was.findIndex((/** @type {any} */ c, /** @type {number} */ j) => JSON.stringify(c) !== JSON.stringify(now[j]));
+        if (at >= 0) return { kept: false, request: i, at, was: JSON.stringify(was[at]).slice(0, 300), now: JSON.stringify(now[at] ?? null).slice(0, 300) };
+      }
+      return { kept: true, requests: requests.length };
+    };
+    /** Where `words` sit in a request's contents: each part holding them, its role and its text, cut. @param {any} body @param {string} words */
+    const placed = (body, words) =>
+      (Array.isArray(body?.contents) ? body.contents : []).flatMap((/** @type {any} */ c, /** @type {number} */ i) =>
+        (c?.parts || []).filter((/** @type {any} */ p) => JSON.stringify(p).includes(words)).map((/** @type {any} */ p) => ({ at: i, of: body.contents.length, role: c.role, part: p.text != null ? "text" : Object.keys(p)[0], text: String(p.text ?? JSON.stringify(p)).slice(0, 400) })),
+      );
+    /** The first request that holds `words`, its index among the turn's, and where they sit. @param {any[]} requests @param {string} words */
+    const firstWith = (requests, words) => {
+      const i = requests.findIndex((r) => JSON.stringify(r.contents || []).includes(words));
+      return i < 0 ? null : { request: i, of: requests.length, places: placed(requests[i], words) };
+    };
+    try {
+      // 1. After a call: every shape a hook's words might take, to see which, if any, reaches its model.
+      const post = hookFolder({ PostToolUse: [{ injectSteps: [{ systemMessage: { systemMessage: "PROBE-POST-INJECT" } }], additionalContext: "PROBE-POST-CONTEXT", systemMessage: "PROBE-POST-SYSTEM", reason: "PROBE-POST-REASON", hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "PROBE-POST-SPECIFIC" } }] });
+      const afterCall = await session(post, ["run"]);
+      const postHanded = handed(post, "PostToolUse");
+      const postWords = ["PROBE-POST-INJECT", "PROBE-POST-CONTEXT", "PROBE-POST-SYSTEM", "PROBE-POST-REASON", "PROBE-POST-SPECIFIC"].filter((w) => afterCall.requests.some((r) => JSON.stringify(r.contents || []).includes(w)));
+      // 2. Before each model call: a system message each, two turns, to see how it reads, whether it stays, and whether
+      // the system prompt changes for it.
+      const pre = hookFolder({ PreInvocation: [1, 2, 3, 4, 5, 6].map((n) => ({ injectSteps: [{ systemMessage: { systemMessage: `PROBE-PRE-${n}` } }] })) });
+      const beforeCalls = await session(pre, ["run", "words"]);
+      const preHanded = handed(pre, "PreInvocation");
+      const systems = new Set(beforeCalls.requests.map(geminiSystemOf));
+      const preFirst = firstWith(beforeCalls.requests, "PROBE-PRE-1");
+      const preLast = beforeCalls.requests.at(-1);
+      const preKept = [1, 2, 3, 4, 5, 6].filter((n) => preLast && JSON.stringify(preLast.contents || []).includes(`PROBE-PRE-${n}`));
+      // 3. As its turn would end: kept going once with a reason, then let end.
+      const stop = hookFolder({ Stop: [{ decision: "continue", reason: "PROBE-STOP-REASON" }, {}] });
+      const atEnd = await session(stop, ["words"]);
+      const stopHanded = handed(stop, "Stop");
+      const stopAt = firstWith(atEnd.requests, "PROBE-STOP-REASON");
+      // 4. How much one answer carries: a system message and a Stop's reason each 40,000 characters, a word at the end.
+      const big = (/** @type {string} */ end) => `${"PROBE-BIG ".repeat(4000)}${end}`;
+      const large = hookFolder({ PreInvocation: [{ injectSteps: [{ systemMessage: { systemMessage: big("PROBE-BIGPRE-END") } }] }], Stop: [{ decision: "continue", reason: big("PROBE-BIGSTOP-END") }, {}] });
+      const largeRun = await session(large, ["words"]);
+      const bigPre = largeRun.requests.some((r) => JSON.stringify(r.contents || []).includes("PROBE-BIGPRE-END"));
+      const bigStop = largeRun.requests.some((r) => JSON.stringify(r.contents || []).includes("PROBE-BIGSTOP-END"));
+      // 5. Whether a session reads its folder's hooks again after it opened: opened with none at PreInvocation, given one
+      // before its second prompt.
+      const later = hookFolder({});
+      writeFileSync(join(later, ".agents", "hooks.json"), JSON.stringify({ probe: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: `"${process.execPath}" hook.cjs`, timeout: 60 }] }] } }));
+      const reread = await session(later, ["words", "words"], async (_s, _u, first) => {
+        await first;
+        writeFileSync(join(later, ".agents", "hooks.json"), JSON.stringify({ probe: { PreInvocation: [{ type: "command", command: `"${process.execPath}" hook.cjs`, timeout: 60 }] } }));
+        writeFileSync(join(later, "seen", "PreInvocation.answer"), JSON.stringify([{ injectSteps: [{ systemMessage: { systemMessage: "PROBE-REREAD" } }] }]));
+        return null;
+      });
+      const rereadSeen = reread.requests.some((r) => JSON.stringify(r.contents || []).includes("PROBE-REREAD"));
+      // 6. When each runs against its stream: its hook after a call and its Stop held until the probe has read what the
+      // stream said by then; a prompt sent while its Stop is held.
+      // Its hook after the call, its hook before the model call after it (the second of the turn's) and its Stop, each
+      // the first of its kind held.
+      const order = hookFolder({});
+      for (const f of ["PostToolUse-0", "PreInvocation-1", "Stop-0"]) writeFileSync(join(order, "seen", `${f}.hold`), "");
+      const heldAt = (/** @type {string} */ ev, /** @type {number} */ n) => join(order, "seen", `${ev}-${n}.held`);
+      const go = (/** @type {string} */ ev, /** @type {number} */ n) => writeFileSync(join(order, "seen", `${ev}-${n}.go`), "");
+      const ordered = await session(order, ["run"], async (s, updates, first) => {
+        /** @type {number | null} */
+        let firstAt = null;
+        void first.then(() => (firstAt = Date.now()), () => {});
+        const wait = async (/** @type {string} */ file) => {
+          const until = Date.now() + 60_000;
+          while (!existsSync(file) && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
+          return existsSync(file);
+        };
+        /** What the stream had said of the turn's call by now. */
+        const callSaid = () => {
+          const call = updates.find((u) => u.sessionUpdate === "tool_call");
+          return { call: call ? String(call.toolCallId) : null, said: updates.filter((u) => u.sessionUpdate === "tool_call_update" && u.toolCallId === call?.toolCallId).map((u) => u.status ?? null) };
+        };
+        /** @type {Record<string, unknown>} */
+        const seen = {};
+        if (await wait(heldAt("PostToolUse", 0))) {
+          await new Promise((r) => setTimeout(r, 1000));
+          seen.post = { ...callSaid(), hook: handed(order, "PostToolUse")[0]?.toolCall?.id ?? null };
+          go("PostToolUse", 0);
+        }
+        /**
+         * A request of Filament's own to agy while its hook is held, as soon as the hook is seen: whether and how its answer
+         * comes, and what the stream had said by then — agy writes its stream and its answers on one pipe, so what it said
+         * before it ran the hook comes ahead of that answer. @param {() => unknown} said
+         */
+        const readUp = async (said) => {
+          const at = Date.now();
+          const answer = await /** @type {any} */ (s).proc.request("_filament/read_up", {}, 10_000).then((r) => ({ result: r ?? null }), (e) => ({ error: String(e?.message || e).slice(0, 120) }));
+          return { ...answer, ms: Date.now() - at, said: said() };
+        };
+        if (await wait(heldAt("PreInvocation", 1))) {
+          seen.preReadUp = await readUp(() => callSaid().said);
+          await new Promise((r) => setTimeout(r, 1000));
+          seen.pre = callSaid();
+          go("PreInvocation", 1);
+        }
+        const words = () => updates.filter((u) => u.sessionUpdate === "agent_message_chunk").map((u) => u.content?.text ?? "").join("");
+        if (await wait(heldAt("Stop", 0))) {
+          seen.stopReadUp = await readUp(words);
+          await new Promise((r) => setTimeout(r, 1000));
+          seen.stopSaid = words();
+          // A prompt sent while its Stop is held, as the person's words come as its last reply went out.
+          const late = /** @type {any} */ (s).proc.request("session/prompt", { sessionId: /** @type {any} */ (s).sessionId, prompt: [{ type: "text", text: "PROBE-LATE-WORDS" }] }, 120_000).then((r) => ({ answered: r }), (e) => ({ error: String(e?.message || e) }));
+          await new Promise((r) => setTimeout(r, 1500));
+          seen.lateBeforeGo = stand.requests.some((r) => JSON.stringify(r.contents || []).includes("PROBE-LATE-WORDS"));
+          seen.firstBeforeGo = firstAt !== null;
+          go("Stop", 0);
+          // When its model read the late words, against when the first prompt was answered.
+          /** @type {number | null} */
+          let readAt = null;
+          const until = Date.now() + 60_000;
+          while (readAt === null && Date.now() < until) {
+            if (stand.requests.some((r) => JSON.stringify(r.contents || []).includes("PROBE-LATE-WORDS"))) readAt = Date.now();
+            else await new Promise((r) => setTimeout(r, 10));
+          }
+          seen.late = await late;
+          seen.firstEndedBeforeRead = firstAt !== null && readAt !== null ? firstAt <= readAt : null;
+          seen.stops = handed(order, "Stop").length;
+        }
+        return seen;
+      });
+      // 7. A command refused at its ask, which ends agy's turn there (the trait `refusal.rejectGoesOn`'s probe): whether
+      // its hooks before a model call and as its turn would end run after it.
+      const refusedAt = hookFolder({});
+      const refusedRun = await session(refusedAt, ["run"], undefined, () => refuse());
+      const refusedStops = handed(refusedAt, "Stop").length;
+      // 8. A prompt sent while it works — its call ended, its hook before its next model call held —, which takes the turn
+      // over: whether a Stop runs for the prompt it took over, by what each Stop names as its prompt (`lastUserInput`).
+      const mid = hookFolder({});
+      writeFileSync(join(mid, "seen", "PreInvocation-1.hold"), "");
+      const midRun = await session(mid, ["run"], async (s) => {
+        const until = Date.now() + 60_000;
+        while (!existsSync(join(mid, "seen", "PreInvocation-1.held")) && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
+        const late = /** @type {any} */ (s).proc.request("session/prompt", { sessionId: /** @type {any} */ (s).sessionId, prompt: [{ type: "text", text: "PROBE-CALL-words" }] }, 120_000).then((r) => ({ answered: r }), (e) => ({ error: String(e?.message || e) }));
+        await new Promise((r) => setTimeout(r, 1500));
+        writeFileSync(join(mid, "seen", "PreInvocation-1.go"), "");
+        return late;
+      });
+      const midStops = handed(mid, "Stop").map((p) => String(p?.lastUserInput ?? ""));
+      const late = firstWith(ordered.requests, "PROBE-LATE-WORDS");
+      const b = /** @type {any} */ (ordered.beside || {});
+      const conversations = [...new Set(preHanded.map((p) => String(p?.conversationId ?? "")))];
+      const keptPlace = appendOnly(beforeCalls.requests);
+      return {
+        "hooks.postHanded": { value: postHanded.length ? shape(postHanded[0]) : null, probe: "agyTurnHooks", seen: `${postHanded.length} PostToolUse hook(s) for one run_command` },
+        "hooks.postToolContextReachesModel": { value: postWords.length > 0, probe: "agyTurnHooks", seen: postWords.length ? `the model read ${postWords.join(", ")}: ${JSON.stringify(postWords.map((w) => firstWith(afterCall.requests, w)))}`.slice(0, 600) : `none of five shapes of an answer (injectSteps, additionalContext, systemMessage, reason, hookSpecificOutput) reached its model (${afterCall.requests.length} requests)` },
+        "hooks.preHanded": { value: preHanded.map(shape), probe: "agyTurnHooks", seen: `${preHanded.length} PreInvocation hook(s) for ${beforeCalls.requests.length} model calls over two turns` },
+        "hooks.preModelContextReachesModel": { value: !!preFirst, probe: "agyTurnHooks", seen: preFirst ? JSON.stringify(preFirst).slice(0, 600) : "no injected system message reached its model" },
+        "hooks.preKept": { value: preKept, probe: "agyTurnHooks", seen: `the last request (${beforeCalls.requests.length} in all, the second turn's last) still held ${preKept.map((n) => `PROBE-PRE-${n}`).join(", ") || "none"}` },
+        "hooks.preKeepsSystem": { value: systems.size === 1, probe: "agyTurnHooks", seen: `${systems.size} distinct system prompt(s) over ${beforeCalls.requests.length} requests` },
+        "hooks.injectKeepsPlace": { value: keptPlace.kept, probe: "agyTurnHooks", seen: `with a system message injected before each model call, each request ${keptPlace.kept ? `began with the whole of the one before (${beforeCalls.requests.length} over two turns)` : `did not: ${JSON.stringify(keptPlace)}`}; with none injected, ${JSON.stringify(appendOnly(afterCall.requests)).slice(0, 200)}` },
+        "hooks.conversationIsSession": { value: conversations.length === 1 && conversations[0] === beforeCalls.sessionId, probe: "agyTurnHooks", seen: `${preHanded.length} PreInvocation hook(s) named ${conversations.length === 1 && conversations[0] === beforeCalls.sessionId ? "its ACP session's id as their conversationId" : `${conversations.length} conversation(s), the session's ${conversations.includes(beforeCalls.sessionId) ? "among them" : "not among them"}`}` },
+        "hooks.preAfterStopContinue": { value: handed(stop, "PreInvocation").length === atEnd.requests.length, probe: "agyTurnHooks", seen: `${handed(stop, "PreInvocation").length} PreInvocation hook(s) for ${atEnd.requests.length} model calls, its Stop having kept the turn going once` },
+        "hooks.stopsWhenTakenOver": { value: midStops.length ? midStops.map((w) => (w.includes("PROBE-CALL-run") ? "taken over" : w.includes("PROBE-CALL-words") ? "taking over" : "other")) : null, probe: "agyTurnHooks", seen: `a prompt sent as its hook before its next model call was held, after its command: ${midStops.length} Stop hook(s), naming ${JSON.stringify(midStops)}; the first prompt ${JSON.stringify(midRun.answers[0] ?? null).slice(0, 120)}, the second ${JSON.stringify(midRun.beside ?? null).slice(0, 120)}` },
+        "hooks.stopAfterAskRefused": { value: refusedStops > 0, probe: "agyTurnHooks", seen: `its run_command refused at its ask: ${refusedStops} Stop hook(s), ${handed(refusedAt, "PreInvocation").length} PreInvocation hook(s) for ${refusedRun.requests.length} model call(s); it answered ${JSON.stringify(refusedRun.answers).slice(0, 160)}` },
+        "hooks.stopHanded": { value: stopHanded.map(shape), probe: "agyTurnHooks", seen: `${stopHanded.length} Stop hook(s)` },
+        "hooks.stopReasonReachesModel": { value: !!stopAt, probe: "agyTurnHooks", seen: stopAt ? JSON.stringify(stopAt).slice(0, 600) : `the reason reached no request (${atEnd.requests.length}); it said ${JSON.stringify(atEnd.answers).slice(0, 200)}` },
+        "hooks.postAfterItsEnd": { value: b.post ? b.post.said.includes("completed") || b.post.said.includes("failed") : null, probe: "agyTurnHooks", seen: `its hook after call ${b.post?.hook ?? "none"} held 1 s: its stream had said ${JSON.stringify(b.post?.said ?? null)} of call ${b.post?.call ?? "none"}` },
+        "hooks.preAfterCallEnd": { value: b.pre ? b.pre.said.includes("completed") || b.pre.said.includes("failed") : null, probe: "agyTurnHooks", seen: `its hook before the model call after it held 1 s: its stream had said ${JSON.stringify(b.pre?.said ?? null)} of call ${b.pre?.call ?? "none"}` },
+        "hooks.readUpWhileHeld": {
+          value: !!b.preReadUp && !!b.stopReadUp && "error" in b.preReadUp === "error" in b.stopReadUp ? { answered: true, preSaidEnd: b.preReadUp.said.includes("completed"), stopSaidWords: String(b.stopReadUp.said).includes("PROBE-DONE") } : null,
+          probe: "agyTurnHooks",
+          seen: `a request of Filament's own while its hooks were held: before its next model call ${JSON.stringify(b.preReadUp ?? null).slice(0, 220)}; at its Stop ${JSON.stringify(b.stopReadUp ?? null).slice(0, 220)}`,
+        },
+        "hooks.injectMost": { value: bigPre ? null : 40_000, probe: "agyTurnHooks", seen: `a 40,000-character system message: its end ${bigPre ? "reached" : "did not reach"} the model` },
+        "hooks.stopReasonMost": { value: bigStop ? null : 40_000, probe: "agyTurnHooks", seen: `a 40,000-character Stop reason: its end ${bigStop ? "reached" : "did not reach"} the model` },
+        "hooks.rereadAfterOpen": { value: rereadSeen, probe: "agyTurnHooks", seen: `its folder's hooks.json given a PreInvocation hook after the session's first prompt: ${rereadSeen ? "its second prompt's model call ran it" : "its second prompt ran none"} (${handed(later, "PreInvocation").length} PreInvocation hook(s))` },
+        "hooks.stopAfterMessage": { value: typeof b.stopSaid === "string" ? b.stopSaid.includes("PROBE-DONE") : null, probe: "agyTurnHooks", seen: `its Stop held 1 s: its stream had said ${JSON.stringify(b.stopSaid ?? null)}` },
+        "hooks.lateAtStop": {
+          value: late ? { readBeforeStopAnswered: !!b.lateBeforeGo, firstAnsweredBeforeStopAnswered: !!b.firstBeforeGo, firstAnsweredBeforeRead: b.firstEndedBeforeRead ?? null, places: late.places.map((/** @type {any} */ p) => ({ role: p.role, text: p.text.replace(/\d{4}-\d\d-\d\dT[\d:+-]+/, "<time>") })) } : null,
+          probe: "agyTurnHooks",
+          seen: `a prompt sent while its Stop was held: ${JSON.stringify(b.late ?? null).slice(0, 200)}; ${late ? `its model read it in request ${late.request + 1} of ${late.of}` : "its model never read it"}; ${b.stops ?? 0} Stop hook(s)`,
+        },
+      };
+    } finally {
+      stand.close();
+      for (const home of homes) drop(home);
+      for (const f of folders) drop(f);
+      drop(cwd);
+    }
+  },
 };
 
 /**

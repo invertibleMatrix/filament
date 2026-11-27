@@ -55,10 +55,16 @@ export const addressGiven = (url) => {
 };
 /**
  * The events an agent's hooks reach Filament at (the hook door, http/agent-hooks.js): before and after each of its tool
- * calls, as a prompt reaches it, as its turn would end, and before it compacts its context. Its payload says the rest;
+ * calls, as a prompt reaches it, before each of its model calls (Antigravity's, which stands for its hook after a call:
+ * acp/bridge.js `#agyTurnHook`), as its turn would end, and before it compacts its context. Its payload says the rest;
  * the door reads that, never the agent, so any agent whose hooks POST their event's payload takes the same door.
  */
-export const HOOK_EVENTS = Object.freeze(["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "PreCompact"]);
+export const HOOK_EVENTS = Object.freeze(["PreToolUse", "PostToolUse", "UserPromptSubmit", "PreInvocation", "Stop", "PreCompact"]);
+/**
+ * The events of HOOK_EVENTS Claude Code's own hooks have, which its session's settings give at Filament's door
+ * (acp/toolset.js `claudeHooks`): never an event of another agent's alone, which Claude Code's settings know nothing of.
+ */
+export const CLAUDE_HOOK_EVENTS = Object.freeze(["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "PreCompact"]);
 /**
  * The tool of Filament's MCP server that an agent's hooks call where they call a tool of a server rather than POST
  * (Codex's, codex/hooks.js): its arguments the event and its fields, answered by the same door (http/mcp.js `#hook`).
@@ -91,8 +97,8 @@ export const HOOK_ASK_S = 86_400;
  * which writes no more of its prompt cache than an ordinary turn (the trait `hooks.resumeKeepsCache`, probed live).
  */
 export const HOOK_WORK_S = 600;
-/** The events whose hooks the person's own may run at (`HOOK_WORK_S`). */
-const WORK_EVENTS = new Set(["PostToolUse", "Stop", "PreCompact"]);
+/** The events whose hooks the person's own may run at (`HOOK_WORK_S`): Antigravity's before a model call is its after a call. */
+const WORK_EVENTS = new Set(["PostToolUse", "PreInvocation", "Stop", "PreCompact"]);
 /** How long an agent's hook for one event waits, in seconds, as its settings give it. @param {string} event */
 export const hookTimeoutS = (event) => (event === "PreToolUse" ? HOOK_ASK_S : WORK_EVENTS.has(event) ? HOOK_WORK_S : HOOK_TIMEOUT_S);
 /**
@@ -197,17 +203,23 @@ const ASK_IDS = new WeakMap();
  * and as its turn would end, which its turn answers: Filament's own words go with those (k3, checkpoint.js "hook"),
  * and the person's alone go the way above. `prompts`: the words go in as a prompt of their own that takes the running
  * one over (Antigravity's, acp/bridge.js `overtake`), which its model reads as the person's whoever's they are:
- * Filament's own words go at the tail of its next tool answer instead (checkpoint.js "tool-answer"), and the person's
- * alone the way above. `fork`: a fork of the running session weighs the person's note while the
+ * Filament's own words go with its hooks where its session holds Filament's (`hooks`), else at the tail of its next
+ * tool answer (checkpoint.js "tool-answer"), and the person's alone the way above. `fork`: a fork of the running session weighs the person's note while the
  * agent works on (the forked steer, k16: `SteerFork`), where its agent forks a session, its session reads with the
  * agent's own tools, and Filament's hooks before a call and as its turn would end reach it — the one keeps the fork to
  * reading, the other holds the turn for its verdict. `hookMost`: with `hooks`, the most of Filament's words one answer
  * of each carries whole (`HookMost`). `atStop`: with `hooks`, a live steer sent while its hook as its turn would end
  * runs reaches its model within that turn, as the person's words, once the hook lets the turn end (Codex 0.163, the
  * parity probe's `lateSteer`): what the person said as its last reply went out goes in by `send` there, as a queued
- * steer's does (TE-02: app/acp-turn.js `stopSaid`).
+ * steer's does (TE-02: app/acp-turn.js `stopSaid`); Antigravity 1.5.15's too, where its prompt that takes the turn over
+ * waits for that hook (the probe's `hooks.lateAtStop`). `beforeModel`: with `hooks`, what goes with its hook after a
+ * call goes with its hook before its next model call (Antigravity's PreInvocation), which comes once the calls ended
+ * and names none of them: what runs after a call runs at its end, the call named by what ACP says of it.
+ * `endsUnhooked`: with `hooks`, it may end its turn without its hook as its turn would end — Antigravity 1.5.15, where a
+ * refusal at its own ask ends it (the probe's `hooks.stopAfterAskRefused`) —, so what that hook would have carried goes
+ * with the prompt its end sends where none came; an agent without it runs that hook at every end.
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, prompts?: true, fork?: SteerFork }} Steer
+ * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, prompts?: true, fork?: SteerFork }} Steer
  */
 /**
  * The most bytes of Filament's words (UTF-8) one answer of the agent's hook after a call, and of the one as its turn
@@ -361,6 +373,14 @@ export class LiveTurn {
     this.over = new AbortController();
     /** A fault of Filament's own in answering its agent's hooks was said on its record, which says one once (http/agent-hooks.js). */
     this.hookFaulted = false;
+    /** Its agent went unanswered as a hook of its came, read up to (acp/bridge.js `#readUp`): said once, and not waited for again. */
+    this.readUpMissed = false;
+    /**
+     * Whether its agent's hooks before a model call and as its turn would end are the newest prompt's way in for
+     * Filament's words, as its steer takes them (acp/bridge.js `#agyTurnHook`: Antigravity's, given Filament's hooks
+     * folder): a folder left from an earlier turn answers nothing where this one's prompt went without it.
+     */
+    this.turnHooks = false;
     this.startedAt = Date.now();
     /** @type {number | null} */
     this.detachedAt = null;

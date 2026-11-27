@@ -12,7 +12,7 @@ import { FILAMENT_PR_LINE, FILAMENT_TRAILER } from "../../../core/schema.js";
 import { ADDS_HEADER, ADDS_NOTHING_LINE } from "../../../core/conversation.js";
 import { filamentsOwn } from "../../../core/browser.js";
 import { acpServers, serversFor } from "../chat-servers.js";
-import { HOOK_EVENTS, hookAddress, hookTimeoutS, mcpAddress } from "../turn-bridge.js";
+import { CLAUDE_HOOK_EVENTS, hookAddress, hookTimeoutS, mcpAddress } from "../turn-bridge.js";
 import { RELAY_ADDRESS_VAR } from "./mcp-relay.js";
 import { ADDED_VAR, ALLOWANCE_VAR } from "./mcp-allowance.js";
 import { shareBudget } from "../../../core/tool-budget.js";
@@ -368,7 +368,7 @@ export const claudeSettingsHeaders = (o = {}) => claudeSettingsVar(CLAUDE_HEADER
  */
 export const CLAUDE_HOOK_MOST = Object.freeze({ PostToolUse: 9000, Stop: null });
 /**
- * Claude Code's hooks as a session's settings give them (`settings.hooks`): each of HOOK_EVENTS at Filament's own server,
+ * Claude Code's hooks as a session's settings give them (`settings.hooks`): each of its events (CLAUDE_HOOK_EVENTS) at Filament's own server,
  * under the session's MCP address (turn-bridge.js `hookAddress`), with no matcher, so every tool's calls. Over HTTP:
  * Claude Code POSTs the event's payload there and reads the answer, given the event's time to give it (`hookTimeoutS`:
  * HOOK_TIMEOUT_S, a day before a tool call, which may wait for the person's answer, k2, and ten minutes where the
@@ -380,7 +380,7 @@ export const CLAUDE_HOOK_MOST = Object.freeze({ PostToolUse: 9000, Stop: null })
  * @param {string} mcpUrl  Filament's server's address for the session (`mcpAddress`), its token in it
  */
 export const claudeHooks = (mcpUrl) =>
-  Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ hooks: [{ type: "http", url: hookAddress(mcpUrl, event), timeout: hookTimeoutS(event) }] }]]));
+  Object.fromEntries(CLAUDE_HOOK_EVENTS.map((event) => [event, [{ hooks: [{ type: "http", url: hookAddress(mcpUrl, event), timeout: hookTimeoutS(event) }] }]]));
 /**
  * The tool call Claude Code's hook before it names (its payload's `tool_name`, `tool_input` and `tool_use_id`), as
  * Claude's adapter announces the same call (claude-agent-acp 0.93.0, its reporters' kinds): its kind, its tool's own
@@ -889,7 +889,7 @@ export function planToolset({
   const settings = profile.compactWindow && !replaces ? { attribution, ...(given ? { autoCompactWindow: given.window } : {}), ...hooks, ...headers } : null;
   // Where the person's own settings may keep them from Claude Code: what their hook before a call would carry — the
   // person's objection — is not offered (bridge.js, the steer's `vetoes`).
-  const hooksOut = hookAt && settings ? (hooksRefused?.(hookAddress(hookAt, HOOK_EVENTS[0])) ?? null) : null;
+  const hooksOut = hookAt && settings ? (hooksRefused?.(hookAddress(hookAt, CLAUDE_HOOK_EVENTS[0])) ?? null) : null;
   // Where they cannot go, the record says so; where the person's own settings may keep them from Claude Code, so too.
   if (wantMcp && profile.rawMessages && !profile.hooks)
     notes.push(`acp: ${title}'s adapter is given none of Filament's hooks: it is older than ${HOOKS_FROM}, the one read taking them in a session's settings`);

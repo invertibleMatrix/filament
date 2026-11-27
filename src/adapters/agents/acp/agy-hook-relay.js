@@ -1,5 +1,6 @@
 // @ts-check
-// Antigravity's hook before a tool call, carried to Filament (t-agy-own-edits). agy 1.5.15 runs the hooks of a folder's
+// Antigravity's hooks carried to Filament: before a tool call (t-agy-own-edits), after one, before each model call and
+// as its turn would end (t-agy-turn-hooks). agy 1.5.15 runs the hooks of a folder's
 // `.agents/hooks.json` as commands — on Windows through `cmd /s /c`, in that `.agents` folder, with agy's own
 // environment — each handed the call as JSON on its input (its `toolCall`: `id`, `name`, `args`) and reading its
 // answer from its output: `{ decision: "allow" }` runs it, `{ decision: "deny", reason }` refuses it, its model reading
@@ -33,12 +34,23 @@ export const agyDeny = (reason) => ({ decision: "deny", reason });
  */
 
 /**
- * What agy is answered where Filament's door said `said.body` of the call: a decision of Filament's as it is; none —
+ * What agy is answered where Filament's door said `said.body`. Before a call: a decision of Filament's as it is; none —
  * the door answers `{}` where no turn of the chat runs to judge it, or Filament faulted —, the call goes on unless agy
- * runs it unasked, which is refused in words that say why and what to do.
+ * runs it unasked, which is refused in words that say why and what to do. Before a model call: the system messages
+ * Filament's answer injects, its words alone (agy's `injectSteps`, a message of `systemMessage` each), else nothing. As
+ * its turn would end: Filament's `continue` with its reason, else nothing, and the turn ends. After a call, or for an
+ * event Filament gives no hook: nothing, which is all agy reads there. Where Filament said nothing, none of these
+ * says anything either: only a call of its own file tools has something to lose.
  * @param {any} payload  the hook's input @param {Said} said
  */
 export function answerFor(payload, { body, why, again = true }) {
+  const event = String(payload?.hookEventName || "PreToolUse");
+  if (event === "PreInvocation") {
+    const steps = Array.isArray(body?.injectSteps) ? body.injectSteps.map((/** @type {any} */ s) => s?.systemMessage?.systemMessage).filter((/** @type {unknown} */ t) => typeof t === "string" && t) : [];
+    return steps.length ? { injectSteps: steps.map((/** @type {string} */ t) => ({ systemMessage: { systemMessage: t } })) } : {};
+  }
+  if (event === "Stop") return body?.decision === "continue" && typeof body.reason === "string" && body.reason ? { decision: "continue", reason: body.reason } : {};
+  if (event !== "PreToolUse") return {};
   if (body && typeof body === "object" && (body.decision === "allow" || body.decision === "deny")) return body.decision === "deny" ? agyDeny(String(body.reason || "")) : AGY_ALLOW;
   const tool = String(payload?.toolCall?.name || "");
   if (!AGY_UNASKED.includes(tool)) return AGY_ALLOW;

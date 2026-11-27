@@ -766,6 +766,15 @@ export function createAcpTurn(deps) {
      */
     let endHooked = false;
     /**
+     * Whether that hook came for the newest prompt written to the agent (`hookAnswer`; a prompt's `sent` step begins
+     * again): an agent whose session runs it may yet end a turn without it (the steer's `endsUnhooked`: Antigravity,
+     * where a refusal at its own ask ends its turn), and what its block would have said then goes with the prompt its
+     * turn's end sends (`owed`), as for an agent with none.
+     */
+    let endHookCame = false;
+    /** Whether the newest prompt's session may end its turn without that hook (its steer's `endsUnhooked`). */
+    let endMayGoUnhooked = false;
+    /**
      * The turn's agent as the composer reads it (checkpoint.js `READERS`): the coding agents' row for what it is — a
      * team's lead, a sub-agent, a chat's own agent —, with what the moment alone knows: how words reach its running turn
      * now (`steer`: none before its session is up), whether its session has Filament's envelope tool, and whether it
@@ -1353,8 +1362,9 @@ export function createAcpTurn(deps) {
       // changed outside the writes, its checklist standing still, the unplanned line — goes with this hook, as the loop's
       // ride the call's own result: as its turn would end, where no next call would carry it (k17); after a call, where
       // the agent ended it ahead of its hook after it — Codex, whose hook waits for that end (codex/bridge.js
-      // `#hookReadUp`) —, so its model hears it before its next call, not after.
-      if ((event === "Stop" || event === "PostToolUse") && (failingOwed || strayOwed.length || staleOwed || unplannedOwed)) await stepWords({ type: event === "Stop" ? "turn-end" : "call-end" }, event === "Stop" ? "end" : "after");
+      // `#hookReadUp`); Antigravity, whose hook before its next model call comes after the calls' ends (acp/bridge.js
+      // `#readUp`) —, so its model hears it before its next call, not after.
+      if ((event === "Stop" || event === "PostToolUse") && (failingOwed || strayOwed.length || staleOwed || unplannedOwed)) await stepWords({ type: event === "Stop" ? "turn-end" : "call-end" }, event === "Stop" ? "end" : steerNow?.beforeModel ? "model" : "after");
       const seen = event === "PostToolUse" && memChain && !ownCycle && !host ? agentSightings(memChain) : null;
       const own = seen && CLAUDE_FILE_TOOLS.has(name) ? payload?.tool_input?.file_path || payload?.tool_input?.notebook_path : null;
       if (seen && typeof own === "string" && own) await sightFile(seen, resolve(workCwd, own));
@@ -1461,10 +1471,11 @@ export function createAcpTurn(deps) {
       callOf: (/** @type {string} */ name) => (run.agent ? run.agent.callFor(name) : Promise.resolve(null)),
       callIsOwn: (/** @type {string} */ name) => (run.agent ? run.agent.callIsOwn(name) : Promise.resolve(null)),
       // Each hook counted by its event on the turn's record (`hooksHeard`); the one before a call answered as the turn
-      // judges it (`preToolOwn`), the one after a call and the one as the turn would end with what the turn owes its agent
-      // (`hookSaid`), the rest carried on (`{}`).
+      // judges it (`preToolOwn`), the one after a call — or before the next model call, where that one stands for it —
+      // and the one as the turn would end with what the turn owes its agent (`hookSaid`), the rest carried on (`{}`).
       hookAnswer: async (/** @type {string} */ event, /** @type {any} */ payload, /** @type {import("../adapters/agents/turn-bridge.js").HookHold} */ o) => {
         hooksHeard.set(event, (hooksHeard.get(event) || 0) + 1);
+        if (event === "Stop") endHookCame = true;
         if (event === "PreToolUse") {
           const said = await preToolOwn(payload, o);
           // A call the turn refused runs nothing: as the loop's refusal, none of what runs after a call runs on it.
@@ -1472,6 +1483,12 @@ export function createAcpTurn(deps) {
           return said ?? {};
         }
         if (event === "PostToolUse" || event === "Stop") return (await hookSaid(event, payload, o)) ?? {};
+        // Before its next model call (Antigravity's, which has no hook after a call that reaches its model): what a hook
+        // after a call carries, of the calls that ended since its last (`beforeModel`). Its first on a prompt comes as
+        // that prompt was just written, with all Filament had for it, before its model read it: it carries nothing —
+        // what came since goes with the next hook — and marks nothing read, which its first word or call does
+        // (`reachedNow`), so what the prompt named is never said twice, and a prompt whose model call failed is said again.
+        if (event === "PreInvocation") return payload?.invocationNum === 0 ? {} : ((await hookSaid("PostToolUse", {}, o)) ?? {});
         // Before it compacts its context, the person's pre-compact hooks run (k8), as the loop runs them before it folds
         // its work: told, never a block — it compacts once they ran, its summary asked what every summary of Filament's
         // is, which the door says over this answer (http/agent-hooks.js `carryOn`, k7).
@@ -1744,7 +1761,8 @@ export function createAcpTurn(deps) {
     };
     /**
      * A call of the agent's own as Filament names it, by what ACP says of it, for an agent that names its tools its own
-     * way and takes no hooks of Filament's (Antigravity's, Cursor's CLI): a read or an edit of the one file its events
+     * way and whose hooks name none of its calls (Antigravity's, whose hook before its next model call stands for one
+     * after a call: `beforeModel`; Cursor's CLI): a read or an edit of the one file its events
      * name (its `kind`, the paths it named), a command it runs (`execute`, its command as agents put it: `command`, `cmd`,
      * Antigravity's `CommandLine`). Null where that says no such call — or where the agent's hooks name its calls
      * themselves, or Filament knows its tool's name (Claude Code's, `filamentCall`).
@@ -1753,7 +1771,7 @@ export function createAcpTurn(deps) {
      */
     const kindCall = (name, input, at) => {
       // A server's tool (Claude's `mcp__`, Antigravity's `mcp_` names) is no read, edit or command of its own.
-      if (steerNow?.hooks || /^mcp_/.test(name) || hooksSeeCall(name) || AGENT_WRITES.has(name)) return null;
+      if ((steerNow?.hooks && !steerNow.beforeModel) || /^mcp_/.test(name) || hooksSeeCall(name) || AGENT_WRITES.has(name)) return null;
       // One file under each spelling its events gave it (`H:/x/./y` beside `H:\x\y`), the first kept.
       const paths = [...new Map(at.paths.map((p) => [resolve(workCwd || ".", p), p])).values()];
       if ((at.kind === "read" || at.kind === "edit") && paths.length === 1) return { tool: at.kind, input: { path: paths[0] } };
@@ -2192,7 +2210,10 @@ export function createAcpTurn(deps) {
         hookWords.drop(HOOKED);
         tailWords?.drop();
       }
-      if (steer) endHooked = !!steer.hooks;
+      if (steer) {
+        endHooked = !!steer.hooks;
+        endMayGoUnhooked = !!steer.endsUnhooked;
+      }
       steerNow = steer;
       const moved = moveSteer;
       steerMoved = new Promise((r) => (moveSteer = () => r(undefined)));
@@ -2616,9 +2637,10 @@ export function createAcpTurn(deps) {
      * then; where none can go now, memory is not asked, and an unplanned line that did not go waits for the next call,
      * judged again there. `byHook`: a hook came that takes what the calls that ended since the last one came owe
      * (`hookOwed`) — "end", its Stop hook, no call being left to carry them; "after", its hook after a call whose end came
-     * first: only a hook takes them then — words queued at a turn with no step left would run as a prompt of their own,
-     * and steered at a call's end they would go after its next. @param {any} ev  the call
-     * @param {"" | "end" | "after"} [byHook]
+     * first; "model", its hook before its next model call, which comes after its calls' ends (Antigravity's): only a
+     * hook takes them then — words queued at a turn with no step left would run as a prompt of their own, and steered at
+     * a call's end they would go after its next. @param {any} ev  the call
+     * @param {"" | "end" | "after" | "model"} [byHook]
      */
     const stepWords = async (ev, byHook = "") => {
       const steer = steerNow;
@@ -2628,7 +2650,7 @@ export function createAcpTurn(deps) {
       /** @type {{ owe: (o: import("./agent/tool-tail.js").Owed) => void, how: string, took: "tail" | "hook" } | null} */
       const later =
         runStatus ? null
-        : via === "hook" ? { owe: (o) => hookWords.owe(HOOKED, o), how: byHook === "end" ? "with its Stop hook" : byHook === "after" ? "with its hook after that call" : "with its next hook", took: "hook" }
+        : via === "hook" ? { owe: (o) => hookWords.owe(HOOKED, o), how: byHook === "end" ? "with its Stop hook" : byHook === "after" ? "with its hook after that call" : byHook === "model" ? "with its hook before its next model call" : "with its next hook", took: "hook" }
         : via === "tool-answer" && !host && memChain && deps.toolTails ? { owe: (o) => deps.toolTails?.owe(/** @type {string} */ (memChain), o), how: "with Filament's next tool answer to it", took: "tail" }
         : null;
       if (byHook && later?.took !== "hook") return;
@@ -3445,6 +3467,7 @@ export function createAcpTurn(deps) {
         if (ev.step === "sent") {
           promptSent = true;
           reaching = true;
+          endHookCame = false;
         }
         return stepped(ev);
       }
@@ -4016,9 +4039,10 @@ export function createAcpTurn(deps) {
       // What comes back after its compaction, where nothing took it yet, goes first with either prompt below, as with a
       // wake's: a prompt goes anyway, and the block would else wait for a turn after it — heard once that prompt reached
       // the agent (`wakeWent`).
-      // An agent whose session ran no hook of Filament's as its turn would end hears with this prompt what its Stop hook's
+      // An agent whose session ran no hook of Filament's as its turn would end — none given, or none that came as this one
+      // ended where it may end without it (`endHookCame`, `endsUnhooked`) — hears with this prompt what its Stop hook's
       // block would have said (`EndSaid`): a sub-agent's commands that still run before its run waits for them.
-      const prompted = !endHooked;
+      const prompted = !endHooked || (endMayGoUnhooked && !endHookCame);
       const shells = prompted ? shellsStill("prompt") : null;
       if (shells) return endPrompt(shells);
       if (host?.task && !taskReport && !reportAsked) {

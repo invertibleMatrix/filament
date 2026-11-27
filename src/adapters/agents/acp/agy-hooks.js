@@ -12,6 +12,12 @@
 // standing, which asks with the same call's id; an answer without a decision refuses, and so does a hook that fails or
 // outlives its time (in seconds: Filament's, a day, held a card 100 s and more); the workspace's own hook allowing a
 // call does not let through one Filament's refuses.
+// Its hooks after a call, before each model call and as its turn would end carry Filament's words mid-turn and at its
+// end (t-agy-turn-hooks, probed offline on agy 1.5.15: scripts/parity-probe.mjs `agyTurnHooks`): nothing of the answer
+// after a call reaches its model, and it runs before agy says the call ended; a system message the hook before its next
+// model call injects does, after the calls' results, framed as the system's and not the person's, kept in the
+// conversation from then on and never in its system prompt; a Stop answered `continue` keeps its turn going, its model
+// reading the reason the same way.
 // The folder shows in agy's system prompt as a workspace of its session's, so its path stays the same for the
 // conversation's life — its hook door's address, which changes with the session's token, is in a file beside it — and a
 // session opened without it keeps going without it (bridge.js `#establish`): adding it would change that prompt.
@@ -19,7 +25,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HOOK_ASK_S } from "../turn-bridge.js";
+import { hookTimeoutS } from "../turn-bridge.js";
 import { AGY_UNASKED } from "./agy-hook-relay.js";
 
 /** The relay agy's hook runs (agy-hook-relay.js), on the program Filament runs on as Node. */
@@ -47,8 +53,10 @@ const shQuoted = (p) => `'${p.replace(/'/g, `'\\''`)}'`;
 
 /**
  * What a hooks folder holds, by its file's path: `.agents/hooks.json`, the hook that runs the relay on `execPath` as
- * Node (`ELECTRON_RUN_AS_NODE` where it is the desktop app's own) for every tool call, handed the address file's path,
- * given the time the person's answer may take (`HOOK_ASK_S`); and the address file, which holds `address`, the
+ * Node (`ELECTRON_RUN_AS_NODE` where it is the desktop app's own) before every tool call, before each model call and as
+ * its turn would end (t-agy-turn-hooks), handed the address file's path, given the time the person's
+ * answer may take before a call and the time the door holds each other event (turn-bridge.js `hookTimeoutS`); and the
+ * address file, which holds `address`, the
  * session's MCP address. On Windows the hook's command is the relay's whole command line, which agy hands cmd (`cmd /s
  * /c`) — a batch file would be read in the console's code page, which loses a path's letters outside it (a profile
  * named Józef) —, led by its `set` whatever the program, so it never begins with a quote, which `/s` would take off
@@ -67,7 +75,12 @@ export function agyHookFiles(folder, { address, execPath = process.execPath, ele
     if (why) return { why };
   }
   const command = win ? `set "ELECTRON_RUN_AS_NODE=1"&& "${execPath}" "${relay}" "${addressFile}"` : shQuoted(/** @type {string} */ (launcher));
-  const hooks = { [GROUP]: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command, timeout: HOOK_ASK_S }] }] } };
+  /** The relay for one event, given the time Filament's door may hold it. @param {string} event */
+  const handler = (event) => ({ type: "command", command, timeout: hookTimeoutS(event) });
+  // Before each call, by a matcher of every tool; before each model call and as its turn would end, a list of their own
+  // (agy's flat events). None after a call: nothing of its answer reaches agy's model, and the call's end, which its
+  // stream says after it, is what Filament reads there.
+  const hooks = { [GROUP]: { PreToolUse: [{ matcher: "*", hooks: [handler("PreToolUse")] }], PreInvocation: [handler("PreInvocation")], Stop: [handler("Stop")] } };
   /** @type {Record<string, string>} */
   const files = { [join(folder, ".agents", "hooks.json")]: `${JSON.stringify(hooks, null, 2)}\n`, [addressFile]: `${address}\n` };
   if (launcher) files[launcher] = `#!/bin/sh\n${electron ? "ELECTRON_RUN_AS_NODE=1 " : ""}exec ${shQuoted(execPath)} ${shQuoted(relay)} ${shQuoted(addressFile)}\n`;
