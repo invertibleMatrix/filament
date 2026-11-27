@@ -4348,16 +4348,16 @@ export class AcpBridge extends TurnBridge {
   }
   /**
    * A terminal of the agent's let go of: a command Filament's hands run for it ends where it still runs; the client's
-   * own ends with the client. @param {any} p @param {string} id
+   * own ends with the client. → once its end is carried out. @param {any} p @param {string} id @returns {Promise<void>}
    */
   #endTerminal(p, id) {
     const term = p.terminals.get(id);
     p.terminals.delete(id);
-    if (term && !term.viaClient) this.hands.kill(term);
+    return term && !term.viaClient ? this.hands.kill(term) : Promise.resolve();
   }
-  /** Every terminal of the agent's let go of, as it ends. @param {any} p */
+  /** Every terminal of the agent's let go of, as it ends. → once their ends are carried out. @param {any} p @returns {Promise<void>} */
   #endTerminals(p) {
-    for (const id of [...p.terminals.keys()]) this.#endTerminal(p, id);
+    return Promise.all([...p.terminals.keys()].map((id) => this.#endTerminal(p, id))).then(() => {});
   }
   // File and terminal services the agent delegates to its client: through the chat client's own tools when the
   // current turn has them (bridge "full"), otherwise Filament's own hands under the permission policy.
@@ -4486,6 +4486,9 @@ export class AcpBridge extends TurnBridge {
           const args = Array.isArray(params.args) ? params.args.map(String) : [];
           const line = args.length ? terminalLine(String(params.command), args) : String(params.command);
           await this.permitLocal(turn, upstream, "execute", line, { chat: this.#inChat(params.sessionId) });
+          // An agent that ended while it was asked about starts nothing: its terminals were ended with it (`#endTerminals`),
+          // and one started now would be nobody's to end (t-stop-all).
+          if (p.ended || p.exited) throw Object.assign(new Error("the agent ended before its command started"), { code: -32000 });
           term.promise = this.hands.runTerminal({ ...params, cwd: params.cwd || turn?.conv?.cwd || null }, term);
           note(`acp: Filament ran \`${line.slice(0, 120)}\` for the agent`);
         }
@@ -6268,9 +6271,10 @@ export class AcpBridge extends TurnBridge {
   }
 
   /**
-   * Its sessions' agents and its usage readers end, each with its tree. → once their kills are carried out (kill-tree.js:
-   * taskkill done, on Windows), for a stop to wait on: there a folder an agent works in stays held until its process has
-   * ended (t-idle-eperm). The agents it had let go are killed with them (`stopLetGo`), and not waited for.
+   * Its agents end, each with its tree — its sessions', those it had let go of (`stopLetGo`) and its usage readers —,
+   * and so do the terminals Filament runs for them, which are Filament's children and no agent's. → once all of it is
+   * carried out (kill-tree.js: taskkill done and the process seen to end, on Windows), for a stop to wait on: there a
+   * folder a process works in stays held until it has ended (t-idle-eperm, t-stop-all).
    * @returns {Promise<void>}
    */
   shutdown() {
@@ -6283,11 +6287,13 @@ export class AcpBridge extends TurnBridge {
     // is written.
     for (const p of this.procs.values()) this.#closesCut(p);
     this.convs.flush();
+    const letGo = [...this.live, ...this.work].map((t) => t.proc).filter((p) => p?.retire && p.terminals);
+    const terminals = [...new Set([...this.procs.values(), ...letGo])].map((p) => this.#endTerminals(p));
     const kills = [...this.procs.values(), ...this.#usageProcs].map((p) => p.kill());
     this.procs.clear();
-    this.stopLetGo();
+    const letGoKilled = this.stopLetGo();
     for (const sid of [...this.#between.keys()]) this.#dropHeld(sid);
     this.#cycles.clear();
-    return Promise.all(kills).then(() => {});
+    return Promise.all([...terminals, ...kills, letGoKilled]).then(() => {});
   }
 }

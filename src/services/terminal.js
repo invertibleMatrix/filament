@@ -60,10 +60,12 @@ function taskPty(task) {
 }
 
 /**
- * @param {{ log?: (msg: string, kind?: string) => void, spawn: (o: any) => any, windowsPty?: { backend: string, buildNumber: number } | null }} o
- *   `windowsPty`: the Windows console behind the terminals (adapters/terminal/pty.js `windowsPtyOf`), told each view first
+ * @param {{ log?: (msg: string, kind?: string) => void, spawn: (o: any) => any, windowsPty?: { backend: string, buildNumber: number } | null, ending?: ((end: Promise<void>) => void) | null, endMs?: number }} o
+ *   `windowsPty`: the Windows console behind the terminals (adapters/terminal/pty.js `windowsPtyOf`), told each view first;
+ *   `ending`: handed each terminal's end as it closes, for Filament's stop to wait on (the composition root's
+ *   kill-tree.js `keepEnding`), each settling once its process is seen to end or `endMs` on
  */
-export function createTerminalService({ log, spawn, windowsPty = null } = /** @type {any} */ ({})) {
+export function createTerminalService({ log, spawn, windowsPty = null, ending = null, endMs = 3_000 } = /** @type {any} */ ({})) {
   if (!spawn) throw new Error("createTerminalService needs a spawn: the PTY adapter (adapters/terminal/pty.js), injected by the composition root");
   /** @type {Map<string, any>} id → session */
   const sessions = new Map();
@@ -158,12 +160,31 @@ export function createTerminalService({ log, spawn, windowsPty = null } = /** @t
     return true;
   }
 
+  /**
+   * A terminal closing, before its kill: → once its own process is seen to end, or `endMs` on, and handed to `ending`
+   * — on Windows the folder it works in stays held till then, for whoever stopped Filament to remove next (t-stop-all).
+   * @param {any} s @returns {Promise<void>}
+   */
+  function closing(s) {
+    const end = new Promise((ended) => {
+      const timer = setTimeout(ended, endMs);
+      timer.unref?.();
+      s.pty.onExit?.(() => {
+        clearTimeout(timer);
+        ended(undefined);
+      });
+    }).then(() => {});
+    ending?.(end);
+    return end;
+  }
+
   /** @param {string} id */
   function kill(id) {
     const s = get(id);
     if (!s) throw new Error("no such terminal");
     if (!s.exited) {
       s.closed = true;
+      closing(s);
       try {
         s.pty.kill();
       } catch {}
@@ -218,16 +239,20 @@ export function createTerminalService({ log, spawn, windowsPty = null } = /** @t
     return [...sessions.values()].sort((a, b) => a.createdAt - b.createdAt).map(row);
   }
 
-  /** Everything stops when the server stops. */
+  /** Everything stops when the server stops. → once each terminal has ended (`closing`). @returns {Promise<void>} */
   function stopAll() {
+    /** @type {Promise<void>[]} */
+    const ends = [];
     for (const s of sessions.values()) {
       if (!s.exited) {
+        ends.push(closing(s));
         try {
           s.pty.kill();
         } catch {}
       }
     }
     sessions.clear();
+    return Promise.all(ends).then(() => {});
   }
 
   return { create, input, resize, kill, attach, ticket, redeem, list, stopAll };

@@ -475,6 +475,29 @@ describe("the agent's browser in Chrome on this machine", () => {
     assert.deepEqual(order, ["first started", "first ended", "second started"]);
   });
 
+  // (fails before: yes — t-stop-all: Filament's stop returned while the Chrome it had asked to end still ran, its profile
+  // folder held on Windows)
+  test("a Chrome ended hands its end on, for Filament's stop to wait on: it settles once that Chrome has gone, not as it is asked to", { timeout: 30_000 }, async () => {
+    const proc = scriptedChrome({ holdsOn: true });
+    /** @type {Promise<void>[]} */
+    const ends = [];
+    const chrome = createHeadlessHost({ dataDir: scratch(), find: () => "chrome", spawn: () => proc, ending: (end) => void ends.push(end) });
+    after(() => chrome.stop());
+    await chrome.call("open", { tab: "t1" });
+    assert.equal(ends.length, 0, "nothing ended yet");
+    chrome.stop("the desktop app connected: its browser holds the pages");
+    chrome.stop("and again");
+    assert.deepEqual([proc.kills, ends.length], [["SIGTERM"], 1], "asked to end, its end handed on once");
+    let settled = false;
+    void ends[0].then(() => (settled = true));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(settled, false, "still running past its ask: its end is not yet carried out");
+    proc.signalCode = "SIGTERM";
+    proc.emit("exit", null, "SIGTERM");
+    await ends[0];
+    assert.equal(settled, true, "its exit settles it");
+  });
+
   // (fails before: yes — the review of b-headless: clearing emptied only the origins a page reached, and left partitioned
   // storage and HTTP sign-ins)
   test("clearing the browser's data stops Chrome: its tabs go, said, and the next call starts it on an emptied profile", async () => {

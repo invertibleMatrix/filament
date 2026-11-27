@@ -490,6 +490,13 @@ export function execRoutes(a) {
     const there = [...execs.values()].filter((x) => stillThere(x) && inside(x.cwd));
     await Promise.all(there.map((x) => (x.state !== "ended" ? halt(x, "stopped", "the copy it ran in was let go") : x.treeStop)));
   });
+  // Filament's stop halts what still asks or runs here in the part of it that waits for commands (server.js `onStop`),
+  // beside its own shells: begun as it closes the streams after that, these stops were waited for by nothing and could
+  // leave a folder held as Filament returned (t-stop-all). → once each stop is carried out.
+  /** Why Filament's stop ended it, as it stood. @param {any} x */
+  const shutWords = (x) =>
+    x.state === "asking" ? "Filament here shut down before it ran" : x.held ? "Filament here shut down while it ran on with its stream gone" : "Filament here shut down while it ran";
+  a.onStop?.(() => Promise.all([...execs.values()].filter(stillThere).map((x) => (x.state !== "ended" ? Promise.resolve(halt(x, "closed", shutWords(x))).then(() => stopTree(x)) : x.treeStop))));
   // A command in a copy, asking or running, holds that copy while it goes on (services/copies.js `holdWhile`), and
   // while its stop still runs.
   a.remoteCopies?.holdWhile?.((/** @type {string} */ folder) => {

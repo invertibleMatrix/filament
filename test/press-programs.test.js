@@ -74,9 +74,13 @@ const upgrade = (port, path, headers = {}) =>
     req.end();
   });
 
-/** A stand-in for node-pty: it stays up, says nothing, and keeps what is typed. @type {string[]} */
+/** A stand-in for node-pty: it stays up, says nothing, and keeps what is typed; its kill ends it, as a PTY's does. @type {string[]} */
 const typed = [];
-const fakePty = () => ({ onData() {}, onExit() {}, write: (/** @type {string} */ d) => void typed.push(d), resize() {}, kill() {} });
+const fakePty = () => {
+  /** @type {((e: { exitCode: number }) => void)[]} */
+  const exits = [];
+  return { onData() {}, onExit: (/** @type {(e: { exitCode: number }) => void} */ fn) => void exits.push(fn), write: (/** @type {string} */ d) => void typed.push(d), resize() {}, kill: () => exits.splice(0).forEach((fn) => fn({ exitCode: 0 })) };
+};
 
 describe("what starts a program is a press, on one Filament", () => {
   /** @type {Awaited<ReturnType<typeof fakeUpstream>>} */

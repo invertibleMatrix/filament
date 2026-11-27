@@ -115,6 +115,18 @@ test("a kill ends the process with what it started, and says nothing", ONLY_WIN,
   assert.deepEqual(said, []);
 });
 
+// (fails before: yes — t-stop-all: a kill settled as taskkill exited, before Node saw its child end, so what that end
+// sets going, an agent's terminals ended with it, had not begun as the kill settled, and Filament's stop missed it)
+test("a kill settles once its child is seen to end: what that end sets going has begun by then", ONLY_WIN, async (t) => {
+  for (let i = 0; i < 5; i++) {
+    const { parent } = await family(t);
+    let seen = false;
+    parent.once("exit", () => (seen = true));
+    await killTree(parent);
+    assert.equal(seen, true, `its exit seen as its kill settles (kill ${i + 1})`);
+  }
+});
+
 test("a taskkill that fails, or cannot start, leaves the process to the direct kill and says why", ONLY_WIN, async (t) => {
   const path = refusingTaskkill(t);
   /** @type {string[]} */

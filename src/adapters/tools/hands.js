@@ -28,7 +28,8 @@ import { join, resolve, dirname, relative, sep, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { Worker } from "node:worker_threads";
 import { Script, createContext } from "node:vm";
-import { SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand, stopsCarriedOut } from "./shell.js";
+import { SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand } from "./shell.js";
+import { endsCarriedOut } from "./kill-tree.js";
 import { MediaResult, IMAGE_LABELS, IMAGE_MAX_BYTES, imageTypeOf, imageBlock, sizeWords } from "../../core/media.js";
 import { PDFTOTEXT, PDF_PAGES_MAX, pdfPages, pageRange } from "./pdf.js";
 import { editNotebook, isNotebookPath, notebookText, parseNotebook } from "./notebook.js";
@@ -1988,8 +1989,8 @@ export const newsWords = (news) => {
  *  own stop caused is nobody's to hear: it is neither told nor wakes a chat (HarnessV4_Four_Plan FOC-85). The chats'
  *  come-backs go with them. Each stop here ends within its own limit (shell.js STOP_MS); those on other machines are
  *  sent their stops together, and waited for REMOTE_STOPS_MS at most: a machine that does not answer holds no shutdown
- *  (its command ends there as it sees this Filament gone). So are the stops of commands already under way as it begins
- *  (shell.js `stopsCarriedOut`), of those this list had let go (a chat's delete, a kill, a turn's stop): those commands
+ *  (its command ends there as it sees this Filament gone). So are the ends of processes already under way (kill-tree.js
+ *  `endsCarriedOut`), those of commands this list had let go among them (a chat's delete, a kill, a turn's stop): they
  *  have ended once it settles (t-idle-eperm). SHELLS_STOP_MS in all. */
 export const disposeBackgroundShells = async () => {
   const all = [...shells.values()];
@@ -2001,7 +2002,7 @@ export const disposeBackgroundShells = async () => {
   untoldLost.clear();
   attending.clear();
   const there = Promise.all(all.filter((s) => s.machine).map((s) => s.stop().catch(() => {})));
-  await Promise.all([...all.filter((s) => !s.machine).map((s) => s.stop()), stopsCarriedOut(), Promise.race([there, new Promise((r) => setTimeout(r, REMOTE_STOPS_MS).unref?.())])]);
+  await Promise.all([...all.filter((s) => !s.machine).map((s) => s.stop()), endsCarriedOut(STOP_MS), Promise.race([there, new Promise((r) => setTimeout(r, REMOTE_STOPS_MS).unref?.())])]);
 };
 /**
  * A chat deleted (memory's `onSessionsDeleted`): its background shells stop, with everything each started, and its

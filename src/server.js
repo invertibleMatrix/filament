@@ -144,6 +144,7 @@ import { createModelCache } from "./app/models.js";
 import { modelsThatAnswer } from "./app/readiness.js";
 import { createFinish, createLeftSpend } from "./app/finish.js";
 import { flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
+import { endsCarriedOut, keepEnding, KILL_MS } from "./adapters/tools/kill-tree.js";
 import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
 import { createIdleWaker } from "./app/sessions/idle-wake.js";
@@ -252,6 +253,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const startedAt = Date.now();
   const events = createEventBus(); // the bus everything is published on
   const sseClients = new Set(); // the open dashboard streams, so shutdown can end them
+  /** What runs commands of its own and ends them as the stop ends the shells, waited for with them (`onStop`). @type {Set<() => Promise<unknown>>} */
+  const atStop = new Set();
   const log = (level, ...args) => {
     if (LEVELS[level] <= LEVELS[config.get().server.logLevel || "info"])
       console[level === "debug" ? "log" : level](
@@ -359,6 +362,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       if (!r.ok) throw new Error(r.error);
       return r.pty;
     },
+    // A terminal closed, or ended with Filament, is among the ends its stop waits for (t-stop-all).
+    ending: (end) => void keepEnding(end),
+    endMs: KILL_MS,
   });
   // One stream, two item types (the dashboard's All tab merges them): `{record}`, and `{type:"op"}` for an operation.
   ops.on("op", (op) => events.publish("op", { type: "op", op }));
@@ -1836,7 +1842,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const browserHost = createBrowserHost({
     log,
     places: ownPlaces,
-    chrome: createHeadlessHost({ dataDir, own: browserOwn, log, find: overrides.findChrome || (() => findChrome()), ...(overrides.chromeSpawn ? { spawn: overrides.chromeSpawn } : {}) }),
+    chrome: createHeadlessHost({ dataDir, own: browserOwn, log, find: overrides.findChrome || (() => findChrome()), ...(overrides.chromeSpawn ? { spawn: overrides.chromeSpawn } : {}), ending: (end) => void keepEnding(end) }),
   });
   // The passes of this machine's artifacts' addresses (http/artifacts.js `localArtifactsDoor`), signed with a key made
   // from the network's artifacts address's: where this machine's programs need the owner key, a page loads under one.
@@ -3524,6 +3530,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     selfPort,
     selfBase,
     onShutdown,
+    onStop: (/** @type {() => Promise<unknown>} */ fn) => void atStop.add(fn),
   });
 
   // A copy idle a week goes once memory has opened, so the chats in it go with it (http/admin/sessions.js hears it),
@@ -4055,7 +4062,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           codingAgents.stopAll();
           // Its agents end with their trees, waited for beside the background shells below: on Windows a folder an agent
           // works in stays held until its process has ended, and whoever stopped Filament may remove it next
-          // (t-idle-eperm). Each kill ends within taskkill's own limit (kill-tree.js TASKKILL_MS), under the shells'.
+          // (t-idle-eperm). Each end has its own limit — an agent's kill KILL_MS, a terminal's command stop STOP_MS —, inside
+          // the shells' race below.
           const agentsEnded = Promise.all(agentBridges.map((b) => b.shutdown()));
           // The background shells die with the proxy: a dev server Filament started should not outlive Filament. So do
           // the bash hand's spill files, whose removal timers would die with it (HarnessV3-FixRound F1 item 1). The stop
@@ -4077,7 +4085,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           idleWake.dispose();
           // The teams beside a chat look at no card past here: the archive closes below.
           besides?.close();
-          await Promise.race([Promise.all([disposeBackgroundShells(), agentsEnded]), new Promise((r) => setTimeout(r, SHELLS_STOP_MS + 1000).unref())]);
+          // So do the commands another machine's agents run here (http/admin/exec.js), stopped now rather than as their
+          // streams close below, which no wait would follow.
+          const othersEnded = Promise.all([...atStop].map((fn) => fn().catch(() => {})));
+          await Promise.race([Promise.all([disposeBackgroundShells(), agentsEnded, othersEnded]), new Promise((r) => setTimeout(r, SHELLS_STOP_MS + 1000).unref())]);
           // A worktree's copy ends where it is, its record saying Filament stopped (HarnessV4_Four_Plan FOC-70).
           await Promise.race([copies.stopAll(), new Promise((r) => setTimeout(r, 3000).unref())]);
           disposeSpills();
@@ -4133,7 +4144,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           stopWatchingBus();
           stopWatchingShells();
           watching.stop();
-          terminal.stopAll();
+          // The terminal pane's shells end too, their ends waited for with the rest below (the service's `ending`).
+          void terminal.stopAll();
           // Chrome on this machine, where it held the agent's pages, stops with Filament; so does the look for unused tabs.
           browsers.stop();
           browserHost.stop();
@@ -4162,6 +4174,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           unkeepData();
           // The network's listener closes with what it holds open: a device's terminal, its stream.
           await Promise.race([Promise.all([lan.close(), artLan.close(), tailnet.close()]), new Promise((r) => setTimeout(r, 2000).unref())]);
+          // Last, what Filament began ending and that still ends is waited for (kill-tree.js `endsCarriedOut`): an agent's
+          // terminals, ended as it exited; a kill begun before the stop; the terminal pane's shells; a command a stream's
+          // close stopped. Nothing Filament started holds a folder as its stop returns (t-stop-all).
+          await endsCarriedOut(KILL_MS);
           // What Filament told the watcher of its commands is written through before its process ends: a line cut then
           // has it look again, as Filament ends, for commands a stop ended.
           await flushWatcher();

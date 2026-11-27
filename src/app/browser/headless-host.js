@@ -183,11 +183,14 @@ const STOPPED = "Chrome on this machine was stopped as it started";
 /**
  * Chrome on this machine as a host of the agent's pages (host.js `PageHost`).
  * @param {{ dataDir: string, own?: (url: string) => boolean, log?: (level: string, line: string) => void, find?: () => string,
- *   spawn?: (command: string, args: string[], o: any) => any, newId?: () => string, clock?: () => number, home?: string }} o
+ *   spawn?: (command: string, args: string[], o: any) => any, newId?: () => string, clock?: () => number, home?: string,
+ *   ending?: ((end: Promise<void>) => void) | null }} o
  *   `own`: whether an address is Filament's own (core/browser.js `filamentsOwn`); `find`: the Chrome to run, "" for
- *   none (`findChrome`); `spawn`: how it is started, `home`: where a snap's Chrome keeps its profile — the tests' stand-ins
+ *   none (`findChrome`); `spawn`: how it is started, `home`: where a snap's Chrome keeps its profile — the tests' stand-ins;
+ *   `ending`: handed each Chrome's end as it is ended, for Filament's stop to wait on (the composition root's
+ *   kill-tree.js `keepEnding`): its profile is in Filament's data folder
  */
-export function createHeadlessHost({ dataDir, own = () => false, log = () => {}, find = () => findChrome(), spawn = nodeSpawn, newId = () => `t-${randomUUID().slice(0, 8)}`, clock = Date.now, home = homedir() }) {
+export function createHeadlessHost({ dataDir, own = () => false, log = () => {}, find = () => findChrome(), spawn = nodeSpawn, newId = () => `t-${randomUUID().slice(0, 8)}`, clock = Date.now, home = homedir(), ending = null }) {
   let found = { path: "", at: -Infinity };
   /** @type {Browser | null} */
   let chrome = null;
@@ -265,11 +268,14 @@ export function createHeadlessHost({ dataDir, own = () => false, log = () => {},
     if (had) tell({ op: "lost", why: "gone" });
   };
   /** The Chromes being ended, each once. @type {WeakSet<any>} */
-  const ending = new WeakSet();
-  /** A Chrome ended: asked to (SIGTERM), and made to (SIGKILL) where it has not gone in `KILL_MS`. @param {any} proc */
+  const beingEnded = new WeakSet();
+  /**
+   * A Chrome ended: asked to (SIGTERM), and made to (SIGKILL) where it has not gone in `KILL_MS`. Its end, its exit or
+   * a moment past the SIGKILL, is handed to `ending` (t-stop-all). @param {any} proc
+   */
   const endChrome = (proc) => {
-    if (ending.has(proc) || proc.exitCode !== null || proc.signalCode !== null) return;
-    ending.add(proc);
+    if (beingEnded.has(proc) || proc.exitCode !== null || proc.signalCode !== null) return;
+    beingEnded.add(proc);
     const timer = setTimeout(() => {
       if (proc.exitCode !== null || proc.signalCode !== null) return;
       try {
@@ -277,7 +283,18 @@ export function createHeadlessHost({ dataDir, own = () => false, log = () => {},
       } catch {}
     }, KILL_MS);
     timer.unref?.();
-    proc.once("exit", () => clearTimeout(timer));
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let past;
+    const gone = new Promise((seen) => {
+      past = setTimeout(seen, KILL_MS + 2000);
+      past.unref?.();
+      proc.once("exit", () => {
+        clearTimeout(timer);
+        clearTimeout(past);
+        seen(undefined);
+      });
+    }).then(() => {});
+    ending?.(gone);
     try {
       proc.kill();
     } catch {}

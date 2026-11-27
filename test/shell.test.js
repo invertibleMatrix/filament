@@ -14,7 +14,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { findGitBash, resolveShell, resolvePowerShell, msysQuote, psScriptText, SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand, stopRounds, stopTagged } from "../src/adapters/tools/shell.js";
 import { EventEmitter } from "node:events";
-import { TASKKILL_MS } from "../src/adapters/tools/kill-tree.js";
+import { KILL_MS, TASKKILL_MS } from "../src/adapters/tools/kill-tree.js";
 import { runHand as runHandRaw, safeEnv, sweepSpills, disposeBackgroundShells, powershellDescription, SHELLS_STOP_MS } from "../src/adapters/tools/hands.js";
 import { DRAIN_MS, SHELL_STOP_MS, STOP_WAIT_MS } from "../src/core/stop-limits.js";
 import { END_WAIT_MS } from "../desktop/lib/supervisor.js";
@@ -285,8 +285,9 @@ describe("a Windows stop's rounds (TL-D3)", () => {
   test("whoever asked for Filament's stop waits as long as it can take: its drain, then its background commands' stop among its parts", () => {
     assert.equal(STOP_MS, SHELL_STOP_MS);
     assert.ok(SHELLS_STOP_MS >= SHELL_STOP_MS, "Filament's own stop waits for its shells' stop");
-    // The drain, a sign-in's stop, the shells', eight more parts of 3 s and the doors' 4 s (src/server.js `stop`).
-    assert.ok(DRAIN_MS + 3000 + SHELLS_STOP_MS + 1000 + 8 * 3000 + 4000 < STOP_WAIT_MS, "room for memory's own shutdown");
+    // The drain, a sign-in's stop, the shells', seven more parts of 3 s, memory's engine's 12 s, the doors' 4 s and the
+    // ends still under way at its close (src/server.js `stop`).
+    assert.ok(DRAIN_MS + 3000 + SHELLS_STOP_MS + 1000 + 7 * 3000 + 12_000 + 4000 + KILL_MS < STOP_WAIT_MS, "room to spare");
     assert.equal(END_WAIT_MS, STOP_WAIT_MS, "the desktop app's supervisor");
     assert.equal(serviceTools.stopMs, STOP_WAIT_MS, "the service's runner");
   });

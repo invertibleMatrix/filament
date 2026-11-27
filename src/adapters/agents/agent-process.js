@@ -290,6 +290,8 @@ export class RpcProcess extends EventEmitter {
      * @type {Map<string, AbortController>}
      */
     this.answering = new Map();
+    /** Its first kill, which a later one answers with: it settles as that kill is carried out. @type {Promise<void> | null} */
+    this.killing = null;
     /**
      * The agent's output, a message a line (a message carrying a file is one long line, in many chunks), each held to
      * `LINE_MAX`: one past it is dropped unread (`#onOver`).
@@ -595,17 +597,20 @@ export class RpcProcess extends EventEmitter {
   }
 
   // Agents spawn helpers (Cursor's node, Claude Code itself, Codex's sandbox), so the agent goes with its tree
-  // (kill-tree.js). An agent already gone (Node saw it exit, or a kill is under way) gets no taskkill. Settles once
-  // the kill is carried out. The first kill says `ended` at once, before the tree is: its exit comes once taskkill is
-  // done, and what the tree was doing ends now.
+  // (kill-tree.js). An agent Node saw exit gets no taskkill. Settles once the kill is carried out; a kill after the
+  // first settles with it, so a stop that kills an agent whose kill began before it waits for that one (t-stop-all).
+  // The first kill says `ended` at once, before the tree is: its exit comes once taskkill is done, and what the tree
+  // was doing ends now.
   /** @returns {Promise<void>} */
   kill() {
+    if (this.killing) return this.killing;
     const child = this.child;
     const gone = this.exited;
     const first = !this.ended;
     this.exited = true;
     this.ended = true;
     if (first) this.emit("ended");
-    return killTree(child, { gone, warn: (what) => this.log("warn", `[${this.tag}] agent ${child?.pid}: taskkill ${what}; killing the agent directly`) });
+    this.killing = killTree(child, { gone, warn: (what) => this.log("warn", `[${this.tag}] agent ${child?.pid}: taskkill ${what}; killing the agent directly`) });
+    return this.killing;
   }
 }

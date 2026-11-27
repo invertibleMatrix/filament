@@ -156,10 +156,11 @@ export class LocalHands {
   }
 
   // The shell goes with what it started (kill-tree.js; a line's shell by its own stop, which finds Git Bash's forks
-  // too); the terminal's exit is its close, read where it was spawned.
+  // too); the terminal's exit is its close, read where it was spawned. → once the kill or the stop is carried out.
+  /** @returns {Promise<void>} */
   kill(term) {
-    if (!term.child || term.exit != null) return;
-    if (term.stop) return void term.stop().catch(() => {});
-    void killTree(term.child, { warn: (what) => this.log("warn", `terminal ${term.child.pid}: taskkill ${what}; killing its shell directly`) });
+    if (!term.child || term.exit != null) return Promise.resolve();
+    if (term.stop) return term.stop().then(() => {}, () => {});
+    return killTree(term.child, { warn: (what) => this.log("warn", `terminal ${term.child.pid}: taskkill ${what}; killing its shell directly`) });
   }
 }

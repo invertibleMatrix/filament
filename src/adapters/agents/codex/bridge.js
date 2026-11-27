@@ -1527,8 +1527,9 @@ export class CodexBridge extends TurnBridge {
     return dropped;
   }
   /**
-   * Its app-servers end, each with its tree. → once their kills are carried out, for a stop to wait on: on Windows a
-   * folder a thread works in stays held until its process has ended (t-idle-eperm).
+   * Its app-servers end, each with its tree, those it had let go of too (`stopLetGo`). → once their kills are carried
+   * out, for a stop to wait on: on Windows a folder a thread works in stays held until its process has ended
+   * (t-idle-eperm, t-stop-all).
    * @returns {Promise<void>}
    */
   shutdown() {
@@ -1539,8 +1540,7 @@ export class CodexBridge extends TurnBridge {
     this.#write();
     const kills = [...this.procs.values()].map((p) => p.kill());
     this.procs.clear();
-    this.stopLetGo();
-    return Promise.all(kills).then(() => {});
+    return Promise.all([...kills, this.stopLetGo()]).then(() => {});
   }
 
   /** Resolves with the finished turn, or with { clientAction, turn } when the turn needs the client's hands first. @param {any} opts */

@@ -17,7 +17,8 @@ export const SHELL_STOP_MS = 40_000;
 
 /**
  * How long a Filament asked to stop is waited for to end before what is left of it is ended. Its stop at worst: the
- * drain, a sign-in's stop (3 s), its background commands' (SHELL_STOP_MS), eight more parts of 3 s each and its doors'
- * 4 s — some 90 s on Windows, some 50 s elsewhere —, then memory's own shutdown, with room to spare.
+ * drain, a sign-in's stop (3 s), its background commands' (SHELL_STOP_MS), seven more parts of 3 s each, memory's
+ * engine's stop (12 s), its doors' 4 s and the ends still under way at its close (kill-tree.js KILL_MS, 12 s) — some
+ * 115 s on Windows, some 75 s elsewhere —, with room to spare.
  */
-export const STOP_WAIT_MS = 120_000;
+export const STOP_WAIT_MS = 135_000;

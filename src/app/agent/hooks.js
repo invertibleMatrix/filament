@@ -172,9 +172,11 @@ export function runHook(hook, payload, { timeoutMs = DEFAULT_HOOK_TIMEOUT_MS, si
     // until then, Stop included. Killed, the hook ends once its pipes had the moment the bash hand gives a shell's
     // (hands.js `EXIT_DRAIN_MS`), whatever still holds them.
     let unkilled = "";
+    /** Its kill, once begun: its answer waits for it (`finish`). @type {Promise<void> | null} */
+    let killing = null;
     const kill = () => {
-      if (!proc.pid) return;
-      void killTree(proc, {
+      if (!proc.pid || killing) return;
+      killing = killTree(proc, {
         warn: (what) => (unkilled = `; Filament could not end what it started (taskkill ${what}) and killed its shell alone`),
         direct: () => (process.platform === "win32" ? proc.kill() : process.kill(-Number(proc.pid), "SIGKILL")),
       }).then(() => {
@@ -207,6 +209,12 @@ export function runHook(hook, payload, { timeoutMs = DEFAULT_HOOK_TIMEOUT_MS, si
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
+      // A hook being killed answers once its kill is carried out, its pipes' close often coming first: its note then
+      // says whether the kill could end what it started (`unkilled`), and the kill is no longer under way (t-stop-all).
+      if (killing) void killing.then(() => answer(code, startError));
+      else answer(code, startError);
+    };
+    const answer = (/** @type {number | null} */ code, /** @type {string} */ startError) => {
       stdout += outDec.end();
       stderr += errDec.end();
       if (startError) {

@@ -803,6 +803,30 @@ test("the shutdown ending a ?stream=0 exec's response stops it, and nothing is w
   assert.deepEqual([after.state, after.ended], ["ended", "closed"]);
 });
 
+// (fails before: yes — t-stop-all: its stop began only as Filament's stop closed the streams, after the part that waits
+// for commands, and nothing waited for it: the folder it ran in could still be held as Filament returned)
+test("Filament's stop halts what another machine's agents run here in the part that waits for commands: once that settles, the folder it ran in is removable at once", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-exec-stop-"));
+  /** @type {(() => Promise<unknown>)[]} */
+  const atStop = [];
+  const { a, call, json } = rows({}, { onStop: (/** @type {() => Promise<unknown>} */ fn) => void atStop.push(fn) });
+  try {
+    const c = call("POST", "/exec?stream=0", { body: { cwd: dir, command: `node -e "setInterval(() => {}, 1000)"` } });
+    assert.ok(await waitFor(() => a.sseClients.size > 0, 5000), "it runs");
+    await sleep(300);
+    assert.equal(atStop.length, 1, "the exec rows stop with Filament");
+    await Promise.all(atStop.map((fn) => fn()));
+    // No retries: a held folder throws.
+    rmSync(dir, { recursive: true, force: true });
+    assert.equal(existsSync(dir), false);
+    await c.done;
+    const after = (await json("GET", `/exec/${c.id()}`)).body;
+    assert.deepEqual([after.state, after.ended, after.reason], ["ended", "closed", "Filament here shut down while it ran"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 // (fails before: yes — Allow judged the mode and rules alone, and ran in a folder agentLoop.roots no longer listed)
 test("Allow judges the folder as it stands: outside agentLoop.roots now, nothing runs", async () => {
   const { call, json, config } = rows({ agentLoop: { permissions: "ask", roots: [tmpdir()] } });

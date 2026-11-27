@@ -1197,10 +1197,15 @@ export class TurnBridge {
   }
   /**
    * At shutdown, the processes let go of whose turns, or Filament's own work on them, still run stop with the rest: no
-   * longer the bridge's, they would outlive Filament and go on working with nobody to hear them.
+   * longer the bridge's, they would outlive Filament and go on working with nobody to hear them. → once their kills,
+   * and those already under way, are carried out, for the shutdown to wait on (t-stop-all).
+   * @returns {Promise<void>}
    */
   stopLetGo() {
-    for (const t of [...this.live, ...this.work]) if (t.proc?.retire && !t.proc.exited) t.proc.kill();
+    /** @type {Promise<void>[]} */
+    const kills = [];
+    for (const t of [...this.live, ...this.work]) if (t.proc?.retire) kills.push(t.proc.exited ? t.proc.killing || Promise.resolve() : t.proc.kill());
+    return Promise.all(kills).then(() => {});
   }
   /**
    * An agent's question put to the person (HarnessV3-ACP AC2-4), on its turn's run as an `ask` and its `ask-end`:

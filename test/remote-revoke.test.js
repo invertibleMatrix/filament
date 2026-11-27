@@ -75,8 +75,12 @@ const paired = async (port, name) => {
   return { id: String(claimed.json.device.id), headers: { ...FAR, ...own, cookie: String(claimed.headers["set-cookie"]?.[0] || "").split(";")[0] } };
 };
 
-/** A stand-in for node-pty: it stays up, says nothing, and takes what is typed. */
-const fakePty = () => ({ onData() {}, onExit() {}, write() {}, resize() {}, kill() {} });
+/** A stand-in for node-pty: it stays up, says nothing, and takes what is typed; its kill ends it, as a PTY's does. */
+const fakePty = () => {
+  /** @type {((e: { exitCode: number }) => void)[]} */
+  const exits = [];
+  return { onData() {}, onExit: (/** @type {(e: { exitCode: number }) => void} */ fn) => void exits.push(fn), write() {}, resize() {}, kill: () => exits.splice(0).forEach((fn) => fn({ exitCode: 0 })) };
+};
 
 // (fails before: yes — revoking set revokedAt alone, and the terminal, the run socket and the stream went on)
 test("a device revoked, or signed out, loses its open terminal, run socket and events stream at once; another device's and this computer's stay", async () => {

@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { SHELL_STOP_MS } from "../../core/stop-limits.js";
 import { durationWords } from "../../core/text.js";
-import { TASKKILL_MS } from "./kill-tree.js";
+import { TASKKILL_MS, keepEnding } from "./kill-tree.js";
 import { listProcesses, orphansOf } from "../agents/left-running.js";
 
 /**
@@ -513,22 +513,12 @@ export function listWithWatcher(add) {
   };
 }
 
-/** The stops of commands under way (`startCommand`'s `stop`), each until it is carried out. @type {Set<Promise<string>>} */
-const stopsUnderWay = new Set();
-/**
- * Settles once every stop of a command under way now has been carried out, each within STOP_MS. Filament's own stop
- * waits for them beside those it begins: a command whose stop a chat's delete, a kill, its turn's stop or its ceiling
- * began has often left Filament's lists already, and on Windows the folder it works in stays held until it has ended,
- * for whoever stopped Filament to remove next (t-idle-eperm).
- * @returns {Promise<void>}
- */
-export const stopsCarriedOut = () => Promise.allSettled([...stopsUnderWay]).then(() => {});
-
 /**
  * Start `command` in `shell`, in `cwd`, stdin closed and both output streams piped. Answers the process and `stop`,
- * which stops it with everything it started, kept among the stops under way until it is carried out
- * (`stopsCarriedOut`). A PowerShell script goes through a temporary file, removed when the process exits. Throws when
- * the shell cannot be spawned at all.
+ * which stops it with everything it started, kept among the ends under way until it is carried out (kill-tree.js
+ * `endsCarriedOut`): a command whose stop a chat's delete, a kill, its turn's stop or its ceiling began has often left
+ * Filament's lists already, and Filament's stop waits for it all the same (t-idle-eperm). A PowerShell script goes
+ * through a temporary file, removed when the process exits. Throws when the shell cannot be spawned at all.
  * @param {Shell | PowerShell} shell @param {string} command
  * @param {{ cwd: string, env: Record<string, string | undefined>, platform?: string }} o
  */
@@ -578,15 +568,9 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
     proc.stdout?.destroy();
     proc.stderr?.destroy();
   };
-  // Kept among the stops under way until carried out, for Filament's own stop to wait on (`stopsCarriedOut`).
+  // Kept among the ends under way until carried out, for Filament's own stop to wait on (kill-tree.js `endsCarriedOut`).
   /** @returns {Promise<string>} */
-  const stop = () => {
-    const carried = carry();
-    stopsUnderWay.add(carried);
-    const done = () => void stopsUnderWay.delete(carried);
-    carried.then(done, done);
-    return carried;
-  };
+  const stop = () => keepEnding(carry());
   /** @returns {Promise<string>} */
   const carry = async () => {
     stopping = true;
