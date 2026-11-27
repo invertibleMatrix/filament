@@ -16,7 +16,7 @@
 // --from reads the results a run wrote, or a report this command wrote, instead of running the harness. --record writes
 // the baseline from a whole run that ran through without a fault.
 import { spawn } from "node:child_process";
-import { createWriteStream, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -100,6 +100,8 @@ function runHarness(o, results, log) {
 const col = (v, n) => String(v).padStart(n);
 
 const o = optionsOf(process.argv.slice(2));
+// The report goes where --out names it, and the log beside it: its folder made where it is not there yet.
+mkdirSync(dirname(o.out), { recursive: true });
 const at = new Date().toISOString();
 let harnessExit = 0;
 let log = "";
