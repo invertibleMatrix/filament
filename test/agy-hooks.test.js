@@ -20,6 +20,7 @@ import { FIXTURES, parseSse, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { confirmedOf } from "../src/core/catalogues.js";
+import { QUIET_MARK, quietWords } from "../src/core/quiet.js";
 import { HOOK_ASK_S, HOOK_WORK_S, loopCalls } from "../src/adapters/agents/turn-bridge.js";
 import { addressFileOf, agyFileOf, agyHookCall, agyHookFiles, agyHooksFolder, agyOwnArtifact, insideOf, pruneAgyHooks, writeAgyHooks } from "../src/adapters/agents/acp/agy-hooks.js";
 import { AGY_ALLOW, answerFor, relayHook } from "../src/adapters/agents/acp/agy-hook-relay.js";
@@ -729,6 +730,31 @@ describe("Antigravity's hooks before its model calls and as its turn would end c
     assert.deepEqual(hooksRan(from, "PreInvocation").map((h) => /failed a third time/.test(h.out)), [false, false, false, true]);
     assert.equal(prompts(from).length, 1, "its model read the line before its next step: no prompt carries it");
     assert.ok((await notesOf(t.runId)).some((n) => /with its hook before its next model call/.test(n)));
+  });
+
+  // (fails before: yes — t-coder-quiet: agy's steps with no words to the person were counted nowhere, and MT-23's line
+  // never reached it)
+  test("a stretch of agy's steps with no words to the person: Filament's line goes with its hook before its next model call, once, and no prompt carries it", async () => {
+    const id = await session();
+    const from = mark();
+    const t = await turn(id, "~quietruns 6");
+    await t.said;
+    const told = hooksSaid(from).filter((h) => String(h.text).includes(QUIET_MARK));
+    assert.deepEqual(told.map((h) => h.event), ["PreInvocation"], JSON.stringify(hooksSaid(from)));
+    assert.ok(told[0].text.includes(quietWords(5)), told[0].text);
+    assert.equal(prompts(from).length, 1, "its model read the line before its next step: no prompt carries it");
+    assert.ok((await notesOf(t.runId)).some((n) => n.startsWith("acp: Antigravity went a stretch of steps with no words to the person — Filament asked it to say where things stand")));
+  });
+
+  // (fails before: yes — the review of t-coder-quiet, sa_70497b0b: a call announced done counted its end before its
+  // start, so the call after it was taken for the same step, and six steps counted three)
+  test("agy's calls announced already done count a step each, as those it starts and ends", async () => {
+    const id = await session();
+    const from = mark();
+    const t = await turn(id, "~quietruns 6 ~quietdone");
+    await t.said;
+    const told = hooksSaid(from).filter((h) => String(h.text).includes(QUIET_MARK));
+    assert.deepEqual(told.map((h) => h.event), ["PreInvocation"], JSON.stringify(hooksSaid(from)));
   });
 
   // (fails before: yes — the person's post-tool hooks never ran on agy's calls, whose hook after a call reaches no model)

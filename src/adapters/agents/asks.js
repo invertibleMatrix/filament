@@ -432,6 +432,19 @@ export function nobodyAnswer(f) {
 }
 
 /**
+ * Whether an answer is the person's own word to the agent, as the loop takes one (core/quiet.js: it begins a new stretch
+ * of steps with no words to them): a question answered or skipped, a plan's yes or no, a link opened or declined, a
+ * permission refused or answered in words of their own — never an Allow alone, a cancel, or the switch settling it.
+ * @param {AskForm} f @param {AskAnswer | null | undefined} a
+ */
+export function answeredByPerson(f, a) {
+  if (!a || a.outcome === "cancelled" || a.outcome === "switched") return false;
+  if (f.kind !== "permission") return true;
+  const refuses = (/** @type {string} */ id) => id === "deny" || /^reject/.test(String(f.questions.flatMap((q) => q.choices).find((c) => c.id === id)?.kind || ""));
+  return Object.values(a.answers || {}).some((r) => !!r?.words?.trim() || (r?.chosen || []).some(refuses));
+}
+
+/**
  * What the person answered, in words, a line a question — for the transcript's card, the record and a later reload. A
  * secret is never said.
  * @param {AskForm} f @param {AskAnswer | null} a @returns {string[]}

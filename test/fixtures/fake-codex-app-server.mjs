@@ -51,6 +51,8 @@
 //                    ~twoedits (~threeedits), it changes two files (three) after them; with ~threefails, `npm test` fails three times in a
 //                    row after them — with ~editbetween, a patch of a.txt, then of b.txt, between the runs
 //                    — with ~threefolders, it fails once in each of three folders; with ~onerun, it runs once and passes;
+//                    with ~quietruns <n>, `ls` runs n times, a step each, with no words between (~quietsay <k>,
+//                    but words after the k-th);
 //                    with ~readfile <path>, it reads the file with `cat`; with ~editfile <path>, it patches the file;
 //                    with ~patchtwo <path> <new>, one patch edits the file and adds the new one (~patchfails <path>
 //                    <new>, one that fails); with ~shellpatch <new>[,<new>…], a patch its shell runs
@@ -966,6 +968,13 @@ async function play(threadId, turnId, text) {
         }
         await command(threadId, turnId, { type: "commandExecution", id: `fails_${i}`, command: "npm test", cwd: ".", status: "failed", commandActions: [{ type: "unknown", command: "npm test" }], aggregatedOutput: "1 failing\n", exitCode: 1, durationMs: 5 });
       }
+    // `~quietruns <n>`: `ls` runs n times in a row, each a step of its own, with no words between (core/quiet.js) — but,
+    // with `~quietsay <k>`, words to the person after the k-th.
+    const quietSays = Number(/~quietsay (\d+)/.exec(text)?.[1] || 0);
+    for (let i = 1; i <= Number(/~quietruns (\d+)/.exec(text)?.[1] || 0) && on(); i++) {
+      await command(threadId, turnId, { type: "commandExecution", id: `quiet_${i}`, command: "ls", cwd: ".", status: "completed", commandActions: [{ type: "unknown", command: "ls" }], aggregatedOutput: "a.txt\n", exitCode: 0, durationMs: 2 });
+      if (i === quietSays) await say(threadId, turnId, "Found it in a.txt; fixing it now.");
+    }
     // `~threefolders`: `npm test` fails once in each of three folders (`cwd`), exit code 1; `~onerun`: it runs once
     // in the turn's folder, and passes.
     if (/~threefolders\b/.test(text))

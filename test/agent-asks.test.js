@@ -20,6 +20,8 @@ import {
   answerFromText,
   askedOf,
   endedBy,
+  fromJudged,
+  answeredByPerson,
 } from "../src/adapters/agents/asks.js";
 
 /**
@@ -195,6 +197,24 @@ test("Cursor's plan: its name, overview, plan and to-dos (a phase's too); accept
   assert.deepEqual(toCursorPlan({ outcome: "cancelled" }), { outcome: { outcome: "cancelled" } });
   assert.deepEqual(nobodyAnswer(f), { outcome: "accepted" }, "Cursor accepts its own plan when its client can't ask");
   assert.deepEqual(answerWords(f, { outcome: "rejected", reason: "too big" }), ["Rejected: too big"]);
+});
+
+// (fails before: yes — the review of t-coder-quiet, sa_70497b0b: a coding agent's question answered left its stretch of
+// steps with no words to the person going on, where the loop's begins a new one)
+test("the person's own word to the agent: a question answered or skipped, a plan's yes or no, a Deny or words typed — never an Allow alone, a cancel or the switch", () => {
+  const q = fromCodexQuestion({ threadId: "th", turnId: "tu", itemId: "i", questions: [{ id: "db", header: "DB", question: "Which?", options: [{ label: "Postgres", description: "" }] }] });
+  assert.equal(answeredByPerson(q, { outcome: "answered", answers: { db: { chosen: ["Postgres"] } } }), true);
+  assert.equal(answeredByPerson(q, { outcome: "skipped" }), true);
+  assert.equal(answeredByPerson(q, { outcome: "cancelled" }), false);
+  assert.equal(answeredByPerson(q, null), false, "no answer came");
+  const plan = fromCursorPlan({ toolCallId: "c", name: "Dark mode", overview: "", plan: "# Dark mode", todos: [] });
+  assert.equal(answeredByPerson(plan, { outcome: "accepted" }), true);
+  assert.equal(answeredByPerson(plan, { outcome: "rejected", reason: "too big" }), true);
+  const perm = fromJudged({ agent: "Codex", tool: "bash", words: "May I run this command?", command: "rm -rf build" });
+  assert.equal(answeredByPerson(perm, { outcome: "answered", answers: { permission: { chosen: ["allow"] } } }), false, "an Allow says nothing of their own");
+  assert.equal(answeredByPerson(perm, { outcome: "answered", answers: { permission: { chosen: ["deny"] } } }), true);
+  assert.equal(answeredByPerson(perm, { outcome: "answered", answers: { permission: { chosen: ["allow"], words: "only in build/" } } }), true, "words of their own beside it");
+  assert.equal(answeredByPerson(perm, { outcome: "switched" }), false, "the switch settled it");
 });
 
 test("Codex's questions: the labels and the person's words back by id; a secret is never said", () => {

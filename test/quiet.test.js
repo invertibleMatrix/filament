@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
-import { createQuiet, QUIET_MARK, QUIET_MOST, quietWords } from "../src/core/quiet.js";
+import { createQuiet, createSteps, QUIET_MARK, QUIET_MOST, quietWords } from "../src/core/quiet.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 
@@ -45,6 +45,64 @@ test("the counter: said at the count, again after as many more, three times a st
   const off = createQuiet(0);
   for (let i = 0; i < 20; i++) off.reply(false);
   assert.equal(off.due(), "");
+});
+
+// (fails before: yes — t-coder-quiet: a coding agent's steps were counted nowhere)
+test("a coding agent's steps read off its updates: a call after one ended begins one, calls under way together are one, and its words make the next step one that spoke", () => {
+  const q = createQuiet(2);
+  const s = createSteps(q);
+  /** A step of `n` calls that run together, then end. @param {number} n */
+  const step = (n) => {
+    const began = Array.from({ length: n }, () => s.call());
+    for (let i = 0; i < n; i++) s.end();
+    return began;
+  };
+  s.said();
+  assert.deepEqual(step(1), [true], "the turn's first call begins a step: one that spoke");
+  assert.equal(q.due(), "");
+  assert.deepEqual(step(3), [true, false, false], "three calls under way together: one step");
+  assert.equal(q.due(), "");
+  step(1);
+  assert.equal(q.due(), quietWords(2), "two silent steps");
+  // Words said before the next call: that step spoke, a new stretch.
+  s.said();
+  step(1);
+  step(1);
+  assert.equal(q.due(), "");
+  step(1);
+  assert.equal(q.due(), quietWords(2));
+});
+
+// (fails before: yes — the review of t-coder-quiet, sa_70497b0b: a line said later than it fell due went after words to
+// or from the person, said the steps as they stood when it fell due, and another fell due over it, counted twice)
+test("a line said later than it falls due: owed until it went, its steps counted to then, and words to or from the person before then owe none", () => {
+  const q = createQuiet(2);
+  const s = createSteps(q);
+  const step = () => {
+    s.call();
+    s.end();
+  };
+  step();
+  step();
+  assert.ok(q.owes());
+  step();
+  assert.equal(q.line(), quietWords(3), "its steps as they stand as it goes");
+  assert.ok(q.owes(), "owed until it went: never another over it");
+  q.told();
+  assert.equal(q.owes(), false);
+  assert.deepEqual(q.state(), { silent: 0, said: 1, steps: 3 });
+  step();
+  step();
+  assert.ok(q.owes(), "the next two steps on from its going");
+  q.heard();
+  assert.equal(q.owes(), false, "the person's words: a new stretch");
+  step();
+  step();
+  assert.ok(q.owes());
+  s.said();
+  assert.ok(s.spoke(), "the step under way spoke: a line owed goes no more");
+  step();
+  assert.equal(q.owes(), false, "its words: a new stretch at its next step");
 });
 
 const toolUse = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });

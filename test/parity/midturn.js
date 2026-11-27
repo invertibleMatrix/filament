@@ -610,12 +610,12 @@ export const STEPS = {
     return stage.observe(agent, "mt-22", from, { main: [session] });
   },
   // A long stretch of steps with no word to the person: the loop's eight reads, past its five (agentLoop.quietSteps), a
-  // coding agent's three runs.
+  // coding agent's six runs, a step each (the fakes' `~quietruns`), which Filament counts off its updates.
   async "mt-23"(stage, agent) {
     stage.brain(script(Array.from({ length: 8 }, (_, i) => brainSays.call(`r${i + 1}`, "read", { path: "AGENTS.md" }))));
     const from = stage.mark(agent);
     const id = await stage.open(agent);
-    const session = agent === "native" ? (await turn(stage, id, "look around")).session : await nextStep(stage, agent, id, "~threefails");
+    const session = agent === "native" ? (await turn(stage, id, "look around")).session : await nextStep(stage, agent, id, "~quietruns 6");
     return stage.observe(agent, "mt-23", from, { main: [session] });
   },
   // A checklist left stale while other work goes on: its first item still doing, its second pending, as three files are

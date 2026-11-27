@@ -37,7 +37,9 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
       configure: (cfg) => {
         cfg.upstreams = [{ id: "own", name: "own", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_QUEUE_GATE: gates }, cwdDefault: projDir, permissions: "allow-all", hints: false } }];
         cfg.routes = [{ match: "own/*", upstream: "own", upstreamModel: "{1}", enabled: true }];
-        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+        // A stretch of steps with no words to the person is none of these lines (its own are nudge-parity-e2e's): the
+        // fake's runs here are silent steps enough to owe one, which would ride the same hooks.
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "", quietSteps: 0 };
       },
     });
   });

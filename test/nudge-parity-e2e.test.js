@@ -18,6 +18,7 @@ import { pathToFileURL } from "node:url";
 import { RECALL_AFTER, WAITS_LONG_MS } from "../src/app/agent/still-open.js";
 import { CODER_UNPLANNED_LINE } from "../src/app/agent/tools.js";
 import { failingLine, outsideLine } from "../src/core/drift.js";
+import { QUIET_MARK, quietWords } from "../src/core/quiet.js";
 import { projectIdOf } from "../src/core/project-id.js";
 import { disposeBackgroundShells, disposeSpills, startCommandShell, stopShell } from "../src/adapters/tools/hands.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
@@ -572,6 +573,73 @@ describe("each coding agent hears each line a call's events are read for, as it 
       const how = who === "cx" ? "with its hook after that call" : HOW[who];
       assert.ok(notes.some((n) => n === `acp: ${NAMED[who]}'s \`npm test\` failed a third time in a row, and nothing Filament saw changed between them — Filament said so, ${how}`), `${who}: ${notes.join("\n")}`);
     }
+  });
+
+  /** The stretch's line up to its count of steps, which it says as they stand as it goes: what a reader looks for. */
+  const QUIET_HEAD = quietWords(0).slice(0, quietWords(0).indexOf("0 steps"));
+  /** What one agent heard of the stretch's line in a turn of `calls`, and the record's notes of it, each once. @param {keyof typeof MODELS} who @param {string} calls */
+  const quietHeard = async (who, calls) => {
+    const id = await open(who);
+    const { heard, notes } = await hears(who, id, calls, QUIET_HEAD);
+    // A record says its notes before and after its end both: each once here.
+    return { said: heard.filter((h) => h.includes(QUIET_HEAD)), noted: [...new Set(notes.filter((n) => n.includes("a stretch of steps with no words to the person")))] };
+  };
+  /** The record's note of the line, as it went to that agent. @param {keyof typeof MODELS} who */
+  const quietNoted = (who) => `acp: ${NAMED[who]} went a stretch of steps with no words to the person — Filament asked it to say where things stand (agentLoop.quietSteps), ${HOW[who]}`;
+  /**
+   * What one agent heard of the stretch's line in a turn of `n` quiet runs where none is owed, and the record's notes of
+   * it, each way its turn ends with nothing of Filament's to end it: Codex's waits for the person's words, sent once its
+   * last run ended; Cursor's SDK's run is stopped then; Claude's and Cursor's CLI's end by themselves.
+   * @param {keyof typeof MODELS} who @param {number} n @param {string} more  the rest of the turn's words
+   */
+  const quietNone = async (who, n, more) => {
+    if (who === "own" || who === "cli") return quietHeard(who, `~quietruns ${n} ${more}`);
+    const id = await open(who);
+    const from = { h: cxHooked().length, s: sdkSteers().length };
+    const content = who === "cx" ? `~steer ~quietruns ${n} ${more}` : `~quietruns ${n} ${more} ~hang`;
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    const last = who === "cx" ? `quiet_${n}` : `qr${n}`;
+    await until(async () => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events.some((/** @type {any} */ e) => e.type === "tool-end" && e.id === last) || null, "its last run's end");
+    if (who === "cx") {
+      const note = await shim.api(`/api/runs/${encodeURIComponent(runId)}/steer`, { method: "POST", body: { kind: "note", text: "then stop", from: "harness" } });
+      assert.equal(note.status, 200, await note.clone().text());
+      tick();
+    } else await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+    await body;
+    rmSync(join(root, "cxticks", "tick"), { force: true });
+    const heard = who === "cx" ? cxHooked().slice(from.h) : sdkSteers().slice(from.s).map(([text]) => String(text));
+    const notes = await notesOf(runId);
+    return { said: heard.filter((h) => h.includes(QUIET_HEAD)), noted: [...new Set(notes.filter((x) => x.includes("a stretch of steps with no words to the person")))] };
+  };
+
+  // (fails before: yes — t-coder-quiet: a coding agent's steps with no words to the person were counted nowhere, and
+  // MT-23's line reached none of them)
+  test("a stretch of steps with no words to the person: each agent hears the line once, its steps counted as it goes", async () => {
+    for (const who of WHO) {
+      const { said, noted } = await quietHeard(who, "~quietruns 6");
+      assert.equal(said.length, 1, `${who}: ${JSON.stringify(said)}`);
+      // Five steps make the stretch; the line says them as they stand as it goes, the tail's a step or two later.
+      // (Cursor's CLI's is read off its words back by the line's head alone.)
+      const n = Number(/no words from you for (\d+) steps/.exec(said[0])?.[1] ?? 5);
+      assert.ok(n >= 5 && n <= 7 && (who === "cli" || said[0].includes(QUIET_MARK)), `${who}: ${said[0]}`);
+      assert.deepEqual(noted, [quietNoted(who)], who);
+    }
+  });
+
+  // (fails before: yes — the review of t-coder-quiet, sa_70497b0b: with its words uncounted, six calls made a stretch
+  // whatever was said between)
+  test("words to the person between the steps begin a new stretch: no agent hears the line", async () => {
+    for (const who of WHO) assert.deepEqual(await quietNone(who, 6, "~quietsay 3"), { said: [], noted: [] }, who);
+  });
+
+  // (fails before: yes — the review of t-coder-quiet, sa_70497b0b: the line owed to Cursor's CLI's next tool answer went
+  // with it after the agent had spoken)
+  test("a line owed to the next tool answer goes no more once the agent spoke first; Codex's, said with its next hook at once, is said", async () => {
+    assert.deepEqual(await quietHeard("cli", "~quietruns 6 ~quietsay 6"), { said: [], noted: [] }, "its words came before Filament's next tool answer");
+    const { said, noted } = await quietHeard("cx", "~quietruns 6 ~quietsay 6");
+    assert.deepEqual([said.length, noted], [1, [quietNoted("cx")]]);
   });
 
   // (fails before: yes — the review of 11-11, d-fails: Codex names the folder of each command, and the count went by the

@@ -54,8 +54,9 @@ const MAIN = {
 const sealedOff = (r) => Object.fromEntries(Object.entries(r).map(([m, s]) => [m, s.replace(/ sealed(?=[ |])/, "")]));
 /**
  * A coding agent's, by how words reach its running turn: its commands' ends reach it otherwise than at a turn's start
- * (DIVERGENCE shell-exits-start), its mode in the context that stands for its session (mode-start), and the day and
- * its steps with no words to the person are its own program's to tell (date-change, quiet-steps). A note goes with
+ * (DIVERGENCE shell-exits-start), its mode in the context that stands for its session (mode-start), and the day is its
+ * own program's to tell (date-change); a stretch of its steps with no words to the person it hears as the loop does,
+ * counted off its updates (core/quiet.js `createSteps`; t-coder-quiet). A note goes with
  * the developer's words, which are a steer of their own — or follows them with its next hook, where its session runs
  * Filament's hooks (k3).
  * @param {"steer" | "tool-answer" | "hook"} mid
@@ -65,7 +66,7 @@ const coding = (mid) => ({
   "turn-start": "file-news still-open sealed where | message",
   switch: "file-news handover sealed | message",
   "after-compact": `back sealed | ${mid}`,
-  action: `still-open memory unplanned drift | ${mid}`,
+  action: `still-open memory unplanned drift quiet | ${mid}`,
   note: `on-task | ${mid === "hook" ? "hook" : "steer"}`,
 });
 

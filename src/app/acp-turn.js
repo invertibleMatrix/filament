@@ -18,7 +18,7 @@ import { estimateBodyTokens } from "../core/tokens.js";
 import { flattenMessages } from "../core/wire/flatten.js";
 import { ClientToolset, extractToolResults, isActionId } from "../adapters/agents/client-bridge.js";
 import { loopCalls, preToolDecision, preToolRewritten } from "../adapters/agents/turn-bridge.js";
-import { cardHandedOver, checkAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
+import { answeredByPerson, cardHandedOver, checkAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
 import { ActivityRenderer, describeStopReason, mapStopReason } from "./acp-render.js";
 import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
 import { requestWasAborted } from "../services/health.js";
@@ -88,6 +88,7 @@ import { fileKey } from "../adapters/tools/fs-fence.js";
 import { SIGHTING_AGENTS_LIMIT, attendShells, comeBackOf, createSightingsKeeper, newsWords, onUntoldChange, peekShellExits, peekSightings, runningShellsOf, sightFile, takeShellExits, tellShellExits, untellShellExits, wakeDue } from "../adapters/tools/hands.js";
 import { staleNames } from "./agent/stale.js";
 import { changedSecond, driftChanged, failedAgain, failingLine, listMoved, listStale, newDriftState, outsideLine, staleListLine } from "../core/drift.js";
+import { createQuiet, createSteps, QUIET_STEPS } from "../core/quiet.js";
 import { isAbsolute, relative, resolve } from "node:path";
 import { redactedValue, redactorOf } from "../core/redact.js";
 import { ERRORS_WAIT_MS, LSP, errorsCarded, errorsLedger, errorsOfDiagnostics, runLsp } from "./agent/lsp-tool.js";
@@ -980,6 +981,8 @@ export function createAcpTurn(deps) {
       if (!mb) return;
       const took = heard.vetoes.filter((m) => mb.took(m));
       if (took.length && heard.pictures.length && runs) runs.steer(rec.id, { kind: "note", text: objectionPictures(heard.pictures.length), images: heard.pictures, from: FILAMENT });
+      // The person's words, which begin a new stretch of steps with none to them (`quiet`).
+      if (took.length) quiet.heard();
     };
     /**
      * The inputs the person's pre-tool hooks rewrote that the agent was told to propose (`preToolRewrite`), by tool: one
@@ -1445,8 +1448,9 @@ export function createAcpTurn(deps) {
       // ride the call's own result: as its turn would end, where no next call would carry it (k17); after a call, where
       // the agent ended it ahead of its hook after it — Codex, whose hook waits for that end (codex/bridge.js
       // `#hookReadUp`); Antigravity, whose hook before its next model call comes after the calls' ends (acp/bridge.js
-      // `#readUp`) —, so its model hears it before its next call, not after.
-      if ((event === "Stop" || event === "PostToolUse") && (failingOwed || strayOwed.length || staleOwed || unplannedOwed)) await stepWords({ type: event === "Stop" ? "turn-end" : "call-end" }, event === "Stop" ? "end" : steerNow?.beforeModel ? "model" : "after");
+      // `#readUp`) —, so its model hears it before its next call, not after. So does a stretch's line that waited, but as
+      // the turn would end.
+      if ((event === "Stop" || event === "PostToolUse") && (failingOwed || strayOwed.length || staleOwed || unplannedOwed || (event === "PostToolUse" && !quietGoing && !!quietNow()))) await stepWords({ type: event === "Stop" ? "turn-end" : "call-end" }, event === "Stop" ? "end" : steerNow?.beforeModel ? "model" : "after");
       const seen = event === "PostToolUse" && memChain && !ownCycle && !host ? agentSightings(memChain) : null;
       const own = seen && CLAUDE_FILE_TOOLS.has(name) ? payload?.tool_input?.file_path || payload?.tool_input?.notebook_path : null;
       if (seen && typeof own === "string" && own) await sightFile(seen, resolve(workCwd, own));
@@ -2544,6 +2548,22 @@ export function createAcpTurn(deps) {
     /** A command that failed a third time in a row with nothing changed between, said at the agent's next call (`stepWords`), as the unplanned line is. */
     let failingOwed = "";
     /**
+     * A stretch of the agent's steps with no words to the person (core/quiet.js, MT-23), counted off its updates
+     * (`createSteps`) as the loop counts its model's replies: every agentLoop.quietSteps steps, three times a stretch at
+     * most, the person's words — a note, an objection, an answer to its question — beginning a new one. Never a
+     * sub-agent's run, which reports as it ends, as the loop's sub-agent hears none, nor a call of Filament's own. Its
+     * line is owed once a step begins with the stretch due, and goes with what Filament says at the agent's call
+     * (`stepWords`), as the loop's rides a step's results: judged again as it goes (`quietNow`), so words to or from the
+     * person since let it go, and its steps are counted to then. One that did not go waits for the next call, and the
+     * turn's end lets it go, as the loop's last reply owes none.
+     */
+    const quiet = createQuiet(host || ownCall ? 0 : Math.floor(Number(loopConfig(config().agentLoop || {}, mem?.sit?.settings?.loop || null).quietSteps ?? QUIET_STEPS)) || 0);
+    const quietSteps = createSteps(quiet);
+    /** The stretch's line as it would go now; "" where none is owed, or the step under way spoke already. */
+    const quietNow = () => (quiet.owes() && !quietSteps.spoke() ? quiet.line() : "");
+    /** A stretch's line is on its way (a tail, a hook, a steer): no other words of Filament's carry it meanwhile. */
+    let quietGoing = false;
+    /**
      * The files it changed outside every open task's writes (graph-runner `outside`), said at its next call too: each
      * task named is told once its line went in (`outsideSaid`), so one the turn's end took unsaid is said at a later edit.
      * @type {{ path: string, tasks: { id: string, name: string, writes: string[] }[] }[]}
@@ -2778,7 +2798,8 @@ export function createAcpTurn(deps) {
      * of 11-10: two steers at one step were one too many): what comes back after its compaction, with what waits at the
      * door right behind it; else what is still open where a change waited long in the turn (`waitedNow`); then memory at
      * the moment of action for this call, and the unplanned line where it still holds
-     * — judged again now, a plan made since lets it go (the hunt of c-unplanned, sa_0b8ff31c). How it goes follows from
+     * — judged again now, a plan made since lets it go (the hunt of c-unplanned, sa_0b8ff31c) —, and a stretch's line
+     * owed (`quietNow`), but as its turn would end. How it goes follows from
      * the reader (`via`): into the running turn where the agent takes words while it works, queued or live; at the end of
      * Filament's next tool answer to it where it takes them only once a step ended (`tool-answer`, tool-tail.js) — the
      * chat's own agent's, or a sub-agent's own (`tailAt`); what no answer carried by the turn's end goes with it, but
@@ -2811,6 +2832,12 @@ export function createAcpTurn(deps) {
       const failing = failingOwed;
       failingOwed = "";
       const strays = strayOwed.splice(0);
+      // The stretch's line where one is owed and none is on its way, but as the turn would end: its last reply owes none,
+      // as the loop's. It is judged again as it goes (`quietNow`), and counted said once it went in (`quiet.told`).
+      const quietTakes = byHook !== "end" && !quietGoing && !!quietNow();
+      if (quietTakes) quietGoing = true;
+      /** The stretch's line as it went: "" for none. */
+      let quietLine = "";
       // Where the words go at once, into the turn, a call of Filament's checklist or tasks tool keeps the stale list's line
       // owed: the list it may move is said on the turn only as that tool runs, after the call came — its `plan` or `graph`
       // lets the line go (`listMovedNow`), else the next call carries it. Where they ride its answer or the next hook, they
@@ -2835,6 +2862,11 @@ export function createAcpTurn(deps) {
         if (failing) (rec.priorChanges ||= []).push(`acp: ${agentName}'s \`${failing}\` failed a third time in a row, and nothing Filament saw changed between them — Filament said so, ${how}`);
         for (const o of strays) (rec.priorChanges ||= []).push(`acp: ${agentName} changed ${o.path} outside every open task's writes while on ${o.tasks.map((t) => t.id).join(", ")} — Filament said so, ${how}`);
         if (staleWent && stale) (rec.priorChanges ||= []).push(`acp: ${agentName}'s checklist stood still while it changed ${stale.files.length} files, ${stale.open} of its items still doing or pending — Filament said so, ${how}`);
+        if (quietTakes) quietGoing = false;
+        if (quietLine) {
+          quiet.told();
+          (rec.priorChanges ||= []).push(`acp: ${agentName} went a stretch of steps with no words to the person — Filament asked it to say where things stand (agentLoop.quietSteps), ${how}`);
+        }
         const told = strays.flatMap((o) => o.tasks.map((t) => t.id));
         if (told.length && graphs && memChain) graphs.outsideSaid(memChain, told);
         for (const t of told) strayPending.delete(t);
@@ -2849,7 +2881,7 @@ export function createAcpTurn(deps) {
         // comes back, or a long wait's list, as it goes — a tail for each call the agent made of its own tools meanwhile
         // would be made again, to no words, with every such call.
         const folders = foldersAt(ev);
-        const brings = reminded.length > 0 || unplanned || !!drifted || !!folders;
+        const brings = reminded.length > 0 || unplanned || !!drifted || !!folders || quietTakes;
         if (!brings && (tailsOwed > 0 || (!backPending && !waitedNow()))) return;
         /** @type {ReturnType<typeof backNow>} */
         let back = null;
@@ -2865,7 +2897,8 @@ export function createAcpTurn(deps) {
             taken = back && doorTurn ? (later.took === "hook" ? doorOnce(doorTurn) : doorTurn.take({ seal: true })) : [];
             asked = unplanned && unplannedNow();
             waits = back ? null : waitedNow();
-            const action = compose("action", reader, { open: waits?.text || "", unplanned: asked ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: driftNow() });
+            quietLine = quietTakes ? quietNow() : "";
+            const action = compose("action", reader, { open: waits?.text || "", unplanned: asked ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: driftNow(), quiet: quietLine });
             // A subfolder's notes with the step's results, ahead of the door's and the step's end, as the loop's.
             return [back?.text, folders?.text, ...taken, textOf(action.blocks)].filter(Boolean).join("\n\n");
           },
@@ -2886,14 +2919,19 @@ export function createAcpTurn(deps) {
             if (failing) failingOwed ||= failing;
             strayOwed.unshift(...strays);
             if (stale && drift.staleTold) staleOwed ||= stale;
+            if (quietTakes) quietGoing = false;
           },
         });
         return;
       }
       const back = backNow(steer);
       const waits = steers && !back ? waitedNow() : null;
-      const action = compose("action", reader, { open: waits?.text || "", unplanned: unplanned ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: drifted });
-      if (!back && !action.blocks.length) return;
+      quietLine = quietTakes ? quietNow() : "";
+      const action = compose("action", reader, { open: waits?.text || "", unplanned: unplanned ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: drifted, quiet: quietLine });
+      if (!back && !action.blocks.length) {
+        if (quietTakes) quietGoing = false;
+        return;
+      }
       /**
        * Nothing went: what comes back waits on, each reminder is said again at a call that walks into it, the unplanned
        * and failing lines wait for the next call, and a long wait is weighed again there.
@@ -2905,6 +2943,7 @@ export function createAcpTurn(deps) {
         if (failing) failingOwed ||= failing;
         strayOwed.unshift(...strays);
         if (stale && drift.staleTold) staleOwed ||= stale;
+        if (quietTakes) quietGoing = false;
         if (waits) waitedGoing = false;
       };
       if (!steers || !steer) return void lost();
@@ -3008,6 +3047,8 @@ export function createAcpTurn(deps) {
       if (sighted.length) callPaths.set(id, [...new Set([...(callPaths.get(id) || []), ...sighted])]);
       const touched = ended ? callPaths.get(id) || [] : [];
       if (ended) {
+        // Its next call begins another step (`quietSteps`).
+        quietSteps.end();
         callPaths.delete(id);
         callKinds.delete(id);
         inputSaid.delete(id);
@@ -3312,7 +3353,8 @@ export function createAcpTurn(deps) {
      */
     const settled = (mb, note, took, how, pictures) => {
       // The person's alone, as the loop counts them: never a lead's, the main agent's, Filament's or a watcher's.
-      if (took && pictures.length && !["lead", "agent", FILAMENT, WATCHER].includes(String(note.from))) heardPictures.push(...pictures);
+      const theirs = !["lead", "agent", FILAMENT, WATCHER].includes(String(note.from));
+      if (took && pictures.length && theirs) heardPictures.push(...pictures);
       if (!took || !mb.took(note, { after: took === "after" })) {
         handedBack = true;
         if (!took)
@@ -3348,6 +3390,8 @@ export function createAcpTurn(deps) {
               ? `acp: a message sent while ${agentName} worked interrupted it and went into its running turn`
               : `acp: a message sent while ${agentName} worked went into its running turn`,
       );
+      // The person's words begin a new stretch of steps with none to them (`quiet`).
+      if (theirs) quiet.heard();
       return true;
     };
     /**
@@ -3489,6 +3533,9 @@ export function createAcpTurn(deps) {
               signal: AbortSignal.any([stopCtl.signal, clientAbort.signal, ...(signal ? [signal] : [])]),
             })
             .then((a) => {
+              // The person's own answer — a question's, a plan's, a Deny — begins a new stretch of steps with no words to
+              // them, as the loop's; an Allow says nothing of their own (`quiet`).
+              if (answeredByPerson(form, a)) quiet.heard();
               // A card its agent's hook before the call handed to the agent's own ask (asks.js `cardHandedOver`), whose
               // answer carries no words: a Deny's go to it as the person's next words, as the page sends them where the
               // agent hears no more than a no (app.js `permitAgent`) — which no page does here, the card it reads still
@@ -3690,12 +3737,21 @@ export function createAcpTurn(deps) {
       }
       // The agent at work on the prompt written to it: the prompt reached it, before anything is made of what it does.
       if (reaching && AGENT_WORKS.has(ev?.type)) reachedNow();
+      // Its own words to the person — not its thoughts, nor a sub-agent's — make its step one that spoke (`quietSteps`),
+      // and so does what else is put before the person in the chat, as the loop's ask and show_visual: a question, a plan
+      // or a link to open (a permission is the switch's, not its), a picture.
+      if (ev?.type === "text" && !ev.own && !ev.subagent && !ev.parentToolCallId && String(ev.text || "").trim()) quietSteps.said();
+      if ((ev?.type === "ask" && ev.form?.kind !== "permission") || ev?.type === "visual") quietSteps.said();
+      const callStarts = ev?.type === "tool" && ev.phase === "call" && !ev.subagent && !ev.parentToolCallId;
+      // A call of its own begins a step where its calls so far all ended — counted ahead of its end (`sawWork`), which an
+      // update that announces a call already done carries too.
+      if (callStarts) quietSteps.call();
       run.agent?.take(ev);
       onEvent(ev);
       sawWork(ev);
       // The agent's own call starts — a sub-agent's is not its step: what the developer typed meanwhile goes now
       // (HarnessV4_Tasks C34).
-      if (ev?.type === "tool" && ev.phase === "call" && !ev.subagent && !ev.parentToolCallId) callCame(ev);
+      if (callStarts) callCame(ev);
       // The agent compacting its own context (HarnessV3-TaskGraph-v2 TG2-D56): while it does, what its sub-agents send
       // waits at the door. Once it compacted, what the summary may have lost comes back in one block at its next step
       // (`compactedAfter`, `stepWords`). A compaction of a sub-agent the agent runs itself (`ev.subagent`: Claude's Task,

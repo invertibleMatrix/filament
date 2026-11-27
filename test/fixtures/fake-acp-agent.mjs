@@ -71,6 +71,12 @@ const answersOn = (s) => {
 const STEP_USAGE = { inputTokens: 10, outputTokens: 5, totalTokens: 15 };
 /** The files a prompt has the agent edit: `~twoedits` a.txt and b.txt, `~threeedits` c.txt too (core/drift.js STALE_FILES). */
 const editsAsked = (text) => (/~threeedits\b/i.test(text) ? ["a.txt", "b.txt", "c.txt"] : /~twoedits\b/i.test(text) ? ["a.txt", "b.txt"] : []);
+/** How many steps a prompt has the agent take with no words between: `~quietruns <n>`. @param {string} text */
+const quietRuns = (text) => Number(/~quietruns (\d+)/i.exec(text)?.[1] || 0);
+/** After which of those steps it says words to the person after all: `~quietsay <k>`, else none. @param {string} text */
+const quietSays = (text) => Number(/~quietsay (\d+)/i.exec(text)?.[1] || 0);
+/** Its words then. */
+const QUIET_SAID = "Found it in a.txt; fixing it now.";
 /**
  * A session's model calls spent `add` on `model`: Claude's SDK keeps the running total since the session opened, by
  * model, which each of its results says as its `modelUsage`.
@@ -2459,6 +2465,20 @@ async function handle(m) {
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: ok ? "completed" : "failed", content: [{ type: "content", content: { type: "text", text: ok ? "3 passing" : "1 failing" } }], ...named("Bash", ok ? {} : { terminal_exit: { exit_code: 1, signal: null } }) });
         await agyStepped();
       }
+    // `~quietruns <n>` outside a `~queue` turn: the agent runs `ls` n times before what follows, each a model call's step
+    // of its own, with no words between (core/quiet.js) — but after the `~quietsay <k>`-th. With `~quietdone`, every other
+    // one is announced done, in one update, as an agent may say a call that ran at once.
+    if (!(claude && /~queue3?\b/i.test(text)))
+      for (let i = 1; i <= quietRuns(text); i++) {
+        const out = [{ type: "content", content: { type: "text", text: "a.txt" } }];
+        if (!claude && /~quietdone\b/i.test(text) && i % 2) notify(sessionId, { sessionUpdate: "tool_call", toolCallId: `qr${i}`, title: "ls", kind: "execute", status: "completed", rawInput: { command: "ls" }, content: out });
+        else {
+          begins(`qr${i}`, "Bash", "execute", "Terminal", "ls", { command: "ls" });
+          notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: `qr${i}`, status: "completed", content: out, ...named("Bash") });
+        }
+        await agyStepped();
+        if (i === quietSays(text)) notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: QUIET_SAID } });
+      }
     // `~readslashed <file>`: the agent reads a file of its folder, naming it with forward slashes and by way of `./`, as
     // an agent's tool may spell a path its edit spells the folder's own way. `~editnative <file>`: it writes a line at
     // the file's end and its edit completes, the file named as the folder is.
@@ -2681,6 +2701,13 @@ async function handle(m) {
           begins(`tf${i}`, "Bash", "execute", "Terminal", "npm test", { command: "npm test" });
           notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: `tf${i}`, status: "failed", content: [{ type: "content", content: { type: "text", text: "1 failing" } }], ...named("Bash", { terminal_exit: { exit_code: 1, signal: null } }) });
         }
+      // `~quietruns <n>`: Claude runs `ls` n times before its first step, each a step of its own, with no words between —
+      // but after the `~quietsay <k>`-th.
+      for (let i = 1; i <= quietRuns(text); i++) {
+        begins(`qr${i}`, "Bash", "execute", "Terminal", "ls", { command: "ls" });
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: `qr${i}`, status: "completed", content: [{ type: "content", content: { type: "text", text: "a.txt" } }], ...named("Bash") });
+        if (i === quietSays(text)) notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: QUIET_SAID } });
+      }
       // `~planlate`: Claude writes its todo list after those edits, before its next step.
       if (/~planlate\b/i.test(text)) notify(sessionId, { sessionUpdate: "plan", entries: [{ content: "Edit a.txt", priority: "high", status: "completed" }, { content: "Edit b.txt", priority: "medium", status: "in_progress" }] });
       // `~compactat <call>`: Claude compacts before that call; `~compactin <call>`: while it runs, before what waits in its
