@@ -312,6 +312,15 @@ export class McpToolServer {
     return { whole, fit: typeof ctx.budget === "number" && ctx.budget > 0 ? fitTools(whole, ctx.budget) : null };
   }
   /**
+   * What Filament holds of its own tools for a session: each whole as it is defined, before an agent's budget shortens
+   * any (`#fitted`) — the ledger the parity harness holds what reached the agent's model to (s6 g-contract). Null for a
+   * token that names no session. @param {string | null | undefined} token @returns {any[] | null}
+   */
+  heldFor(token) {
+    const ctx = token ? this.contextFor(token) : null;
+    return ctx ? this.#fitted(ctx).whole : null;
+  }
+  /**
    * What the tools the session's list shortens say in full (core/tool-budget.js `toolGuide`), for its context: the
    * bridge asks it as the session opens, before its agent lists them. Null where the list shortens none.
    * @param {string | null | undefined} token @returns {string | null}

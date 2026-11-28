@@ -171,15 +171,6 @@ export const probes = (stage) => ({
   "SS-27": { step: "subagent", marker: SUB_LOOP },
   "SS-28": { step: "open", marker: "Not offered in this session" },
   "SS-29": { step: "read-only", marker: "This chat runs in Read-only mode" },
-  // The chat's MCP servers reach the agent: offered to the loop, handed to the agent's session.
-  "TL-06": {
-    step: "open",
-    test: (seen) => {
-      const o = /** @type {any} */ (seen.filter((x) => x.boundary === "options").at(-1)?.facts);
-      const ok = (o?.offered || []).some((/** @type {string} */ n) => n.startsWith("mcp__notes__") || n === "mcp") || (o?.servers || []).includes("notes");
-      return { met: ok, why: ok ? "the notes server is reachable" : "the notes server was neither offered nor handed over" };
-    },
-  },
   // Each skill has one loader (k4): Filament's skill tool for the chat's skills, the agent's own for what its own program
   // loads. The skill planted in Claude Code's own folder is Filament's to list for every agent but Claude Code, whose
   // Skill loads it — and stays, as it loads the skills built into its program, which Filament cannot — the two told apart.

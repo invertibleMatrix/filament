@@ -61,7 +61,9 @@
 //                    gave the model are heard as steered words are
 //   ~mcpcall <tool> <json>  a call of one of Filament's own tools over the MCP server its thread was given, its answer
 //                    said back as `mcp:<text>`
-//   ~review          a review turn, which takes no words (turn/steer refused) and runs until interrupted; it ticks too
+//   ~servercall <server> <tool> <json>  a call of a tool of one of the chat's servers its thread was given, its answer
+//                    said back by its length (`served:<characters>`), logged whole (`serverCall`)
+//   ~review         a review turn, which takes no words (turn/steer refused) and runs until interrupted; it ticks too
 //   ~hooked [<cmd>]  a command with its hooks around it, what they said said back (`refused:`, `ran`, `result:`,
 //                    `context:`); with FAKE_CODEX_TICK_DIR, a command each tick until the file `done` is there; with
 //                    ~stoprefuses, words steered while its Stop hook runs are refused; with ~cached, its first model
@@ -99,10 +101,12 @@
 // FAKE_CODEX_FAIL_QUIET=1: every turn fails on the plan's usage limit after a model call that said nothing, its usage alone.
 // FAKE_CODEX_INIT_GATE: a file; initialize is answered once it is there.
 // FAKE_CODEX_THREAD_MODEL: the model a thread says it is on as it starts or resumes, whatever it was asked for.
+// FAKE_CODEX_SERVED=1: a thread's start lists every MCP server its config gives it and logs them whole (`servedOf`).
 // FAKE_CODEX_CALLS names a file each message the fake hears is appended to. FAKE_CODEX_SPENT=1: the plan's 5-hour
 // window is spent (Codex says `rate_limit_reached`), the account has no credits and two reset credits, and
 // `account/rateLimitResetCredit/consume` spends one — its key once, `alreadyRedeemed` again. FAKE_CODEX_CONSUME_LOST=1
 // loses the first one's answer, an error in its place, as a timeout would.
+import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -624,6 +628,107 @@ async function mcpCall(threadId, turnId, text) {
   await say(threadId, turnId, hooked.context ? `${answer}\ncontext:${hooked.context}` : answer);
 }
 
+/**
+ * An MCP server over HTTP as Codex's client reaches one: initialized, its session then named on each request. → its
+ * requests, each answered whole. @param {string} url
+ */
+const overHttp = async (url) => {
+  const post = (/** @type {any} */ m, /** @type {Record<string, string>} */ head = {}) => fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json", ...head }, body: JSON.stringify(m) });
+  const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "codex-mcp-client", version: "0.163.0" } } });
+  await init.text();
+  const session = init.headers.get("mcp-session-id");
+  const head = session ? { "mcp-session-id": session } : {};
+  await (await post({ jsonrpc: "2.0", method: "notifications/initialized" }, head)).text();
+  let id = 1;
+  return (/** @type {string} */ method, /** @type {any} */ params) => post({ jsonrpc: "2.0", id: ++id, method, params }, head).then((r) => r.json());
+};
+/**
+ * An MCP server over stdio as Codex starts one from its entry: the handshake, one request, then its input closed. → the
+ * request's answer, or `{ error }` where none came. @param {any} entry @param {string} method @param {any} params
+ * @returns {Promise<any>}
+ */
+const overStdio = (entry, method, params) =>
+  new Promise((resolve) => {
+    const child = spawn(String(entry.command), Array.isArray(entry.args) ? entry.args.map(String) : [], { env: { ...process.env, ...(entry.env || {}) }, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+    let buf = "";
+    let done = false;
+    const end = (/** @type {any} */ r) => {
+      if (done) return;
+      done = true;
+      child.stdin.end();
+      resolve(r);
+    };
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (c) => {
+      buf += c;
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        if (!line.trim()) continue;
+        const msg = JSON.parse(line);
+        if (msg.id === 1) {
+          child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+          child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method, params })}\n`);
+        } else if (msg.id === 2) end(msg);
+      }
+    });
+    child.on("error", (e) => end({ error: { message: e.message } }));
+    child.on("close", () => end({ error: { message: "the server closed with no answer" } }));
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "codex-mcp-client", version: "0.163.0" } } })}\n`);
+  });
+/** One request of a server of the thread's config, over its entry's transport. @param {any} entry @param {string} method @param {any} params */
+const askServer = (entry, method, params) =>
+  entry?.url ? overHttp(String(entry.url)).then((ask) => ask(method, params)).catch((e) => ({ error: { message: e.message } })) : entry?.command ? overStdio(entry, method, params) : Promise.resolve({ error: { message: "no such server" } });
+/** The keys of a server's entry that say how Codex treats it, none that carries an address, a secret or its program. */
+const ENTRY_KEYS = ["omit_tools_from", "tool_timeout_sec", "startup_timeout_sec", "default_tools_approval_mode", "enabled_tools", "disabled_tools", "required"];
+/**
+ * `FAKE_CODEX_SERVED`: each MCP server of a thread's config (`mcp_servers.<name>`), listed as Codex's client lists it —
+ * Filament's own, and each of the chat's at Filament's door — and logged whole (`served`: each tool's name, words, schema
+ * and up-front mark, and the entry's keys that say how Codex treats it, ENTRY_KEYS). What Codex puts before its model of
+ * them is the parity harness's to play from its probed limits (core/model-tools.js, s6 g-contract). Filament's own
+ * carries its address, whose token names what Filament holds of its tools for the thread.
+ * @param {any} config
+ */
+const servedOf = (config) =>
+  Promise.all(
+    Object.entries(config || {})
+      .filter(([k, v]) => /^mcp_servers\.[^.]+$/.test(k) && v && typeof v === "object")
+      .map(async ([k, /** @type {any} */ entry]) => {
+        const r = await askServer(entry, "tools/list", {});
+        const tools = Array.isArray(r?.result?.tools) ? r.result.tools : null;
+        return {
+          name: k.slice(12),
+          transport: entry.url ? "http" : "stdio",
+          entry: Object.fromEntries(ENTRY_KEYS.filter((key) => key in entry).map((key) => [key, entry[key]])),
+          ...(k === "mcp_servers.filament" && entry.url ? { address: String(entry.url) } : {}),
+          tools: tools && tools.map((/** @type {any} */ t) => ({ name: t.name, description: t.description ?? "", inputSchema: t.inputSchema ?? null, alwaysLoad: t._meta?.["anthropic/alwaysLoad"] === true })),
+          ...(tools ? {} : { problem: r?.error?.message || "no tool list" }),
+        };
+      }),
+  );
+/**
+ * `~servercall <server> <tool> <json>`: a call of a tool of one of the chat's servers its thread was given, as Codex
+ * makes one — an `mcpToolCall` item —, its answer logged whole (`served-answer`) for the parity harness to read as Codex
+ * hands it to its model (core/model-tools.js `modelReads`), and said back by its length: `served:<characters>`, or
+ * `served:error:<why>`.
+ * @param {string} threadId @param {string} turnId @param {string} text
+ */
+async function serverCall(threadId, turnId, text) {
+  const asked = /~servercall (\S+) (\S+) (\{.*\})/.exec(text);
+  if (!asked) return say(threadId, turnId, "served:error:no call");
+  const [, server, tool, json] = asked;
+  const args = JSON.parse(json);
+  const item = { type: "mcpToolCall", id: `mcp_${++mcpCalls}`, server, tool, arguments: args, result: null, error: null, durationMs: null };
+  notify("item/started", { threadId, turnId, item: { ...item, status: "inProgress" } });
+  const r = await askServer(threads.get(threadId)?.servers?.[server], "tools/call", { name: tool, arguments: args });
+  const words = (r.result?.content || []).map((/** @type {any} */ c) => c.text ?? "").join("");
+  seen("served-answer", threadId, { server, tool, text: words, error: r.error?.message ?? null });
+  const done = r.error || r.result?.isError ? { status: "failed", error: { message: r.error?.message || words } } : { status: "completed", result: { content: r.result.content, structuredContent: null } };
+  notify("item/completed", { threadId, turnId, item: { ...item, ...done, durationMs: 5 } });
+  await say(threadId, turnId, r.error ? `served:error:${r.error.message}` : `served:${words.length}`);
+}
+
 /** @param {string} threadId @param {string} turnId @param {string} text */
 async function play(threadId, turnId, text) {
   const dials = DIALS.filter((d) => new RegExp(`~${d}\\b`).test(text));
@@ -689,6 +794,10 @@ async function play(threadId, turnId, text) {
   }
   if (script === "nextfails" && marked) marked.failNext = true;
   if (script === "reroute") notify("model/rerouted", { threadId, turnId, fromModel: "gpt-6-astra", toModel: "gpt-6-nano", reason: "capacity" });
+  if (script === "servercall") {
+    await serverCall(threadId, turnId, text);
+    return end(threadId, turnId, "completed");
+  }
   if (script === "mcpcall") {
     await mcpCall(threadId, turnId, text);
     // `~thenshell <command>`, on a line of its own: a command after the call, its hooks around it, said back as
@@ -1243,26 +1352,27 @@ async function handle(msg) {
     case "thread/start": {
       if (env.FAKE_CODEX_SLOW_START_MS) await new Promise((r) => setTimeout(r, Number(env.FAKE_CODEX_SLOW_START_MS)));
       const id = randomUUID();
-      threads.set(id, { id, cwd: p.cwd, name: null, parent: null, mcpUrl: p.config?.["mcp_servers.filament"]?.url || null, hooks: trustedIn(p.config) });
+      threads.set(id, { id, cwd: p.cwd, name: null, parent: null, mcpUrl: p.config?.["mcp_servers.filament"]?.url || null, hooks: trustedIn(p.config), servers: Object.fromEntries(Object.entries(p.config || {}).filter(([k]) => /^mcp_servers\.[^.]+$/.test(k)).map(([k, v]) => [k.slice(12), v])) });
       // The thread's own config beside its servers: what of Codex's own it holds back (bridge.js CODEX_HOLDS).
       const config = Object.fromEntries(Object.entries(p.config || {}).filter(([k, v]) => !k.startsWith("mcp_servers.") && typeof v !== "object"));
       // And Filament's server's entry, less its address, which carries the thread's token: how Codex is to offer its
       // tools (bridge.js CODEX_UPFRONT).
       const { url: _url, ...ownServer } = p.config?.["mcp_servers.filament"] || {};
       seen("open", id, { cwd: p.cwd ?? null, system: p.developerInstructions ?? null, servers: Object.keys(p.config || {}).filter((k) => /^mcp_servers\.[^.]+$/.test(k)).map((k) => k.slice(12)), tools: await listedAt(threads.get(id)?.mcpUrl ?? null), mcpInstructions: await instructionsAt(threads.get(id)?.mcpUrl ?? null), hooks: [...trustedIn(p.config)], config, ownServer: p.config?.["mcp_servers.filament"] ? ownServer : null });
+      if (env.FAKE_CODEX_SERVED && env.FAKE_CODEX_SEEN) seen("served", id, { servers: await servedOf(p.config) });
       reply({ thread: { id, cwd: p.cwd }, model: env.FAKE_CODEX_THREAD_MODEL || p.model || "gpt-6-astra", sandbox: sandboxOf(p.sandbox), approvalPolicy: p.approvalPolicy, cwd: p.cwd });
       return notify("thread/started", { thread: { id, cwd: p.cwd, parentThreadId: null } });
     }
     case "thread/resume":
       if (env.FAKE_CODEX_RESUME_FAIL === "1") return refuse(-32600, `no rollout found for thread id ${p.threadId}`);
-      threads.set(p.threadId, { id: p.threadId, cwd: p.cwd, name: null, parent: null, heard: threads.get(p.threadId)?.heard || [], mcpUrl: p.config?.["mcp_servers.filament"]?.url || threads.get(p.threadId)?.mcpUrl || null, hooks: trustedIn(p.config) });
+      threads.set(p.threadId, { id: p.threadId, cwd: p.cwd, name: null, parent: null, heard: threads.get(p.threadId)?.heard || [], mcpUrl: p.config?.["mcp_servers.filament"]?.url || threads.get(p.threadId)?.mcpUrl || null, hooks: trustedIn(p.config), servers: Object.fromEntries(Object.entries(p.config || {}).filter(([k]) => /^mcp_servers\.[^.]+$/.test(k)).map(([k, v]) => [k.slice(12), v])) });
       return reply({ thread: { id: p.threadId, cwd: p.cwd }, model: env.FAKE_CODEX_THREAD_MODEL || p.model || "gpt-6-astra", sandbox: sandboxOf(p.sandbox), cwd: p.cwd });
     case "thread/fork": {
       const from = threads.get(p.threadId);
       if (!from) return refuse(-32600, `no rollout found for thread id ${p.threadId}`);
       const id = randomUUID();
       const cwd = p.cwd || from.cwd;
-      threads.set(id, { id, cwd, name: null, parent: null, heard: [...(from.heard || [])], ephemeral: p.ephemeral === true, mcpUrl: p.config?.["mcp_servers.filament"]?.url || null, hooks: trustedIn(p.config) });
+      threads.set(id, { id, cwd, name: null, parent: null, heard: [...(from.heard || [])], ephemeral: p.ephemeral === true, mcpUrl: p.config?.["mcp_servers.filament"]?.url || null, hooks: trustedIn(p.config), servers: Object.fromEntries(Object.entries(p.config || {}).filter(([k]) => /^mcp_servers\.[^.]+$/.test(k)).map(([k, v]) => [k.slice(12), v])) });
       if (p.config) seen("fork", id, { from: p.threadId, hooks: [...trustedIn(p.config)] });
       reply({ thread: { id, cwd, forkedFromId: p.threadId, ephemeral: p.ephemeral === true }, model: p.model || "gpt-6-astra", sandbox: sandboxOf(p.sandbox), approvalPolicy: p.approvalPolicy, cwd });
       return notify("thread/started", { thread: { id, cwd, parentThreadId: null, forkedFromId: p.threadId } });

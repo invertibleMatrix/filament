@@ -9,7 +9,7 @@
 // The harness runs for minutes: each agent's start and each of its steps is said as it goes, and everything the
 // harness printed goes to a log beside the report.
 //
-//   node scripts/parity.mjs [--parts start,turns,midturn,memory,wakes] [--agents native,claude-code,codex,cursor,
+//   node scripts/parity.mjs [--parts start,turns,midturn,memory,wakes,tools] [--agents native,claude-code,codex,cursor,
 //                           antigravity,acp] [--from <results.json>] [--out <report.json>] [--record]
 //
 // --parts and --agents run some alone: held to the baseline on the items they judged, with no score and no --record.

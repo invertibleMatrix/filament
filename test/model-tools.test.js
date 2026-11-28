@@ -1,0 +1,76 @@
+// @ts-check
+// What an agent's own program puts before its model of the tools it was served (core/model-tools.js, s6 g-contract),
+// played by each agent's limits as its probes measured them (core/tool-limits.js toolLimitsAt).
+import { test, describe } from "node:test";
+import assert from "node:assert/strict";
+import { modelReads, modelTools } from "../src/core/model-tools.js";
+import { toolLimitsAt } from "../src/core/tool-limits.js";
+
+const claude = toolLimitsAt("claude-code", "0.93.0");
+const codex = toolLimitsAt("codex", "0.163.0");
+const agy = toolLimitsAt("antigravity-acp", "1.5.15");
+
+/** A tool of `chars` characters of words, its schema `props` properties. @param {string} name @param {number} [chars] @param {number} [props] @param {boolean} [upfront] */
+const tool = (name, chars = 100, props = 1, upfront = false) => ({
+  name,
+  description: "Does a thing. ".padEnd(chars, "More words. "),
+  inputSchema: { type: "object", properties: Object.fromEntries([...Array(props).keys()].map((k) => [`field_${k}`, { type: "string", description: `Field ${k}.` }])) },
+  upfront,
+});
+/** The one tool of `t` on a server named "bulk", as the agent's model has it. @param {any} limits @param {any} t */
+const one = (limits, t) => modelTools(limits, [{ name: "bulk", tools: [t] }])?.[0];
+
+describe("a server's tools as each agent's program puts them before its model", () => {
+  // (fails before: yes — nothing said what an agent's program does to the tools Filament serves it, so the parity
+  // harness could only compare what Filament sent, never what reached the model)
+  test("Claude Code: a dot written as _, a name past 128 left out, words cut at 4,096 up front and 16,384 once loaded", () => {
+    const dotted = one(claude, tool("acme.search", 100, 1, true));
+    assert.deepEqual([dotted?.reach, dotted?.name, dotted?.renamed], ["declared", "mcp__bulk__acme_search", true]);
+    const long = one(claude, tool(`t${"x".repeat(130)}`));
+    assert.equal(long?.reach, "dropped");
+    assert.match(String(long?.why), /passes the 128/);
+    const up = one(claude, tool("words", 20_000, 1, true));
+    assert.deepEqual([up?.reach, up?.description?.length], ["declared", 4096]);
+    assert.match(String(up?.cut), /its description, 20000 characters, to 4096/);
+    const late = one(claude, tool("words", 20_000));
+    assert.deepEqual([late?.reach, late?.description?.length], ["deferred", 16384]);
+    assert.deepEqual(one(claude, tool("plain", 100, 1, true))?.cut, [], "a plain tool whole");
+  });
+  test("Codex: a name past 128 cut and marked, the keywords its model never reads dropped, a schema past its cap untyped", () => {
+    const long = one(codex, tool(`t${"x".repeat(130)}`, 100, 1, true));
+    assert.deepEqual([long?.reach, long?.name?.length, long?.renamed], ["declared", 128, true]);
+    const formats = one(codex, { name: "dated", description: "Dated.", inputSchema: { type: "object", properties: { at: { type: "string", format: "date-time", pattern: "^\\d" } } }, upfront: true });
+    assert.deepEqual(formats?.schema, { type: "object", properties: { at: { type: "string" } } });
+    assert.match(String(formats?.cut), /format, pattern/);
+    const big = one(codex, tool("big", 100, 1000, true));
+    assert.equal(big?.schema, null);
+    assert.match(String(big?.cut), /past the 45691 .*untyped/);
+    const late = one(codex, tool("words", 20_000));
+    assert.deepEqual([late?.reach, late?.description?.length, late?.cut], ["deferred", 20_000, []], "ALL_TOOLS hands its words whole");
+  });
+  test("Antigravity: a dot leaves the tool out; its servers' tools share one budget, the lightest kept first", () => {
+    assert.equal(one(agy, tool("acme.search"))?.reach, "dropped");
+    const tools = [...Array(300).keys()].map((i) => tool(`bulk_${i}`, 500 + i));
+    const seen = /** @type {import("../src/core/model-tools.js").ModelTool[]} */ (modelTools(agy, [{ name: "bulk", tools }]));
+    const kept = seen.filter((t) => t.reach === "declared");
+    assert.ok(kept.length > 50 && kept.length < 300, `${kept.length} kept`);
+    assert.deepEqual(kept.map((t) => t.tool), tools.slice(0, kept.length).map((t) => t.name), "the lightest first");
+    assert.match(String(seen.find((t) => t.reach === "dropped")?.why), /past its 56150-byte budget/);
+  });
+  test("an agent no probe measured: not known, not taken to be whole", () => {
+    assert.equal(modelTools(null, [{ name: "bulk", tools: [tool("a")] }]), null);
+    assert.equal(modelReads(null, "x"), null);
+  });
+});
+
+describe("a tool's answer as each agent's program hands it to its model", () => {
+  const answer = "PROBE ".repeat(40_000);
+  test("whole within its cap; past it, saved to a file (Claude Code, Antigravity) or cut in the middle (Codex)", () => {
+    assert.deepEqual(modelReads(claude, "short"), { whole: true, past: null, read: "short" });
+    assert.deepEqual([modelReads(claude, answer)?.whole, modelReads(claude, answer)?.past], [false, "saved to a file"]);
+    assert.deepEqual([modelReads(agy, answer)?.whole, modelReads(agy, answer)?.past], [false, "saved to a file"]);
+    const c = modelReads(codex, answer);
+    assert.deepEqual([c?.whole, c?.past], [false, "middle cut"]);
+    assert.ok((c?.read.length || 0) <= 40_010);
+  });
+});

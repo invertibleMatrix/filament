@@ -21,8 +21,11 @@ import { openStage, runStep } from "./stage.js";
 /** @typedef {import("./stage.js").Stage} Stage */
 /** @typedef {{ STEPS: Record<string, import("./stage.js").Step>, probes: (stage: Stage) => Record<string, Probe> }} Part */
 
-/** The harness's parts, in the order they run: the session's start, a turn's start and end, mid-turn, memory, wakes. */
-const PARTS = ["start", "turns", "midturn", "memory", "wakes"];
+/**
+ * The harness's parts, in the order they run: the session's start, a turn's start and end, mid-turn, memory, wakes, and
+ * the tools of a chat's server past every agent's limits.
+ */
+const PARTS = ["start", "turns", "midturn", "memory", "wakes", "tools"];
 const list = (/** @type {string | undefined} */ v) => (v || "").split(",").map((s) => s.trim()).filter(Boolean);
 const onlyParts = list(process.env.PARITY_PARTS);
 const onlyAgents = list(process.env.PARITY_AGENTS);

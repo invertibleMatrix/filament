@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CONTEXT_HEAD, UPDATE_HEAD } from "../../src/adapters/agents/context.js";
+import { MCP_DOOR } from "../../src/core/mcp-door.js";
 import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
 import { FORK_SUMMARY_INSTRUCTION } from "../../src/app/sessions/compactor.js";
 import { trait } from "../../src/core/parity/traits.js";
@@ -27,6 +28,17 @@ export const SUB_LOOP = "You are a sub-agent run by Filament";
 /** Where one part of a coding agent's prompt ends and the next begins (context.js `ahead`). */
 const PART = "\n\n---\n";
 
+/**
+ * The chat's servers' tools the native loop's request declares (`mcp__<server>__<tool>`, mcp-client.js toolNameFor), as
+ * its model has them: under the name the loop gave each, its words and its schema as sent. The loop is the program, so
+ * nothing of them is cut past what it sent.
+ * @param {any[]} tools @returns {import("../../src/core/model-tools.js").ModelTool[]}
+ */
+const nativeModel = (tools) =>
+  tools.flatMap((t) => {
+    const m = /^mcp__(.+?)__(.+)$/.exec(String(t?.name || ""));
+    return m ? [{ server: m[1], tool: m[2], reach: /** @type {const} */ ("declared"), name: t.name, own: t.name, renamed: false, description: String(t.description ?? ""), schema: t.input_schema ?? null, cut: [], why: "" }] : [];
+  });
 /** JSON lines of a file, oldest first. @param {string} file @returns {any[]} */
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 /**
@@ -176,7 +188,8 @@ export async function openStage() {
   let brain = () => undefined;
   const up = await fakeUpstream((call) => brain(call));
   const seenOf = (/** @type {string} */ id) => join(root, `${id}-seen.jsonl`);
-  const env = (/** @type {string} */ id, /** @type {Record<string, string>} */ more = {}) => ({ FAKE_ACP_SEEN: seenOf(id), FAKE_ACP_CALLS: join(root, `${id}-calls.jsonl`), ...more });
+  // Each lists every MCP server its session opens with, whole (`served`): what reached its model is the judge's to play.
+  const env = (/** @type {string} */ id, /** @type {Record<string, string>} */ more = {}) => ({ FAKE_ACP_SEEN: seenOf(id), FAKE_ACP_CALLS: join(root, `${id}-calls.jsonl`), FAKE_ACP_SERVED: "1", ...more });
   /**
    * The session methods an ACP agent's program declares, as a probe recorded them (`acp.sessionCapabilities`), for its
    * fake to declare the same — Filament gives an agent added folders, closes, resumes and forks its sessions by them —;
@@ -237,7 +250,7 @@ export async function openStage() {
         // Claude runs its hook before each call and its Stop hook as every turn would end, as Claude Code does.
         cfg.upstreams = [
           { id: "claude", name: "Claude", type: "acp", acp: { command: claudeProgram, args: [], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_STOP_HOOK: "1", FAKE_ACP_COMPACT_HOOK: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code"), ...capsOf("claude-code") }), ...at } },
-          { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex") }, cwdDefault: projDir, permissions: "allow-all" } },
+          { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex"), FAKE_CODEX_SERVED: "1" }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step"), FAKE_ACP_MCP_GATE: join(gateOf("cursor"), "mcp"), ...capsOf("cursor") }), ...at } },
           { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity"), ...capsOf("antigravity-acp"), ...agyHooksOf() }), ...at } },
           { id: "acp", name: "Some agent", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("acp", { FAKE_ACP_TICK_DIR: gateOf("acp"), FAKE_ACP_MCP_GATE: join(gateOf("acp"), "mcp") }), ...at } },
@@ -286,6 +299,16 @@ export async function openStage() {
   const left = async (runId) => {
     const rec = await shim.record(runId);
     return { notes: [...(rec.changes || []), ...(rec.priorChanges || [])].map(String), session: /** @type {string | null} */ (rec.acp?.sessionId ?? null), record: rec };
+  };
+  /**
+   * What Filament holds of its own tools for the session whose own server's address is among those it was served, each
+   * whole as defined (http/mcp.js `heldFor`): the address's token names the session. Null where none was served.
+   * @param {any[]} servers @returns {any[] | null}
+   */
+  const heldOf = (servers) => {
+    const at = (servers || []).find((x) => x?.name === "filament" && x.address)?.address;
+    const token = at ? new URL(String(at)).pathname.split("/").filter(Boolean).pop() || "" : "";
+    return token ? /** @type {any} */ (shim.app).mcp.heldFor(token) : null;
   };
   /** A run's events so far. @param {string} runId @returns {Promise<any[]>} */
   const eventsOf = async (runId) => (await json(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).events || [];
@@ -370,6 +393,13 @@ export async function openStage() {
     },
     /** A run's events so far. */
     events: eventsOf,
+    /**
+     * The calls a run's model made, as Filament's gate, rules, hooks, record and page saw them (its `tool-start` events):
+     * the step's `call` observations. @param {string} runId @param {string} step @returns {Promise<Observation[]>}
+     */
+    async calls(runId, step) {
+      return (await eventsOf(runId)).filter((e) => e.type === "tool-start").map((e) => ({ step, boundary: /** @type {const} */ ("call"), facts: { name: String(e.name), input: e.input ?? null } }));
+    },
     /** Until a run's round `n` has begun. @param {string} runId @param {number} [n] */
     working: (runId, n = 1) => until(async () => (await eventsOf(runId)).some((e) => e.type === "round-start" && e.round === n), `round ${n} of ${runId} to begin`),
     /**
@@ -504,6 +534,7 @@ export async function openStage() {
           /** @type {SessionKind} */
           const session = how.kindOf?.(sys) ?? (sys.includes(SUB_LOOP) ? how.others || "subagent" : "main");
           add({ step, boundary: "system", text: sys, session });
+          add({ step, boundary: "model-tools", session, facts: { model: nativeModel(c.body.tools || []), door: (c.body.tools || []).some((/** @type {any} */ t) => t.name === MCP_DOOR) } });
           add({ step, boundary: "options", session, facts: { offered: (c.body.tools || []).map((/** @type {any} */ t) => t.name), upfront: (c.body.tools || []).map((/** @type {any} */ t) => t.name), descriptions: Object.fromEntries((c.body.tools || []).map((/** @type {any} */ t) => [t.name, String(t.description || "")])) } });
           // Each conversation: the chat's, and each sub-agent's by the task it was opened with.
           const conversation = session === "main" ? "main" : `${session}|${JSON.stringify(messages[0]?.content ?? "").slice(0, 400)}`;
@@ -559,6 +590,11 @@ export async function openStage() {
           else for (const p of promptParts(String(l.text))) out.push({ step, boundary: p.boundary !== "prompt" ? p.boundary : keeps ? "turn-end" : woke && session === "main" ? "own-turn" : "prompt", text: p.text, session });
         }
         // The history a Codex thread is handed before its first prompt (thread/inject_items): standing context ahead of it.
+        // Every server the session opened with, whole, as the agent's program was served it, and what Filament holds of
+        // its own tools for the session: what reached its model of them is the judge's to play (harness.js `modelToolsOf`).
+        else if (l.what === "served") out.push({ step, boundary: "model-tools", session, facts: { servers: l.servers || [], held: heldOf(l.servers) } });
+        // A chat server's tool's answer as it reached the agent's program, whole.
+        else if (l.what === "served-answer") out.push({ step, boundary: "served-answer", text: String(l.text || ""), session, facts: { server: l.server, tool: l.tool, error: l.error ?? null } });
         else if (l.what === "history") {
           if (l.text) out.push({ step, boundary: "first-prompt", text: String(l.text), session });
         } else if (l.what === "permission") out.push({ step, boundary: "permission", text: [l.title, JSON.stringify(l.outcome), l.meta ? JSON.stringify(l.meta) : ""].join("\n"), session });

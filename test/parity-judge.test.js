@@ -8,7 +8,9 @@ import { CONTRACT } from "../src/core/parity/contract.js";
 import { AGENTS, BOUNDARIES, judge, judgeAll, readingOf } from "../src/core/parity/harness.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { traitsOf } from "./parity/records.js";
-import { TOOL_PROBES } from "./parity/tools.js";
+import { TOOL_PROBES, probes as toolProbes } from "./parity/tools.js";
+import { BIG_ANSWER_TEXT, DOTTED, LONG_WORDS_TEXT, PLANTED_TOOLS } from "./fixtures/mcp-bulk-server.mjs";
+import { resultRef } from "../src/app/sessions/shapes.js";
 import { probes as startProbes } from "./parity/start.js";
 import { probes as midturnProbes } from "./parity/midturn.js";
 import { QUIET_MARK } from "../src/core/quiet.js";
@@ -116,40 +118,118 @@ test("TL-05 says why an agent's own background stands where a probe saw no confi
   assert.deepEqual(TOOL_PROBES["TL-05"].test?.(seen, { agent: "antigravity", record: agy }), { met: false, why: "its own run_command, manage_task stand beside background_command" });
 });
 
-// (fails before: yes — t-parity-codex-harness: TL-03 counted Filament's mark, which Codex 0.163.0 does not load up front
-// for, as Filament's tools loaded up front, and Codex met it)
-test("TL-03 counts the mark to load up front only where the agent's program loads a marked tool up front", () => {
-  const seen = [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: ["tasks", "envelope", "agent"], upfront: ["tasks", "envelope", "agent"] } }];
-  // A Codex no probe saw load a server's tools up front for its entry (below): its mark alone.
-  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "codex", record: marks(codex) }), { met: false, why: "codex@0.163.0 defers MCP tools and loads none up front for its mark: all 3 of Filament's are left to a tool search" });
-  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "claude-code", record: claude }), { met: true, why: "every one marked to load up front" });
-  const unmarked = [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: ["tasks", "envelope"], upfront: ["tasks"] } }];
-  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(unmarked, { agent: "claude-code", record: claude }), { met: false, why: "left to a tool search: envelope" });
-  // A program no probe saw load a marked tool up front, or not.
-  const untried = /** @type {any} */ ({ ...claude, traits: { ...claude?.traits, "tools.alwaysLoadUpfront": undefined } });
-  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "claude-code", record: untried }), { met: false, why: "no probe recorded whether claude-code@0.93.0 loads a tool marked to load up front" });
-  // Antigravity defers none.
-  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(seen, { agent: "antigravity", record: traitsOf("antigravity-acp") }), { met: true, why: "antigravity-acp@1.5.15 loads every MCP tool up front" });
-});
+/** A tool of Filament's as it defines it. @param {string} name @param {any} [more] */
+const own = (name, more = {}) => ({ name, description: `${name}: does one thing.`, inputSchema: { type: "object", properties: { id: { type: "string", description: "The id." } } }, ...more });
+/** Filament's server as an agent's program was served it: its tools marked to load up front, as Filament marks them. @param {any[]} tools @param {any} [entry] */
+const ownServer = (tools, entry = {}) => ({ name: "filament", transport: "http", entry, address: "http://127.0.0.1:1/mcp/t", tools: tools.map((t) => ({ alwaysLoad: true, ...t })) });
+/** A session's open: what its program was served, and what Filament holds of its tools. @param {any[]} servers @param {any[] | null} held @param {string} [step] */
+const served = (servers, held, step = "open") => [{ step, boundary: /** @type {const} */ ("model-tools"), facts: { servers, held } }];
+const agy = traitsOf("antigravity-acp");
+const upfront = { omit_tools_from: ["deferred"] };
 
-// (fails before: yes — t-codex-upfront: Codex 0.163 loads a server's tools up front for its config entry's
-// `omit_tools_from`, which Filament's entry did not hold, and TL-03 read no entry)
-test("TL-03 counts what Filament's server's entry asks where a probe saw that entry load a server's tools up front", () => {
-  const facts = { offered: ["tasks", "envelope", "agent"], upfront: [] };
-  const entry = { default_tools_approval_mode: "approve", tool_timeout_sec: 600, omit_tools_from: ["deferred"] };
-  const loads = /** @type {any} */ ({ ...codex, traits: { ...codex?.traits, "tools.upfrontByConfig": { value: { omit_tools_from: ["deferred"] } } } });
-  const open = (/** @type {any} */ ownServer) => [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { ...facts, ownServer } }];
-  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(open(entry), { agent: "codex", record: loads }), { met: true, why: 'all 3 loaded up front: Filament\'s server\'s entry holds omit_tools_from=["deferred"]' });
-  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(open({ ...entry, omit_tools_from: undefined }), { agent: "codex", record: loads }), { met: false, why: 'Filament\'s server\'s entry was opened without omit_tools_from=["deferred"], which codex@0.163.0 loads its tools up front for' });
-  // A probe that saw the entry load nothing up front: the mark is weighed as before.
-  const not = /** @type {any} */ ({ ...codex, traits: { ...codex?.traits, "tools.upfrontByConfig": { value: false } } });
-  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(open(entry), { agent: "codex", record: not }), { met: false, why: "codex@0.163.0 defers MCP tools and loads none up front for its mark: all 3 of Filament's are left to a tool search" });
-  // Codex 0.163 as probed.
-  assert.equal(TOOL_PROBES["TL-03"].test?.(open(entry), { agent: "codex", record: codex })?.met, true);
-  // And the server's instructions reach its model where its tools are loaded up front, as they describe them there;
-  // those of a server whose tools wait for a search do not.
+// (fails before: yes — TL-02 compared each tool's words with the ACP agent's, which no budget shortens, and so met
+// Antigravity, whose own budget Filament fitted its tools to; TL-03 read only the mark and Codex's entry, never what of
+// a tool Codex declares: its schema's keywords its model never reads went unseen, and Codex met it)
+test("TL-02 and TL-03 hold Filament's tools to what Filament holds of them, by what the agent's program does with what it was served", () => {
+  const tools = [own("tasks"), own("envelope"), own("agent")];
+  // Codex: up front for its entry; a schema keyword its model never reads is a tool not declared whole.
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(served([ownServer(tools, upfront)], tools), { agent: "codex", record: codex }), { met: true, why: "all 3 of Filament's tools declared whole as the session opens" });
+  const dated = [...tools, own("come_back", { inputSchema: { type: "object", properties: { at: { type: "string", format: "date-time" } } } })];
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(served([ownServer(dated, upfront)], dated), { agent: "codex", record: codex }), { met: false, why: "1 of 4: come_back: its program cuts its schema's format" });
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(served([ownServer(tools)], tools), { agent: "codex", record: codex }), { met: false, why: "3 of 3: tasks, envelope, agent: left to its tool search" });
+  // Where its search hands their words whole, they are described whole all the same.
+  assert.equal(TOOL_PROBES["TL-02"].test?.(served([ownServer(tools)], tools), { agent: "codex", record: codex })?.met, true);
+  // Claude Code: marked up front, but past 4,096 characters its words are cut; and a tool Filament shortened as it
+  // served it is cut by Filament.
+  const long = [...tools, own("skill", { description: "x".repeat(5000) })];
+  assert.deepEqual(TOOL_PROBES["TL-02"].test?.(served([ownServer(long)], long), { agent: "claude-code", record: claude }), { met: false, why: "1 of 4: skill: its program cuts its description, 5000 characters, to 4096" });
+  const fitted = tools.map((t, i) => (i ? t : { ...t, description: "tasks." }));
+  assert.deepEqual(TOOL_PROBES["TL-02"].test?.(served([ownServer(fitted)], tools), { agent: "claude-code", record: claude }), { met: false, why: "1 of 3: tasks: Filament served its description cut, 6 of 22 characters" });
+  // Antigravity: its servers' tools share its budget; past it, the heaviest are left out.
+  const many = [...Array(120).keys()].map((i) => own(`tool_${i}`, { description: "y".repeat(400 + i) }));
+  const r = TOOL_PROBES["TL-03"].test?.(served([ownServer(many)], many), { agent: "antigravity", record: agy });
+  assert.equal(r?.met, false);
+  assert.match(String(r?.why), /^\d+ of 120: (tool_\d+, )*tool_\d+: dropped: past its 56150-byte budget/);
+  // An agent no probe measured, and a session whose ledger was not seen.
+  assert.deepEqual(TOOL_PROBES["TL-02"].test?.(served([ownServer(tools)], tools), { agent: "acp", record: null }), { met: false, why: "no probe measured what acp's program does with the tools it is served" });
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(served([ownServer(tools)], null), { agent: "codex", record: codex }), { met: false, why: "what Filament holds of its tools for the session was not seen" });
+  // The native loop declares its own.
+  assert.equal(TOOL_PROBES["TL-03"].test?.([], { agent: "native", record: null })?.met, true);
+  // And the server's instructions reach Codex's model where its tools are loaded up front, as they describe them
+  // there; those of a server whose tools wait for a search do not.
   assert.equal(readingOf("mcp-instructions", { native: false, record: codex }).reaches, true);
   assert.equal(readingOf("mcp-instructions", { native: false, record: marks(codex) }).reaches, false);
+});
+
+// (fails before: yes — TL-06 asked only that the chat's server was handed over by name, and no item asked that each
+// tool reach the model under its own name with its words whole, its answer whole, its call outliving the agent's clock)
+test("the chat's server's tools: each reachable (TL-06) and whole under its own name (TL-20); its door (TL-21); its answer (TL-22); a long call (TL-23)", () => {
+  const p = toolProbes(/** @type {any} */ ({}));
+  const mine = [own("tasks")];
+  const planted = (/** @type {any} */ entry = {}) => ({ name: "planted", transport: "http", entry, tools: PLANTED_TOOLS.map((t) => ({ ...t, alwaysLoad: false })) });
+  const bulk = (/** @type {any} */ entry = {}) => served([ownServer(mine, upfront), planted(entry)], mine, "bulk");
+  // Codex: every tool reachable, its search handing it whole; the dotted name written with _ is renamed, and a
+  // schema's keywords its model never reads are cut.
+  assert.equal(p["TL-06"].test?.(bulk(), { agent: "codex", record: codex })?.met, true);
+  const codexWhy = String(p["TL-20"].test?.(bulk(), { agent: "codex", record: codex })?.why);
+  assert.match(codexWhy, /^2 of \d+: /);
+  assert.ok(codexWhy.includes(`planted's ${DOTTED}: renamed mcp__planted__${DOTTED.replaceAll(".", "_")}`), codexWhy);
+  assert.ok(codexWhy.includes("planted's dated: its program cuts its schema's format, pattern"), codexWhy);
+  // Antigravity: the dotted name and the heaviest past its budget are left out, each named.
+  const agyWhy = String(p["TL-06"].test?.(bulk(), { agent: "antigravity", record: agy })?.why);
+  assert.ok(agyWhy.includes(`${DOTTED}: dropped: a character of its name leaves it out`), agyWhy);
+  assert.match(agyWhy, /long_words: dropped: past its 56150-byte budget/);
+  // Claude Code: 20,000 characters of words cut, behind its tool search.
+  const claudeWhy = String(p["TL-20"].test?.(bulk(), { agent: "claude-code", record: claude })?.why);
+  assert.ok(claudeWhy.includes(`planted's long_words: its program cuts its description, ${LONG_WORDS_TEXT.length} characters, to 16384`), claudeWhy);
+  // Through Filament's door: offered, a find naming each tool by its own name stands in for what its program cuts; its
+  // load holds the words whole and names the tool by its own name, and its call is judged as the tool's own.
+  const withDoor = [...mine, own("mcp")];
+  const door = served([ownServer(withDoor, upfront), planted()], withDoor, "bulk");
+  const find = { step: "bulk", boundary: /** @type {const} */ ("tool-answer"), text: [`planted's ${PLANTED_TOOLS.length} tools:`, ...PLANTED_TOOLS.map((t) => `- ${t.name}: ${t.description.slice(0, 40)}`)].join("\n") };
+  const load = { step: "bulk", boundary: /** @type {const} */ ("tool-answer"), text: `## mcp__planted__long_words\n${LONG_WORDS_TEXT}\n\n## mcp__planted__${DOTTED}\nA tool.` };
+  const call = { step: "bulk", boundary: /** @type {const} */ ("call"), facts: { name: "mcp__planted__big_answer" } };
+  assert.deepEqual(p["TL-20"].test?.([...door, find], { agent: "codex", record: codex }), { met: true, why: `all ${PLANTED_TOOLS.length + 2} whole under their own names, some through Filament's door` });
+  assert.deepEqual(p["TL-21"].test?.([...door, find, load, call], { agent: "codex", record: codex }), { met: true, why: "whole words under the tool's own name, and its call judged as the tool's" });
+  // A find that lists every tool reaches every one, under whatever names it gives them; the names are TL-20's.
+  const renamed = { ...find, text: String(find.text).replace(`- ${DOTTED}:`, "- acme_reports_cut:") };
+  const agyDoor = served([ownServer(withDoor), planted()], withDoor, "bulk");
+  assert.deepEqual(p["TL-06"].test?.([...agyDoor, renamed], { agent: "antigravity", record: agy }), { met: true, why: `all ${PLANTED_TOOLS.length} of the planted server's tools reachable through Filament's door` });
+  assert.match(String(p["TL-20"].test?.([...door, renamed], { agent: "codex", record: codex })?.why), new RegExp(`^1 of \\d+: planted's ${DOTTED.replaceAll(".", "\\.")}: renamed`));
+  // A cut the door makes as it serves a chat server's tool is a cut, whatever the agent's program does after.
+  const shortened = { ...planted(), tools: planted().tools.map((t) => (t.name === "long_words" ? { ...t, description: t.description.slice(0, 1000) } : t)) };
+  assert.match(String(p["TL-20"].test?.(served([ownServer(mine, upfront), shortened], mine, "bulk"), { agent: "codex", record: codex })?.why), /planted's long_words: Filament served its description cut, 1000 of 19998 characters/);
+  assert.deepEqual(p["TL-21"].test?.(bulk(), { agent: "codex", record: codex }), { met: false, why: "Filament's door is not offered: a tool its program leaves out or cuts has no other way to its model" });
+  const cutDoor = String(p["TL-21"].test?.([...door, find, { ...load, text: load.text.slice(0, 5000) }, { ...call, facts: { name: "mcp__filament__mcp" } }], { agent: "codex", record: codex })?.why);
+  assert.match(cutDoor, /hands its \d+ characters cut; .*judged as mcp__filament__mcp, not mcp__planted__big_answer/);
+  // Its answer: whole within the agent's cap; past it, saved to a file its model reads back (Claude Code), or cut in its
+  // middle (Codex); or handed cut by Filament.
+  const answered = (/** @type {string} */ text) => [{ step: "bulk", boundary: /** @type {const} */ ("served-answer"), text, facts: { server: "planted", tool: "big_answer", error: null } }];
+  // Its own file of the whole: met only where a probe saw its model read that file back whole.
+  const claudeRead = p["TL-22"].test?.(answered(BIG_ANSWER_TEXT), { agent: "claude-code", record: claude });
+  assert.deepEqual(claudeRead, { met: false, why: "its program hands its model a head of 2000 characters and saves the whole to a file past 50000; no probe saw its model read that file back whole" });
+  const readsFile = /** @type {any} */ ({ ...claude, traits: { ...claude?.traits, "results.fileReadsBackWhole": { value: true, probe: "limits" } } });
+  assert.equal(p["TL-22"].test?.(answered(BIG_ANSWER_TEXT), { agent: "claude-code", record: readsFile })?.met, true);
+  assert.deepEqual(p["TL-22"].test?.(answered(BIG_ANSWER_TEXT), { agent: "codex", record: codex }), { met: false, why: `its program hands its model 40003 of its ${BIG_ANSWER_TEXT.length} characters (middle cut past 40000)` });
+  assert.deepEqual(p["TL-22"].test?.(answered("PLANTED-ANSWER-START cut"), { agent: "claude-code", record: claude }), { met: false, why: `Filament handed its program 24 of its ${BIG_ANSWER_TEXT.length} characters, with no pointer to the whole` });
+  assert.deepEqual(p["TL-22"].test?.([{ step: "bulk", boundary: "tool-answer", text: BIG_ANSWER_TEXT }], { agent: "native", record: null }), { met: true, why: `whole, ${BIG_ANSWER_TEXT.length} characters` });
+  // A head and Filament's pointer: met only where the pointer names the whole answer and reads it back whole.
+  const ref = resultRef(BIG_ANSWER_TEXT);
+  const head = (/** @type {string} */ r) => ({ step: "bulk", boundary: /** @type {const} */ ("tool-answer"), text: `${BIG_ANSWER_TEXT.slice(0, 24_000)}\n…[Filament: more characters archived; filament_recall({ result: "r:${r}" }) brings the whole result back]` });
+  const back = (/** @type {string} */ text) => ({ step: "bulk", boundary: /** @type {const} */ ("tool-answer"), text });
+  assert.deepEqual(p["TL-22"].test?.([head(ref), back(BIG_ANSWER_TEXT)], { agent: "native", record: null }), { met: true, why: `a head and a pointer (r:${ref}) that reads back whole` });
+  assert.deepEqual(p["TL-22"].test?.([head(ref), back(BIG_ANSWER_TEXT.slice(-30_000))], { agent: "native", record: null }), { met: false, why: `a head and a pointer (r:${ref}), which reads back 30000 characters of its ${BIG_ANSWER_TEXT.length}` });
+  assert.deepEqual(p["TL-22"].test?.([head("0badf00d")], { agent: "native", record: null }), { met: false, why: "cut, its pointer r:0badf00d naming another text than the whole answer" });
+  // Handed to a coding agent so, its model must keep the pointer its program was handed.
+  const pointed = String(head(ref).text);
+  assert.deepEqual(p["TL-22"].test?.([...answered(pointed), back(BIG_ANSWER_TEXT)], { agent: "claude-code", record: claude }), { met: true, why: `a head and a pointer (r:${ref}) that reads back whole` });
+  assert.match(String(p["TL-22"].test?.([...answered(`${pointed}${"x".repeat(60_000)}`)], { agent: "codex", record: codex })?.why), /^its program cuts Filament's pointer from the \d+ characters it was handed \(middle cut past 40000\)$/);
+  // A long call: Codex's clock lifted by the entry's, Claude Code's by nothing Filament sets.
+  assert.deepEqual(p["TL-23"].test?.(bulk({ tool_timeout_sec: 86_400 }), { agent: "codex", record: codex }), { met: true, why: "its clock lifted by the server's entry (tool_timeout_sec=86400)" });
+  assert.deepEqual(p["TL-23"].test?.(bulk(), { agent: "codex", record: codex }), { met: false, why: "its program ends a call silent past 300 s; the server's entry, which lifts it, holds none" });
+  assert.deepEqual(p["TL-23"].test?.(bulk({ tool_timeout_sec: 600 }), { agent: "codex", record: codex }), { met: false, why: "its program ends a call silent past 300 s; the server's entry, which lifts it, holds a clock of 600 s" });
+  assert.deepEqual(p["TL-23"].test?.(bulk(), { agent: "claude-code", record: claude }), { met: false, why: "its program ends a call silent past 60 s, which progress holds off; no probe tried what lifts it" });
+  assert.deepEqual(p["TL-23"].test?.(bulk(), { agent: "acp", record: null }), { met: false, why: "no probe measured acp's clock on a call" });
 });
 
 // (fails before: yes — TL-15 named Antigravity's own question and sub-agent tools standing in a sub-agent, not that a

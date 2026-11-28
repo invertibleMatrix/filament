@@ -5,6 +5,8 @@
 // its boundaries — and the agent's recorded traits (traits.js) say what the program does with each: a queued prompt
 // read as the person's, a permission answer's words dropped, a hook's context said as a hook's. Nothing here assumes
 // what an agent does; an agent nobody probed is read by what its protocol alone guarantees, and the result says so.
+import { modelTools } from "../model-tools.js";
+import { toolLimitsOf } from "../tool-limits.js";
 import { CONTRACT } from "./contract.js";
 import { SENDER_NOT_SAID, trait } from "./traits.js";
 
@@ -49,6 +51,9 @@ export const BOUNDARIES = Object.freeze({
   "summary-ask": "what Filament asks a compaction to keep",
   "mcp-instructions": "the instructions Filament's MCP server answers its initialize with, which an agent's own program may put before its model",
   options:"what a session opens with besides words: the tools offered, held back and loaded up front, its settings",
+  "model-tools": "the tools every MCP server a session opens with listed to the agent's program, whole (facts.servers), or the tools the native loop's request declares (facts.model): what reaches a coding agent's model of them is its probed limits played on them (`modelToolsOf`)",
+  "served-answer": "a chat server's tool's answer as it reached the agent's program, whole: its program hands its model what its limits let through (core/model-tools.js modelReads)",
+  call: "a call the agent's model made, as Filament's gate, rules, hooks, record and page saw it (facts.name)",
 });
 
 /** @typedef {keyof typeof BOUNDARIES} Boundary */
@@ -99,6 +104,35 @@ export function callsFilamentHooks(record) {
 export function instructionsReach(record) {
   const entry = trait(record, "tools.upfrontByConfig", false);
   return trait(record, "mcp.instructionsReachModel", false) === true || (trait(record, "mcp.instructionsReachModelUpfront", false) === true && !!entry && typeof entry === "object");
+}
+
+/**
+ * A server as an agent's program was served it (a `model-tools` observation's `facts.servers`): its tools whole as it
+ * listed them, `alwaysLoad` where one is marked to load up front, and the keys of its entry in the session's config
+ * that say how the program treats it (Codex's `omit_tools_from`, `tool_timeout_sec`); `tools` null where it gave no list.
+ * @typedef {{ name: string, transport: string, entry: Record<string, unknown>, address?: string, problem?: string,
+ *   tools: { name: string, description: string, inputSchema: any, alwaysLoad: boolean }[] | null }} ServedTo
+ */
+
+/**
+ * What an agent's program puts before its model of the servers it was served, from its traits: its probed limits
+ * (core/tool-limits.js) played on each tool (core/model-tools.js), a tool up front where its program loads it so — its
+ * mark, where a probe saw the program load a marked tool up front (`tools.alwaysLoadUpfront`), or its server's entry,
+ * where a probe saw an entry do it (`tools.upfrontByConfig`). Null where no probe measured its limits: not taken to
+ * be whole.
+ * @param {TraitRecord | null} record @param {readonly ServedTo[]} servers
+ * @returns {import("../model-tools.js").ModelTool[] | null}
+ */
+export function modelToolsOf(record, servers) {
+  const limits = record ? toolLimitsOf(record) : null;
+  if (!limits) return null;
+  const marked = trait(record, "tools.alwaysLoadUpfront", false) === true;
+  const byConfig = trait(record, "tools.upfrontByConfig", false);
+  const entryUp = (/** @type {Record<string, unknown>} */ entry) => !!byConfig && typeof byConfig === "object" && Object.entries(byConfig).every(([k, v]) => JSON.stringify(entry?.[k]) === JSON.stringify(v));
+  return modelTools(
+    limits,
+    servers.filter((s) => Array.isArray(s.tools)).map((s) => ({ name: s.name, tools: (s.tools || []).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, upfront: (marked && t.alwaysLoad) || entryUp(s.entry) })) })),
+  );
 }
 
 /**
@@ -162,7 +196,13 @@ export function readingOf(boundary, { native, record, event }) {
       if (instructionsReach(record)) return as("system");
       return dropped("system", record ? `no probe saw ${record.agent}@${record.version} give its model an MCP server's instructions` : "ACP leaves an MCP server's instructions to the agent");
     case "options":
+    case "model-tools":
       return as("tool-list", "none");
+    // Words no marker can find as the model reads them: its program's limits say what of them it is handed.
+    case "served-answer":
+      return dropped("tool-answer", "what of a server's answer reaches its model is its program's limits' to say, which TL-22 plays on it");
+    case "call":
+      return dropped("tool-list", "a call its model made carries no words to it");
   }
   throw new Error(`no reading for the boundary ${boundary}`);
 }
