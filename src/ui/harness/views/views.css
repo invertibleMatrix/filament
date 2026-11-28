@@ -243,7 +243,8 @@
 .tg-closed strong { font-weight: 600; }
 .tg-closed .tg-mark { margin-top: 2px; }
 
-/* The marks: 15 px shapes in the state's colour; the arc turns while work goes on. */
+/* The marks: 15 px shapes in the state's colour; the arc turns while work goes on. A step under way that none of its
+   sub-tasks works on (`.is-underway`, task-graph.js `restingSteps`) keeps its arc still, in the grey of no work. */
 .tg-mark { flex: none; display: inline-flex; width: 15px; height: 15px; color: var(--st-text); }
 .tg-mark svg { width: 100%; height: 100%; overflow: visible; }
 .tg-m-fill { fill: color-mix(in oklab, currentColor 22%, transparent); }

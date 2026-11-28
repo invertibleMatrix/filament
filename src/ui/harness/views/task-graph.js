@@ -51,14 +51,16 @@ import { clockOf } from "../panes/changes-data.js";
 const CALLS = Object.freeze({ asking: "Asks you", failed: "Failed", yours: "Ready to apply" });
 /** The states in which work on a task goes on: its mark turns, its step's dot is blue and its bar slides. */
 const AT_WORK = new Set(["running", "checking", "review", "merging", "asking", "starting"]);
+/** The drawn states whose mark turns (views.css `.tg-mark`): work going on in the task, none that asks you. */
+const TURNS = new Set(["running", "checking", "review", "merging", "starting"]);
 
 /**
  * Each state's word as a card draws it: the core's states, a ready task, a worker that asks you, the developer's side
  * run starting (10-28), its launch on its way or waiting for the agent's turn to end — and a worker's
  * change ready in its copy, waiting for its apply (the owner's of 11-02). A change going into your folder is applying:
- * one word for one act (the Designer's).
+ * one word for one act (the Designer's). A step under way that none of its sub-tasks works on (`restingSteps`).
  */
-const WORDS = Object.freeze({ done: "done", running: "running", paused: "paused", asking: "asks you", checking: "checking", review: "in review", merging: "applying", ready: "ready", waiting: "waiting", failed: "failed", dropped: "dropped", starting: "starting", yours: "ready to apply" });
+const WORDS = Object.freeze({ done: "done", running: "running", paused: "paused", asking: "asks you", checking: "checking", review: "in review", merging: "applying", ready: "ready", waiting: "waiting", failed: "failed", dropped: "dropped", starting: "starting", yours: "ready to apply", underway: "under way" });
 
 /** @typedef {readonly import("../lib/team.js").TeamMember[] | null} Members  the members of the team that leads */
 
@@ -258,11 +260,12 @@ const askingOf = (t, progress) => {
 /**
  * A task's state as the view draws it: a waiting task whose needs are all done is ready, and a running one whose
  * worker's call waits for your answer asks you, as does one whose reviewer's call does; the developer's side run's
- * (10-28) is starting until its launch; and a worker's change ready in its copy waits for its apply (the owner's of 11-02).
+ * (10-28) is starting until its launch; a worker's change ready in its copy waits for its apply (the owner's of 11-02);
+ * and a step that none of its sub-tasks works on is under way, at rest (`restingSteps`).
  * @param {any} t @param {Map<string, TaskProgress> | null} [progress] @returns {keyof typeof WORDS}
  */
 const drawnState = (t, progress = null) =>
-  t.side?.pending && t.state === "waiting" ? "starting" : t.state === "merging" && t.step === "yours" ? "yours" : t.state === "waiting" ? (t.ready ? "ready" : "waiting") : (t.state === "running" || (t.state === "review" && t.step === "reading")) && askingOf(t, progress) ? "asking" : t.state;
+  t.resting ? "underway" : t.side?.pending && t.state === "waiting" ? "starting" : t.state === "merging" && t.step === "yours" ? "yours" : t.state === "waiting" ? (t.ready ? "ready" : "waiting") : (t.state === "running" || (t.state === "review" && t.step === "reading")) && askingOf(t, progress) ? "asking" : t.state;
 
 /** Who does a task: a started one's worker as it ran (G3-2), else as it was planned. @param {any} t */
 const doerOf = (t) => (t.state === "waiting" ? t.by : t.ranAs || t.by);
@@ -357,7 +360,7 @@ export function graphSteps(view) {
 /**
  * The task the card shows (D17): the one chosen while it is still there; else the one that needs you — the first whose
  * worker asks you, then the first failed one, which waits on whoever plans — else the first running or paused,
- * checking, in review, merging, ready or waiting one, else the newest.
+ * checking, in review, merging, step under way at rest (`restingSteps`), ready or waiting one, else the newest.
  * @param {any} view @param {string | null | undefined} chosen @param {Map<string, TaskProgress> | null} [progress]
  */
 export function chosenTask(view, chosen, progress = null) {
@@ -367,10 +370,11 @@ export function chosenTask(view, chosen, progress = null) {
     tasks.find((t) => t.id === chosen) ||
     tasks.find((t) => drawnState(t, progress) === "asking") ||
     tasks.find((t) => t.state === "failed") ||
-    tasks.find((t) => t.state === "running" || t.state === "paused") ||
+    tasks.find((t) => (t.state === "running" && !t.resting) || t.state === "paused") ||
     tasks.find((t) => t.state === "checking") ||
     tasks.find((t) => t.state === "review") ||
     tasks.find((t) => t.state === "merging") ||
+    tasks.find((t) => t.resting) ||
     tasks.find((t) => t.ready) ||
     tasks.find((t) => t.state === "waiting") ||
     tasks.at(-1)
@@ -379,12 +383,12 @@ export function chosenTask(view, chosen, progress = null) {
 
 /**
  * The tasks whose drawn state changed since the last paint — each pops once — and the states to remember for the
- * next. The first paint pops nothing.
- * @param {Map<string, string> | null | undefined} before @param {any} view
+ * next. The first paint pops nothing. `o`: as the paint draws it (`drawnView`).
+ * @param {Map<string, string> | null | undefined} before @param {any} view @param {Parameters<typeof drawnView>[1]} [o]
  * @returns {{ changed: Set<string>, states: Map<string, string> }}
  */
-export function stateChanges(before, view) {
-  const states = new Map((view?.tasks || []).map((/** @type {any} */ t) => [t.id, drawnState(t)]));
+export function stateChanges(before, view, o = {}) {
+  const states = new Map((drawnView(view, o)?.tasks || []).map((/** @type {any} */ t) => [t.id, drawnState(t, o.progress || null)]));
   return { changed: new Set(before ? [...states].filter(([id, s]) => before.get(id) !== s).map(([id]) => id) : []), states };
 }
 
@@ -401,6 +405,33 @@ const ownRunning = (t) => t.state === "running" && t.by === "you" && !t.subtasks
 export const betweenTurns = (view) => (view?.tasks?.some(ownRunning) ? { ...view, tasks: view.tasks.map((/** @type {any} */ t) => (ownRunning(t) ? { ...t, between: true } : t)) } : view);
 
 /**
+ * The graph with each step under way that none of its sub-tasks works on drawn at rest (the owner's of 11-28: "top
+ * level sub task container node should not spin unless any of it's sub task is in progress"): the core holds a step
+ * running from its first sub-task begun until its last is done (core/task-graph.js `settleSteps`), and its arc turned
+ * all that while — over sub-tasks done and ready, paused, failed, asking you or between the agent's turns. It turns
+ * while the mark of one of them does; else it is under way, its arc still (`resting`). The same view where no step rests.
+ * @param {any} view  graphView's answer, as drawn (`betweenTurns`) @param {Map<string, TaskProgress> | null} [progress]
+ */
+export function restingSteps(view, progress = null) {
+  /** @type {any[] | undefined} */
+  const tasks = view?.tasks;
+  if (!tasks?.some((t) => t.subtasks?.length && t.state === "running")) return view;
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  /** @param {any} k */
+  const turns = (k) => !!k && !k.between && TURNS.has(drawnState(k, progress));
+  return { ...view, tasks: tasks.map((t) => (t.subtasks?.length && t.state === "running" && !t.subtasks.some((/** @type {string} */ id) => turns(byId.get(id))) ? { ...t, resting: true } : t)) };
+}
+
+/**
+ * The graph as `drawGraph` draws it, for whatever else reads its states — the pops (`stateChanges`), the head's count
+ * (`runningNow`), the task the Plan goes to (plan.js `startedLast`): the agent's own task between its turns
+ * (`betweenTurns`, the agent's crew alone: a team's lead plans apart from the chat's turn), and each step at rest
+ * (`restingSteps`). @param {any} view  graphView's answer
+ * @param {{ atWork?: boolean, crew?: Crew, progress?: Map<string, TaskProgress> | null }} [o]  as `drawGraph`'s
+ */
+export const drawnView = (view, o = {}) => restingSteps(o.atWork === false && (o.crew || "agent") === "agent" ? betweenTurns(view) : view, o.progress || null);
+
+/**
  * What runs of a graph now, as its head counts it ("2 running", `lanesOf`): none of the agent's own between its turns
  * (`betweenTurns`, as `drawGraph` draws it) — the header's Plan button says work is under way by it (the owner's of
  * 11-10, panes/pane-buttons.js).
@@ -409,8 +440,7 @@ export const betweenTurns = (view) => (view?.tasks?.some(ownRunning) ? { ...view
  */
 export function runningNow(view, o = {}) {
   if (!view?.tasks?.length) return 0;
-  const v = o.atWork === false && (o.crew || "agent") === "agent" ? betweenTurns(view) : view;
-  return laneCount(lanesOf(v.tasks.filter((/** @type {any} */ t) => !t.subtasks?.length), o.progress));
+  return laneCount(lanesOf(drawnView(view, o).tasks.filter((/** @type {any} */ t) => !t.subtasks?.length), o.progress));
 }
 
 /** A span of time in whole minutes, in words: "under a minute", "8 min", "1 h 05 min". @param {number} ms */
@@ -497,6 +527,8 @@ function nowLine(t, byId, now, view, progress, w) {
   // Ready (the owner's of 11-02): its change waits in its copy for its apply — the planner's, or yours from Changes.
   if (st === "yours") return `${filesWords(t.report?.files?.length || 0)} wait in its copy for its apply · Review in Changes`;
   if (st === "review") return reviewLine(t, view, progress, w);
+  // A step's work is its sub-tasks', under a lead too.
+  if (st === "underway") return restWords(t, byId, progress, w);
   if (t.by === "you" && w.planner === "the lead") return "the agent's own: it waits for a worker";
   // A command task's runs, as they go (V2-3).
   if (t.by === "command" && st === "running") return t.progress ? `${t.progress.ran} of ${t.progress.of} runs · ${t.progress.passed} passed` : `Filament runs it · started ${ago(t.startedAt, now)}`;
@@ -538,6 +570,22 @@ function nowLine(t, byId, now, view, progress, w) {
   return unapplied.length === open.length ? `waits for the apply of ${open.join(", ")}` : `waits for ${open.join(", ")}`;
 }
 
+/**
+ * A step under way at rest (`restingSteps`), in its line's words: where its sub-tasks stand — failed, asking you, ready
+ * to apply, paused, between the planner's turns, ready — else that none of them is at work.
+ * @param {any} t @param {Map<string, any>} byId @param {Map<string, TaskProgress> | null | undefined} progress @param {CrewWords} w
+ */
+function restWords(t, byId, progress, w) {
+  /** @type {any[]} */
+  const kids = (t.subtasks || []).map((/** @type {string} */ id) => byId.get(id)).filter(Boolean);
+  /** @param {string} st */
+  const at = (st) => kids.filter((k) => (k.between ? "between" : drawnState(k, progress)) === st).map((k) => k.id);
+  /** @type {[string, string, string][]} */
+  const ways = [["failed", "failed", "failed"], ["asking", "asks you", "ask you"], ["yours", "ready to apply", "ready to apply"], ["paused", "paused", "paused"], ["between", `between ${w.planner}'s turns`, `between ${w.planner}'s turns`], ["ready", "ready", "ready"]];
+  const said = ways.map(([st, one, many]) => ({ ids: at(st), one, many })).filter((x) => x.ids.length).map((x) => `${listWords(x.ids)} ${x.ids.length === 1 ? x.one : x.many}`);
+  return said.length ? said.join(" · ") : "none of its sub-tasks at work";
+}
+
 /** How many files, in words. @param {number} n */
 const filesWords = (n) => `${n} ${n === 1 ? "file" : "files"}`;
 /** Where a worker works, as its launch chose (11-09), in its box's line. @type {Record<string, string>} */
@@ -557,7 +605,7 @@ function whenWords(t, now, w) {
   if (st === "paused") return `started ${ago(t.startedAt, now)}${t.checkpoint ? ` · paused ${ago(t.checkpoint.at, now)}` : ""}`;
   if (t.between) return `started ${ago(t.startedAt, now)} · between ${w.planner}'s turns`;
   if (st === "starting") return `you ran it ${ago(t.side.at, now)}`;
-  return st === "running" || st === "review" || st === "merging" || st === "yours" ? `started ${ago(t.startedAt, now)}` : `added ${ago(t.addedAt, now)}`;
+  return st === "running" || st === "underway" || st === "review" || st === "merging" || st === "yours" ? `started ${ago(t.startedAt, now)}` : `added ${ago(t.addedAt, now)}`;
 }
 
 /**
@@ -663,6 +711,7 @@ function foldWords(view, layers, folded) {
  * @param {string[][] | null} [keep]
  */
 export function planText(view, progress = null, fired = null, keep = null) {
+  view = restingSteps(view, progress);
   const byId = new Map(view.tasks.map((/** @type {any} */ t) => [t.id, t]));
   const real = view.counts.total - view.counts.dropped;
   const lay = boxesOf(view.tasks, { open: { steps: true }, fired, keep });
@@ -820,8 +869,8 @@ const subsWords = (sb) => (sb.live ? `${sb.done} of ${sb.live} done${sb.dropped 
  */
 export function drawGraph(view, o = {}) {
   // The agent's own task between its turns: running, its arc still (a team's lead plans apart from the chat's turn,
-  // and its graph stays as it is).
-  if (o.atWork === false && (o.crew || "agent") === "agent") view = betweenTurns(view);
+  // and its graph stays as it is) — and a step none of whose sub-tasks works on, under way, still.
+  view = drawnView(view, o);
   const mk = o.h || h;
   const now = o.now ?? Date.now();
   const w = crewWords(o.crew || "agent", o.members || null, o.shippedCrew || null);
@@ -1312,7 +1361,7 @@ export function drawGraph(view, o = {}) {
       const paused = sts.includes("paused");
       const state = all.every((t) => t.state === "done" || t.state === "dropped") && all.some((t) => t.state === "done")
         ? "done"
-        : who ? "now" : calls.length ? "calls" : all.some((t) => t.between) ? "between" : paused ? "paused" : sts.some((s) => AT_WORK.has(s)) ? "waiting" : "later";
+        : who ? "now" : calls.length ? "calls" : all.some((t) => t.between) ? "between" : paused ? "paused" : sts.some((s) => AT_WORK.has(s) || s === "underway") ? "waiting" : "later";
       // Before it starts, and while it waits, how many of its boxes can run at once: those still open, which need
       // nothing of each other.
       const open = ids.filter((id) => [id, ...(lay.groups.get(id) || lay.steps.get(id) || [])].some((x) => OPEN.has(byId.get(x).state))).length;
@@ -1733,7 +1782,7 @@ function card(mk, t, view, byId, now, o) {
     // A side run's change waiting for your Apply leads with the way to it (10-28).
     rest: ["yours", "subs", "found", "did", "report", "goal", "steps", "doneWhen", "changed", "checkpoints", "details", "kept"],
   };
-  const order = st === "done" || st === "checking" ? ORDER.done : st === "paused" ? ORDER.paused : st === "running" || st === "asking" ? ORDER.running : st === "failed" ? ORDER.failed : ORDER.rest;
+  const order = st === "done" || st === "checking" ? ORDER.done : st === "paused" ? ORDER.paused : st === "running" || st === "asking" || st === "underway" ? ORDER.running : st === "failed" ? ORDER.failed : ORDER.rest;
   const drawn = order.filter((k) => parts.has(k)).map((k) => ({ key: k, .../** @type {{ name: string, el: any }} */ (parts.get(k)) }));
   // Beside the chat the first parts stay open and the rest fold into one line (D14); a paused task's rest folds too
   // (D9). With no fold kept for it, nothing folds.

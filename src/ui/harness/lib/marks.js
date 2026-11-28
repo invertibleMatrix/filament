@@ -2,7 +2,8 @@
 // A state's one mark (the owner's redesign of 10-23, HarnessV4_PlanGraph): the shapes the task graph, a flow and your
 // agent's work draw a box's state with — a tick for done, a turning arc while work goes on, a dot and a bar where it
 // asks you, a cross where it failed, a ring for what is still to start, struck for a dropped
-// one, two bars for the agent's own task while its turn has ended (paused). 16 px, shapes and class names only: the views' sheets colour them by state (views.css `.tg-mark`).
+// one, two bars for the agent's own task while its turn has ended (paused), the arc standing still for a step under way
+// that none of its sub-tasks works on. 16 px, shapes and class names only: the views' sheets colour them by state (views.css `.tg-mark`).
 
 const RING = '<circle cx="8" cy="8" r="6" class="tg-m-ring"/>';
 const SPIN = '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" class="tg-m-track"/><path d="M8 2a6 6 0 0 1 6 6" class="tg-m-arc"/></svg>';
@@ -16,6 +17,8 @@ export const MARKS = Object.freeze({
   merging: SPIN,
   // The developer's side run (10-28): its launch on its way turns as work does; its change waiting for their Apply asks.
   starting: SPIN,
+  // A step under way at rest (task-graph.js `restingSteps`): the arc, which its sheet never turns.
+  underway: SPIN,
   asking: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" class="tg-m-fill"/><path d="M8 4.3v4.4" class="tg-m-line"/><circle cx="8" cy="11.4" r="1.1" class="tg-m-dot"/></svg>',
   yours: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" class="tg-m-fill"/><path d="M8 4.3v4.4" class="tg-m-line"/><circle cx="8" cy="11.4" r="1.1" class="tg-m-dot"/></svg>',
   failed: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" class="tg-m-fill"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" class="tg-m-line"/></svg>',

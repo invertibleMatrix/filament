@@ -9,7 +9,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { applyTasks, graphView } from "../src/core/task-graph.js";
 import { BOX, boxesOf, groupsOf, stepsOf } from "../src/ui/harness/lib/graph-boxes.js";
-import { drawGraph, planText, stepBoxOf } from "../src/ui/harness/views/task-graph.js";
+import { drawGraph, planText, stateChanges, stepBoxOf } from "../src/ui/harness/views/task-graph.js";
 import { renderPlan } from "../src/ui/harness/views/plan.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
 
@@ -134,9 +134,53 @@ describe("the step's box on the page", () => {
     assert.match(lineOf(box, "c2").attrs.title, /\nPart of s1 Sub-tasks in the core(\n|$)/);
     assert.match(lineOf(box, "c3").attrs["aria-label"], /; part of s1 Sub-tasks in the core/);
     assert.match(textOf(byClass(g.el, "tg-figs")[0]), /^2 of 6 done · 1 running/);
-    // Between the agent's turns its own c3 stands still; s1 runs as its sub-tasks do, never as the agent's own work.
+    // Between the agent's turns its own c3 stands still; s1 stands as its sub-tasks do, under way at rest — never as the
+    // agent's own work.
     const still = drawGraph(working(), { h: fakeH, now: NOW, width: 1200, atWork: false });
     assert.deepEqual(["s1", "c3"].map((id) => /is-still/.test(String(lineOf(still.el, id).attrs.class))), [false, true]);
+    assert.match(String(lineOf(still.el, "s1").attrs.class), /\bis-underway\b/);
+    assert.match(lineOf(still.el, "s1").attrs.title, /\nunder way · c3 between the agent's turns · c2 ready\n/);
+  });
+
+  // (fails before: yes — s1's arc turned and its bar slid while c1 was done and c2 ready, nothing of it at work: the
+  // owner's of 11-28, "top level sub task container node should not spin unless any of it's sub task is in progress")
+  test("a step's arc turns only while one of its sub-tasks works: at rest it is under way, still, and says what stands", () => {
+    const g = drawGraph(working(), { h: fakeH, now: NOW, width: 1200, atWork: true, chosen: "s1" });
+    const s1 = lineOf(g.el, "s1");
+    assert.match(String(s1.attrs.class), /\bis-running\b/, "c3 runs: s1 turns");
+    assert.equal(byClass(s1, "tg-mark")[0].attrs.class, "tg-mark is-running");
+    // c3 done, c2 ready: s1 is under way, nothing of it works.
+    const rest = viewAfter([PLAN, { action: "start", ids: ["map"] }, { action: "done", id: "map", summary: "Mapped" }, ...["c1", "c3"].flatMap((id) => [{ action: "start", ids: [id] }, { action: "done", id, summary: id }])]);
+    assert.equal(rest.tasks.find((/** @type {any} */ t) => t.id === "s1").state, "running", "the core holds it running till its last is done");
+    const r = drawGraph(rest, { h: fakeH, now: NOW, width: 1200, atWork: true, chosen: "s1", steps: { open: () => true, toggle: () => {} } });
+    const line = lineOf(r.el, "s1");
+    assert.equal(byClass(line, "tg-mark")[0].attrs.class, "tg-mark is-underway", "no class of the sheet's turning ones");
+    assert.equal(byClass(line, "tg-node-bar").length, 0, "no bar slides");
+    assert.match(line.attrs["aria-label"], /^s1 Sub-tasks in the core: under way; 3 sub-tasks, 2 of 3 done/);
+    assert.match(line.attrs.title, /\nunder way · c2 ready\n/);
+    assert.match(textOf(line), /2 of 3 done$/);
+    assert.equal(textOf(byClass(byClass(r.el, "tg-card")[0], "tg-badge")[0]), "under way");
+    assert.match(planText(rest), /\n- \[ \] s1 Sub-tasks in the core — under way · needs map\n/);
+    // Under a team's lead too, a step's line is its sub-tasks'.
+    const lead = drawGraph(rest, { h: fakeH, now: NOW, width: 1200, atWork: true, crew: "team", steps: { open: () => true, toggle: () => {} } });
+    assert.match(lineOf(lead.el, "s1").attrs.title, /\nunder way · c2 ready\n/);
+    // A sub-task's worker that asks you works no more: its step rests, said as its feed says it — and the drawing as it
+    // stood is no patch away, nor are the pops: they read the graph as it is drawn.
+    const bySub = { ...working(), tasks: working().tasks.map((/** @type {any} */ t) => (t.id === "c3" ? { ...t, by: "sub-agent", agent: "sa_00000001" } : t)) };
+    const step = new Map([["c3", { agent: "sa_00000001", round: 2, tool: { name: "bash", args: "npm test" }, asking: null }]]);
+    const asks = new Map([["c3", { agent: "sa_00000001", round: 2, tool: { name: "bash", args: "npm test" }, asking: { tool: "bash", args: "npm test" } }]]);
+    const going = drawGraph(bySub, { h: fakeH, now: NOW, width: 1200, atWork: true, progress: step });
+    assert.equal(byClass(lineOf(going.el, "s1"), "tg-mark")[0].attrs.class, "tg-mark is-running", "its worker works: s1 turns");
+    assert.equal(going.patch(asks), false, "the ask moves s1's state: drawn anew");
+    const asked = lineOf(drawGraph(bySub, { h: fakeH, now: NOW, width: 1200, atWork: true, progress: asks }).el, "s1");
+    assert.equal(byClass(asked, "tg-mark")[0].attrs.class, "tg-mark is-underway");
+    assert.match(asked.attrs.title, /\nunder way · c3 asks you · c2 ready\n/);
+    const first = stateChanges(null, bySub, { atWork: true, progress: step });
+    assert.equal(first.states.get("s1"), "running");
+    assert.deepEqual([...stateChanges(first.states, bySub, { atWork: true, progress: asks }).changed].sort(), ["c3", "s1"], "c3 asks you, s1 rests: both pop");
+    assert.equal(stateChanges(null, working(), { atWork: false }).states.get("s1"), "underway", "between the agent's turns, as drawn");
+    // With none chosen the card shows the step under way before what is ready (c2, doc): nothing runs.
+    assert.equal(drawGraph(rest, { h: fakeH, now: NOW, width: 1200, atWork: true, steps: { open: () => true, toggle: () => {} } }).shown?.id, "s1");
   });
 
   test("as the person leaves it: folded while one works, opened while none does; a sub-task chosen holds it open", () => {

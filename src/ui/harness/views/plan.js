@@ -22,7 +22,7 @@ import { keepingFocus } from "../lib/keep-focus.js";
 import { MARKS } from "../lib/marks.js";
 import { atWork, state } from "../state.js";
 import { groupsOf } from "../lib/graph-boxes.js";
-import { crewWords, drawGraph, huntBusyWords, huntGoTitle, huntGoWords, hunterLine, huntWhat, planText, runningNow, stateChanges } from "./task-graph.js";
+import { crewWords, drawGraph, drawnView, huntBusyWords, huntGoTitle, huntGoWords, hunterLine, huntWhat, planText, runningNow, stateChanges } from "./task-graph.js";
 import { createModelSelect } from "../composer/model.js";
 import { askSentence, openSideRunSheet, sideStartedWords } from "./side-run-sheet.js";
 import { planFacts } from "../lib/plan-watch.js";
@@ -119,13 +119,13 @@ export function revealSideways(port, el) {
  * The task in progress that started last (the owner's of 11-11: the Plan, shown, goes to "the last task that was
  * started and is in progres"): of the running ones, the newest start — at the same start a task with work of its own
  * before a step with sub-tasks, which starts as its first sub-task does (core/task-graph.js), else the first as the
- * plan lists them; null where none runs.
- * @param {any} graph  the graph as the view draws it
+ * plan lists them — never a step none of whose sub-tasks works on (task-graph.js `restingSteps`); null where none runs.
+ * @param {any} graph  the graph as the view draws it (task-graph.js `drawnView`)
  */
 const startedLast = (graph) => {
   const own = (/** @type {any} */ t) => (t.subtasks?.length ? 0 : 1);
   /** @type {any[]} */
-  const running = (graph?.tasks || []).filter((/** @type {any} */ t) => t.state === "running");
+  const running = (graph?.tasks || []).filter((/** @type {any} */ t) => t.state === "running" && !t.resting);
   return running.sort((a, b) => (Number(b.startedAt) || 0) - (Number(a.startedAt) || 0) || own(b) - own(a))[0] || null;
 };
 
@@ -577,6 +577,8 @@ export function renderPlan(body, ctx, o = {}) {
     };
   };
   let d = read();
+  /** How the graph is drawn now (task-graph.js `drawnView`): what the pops and the task the view goes to read it as. */
+  const drawnAs = () => ({ atWork: d.atWork, crew: d.crew, progress: c?.taskProgress || null });
   /** The tasks whose state changed since the last draw: each pops, once. @type {Set<string>} */
   let popped = new Set();
   /** What the last draw showed, as one string: a draw that would show the same is skipped. */
@@ -1170,7 +1172,7 @@ export function renderPlan(body, ctx, o = {}) {
       later(() => { if (mine === stays) followOn(); }, DONE_STAY_MS);
       return;
     }
-    const last = anew && !mem.reveal ? startedLast(d.graph) : null;
+    const last = anew && !mem.reveal ? startedLast(drawnView(d.graph, drawnAs())) : null;
     const lastEl = last ? at(last.id) : null;
     if (lastEl) {
       bring(lastEl);
@@ -1527,7 +1529,7 @@ export function renderPlan(body, ctx, o = {}) {
     // The graph's states as this draw shows them: a task whose state changed since the last draw pops, once — in a
     // drawing made again for the canvas's height, the pops of the one it replaces.
     if (!refitting) {
-      const changes = stateChanges(mem.states, d.graph);
+      const changes = stateChanges(mem.states, d.graph, drawnAs());
       mem.states = changes.states;
       popped = changes.changed;
       // The work passed a task done — by the agent's word, a worker's, its checklist's tick: a scroll of the person's
