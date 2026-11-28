@@ -9,6 +9,7 @@ import { namesAgentUpstream, namesMachineUpstream } from "../../../core/schema.j
 import { forAnotherMachine, modelsLentTo } from "../../../services/devices.js";
 import { addsNothing } from "../../../core/conversation.js";
 import { errorBody } from "../../../core/wire/errors.js";
+import { callWaits } from "../../../services/call-waits.js";
 import { sendJson } from "../respond.js";
 import { createFailoverTrail, createAttempt, failureHead, unreachable } from "../dispatch/attempt.js";
 import { errorWordsOf, judgeReply } from "../dispatch/verdict.js";
@@ -97,6 +98,17 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
    * @type {NonNullable<AcpTurnArgs["failedBefore"]>}
    */
   let failedBefore = [];
+  /** A call of Filament's own, by the id it names itself with (internal-call.js `x-filament-call`). */
+  const callId = ctx.house ? String(headers["x-filament-call"] || "") : "";
+  /**
+   * Where the turn failed so far, as it stands now: what is new of it is told to the code that made a call of Filament's
+   * own (services/call-waits.js `failed`), whose reply names only the candidate whose word ended it.
+   * @param {NonNullable<AcpTurnArgs["failedBefore"]>} now
+   */
+  const failedSoFar = (now) => {
+    for (const on of now.slice(failedBefore.length)) callWaits.failed(callId, on);
+    failedBefore = now;
+  };
   /**
    * Where a provider's model failed the turn, on the provider's word (still-open.js `FailedWhere`): the model by the
    * route's name for it, and by the name the provider was sent where the attempt reached it (`rec.upstreamModel`).
@@ -187,7 +199,7 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         // it ended (HarnessV4_Tasks B10).
         trail.note(candUp.id, null, r.reason || r.error, r.detail);
         if (r.spent) keepAttempt(ctx, deps, r.spent);
-        if (r.where) failedBefore = r.where;
+        if (r.where) failedSoFar(r.where);
         rec.attempt = i + 1;
         continue;
       }
@@ -204,7 +216,11 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
     };
     const verdict = await judgeReply(ctx, deps, loop, first);
     if (verdict === "next") {
-      if (trail.lastError?.cause) failedBefore = [...failedBefore, failedOn(candUp, trail.lastError.cause)];
+      // Where it failed, this candidate with it: told as one that failed before the next only where a next is asked —
+      // the last one's failure, a provider out of reach, is the reply's to name.
+      const cause = trail.lastError?.cause;
+      if (cause && i < candidates.length - 1) failedSoFar([...failedBefore, failedOn(candUp, cause)]);
+      else if (cause) failedBefore = [...failedBefore, failedOn(candUp, cause)];
       continue;
     }
     if (verdict === "done") return "replied";

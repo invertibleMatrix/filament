@@ -4,7 +4,8 @@
 // (app/internal-call.js); the dispatch says when one starts to wait, in words, and when it gets its slot. The caller
 // lives in this process, so the news goes in-process: one listener per call, gone when the call ends. The same way,
 // each memory call Filament ran inside the call (the owner's of 10-29): its model never hands the caller those, and the
-// request's record keeps none of their words.
+// request's record keeps none of their words. And each candidate of the call's route that failed on its provider's
+// word before the next was asked: the reply names only the one whose word ended it.
 
 /**
  * A wait for a slot, as the dispatch says it: the words, and what they are made of — the provider, the model, the
@@ -16,7 +17,8 @@
  * that took, and whether it said an error.
  * @typedef {{ id: string, name: string, input: any, output: string, ok: boolean, ms: number }} MemoryCall
  */
-/** @typedef {{ queued: (news: QueueNews) => void, slot: () => void, memory?: (call: MemoryCall) => void }} QueueListener */
+/** @typedef {import("../core/failure.js").FailedOn} FailedOn */
+/** @typedef {{ queued: (news: QueueNews) => void, slot: () => void, memory?: (call: MemoryCall) => void, failed?: (on: FailedOn) => void }} QueueListener */
 
 /** @type {Map<string, QueueListener>} */
 const listeners = new Map();
@@ -50,4 +52,6 @@ export const callWaits = {
   slot: (id) => told(id, (l) => l.slot()),
   /** Filament ran a memory call inside the call. @param {string} id @param {MemoryCall} call */
   memory: (id, call) => told(id, (l) => l.memory?.(call)),
+  /** A candidate of the call's route failed on its provider's word, and the next was asked. @param {string} id @param {FailedOn} on */
+  failed: (id, on) => told(id, (l) => l.failed?.(on)),
 };

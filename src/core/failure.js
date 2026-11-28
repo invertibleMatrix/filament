@@ -24,6 +24,8 @@ import { causeWords, holdWords, isFinal } from "./provider-cause.js";
  * @property {string | null} kept  what Filament kept of the work ("1 finished round is kept")
  * @property {string | null} next  what happens next ("retrying in 20 s"), when anything does
  * @property {FailureCause | null} [cause]  what it says of its provider, where it failed on one (core/provider-cause.js)
+ * @property {FailedOn[]} [before]  where the call failed before, on each provider's word: the candidates of its route its
+ *   failover asked ahead of the one whose word ended it, in their order
  * @property {string} [head]  its words, said where it is made (`worded`): the cause in one line — what failed, where,
  *   after how long and what it said
  * @property {string} [more]  and the rest of them: what it had streamed, what is kept and what happens next ("" for
@@ -33,6 +35,13 @@ import { causeWords, holdWords, isFinal } from "./provider-cause.js";
  * A failure's cause on its provider: busy, rate, out, account or model; the provider, as the reply named it; and an out's
  * reset, where the provider said one Filament could read (epoch ms).
  * @typedef {{ kind: import("./provider-cause.js").CauseKind, provider: string | null, resets: number | null }} FailureCause
+ */
+/**
+ * Where a call or a turn failed on its provider's word: the cause, the upstream's id, the model as the session or the
+ * call names it and as the upstream received it (`sent`, where it is known), and — where the provider's plan meters
+ * that model apart from its others, as Antigravity's groups are (core/agent-limits.js `meteredWith`) — the models its
+ * spent window bounds, each an id or the start of ids ending `*` (`bounds`): only those stop with it.
+ * @typedef {{ kind: import("./provider-cause.js").CauseKind, provider: string, model: string | null, sent?: string | null, models?: string[] }} FailedOn
  */
 
 /** A network error's code in plain words: the codes Node's sockets and its fetch (undici) give. */

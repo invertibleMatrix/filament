@@ -75,14 +75,7 @@ export const MORE_WAIT_MS = 1_500;
  * it failed (`agents`), a graph task's among them — never a team's worker, whose lead hears its team in its team's words.
  * @typedef {{ at: number, said: string, where: FailedWhere[], agents: string[] }} FailedTurn
  */
-/**
- * Where a turn failed on its provider's word (core/failure.js `FailureCause`): the cause, the upstream's id, the model
- * it ran on as the session names it and as the upstream received it (`sent`, where it is known), and — where the
- * provider's plan meters that model apart from its others, as Antigravity's groups are (core/agent-limits.js
- * `meteredWith`) — the models its spent window bounds, each an id or the start of ids ending `*` (`bounds`): only
- * those stop with it.
- * @typedef {{ kind: import("../../core/provider-cause.js").CauseKind, provider: string, model: string | null, sent?: string | null, models?: string[] }} FailedWhere
- */
+/** Where a turn failed on its provider's word (core/failure.js `FailedOn`). @typedef {import("../../core/failure.js").FailedOn} FailedWhere */
 /**
  * A failed turn as the list says it (`openList`): the turn as the chat keeps it, and those of the graph's tasks at work
  * as it failed that still work on a provider where it failed — the list leaves a graph's tasks to the graph's words

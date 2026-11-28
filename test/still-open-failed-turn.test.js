@@ -10,10 +10,12 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStillOpen, failedWhere, goThrough, openWords } from "../src/app/agent/still-open.js";
 import { meteredWith } from "../src/core/agent-limits.js";
+import { createInternalCall } from "../src/app/internal-call.js";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
@@ -251,6 +253,14 @@ describe("through the app", () => {
   const LIMIT = () => ({ status: 429, json: { type: "error", error: { type: "rate_limit_error", message: `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + 3600}` } } });
   before(async () => {
     folder = mkdtempSync(join(tmpdir(), "filament-failed-subs-"));
+    // A port something listened on and let go: a call there is refused.
+    const closedPort = await new Promise((resolve) => {
+      const s = createServer();
+      s.listen(0, "127.0.0.1", () => {
+        const { port } = /** @type {import("node:net").AddressInfo} */ (s.address());
+        s.close(() => resolve(port));
+      });
+    });
     up = await fakeUpstream(async (/** @type {any} */ call) => {
       const messages = call.body?.messages || [];
       const blocks = (/** @type {any[]} */ b, stop = "end_turn") => anthropicReply("", { model: call.body?.model || "m-1", stop, blocks: b, usage: { input_tokens: 5, output_tokens: 3 } });
@@ -284,6 +294,8 @@ describe("through the app", () => {
         cfg.upstreams = [
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           { id: "m2", name: "m2", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
+          // Nothing listens there.
+          { id: "gone", name: "gone", type: "anthropic", baseUrl: `http://127.0.0.1:${closedPort}`, apiKey: "s", enabled: true },
           agent("first", { FAKE_ACP_SPENT_ON: WALLED }),
           agent("thinker", { FAKE_ACP_SPENT_ON: WALLED }),
           agent("served"),
@@ -301,6 +313,10 @@ describe("through the app", () => {
           { match: "alone/*", upstream: "spent2", upstreamModel: "{1}", enabled: true },
           { match: "both/*", upstream: "spent3", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "spent4", upstreamModel: "{1}" }] },
           { match: "plain/*", upstream: "spent5", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "m2", upstreamModel: "refused-{1}" }] },
+          // Filament's loop on a provider's model this account may not use, its backup m.
+          { match: "lf-*", upstream: "m2", upstreamModel: "refused-{model}", enabled: true, fallbacks: [{ upstream: "m", upstreamModel: "{model}" }] },
+          // And one whose backup is out of reach.
+          { match: "gone-*", upstream: "m2", upstreamModel: "refused-{model}", enabled: true, fallbacks: [{ upstream: "gone", upstreamModel: "{model}" }] },
         ];
         // A route's backups are tried (failover, off unless switched on).
         cfg.rules.resilience = { ...cfg.rules.resilience, failover: true };
@@ -365,6 +381,26 @@ describe("through the app", () => {
     assert.match(said, /^the limit reset: go on\n\[Filament: Your last turn failed while sub-agents of yours were at work: where each stands now is in this list/);
     assert.match(said, /\n<open>\n- your last turn failed — round 2's model call to m-1 at m failed: Claude AI usage limit reached\|\d+ \(HTTP 429\) — while a sub-agent of yours was at work \[failed:\d+\]\n/);
     assert.ok(said.includes(`\n- sub-agent ${sa} ("Audit the cache"): still working; it works on m, where your last turn failed — ${OUT} — and may stop on the same; its report comes to you [agent:${sa}:working]\n`), said);
+  });
+
+  // (fails before: yes — the loop's failed turn named the provider whose word ended it alone)
+  test("Filament's loop whose route's backup fails on a usage limit after its first provider refused it says where each failed", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "lf-1" } })).json()).id);
+    tripOnce = true;
+    const r = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "launch again", stream: false } });
+    assert.equal(r.status, 502, await r.clone().text());
+    const kept = keptOf(id);
+    assert.equal(kept?.agents?.length, 1, JSON.stringify(kept));
+    assert.deepEqual(kept?.where?.map((/** @type {any} */ w) => [w.kind, w.provider, w.model, w.sent ?? null]), [["model", "m2", "lf-1", "refused-lf-1"], ["out", "m", "lf-1", null]], JSON.stringify(kept));
+  });
+
+  // (fails before: yes — the review of t-loop-failover-where: the route's last candidate, out of reach, was told as one
+  // that failed before the provider the reply names, itself)
+  test("a call of Filament's own hears each candidate that failed before the next was asked; the last, which its reply names, is none of them", async () => {
+    const call = createInternalCall({ config: () => ({ server: {} }), log: () => {}, selfBase: () => shim.url });
+    const r = await call({ body: { model: "gone-1", max_tokens: 16, messages: [{ role: "user", content: "hello" }] } });
+    assert.deepEqual([r.ok, r.upstream], [false, "gone"], JSON.stringify(r));
+    assert.deepEqual(r.failedBefore?.map((w) => [w.kind, w.provider, w.sent ?? null]), [["model", "m2", "refused-gone-1"]], JSON.stringify(r));
   });
 
   // (fails before: yes — the review of 11-28: the agent's failure was kept before its route's backup took the turn, so

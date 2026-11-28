@@ -55,11 +55,13 @@ const sending = new Map();
  */
 export const sentThrough = (callId) => (callId ? sending.get(String(callId)) || null : null);
 /**
- * @typedef {{ ok: boolean, status: number, json: any, id: string | null, upstream: string | null, retryAfter: number | null, shouldRetry: boolean | null, inStream?: boolean, notes?: string[] }} InternalCallResult
+ * @typedef {{ ok: boolean, status: number, json: any, id: string | null, upstream: string | null, retryAfter: number | null, shouldRetry: boolean | null, inStream?: boolean, notes?: string[], failedBefore?: import("../core/failure.js").FailedOn[] }} InternalCallResult
  *   `upstream`: the provider that answered or failed (`x-filament-upstream`), null when Filament refused the call itself;
  *   `retryAfter`: the seconds the reply's Retry-After asks (`retryAfterSeconds`); `shouldRetry`: its `x-should-retry`;
  *   `inStream`: the failure came inside a 200 stream — the provider's stream broke off, or said an error mid-way;
- *   `notes`: what of the body was left out to get it through the front door (`withinFrontDoor`), for the caller's record
+ *   `notes`: what of the body was left out to get it through the front door (`withinFrontDoor`), for the caller's record;
+ *   `failedBefore`: the candidates of the call's route that failed on their provider's word before the one that
+ *   answered or failed, in their order (services/call-waits.js `failed`)
  */
 
 /**
@@ -94,10 +96,13 @@ export async function withinFrontDoor(body, most) {
 export function createInternalCall({ config, log, selfBase = () => selfAddress(config().server) }) {
   return async ({ body, headers = {}, signal = null, onDelta = null, onCall = null, onQueue = null, onMemory = null, weights = null }) => {
     const callId = randomUUID();
+    /** @type {import("../core/failure.js").FailedOn[]} */
+    const failedBefore = [];
     const unlisten = callWaits.listen(callId, {
       queued: (news) => onQueue?.(news),
       slot: () => onQueue?.(null),
       memory: (c) => onMemory?.(c),
+      failed: (on) => void failedBefore.push(on),
     });
     try {
       const sent = await withinFrontDoor(onDelta ? { ...body, stream: true } : body, Number(config().server?.maxBodyBytes) || 0);
@@ -116,7 +121,8 @@ export function createInternalCall({ config, log, selfBase = () => selfAddress(c
       });
       const id = r.headers.get("x-filament-request-id");
       const should = r.headers.get("x-should-retry");
-      const told = { upstream: r.headers.get("x-filament-upstream") || null, retryAfter: retryAfterSeconds(r.headers), shouldRetry: should === "true" ? true : should === "false" ? false : null, ...(sent.notes.length ? { notes: sent.notes } : {}) };
+      // What failed before the reply's provider was told while the call was dispatched, before its head came.
+      const told = { upstream: r.headers.get("x-filament-upstream") || null, retryAfter: retryAfterSeconds(r.headers), shouldRetry: should === "true" ? true : should === "false" ? false : null, ...(sent.notes.length ? { notes: sent.notes } : {}), ...(failedBefore.length ? { failedBefore: failedBefore.slice() } : {}) };
       // A reply that is not SSE (an upstream that answered JSON, an error) is read as JSON, so a loop never depends on
       // streaming to finish.
       if (!onDelta || !String(r.headers.get("content-type") || "").includes("text/event-stream") || !r.body)
