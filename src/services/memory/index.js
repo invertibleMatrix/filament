@@ -324,6 +324,12 @@ export class MemoryService {
      * says, the archive relays it to whatever resolves a chat's settings (archive.js `fenced`). @type {(deviceId: string) => boolean}
      */
     this.fullControlOf = () => false;
+    /**
+     * What Filament kept whole of the chats' tool answers (app/result-store.js, s6 g-results): the server sets it, and a
+     * scope's recall reads a result's pointer there before the chat's record. None of memory's own.
+     * @type {import("../../core/ports.js").ResultStore | null}
+     */
+    this.results = null;
     /** @type {string | null} why the archive did not open, its words or its folder's; null if it did or has not tried */
     this.archiveError = null;
     this.store = null;

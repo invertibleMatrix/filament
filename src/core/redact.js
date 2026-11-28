@@ -139,3 +139,19 @@ export function redactedValue(value, redact) {
   const out = walk(value);
   return changed ? out : null;
 }
+
+/**
+ * An MCP tool's answer through a session's redaction (k15, TL-16), as the agent's model reads it: its words, a
+ * resource's text and what it gives as structured content; a picture's bytes, and a blob's, as they are. The answer as
+ * it was where `redact` is none. @param {any} result @param {((text: string) => string) | null} redact
+ */
+export function redactedResult(result, redact) {
+  if (!redact || !result || typeof result !== "object") return result;
+  const content = (Array.isArray(result.content) ? result.content : []).map((/** @type {any} */ c) =>
+    c?.type === "text" && typeof c.text === "string" ? { ...c, text: redact(c.text) }
+      : c?.type === "resource" && typeof c.resource?.text === "string" ? { ...c, resource: { ...c.resource, text: redact(c.resource.text) } }
+        : c,
+  );
+  const structured = result.structuredContent == null ? null : redactedValue(result.structuredContent, redact);
+  return { ...result, content, ...(structured != null ? { structuredContent: structured } : {}) };
+}

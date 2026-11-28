@@ -44,12 +44,13 @@ export { RECALL_TOOL };
 
 const RECALL_SCHEMA = {
   description:
-    "Bring back what Filament left out of this conversation's history to save room: an earlier turn in full (its tool calls and their results, verbatim) by its number, or one tool result by the pointer written in its place (r: plus eight hex digits, as in 'result r:2f9a1c3d' or '→ superseded … (r:…)'). Use it when a folded turn, a stub line or a pointer stands where you need the actual text, instead of running a tool again. Returns the archived text; nothing is re-run. With neither, it lists this chat's turns: what opened each and its answer's head and end, to find what an earlier turn said was left. Not long-term memory: that is filament_memory_search.",
+    "Bring back what Filament left out of this conversation's history to save room: an earlier turn in full (its tool calls and their results, verbatim) by its number, or one tool result by the pointer written in its place (r: plus eight hex digits, as in 'result r:2f9a1c3d' or '→ superseded … (r:…)'). Use it when a folded turn, a stub line or a pointer stands where you need the actual text, instead of running a tool again. Returns the archived text; nothing is re-run. A long result comes a part at a time, each ending with the call that reads the next (from). With neither, it lists this chat's turns: what opened each and its answer's head and end, to find what an earlier turn said was left. Not long-term memory: that is filament_memory_search.",
   schema: {
     type: "object",
     properties: {
       turn: { type: "integer", minimum: 1, description: "The turn's number, to bring it back whole." },
       result: { type: "string", description: "A result pointer: r: and eight hex digits." },
+      from: { type: "integer", minimum: 0, description: "With result: the character to read on from, as the pointer's line or a part's last line names it." },
       before: { type: "integer", minimum: 2, description: "With neither: list the turns before this one." },
     },
   },
@@ -317,7 +318,10 @@ export async function executeMemoryTool(scope, name, input = {}, tally = {}) {
   const a = input || {};
   if (isRecallTool(name)) {
     try {
-      return cap(recall(scope.archive || null, scope.conversation || null, a), 60000);
+      // A result Filament kept whole for the chat (app/result-store.js, s6 g-results) by its key, as the native loop keeps
+      // its tools' answers (agent/turn.js), a part at a time within the reply's room.
+      const key = scope.chain ? `chain:${scope.chain}` : null;
+      return cap(recall(scope.archive || null, scope.conversation || null, a, { results: scope.results ?? null, key }), 60000);
     } catch (e) {
       return JSON.stringify({ error: e.message.slice(0, 300) });
     }

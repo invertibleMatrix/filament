@@ -16,6 +16,7 @@ import { toolLimitsOf } from "../../src/core/tool-limits.js";
 import { resultRef } from "../../src/app/sessions/shapes.js";
 import { toolNameFor } from "../../src/adapters/tools/mcp-client.js";
 import { refsWritten } from "../../src/core/tool-shape.js";
+import { partText } from "../../src/core/result-fit.js";
 import { FIXTURES } from "../helpers/app.js";
 import { BIG_ANSWER, BIG_ANSWER_TEXT, DOTTED, LONG_WORDS, LONG_WORDS_TEXT, PLANTED_TOOLS } from "../fixtures/mcp-bulk-server.mjs";
 import { brainSays, script } from "./stage.js";
@@ -311,23 +312,54 @@ export const TOOL_PROBES = {
 };
 
 /**
- * A pointer to a result Filament archived whole, as its words name it (`filament_recall({ result: "r:…" })`, agent/
- * turn.js): its eight hex digits are the whole text's hash (sessions/shapes.js `resultRef`).
+ * A pointer to a result Filament keeps whole, as its words name it (`filament_recall({ result: "r:…", from: n })`,
+ * core/result-fit.js): its eight hex digits are the whole text's hash (sessions/shapes.js `resultRef`), `from` the
+ * character it reads on from.
  */
-const POINTER = /filament_recall\(\{ result: "r:([0-9a-f]{8})" \}\)/;
+const POINTER = /filament_recall\(\{ result: "r:([0-9a-f]{8})"(?:, from: (\d+))? \}\)/;
+
+/** The most parts a step reads a kept answer back in: the planted one takes 23 at Antigravity's budget. */
+const MOST_READS = 40;
+
+/**
+ * The read that goes on from a head or a part, as Filament's line after it names it; null at the answer's end, or
+ * where no line names one. @param {string} text @returns {{ result: string, from: number } | null}
+ */
+const nextRead = (text) => {
+  const m = POINTER.exec(text.slice(partText(text).length));
+  return m ? { result: `r:${m[1]}`, from: Number(m[2] ?? 0) } : null;
+};
+
+/** A read of a kept answer, as recall answers one: its header, then a part of it or the whole (sessions/recall.js). */
+const READ_BACK = /^Result (?:r:([0-9a-f]{8})|of [^\n]*):\n/;
 
 /**
  * The planted answer handed cut, judged by what came with it: Filament's pointer to it whole — the hash of the whole
- * text, not another's — read back whole among the model's later `answers`, or why not.
+ * text, not another's — and the parts its model read back among its later `answers`, joined from the head on by where
+ * each starts, every character of the whole, or why not.
  * @param {string} cut @param {string[]} answers @returns {{ met: boolean, why: string }}
  */
 const readsBack = (cut, answers) => {
   const ref = POINTER.exec(cut)?.[1];
   if (!ref) return { met: false, why: `cut: ${cut.length} of its ${BIG_ANSWER_TEXT.length} characters, with no pointer to the whole` };
   if (ref !== resultRef(BIG_ANSWER_TEXT)) return { met: false, why: `cut, its pointer r:${ref} naming another text than the whole answer` };
-  if (answers.some((a) => a !== cut && a.includes(BIG_ANSWER_TEXT))) return { met: true, why: `a head and a pointer (r:${ref}) that reads back whole` };
-  const back = answers.find((a) => a !== cut && a.includes("PLANTED-ANSWER-END"));
-  return { met: false, why: back ? `a head and a pointer (r:${ref}), which reads back ${back.length} characters of its ${BIG_ANSWER_TEXT.length}` : `a head and a pointer (r:${ref}), never read back` };
+  /** Each read's text by where it starts: the head at 0, a part where its line says. @type {{ at: number, text: string }[]} */
+  const reads = [{ at: 0, text: partText(cut) }];
+  for (const a of answers) {
+    const m = a === cut ? null : READ_BACK.exec(a);
+    if (!m || (m[1] && m[1] !== ref)) continue;
+    const body = a.slice(m[0].length);
+    const span = /^\n…?\[Filament: characters ([\d,]+) to /.exec(body.slice(partText(body).length));
+    reads.push({ at: span ? Number(span[1].replaceAll(",", "")) : 0, text: partText(body) });
+  }
+  let joined = "";
+  for (let next; (next = reads.filter((r) => r.at === joined.length && r.text).sort((a, b) => b.text.length - a.text.length)[0]); ) joined += next.text;
+  if (joined === BIG_ANSWER_TEXT) return { met: true, why: `a head and a pointer (r:${ref}) whose ${reads.length - 1} read${reads.length === 2 ? "" : "s"} back join to the whole` };
+  if (reads.length === 1) return { met: false, why: `a head and a pointer (r:${ref}), never read back` };
+  if (BIG_ANSWER_TEXT.startsWith(joined)) return { met: false, why: `a head and a pointer (r:${ref}) whose ${reads.length - 1} read${reads.length === 2 ? "" : "s"} back join to ${joined.length} of its ${BIG_ANSWER_TEXT.length} characters` };
+  let same = 0;
+  while (joined[same] === BIG_ANSWER_TEXT[same]) same++;
+  return { met: false, why: `a head and a pointer (r:${ref}) whose reads back join to other words than the whole, from character ${same}` };
 };
 
 /** A door call's input: find the planted server's tools, load two, call one. */
@@ -345,14 +377,16 @@ export const STEPS = {
     const settings = { plugins: { mcp: [{ name: PLANTED_SERVER, command: process.execPath, args: [join(FIXTURES, "mcp-bulk-server.mjs")] }] } };
     const from = stage.mark(agent);
     if (agent === "native") {
-      // The answer's pointer, where the loop handed a head and one, read back as its model would (TL-22).
+      // The answer's pointer, where the loop handed a head and one, read back a part at a time as its model would, each
+      // part's line naming the next, to the answer's end (TL-22).
+      let reads = 0;
       const readBack = (/** @type {any} */ call) => {
         const last = call.body.messages.at(-1);
         const text = (Array.isArray(last?.content) ? last.content : []).filter((/** @type {any} */ b) => b?.type === "tool_result").map((/** @type {any} */ b) => (typeof b.content === "string" ? b.content : (b.content || []).map((/** @type {any} */ p) => p?.text || "").join(""))).join("");
-        const ref = POINTER.exec(text)?.[1];
-        return ref ? brainSays.call("d4", "filament_recall", { result: `r:${ref}` }) : brainSays.words("Done.");
+        const next = nextRead(text);
+        return next ? brainSays.call(`d4-${++reads}`, "filament_recall", next) : brainSays.words("Done.");
       };
-      stage.brain(script([brainSays.call("d1", MCP_DOOR, DOOR.find), brainSays.call("d2", MCP_DOOR, DOOR.load), brainSays.call("d3", MCP_DOOR, DOOR.call), readBack]));
+      stage.brain(script([brainSays.call("d1", MCP_DOOR, DOOR.find), brainSays.call("d2", MCP_DOOR, DOOR.load), brainSays.call("d3", MCP_DOOR, DOOR.call), ...Array(MOST_READS).fill(readBack)]));
       const id = await stage.open(agent, { settings });
       const t = await stage.start(id, "use the planted server");
       const r = await t.done;
@@ -374,10 +408,13 @@ export const STEPS = {
     };
     for (const [k, d] of Object.entries(DOOR)) await turn(`~mcpcall ${MCP_DOOR} ${JSON.stringify(d)}`, k === "call");
     await turn(`~servercall ${PLANTED_SERVER} ${BIG_ANSWER} {}`);
-    // Filament's pointer, where its door handed a head and one, read back through Filament's tool (TL-22).
+    // Filament's pointer, where its door handed a head and one, read back through Filament's tool a part at a time, each
+    // part's line, as its model got it, naming the next, to the answer's end (TL-22).
     const handed = stage.observe(agent, "bulk", from, { main: sessions }).filter((o) => o.boundary === "served-answer").at(-1);
-    const ref = POINTER.exec(String(handed?.text || ""))?.[1];
-    if (ref) await turn(`~mcpcall filament_recall ${JSON.stringify({ result: `r:${ref}` })}`);
+    for (let next = nextRead(String(handed?.text || "")), n = 0; next && n < MOST_READS; n++) {
+      await turn(`~mcpcall filament_recall ${JSON.stringify(next)}`);
+      next = nextRead(String(stage.observe(agent, "bulk", from, { main: sessions }).filter((o) => o.boundary === "tool-answer").at(-1)?.text || ""));
+    }
     return [...stage.observe(agent, "bulk", from, { main: sessions }), ...calls];
   },
 };
@@ -436,7 +473,8 @@ export const probes = (_stage) => ({
       return { met: !wrong.length, why: wrong.length ? wrong.join("; ") : "whole words under the tool's own name, and its call judged as the tool's" };
     },
   },
-  // A tool's answer past every agent's cap reaches the model whole, or as its head and a pointer it reads back whole.
+  // A tool's answer past every agent's cap reaches the model whole, or as its head and a pointer whose parts, read
+  // back, join to the whole.
   "TL-22": {
     step: "bulk",
     test: (seen, ctx) => {

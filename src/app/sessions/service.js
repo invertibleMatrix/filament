@@ -6786,7 +6786,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (!r) throw refusal(404, `no turn ${input.turn} in this session`);
       return { ok: true, ...r };
     }
-    const text = recallFromArchive(archive(), chain.id, input || {});
+    const text = recallFromArchive(archive(), chain.id, input || {}, { results: memory.results ?? null, key: `chain:${chain.id}` });
     if (text.startsWith("{")) {
       try {
         const j = JSON.parse(text);

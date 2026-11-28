@@ -20,7 +20,9 @@ import { same, shortHash } from "../core/hash.js";
 import { keepSmallest } from "../core/tool-budget.js";
 import { limitsNamed } from "../core/tool-limits.js";
 import { shapeServer } from "../core/tool-shape.js";
-import { redactSecrets } from "../core/redact.js";
+import { SETTINGS_UNREAD, redactSecrets, redactedResult } from "../core/redact.js";
+import { answerText, fittedResult, resultBudget } from "../core/result-fit.js";
+import { filedParts } from "../app/served-answer.js";
 
 export { CONNECTOR_PATH };
 /** The protocol versions the door answers an agent in: the agent's where it is one of these, else the one it speaks to servers. */
@@ -84,8 +86,9 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * over stdio starts from (its agent's), how their questions reach the person, and where that turn's record hears what
  * came of one —, and when it was last asked anything or at work (`usedAt`, `busy`: one of its turns runs): its servers
  * go once it has gone `idleMs` unasked, the clock its agent holds its session by, and a margin more. `calls`: how many
- * calls through Filament's own door run on its servers now (`call`), which keep them as an agent's own do.
- * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, calls: number }} DoorChat
+ * calls through Filament's own door run on its servers now (`call`), which keep them as an agent's own do. `redact`: the
+ * chat's redaction as its settings stand, read as a call starts (k15, TL-16); it throws where they cannot be read.
+ * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, calls: number, redact: (() => ((text: string) => string) | null) | null }} DoorChat
  */
 /**
  * An agent's MCP session on one server: the version it was answered in, its streams for what the server says by itself
@@ -178,10 +181,11 @@ const offered = (caps) => {
  * them: until the chat has gone unasked as long as its agent holds its session (`set`'s `idleMs`), its turn ends where
  * the chat keeps no session, or the chat no longer lists them — never on a clock of the pool's, which would start a
  * server the person left at work anew under the agent. `now`: the clock, and `pingMs` how often a quiet stream hears a
- * comment (PING_MS): a test's own.
- * @param {{ key?: Buffer, auth?: McpAuth | null, pool?: ReturnType<typeof createMcpPool> | null, log?: (level: string, msg: string) => void, now?: () => number, pingMs?: number }} [o]
+ * comment (PING_MS): a test's own. `results`: where an answer is kept whole that a session's agent's program would take
+ * only a head of (app/result-store.js, s6 g-results), under the chat's name at the door; none, and every answer goes whole.
+ * @param {{ key?: Buffer, auth?: McpAuth | null, pool?: ReturnType<typeof createMcpPool> | null, log?: (level: string, msg: string) => void, now?: () => number, pingMs?: number, results?: import("../core/ports.js").ResultStore | null }} [o]
  */
-export function createConnectorDoor({ key = randomBytes(32), auth = null, pool = null, log = () => {}, now = Date.now, pingMs = PING_MS } = {}) {
+export function createConnectorDoor({ key = randomBytes(32), auth = null, pool = null, log = () => {}, now = Date.now, pingMs = PING_MS, results = null } = {}) {
   // One a server that did not answer is not asked again for a while, each agent's request under it answered in words;
   // one that answered before and does not now is served as it last listed itself, which the agent's cache holds. Its
   // connections close with their chat, never by their own idleness.
@@ -384,6 +388,29 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       if (s.calls.get(id) === ctl) s.calls.delete(id);
     }
   };
+  /**
+   * A server's answer as the session's agent's model reads it whole (s6 g-results): where its program would take only a
+   * head of its words (`limits.results`, core/result-fit.js `resultBudget`) and the session has Filament's door, whose
+   * filament_recall reads a pointer back, the whole is kept under the chat's name and its words go as their head and the
+   * pointer, its other parts after them as they were — its structured content, which says the same whole, left out
+   * with it. One the store could not keep goes as its head within the budget all the same, and words that say why the
+   * rest is not there.
+   * @param {Held} h @param {DoorSession} s @param {any} result @param {((text: string) => string) | null} clean
+   */
+  const servedAnswer = async (h, s, result, clean) => {
+    // A binary part its program would leave out or hand as raw bytes, kept as a file first (app/served-answer.js), a
+    // PDF's text beside it through the chat's redaction.
+    const filed = await filedParts(result, { limits: s.limits, results, key: h.chat, redact: clean, log });
+    const budget = s.door && results ? resultBudget(s.limits) : null;
+    const whole = budget ? answerText(filed) : "";
+    if (!budget || !results || Buffer.byteLength(whole) <= budget) return filed;
+    try {
+      return fittedResult(filed, budget, await results.put(h.chat, whole));
+    } catch (/** @type {any} */ e) {
+      log("warn", `[mcp door] ${h.name}'s answer could not be kept whole, so its head goes: ${e?.message || e}`);
+      return fittedResult(filed, budget, null, String(e?.message || e));
+    }
+  };
   /** @param {DoorSession} s @param {any} m @param {AbortSignal} signal @param {((msg: any) => void) | null} push */
   const dispatch = async (s, m, signal, push) => {
     const h = s.held;
@@ -431,7 +458,25 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         // as they stand where this session listed none (an agent back on a session of its own calls by what it held).
         const name = String(m.params?.name ?? "");
         if (!s.own) s.own = s.limits ? servedOf(s, h.name, conn.tools.map((t) => t.raw)).own : {};
-        return await conn.call(Object.hasOwn(s.own, name) ? s.own[name] : name, args, { raw: true, signal, onProgress, serve: servesOf(h) });
+        // Its answer leaves through the chat's redaction (k15, TL-16), read before it runs: a chat whose settings cannot
+        // be read is answered nothing run.
+        /** @type {((text: string) => string) | null} */
+        let clean = null;
+        try {
+          clean = chats.get(h.chat)?.redact?.() ?? null;
+        } catch {
+          return { content: [{ type: "text", text: SETTINGS_UNREAD }], isError: true };
+        }
+        /** @type {any} */
+        let answer;
+        try {
+          answer = await conn.call(Object.hasOwn(s.own, name) ? s.own[name] : name, args, { raw: true, signal, onProgress, serve: servesOf(h) });
+        } catch (/** @type {any} */ e) {
+          // What the server said in its error reaches the model too, through the same redaction.
+          if (clean && e instanceof Error) e.message = clean(e.message);
+          throw e;
+        }
+        return servedAnswer(h, s, redactedResult(answer, clean), clean);
       }
       default: {
         // Resources, prompts, completions, the server's logging level, and whatever else it serves: asked as the agent asked.
@@ -449,23 +494,24 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
      * the environment a server over stdio starts from (`env`: its agent's, which started them before the door; else
      * Filament's own commands'), how a question reaches the person and the record (`ask`, `said`) for what the servers
      * ask; one no longer listed answers no more. `idleMs`: how long the chat's servers stay unasked, the clock its agent
-     * holds its session by; `busy`: whether one of the chat's turns runs now, which keeps them however long it runs. A
+     * holds its session by; `busy`: whether one of the chat's turns runs now, which keeps them however long it runs;
+     * `redact`: the chat's redaction as its settings stand, which each call's answer goes through. A
      * spec the person edited is connected again before the turn goes on: where its tools are what an agent was served,
      * nothing the agent holds changes; where they changed, its `edits` says so — as for one given again after its chat
      * went, from what the door remembers of it.
      * @param {string} base  Filament's own address @param {string} chat
      * @param {readonly (McpSpec & { note?: string, load?: string })[]} list
-     * @param {{ cwd?: string, env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null }} [o]
+     * @param {{ cwd?: string, env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, redact?: (() => ((text: string) => string) | null) | null }} [o]
      * @returns {Promise<DoorGiven[]>}
      */
-    async set(base, chat, list, { cwd = "", env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null } = {}) {
+    async set(base, chat, list, { cwd = "", env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null, redact = null } = {}) {
       if (!list.length) {
         void drop(chat, "the chat no longer lists its MCP servers");
         return [];
       }
-      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy, calls: 0 };
+      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy, calls: 0, redact };
       chats.delete(chat);
-      chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy }));
+      chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy, redact }));
       // Past the most chats, the one given longest ago goes — one at work stays, and the door holds one more meanwhile.
       for (const [k, held] of [...chats]) {
         if (chats.size <= CHATS_MAX) break;

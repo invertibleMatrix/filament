@@ -82,7 +82,8 @@ import { PATCH_HANDS, instructionsOver, patchHand } from "../../adapters/tools/p
 import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, lookSecondsOf, mcpServerProblem, readsAlong, requestDocument, resolveChainSettings, resultCapOf } from "../../services/session-settings.js";
-import { createMcpPool, isMcpTool, specKey, MCP_FAILED_WAIT_MS } from "../../adapters/tools/mcp-client.js";
+import { createMcpPool, isMcpTool, specKey, McpError, MCP_FAILED_WAIT_MS } from "../../adapters/tools/mcp-client.js";
+import { fitAnswer } from "../../core/result-fit.js";
 import { callServes, tellRoots, turnHandlers } from "./mcp-asks.js";
 import { nativeOffer } from "./mcp-offer.js";
 import { DOOR_TOOL, MCP_DOOR, doorAnswer, doorIndex, doorLines, shortName } from "../../core/mcp-door.js";
@@ -1690,6 +1691,31 @@ export function createAgentLoopTurn(deps) {
      * @param {string} name @param {unknown} got
      */
     const settled = (name, got) => (got instanceof MediaResult ? got : capResult(name, String(got)));
+    // What Filament keeps whole of a chat server's answer past the result budget (app/result-store.js, s6 g-results),
+    // under the chat its recall reads a pointer back by (memory-tools.js: `chain:<chain>`), memory on or off — only where
+    // the turn's requests carry filament_recall (memory-prepare.js offers it for the prepared chat alone), so no pointer
+    // is handed that nothing reads back.
+    const resultsOf = /** @type {import("../../core/ports.js").ResultStore | null} */ (/** @type {any} */ (memory).results || null);
+    const resultsChain = memState?.prep?.chain ?? null;
+    const resultsKey = resultsOf && resultsChain ? `chain:${resultsChain}` : null;
+    /**
+     * A chat server's answer, whole as its source gave it, as the loop takes it: within the result budget as it is, else
+     * its head and the pointer to it kept whole, which filament_recall reads back a part at a time — a picture beside it
+     * kept. One the store could not keep goes as its head all the same, and words that say why the rest is not there.
+     * @param {string} name @param {string | MediaResult} got @returns {Promise<string | MediaResult>}
+     */
+    const keptWhole = async (name, got) => {
+      const text = got instanceof MediaResult ? got.text : String(got);
+      if (Buffer.byteLength(text) <= RESULT_BUDGET_BYTES) return got;
+      let fit;
+      try {
+        fit = fitAnswer(text, RESULT_BUDGET_BYTES, await /** @type {any} */ (resultsOf).put(resultsKey, text)).text;
+      } catch (/** @type {any} */ e) {
+        log("warn", `${rec.id} agent: a ${text.length}-character ${name} result could not be kept whole (${e?.message || e}); cut instead`);
+        fit = fitAnswer(text, RESULT_BUDGET_BYTES, null, String(e?.message || e)).text;
+      }
+      return got instanceof MediaResult ? new MediaResult(fit, got.media) : fit;
+    };
     // The folders a worker's copy links in from the developer's — its dependency folders (AT-D8): the copy's own to read,
     // as the permits say, so the file tools' fence lets a read follow the link (the E27 hunt of 10-23). Writes have none.
     const copyLinks = host?.workdir && host.folder ? linkedIn(host.folder, host.workdir) : [];
@@ -1786,7 +1812,15 @@ export function createAgentLoopTurn(deps) {
       if (isMcpTool(name)) {
         const t = mcpByName.get(name);
         if (!t) throw new Error(`no MCP server offers ${name} in this session`);
-        return settled(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, serve: ask ? callServes(t.conn.name, ask, mcpSaid) : null }));
+        const serve = ask ? callServes(t.conn.name, ask, mcpSaid) : null;
+        if (!resultsKey) return settled(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, serve }));
+        // Taken whole, redacted, then kept within the budget (s6 g-results): an error's words too, which reach the model so.
+        try {
+          return settled(name, await keptWhole(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, maxBytes: Infinity, serve })));
+        } catch (/** @type {any} */ e) {
+          if (e instanceof McpError) e.message = String(await keptWhole(name, e.message));
+          throw e;
+        }
       }
       if (isWebTool(name))
         return capResult(name, String(await runWebHand(name, input, { searchEndpoint: webCfg.searchEndpoint, searchProvider: webCfg.searchProvider, searchApiKey: webCfg.searchApiKey, allowPrivate: webCfg.allowPrivate === true, signal: signal || null, ...take })));

@@ -11,6 +11,7 @@ import { traitsOf } from "./parity/records.js";
 import { TOOL_PROBES, probes as toolProbes } from "./parity/tools.js";
 import { BIG_ANSWER_TEXT, DOTTED, LONG_WORDS_TEXT, PLANTED_TOOLS } from "./fixtures/mcp-bulk-server.mjs";
 import { resultRef } from "../src/app/sessions/shapes.js";
+import { fitAnswer, partOf } from "../src/core/result-fit.js";
 import { probes as startProbes } from "./parity/start.js";
 import { probes as midturnProbes } from "./parity/midturn.js";
 import { QUIET_MARK } from "../src/core/quiet.js";
@@ -213,16 +214,32 @@ test("the chat's server's tools: each reachable (TL-06) and whole under its own 
   assert.deepEqual(p["TL-22"].test?.(answered(BIG_ANSWER_TEXT), { agent: "codex", record: codex }), { met: false, why: `its program hands its model 40003 of its ${BIG_ANSWER_TEXT.length} characters (middle cut past 40000)` });
   assert.deepEqual(p["TL-22"].test?.(answered("PLANTED-ANSWER-START cut"), { agent: "claude-code", record: claude }), { met: false, why: `Filament handed its program 24 of its ${BIG_ANSWER_TEXT.length} characters, with no pointer to the whole` });
   assert.deepEqual(p["TL-22"].test?.([{ step: "bulk", boundary: "tool-answer", text: BIG_ANSWER_TEXT }], { agent: "native", record: null }), { met: true, why: `whole, ${BIG_ANSWER_TEXT.length} characters` });
-  // A head and Filament's pointer: met only where the pointer names the whole answer and reads it back whole.
+  // A head and Filament's pointer: met only where the pointer names the whole answer and the parts read back from it
+  // join to the whole, each where its line says it starts.
   const ref = resultRef(BIG_ANSWER_TEXT);
-  const head = (/** @type {string} */ r) => ({ step: "bulk", boundary: /** @type {const} */ ("tool-answer"), text: `${BIG_ANSWER_TEXT.slice(0, 24_000)}\n…[Filament: more characters archived; filament_recall({ result: "r:${r}" }) brings the whole result back]` });
+  const head = (/** @type {string} */ r) => ({ step: "bulk", boundary: /** @type {const} */ ("tool-answer"), text: fitAnswer(BIG_ANSWER_TEXT, 30_000, r).text });
   const back = (/** @type {string} */ text) => ({ step: "bulk", boundary: /** @type {const} */ ("tool-answer"), text });
-  assert.deepEqual(p["TL-22"].test?.([head(ref), back(BIG_ANSWER_TEXT)], { agent: "native", record: null }), { met: true, why: `a head and a pointer (r:${ref}) that reads back whole` });
-  assert.deepEqual(p["TL-22"].test?.([head(ref), back(BIG_ANSWER_TEXT.slice(-30_000))], { agent: "native", record: null }), { met: false, why: `a head and a pointer (r:${ref}), which reads back 30000 characters of its ${BIG_ANSWER_TEXT.length}` });
+  /** Recall's reads of the kept answer from where the head ends, in parts of `budget`, as many as `most`. */
+  const parts = (budget = 30_000, most = Infinity) => {
+    const out = [];
+    for (let at = fitAnswer(BIG_ANSWER_TEXT, 30_000, ref).text.indexOf("\n…[Filament: "); at < BIG_ANSWER_TEXT.length && out.length < most; ) {
+      const part = partOf(BIG_ANSWER_TEXT, at, budget, ref);
+      out.push(back(`Result r:${ref}:\n${part.text}`));
+      at = part.to;
+    }
+    return out;
+  };
+  assert.deepEqual(p["TL-22"].test?.([head(ref), ...parts()], { agent: "native", record: null }), { met: true, why: `a head and a pointer (r:${ref}) whose ${parts().length} reads back join to the whole` });
+  // Read in parts of another size, out of order, beside a read of the whole from its start: they join all the same.
+  assert.equal(p["TL-22"].test?.([head(ref), ...parts(9_000).reverse()], { agent: "native", record: null })?.met, true);
+  assert.equal(p["TL-22"].test?.([head(ref), back(`Result r:${ref}:\n${BIG_ANSWER_TEXT}`)], { agent: "native", record: null })?.met, true);
+  assert.match(String(p["TL-22"].test?.([head(ref), ...parts(30_000, 2)], { agent: "native", record: null })?.why), new RegExp(`^a head and a pointer \\(r:${ref}\\) whose 2 reads back join to \\d+ of its ${BIG_ANSWER_TEXT.length} characters$`));
+  // A read the model never asked for, a part of another answer, and words that are not a read join to nothing.
+  assert.deepEqual(p["TL-22"].test?.([head(ref), back(BIG_ANSWER_TEXT), back(`Result r:0badf00d:\n${BIG_ANSWER_TEXT}`)], { agent: "native", record: null }), { met: false, why: `a head and a pointer (r:${ref}), never read back` });
   assert.deepEqual(p["TL-22"].test?.([head("0badf00d")], { agent: "native", record: null }), { met: false, why: "cut, its pointer r:0badf00d naming another text than the whole answer" });
   // Handed to a coding agent so, its model must keep the pointer its program was handed.
   const pointed = String(head(ref).text);
-  assert.deepEqual(p["TL-22"].test?.([...answered(pointed), back(BIG_ANSWER_TEXT)], { agent: "claude-code", record: claude }), { met: true, why: `a head and a pointer (r:${ref}) that reads back whole` });
+  assert.equal(p["TL-22"].test?.([...answered(pointed), ...parts()], { agent: "claude-code", record: claude })?.met, true);
   assert.match(String(p["TL-22"].test?.([...answered(`${pointed}${"x".repeat(60_000)}`)], { agent: "codex", record: codex })?.why), /^its program cuts Filament's pointer from the \d+ characters it was handed \(middle cut past 40000\)$/);
   // A long call: Codex's clock lifted by the entry's, Claude Code's by nothing Filament sets.
   assert.deepEqual(p["TL-23"].test?.(bulk({ tool_timeout_sec: 86_400 }), { agent: "codex", record: codex }), { met: true, why: "its clock lifted by the server's entry (tool_timeout_sec=86400)" });

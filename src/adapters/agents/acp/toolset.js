@@ -808,6 +808,8 @@ export function planToolset({
       browser: browserWanted,
       skills: skillsWanted,
       chain: turn.toolsAt?.chain ?? null,
+      // The conversation's key at Filament's MCP door, the one its answers are kept whole under (s6 g-results).
+      results: turn.toolsAt?.door ? String(turn.toolsAt.door) : null,
       ...(turn.toolsAt?.leftOut ? { leftOut: true } : {}),
       confined: turn.toolsAt?.confined === true,
       // The sub-agent the session is (its envelope to its lead) and a card without the Space: the agent lists its tools

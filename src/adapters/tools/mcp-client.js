@@ -522,16 +522,20 @@ function resultText(result, maxBytes, redact) {
     .filter(Boolean);
   const raw = lines.join("\n") || (result?.structuredContent !== undefined ? JSON.stringify(result.structuredContent) : "");
   const whole = redact ? redact(raw) : raw;
-  let out = whole;
-  if (Number.isFinite(maxBytes)) {
-    const limit = Math.max(NOTICE_ROOM * 5, Math.floor(maxBytes));
-    if (Buffer.byteLength(whole) > limit) {
-      const kept = headBytes(whole, limit - NOTICE_ROOM);
-      out = `${kept}\n…[Filament: ${(whole.length - kept.length).toLocaleString()} more characters of this MCP result are not shown; ask the tool for a narrower result]`;
-    }
-  }
+  const out = Number.isFinite(maxBytes) ? mcpCut(whole, maxBytes) : whole;
   if (result?.isError) throw new McpError(out || "the tool reported an error");
   return media.length ? new MediaResult(out, media) : out;
+}
+
+/**
+ * A result's words cut loudly inside `maxBytes` where they are past it, as a caller that keeps nothing of the rest
+ * takes them: the line says how much is not shown. @param {string} whole @param {number} maxBytes
+ */
+export function mcpCut(whole, maxBytes) {
+  const limit = Math.max(NOTICE_ROOM * 5, Math.floor(maxBytes));
+  if (Buffer.byteLength(whole) <= limit) return whole;
+  const kept = headBytes(whole, limit - NOTICE_ROOM);
+  return `${kept}\n…[Filament: ${(whole.length - kept.length).toLocaleString()} more characters of this MCP result are not shown; ask the tool for a narrower result]`;
 }
 
 /**

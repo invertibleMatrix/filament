@@ -2,14 +2,20 @@
 // The recall tool's answers (HarnessV2 §6.4): `filament_recall({ turn: n })` brings an archived turn back as text,
 // `filament_recall({ result: "r:<hash8>" })` one archived tool result. Every turn a fold or a stub line stands for,
 // and every pointer the shapes leave in the window — `r:<hash8>` in pointer and dedupe marks, in stub lines and on
-// capped results — resolves here, so nothing removed from the window is lost to the model (§0.8). Pure over the archive: reads only.
+// capped results — resolves here, so nothing removed from the window is lost to the model (§0.8). A result Filament
+// kept whole where its reader took a head of it (app/result-store.js, s6 g-results) resolves here too, by the
+// conversation's key. A long result comes back a part at a time from where its reader asks (`from`), each part within
+// the reader's budget and ending with the call that reads the next, so the parts join to the whole. Pure over the
+// archive and the store: reads only.
 import { textOfMessage, withoutAskLine } from "../../core/messages.js";
+import { partOf } from "../../core/result-fit.js";
 import { refusedLine, refusedTurn, resultRef, resultText, toolCalls } from "./shapes.js";
 import { summaryWordsOf } from "../../services/memory/brain.js";
 
 export const RECALL_TOOL = "filament_recall";
 /** How much of a recalled turn goes back to the model. */
 export const RECALL_TURN_CHARS = 24000;
+/** The bytes of a recalled result's part, its header and its line among them, where the reader has no budget of its own. */
 export const RECALL_RESULT_CHARS = 30000;
 /** How much of the chat the turn list reads, newest first. */
 export const RECALL_LIST_TOKENS = 6000;
@@ -98,15 +104,14 @@ function resultRefsOf(archive, hash) {
 }
 
 /**
- * One archived tool result by its pointer: a result capped in the window (`meta.capped` on its turn) is stored whole
- * as its own message; any other is found among the chain's archived results by the hash of its text, newest turn
+ * One archived tool result by its pointer, whole: a result capped in the window (`meta.capped` on its turn) is stored
+ * whole as its own message; any other is found among the chain's archived results by the hash of its text, newest turn
  * first — the turns read as rows, each work message's pointers by its hash (`resultRefsOf`), and only the turn that
  * holds the result opened.
  * @param {any} archive @param {string} chainId @param {string} ref eight hex digits, with or without `r:`
- * @param {{ capChars?: number }} [o]
  * @returns {{ text: string, turn: number, tool: string, chars: number, error: boolean } | null}
  */
-export function recallResult(archive, chainId, ref, { capChars = RECALL_RESULT_CHARS } = {}) {
+export function recallResult(archive, chainId, ref) {
   const want = String(ref || "").trim().replace(/^r:/i, "").toLowerCase();
   if (!/^[0-9a-f]{8}$/.test(want)) return null;
   const turns = archive.getTurns(String(chainId));
@@ -117,7 +122,7 @@ export function recallResult(archive, chainId, ref, { capChars = RECALL_RESULT_C
         const block = Array.isArray(m?.message?.content) ? m.message.content.find((b) => b?.type === "tool_result") : null;
         if (block) {
           const text = resultText(block);
-          return { text: tail(text, capChars), turn: t.n, tool: String(c.tool || ""), chars: text.length, error: !!block.is_error };
+          return { text, turn: t.n, tool: String(c.tool || ""), chars: text.length, error: !!block.is_error };
         }
       }
   }
@@ -132,7 +137,7 @@ export function recallResult(archive, chainId, ref, { capChars = RECALL_RESULT_C
         if (b?.type !== "tool_result") continue;
         const text = resultText(b);
         if (resultRef(text) !== want) continue;
-        return { text: tail(text, capChars), turn: t.n, tool: calls.get(String(b.tool_use_id))?.name || "", chars: text.length, error: !!b.is_error };
+        return { text, turn: t.n, tool: calls.get(String(b.tool_use_id))?.name || "", chars: text.length, error: !!b.is_error };
       }
     }
   }
@@ -140,27 +145,71 @@ export function recallResult(archive, chainId, ref, { capChars = RECALL_RESULT_C
 }
 
 /**
- * The tool's answer as text: a turn, a result, with neither the chat's turns as a list (`recallList`), or why not.
- * @param {any} archive @param {string | null} chainId @param {{ turn?: any, result?: any, pointer?: any, before?: any }} input
+ * The tool's answer as text: a turn, a result, with neither the chat's turns as a list (`recallList`), or why not. A
+ * result is looked for among what Filament kept whole for the conversation (`results`, under `key`), then in the
+ * chat's record; one longer than `partBytes` (the reader's budget) comes a part at a time from `from`.
+ * @param {any} archive @param {string | null} chainId @param {{ turn?: any, result?: any, pointer?: any, before?: any, from?: any }} input
+ * @param {{ results?: { get: (key: string, ref: string) => string | null } | null, key?: string | null, partBytes?: number | null }} [o]
  */
-export function recall(archive, chainId, input = {}) {
-  if (!archive || !chainId) return JSON.stringify({ error: "recall works inside a session; this request has none" });
+export function recall(archive, chainId, input = {}, { results = null, key = null, partBytes = null } = {}) {
   const p = input?.pointer != null ? parsePointer(String(input.pointer)) : null;
   const turn = input?.turn ?? (p && "turn" in p ? p.turn : undefined);
   const result = input?.result ?? (p && "result" in p ? p.result : undefined);
+  const kept = results && key ? results : null;
+  if (!kept && (!archive || !chainId)) return JSON.stringify({ error: "recall works inside a session; this request has none" });
+  if (result != null && result !== "" && (turn == null || turn === "")) return recallPart(archive, chainId, String(result), input?.from, { results: kept, key, partBytes });
+  if (!archive || !chainId) return JSON.stringify({ error: "recall reads this chat's own record, and this session stands in no chat: only a result's pointer reads back here" });
   if (turn != null && turn !== "") {
     const r = recallTurn(archive, chainId, Number(turn));
     return r ? r.text : JSON.stringify({ error: `no turn ${turn} in this session` });
-  }
-  if (result != null && result !== "") {
-    const r = recallResult(archive, chainId, String(result));
-    if (!r) return JSON.stringify({ error: `no archived result ${String(result).replace(/^r:/i, "r:")} in this session (pointers are r: plus eight hex digits, as written in the history)` });
-    return `Result of ${r.tool || "tool"} in turn ${r.turn}${r.error ? " (error)" : ""}:\n${r.text}`;
   }
   if (p == null && input?.pointer != null) return JSON.stringify({ error: "give { turn: <n> } or { result: \"r:<hash8>\" }" });
   const before = input?.before != null && input.before !== "" ? Number(input.before) : null;
   if (before != null && !(Number.isInteger(before) && before >= 2)) return JSON.stringify({ error: "before is a turn number of 2 or more" });
   return recallList(archive, chainId, { before }) ?? JSON.stringify({ error: before != null ? `no turn before ${before} in this session` : "no turns in this session yet" });
+}
+
+/** The most chats a fork's lineage is read back through. */
+const MOST_FORKS = 32;
+
+/**
+ * The keys a conversation's kept answers stand under: its own, then — for a chat's (`chain:<id>`) — those of each chat
+ * it was forked from, nearest first, whose history it carries with their pointers (archive.js forkChain, `meta.fork`).
+ * @param {any} archive @param {string} key @returns {string[]}
+ */
+function keptUnder(archive, key) {
+  const keys = [key];
+  let id = key.startsWith("chain:") ? key.slice(6) : null;
+  while (id && keys.length <= MOST_FORKS && typeof archive?.metaOf === "function") {
+    const from = archive.metaOf(id, ["fork"])?.fork?.from;
+    id = typeof from === "string" && from && !keys.includes(`chain:${from}`) ? from : null;
+    if (id) keys.push(`chain:${id}`);
+  }
+  return keys;
+}
+
+/**
+ * A result by its pointer, whole where it fits `partBytes` (RECALL_RESULT_CHARS where the reader has none), else the
+ * part from `from`: Filament's whole copy for the conversation (or a chat it was forked from) first, then the chat's
+ * record. Its header names it,
+ * and the turn it came in where the record holds it.
+ * @param {any} archive @param {string | null} chainId @param {string} result @param {any} from
+ * @param {{ results: { get: (key: string, ref: string) => string | null } | null, key: string | null, partBytes: number | null }} o
+ */
+function recallPart(archive, chainId, result, from, { results, key, partBytes }) {
+  const ref = result.trim().replace(/^r:/i, "").toLowerCase();
+  if (from != null && from !== "" && !(Number.isInteger(Number(from)) && Number(from) >= 0)) return JSON.stringify({ error: "from is the character of the result to read on from: 0 or more" });
+  /** @type {string | null} */
+  let kept = null;
+  if (results && key && /^[0-9a-f]{8}$/.test(ref)) for (const k of keptUnder(archive, key)) if ((kept = results.get(k, ref)) != null) break;
+  const r = kept == null && archive && chainId ? recallResult(archive, chainId, ref) : null;
+  const text = kept ?? r?.text;
+  if (text == null) return JSON.stringify({ error: `no archived result ${result.replace(/^r:/i, "r:")} in this session (pointers are r: plus eight hex digits, as written in the history)` });
+  const head = r ? `Result of ${r.tool || "tool"} in turn ${r.turn}${r.error ? " (error)" : ""}:\n` : `Result r:${ref}:\n`;
+  const budget = partBytes ?? RECALL_RESULT_CHARS;
+  const at = from == null || from === "" ? 0 : Number(from);
+  if (at === 0 && Buffer.byteLength(head) + Buffer.byteLength(text) <= budget) return `${head}${text}`;
+  return `${head}${partOf(text, at, budget - Buffer.byteLength(head), ref).text}`;
 }
 
 /**

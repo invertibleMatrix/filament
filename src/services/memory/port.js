@@ -68,6 +68,10 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
     get archive() {
       return service.archive;
     },
+    /** What Filament kept whole of the chats' tool answers (app/result-store.js, s6 g-results), for the recall tool's pointers too. */
+    get results() {
+      return service.results ?? null;
+    },
     /** Whether memory is open now: a handle outlives a reopen, and a write while memory is closed is refused. */
     isOpen: () => !!service.brain,
 

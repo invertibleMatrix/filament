@@ -211,7 +211,11 @@
  *   rulesAsk?: ((calls: { name: string, input: any }[]) => string | null) | null,
  *   callOf?: ((name: string) => Promise<{ id: string, round: number } | null>) | null, callIsOwn?: ((name: string) => Promise<boolean | null>) | null,
  *   patienceMs?: number, emit?: ((ev: any) => void) | null, redact?: ((text: string) => string) | null, weighs?: boolean,
- *   signal?: AbortSignal | null, fenced?: boolean }} AgentToolCtx  `signal`: aborted once the call should stop — its turn ended or was stopped, or the agent let go of it;
+ *   signal?: AbortSignal | null, fenced?: boolean, results?: string | null, resultBytes?: number | null }} AgentToolCtx  `signal`: aborted once the call should stop — its turn ended or was stopped, or the agent let go of it;
+ *   `results`: the conversation's key, the one Filament keeps its tools' answers whole under (app/result-store.js, s6
+ *   g-results), which the recall tool reads a pointer back by, with or without a chat; `resultBytes`: the bytes of an
+ *   answer the agent's program hands its model whole (core/result-fit.js `resultBudget`), which a part read back keeps
+ *   within, none where none was measured;
  *   `fenced`: the running turn is of another machine's agents' chat without Full control (app/acp-turn.js `fenced`),
  *   whose reads keep out of a repository's own .git and a credentials folder (t-lsp-fence);
  *   `weighs`: the call is a fork's that weighs the person's note beside the running turn (k16), which only reads and
@@ -231,6 +235,18 @@
  * agent is served them — its program's probed limits by name (`shape`), and the bytes of each server's tools it is
  * listed where it keeps only so much (`allowance`, acp/toolset.js `withinBudget`).
  * @typedef {{ chat: string, servers: string[], shape: string | null, allowance: number | null }} McpDoor
+ */
+/**
+ * What Filament keeps whole of the tool answers a reader took only a head of, and the binary parts its program would
+ * lose, each conversation's under its key (app/result-store.js, s6 g-results): `put` an answer, its pointer back; `get`
+ * it by its pointer; `putFile` a part's bytes, the path back.
+ * @typedef {{
+ *   put: (key: string, text: string) => Promise<string>,
+ *   get: (key: string, ref: string) => string | null,
+ *   putFile: (key: string, bytes: Uint8Array, ext: string) => Promise<string>,
+ *   sweep: () => Promise<void>,
+ *   close: () => void,
+ * }} ResultStore
  */
 /**
  * Where Filament's MCP server stands for the conversation behind a token (src/http/mcp.js; each bridge's
@@ -267,7 +283,9 @@
  * fork's that weighs the person's note beside the running turn (k16): bound to no turn, its calls refused but reading,
  * its hooks answered by its own handle. `handsOff`: Filament's hands the person switched off (k18, core/tools-off.js
  * `FILAMENT_HANDS`), kept from the session's list as it opened (or as the turn opening it plans) and refused when called.
- * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, handsOff?: string[],
+ * `results`: the conversation's key at Filament's MCP door (its turn's `toolsAt.door`), the one Filament keeps the
+ * session's answers whole under (app/result-store.js, s6 g-results); none where no door holds the chat's servers.
+ * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, handsOff?: string[], results?: string | null,
  *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, budget?: number | null, shape?: string | null, door?: McpDoor | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],

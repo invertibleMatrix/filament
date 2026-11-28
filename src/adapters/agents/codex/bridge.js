@@ -466,7 +466,7 @@ export class CodexBridge extends TurnBridge {
      * MCP token -> where Filament's tools stand, while a thread opens with it: Codex connects to its MCP servers as the
      * thread starts or resumes, before the thread is the chat's. `confined`: the opening turn's caller reaches its own
      * project's sessions alone; `by` and `space`, the sub-agent it is and a card without the Space; `held`, Codex's own
-     * sub-agents off beside Filament's. @type {Map<string, { cwd: string, upstream: any, chain: string | null, graph: boolean, report: boolean, asksLead: string | null, team: boolean, reads?: boolean, launch: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined: boolean, by?: any, space?: boolean, shape?: string | null, door?: import("../../../core/ports.js").McpDoor | null, at: number }>}
+     * sub-agents off beside Filament's. @type {Map<string, { cwd: string, upstream: any, chain: string | null, results?: string | null, graph: boolean, report: boolean, asksLead: string | null, team: boolean, reads?: boolean, launch: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined: boolean, by?: any, space?: boolean, shape?: string | null, door?: import("../../../core/ports.js").McpDoor | null, at: number }>}
      */
     this.pendingMcp = new Map();
     /**
@@ -1993,7 +1993,7 @@ export class CodexBridge extends TurnBridge {
     if (w) return this.#weighAt(w);
     for (const c of this.convs.values()) if (c.mcpToken === token) return this.#mcpAt(c);
     const p = this.pendingMcp.get(token);
-    return p ? { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: false, chain: p.chain, turnId: null, graph: p.graph, report: p.report, asksLead: p.asksLead || null, team: p.team, reads: p.reads === true, launch: p.launch, held: p.launch === true && p.held === true, visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), patienceMs: TOOL_TIMEOUT_SEC * 1000, shape: p.shape ?? this.#shapeOf(String(p.upstream?.id || "")), door: p.door ?? null, emit: null } : null;
+    return p ? { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: false, chain: p.chain, results: p.results ?? null, turnId: null, graph: p.graph, report: p.report, asksLead: p.asksLead || null, team: p.team, reads: p.reads === true, launch: p.launch, held: p.launch === true && p.held === true, visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), patienceMs: TOOL_TIMEOUT_SEC * 1000, shape: p.shape ?? this.#shapeOf(String(p.upstream?.id || "")), door: p.door ?? null, emit: null } : null;
   }
   /**
    * Where Filament's tools stand for a chat's thread (`contextForMcpToken`).
@@ -2009,6 +2009,8 @@ export class CodexBridge extends TurnBridge {
       upstream: { id: c.upstreamId, name: c.upstreamId, acp: this.latestAcp.get(c.upstreamId) || {} },
       native: false,
       chain: turn?.toolsAt?.chain ?? null,
+      // The conversation's key at Filament's MCP door, the one the thread's answers are kept whole under (s6 g-results).
+      results: turn?.toolsAt?.door ?? null,
       turnId: live?.toolsAt?.turn ?? null,
       graph: c.toolsGraph === true,
       report: c.toolsReport === true,
@@ -2289,7 +2291,7 @@ export class CodexBridge extends TurnBridge {
     const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...holdConfig, ...doorAsk.asks };
     const openWith = () => {
       if (!mcpToken) return Object.keys(own).length ? { ...settings, config: own } : settings;
-      this.pendingMcp.set(mcpToken, { cwd, upstream: { id: upstream.id, name: upstream.name || upstream.id, acp }, chain: turn.toolsAt?.chain ?? null, graph: graphWanted, report: reportWanted, asksLead: asksLeadWanted || null, team: teamWanted, reads: readsWanted, launch: !!launchWanted && !teamWanted, held: ownHeld, visuals: visualsWanted, artifacts: artifactsWanted, beside: besideWanted, thread: threadWanted, flow: flowWanted, browser: browserWanted, skills: skillsWanted, ...(turn.toolsAt?.leftOut ? { leftOut: true } : {}), confined: turn.toolsAt?.confined === true, ...(turn.toolsAt?.by ? { by: turn.toolsAt.by } : {}), ...(turn.toolsAt?.space === false ? { space: false } : {}), shape, door, at: Date.now() });
+      this.pendingMcp.set(mcpToken, { cwd, upstream: { id: upstream.id, name: upstream.name || upstream.id, acp }, chain: turn.toolsAt?.chain ?? null, results: turn.toolsAt?.door ? String(turn.toolsAt.door) : null, graph: graphWanted, report: reportWanted, asksLead: asksLeadWanted || null, team: teamWanted, reads: readsWanted, launch: !!launchWanted && !teamWanted, held: ownHeld, visuals: visualsWanted, artifacts: artifactsWanted, beside: besideWanted, thread: threadWanted, flow: flowWanted, browser: browserWanted, skills: skillsWanted, ...(turn.toolsAt?.leftOut ? { leftOut: true } : {}), confined: turn.toolsAt?.confined === true, ...(turn.toolsAt?.by ? { by: turn.toolsAt.by } : {}), ...(turn.toolsAt?.space === false ? { space: false } : {}), shape, door, at: Date.now() });
       // Filament's hooks, which call its server (codex/hooks.js), trusted in the thread that has it: the turn's words
       // mid-turn go with them (`hooked` below).
       const trusted = "why" in hookTrust ? {} : { [HOOKS_STATE]: hookTrust.state };

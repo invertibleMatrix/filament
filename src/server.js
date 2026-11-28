@@ -136,6 +136,7 @@ import { createSessions } from "./app/sessions/service.js";
 import { createMcpServers } from "./app/sessions/mcp-servers.js";
 import { createMcpSignIns } from "./app/sessions/mcp-sign-in.js";
 import { createConnectorDoor } from "./http/mcp-connector.js";
+import { createResultStore } from "./app/result-store.js";
 import { createSignInStore } from "./services/mcp-sign-ins.js";
 import { createProviders } from "./app/providers.js";
 import { LEFT_OPEN, TURN_RUNS, keepCutTurns } from "./app/sessions/cut-turns.js";
@@ -477,6 +478,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     mayAsk: (/** @type {string} */ folder) => !shareKeptOut(config.get(), folder) && !folderHung(folder),
     ...(overrides.importHome ? { home: overrides.importHome } : {}),
   });
+  // What Filament keeps whole of the chats' tool answers where an agent's program, or the native loop, takes a head of
+  // one (s6 g-results): a pointer reads it back a part at a time, memory on or off. Swept now and every few hours.
+  const results = createResultStore({ dir: join(dataDir, "results"), log });
+  memory.results = results;
+  void results.sweep().catch((e) => log("warn", `[results] the sweep at start failed: ${e?.message || e}`));
   // Filament's own numbers a Dashboard reads (E18 step 7, AF-D12): the records' and the archive's, read-only,
   // answered on the Dashboard's own address and kept in its download.
   const artifactFeeds = createFeeds({ usage, archive: () => memory.archive });
@@ -1805,9 +1811,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // A coding agent reaches each of its chat's MCP servers at Filament's door (http/mcp-connector.js, s6 g-gateway),
   // which holds the connection — the sign-in's token added there (the owner's of 11-07) — so the agent holds no secret,
   // and a renewal changes nothing it was given. Its key is this run's.
-  const connectors = createConnectorDoor({ auth: mcpSignIns.auth, log });
+  const connectors = createConnectorDoor({ auth: mcpSignIns.auth, log, results });
   // Filament's own server reaches the chats' servers through it, for its door to every tool of a session's (s6 g-door).
   mcp.connectors = connectors;
+  // What Filament keeps whole of an answer its server hands a coding agent only a head of (s6 g-results).
+  mcp.results = results;
   // What the application layer (src/app) is handed: the services and adapters built above and the closures over them
   // that more than one use case needs. The shape is app/deps.js's AppDeps; every use case takes it as its first
   // argument instead of reaching into this scope.
@@ -4177,6 +4185,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // Chrome on this machine, where it held the agent's pages, stops with Filament; so does the look for unused tabs.
           browsers.stop();
           browserHost.stop();
+          results.close();
           // The apps' databases are let go with their process.
           await Promise.race([appSql.stop(), new Promise((r) => setTimeout(r, 3000).unref())]);
           // The sessions' MCP servers go with their whole process trees, each close bounded on its own; awaited, so a

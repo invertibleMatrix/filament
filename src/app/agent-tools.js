@@ -386,7 +386,8 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       return [
         ...(ctx.graph && ctx.chain ? [lead ? defOf(lead.tasks) : TASKS_DEF] : []),
         ...(keepsChecklist(ctx) ? [CHECKLIST_DEF] : []),
-        ...(ctx.chain && memory?.archive ? [RECALL_DEF] : []),
+        // The chat's record, or what Filament kept whole of the session's answers, which a pointer reads back from.
+        ...((ctx.chain && memory?.archive) || (ctx.results && memory?.results) ? [RECALL_DEF] : []),
         ...(asksLsp(ctx) ? [LSP_DEF] : []),
         // A lead's agent, worker and wait: every lead calls them (the owner's tool plan of 11-08).
         ...(lead ? [defOf(teamAgentToolFor((ctx.chain && subagents()?.asks(ctx.chain)) || [], members)), defOf(ctx.reads ? lead.workerReadsOwn : lead.worker), ctx.reads ? TEAM_WAIT_READS_DEF : TEAM_WAIT_DEF, ENVELOPE_DEF] : []),
@@ -414,8 +415,11 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       isMemoryTool(name) || name === TASKS_DEF.name || name === CHECKLIST_DEF.name || name === REPORT_DEF.name || name === ASK_LEAD_DEF.name || name === VISUAL_GUIDE_DEF.name || name === SHOW_VISUAL_DEF.name || name === ARTIFACT_DEF.name || name === SPACE_DEF.name || name === BESIDE_DEF.name || name === THREAD_DEF.name || name === FLOW_DEF.name || name === BROWSER_DEF.name || name === BACKGROUND_DEF.name || name === RUN_CHECK_DEF.name || name === COME_BACK_DEF.name || name === SKILL_DEF.name || name === CRAFT_DEF.name || name === LSP_DEF.name || TURN_NAMES.has(name),
     async call(name, args, ctx) {
       if (isRecallTool(name)) {
-        if (!ctx.chain || !memory?.archive) return { text: "Not run: recall reads a chat's own record, and this call stands in no chat.", isError: true };
-        return { text: recall(memory.archive, ctx.chain, args || {}) };
+        // A pointer reads back what Filament kept whole for the session (s6 g-results) before the chat's record, a part at
+        // a time within what the agent's program hands its model whole.
+        const results = ctx.results && memory?.results ? memory.results : null;
+        if (!results && (!ctx.chain || !memory?.archive)) return { text: "Not run: recall reads a chat's own record, and this call stands in no chat.", isError: true };
+        return { text: recall(memory?.archive ?? null, ctx.chain ?? null, args || {}, { results, key: ctx.results ?? null, partBytes: ctx.resultBytes ?? null }) };
       }
       if (isMemoryTool(name)) {
         if (ctx.leftOut) return { text: MEMORY_LEFT_OUT, isError: true };

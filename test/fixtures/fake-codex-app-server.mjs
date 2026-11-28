@@ -491,12 +491,17 @@ async function stopHooks(threadId, turnId) {
   }
 }
 
-/** Words, streamed. @param {string} threadId @param {string} turnId @param {string} text */
+/** The most deltas words are streamed in: a long answer said back (a part of a kept one, 36,000 characters) in 12-character
+ * deltas a timer tick apart took 47 s on Windows. */
+const MOST_DELTAS = 200;
+
+/** Words, streamed: 12 characters a delta, or as many more as keep them within MOST_DELTAS. @param {string} threadId @param {string} turnId @param {string} text */
 async function say(threadId, turnId, text) {
   const id = `msg_${randomUUID().slice(0, 8)}`;
   speaking.set(threadId, (speaking.get(threadId) || 0) + 1);
   notify("item/started", { threadId, turnId, item: { type: "agentMessage", id, text: "" } });
-  for (const part of text.match(/.{1,12}/gs) || []) {
+  const size = Math.max(12, Math.ceil(text.length / MOST_DELTAS));
+  for (const part of text.match(new RegExp(`.{1,${size}}`, "gs")) || []) {
     notify("item/agentMessage/delta", { threadId, turnId, itemId: id, delta: part });
     await tick();
   }

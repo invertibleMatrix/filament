@@ -593,7 +593,10 @@ export function createAcpTurn(deps) {
     // that names neither is told apart by its first message. A sub-agent's is its own, never its session's: a
     // follow-up goes on in it, the agent holding all it read (AC6-D2).
     const chainRef = chainRefOf(inboundHeaders);
-    const conversationId = ownCall ? `own:${rec.id}` : host ? `subagent:${host.id}` : chainRef ? `chain:${chainRef}` : clientConversationId(inboundHeaders);
+    // A client's own id never stands in for one of Filament's: one that takes their form is marked the client's, so it
+    // shares no chat's agent session, door or kept answers (s6 g-results' review).
+    const fromClient = clientConversationId(inboundHeaders);
+    const conversationId = ownCall ? `own:${rec.id}` : host ? `subagent:${host.id}` : chainRef ? `chain:${chainRef}` : fromClient && /^(chain|subagent|own|turn|client):/i.test(fromClient) ? `client:${fromClient}` : fromClient;
     // A plugin the agent's own program has on (plug-twice: Claude Code's own settings) offers its skills and starts its
     // connectors there itself, and runs its hooks where its settings let it: the turn's settings leave out what Filament
     // would join of it a second time, said on the record. Its program reads them as its session opens and holds them
@@ -968,6 +971,11 @@ export function createAcpTurn(deps) {
           said: (line) => void (rec.changes ||= []).push(line),
           idleMs: sessionIdleMs(acp),
           busy: () => !!bridge.liveOn?.(doorChat),
+          // Each call's answer through the chat's redaction as its settings stand (k15), else as this turn read them.
+          redact: () => {
+            const sessions = /** @type {any} */ (deps.sessions);
+            return memChain && typeof sessions?.redactorFor === "function" ? (sessions.redactorFor(memChain) ?? null) : redactorOf(mem?.sit?.settings?.privacy?.redact);
+          },
         })
       : signed.list;
     const added = harnessChat ? addedFoldersOf(config(), mem?.sit?.settings?.loop?.addedFolders, whose) : { folders: [], left: [] };

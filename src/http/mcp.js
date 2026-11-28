@@ -11,6 +11,8 @@ import { globToRegExp } from "../core/path-glob.js";
 import { canonicalOf } from "../core/tool-vocab.js";
 import { fitTools, toolGuide } from "../core/tool-budget.js";
 import { limitsNamed } from "../core/tool-limits.js";
+import { answerText, fittedResult, resultBudget } from "../core/result-fit.js";
+import { filedParts } from "../app/served-answer.js";
 import { shapeServer } from "../core/tool-shape.js";
 import { DOOR_SERVED, MCP_DOOR, doorAnswer, doorContext, doorFirst, doorIndex, resolveTool } from "../core/mcp-door.js";
 import { HOOK_EVENTS, HOOK_TOOL, WRITING_REFUSAL } from "../adapters/agents/turn-bridge.js";
@@ -25,7 +27,7 @@ import { THREAD } from "../app/agent/thread-tool.js";
 import { BACKGROUND_COMMAND } from "../app/agent/commands.js";
 import { COME_BACK } from "../app/agent/come-back.js";
 import { CORE_TOOLS, SETTINGS_UNREAD, loadsWhole, weighingRefusal } from "../app/agent-tools.js";
-import { redactedValue } from "../core/redact.js";
+import { redactedResult } from "../core/redact.js";
 import { handOffWords, handsOffOf } from "../core/tools-off.js";
 
 const VERSION = "0.1";
@@ -133,7 +135,7 @@ const theirChat = (ctx) => ctx.turn?.toolsAt?.agentsChat === true || ctx.conv?.o
  * unless the bridge says the caller reaches every session (`confined: false`): a call no turn places is kept to them.
  * @param {any} ctx @param {AbortSignal | null} [signal] @returns {import("../core/ports.js").AgentToolCtx}
  */
-const toolCtxOf = (ctx, signal = null) => ({ cwd: ctx.cwd || "", upstream: ctx.upstream?.id || "", chain: ctx.chain ?? null, turn: ctx.turnId ?? null, graph: ctx.graph === true, report: ctx.report === true, ...(ctx.asksLead ? { asksLead: String(ctx.asksLead) } : {}), team: ctx.team === true, launch: ctx.launch === true, ...(ctx.held === true ? { held: true } : {}), reads: ctx.reads === true, ...(ctx.confined !== false ? { confined: true } : {}), ...(ctx.leftOut === true ? { leftOut: true } : {}), ...(ctx.turn?.toolsAt?.rowless === true ? { rowless: true } : {}), visuals: ctx.visuals === true, artifacts: ctx.artifacts === true, beside: ctx.beside === true, thread: ctx.thread === true, flow: ctx.flow === true, browser: ctx.browser === true, skills: ctx.skills === true, ...((ctx.turn?.toolsAt?.space ?? ctx.space) === false ? { space: false } : {}), ...(ctx.checklist === false ? { checklist: false } : {}), permit: ctx.permit ?? null, judgeNow: ctx.judgeNow ?? null, modeNow: ctx.modeNow ?? null, askPerson: ctx.askPerson ?? null, rulesAsk: ctx.rulesAsk ?? null, model: String(ctx.turn?.toolsAt?.model || ""), dirs: Array.isArray(ctx.turn?.toolsAt?.dirs) ? ctx.turn.toolsAt.dirs : [], by: ctx.turn?.toolsAt?.by ?? ctx.by ?? null, callOf: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callOf ?? null) : null, callIsOwn: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callIsOwn ?? null) : null, ...(ctx.patienceMs ? { patienceMs: ctx.patienceMs } : {}), ...(ctx.weighs === true ? { weighs: true } : {}), ...(ctx.turn && !ctx.turn.done && ctx.turn.toolsAt?.agentsChat === true ? { fenced: true } : {}), emit: ctx.emit || null, signal });
+const toolCtxOf = (ctx, signal = null) => ({ cwd: ctx.cwd || "", upstream: ctx.upstream?.id || "", chain: ctx.chain ?? null, turn: ctx.turnId ?? null, graph: ctx.graph === true, report: ctx.report === true, ...(ctx.asksLead ? { asksLead: String(ctx.asksLead) } : {}), team: ctx.team === true, launch: ctx.launch === true, ...(ctx.held === true ? { held: true } : {}), reads: ctx.reads === true, ...(ctx.confined !== false ? { confined: true } : {}), ...(ctx.leftOut === true ? { leftOut: true } : {}), ...(ctx.turn?.toolsAt?.rowless === true ? { rowless: true } : {}), visuals: ctx.visuals === true, artifacts: ctx.artifacts === true, beside: ctx.beside === true, thread: ctx.thread === true, flow: ctx.flow === true, browser: ctx.browser === true, skills: ctx.skills === true, ...((ctx.turn?.toolsAt?.space ?? ctx.space) === false ? { space: false } : {}), ...(ctx.checklist === false ? { checklist: false } : {}), permit: ctx.permit ?? null, judgeNow: ctx.judgeNow ?? null, modeNow: ctx.modeNow ?? null, askPerson: ctx.askPerson ?? null, rulesAsk: ctx.rulesAsk ?? null, model: String(ctx.turn?.toolsAt?.model || ""), dirs: Array.isArray(ctx.turn?.toolsAt?.dirs) ? ctx.turn.toolsAt.dirs : [], by: ctx.turn?.toolsAt?.by ?? ctx.by ?? null, results: ctx.results ?? null, resultBytes: resultBudget(limitsNamed(ctx.shape)), callOf: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callOf ?? null) : null, callIsOwn: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callIsOwn ?? null) : null, ...(ctx.patienceMs ? { patienceMs: ctx.patienceMs } : {}), ...(ctx.weighs === true ? { weighs: true } : {}), ...(ctx.turn && !ctx.turn.done && ctx.turn.toolsAt?.agentsChat === true ? { fenced: true } : {}), emit: ctx.emit || null, signal });
 
 /**
  * What the agent is told of Filament's server as it connects (MCP's `instructions`, which Claude Code adds to its system
@@ -221,21 +223,6 @@ const doorToolOf = (server, t, held) => ({
 /** An answer of words, a failure's where `failed`. @param {string} text @param {boolean} [failed] */
 const wordsOf = (text, failed = false) => ({ content: [{ type: "text", text }], ...(failed ? { isError: true } : {}) });
 /**
- * A server's answer through the chat's redaction (k15, TL-16), as the agent's model reads it: its words, a resource's
- * text and what it gives as structured content; a picture's bytes as they are. @param {any} result
- * @param {((text: string) => string) | null} clean
- */
-const cleanedOf = (result, clean) => {
-  if (!clean || !result || typeof result !== "object") return result;
-  const content = (Array.isArray(result.content) ? result.content : []).map((/** @type {any} */ c) =>
-    c?.type === "text" && typeof c.text === "string" ? { ...c, text: clean(c.text) }
-      : c?.type === "resource" && typeof c.resource?.text === "string" ? { ...c, resource: { ...c.resource, text: clean(c.resource.text) } }
-        : c,
-  );
-  const structured = result.structuredContent == null ? null : redactedValue(result.structuredContent, clean);
-  return { ...result, content, ...(structured != null ? { structuredContent: structured } : {}) };
-};
-/**
  * A tool's context for a call of one of Filament's own tools through the door (s6 g-door): the agent's call it came in
  * is the door's, claimed by it already (`call`), so the tool that looks for its call by its own name finds that one, and
  * whose call it is by the door's.
@@ -279,6 +266,11 @@ export class McpToolServer {
      * own tools alone. @type {ReturnType<typeof import("./mcp-connector.js").createConnectorDoor> | null}
      */
     this.connectors = null;
+    /**
+     * Where an answer is kept whole that a session's agent's program would take only a head of (app/result-store.js, s6
+     * g-results): the server gives it; none, and every answer goes whole. @type {import("../core/ports.js").ResultStore | null}
+     */
+    this.results = null;
   }
   /**
    * Each session's door, by its token, the one asked longest ago let go first past READ_MAX: the tools it read through
@@ -478,66 +470,100 @@ export class McpToolServer {
         if (token && tools.some((t) => t.name === MCP_DOOR)) this.#doorBy(token).listed = true;
         return { tools };
       }
-      case "tools/call": {
-        const args = m.params?.arguments || {};
-        // A name the agent's program was given in place of a tool's own (core/tool-shape.js `own`) is called by the tool's own.
-        const asked = m.params?.name;
-        const own = typeof asked === "string" && ctx.shape && asked !== HOOK_TOOL && !this.tools?.has(asked) && !MCP_TOOLS.some((t) => t.name === asked) ? this.#fitted(ctx, token).own : null;
-        const name = own && Object.hasOwn(own, asked) ? own[asked] : asked;
-        if (name === HOOK_TOOL && !this.tools?.has(name)) return this.#hook(args, ctx, token, sink, hungUp);
-        // The session writes Filament's summary (HarnessV3-ACP AC5-4): it reads only, so no tool runs for it. Its tools
-        // stay listed — the list is part of the prompt the agent's cache holds.
-        if (ctx.writing === true) return { content: [{ type: "text", text: WRITING_REFUSAL }], isError: true };
-        // The door to every tool of the session's MCP servers (s6 g-door): its find and load answered, a call unwrapped to
-        // the tool it names and judged as that tool's own call.
-        if (name === MCP_DOOR && !this.tools?.has(name)) return this.#door(args, ctx, sink, hungUp, token);
-        // A fork that weighs the person's note beside the running turn (k16) only reads: anything else is refused before
-        // it runs, in the words the loop's fork is answered. Its tools stay listed, as the session's — its cache.
-        const weighed = ctx.weighs === true ? weighingRefusal(name) : null;
-        if (weighed) return { content: [{ type: "text", text: weighed }], isError: true };
-        // The turn the call is for, as the session's own requests find theirs (the bug report's P1): while the agent's
-        // own turn is asked for, the one that takes the session. A bridge whose agent begins no turns of its own has
-        // none to wait for.
-        const at = ctx.settled ? await ctx.settled() : ctx;
-        // The call stops with its turn, or when the agent lets go of it.
-        const over = at.turn?.over?.signal || null;
-        const signal = over && hungUp ? AbortSignal.any([over, hungUp]) : over || hungUp;
-        // Filament's own hands (Read, Bash … where the session is given them): what one answers, and an error, leave
-        // through the chat's redaction as its tools' answers do (agent-tools.js, k15, TL-16), read before it runs — a
-        // chat whose settings cannot be read is answered nothing run. Its tools' answers went through it already.
-        /** @type {((text: string) => string) | null} */
-        let clean = null;
-        const said = (/** @type {string} */ text) => (clean ? clean(text) : text);
-        const run = async () => {
-          if (this.tools?.has(name)) {
-            const r = await this.tools.call(name, args, calledThrough(toolCtxOf(at, signal), sink.door));
-            // A picture comes beside its words, as MCP's image content (the browser's screenshot, AT-D7).
-            const pictures = (r.media || []).map((/** @type {any} */ m) => ({ type: "image", data: m.source.data, mimeType: m.source.media_type }));
-            return { content: [{ type: "text", text: String(r.text ?? "") }, ...pictures], ...(r.isError ? { isError: true } : {}) };
-          }
-          // A session not given the hands has none to call: they were never listed to it.
-          if (at.native === false) throw Object.assign(new Error(`unknown tool: ${name}`), { code: -32601 });
-          // One the person switched off (k18): as the session opened without it, or as the running turn reads the chat's
-          // switches, should its session have kept it listed (an agent that cannot open its session again).
-          if ((at.handsOff || []).includes(name) || handsOffOf(at.turn && !at.turn.done ? at.turn.toolsAt?.off || [] : []).includes(name))
-            return { content: [{ type: "text", text: handOffWords(name) }], isError: true };
-          // The chat the session's answers go by: its turn's, else the one its conversation was last given (`privacyChain`).
-          const chat = at.chain ?? at.privacyChain ?? null;
-          if (this.redactOf && chat) {
-            try {
-              clean = this.redactOf(chat);
-            } catch {
-              return { content: [{ type: "text", text: SETTINGS_UNREAD }], isError: true };
-            }
-          }
-          return { content: [{ type: "text", text: said(String((await this.call(name, args, at, sink, clean)) ?? "")) }] };
-        };
-        try { return await run(); }
-        catch (e) { if (e.code === -32601) throw e; return { content: [{ type: "text", text: said(`Error: ${e.message}`) }], isError: true }; }
-      }
+      case "tools/call":
+        // What Filament answers reaches the agent's model whole, or as its head and a pointer it reads back (s6 g-results).
+        return this.#keptWithin(await this.#toolCall(m, ctx, sink, hungUp, token), ctx, String(m.params?.name ?? ""));
       case "resources/list": return { resources: [] };
       case "prompts/list": return { prompts: [] };
       default: throw Object.assign(new Error(`method not found: ${m.method}`), { code: -32601 });
+    }
+  }
+
+  /**
+   * One call of a tool of Filament's server, answered as Filament's tools, its hands, its door and the agent's hooks
+   * answer: what goes back before it is fitted to the agent (`#keptWithin`). @param {any} m @param {any} ctx @param {any} sink
+   * @param {AbortSignal | null} hungUp @param {string} token
+   */
+  async #toolCall(m, ctx, sink = {}, hungUp = null, token = "") {
+    const args = m.params?.arguments || {};
+    // A name the agent's program was given in place of a tool's own (core/tool-shape.js `own`) is called by the tool's own.
+    const asked = m.params?.name;
+    const own = typeof asked === "string" && ctx.shape && asked !== HOOK_TOOL && !this.tools?.has(asked) && !MCP_TOOLS.some((t) => t.name === asked) ? this.#fitted(ctx, token).own : null;
+    const name = own && Object.hasOwn(own, asked) ? own[asked] : asked;
+    if (name === HOOK_TOOL && !this.tools?.has(name)) return this.#hook(args, ctx, token, sink, hungUp);
+    // The session writes Filament's summary (HarnessV3-ACP AC5-4): it reads only, so no tool runs for it. Its tools
+    // stay listed — the list is part of the prompt the agent's cache holds.
+    if (ctx.writing === true) return { content: [{ type: "text", text: WRITING_REFUSAL }], isError: true };
+    // The door to every tool of the session's MCP servers (s6 g-door): its find and load answered, a call unwrapped to
+    // the tool it names and judged as that tool's own call.
+    if (name === MCP_DOOR && !this.tools?.has(name)) return this.#door(args, ctx, sink, hungUp, token);
+    // A fork that weighs the person's note beside the running turn (k16) only reads: anything else is refused before
+    // it runs, in the words the loop's fork is answered. Its tools stay listed, as the session's — its cache.
+    const weighed = ctx.weighs === true ? weighingRefusal(name) : null;
+    if (weighed) return { content: [{ type: "text", text: weighed }], isError: true };
+    // The turn the call is for, as the session's own requests find theirs (the bug report's P1): while the agent's
+    // own turn is asked for, the one that takes the session. A bridge whose agent begins no turns of its own has
+    // none to wait for.
+    const at = ctx.settled ? await ctx.settled() : ctx;
+    // The call stops with its turn, or when the agent lets go of it.
+    const over = at.turn?.over?.signal || null;
+    const signal = over && hungUp ? AbortSignal.any([over, hungUp]) : over || hungUp;
+    // Filament's own hands (Read, Bash … where the session is given them): what one answers, and an error, leave
+    // through the chat's redaction as its tools' answers do (agent-tools.js, k15, TL-16), read before it runs — a
+    // chat whose settings cannot be read is answered nothing run. Its tools' answers went through it already.
+    /** @type {((text: string) => string) | null} */
+    let clean = null;
+    const said = (/** @type {string} */ text) => (clean ? clean(text) : text);
+    const run = async () => {
+      if (this.tools?.has(name)) {
+        const r = await this.tools.call(name, args, calledThrough(toolCtxOf(at, signal), sink.door));
+        // A picture comes beside its words, as MCP's image content (the browser's screenshot, AT-D7).
+        const pictures = (r.media || []).map((/** @type {any} */ m) => ({ type: "image", data: m.source.data, mimeType: m.source.media_type }));
+        return { content: [{ type: "text", text: String(r.text ?? "") }, ...pictures], ...(r.isError ? { isError: true } : {}) };
+      }
+      // A session not given the hands has none to call: they were never listed to it.
+      if (at.native === false) throw Object.assign(new Error(`unknown tool: ${name}`), { code: -32601 });
+      // One the person switched off (k18): as the session opened without it, or as the running turn reads the chat's
+      // switches, should its session have kept it listed (an agent that cannot open its session again).
+      if ((at.handsOff || []).includes(name) || handsOffOf(at.turn && !at.turn.done ? at.turn.toolsAt?.off || [] : []).includes(name))
+        return { content: [{ type: "text", text: handOffWords(name) }], isError: true };
+      // The chat the session's answers go by: its turn's, else the one its conversation was last given (`privacyChain`).
+      const chat = at.chain ?? at.privacyChain ?? null;
+      if (this.redactOf && chat) {
+        try {
+          clean = this.redactOf(chat);
+        } catch {
+          return { content: [{ type: "text", text: SETTINGS_UNREAD }], isError: true };
+        }
+      }
+      return { content: [{ type: "text", text: said(String((await this.call(name, args, at, sink, clean)) ?? "")) }] };
+    };
+    try { return await run(); }
+    catch (e) { if (e.code === -32601) throw e; return { content: [{ type: "text", text: said(`Error: ${e.message}`) }], isError: true }; }
+  }
+
+  /**
+   * An answer of Filament's server as the session's agent's model reads it whole (s6 g-results): where its program would
+   * take only a head of its words (`limits.results`, core/result-fit.js `resultBudget`), the whole is kept under the
+   * session's conversation (`ctx.results`) and its words go as their head and the pointer filament_recall reads back, a
+   * part at a time; whole where nothing keeps it. A binary part its program would leave out or hand as raw bytes is
+   * kept as a file first, named in its place (app/served-answer.js), a PDF's text beside it through the chat's
+   * redaction. One the store could not keep goes as its head within the budget all the same, and words that say why the
+   * rest is not there. A hook's answer is the agent's program's to read, never its model's: as it is.
+   * @param {any} result @param {any} ctx @param {string} name
+   */
+  async #keptWithin(result, ctx, name) {
+    if (name === HOOK_TOOL || !this.results || !ctx.results) return result;
+    const limits = limitsNamed(ctx.shape);
+    const filed = await filedParts(result, { limits, results: this.results, key: String(ctx.results), redact: typeof ctx.redact === "function" ? ctx.redact : null, log: this.log });
+    const budget = resultBudget(limits);
+    const whole = budget ? answerText(filed) : "";
+    if (!budget || Buffer.byteLength(whole) <= budget) return filed;
+    try {
+      return fittedResult(filed, budget, await this.results.put(String(ctx.results), whole));
+    } catch (/** @type {any} */ e) {
+      this.log("warn", `[mcp] ${name}'s answer could not be kept whole, so its head goes: ${e?.message || e}`);
+      return fittedResult(filed, budget, null, String(e?.message || e));
     }
   }
 
@@ -628,7 +654,7 @@ export class McpToolServer {
     } catch (/** @type {any} */ e) {
       result = wordsOf(String(e?.message || e), true);
     }
-    result = cleanedOf(result, clean);
+    result = redactedResult(result, clean);
     const text = (Array.isArray(result?.content) ? result.content : []).filter((/** @type {any} */ c) => c?.type === "text").map((/** @type {any} */ c) => c.text).join("\n");
     const after = typeof toolsAt?.afterCall === "function" ? await toolsAt.afterCall(id, t.name, args, text, !result?.isError) : null;
     if (after?.withheld) return wordsOf(String(after.text), true);

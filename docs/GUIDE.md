@@ -5307,6 +5307,25 @@ the agent as MCP says it, and the agent lists them again; one made while Filamen
 reaches each of the agent's sessions as it comes back. A call that runs long keeps its stream alive while it is
 quiet, and one Filament stops (the chat no longer lists the server) is answered why.
 
+**A long answer, and bytes the agent's program would lose.** Filament keeps a tool's answer whole, memory on or off:
+a chat server's, whether the agent called the tool by its own name or through `mcp`, and Filament's own tools'. An
+agent's program hands its model an answer whole only up to a length Filament has measured (Claude Code 50,000
+characters, Codex 40,000, Antigravity about 10,000); past it, the program cuts it or saves it to a file its model may
+not read back whole. Filament hands such an answer as its head, a margin under that length, and a line that says how
+much more is kept and the call that reads on: `filament_recall({ result: "r:<pointer>", from: <n> })`. Each part it
+reads comes within the same length and ends with the call for the next, or says it is the answer's end, so the model
+reads as much as it needs and every character is there. Filament's own agent hands an MCP server's answer whole up to
+24,000 bytes, and its head and the same pointer past that, where it used to cut the rest away. A part of an answer
+that the agent's program would leave out or hand its model as raw bytes is kept as a file instead, and the model
+reads what it was (a sound, a PDF, a file's bytes), its type and size, and where it is kept: Codex and Antigravity
+leave out a sound, and Codex hands a PDF or another file as raw bytes, so a PDF's text goes beside it, page by page
+(read with `pdftotext`). A picture, and a part the program keeps or saves to a file itself, goes as it is. Each
+answer leaves through the chat's redaction, a PDF's text and a server's error with it. What is kept is the
+conversation's own — the chat's, or each sub-agent's and each client's of the door's —, and a fork of a chat reads
+back what its parents kept, whose pointers its history carries. It sits in the `results` folder of Filament's data
+folder: 64 MB a conversation and 1 GB in all, the oldest going first, and a conversation's go 30 days after one was
+last read. An answer past a conversation's whole share is not kept: its head goes, with words that say so.
+
 **Time limits.** A server has 15 seconds to start and list its tools. A server that does not answer in time is left out
 of the turn, said in a line — unless it answered before, when its tools stay as it listed them and a call says it is
 down. A call has no limit of its own: it runs until it answers, or until you stop the chat. Each server's sheet has
