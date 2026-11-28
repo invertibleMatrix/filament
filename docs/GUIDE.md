@@ -4912,7 +4912,7 @@ of its own:
   still at work where the turn failed says so — *it works on m, where your last turn failed — m says this account's
   allowance is used up — and may stop on the same* —, and so does its row on the Plan's Still open card; a graph task's
   sub-agent there has a line of its own. Where it failed is the provider whose word ended the turn, and each coding
-  agent of its route that failed before a backup took it, by its account — or, where its plan's spent window meters the
+  agent or provider's model of its route that failed before a backup took it, by its account — or, where its plan's spent window meters the
   model apart, as Antigravity's groups are, by the models that stop with it; a model the provider refused is matched by
   the name the provider receives it by. One that failed since is listed as failed, with its error; one that finished
   says so in its own report. The failure is a line of the list, so whatever says the list says it — the turn's start,

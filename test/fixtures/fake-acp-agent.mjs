@@ -224,7 +224,8 @@ function costSoFar(s, usd) {
 // 5-hour in a `usage_update`'s `_claude/rateLimit` and the weekly (near its end) as a raw `rate_limit_event`
 // (FAKE_ACP_CLAUDE), then words; `~spent`: the 5-hour window rejected, then the prompt's failure as a `rate_limit` —
 // every prompt's, under FAKE_ACP_SPENT (an account whose plan is spent), and under FAKE_ACP_SPENT_ON every prompt that
-// holds those words — this agent's alone, where a backup on its route takes the same prompt. `~holds <n>`: the context holds n tokens of
+// holds those words — this agent's alone, where a backup on its route takes the same prompt; with `~thinkfirst`, a
+// thought before the failure, the agent at work on the prompt. `~holds <n>`: the context holds n tokens of
 // its 200,000-token window as the turn ends (AC5-3). `~counted <name>`: the turn's result names the models that
 // counted it — <name>, which read the conversation, and a helper (HarnessV4_Tasks C19).
 // A prompt of `/usage`, as claude-agent-acp 0.87 answers it (FAKE_ACP_CLAUDE): Claude Code's report, which no model
@@ -1261,6 +1262,8 @@ async function handle(m) {
       return reply({ stopReason: "end_turn" });
     }
     if (/~spent\b/i.test(text) || process.env.FAKE_ACP_SPENT || (process.env.FAKE_ACP_SPENT_ON && text.includes(process.env.FAKE_ACP_SPENT_ON))) {
+      // `~thinkfirst`: at work on the prompt first — a thought —, then the plan's wall.
+      if (/~thinkfirst\b/i.test(text)) say(sessionId, "agent_thought_chunk", "Looking first.", "t_spent");
       planWindow({ status: "rejected", rateLimitType: "five_hour", utilization: 1, resetsAt: inSeconds(3600_000), isUsingOverage: false, overageStatus: "rejected", overageDisabledReason: "out_of_credits" });
       return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "rate_limit", details: "You've hit your 5-hour limit" } } });
     }

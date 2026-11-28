@@ -1418,6 +1418,11 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
    */
   const alsoSaid = new Map();
   /**
+   * The request whose turn's start each chat's running tasks were counted by (`turnOpening`): a backup on its route that
+   * takes the turn from an agent it reached counts it no more. @type {Map<string, string>}
+   */
+  const countedBy = new Map();
+  /**
    * What else is open beside the graph (`alsoOpen`), after a call that ended a task of the planner's own — done, or gone
    * to its check — (the owner's of 11-10: with no compaction to bring Still open back, a drifting agent hears only its
    * tools' answers): "" where none ended, or nothing else is open, or nothing came since an answer of the turn said it.
@@ -1699,29 +1704,40 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
   /**
    * A turn of the session's begins (E41 P2 case 13), said before it is kept (c-begin): `words`, where the planner stands
    * as the turn's start says it — each running task of its own a turn more, where it has gone a few — and `begun`, which
-   * keeps that count, a plan carried from another chat as heard and a graph left open with all done as weighed once more,
-   * as the words reach the agent. A coding agent's first prompt that never went out, or went as its own command, carried
-   * none of them: nothing is kept. What is still uncommitted is read at once. Null words while the graph has nothing open.
-   * `nudges`: what of those words asks something of the turn (task-graph.js `whereNudges`), counted as they are — said
-   * alone where the summary at the head of the loop's request holds where the planner stands (loop.js `whereHeld`).
-   * @param {string} chainId @param {Crew} planner
+   * keeps it as the words reach the agent: `count`, that turn more, and `heard`, a plan carried from another chat as
+   * heard, a graph left open with all done as weighed once more and the tasks left idle as said. A coding agent's first
+   * prompt that never went out, or went as its own command, carried none of them: nothing is kept. `request`: the
+   * request whose turn it is, counted once — a backup on its route that takes the turn after its agent was reached says
+   * the counts as they stand, and counts nothing more; what was heard is its own to hear. What is still uncommitted is
+   * read at once. Null words while the graph has nothing open. `nudges`: what of those words asks something of the turn
+   * (task-graph.js `whereNudges`), counted as they are — said alone where the summary at the head of the loop's request
+   * holds where the planner stands (loop.js `whereHeld`).
+   * @param {string} chainId @param {Crew} planner @param {string | null} [request]
    */
-  const turnOpening = (chainId, planner) => {
+  const turnOpening = (chainId, planner, request = null) => {
     alsoSaid.delete(chainId);
     const was = get(chainId);
-    const starting = turnBegun(was, helping) || was;
+    const counted = request != null && countedBy.get(chainId) === request;
+    if (!counted) countedBy.delete(chainId);
+    const starting = (counted ? null : turnBegun(was, helping)) || was;
     const words = whereOf(chainId, planner, WHERE_ROOM.turn, false, starting);
     const nudges = words ? whereNudges(starting, { helping, personAt: personOf(chainId) }) : null;
     // A merged change marked uncommitted is read again: committed since, its mark goes (11-09).
     const marked = (was?.tasks || []).filter((t) => t.uncommitted?.length).map((t) => t.id);
     readUncommitted(chainId, turns.get(chainId)?.cwd || lastFolder.get(chainId), marked);
-    let kept = false;
-    const begun = () => {
-      if (kept) return;
-      kept = true;
+    let countKept = counted;
+    let heardKept = false;
+    const count = () => {
+      if (countKept) return;
+      countKept = true;
+      if (request != null) countedBy.set(chainId, request);
       const now_ = get(chainId);
       const g = turnBegun(now_, helping);
       if (g) keep(chainId, g, now_);
+    };
+    const heard = () => {
+      if (heardKept) return;
+      heardKept = true;
       // A plan carried from another chat (piece E) says so at the new chat's first turn, whatever kept the graph before
       // it — an Approve, work that started (the review of 58cfe9b31) — and only then.
       const counted = get(chainId);
@@ -1736,7 +1752,11 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       const told = words ? idleHeard(idled) : null;
       if (told) keep(chainId, told, idled);
     };
-    return { words, nudges, begun };
+    const begun = () => {
+      count();
+      heard();
+    };
+    return { words, nudges, begun, count, heard };
   };
 
   // Named, so a card that answers itself goes the way the person's Accept and Ignore go (`answerCard`).

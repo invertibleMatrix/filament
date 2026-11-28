@@ -15,6 +15,8 @@ import { modelsLentTo } from "../../../services/devices.js";
 import { isMachineUpstream } from "../../../core/schema.js";
 import { keptStateNamed } from "../../../core/provider-state.js";
 import { sendJson } from "../respond.js";
+import { providerCause } from "../../../core/provider-cause.js";
+import { networkFailure, saidOf } from "../../../core/failure.js";
 import { carriesPdf, mediaWithin, pdfsAsSent, readsPdfs } from "./pdfs.js";
 
 /** The room a request has for its pictures, PDFs and files, in a note's words (core/media.js MEDIA_BYTES). */
@@ -30,9 +32,11 @@ const MEDIA_ROOM = `the ${MEDIA_BYTES / (1024 * 1024)} MB of pictures, PDFs and 
 /**
  * The failover bookkeeping one request keeps across its candidates.
  * @typedef {object} FailoverTrail
- * @property {{ status: number, message: string, upstream?: string, retryable?: boolean } | null} lastError  `upstream`
- *   and `retryable` on a provider Filament could not reach: which, and whether its adapter judged another try worth it —
- *   the dispatch's final failure says both (HarnessV3-AtHome AH-F4)
+ * @property {{ status: number, message: string, upstream?: string, retryable?: boolean, cause?: import("../../../core/provider-cause.js").Cause } | null} lastError
+ *   `upstream` and `retryable` on a provider Filament could not reach: which, and whether its adapter judged another try
+ *   worth it — the dispatch's final failure says both (HarnessV3-AtHome AH-F4); `cause`, what the provider's failure
+ *   said of its account or its load (core/provider-cause.js), where it answered or could not be reached — none where
+ *   Filament refused the call itself
  * @property {{ upstream: string, status: number | null, reason: string, detail?: string }[]} failed  the entries that
  *   failed before one answered: `reason` the headline, `detail` all it said where that is more (HarnessV4_Tasks B10)
  * @property {(upstreamId: string, status: number | null, said: unknown, detail?: string | null) => void} note  `said`:
@@ -362,7 +366,9 @@ export function unreachable(ctx, deps, trail, e, upstream) {
     return "return";
   }
   const { failure, note } = judgeUnreachable(deps, rec, e, upstream);
-  trail.lastError = failure;
+  // A provider out of reach is the provider's failure; a throw of Filament's own is no provider's word.
+  const cause = networkFailure(e) ? providerCause({ said: saidOf(e).said, network: true }) : null;
+  trail.lastError = { ...failure, ...(cause ? { cause } : {}) };
   log("warn", failure.message);
   trail.note(upstream.id, null, e.cause?.code || e.message);
   // The cooldown is said on the record whichever candidate answers next, the last one's too: a later attempt opens its

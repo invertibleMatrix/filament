@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createApp } from "../src/server.js";
 import { defaultConfig } from "../src/config.js";
 import { gateSseFirstEvent, reattachSseBody, createSseScanner } from "../src/proxy.js";
-import { createFailoverTrail } from "../src/app/pipeline/dispatch/attempt.js";
+import { createFailoverTrail, unreachable } from "../src/app/pipeline/dispatch/attempt.js";
 
 // (fails before: yes — HarnessV4_Tasks B10: an entry kept the first 160 characters of what a provider answered)
 test("a failover trail's entry keeps its headline, and all the provider or the agent said where that is more", () => {
@@ -30,6 +30,20 @@ test("a failover trail's entry keeps its headline, and all the provider or the a
   assert.equal(d.detail, `${"x".repeat(4000)}… (1000 more characters)`, "a page of an answer is cut, and says by how much");
   trail.servedBy("e", 4);
   assert.deepEqual([rec.failover.servedBy, rec.failover.trail.length], ["e", 4]);
+});
+
+// (fails before: yes — the review of t-failover-heard: a throw of Filament's own was read as the provider busy)
+test("a provider out of reach is its failure, the cause the trail's last error keeps; a throw of Filament's own is no provider's word", () => {
+  /** @type {any} */
+  const rec = {};
+  const trail = createFailoverTrail(rec);
+  const ctx = /** @type {any} */ ({ res: {}, format: "anthropic", rec, client: { abort: new AbortController() } });
+  const deps = /** @type {any} */ ({ log: () => {}, finish: () => {}, health: { recordFailure: () => ({ cooledDown: false }) }, destination: () => null });
+  const refused = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9"), { code: "ECONNREFUSED" }) });
+  assert.equal(unreachable(ctx, deps, trail, refused, { id: "p" }), "continue");
+  assert.deepEqual([trail.lastError?.upstream, trail.lastError?.cause?.kind], ["p", "busy"]);
+  assert.equal(unreachable(ctx, deps, trail, new Error("p does not answer requests"), { id: "p" }), "continue");
+  assert.deepEqual([trail.lastError?.upstream, trail.lastError?.cause], ["p", undefined]);
 });
 
 let dead, alive, neutral, late, pausing, app, port, dataDir;

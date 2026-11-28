@@ -118,8 +118,9 @@ import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
  * @property {AbortController} clientAbort
  * @property {boolean} [isLast]  whether a failure before output may still fall back to another candidate
  * @property {readonly import("./agent/still-open.js").FailedWhere[]} [failedBefore]  where the turn failed before this
- *   candidate, on a route with backups: each agent that failed before its output, on its provider's word (`failedEarly`'s
- *   `where`) — a failure of this one's is the turn's, and Still open says them all (still-open.js `failed`)
+ *   candidate, on a route with backups: each agent that failed before its output (`failedEarly`'s `where`) and each
+ *   provider's model that failed before the next was asked, on its provider's word — a failure of this one's is the
+ *   turn's, and Still open says them all (still-open.js `failed`)
  * @property {{ sit: any, prep: any, chain: string | null, rowless: boolean } | null} [mem]  memory's situate/prepare
  *   results for this request, or its session's settings alone where memory left it out, the session the turn's own tools
  *   ride, and whether memory keeps no row of the turn, whose own agent's pictures are then kept on that session
@@ -719,7 +720,8 @@ export function createAcpTurn(deps) {
     // Asked for once a turn, here: the turn begun counts on each running task of its own (E41 P2 case 13), kept once the
     // first prompt carrying it reached the agent (`whereGiven`, `reachedNow`; c-begin) — one that never did, or went as
     // the agent's own command, marks nothing. With nothing open there is nothing to hear: what the start keeps is kept at once.
-    const whereOpening = graphOn && memChain && !ownCycle && graphs?.opening ? graphs.opening(memChain, leadTeam ? leadTeam.members : "agent") : null;
+    // The request's own, counted once: a backup on the route that takes the turn counts it no more (`count`).
+    const whereOpening = graphOn && memChain && !ownCycle && graphs?.opening ? graphs.opening(memChain, leadTeam ? leadTeam.members : "agent", rec.id) : null;
     const whereAtStart = whereOpening?.words ?? null;
     if (whereOpening && whereAtStart == null) whereOpening.begun();
     // What is still open for a harness chat's main agent (agent/still-open.js; the owner's plan of 11-02, Phase 4): told
@@ -3751,6 +3753,7 @@ export function createAcpTurn(deps) {
     let firstCount = 0;
     const take = (/** @type {any} */ ev) => {
       if (forced) return;
+      keptIfSure();
       if (ev?.type === "usage" && !firstCount && Number(ev.usage?.used) > 0) firstCount = Number(ev.usage.used);
       if (ev?.type === "step") {
         // The prompt was written to the agent: what it carried is kept once it reached it (`reachedNow`).
@@ -3841,6 +3844,8 @@ export function createAcpTurn(deps) {
       if (callStarts) quietSteps.call();
       run.agent?.take(ev);
       onEvent(ev);
+      // Its text, or the reply's head, went with this event: the turn goes on to no backup now.
+      keptIfSure();
       sawWork(ev);
       // The agent's own call starts — a sub-agent's is not its step: what the developer typed meanwhile goes now
       // (HarnessV4_Tasks C34).
@@ -3880,9 +3885,11 @@ export function createAcpTurn(deps) {
     /**
      * The prompt written to the agent reached it (c-begin; the re-review of 11-11: its `sent` step is no proof): its
      * first word, thought or call after it (`take`), or the prompt's end where it did not fail (`prompt`) — one the
-     * agent refused, or that failed at its plan's wall, carried nothing to it. What it carried is kept now: a wake's
-     * block as heard, the turn's start on its task graph, the sightings of the files it named — by the one rule the
-     * turn's end keeps what is still open by (`openEnded`).
+     * agent refused, or that failed at its plan's wall, carried nothing to it. The turn begun counts on its task graph
+     * now, once for the request whichever of its route's agents it reached. What the prompt told is kept now — a wake's
+     * block as heard, what its start on the graph said as heard, the sightings of the files it named —, or, while a
+     * backup on the route may still take the turn, once it no longer can (`keepOnceSure`), the backup's to be told
+     * otherwise: by the one rule the turn's end keeps what is still open by (`openEnded`).
      */
     const reachedNow = () => {
       if (!reaching) return;
@@ -3890,17 +3897,38 @@ export function createAcpTurn(deps) {
       promptReached = true;
       const went = wakeWent;
       wakeWent = null;
-      went?.();
+      if (went) keepOnceSure(went);
       // Where it stands reached the agent with this prompt: the turn's start is kept (`whereOpening`).
       if (whereGiven) {
         whereGiven = false;
-        whereOpening?.begun();
+        whereOpening?.count();
+        keepOnceSure(() => whereOpening?.heard());
       }
       // And what changed in the files it read: their sightings move (c-news).
       if (newsGiven) {
         newsGiven = false;
-        news?.commit();
+        keepOnceSure(() => news?.commit());
       }
+    };
+    /**
+     * Whether this agent hands the turn on to the next of its route's agents: it failed before its output, and a backup
+     * takes the turn (`failedEarly`). What its prompt told is then the backup's to be told and to keep — a session of
+     * its own, started anew —, so nothing of it is kept here: what is still open (`openEnded`), what the turn's start on
+     * its task graph said, the sightings of the files it named.
+     */
+    let handedOn = false;
+    /** What reaching the agent keeps (`reachedNow`), held while the turn may still go on to a backup (`keepOnceSure`). @type {(() => void)[]} */
+    const heldKeeps = [];
+    /** Whether the turn may still go on to the next of the route's agents, as a failure before any output hands it on. */
+    const mayHandOn = () => !isLast && !wire.headersSent && !col.text;
+    /** `keep` now, or once the turn can no longer go on to a backup (`keptIfSure`, the turn's end). @param {() => void} keep */
+    const keepOnceSure = (keep) => {
+      if (mayHandOn()) heldKeeps.push(keep);
+      else keep();
+    };
+    /** What reaching the agent keeps, kept once the turn can no longer go on to a backup: its output went, or its text. */
+    const keptIfSure = () => {
+      if (heldKeeps.length && !mayHandOn()) for (const keep of heldKeeps.splice(0)) keep();
     };
     /** The agent's own compactions in this turn that gave an id, by it: each comes back once (TG2-D56). @type {Set<string>} */
     const compactions = new Set();
@@ -3996,10 +4024,12 @@ export function createAcpTurn(deps) {
      * The turn's end, for what is still open: where the agent's prompt reached it (`reachedNow`) — with the list, where
      * one was due — the chat keeps the list as it stands (`ended`); else nothing moves, and its next turn's first prompt
      * says what this one never did. A turn that failed before its prompt reached the agent reached nothing; one that
-     * failed after did, as a cycle the agent began by itself does where it did not fail. @param {boolean} failed
+     * failed after did, as a cycle the agent began by itself does where it did not fail. One that handed the turn on to
+     * a backup (`handedOn`) moves nothing: the backup's start says the list as it stands, and its end keeps it.
+     * @param {boolean} failed
      */
     const openEnded = (failed) => {
-      if (!openFor || !memChain) return;
+      if (!openFor || !memChain || handedOn) return;
       if (backPending && !failed) (rec.priorChanges ||= []).push(`acp: ${agentName} compacted its context and took no step Filament could send words in at: its next turn's first prompt says what the compaction may have lost`);
       backPending = false;
       const reached = promptReached || (!failed && !!ownCycle);
@@ -5321,8 +5351,12 @@ export function createAcpTurn(deps) {
           const attempt = spent
             ? { upstream: upstream.id, upstreamModel: modelId, error: failed, tokens: { input: spent.input, output: spent.output, cacheRead: spent.cacheRead, cacheWrite: spent.cacheWrite, ...(spent.cacheSeen ? { cacheSeen: true } : {}) }, ...costs, acp: acpBlock({ ...factsOf(spentFacts), sessionId: run.facts?.sessionId ?? e.sessionId ?? null }), call: run.agent?.lastModelCall() || null, ...(costSaid ? { changes: [costSaid] } : {}) }
             : null;
+          handedOn = true;
           return { failedEarly: true, error: `${kindName} "${upstream.id}" failed: ${failed}`, reason: failed, detail, ...(attempt ? { spent: attempt } : {}), ...(failedWhere.length ? { where: failedWhere } : {}) };
         }
+        // No backup takes it: what reaching the agent kept while one still could is kept now, ahead of the failure — a
+        // list the agent heard is heard, and the failure kept after it stands.
+        for (const keep of heldKeeps.splice(0)) keep();
         // The turn failed here, no backup to serve it: its sub-agents at work may meet what it failed on — the same
         // account's limit —, and the next turn's start says where each stands (still-open.js `failed`).
         if (!aborted && !ownCycle && openFor && memChain) openFor.failed(memChain, { said: String(failed), where: failedWhere });
@@ -5407,6 +5441,9 @@ export function createAcpTurn(deps) {
           deps.toolTails?.drop(tailAt);
           deps.toolTails?.prepare(tailAt, null, tailReady);
         }
+        // What reaching the agent kept while a backup could still take the turn: the backup's own, where one took it.
+        if (handedOn) heldKeeps.length = 0;
+        else for (const keep of heldKeeps.splice(0)) keep();
         openEnded(agentFailed);
         planEnded();
         // A stop ends the calls of the chat's servers its agent was handed back to wait on (s6 g-time): nothing it was

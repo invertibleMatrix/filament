@@ -47,20 +47,23 @@ const RETRYABLE = [408, 409, 425, 429, 500, 502, 503, 504, 529];
  * the refused one among them (AH-F5); one that says the provider is overloaded, that it cannot serve this account, or that
  * this account may not use the model teaches none. A retryable status is the provider's failure, which the record's close
  * counts no more (`healthRecordedFor`) — save a model refused this account: the request's to change, never the provider's
- * fault, so nothing cools down for it. → whether the status is retryable.
+ * fault, so nothing cools down for it. → whether the status is retryable, and what the refusal said of the provider's
+ * account or its load (core/provider-cause.js), null where it was the request's.
  * @param {RequestContext} ctx
  * @param {Pick<AppDeps, "log" | "health" | "concurrency">} deps
  * @param {{ p: any, ures: Response, text: string }} r  the plan, the refusal, and the words it said
- * @returns {{ retryable: boolean }}
+ * @returns {{ retryable: boolean, cause: import("../../../core/provider-cause.js").Cause | null }}
  */
 export function judgeRefusal(ctx, { log, health, concurrency }, { p, ures, text }) {
   const { rec } = ctx;
   const { upstream } = p;
   let walled = false;
   let refusedModel = false;
+  /** @type {import("../../../core/provider-cause.js").Cause | null} */
+  let cause = null;
   if (ures.status >= 400) {
     const { type, said: words } = errorWordsOf(text);
-    const cause = providerCause({ status: ures.status, type, said: words, retryAfter: retryAfterSeconds(ures.headers) });
+    cause = providerCause({ status: ures.status, type, said: words, retryAfter: retryAfterSeconds(ures.headers) });
     if (cause && isWall(cause)) {
       walled = true;
       const w = health.noteWall(upstream.id, { kind: cause.kind === "out" ? "out" : "account", said: words, status: ures.status, resets: cause.resets });
@@ -72,7 +75,7 @@ export function judgeRefusal(ctx, { log, health, concurrency }, { p, ures, text 
     refusedModel = cause?.kind === "model";
   }
   const retryable = RETRYABLE.includes(ures.status);
-  if (!retryable) return { retryable };
+  if (!retryable) return { retryable, cause };
   const meta = providerMeta(ures);
   if (meta) health.recordMeta(upstream.id, meta);
   if (ures.status === 429) {
@@ -104,7 +107,7 @@ export function judgeRefusal(ctx, { log, health, concurrency }, { p, ures, text 
     (rec.priorChanges ||= []).push(note);
     (rec.changes ||= []).push(note);
   }
-  return { retryable };
+  return { retryable, cause };
 }
 /**
  * @typedef {object} Accepted  the reply the client will get
@@ -112,6 +115,8 @@ export function judgeRefusal(ctx, { log, health, concurrency }, { p, ures, text 
  * @property {{ res: Response, cleanup: () => void }} fw
  * @property {Response} ures  the upstream reply (its body possibly re-attached after the gate read its first event)
  * @property {string | null} preText  an error body already read; the reply path must not read the stream again
+ * @property {import("../../../core/provider-cause.js").Cause | null} cause  what a refusal handed to the client said of
+ *   the provider's account or its load (`judgeRefusal`), null for a reply or a refusal that was the request's
  */
 /** @typedef {"next" | "done" | Accepted} Verdict  next candidate · the response is finished */
 
@@ -294,13 +299,14 @@ export async function judgeReply(ctx, deps, { candUp, index: i, attempt, unreach
   // The words a refusal said, read here once: the body read here is the one the client gets.
   if (ures.status >= 400) preText ??= await ures.text().catch(() => "");
   res.rawMode?.(!!p.passthrough); // a Responses client's proxy steps aside when the reply is already in its shape
-  const { retryable } = judgeRefusal(ctx, deps, { p, ures, text: preText ?? "" });
+  const { retryable, cause } = judgeRefusal(ctx, deps, { p, ures, text: preText ?? "" });
   if (retryable && i < candidates.length - 1) {
     const text = preText ?? (await ures.text().catch(() => ""));
     fw.cleanup();
     trail.lastError = {
       status: ures.status,
       message: `upstream ${upstream.id} returned ${ures.status}: ${text.slice(0, 300)}`,
+      ...(cause ? { cause } : {}),
     };
     log("warn", trail.lastError.message + " -> trying next");
     trail.note(upstream.id, ures.status, text);
@@ -324,6 +330,7 @@ export async function judgeReply(ctx, deps, { candUp, index: i, attempt, unreach
       trail.lastError = {
         status: ures.status,
         message: `upstream ${upstream.id}: ${why}: ${text.slice(0, 300)}`,
+        ...(cause ? { cause } : {}),
       };
       log("warn", `${rec.id} ${trail.lastError.message} -> trying the next entry in the failover order`);
       trail.note(upstream.id, ures.status, text);
@@ -352,15 +359,15 @@ export async function judgeReply(ctx, deps, { candUp, index: i, attempt, unreach
       // A wall said inside the stream is held as one said in its status (TG2-D54), and a model refused this account cools
       // nothing down, as one said in its status does not.
       const { type, said: words } = errorWordsOf(String(gate.error));
-      const cause = providerCause({ status: null, type, said: words });
-      if (cause && isWall(cause)) {
-        const w = health.noteWall(upstream.id, { kind: cause.kind === "out" ? "out" : "account", said: words, status: null, resets: cause.resets });
+      const inStream = providerCause({ status: null, type, said: words });
+      if (inStream && isWall(inStream)) {
+        const w = health.noteWall(upstream.id, { kind: inStream.kind === "out" ? "out" : "account", said: words, status: null, resets: inStream.resets });
         (rec.priorChanges ||= []).push(`health: ${wallWords(w, upstream.id)}`);
       }
       const r = health.recordFailure(upstream.id, {
         status,
         message: `error inside a 200 stream: ${gate.error}`,
-        ...(cause?.kind === "model" ? { retryable: false } : {}),
+        ...(inStream?.kind === "model" ? { retryable: false } : {}),
       });
       rec.healthRecordedFor = upstream.id;
       if (r.cooledDown) {
@@ -372,6 +379,7 @@ export async function judgeReply(ctx, deps, { candUp, index: i, attempt, unreach
       trail.lastError = {
         status,
         message: `upstream ${upstream.id} opened its reply with an error: ${String(gate.error).slice(0, 300)}`,
+        ...(inStream ? { cause: inStream } : {}),
       };
       log("warn", `${rec.id} ${trail.lastError.message} -> trying the next entry in the failover order`);
       trail.note(upstream.id, status, String(gate.error));
@@ -385,5 +393,5 @@ export async function judgeReply(ctx, deps, { candUp, index: i, attempt, unreach
     });
   }
   trail.servedBy(upstream.id, i);
-  return { p, fw, ures, preText };
+  return { p, fw, ures, preText, cause };
 }

@@ -256,6 +256,8 @@ describe("through the app", () => {
       const blocks = (/** @type {any[]} */ b, stop = "end_turn") => anthropicReply("", { model: call.body?.model || "m-1", stop, blocks: b, usage: { input_tokens: 5, output_tokens: 3 } });
       const last = messages.at(-1);
       const answered = Array.isArray(last?.content) && last.content.some((/** @type {any} */ b) => b?.type === "tool_result");
+      // A model this account may not use, at a route's backup: refused in the provider's words.
+      if (String(call.body?.model || "").startsWith("refused-")) return { status: 404, json: { type: "error", error: { type: "not_found_error", message: `model ${call.body.model} is not available to your account` } } };
       if (JSON.stringify(call.body?.system ?? "").includes(CHILD)) {
         await childWaits;
         return blocks([{ type: "text", text: "CHILD REPORT" }]);
@@ -281,19 +283,24 @@ describe("through the app", () => {
       configure: (/** @type {any} */ cfg) => {
         cfg.upstreams = [
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
+          { id: "m2", name: "m2", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           agent("first", { FAKE_ACP_SPENT_ON: WALLED }),
+          agent("thinker", { FAKE_ACP_SPENT_ON: WALLED }),
           agent("served"),
           agent("spent2", spent),
           agent("spent3", spent),
           agent("spent4", spent),
+          agent("spent5", spent),
         ];
         cfg.routes = [
           { match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true },
           // An agent whose plan runs out at a word, with a backup that serves; a spent one alone; two spent, one after
-          // the other.
+          // the other; a spent one whose backup is a provider's model this account may not use.
           { match: "backed/*", upstream: "first", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
+          { match: "thought/*", upstream: "thinker", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
           { match: "alone/*", upstream: "spent2", upstreamModel: "{1}", enabled: true },
           { match: "both/*", upstream: "spent3", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "spent4", upstreamModel: "{1}" }] },
+          { match: "plain/*", upstream: "spent5", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "m2", upstreamModel: "refused-{1}" }] },
         ];
         // A route's backups are tried (failover, off unless switched on).
         cfg.rules.resilience = { ...cfg.rules.resilience, failover: true };
@@ -378,6 +385,29 @@ describe("through the app", () => {
     assert.notEqual(open().due(id)?.why, "failed");
   });
 
+  // (fails before: yes — the first agent's end marked what its prompt carried as heard, so the backup's new session, which
+  // took the turn, was told nothing of it)
+  test("a route's backup that takes the turn from an agent that failed before its output hears what that agent was told", async () => {
+    // A sub-agent Filament's loop launched works on; the chat moves to an agent's route, whose first agent serves it.
+    const { id, sa } = await launched();
+    const moved = await onAgent(id, "thought/sonnet");
+    assert.equal(moved.status, 200, await moved.clone().text());
+    assert.equal((await shim.record(String(moved.headers.get("x-filament-request-id"))))?.upstream, "thinker");
+    // The chat's agent compacted its own context, and nothing said what is open since: its next turn's start says it.
+    open().lost(id);
+    assert.equal(open().due(id)?.why, "lost");
+    // Its first agent is at work on the prompt that carries the list, and meets its plan's wall before any output.
+    const r = await onAgent(id, "thought/sonnet", `${WALLED} ~thinkfirst: go on`);
+    assert.equal(r.status, 200, await r.clone().text());
+    assert.equal((await shim.record(String(r.headers.get("x-filament-request-id"))))?.upstream, "served", "its backup served it");
+    /** The whole of the newest prompt an agent was sent. @param {string} agent */
+    const sentTo = (agent) => String(JSON.parse(readFileSync(join(folder, `${agent}-prompts.jsonl`), "utf8").trim().split("\n").at(-1) || "{}").prompt ?? "");
+    assert.ok(sentTo("thinker").includes(`- sub-agent ${sa} ("Audit the cache"): still working`), sentTo("thinker"));
+    assert.ok(sentTo("served").includes(`- sub-agent ${sa} ("Audit the cache"): still working`), sentTo("served"));
+    // The backup heard it: the chat keeps the list as heard.
+    assert.equal(open().due(id), null);
+  });
+
   test("one that failed with no backup to serve it is kept, said where it failed; a route whose agents all failed says each", async () => {
     const alone = await launched();
     const r = await onAgent(alone.id, "alone/sonnet");
@@ -390,5 +420,22 @@ describe("through the app", () => {
     const b = await onAgent(both.id, "both/sonnet");
     assert.notEqual(b.status, 200, await b.clone().text());
     assert.deepEqual(keptOf(both.id)?.where?.map((/** @type {any} */ w) => w.provider), ["spent3", "spent4"], JSON.stringify(keptOf(both.id)));
+  });
+
+  // (fails before: yes — a turn whose route ended on a provider's model kept nothing, and a provider's failure before an
+  // agent was not said where the agent's turn failed)
+  test("a route that ends on a provider's model after its agent failed before its output keeps the failed turn, said where each failed", async () => {
+    const { id, sa } = await launched();
+    /** @param {any} kept */
+    const whereOf = (kept) => kept?.where?.map((/** @type {any} */ w) => [w.kind, w.provider, w.model, w.sent]);
+    // Its agent's plan is spent: its backup, a provider's model, refuses this account the model.
+    const r = await onAgent(id, "plain/sonnet");
+    assert.equal(r.status, 404, await r.clone().text());
+    assert.deepEqual([keptOf(id)?.agents, whereOf(keptOf(id))], [[sa], [["out", "spent5", "plain/sonnet", "sonnet"], ["model", "m2", "plain/sonnet", "refused-sonnet"]]], JSON.stringify(keptOf(id)));
+    // The agent its plan holds goes last now: the provider's model fails first, and the agent's failure says both.
+    const again = await onAgent(id, "plain/sonnet", "go on, again");
+    assert.notEqual(again.status, 200, await again.clone().text());
+    assert.equal((await shim.record(String(again.headers.get("x-filament-request-id"))))?.upstream, "spent5", "the agent was asked last");
+    assert.deepEqual(whereOf(keptOf(id)), [["model", "m2", "plain/sonnet", "refused-sonnet"], ["out", "spent5", "plain/sonnet", "sonnet"]], JSON.stringify(keptOf(id)));
   });
 });

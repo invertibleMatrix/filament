@@ -11,7 +11,7 @@ import { addsNothing } from "../../../core/conversation.js";
 import { errorBody } from "../../../core/wire/errors.js";
 import { sendJson } from "../respond.js";
 import { createFailoverTrail, createAttempt, failureHead, unreachable } from "../dispatch/attempt.js";
-import { judgeReply } from "../dispatch/verdict.js";
+import { errorWordsOf, judgeReply } from "../dispatch/verdict.js";
 import { pdfsAsSent } from "../dispatch/pdfs.js";
 import { deliverReply } from "../dispatch/reply.js";
 import { stampComposed } from "./composed.js";
@@ -91,8 +91,32 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
           return { ...r, body: await forAgent(r.body, agentId) };
         }
       : asked;
-  /** Where the turn failed so far, on a provider's word: each agent that failed before its output (`failedEarly`). @type {NonNullable<AcpTurnArgs["failedBefore"]>} */
+  /**
+   * Where the turn failed so far, on a provider's word: each agent that failed before its output (`failedEarly`), and
+   * each provider's model that failed before the next candidate was asked.
+   * @type {NonNullable<AcpTurnArgs["failedBefore"]>}
+   */
   let failedBefore = [];
+  /**
+   * Where a provider's model failed the turn, on the provider's word (still-open.js `FailedWhere`): the model by the
+   * route's name for it, and by the name the provider was sent where the attempt reached it (`rec.upstreamModel`).
+   * @param {any} candUp @param {import("../../../core/provider-cause.js").Cause} cause
+   * @returns {import("../../agent/still-open.js").FailedWhere}
+   */
+  const failedOn = (candUp, cause) => ({ kind: cause.kind, provider: candUp.id, model: String(body.model || "") || null, sent: rec.upstream === candUp.id && rec.upstreamModel ? String(rec.upstreamModel) : null });
+  /**
+   * A harness chat's own turn that ended failed on a provider's model, no candidate left to serve it — the route's coding
+   * agents failed before their output, or none was asked: its sub-agents at work may meet what it failed on, and the
+   * next turn's start says where each stands (still-open.js `failed`), as for a turn its coding agent failed, which
+   * acp-turn.js keeps. A turn of the agent's own, a sub-agent's call, Filament's own call and one memory did not compose
+   * keep nothing, as there.
+   * @param {string} said @param {readonly import("../../agent/still-open.js").FailedWhere[]} where
+   */
+  const endedFailed = (said, where) => {
+    const mem = turnMemState(ctx.memory);
+    if (rec.status !== "error" || ctx.pre?.api !== "session" || ownCycle || rec.memoryFor || headers["x-filament-subagent"] || !mem?.sit?.composed || !mem.chain) return;
+    deps.stillOpen?.failed(mem.chain, { said, where });
+  };
   for (let i = 0; i < candidates.length; i++) {
     if (ownCycle && candidates[i].upstream !== ownCycle.upstream) continue;
     // An ACP agent can be the primary or a fallback; if it fails before producing output, the next candidate runs.
@@ -179,9 +203,15 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
       trail,
     };
     const verdict = await judgeReply(ctx, deps, loop, first);
-    if (verdict === "next") continue;
+    if (verdict === "next") {
+      if (trail.lastError?.cause) failedBefore = [...failedBefore, failedOn(candUp, trail.lastError.cause)];
+      continue;
+    }
     if (verdict === "done") return "replied";
     await deliverReply(ctx, deps, { ...verdict, attempt });
+    // A refusal handed to the client says what it said, in its own words; a reply that broke off, its record's.
+    const refused = verdict.ures.status >= 400 ? `${candUp.id} answered HTTP ${verdict.ures.status}: ${errorWordsOf(verdict.preText ?? "").said}` : String(rec.error || "the turn failed");
+    endedFailed(refused, verdict.cause ? [...failedBefore, failedOn(candUp, verdict.cause)] : failedBefore);
     return "replied";
   }
   const status = trail.lastError?.status || 502;
@@ -192,6 +222,7 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
   if (candidates.length > 1 && trail.failed.length) rec.failover = { trail: trail.failed.slice(), servedBy: null };
   sendJson(res, status, errorBody(format, status, said), { "x-filament-request-id": rec.id, ...met });
   finish(rec, { status: "error", httpStatus: status, error: said });
+  endedFailed(said, failedBefore);
   log("debug", `${rec.id} failed in ${Math.round(performance.now() - t0)}ms`);
   return "replied";
 };

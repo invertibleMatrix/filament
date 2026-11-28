@@ -67,6 +67,16 @@ export function saidOf(e) {
   return { said: String(e?.message || e || "an unknown error").slice(0, 300), code: typeof e?.code === "string" ? e.code : null };
 }
 
+/**
+ * Whether a thrown error is the network's or a time limit's — a code of `NETWORK_WORDS` anywhere in its causes, or a
+ * time limit that cut the call —, never one of Filament's own that names no such code.
+ * @param {any} e
+ */
+export function networkFailure(e) {
+  const { code } = saidOf(e);
+  return (code != null && Object.hasOwn(NETWORK_WORDS, code)) || e?.name === "TimeoutError";
+}
+
 /** A failure shorter than this says no time: a quick failure's seconds tell nothing. */
 const SAY_TIME_FROM_MS = 10_000;
 

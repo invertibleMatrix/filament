@@ -194,6 +194,23 @@ test("reads of what is uncommitted are taken in the order they were asked: one o
   assert.equal(r.task("t1").uncommitted, undefined, "the older read tells nothing the newer did not");
 });
 
+// (fails before: yes — each opening counted the turn on its running tasks: a backup that took the request from the agent
+// it reached counted it a second time)
+test("a turn's start counts once a request: a backup on its route that takes the turn is told the counts as they stand and counts nothing more; the next request counts again", () => {
+  const r = rig();
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix the parser" }] }, AGENT));
+  ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, AGENT));
+  const first = r.runner.opening("c1", "agent", "req-1");
+  first.begun();
+  assert.equal(r.task("t1").quiet, 1);
+  const backup = r.runner.opening("c1", "agent", "req-1");
+  assert.equal(backup.words, first.words, "the backup is told the counts the agent before it was");
+  backup.begun();
+  assert.equal(r.task("t1").quiet, 1, "counted once");
+  r.runner.opening("c1", "agent", "req-2").begun();
+  assert.equal(r.task("t1").quiet, 2);
+});
+
 // (fails before: yes — with no turn since Filament started, the apply's read had no folder, and nothing was marked)
 test("the developer's apply after a restart, no turn since: what is uncommitted is read where it went in", async () => {
   const before = rig();

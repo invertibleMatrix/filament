@@ -70,9 +70,9 @@ export const MORE_WAIT_MS = 1_500;
  * for some reasons let's say limit reached or whatever and their were sub agents running … when agent is resumed it
  * should know that it's sub agents might have also been stopped if they were on the same model and provider"), as the
  * chat keeps it until a list its agent hears says it (`openFailed` in its meta): when, the failure in words (`said`),
- * where it failed on a provider's word (`where`: each agent of a route with backups that failed in it, the last
- * one's last; none where no provider said why), and the sub-agents at work for the main agent as it failed (`agents`),
- * a graph task's among them — never a team's worker, whose lead hears its team in its team's words.
+ * where it failed on a provider's word (`where`: each coding agent and provider's model of a route with backups that
+ * failed in it, the last one's last; none where no provider said why), and the sub-agents at work for the main agent as
+ * it failed (`agents`), a graph task's among them — never a team's worker, whose lead hears its team in its team's words.
  * @typedef {{ at: number, said: string, where: FailedWhere[], agents: string[] }} FailedTurn
  */
 /**
