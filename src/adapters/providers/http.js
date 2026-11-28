@@ -161,15 +161,84 @@ const responsesStop = (r) =>
         ? "tool_calls"
         : "stop";
 
-// Incremental SSE scanner. Feed decoded text; it tracks usage, stop reason, error and thinking chars, the tool calls the
-// reply makes (`toolCalls`: a tool_use block, a Chat Completions call's index, a Responses function call), and whether
-// the reply said its end (`ended`: its stop reason, finish_reason, [DONE] or final response — a stream that stopped with
-// none broke off mid-reply). `feed` and `end` take what a reader before it parsed of the same text (`known`,
-// core/wire/sse.js `parseKnown`), and `parsed` is what the last of them parsed, for the reader after it. A line past
-// what Filament reads of one is dropped, `onOver` told.
+/** @typedef {{ message: string, type: string | null, status: number | null }} EventError */
+/**
+ * The error one event of a reply's stream says, in its format: its words; its type where it names one (an error's
+ * `type`, else its `code` where that is a word, as verdict.js `errorWordsOf` reads an error body: zai's "1302" names
+ * none); and the HTTP status a numeric code stands for, as OpenRouter's error chunks give one — null for an event that
+ * says none. A Responses stream's chunk that names no event type and carries an `error` object is read as Chat
+ * Completions' error chunk is: what a gateway in front of it sends.
+ * @param {string} format @param {any} j @returns {EventError | null}
+ */
+export function errorOfEvent(format, j) {
+  const typed = (/** @type {unknown} */ t) => (typeof t === "string" && t && t !== "error" ? t : null);
+  const worded = (/** @type {unknown} */ c) => (typeof c === "string" && /^[a-z_]+$/i.test(c) ? c : null);
+  const status = (/** @type {unknown} */ c) => (typeof c === "number" && c >= 400 && c < 600 ? c : null);
+  if (format === "anthropic") return j?.type === "error" ? { message: j.error?.message || JSON.stringify(j.error || j), type: typed(j.error?.type), status: null } : null;
+  if (format === "responses") {
+    if (j?.type === "response.failed") {
+      const e = j.response?.error;
+      return { message: e?.message || "response failed", type: worded(e?.code) ?? typed(e?.type), status: status(e?.code) };
+    }
+    if (j?.type === "error") return { message: j.message || j.error?.message || "error", type: worded(j.code) ?? worded(j.error?.code) ?? typed(j.error?.type), status: status(j.code ?? j.error?.code) };
+    if (j?.type || !j?.error || typeof j.error !== "object") return null;
+  }
+  return j?.error ? { message: j.error?.message || JSON.stringify(j.error), type: typed(j.error?.type) ?? worded(j.error?.code), status: status(j.error?.code) } : null;
+}
+
+/** A line of the format's stream that can say an error (`errorOfEvent`), read off its JSON's text before it is parsed. */
+const MAY_SAY_ERROR = /** @type {Record<string, RegExp>} */ ({
+  anthropic: /"type"\s*:\s*"error"/,
+  responses: /"type"\s*:\s*"(?:error|response\.failed)"|"error"\s*:\s*\{/,
+  openai: /"error"\s*:\s*[{"]/,
+});
+
+/**
+ * The error a provider's own stream said, read off its text as it came, where the readers after it read Filament's own
+ * words too — a stream's cut, a memory follow-up's failure, a translator's end: its newest error event's words, type
+ * and status (`errorOfEvent`), or null. Only a line whose text can say one (`MAY_SAY_ERROR`) is parsed.
+ * @param {string} format
+ */
+export function createErrorWatch(format) {
+  /** @type {EventError | null} */
+  let said = null;
+  const may = MAY_SAY_ERROR[format] || MAY_SAY_ERROR.openai;
+  const reader = createSseDataReader((data) => {
+    if (!data || data === "[DONE]" || !may.test(data)) return;
+    let j;
+    try {
+      j = JSON.parse(data);
+    } catch {
+      return;
+    }
+    said = errorOfEvent(format, j) ?? said;
+  });
+  return {
+    /** @param {string} text */
+    feed: (text) => reader.feed(text),
+    end: () => reader.end(),
+    get said() {
+      return said;
+    },
+  };
+}
+
+// Incremental SSE scanner. Feed decoded text; it tracks usage, stop reason, error (its words, type and status,
+// `errorOfEvent`) and thinking chars, the tool calls the reply makes (`toolCalls`: a tool_use block, a Chat Completions
+// call's index, a Responses function call), and whether the reply said its end (`ended`: its stop reason,
+// finish_reason, [DONE] or final response — a stream that stopped with none broke off mid-reply). `feed` and `end` take
+// what a reader before it parsed of the same text (`known`, core/wire/sse.js `parseKnown`), and `parsed` is what the
+// last of them parsed, for the reader after it. A line past what Filament reads of one is dropped, `onOver` told.
 /** @param {string} format @param {{ onOver?: (over: import("../../core/lines.js").Over) => void }} [o] */
 export function createSseScanner(format, { onOver = () => {} } = {}) {
-  const state = { usage: {}, stopReason: null, error: null, thinkingChars: 0, textChars: 0, toolCalls: 0, events: 0, ended: false };
+  const state = { usage: {}, stopReason: null, error: null, errorType: /** @type {string | null} */ (null), errorStatus: /** @type {number | null} */ (null), thinkingChars: 0, textChars: 0, toolCalls: 0, events: 0, ended: false };
+  /** The error an event said, as the stream's (`errorOfEvent`). @param {EventError | null} e */
+  const said = (e) => {
+    if (!e) return;
+    state.error = e.message;
+    state.errorType = e.type;
+    state.errorStatus = e.status;
+  };
   /** The Chat Completions calls counted, by their index: a call's arguments come in many chunks. @type {Set<number>} */
   const calls = new Set();
   /** @type {import("../../core/wire/sse.js").Parsed} */
@@ -204,7 +273,7 @@ export function createSseScanner(format, { onOver = () => {} } = {}) {
       } else if (j.type === "content_block_delta") {
         if (j.delta?.type === "thinking_delta") state.thinkingChars += (j.delta.thinking || "").length;
         else if (j.delta?.type === "text_delta") state.textChars += (j.delta.text || "").length;
-      } else if (j.type === "error") state.error = j.error?.message || JSON.stringify(j.error || j);
+      } else if (j.type === "error") said(errorOfEvent(format, j));
     } else if (format === "responses") {
       if (j.type === "response.output_text.delta") state.textChars += String(j.delta || "").length;
       else if (j.type === "response.output_item.added") {
@@ -224,8 +293,8 @@ export function createSseScanner(format, { onOver = () => {} } = {}) {
         state.stopReason = responsesStop(j.response);
         state.final = j.response || null;
         state.ended = true;
-        if (j.type === "response.failed") state.error = j.response?.error?.message || "response failed";
-      } else if (j.type === "error") state.error = j.message || "error";
+        if (j.type === "response.failed") said(errorOfEvent(format, j));
+      } else if (j.type === "error") said(errorOfEvent(format, j));
     } else {
       if (j.usage) usageFromOpenAI(j.usage, state.usage);
       // The tier the provider served (xAI and OpenAI name it on every chunk): a fast request bills fast only if it matches.
@@ -242,7 +311,7 @@ export function createSseScanner(format, { onOver = () => {} } = {}) {
       if (c?.delta?.content) state.textChars += String(c.delta.content).length;
       for (const tc of Array.isArray(c?.delta?.tool_calls) ? c.delta.tool_calls : []) calls.add(Number(tc?.index) || 0);
       state.toolCalls = calls.size;
-      if (j.error) state.error = j.error?.message || JSON.stringify(j.error);
+      if (j.error) said(errorOfEvent(format, j));
     }
   };
   const reader = createSseDataReader(onData, { onOver });
@@ -268,7 +337,8 @@ export function createSseScanner(format, { onOver = () => {} } = {}) {
 
 // First-event gate: decide, before any byte is forwarded, whether an SSE reply that arrived as HTTP 200 opens
 // with an error instead of content (the OpenAI-compat convention of putting errors inside the stream). Generic
-// over the three wire formats — the same incremental scanner the pipeline uses reports both. On "live" the
+// over the three wire formats — the same incremental scanner the pipeline uses reports both: an "error" says the
+// event's words, type and status, or, for a read that failed, what broke it (`broke`). On "live" the
 // buffered chunks and the still-open reader are handed back so the caller can reattach them losslessly — with `idle`,
 // settled once the gate reads no more: a timeout's verdict leaves the gate's read out, and its chunk joins `chunks`.
 export async function gateSseFirstEvent(body, format, { firstEventMs = 1500, maxBufferBytes = 65536 } = {}) {
@@ -301,7 +371,7 @@ export async function gateSseFirstEvent(body, format, { firstEventMs = 1500, max
           scanner.feed(decoder.decode(value, { stream: true }));
           const st = scanner.state;
           if (st.error && !st.textChars && !st.thinkingChars) {
-            resolve(settle({ verdict: "error", error: st.error }));
+            resolve(settle({ verdict: "error", error: st.error, errorType: st.errorType, errorStatus: st.errorStatus }));
             return;
           }
           if (st.textChars || st.thinkingChars) {
@@ -314,7 +384,7 @@ export async function gateSseFirstEvent(body, format, { firstEventMs = 1500, max
           }
         }
       } catch (e) {
-        resolve(settle({ verdict: "error", error: `the reply could not be read: ${e.message}` }));
+        resolve(settle({ verdict: "error", error: `the reply could not be read: ${e.message}`, broke: e }));
       }
     })();
   });
@@ -371,11 +441,12 @@ export function reattachSseBody({ chunks, reader, idle }) {
 // state what the stream said so far, as at a hang-up the send waits on (`waitDrain`), never as the upstream's failure.
 // A read that fails with its client still there ends it there too, its state what the stream said so far, the
 // provider's failure said beside it (`broke`, a `ReplyReadError`). `scanner`: the caller's own, which it reads what the
-// stream said so far off while the stream is read — one in the format's own otherwise.
+// stream said so far off while the stream is read — one in the format's own otherwise. `watch`: an error watch
+// (`createErrorWatch`) the stream's text is read by too, where its events are another format than the scanner's.
 /**
  * @param {{ upstreamRes: any, clientRes: any, format: string, onFirstByte?: () => void, onProgress?: (chars: number) => void,
  *   fold?: boolean | import("../../core/types.js").WireFormat, onOver?: (over: import("../../core/lines.js").Over) => void,
- *   gone?: () => boolean, scanner?: ReturnType<typeof createSseScanner> }} o
+ *   gone?: () => boolean, scanner?: ReturnType<typeof createSseScanner>, watch?: ReturnType<typeof createErrorWatch> | null }} o
  */
 export async function pipeStream({
   upstreamRes,
@@ -387,6 +458,7 @@ export async function pipeStream({
   onOver = () => {},
   gone = () => false,
   scanner = createSseScanner(format, { onOver }),
+  watch = null,
 }) {
   const decoder = new TextDecoder();
   const folding = fold ? { reply: createSseFold(typeof fold === "string" ? fold : format, { onOver, whole: true }), text: new StringDecoder("utf8") } : null;
@@ -419,13 +491,18 @@ export async function pipeStream({
           }
         }
       }
-      scanner.feed(decoder.decode(value, { stream: true }));
+      const text = decoder.decode(value, { stream: true });
+      scanner.feed(text);
+      watch?.feed(text);
       folding?.reply.feed(folding.text.write(value), scanner.parsed);
       onProgress?.(scanner.state.textChars + scanner.state.thinkingChars);
     }
-    scanner.feed(decoder.decode());
+    const rest = decoder.decode();
+    scanner.feed(rest);
+    watch?.feed(rest);
     folding?.reply.feed(folding.text.end(), scanner.parsed);
     scanner.end();
+    watch?.end();
     folding?.reply.end(scanner.parsed);
   } finally {
     try {

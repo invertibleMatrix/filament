@@ -224,10 +224,17 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
       continue;
     }
     if (verdict === "done") return "replied";
-    await deliverReply(ctx, deps, { ...verdict, attempt });
-    // A refusal handed to the client says what it said, in its own words; a reply that broke off, its record's.
-    const refused = verdict.ures.status >= 400 ? `${candUp.id} answered HTTP ${verdict.ures.status}: ${errorWordsOf(verdict.preText ?? "").said}` : String(rec.error || "the turn failed");
-    endedFailed(refused, verdict.cause ? [...failedBefore, failedOn(candUp, verdict.cause)] : failedBefore);
+    const theirs = await deliverReply(ctx, deps, { ...verdict, attempt });
+    // A refusal handed to the client says what it said, in its own words — a memory follow-up's that failed too, where
+    // its record's words do not; a reply that broke off, its record's.
+    const refused =
+      verdict.ures.status >= 400
+        ? `${candUp.id} answered HTTP ${verdict.ures.status}: ${errorWordsOf(verdict.preText ?? "").said}`
+        : theirs?.said ?? String(rec.error || "the turn failed");
+    // Its cause: the refusal's the verdict judged, else what ended a reply it answered 200, where it ended it (reply.js
+    // `ProviderEnd`).
+    const cause = verdict.cause ?? theirs?.cause ?? null;
+    endedFailed(refused, cause ? [...failedBefore, failedOn(candUp, cause)] : failedBefore);
     return "replied";
   }
   const status = trail.lastError?.status || 502;

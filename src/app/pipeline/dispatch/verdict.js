@@ -10,6 +10,7 @@
 import { providerMeta } from "../../../core/wire/upstream-headers.js";
 import { gateSseFirstEvent, reattachSseBody } from "../../../adapters/providers/http.js";
 import { isWall, providerCause, wallWords } from "../../../core/provider-cause.js";
+import { networkFailure, saidOf } from "../../../core/failure.js";
 import { ordinal } from "../../../core/slots.js";
 import { retryAfterSeconds } from "../../../core/retry.js";
 import { toolsRefusalKey } from "../../memory-tools.js";
@@ -31,6 +32,19 @@ export function errorWordsOf(text) {
   const type = typeof e?.type === "string" && e.type !== "error" ? e.type : typeof e?.code === "string" && /^[a-z_]+$/i.test(e.code) ? e.code : null;
   const said = typeof e?.message === "string" ? e.message : typeof j?.error === "string" ? j.error : String(text || "");
   return { type, said: said.slice(0, 600) };
+}
+
+/**
+ * What ended a round of a reply its provider answered 200, where the provider ended it (reply.js `ProviderEnd`): the
+ * error its own bytes said (http.js `errorOfEvent`) — its word, which a read that broke after it does not change: a
+ * provider that says its allowance is spent and holds its connection open is cut by its silence —, else a read that
+ * broke, its connection lost or cut by its silence (http.js `ReplyReadError`); null for a round that ended neither way.
+ * @param {Error | null | undefined} broke @param {import("../../../adapters/providers/http.js").EventError | null} said
+ * @returns {import("./reply.js").ProviderEnd | null}
+ */
+export function endOfRound(broke, said) {
+  if (said) return { cause: providerCause({ status: said.status, type: said.type, said: said.message }) };
+  return broke ? { cause: providerCause({ said: saidOf(broke).said, network: true }) } : null;
 }
 
 /** @typedef {import("../context.js").RequestContext} RequestContext */
@@ -357,11 +371,15 @@ export async function judgeReply(ctx, deps, { candUp, index: i, attempt, unreach
       const quota = /quota|credit|billing|insufficient|exhaust|112|10605/i.test(gate.error);
       const status = quota ? 429 : 502;
       // A wall said inside the stream is held as one said in its status (TG2-D54), and a model refused this account cools
-      // nothing down, as one said in its status does not.
+      // nothing down, as one said in its status does not. A read that broke is the provider's only where the network
+      // broke it (`networkFailure`): the gate reads to the first event, long before a silence is cut, and a throw of its
+      // own scanner is Filament's.
       const { type, said: words } = errorWordsOf(String(gate.error));
-      const inStream = providerCause({ status: null, type, said: words });
+      const inStream = gate.broke
+        ? networkFailure(gate.broke) ? providerCause({ said: saidOf(gate.broke).said, network: true }) : null
+        : providerCause({ status: gate.errorStatus ?? null, type: gate.errorType ?? type, said: words });
       if (inStream && isWall(inStream)) {
-        const w = health.noteWall(upstream.id, { kind: inStream.kind === "out" ? "out" : "account", said: words, status: null, resets: inStream.resets });
+        const w = health.noteWall(upstream.id, { kind: inStream.kind === "out" ? "out" : "account", said: words, status: gate.errorStatus ?? null, resets: inStream.resets });
         (rec.priorChanges ||= []).push(`health: ${wallWords(w, upstream.id)}`);
       }
       const r = health.recordFailure(upstream.id, {

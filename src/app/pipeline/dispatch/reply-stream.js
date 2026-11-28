@@ -3,7 +3,7 @@
 // tool interception (in the upstream's shape), Responses events → Chat Completions chunks, then Chat Completions ↔
 // Anthropic for the client — with a scanner on the client-facing text for usage and counts. When no stage is needed
 // the bytes are piped straight through.
-import { pipeStream, waitDrain, createSseScanner, ReplyReadError } from "../../../adapters/providers/http.js";
+import { pipeStream, waitDrain, createErrorWatch, createSseScanner, ReplyReadError } from "../../../adapters/providers/http.js";
 import { createSseFold, droppedLines } from "../../../core/wire/sse.js";
 import {
   createAnthropicToOpenaiStream,
@@ -22,6 +22,7 @@ import { estimateBodyTokens } from "../../../core/tokens.js";
 import { parseModelSuffix } from "../../../core/shaping.js";
 import { observeRatio, totalInputOf } from "../../../services/token-calib.js";
 import { sseHead } from "../respond.js";
+import { endOfRound, errorWordsOf } from "./verdict.js";
 
 /** @typedef {import("../context.js").RequestContext} RequestContext */
 /** @typedef {import("../../deps.js").AppDeps} AppDeps */
@@ -33,6 +34,8 @@ import { sseHead } from "../respond.js";
  * @param {AppDeps} deps
  * @param {ReplyContext} rc
  * @param {MemoryLoop} loop
+ * @returns {Promise<import("./reply.js").ProviderEnd | null>}  what ended the reply where its provider ended it: an error
+ *   its stream said, read off its own bytes, a read that broke, a follow-up it refused or that could not reach it
  */
 export async function streamReply(ctx, { config, log, usage, finish }, rc, loop) {
   const cfg = config();
@@ -59,6 +62,8 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
   let refusedWith = null;
   /** The follow-up the reply ended on was aborted on its way, the client's signal standing or not (`followUp`). */
   let followUpAborted = false;
+  /** What ended the reply where its provider ended it (reply.js `ProviderEnd`), its newest round's or follow-up's. @type {import("./reply.js").ProviderEnd | null} */
+  let theirs = null;
   /** The client is gone: it hung up, or a stop ended its request (route.js) — Filament's own end of the reply. */
   const gone = () => res.destroyed || ctx.client.abort.signal.aborted;
   res.writeHead(200, sseHead({ "x-accel-buffering": "no", ...passthroughHeaders }));
@@ -106,6 +111,8 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
       gone,
       scanner,
     });
+    // The scanner read the provider's own bytes: an error it read is the provider's word.
+    theirs = endOfRound(st.broke, st.error ? { message: String(st.error), type: st.errorType ?? null, status: st.errorStatus ?? null } : null);
     // A read that failed with its client still there — the provider's connection lost, or its silence — ends the stream
     // on the failure's words, its record keeping what the stream said so far.
     if (st.broke) {
@@ -158,6 +165,9 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
       let cut = false;
       /** This round's read failed with its client still there: the provider's failure. @type {ReplyReadError | null} */
       let broke = null;
+      // The scanner reads what the client is sent, Filament's own words of an error among it: the provider's are read
+      // off its own bytes.
+      const watch = createErrorWatch(wireResp ? "responses" : scanFmt);
       try {
         for (;;) {
           /** @type {ReadableStreamReadResult<Uint8Array>} */
@@ -181,6 +191,7 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
           }
           let t = decoder.decode(value, { stream: true });
           tiers.feed(t);
+          watch.feed(t);
           if (memStage) t = memStage.push(t);
           const writable = forward(t, memStage?.parsed);
           usage.progress(rec, {
@@ -196,6 +207,7 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
           }
         }
         let flush = decoder.decode();
+        watch.feed(flush);
         if (memStage) flush = memStage.push(flush);
         forward(flush, memStage?.parsed);
       } finally {
@@ -203,6 +215,8 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
           reader.releaseLock();
         } catch {}
       }
+      watch.end();
+      theirs = endOfRound(broke, watch.said);
       if (broke) {
         // The reply ends on the failure's words, said as the provider would say an error, which the client and the
         // readers beside its stream read as no end of the reply: memory archives neither an answer nor a summary from it,
@@ -245,7 +259,10 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
           // aborted on its way, is told nothing more: its request ends aborted (below), never as the upstream's failure.
           if ("gone" in next) followUpAborted = true;
           else if (!gone()) forward(memStage.finish({ error: "memory follow-up failed; the reply ends here" }));
-          if ("refused" in next) refusedWith = next.refused.status;
+          if ("refused" in next) {
+            refusedWith = next.refused.status;
+            theirs = { cause: next.refused.cause, said: `${p.upstream.id} answered HTTP ${next.refused.status}: ${errorWordsOf(next.refused.text).said}` };
+          } else if ("failed" in next) theirs = next.failed.cause ? { cause: next.failed.cause, said: next.failed.message } : null;
           // What the rounds' calls returned rides the session's next request as each round got it — its client still there
           // or gone: the exchange put back ends before this round, which the model's reply never answered, and the next
           // request knows what its calls did — a writer's among them — never running them again.
@@ -353,4 +370,5 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
         ti,
       );
   }
+  return st.error ? theirs : null;
 }

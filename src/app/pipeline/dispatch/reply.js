@@ -19,6 +19,14 @@ import { jsonReply } from "./reply-json.js";
 /** @typedef {import("./verdict.js").Accepted} Accepted */
 /** @typedef {import("../../../core/types.js").WireFormat} WireFormat */
 /** @typedef {ReturnType<typeof createMemoryLoop>} MemoryLoop */
+/**
+ * What ended a reply its provider answered 200, where the provider ended it — an error its stream said, a whole reply
+ * that is one, a read that broke, a memory follow-up it refused or that could not reach it —, told apart from
+ * Filament's own end (a stream cut, a translator's, a throw of its own), which says nothing of a provider: its cause
+ * (core/provider-cause.js), null where the request was at fault, and, for a follow-up that failed, the words that say
+ * it where the record's error does not.
+ * @typedef {{ cause: import("../../../core/provider-cause.js").Cause | null, said?: string }} ProviderEnd
+ */
 
 /**
  * What both reply branches and the memory loop share, set up once from the accepted upstream reply.
@@ -45,6 +53,8 @@ import { jsonReply } from "./reply-json.js";
  * @param {RequestContext} ctx
  * @param {AppDeps} deps
  * @param {Accepted & { attempt: ReplyContext["attempt"] }} accepted
+ * @returns {Promise<ProviderEnd | null>}  what ended a reply its provider answered 200, where the provider ended it (its
+ *   branch's); null for any other end — an error status, which the verdict judged, and a throw of Filament's own
  */
 export async function deliverReply(ctx, deps, accepted) {
   const { config, log, usage, finish } = deps;
@@ -96,10 +106,9 @@ export async function deliverReply(ctx, deps, accepted) {
       });
       res.end(translateError(text, upFmt, format));
       finish(rec, { status: "error", httpStatus: ures.status, error: text.slice(0, 500) });
-      return;
+      return null;
     }
-    if (upstreamStreaming && shaped.clientWantsStream) await streamReply(ctx, deps, rc, loop);
-    else await jsonReply(ctx, deps, rc, loop);
+    return upstreamStreaming && shaped.clientWantsStream ? await streamReply(ctx, deps, rc, loop) : await jsonReply(ctx, deps, rc, loop);
   } catch (/** @type {any} */ e) {
     rc.fw.cleanup?.();
     const aborted = requestWasAborted(e, ctx.client.abort);
@@ -142,5 +151,6 @@ export async function deliverReply(ctx, deps, accepted) {
       ...usageAndCost(rec, rc.spent() || {}),
       error: aborted ? "client disconnected" : e.message,
     });
+    return null;
   }
 }

@@ -18,10 +18,12 @@ import { providerMeta } from "../../../core/wire/upstream-headers.js";
  * How a memory follow-up came back: its reply (`res`); or none — the client gone (it hung up, or a stop ended its
  * request, `ctx.client.abort`) or the call aborted on its way, which the reply paths end aborted, never as a failure, as
  * a first attempt so aborted is (attempt.js `unreachable`); the provider's refusal, its
- * status, its words and its reply for the head; or a failure no provider answered, said as a first attempt's is (the
- * failover trail's `lastError`): the provider out of reach, or Filament unable to make the request at all.
- * @typedef {{ res: Response } | { gone: true } | { refused: { status: number, text: string, res: Response } }
- *   | { failed: { status: number, message: string, upstream?: string, retryable?: boolean } }} FollowUp
+ * status, its words, its reply for the head and its cause as its verdict judged it (`judgeRefusal`); or a failure no
+ * provider answered, said as a first attempt's is (the failover trail's `lastError`): the provider out of reach, with
+ * its cause where the network kept it so, or Filament unable to make the request at all.
+ * @typedef {import("../../../core/provider-cause.js").Cause} Cause
+ * @typedef {{ res: Response } | { gone: true } | { refused: { status: number, text: string, res: Response, cause: Cause | null } }
+ *   | { failed: { status: number, message: string, upstream?: string, retryable?: boolean, cause?: Cause } }} FollowUp
  */
 
 /**
@@ -348,10 +350,11 @@ export function createMemoryLoop(ctx, deps, rc) {
       return { failed: failure };
     }
     if (a2.fw.res.status !== 200) {
-      const refused = { status: a2.fw.res.status, text: await a2.fw.res.text().catch(() => ""), res: a2.fw.res };
+      const text = await a2.fw.res.text().catch(() => "");
       // Judged as a first attempt's refusal is (verdict.js), its slot still held — a 429 counts it among the model's
       // calls in flight — and its record keeps what the refusal's head said of the provider, as a first attempt's does.
-      judgeRefusal(ctx, deps, { p: a2.p, ures: a2.fw.res, text: refused.text });
+      const { cause } = judgeRefusal(ctx, deps, { p: a2.p, ures: a2.fw.res, text });
+      const refused = { status: a2.fw.res.status, text, res: a2.fw.res, cause };
       rec.providerMeta = providerMeta(a2.fw.res);
       a2.fw.cleanup();
       log("warn", `${rec.id} memory follow-up got HTTP ${a2.fw.res.status}`);

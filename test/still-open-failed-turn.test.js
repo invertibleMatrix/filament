@@ -268,6 +268,17 @@ describe("through the app", () => {
       const answered = Array.isArray(last?.content) && last.content.some((/** @type {any} */ b) => b?.type === "tool_result");
       // A model this account may not use, at a route's backup: refused in the provider's words.
       if (String(call.body?.model || "").startsWith("refused-")) return { status: 404, json: { type: "error", error: { type: "not_found_error", message: `model ${call.body.model} is not available to your account` } } };
+      // A model whose reply, answered 200, says the provider is overloaded inside its stream: as it opens, or after its
+      // first words.
+      if (String(call.body?.model || "").startsWith("streamerr-")) {
+        const overloaded = { event: "error", data: { type: "error", error: { type: "overloaded_error", message: "Overloaded" } } };
+        const words = [
+          { event: "message_start", data: { type: "message_start", message: { id: "msg_se", type: "message", role: "assistant", model: call.body.model, content: [], stop_reason: null, usage: { input_tokens: 5, output_tokens: 0 } } } },
+          { event: "content_block_start", data: { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } } },
+          { event: "content_block_delta", data: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Partly" } } },
+        ];
+        return { sse: String(call.body.model).endsWith("opens") ? [overloaded] : [...words, overloaded] };
+      }
       if (JSON.stringify(call.body?.system ?? "").includes(CHILD)) {
         await childWaits;
         return blocks([{ type: "text", text: "CHILD REPORT" }]);
@@ -296,6 +307,8 @@ describe("through the app", () => {
           { id: "m2", name: "m2", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           { id: "m3", name: "m3", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           { id: "m4", name: "m4", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
+          { id: "m5", name: "m5", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
+          { id: "m6", name: "m6", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           // Nothing listens there.
           { id: "gone", name: "gone", type: "anthropic", baseUrl: `http://127.0.0.1:${closedPort}`, apiKey: "s", enabled: true },
           agent("first", { FAKE_ACP_SPENT_ON: WALLED }),
@@ -305,6 +318,8 @@ describe("through the app", () => {
           agent("spent3", spent),
           agent("spent4", spent),
           agent("spent5", spent),
+          agent("spent6", spent),
+          agent("spent7", spent),
         ];
         cfg.routes = [
           { match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true },
@@ -315,6 +330,9 @@ describe("through the app", () => {
           { match: "alone/*", upstream: "spent2", upstreamModel: "{1}", enabled: true },
           { match: "both/*", upstream: "spent3", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "spent4", upstreamModel: "{1}" }] },
           { match: "plain/*", upstream: "spent5", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "m2", upstreamModel: "refused-{1}" }] },
+          // Spent ones whose backup is a provider's model that says an error inside the 200 it answers.
+          { match: "se/*", upstream: "spent6", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "m5", upstreamModel: "streamerr-{1}" }] },
+          { match: "se2/*", upstream: "spent7", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "m6", upstreamModel: "streamerr-{1}" }] },
           // Filament's loop on a provider's model this account may not use, its backup m.
           { match: "lf-*", upstream: "m2", upstreamModel: "refused-{model}", enabled: true, fallbacks: [{ upstream: "m", upstreamModel: "{model}" }] },
           // And one whose backup is out of reach; and one whose backup is another model at the same provider.
@@ -361,6 +379,8 @@ describe("through the app", () => {
   const onAgent = (id, model, content = `go on with ${model}`) => shim.api(`${at(id)}/turns`, { method: "POST", body: { content, stream: false, settingsPatch: { model: { name: model } }, sendAsIs: true } });
   const open = () => /** @type {any} */ (shim.app).stillOpen;
   const keptOf = (/** @type {string} */ id) => /** @type {any} */ (shim.app).memory.archive.metaOf(id, ["openFailed"])?.openFailed ?? null;
+  /** Where a kept failed turn says it failed: each place's cause, provider, model and the name sent there. @param {any} kept */
+  const whereOf = (kept) => kept?.where?.map((/** @type {any} */ w) => [w.kind, w.provider, w.model, w.sent]);
   /** The prompts an agent was sent, in their order. @param {string} agent @returns {string[]} */
   const promptsOf = (agent) => (existsSync(join(folder, `${agent}-prompts.jsonl`)) ? readFileSync(join(folder, `${agent}-prompts.jsonl`), "utf8").trim().split("\n").filter(Boolean).map((l) => String(JSON.parse(l).text || "")) : []);
 
@@ -477,8 +497,6 @@ describe("through the app", () => {
   // agent was not said where the agent's turn failed)
   test("a route that ends on a provider's model after its agent failed before its output keeps the failed turn, said where each failed", async () => {
     const { id, sa } = await launched();
-    /** @param {any} kept */
-    const whereOf = (kept) => kept?.where?.map((/** @type {any} */ w) => [w.kind, w.provider, w.model, w.sent]);
     // Its agent's plan is spent: its backup, a provider's model, refuses this account the model.
     const r = await onAgent(id, "plain/sonnet");
     assert.equal(r.status, 404, await r.clone().text());
@@ -488,6 +506,26 @@ describe("through the app", () => {
     assert.notEqual(again.status, 200, await again.clone().text());
     assert.equal((await shim.record(String(again.headers.get("x-filament-request-id"))))?.upstream, "spent5", "the agent was asked last");
     assert.deepEqual(whereOf(keptOf(id)), [["model", "m2", "plain/sonnet", "refused-sonnet"], ["out", "spent5", "plain/sonnet", "sonnet"]], JSON.stringify(keptOf(id)));
+  });
+
+  // (fails before: yes — the review of t-failover-heard: a route's API backup whose reply answered 200 and said an error
+  // in its stream named no cause, so the failed turn was said where its agent failed alone)
+  test("a route whose API backup's reply opens with an error inside its 200 after its agent failed keeps the turn, said where each failed", async () => {
+    const { id, sa } = await launched();
+    const r = await onAgent(id, "se/opens");
+    assert.notEqual(r.status, 200, await r.clone().text());
+    assert.equal((await shim.record(String(r.headers.get("x-filament-request-id"))))?.upstream, "m5", "its backup answered");
+    assert.deepEqual([keptOf(id)?.agents, whereOf(keptOf(id))], [[sa], [["out", "spent6", "se/opens", "opens"], ["busy", "m5", "se/opens", "streamerr-opens"]]], JSON.stringify(keptOf(id)));
+  });
+
+  // (fails before: yes — the review of t-stream-cause: an error a 200 stream said after its first words was the reply's,
+  // its cause never read)
+  test("a route whose API backup's reply says an error after its first words keeps the turn, said where each failed", async () => {
+    const { id, sa } = await launched();
+    const r = await onAgent(id, "se2/later");
+    assert.notEqual(r.status, 200, await r.clone().text());
+    assert.equal((await shim.record(String(r.headers.get("x-filament-request-id"))))?.upstream, "m6", "its backup answered");
+    assert.deepEqual([keptOf(id)?.agents, whereOf(keptOf(id))], [[sa], [["out", "spent7", "se2/later", "later"], ["busy", "m6", "se2/later", "streamerr-later"]]], JSON.stringify(keptOf(id)));
   });
 
   // (fails before: yes — a sub-agent at work was said where its model's route lands first, never where its calls go: one

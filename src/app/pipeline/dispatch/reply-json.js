@@ -2,7 +2,7 @@
 // The non-streaming reply to the client (the upstream may still stream): one whole reply read as JSON, the memory
 // tool rounds answered and merged into what the client sees, the reply translated to the client's format when the
 // upstream speaks another, and sent as JSON — or as SSE when the client asked for a stream the upstream did not give.
-import { pipeStream, createSseScanner, ReplyReadError } from "../../../adapters/providers/http.js";
+import { pipeStream, createErrorWatch, createSseScanner, ReplyReadError } from "../../../adapters/providers/http.js";
 import { droppedLines, jsonToSse } from "../../../core/wire/sse.js";
 import { usageFromAnthropic, usageFromOpenAI, usageFromResponses } from "../../../core/wire/usage.js";
 import { anthropicToOpenaiResponse, openaiToAnthropicResponse } from "../../../core/wire/translate.js";
@@ -24,6 +24,8 @@ import { estimateBodyTokens } from "../../../core/tokens.js";
 import { parseModelSuffix } from "../../../core/shaping.js";
 import { observeRatio, totalInputOf } from "../../../services/token-calib.js";
 import { sendJson } from "../respond.js";
+import { endOfRound, errorWordsOf } from "./verdict.js";
+import { providerCause } from "../../../core/provider-cause.js";
 
 /** @typedef {import("../context.js").RequestContext} RequestContext */
 /** @typedef {import("../../deps.js").AppDeps} AppDeps */
@@ -35,6 +37,8 @@ import { sendJson } from "../respond.js";
  * @param {AppDeps} deps
  * @param {ReplyContext} rc
  * @param {MemoryLoop} loop
+ * @returns {Promise<import("./reply.js").ProviderEnd | null>}  what ended the reply where its provider ended it: the error
+ *   its reply was or its stream said, a read that broke, a follow-up it refused or that could not reach it
  */
 export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
   const cfg = config();
@@ -49,14 +53,18 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
    */
   const paid = { whole: /** @type {any[]} */ ([]), reading: /** @type {ReturnType<typeof createSseScanner> | null} */ (null) };
   rc.spent = () => sumUsage([totalUsageOf(fmtJ, paid.whole), paid.reading?.state.usage].filter(Boolean));
+  /** A reply that is an error, in the provider's own shape. @param {any} j */
+  const isErrJson = (j) =>
+    !!j && (j.type === "error" || (upFmt === "openai" && !!j.error && !j.choices && j.object !== "response"));
   /**
    * Read one upstream reply completely, as JSON in fmtJ. Responses-wire replies become Chat Completions. `gone`: whether
    * the client is gone, which ends a streamed reply's read where the read fails, its state what the stream said so far
    * (`pipeStream`); a whole JSON reply's read the request's abort cut throws. A read that fails with its client still
    * there — the provider's connection lost, or its silence — is the provider's failure (`broke`), beside what its stream
-   * said so far.
+   * said so far. `end`: what ended the reply where its provider ended it (reply.js `ProviderEnd`) — a read that broke, an
+   * error event its stream said, or a whole reply that is one —, never Filament's own end of a cut or unread stream.
    * @param {Response} u @param {() => boolean} gone
-   * @returns {Promise<{ json: any, st: any, text: string | null, broke?: ReplyReadError | null }>}
+   * @returns {Promise<{ json: any, st: any, text: string | null, broke?: ReplyReadError | null, end: import("./reply.js").ProviderEnd | null }>}
    */
   const readReply = async (u, gone) => {
     if ((u.headers.get("content-type") || "").includes("text/event-stream")) {
@@ -67,6 +75,9 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
       const dropped = droppedLines(log, rec.id, "it was dropped unread, and the reply with it: the client is answered with an error that says so");
       const scanner = createSseScanner(scanFmt, { onOver: dropped.onOver });
       paid.reading = scanner;
+      // A Responses-wire reply's errors are said in Responses events, which the scanner, reading its provider's format,
+      // does not read: they are read off the stream as it comes.
+      const watch = wireResp ? createErrorWatch("responses") : null;
       const st2 = await pipeStream({
         upstreamRes: u,
         clientRes: null,
@@ -77,9 +88,11 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
         onOver: dropped.onOver,
         gone,
         scanner,
+        watch,
       });
       paid.reading = null;
-      if (st2.broke) return { json: null, st: st2, text: null, broke: st2.broke };
+      const end = endOfRound(st2.broke, watch ? watch.said : st2.error ? { message: String(st2.error), type: st2.errorType ?? null, status: st2.errorStatus ?? null } : null);
+      if (st2.broke) return { json: null, st: st2, text: null, broke: st2.broke, end };
       const folded = /** @type {NonNullable<typeof st2.fold>} */ (st2.fold).reply();
       // A Responses-wire fold answers its final response (its status or its output said), converted here, or its own
       // error — no final response, or a line it dropped — which is the reply as it stands.
@@ -88,14 +101,14 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
         usageFromOpenAI(j.usage, st2.usage);
         st2.stopReason = j.choices?.[0]?.finish_reason || st2.stopReason;
       }
-      // an error event inside the stream
+      // an error event inside the stream, said in the type it named
       if (st2.error && j && !(j.type === "error" || j.error))
         j =
           upFmt === "anthropic"
-            ? { type: "error", error: { type: "api_error", message: st2.error } }
-            : { error: { message: st2.error, type: "server_error" } };
+            ? { type: "error", error: { type: st2.errorType || "api_error", message: st2.error } }
+            : { error: { message: st2.error, type: st2.errorType || "server_error" } };
       if (j?.usage) paid.whole.push(j.usage);
-      return { json: j, st: st2, text: null };
+      return { json: j, st: st2, text: null, end };
     }
     // The upstream answered a whole JSON reply (it does not stream, or the client did not ask for a stream): this
     // "first byte" is the moment the entire reply was ready, so it is marked as buffered. Without that mark a
@@ -106,7 +119,8 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
       text = await u.text();
     } catch (e) {
       if (gone()) throw e;
-      return { json: null, st: null, text: null, broke: new ReplyReadError(e) };
+      const broke = new ReplyReadError(e);
+      return { json: null, st: null, text: null, broke, end: endOfRound(broke, null) };
     }
     usage.firstByte(rec, { buffered: true });
     let j;
@@ -117,7 +131,7 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
     }
     if (wireResp && j && j.object === "response") j = responseToChat(j, { model: shaped.body.model });
     if (j?.usage) paid.whole.push(j.usage);
-    return { json: j, st: null, text };
+    return { json: j, st: null, text, end: isErrJson(j) ? { cause: providerCause({ status: null, ...errorWordsOf(text) }) } : null };
   };
   /** The client is gone: it hung up, or a stop ended its request (route.js). */
   const gone = () => ctx.client.abort.signal.aborted;
@@ -134,6 +148,8 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
   };
   const opened = await readReply(rc.ures, gone);
   let { json, st, text } = opened;
+  /** What ended the reply the rounds end on where its provider ended it (`readReply`'s `end`). */
+  let theirs = opened.end;
   rc.fw.cleanup();
   // A client gone while the reply streamed — it hung up, or a stop ended its request, which aborts the read with the
   // request (forwardRequest) — was shown nothing: aborted with what the stream said so far, as a stream cut so ends on
@@ -141,15 +157,13 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
   if (st && !st.error && !st.ended && gone()) {
     sendJson(res, 502, errorBody(format, 502, "client disconnected"));
     finish(rec, { status: "aborted", ...usageAndCost(rec, st.usage), error: "client disconnected" });
-    return;
+    return null;
   }
   // A reply whose read failed, its client still there, was shown nothing: what its stream said so far is on its record.
   if (opened.broke) {
     readFailed(opened.broke, st?.usage);
-    return;
+    return opened.end;
   }
-  const isErrJson = (j) =>
-    !!j && (j.type === "error" || (upFmt === "openai" && !!j.error && !j.choices && j.object !== "response"));
   /**
    * What the rounds cost, summed — the billing truth — with the tier the provider served on the last of them (`last`,
    * its reply): the sum keeps token counts only. @param {any[]} rounds @param {any} last
@@ -222,6 +236,7 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
           });
           res.end(translateError(refused.text, upFmt, format));
           finish(rec, { status: "error", httpStatus: refused.status, ...cost, error: refused.text.slice(0, 500) });
+          return { cause: refused.cause, said: `${p.upstream.id} answered HTTP ${refused.status}: ${errorWordsOf(refused.text).said}` };
         } else if ("failed" in next) {
           // Out of reach, or never made: answered as a first attempt failing so is when no other provider answers
           // (dispatch.js), its provider judged as for that attempt (`followUp`).
@@ -229,12 +244,14 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
           await deferAnswered();
           sendJson(res, failed.status, errorBody(format, failed.status, failed.message), { "x-filament-request-id": rec.id, ...failureHead(failed) });
           finish(rec, { status: "error", httpStatus: failed.status, ...cost, error: failed.message });
+          return failed.cause ? { cause: failed.cause } : null;
         } else if (broke) {
           // Its read failed: answered as a reply whose read failed is (`readFailed`), with the rounds' tokens and what its
           // stream said, the provider judged as by a stream that broke off; the record keeps what its reply's head said.
           if ("res" in next) rec.providerMeta = providerMeta(next.res);
           await deferAnswered();
           readFailed(broke, total);
+          return r2?.end ?? null;
         } else {
           // The client gone: aborted with what the rounds cost, never as a reply, as reply.js ends a hang-up's — what the
           // rounds' calls returned riding the session's next request all the same, a writer that ran told there and never
@@ -243,11 +260,12 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
           sendJson(res, 502, errorBody(format, 502, "client disconnected"));
           finish(rec, { status: "aborted", ...cost, error: "client disconnected" });
         }
-        return;
+        return null;
       }
       rc.fw.cleanup();
       text = r2.text;
       if (r2.st) st = r2.st;
+      theirs = r2.end;
       // The client is answered in the head of the reply the rounds end on — the merged rounds' last, or an error said in
       // their place — its request at the provider and its limits as they stand, and the record keeps what that head said
       // of the provider, as a first attempt's does (reply.js).
@@ -381,4 +399,5 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
         ti,
       );
   }
+  return isErr ? theirs : null;
 }

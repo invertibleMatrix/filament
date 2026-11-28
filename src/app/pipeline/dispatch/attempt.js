@@ -317,18 +317,20 @@ export function createAttempt(
 /**
  * A provider Filament could not reach, judged as such — a request's first attempt and its memory follow-up alike: what
  * its adapter says of it (its words, and whether another try is worth it) goes on the provider's health, which the
- * record's close counts no more (`healthRecordedFor`). → the failure as the client is told it, and the note its cooldown
- * is said in, or null.
+ * record's close counts no more (`healthRecordedFor`). → the failure as the client is told it, with its provider's
+ * cause where the network kept it out of reach (a throw of Filament's own is no provider's word), and the note its
+ * cooldown is said in, or null.
  * @param {Pick<AppDeps, "health" | "destination">} deps
  * @param {any} rec @param {any} e @param {any} upstream
- * @returns {{ failure: { status: number, message: string, upstream: string, retryable: boolean }, note: string | null }}
+ * @returns {{ failure: { status: number, message: string, upstream: string, retryable: boolean, cause?: import("../../../core/provider-cause.js").Cause }, note: string | null }}
  */
 export function judgeUnreachable({ health, destination }, rec, e, upstream) {
   const answers = destination(upstream)?.answers;
   const said = answers
     ? answers.unreachable(e)
     : { message: `upstream ${upstream.id} unreachable: ${e.cause?.code || e.message}`, retryable: true };
-  const failure = { status: 502, message: said.message, upstream: upstream.id, retryable: said.retryable };
+  const cause = networkFailure(e) ? providerCause({ said: saidOf(e).said, network: true }) : null;
+  const failure = { status: 502, message: said.message, upstream: upstream.id, retryable: said.retryable, ...(cause ? { cause } : {}) };
   const r = health.recordFailure(upstream.id, { message: failure.message, retryable: failure.retryable });
   rec.healthRecordedFor = upstream.id;
   return { failure, note: r.cooledDown ? `health: ${upstream.id} cooling down ${Math.round(r.waitMs / 1000)} s (unreachable)` : null };
@@ -368,9 +370,7 @@ export function unreachable(ctx, deps, trail, e, upstream) {
     return "return";
   }
   const { failure, note } = judgeUnreachable(deps, rec, e, upstream);
-  // A provider out of reach is the provider's failure; a throw of Filament's own is no provider's word.
-  const cause = networkFailure(e) ? providerCause({ said: saidOf(e).said, network: true }) : null;
-  trail.lastError = { ...failure, ...(cause ? { cause } : {}) };
+  trail.lastError = failure;
   log("warn", failure.message);
   trail.note(upstream.id, null, e.cause?.code || e.message);
   // The cooldown is said on the record whichever candidate answers next, the last one's too: a later attempt opens its
