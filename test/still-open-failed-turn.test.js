@@ -315,8 +315,9 @@ describe("through the app", () => {
           { match: "plain/*", upstream: "spent5", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "m2", upstreamModel: "refused-{1}" }] },
           // Filament's loop on a provider's model this account may not use, its backup m.
           { match: "lf-*", upstream: "m2", upstreamModel: "refused-{model}", enabled: true, fallbacks: [{ upstream: "m", upstreamModel: "{model}" }] },
-          // And one whose backup is out of reach.
+          // And one whose backup is out of reach; and one whose backup is another model at the same provider.
           { match: "gone-*", upstream: "m2", upstreamModel: "refused-{model}", enabled: true, fallbacks: [{ upstream: "gone", upstreamModel: "{model}" }] },
+          { match: "tw-*", upstream: "m2", upstreamModel: "refused-{model}", enabled: true, fallbacks: [{ upstream: "m2", upstreamModel: "{model}" }] },
         ];
         // A route's backups are tried (failover, off unless switched on).
         cfg.rules.resilience = { ...cfg.rules.resilience, failover: true };
@@ -391,7 +392,7 @@ describe("through the app", () => {
     assert.equal(r.status, 502, await r.clone().text());
     const kept = keptOf(id);
     assert.equal(kept?.agents?.length, 1, JSON.stringify(kept));
-    assert.deepEqual(kept?.where?.map((/** @type {any} */ w) => [w.kind, w.provider, w.model, w.sent ?? null]), [["model", "m2", "lf-1", "refused-lf-1"], ["out", "m", "lf-1", null]], JSON.stringify(kept));
+    assert.deepEqual(kept?.where?.map((/** @type {any} */ w) => [w.kind, w.provider, w.model, w.sent ?? null]), [["model", "m2", "lf-1", "refused-lf-1"], ["out", "m", "lf-1", "lf-1"]], JSON.stringify(kept));
   });
 
   // (fails before: yes — the review of t-loop-failover-where: the route's last candidate, out of reach, was told as one
@@ -399,7 +400,7 @@ describe("through the app", () => {
   test("a call of Filament's own hears each candidate that failed before the next was asked; the last, which its reply names, is none of them", async () => {
     const call = createInternalCall({ config: () => ({ server: {} }), log: () => {}, selfBase: () => shim.url });
     const r = await call({ body: { model: "gone-1", max_tokens: 16, messages: [{ role: "user", content: "hello" }] } });
-    assert.deepEqual([r.ok, r.upstream], [false, "gone"], JSON.stringify(r));
+    assert.deepEqual([r.ok, r.upstream, r.sent], [false, "gone", "gone-1"], JSON.stringify(r));
     assert.deepEqual(r.failedBefore?.map((w) => [w.kind, w.provider, w.sent ?? null]), [["model", "m2", "refused-gone-1"]], JSON.stringify(r));
   });
 
@@ -473,5 +474,18 @@ describe("through the app", () => {
     assert.notEqual(again.status, 200, await again.clone().text());
     assert.equal((await shim.record(String(again.headers.get("x-filament-request-id"))))?.upstream, "spent5", "the agent was asked last");
     assert.deepEqual(whereOf(keptOf(id)), [["model", "m2", "plain/sonnet", "refused-sonnet"], ["out", "spent5", "plain/sonnet", "sonnet"]], JSON.stringify(keptOf(id)));
+  });
+
+  // Last: its usage limit walls m2, which the tests above ask.
+  // (fails before: yes — the review of t-loop-failover-where: the provider whose word ended the loop's turn was named by
+  // the model its route's first candidate sends there, never the one its backup sent)
+  test("Filament's loop whose route's backup is another model at the same provider names the model the backup sent where it failed", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "tw-1" } })).json()).id);
+    tripOnce = true;
+    const r = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "launch again", stream: false } });
+    assert.equal(r.status, 502, await r.clone().text());
+    const kept = keptOf(id);
+    assert.equal(kept?.agents?.length, 1, JSON.stringify(kept));
+    assert.deepEqual(kept?.where?.map((/** @type {any} */ w) => [w.kind, w.provider, w.model, w.sent ?? null]), [["model", "m2", "tw-1", "refused-tw-1"], ["out", "m2", "tw-1", "tw-1"]], JSON.stringify(kept));
   });
 });

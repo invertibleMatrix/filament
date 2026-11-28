@@ -40,7 +40,7 @@ import { putSaidBack } from "./turn-said.js";
 import { runWebHand, isWebTool } from "../../adapters/tools/web-hands.js";
 import { callRoom, findRoute, findUpstream, outputCeiling, renderUpstreamModel, thinkingOnWire } from "../../core/routing.js";
 import { sessionWindowFor } from "../../core/model-families.js";
-import { modelCapsFor, placeOfName } from "../../core/model-caps.js";
+import { modelCapsFor } from "../../core/model-caps.js";
 import { mergeRules, parseModelSuffix } from "../../core/shaping.js";
 import { estimateTokens, estimateBodyTokens, fittedMaxTokens } from "../../core/tokens.js";
 import { MediaResult } from "../../core/media.js";
@@ -2862,14 +2862,11 @@ export function createAgentLoopTurn(deps) {
       // Its sub-agents at work may meet what it failed on — the same provider's limit: the next turn's start says where
       // each stands (still-open.js `failed`). Filament's stop is no failure of the turn's.
       // Where it failed: each candidate of its route that failed before (`before`), and the provider the reply named, the
-      // model by the name that provider receives it by where its route lands there (`placeOfName`) — a backup it failed
-      // over to is named by the provider alone.
+      // model by the name that provider was sent on the call (the cause's `sent`).
       const cause = out.failure?.cause;
       if (out.status === "failed" && openFor) {
         const on = cause?.kind && cause.provider ? { kind: cause.kind, provider: cause.provider } : null;
-        const place = on ? placeOfName(config(), model) : null;
-        const sent = on && place?.up && String(place.up.id) === on.provider ? String(place.sent) : null;
-        openFor.failed(shellOwner.session, { said: out.failure?.head || out.error || "the turn failed", where: [...(out.failure?.before || []), ...(on ? [{ ...on, model, ...(sent ? { sent } : {}) }] : [])] });
+        openFor.failed(shellOwner.session, { said: out.failure?.head || out.error || "the turn failed", where: [...(out.failure?.before || []), ...(on ? [{ ...on, model, ...(cause?.sent ? { sent: cause.sent } : {}) }] : [])] });
       }
       // A session's turn that failed after doing work stays in the history (HarnessV3-FailurePoints §6 item 1): its
       // work, and why it failed with what it had said, which the next turn reads as its reply (`modelTurnsOf`). One

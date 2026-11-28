@@ -235,13 +235,13 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   none), and `reattach` writes what comes back after a fold's summary (HarnessV3-AtHome AH-D9 b): the
  *   files, read from the loop's folder under the session's rules and redaction and within `room` tokens (half of what
  *   the fold freed), the plan, and the task graph while it has open tasks
- * @property {(args: { body: any, weights?: import("../../core/tokens.js").BlockWeights | null, onDelta?: ((d: { kind: "text" | "thinking" | "signature", text: string }) => void) | null, onCall?: ((c: { id: string, name: string, text: string }) => void) | null, signal?: AbortSignal | null, onQueue?: ((q: import("../../services/call-waits.js").QueueNews | null) => void) | null, onMemory?: ((c: import("../../services/call-waits.js").MemoryCall) => void) | null }) => Promise<{ ok: boolean, status: number, json: any, id: string | null, upstream?: string | null, retryAfter?: number | null, shouldRetry?: boolean | null, failedBefore?: import("../../core/failure.js").FailedOn[] }>} call
+ * @property {(args: { body: any, weights?: import("../../core/tokens.js").BlockWeights | null, onDelta?: ((d: { kind: "text" | "thinking" | "signature", text: string }) => void) | null, onCall?: ((c: { id: string, name: string, text: string }) => void) | null, signal?: AbortSignal | null, onQueue?: ((q: import("../../services/call-waits.js").QueueNews | null) => void) | null, onMemory?: ((c: import("../../services/call-waits.js").MemoryCall) => void) | null }) => Promise<{ ok: boolean, status: number, json: any, id: string | null, upstream?: string | null, sent?: string, retryAfter?: number | null, shouldRetry?: boolean | null, failedBefore?: import("../../core/failure.js").FailedOn[] }>} call
  *   one model call through Filament's own front door; a failure names its provider and what that provider asks of
  *   another try (internal-call.js), which the round's retries read (retry.js); `onQueue` hears the call wait for a
  *   slot at its provider, and get it (HarnessV3-AtHome AH-F5); `onCall` hears each tool call as the model writes it,
  *   which the round asks for only while show_visual is offered (VS-D11); `onMemory` hears each memory call Filament ran
- *   inside the call, which its reply never carries (the owner's of 10-29); `failedBefore`, the candidates of its route
- *   that failed on their provider's word ahead of the one the reply names
+ *   inside the call, which its reply never carries (the owner's of 10-29); `sent`, the model the provider the reply names
+ *   was sent; `failedBefore`, the candidates of its route that failed on their provider's word ahead of it
  * @property {(requestId: string | null) => number} costOf  what a finished call cost, from its record
  * @property {((requestId: string | null) => number | null) | null} [writingOf]  the time a finished call was writing its
  *   reply (ms), from its record (services/daily-usage.js writingMs); null where too short to rate
@@ -3685,12 +3685,13 @@ async function loopTurn(a, ctl) {
      * the turn ends failed in one shape (HarnessV3-FailurePoints §5.2), keeping its work (§6 item 1). What it had
      * streamed is the reply, as a stop's is. `cause`: what the failure says of its provider (HarnessV3-TaskGraph-v2
      * TG2-D54) — a wall's, or a model's its provider refuses this account, was not tried again, and its words and the
-     * record say so. `before`: the candidates of its route that failed on their provider's word ahead of it.
-     * @param {{ said: string, code?: string | null, status?: number | null, tries?: number | null, upstream?: string | null, cause?: import("../../core/provider-cause.js").Cause | null, before?: readonly import("../../core/failure.js").FailedOn[] }} f
+     * record say so. `sent`: the model that provider was sent. `before`: the candidates of its route that failed
+     * on their provider's word ahead of it.
+     * @param {{ said: string, code?: string | null, status?: number | null, tries?: number | null, upstream?: string | null, sent?: string | null, cause?: import("../../core/provider-cause.js").Cause | null, before?: readonly import("../../core/failure.js").FailedOn[] }} f
      */
-    const failedRound = ({ said, code = null, status = null, tries = null, upstream = null, cause = null, before = [] }) => {
+    const failedRound = ({ said, code = null, status = null, tries = null, upstream = null, sent = null, cause = null, before = [] }) => {
       cutHere();
-      const failure = worded({ what: `round ${round}'s model call`, where: upstream && !model.startsWith(`${upstream}/`) ? `${model} at ${upstream}` : model, said, code, status, tries, began: callBegan, at: Date.now(), streamed: { thinking: thinking.length, text: text.length }, kept: keptRounds(round), next: null, ...(cause ? { cause: { kind: cause.kind, provider: upstream, resets: cause.resets } } : {}), ...(before.length ? { before: before.map((w) => ({ ...w })) } : {}) });
+      const failure = worded({ what: `round ${round}'s model call`, where: upstream && !model.startsWith(`${upstream}/`) ? `${model} at ${upstream}` : model, said, code, status, tries, began: callBegan, at: Date.now(), streamed: { thinking: thinking.length, text: text.length }, kept: keptRounds(round), next: null, ...(cause ? { cause: { kind: cause.kind, provider: upstream, resets: cause.resets, ...(sent ? { sent } : {}) } } : {}), ...(before.length ? { before: before.map((w) => ({ ...w })) } : {}) });
       const wall = isFinal(cause) ? `${upstream || "its provider"}: ${cause?.kind}, not tried again — ` : "";
       notes.push(`agent: round ${round} failed${tries && tries > 1 ? ` after ${tries} tries` : ""} (${wall}${String(said).slice(0, 120)})`);
       return endWith("failed", null, failureLine(failure), failure);
@@ -3800,7 +3801,7 @@ async function loopTurn(a, ctl) {
       if (!r.ok || !j || !Array.isArray(j.content))
         // The tries it took, and a Retry-After it did not wait out, are said with the provider's words (AH-F4), and
         // what they say of the provider with them (TG2-D54).
-        return failedRound({ said: `${got.tooLong ? `${got.tooLong} — ` : ""}${failure}`, status: r.status, tries: got.tries, upstream: r.upstream ?? null, cause: causeOf(r), before: r.failedBefore });
+        return failedRound({ said: `${got.tooLong ? `${got.tooLong} — ` : ""}${failure}`, status: r.status, tries: got.tries, upstream: r.upstream ?? null, sent: r.sent ?? null, cause: causeOf(r), before: r.failedBefore });
     }
     // The assembled reply is the truth for the transcript: a streaming upstream delivered the same bytes as deltas, a
     // JSON one delivered nothing until now. Whatever the deltas missed is written into the open block before it

@@ -191,6 +191,8 @@ export function createAttempt(
       changes: [...(rec.priorChanges || []), ...shaped.changes],
       attempt: index + 1,
     });
+    // A call of Filament's own hears the model this provider is sent: its reply names the provider alone.
+    callWaits.asked(String(inboundHeaders["x-filament-call"] || ""), { provider: upstream.id, model: String(shaped.body.model ?? "") });
     // Fast mode bills at the row's fastMultiplier: the record says the request went out fast (a failover to a
     // candidate that does not take it clears the mark again) — Anthropic's `speed`, or a provider's own fields. A fast
     // mode that asks for a service tier also says which: the reply names the tier it served, and only that tier bills fast.

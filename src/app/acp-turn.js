@@ -23,6 +23,7 @@ import { answeredByPerson, cardHandedOver, checkAnswer, nobodyAnswer } from "../
 import { ActivityRenderer, describeStopReason, mapStopReason } from "./acp-render.js";
 import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
 import { requestWasAborted } from "../services/health.js";
+import { callWaits } from "../services/call-waits.js";
 import { agentOwn, observeAgentStart, observeCountedModel } from "../services/token-calib.js";
 import { agentCause, classifyFailure, saysPlanRefused, saysSignedOut, thrashWords } from "../adapters/agents/acp/failures.js";
 import { meteredApart, meteredWith } from "../core/agent-limits.js";
@@ -462,6 +463,9 @@ export function createAcpTurn(deps) {
     // The model as Filament's window lookup names it (routing's placeOfName: the route's template over the parsed name):
     // where the window the agent names is kept.
     const windowName = renderUpstreamModel(template, requested.base, route.captures || []) || requested.base;
+    // A call of Filament's own hears the model this agent is sent, by the name its failure is kept under: its reply names
+    // the agent alone.
+    callWaits.asked(String(inboundHeaders["x-filament-call"] || ""), { provider: upstream.id, model: windowName });
     // A side agent's compaction line (`sideLineOf`): the default share of its agent's window up to 400,000, never its
     // session's — handed to an agent that takes a line of its own (Claude Code's auto-compact window, HarnessV4_Tasks
     // A3); any other compacts at its own point. None while nobody knows the window: the agent's first turn names it.

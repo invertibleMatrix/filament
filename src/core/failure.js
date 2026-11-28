@@ -32,9 +32,10 @@ import { causeWords, holdWords, isFinal } from "./provider-cause.js";
  *   none of the three)
  */
 /**
- * A failure's cause on its provider: busy, rate, out, account or model; the provider, as the reply named it; and an out's
- * reset, where the provider said one Filament could read (epoch ms).
- * @typedef {{ kind: import("./provider-cause.js").CauseKind, provider: string | null, resets: number | null }} FailureCause
+ * A failure's cause on its provider: busy, rate, out, account or model; the provider, as the reply named it; an out's
+ * reset, where the provider said one Filament could read (epoch ms); and the model that provider was sent, by its name
+ * there, where it is known (`sent`).
+ * @typedef {{ kind: import("./provider-cause.js").CauseKind, provider: string | null, resets: number | null, sent?: string | null }} FailureCause
  */
 /**
  * Where a call or a turn failed on its provider's word: the cause, the upstream's id, the model as the session or the
