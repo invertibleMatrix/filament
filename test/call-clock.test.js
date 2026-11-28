@@ -56,11 +56,11 @@ describe("each agent's clock on a call (s6 g-time)", () => {
 
 /**
  * The connector behind an HTTP server of its own, its clock `clock` whatever the agent, serving `spec` (the chat's idle
- * clock `idleMs`; the door's own `now`), closed with the test.
+ * clock `idleMs`; the door's own `now`; what its turn hears of a call handed back, `handedBack`), closed with the test.
  * @param {import("node:test").TestContext} t @param {import("../src/core/call-clock.js").CallClock} clock @param {any} [spec]
- * @param {{ idleMs?: number, now?: () => number }} [o]
+ * @param {{ idleMs?: number, now?: () => number, handedBack?: (h: import("../src/http/mcp-connector.js").HandedBack) => void }} [o]
  */
-async function hosted(t, clock, spec = SERVER, { idleMs, now } = {}) {
+async function hosted(t, clock, spec = SERVER, { idleMs, now, handedBack } = {}) {
   const door = createConnectorDoor({ clockOf: () => clock, ...(now ? { now } : {}) });
   const server = createServer(async (req, res) => {
     let body = "";
@@ -78,7 +78,7 @@ async function hosted(t, clock, spec = SERVER, { idleMs, now } = {}) {
     await removeDirs(folder);
   });
   const base = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
-  const [given] = await door.set(base, "chat-t", [spec], { cwd: folder, ...(idleMs ? { idleMs } : {}) });
+  const [given] = await door.set(base, "chat-t", [spec], { cwd: folder, ...(idleMs ? { idleMs } : {}), ...(handedBack ? { handedBack } : {}) });
   /** The agent's connection to the stand-in at the door, its address as its bridge writes it. @param {boolean} doored */
   const agent = async (doored) => {
     const conn = await connectMcp({ name: given.name, url: withShape(given.url, AGY, doored), type: "http" }, { timeoutMs: 20_000 });
@@ -111,6 +111,26 @@ describe("a long call of a chat's server at Filament's door (s6 g-time)", () => 
     assert.match(wordsOf(await conn.call("slow", { ms: 10 }, { raw: true })), /slow done/);
     const bare = await agent(false);
     assert.match(wordsOf(await bare.call("slow", { ms: 600 }, { raw: true })), /slow done/);
+  });
+
+  // (fails before: yes — the chat's turn never heard which of its agent's calls was handed back: the person's post-tool
+  // hooks ran on the hand-back's words at that call's end, and again on its answer under the wait's call)
+  test("a call the agent made itself, handed back, is told its chat's turn by the tool as its calls are named and its arguments; paired, its wait hands it over under that call", async (t) => {
+    /** @type {import("../src/http/mcp-connector.js").HandedBack[]} */
+    const told = [];
+    const { door, agent } = await hosted(t, { beatMs: null, patienceMs: 600, handBackMs: 300 }, SERVER, { handedBack: (h) => void told.push(h) });
+    const conn = await agent(true);
+    const id = /call: "c:([0-9a-f]{8})"/.exec(wordsOf(await conn.call("slow", { ms: 1000 }, { raw: true })))?.[1];
+    assert.ok(id);
+    assert.deepEqual(told.map((h) => [h.name, h.args]), [["mcp__stand__slow", { ms: 1000 }]]);
+    told[0].pair("call_7");
+    told[0].pair("call_8");
+    const got = await door.waitFor("chat-t", `c:${id}`, 10_000);
+    assert.ok(got && "answer" in got);
+    assert.equal(/** @type {any} */ (got).call.callId, "call_7", "the agent's call it came in, paired once");
+    // One within the clock is answered as it is, and tells nothing.
+    assert.match(wordsOf(await conn.call("slow", { ms: 10 }, { raw: true })), /slow done/);
+    assert.equal(told.length, 1);
   });
 
   test("a call handed back stops with its chat's servers, and its wait then finds none", async (t) => {
@@ -181,7 +201,7 @@ describe("a long call of a chat's server at Filament's door (s6 g-time)", () => 
     clock += 1_000 + 10 * 60_000 + 1;
     door.sweep();
     assert.equal(await door.waitFor("chat-t", `c:${id}`, 10), null, "stopped and forgotten");
-    assert.deepEqual(await door.tools("chat-t", { limits: null, door: false, allowance: null }, ["stand"]), [], "its servers let go of");
+    assert.deepEqual(await door.tools("chat-t", { limits: null, door: false, split: null }, ["stand"]), [], "its servers let go of");
   });
 
   // (fails before: no — the person's clock ended a call before; it must still, handed back or not)
@@ -220,7 +240,7 @@ describe("a long call of Filament's own server (s6 g-time)", () => {
   /** A session whose door reaches a chat whose call of `slow` takes `ms`. @param {number} ms */
   const serverOf = (ms) => {
     const turn = { done: false, over: new AbortController(), toolsAt: { callOf: async () => ({ id: "call-1", round: 1 }), callIsOwn: async () => true, beforeCall: async () => null, afterCall: async () => ({ text: "", withheld: false }) } };
-    const ctx = { conv: null, turn, cwd: "C:/p", upstream: { id: "coder", acp: {} }, native: false, chain: "c1", graph: false, shape: null, door: { chat: "chat-1", servers: ["stand"], shape: null, allowance: null }, permit: async () => ({ asked: false }) };
+    const ctx = { conv: null, turn, cwd: "C:/p", upstream: { id: "coder", acp: {} }, native: false, chain: "c1", graph: false, shape: null, door: { chat: "chat-1", servers: ["stand"], shape: null, split: null }, permit: async () => ({ asked: false }) };
     const tool = { name: "slow", description: "Answer after ms milliseconds.", inputSchema: { type: "object" } };
     const srv = new McpToolServer({ bridge: /** @type {any} */ ({ contextForMcpToken: () => ctx }), tools: /** @type {any} */ ({ memoryOn: () => false, list: () => [], has: () => false }), redactOf: null });
     srv.connectors = /** @type {any} */ ({

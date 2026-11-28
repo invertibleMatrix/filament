@@ -5,15 +5,15 @@
 // Filament's own tools where the session stands, the task graph coming or going reopening a session; the bare retry.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, existsSync, readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { FIXTURES } from "./helpers/app.js";
+import { copyFakeAcp, FIXTURES } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
-import { guideBlocks, TOOLS_GUIDE_BLOCK, TOOLS_GUIDE_GONE } from "../src/adapters/agents/acp/prompt.js";
+import { DOOR_BLOCK, DOOR_GONE, doorBlocks } from "../src/adapters/agents/acp/prompt.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
 import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
 import { TurnBridge } from "../src/adapters/agents/turn-bridge.js";
@@ -35,6 +35,19 @@ const block = (kind, text) => `<filament-memory kind="${kind}">\n${text}\n</fila
 const RECALL = block("recall", "R");
 /** JSON lines of a file, oldest first. @param {string} file */
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+/** The fake in `root` beside a program named `name`, as the catalogue knows the agent by it (an npm shim on Windows). @param {string} root @param {string} name */
+const programNamed = (root, name) => {
+  const at = join(root, name);
+  mkdirSync(at, { recursive: true });
+  if (process.platform === "win32") {
+    copyFakeAcp(at);
+    writeFileSync(join(at, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
+    return join(at, `${name}.cmd`);
+  }
+  writeFileSync(join(at, name), `#!/bin/sh\nexec "${process.execPath}" "${join(FIXTURES, "fake-acp-agent.mjs")}" "$@"\n`);
+  chmodSync(join(at, name), 0o755);
+  return join(at, name);
+};
 
 /**
  * One turn's request as memory prepared it, and its context as the agent path lifts it (app/acp-turn.js).
@@ -160,33 +173,60 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
   });
 
   // (fails before: yes — the owner's of 11-25: Filament's tools shortened to Antigravity's budget said their first
-  // sentence alone, and what they left out reached the agent nowhere)
-  test("what Filament's shortened tools say in full stands in the session's context: in its system channel as it opens, a change ahead of the prompt, its end said", async () => {
-    const up = upstream("guideish", { FAKE_ACP_AGY_PROMPT: "1", FAKE_ACP_SESSION_CAPS: "resume,close" });
-    const calls = () => lines(join(dir, "guideish-calls.jsonl"));
-    const sent = () => lines(join(dir, "guideish-prompts.jsonl")).map((p) => p.prompt);
-    let guide = /** @type {string | null} */ ("## tasks\nThe graph, in full.");
+  // sentence alone, and what they left out reached the agent nowhere; s6 g-agy: none is shortened, and the session is
+  // split as it opens — its share declared, the rest at Filament's door, named in the door's words)
+  test("Antigravity's session is split by its MCP token as it opens, and what its list leaves to the door stands in its context: in its system channel as it opens, a change ahead of the prompt, its end said", async () => {
+    const base = upstream("splitish", { FAKE_ACP_AGY_PROMPT: "1", FAKE_ACP_SESSION_CAPS: "resume,close" });
+    const up = { ...base, acp: { ...base.acp, command: programNamed(dir, "agy"), args: [] } };
+    const calls = () => lines(join(dir, "splitish-calls.jsonl"));
+    const sent = () => lines(join(dir, "splitish-prompts.jsonl")).map((p) => p.prompt);
+    let words = /** @type {string | null} */ ("- filament: 2 tools, 1 of them not among yours, reached here alone:\n  - mcp__filament__artifact: Make a page.");
+    /** @type {any} */
+    let split = { key: "k1", declared: { filament: ["mcp"] }, door: {}, bytes: 10, room: 100, over: false };
     /** @type {string[]} */
-    const asked = [];
-    bridge.toolGuideFor = (token) => (asked.push(token), guide);
+    const splitAsked = [];
+    /** @type {(string | null | undefined)[]} */
+    const doorAsked = [];
+    bridge.toolSplitFor = async (token) => (splitAsked.push(token), split instanceof Error ? Promise.reject(split) : split);
+    bridge.toolDoorFor = async (_door, token) => (doorAsked.push(token), words);
     try {
-      const first = await turn(up, "hello", { chat: "guide" });
+      const first = await turn(up, "hello", { chat: "split" });
       const [open] = calls().filter((c) => c.method === "session/new");
-      const block1 = guideBlocks(guide)[0];
-      assert.equal(open.agySystem, standingText([...first.context.standing, block1]), "the guide in Antigravity's system prompt as the session opens");
-      assert.ok(asked.length > 0 && asked.every((t) => /^[0-9a-f]{24}$/.test(t)), `asked by the session's MCP token: ${asked.join(", ")}`);
+      assert.equal(splitAsked.length, 1);
+      const [token] = splitAsked;
+      assert.match(token, /^[0-9a-f]{24}$/, "by the session's MCP token");
+      assert.equal(bridge.contextForMcpToken(token)?.split?.key, "k1", "the session holds it: Filament's server lists its share");
+      assert.ok(doorAsked.includes(token));
+      assert.equal(open.agySystem, standingText([...first.context.standing, doorBlocks(words)[0]]), "the door's words in Antigravity's system prompt as the session opens");
       assert.equal(sent().at(-1), `hello\n\n${RECALL}`, "nothing ahead: its system prompt has it");
-      assert.deepEqual(first.out.given.system, ["briefing", TOOLS_GUIDE_BLOCK]);
-      await turn(up, "again", { chat: "guide" });
+      assert.deepEqual(first.out.given.system, ["briefing", DOOR_BLOCK]);
+      // A turn that opens nothing weighs a split it never hands over: the session goes on with the one it opened with.
+      split = { ...split, key: "k9" };
+      await turn(up, "again", { chat: "split" });
       assert.equal(sent().at(-1), `again\n\n${RECALL}`, "said once");
-      guide = "## tasks\nThe graph, otherwise.";
-      await turn(up, "changed", { chat: "guide" });
-      assert.equal(sent().at(-1), `${UPDATE_HEAD}\n\n${guideBlocks(guide)[0].text}\n\n---\nchanged\n\n${RECALL}`, "the guide that changed, ahead of the prompt");
-      guide = null;
-      await turn(up, "whole", { chat: "guide" });
-      assert.ok(sent().at(-1).startsWith(`${UPDATE_HEAD}\n\n`) && sent().at(-1).includes(TOOLS_GUIDE_GONE), sent().at(-1));
+      assert.equal(bridge.contextForMcpToken(token)?.split?.key, "k1", "the split it opened with");
+      split = { ...split, key: "k1" };
+      words = "- filament: 3 tools, 2 of them not among yours, reached here alone:\n  - mcp__filament__artifact: Make a page.\n  - mcp__filament__flow: Design a flow.";
+      await turn(up, "changed", { chat: "split" });
+      assert.equal(sent().at(-1), `${UPDATE_HEAD}\n\n${doorBlocks(words)[0].text}\n\n---\nchanged\n\n${RECALL}`, "the words that changed, ahead of the prompt");
+      words = null;
+      await turn(up, "whole", { chat: "split" });
+      assert.ok(sent().at(-1).startsWith(`${UPDATE_HEAD}\n\n`) && sent().at(-1).includes(DOOR_GONE), sent().at(-1));
+      // Filament's core set alone past the budget: its lightest declared, said.
+      split = { ...split, key: "k2", over: true };
+      const over = await turn(up, "hello", { chat: "split-over" });
+      assert.ok(over.out.notes.some((/** @type {string} */ n) => /^acp: Filament's core tools alone pass .+'s budget for its servers' tools \(100 bytes\): the lightest of them are declared/.test(n)), over.out.notes.join("\n"));
+      // None made: the session still opens, its core set alone listed, and the door's words still asked for.
+      split = new Error("the connector is down");
+      words = "- filament: 2 tools, 1 of them not among yours, reached here alone:\n  - mcp__filament__artifact: Make a page.";
+      const failed = await turn(up, "hello", { chat: "split-failed" });
+      assert.ok(failed.out.notes.some((/** @type {string} */ n) => /^acp: Filament could not weigh .+ \(the connector is down\): its core tools alone are declared/.test(n)), failed.out.notes.join("\n"));
+      const failedToken = String(splitAsked.at(-1));
+      assert.equal(bridge.contextForMcpToken(failedToken)?.split ?? null, null);
+      assert.ok(doorAsked.includes(failedToken), "its words still say what the door holds");
     } finally {
-      bridge.toolGuideFor = () => null;
+      bridge.toolSplitFor = async () => null;
+      bridge.toolDoorFor = async () => null;
     }
   });
 

@@ -1,10 +1,10 @@
 // Minimal ACP agent for tests. Speaks newline-delimited JSON-RPC on stdio.
 // Behaviour: echoes the prompt as text, emits a thought and a fake tool call first, asks permission when the
 // prompt contains "perm", records every prompt in a JSONL file given by FAKE_ACP_LOG for assertions.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { request as httpRequest } from "node:http";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { personWords } from "./person-words.mjs";
@@ -461,6 +461,53 @@ const openedWith = (p, su) => { const o = p?._meta?.claudeCode?.options || {}; r
 const call = (method, sessionId, extra = {}) => process.env.FAKE_ACP_CALLS && appendFileSync(process.env.FAKE_ACP_CALLS, JSON.stringify({ method, sessionId, pid: process.pid, ...extra }) + "\n");
 /** The folders a session was opened with besides its own (ACP's `additionalDirectories`). @param {any} params */
 const dirsOf = (params) => (Array.isArray(params?.additionalDirectories) ? params.additionalDirectories.filter((d) => typeof d === "string") : []);
+/** The last value its command line gives `opt`, as `--opt value` or `--opt=value`. @param {string} opt */
+const argOf = (opt) => {
+  let v = null;
+  const a = process.argv;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === opt && a[i + 1]) v = a[++i];
+    else if (a[i].startsWith(`${opt}=`)) v = a[i].slice(opt.length + 1);
+  }
+  return v;
+};
+/**
+ * The skills agy 1.5.15 reads by itself for a session (scripts/parity-probe.mjs `budget`): in its workspace's and each
+ * added folder's `.agents/skills` and `.agent/skills`, and in its own folder (`--gemini-dir`, else ~/.gemini) its
+ * `config/skills` and `skills`, and its app-data folder's (`--app-data-dir`) `skills` and `builtin/skills` — each
+ * folder there that holds a SKILL.md with front matter, named by it, else by its folder — as its prompt lists each: its
+ * name, its path and its description. The parity harness weighs them in its budget, beside its tools.
+ * @param {any} params
+ */
+const agySkillsOf = (params) => {
+  const gemini = argOf("--gemini-dir") || join(homedir(), ".gemini");
+  const app = argOf("--app-data-dir");
+  const folders = [params?.cwd, ...dirsOf(params)].filter((d) => typeof d === "string" && d).flatMap((d) => [join(d, ".agents", "skills"), join(d, ".agent", "skills")]);
+  folders.push(join(gemini, "config", "skills"), join(gemini, "skills"), ...(app ? [join(gemini, app, "skills"), join(gemini, app, "builtin", "skills")] : []));
+  const out = [];
+  for (const folder of [...new Set(folders)]) {
+    let entries = [];
+    try {
+      entries = readdirSync(folder).sort();
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const path = join(folder, entry, "SKILL.md");
+      let text = "";
+      try {
+        text = readFileSync(path, "utf8");
+      } catch {
+        continue;
+      }
+      const front = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
+      if (front == null) continue;
+      const field = (k) => (new RegExp(`^${k}:[ \\t]*(.*)$`, "m").exec(front)?.[1] ?? "").trim().replace(/^(["'])(.*)\1$/, "$2");
+      out.push({ name: field("name") || entry, path, description: field("description") });
+    }
+  }
+  return out;
+};
 // FAKE_ACP_AGY_HOOKS (with FAKE_ACP_AGY_STEER): agy 1.5.15's hooks before its tool calls, as probed offline
 // (scripts/parity-probe.mjs `agyHooks`): the PreToolUse hooks of each folder's `.agents/hooks.json` — its workspace's
 // and those its session was opened with — run as commands through the system's shell (`cmd /s /c` on Windows), in that
@@ -880,7 +927,7 @@ async function handle(m) {
   if (m.method === "session/new" && homeLogin && homeAuth().kind === "none") return write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "Authentication required" } });
   if (m.method === "session/new") { const id = `sess_${Math.random().toString(36).slice(2, 10)}`; sessions.set(id, { cwd: m.params.cwd, prompts: [], mcp: (m.params.mcpServers || []).length, given: m.params.mcpServers || [], mcpUrl: ownUrl(m.params) || null, mcpStdio: ownStdio(m.params), disableBuiltIn: !!m.params._meta?.disableBuiltInTools, raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, persist: m.params._meta?.claudeCode?.options?.persistSession ?? null, hooks: hooksOf(m.params), dirs: dirsOf(m.params) }); call("session/new", id, given(m.params));
     if (process.env.FAKE_ACP_SLOW_NEW_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_ACP_SLOW_NEW_MS)));
-    await connectMcp(sessions.get(id)); seen("open", id, openedWith(m.params, sessions.get(id))); if (process.env.FAKE_ACP_SERVED) seen("served", id, { servers: await servedOf(m.params, sessions.get(id)) }); whenCommands(id, () => sayCommands(id)); if (agy) return offered(agySession(id, sessions.get(id))); if (process.env.FAKE_ACP_PARAMS) return offered({ sessionId: id, modes: { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "plan" }] }, configOptions: paramPicker ? paramOpts(sessions.get(id)) : variantOpts() }); if (process.env.FAKE_ACP_CONFIG) return offered({ sessionId: id, modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }, { id: "bypassPermissions" }] }, configOptions: [{ id: "model", type: "select", currentValue: "default", options: [{ value: "default", name: "Default (recommended)", description: "Opus (1M context)" }, { value: "opus[1m]", name: "Opus (1M context)", description: "Opus 5 with 1M context · Best for everyday, complex tasks" }, { value: "sonnet", name: "Sonnet 5", description: "Sonnet 5 · Efficient for routine tasks" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] });
+    await connectMcp(sessions.get(id)); seen("open", id, openedWith(m.params, sessions.get(id))); if (process.env.FAKE_ACP_SERVED) seen("served", id, { servers: await servedOf(m.params, sessions.get(id)), ...(agySteers ? { skills: agySkillsOf(m.params) } : {}) }); whenCommands(id, () => sayCommands(id)); if (agy) return offered(agySession(id, sessions.get(id))); if (process.env.FAKE_ACP_PARAMS) return offered({ sessionId: id, modes: { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "plan" }] }, configOptions: paramPicker ? paramOpts(sessions.get(id)) : variantOpts() }); if (process.env.FAKE_ACP_CONFIG) return offered({ sessionId: id, modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }, { id: "bypassPermissions" }] }, configOptions: [{ id: "model", type: "select", currentValue: "default", options: [{ value: "default", name: "Default (recommended)", description: "Opus (1M context)" }, { value: "opus[1m]", name: "Opus (1M context)", description: "Opus 5 with 1M context · Best for everyday, complex tasks" }, { value: "sonnet", name: "Sonnet 5", description: "Sonnet 5 · Efficient for routine tasks" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] });
     return offered({ sessionId: id, modes: { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "ask" }] }, models: process.env.FAKE_ACP_NO_MODELS ? undefined : { currentModelId: process.argv.includes("--model") ? process.argv[process.argv.indexOf("--model") + 1] : "fake-default", availableModels: [{ modelId: "fake-a" }, { modelId: "fake-b" }] } }); }
   if (m.method === "session/load") { call("session/load", m.params.sessionId, given(m.params)); if (m.params.sessionId === "sess_busy") return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "Claude Code process exited with code 1. stderr: Error: Session sess_busy is running as a background session (sess_busy). Run `claude attach sess_busy` to open it, or `claude stop sess_busy` first to resume it here." } } }); if (!process.env.FAKE_ACP_ALLOW_LOAD) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "load not supported" } }); sessions.set(m.params.sessionId, { cwd: m.params.cwd, prompts: [], loaded: true, given: m.params.mcpServers || [], mcp: (m.params.mcpServers || []).length, mcpUrl: given(m.params).mcpUrl || null, mcpStdio: ownStdio(m.params), raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, hooks: hooksOf(m.params), dirs: dirsOf(m.params) }); await connectMcp(sessions.get(m.params.sessionId)); whenCommands(m.params.sessionId, () => sayCommands(m.params.sessionId)); if (process.env.FAKE_ACP_LATE_REPLAY) { const sid = m.params.sessionId; const told = [{ sessionUpdate: "user_message_chunk", content: { type: "text", text: "REPLAYED the old question" } }, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "REPLAYED an old thought" } }, { sessionUpdate: "tool_call", toolCallId: "old_read", title: "REPLAYED old.md", kind: "read", status: "completed", locations: [] }, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "REPLAYED the old answer" } }]; told.forEach((u, i) => setTimeout(() => notify(sid, u), 100 * (i + 1))); } return reply(process.env.FAKE_ACP_CONFIG ? { modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }, { id: "bypassPermissions" }] }, configOptions: [{ id: "model", type: "select", currentValue: "default", options: [{ value: "default", name: "Default (recommended)", description: "Opus (1M context)" }, { value: "opus[1m]", name: "Opus (1M context)", description: "Opus 5 with 1M context · Best for everyday, complex tasks" }, { value: "sonnet", name: "Sonnet 5", description: "Sonnet 5 · Efficient for routine tasks" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] } : {}); }
   // A session reattached without its history replayed, and one let go of (sent only where they are declared).
@@ -1168,6 +1215,13 @@ async function handle(m) {
     }
     const say = (sid, kind, words, msg) => notify(sid, { sessionUpdate: kind, content: { type: "text", text: words }, ...(claude ? { messageId: msg } : {}) });
     const named = (name, extra = {}) => (claude ? { _meta: { claudeCode: { toolName: name }, ...extra } } : Object.keys(extra).length ? { _meta: extra } : {});
+    // A call of an MCP server's tool as the agent the fake plays announces one: agy 1.5's by its name alone (read live on
+    // 1.5.14: `mcp_<server>_<tool>`, titled "Run mcp_<server>_<tool>", of no kind of its own, its input the arguments
+    // with its own `toolSummary` beside them), any other's by Claude's name.
+    const mcpAnnounced = (server, tool, input) =>
+      agySteers
+        ? { name: `mcp_${server}_${tool}`, title: `Run mcp_${server}_${tool}`, kind: "other", rawInput: { ...input, toolSummary: `Use ${tool}` } }
+        : { title: `mcp__${server}__${tool}`, kind: "other", rawInput: input, ...named(`mcp__${server}__${tool}`) };
     const asst = (msg, content, parent = null, usage = null) => raw({ type: "assistant", parent_tool_use_id: parent, message: { id: msg, role: "assistant", content, ...(usage ? { usage } : {}) } });
     const res = (id, content, parent = null) => raw({ type: "user", parent_tool_use_id: parent, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] } });
     // A call's start as Claude's adapter streams one (`~work`): announced bare as its model begins to write it, its input —
@@ -2549,7 +2603,8 @@ async function handle(m) {
     }
     // `~mcpcall <tool> <json>`: a call of one of Filament's own tools over the MCP server its session was given
     // (HarnessV3-ACP AC6) — a server given over stdio (Filament's relay) started and asked, never passed by for the
-    // address it posts to (`callViaStdio`) — after its own compaction with `~compactthen` —, announced and ended as Claude streams one, its answer said back: `mcp:<text>`,
+    // address it posts to (`callViaStdio`) — after its own compaction with `~compactthen` —, announced and ended as the
+    // agent it plays streams one (`mcpAnnounced`: Claude's, or agy 1.5's), its answer said back: `mcp:<text>`,
     // `mcp:error:<text>` for a call it refused, `mcperr:<why>` where none answered. With `~dropcall` in the prompt a
     // session/cancel while the call waits drops the call and ends the turn cancelled, as a real agent does. With
     // `~mcpgate`, the call is announced only once the file FAKE_ACP_MCP_GATE is there: a test moves on meanwhile.
@@ -2557,7 +2612,7 @@ async function handle(m) {
     if (mcpCall && /~mcpgate\b/.test(text)) while (!existsSync(process.env.FAKE_ACP_MCP_GATE || "")) await new Promise((r) => setTimeout(r, 10));
     if (mcpCall) {
       const callId = `mcp_${s.prompts.length}`;
-      notify(sessionId, { sessionUpdate: "tool_call", toolCallId: callId, title: `mcp__filament__${mcpCall[1]}`, kind: "other", status: "pending", rawInput: JSON.parse(mcpCall[2]), ...named(`mcp__filament__${mcpCall[1]}`) });
+      notify(sessionId, { sessionUpdate: "tool_call", toolCallId: callId, status: "pending", ...mcpAnnounced("filament", mcpCall[1], JSON.parse(mcpCall[2])) });
       // With `~rawmcp`, Claude's own messages of the call and its answer, by the tool's MCP name, as its raw messages carry
       // them (the owner's of 11-08); the rest of this fake's turn says no raw message, so it is asked for.
       const rawCall = /~rawmcp\b/.test(text);
@@ -2592,7 +2647,7 @@ async function handle(m) {
     if (serverCall) {
       const [, server, tool, json] = serverCall;
       const callId = `srv_${s.prompts.length}`;
-      notify(sessionId, { sessionUpdate: "tool_call", toolCallId: callId, title: `mcp__${server}__${tool}`, kind: "other", status: "pending", rawInput: JSON.parse(json), ...named(`mcp__${server}__${tool}`) });
+      notify(sessionId, { sessionUpdate: "tool_call", toolCallId: callId, status: "pending", ...mcpAnnounced(server, tool, JSON.parse(json)) });
       // `~clocked`: under the agent's own clock on a call, what it saw logged beside the answer (`played`).
       const x = (s.given || []).find((g) => g?.name === server);
       const clock = /~clocked\b/.test(text) && x?.url ? playedClock() : null;

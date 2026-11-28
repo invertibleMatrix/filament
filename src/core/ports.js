@@ -232,9 +232,25 @@
 /**
  * A coding agent's session's door to its chat's MCP servers (http/mcp.js, s6 g-door): the chat at Filament's MCP door
  * (http/mcp-connector.js; its turn's `toolsAt.door`), the names of its servers the session was given there, and how the
- * agent is served them — its program's probed limits by name (`shape`), and the bytes of each server's tools it is
- * listed where it keeps only so much (`allowance`, acp/toolset.js `withinBudget`).
- * @typedef {{ chat: string, servers: string[], shape: string | null, allowance: number | null }} McpDoor
+ * agent is served them — its program's probed limits by name (`shape`), and the key of the session's split of its
+ * budget for its servers' tools where it keeps only so much (`split`, http/mcp.js `splitFor`, s6 g-agy).
+ * @typedef {{ chat: string, servers: string[], shape: string | null, split: string | null }} McpDoor
+ */
+/**
+ * A session's split of its agent's budget for its servers' tools (core/tool-shape.js `shapeTools`, s6 g-agy), made as it
+ * opens and held for it: its key (the connector holds each server's share under it), by server the own names of the
+ * tools it declares, and of those at Filament's door, why; what the declared set weighs (`bytes`) within `room`, and
+ * `over` where Filament's core set alone passes it.
+ * @typedef {{ key: string, declared: Record<string, string[]>, door: Record<string, { tool: string, why: string }[]>, bytes: number, room: number, over: boolean }} ToolSplit
+ */
+/**
+ * A call the agent made itself of one of its chat's servers' tools, at the server's address, that Filament's MCP door
+ * handed back as it ran past the agent's own clock (http/mcp-connector.js, s6 g-time), as the door tells the chat's turn:
+ * the tool as the agent's calls of it are named (`mcp__<server>__<tool>`, by the name it was given) and its arguments,
+ * which find the agent's call it came in, and `pair`, which makes that call the one the person's hooks after it run
+ * under once its answer is handed over through a wait. The agent's call itself ends with the hand-back's words, on
+ * which no hook after it runs.
+ * @typedef {{ name: string, args: Record<string, any>, pair: (callId: string) => void }} HandedBack
  */
 /**
  * What Filament keeps whole of the tool answers a reader took only a head of, and the binary parts its program would
@@ -266,8 +282,10 @@
  * card without the Space, as the turn opening the session says them before any turn is the session's.
  * `settled`: the same once the turn the call is for is known, the one the session's own requests find (the bug
  * report's P1). `listed`: told the names the server listed at the address, Filament's own hand for the session's
- * permission requests (turn-bridge.js `loopCalls`). `budget`: the bytes Filament's own tools are fitted to, for an
- * agent that keeps only so much of its servers' tools (core/tool-budget.js); none where it keeps them all. `shape`: the
+ * permission requests (turn-bridge.js `loopCalls`). `split`: the session's split of its agent's budget for its servers'
+ * tools (`ToolSplit`, s6 g-agy), as the turn opening it plans, else as it opened — Filament's own listed by its share, the
+ * rest at its door; `reserve`: what of that budget its program spends besides, its skills, which the split leaves it;
+ * none where it keeps them all. `shape`: the
  * agent's program's probed limits by name (core/tool-limits.js `limitsKey`), which Filament's own tools are shaped for
  * (core/tool-shape.js, s6 g-shape); none for an agent no probe measured. `door`: the session's door to its chat's servers
  * at Filament's MCP door (`McpDoor`, s6 g-door), as the turn opening it plans, else as it opened; none where it has none.
@@ -286,7 +304,7 @@
  * `results`: the conversation's key at Filament's MCP door (its turn's `toolsAt.door`), the one Filament keeps the
  * session's answers whole under (app/result-store.js, s6 g-results); none where no door holds the chat's servers.
  * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, handsOff?: string[], results?: string | null,
- *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, budget?: number | null, shape?: string | null, door?: McpDoor | null,
+ *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, split?: ToolSplit | null, reserve?: number, shape?: string | null, door?: McpDoor | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],
  *   askPerson?: AgentToolCtx["askPerson"], rulesAsk?: AgentToolCtx["rulesAsk"],

@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { connectMcp } from "../src/adapters/tools/mcp-client.js";
 import { CONNECTOR_PATH, createConnectorDoor } from "../src/http/mcp-connector.js";
 import { rootsOf } from "../src/app/agent/mcp-asks.js";
-import { withAllowance, withShape } from "../src/adapters/agents/turn-bridge.js";
+import { withShape, withSplit } from "../src/adapters/agents/turn-bridge.js";
 import { toolLimitsAt } from "../src/core/tool-limits.js";
 import { DOTTED, LONG_WORDS, LONG_WORDS_TEXT } from "./fixtures/mcp-bulk-server.mjs";
 import { REF_TOKEN, asked, serve, theirs } from "./helpers/mcp-ref.js";
@@ -255,20 +255,26 @@ describe("Filament's MCP door", () => {
     assert.equal((await post(given.url, init)).status, 404, "a server the chat no longer lists");
   });
 
-  // (fails before: yes — the allowance kept another server's tools within Antigravity's budget only for one over stdio)
-  test("an address with an allowance lists the server's tools within it, smallest first, and says once what it left out", { timeout: 60_000 }, async (t) => {
+  // (fails before: yes — s6 g-agy: an allowance kept each server's smallest tools within an even share of Antigravity's
+  // budget, its other tools reached nowhere, and none was weighed against Filament's own or the other servers')
+  test("an address naming a session's split lists the server's share of it, fixed as the session opens, and says once what it left to the door", { timeout: 60_000 }, async (t) => {
     const { door, base, folder } = await hosted(t);
     const ref = await serve(t, "stdio");
     /** @type {string[]} */
     const said = [];
     const [given] = await door.set(base, "chat-10", [ref.spec], { cwd: folder, said: (l) => void said.push(l) });
     const { conn: whole } = await agentAt(t, given);
-    const report = whole.tools.find((x) => x.tool === "report");
-    assert.ok(report);
-    const { conn } = await agentAt(t, { name: given.name, url: withAllowance(given.url, 2000) });
-    assert.deepEqual(conn.tools.map((x) => x.tool).sort(), ["add_tool", "ask", "big", "later", "wait"], "the 5,000-character one left out");
+    assert.equal(whole.tools.length, 6, "no split: every tool");
+    assert.equal(door.holdSplit("chat-10", "k1", { ref: ["ask", "wait"] }), true);
+    assert.equal(door.holdSplit("chat-none", "k1", { ref: [] }), false, "no chat at the door, nothing held");
+    const { conn } = await agentAt(t, { name: given.name, url: withSplit(given.url, "k1") });
+    assert.deepEqual(conn.tools.map((x) => x.tool).sort(), ["ask", "wait"], "its share alone");
+    door.holdSplit("chat-10", "k1", { ref: ["ask"] });
     await conn.relist?.();
-    assert.deepEqual(said, ["mcp: Filament kept 5 of ref's 6 tools within the agent's budget for its servers' tools (2,000 bytes); left out: report"], "said once");
+    assert.deepEqual(conn.tools.map((x) => x.tool).sort(), ["ask", "wait"], "fixed as it opened: a split held again later moves nothing it declares");
+    assert.deepEqual(said, ["mcp: 2 of ref's 6 tools declared to the agent within its budget for its servers' tools; at Filament's door, each reached through its mcp tool: report, add_tool, later, big"], "said once, in the server's own order");
+    const { conn: unknown } = await agentAt(t, { name: given.name, url: withSplit(given.url, "gone") });
+    assert.deepEqual(unknown.tools, [], "a split the chat holds no more (a restart): every tool at the door, none left out unseen");
   });
 
   // (fails before: yes — a server's tools went to every agent as listed, and each agent's program dropped, cut or renamed
@@ -308,19 +314,20 @@ describe("Filament's MCP door", () => {
     const { conn: without } = await agentAt(t, { name: given.name, url: withShape(given.url, claude) });
     assert.equal(without.tools.find((x) => x.tool === LONG_WORDS)?.description, LONG_WORDS_TEXT, "without the door, whole: nothing else would reach its model");
     // What Filament's door holds of them, by the same computation as the session's list.
-    const [held] = await door.tools("chat-door", { limits: claude, door: true, allowance: null }, ["planted"]);
+    const [held] = await door.tools("chat-door", { limits: claude, door: true, split: null }, ["planted"]);
     assert.equal(held.server, "planted");
     assert.equal(held.tools.length, conn.tools.length, "every tool, as the server listed it");
     assert.equal(held.listed.has(LONG_WORDS), true);
     assert.equal(held.whole.has(LONG_WORDS), false, "its words reach the agent's model in part");
     assert.equal(held.whole.has(DOTTED), true, "a tool listed under Filament's name is held whole");
-    const [kept] = await door.tools("chat-door", { limits: null, door: true, allowance: 400 }, ["planted"]);
-    assert.deepEqual(await door.tools("chat-door", { limits: null, door: true, allowance: null }, ["other"]), [], "only the servers the session was given");
-    assert.ok(kept.listed.size < kept.tools.length && kept.listed.size > 0, `an allowance keeps some: ${kept.listed.size} of ${kept.tools.length}`);
+    door.holdSplit("chat-door", "k2", { planted: [LONG_WORDS] });
+    const [kept] = await door.tools("chat-door", { limits: null, door: true, split: "k2" }, ["planted"]);
+    assert.deepEqual(await door.tools("chat-door", { limits: null, door: true, split: null }, ["other"]), [], "only the servers the session was given");
+    assert.deepEqual([...kept.listed], [LONG_WORDS], `a split's share alone: ${kept.listed.size} of ${kept.tools.length}`);
     const out = await door.call("chat-door", "planted", DOTTED, {});
     assert.equal(out.content[0].text, `${DOTTED}: done`, "called by its own name, on the chat's connection");
     await assert.rejects(door.call("no-chat", "planted", DOTTED, {}), /no MCP server named planted is at Filament's door for this chat now/);
-    assert.deepEqual(await door.tools("no-chat", { limits: null, door: true, allowance: null }, ["planted"]), []);
+    assert.deepEqual(await door.tools("no-chat", { limits: null, door: true, split: null }, ["planted"]), []);
   });
 
   test("a server that does not start is said to the agent in words at initialize", { timeout: 60_000 }, async (t) => {
@@ -328,7 +335,7 @@ describe("Filament's MCP door", () => {
     const [given] = await door.set(base, "chat-8", [{ name: "gone", command: process.execPath, args: ["-e", "process.exit(3)"] }], { cwd: folder });
     await assert.rejects(connectMcp({ name: "gone", url: given.url, type: "http" }, { timeoutMs: 20_000 }), /MCP server gone did not answer/);
     // (fails before: yes — the door said when it would be asked again, a count of seconds, which a session's context held)
-    const as = { limits: null, door: true, allowance: null };
+    const as = { limits: null, door: true, split: null };
     const [first] = await door.tools("chat-8", as, ["gone"]);
     await new Promise((r) => setTimeout(r, 1_100));
     const [then] = await door.tools("chat-8", as, ["gone"]);

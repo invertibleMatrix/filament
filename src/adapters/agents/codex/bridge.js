@@ -2272,7 +2272,7 @@ export class CodexBridge extends TurnBridge {
     // The thread's door to the chat's servers (http/mcp.js, s6 g-door): Filament's server lists it, its index reaches
     // them, and its words in the standing context name what Codex was not given.
     /** @type {import("../../../core/ports.js").McpDoor | null} */
-    const door = wantMcp && chat.door.length && turn.toolsAt?.door ? { chat: String(turn.toolsAt.door), servers: chat.door, shape, allowance: null } : null;
+    const door = wantMcp && chat.door.length && turn.toolsAt?.door ? { chat: String(turn.toolsAt.door), servers: chat.door, shape, split: null } : null;
     const doored = async (/** @type {import("../../../core/ports.js").McpDoor | null | undefined} */ d) => (context && d ? doorBlocks(await this.toolDoorFor(d).catch(() => null)) : []);
     const ownBlocks = (/** @type {readonly string[]} */ named) => (context ? [...modeBlocks(sessionMode()), ...toolsOffBlocks(named), ...addedBlocks(turn.toolsAt?.dirs || [])] : []);
     const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...ownBlocks(offNamed), ...(await doored(door))];

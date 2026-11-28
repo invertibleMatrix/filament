@@ -2082,9 +2082,9 @@ const sectionsOf = (text) => [...text.matchAll(/<([a-z_]+)>\n/g)].map((m) => m[1
  * A session of agy's whose model is the stand-in for Gemini's API at `base` (`geminiStandIn`): agy signed in with a key
  * that is none, in a throwaway --gemini-dir whose settings name Gemini its model's provider, the keyring's Google sign-in
  * kept out as an added account's is (catalogues.js `folderEnv`). Its folder is added to `homes`, for the probe to drop;
- * `files` more of it, `args` more of agy's, `params` more of its session/new's.
+ * `files` more of it, `args` more of agy's, `params` more of its session/new's, `env` more of its variables.
  * @param {AgentSpec} agent @param {string} base @param {string[]} homes
- * @param {{ cwd: string, settings?: Record<string, unknown>, files?: Record<string, string>, args?: string[], params?: Record<string, unknown> } & Pick<OpenOptions, "onPermission" | "onUpdate" | "promptMs">} o
+ * @param {{ cwd: string, settings?: Record<string, unknown>, files?: Record<string, string>, args?: string[], params?: Record<string, unknown>, env?: Record<string, string> } & Pick<OpenOptions, "onPermission" | "onUpdate" | "promptMs">} o
  */
 async function agyOnStandIn(agent, base, homes, o) {
   const folderEnv = KNOWN_AGENTS.find((a) => a.id === "antigravity-acp")?.folderEnv || {};
@@ -2093,7 +2093,7 @@ async function agyOnStandIn(agent, base, homes, o) {
   return open(agent, {
     cwd: o.cwd,
     args: ["--gemini-dir", home, "--disable-telemetry", ...(o.args || [])],
-    env: { ...folderEnv, GEMINI_API_KEY: "parity-probe-no-key", GOOGLE_API_KEY: "parity-probe-no-key", GOOGLE_GEMINI_BASE_URL: base },
+    env: { ...folderEnv, GEMINI_API_KEY: "parity-probe-no-key", GOOGLE_API_KEY: "parity-probe-no-key", GOOGLE_GEMINI_BASE_URL: base, ...o.env },
     auth: "gemini-api-key",
     params: o.params,
     onPermission: o.onPermission,
@@ -2534,10 +2534,8 @@ const AGY = {
   // for Gemini's API (`agyOnStandIn`), the probe server in its limits mode (parity-probe-limits.mjs). One session: its
   // long and odd names (`tools.names`), its long description (`tools.description`), its schema's keywords
   // (`tools.schema`), as the turn's request declared them; then the model makes the calls of `limitsCalls`, and what of
-  // each came back to it is read (`results.text`, `results.binary`, `results.wholeUpTo`). Then its budget for its servers' tools
-  // (`tools.budget`): a server of 300 small tools, with no skill of the workspace's and with 30 (its customizations
-  // share it, the map of 11-27 read), how many agy declared, how many bytes they weigh as agy weighs them, and how the
-  // rest went. Then the largest schema it declares whole (`tools.schemaWholeUpTo`).
+  // each came back to it is read (`results.text`, `results.binary`, `results.wholeUpTo`). Then the largest schema it
+  // declares whole (`tools.schemaWholeUpTo`). Its budget for its servers' tools and its skills is the budget probe's.
   /** @returns {Promise<Record<string, Trait>>} */
   async limits(agent) {
     const probe = "limits";
@@ -2634,115 +2632,6 @@ const AGY = {
       /** @type {Record<string, Trait>} */
       const out = { ...shaped, "tools.added": { value: added, probe, seen: JSON.stringify(added) }, ...plan.traits(probe) };
 
-      // The budget, from servers of bulk tools alone, alike but for their words' length, at three lengths, and at one
-      // with a heavier schema; then the first again beside 30 skills of the workspace's (its customizations share it,
-      // the map of 11-27 read).
-      const BULK = 300;
-      /** The heavier schema's properties more than the bulk tools' one. */
-      const PROPS = 10;
-      /**
-       * What agy declared of a server named `name` of BULK bulk tools of `chars` characters (`props` properties more),
-       * `skills` skills in its folder: how many (`n`), their names as declared and descriptions together in bytes
-       * (`words`), and the lightest left out so (`next`, null where none was).
-       * @param {number} chars @param {{ skills?: number, props?: number, name?: string }} [o]
-       */
-      const budgetWith = async (chars, { skills = 0, props = 0, name = "probe" } = {}) => {
-        const prefix = `mcp_${name}_`;
-        /** @type {any[]} */
-        let decls = [];
-        const bulkStand = await geminiStandIn((body) => {
-          if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
-          decls = (Array.isArray(body?.tools) ? body.tools : []).flatMap((/** @type {any} */ t) => (Array.isArray(t?.functionDeclarations) ? t.functionDeclarations : [])).filter((/** @type {any} */ f) => String(f?.name || "").startsWith(prefix));
-          return [{ text: "PROBE-DONE" }];
-        });
-        /** @type {Record<string, string>} */
-        const files = { "README.md": "probe\n" };
-        for (let i = 0; i < skills; i++) files[`.agents/skills/probe-skill-${i}/SKILL.md`] = `---\nname: probe-skill-${i}\ndescription: Parity probe skill ${i}, there only to take room. ${"It does nothing at all. ".repeat(8)}\n---\n# Probe skill ${i}\n\nNothing.\n`;
-        const cwd = scratch(files, "filament-parity-PROBE-FOLDER-");
-        cwds.push(cwd);
-        try {
-          const s = await agyOnStandIn({ ...agent, mode: "default" }, bulkStand.base, homes, { cwd, params: { mcpServers: [{ ...server(BULK, chars, { only: true, props }), name }] }, onPermission: () => ALLOW });
-          try {
-            await s.prompt("PROBE-BUDGET");
-          } finally {
-            await s.close();
-          }
-        } finally {
-          bulkStand.close();
-        }
-        const given = new Set(decls.map((d) => String(d.name)));
-        /** A bulk tool's name as agy declares it, and its description, in bytes. @param {any} t */
-        const words = (t) => Buffer.byteLength(`${prefix}${t.name}${t.description}`);
-        const tools = bulkTools(BULK, chars, props);
-        const left = tools.filter((t) => !given.has(`${prefix}${t.name}`)).map(words);
-        return { n: tools.length - left.length, words: tools.filter((t) => given.has(`${prefix}${t.name}`)).reduce((s, t) => s + words(t), 0), next: left.length ? Math.min(...left) : null, schema: Buffer.byteLength(JSON.stringify(tools[0].inputSchema)) };
-      };
-      /**
-       * The budget B and what agy counts of each tool beyond its name and description (`c`, the same for each tool of a
-       * run): every run says B ≥ words + n·c and, where it left one out, B < words + n·c + next + c. The c's of whole
-       * bytes for which some B meets every run, and the B's those leave. @param {Awaited<ReturnType<typeof budgetWith>>[]} runs
-       */
-      const solve = (runs) => {
-        /** @type {{ c: number, lo: number, hi: number }[]} */
-        const fits = [];
-        for (let c = 0; c <= 4000; c++) {
-          const lo = Math.max(...runs.map((r) => r.words + r.n * c));
-          const hi = Math.min(...runs.map((r) => (r.next === null ? Infinity : r.words + r.n * c + r.next + c)));
-          if (lo < hi) fits.push({ c, lo, hi });
-        }
-        return fits.length ? { c: [fits[0].c, fits[fits.length - 1].c], bytes: Math.min(...fits.map((f) => f.lo)), below: Math.max(...fits.map((f) => f.hi)) } : null;
-      };
-      const runs = [await budgetWith(500), await budgetWith(1000), await budgetWith(2000)];
-      const plain = solve(runs);
-      // The heavier schema, its B taken from the plain runs': what it counts of a tool then (c'), against what the
-      // schema's JSON grew by.
-      const heavy = await budgetWith(1000, { props: PROPS });
-      /** The c's a run of its own allows, B within the plain runs'. @param {typeof heavy} r */
-      const cOf = (r) => {
-        if (!plain) return null;
-        /** @type {number[]} */
-        const cs = [];
-        for (let c = -2000; c <= 8000; c++) {
-          const lo = Math.max(plain.bytes, r.words + r.n * c);
-          const hi = Math.min(plain.below, r.next === null ? Infinity : r.words + r.n * c + r.next + c);
-          if (lo < hi) cs.push(c);
-        }
-        return cs.length ? [cs[0], cs[cs.length - 1]] : null;
-      };
-      const heavyC = cOf(heavy);
-      const grew = heavy.schema - runs[0].schema;
-      const withSkills = await budgetWith(500, { skills: 30 });
-      // The first again under a server's name 35 characters longer: where its prefix counts, a tool weighs the same c
-      // beyond its name as declared; where it does not, c less those 35.
-      const LONG = `probe_long${"x".repeat(30)}`;
-      const longC = cOf(await budgetWith(500, { name: LONG }));
-      const diff = LONG.length - "probe".length;
-      /** Whether two ranges meet. @param {number[] | null} a @param {number[] | null | undefined} b */
-      const meet = (a, b) => !!a && !!b && a[0] <= b[1] && b[0] <= a[1];
-      const prefixCounted = !plain ? null : meet(longC, plain.c) ? true : meet(longC, [plain.c[0] - diff, plain.c[1] - diff]) ? false : null;
-      /** The middle of a range. @param {number[] | null | undefined} r */
-      const mid = (r) => (r ? (r[0] + r[1]) / 2 : null);
-      const counted = plain && heavyC ? Math.round(((/** @type {number} */ (mid(heavyC)) - /** @type {number} */ (mid(plain.c))) / grew) * 100) / 100 : null;
-      out["tools.budget"] = {
-        value: plain
-          ? {
-              bytes: plain.bytes,
-              below: plain.below,
-              // Beyond a tool's name as declared (its own alone, where its server's prefix does not count) and its
-              // description: its schema's JSON counted `schemaCounted` times over, and `overhead` bytes more of agy's
-              // own, from the plain runs' c less their schema's JSON.
-              overhead: prefixCounted === false ? [plain.c[0] + 10 - runs[0].schema, plain.c[1] + 10 - runs[0].schema] : [plain.c[0] - runs[0].schema, plain.c[1] - runs[0].schema],
-              schemaCounted: counted,
-              prefixCounted,
-              weighs: `${prefixCounted === false ? "the tool's own name" : "declared name"} + description + schema JSON + overhead${prefixCounted === null ? " (the server's prefix not told apart)" : ""}`,
-              sharedWithSkills: withSkills.n < runs[0].n,
-              withSkills: withSkills.n,
-              past: "left out, lightest kept first",
-            }
-          : null,
-        probe,
-        seen: `${runs.map((r, i) => `${[500, 1000, 2000][i]} characters: ${r.n} of ${BULK} declared, ${r.words} bytes of name and words (the lightest left out ${r.next})`).join("; ")}; c ${plain ? `${plain.c[0]}–${plain.c[1]}` : "none fits"} bytes a tool (its schema's JSON ${runs[0].schema}); ${PROPS} properties more (its schema's JSON ${heavy.schema}): ${heavy.n} declared, c ${heavyC ? `${heavyC[0]}–${heavyC[1]}` : "none fits"}; 30 workspace skills: ${withSkills.n} declared; a server's name ${diff} characters longer: c ${longC ? `${longC[0]}–${longC[1]}` : "none fits"}`,
-      };
       // Its cap on a tool's schema (`schemaSweep`): the bulk tool alone, as the turn's request declares it.
       const { trait: schemaTrait } = await schemaSweep(async (props) => {
         /** @type {string | null | undefined} */
@@ -2772,6 +2661,283 @@ const AGY = {
       }, probe);
       out["tools.schemaWholeUpTo"] = schemaTrait;
       return out;
+    } finally {
+      for (const home of homes) drop(home);
+      for (const cwd of cwds) drop(cwd);
+    }
+  },
+  // Offline (s6 g-agy): agy's one budget for its servers' tools and the skills it reads (`tools.budget`), its model the
+  // stand-in for Gemini's API. Where it reads skills (`skills.folders`): a skill of a name of its own in each folder it
+  // might — the workspace's, a folder among the session's `additionalDirectories`, its --gemini-dir's, the home's (its
+  // variables pointed at a folder of the probe's) —, read from the turn's system prompt, with the name it gives one whose
+  // folder is named otherwise and one with no frontmatter. agy fills the budget with its servers' tools and its skills
+  // (its own built-in ones too) the lightest first: a tool past it is left out unseen, and every skill listed by its
+  // name alone. So the budget, from servers of tools lighter than any skill, which leave every skill so: three lengths of
+  // words, solved for the budget B and what agy counts of a tool beyond its name and words (c). Then what a skill listed
+  // whole weighs (`skills.weighs`), from tools heavier than every skill: skills of a count, words, name and path of each
+  // run's, weighed by the tools they displaced. Then a heavier schema (what agy counts of a schema's JSON) and a server's
+  // longer name (whether its prefix counts), each weighed with its skills.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async budget(agent) {
+    const probe = "budget";
+    /** @type {string[]} */
+    const homes = [];
+    /** @type {string[]} */
+    const cwds = [];
+    const app = agyAppDir(agent);
+    /** A skill's file, as agy's own skills are written. @param {string} name @param {string} description */
+    const skillFile = (name, description) => `---\nname: ${name}\ndescription: ${description}\n---\n# ${name}\n\nNothing.\n`;
+    /**
+     * One session's system prompt and the tools its turn declared: its folder holding `files` (`depth` folders deeper,
+     * for a longer path), the added folder `added`, the --gemini-dir `home`, its home's variables at a folder holding
+     * `own` where given, the servers `mcpServers`.
+     * @param {{ files?: Record<string, string>, added?: Record<string, string> | null, home?: Record<string, string>, own?: Record<string, string> | null, mcpServers?: any[], depth?: number }} o
+     */
+    const turnWith = async ({ files = {}, added = null, home = {}, own = null, mcpServers = [], depth = 0 }) => {
+      /** @type {{ system: string, decls: any[] } | null} */
+      let got = null;
+      const stand = await geminiStandIn((body) => {
+        const s = geminiSystemOf(body);
+        if (!s.includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
+        got ??= { system: s, decls: (Array.isArray(body?.tools) ? body.tools : []).flatMap((/** @type {any} */ t) => (Array.isArray(t?.functionDeclarations) ? t.functionDeclarations : [])) };
+        return [{ text: "PROBE-DONE" }];
+      });
+      try {
+        const root = scratch({}, "filament-parity-PROBE-FOLDER-");
+        cwds.push(root);
+        const cwd = depth ? join(root, ...[...Array(depth).keys()].map((i) => `deeper-folder-${i}`)) : root;
+        for (const [path, text] of Object.entries({ "README.md": "probe\n", ...files })) {
+          mkdirSync(join(cwd, path, ".."), { recursive: true });
+          writeFileSync(join(cwd, path), text);
+        }
+        const addedAt = added ? scratch(added, "filament-parity-PROBE-ADDED-") : null;
+        const ownAt = own ? scratch(own, "filament-parity-PROBE-HOME-") : null;
+        for (const d of [addedAt, ownAt]) if (d) cwds.push(d);
+        const env = ownAt ? { USERPROFILE: ownAt, HOME: ownAt } : undefined;
+        const s = await agyOnStandIn({ ...agent, mode: "default" }, stand.base, homes, { cwd, files: home, env, params: { ...(addedAt ? { additionalDirectories: [addedAt] } : {}), ...(mcpServers.length ? { mcpServers } : {}) }, onPermission: () => ALLOW });
+        try {
+          await s.prompt("PROBE-BUDGET");
+        } finally {
+          await s.close();
+        }
+      } finally {
+        stand.close();
+      }
+      if (got === null) throw new Error("agy made no request of its turn to the stand-in");
+      return /** @type {{ system: string, decls: any[] }} */ (got);
+    };
+    /** The skills a system prompt lists whole — `- <name> (<path>): <description>` —, and the bytes of their lines. @param {string} system */
+    const skillsIn = (system) => {
+      const section = system.match(/<skills>[\s\S]*?<\/skills>/)?.[0] ?? "";
+      const whole = section.split("\n").filter((l) => /^- \S+ \(.+\): /.test(l));
+      return { whole: whole.length, lines: whole.reduce((s, l) => s + Buffer.byteLength(`${l}\n`), 0), names: whole.map((l) => l.slice(2, l.indexOf(" ("))) };
+    };
+    try {
+      // Where.
+      const PLACES = [
+        { at: "workspace", folder: ".agents/skills" },
+        { at: "workspace", folder: ".agent/skills" },
+        { at: "workspace", folder: ".gemini/skills" },
+        { at: "added folder", folder: ".agents/skills" },
+        { at: "added folder", folder: ".agent/skills" },
+        { at: "gemini-dir", folder: "config/skills" },
+        { at: "gemini-dir", folder: "skills" },
+        { at: "gemini-dir", folder: "antigravity/skills" },
+        { at: "gemini-dir", folder: `${app}/skills` },
+        { at: "gemini-dir", folder: "config/global_skills" },
+        { at: "home", folder: ".agents/skills" },
+        { at: "home", folder: ".agent/skills" },
+        { at: "home", folder: ".gemini/skills" },
+      ].map((p, i) => ({ ...p, name: `probe-where-${i}` }));
+      const filesAt = (/** @type {string} */ at) => Object.fromEntries(PLACES.filter((p) => p.at === at).map((p) => [`${p.folder}/${p.name}/SKILL.md`, skillFile(p.name, `Parity probe skill planted in the ${p.at}'s ${p.folder}.`)]));
+      const where = await turnWith({
+        files: { ...filesAt("workspace"), ".agents/skills/probe-folder-named/SKILL.md": skillFile("probe-frontmatter-named", "Parity probe skill whose folder is named otherwise."), ".agents/skills/probe-no-frontmatter/SKILL.md": "# Probe skill with no frontmatter\n\nParity probe skill with no frontmatter.\n" },
+        added: filesAt("added folder"),
+        home: filesAt("gemini-dir"),
+        own: filesAt("home"),
+      });
+      const listed = skillsIn(where.system);
+      const read = PLACES.filter((p) => listed.names.includes(p.name));
+      // Its own built-in skills: those it lists that none planted, each in the folder its path names.
+      const ownSkills = where.system.split("\n").filter((l) => /^- \S+ \(.+\): /.test(l) && !/probe-/.test(l.slice(0, l.indexOf(" ("))));
+      const builtIn = [...new Set(ownSkills.map((l) => l.slice(l.indexOf(" (") + 2, l.indexOf("): ")).replace(/\\/g, "/").replace(/\/[^/]+\/SKILL\.md$/i, "")))].map((d) => {
+        const at = d.toLowerCase().indexOf(`/${app.toLowerCase()}/`);
+        return at >= 0 ? `<gemini-dir>${d.slice(at)}` : d;
+      });
+      const folders = [...read.map((p) => `<${p.at}>/${p.folder}`), ...builtIn.filter((d) => d.startsWith("<gemini-dir>"))].map((f) => f.replace(`/${app}/`, "/<app-data-dir>/").replace(new RegExp(`/${app}$`), "/<app-data-dir>"));
+      const lineOf = (/** @type {string} */ name) => where.system.split("\n").find((l) => l.startsWith(`- ${name} (`)) ?? null;
+      const named = lineOf("probe-frontmatter-named") ? "frontmatter" : lineOf("probe-folder-named") ? "folder" : null;
+      const bare = !!lineOf("probe-no-frontmatter");
+      say(`skills read from ${folders.join(", ")}; its own: ${ownSkills.length}`);
+
+      /**
+       * A server of `bulk` tools of `chars` characters each, those alone, `props` properties more in their schema, under
+       * `name`. @param {number} bulk @param {number} chars @param {{ props?: number, name?: string }} [o]
+       */
+      const serverOf = (bulk, chars, { props = 0, name = "probe" } = {}) => ({
+        ...probeServer(""),
+        name,
+        env: [
+          { name: "PROBE_MCP_LIMITS", value: "1" },
+          { name: "PROBE_MCP_BULK", value: String(bulk) },
+          { name: "PROBE_MCP_BULK_CHARS", value: String(chars) },
+          { name: "PROBE_MCP_BULK_ONLY", value: "1" },
+          { name: "PROBE_MCP_BULK_PROPS", value: String(props) },
+        ],
+      });
+      /**
+       * A run: `bulk` tools of `chars` characters (`props` properties more, under the server's `server` name) beside `n`
+       * skills of the workspace's of `words` characters of description, a name `name` characters longer, `depth` folders
+       * deeper. What agy declared of the tools: how many (`n`), their names as declared and words in bytes (`words`), the
+       * lightest left out so (`next`, null where none was), their schema's JSON; and the skills it listed whole, planted
+       * or its own, and their lines' bytes (`skills`), and how many planted it listed by name alone (`bare`).
+       * @param {{ bulk: number, chars: number, props?: number, server?: string, n?: number, words?: number, name?: number, depth?: number }} o
+       */
+      const run = async ({ bulk, chars, props = 0, server = "probe", n = 0, words = 100, name = 0, depth = 0 }) => {
+        const prefix = `mcp_${server}_`;
+        const tools = bulkTools(bulk, chars, props);
+        const skillName = (/** @type {number} */ i) => `probe-weigh-${i}${"x".repeat(name)}`;
+        const files = Object.fromEntries([...Array(n).keys()].map((i) => [`.agents/skills/${skillName(i)}/SKILL.md`, skillFile(skillName(i), `Parity probe skill ${i}, there only to take room. `.padEnd(words, "It does nothing at all. "))]));
+        const t = await turnWith({ files, mcpServers: [serverOf(bulk, chars, { props, name: server })], depth });
+        const given = new Set(t.decls.map((d) => String(d.name)));
+        const wordsOf = (/** @type {any} */ x) => Buffer.byteLength(`${prefix}${x.name}${x.description}`);
+        const left = tools.filter((x) => !given.has(`${prefix}${x.name}`)).map(wordsOf);
+        const declared = tools.filter((x) => given.has(`${prefix}${x.name}`));
+        const sysLines = t.system.split("\n");
+        return {
+          bulk,
+          chars,
+          skillsPlanted: n,
+          skillWords: words,
+          skillName: name,
+          depth,
+          n: declared.length,
+          words: declared.reduce((s, x) => s + wordsOf(x), 0),
+          next: left.length ? Math.min(...left) : null,
+          schema: Buffer.byteLength(JSON.stringify(tools[0].inputSchema)),
+          skills: skillsIn(t.system),
+          planted: skillsIn(t.system).names.filter((s) => s.startsWith("probe-weigh-")).length,
+          bare: [...Array(n).keys()].filter((i) => sysLines.includes(`- ${skillName(i)}`) || new RegExp(`(^|, )${skillName(i)}(,|$)`, "m").test(t.system)).length,
+        };
+      };
+      /** @param {Awaited<ReturnType<typeof run>>} r */
+      const said = (r) => `${r.bulk} tools of ${r.chars} characters${r.skillsPlanted ? ` beside ${r.skillsPlanted} skills (words ${r.skillWords}, name +${r.skillName}, depth ${r.depth})` : ""}: ${r.n} declared, ${r.words} bytes of name and words (the lightest left out ${r.next}); ${r.skills.whole} skills whole (${r.skills.lines} bytes of lines)${r.skillsPlanted ? `, ${r.bare} planted by name alone` : ""}`;
+
+      // The budget, from tools lighter than every skill: none listed whole, the tools alone in it.
+      const light = [await run({ bulk: 600, chars: 60 }), await run({ bulk: 400, chars: 120 }), await run({ bulk: 300, chars: 250 })];
+      for (const r of light) say(said(r));
+      if (light.some((r) => r.skills.whole)) say(`a light run listed skills whole: its budget is solved with them weighed at their lines`);
+      /**
+       * The budget B and what agy counts of each tool beyond its name and words (`c`, the same for each tool of a run),
+       * each run's skills listed whole weighed at their lines and `perSkill` more: every run says B ≥ words + n·c +
+       * skills and, where it left one out, B < words + n·c + skills + next + c. The c's of whole bytes for which some B
+       * meets every run, and the B's those leave. @param {Awaited<ReturnType<typeof run>>[]} runs @param {number} perSkill
+       */
+      const solve = (runs, perSkill) => {
+        /** @type {{ c: number, lo: number, hi: number }[]} */
+        const fits = [];
+        const took = (/** @type {Awaited<ReturnType<typeof run>>} */ r) => r.skills.lines + r.skills.whole * perSkill;
+        for (let c = 0; c <= 4000; c++) {
+          const lo = Math.max(...runs.map((r) => r.words + r.n * c + took(r)));
+          const hi = Math.min(...runs.map((r) => (r.next === null ? Infinity : r.words + r.n * c + took(r) + r.next + c)));
+          if (lo < hi) fits.push({ c, lo, hi });
+        }
+        return fits.length ? { c: [fits[0].c, fits[fits.length - 1].c], bytes: Math.min(...fits.map((f) => f.lo)), below: Math.max(...fits.map((f) => f.hi)) } : null;
+      };
+      const plain = solve(light, 0);
+      if (!plain) throw new Error(`no budget meets the light runs: ${light.map(said).join("; ")}`);
+      const cMid = (plain.c[0] + plain.c[1]) / 2;
+
+      // What a skill listed whole weighs, from tools heavier than every skill, which agy then takes first: what each run's
+      // skills displaced against the run with none, at least those less the lightest left out beside them, at most those
+      // and the lightest left out with none. Its own built-in skills are in each alike.
+      const HEAVY = { bulk: 120, chars: 600 };
+      const none = await run(HEAVY);
+      const planted = [await run({ ...HEAVY, n: 20 }), await run({ ...HEAVY, n: 40 }), await run({ ...HEAVY, n: 40, words: 300 }), await run({ ...HEAVY, n: 40, depth: 4 }), await run({ ...HEAVY, n: 40, name: 30 })];
+      for (const r of [none, ...planted]) say(said(r));
+      const weighs = (/** @type {Awaited<ReturnType<typeof run>>} */ r) => r.words + r.n * cMid;
+      const perLine = planted.map((r) => {
+        const lines = r.skills.lines - none.skills.lines;
+        const lo = weighs(none) - weighs(r) - (r.next === null ? 0 : r.next + cMid);
+        const hi = weighs(none) - weighs(r) + (none.next === null ? 0 : none.next + cMid);
+        return { r, lines, took: [lo, hi], over: [(lo - lines) / r.skillsPlanted, (hi - lines) / r.skillsPlanted] };
+      });
+      for (const p of perLine) say(`  ${p.r.skillsPlanted} skills took ${Math.round(p.took[0])}–${Math.round(p.took[1])} bytes: each its line and ${p.over[0].toFixed(1)}–${p.over[1].toFixed(1)} more`);
+      const skillOver = [Math.max(...perLine.map((p) => p.over[0])), Math.min(...perLine.map((p) => p.over[1]))];
+      const whole = perLine.every((p) => p.r.skills.whole - none.skills.whole === p.r.skillsPlanted);
+      // Checked against the budget the light runs found: the run with none, its own skills whole in it.
+      const check = solve([...light, none], (skillOver[0] + skillOver[1]) / 2);
+      say(`the budget with its own skills weighed: ${check ? `${check.bytes}–${check.below}, c ${check.c[0]}–${check.c[1]}` : "none meets every run"}`);
+      // Past it: tools lighter than the skills fill it, and every skill is listed by its name alone.
+      const past = await run({ bulk: 600, chars: 60, n: 40 });
+      say(said(past));
+
+      // A heavier schema, and a server's longer name, each its skills weighed: what it counts of a tool then (c'), B
+      // within the light runs'.
+      const PROPS = 10;
+      const perSkill = skillOver[1];
+      /** The c's a run of its own allows, B within the light runs'. @param {Awaited<ReturnType<typeof run>>} r */
+      const cOf = (r) => {
+        /** @type {number[]} */
+        const cs = [];
+        const took = r.skills.lines + r.skills.whole * perSkill;
+        for (let c = -2000; c <= 8000; c++) {
+          const lo = Math.max(plain.bytes, r.words + r.n * c + took);
+          const hi = Math.min(plain.below, r.next === null ? Infinity : r.words + r.n * c + took + r.next + c);
+          if (lo < hi) cs.push(c);
+        }
+        return cs.length ? [cs[0], cs[cs.length - 1]] : null;
+      };
+      const heavy = await run({ bulk: 300, chars: 120, props: PROPS });
+      const heavyC = cOf(heavy);
+      const grew = heavy.schema - light[0].schema;
+      const LONG = `probe_long${"x".repeat(30)}`;
+      const long = await run({ bulk: 600, chars: 60, server: LONG });
+      const longC = cOf(long);
+      for (const r of [heavy, long]) say(said(r));
+      const diff = LONG.length - "probe".length;
+      /** Whether two ranges meet. @param {number[] | null} a @param {number[] | null | undefined} b */
+      const meet = (a, b) => !!a && !!b && a[0] <= b[1] && b[0] <= a[1];
+      const prefixCounted = meet(longC, plain.c) ? true : meet(longC, [plain.c[0] - diff, plain.c[1] - diff]) ? false : null;
+      /** The middle of a range. @param {number[] | null | undefined} r */
+      const mid = (r) => (r ? (r[0] + r[1]) / 2 : null);
+      const counted = heavyC ? Math.round(((/** @type {number} */ (mid(heavyC)) - cMid) / grew) * 100) / 100 : null;
+      const schema = light[0].schema;
+      return {
+        "tools.budget": {
+          value: {
+            // The bytes its servers' tools and its skills share, its own built-in ones among them.
+            bytes: plain.bytes,
+            below: plain.below,
+            // Beyond a tool's name as declared (its own alone, where its server's prefix does not count) and its
+            // description: its schema's JSON counted `schemaCounted` times over, and `overhead` bytes more of agy's own.
+            overhead: prefixCounted === false ? [plain.c[0] + 10 - schema, plain.c[1] + 10 - schema] : [plain.c[0] - schema, plain.c[1] - schema],
+            schemaCounted: counted,
+            prefixCounted,
+            weighs: `${prefixCounted === false ? "the tool's own name" : "declared name"} + description + schema JSON + overhead${prefixCounted === null ? " (the server's prefix not told apart)" : ""}`,
+            sharedWithSkills: perLine.some((p) => p.r.n < none.n),
+            past: "left out, lightest kept first, the skills among them: past it every skill listed by name alone",
+          },
+          probe,
+          seen: `${light.map((r) => `${r.chars} characters: ${r.n} of ${r.bulk} declared, ${r.words} bytes of name and words (the lightest left out ${r.next})`).join("; ")}; c ${plain.c[0]}–${plain.c[1]} bytes a tool (its schema's JSON ${schema}); ${PROPS} properties more (its schema's JSON ${heavy.schema}): ${heavy.n} declared, c ${heavyC ? `${heavyC[0]}–${heavyC[1]}` : "none fits"}; a server's name ${diff} characters longer: c ${longC ? `${longC[0]}–${longC[1]}` : "none fits"}; with its own ${none.skills.whole} skills whole beside tools heavier than they: ${check ? `${check.bytes}–${check.below}` : "none fits"}; 40 skills beside tools lighter than they: ${past.planted} whole, ${past.bare} by name alone`,
+        },
+        "skills.folders": {
+          value: { folders, line: "- <name> (<path>): <description>", named, noFrontmatter: bare ? "listed" : "left out" },
+          probe,
+          seen: `${read.length} of ${PLACES.length} places read: ${read.map((p) => `${p.at} ${p.folder}`).join(", ")}; its own skills from ${builtIn.join(", ") || "nowhere"}; a skill whose folder is named otherwise listed by its ${named === "frontmatter" ? "frontmatter's name" : named === "folder" ? "folder's name" : "neither"}; one with no frontmatter ${bare ? "listed" : "left out"}`,
+        },
+        "skills.weighs": {
+          value: {
+            // Each skill listed whole weighs its line as the system prompt writes it and this many bytes more: the range
+            // every run allows.
+            perLine: [Math.round(skillOver[0] * 100) / 100, Math.round(skillOver[1] * 100) / 100],
+            whole,
+            past: past.planted === 0 && past.bare === past.skillsPlanted ? "listed by name alone" : `${past.planted} whole, ${past.bare} of ${past.skillsPlanted} by name alone`,
+          },
+          probe,
+          seen: `${perLine.map((p) => `${p.r.skillsPlanted} skills (words ${p.r.skillWords}, name +${p.r.skillName}, depth ${p.r.depth}): ${p.r.n} tools declared (${none.n} with none), their lines ${p.lines} bytes, took ${Math.round(p.took[0])}–${Math.round(p.took[1])}`).join("; ")}; beside ${past.n} tools of ${past.chars} characters: ${past.planted} planted whole, ${past.bare} by name alone`,
+        },
+      };
     } finally {
       for (const home of homes) drop(home);
       for (const cwd of cwds) drop(cwd);

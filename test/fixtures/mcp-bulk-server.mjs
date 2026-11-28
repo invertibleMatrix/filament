@@ -1,6 +1,6 @@
 // The parity harness's planted server (s6 g-contract), over stdio (newline JSON-RPC): the tools that find each agent's
-// own limits out — 60 tools of 1,000 characters each (over 56 KB together, past Antigravity's budget for its servers'
-// tools), one whose description is 20,000 characters (past Claude Code's 4,096 and 16,384), one whose name is 70
+// own limits out — 60 tools of 1,000 characters each (over 64 KB together, past Antigravity's budget for its servers'
+// tools and skills), one whose description is 20,000 characters (past Claude Code's 4,096 and 16,384), one whose name is 70
 // characters with dots in it (Antigravity leaves a dotted name out, Claude Code and Codex write it with `_`), one whose
 // schema holds keywords Codex's model never reads, and `big_answer`, which answers 200,000 characters (past every
 // agent's cap on a result). Imported, it serves nothing: its tools and its answer are the harness's to hold what reached

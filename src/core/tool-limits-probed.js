@@ -31,10 +31,24 @@ export const PROBED_TOOL_LIMITS = Object.freeze({
         },
         "deferral": null,
         "budget": {
-          "bytes": 56150,
-          "overhead": -6,
+          "bytes": 59552,
+          "overhead": 3,
           "sharedWithSkills": true,
-          "prefixCounted": false
+          "prefixCounted": false,
+          "skills": {
+            "folders": [
+              "<workspace>/.agents/skills",
+              "<workspace>/.agent/skills",
+              "<added folder>/.agents/skills",
+              "<added folder>/.agent/skills",
+              "<gemini-dir>/config/skills",
+              "<gemini-dir>/skills",
+              "<gemini-dir>/<app-data-dir>/skills",
+              "<gemini-dir>/<app-data-dir>/builtin/skills"
+            ],
+            "line": "- <name> (<path>): <description>",
+            "perLine": 7
+          }
         },
         "results": {
           "wholeUpTo": 10313,

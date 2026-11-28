@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { mcpServerProblem, mergeFolders, reachOf, resolveSettings, scopeOf, validateLayer, valueProblems } from "../src/services/session-settings.js";
-import { acpServers, chatKeyOf, codexServers, cursorServers, serversFor } from "../src/adapters/agents/chat-servers.js";
+import { acpServers, chatKeyOf, codexServers, cursorServers, serversFor, upstreamServersOf } from "../src/adapters/agents/chat-servers.js";
+import { givenAgain } from "../src/adapters/agents/acp/sessions.js";
 import { resolveInside } from "../src/adapters/tools/fs-fence.js";
 import { connectMcp } from "../src/adapters/tools/mcp-client.js";
 import { runHand } from "../src/adapters/tools/hands.js";
@@ -113,6 +114,19 @@ describe("one list for every engine (OV-D15, OV-D16)", () => {
     const sse = serversFor({}, [{ name: "old", url: "http://127.0.0.1:9/sse", type: "sse" }], { title: "Claude Code", http: true, cwd: false });
     assert.deepEqual(acpServers(sse.servers), [{ type: "sse", name: "old", url: "http://127.0.0.1:9/sse", headers: [] }], "given as the older transport it is, not as streamable HTTP");
     assert.deepEqual(sse.words, ["mcp: the chat's MCP server given to Claude Code: old (sse)"]);
+  });
+
+  // (fails before: yes — s6 g-agy: the agent's own servers went to it as their stdio entries, past Filament's door, their
+  // tools never shaped for its program nor weighed with the rest)
+  test("the agent's own servers at Filament's door are given there in place of their stdio entries, named its own", () => {
+    const own = { name: "git", url: "http://127.0.0.1:4321/mcp/c/chat/git/sig", own: true };
+    const r = serversFor(CARD, [own], { title: "Antigravity", http: true, cwd: false });
+    assert.deepEqual(acpServers(r.servers), [{ name: "files", command: "card-files", args: ["--x"], env: [{ name: "CARD", value: "1" }] }, { type: "http", name: "git", url: own.url, headers: [] }], "git once, at the door; the one the door was not given, as it is");
+    assert.deepEqual(r.words, ["mcp: the chat's MCP server given to Antigravity: git (http, Antigravity's own)"], "no word of a chat's server given in its place");
+    assert.deepEqual(upstreamServersOf(CARD), [{ name: "files", command: "card-files", args: ["--x"], env: { CARD: "1" } }, { name: "git", command: "git-mcp", args: [], env: { G: "2" } }], "the card's stdio entries, as a turn hands them to the door");
+    const conv = { opened: { mcpServers: [{ type: "http", name: "filament", url: "http://127.0.0.1:4321/mcp/abc" }], ownAtDoor: true } };
+    givenAgain(conv, acpServers(serversFor(CARD, [], { title: "x", http: true, cwd: false }).servers));
+    assert.deepEqual(conv.opened.mcpServers.map((/** @type {any} */ s) => s.name), ["filament"], "opened again outside a turn: given them as a turn gives them, at the door, and not as their stdio entries");
   });
 
   // (fails before: yes — Codex and Cursor's SDK were given no server but Filament's own)

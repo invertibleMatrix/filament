@@ -70,7 +70,32 @@ describe("a server's tools as each agent's program puts them before its model", 
     const kept = seen.filter((t) => t.reach === "declared");
     assert.ok(kept.length > 50 && kept.length < 300, `${kept.length} kept`);
     assert.deepEqual(kept.map((t) => t.tool), tools.slice(0, kept.length).map((t) => t.name), "the lightest first");
-    assert.match(String(seen.find((t) => t.reach === "dropped")?.why), /past its 56150-byte budget/);
+    assert.match(String(seen.find((t) => t.reach === "dropped")?.why), /past its 59552-byte budget/);
+  });
+  // (fails before: yes — the play counted Antigravity's servers' tools alone, though its own skills fill the same
+  // budget: a split that left a skill out passed as whole)
+  test("Antigravity: the session's own skills fill the budget with its tools, the lightest first — a tool past it left out, a skill listed by its name alone", () => {
+    const kept = /** @type {NonNullable<NonNullable<typeof agy>["budget"]>} */ (agy?.budget);
+    const tools = [...Array(60).keys()].map((i) => tool(`bulk_${i}`, 1000));
+    const alone = /** @type {import("../src/core/model-tools.js").ModelTool[]} */ (modelTools(agy, [{ name: "bulk", tools }]));
+    const room = alone.filter((t) => t.reach === "declared").length;
+    assert.ok(room > 40 && room < 60, `${room} of 60 within the budget alone`);
+    // Lighter than each tool, so they are kept first: as many tools fewer as their lines take.
+    const skill = { name: "notes", path: "C:/w/.agents/skills/notes/SKILL.md", description: "Keeps notes." };
+    const many = Array.from({ length: 40 }, (_, i) => ({ ...skill, name: `notes-${i}` }));
+    const beside = /** @type {import("../src/core/model-tools.js").ModelTool[]} */ (modelTools(agy, [{ name: "bulk", tools }], { skills: many }));
+    const lines = many.reduce((n, s) => n + Buffer.byteLength(`- ${s.name} (${s.path}): ${s.description}\n`) + Number(kept.skills?.perLine), 0);
+    assert.ok(lines > 1200, `their lines take ${lines} bytes`);
+    // A tool weighs its own name, words and schema's JSON, and the overhead: as many fewer as their lines take of that.
+    const w = Buffer.byteLength(`${tools[10].name}${tools[10].description}${JSON.stringify(tools[10].inputSchema)}`) + kept.overhead;
+    const n = beside.filter((t) => t.reach === "declared").length;
+    assert.ok(n <= room - Math.floor(lines / (w + 1)) && n >= room - Math.ceil(lines / (w - 1)), `${n} of ${room} beside their ${lines} bytes, a tool ${w}`);
+    assert.match(String(beside.find((t) => t.reach === "dropped")?.why), /past its 59552-byte budget for its servers' tools and its 40 skills/);
+    // Heavier than every tool, it is past the budget: listed by its name alone, which takes no tool's room.
+    const heavy = { ...skill, description: "x".repeat(60_000) };
+    assert.equal(/** @type {any[]} */ (modelTools(agy, [{ name: "bulk", tools }], { skills: [heavy] })).filter((t) => t.reach === "declared").length, room);
+    // An agent whose skills share no budget weighs none.
+    assert.deepEqual(modelTools(claude, [{ name: "bulk", tools }], { skills: many }), modelTools(claude, [{ name: "bulk", tools }]));
   });
   test("an agent no probe measured: not known, not taken to be whole", () => {
     assert.equal(modelTools(null, [{ name: "bulk", tools: [tool("a")] }]), null);

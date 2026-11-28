@@ -68,12 +68,13 @@ const keptOpened = (o) => {
  * ACP's shape) where it names none of theirs, ahead of the rest as a turn's open gives them; and Filament's own server,
  * its token left out on disk, given a new one, which the conversation holds from then on — the session's next turn
  * goes on at that address. A record that holds them keeps what it holds. One opened for another machine's agents' chat
- * (`fenced`) was given none of its upstream's, and is given none again.
+ * (`fenced`) was given none of its upstream's, and is given none again; nor one given them at Filament's door
+ * (`ownAtDoor`, s6 g-agy), which a turn gives them again as it gives the chat's.
  * @param {any} conv @param {any[]} [upstream]
  */
 export function givenAgain(conv, upstream = []) {
   const servers = Array.isArray(conv.opened?.mcpServers) ? conv.opened.mcpServers : [];
-  const fromConfig = conv.opened?.fenced === true ? [] : upstream.filter((s) => !servers.some((/** @type {any} */ x) => x?.name === s?.name));
+  const fromConfig = conv.opened?.fenced === true || conv.opened?.ownAtDoor === true ? [] : upstream.filter((s) => !servers.some((/** @type {any} */ x) => x?.name === s?.name));
   const at = servers.findIndex(isOwn);
   const again = at >= 0 ? addressGiven(/** @type {string} */ (ownAddress(servers[at]))) : null;
   if (again) conv.mcpToken = again.token;
@@ -146,9 +147,10 @@ function kept(c) {
     toolsFlow: c.toolsFlow === true,
     toolsBrowser: c.toolsBrowser === true,
     toolsSkills: c.toolsSkills === true,
-    // What Filament's own tools were fitted to, for an agent that keeps only so much of its servers' (toolset.js
-    // `withinBudget`): a session reopened after a restart lists them as it opened.
-    ...(typeof c.toolsBudget === "number" ? { toolsBudget: c.toolsBudget } : {}),
+    // Its split of its agent's budget for its servers' tools (s6 g-agy) — tools' names alone —, and what of that budget
+    // its program spent besides: a session reopened after a restart lists Filament's own as it opened.
+    ...(c.toolsSplit && typeof c.toolsSplit === "object" ? { toolsSplit: c.toolsSplit } : {}),
+    ...(typeof c.toolsReserve === "number" ? { toolsReserve: c.toolsReserve } : {}),
     // What its own tools were shaped for (core/tool-shape.js): the agent's program's probed limits, by name.
     ...(typeof c.toolsShape === "string" ? { toolsShape: c.toolsShape } : {}),
     // Whether its chat's project had its Space as it opened (the owner's of 11-08, h3).

@@ -135,9 +135,9 @@ const upfront = { omit_tools_from: ["deferred"] };
 test("TL-02 and TL-03 hold Filament's tools to what Filament holds of them, by what the agent's program does with what it was served", () => {
   const tools = [own("tasks"), own("envelope"), own("agent")];
   // Codex: up front for its entry; a schema keyword its model never reads is a tool not declared whole.
-  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(served([ownServer(tools, upfront)], tools), { agent: "codex", record: codex }), { met: true, why: "all 3 of Filament's tools declared whole as the session opens" });
-  const dated = [...tools, own("come_back", { inputSchema: { type: "object", properties: { at: { type: "string", format: "date-time" } } } })];
-  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(served([ownServer(dated, upfront)], dated), { agent: "codex", record: codex }), { met: false, why: "1 of 4: come_back: its program cuts its schema's format" });
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(served([ownServer(tools, upfront)], tools), { agent: "codex", record: codex }), { met: true, why: "all 3 of Filament's core set declared whole as the session opens" });
+  const dated = [...tools, own("background_command", { inputSchema: { type: "object", properties: { at: { type: "string", format: "date-time" } } } })];
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(served([ownServer(dated, upfront)], dated), { agent: "codex", record: codex }), { met: false, why: "1 of 4: background_command: its program cuts its schema's format" });
   assert.deepEqual(TOOL_PROBES["TL-03"].test?.(served([ownServer(tools)], tools), { agent: "codex", record: codex }), { met: false, why: "3 of 3: tasks, envelope, agent: left to its tool search" });
   // Where its search hands their words whole, they are described whole all the same.
   assert.equal(TOOL_PROBES["TL-02"].test?.(served([ownServer(tools)], tools), { agent: "codex", record: codex })?.met, true);
@@ -147,11 +147,36 @@ test("TL-02 and TL-03 hold Filament's tools to what Filament holds of them, by w
   assert.deepEqual(TOOL_PROBES["TL-02"].test?.(served([ownServer(long)], long), { agent: "claude-code", record: claude }), { met: false, why: "1 of 4: skill: its program cuts its description, 5000 characters, to 4096" });
   const fitted = tools.map((t, i) => (i ? t : { ...t, description: "tasks." }));
   assert.deepEqual(TOOL_PROBES["TL-02"].test?.(served([ownServer(fitted)], tools), { agent: "claude-code", record: claude }), { met: false, why: "1 of 3: tasks: Filament served its description cut, 6 of 22 characters" });
-  // Antigravity: its servers' tools share its budget; past it, the heaviest are left out.
-  const many = [...Array(120).keys()].map((i) => own(`tool_${i}`, { description: "y".repeat(400 + i) }));
+  // Antigravity: its servers' tools share its budget; past it, the heaviest are left out — of the core set too.
+  const many = [...[...Array(140).keys()].map((i) => own(`tool_${i}`, { description: "y".repeat(400 + i) })), own("tasks", { description: "z".repeat(3000) })];
   const r = TOOL_PROBES["TL-03"].test?.(served([ownServer(many)], many), { agent: "antigravity", record: agy });
   assert.equal(r?.met, false);
-  assert.match(String(r?.why), /^\d+ of 120: (tool_\d+, )*tool_\d+: dropped: past its 56150-byte budget/);
+  assert.match(String(r?.why), /^1 of 1: tasks: dropped: past its 59552-byte budget/);
+  assert.match(String(TOOL_PROBES["TL-02"].test?.(served([ownServer(many)], many), { agent: "antigravity", record: agy })?.why), /^\d+ of 141: (\w+, )*tasks: dropped: past its 59552-byte budget/);
+  // (fails before: yes — s6 g-agy: TL-02 and TL-03 held every one of Filament's tools to its list, where Filament's own
+  // set alone is past Antigravity's budget: no split of it could meet them)
+  // (fails before: yes — s6 g-agy: TL-01 took a tool its split left at Filament's door, named there, as not offered)
+  // Each of the native loop's Filament tools offered: in its list, or at the door where the session's words name it.
+  const nativeAt = { native: [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: ["tasks", "browser"] } }] };
+  const opts = (/** @type {string[]} */ offered) => ({ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered } });
+  const atDoorWords = { step: "open", boundary: /** @type {const} */ ("system"), text: `<filament-context kind="mcp">\nFilament's \`mcp\` tool reaches every tool.\n- filament: 2 tools, 1 of them not among yours, reached here alone:\n  - mcp__filament__browser: browser: does one thing.\n</filament-context>` };
+  assert.deepEqual(TOOL_PROBES["TL-01"].test?.([opts(["tasks", "mcp"]), atDoorWords], { agent: "antigravity", record: agy, all: nativeAt }), { met: true, why: "all 2 of the native loop's Filament tools, 1 at Filament's door" });
+  assert.deepEqual(TOOL_PROBES["TL-01"].test?.([opts(["tasks", "mcp"])], { agent: "antigravity", record: agy, all: nativeAt }), { met: false, why: "not offered: browser" });
+  assert.deepEqual(TOOL_PROBES["TL-01"].test?.([opts(["tasks"]), atDoorWords], { agent: "antigravity", record: agy, all: nativeAt }), { met: false, why: "not offered: browser" });
+  // Where its budget cannot hold Filament's whole set beside the rest, its core set is declared whole, and one left to
+  // Filament's door is described whole there: named in the session's words and heavier than what its budget had left.
+  // One that would have fitted, one its words do not name, and one with no door to reach it by are not.
+  const doorTool = own("mcp");
+  const heavy = own("tasks", { description: "t".repeat(58_000) });
+  const browser = own("browser", { description: "b".repeat(3000) });
+  const words = (/** @type {string[]} */ names) => ({ step: "open", boundary: /** @type {const} */ ("first-prompt"), text: `<filament-context kind="mcp">\nFilament's \`mcp\` tool reaches every tool of this session's MCP servers.\n- filament: ${names.length} tools, none of them among yours:\n${names.map((n) => `  - mcp__filament__${n}: ${n}: does one thing.`).join("\n")}\n</filament-context>` });
+  const split = (/** @type {any[]} */ held, /** @type {string[]} */ named) => [...served([ownServer([doorTool, heavy])], held), words(named)];
+  assert.deepEqual(TOOL_PROBES["TL-02"].test?.(split([doorTool, heavy, browser], ["browser"]), { agent: "antigravity", record: agy }), { met: true, why: "all 3 of Filament's tools described whole, 1 of them through Filament's door, past what its budget held beside the rest" });
+  assert.deepEqual(TOOL_PROBES["TL-03"].test?.(split([doorTool, heavy, browser], ["browser"]), { agent: "antigravity", record: agy }), { met: true, why: "all 2 of Filament's core set declared whole as the session opens" });
+  assert.deepEqual(TOOL_PROBES["TL-02"].test?.(split([doorTool, heavy, browser], []), { agent: "antigravity", record: agy }), { met: false, why: "1 of 3: browser: left to Filament's door, and its words do not name it" });
+  const light = String(TOOL_PROBES["TL-02"].test?.(split([doorTool, heavy, browser, own("flow")], ["browser", "flow"]), { agent: "antigravity", record: agy })?.why);
+  assert.match(light, /^1 of 4: flow: left to Filament's door though it weighs \d+ bytes and its budget had \d+ left$/);
+  assert.deepEqual(TOOL_PROBES["TL-02"].test?.([...served([ownServer([heavy])], [heavy, browser]), words(["browser"])], { agent: "antigravity", record: agy }), { met: false, why: "1 of 2: browser: left out of its list, and Filament's door is not offered" });
   // An agent no probe measured, and a session whose ledger was not seen.
   assert.deepEqual(TOOL_PROBES["TL-02"].test?.(served([ownServer(tools)], tools), { agent: "acp", record: null }), { met: false, why: "no probe measured what acp's program does with the tools it is served" });
   assert.deepEqual(TOOL_PROBES["TL-03"].test?.(served([ownServer(tools)], null), { agent: "codex", record: codex }), { met: false, why: "what Filament holds of its tools for the session was not seen" });
@@ -180,7 +205,7 @@ test("the chat's server's tools: each reachable (TL-06) and whole under its own 
   // Antigravity: the dotted name and the heaviest past its budget are left out, each named.
   const agyWhy = String(p["TL-06"].test?.(bulk(), { agent: "antigravity", record: agy })?.why);
   assert.ok(agyWhy.includes(`${DOTTED}: dropped: a character of its name leaves it out`), agyWhy);
-  assert.match(agyWhy, /long_words: dropped: past its 56150-byte budget/);
+  assert.match(agyWhy, /long_words: dropped: past its 59552-byte budget/);
   // Claude Code: 20,000 characters of words cut, behind its tool search.
   const claudeWhy = String(p["TL-20"].test?.(bulk(), { agent: "claude-code", record: claude })?.why);
   assert.ok(claudeWhy.includes(`planted's long_words: its program cuts its description, ${LONG_WORDS_TEXT.length} characters, to 16384`), claudeWhy);
@@ -193,6 +218,13 @@ test("the chat's server's tools: each reachable (TL-06) and whole under its own 
   const call = { step: "bulk", boundary: /** @type {const} */ ("call"), facts: { name: "mcp__planted__big_answer" } };
   assert.deepEqual(p["TL-20"].test?.([...door, find], { agent: "codex", record: codex }), { met: true, why: `all ${PLANTED_TOOLS.length + 2} whole under their own names, some through Filament's door` });
   assert.deepEqual(p["TL-21"].test?.([...door, find, load, call], { agent: "codex", record: codex }), { met: true, why: "whole words under the tool's own name, and its call judged as the tool's" });
+  // (fails before: yes — s6 g-agy: one of Filament's own its split left to the door is named in the session's words for
+  // it, not in a find of a chat server's, and TL-20 read only the finds)
+  // One of Filament's own left to the door reaches the model through it where the session's words name it.
+  const leftOne = served([ownServer(withDoor, upfront), planted()], [...withDoor, own("browser")], "bulk");
+  const named = { step: "bulk", boundary: /** @type {const} */ ("system"), text: `<filament-context kind="mcp">\nFilament's \`mcp\` tool reaches every tool.\n- filament: 3 tools, 1 of them not among yours, reached here alone:\n  - mcp__filament__browser: browser: does one thing.\n</filament-context>` };
+  assert.deepEqual(p["TL-20"].test?.([...leftOne, find, named], { agent: "codex", record: codex }), { met: true, why: `all ${PLANTED_TOOLS.length + 3} whole under their own names, some through Filament's door` });
+  assert.deepEqual(p["TL-20"].test?.([...leftOne, find], { agent: "codex", record: codex }), { met: false, why: `1 of ${PLANTED_TOOLS.length + 3}: browser: not declared, and Filament's door names it otherwise or not at all` });
   // A find that lists every tool reaches every one, under whatever names it gives them; the names are TL-20's.
   const renamed = { ...find, text: String(find.text).replace(`- ${DOTTED}:`, "- acme_reports_cut:") };
   const agyDoor = served([ownServer(withDoor), planted()], withDoor, "bulk");
@@ -204,6 +236,22 @@ test("the chat's server's tools: each reachable (TL-06) and whole under its own 
   assert.deepEqual(p["TL-21"].test?.(bulk(), { agent: "codex", record: codex }), { met: false, why: "Filament's door is not offered: a tool its program leaves out or cuts has no other way to its model" });
   const cutDoor = String(p["TL-21"].test?.([...door, find, { ...load, text: load.text.slice(0, 5000) }, { ...call, facts: { name: "mcp__filament__mcp" } }], { agent: "codex", record: codex })?.why);
   assert.match(cutDoor, /hands its \d+ characters cut; .*judged as mcp__filament__mcp, not mcp__planted__big_answer/);
+  // (fails before: yes — s6 g-agy: a load past what Antigravity's program hands whole comes as its head and Filament's
+  // pointer, and TL-21 sought its words whole in one answer)
+  // A load handed as its head and Filament's pointer: whole where the parts read back join to the text the pointer names.
+  const loadRef = resultRef(String(load.text));
+  const loadHead = fitAnswer(String(load.text), 8000, loadRef).text;
+  const loadParts = [];
+  for (let at = loadHead.indexOf("\n…[Filament: "); at < String(load.text).length; ) {
+    const part = partOf(String(load.text), at, 8000, loadRef);
+    loadParts.push({ step: "bulk", boundary: /** @type {const} */ ("tool-answer"), text: `Result r:${loadRef}:\n${part.text}` });
+    at = part.to;
+  }
+  assert.ok(loadParts.length > 1, "read back in parts");
+  const headed = { ...load, text: loadHead };
+  assert.deepEqual(p["TL-21"].test?.([...agyDoor, find, headed, ...loadParts, call], { agent: "antigravity", record: agy }), { met: true, why: `whole words under the tool's own name, read back from a head and a pointer in ${loadParts.length} parts, and its call judged as the tool's` });
+  assert.deepEqual(p["TL-21"].test?.([...agyDoor, find, headed, call], { agent: "antigravity", record: agy }), { met: false, why: `its load of long_words hands its ${LONG_WORDS_TEXT.length} characters cut, its pointer never read back; its load names ${DOTTED} otherwise` });
+  assert.match(String(p["TL-21"].test?.([...agyDoor, find, headed, loadParts[0], call], { agent: "antigravity", record: agy })?.why), /^its load of long_words hands its \d+ characters cut, its pointer's 1 read back joining to \d+ characters, not the whole it names; its load names /);
   // Its answer: whole within the agent's cap; past it, saved to a file its model reads back (Claude Code), or cut in its
   // middle (Codex); or handed cut by Filament.
   const answered = (/** @type {string} */ text) => [{ step: "bulk", boundary: /** @type {const} */ ("served-answer"), text, facts: { server: "planted", tool: "big_answer", error: null } }];

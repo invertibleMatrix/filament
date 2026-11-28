@@ -18,6 +18,7 @@ import { estimateBodyTokens } from "../core/tokens.js";
 import { flattenMessages } from "../core/wire/flatten.js";
 import { ClientToolset, extractToolResults, isActionId } from "../adapters/agents/client-bridge.js";
 import { loopCalls, preToolDecision, preToolRewritten } from "../adapters/agents/turn-bridge.js";
+import { upstreamServersOf } from "../adapters/agents/chat-servers.js";
 import { answeredByPerson, cardHandedOver, checkAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
 import { ActivityRenderer, describeStopReason, mapStopReason } from "./acp-render.js";
 import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
@@ -960,11 +961,21 @@ export function createAcpTurn(deps) {
     for (const w of signed.words) (rec.priorChanges ||= []).push(w);
     const hinted = determineCwd(acp, [], cwdHint);
     const doorCwd = hinted.where === "header" ? hinted.cwd : determineCwd(acp, flattenMessages(format, body), cwdHint).cwd;
+    // The agent's own servers (its upstream's `mcpServers`) go through the door with the chat's, each the chat lists none
+    // of by its name, so their tools are shaped for its program and weighed with the rest where it keeps only so much of
+    // them (s6 g-agy); another machine's agents' chat is given none of this machine's.
+    const ownServers = door && !fenced ? upstreamServersOf(acp).filter((s) => !listed.some((/** @type {any} */ l) => l?.name === s.name)) : [];
+    const ownNames = new Set(ownServers.map((s) => s.name));
+    /**
+     * The agent's own calls of its chat's servers' tools the door handed back as they ran past its clock (s6 g-time), not
+     * yet paired with the agent's call each came in (`handedBackOf`). @type {import("../core/ports.js").HandedBack[]}
+     */
+    const handedBackRuns = [];
     // A stdio server starts from the environment the agent would have started it from (`serverEnvOf`), and stays while
     // one of the chat's turns runs and as long as the agent holds its session after; a server's question goes to the
     // chat's turn at work, this one or the next.
     const chatServers = door
-      ? await door.set(selfBase(), doorChat, signed.list, {
+      ? (await door.set(selfBase(), doorChat, [...signed.list, ...ownServers], {
           cwd: doorCwd,
           env: serverEnvOf(upstream, launchEnv),
           ask: (form, o) => (bridge.askOn ? bridge.askOn(doorChat, form, o) : Promise.resolve(null)),
@@ -976,7 +987,10 @@ export function createAcpTurn(deps) {
             const sessions = /** @type {any} */ (deps.sessions);
             return memChain && typeof sessions?.redactorFor === "function" ? (sessions.redactorFor(memChain) ?? null) : redactorOf(mem?.sit?.settings?.privacy?.redact);
           },
-        })
+          // A call of the agent's own handed back: paired with its call as that call ends, whose hooks after it wait for
+          // its answer (`handedBackOf`).
+          handedBack: (h) => void handedBackRuns.push(h),
+        })).map((g) => (ownNames.has(g.name) ? { ...g, own: true } : g))
       : signed.list;
     const added = harnessChat ? addedFoldersOf(config(), mem?.sit?.settings?.loop?.addedFolders, whose) : { folders: [], left: [] };
     for (const l of added.left) (rec.priorChanges ||= []).push(`acp: an added folder is left out — ${l}`);
@@ -1459,7 +1473,8 @@ export function createAcpTurn(deps) {
       // as the loop's ride the result after their notes; a result they withheld none.
       // They read the result as the agent's model does, the text the chat hides taken out (the hook door's rewrite).
       const response = chatRedact ? (redactedValue(payload?.tool_response, chatRedact) ?? payload?.tool_response) : payload?.tool_response;
-      const ran = call && callHooksOn() ? await postToolRun(call, name, payload?.tool_input, filamentResult(response), true, o.holding) : null;
+      // A call the door handed back runs them on its real answer, through the wait that hands it over (`handedBackOf`).
+      const ran = call && callHooksOn() && !handedBackOf(call, name, payload?.tool_input) ? await postToolRun(call, name, payload?.tool_input, filamentResult(response), true, o.holding) : null;
       // What they said is owed already where they ran at the call's end before this hook came (`postAtEnd`, an agent that
       // ends a call before its hook after it — Codex): it goes with this hook once, from what is owed.
       const post = ran && postOwed.has(call) ? { ...ran, text: "" } : ran;
@@ -1876,6 +1891,26 @@ export function createAcpTurn(deps) {
      * went, by the call's id: with their first file's end (`postAtEnd`). @type {Set<string>}
      */
     const patchSaid = new Set();
+    /** The agent's calls the door handed back (`handedBackRuns`), by id, once paired. @type {Set<string>} */
+    const handedBackCalls = new Set();
+    /**
+     * Whether the agent's call ended with the words of a hand-back (s6 g-time): the door handed back a call of that tool
+     * with those arguments, which this call came in. Paired then — the oldest such call first —, so the person's post-tool
+     * hooks run on it once, on its real answer, through the wait that hands it over (http/mcp.js `#doorWait`) and under
+     * this call's id, which their pre-tool hooks ran under; none run on the hand-back's words.
+     * @param {string} id @param {string} name  the call's tool as the agent names it @param {any} input
+     */
+    const handedBackOf = (id, name, input) => {
+      if (!id) return false;
+      if (handedBackCalls.has(id)) return true;
+      const args = canonical(input && typeof input === "object" ? input : {});
+      const at = handedBackRuns.findIndex((h) => h.name === name && canonical(h.args) === args);
+      if (at < 0) return false;
+      const [h] = handedBackRuns.splice(at, 1);
+      h.pair(id);
+      handedBackCalls.add(id);
+      return true;
+    };
     /**
      * The person's post-tool hooks on one of the agent's calls (k8, MT-17), as the loop runs them on its hands', the
      * web's and an MCP server's tools — never Filament's own —, by the call's tool and input as Filament names them; once
@@ -2151,7 +2186,8 @@ export function createAcpTurn(deps) {
         : codexPatch ? ev?.status === "completed" ? [] : filamentCalls(CODEX_PATCH, of.input, workCwd)
           : of.tool !== CODEX_PATCH && steerNow?.shellPatches ? filamentCalls(of.tool, of.input, workCwd, { shellPatches: true }) : [];
       const unhooked = ofPatch.some((x) => x.patch) ? ofPatch : [];
-      const post = !callHooksOn()
+      // One the door handed back runs them on its real answer, through the wait that hands it over (`handedBackOf`).
+      const post = !callHooksOn() || (!unhooked.length && handedBackOf(id, name, input))
         ? { text: "", withheld: false }
         : unhooked.length
           ? await postToolRun(/** @type {string} */ (whole), of?.tool || name, of?.input, String(c?.result || ""), !!c?.ok, null, unhooked)

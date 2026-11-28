@@ -44,7 +44,7 @@ const connectorOf = ({ listed = ["echo", "write_note"], whole = ["echo", "write_
  * plays, and the session's switch (`permit`).
  * @param {{ door?: any, permit?: (calls: any[], what: string) => Promise<any>, before?: any, after?: any, weighs?: boolean }} [o]
  */
-const sessionOf = ({ door = { chat: "chat-1", servers: ["files"], shape: null, allowance: null }, permit = async () => ({ asked: false }), before = null, after = null, weighs = false } = {}) => {
+const sessionOf = ({ door = { chat: "chat-1", servers: ["files"], shape: null, split: null }, permit = async () => ({ asked: false }), before = null, after = null, weighs = false } = {}) => {
   /** @type {any[]} */
   const judged = [];
   /** @type {any[]} */
@@ -189,10 +189,10 @@ describe("Filament's door for a coding agent (s6 g-door)", () => {
     const conn = connectorOf();
     const srv = serverOf(sessionOf().ctx, conn);
     const agy = /** @type {any} */ (toolLimitsAt("antigravity-acp", "1.5.15"));
-    const words = await srv.doorWords({ chat: "chat-1", servers: ["files"], shape: limitsKey(agy), allowance: 900 });
+    const words = await srv.doorWords({ chat: "chat-1", servers: ["files"], shape: limitsKey(agy), split: "k9" });
     assert.equal(words, "Filament's `mcp` tool reaches every tool of this session's MCP servers under its own name, mcp__<server>__<tool>: find searches them, load reads what one does and the input it takes, whole, and call runs one, judged as a call of it would be. Load a tool there before you call it where your own list shows its words cut short, or does not hold it.\n- files: 3 tools, 1 of them not among yours, reached here alone:\n  - mcp__files__hidden: A tool its program was never given.");
-    assert.deepEqual(conn.asked.at(-1), { chat: "chat-1", as: { limits: agy, door: true, allowance: 900 }, names: ["files"] }, "served as the session's agent is, of the servers it was given");
-    assert.equal(await srv.doorWords({ chat: "chat-1", servers: [], shape: null, allowance: null }), null, "none at the door: no words");
+    assert.deepEqual(conn.asked.at(-1), { chat: "chat-1", as: { limits: agy, door: true, split: "k9" }, names: ["files"] }, "served as the session's agent is, of the servers it was given");
+    assert.equal(await srv.doorWords({ chat: "chat-1", servers: [], shape: null, split: null }), null, "none at the door: no words");
     assert.match(doorBlocks(words)[0].text, /^<filament-context kind="mcp">\nFilament's `mcp` tool/);
     assert.deepEqual(doorBlocks(null), []);
   });

@@ -5,7 +5,7 @@
 // its boundaries — and the agent's recorded traits (traits.js) say what the program does with each: a queued prompt
 // read as the person's, a permission answer's words dropped, a hook's context said as a hook's. Nothing here assumes
 // what an agent does; an agent nobody probed is read by what its protocol alone guarantees, and the result says so.
-import { modelTools } from "../model-tools.js";
+import { budgetFill, modelTools } from "../model-tools.js";
 import { toolLimitsOf } from "../tool-limits.js";
 import { CONTRACT } from "./contract.js";
 import { SENDER_NOT_SAID, trait } from "./traits.js";
@@ -119,20 +119,37 @@ export function instructionsReach(record) {
  * (core/tool-limits.js) played on each tool (core/model-tools.js), a tool up front where its program loads it so — its
  * mark, where a probe saw the program load a marked tool up front (`tools.alwaysLoadUpfront`), or its server's entry,
  * where a probe saw an entry do it (`tools.upfrontByConfig`). Null where no probe measured its limits: not taken to
- * be whole.
+ * be whole. `skills`: those its program read by itself for the session (a `model-tools` observation's `facts.skills`),
+ * which fill a budget they share with them (s6 g-agy).
  * @param {TraitRecord | null} record @param {readonly ServedTo[]} servers
+ * @param {readonly import("../model-tools.js").AgentSkill[]} [skills]
  * @returns {import("../model-tools.js").ModelTool[] | null}
  */
-export function modelToolsOf(record, servers) {
+export function modelToolsOf(record, servers, skills = []) {
   const limits = record ? toolLimitsOf(record) : null;
-  if (!limits) return null;
+  return limits ? modelTools(limits, servedAs(record, servers), { skills }) : null;
+}
+
+/**
+ * What of an agent's budget for its servers' tools the session's fill leaves, played as `modelToolsOf` plays them
+ * (core/model-tools.js `budgetFill`): each tool's weight, and the bytes left once what it declares and the session's
+ * skills filled it. Null where its program keeps them all, or no probe measured its limits.
+ * @param {TraitRecord | null} record @param {readonly ServedTo[]} servers @param {readonly import("../model-tools.js").AgentSkill[]} [skills]
+ */
+export function budgetFillOf(record, servers, skills = []) {
+  const limits = record ? toolLimitsOf(record) : null;
+  return limits ? budgetFill(limits, servedAs(record, servers), { skills }) : null;
+}
+
+/**
+ * The servers an agent's program was served, as its play takes them: each tool up front where its program loads it so
+ * (`modelToolsOf`). @param {TraitRecord | null} record @param {readonly ServedTo[]} servers
+ */
+function servedAs(record, servers) {
   const marked = trait(record, "tools.alwaysLoadUpfront", false) === true;
   const byConfig = trait(record, "tools.upfrontByConfig", false);
   const entryUp = (/** @type {Record<string, unknown>} */ entry) => !!byConfig && typeof byConfig === "object" && Object.entries(byConfig).every(([k, v]) => JSON.stringify(entry?.[k]) === JSON.stringify(v));
-  return modelTools(
-    limits,
-    servers.filter((s) => Array.isArray(s.tools)).map((s) => ({ name: s.name, tools: (s.tools || []).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, upfront: (marked && t.alwaysLoad) || entryUp(s.entry) })) })),
-  );
+  return servers.filter((s) => Array.isArray(s.tools)).map((s) => ({ name: s.name, tools: (s.tools || []).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, upfront: (marked && t.alwaysLoad) || entryUp(s.entry) })) }));
 }
 
 /**

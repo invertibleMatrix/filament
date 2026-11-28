@@ -9,12 +9,12 @@ import { readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { globToRegExp } from "../core/path-glob.js";
 import { canonicalOf } from "../core/tool-vocab.js";
-import { fitTools, toolGuide } from "../core/tool-budget.js";
+import { shortHash } from "../core/hash.js";
 import { limitsNamed } from "../core/tool-limits.js";
 import { callClock, createProgress, handBackAfter, handedBackWords, handingWords, stillRunningWords } from "../core/call-clock.js";
 import { answerText, fittedResult, resultBudget } from "../core/result-fit.js";
 import { filedParts } from "../app/served-answer.js";
-import { shapeServer } from "../core/tool-shape.js";
+import { shapeServer, shapeTools } from "../core/tool-shape.js";
 import { DOOR_SERVED, MCP_DOOR, doorAnswer, doorContext, doorFirst, doorIndex, resolveTool } from "../core/mcp-door.js";
 import { HOOK_EVENTS, HOOK_TOOL, WRITING_REFUSAL } from "../adapters/agents/turn-bridge.js";
 import { runHand, ENV_WORDS, RESULT_BUDGET_BYTES } from "../adapters/tools/hands.js";
@@ -438,9 +438,9 @@ export class McpToolServer {
   }
 
   // The session's list: Filament's own tools, and the hands where it takes them. An agent that keeps only so much of its
-  // servers' tools (Antigravity: the rest go unseen) is given them all, the largest shortened as far as they need be to
-  // fit Filament's share (core/tool-budget.js `fitTools`); what they say in full stands in the session's context
-  // (`guideFor`). `token`: the session's, whose door stays once its list held it.
+  // servers' tools (Antigravity: past its budget the heaviest go unseen) is given its share of the session's split
+  // (`splitFor`, s6 g-agy) — the core set first, each whole —, the rest at Filament's door, which its words name.
+  // `token`: the session's, whose door stays once its list held it.
   #fitted(ctx, token = "") {
     // Every one marked to load whole, the hands too (agent-tools.js `loadsWhole`, TL-03) — less those the person switched
     // off (k18).
@@ -453,14 +453,47 @@ export class McpToolServer {
     const limits = limitsNamed(ctx.shape);
     const core = [...CORE_TOOLS, ...hands.map((t) => t.name)];
     const ownShaped = limits ? shapeServer(limits, "filament", own, { core }) : null;
-    // The door is the session's where the chat's servers reach it through Filament's (`ctx.door`), or Filament's own
-    // need it: a tool its program could be given no name of, or words it reads only in part. Once its list held it, it
-    // stays the session's: Filament's own words change as the person saves agents, and the agent holds its list.
-    const door = !!ctx.door?.servers?.length || (!!ownShaped && (ownShaped.door.length > 0 || ownShaped.cut.length > 0)) || (!!token && this.#doors.get(token)?.listed === true);
+    // The door is the session's where the chat's servers reach it through Filament's (`ctx.door`), its split leaves some
+    // of its tools to it, or Filament's own need it: a tool its program could be given no name of, or words it reads only
+    // in part. Once its list held it, it stays the session's: Filament's own words change as the person saves agents, and
+    // the agent holds its list. An agent with a budget always has it: it is how the rest is reached (`splitFor`).
+    const budgeted = !!limits?.budget;
+    const door = budgeted || !!ctx.door?.servers?.length || (!!ownShaped && (ownShaped.door.length > 0 || ownShaped.cut.length > 0)) || (!!token && this.#doors.get(token)?.listed === true);
     const whole = door ? [...own, loadsWhole(DOOR_SERVED)] : own;
     const shaped = door && limits ? shapeServer(limits, "filament", whole, { core }) : ownShaped;
-    const listed = shaped ? shaped.tools : whole;
-    return { whole, listed, own: shaped?.own ?? {}, shaped, door, fit: typeof ctx.budget === "number" && ctx.budget > 0 ? fitTools(listed, ctx.budget) : null };
+    const ownOf = (/** @type {string} */ n) => (shaped && Object.hasOwn(shaped.own, n) ? shaped.own[n] : n);
+    // Its share of the split, where the session has one: none made (the agent opened past the bridge), its core set and
+    // door alone, so its program leaves none out unseen.
+    const mine = budgeted ? new Set(ctx.split?.declared?.filament ?? [MCP_DOOR, ...core]) : null;
+    const all = shaped ? shaped.tools : whole;
+    const listed = mine ? all.filter((t) => mine.has(ownOf(t.name))) : all;
+    const left = mine ? all.filter((t) => !mine.has(ownOf(t.name))).map((t) => ownOf(t.name)) : [];
+    return { whole, listed, own: shaped?.own ?? {}, shaped, door, left, core };
+  }
+  /**
+   * A session's split of its agent's budget for its servers' tools (core/tool-shape.js `shapeTools`, s6 g-agy), made for
+   * each turn that may open it, before its agent lists them: Filament's own whole, its door first and its core set after, then
+   * every tool of the chat's servers at Filament's MCP door as they list them now, the lightest first, within the budget
+   * less what its program spends besides (`ctx.reserve`, its skills) — the rest at the door. The connector holds each
+   * server's share under the split's key, which their addresses name; a server that does not answer now has none
+   * declared. Null where the session's agent keeps all its servers' tools, or no probe measured its program.
+   * @param {string | null | undefined} token @returns {Promise<import("../core/ports.js").ToolSplit | null>}
+   */
+  async splitFor(token) {
+    const ctx = token ? this.contextFor(token) : null;
+    const limits = ctx ? limitsNamed(ctx.shape) : null;
+    if (!ctx || !limits?.budget) return null;
+    const f = this.#fitted({ ...ctx, split: null }, String(token));
+    const chat = ctx.door?.servers?.length && this.connectors ? String(ctx.door.chat || "") : "";
+    const theirs = chat ? (await this.connectors.tools(chat, { limits, door: true, split: null }, ctx.door.servers)).filter((s) => !s.problem) : [];
+    const shape = shapeTools(limits, [{ name: "filament", tools: f.whole, core: f.core, first: [MCP_DOOR] }, ...theirs.map((s) => ({ name: s.server, tools: s.tools }))], { reserve: Math.max(0, Number(ctx.reserve) || 0) });
+    if (!shape) return null;
+    const declared = shape.declared;
+    const key = shortHash(JSON.stringify([...Object.entries(declared)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))), 12);
+    if (chat) this.connectors.holdSplit?.(chat, key, declared);
+    const door = Object.fromEntries(shape.servers.filter((s) => s.door.length).map((s) => [s.name, s.door]));
+    this.log(shape.over ? "warn" : "debug", `[mcp] split (${String(token).slice(0, 6)}): ${Object.entries(declared).map(([s, n]) => `${s} ${n.length}`).join(", ")} declared, ${Number(shape.bytes).toLocaleString("en-US")} of ${Number(shape.room).toLocaleString("en-US")} bytes${shape.over ? " — Filament's core set alone is past it" : ""}`);
+    return { key, declared, door, bytes: Number(shape.bytes), room: Number(shape.room), over: shape.over };
   }
   /**
    * The door's index for a session (core/mcp-door.js, s6 g-door): Filament's own tools, and every tool of the chat's
@@ -473,8 +506,7 @@ export class McpToolServer {
   async #doorOf(ctx, token) {
     const f = this.#fitted(ctx, token);
     if (!f.door) return null;
-    const ownOf = (/** @type {string} */ n) => (Object.hasOwn(f.own, n) ? f.own[n] : n);
-    const partly = new Set([...(f.shaped?.cut ?? []), ...(f.shaped?.door ?? []).map((d) => d.tool), ...(f.fit?.shortened ?? []).map(ownOf)]);
+    const partly = new Set([...(f.shaped?.cut ?? []), ...(f.shaped?.door ?? []).map((d) => d.tool), ...f.left]);
     const own = f.whole.filter((t) => t.name !== MCP_DOOR).map((t) => doorToolOf("filament", t, !partly.has(t.name)));
     const chat = ctx.door?.servers?.length ? String(ctx.door.chat || "") : "";
     const theirs = chat && this.connectors ? await this.connectors.tools(chat, this.#servedAs(ctx.door), ctx.door.servers) : [];
@@ -482,40 +514,35 @@ export class McpToolServer {
   }
   /** How the session's agent is served its chat's servers at Filament's MCP door, as its door names it. @param {any} door */
   #servedAs(door) {
-    return { limits: limitsNamed(door?.shape), door: true, allowance: typeof door?.allowance === "number" ? door.allowance : null };
+    return { limits: limitsNamed(door?.shape), door: true, split: typeof door?.split === "string" && door.split ? door.split : null };
   }
   /**
-   * The words of Filament's context for a session that has the door to its chat's servers (core/mcp-door.js
-   * `doorContext`, s6 g-door): each server, and each tool its agent's program was not given, by its whole name and first
-   * line. Asked by the bridge as the session opens, and as it stands at each turn after. Null where the session's chat
-   * has no server at the door.
-   * @param {{ chat: string, servers: readonly string[], shape?: string | null, allowance?: number | null } | null | undefined} door
+   * The words of Filament's context for a session that has Filament's door (core/mcp-door.js `doorContext`, s6 g-door):
+   * each of its chat's servers there, and each tool its agent's program was not given, by its whole name and first line —
+   * Filament's own the session's split left to the door among them (s6 g-agy), where `token` names a session. Asked by
+   * the bridge as the session opens, and as it stands at each turn after — `at` the session as that turn holds it,
+   * which the token finds only once the turn takes it. Null where the door reaches nothing the session's list does not
+   * hold.
+   * @param {import("../core/ports.js").McpDoor | null | undefined} door @param {string | null} [token]
+   * @param {import("../core/ports.js").McpContext | null} [at]
    * @returns {Promise<string | null>}
    */
-  async doorWords(door) {
-    if (!door?.servers?.length || !this.connectors) return null;
-    const servers = await this.connectors.tools(String(door.chat), this.#servedAs(door), door.servers);
-    return doorContext(servers.map((s) => ({ name: s.server, tools: s.tools, unseen: s.tools.filter((t) => !s.listed.has(String(t.name))), problem: s.problem })));
+  async doorWords(door, token = null, at = null) {
+    const ctx = token ? (at ?? this.contextFor(token)) : null;
+    const f = ctx ? this.#fitted(ctx, String(token)) : null;
+    const unseen = new Set([...(f?.left ?? []), ...(f?.shaped?.door ?? []).map((d) => d.tool)]);
+    const own = f && unseen.size ? [{ name: "filament", tools: f.whole.filter((t) => t.name !== MCP_DOOR), unseen: f.whole.filter((t) => unseen.has(t.name)), problem: null }] : [];
+    const servers = door?.servers?.length && this.connectors ? await this.connectors.tools(String(door.chat), this.#servedAs(door), door.servers) : [];
+    return doorContext([...own, ...servers.map((s) => ({ name: s.server, tools: s.tools, unseen: s.tools.filter((t) => !s.listed.has(String(t.name))), problem: s.problem }))]);
   }
   /**
-   * What Filament holds of its own tools for a session: each whole as it is defined, before an agent's budget shortens
-   * any (`#fitted`) — the ledger the parity harness holds what reached the agent's model to (s6 g-contract). Null for a
-   * token that names no session. @param {string | null | undefined} token @returns {any[] | null}
+   * What Filament holds of its own tools for a session: each whole as it is defined, before an agent's budget leaves any
+   * to the door (`#fitted`) — the ledger the parity harness holds what reached the agent's model to (s6 g-contract). Null
+   * for a token that names no session. @param {string | null | undefined} token @returns {any[] | null}
    */
   heldFor(token) {
     const ctx = token ? this.contextFor(token) : null;
     return ctx ? this.#fitted(ctx, String(token)).whole : null;
-  }
-  /**
-   * What the tools the session's list shortens say in full (core/tool-budget.js `toolGuide`), for its context: the
-   * bridge asks it as the session opens, before its agent lists them. Null where the list shortens none.
-   * @param {string | null | undefined} token @returns {string | null}
-   */
-  guideFor(token) {
-    const ctx = token ? this.contextFor(token) : null;
-    if (!ctx || !(typeof ctx.budget === "number" && ctx.budget > 0)) return null;
-    const { whole, fit } = this.#fitted(ctx, String(token));
-    return fit?.shortened.length ? toolGuide(whole, fit.shortened) : null;
   }
 
   async #dispatch(m, ctx, sink = {}, hungUp = null, token = "") {
@@ -526,10 +553,8 @@ export class McpToolServer {
       // What this address listed is Filament's own hand for the agent's permission requests (turn-bridge `loopCalls`):
       // a server's name is the agent's config's to give, this address only Filament's.
       case "tools/list": {
-        const { listed, fit } = this.#fitted(ctx, token);
-        if (fit?.shortened.length)
-          this.log(fit.over ? "warn" : "info", `[mcp] tools/list fitted to ${ctx.budget.toLocaleString("en-US")} bytes (${fit.bytes.toLocaleString("en-US")}): shortened ${fit.shortened.join(", ")}${fit.over ? " — still over, the agent may leave some out" : ""}`);
-        const tools = fit ? fit.tools : listed;
+        const { listed: tools, left } = this.#fitted(ctx, token);
+        if (left.length) this.log("info", `[mcp] tools/list (${String(token).slice(0, 6)}) within the agent's budget for its servers' tools: ${left.join(", ")} at Filament's door`);
         ctx.listed?.(tools.map((t) => t.name));
         if (token && tools.some((t) => t.name === MCP_DOOR)) this.#doorBy(token).listed = true;
         return { tools };

@@ -48,7 +48,19 @@ const mapOf = (env) =>
       : {};
 
 /**
- * The servers an agent's session opens with, in one shape, and the record's words for the chat's.
+ * The agent's own servers, its upstream's `mcpServers` (Settings › Coding agents), as the chat's list holds a server:
+ * stdio alone, each by its name, else its command. A turn gives them through Filament's MCP door with the chat's (app/
+ * acp-turn.js, s6 g-agy), so their tools are shaped for the agent's program and weighed with the rest where it keeps
+ * only so much of them. @param {any} acp @returns {ChatServer[]}
+ */
+export const upstreamServersOf = (acp) =>
+  (Array.isArray(acp?.mcpServers) ? acp.mcpServers : [])
+    .filter((/** @type {any} */ x) => x && typeof x.command === "string" && x.command)
+    .map((/** @type {any} */ x) => ({ name: String(x.name || x.command), command: String(x.command), args: Array.isArray(x.args) ? x.args.map(String) : [], env: mapOf(x.env) }));
+
+/**
+ * The servers an agent's session opens with, in one shape, and the record's words for the chat's. One of the chat's
+ * marked `own` is the agent's own at Filament's door (`upstreamServersOf`), given there in place of its stdio entry.
  * @param {any} acp  the upstream's agent settings: its own `mcpServers` (stdio entries)
  * @param {readonly ChatServer[] | null | undefined} chat  the chat's own (`plugins.mcp`), as its settings hold them
  * @param {{ title: string, http: boolean, cwd: boolean, fenced?: boolean, relay?: ((s: { name: string, url: string }) => Given) | null, clocks?: boolean, shape?: { limits: { agent: string, probedOn: string } | null | undefined, base: string, door?: boolean } | null }} o
@@ -69,10 +81,12 @@ export function serversFor(acp, chat, { title, http, cwd, fenced = false, relay 
     const own = Array.isArray(acp?.mcpServers) ? acp.mcpServers.filter((x) => x && typeof x.command === "string" && x.command).length : 0;
     return { servers: [], words: own ? [`mcp: ${title}'s own MCP servers (its upstream's mcpServers) are not given: the session is another machine's agents' chat`] : [], key: "", door: [] };
   }
+  // The agent's own, but those the door gives in their place.
+  const ownAtDoor = new Set((Array.isArray(chat) ? chat : []).filter((e) => e.own === true).map((e) => e.name));
   /** @type {Given[]} */
-  const servers = (Array.isArray(acp?.mcpServers) ? acp.mcpServers : [])
-    .filter((x) => x && typeof x.command === "string" && x.command)
-    .map((x) => ({ name: String(x.name || x.command), command: String(x.command), args: Array.isArray(x.args) ? x.args.map(String) : [], env: mapOf(x.env), headers: {} }));
+  const servers = upstreamServersOf(acp)
+    .filter((x) => !ownAtDoor.has(x.name))
+    .map((x) => ({ name: x.name, command: String(x.command), args: x.args || [], env: x.env || {}, headers: {} }));
   /** @type {string[]} */
   const given = [];
   /** @type {string[]} */
@@ -95,18 +109,19 @@ export function serversFor(acp, chat, { title, http, cwd, fenced = false, relay 
       servers.splice(at, 1);
     }
     if (doored) door.push(s.name);
+    const its = s.own === true ? `, ${title}'s own` : "";
     if (relayed) {
       servers.push({ ...relayed, ...clocksOf(s) });
-      given.push(`${s.name} (stdio, through Filament's relay)`);
+      given.push(`${s.name} (stdio, through Filament's relay${its})`);
     } else if (s.command) {
       const folder = typeof s.cwd === "string" && s.cwd.trim() ? s.cwd.trim() : "";
       servers.push({ name: s.name, command: s.command, args: Array.isArray(s.args) ? s.args.map(String) : [], env: mapOf(s.env), ...(folder && cwd ? { cwd: folder } : {}), headers: {}, ...clocksOf(s) });
       if (folder && !cwd) words.push(`mcp: the chat's server ${s.name} starts where ${title} starts it: its folder (${folder}) has no place in what ${title} is given`);
-      given.push(`${s.name} (stdio)`);
+      given.push(`${s.name} (stdio${its})`);
     } else {
       const sse = s.type === "sse";
       servers.push({ name: s.name, url: String(s.url), ...(sse ? { type: /** @type {const} */ ("sse") } : {}), args: [], env: {}, headers: mapOf(s.headers), ...clocksOf(s) });
-      given.push(`${s.name} (${sse ? "sse" : "http"})`);
+      given.push(`${s.name} (${sse ? "sse" : "http"}${its})`);
     }
   }
   if (given.length) words.unshift(`mcp: the chat's MCP server${given.length === 1 ? "" : "s"} given to ${title}: ${given.join(", ")}`);

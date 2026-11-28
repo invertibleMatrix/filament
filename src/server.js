@@ -1033,10 +1033,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // redaction as the door's do (p19). Codex reaches Filament's hands through the door alone.
   sdkBridge.redactOf = bridge.redactOf;
   mcp.contextFor = (token) => bridge.contextForMcpToken(token) || codexBridge.contextForMcpToken(token);
-  // What Filament's tools say in full where an ACP agent's budget shortens them (Antigravity's), for its context.
-  bridge.toolGuideFor = (token) => mcp.guideFor(token);
-  // What the door to a session's chat servers reaches, for its context (s6 g-door), an ACP agent's and Codex's.
-  bridge.toolDoorFor = codexBridge.toolDoorFor = (door) => mcp.doorWords(door);
+  // A session's split of its agent's budget for its servers' tools, made as it opens (s6 g-agy: Antigravity's).
+  bridge.toolSplitFor = (token) => mcp.splitFor(token);
+  // What the door reaches that a session's list does not hold, for its context (s6 g-door), an ACP agent's and Codex's.
+  bridge.toolDoorFor = codexBridge.toolDoorFor = (door, token, at) => mcp.doorWords(door, token ?? null, at ?? null);
   // The admin routes that look across the agents (their status, a process killed, a conversation forgotten).
   const agentBridges = [bridge, codexBridge, sdkBridge];
   // Each coding agent's account and its plan's windows, as the agents say them (HarnessV3-ACP AC3-6): every bridge

@@ -11,7 +11,7 @@ import { CORE_SHARE, keywordsSaid, refsWritten, servedNames, shapeServer, shapeT
 import { modelTools } from "../src/core/model-tools.js";
 import { toolLimitsAt } from "../src/core/tool-limits.js";
 import { PROBED_TOOL_LIMITS } from "../src/core/tool-limits-probed.js";
-import { toolBytes } from "../src/core/tool-budget.js";
+import { toolWeight } from "../src/core/tool-budget.js";
 import { DOOR_SERVED, MCP_DOOR } from "../src/core/mcp-door.js";
 import { CORE_TOOLS, createAgentTools, loadsWhole } from "../src/app/agent-tools.js";
 import { createAgentTurns } from "../src/app/agent-inbox.js";
@@ -85,12 +85,15 @@ describe("Filament's core set", () => {
   // where the session opens (s6 g-agy): the share holds the core set against the budget as probed.
   test("within its share of every probed budget, in every kind of session, its door and its hands with it", () => {
     const listed = sessionsListed();
-    const heaviest = Math.max(...Object.values(listed).map((tools) => tools.filter((t) => CORE_TOOLS.includes(t.name)).reduce((n, t) => n + toolBytes(t), 0)));
-    const core = heaviest + toolBytes(DOOR) + MCP_TOOLS.reduce((n, t) => n + toolBytes(t), 0);
     const budgeted = PROBED.filter((p) => p.limits.budget);
     assert.ok(budgeted.length, "a probed agent with a budget");
     for (const { agent, limits } of budgeted) {
-      const share = Math.floor(/** @type {NonNullable<ToolLimits["budget"]>} */ (limits.budget).bytes * CORE_SHARE);
+      const budget = /** @type {NonNullable<ToolLimits["budget"]>} */ (limits.budget);
+      // Each weighed as its program weighs it (core/tool-budget.js), on Filament's server.
+      const w = (/** @type {any} */ t) => toolWeight(budget, { name: t.name, declared: `${(limits.names.prefix || "").replace("<server>", "filament")}${t.name}`, description: String(t.description ?? ""), schema: t.inputSchema ?? { type: "object" } });
+      const heaviest = Math.max(...Object.values(listed).map((tools) => tools.filter((t) => CORE_TOOLS.includes(t.name)).reduce((n, t) => n + w(t), 0)));
+      const core = heaviest + w(DOOR) + MCP_TOOLS.reduce((n, t) => n + w(t), 0);
+      const share = Math.floor(budget.bytes * CORE_SHARE);
       assert.ok(core <= share, `${agent}: Filament's core set takes ${core} bytes of the ${share} it may: move a tool out of CORE_TOOLS (agent-tools.js), or shorten what one says`);
     }
   });

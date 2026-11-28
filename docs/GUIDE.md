@@ -5275,9 +5275,12 @@ each description whole (or, where the agent's own program would cut it, its head
 resources as asked. When a server asks you something in the middle of a call, the question comes to you on the chat's
 card, as it does for Filament's own agent; one asked outside any call is cancelled, and the turn's record says so. Its
 roots are the chat's folder. A call the agent cancels is cancelled at the server. An agent that takes MCP servers over
-stdio alone reaches each through Filament's relay (see *Coding agents*). Antigravity, which keeps its servers' tools
-within a budget, is listed each server's share of it, the smallest tools first; the turn's record names what was left
-out. Where Filament has measured what an agent's own program does with a server's tools (Claude Code, Codex,
+stdio alone reaches each through Filament's relay (see *Coding agents*). Antigravity keeps one budget for its servers'
+tools and its own skills, and leaves out unseen whatever passes it: Filament splits that budget as the session opens —
+its own core tools first, whole, then the lightest of its other tools and of the chat's servers', within what
+Antigravity's skills leave (the turn's record says how much they take) — and lists each server its share. Every other
+tool is reached through Filament's `mcp` tool (below), whose words in the session's context name each one; none is
+left out unseen and no description is shortened, and the session keeps the split it opened with. Where Filament has measured what an agent's own program does with a server's tools (Claude Code, Codex,
 Antigravity), it lists them so that program takes each: a tool whose name the program would leave out (Antigravity
 skips a name with a dot in it, or past 64 characters with its `mcp_<server>_` before it) is listed under a name of
 Filament's for it, and a call by that name reaches the tool by its own; a limit the server's schema sets that the

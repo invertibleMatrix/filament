@@ -3,7 +3,10 @@
 // (core/tool-limits.js, s6 g-contract): each tool declared, left to its tool search, or dropped, under the name its
 // program gives it, with what of its words and its schema the model reads. The parity harness's judge plays each agent
 // so from its traits on what its fake was served (parity/harness.js `modelToolsOf`), and the contract's TL-02, TL-03,
-// TL-06 and TL-20 to TL-22 hold what Filament holds to it; the gateway's shaping (g-shape) is checked by it. Pure.
+// TL-06 and TL-20 to TL-22 hold what Filament holds to it; the gateway's shaping (g-shape) is checked by it, and so is
+// the session's split of a budget its own skills share (g-agy). Pure.
+import { listedLine } from "./skill-file.js";
+import { toolWeight } from "./tool-budget.js";
 
 /** @typedef {import("./tool-limits.js").ToolLimits} ToolLimits */
 
@@ -90,12 +93,43 @@ function keywordsHeld(schema, drops, toolWords = "", found = new Set(), root = t
 
 /**
  * What an agent's model has of the tools its servers served, by its program's limits. Null limits (no probe recorded
- * them) give null: what an unprobed program does is not known, and is not taken to be nothing.
+ * them) give null: what an unprobed program does is not known, and is not taken to be nothing. `skills`: those its
+ * program read by itself for the session, where they share its budget (`budget.skills`), each by its name, the path
+ * its prompt lists and its description.
  * @param {ToolLimits | null} limits @param {ServedServer[]} servers
+ * @param {{ skills?: readonly AgentSkill[] }} [o]
  * @returns {ModelTool[] | null}
  */
-export function modelTools(limits, servers) {
-  if (!limits) return null;
+export function modelTools(limits, servers, { skills = [] } = {}) {
+  const played = limits ? play(limits, servers, skills) : null;
+  return played ? played.tools.map(({ weight: _w, ...t }) => t) : null;
+}
+
+/**
+ * A skill an agent's program read by itself for a session: its name, the path its prompt lists and its description.
+ * @typedef {{ name: string, path: string, description: string }} AgentSkill
+ */
+
+/**
+ * What of an agent's budget for its servers' tools the session's fill leaves (`modelTools`'s play): each tool's weight
+ * as its program weighs it, by its server and its own name (`weights`, `<server>/<tool>`), and the bytes left once
+ * what it declares and the session's own skills (`skills`) filled it (`left`) — what a tool not among them would have
+ * to fit within. Null where its program keeps all its servers' tools, or no probe measured it.
+ * @param {ToolLimits | null} limits @param {ServedServer[]} servers @param {{ skills?: readonly AgentSkill[] }} [o]
+ * @returns {{ weights: Record<string, number>, left: number } | null}
+ */
+export function budgetFill(limits, servers, { skills = [] } = {}) {
+  if (!limits?.budget) return null;
+  const played = play(limits, servers, skills);
+  return { weights: Object.fromEntries(played.tools.map((x) => [`${x.server}/${x.tool}`, x.weight])), left: played.left };
+}
+
+/**
+ * The play itself: each tool as the program puts it before its model, with its weight, and what its budget has left.
+ * @param {ToolLimits} limits @param {ServedServer[]} servers @param {readonly AgentSkill[]} skills
+ * @returns {{ tools: (ModelTool & { weight: number })[], left: number }}
+ */
+function play(limits, servers, skills) {
   const { names, description, schema, deferral, budget } = limits;
   const drops = new Set(schema.drops);
   /** @type {(ModelTool & { weight: number })[]} */
@@ -140,21 +174,25 @@ export function modelTools(limits, servers) {
         }
       }
       // What a budget weighs it by: its name as its program counts it, its words and its schema's JSON, and more.
-      const weight = budget ? new TextEncoder().encode(`${budget.prefixCounted === false ? t.name : name ?? own}${read}${JSON.stringify(shown ?? {})}`).length + budget.overhead : 0;
+      const weight = budget ? toolWeight(budget, { name: t.name, declared: name ?? own, description: read, schema: shown }) : 0;
       out.push({ server: server.name, tool: t.name, reach: name === null ? "dropped" : deferred ? "deferred" : "declared", name, own, renamed: name !== null && name !== own, description: name === null ? null : read, schema: name === null ? null : shown, cut: name === null ? [] : cut, why: why.join("; "), weight });
     }
   }
-  // A budget its servers' tools share: the lightest kept first, the rest left out unseen. Where the program counts the
-  // workspace's own skills against it too (`sharedWithSkills`), what they weigh is not among what was served: the play
-  // keeps what a workspace with skills would see dropped, so it errs toward a tool reaching.
+  // A budget its servers' tools share: the lightest kept first, the rest left out unseen. Where its program weighs its
+  // own skills in it (`budget.skills`: Antigravity's), each by its line and more, those of the session fill it with them,
+  // the lightest first — a skill past it is listed by its name alone, which takes none of what is left.
+  let left = budget ? budget.bytes : Infinity;
   if (budget) {
-    let left = budget.bytes;
-    for (const t of [...out].filter((x) => x.reach === "declared").sort((a, b) => a.weight - b.weight)) {
-      if (t.weight <= left) left -= t.weight;
-      else Object.assign(t, { reach: "dropped", name: null, description: null, schema: null, cut: [], renamed: false, why: `past its ${budget.bytes}-byte budget for its servers' tools, the lighter ones kept first` });
+    const enc = new TextEncoder();
+    const kept = budget.skills;
+    const lines = kept ? skills.map((s) => ({ weight: enc.encode(listedLine(kept.line, s)).length + kept.perLine, tool: null })) : [];
+    const by = [...out.filter((x) => x.reach === "declared").map((tool) => ({ weight: tool.weight, tool })), ...lines].sort((a, b) => a.weight - b.weight);
+    for (const { weight, tool } of by) {
+      if (weight <= left) left -= weight;
+      else if (tool) Object.assign(tool, { reach: "dropped", name: null, description: null, schema: null, cut: [], renamed: false, why: `past its ${budget.bytes}-byte budget for its servers' tools${lines.length ? ` and its ${lines.length} skill${lines.length === 1 ? "" : "s"}` : ""}, the lighter ones kept first` });
     }
   }
-  return out.map(({ weight: _w, ...t }) => t);
+  return { tools: out, left };
 }
 
 /**

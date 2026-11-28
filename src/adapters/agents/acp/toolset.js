@@ -7,15 +7,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentTitle, nativeCapable as canGoNative } from "../../../core/catalogues.js";
+import { agentArgs, agentKey, agentTitle, nativeCapable as canGoNative } from "../../../core/catalogues.js";
+import { agentSkills } from "./agent-skills.js";
 import { FILAMENT_PR_LINE, FILAMENT_TRAILER } from "../../../core/schema.js";
 import { ADDS_HEADER, ADDS_NOTHING_LINE } from "../../../core/conversation.js";
 import { filamentsOwn } from "../../../core/browser.js";
 import { acpServers, serversFor } from "../chat-servers.js";
-import { CLAUDE_HOOK_EVENTS, atDoor, hookAddress, hookTimeoutS, mcpAddress, withAllowance } from "../turn-bridge.js";
+import { CLAUDE_HOOK_EVENTS, atDoor, hookAddress, hookTimeoutS, mcpAddress, withSplit } from "../turn-bridge.js";
 import { RELAY_ADDRESS_VAR } from "./mcp-relay.js";
-import { ADDED_VAR, ALLOWANCE_VAR } from "./mcp-allowance.js";
-import { shareBudget } from "../../../core/tool-budget.js";
 import { limitsKey } from "../../../core/tool-limits.js";
 import { HOOKS_FROM } from "./profile.js";
 import { FILAMENT_HANDS, handsOffOf } from "../../../core/tools-off.js";
@@ -54,9 +53,6 @@ export const relayGiven = ({ name, url }) => {
   return { name, command: r.command, args: r.args, env: Object.fromEntries(r.env.map((e) => [e.name, e.value])), headers: {} };
 };
 
-/** The allowance relay (mcp-allowance.js), which keeps another server's tools within what the agent keeps of them. */
-export const ALLOWANCE_SCRIPT = fileURLToPath(new URL("./mcp-allowance.js", import.meta.url));
-
 /**
  * The bytes an agent's servers' tools share, as its profile's probed tool limits say (core/tool-limits.js `budget`);
  * null where it keeps them all, or its limits were never probed.
@@ -65,46 +61,42 @@ export const ALLOWANCE_SCRIPT = fileURLToPath(new URL("./mcp-allowance.js", impo
 export const budgetOf = (profile) => profile?.toolLimits?.budget?.bytes ?? null;
 
 /**
- * The servers a session is given beside Filament's own, for an agent that keeps only so much of its servers' tools
- * (`budgetOf`, core/tool-budget.js: Antigravity fills one budget smallest tool first and leaves the rest out of its
- * prompt unseen): Filament's own tools are fitted to their share (`own`, http/mcp.js), and each other server lists only
- * its share of its tools, smallest first — so none can crowd Filament's task graph, agent tool or mailbox out (the
- * owner's chat of 11-25): a chat's server at Filament's MCP door (`base`'s) by its address, over HTTP or through the
- * relay (http/mcp-connector.js); another over stdio started through the allowance relay. Where the relay is missing,
- * or a server is reached over HTTP elsewhere, it is given as it is and the words say so. No budget: given as they are,
- * and Filament's own whole.
- * @param {any[]} servers  ACP's shape (`acpServers`), Filament's own not among them
- * @param {number | null | undefined} budget  the profile's (`budgetOf`)
- * @param {{ title: string, base?: string, execPath?: string, electron?: boolean, here?: boolean }} o
- * @returns {{ servers: any[], own: number | null, each: number | null, words: string[] }}  `each`: the bytes each other
- *   server lists of its tools, null where none is given a share
+ * Where an agent's program keeps what it reads its own skills from, beside the session's folders (agent-skills.js): for
+ * Antigravity its folder and its app-data folder in it, as its command line names them (`--gemini-dir`: an added
+ * account's, which `agentArgs` puts there, or one its arguments name, else `~/.gemini`; `--app-data-dir`, as Filament
+ * starts it), each the last it names, as its own `--opt value` or `--opt=value`. None for another agent.
+ * @param {{ type?: string, acp?: { command?: string } } | null | undefined} upstream @param {{ command?: string, args?: string[], home?: string } | null | undefined} acp
+ * @returns {{ geminiDir: string | null, appDataDir: string | null }}
  */
-export function withinBudget(servers, budget, { title, base = "", execPath = process.execPath, electron = !!process.versions.electron, here = existsSync(ALLOWANCE_SCRIPT) }) {
-  if (!budget) return { servers, own: null, each: null, words: [] };
-  const share = shareBudget(budget, servers.length);
-  const kb = (/** @type {number} */ n) => `${Math.round(n / 1000)} KB`;
-  const words = [`acp: ${title} keeps about ${kb(budget)} of its MCP servers' tools and leaves the rest out of its prompt unseen: Filament's own are fitted to ${kb(share.own)}`];
-  if (!servers.length) return { servers, own: share.own, each: null, words };
-  const wrapped = servers.map((s) => {
-    if (atDoor(base, s.url)) return { ...s, url: withAllowance(s.url, share.each) };
+export function skillPlaces(upstream, acp) {
+  if (agentKey({ ...upstream, acp: acp ?? upstream?.acp }) !== "antigravity-acp") return { geminiDir: null, appDataDir: null };
+  const args = agentArgs(acp ?? {}).map(String);
+  /** The last value its command line gives `opt`. @param {string} opt */
+  const given = (opt) => {
+    let v = null;
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === opt && args[i + 1]) v = args[++i];
+      else if (args[i].startsWith(`${opt}=`) && args[i].length > opt.length + 1) v = args[i].slice(opt.length + 1);
+    }
+    return v;
+  };
+  return { geminiDir: given("--gemini-dir") || join(homedir(), ".gemini"), appDataDir: given("--app-data-dir") };
+}
+
+/**
+ * The servers a session is given beside Filament's own, each of the chat's at Filament's MCP door (`base`'s) at an
+ * address that names the session's split of its agent's budget for its servers' tools (`key`, http/mcp.js `splitFor`,
+ * s6 g-agy) — over HTTP, or through the relay —, so the door lists it its share, the rest at Filament's own door.
+ * Another is given as it is: every server the chat or the agent's card names reaches it through the door.
+ * @param {any[]} servers  ACP's shape (`acpServers`) @param {string} base @param {string} key
+ */
+export function splitGiven(servers, base, key) {
+  return servers.map((s) => {
+    if (atDoor(base, s.url)) return { ...s, url: withSplit(s.url, key) };
     const relayed = s.args?.[0] === RELAY_SCRIPT && Array.isArray(s.env) ? s.env.find((/** @type {any} */ e) => e?.name === RELAY_ADDRESS_VAR) : null;
-    if (relayed && atDoor(base, relayed.value)) return { ...s, env: s.env.map((/** @type {any} */ e) => (e === relayed ? { ...e, value: withAllowance(e.value, share.each) } : e)) };
-    if (!here || typeof s.command !== "string") return s;
-    const env = Array.isArray(s.env) ? s.env : [];
-    const added = electron && !env.some((/** @type {any} */ e) => e?.name === "ELECTRON_RUN_AS_NODE") ? ["ELECTRON_RUN_AS_NODE"] : [];
-    return {
-      name: s.name,
-      command: execPath,
-      args: [ALLOWANCE_SCRIPT, s.command, ...(Array.isArray(s.args) ? s.args : [])],
-      env: [...env, { name: ALLOWANCE_VAR, value: String(share.each) }, ...added.map((name) => ({ name, value: "1" })), ...(added.length ? [{ name: ADDED_VAR, value: added.join(",") }] : [])],
-    };
+    if (relayed && atDoor(base, relayed.value)) return { ...s, env: s.env.map((/** @type {any} */ e) => (e === relayed ? { ...e, value: withSplit(e.value, key) } : e)) };
+    return s;
   });
-  const kept = servers.filter((s, i) => wrapped[i] !== s).map((s) => s.name);
-  const asIs = servers.filter((s, i) => wrapped[i] === s).map((s) => s.name);
-  if (kept.length) words.push(`acp: the other MCP servers given to ${title} (${kept.join(", ")}) list ${kb(share.each)} of their tools each, their smallest first`);
-  if (asIs.length)
-    words.push(`acp: ${asIs.join(", ")} ${asIs.length === 1 ? "is" : "are"} given to ${title} as ${asIs.length === 1 ? "it is" : "they are"} (${here ? "reached over HTTP" : `Filament's allowance relay is missing from its install (${ALLOWANCE_SCRIPT})`}): ${asIs.length === 1 ? "its" : "their"} tools may crowd Filament's own out of ${title}'s prompt`);
-  return { servers: wrapped, own: share.own, each: share.each, words };
 }
 
 /**
@@ -773,19 +765,28 @@ export function planToolset({
   }
   // `native` on the pending context means "list the file tools", not "the built-ins are off" — steering needs the
   // former without the latter.
-  // An agent that keeps only so much of its servers' tools (`budgetOf`): Filament's own come first, the others within
-  // what is left — given Filament's server alone; without it, the others are given as they are.
   // The person's switches off (`loop.tools`), and Filament's file tools they stand for, where the session is given them
   // (k18): kept from its list, refused when called, and named in its standing context (`offNamed`).
   const switchedOff = new Set(Array.isArray(turn.toolsAt?.off) ? turn.toolsAt.off : []);
   const handsOff = toolsetOffered ? handsOffOf(switchedOff) : [];
-  const budgeted = wantMcp ? withinBudget(mcpServers, budgetOf(profile), { title, base: String(mcpBase || "") }) : { servers: mcpServers, own: null, each: null, words: [] };
+  // An agent that keeps only so much of its servers' tools (`budgetOf`: Antigravity, past its budget the heaviest go
+  // unseen), given Filament's server: the bridge splits that budget as the session opens (http/mcp.js `splitFor`, s6
+  // g-agy) — Filament's core set first, then the lightest of every server's —, the rest at Filament's door.
+  const budget = wantMcp ? budgetOf(profile) : null;
+  // What its own skills take of that budget, where they share it (Antigravity's, its own built-in ones among them): each
+  // read where its program reads them and weighed as it weighs them (agent-skills.js), so they stay whole beside the
+  // tools Filament declares, which are weighed within the rest.
+  const ownSkills = budget ? agentSkills(profile?.toolLimits, { cwd, added: dirs, ...skillPlaces(upstream, acp) }) : null;
+  const reserve = ownSkills?.bytes ?? 0;
+  if (budget) {
+    chatWords.push(`acp: ${title} keeps about ${Math.round(budget / 1000)} KB of its MCP servers' tools and its own skills and leaves the rest out of its prompt unseen: Filament declares within it its core tools first, then the lightest of every server's, and the rest are reached through its mcp tool`);
+    if (ownSkills?.skills.length) chatWords.push(`acp: ${title}'s own skills (${ownSkills.skills.length}, its built-in ones among them) take ${(reserve / 1000).toFixed(1)} KB of it: Filament's tools are weighed within the rest, so they stay whole`);
+  }
   // The session's door to its chat's servers (http/mcp.js, s6 g-door): where it is given Filament's server and the chat
   // has servers at Filament's MCP door, the chat there, their names, and how the agent is served them — so Filament's
-  // server lists the door, its index reaches them, and its words name what the agent's program was not given.
-  const door = wantMcp && chat.door.length && turn.toolsAt?.door ? { chat: String(turn.toolsAt.door), servers: chat.door, shape: profile?.toolLimits ? limitsKey(profile.toolLimits) : null, allowance: budgeted.each } : null;
-  mcpServers.splice(0, mcpServers.length, ...budgeted.servers);
-  chatWords.push(...budgeted.words);
+  // server lists the door, its index reaches them, and its words name what the agent's program was not given. Its
+  // split's key once the bridge made it.
+  const door = wantMcp && chat.door.length && turn.toolsAt?.door ? { chat: String(turn.toolsAt.door), servers: chat.door, shape: profile?.toolLimits ? limitsKey(profile.toolLimits) : null, split: null } : null;
   if (wantMcp) {
     mcpServers.push(mcpHttpOk ? { type: "http", name: "filament", url: mcpAddress(mcpBase, mcpToken), headers: [] } : relayServer(mcpAddress(mcpBase, mcpToken)));
     if (relayed) notes.push(`acp: ${title} takes no MCP server over HTTP (mcpCapabilities.http): Filament's tools reach it over stdio, through Filament's relay`);
@@ -820,8 +821,9 @@ export function planToolset({
       ...(Array.isArray(turn.toolsAt?.off) && turn.toolsAt.off.includes("plan") ? { checklist: false } : {}),
       // Filament's file tools kept from its list and refused where the person switched them off (k18).
       ...(handsOff.length ? { handsOff } : {}),
-      // What Filament's own tools are fitted to, for an agent that keeps only so much of its servers' (`withinBudget`).
-      ...(budgeted.own != null ? { budget: budgeted.own } : {}),
+      // What of its agent's budget for its servers' tools its program spends besides, its skills, which the session's
+      // split leaves it (s6 g-agy); the split itself the bridge adds as it makes it.
+      ...(budget ? { reserve } : {}),
       // What Filament's own tools are shaped for: the agent's program's probed limits, by name (core/tool-shape.js, s6 g-shape).
       ...(profile?.toolLimits ? { shape: limitsKey(profile.toolLimits) } : {}),
       // Its door to the chat's servers (s6 g-door).
@@ -970,7 +972,12 @@ export function planToolset({
     wantMcp,
     mcpServers,
     mcpToken,
-    budget: budgeted.own,
+    // Whether the bridge splits the agent's budget for its servers' tools as the session opens (s6 g-agy), and the split
+    // once it has (`split`), and what its program spends of that budget besides.
+    budgeted: !!budget,
+    /** @type {import("../../../core/ports.js").ToolSplit | null} */
+    split: null,
+    reserve,
     shape: wantMcp && profile?.toolLimits ? limitsKey(profile.toolLimits) : null,
     door,
     sessionMeta,

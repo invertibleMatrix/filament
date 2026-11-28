@@ -2,16 +2,20 @@
 // s6 g-door end to end: a coding agent's session given a chat's MCP server at Filament's MCP door has Filament's door,
 // `mcp`, on Filament's own server. Its words in the session's context name the server; a load hands a tool's words
 // whole; a call runs the tool on the chat's connection, judged as its own call — the person's hooks for its real name
-// run, the run's card names it, and a Read-only chat refuses a tool that writes in Read-only's words (TL-17). Fake:
-// fixtures/fake-acp-agent.mjs `~mcpcall`, which calls a tool of Filament's server and says its answer back.
+// run, the run's card names it, and a Read-only chat refuses a tool that writes in Read-only's words (TL-17). A call the
+// agent makes itself of a chat's server, handed back past its clock (s6 g-time), has the person's post-tool hooks read
+// its real answer once, as the door's wait hands it over. Fake: fixtures/fake-acp-agent.mjs `~mcpcall`, which calls a
+// tool of Filament's server and says its answer back, and `~servercall`, which calls a chat's server's.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FAKE_ACP_AGENT, startApp } from "./helpers/app.js";
+import { FAKE_ACP_AGENT, copyFakeAcp, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { readOnlyRefusal } from "../src/app/agent/tools.js";
+import { CORE_TOOLS } from "../src/app/agent-tools.js";
+import { MCP_TOOLS } from "../src/http/mcp.js";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
 const MCP_FIXTURE = join(FIXTURES, "mcp-server.mjs");
@@ -125,5 +129,119 @@ describe("Filament's door for a coding agent, end to end (s6 g-door)", () => {
     assert.equal(existsSync(join(folder, "x.txt")), false, "nothing written");
     const card = doorCard(r.events);
     assert.ok(card && /write_note/.test(JSON.stringify(card)), `the card names the real tool: ${JSON.stringify(card)}`);
+  });
+});
+
+/** The fake in `root` beside a program named `name`, as the catalogue knows the agent by it (an npm shim on Windows). @param {string} root @param {string} name */
+const programNamed = (root, name) => {
+  const dir = join(root, name);
+  mkdirSync(dir);
+  if (process.platform === "win32") {
+    copyFakeAcp(dir);
+    writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
+    return join(dir, `${name}.cmd`);
+  }
+  writeFileSync(join(dir, name), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_ACP_AGENT}" "$@"\n`);
+  chmodSync(join(dir, name), 0o755);
+  return join(dir, name);
+};
+
+describe("Antigravity at Filament's door, end to end: its door calls, and its own calls of a chat's server handed back past its clock (s6 g-agy, g-time)", () => {
+  /** @type {Awaited<ReturnType<typeof startApp>>} */
+  let shim;
+  const root = mkdtempSync(join(tmpdir(), "filament-door-handed-"));
+  const folder = join(root, "project");
+  const seen = join(root, "seen.jsonl");
+  const post = join(root, "post.jsonl");
+  const FILES = { name: "files", command: process.execPath, args: [MCP_FIXTURE] };
+  before(async () => {
+    mkdirSync(folder);
+    shim = await startApp({
+      memory: true,
+      // Its clock on a call, short: past 1.5 s a call is handed back, whatever the agent.
+      overrides: { callClock: () => ({ beatMs: null, patienceMs: 4_000, handBackMs: 1_500 }) },
+      configure: (cfg) => {
+        const agy = programNamed(root, "agy");
+        const env = { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_AGY_HOOKS: "1", FAKE_ACP_SESSION_CAPS: "additionalDirectories,close,list,resume", FAKE_ACP_SEEN: seen, FAKE_ACP_SERVED: "1", FILAMENT_AGENT_ONLY: "1" };
+        cfg.upstreams = [{ id: "agycli", name: "Antigravity", type: "acp", acp: { command: agy, args: [], env, cwdDefault: folder, permissions: "allow-all", hints: false } }];
+        cfg.routes = [{ match: "agycli/*", upstream: "agycli", upstreamModel: "{1}", enabled: true }];
+        cfg.memory.autopilot = { enabled: false };
+        cfg.memory.capture = { turns: true, learn: false };
+        cfg.memory.engine = { ...(cfg.memory.engine || {}), autoInstall: false };
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+      },
+    });
+  });
+  after(async () => {
+    await shim.stop();
+    await removeDirs(root, shim.dataDir);
+  });
+
+  /** A harness turn, ended: the fake's log line of `what` it added, and the run's events. @param {string} id @param {string} content @param {string} what */
+  const turn = async (id, content, what) => {
+    const before = linesOf(seen).filter((l) => l.what === what).length;
+    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const runId = String(r.headers.get("x-filament-request-id"));
+    await r.text();
+    const line = await until(async () => linesOf(seen).filter((l) => l.what === what)[before] ?? null, `the fake's ${what}`);
+    const events = /** @type {any[]} */ ((await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events);
+    return { ...line, events };
+  };
+
+  // (fails before: yes — the person's post-tool hooks ran twice: at the call's end on the hand-back's words, and again on
+  // its answer as the door's wait handed it over, under the wait's call)
+  // (fails before: yes — the fake announced Antigravity's calls of Filament's tools by Claude's name, which agy never
+  // says, so its door call was drawn as a call of nothing; agy 1.5 names it `mcp_filament_mcp`)
+  test("its door call is drawn as Claude Code's and Codex's are: Filament's door, on the card of the tool it runs", { timeout: 120_000 }, async () => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "agycli/gemini-3.8-flash-high", preset: "plain", settings: { plugins: { mcp: [FILES] } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const id = String((await r.json()).id);
+    const called = await turn(id, '~mcpcall mcp {"action":"call","tool":"mcp__files__echo","args":{"text":"hi"}}', "answer");
+    assert.match(String(called.text), /^echo: hi/);
+    const start = called.events.find((e) => e.type === "tool-start" && e.id === "mcp_1");
+    assert.deepEqual([start?.name, start?.card], ["mcp", { kind: "mcp", title: "mcp__files__echo", subject: "mcp__files__echo" }]);
+  });
+
+  test("the person's post-tool hooks read its real answer once, as the door's wait hands it over, and nothing at the call's end", { timeout: 120_000 }, async () => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "agycli/gemini-3.8-flash-high", preset: "plain", settings: { plugins: { mcp: [FILES] }, hooks: [{ on: "post-tool", tool: "mcp__files__slow", command: hook(`record "${post}" note`) }] } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const id = String((await r.json()).id);
+    const served = await turn(id, '~servercall files slow {"ms":3000}', "served-answer");
+    const call = /call: "(c:[0-9a-f]{8})"/.exec(String(served.text))?.[1];
+    assert.ok(call, `handed back: ${served.text} ${served.error}`);
+    // The hooks at its end would have run by the time the turn ended.
+    assert.deepEqual(linesOf(post), [], "no hook reads the hand-back's words");
+    /** @type {any} */
+    let waited = null;
+    for (let i = 0; i < 8 && !/slow done/.test(String(waited?.text)); i++) waited = await turn(id, `~mcpcall mcp {"action":"wait","call":"${call}"}`, "answer");
+    assert.match(String(waited?.text), /^slow done/, "its answer, through the wait");
+    assert.match(String(waited?.text), /saw post-tool of mcp__files__slow/, "the hook's note goes with it");
+    assert.deepEqual(linesOf(post).map((e) => [e.event, e.tool, e.result]), [["post-tool", "mcp__files__slow", "slow done"]], "once, on its real answer");
+  });
+
+  // (fails before: yes — the offline check of 11-28 on agy 1.5.15: the list its agent took as the session opened was
+  // Filament's core set alone, the session's split not yet the context's, so its share of Filament's other tools was
+  // neither declared nor named at the door; and its first prompt said Filament's context had changed, in door words
+  // taken before its turn held the session, which named 12 of Filament's 27 tools)
+  test("its session opens with its split's share of Filament's tools, the rest named at the door, and its first prompt says nothing changed", { timeout: 120_000 }, async () => {
+    // Beside a server past its budget (64 tools, some 89 KB), so the split leaves some of Filament's own to the door.
+    const planted = { name: "planted", command: process.execPath, args: [join(FIXTURES, "mcp-bulk-server.mjs")] };
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "agycli/gemini-3.8-flash-high", preset: "plain", settings: { plugins: { mcp: [FILES, planted] } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const id = String((await r.json()).id);
+    const prompted = await turn(id, "hello", "prompt");
+    const opened = linesOf(seen).filter((l) => l.what === "open" && l.sessionId === prompted.sessionId).at(-1);
+    const served = linesOf(seen).filter((l) => l.what === "served" && l.sessionId === prompted.sessionId).at(-1);
+    const listed = (/** @type {any[]} */ (served?.servers || []).find((s) => s.name === "filament")?.tools || []).map((t) => String(t.name));
+    const core = new Set([...CORE_TOOLS, ...MCP_TOOLS.map((t) => t.name)]);
+    assert.ok(listed.includes("mcp") && listed.some((n) => !core.has(n)), `its share, past the core set: ${listed.join(", ")}`);
+    // Each of Filament's tools it was not given is named in the door's words it opened with.
+    const words = /<filament-context kind="mcp">\n([\s\S]*?)\n<\/filament-context>/.exec(String(opened?.system ?? ""))?.[1] ?? "";
+    const held = /** @type {any[]} */ (shim.app.mcp.heldFor(new URL(String(served?.servers.find((/** @type {any} */ s) => s.name === "filament")?.address)).pathname.split("/").pop()) || []).map((t) => String(t.name));
+    const unseen = held.filter((n) => !listed.includes(n));
+    assert.ok(unseen.length, "some of Filament's tools left to its door");
+    assert.deepEqual(unseen.filter((n) => !words.includes(`mcp__filament__${n}:`)), [], `named at the door: ${words}`);
+    assert.doesNotMatch(String(prompted.text), /context for this session changed/, "nothing said changed at its first prompt");
   });
 });

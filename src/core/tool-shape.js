@@ -14,14 +14,15 @@
 // agent's program on what it gives, which the tests and the parity judge hold to the tools whole.
 import { shortHash } from "./hash.js";
 import { MCP_DOOR } from "./mcp-door.js";
-import { toolBytes } from "./tool-budget.js";
+import { toolWeight } from "./tool-budget.js";
 
 /** @typedef {import("./tool-limits.js").ToolLimits} ToolLimits */
 /** A tool as its server lists it. @typedef {{ name: string, description?: string, inputSchema?: any, _meta?: any, [k: string]: any }} ServerTool */
 /**
- * A server's tools to shape. `core`: the names of those declared whatever a budget holds (Filament's core set and its
- * door, agent-tools.js `CORE_TOOLS`), each loaded up front where the program defers the others.
- * @typedef {{ name: string, tools: readonly ServerTool[], core?: readonly string[] }} ShapeServer
+ * A server's tools to shape. `core`: the names of those declared ahead of the rest within a budget (Filament's core set
+ * and its door, agent-tools.js `CORE_TOOLS`), each loaded up front where the program defers the others; `first`: those
+ * declared ahead of every other (Filament's door, which reaches the rest).
+ * @typedef {{ name: string, tools: readonly ServerTool[], core?: readonly string[], first?: readonly string[] }} ShapeServer
  */
 /**
  * A server's tools as the agent is served them: `tools`, those it declares, each as its server listed it but for what
@@ -34,8 +35,9 @@ import { toolBytes } from "./tool-budget.js";
 /**
  * The session's tools as its agent is served them, server by server. `bytes`: what the declared set weighs against the
  * program's budget (null where it has none), `room` what of the budget it may take, `over` where the core set alone
- * passes it — never moved behind the door for that, the test of the core set's share says it first.
- * @typedef {{ servers: ShapedServer[], bytes: number | null, room: number | null, over: boolean }} Shape
+ * passes it — its lightest declared then, the rest at the door with the others, so the program never leaves one out
+ * unseen; the test of the core set's share says it first. `declared`: by server, the own names of the tools it declares.
+ * @typedef {{ servers: ShapedServer[], bytes: number | null, room: number | null, over: boolean, declared: Record<string, string[]> }} Shape
  */
 
 /** The most of a budget Filament's core set may take (agent-tools.js `CORE_TOOLS`): a third stays for the rest. */
@@ -292,8 +294,10 @@ export function shapeServer(limits, server, tools, { core = [], door = true, lif
 /**
  * The session's tools shaped for the agent's program (`shapeServer`, each server), and where its servers' tools share a
  * budget, the set it declares kept within what of it they may take (`reserve`: what the caller knows the program spends
- * of it besides, its skills): the core set first, then the lightest, each weighed as that program weighs it (`toolBytes`,
- * which errs heavy), the rest left to the door. Null limits (no probe measured the program) give null: served as they are.
+ * of it besides, its skills): the door first, then the core set, then the rest, each the lightest first, weighed as that
+ * program weighs it (core/tool-budget.js `toolWeight`), and none past it — the rest left to the door, which reaches every one
+ * under its own name. A program past its budget leaves its heaviest tools out without a word: none goes so. Null limits
+ * (no probe measured the program) give null: served as they are.
  * @param {ToolLimits | null} limits @param {readonly ShapeServer[]} servers
  * @param {{ reserve?: number, lifted?: readonly string[] }} [o]
  * @returns {Shape | null}
@@ -301,21 +305,26 @@ export function shapeServer(limits, server, tools, { core = [], door = true, lif
 export function shapeTools(limits, servers, { reserve = 0, lifted = [] } = {}) {
   if (!limits) return null;
   const shaped = servers.map((s) => shapeServer(limits, s.name, s.tools, { core: s.core, lifted }));
-  if (!limits.budget) return { servers: shaped, bytes: null, room: null, over: false };
+  const declaredOf = () => Object.fromEntries(shaped.map((s) => [s.name, s.tools.map((t) => s.own[t.name] ?? t.name)]));
+  if (!limits.budget) return { servers: shaped, bytes: null, room: null, over: false, declared: declaredOf() };
   const room = Math.max(0, limits.budget.bytes - reserve);
-  const all = shaped.flatMap((s, si) => s.tools.map((t, ti) => ({ s, t, si, ti, bytes: toolBytes(t), core: (servers[si].core || []).includes(s.own[t.name] ?? t.name) })));
-  let bytes = all.filter((x) => x.core).reduce((n, x) => n + x.bytes, 0);
-  const over = bytes > room;
+  const rank = (/** @type {ShapeServer} */ s, /** @type {string} */ own) => ((s.first || []).includes(own) ? 0 : (s.core || []).includes(own) ? 1 : 2);
+  const budget = limits.budget;
+  const prefixOf = (/** @type {string} */ server) => (limits.names.prefix || "").replace("<server>", server);
+  const weight = (/** @type {string} */ server, /** @type {any} */ t) => toolWeight(budget, { name: String(t.name), declared: `${prefixOf(server)}${t.name}`, description: String(t.description ?? ""), schema: t.inputSchema ?? { type: "object" } });
+  const all = shaped.flatMap((s, si) => s.tools.map((t, ti) => ({ s, t, si, ti, bytes: weight(s.name, t), rank: rank(servers[si], s.own[t.name] ?? t.name) })));
+  const over = all.filter((x) => x.rank < 2).reduce((n, x) => n + x.bytes, 0) > room;
+  let bytes = 0;
   /** @type {Set<ServerTool>} */
   const behind = new Set();
-  for (const x of all.filter((x) => !x.core).sort((a, b) => a.bytes - b.bytes || a.si - b.si || a.ti - b.ti)) {
+  for (const x of all.sort((a, b) => a.rank - b.rank || a.bytes - b.bytes || a.si - b.si || a.ti - b.ti)) {
     if (bytes + x.bytes <= room) bytes += x.bytes;
     else {
       behind.add(x.t);
       const own = x.s.own[x.t.name] ?? x.t.name;
-      x.s.door.push({ tool: own, why: `past its agent's program's budget for its servers' tools (${room.toLocaleString("en-US")} bytes), the lighter ones declared first` });
+      x.s.door.push({ tool: own, why: `past its agent's program's budget for its servers' tools (${room.toLocaleString("en-US")} bytes), ${x.rank < 2 ? "Filament's core set declared first, the lightest of it first" : "Filament's core set and then the lighter ones declared first"}` });
     }
   }
   for (const s of shaped) s.tools = s.tools.filter((t) => !behind.has(t));
-  return { servers: shaped, bytes, room, over };
+  return { servers: shaped, bytes, room, over, declared: declaredOf() };
 }

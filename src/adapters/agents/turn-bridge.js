@@ -49,11 +49,11 @@ export const CONNECTOR_PATH = "/mcp/c/";
 /** Whether an address is one of Filament's MCP door's, from Filament's own `base`. @param {string} base @param {unknown} url */
 export const atDoor = (base, url) => !!base && typeof url === "string" && url.startsWith(`${base}${CONNECTOR_PATH}`);
 /**
- * A server's address at the door, which lists at most `allowance` bytes of its tools, smallest first, as an agent with a
- * budget for its servers' tools fills it (core/tool-budget.js `keepSmallest`; Antigravity's).
- * @param {string} url @param {number} allowance
+ * A server's address at the door, which lists the server's share of the session's split of its agent's budget for its
+ * servers' tools (`key`, http/mcp.js `splitFor`, s6 g-agy; Antigravity's), the rest at Filament's own door.
+ * @param {string} url @param {string} key
  */
-export const withAllowance = (url, allowance) => withParam(url, "allowance", String(Math.max(0, Math.floor(allowance))));
+export const withSplit = (url, key) => withParam(url, "split", key);
 /**
  * A server's address at the door, which shapes its tools for the program whose probed limits `limits` are
  * (core/tool-shape.js, s6 g-shape): their names inside its rule, mapped back as a call comes, and the schema keywords its
@@ -221,9 +221,10 @@ const ASK_IDS = new WeakMap();
  * HTTP (`type` "sse" for the older transport). `load` is Filament's own loop's (E49), which no agent is given; `note`,
  * what of it the place uses, is said in the agent's standing context; the person's clocks (`toolTimeoutSec`,
  * `startupTimeoutSec`) go to an agent that keeps clocks of its own; `edits`: the door's count of the person's edits that
- * changed its tools, which reopens the agent's session (chat-servers.js `chatKeyOf`).
+ * changed its tools, which reopens the agent's session (chat-servers.js `chatKeyOf`); `own`: the agent's own server (its
+ * upstream's `mcpServers`), given at the door with the chat's (s6 g-agy).
  * @typedef {{ name: string, command?: string, args?: string[], env?: Record<string, string>, cwd?: string, url?: string, type?: "http" | "sse", headers?: Record<string, string>,
- *   account?: string, toolTimeoutSec?: number, startupTimeoutSec?: number, edits?: number, load?: string, note?: string }} ChatServer
+ *   account?: string, toolTimeoutSec?: number, startupTimeoutSec?: number, edits?: number, load?: string, note?: string, own?: boolean }} ChatServer
  */
 /** @typedef {import("./asks.js").AskForm} AskForm @typedef {import("./asks.js").AskAnswer} AskAnswer */
 /**

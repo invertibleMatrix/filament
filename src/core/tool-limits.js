@@ -24,7 +24,11 @@ import { recordAt } from "./parity/traits.js";
  * hands the tool's words whole; null where it declares every tool. `budget`: the bytes its servers' tools share (the
  * least the probe found them to), each weighing its name as declared (its own alone where `prefixCounted` is false;
  * null: not told apart), its description and its schema's JSON, and `overhead` bytes more (the most it was found to
- * count; less where negative); whether its own skills take of it; null where none. `results`: the longest result its
+ * count; less where negative); whether its own skills take of it (`sharedWithSkills`), and where they do, the folders
+ * it reads them from (`skills.folders`: `<workspace>`, `<added folder>`, `<gemini-dir>` and `<app-data-dir>` standing
+ * for the session's), the line its prompt lists each by (`skills.line`: `<name>`, `<path>` and `<description>` standing
+ * for its own) and what each listed whole weighs beyond that line (`skills.perLine`, the most it was found to); null
+ * where none. `results`: the longest result its
  * model reads whole, in characters of the probe's plain words (an agent that cuts by its own count of tokens, as
  * Codex does, cuts denser words sooner), and what it does past that (null: none was cut). `binary`: where each kind
  * of binary part of a result ends up for its model. `calls`: how long a call runs before it ends it, ms, without
@@ -38,7 +42,7 @@ import { recordAt } from "./parity/traits.js";
  *   description: { max: number | null, deferredMax: number | null, past: string | null },
  *   schema: { drops: string[], wholeUpTo: number | null, past: string | null, liftedBy: string[] | null },
  *   deferral: { via: string, whole: boolean } | null,
- *   budget: { bytes: number, overhead: number, sharedWithSkills: boolean, prefixCounted: boolean | null } | null,
+ *   budget: { bytes: number, overhead: number, sharedWithSkills: boolean, prefixCounted: boolean | null, skills: { folders: string[], line: string, perLine: number } | null } | null,
  *   results: { wholeUpTo: number | null, past: string | null, liftedBy: string[] | null },
  *   binary: Record<string, "inline" | "file" | "text" | "dropped"> | null,
  *   calls: { silentMs: number | null, progressMs: number | null, asksProgress: boolean, progressHolds: boolean, over: string, liftedBy: string[] | null } | null,
@@ -63,6 +67,10 @@ export function toolLimitsOf(record) {
   const desc = valueOf(t["tools.description"]);
   const search = valueOf(t["tools.searchWhole"]);
   const budget = valueOf(t["tools.budget"]);
+  const skillsAt = valueOf(t["skills.folders"]);
+  const skillsWeigh = valueOf(t["skills.weighs"]);
+  const perLine = Array.isArray(skillsWeigh?.perLine) ? Number(skillsWeigh.perLine[1]) : NaN;
+  const skills = budget?.sharedWithSkills === true && Array.isArray(skillsAt?.folders) && typeof skillsAt.line === "string" && Number.isFinite(perLine) ? { folders: skillsAt.folders.map(String), line: skillsAt.line, perLine: Math.ceil(perLine) } : null;
   const whole = valueOf(t["results.wholeUpTo"]);
   const binary = valueOf(t["results.binary"]);
   const clocks = valueOf(t["calls.clocks"]);
@@ -85,7 +93,7 @@ export function toolLimitsOf(record) {
     deferral: search?.deferred ? { via: String(search.via || ""), whole: search.whole === true } : null,
     budget:
       typeof budget?.bytes === "number"
-        ? { bytes: budget.bytes, overhead: Array.isArray(budget.overhead) && Number.isFinite(Number(budget.overhead[1])) ? Number(budget.overhead[1]) : 0, sharedWithSkills: budget.sharedWithSkills === true, prefixCounted: typeof budget.prefixCounted === "boolean" ? budget.prefixCounted : null }
+        ? { bytes: budget.bytes, overhead: Array.isArray(budget.overhead) && Number.isFinite(Number(budget.overhead[1])) ? Number(budget.overhead[1]) : 0, sharedWithSkills: budget.sharedWithSkills === true, prefixCounted: typeof budget.prefixCounted === "boolean" ? budget.prefixCounted : null, skills }
         : null,
     results: { wholeUpTo: whole?.chars ?? null, past: whole?.past ?? null, liftedBy: liftedBy("results.limitLifted") },
     binary: binary?.reaches ? { ...binary.reaches } : null,

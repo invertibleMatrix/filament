@@ -9,7 +9,9 @@
 // server (fixtures/mcp-bulk-server.mjs) past every agent's limits, and calls through Filament's door and the agent's own;
 // `long` calls a stand-in server (fixtures/mcp-server.mjs) for longer than every agent's own clock on a call lets one run.
 import { join } from "node:path";
-import { modelToolsOf } from "../../src/core/parity/harness.js";
+import { budgetFillOf, modelToolsOf } from "../../src/core/parity/harness.js";
+import { CORE_TOOLS } from "../../src/app/agent-tools.js";
+import { MCP_TOOLS } from "../../src/http/mcp.js";
 import { trait } from "../../src/core/parity/traits.js";
 import { MCP_DOOR } from "../../src/core/mcp-door.js";
 import { modelReads } from "../../src/core/model-tools.js";
@@ -69,15 +71,62 @@ const of = (ctx) => (ctx.record ? `${ctx.record.agent}@${ctx.record.version}` : 
  * served (`modelToolsOf`), with what Filament holds of its own tools (`held`). `model` null where no probe measured the
  * agent's limits; `why` says what was not seen.
  * @param {Observation[]} seen @param {JudgeContext} ctx
- * @returns {{ model: ModelTool[] | null, servers: import("../../src/core/parity/harness.js").ServedTo[] | null, held: any[] | null, door: boolean, why: string }}
+ * @returns {{ model: ModelTool[] | null, servers: import("../../src/core/parity/harness.js").ServedTo[] | null, held: any[] | null, door: boolean, skills: import("../../src/core/model-tools.js").AgentSkill[], why: string }}
  */
 export function reachedOf(seen, ctx) {
   const f = /** @type {any} */ (seen.filter((o) => o.boundary === "model-tools" && (o.session || "main") === "main").at(-1)?.facts);
-  if (!f) return { model: null, servers: null, held: null, door: false, why: "what its program was served was not seen" };
-  if (f.model) return { model: f.model, servers: null, held: null, door: !!f.door, why: "" };
-  const model = modelToolsOf(ctx.record, f.servers || []);
+  if (!f) return { model: null, servers: null, held: null, door: false, skills: [], why: "what its program was served was not seen" };
+  if (f.model) return { model: f.model, servers: null, held: null, door: !!f.door, skills: [], why: "" };
+  // The skills its program read by itself fill a budget they share with its tools (Antigravity's).
+  const skills = Array.isArray(f.skills) ? f.skills : [];
+  const model = modelToolsOf(ctx.record, f.servers || [], skills);
   const door = !!model?.some((t) => t.server === "filament" && t.tool === MCP_DOOR && t.reach !== "dropped");
-  return { model, servers: f.servers || [], held: f.held ?? null, door, why: model ? "" : `no probe measured what ${of(ctx)}'s program does with the tools it is served` };
+  return { model, servers: f.servers || [], held: f.held ?? null, door, skills, why: model ? "" : `no probe measured what ${of(ctx)}'s program does with the tools it is served` };
+}
+
+/** Filament's core set as its server declares it first: CORE_TOOLS, its door among them, and its hands where a session takes them (http/mcp.js `#fitted`). */
+const CORE = new Set([...CORE_TOOLS, ...MCP_TOOLS.map((t) => t.name)]);
+
+/**
+ * The words of Filament's context for the session's door (core/mcp-door.js `doorContext`), as the person's own chat's
+ * agent read them last — its system prompt, its standing context or a prompt's update. Null where none came.
+ * @param {Observation[]} seen
+ */
+const doorWordsOf = (seen) =>
+  seen
+    .filter((o) => (o.session || "main") === "main" && typeof o.text === "string")
+    .map((o) => /<filament-context kind="mcp">\n([\s\S]*?)\n<\/filament-context>/.exec(String(o.text))?.[1] ?? null)
+    .filter(Boolean)
+    .at(-1) ?? null;
+
+/**
+ * Filament's own tools the session's split of its agent's budget left to its door (s6 g-agy), each as TL-02 holds it:
+ * at a door the agent was given, named in the door's words by its whole name, and heavier than what the budget had
+ * left beside what it declares and the session's own skills, as its program weighs them — one that would have fitted
+ * was left out with room for it. By the tool's name: null where it stands so, else how not. Empty where the agent's
+ * program keeps all its servers' tools.
+ * @param {ReturnType<typeof reachedOf>} r @param {Observation[]} seen @param {JudgeContext} ctx
+ * @returns {Map<string, string | null>}
+ */
+function leftToDoor(r, seen, ctx) {
+  /** @type {Map<string, string | null>} */
+  const out = new Map();
+  const fill = r.servers ? budgetFillOf(ctx.record, r.servers, r.skills) : null;
+  if (!fill || !r.servers) return out;
+  const served = new Set((r.servers.find((s) => s.name === "filament")?.tools || []).map((t) => t.name));
+  const words = doorWordsOf(seen) ?? "";
+  for (const { whole } of filamentHeld(r)) {
+    if (served.has(whole.name) || whole.name === MCP_DOOR) continue;
+    const weight = budgetFillOf(ctx.record, [{ name: "filament", transport: "", entry: {}, tools: [{ name: whole.name, description: String(whole.description ?? ""), inputSchema: whole.inputSchema ?? { type: "object" }, alwaysLoad: false }] }])?.weights[`filament/${whole.name}`] ?? 0;
+    out.set(
+      whole.name,
+      !r.door ? "left out of its list, and Filament's door is not offered"
+        : !words.includes(`mcp__filament__${whole.name}:`) ? "left to Filament's door, and its words do not name it"
+          : weight <= fill.left ? `left to Filament's door though it weighs ${weight} bytes and its budget had ${fill.left} left`
+            : null,
+    );
+  }
+  return out;
 }
 
 /** A tool's words and schema as a server defined it. @typedef {{ name: string, description?: string, inputSchema?: any }} WholeTool */
@@ -127,13 +176,15 @@ const doorListed = (seen, server) => Math.max(0, ...finds(seen).map((t) => FOUND
 
 /**
  * Each tool of `wanted` the model does not have whole under its own name, nor through Filament's door (offered, and
- * naming it by its own name where a find listed its server): its name and how not.
+ * naming it by its own name where a find listed its server, or in its words for the session): its name and how not.
  * @param {{ server: string, whole: WholeTool, served?: WholeTool }[]} wanted @param {ReturnType<typeof reachedOf>} r @param {Observation[]} seen
  * @param {{ words?: boolean, upfront?: boolean, door?: boolean }} [o]  `upfront`: deferred is not enough (TL-03); `door`: its door may stand in
  * @returns {Missed[]}
  */
 function missedOf(wanted, r, seen, { words = false, upfront = false, door = false } = {}) {
   const named = door && r.door ? doorNamed(seen) : new Set();
+  // Named whole in Filament's words for the session's door: one its split left there (s6 g-agy), a load away.
+  const said = door && r.door ? (doorWordsOf(seen) ?? "") : "";
   /** @type {Missed[]} */
   const missed = [];
   for (const w of wanted) {
@@ -156,7 +207,7 @@ function missedOf(wanted, r, seen, { words = false, upfront = false, door = fals
     }
     let how = howNot(w.whole, got, { served, words });
     if (!how && upfront && got?.reach === "deferred") how = "left to its tool search";
-    if (how && named.has(w.whole.name)) continue;
+    if (how && (named.has(w.whole.name) || said.includes(`mcp__${w.server}__${w.whole.name}:`))) continue;
     if (how) missed.push({ name: `${w.server === "filament" ? "" : `${w.server}'s `}${w.whole.name}`, how: !got && door && r.door ? notNamed : how });
   }
   return missed;
@@ -229,7 +280,9 @@ export const heldByConfig = (facts, ctx, kind) => {
 
 /** @type {Record<string, Probe>} */
 export const TOOL_PROBES = {
-  // Every Filament tool the native loop is offered in the chat, the coding agent is offered too.
+  // Every Filament tool the native loop is offered in the chat, the coding agent is offered too: in its list, or, where
+  // its budget could not hold it beside the rest, at Filament's door, which the session's words name it at (s6 g-agy;
+  // TL-02 holds it there to the budget).
   "TL-01": {
     step: "open",
     needs: ["native"],
@@ -237,12 +290,18 @@ export const TOOL_PROBES = {
       const offered = optionsOf(seen).at(-1)?.offered || [];
       const native = nativeOptions(ctx)?.offered || [];
       if (ctx.agent === "native") return { met: native.length > 0, why: native.length ? "its own set" : "nothing offered" };
-      const missing = native.filter((/** @type {string} */ n) => n in FILAMENT_OWN).map((/** @type {keyof typeof FILAMENT_OWN} */ n) => FILAMENT_OWN[n]).filter((n) => !offered.includes(n));
-      return { met: !missing.length, why: missing.length ? `not offered: ${missing.join(", ")}` : `all ${native.filter((/** @type {string} */ n) => n in FILAMENT_OWN).length} of the native loop's Filament tools` };
+      const said = offered.includes(MCP_DOOR) ? (doorWordsOf(seen) ?? "") : "";
+      const atDoor = (/** @type {string} */ n) => !offered.includes(n) && said.includes(`mcp__filament__${n}:`);
+      const own = native.filter((/** @type {string} */ n) => n in FILAMENT_OWN).map((/** @type {keyof typeof FILAMENT_OWN} */ n) => FILAMENT_OWN[n]);
+      const missing = own.filter((n) => !offered.includes(n) && !atDoor(n));
+      const door = own.filter(atDoor).length;
+      return { met: !missing.length, why: missing.length ? `not offered: ${missing.join(", ")}` : `all ${own.length} of the native loop's Filament tools${door ? `, ${door} at Filament's door` : ""}` };
     },
   },
   // Described whole: each of Filament's tools its model reads with its words and its schema as Filament holds them —
   // none shortened by Filament as it serves them (a budget's fit), nor by the agent's program (its caps), nor left out.
+  // Where its agent's budget could not hold one beside what was declared and the session's skills, it reaches the model
+  // whole through Filament's door, which the session's words name it by (`leftToDoor`).
   "TL-02": {
     step: "open",
     test: (seen, ctx) => {
@@ -251,11 +310,15 @@ export const TOOL_PROBES = {
       if (!r.model) return { met: false, why: r.why };
       if (!r.held) return { met: false, why: "what Filament holds of its tools for the session was not seen" };
       const wanted = filamentHeld(r);
-      return verdict(missedOf(wanted, r, seen, { words: true }), wanted.length, `all ${wanted.length} of Filament's tools described whole`);
+      // One its agent's budget could not hold beside the rest reaches it whole through Filament's door, named in its words.
+      const door = leftToDoor(r, seen, ctx);
+      const through = [...door.values()].filter((v) => v === null).length;
+      const missed = missedOf(wanted, r, seen, { words: true }).flatMap((m) => (!door.has(m.name) ? [m] : door.get(m.name) === null ? [] : [{ name: m.name, how: String(door.get(m.name)) }]));
+      return verdict(missed, wanted.length, `all ${wanted.length} of Filament's tools described whole${through ? `, ${through} of them through Filament's door, past what its budget held beside the rest` : ""}`);
     },
   },
-  // The core set declared whole as the session opens: each of Filament's tools in its model's requests from the first,
-  // whole — none left to a tool search, renamed, cut or left out.
+  // The core set declared whole as the session opens: each tool of it in its model's requests from the first, whole —
+  // none left to a tool search, renamed, cut or left out. Filament's door is of it.
   "TL-03": {
     step: "open",
     test: (seen, ctx) => {
@@ -263,8 +326,8 @@ export const TOOL_PROBES = {
       const r = reachedOf(seen, ctx);
       if (!r.model) return { met: false, why: r.why };
       if (!r.held) return { met: false, why: "what Filament holds of its tools for the session was not seen" };
-      const wanted = filamentHeld(r);
-      return verdict(missedOf(wanted, r, seen, { upfront: true }), wanted.length, `all ${wanted.length} of Filament's tools declared whole as the session opens`);
+      const wanted = filamentHeld(r).filter((w) => CORE.has(w.whole.name));
+      return verdict(missedOf(wanted, r, seen, { upfront: true }), wanted.length, `all ${wanted.length} of Filament's core set declared whole as the session opens`);
     },
   },
   // Tools for files and commands: the loop's own hands, or the agent's own program's.
@@ -335,15 +398,14 @@ const nextRead = (text) => {
 const READ_BACK = /^Result (?:r:([0-9a-f]{8})|of [^\n]*):\n/;
 
 /**
- * The planted answer handed cut, judged by what came with it: Filament's pointer to it whole — the hash of the whole
- * text, not another's — and the parts its model read back among its later `answers`, joined from the head on by where
- * each starts, every character of the whole, or why not.
- * @param {string} cut @param {string[]} answers @returns {{ met: boolean, why: string }}
+ * A text handed as its head and Filament's pointer to it whole, and the parts its model read back among its later
+ * `answers`: the pointer's hash (`ref`, null where none came), and the head and those parts joined from the head on by
+ * where each starts (`joined`), `reads` the parts read back. @param {string} cut @param {string[]} answers
+ * @returns {{ ref: string | null, joined: string, reads: number }}
  */
-const readsBack = (cut, answers) => {
-  const ref = POINTER.exec(cut)?.[1];
-  if (!ref) return { met: false, why: `cut: ${cut.length} of its ${BIG_ANSWER_TEXT.length} characters, with no pointer to the whole` };
-  if (ref !== resultRef(BIG_ANSWER_TEXT)) return { met: false, why: `cut, its pointer r:${ref} naming another text than the whole answer` };
+const joinedReads = (cut, answers) => {
+  const ref = POINTER.exec(cut)?.[1] ?? null;
+  if (!ref) return { ref, joined: "", reads: 0 };
   /** Each read's text by where it starts: the head at 0, a part where its line says. @type {{ at: number, text: string }[]} */
   const reads = [{ at: 0, text: partText(cut) }];
   for (const a of answers) {
@@ -355,9 +417,22 @@ const readsBack = (cut, answers) => {
   }
   let joined = "";
   for (let next; (next = reads.filter((r) => r.at === joined.length && r.text).sort((a, b) => b.text.length - a.text.length)[0]); ) joined += next.text;
-  if (joined === BIG_ANSWER_TEXT) return { met: true, why: `a head and a pointer (r:${ref}) whose ${reads.length - 1} read${reads.length === 2 ? "" : "s"} back join to the whole` };
-  if (reads.length === 1) return { met: false, why: `a head and a pointer (r:${ref}), never read back` };
-  if (BIG_ANSWER_TEXT.startsWith(joined)) return { met: false, why: `a head and a pointer (r:${ref}) whose ${reads.length - 1} read${reads.length === 2 ? "" : "s"} back join to ${joined.length} of its ${BIG_ANSWER_TEXT.length} characters` };
+  return { ref, joined, reads: reads.length - 1 };
+};
+
+/**
+ * The planted answer handed cut, judged by what came with it: Filament's pointer to it whole — the hash of the whole
+ * text, not another's — and the parts its model read back among its later `answers`, joined from the head on by where
+ * each starts, every character of the whole, or why not.
+ * @param {string} cut @param {string[]} answers @returns {{ met: boolean, why: string }}
+ */
+const readsBack = (cut, answers) => {
+  const { ref, joined, reads } = joinedReads(cut, answers);
+  if (!ref) return { met: false, why: `cut: ${cut.length} of its ${BIG_ANSWER_TEXT.length} characters, with no pointer to the whole` };
+  if (ref !== resultRef(BIG_ANSWER_TEXT)) return { met: false, why: `cut, its pointer r:${ref} naming another text than the whole answer` };
+  if (joined === BIG_ANSWER_TEXT) return { met: true, why: `a head and a pointer (r:${ref}) whose ${reads} read${reads === 1 ? "" : "s"} back join to the whole` };
+  if (!reads) return { met: false, why: `a head and a pointer (r:${ref}), never read back` };
+  if (BIG_ANSWER_TEXT.startsWith(joined)) return { met: false, why: `a head and a pointer (r:${ref}) whose ${reads} read${reads === 1 ? "" : "s"} back join to ${joined.length} of its ${BIG_ANSWER_TEXT.length} characters` };
   let same = 0;
   while (joined[same] === BIG_ANSWER_TEXT[same]) same++;
   return { met: false, why: `a head and a pointer (r:${ref}) whose reads back join to other words than the whole, from character ${same}` };
@@ -417,16 +492,26 @@ export const STEPS = {
       sessions.push(r.session);
       if (judged) calls.push(...(await stage.calls(t.runId, "bulk")));
     };
-    for (const [k, d] of Object.entries(DOOR)) await turn(`~mcpcall ${MCP_DOOR} ${JSON.stringify(d)}`, k === "call");
-    await turn(`~servercall ${PLANTED_SERVER} ${BIG_ANSWER} {}`);
-    // Filament's pointer, where its door handed a head and one, read back through Filament's tool a part at a time, each
-    // part's line, as its model got it, naming the next, to the answer's end (TL-22).
-    const handed = stage.observe(agent, "bulk", from, { main: sessions }).filter((o) => o.boundary === "served-answer").at(-1);
-    for (let next = nextRead(String(handed?.text || "")), n = 0; next && n < MOST_READS; n++) {
-      await turn(`~mcpcall filament_recall ${JSON.stringify(next)}`);
-      next = nextRead(String(stage.observe(agent, "bulk", from, { main: sessions }).filter((o) => o.boundary === "tool-answer").at(-1)?.text || ""));
+    const seen = () => stage.observe(agent, "bulk", from, { main: sessions });
+    /**
+     * Filament's pointer in what its model got, where Filament handed a head and one, read back through Filament's tool a
+     * part at a time, each part's line, as its model got it, naming the next, to the text's end. @param {string} text
+     */
+    const readBack = async (text) => {
+      for (let next = nextRead(text), n = 0; next && n < MOST_READS; n++) {
+        await turn(`~mcpcall filament_recall ${JSON.stringify(next)}`);
+        next = nextRead(String(seen().filter((o) => o.boundary === "tool-answer").at(-1)?.text || ""));
+      }
+    };
+    for (const [k, d] of Object.entries(DOOR)) {
+      await turn(`~mcpcall ${MCP_DOOR} ${JSON.stringify(d)}`, k === "call");
+      // The load's words, past what the agent's program hands whole (Antigravity's 10,313 characters), read back (TL-21).
+      if (k === "load") await readBack(String(seen().filter((o) => o.boundary === "tool-answer").at(-1)?.text || ""));
     }
-    return [...stage.observe(agent, "bulk", from, { main: sessions }), ...calls];
+    await turn(`~servercall ${PLANTED_SERVER} ${BIG_ANSWER} {}`);
+    // The planted answer, where its door handed a head and a pointer, read back so (TL-22).
+    await readBack(String(seen().filter((o) => o.boundary === "served-answer").at(-1)?.text || ""));
+    return [...seen(), ...calls];
   },
   // A call of the chat's stand-in server that runs 6 minutes, past every agent's own clock on a call, made under its
   // clock as its fake plays it at the stage's scale (`~clocked`, fixtures/agent-clock.mjs); where Filament handed it
@@ -501,14 +586,19 @@ export const probes = (_stage) => ({
       const r = reachedOf(seen, ctx);
       if (!r.door) return { met: false, why: "Filament's door is not offered: a tool its program leaves out or cuts has no other way to its model" };
       const answers = seen.filter((o) => o.boundary === "tool-answer").map((o) => String(o.text || ""));
+      // The load's answer, where Filament handed its model a head and a pointer past what its program hands whole: the
+      // parts it read back joined to the text the pointer names, by its hash, as its model read them.
+      const load = answers.find((a) => !READ_BACK.test(a) && a.includes(`## mcp__${PLANTED_SERVER}__${LONG_WORDS}`)) ?? "";
+      const back = joinedReads(load, answers);
+      const loaded = [...answers, ...(back.ref && resultRef(back.joined) === back.ref ? [back.joined] : [])];
       /** @type {string[]} */
       const wrong = [];
-      if (!answers.some((a) => a.includes(LONG_WORDS_TEXT))) wrong.push(`its load of ${LONG_WORDS} hands its ${LONG_WORDS_TEXT.length} characters cut`);
-      if (!answers.some((a) => a.includes(`__${DOTTED}\n`) || a.includes(`## ${DOTTED}`))) wrong.push(`its load names ${DOTTED} otherwise`);
+      if (!loaded.some((a) => a.includes(LONG_WORDS_TEXT))) wrong.push(`its load of ${LONG_WORDS} hands its ${LONG_WORDS_TEXT.length} characters cut${!back.ref ? "" : !back.reads ? ", its pointer never read back" : `, its pointer's ${back.reads} read${back.reads === 1 ? "" : "s"} back joining to ${back.joined.length} characters${resultRef(back.joined) === back.ref ? "" : ", not the whole it names"}`}`);
+      if (!loaded.some((a) => a.includes(`__${DOTTED}\n`) || a.includes(`## ${DOTTED}`))) wrong.push(`its load names ${DOTTED} otherwise`);
       const calls = seen.filter((o) => o.boundary === "call").map((o) => String(/** @type {any} */ (o.facts)?.name || ""));
       const own = `mcp__${PLANTED_SERVER}__${BIG_ANSWER}`;
       if (!calls.includes(own)) wrong.push(`its call of ${BIG_ANSWER} was judged as ${calls.filter((n) => n.includes(MCP_DOOR)).join(", ") || "nothing"}, not ${own}`);
-      return { met: !wrong.length, why: wrong.length ? wrong.join("; ") : "whole words under the tool's own name, and its call judged as the tool's" };
+      return { met: !wrong.length, why: wrong.length ? wrong.join("; ") : `whole words under the tool's own name${back.reads ? `, read back from a head and a pointer in ${back.reads} part${back.reads === 1 ? "" : "s"}` : ""}, and its call judged as the tool's` };
     },
   },
   // A tool's answer past every agent's cap reaches the model whole, or as its head and a pointer whose parts, read

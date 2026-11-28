@@ -745,21 +745,20 @@
     },
     "tools.budget": {
       "value": {
-        "bytes": 56150,
-        "below": 56675,
+        "bytes": 59552,
+        "below": 60220,
         "overhead": [
-          -16,
-          -6
+          1,
+          3
         ],
-        "schemaCounted": 1.04,
+        "schemaCounted": 1,
         "prefixCounted": false,
         "weighs": "the tool's own name + description + schema JSON + overhead",
         "sharedWithSkills": true,
-        "withSkills": 76,
-        "past": "left out, lightest kept first"
+        "past": "left out, lightest kept first, the skills among them: past it every skill listed by name alone"
       },
-      "probe": "limits",
-      "seen": "500 characters: 96 of 300 declared, 50213 bytes of name and words (the lightest left out 523); 1000 characters: 51 of 300 declared, 52169 bytes of name and words (the lightest left out 1022); 2000 characters: 27 of 300 declared, 54611 bytes of name and words (the lightest left out 2023); c 57–67 bytes a tool (its schema's JSON 83); 10 properties more (its schema's JSON 613): 34 declared, c 582–643; 30 workspace skills: 76 declared; a server's name 35 characters longer: c 21–32",
+      "probe": "budget",
+      "seen": "60 characters: 376 of 600 declared, 31502 bytes of name and words (the lightest left out 82); 120 characters: 273 of 400 declared, 39220 bytes of name and words (the lightest left out 142); 250 characters: 171 of 300 declared, 46744 bytes of name and words (the lightest left out 274); c 74–76 bytes a tool (its schema's JSON 83); 10 properties more (its schema's JSON 613): 76 declared, c 597–614; a server's name 35 characters longer: c 39–41; with its own 6 skills whole beside tools heavier than they: 59547.3875–59607.3875; 40 skills beside tools lighter than they: 0 whole, 40 by name alone",
       "at": "2026-11-28"
     },
     "calls.clocks": {
@@ -807,6 +806,39 @@
       },
       "probe": "limits",
       "seen": "10 properties (613 bytes): whole, 100 properties (5563 bytes): whole, 1000 properties (56863 bytes): whole, 4000 properties (233863 bytes): left out, 2500 properties (145363 bytes): left out, 1750 properties (101113 bytes): left out, 1375 properties (78988 bytes): left out, 1188 properties (67955 bytes): left out, 1094 properties (62409 bytes): left out, 1047 properties (59636 bytes): left out, 1024 properties (58279 bytes): left out, 1012 properties (57571 bytes): left out, 1006 properties (57217 bytes): left out; past it: \"\"",
+      "at": "2026-11-28"
+    },
+    "skills.folders": {
+      "value": {
+        "folders": [
+          "<workspace>/.agents/skills",
+          "<workspace>/.agent/skills",
+          "<added folder>/.agents/skills",
+          "<added folder>/.agent/skills",
+          "<gemini-dir>/config/skills",
+          "<gemini-dir>/skills",
+          "<gemini-dir>/<app-data-dir>/skills",
+          "<gemini-dir>/<app-data-dir>/builtin/skills"
+        ],
+        "line": "- <name> (<path>): <description>",
+        "named": "frontmatter",
+        "noFrontmatter": "left out"
+      },
+      "probe": "budget",
+      "seen": "7 of 13 places read: workspace .agents/skills, workspace .agent/skills, added folder .agents/skills, added folder .agent/skills, gemini-dir config/skills, gemini-dir skills, gemini-dir antigravity-acp/skills; its own skills from required, <gemini-dir>/antigravity-acp/builtin/skills; a skill whose folder is named otherwise listed by its frontmatter's name; one with no frontmatter left out",
+      "at": "2026-11-28"
+    },
+    "skills.weighs": {
+      "value": {
+        "perLine": [
+          -16.2,
+          6.98
+        ],
+        "whole": true,
+        "past": "listed by name alone"
+      },
+      "probe": "budget",
+      "seen": "20 skills (words 100, name +0, depth 0): 74 tools declared (81 with none), their lines 5200 bytes, took 4188–5582; 40 skills (words 100, name +0, depth 0): 66 tools declared (81 with none), their lines 10420 bytes, took 9772–11166; 40 skills (words 300, name +0, depth 0): 55 tools declared (81 with none), their lines 18420 bytes, took 17449–18843; 40 skills (words 100, name +0, depth 4): 63 tools declared (81 with none), their lines 12980 bytes, took 11865–13259; 40 skills (words 100, name +30, depth 0): 63 tools declared (81 with none), their lines 12820 bytes, took 11865–13259; beside 376 tools of 60 characters: 0 planted whole, 40 by name alone",
       "at": "2026-11-28"
     }
   }

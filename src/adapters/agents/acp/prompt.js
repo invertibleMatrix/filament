@@ -30,33 +30,16 @@ export { MODE_BLOCK, READ_ONLY_LIFTED_WORDS, READ_ONLY_POLICY_WORDS, READ_ONLY_W
  */
 export const modeBlocks = (mode) => (mode === "read-only" ? [{ id: MODE_BLOCK, text: READ_ONLY_TEXT, gone: READ_ONLY_LIFTED_WORDS }] : []);
 
-/** The block of Filament's context that says its shortened tools in full. */
-export const TOOLS_GUIDE_BLOCK = "tools";
-/** The words ahead of it. */
-export const TOOLS_GUIDE_HEAD =
-  "Your client keeps only so much of its MCP servers' tools, so Filament lists these tools of its own shortened: their schemas keep each name and parameter, and what each says in full is here. Read a tool's words here before you call it.";
-/** What the session is told once its tools are listed whole again. */
-export const TOOLS_GUIDE_GONE = "Filament's tools are listed whole again: each says what it does in its own words.";
-
-/**
- * What Filament's own tools say in full where its server lists them shortened to fit the agent's budget (http/mcp.js
- * `guideFor`), as a block of the context that stands for the session: in the agent's system channel where the session
- * opens in it, else ahead of the prompt once, and again after its agent compacted. None where nothing is shortened.
- * @param {string | null | undefined} guide
- * @returns {import("../context.js").ContextBlock[]}
- */
-export const guideBlocks = (guide) =>
-  guide ? [{ id: TOOLS_GUIDE_BLOCK, text: `<filament-context kind="tools">\n${TOOLS_GUIDE_HEAD}\n\n${guide}\n</filament-context>`, gone: TOOLS_GUIDE_GONE }] : [];
-
 /** The block of Filament's context that names what its door to the session's MCP servers reaches (s6 g-door). */
 export const DOOR_BLOCK = "mcp";
 /** What the session is told once it no longer has the door. */
 export const DOOR_GONE = "Filament's mcp tool no longer reaches MCP servers of this chat: it has none at Filament's door now.";
 
 /**
- * What Filament's door reaches of the session's MCP servers (http/mcp.js `doorWords`, core/mcp-door.js `doorContext`),
- * as a block of the context that stands for the session: in the agent's system channel where the session opens with
- * it, else ahead of the prompt once, and again after its agent compacted. None where the session has no door.
+ * What Filament's door reaches of the session's MCP servers (http/mcp.js `doorWords`, core/mcp-door.js `doorContext`) —
+ * Filament's own its budget left there among them (s6 g-agy) —, as a block of the context that stands for the session:
+ * in the agent's system channel where the session opens with it, else ahead of the prompt once, and again after its
+ * agent compacted. None where the door reaches nothing its list does not hold.
  * @param {string | null | undefined} words
  * @returns {import("../context.js").ContextBlock[]}
  */

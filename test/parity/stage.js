@@ -112,6 +112,23 @@ function plantPlugin(home) {
   put(join(dir, "skills", "wave", "SKILL.md"), "---\nname: wave\ndescription: Wave at the developer\n---\nWave from the plugin.");
 }
 
+/**
+ * The words of Antigravity's own skill (`plantAgySkill`): about 2 KB, lighter than Filament's heaviest own tools, which
+ * its split of agy's budget declares whole — so a split that left the skill out would have the play, filling the lightest
+ * first, drop one of them.
+ */
+export const AGY_SKILL_WORDS = `Keeps the person's release notes in the form their project uses: ${Array.from({ length: 30 }, (_, i) => `section ${i + 1} names what changed, why, and who it touches`).join("; ")}.`;
+
+/**
+ * A skill of Antigravity's own, where agy reads its own by itself (`<gemini-dir>/skills`, its folder the stand-in
+ * home's `.gemini`): it shares agy's budget for its servers' tools (s6 g-agy), so Filament's split of that budget weighs
+ * it as the session opens, and the judge plays it beside the tools its fake was served (tools.js `reachedOf`).
+ * @param {string} home
+ */
+function plantAgySkill(home) {
+  put(join(home, ".gemini", "skills", "release-notes", "SKILL.md"), `---\nname: release-notes\ndescription: ${AGY_SKILL_WORDS}\n---\nWrite the notes.\n`);
+}
+
 /** A request's system prompt as one text. @param {any} body */
 export const systemOf = (body) => (Array.isArray(body?.system) ? body.system.map((/** @type {any} */ b) => b?.text ?? "").join("\n") : String(body?.system || ""));
 /** A message's text blocks. @param {any} m @returns {string[]} */
@@ -202,6 +219,7 @@ export async function openStage() {
   // account folder is its own (st1), so nothing of the stage reads the person's real ~/.claude.
   const home = join(root, "home");
   plantPlugin(home);
+  plantAgySkill(home);
   const was = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
   process.env.USERPROFILE = home;
   process.env.HOME = home;
@@ -626,7 +644,8 @@ export async function openStage() {
         // The history a Codex thread is handed before its first prompt (thread/inject_items): standing context ahead of it.
         // Every server the session opened with, whole, as the agent's program was served it, and what Filament holds of
         // its own tools for the session: what reached its model of them is the judge's to play (harness.js `modelToolsOf`).
-        else if (l.what === "served") out.push({ step, boundary: "model-tools", session, facts: { servers: l.servers || [], held: heldOf(l.servers) } });
+        // The skills its program read by itself, where it reads them (Antigravity's): they fill a budget they share.
+        else if (l.what === "served") out.push({ step, boundary: "model-tools", session, facts: { servers: l.servers || [], held: heldOf(l.servers), skills: l.skills || [] } });
         // A chat server's tool's answer as it reached the agent's program, whole.
         // Under the agent's clock (`~clocked`), what that clock saw of the call (`played`: how long, the progress heard, whether it ended it).
         else if (l.what === "served-answer") out.push({ step, boundary: "served-answer", text: String(l.text || ""), session, facts: { server: l.server, tool: l.tool, error: l.error ?? null, ...(l.played ? { played: l.played } : {}) } });
