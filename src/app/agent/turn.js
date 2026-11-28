@@ -1708,11 +1708,16 @@ export function createAgentLoopTurn(deps) {
      * @type {{ exits: ReturnType<typeof tellShellExits> | null, files: (() => void) | null }}
      */
     const startTook = { exits: null, files: null };
+    /**
+     * A sub-agent's run says where its calls go as each is sent — its rounds' and its compactions' —: a failed turn's
+     * Still open reads it (still-open.js `failedWhere`).
+     */
+    const onAsked = host ? (/** @type {import("../../services/call-waits.js").AskedOf} */ of) => registry?.callsGo(host.id, of) : null;
     /** @type {import("./loop.js").LoopArgs["call"]} */
     const call = async ({ body: b, weights: sending = null, onDelta = null, onCall = null, signal = null, onQueue = null, onMemory = null }) => {
       const sentAt = Date.now();
       // `signal` is the loop's cut (the client's hang-up or the harness's stop); a caller without one gets the hang-up.
-      const r = await internalCall({ body: b, weights: sending, headers: tickHeaders, signal: signal || clientAbort?.signal, onDelta, onCall, onQueue, onMemory });
+      const r = await internalCall({ body: b, weights: sending, headers: tickHeaders, signal: signal || clientAbort?.signal, onDelta, onCall, onQueue, onMemory, onAsked });
       if (r.id) tickIds.push(r.id);
       // What of the conversation was left out to get the call through the front door, said once on the turn's record.
       for (const n of r.notes || []) if (!(rec.changes ||= []).includes(n)) rec.changes.push(n);
@@ -2298,7 +2303,7 @@ export function createAgentLoopTurn(deps) {
             wrote += d.text.length;
             onWrote?.(wrote);
           };
-          return internalCall({ body: { ...forkBase, max_tokens: maxOut, messages }, weights: sending, headers: { ...forkHeaders, "x-filament-parent-request": rec.id, "x-filament-fork": "compaction" }, signal: cutBy, onDelta, onQueue });
+          return internalCall({ body: { ...forkBase, max_tokens: maxOut, messages }, weights: sending, headers: { ...forkHeaders, "x-filament-parent-request": rec.id, "x-filament-fork": "compaction" }, signal: cutBy, onDelta, onQueue, onAsked });
         }, { signal: cutBy, onWait });
       } catch (/** @type {any} */ e) {
         return { error: e.message };

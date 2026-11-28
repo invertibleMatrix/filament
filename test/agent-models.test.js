@@ -24,10 +24,11 @@ const ASK = { origin: /** @type {const} */ ("owner"), chainId: "c1", prompt: "wh
  *   failed it, each relayed as its start and its end (the end's own fields beside its name: `refused`, `reads`, `card`).
  * `main`: the main agent's own `model` settings (its effort); `efforts`: each model's levels read as asked — the level
  *   wanted, as a model that takes every one would think at it; `hosts`: each run's host read as turn.js reads it, for
- *   whether a 429 on its first call is its answer (`quick`).
- * @param {{ models: (string | { model: string, effort?: string })[], pool?: any[], slots?: any[], script?: Record<string, "out" | "busy" | "hold" | "stop" | "gave">, calls?: Record<string, Record<string, any>[]>, byCard?: Record<string, any[]>, may?: string, coders?: boolean, chat?: { model: string }, brief?: string | ((task: string) => string) | null, leftOut?: (chainId: string, model: string) => string | null, store?: ReturnType<typeof threadStore>, main?: Record<string, unknown> | null, efforts?: boolean, hosts?: boolean }} o
+ *   whether a 429 on its first call is its answer (`quick`). `asked`: where a model's call is sent, as the front door
+ *   tells its caller (internal-call.js `onAsked`) — none told for a model it does not name.
+ * @param {{ models: (string | { model: string, effort?: string })[], pool?: any[], slots?: any[], script?: Record<string, "out" | "busy" | "hold" | "stop" | "gave">, calls?: Record<string, Record<string, any>[]>, byCard?: Record<string, any[]>, may?: string, coders?: boolean, chat?: { model: string }, brief?: string | ((task: string) => string) | null, leftOut?: (chainId: string, model: string) => string | null, store?: ReturnType<typeof threadStore>, main?: Record<string, unknown> | null, efforts?: boolean, hosts?: boolean, asked?: Record<string, { provider: string, model: string }> }} o
  */
-function scripted({ models, pool = [{ model: "m-sub", seats: 4 }], slots = [], script = {}, calls = {}, byCard = undefined, may = undefined, coders = false, chat = { model: "m" }, brief = null, leftOut = undefined, store = undefined, main = null, efforts = false, hosts = false }) {
+function scripted({ models, pool = [{ model: "m-sub", seats: 4 }], slots = [], script = {}, calls = {}, byCard = undefined, may = undefined, coders = false, chat = { model: "m" }, brief = null, leftOut = undefined, store = undefined, main = null, efforts = false, hosts = false, asked = {} }) {
   const cards = createAgentCardStore({ dataDir: null });
   cards.create({ ...SECURITY, models, ...(may ? { may } : {}) });
   /** @type {any[]} */
@@ -65,7 +66,7 @@ function scripted({ models, pool = [{ model: "m-sub", seats: 4 }], slots = [], s
         return stored;
       },
     },
-    call: async ({ body, headers = {} }) => {
+    call: async ({ body, headers = {}, onAsked = null }) => {
       posts.push(body.model);
       bodies.push(body.messages);
       const id = headers["x-filament-subagent"];
@@ -73,6 +74,7 @@ function scripted({ models, pool = [{ model: "m-sub", seats: 4 }], slots = [], s
       if (hosts) quick.push(registry.hostOf(id)?.rateMovesOn === true);
       registry.attach(id, runId);
       const model = String(body.model).replace(/^agent\//, "");
+      if (asked[model]) onAsked?.(asked[model]);
       const how = script[model];
       // Held once: the next run on the model is answered at once.
       if (how === "hold") {
@@ -176,11 +178,30 @@ describe("a launch takes the first of its card's models that can run and has roo
     await r.done;
     assert.equal(registry.get(r.id)?.provider, "Zai Cloud");
   });
+
+  // (fails before: yes — a sub-agent was said to run where its model's route lands first, never where its calls go)
+  test("its row follows where its calls go: the provider its call was sent to, and the model it was sent there", async () => {
+    const { registry } = scripted({ models: ["m-2"], asked: { "m-2": { provider: "served", model: "sonnet" } } });
+    const r = /** @type {any} */ (registry.launch(ASK));
+    await r.done;
+    const sa = registry.get(r.id);
+    assert.deepEqual([sa?.upstream, sa?.provider, sa?.upstreamModel], ["served", "served", "sonnet"]);
+  });
 });
 
 // (fails before: yes — the review of 11-05: a run that went on to its card's next model kept the effort of the first,
 // its row's — and a run on the chat's list, or on a team's rows, ended failed whatever the list named next)
 describe("a run its provider failed goes on down its list's rows, each at its own effort", () => {
+  // (fails before: yes — the review of t-sub-on: a run that went on to its card's next model was still said to run where
+  // the failed model's calls went)
+  test("where its calls go is the next model's: before that one's first is sent, where its route lands", async () => {
+    const { registry, posts } = scripted({ models: ["m-out", "m-3"], script: { "m-out": "out" }, asked: { "m-out": { provider: "zai", model: "m-out" } } });
+    const r = /** @type {any} */ (registry.launch(ASK));
+    await r.done;
+    const sa = registry.get(r.id);
+    assert.deepEqual([posts, sa?.model, sa?.upstream, sa?.provider, sa?.upstreamModel], [["agent/m-out", "agent/m-3"], "m-3", "u", "Zai Cloud", "m-3"]);
+  });
+
   test("on its card's next model: that row's effort, else the main agent's; the launch's own over both", async () => {
     const low = scripted({ models: [{ model: "m-out", effort: "low" }, "m-3"], main: { effort: "high" }, efforts: true, script: { "m-out": "out" } });
     const a = /** @type {any} */ (low.registry.launch(ASK));

@@ -547,8 +547,8 @@ export const stillOpenLines = (o) => openList(o).lines;
  * newest exchange ended and its work's mark (`work.sig`: its base and head).
  * @typedef {{ chainId: string, status: string, endedAt?: number | null, team?: unknown, work?: { pending?: number, sig?: string } | null,
  *   description?: string, task?: string | null, model?: string | null, upstream?: string | null, provider?: string | null, upstreamModel?: string | null }} OpenSeen
- *   `upstream`, `provider`, `upstreamModel`: its model's route, the upstream's id and its name, and the name the model
- *   is received by there (subagents.js `publicOf`)
+ *   `upstream`, `provider`, `upstreamModel`: where its calls go, the upstream's id and its name, and the model it is sent
+ *   there — its newest call's, else where its model's route lands first (subagents.js `publicOf`)
  */
 /**
  * The sub-agents' registry, as the list reads it (subagents.js `openWork`), one sub-agent by its id (`get`), and the

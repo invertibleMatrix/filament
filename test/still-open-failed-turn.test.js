@@ -294,6 +294,8 @@ describe("through the app", () => {
         cfg.upstreams = [
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           { id: "m2", name: "m2", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
+          { id: "m3", name: "m3", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
+          { id: "m4", name: "m4", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           // Nothing listens there.
           { id: "gone", name: "gone", type: "anthropic", baseUrl: `http://127.0.0.1:${closedPort}`, apiKey: "s", enabled: true },
           agent("first", { FAKE_ACP_SPENT_ON: WALLED }),
@@ -318,6 +320,8 @@ describe("through the app", () => {
           // And one whose backup is out of reach; and one whose backup is another model at the same provider.
           { match: "gone-*", upstream: "m2", upstreamModel: "refused-{model}", enabled: true, fallbacks: [{ upstream: "gone", upstreamModel: "{model}" }] },
           { match: "tw-*", upstream: "m2", upstreamModel: "refused-{model}", enabled: true, fallbacks: [{ upstream: "m2", upstreamModel: "{model}" }] },
+          // And one whose first model is refused at a provider of its own, its backup another's.
+          { match: "sw-*", upstream: "m3", upstreamModel: "refused-{model}", enabled: true, fallbacks: [{ upstream: "m4", upstreamModel: "{model}" }] },
         ];
         // A route's backups are tried (failover, off unless switched on).
         cfg.rules.resilience = { ...cfg.rules.resilience, failover: true };
@@ -474,6 +478,30 @@ describe("through the app", () => {
     assert.notEqual(again.status, 200, await again.clone().text());
     assert.equal((await shim.record(String(again.headers.get("x-filament-request-id"))))?.upstream, "spent5", "the agent was asked last");
     assert.deepEqual(whereOf(keptOf(id)), [["model", "m2", "plain/sonnet", "refused-sonnet"], ["out", "spent5", "plain/sonnet", "sonnet"]], JSON.stringify(keptOf(id)));
+  });
+
+  // (fails before: yes — a sub-agent at work was said where its model's route lands first, never where its calls go: one
+  // its route's backup served ran at m3 by its word, and a turn that failed at m4 named it nowhere)
+  test("a sub-agent at work on its route's backup is said there where the chat's turn fails", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "sw-1" } })).json()).id);
+    tripOnce = true;
+    const failed = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "launch again", stream: false } });
+    assert.equal(failed.status, 502, await failed.clone().text());
+    const sa = String((await (await shim.api(`${at(id)}/subagents`)).json()).subagents[0]?.id);
+    // Its first model is refused it at m3: its calls go to m4.
+    /** @returns {Promise<any>} */
+    const seen = async () => (await (await shim.api(`${at(id)}/subagents`)).json()).subagents.find((/** @type {any} */ x) => x.id === sa);
+    const on = await until(async () => ((await seen())?.upstream === "m4" ? seen() : null), "the sub-agent's calls to go to m4", { timeoutMs: 10_000 }).catch(async () => seen());
+    assert.deepEqual([on?.status, on?.upstream, on?.provider, on?.upstreamModel], ["running", "m4", "m4", "sw-1"], JSON.stringify(on));
+    const mark = up.received.length;
+    const r = await until(async () => {
+      const t = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "go on", stream: false } });
+      return t.status === 409 ? null : t;
+    }, "the chat to take the message", { timeoutMs: 30_000 });
+    assert.equal(r.status, 200, await r.clone().text());
+    const asked = up.received.slice(mark).find((/** @type {any} */ c) => c.body?.model === "sw-1" && !JSON.stringify(c.body?.system ?? "").includes(CHILD));
+    const said = textOf(asked?.body?.messages?.at(-1));
+    assert.ok(said.includes(`\n- sub-agent ${sa} ("Audit the cache"): still working; it works on m4, where your last turn failed — m4 says this account's allowance is used up — and may stop on the same; its report comes to you [agent:${sa}:working]\n`), said);
   });
 
   // Last: its usage limit walls m2, which the tests above ask.

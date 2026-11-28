@@ -36,6 +36,8 @@ import { mediaWithin, sizeWords } from "./pipeline/dispatch/pdfs.js";
  *   slot at its provider (the news, in words), and has it (null)
  * @property {((c: import("../services/call-waits.js").MemoryCall) => void) | null} [onMemory]  each memory call Filament
  *   ran inside the call, as it ran: the reply never carries them
+ * @property {((of: import("../services/call-waits.js").AskedOf) => void) | null} [onAsked]  each candidate of the call's
+ *   route as the call is sent there, with the model it is sent: where the call goes now
  * @property {import("../core/tokens.js").BlockWeights | null} [weights]  a keeper with a name for each of the body's
  *   blocks (tokens.js `everyNamed`): the front door reads the body back as a copy, and weighs each block of it by what
  *   its block weighed (`sentThrough`)
@@ -95,7 +97,7 @@ export async function withinFrontDoor(body, most) {
  * @returns {(args: InternalCallArgs) => Promise<InternalCallResult>}
  */
 export function createInternalCall({ config, log, selfBase = () => selfAddress(config().server) }) {
-  return async ({ body, headers = {}, signal = null, onDelta = null, onCall = null, onQueue = null, onMemory = null, weights = null }) => {
+  return async ({ body, headers = {}, signal = null, onDelta = null, onCall = null, onQueue = null, onMemory = null, onAsked = null, weights = null }) => {
     const callId = randomUUID();
     /** @type {import("../core/failure.js").FailedOn[]} */
     const failedBefore = [];
@@ -106,7 +108,10 @@ export function createInternalCall({ config, log, selfBase = () => selfAddress(c
       slot: () => onQueue?.(null),
       memory: (c) => onMemory?.(c),
       failed: (on) => void failedBefore.push(on),
-      asked: (of) => void (asked.of = of),
+      asked: (of) => {
+        asked.of = of;
+        onAsked?.(of);
+      },
     });
     try {
       const within = await withinFrontDoor(onDelta ? { ...body, stream: true } : body, Number(config().server?.maxBodyBytes) || 0);

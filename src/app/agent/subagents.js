@@ -57,7 +57,7 @@ import { wireFormatOf } from "../../core/turn-adapter.js";
 import { cutReportOfRun } from "../../core/run-work.js";
 import { isArtifactName } from "../../core/artifacts.js";
 import { parseModelSuffix } from "../../core/shaping.js";
-import { callRoom, outputCeiling } from "../../core/routing.js";
+import { callRoom, findUpstream, outputCeiling } from "../../core/routing.js";
 import { imageBlock } from "../../core/media.js";
 import { attachments, fileBlocks } from "./attach.js";
 import { estimateBodyTokens, estimateTokens, fittedMaxTokens } from "../../core/tokens.js";
@@ -1412,6 +1412,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {string[] | null} [taken]  the commands its done report named, taken as its task's check where the task had
  *   none (TG2-D63): once — a later report's change nothing — and handed to the graph with its end
  * @property {string} model
+ * @property {import("../../services/call-waits.js").AskedOf | null} [callsOn]  where its exchange's calls go now: the
+ *   provider its newest model call was sent to, and the model it was sent there (`callsGo`); none before its first
  * @property {SeatOf | null} seat  how it came by its model: from the session's pool, with the rows it passed; null
  *   where its launch or its card named the model, for a fork, and for one that started by itself
  * @property {CardModels | null} [models]  its card's models, where the card names more than one and its launch named
@@ -3881,6 +3883,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     return card;
   };
   /**
+   * A model call of the sub-agent's was sent to `of.provider`, with `of.model` there: where its calls go now (`callsOn`),
+   * which a failed turn's Still open reads (still-open.js `failedWhere`).
+   * @param {Subagent} sa @param {import("../../services/call-waits.js").AskedOf} of
+   */
+  const callsGo = (sa, of) => {
+    sa.callsOn = { provider: of.provider, model: of.model };
+  };
+  /**
    * A sub-agent for the surfaces. The list's form clips each prompt and report for the cards; the whole form (one
    * sub-agent's viewer) carries them entire, with the context its first message opened with. `head`: the page's list,
    * each clipped to HEAD_CHARS, and an exchange whose words were clipped says so (`promptHead`, `reportHead`: a head, not the whole — never `subagent-end`'s `reportCut`, a cut at CARD_CHARS).
@@ -3891,8 +3901,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const publicOf = (sa, { whole = false, leads = leadsNow(sa.chainId), head = false, unread = null } = {}) => {
     const last = sa.exchanges.at(-1) || null;
     const chars = whole ? Infinity : head ? HEAD_CHARS : CARD_CHARS;
-    // Where its model lands: the provider, by its id and its name, and the name the model receives there.
-    const at = sa.remote ? null : ctx?.modelFacts?.(sa.model)?.at ?? null;
+    // Where its calls go: the provider its newest call was sent to (`callsOn`), by its id and its name, and the model it
+    // was sent there — before its first, where its model's route lands first.
+    const on = sa.remote ? null : sa.callsOn;
+    const up = on ? findUpstream(config(), on.provider) : null;
+    const at = on ? { upstream: on.provider, model: on.model, name: String(up?.name || on.provider) } : sa.remote ? null : ctx?.modelFacts?.(sa.model)?.at ?? null;
     return {
       id: sa.id,
       chainId: sa.chainId,
@@ -5582,6 +5595,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     sa.cutByRestart = false;
     // Its work moves on: the folder's verdict on it is over, and its lead's next apply is checked again (TG2-D55).
     sa.folderRed = null;
+    // Where this exchange's calls go is heard as each is sent (`callsGo`): a coding agent's through its own turn's call,
+    // the loop's through each round's (turn.js).
+    sa.callsOn = null;
     if (parent) lastParentRun.set(sa.id, parent.live.runId);
     else lastParentRun.delete(sa.id);
     // The launching turn does not end before a background launch of its own reports.
@@ -5660,7 +5676,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           for (;;) {
             const sent = forModel(sa, messages);
             const body = sa.engine === "acp" ? { model: sentModel(sa), messages: sent } : { model: sentModel(sa), messages: sent, ...(sa.thinking ? { thinking: sa.thinking } : {}) };
-            if (!abort.signal.aborted) r = await post({ body, headers, signal: abort.signal, onDelta: () => {} });
+            if (!abort.signal.aborted) r = await post({ body, headers, signal: abort.signal, onDelta: () => {}, onAsked: (of) => callsGo(sa, of) });
             // Its earlier exchanges gave way in the try its provider failed (`HostFinish.start`): the next model goes on from
             // the seed they left, its session let go of, and makes no summary again.
             const from = run.finished?.start || null;
@@ -6127,8 +6143,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * command, an MCP server's tool, the browser's — the reviews of e5e7a75a0 and 3664a7358), whose message sent anew
    * would do it twice.
    * The failed model is kept with why (`CardModels.failed`, `Exchange.moved`) where the run goes on.
-   * The run is ready for the next try when one is given: its end is cleared, and its model, effort, slot and seat are
-   * the next one's.
+   * The run is ready for the next try when one is given: its end is cleared, and its model, effort, slot and seat, and
+   * where its calls go, are the next one's.
    * @param {Subagent} sa @param {any} run @param {AbortSignal} signal @returns {string | null}
    */
   const movesOn = (sa, run, signal) => {
@@ -6160,6 +6176,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     sa.wire = ran && ran.wire !== next ? ran.wire : null;
     sa.slot = slotNow(next)?.key ?? null;
     sa.engine = ctx?.agentOf?.(next) ? "acp" : "loop";
+    // Where its calls go is the next model's, heard as its first is sent (`callsGo`).
+    sa.callsOn = null;
     // Its seat is the row it goes on to: one its list names, or not; the rows its launch passed are behind it.
     if (sa.seat) sa.seat = { ...sa.seat, named: row.named ?? sa.seat.named, skipped: [] };
     run.finished = null;
@@ -11326,6 +11344,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (!sa?.run || sa.run.progress.spent === usd) return;
       sa.run.progress.spent = usd;
       progressed(sa);
+    },
+    /**
+     * Where the host's run's calls go now: a model call of its was sent to this provider, with this model there
+     * (internal-call.js `onAsked`). @param {string} id @param {import("../../services/call-waits.js").AskedOf} of
+     */
+    callsGo(id, of) {
+      const sa = subs.get(String(id || ""));
+      if (sa) callsGo(sa, of);
     },
     /** The registry's clock: what a running call's age is read against, as its start was stamped. */
     now: () => now(),
