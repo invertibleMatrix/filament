@@ -1103,12 +1103,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * `fixed` is what rides beside the body (`fixedOf`): the line, and the compactor's measure, weigh the whole request.
    * `asks`: the turn's message asks before room is made, so a composition past the line says so (compose.js).
    * `seed`: the form a fresh agent session's start carries the earlier turns in (`seedOf`), null for every turn whole.
-   * @param {{ newUser: any, model: string, calib: string, window: number | null, maxTokens?: number, stream?: boolean, fixed?: number, agentHolds?: boolean, asks?: boolean, seed?: Formed | null }} o
+   * `answers`: the message answers the loop's pause the newest turn ended on (compose.js `answers`).
+   * @param {{ newUser: any, model: string, calib: string, window: number | null, maxTokens?: number, stream?: boolean, fixed?: number, agentHolds?: boolean, asks?: boolean, seed?: Formed | null, answers?: boolean }} o
    */
-  const measuredCompose = (chain, eff, { newUser, model, calib, window, maxTokens = 0, stream = true, fixed = 0, agentHolds = false, asks = false, seed = null }) => {
+  const measuredCompose = (chain, eff, { newUser, model, calib, window, maxTokens = 0, stream = true, fixed = 0, agentHolds = false, asks = false, seed = null, answers = false }) => {
     const cfg = config.get();
     const media = mediaWeights(cfg, calib);
-    const args = { settings: eff, ...(seed || recallOf(cfg, model)), newUser, model, factor: calibFactorFor(cfg, calib), media, ...(maxTokens > 0 ? { maxTokens } : {}), stream, window, fixed, agentHolds, asks };
+    // `answers`: the new message answers the loop's pause the newest turn ended on (compose.js `answers`).
+    const args = { settings: eff, ...(seed || recallOf(cfg, model)), newUser, model, factor: calibFactorFor(cfg, calib), media, ...(maxTokens > 0 ? { maxTokens } : {}), stream, window, fixed, agentHolds, asks, ...(answers ? { answers: true } : {}) };
     /** @param {any[]} turns @param {any[]} compactions */
     const run = async (turns, compactions) => {
       // The PDFs it carries read first: every composition weighs what is sent of them, and counts their pages.
@@ -3172,6 +3174,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // (HarnessV4_Tasks B8).
       const newest = all.at(-1);
       const earlierTry = !!newest && !newest.final && viewed.at(-1)?.turnId === newest.turnId && archive().pinOfTurn(newest) === pinHashOf(newUser);
+      // This message answers the loop's pause, which the row it goes on ended on (`goesOn`): composed as the two turns
+      // will be once both are kept (compose.js `answers`), and the resumed turn told what stands ahead (`aheadOf`).
+      const answersLoop = answering && !agentUp && !!goesOn;
       const composeWith = measuredCompose(chain, eff, {
         seed: seedOf(eff, settings, agentUp, form),
         newUser,
@@ -3186,6 +3191,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // copy of it (compose.js `agentHolds`). One this turn starts fresh reads the composition itself.
         agentHolds: !!agentUp && !seeds,
         asks,
+        answers: answersLoop,
       });
       let adapted = adaptForCompose(turnsNow, eff, chain, compactions, { loop: !agentUp });
       let c = await composeWith.compose(adapted, compactions);
@@ -3547,12 +3553,30 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         return { body: c.body, headers: { ...headers, ...basesOf(compactions, viewed).headers }, composition: { ...c.report, notes: said, settingsHash: settings.hash, compactions: [...stamps], timing: pre.composition.timing } };
       };
       /**
+       * What stands ahead of the reply that asked, for a turn that answers the loop's pause, as composition `k` sends it:
+       * the asking turn sent raw joins its answer as the composer joins the two once both are kept (compose.js
+       * `assemble`, V6-11) — its note and the answer left out, its work going straight on into the reply that asked —, so
+       * the next message's composition sends the same bytes; one under a summary, or shaped (without its note: `k` was
+       * composed as answered), goes as `k` sends it, the answer after it as the turn's own message. The resumed turn goes on from it where the chat was compacted since
+       * the pause, and its line's give-way takes it in the middle of the turn (the owner's GLM chat of 11-26: a resumed
+       * turn held the paused half's work, which nothing at its line could reach, and ran on past the line).
+       * @param {{ body: any, report: any }} k
+       */
+      const aheadOf = (k) => {
+        const last = k.report.turns.at(-1);
+        const joins = !!goesOn && last?.n === goesOn.n && last.shape === "raw";
+        return joins ? k.body.messages.slice(0, -2) : k.body.messages.slice();
+      };
+      // The loop's pause this message answers: when it was parked, which a compaction made since is newer than.
+      const pausedAt = answersLoop ? Number(parked?.at) || 0 : 0;
+      /**
        * Room in the whole chat in the middle of this turn (HarnessV4_Tasks C33): Filament's own loop found its
        * conversation at the line, the earlier turns the bigger part of it. They give way by the session's own method
        * and writer, as at a send — a summary that fails, or that the person lets go, gives way to fold — and the turn
-       * is composed again: the loop takes every message ahead of its own from that composition. Said on the turn's
-       * lock while it runs, with the compaction's job. → those messages and the compaction made (`madeStamp`, which the
-       * pipeline puts on the turn's record), or why nothing was made.
+       * is composed again: the loop takes every message ahead of its own from that composition — ahead of the reply that
+       * asked, for a turn that answers a pause (`aheadOf`). Said on the turn's lock while it runs, with the compaction's
+       * job. → those messages and the compaction made (`madeStamp`, which the pipeline puts on the turn's record), or why
+       * nothing was made.
        * @type {NonNullable<import("../pipeline/context.js").PreParsed["earlier"]>}
        */
       const earlier = async () => {
@@ -3581,7 +3605,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         const stamp = madeStamp(made);
         stamps.push(stamp);
         // The composition ends with the turn's own message, which the loop holds as it was sent.
-        return { history: c.body.messages.slice(0, -1), ...stamp, note: made.note };
+        return { history: c.body.messages.slice(0, -1), ...(answersLoop ? { ahead: aheadOf(c) } : {}), ...stamp, note: made.note };
       };
       // The model the chat moved to is handed what stands (the owner's of 11-08: a switch lost the plan, the skills loaded,
       // what was still open and the task graph's notes): into a coding agent from another engine — past its card — or
@@ -3664,6 +3688,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // What the model the chat moved to is handed, with its first prompt or request (`handoverFor`), and the turn its
         // session held already (`after`), which what is owed past an agent's own command keeps.
         ...(handover?.text && movedFrom ? { handover: { from: movedFrom, text: handover.text, ...(after ? { after } : {}) } } : {}),
+        // A turn that answers the loop's pause: what stands ahead of the reply that asked (`aheadOf`), and whether the
+        // chat was compacted since the pause — at this send, on the card, by Compact now —, which the resumed turn goes
+        // on from rather than the conversation it paused with.
+        ...(answersLoop ? { resumeAhead: { messages: aheadOf(c), fresh: compactions.some((k) => (Number(k.created_at) || 0) > pausedAt && !ofCopyAlone(k)) } } : {}),
         // A coding agent's turn: its seed made to fit, should the agent refuse it for its size (D9) — or, where the
         // message asks before room is made, the refusal left as the turn's own (C26).
         ...(agentUp ? { reseed: asks ? /** @type {const} */ ("ask") : reseed } : {}),

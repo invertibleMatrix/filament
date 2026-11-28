@@ -1334,7 +1334,9 @@ export function createSidebar(host, cb, rail = null) {
         if (newer(h.chainId)) continue;
         const prev = state.holders.get(h.chainId) || null;
         if (!prev || prev.window !== h.window) moved.add(h.chainId);
-        state.holders.set(h.chainId, { window: h.window, client: h.client, label: h.label, since: h.since, own: h.own || null });
+        // Its phase too (what the turn does before its request goes): the open chat's live turn is set right by it where
+        // the feed dropped the word that ended one (app.js `resyncHolder`).
+        state.holders.set(h.chainId, { window: h.window, client: h.client, label: h.label, since: h.since, own: h.own || null, phase: h.phase || null });
       }
       if (moved.size) {
         patchChats(moved);

@@ -53,6 +53,8 @@ export const agent =
       weights: ctx.pre?.api === "session" ? ctx.pre.weights ?? null : null,
       // What the loop is handed as the session moved to it from a coding agent (sessions/reattach.js `handoverFor`).
       handover: ctx.pre?.api === "session" ? ctx.pre.handover ?? null : null,
+      // A turn that answers the loop's pause: what stands ahead of the reply that asked, as the composition sends it.
+      resumeAhead: ctx.pre?.api === "session" ? ctx.pre.resumeAhead ?? null : null,
     });
     return "replied";
   };

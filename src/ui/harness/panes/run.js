@@ -100,8 +100,9 @@ export function stationsFold() {
     } else if (e.type === "output-cut") {
       // A cut the turn went on from (HarnessV3-TaskGraph-v2 TG2-D62).
       round(e.round || current).bodies.push({ kind: "budget", text: outputCutWords(e) });
-    } else if (e.type === "compacting") {
-      // A coding agent's compaction before its first model call (round 0) stands at the first round's station.
+    } else if (e.type === "compacting" && e.chars == null) {
+      // A coding agent's compaction before its first model call (round 0) stands at the first round's station. What
+      // its summary has written so far (`chars`, every few seconds) is the same compaction moving: no row of its own.
       round(e.round || current || 1).bodies.push({ kind: "folding", text: e.own ? `${e.by || "The agent"} is compacting its own context…` : e.earlier ? "Making room in the whole chat: the earlier turns give way first…" : "Compacting the oldest rounds into a summary to stay inside the window…" });
     } else if (e.type === "compaction") {
       // The window edge: what left the live context (the run log keeps every round), a stand-down, a refused round.

@@ -45,10 +45,15 @@
  * @property {boolean} [unattended]  a session turn nobody is at the page for: Filament's replay of a session in a copy
  *   (HarnessV4_Tasks C26), where a coding agent's request its mode asks about is refused at once
  *   (HarnessV4_Overnight_Plan OV-D34)
- * @property {() => Promise<{ history: any[], id: number, fromTurn: number, toTurn: number, kind: string, method: string, note: string } | { error: string }>} [earlier]  a session turn of Filament's own
+ * @property {() => Promise<{ history: any[], ahead?: any[], id: number, fromTurn: number, toTurn: number, kind: string, method: string, note: string } | { error: string }>} [earlier]  a session turn of Filament's own
  *   loop: room in the whole chat in the middle of the turn (HarnessV4_Tasks C33) — the sessions service compacts the
  *   earlier turns by the session's method and composes the turn again; `history` is every message ahead of the turn's
- *   own, as that composition has them, beside the compaction made (its row's `id`, its turns, kind and method)
+ *   own, as that composition has them, beside the compaction made (its row's `id`, its turns, kind and method); `ahead`,
+ *   for a turn that answers the loop's pause, every message ahead of the reply that asked (`resumeAhead`)
+ * @property {{ messages: any[], fresh: boolean }} [resumeAhead]  a session turn that answers the loop's pause: every
+ *   message ahead of the reply that asked, as this request's composition sends it — the asking turn sent raw joins its
+ *   answer, as the composer joins the two (compose.js `assemble`), else the answer follows it as the turn's own message;
+ *   `fresh` where a compaction was made since the pause, whose composition the resumed turn goes on from
  * @property {import("../../adapters/agents/turn-bridge.js").Reseed | "ask"} [reseed]  a session turn on a coding agent:
  *   how its seed is made to fit when the agent refuses it for its size — Filament compacts its copy of the chat and
  *   composes the turn again (HarnessV3-FailurePoints D9); `"ask"` where the message asks before room is made, so the

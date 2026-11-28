@@ -73,7 +73,9 @@ const lettersSaid = (msgs, recall) =>
  * and a PDF that goes as its text, as the words that go instead, the PDFs' pages read before (`readPdfs`) — from
  * outside, as the factor is. `weights`: the keeper of what the turns' blocks weigh (`createBlockWeights`), the
  * sessions service's, which knows a block of the archive's by its name across compositions; none, one for this
- * composition.
+ * composition. `answers`: the new message answers the pause the newest turn ended on (the loop's question or
+ * permission): that turn goes as it will once the answer's turn is kept beside it — shaped, without Filament's note
+ * (`withoutNote`, V6-11) —, so what a resumed turn goes on from is what the next message's composition sends.
  * @param {{
  *   turns: import("./shapes.js").TurnBody[],
  *   compactions?: { id?: number, from_turn: number, to_turn: number, kind: string, method?: string | null, text: string | null, attached?: string | null, detail?: any }[],
@@ -88,6 +90,7 @@ const lettersSaid = (msgs, recall) =>
  *   agentHolds?: boolean,
  *   asks?: boolean,
  *   weights?: import("../../core/tokens.js").BlockWeights | null,
+ *   answers?: boolean,
  * }} args
  * @returns {Promise<Composition>}
  */
@@ -159,7 +162,8 @@ export async function compose(args) {
   // answered it opens with the developer's answer. Neither reaches the model: sent raw, the two turns join into the
   // trajectory it ran (`assemble`) — the same bytes its resumed requests sent, so the provider's cache holds across
   // the pause; shaped otherwise, the asking turn leaves its note out.
-  const asked = inWindow.map((t, i) => answeredPause(t, inWindow[i + 1]));
+  // The newest turn's pause, which the new message answers (`answers`), is answered as one kept would be.
+  const asked = inWindow.map((t, i) => answeredPause(t, inWindow[i + 1]) || (args.answers === true && i === inWindow.length - 1 && !!t.meta?.notice?.kind));
   /** One turn rendered under a kind, with the per-turn result policy applied to raw. @param {number} i @param {string} kind */
   const renderOne = (i, kind) => {
     const t = inWindow[i];

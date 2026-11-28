@@ -983,7 +983,8 @@ function createAlignment() {
       // after that round's work and before the next round's words — an agent's before its first model call, round 0,
       // ahead of all of them. It used to leave no trace in the transcript (the UI/UX review, 2026-09-30).
       case "compacting":
-        c.compacting = e;
+        // A summary's progress (`chars`) says it again: the row keeps when it began.
+        c.compacting = compactingIn === c && c.compacting && Number(c.compacting.ts) > 0 ? { ...e, ts: c.compacting.ts } : e;
         compactingIn = c;
         break;
       case "compaction":
@@ -1932,6 +1933,7 @@ export function roundCompactionWords(/** @type {any} */ e) {
   if (e.why === "overflow-refusal") return `⌁ The provider refused the request's size — ${Number(e.cleared) || 0} older result${Number(e.cleared) === 1 ? "" : "s"} cleared${e.folded ? " and older rounds summarized into one" : ""} before the retry`;
   if (e.manual && e.result === "little") return "⌁ Compact asked — this turn has too little finished work to summarize yet; nothing was summarized";
   if (e.manual && e.result === "empty") return "⌁ Compact asked — the summarizer came back empty, so nothing was summarized";
+  if (e.result === "empty") return "⌁ Compacting at the line — the summarizer came back empty, so nothing was summarized and the turn went on as it was";
   const from = Number(e.fromRound) || 0;
   const to = Number(e.toRound) || 0;
   const span = from && to ? (from === to ? `round ${to}` : `rounds ${from}–${to}`) : "the older rounds";
@@ -1952,7 +1954,9 @@ export function roundCompactingWords(e) {
   if (e.earlier && e.exchanges && e.fresh) return "⌁ Making room in its conversation: it summarizes its earlier exchanges itself, for a fresh session to go on from…";
   if (e.earlier && e.exchanges) return "⌁ Making room in its conversation: its earlier exchanges give way first, summarized by itself; this exchange's own steps stay whole…";
   if (e.earlier) return "⌁ Making room in the whole chat: the earlier turns give way first, this turn's own steps stay whole…";
-  if (!e.own) return "⌁ Compacting: the older rounds are being summarized into one…";
+  // The loop's own fold says what its writer has written, its thinking with its words: a long turn's summary at a high
+  // effort takes minutes (the owner's GLM chat of 11-26).
+  if (!e.own) return `⌁ Compacting: the older rounds are being summarized into one…${Number(e.chars) > 0 ? ` ≈${fmt.n(fmt.tokens(e.chars))} tokens written so far` : ""}`;
   return `⌁ ${e.by || "The agent"} is compacting its own context…${Number(e.chars) > 0 ? ` ≈${fmt.n(fmt.tokens(e.chars))} tokens of its summary written` : ""}`;
 }
 

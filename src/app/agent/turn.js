@@ -9,7 +9,7 @@
 // to the team's tools (team-tools.js) as plain JSON, and its workers are sub-agents served here in host mode.
 import { statSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { STOP_CUT_WHY, StopCut, cutByStop, runAgentTurn } from "./loop.js";
+import { STOP_CUT_WHY, StopCut, cutByStop, runAgentTurn, unbindThinking } from "./loop.js";
 import { withRetries } from "../../core/retry.js";
 import { QUIET_STEPS } from "../../core/quiet.js";
 import { ENVELOPE, FORK_REFUSALS, REPORT_NOT_YOURS, WEIGH_REFUSALS, cardOffTools, cardRefusals, isAllowCommand, keepsAgentsMachine, loopToolArgs, permissionMode, SUBAGENT_OFF, unansweredAs } from "./tools.js";
@@ -111,6 +111,28 @@ import { copiesRootOf } from "../../services/copies.js";
  */
 const newestUserText = (format, body) => stripMemoryBlocks(newestText(format, body));
 /**
+ * Whether two of the model's replies are one: both make the same tool calls, by id, in order. A reply whose thinking a
+ * compaction ahead of it left out (`unbindThinking`) is the reply it was.
+ * @param {any} a @param {any} b
+ */
+export const sameCalls = (a, b) => {
+  /** @param {any} m */
+  const ids = (m) => (m?.role === "assistant" && Array.isArray(m.content) ? m.content.filter((/** @type {any} */ x) => x?.type === "tool_use").map((/** @type {any} */ x) => String(x.id)) : []);
+  const x = ids(a);
+  return x.length > 0 && x.join("\n") === ids(b).join("\n");
+};
+/**
+ * A loop call's own prompt as its provider counted it: its reply's usage, which is the call's first round's where
+ * memory's tools ran rounds inside it (memory-tools.js `clientUsageOf`) — the request the loop sent, every token its
+ * cache read or wrote with it. Null where the reply said none.
+ * @param {any} u  the reply's usage, Anthropic-shaped
+ * @returns {number | null}
+ */
+export const heldOf = (u) => {
+  if (!u || typeof u !== "object" || u.input_tokens == null) return null;
+  return (Number(u.input_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0);
+};
+/**
  * The messages with `note` closing the newest user message: a copy, so what the client sent — and what the archive
  * keeps — stays as it was. The note rides this request alone (HarnessV3-TaskGraph TG-D6).
  * @param {any[]} messages @param {string} note
@@ -164,7 +186,7 @@ export const AGENTS_CHAT_OFF = Object.freeze([ARTIFACT, SPACE, BESIDE_TEAM, FLOW
  * @param {{ stopLook: (look: { chain: string, agent: string }) => void, now?: () => number }} o
  */
 export function createParks({ stopLook, now = () => Date.now() }) {
-  /** @type {Map<string, { paused: PausedTurn, soFar: import("./subagents.js").TurnSoFar | null, requestId: string | null, pictures: import("./attach.js").TurnPicture[], knowsPictures: boolean, at: number, expires: number }>} */
+  /** @type {Map<string, { paused: PausedTurn, soFar: import("./subagents.js").TurnSoFar | null, requestId: string | null, pictures: import("./attach.js").TurnPicture[], knowsPictures: boolean, opened: import("./attach.js").TurnPicture[] | null, at: number, expires: number }>} */
   const pending = new Map();
   /** @param {string} k */
   const drop = (k) => {
@@ -179,9 +201,12 @@ export function createParks({ stopLook, now = () => Date.now() }) {
      * @param {import("./attach.js").TurnPicture[]} [pictures]  the person's pictures it heard while it worked, kept in
      *   this process alone: its resume numbers them after its message's (`attach`)
      * @param {boolean} [knowsPictures]  false where the turn was taken up from the archive: its resume numbers none
+     * @param {import("./attach.js").TurnPicture[] | null} [opened]  its message's own pictures, as its start numbered
+     *   them: its resume numbers them first, wherever its conversation then puts that message (a compaction since the
+     *   pause takes its start from the session's), through every pause after
      */
-    park(k, paused, soFar, requestId = null, pictures = [], knowsPictures = true) {
-      pending.set(k, { paused, soFar, requestId, pictures, knowsPictures, at: now(), expires: now() + PAUSE_TTL_MS });
+    park(k, paused, soFar, requestId = null, pictures = [], knowsPictures = true, opened = null) {
+      pending.set(k, { paused, soFar, requestId, pictures, knowsPictures, opened, at: now(), expires: now() + PAUSE_TTL_MS });
     },
     /**
      * The paused turn of a session, taken for its resume; out of time, or no longer held by its session (`holds`, asked
@@ -235,12 +260,16 @@ const READER_MAX_CHARS = 200_000;
  *   session's settings alone, the session the turn's own tools ride, and whether memory keeps no row of the turn, whose
  *   own agent's pictures are then kept on that session (stages/situate.js `turnMemState`)
  * @property {boolean} [runEvents]  the harness's own turn: the reply carries the run's events (HarnessV3-Responsiveness R3)
- * @property {(() => Promise<{ history: any[], id: number, fromTurn: number, toTurn: number, kind: string, method: string, note: string } | { error: string }>) | null} [earlier]  a session's own turn: the sessions service's hand for room in the
- *   whole chat while the turn runs (HarnessV4_Tasks C33)
+ * @property {(() => Promise<{ history: any[], ahead?: any[], id: number, fromTurn: number, toTurn: number, kind: string, method: string, note: string } | { error: string }>) | null} [earlier]  a session's own turn: the sessions service's hand for room in the
+ *   whole chat while the turn runs (HarnessV4_Tasks C33); `ahead`, for a turn that answers a pause, every message ahead
+ *   of the reply that asked
  * @property {import("../../core/tokens.js").BlockWeights | null} [weights]  a session's own turn: the sessions' keeper of
  *   what the composed body's blocks weigh (`createBlockWeights`), which the turn's estimate and the loop weigh them by
  * @property {{ from: string, text: string } | null} [handover]  a session's own turn as it moved to the loop from a coding
  *   agent: what stands, said with its first request (sessions/reattach.js `handoverFor`)
+ * @property {{ messages: any[], fresh: boolean } | null} [resumeAhead]  a session's own turn that answers the loop's
+ *   pause: every message ahead of the reply that asked, as the composition sends it, and whether the chat was compacted
+ *   since the pause (pipeline/context.js `resumeAhead`)
  */
 
 /** Where the model name `agent/<model>` points, or null when the name is not the loop's. @param {string} name */
@@ -642,7 +671,7 @@ export function createAgentLoopTurn(deps) {
   }
 
   /** @param {AgentTurnArgs} args */
-  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, runEvents = false, earlier = null, weights = null, handover = null }) {
+  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, runEvents = false, earlier = null, weights = null, handover = null, resumeAhead = null }) {
     /** When this request began: its outcome's time (M7-D48). */
     const startedAt = Date.now();
     /** Why its request was cut: Filament's stop (`cutAll`), else its client's hang-up. */
@@ -740,6 +769,21 @@ export function createAgentLoopTurn(deps) {
       const answer = newestUserText(format, body);
       resume = { paused: parked.paused, answer, allow: allowOf(answer), modeSwitch };
       soFar = parked.soFar;
+      // The chat was compacted since the pause — at this message's send, on its card, by Compact now —: what stands
+      // ahead of the reply that asked is the compaction's, as the composition sends it, not the conversation the turn
+      // paused with, which would carry the history whole past the room made (the owner's GLM chat of 11-26: a resumed
+      // turn went on from ≈459,000 tokens after its send had compacted the chat). Otherwise the paused conversation goes
+      // on as it was, the bytes the provider's cache holds.
+      // The reply that asked and what follows it keep their words and calls; their thinking was bound to the
+      // conversation before them, which the provider would refuse behind the new start, and goes.
+      const p = parked.paused;
+      if (resumeAhead?.fresh && p.workFrom != null && p.convo[p.workFrom]) {
+        const convo = [...resumeAhead.messages.map((m) => structuredClone(m)), ...p.convo.slice(p.workFrom)];
+        const from = resumeAhead.messages.length;
+        unbindThinking(convo, from);
+        resume = { ...resume, paused: { ...p, convo, baseLen: from, workFrom: from } };
+        (rec.changes ||= []).push("agent: the chat was compacted while the turn waited for your answer: it goes on from the compaction, the reply that asked and what followed it as they were, their thinking left out");
+      }
     }
     // A chain-addressed session outlives this process: its parked question is on the chain (HarnessV2 P2) — after a
     // restart, or a park let go whose question an undone rewind brought back — and the answer rebuilds the conversation
@@ -748,8 +792,10 @@ export function createAgentLoopTurn(deps) {
     if (!resume && !host && chainRef && archiveOf?.getChain) {
       const stored = archiveOf.getChain(chainRef)?.meta?.paused;
       if (stored?.dangling && PAUSE_KINDS.includes(stored.kind) && stored.expires > Date.now()) {
-        const history = Array.isArray(body.messages) ? body.messages.slice(0, -1).map((m) => structuredClone(m)) : [];
-        if (history.at(-1)?.role === "assistant") history.pop(); // the question's text rides in the waiting reply
+        // What stands ahead of the reply that asked, as the session's composition sends it (`resumeAhead`); a client
+        // with no such word sends its own history, whose last reply is the question's, which rides in the waiting reply.
+        const history = resumeAhead ? resumeAhead.messages.map((m) => structuredClone(m)) : Array.isArray(body.messages) ? body.messages.slice(0, -1).map((m) => structuredClone(m)) : [];
+        if (!resumeAhead && history.at(-1)?.role === "assistant") history.pop();
         const convo = [...history, stored.dangling];
         resume = {
           paused: { kind: stored.kind, convo, results: stored.results || [], pending: stored.pending, remaining: stored.remaining || [], round: stored.round || 0, plan: stored.plan || null, root: stored.root, readerModel: stored.readerModel || "", heard: stored.heard || [], subagentWrote: stored.subagentWrote || [], wrote: stored.wrote === true, unread: stored.unread || [], changed: stored.changed || [], spent: stored.spent || null, treeFrom: stored.treeFrom || null, treeWaiting: stored.treeWaiting || null, ...(stored.review ? { review: stored.review } : {}), ...(stored.look ? { look: stored.look } : {}), ...(stored.supervise ? { supervise: true } : {}), baseLen: convo.length - 1, workFrom: convo.length - 1 },
@@ -1595,8 +1641,10 @@ export function createAgentLoopTurn(deps) {
     /**
      * The newest call that came back whole: its messages as they went out (the loop replaces messages, never edits a
      * sent one, so the array's copy stays byte-true), its reply, and when it was sent — what the provider holds in its
-     * cache for this conversation, which Enhance forks.
-     * @type {{ messages: any[], reply: any[], sentAt: number, id: string | null } | null}
+     * cache for this conversation, which Enhance forks. `prompt`: its own request's prompt as the provider counted it
+     * (the reply's usage, its first round's: `heldOf`) — never its record's tokens, which add up every round of memory's
+     * tools answered inside the call.
+     * @type {{ messages: any[], reply: any[], sentAt: number, id: string | null, prompt: number | null } | null}
      */
     let lastCall = null;
     /**
@@ -1639,7 +1687,7 @@ export function createAgentLoopTurn(deps) {
       ownSpend.costs.push(s.usd);
       // A sub-agent's run says what it has spent as it goes: the Team view's cards show it (HarnessV3-Views V3).
       if (host) registry?.spent(host.id, pricedSum(ownSpend.costs));
-      if (r.ok && Array.isArray(r.json?.content)) lastCall = { messages: b.messages.slice(), reply: r.json.content, sentAt, id: r.id };
+      if (r.ok && Array.isArray(r.json?.content)) lastCall = { messages: b.messages.slice(), reply: r.json.content, sentAt, id: r.id, prompt: heldOf(r.json.usage) };
       if (r.ok && !saidKept) keepSaid();
       // …and the agent has the changed files its first request named as they stand: their sightings move (`startTook`).
       if (r.ok && startTook.files) {
@@ -2031,13 +2079,13 @@ export function createAgentLoopTurn(deps) {
       summarize: async (/** @type {string} */ transcript, /** @type {import("./loop.js").CompactAsk} */ o) => {
         if (host) {
           if ((o?.door === "line" || o?.door === "manual") && Array.isArray(o.convo)) {
-            const f = await forkRounds(o.convo, roundsForkInstruction(0, o.door), { signal: o.signal, onWait: o.onWait, onQueue: o.onQueue, weights: o.weights, sending: o.sending });
+            const f = await forkRounds(o.convo, roundsForkInstruction(0, o.door), { signal: o.signal, onWait: o.onWait, onQueue: o.onQueue, onWrote: o.onWrote, weights: o.weights, sending: o.sending });
             if (f && "text" in f && f.text) return { text: f.text, by: `${model}, itself`, fork: true };
             if (o.signal?.aborted) return { text: "", by: "" };
             if (f && "error" in f) log("warn", `${rec.id} a side agent's own compaction failed (${f.error}); its model summarizes the transcript instead`);
           }
           try {
-            return { text: await summarizeTranscript(memory, { transcript, model, chainId: chainRef || null }), by: `${model}, itself` };
+            return { text: await summarizeTranscript(memory, { transcript, model, chainId: chainRef || null, signal: o?.signal || null }), by: `${model}, itself` };
           } catch (/** @type {any} */ e) {
             log("warn", `${rec.id} a side agent's own compaction failed: ${e.message}`);
             return { text: "", by: "" };
@@ -2062,15 +2110,17 @@ export function createAgentLoopTurn(deps) {
         // The developer's own Compact (door "manual", BUG-21) forks like the line: the conversation is not one the
         // provider refused, and the warm cache reads every result whole.
         if (w.chosen.fork && (o?.door === "line" || o?.door === "manual") && Array.isArray(o.convo)) {
-          const f = await forkRounds(o.convo, roundsForkInstruction(o.keep, o.door), { signal: o.signal, onWait: o.onWait, onQueue: o.onQueue, weights: o.weights, sending: o.sending });
+          const f = await forkRounds(o.convo, roundsForkInstruction(o.keep, o.door), { signal: o.signal, onWait: o.onWait, onQueue: o.onQueue, onWrote: o.onWrote, weights: o.weights, sending: o.sending });
           if (f && "text" in f && f.text) return { text: f.text, by: `${model}, from its warm cache`, fork: true };
           // A stop or the hang-up ended the fork, or its wait to try again: nothing more is called.
           if (o.signal?.aborted) return { text: "", by: "" };
           if (f && "error" in f) log("warn", `${rec.id} in-turn compaction fork failed (${f.error}); summarizing the transcript instead`);
         }
+        // The loop's cut ends it as it ends the fork: a stop, or the hang-up, never waits out a summary nobody will read.
         try {
-          return { text: await summarizeTranscript(memory, { transcript, model: w.chosen.model, chainId: chainRef || null }), by: w.chosen.model };
+          return { text: await summarizeTranscript(memory, { transcript, model: w.chosen.model, chainId: chainRef || null, signal: o?.signal || null }), by: w.chosen.model };
         } catch (/** @type {any} */ e) {
+          if (o?.signal?.aborted) return { text: "", by: "" };
           log("warn", `${rec.id} in-turn compaction failed: ${e.message}`);
           return { text: "", by: "" };
         }
@@ -2183,13 +2233,15 @@ export function createAgentLoopTurn(deps) {
      *   developer's Compact (`roundsForkInstruction`), or all of `convo` — a side agent's earlier exchanges
      *   (`FORK_SUMMARY_INSTRUCTION`)
      * @param {{ signal?: AbortSignal | null, onWait?: (w: import("../../core/retry.js").Wait | null) => void, onQueue?: (q: import("../../services/call-waits.js").QueueNews | null) => void,
+     *   onWrote?: ((chars: number) => void) | null,
      *   weights?: import("../../core/tokens.js").BlockWeights | null, sending?: import("../../core/tokens.js").BlockWeights | null }} [o]
-     *   `weights`: the keeper of what the loop's conversation weighs, whose blocks the fork carries; `sending`: the one
-     *   that names each block the loop's rounds send (`everyNamed`), whose names the fork sends them by, so the front
-     *   door weighs only what the fork adds
+     *   `onWrote`: what the fork has written so far, its thinking with its words, in characters, as it streams (a try
+     *   again starts the count anew); `weights`: the keeper of what the loop's conversation weighs, whose blocks the fork
+     *   carries; `sending`: the one that names each block the loop's rounds send (`everyNamed`), whose names the fork
+     *   sends them by, so the front door weighs only what the fork adds
      * @returns {Promise<{ text: string } | { error: string } | null>}
      */
-    const forkRounds = async (convo, instruction, { signal = null, onWait = undefined, onQueue = undefined, weights: kept = null, sending = null } = {}) => {
+    const forkRounds = async (convo, instruction, { signal = null, onWait = undefined, onQueue = undefined, onWrote = null, weights: kept = null, sending = null } = {}) => {
       const messages = forkMessages(convo, instruction);
       const request = compact.fixed + estimateBodyTokens({ messages }, "conversation", compact.factor, { thinking: compact.thinking, weights: kept });
       // Filament's own call: the summary asks for the most the model can write, fitted to what the window leaves — never
@@ -2200,7 +2252,16 @@ export function createAgentLoopTurn(deps) {
       /** @type {{ r: import("../internal-call.js").InternalCallResult, tries: number, tooLong?: string }} */
       let got;
       try {
-        got = await withRetries(() => internalCall({ body: { ...forkBase, max_tokens: maxOut, messages }, weights: sending, headers: { ...forkHeaders, "x-filament-parent-request": rec.id, "x-filament-fork": "compaction" }, signal: cutBy, onDelta: () => {}, onQueue }), { signal: cutBy, onWait });
+        got = await withRetries(() => {
+          let wrote = 0;
+          /** @param {{ kind: string, text: string }} d */
+          const onDelta = (d) => {
+            if (d.kind !== "text" && d.kind !== "thinking") return;
+            wrote += d.text.length;
+            onWrote?.(wrote);
+          };
+          return internalCall({ body: { ...forkBase, max_tokens: maxOut, messages }, weights: sending, headers: { ...forkHeaders, "x-filament-parent-request": rec.id, "x-filament-fork": "compaction" }, signal: cutBy, onDelta, onQueue });
+        }, { signal: cutBy, onWait });
       } catch (/** @type {any} */ e) {
         return { error: e.message };
       }
@@ -2231,7 +2292,8 @@ export function createAgentLoopTurn(deps) {
         sentAt: lastCall.sentAt,
         ttlMs: cacheTtlMs,
         cached: t ? read + write > 0 : null,
-        tokens: t ? (Number(t.input) || 0) + read + write : 0,
+        // Its own request's prompt where its reply said it: the record's tokens add up memory's rounds inside the call.
+        tokens: lastCall.prompt ?? (t ? (Number(t.input) || 0) + read + write : 0),
         reply: t ? Number(t.output) || 0 : 0,
       };
     };
@@ -2242,7 +2304,8 @@ export function createAgentLoopTurn(deps) {
     // its answer there need not be its own, and a picture in it may be one a boundary delivered. Its park says so to a
     // later resume.
     const knowsPictures = !resume || (!!parked && parked.knowsPictures);
-    const openedWith = !knowsPictures ? [] : resume ? openingPictures({ messages: resume.paused.convo.slice(0, resume.paused.baseLen ?? resume.paused.convo.length) }) : openingPictures(body);
+    // A park says them as its start numbered them (`opened`); one of a park from before read them off its conversation.
+    const openedWith = !knowsPictures ? [] : resume ? parked?.opened ?? openingPictures({ messages: resume.paused.convo.slice(0, resume.paused.baseLen ?? resume.paused.convo.length) }) : openingPictures(body);
     /** @type {import("./attach.js").TurnPicture[]} */
     const heardPictures = [...(parked?.pictures || [])];
     const door =
@@ -2639,16 +2702,18 @@ export function createAgentLoopTurn(deps) {
       };
     // The turn's newest own model call — its prompt as the provider counted it, and what it was made of (sub-agents'
     // calls, results and reports among it). The record's token columns are round one's, where the turn began; the
-    // meter reads this for where it ended. A sub-agent's calls are its own record's, never this one.
+    // meter reads this for where it ended. A sub-agent's calls are its own record's, never this one. Its prompt is its
+    // own request's (`prompt`), not its record's tokens: those add up every round of memory's tools the call answered
+    // inside it, and a turn that ended on a remember or a recall read two or three times its real size (the owner's GLM
+    // chat of 11-26: 1,578,775 for a request of ≈338,000).
     // (Read through its declared type: the calls assign it inside a closure, which the flow analysis does not follow.)
-    const newest = /** @type {{ messages: any[], reply: any[], sentAt: number, id: string | null } | null} */ (lastCall);
+    const newest = /** @type {{ messages: any[], reply: any[], sentAt: number, id: string | null, prompt: number | null } | null} */ (lastCall);
     if (newest) {
-      const lt = newest.id ? usage.byId.get(newest.id)?.tokens || null : null;
       try {
         rec.context = {
           ...(rec.context || {}),
           last: {
-            held: lt ? (Number(lt.input) || 0) + (Number(lt.cacheRead) || 0) + (Number(lt.cacheWrite) || 0) : null,
+            held: newest.prompt,
             rounds: t.rounds,
             composition: composition(newest.messages, "anthropic", { system: fullSystem, tools }),
           },
@@ -2677,7 +2742,7 @@ export function createAgentLoopTurn(deps) {
       out.pause.treeFrom = tree?.next() || null;
       out.pause.treeWaiting = tree?.waiting() || null;
     }
-    if (out.pause && !host) parks.park(pendKey, out.pause, turnSoFar, rec.id, knowsPictures ? heardPictures : [], knowsPictures);
+    if (out.pause && !host) parks.park(pendKey, out.pause, turnSoFar, rec.id, knowsPictures ? heardPictures : [], knowsPictures, knowsPictures ? openedWith : null);
     if (sessionChain && archiveOf?.mergeMeta && !host) {
       try {
         const p = out.pause;
@@ -2704,12 +2769,13 @@ export function createAgentLoopTurn(deps) {
       }
     }
     // A turn that answers a pause says so (`answers`), whatever its work opens with: its end is the whole turn's, the
-    // asking turn's work with its own. One whose work opens with the reply that asked says that
+    // asking turn's work with its own. One whose work opens with the reply that asked — its calls, the same ids: a
+    // compaction ahead of it leaves its thinking out (`sameCalls`), and the reply is a new object — says that
     // too (`resumes`): the page draws that reply's words on the asking turn, where they were said, and its calls on this
     // one, where they ran — not where a compaction in its middle folded that reply into a summary.
     if (resume && memState?.prep?.turn && archiveOf?.mergeTurnMeta) {
       try {
-        archiveOf.mergeTurnMeta(memState.prep.turn, { answers: resume.paused.kind, ...(asking && work[0] === asking.reply ? { resumes: asking.kind } : {}) });
+        archiveOf.mergeTurnMeta(memState.prep.turn, { answers: resume.paused.kind, ...(asking && sameCalls(work[0], asking.reply) ? { resumes: asking.kind } : {}) });
       } catch (/** @type {any} */ e) {
         log("warn", `${rec.id} the turn's resume was not kept: ${e.message}`);
       }

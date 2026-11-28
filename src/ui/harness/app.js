@@ -5785,10 +5785,19 @@ function clientTurnEnded(chat) {
  * is being read: its read sets its view, and another harness tab's turn that holds it is read once that read has
  * landed, where the read did not follow it (`noteUnseenTurn`, openSession) — never by a read beside it, which drew the
  * turn twice.
+ * A chat whose own turn runs keeps its holder from that turn, but its phase follows the read: a phase's end the feed
+ * dropped left the live line saying "compacting first" while the turn went on for minutes (the owner's GLM chat of
+ * 11-26).
  * @param {any} c  the chat shown
  */
 function resyncHolder(c) {
-  if (!c?.chainId || c.live) return;
+  if (c?.chainId && c.live) {
+    const held = state.holders.get(String(c.chainId)) || null;
+    const phase = held?.window === "harness" ? held.phase || null : null;
+    if (JSON.stringify(c.live.turn?.phase || null) !== JSON.stringify(phase)) transcript.phase(c.live.turn, phase);
+    return;
+  }
+  if (!c?.chainId) return;
   const held = state.holders.get(String(c.chainId)) || null;
   if (opening.has(c)) return void (held?.window === "harness" && noteUnseenTurn(c, null, Date.now()));
   const was = c.view?.holder || null;
