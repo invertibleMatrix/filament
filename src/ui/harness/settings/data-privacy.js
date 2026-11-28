@@ -33,7 +33,6 @@ export function telemetryWords(v) {
   if (v.why === "FILAMENT_TELEMETRY") return "Off: FILAMENT_TELEMETRY=0 is set where Filament runs, and the switch can't turn it back on.";
   if (v.why === "not-armed") return "This Filament sends nothing: it runs in a test or inside another program, not as Filament itself.";
   if (v.why === "unofficial") return "Official builds from filamentdev.com send anonymous usage counts unless you turn them off; builds you make yourself, as this one is, send nothing unless you turn them on.";
-  if (v.why === "notice") return "Nothing is sent until Filament's notice about it has been shown.";
   if (v.why === "setting") return null;
   return v.on ? "On. Nothing is sent but what Show what's sent shows." : null;
 }

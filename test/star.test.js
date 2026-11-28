@@ -24,16 +24,15 @@ afterEach(() => doc.restore());
 const flush = () => new Promise((r) => setImmediate(r));
 
 // (fails before: yes — there was no ask for a star)
-test("the hours used: each hour of each day with a model call in it; it asks once there are enough, never once asked nor beside the usage-stats notice", () => {
+test("the hours used: each hour of each day with a model call in it; it asks once there are enough, never once asked", () => {
   const day = (/** @type {number[]} */ ...hs) => ({ hours: Array.from({ length: 24 }, (_, i) => hs.filter((h) => h === i).length) });
   assert.equal(hoursUsed([]), 0);
   assert.equal(hoursUsed([day(9, 9, 9, 10), day(23)]), 3, "three calls in one hour are one hour");
   assert.equal(hoursUsed([{ hours: undefined }, /** @type {any} */ (null)]), 0, "a day without hours counts none");
   assert.equal(STAR_AFTER_HOURS, 5);
-  assert.equal(starAsks({ asked: false, hours: 5, telemetryNotice: false }), true);
-  assert.equal(starAsks({ asked: false, hours: 4, telemetryNotice: false }), false, "not used long enough");
-  assert.equal(starAsks({ asked: true, hours: 50, telemetryNotice: false }), false, "asked once");
-  assert.equal(starAsks({ asked: false, hours: 50, telemetryNotice: true }), false, "the usage-stats notice first");
+  assert.equal(starAsks({ asked: false, hours: 5 }), true);
+  assert.equal(starAsks({ asked: false, hours: 4 }), false, "not used long enough");
+  assert.equal(starAsks({ asked: true, hours: 50 }), false, "asked once");
   assert.equal(STAR_URL, "https://github.com/invertibleMatrix/filament");
 });
 

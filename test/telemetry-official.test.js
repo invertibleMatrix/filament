@@ -123,7 +123,7 @@ test("an official build is one whose build-info.json says official: true, a serv
 async function sendsFrom(/** @type {string} */ root, /** @type {boolean | null} */ enabled) {
   /** @type {any[]} */
   const sent = [];
-  const cfg = { upstreams: [], telemetry: { enabled, noticeSeen: true } };
+  const cfg = { upstreams: [], telemetry: { enabled } };
   const t = createTelemetry({
     armed: true,
     onByDefault: officialBuild(root),

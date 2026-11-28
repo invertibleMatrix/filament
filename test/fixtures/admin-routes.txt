@@ -491,7 +491,6 @@ POST /api/spaces/pause
 POST /api/star/seen
 POST /api/subagents/seats
 POST /api/teams
-POST /api/telemetry/notice-seen
 POST /api/templates/*/*
 POST /api/terminal
 POST /api/terminal/*/input

@@ -2534,11 +2534,10 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   set up; the pages your agent's web hands and browser reach while they are on; the machines you pair or reach by SSH;
   and, while they are on, Filament's anonymous usage statistics (below).
 - **Anonymous usage statistics**: official builds from filamentdev.com send anonymous usage counts unless you turn them
-  off; builds you make yourself send nothing unless you turn them on (below, or with `FILAMENT_TELEMETRY=1`). Where
-  they are on, it is said once before anything is sent: a notice in the harness, or the start lines of a Filament
-  started in a terminal. Nothing is sent until that notice has been shown, and nothing is sent, counted or kept while
-  they are off. On Windows the installer asks first, on a first install: its **No** turns them off before Filament
-  ever starts (an update asks nothing again).
+  off; builds you make yourself send nothing unless you turn them on (below, or with `FILAMENT_TELEMETRY=1`). Filament
+  shows no notice about them as it starts: this page, Settings › Data and privacy and filamentdev.com/telemetry say
+  what is sent. Nothing is sent, counted or kept while they are off. On Windows the installer asks first, on a first
+  install: its **No** turns them off before Filament ever starts (an update asks nothing again).
   - **Never sent**: prompts, replies, code, file or folder names, paths, chat titles, the names you gave upstreams or
     agents, addresses, keys, account names, or your IP address. Requests to models go straight from your machine to
     the provider or coding agent, never through filamentdev.com; what is sent is a handful of totals, added up on your

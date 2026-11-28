@@ -1,8 +1,8 @@
 // @ts-check
-// The telemetry service (services/telemetry.js, the owner's of 11-10): armed by bin/filament.js alone; nothing sent off,
-// unarmed or before the notice is shown; "app opened" at a start, a day's summary once the day is over, timed at its
-// end; its own id; what it counted kept across a restart; a failed send waits for the next look; a long gap sends the
-// last few days alone. Every send goes to an injected fetch: no test reaches the network.
+// The telemetry service (services/telemetry.js, the owner's of 11-10): armed by bin/filament.js alone; nothing sent off
+// or unarmed, and no notice first (the owner's of 11-26); "app opened" at a start, a day's summary once the day is over,
+// timed at its end; its own id; what it counted kept across a restart; a failed send waits for the next look; a long
+// gap sends the last few days alone. Every send goes to an injected fetch: no test reaches the network.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
@@ -13,7 +13,6 @@ import { createEventBus } from "../src/services/events.js";
 import { PRICING_DEFAULTS } from "../src/core/schema.js";
 import { removeDirs } from "./helpers/wait.js";
 import { startApp } from "./helpers/app.js";
-import { noticeShows } from "../src/ui/harness/lib/telemetry-notice.js";
 import { telemetryWords } from "../src/ui/harness/settings/data-privacy.js";
 
 const KNOWN_MODEL = Object.keys(PRICING_DEFAULTS)[0];
@@ -27,8 +26,8 @@ const noon = (day) => {
   return new Date(y, m - 1, d, 12, 0, 0).getTime();
 };
 
-/** @param {{ dir?: string | null, armed?: boolean, telemetry?: any, env?: Record<string, string>, fail?: boolean }} [o] */
-function rig({ dir = null, armed = true, telemetry = { enabled: true, noticeSeen: true }, env = {}, fail = false } = {}) {
+/** @param {{ dir?: string | null, armed?: boolean, onByDefault?: boolean, telemetry?: any, env?: Record<string, string>, fail?: boolean }} [o] */
+function rig({ dir = null, armed = true, onByDefault = false, telemetry = { enabled: true }, env = {}, fail = false } = {}) {
   const cfg = { upstreams: UPSTREAMS, telemetry };
   const events = createEventBus();
   /** @type {{ url: string, body: any }[]} */
@@ -39,6 +38,7 @@ function rig({ dir = null, armed = true, telemetry = { enabled: true, noticeSeen
   const t = createTelemetry({
     dataDir: dir,
     armed,
+    onByDefault,
     config: { get: () => cfg },
     usage: { dailyStore: { list: ({ from }) => (usageDays[from] ? [usageDays[from]] : []) } },
     events,
@@ -72,32 +72,34 @@ test("unarmed (a test's or a checkout's Filament), it listens to nothing, keeps 
   }
 });
 
-test("before the notice is shown nothing is sent, though the day is counted; once shown, the start's event goes (fails before: no service)", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "filament-telemetry-"));
-  try {
-    const { t, cfg, events, sent } = rig({ dir, telemetry: { enabled: true, noticeSeen: false } });
-    t.start();
-    events.publish("run:a", { type: "run-start", kind: "agent-turn", meta: {} });
-    await t.look();
-    assert.equal(sent.length, 0, "nothing before the notice");
-    assert.equal(t.view().why, "notice");
-    cfg.telemetry.noticeSeen = true;
-    await t.look();
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].url, TELEMETRY_URL);
-    assert.deepEqual(sent[0].body.events.map((/** @type {any} */ e) => e.event), ["app opened"]);
-    assert.match(sent[0].body.id, /^[0-9a-f-]{36}$/);
-    const kept = JSON.parse(readFileSync(join(dir, "telemetry.json"), "utf8"));
-    assert.equal(kept.id, sent[0].body.id, "its own id, kept");
-    assert.equal(Object.values(kept.days["2026-11-10"].runs)[0].n, 1, "the run before the notice was counted");
-    assert.deepEqual(t.view().last?.body, sent[0].body, "Show what's sent: the body as it went");
-  } finally {
-    removeDirs(dir);
+// (fails before: yes — on 63cfc58a2 nothing went until a notice had been shown, and the one an older version kept as
+// not shown held it back)
+test("a fresh install of an official build sends with nothing chosen and no notice: the start's event goes at the first look, the day counted", async () => {
+  // An older version's config kept its notice as not shown: a key the schema no longer has, read as nothing.
+  for (const telemetry of [{}, { noticeSeen: false }]) {
+    const dir = mkdtempSync(join(tmpdir(), "filament-telemetry-"));
+    try {
+      const { t, events, sent } = rig({ dir, onByDefault: true, telemetry });
+      t.start();
+      events.publish("run:a", { type: "run-start", kind: "agent-turn", meta: {} });
+      await t.look();
+      assert.deepEqual({ on: t.view().on, why: t.view().why }, { on: true, why: null }, JSON.stringify(telemetry));
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0].url, TELEMETRY_URL);
+      assert.deepEqual(sent[0].body.events.map((/** @type {any} */ e) => e.event), ["app opened"]);
+      assert.match(sent[0].body.id, /^[0-9a-f-]{36}$/);
+      const kept = JSON.parse(readFileSync(join(dir, "telemetry.json"), "utf8"));
+      assert.equal(kept.id, sent[0].body.id, "its own id, kept");
+      assert.equal(Object.values(kept.days["2026-11-10"].runs)[0].n, 1, "the run counted");
+      assert.deepEqual(t.view().last?.body, sent[0].body, "Show what's sent: the body as it went");
+    } finally {
+      removeDirs(dir);
+    }
   }
 });
 
 test("off by DO_NOT_TRACK, FILAMENT_TELEMETRY=0 or the setting: nothing counted, nothing sent", async () => {
-  for (const o of /** @type {any[]} */ ([{ env: { DO_NOT_TRACK: "1" } }, { env: { FILAMENT_TELEMETRY: "0" } }, { telemetry: { enabled: false, noticeSeen: true } }])) {
+  for (const o of /** @type {any[]} */ ([{ env: { DO_NOT_TRACK: "1" }, onByDefault: true, telemetry: {} }, { env: { FILAMENT_TELEMETRY: "0" } }, { telemetry: { enabled: false }, onByDefault: true }])) {
     const dir = mkdtempSync(join(tmpdir(), "filament-telemetry-"));
     try {
       const { t, events, sent } = rig({ dir, ...o });
@@ -193,35 +195,7 @@ test("after a long gap only the last few days' summaries go, and days before tel
   }
 });
 
-test("told: a terminal's start lines said the notice, so it is kept as shown and the start's event goes", async () => {
-  const { t, cfg, sent } = rig({ telemetry: { enabled: true, noticeSeen: false } });
-  let marked = 0;
-  const u = createTelemetry({
-    armed: true,
-    config: { get: () => cfg },
-    usage: { dailyStore: { list: () => [] } },
-    events: createEventBus(),
-    context: () => ({ version: "0.9.71", platform: "linux", arch: "x64", install: "server", locale: "en-US", timeZone: "UTC" }),
-    markSeen: () => {
-      marked++;
-      cfg.telemetry.noticeSeen = true;
-    },
-    every: () => ({ unref() {} }),
-    stopEvery: () => {},
-    fetchImpl: /** @type {any} */ (async (/** @type {string} */ url, /** @type {any} */ init) => (sent.push({ url, body: JSON.parse(init.body) }), { ok: true, status: 204 })),
-  });
-  assert.equal(u.view().why, "notice");
-  u.told();
-  await u.look();
-  assert.equal(marked, 1);
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].body.events[0].properties.install, "server");
-  void t;
-});
-
-test("the notice and Settings' words: shown only while Filament would send and has not said so; why it is off, in words", () => {
-  assert.equal(noticeShows({ armed: true, why: "notice" }), true);
-  for (const v of [null, { armed: false, why: "not-armed" }, { armed: true, why: null, on: true }, { armed: true, why: "setting" }, { armed: true, why: "DO_NOT_TRACK" }]) assert.equal(noticeShows(v), false, JSON.stringify(v));
+test("Settings' words: why it is off, in words", () => {
   assert.match(String(telemetryWords({ why: "DO_NOT_TRACK" })), /DO_NOT_TRACK/);
   assert.match(String(telemetryWords({ why: "FILAMENT_TELEMETRY" })), /FILAMENT_TELEMETRY=0/);
   assert.match(String(telemetryWords({ why: "not-armed" })), /sends nothing/);
@@ -239,13 +213,9 @@ describe("the telemetry door in a running Filament (a test's: never armed)", () 
   });
 
   // (fails before: no such route)
-  test("GET /telemetry says a test's Filament sends nothing; the notice's Turn off keeps it shown and switched off", async () => {
+  test("GET /telemetry says a test's Filament sends nothing", async () => {
     const v = await (await s.api("/api/telemetry")).json();
     assert.deepEqual({ on: v.on, why: v.why, armed: v.armed, last: v.last }, { on: false, why: "not-armed", armed: false, last: null });
-    const r = await s.api("/api/telemetry/notice-seen", { method: "POST", body: { off: true } });
-    assert.equal(r.status, 200);
-    const disk = JSON.parse(readFileSync(join(s.dataDir, "config.json"), "utf8"));
-    assert.deepEqual(disk.telemetry, { enabled: false, noticeSeen: true });
   });
 
   // (fails before: telemetry was no section the harness writes)

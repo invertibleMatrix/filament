@@ -109,7 +109,7 @@ Every feature, with its page in the guide: [filamentdev.com/features](https://fi
 - **Your keys, code and chats stay on your computer**, except what goes to the providers and coding agents you choose.
   Filament has no account and no trackers.
 - **No personal data.** Official builds send anonymous usage counts (which features are used, which models and
-  providers), say so before the first one is sent, and stop at one switch.
+  providers), and stop at one switch in Settings › Data and privacy.
   [filamentdev.com/telemetry](https://filamentdev.com/telemetry) lists every field; `src/services/telemetry.js` is the
   code that sends them.
 - **Builds you make yourself send nothing**, unless you turn the counts on.

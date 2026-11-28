@@ -18,7 +18,7 @@ Rules apply in three layers: **global defaults** (Rules page) → **upstream ove
 | `memory` | the long-term memory system |
 | `alerts` | what the console and tray warn about |
 | `ui` | the harness page's own choices for this data folder: the welcome tour seen |
-| `telemetry` | anonymous usage statistics: on or off, the notice shown |
+| `telemetry` | anonymous usage statistics: on or off |
 | `experimental` | features still being tried, each off until turned on: chats named by the side model |
 
 ## Rules
@@ -534,14 +534,13 @@ The ask for a star on GitHub, at the sidebar's foot (src/http/admin/star.js).
 
 | parameter | type | default | what it does | effect |
 |---|---|---|---|---|
-| `ui.star.asked` | boolean | `false` | A star was asked for. | Off: once Filament has been used in five different hours — an hour of a day with a model call in it, as Usage counts them —, the sidebar asks once for a star on GitHub, never while the usage-stats notice still waits, nor on a view-only device. Star on GitHub, which opens the repository in your browser, or Not now turns this on, and it never asks again. |
+| `ui.star.asked` | boolean | `false` | A star was asked for. | Off: once Filament has been used in five different hours — an hour of a day with a model call in it, as Usage counts them —, the sidebar asks once for a star on GitHub, never on a view-only device. Star on GitHub, which opens the repository in your browser, or Not now turns this on, and it never asks again. |
 
 ## Telemetry
 
 Anonymous usage statistics (Settings › Data and privacy): what Filament sends, and whether it may.
 
-| `telemetry.enabled` | boolean | `null` | Send anonymous usage statistics. | Not set: official builds from filamentdev.com send anonymous usage counts unless you turn them off; builds you make yourself send nothing unless you turn them on. On: once the notice has been shown, Filament sends Filament's relay (t.filamentdev.com, which drops the address it came from and passes it on to PostHog in the EU) an event as it starts and, once a day, a summary of a day it ran on — tokens, cost and speed by provider kind and model, runs by engine, accounts counted by kind, a few features on or counted, requests per hour, the version, system, language and time zone — under an id of its own made for this alone. Never a prompt, a reply, code, a path, a name, an address, a key or an account. Settings › Data and privacy shows the last thing sent, as it went. Off, or `DO_NOT_TRACK=1` or `FILAMENT_TELEMETRY=0` in its environment: nothing is counted or sent. |
-| `telemetry.noticeSeen` | boolean | `false` | The telemetry notice was shown. | Off: the harness shows the notice about anonymous usage statistics once, and nothing is sent until it has been shown; a Filament started by hand in a terminal says it in its start lines. |
+| `telemetry.enabled` | boolean | `null` | Send anonymous usage statistics. | Not set: official builds from filamentdev.com send anonymous usage counts unless you turn them off; builds you make yourself send nothing unless you turn them on. On: Filament sends Filament's relay (t.filamentdev.com, which drops the address it came from and passes it on to PostHog in the EU) an event as it starts and, once a day, a summary of a day it ran on — tokens, cost and speed by provider kind and model, runs by engine, accounts counted by kind, a few features on or counted, requests per hour, the version, system, language and time zone — under an id of its own made for this alone. Never a prompt, a reply, code, a path, a name, an address, a key or an account. Settings › Data and privacy shows the last thing sent, as it went. Off, or `DO_NOT_TRACK=1` or `FILAMENT_TELEMETRY=0` in its environment: nothing is counted or sent. |
 
 ## Experimental
 

@@ -277,7 +277,7 @@ describe("each store that reads a versioned file: started on a newer build's fil
         const t = createTelemetry({
           dataDir: dir,
           armed: true,
-          config: { get: () => ({ upstreams: [], telemetry: { enabled: true, noticeSeen: true } }) },
+          config: { get: () => ({ upstreams: [], telemetry: { enabled: true } }) },
           usage: { dailyStore: { list: () => [] } },
           events: createEventBus(),
           context: () => ({ version: "0.9.75", platform: "win32", arch: "x64", install: "desktop", locale: "en-US", timeZone: "UTC" }),

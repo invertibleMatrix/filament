@@ -1,16 +1,17 @@
 // @ts-check
 // Filament's anonymous telemetry (the owner's of 11-10): on by default in an official build — one whose build-info.json
 // says `official: true`, which the release CI's builds alone write (`officialBuild`) —, off by default in any other and
-// in a checkout; said at the first start; the setting `telemetry.enabled` turns it on or off whatever the build's
-// default, and DO_NOT_TRACK or FILAMENT_TELEMETRY=0 off (core/telemetry-payload.js `whyOff`). What leaves the machine
+// in a checkout; no notice at the first start (the owner's of 11-26: a dialog about data collection would alarm people,
+// and nothing sent is sensitive) — Settings › Data and privacy says it, and its switch turns it off; the setting
+// `telemetry.enabled` turns it on or off whatever the build's default, and DO_NOT_TRACK or FILAMENT_TELEMETRY=0 off
+// (core/telemetry-payload.js `whyOff`). What leaves the machine
 // is built by core/telemetry-payload.js alone, from values picked out of fixed lists: this service only gathers a day's
 // facts raw, keeps what it counted itself, and sends. Two events: "app opened" at each start, and once a day the
 // summary of a day Filament ran on, timed at that day's end so the day counts as one it was used. Kept in
 // <dataDir>/telemetry.json: an id of its own — never machine.json's, which pairing shows other Filaments —, the days
 // counted and not sent yet, the events not delivered yet (a few days' worth at the most), and the last body sent, which
-// Settings › Data and privacy shows as it went. Nothing is sent, counted or kept while it is off, nor before the person
-// has been shown the notice (`telemetry.noticeSeen`). A failed send waits for the next hour's look; it never holds a
-// start or a stop.
+// Settings › Data and privacy shows as it went. Nothing is sent, counted or kept while it is off. A failed send waits for
+// the next hour's look; it never holds a start or a stop.
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -83,14 +84,14 @@ const endOf = (day) => {
  * @param {{
  *   dataDir?: string | null, armed?: boolean, onByDefault?: boolean, config: { get: () => any }, usage: { dailyStore: { list: (span?: any) => any[] } },
  *   events: { subscribe: (topic: string, fn: (payload: any, entry: any) => void) => () => void },
- *   features?: () => Record<string, unknown>, context: () => import("../core/telemetry-payload.js").TelemetryEnv, markSeen?: () => void,
+ *   features?: () => Record<string, unknown>, context: () => import("../core/telemetry-payload.js").TelemetryEnv,
  *   env?: Record<string, string | undefined>, fetchImpl?: typeof fetch, url?: string, now?: () => number,
  *   every?: (fn: () => void, ms: number) => any, stopEvery?: (t: any) => void, log?: (level: string, msg: string) => void,
  * }} o  `armed`: whether this Filament may send at all — bin/filament.js's, never a test's (server.js); `onByDefault`:
  *   whether it sends where the person chose nothing — an official build's (`officialBuild`);
  *   `features`: the day's switches and counts (core/telemetry-payload.js FEATURE_*); `context`: the build and machine.
  */
-export function createTelemetry({ dataDir = null, armed = false, onByDefault = false, config, usage, events, features = () => ({}), context, markSeen = () => {}, env = process.env, fetchImpl = fetch, url = TELEMETRY_URL, now = () => Date.now(), every = setInterval, stopEvery = clearInterval, log = () => {} }) {
+export function createTelemetry({ dataDir = null, armed = false, onByDefault = false, config, usage, events, features = () => ({}), context, env = process.env, fetchImpl = fetch, url = TELEMETRY_URL, now = () => Date.now(), every = setInterval, stopEvery = clearInterval, log = () => {} }) {
   const file = dataDir ? join(dataDir, "telemetry.json") : null;
   /** @type {State} */
   let state = { version: 1, id: null, since: null, sentThrough: null, days: {}, pending: [], last: null };
@@ -122,19 +123,10 @@ export function createTelemetry({ dataDir = null, armed = false, onByDefault = f
     }
   };
 
-  /** Why nothing is sent now, or null: not armed, off (the environment, the setting, or the build's default), or the notice not shown yet. */
-  const why = () => {
-    if (!armed) return "not-armed";
-    const cfg = config.get();
-    const off = whyOff(cfg, env, onByDefault);
-    if (off) return off;
-    return cfg?.telemetry?.noticeSeen === true ? null : "notice";
-  };
-  /** Counting goes on while the notice waits: the day it is shown is counted whole. Off, nothing is kept. */
-  const counting = () => {
-    const w = why();
-    return w === null || w === "notice";
-  };
+  /** Why nothing is sent now, or null: not armed, or off (the environment, the setting, or the build's default). */
+  const why = () => (armed ? whyOff(config.get(), env, onByDefault) : "not-armed");
+  /** Off, nothing is kept. */
+  const counting = () => why() === null;
   const today = () => localDay(new Date(now()));
   /** @param {string} day @returns {DayCount} */
   const dayOf = (day) => (state.days[day] ||= { runs: {}, graphChats: [] });
@@ -256,17 +248,8 @@ export function createTelemetry({ dataDir = null, armed = false, onByDefault = f
       if (dirty && counting()) save();
       dirty = false;
     },
-    /** Look now (after the notice is shown, or the switch turned on). */
+    /** Look now (after the switch is turned on). */
     look,
-    /** The notice was said where the person reads it (a terminal's start lines): kept as shown, then a look. */
-    told() {
-      try {
-        markSeen();
-      } catch (/** @type {any} */ e) {
-        log("warn", `[telemetry] the notice could not be kept as shown: ${e?.message || e}`);
-      }
-      void look();
-    },
     /** What Settings shows: on or why not, whether it sends where nothing is chosen, and the body last sent, as it went. */
     view() {
       const w = why();

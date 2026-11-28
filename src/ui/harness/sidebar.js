@@ -44,7 +44,6 @@ import { tabOf } from "./lib/space-dashboards.js";
 import { backWords, lanePlaces } from "./lib/space-view.js";
 import { gitMovedFor } from "./lib/git-moved.js";
 import { updateNotice } from "./lib/update-notice.js";
-import { telemetryNotice } from "./lib/telemetry-notice.js";
 import { starNotice } from "./lib/star-notice.js";
 import { comboOf } from "./shortcuts.js";
 
@@ -747,8 +746,6 @@ export function createSidebar(host, cb, rail = null) {
     scrollRegion,
     // The desktop app's update, where it offers one (lib/update-notice.js): above the Library, out of the chats' way.
     updateNotice().el,
-    // Anonymous usage stats, said once (lib/telemetry-notice.js): nothing is sent until it has been.
-    telemetryNotice({ api, viewOnly: () => !!cb.viewOnly?.(), onToast: cb.onToast }).el,
     // A star on GitHub, asked once after a few hours of use (lib/star-notice.js).
     starNotice({ api, viewOnly: () => !!cb.viewOnly?.() }).el,
     library,

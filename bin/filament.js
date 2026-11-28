@@ -143,12 +143,6 @@ async function start(dataDir) {
     else if (lan?.error) console.log(`  network     : not listening: ${lan.error}`);
     if (engine?.state === "installing") console.log("  memory      : installing its engine in the background; the console shows how far it is");
     if (!answering) console.log("  no model can answer yet: run `filament setup`, or open the console and connect one (Home → Get started).");
-    // Anonymous usage stats, said once (services/telemetry.js): read in a terminal, this is the notice; run by the
-    // desktop app or systemd, nobody reads these lines, and the harness's notice says it instead.
-    if (app.telemetry.view().why === "notice" && supervisor !== "desktop") {
-      console.log("  telemetry   : anonymous usage stats are on (counts only, never prompts, code, paths or keys; https://filamentdev.com/telemetry). `filament settings set telemetry.enabled false` turns them off.");
-      if (!supervisor && process.stdout.isTTY) app.telemetry.told();
-    }
     const door = frontDoorUrl(url, answering);
     if (has("--open")) { const c = process.platform === "win32" ? ["cmd", ["/c", "start", "", door]] : process.platform === "darwin" ? ["open", [door]] : ["xdg-open", [door]]; try { spawn(c[0], c[1], { detached: true, stdio: "ignore" }).unref(); } catch {} }
   }).catch((e) => { console.error(`Filament failed to start: ${e.message}`); process.exit(1); });

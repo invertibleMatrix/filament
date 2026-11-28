@@ -1804,7 +1804,7 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         "number",
         5,
         "Steps of a chat's agent in a row with no words to you before Filament asks it to say where things stand. 0: never.",
-        "A step is one reply of the agent's model. Words to you — text in a reply, a question it asks you, a picture it draws in the chat — begin a new count, and so do your own words while it works: a message, an objection, a Deny or an answer you type; an Allow does not. Filament asks it once the count is reached, again after as many more steps, and three times at most until it speaks, as Claude Code asks its own model (five steps). The words ride the results of the step that reached the count, so the provider's cache keeps everything before them. A chat's main agent only: a sub-agent reports when it ends.",
+        "A step is one reply of the agent's model. Words to you — text in a reply, a question it asks you, a picture it draws in the chat — begin a new count, and so do your own words while it works: a message, an objection, a Deny or an answer you type; an Allow does not. Filament asks it once the count is reached, again after as many more steps, and three times at most until it speaks, as Claude Code asks its own model (five steps). The words ride the results of the step that reached the count, so the provider's cache keeps everything before them. A chat's main agent only: a sub-agent reports when it ends. A coding agent's steps are counted from its updates: a call that starts after one of its calls ended begins a step, and calls that run together are one; its question goes with Filament's next words to it, weighed again as it goes.",
       ),
       learnedPermissions: group("What the loop learns from the permissions you grant.", {
         afterApprovals: p(
@@ -1917,7 +1917,7 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         "boolean",
         false,
         "A star was asked for.",
-        "Off: once Filament has been used in five different hours — an hour of a day with a model call in it, as Usage counts them —, the sidebar asks once for a star on GitHub, never while the usage-stats notice still waits, nor on a view-only device. Star on GitHub, which opens the repository in your browser, or Not now turns this on, and it never asks again.",
+        "Off: once Filament has been used in five different hours — an hour of a day with a model call in it, as Usage counts them —, the sidebar asks once for a star on GitHub, never on a view-only device. Star on GitHub, which opens the repository in your browser, or Not now turns this on, and it never asks again.",
       ),
     }),
   }),
@@ -1927,13 +1927,7 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
       "boolean",
       null,
       "Send anonymous usage statistics.",
-      "Not set: official builds from filamentdev.com send anonymous usage counts unless you turn them off; builds you make yourself send nothing unless you turn them on. On: once the notice has been shown, Filament sends Filament's relay (t.filamentdev.com, which drops the address it came from and passes it on to PostHog in the EU) an event as it starts and, once a day, a summary of a day it ran on — tokens, cost and speed by provider kind and model, runs by engine, accounts counted by kind, a few features on or counted, requests per hour, the version, system, language and time zone — under an id of its own made for this alone. Never a prompt, a reply, code, a path, a name, an address, a key or an account. Settings › Data and privacy shows the last thing sent, as it went. Off, or `DO_NOT_TRACK=1` or `FILAMENT_TELEMETRY=0` in its environment: nothing is counted or sent.",
-    ),
-    noticeSeen: p(
-      "boolean",
-      false,
-      "The telemetry notice was shown.",
-      "Off: the harness shows the notice about anonymous usage statistics once, and nothing is sent until it has been shown; a Filament started by hand in a terminal says it in its start lines.",
+      "Not set: official builds from filamentdev.com send anonymous usage counts unless you turn them off; builds you make yourself send nothing unless you turn them on. On: Filament sends Filament's relay (t.filamentdev.com, which drops the address it came from and passes it on to PostHog in the EU) an event as it starts and, once a day, a summary of a day it ran on — tokens, cost and speed by provider kind and model, runs by engine, accounts counted by kind, a few features on or counted, requests per hour, the version, system, language and time zone — under an id of its own made for this alone. Never a prompt, a reply, code, a path, a name, an address, a key or an account. Settings › Data and privacy shows the last thing sent, as it went. Off, or `DO_NOT_TRACK=1` or `FILAMENT_TELEMETRY=0` in its environment: nothing is counted or sent.",
     ),
   }),
   experimental: group("Features still being tried (Settings › Experimental): each is off until you turn it on, and may change or go in a later version.", {

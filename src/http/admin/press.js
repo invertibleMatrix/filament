@@ -690,7 +690,6 @@ export const PRESS_TABLE = [
   ["POST /coach/reset", SETTING],
   // telemetry.js
   ["GET /telemetry", READS],
-  ["POST /telemetry/notice-seen", SETTING],
   // star.js
   ["GET /star", READS],
   ["POST /star/seen", SETTING],

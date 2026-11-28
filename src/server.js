@@ -3607,7 +3607,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     usage,
     events,
     log,
-    markSeen: () => changeFields(config, { set: { "telemetry.noticeSeen": true } }),
     context: () => {
       const intl = Intl.DateTimeFormat().resolvedOptions();
       return { version: VERSION, platform: process.platform, arch: process.arch, install: installKind, locale: intl.locale, timeZone: intl.timeZone };

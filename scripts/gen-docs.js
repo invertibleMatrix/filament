@@ -46,7 +46,7 @@ const TOP = {
   memory: "the long-term memory system",
   alerts: "what the console and tray warn about",
   ui: "the harness page's own choices for this data folder: the welcome tour seen",
-  telemetry: "anonymous usage statistics: on or off, the notice shown",
+  telemetry: "anonymous usage statistics: on or off",
   experimental: "features still being tried, each off until turned on: chats named by the side model",
 };
 const sections = Object.keys(CONFIG_SCHEMA).filter((k) => k !== "_doc");

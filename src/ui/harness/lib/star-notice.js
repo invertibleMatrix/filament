@@ -1,8 +1,7 @@
 // @ts-check
 // The ask for a star at the sidebar's foot, beside the update's (the owner's of 11-22: shown after a few hours of
-// using Filament): `GET /star` says whether it asks now (http/admin/star.js — never once asked, nor while the usage-stats
-// notice waits), looked at as the page opens and each hour after while it has not asked; never on a view-only
-// device's page. Star on GitHub opens the repository in the browser; it and Not now say it was asked (`POST
+// using Filament): `GET /star` says whether it asks now (http/admin/star.js — never once asked), looked at as the page
+// opens and each hour after while it has not asked; never on a view-only device's page. Star on GitHub opens the repository in the browser; it and Not now say it was asked (`POST
 // /star/seen`), and it never asks again.
 import { h, setHtml } from "../../lib/dom.js";
 import { ICONS } from "./icons.js";
