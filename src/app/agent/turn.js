@@ -715,7 +715,10 @@ export function createAgentLoopTurn(deps) {
       finish(rec, { status: "ok", httpStatus: 200, tokens: { input: 0, output: 0 }, cost: 0, local: true, changes: [note] });
       // The refusal is the turn's answer: archived as its final and marked as Filament's own words (no model was
       // called), so a reload shows it instead of "no reply was recorded" and no seed hands it to a model as history.
-      if (memState?.prep?.turn) {
+      // A turn that goes on after its failed try (`goingOn`) is refused before it goes on: the try stands failed in its
+      // row, its work and failure as they were, so a Retry goes on from it once the refusal no longer holds — and what
+      // the try was shown is judged by no words of Filament's.
+      if (memState?.prep?.turn && !goingOn) {
         try {
           memory.afterReply({ chainId: memState.prep.chain, turnId: memState.prep.turn, requestId: rec.id, finalMessage: { role: "assistant", content: [{ type: "text", text }] }, replyText: text, outputChars: text.length, injectedIds: memState.prep.ids || [], trace: null });
           /** @type {any} */ (memory).archive?.mergeTurnMeta?.(memState.prep.turn, { command: true });

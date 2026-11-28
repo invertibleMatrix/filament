@@ -113,6 +113,9 @@ export async function situate(ctx, { memory, config, plugins, skills }) {
     sit.brief = pre?.api === "session" && pre.brief === true;
     // …and who began it, where it is not the person (core/turn-by.js): the turn keeps it.
     sit.by = pre?.api === "session" ? pre.by ?? null : null;
+    // …and whether it goes on with the turn its failed try began (sessions service `goingOn`): memory places on the
+    // try's message what it placed there, and nothing new (brain.js `prepare`).
+    sit.goesOn = pre?.api === "session" && !!pre.goesOn;
     sit.confined = confined;
     const chainRef = chainRefOf(headers);
     // Whether the composer shapes this chain's history (a native session's turn, or a loop tick riding one).
@@ -179,9 +182,9 @@ export async function situate(ctx, { memory, config, plugins, skills }) {
     if (settings) settingsOnly = { settings, composed };
   }
   // What memory keeps of a chat it leaves out is the session's — its turn as the sessions service composed it, or a call
-  // its machinery makes for it: under its document, the page's name for the send, and a turn its coding agent began by
-  // itself.
-  if (kept) Object.assign(kept, { ownCycle, send: pre?.send ?? null, brief: pre?.brief === true, by: pre?.by ?? null, confined, composed: true, settings: settingsOnly?.settings ?? null });
+  // its machinery makes for it: under its document, the page's name for the send, a turn its coding agent began by
+  // itself, and one that goes on after its failed try.
+  if (kept) Object.assign(kept, { ownCycle, send: pre?.send ?? null, brief: pre?.brief === true, by: pre?.by ?? null, goesOn: pre?.api === "session" && !!pre.goesOn, confined, composed: true, settings: settingsOnly?.settings ?? null });
   // Why Memory settings leave the request out, in their words, read as memory read it — asked only by what says why
   // (`leftOutOf`), once for the request: the folder it reads may walk the conversation. A kept turn's situate said it,
   // save one whose situate failed (`missed`).

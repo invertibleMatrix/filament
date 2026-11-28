@@ -2714,6 +2714,12 @@ export class MemoryBrain {
             ? "a tool-loop leg of a memory-quiet request"
             : "turn capture is off in Memory settings",
       });
+    // A turn that goes on after its failed try (`sit.goesOn`, the person's Retry; agent/turn.js `goingOn`), in the row
+    // the try began: its message goes as the try's request sent it, and the loop's request after it is the one that
+    // failed, asked again byte for byte. Memory places on it again what it placed there, and nothing new — no lookup,
+    // errata, briefing built, goal note, load or memory results left waiting, which the chat's next request takes —; what
+    // the try's requests showed is this one's, judged by its reply (`#tried`).
+    const goesOn = intent === "turn" && sit.goesOn === true && !!turn && !turn.isNew;
     const out = {
       chain: chain.id,
       // Where what a reply to this request could not carry waits (`setDeferred`): a loop's tick names its own run,
@@ -2868,7 +2874,7 @@ export class MemoryBrain {
      * request and a tool leg say nothing — the person's next message says it. Answers what it weighs.
      */
     const tellGoal = () => {
-      if (captureOnly || sit.quiet || !newestMsg) return 0;
+      if (captureOnly || sit.quiet || !newestMsg || goesOn) return 0;
       const now = goalNow(meta.goal);
       let told = String(meta.goalPinned?.[windowOf(sit)]?.text || "");
       for (const b of placedAgain) if (b.kind === GOAL_BLOCK_KIND) told = goalOfNote(b.text);
@@ -2905,7 +2911,7 @@ export class MemoryBrain {
     // only request its model reads them in (the bug report's H14). Expired entries are dropped: a chain that never
     // sends again should not hold the text forever. In a chat Memory settings leave out they are the results of its
     // filament_recall calls, placed as such (`recall`).
-    const deferredRow = captureOnly ? null : this.deferred.get(out.deferTo);
+    const deferredRow = captureOnly || goesOn ? null : this.deferred.get(out.deferTo);
     if (deferredRow) {
       this.deferred.delete(out.deferTo);
       const fresh = this.now() - deferredRow.at < 6 * 3600_000;
@@ -3023,6 +3029,29 @@ export class MemoryBrain {
       }
       out.ms = this.now() - t0;
       return out;
+    }
+    // What the try's requests showed is this request's (`goesOn`): its reply judges what of it has no verdict yet — a use
+    // credited while the try ran stands —, by the texts the try was shown, kept for its request where they still are,
+    // else the claims' own; an id with neither (a quote from a past session, a claim gone since) keeps no verdict.
+    if (goesOn) {
+      const tried = this.archive.injections.shownByRequest(chain.id, turn.turnId).filter((r) => r.requestId !== requestId);
+      const ids = [...new Set(tried.flatMap((r) => r.ids))];
+      const kept = new Map(tried.flatMap((r) => this.lastTexts.get(r.requestId) || []));
+      /** @type {[string, string][]} */
+      const pairs = [];
+      for (const id of new Set(tried.flatMap((r) => r.open))) {
+        const ref = kept.has(id) ? null : this.resolveRef(id);
+        const text = kept.get(id) ?? (ref?.type === "item" ? ref.item.text : null);
+        if (typeof text === "string" && text) pairs.push([id, text]);
+      }
+      out.ids.push(...ids);
+      this.noteInjected(requestId, pairs);
+      if (requestId && ids.length) {
+        this.#tried.set(requestId, { requests: tried, judged: pairs.map(([id]) => id) });
+        if (this.#tried.size > 200) this.#tried.delete(this.#tried.keys().next().value);
+      }
+      notes.push(`memory: the turn goes on after its failed try — its message goes as the try sent it, with what memory placed on it${ids.length ? ` (${ids.length} memor${ids.length === 1 ? "y" : "ies"} the try was shown, judged by this reply)` : ""}, and nothing new`);
+      tr?.step("the turn goes on", { shown: ids.length, note: "after its failed try: the try's message as its request sent it, no new lookup, nothing new placed" });
     }
     // Memory at the moment of action (HarnessV3-Memory M5-3, M5-5, MD-14). On a tool-result leg, what memory knows of
     // the calls the model just made rides on their results: the pitfalls they walked into and the open threads on the
@@ -3161,6 +3190,7 @@ export class MemoryBrain {
       }
     }
     else if (carried) tr?.step("briefing carried", { note: "a message of the history carries one already (a sibling's, borrowed with its blocks): none is built" });
+    else if (goesOn) tr?.step("no briefing", { why: "the turn goes on after its failed try: its message goes as the try sent it, and the chat's next message builds one" });
     else if (!(briefingTries < 3 && sit.newestIndex >= 0))
       tr?.step("no briefing", {
         why:
@@ -3169,7 +3199,7 @@ export class MemoryBrain {
             : "tried on three of this session's turns without material for one; not tried again",
       });
     const built =
-      !briefingOff && !briefing && !carried && briefingTries < 3 && sit.newestIndex >= 0
+      !briefingOff && !briefing && !carried && !goesOn && briefingTries < 3 && sit.newestIndex >= 0
         ? await recalled(() => (tr ? tr.span("briefing built", () => this.buildBriefing({ chain, sit, signals })) : this.buildBriefing({ chain, sit, signals })))
         : undefined;
     // A briefing built on this message recalled on its words: its turn block has its own room (e2).
@@ -3226,7 +3256,7 @@ export class MemoryBrain {
     if (briefing && !carried && this.briefingSeated(sit, chain, meta, briefing, !!carried)) {
       applySystemBlock(sit.format, sit.body, sit.responsesBody, briefing);
       out.composition.briefing = est(briefing);
-    } else if (briefing && newestMsg && !carried) {
+    } else if (briefing && newestMsg && !carried && !goesOn) {
       // Said on the person's message — the one it was built on, or their next where the history no longer sends the
       // message that carried it (rewound, or sent again with other words) — and kept beside that
       // message's own block, before the results of memory calls and a load: every later request sends it there again.
@@ -3282,6 +3312,8 @@ export class MemoryBrain {
         });
         return block ? `${t}\n${block}` : t;
       };
+      // The try's message, which goes as its request sent it (`goesOn`): one the try's lookup gave nothing stays bare.
+      if (text === undefined && goesOn) text = "";
       if (text === undefined && turnBlockOff) {
         tr?.step("turn block skipped", { note: "the session's document turns the per-turn block off (memory.turnBlock)" });
         notes.push("memory: no per-turn recall — the session turned it off");
@@ -3397,7 +3429,7 @@ export class MemoryBrain {
     // other. One with nothing to paste is used up, and the notes say so. A chat Memory settings leave out is loaded into
     // no other (`keptToItself`): the load is used up, and the notes say why; another chat's turns kept apart stay out of
     // what is loaded (`load`'s `others`).
-    const pendingLoad = sit.newestIndex >= 0 ? this.pendingLoads?.get(sit.key) || null : null;
+    const pendingLoad = sit.newestIndex >= 0 && !goesOn ? this.pendingLoads?.get(sit.key) || null : null;
     if (pendingLoad && pendingLoad.chainId !== chain.id && this.keptToItself(pendingLoad.chainId)) {
       if (!dryRun) this.pendingLoads?.delete(sit.key);
       notes.push(`memory: session ${pendingLoad.chainId} is left out of memory (Memory settings): nothing of it is loaded here`);
@@ -3471,6 +3503,12 @@ export class MemoryBrain {
   #briefingPairs = new Map();
   /** The requests of a session whose briefing was built earlier, to judge against what it showed (f3): the newest 200. */
   #briefingDue = new Map();
+  /**
+   * The requests that go on with a turn their failed try began (`prepare`'s `goesOn`), each with what the try's requests
+   * showed (archive `shownByRequest`) and the ids its reply can be judged against: the newest 200.
+   * @type {Map<string, { requests: { requestId: string, ids: string[], open: string[] }[], judged: string[] }>}
+   */
+  #tried = new Map();
   /** What a session's later replies credited already, by chain, so a reply judges only the rest. */
   #briefingCredited = new Map();
   /**
@@ -5130,6 +5168,18 @@ export class MemoryBrain {
         const usedIds = [...said, ...done];
         const used = usedIds.length;
         this.archive.injections.markUsed(requestId, used > 0 ? 1 : 0, usedIds);
+        // A request that went on with its failed try's showings judges those with no verdict yet, each request's on its
+        // own (`#tried`).
+        const tried = this.#tried.get(requestId);
+        this.#tried.delete(requestId);
+        const hit = new Set(usedIds.map(String));
+        const judgeable = new Set(tried?.judged || []);
+        for (const r of tried?.requests || []) {
+          const mine = r.open.filter((id) => judgeable.has(id));
+          if (!mine.length) continue;
+          const theirs = mine.filter((id) => hit.has(id));
+          this.archive.injections.markUsed(r.requestId, theirs.length ? 1 : 0, theirs, mine);
+        }
         tr?.step("use judged", {
           injected: injectedIds.length,
           used,

@@ -12,6 +12,9 @@ import { execFileSync } from "node:child_process";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { world } from "./fixtures/memory-world.mjs";
+import { MemoryTrace, withTrace } from "../src/services/memory/trace.js";
+import { projectIdOf } from "../src/core/project-id.js";
 
 /** @param {any} m */
 const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content || []).filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => b.text).join("\n"));
@@ -318,5 +321,159 @@ describe("Retry of a failed loop turn", () => {
     assert.equal(tr.turns.length, 1);
     row = tr.turns[0];
     assert.deepEqual([row.failed ?? null, row.work.length, textOf(row.final)], [null, 6, "READ ALL"]);
+  });
+
+  // (fails before: yes — the refusal was archived as the try's final, its row closed and marked Filament's own words, so
+  // no Retry could go on from it)
+  test("a Retry refused before it goes on leaves the try as it was, and the next Retry goes on from it", async () => {
+    const words = "read both files, then answer";
+    const place = join(folder, "gone");
+    mkdirSync(place, { recursive: true });
+    const { id, n, failedRequest } = await failedAfterWork(words, { cwd: place });
+    await removeDirs(place);
+    const refused = await send(id, { content: words, continues: n });
+    assert.equal(refused.status, 200, await refused.clone().text());
+    assert.match(textOf(await refused.json()), /The working folder does not exist on this machine/);
+    let row = await newestRow(id);
+    assert.equal(Number(row.n), n, "the same turn");
+    assert.ok(row.failed, "the try still stands failed");
+    assert.equal(row.work.length, 4, "its work as it was");
+    assert.equal(row.final ?? null, null, "no refusal kept as its answer");
+    mkdirSync(place, { recursive: true });
+    const mark = up.received.length;
+    const r = await send(id, { content: words, continues: n });
+    assert.equal(r.status, 200, await r.clone().text());
+    const calls = loopCalls(mark);
+    assert.equal(calls.length, 1, "the request that failed, asked again");
+    assert.deepEqual(calls[0].body.messages, failedRequest.messages);
+    row = await newestRow(id);
+    assert.deepEqual([row.failed ?? null, row.work.length, textOf(row.final)], [null, 4, "READ BOTH"]);
+  });
+});
+
+// Memory knows a turn that goes on after its failed try: the try's message goes as its request sent it, memory's blocks
+// on it placed again and nothing new, and what the try was shown is the turn's, judged by its reply.
+const PORT = "The api server listens on port 8080 in development.";
+const ASK = "which port does the api server listen on in development?";
+/** A Claude Code request of chat `id` whose only message is `text`. @param {string} id @param {string} text */
+const askOf = (id, text) => ({
+  format: "anthropic",
+  body: { model: "claude-x", max_tokens: 100, system: "You are Claude Code.\n<env>\nWorking directory: C:\\evals\nIs a git repo: yes\n</env>", messages: [{ role: "user", content: text }] },
+  headers: { "user-agent": "claude-cli/2.1.258 (external, cli)", "x-session-id": id },
+  model: "claude-x",
+});
+
+// (fails before: yes — the request that went on recorded nothing it was shown, and what the try was shown stayed unjudged)
+test("a turn that goes on keeps its try's message as the try sent it, and its reply judges what the try was shown", () =>
+  world({}, async (w) => {
+    const other = await w.session("before").send("hello");
+    const port = (await w.svc.brain.fileLearned({ projectId: other.prep.project, chainId: other.prep.chain, kind: "fact", text: PORT, importance: 0.7 })).id;
+    const host = (await w.svc.brain.fileLearned({ projectId: other.prep.project, chainId: other.prep.chain, kind: "fact", text: "The api server binds to host 0.0.0.0 in development.", importance: 0.7 })).id;
+    await w.settle();
+    // The try: its request is shown both claims, its agent's memory search credits one, and it fails; no reply judges
+    // it, and its texts are gone, as another request's showing clears them once the try's record ended.
+    const tryReq = askOf("s1", ASK);
+    const tried = await w.svc.prepare(w.svc.situate(tryReq), { requestId: "try-1", upstream: "anthropic" });
+    assert.ok(tried.ids.includes(`i${port}`) && tried.ids.includes(`i${host}`), JSON.stringify(tried.ids));
+    w.svc.archive.injections.creditShownIn(tried.chain, [`i${host}`]);
+    w.svc.turnStopped({ id: "try-1", memory: { turnId: tried.turn } });
+    w.svc.brain.lastTexts.delete("try-1");
+    await w.svc.brain.fileLearned({ projectId: tried.project, chainId: other.prep.chain, kind: "fact", text: "The api server's development port is set in API_PORT.", importance: 0.7 });
+    await w.settle();
+    // The Retry that goes on with it.
+    const goReq = askOf("s1", ASK);
+    const sit = w.svc.situate(goReq);
+    sit.goesOn = true;
+    const trace = new MemoryTrace();
+    const went = await withTrace(trace, () => w.svc.prepare(sit, { requestId: "goes-1", upstream: "anthropic" }));
+    assert.equal(went.turn, tried.turn, "the try's row");
+    assert.deepEqual([goReq.body.system, goReq.body.messages], [tryReq.body.system, tryReq.body.messages], "the try's request as it went");
+    const steps = trace.steps.map((/** @type {any} */ s) => s.name);
+    assert.ok(!steps.includes("related memory looked up") && !steps.includes("briefing built"), steps.join(", "));
+    assert.ok(steps.includes("the turn goes on"), steps.join(", "));
+    assert.deepEqual(went.ids, [...new Set(tried.ids)], "what the try was shown");
+    assert.deepEqual(w.svc.archive.injections.forRequest("goes-1"), [], "nothing new shown");
+    w.svc.afterReply({ chainId: went.chain, turnId: went.turn, requestId: "goes-1", finalMessage: { role: "assistant", content: [{ type: "text", text: PORT }] }, replyText: PORT, injectedIds: went.ids, outputChars: PORT.length });
+    const shown = w.svc.archive.injections.forRequest("try-1");
+    assert.ok(shown.length > 0 && shown.every((/** @type {any} */ r) => r.used !== null), JSON.stringify(shown));
+    const verdicts = new Map(w.svc.archive.injections.ofTurn(tried.chain, tried.turn).flatMap((/** @type {any} */ s) => s.ids.map((/** @type {any} */ x) => [x.ref, x.used])));
+    assert.equal(verdicts.get(`i${port}`), true, "the claim the reply bore out is used");
+    assert.equal(verdicts.get(`i${host}`), true, "the use credited while the try ran stands");
+  }));
+
+describe("Retry of a failed loop turn, memory on", () => {
+  /** @type {string} */ let folder;
+  /** @type {any} */ let up;
+  /** @type {any} */ let shim;
+  let walled = false;
+  before(async () => {
+    folder = scratchDir("filament-retry-mem-");
+    writeFileSync(join(folder, "a.txt"), "alpha\n");
+    writeFileSync(join(folder, "b.txt"), "beta\n");
+    up = await fakeUpstream(async (/** @type {any} */ call) => {
+      const messages = call.body?.messages || [];
+      const blocks = (/** @type {any[]} */ b, stop = "end_turn") => anthropicReply("", { model: call.body?.model || "m-1", stop, blocks: b, usage: { input_tokens: 5, output_tokens: 3 } });
+      const read = (/** @type {string} */ id, /** @type {string} */ file) => blocks([{ type: "tool_use", id, name: "read", input: { path: join(folder, file) } }], "tool_use");
+      if (!call.body?.tools?.length) return blocks([{ type: "text", text: "A title" }]);
+      const done = resultsOf(messages.at(-1));
+      // Read both: a.txt, b.txt, the limit once, the answer.
+      if (done.includes("toolu_mb")) {
+        if (walled) return blocks([{ type: "text", text: "READ BOTH" }]);
+        walled = true;
+        return { status: 429, json: { type: "error", error: { type: "rate_limit_error", message: `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + 3600}` } } };
+      }
+      if (done.includes("toolu_ma")) return read("toolu_mb", "b.txt");
+      if (/^read both files/m.test(textOf(messages.at(-1)))) return read("toolu_ma", "a.txt");
+      return blocks([{ type: "text", text: "NOTHING MORE" }]);
+    });
+    shim = await startApp({
+      memory: true,
+      configure: (/** @type {any} */ cfg) => {
+        cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
+        cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
+        cfg.agentLoop = { enabled: true, permissions: "edit", roots: [folder], readerModel: "" };
+        cfg.memory.autopilot = { enabled: true };
+      },
+    });
+  });
+  after(async () => {
+    await shim.stop();
+    await up.close();
+    await removeDirs(folder);
+  });
+
+  // (fails before: yes — the Retry looked the try's message up again: the claim filed since rode it, and the request that
+  // failed was not asked again as it went)
+  test("a Retry that goes on looks nothing up for the try's message: a claim filed since rides the chat's next message", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1" } })).json()).id);
+    const at = `/api/sessions/${encodeURIComponent(id)}`;
+    const words = "read both files on the api server's development port, then say so";
+    let mark = up.received.length;
+    const r = await shim.api(`${at}/turns`, { method: "POST", body: { content: words, stream: false } });
+    assert.equal(r.status, 502, await r.clone().text());
+    const failedRequest = up.received.slice(mark).filter((/** @type {any} */ c) => c.body?.tools?.length).at(-1).body;
+    assert.ok(!JSON.stringify(failedRequest).includes("8080"), "memory knew nothing of the port as the try went");
+    const n = Number((await (await shim.api(`${at}/transcript`)).json()).turns.at(-1).n);
+    const said = await shim.api("/api/memory/remember", { method: "POST", body: { text: PORT, kind: "fact", project: projectIdOf(folder) } });
+    assert.equal(said.status, 200, await said.clone().text());
+    mark = up.received.length;
+    const again = await until(async () => {
+      const x = await shim.api(`${at}/turns`, { method: "POST", body: { content: words, continues: n, stream: false } });
+      return x.status === 409 ? null : x;
+    }, "the chat to take the Retry", { timeoutMs: 30_000 });
+    assert.equal(again.status, 200, await again.clone().text());
+    const calls = up.received.slice(mark).filter((/** @type {any} */ c) => c.body?.tools?.length);
+    assert.equal(calls.length, 1, "the request that failed, asked again");
+    assert.deepEqual(calls[0].body.messages, failedRequest.messages, "byte for byte");
+    assert.deepEqual(unmarked([calls[0].body.system]), unmarked([failedRequest.system]), "its system prompt too");
+    const rec = JSON.stringify(await shim.record(String(again.headers.get("x-filament-request-id"))));
+    assert.ok(!rec.includes("related memory looked up"), "no lookup");
+    assert.ok(rec.includes("the turn goes on after its failed try"), "memory says why");
+    // The chat's next message is looked up as any is: the claim rides it.
+    mark = up.received.length;
+    const next = await shim.api(`${at}/turns`, { method: "POST", body: { content: ASK, stream: false } });
+    assert.equal(next.status, 200, await next.clone().text());
+    const asked = up.received.slice(mark).filter((/** @type {any} */ c) => c.body?.tools?.length)[0].body;
+    assert.ok(JSON.stringify(asked).includes("8080"), "the claim rides the next message");
   });
 });

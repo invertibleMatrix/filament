@@ -1233,7 +1233,7 @@ export class Archive {
     };
     this.injections = {
       add: (o) => this.#injAdd(o),
-      markUsed: (r, u, ids) => this.#injMarkUsed(r, u, ids),
+      markUsed: (r, u, ids, judged) => this.#injMarkUsed(r, u, ids, judged),
       recent: (l) => this.#injRecent(l),
       neverUsedCount: (id) => this.#injNeverUsed(id),
       /**
@@ -1243,6 +1243,29 @@ export class Archive {
        * not in the map. @param {string[]} refs @returns {Map<string, { judged: number, used: number, sessions: number }>}
        */
       judged: (refs) => this.#injJudged(refs),
+      /**
+       * What each of a turn's requests was shown, oldest first: every id (`ids`), and those with no verdict yet (`open`;
+       * a reply's `markUsed` gives every id one, a use credited while the turn ran, `creditShownIn`, the one it credits).
+       * A request that goes on with a turn its failed try began carries what the try's requests were shown, and its
+       * reply judges the open ones (brain.js `prepare`). The loop's own showings (no request) are none of it.
+       * @param {string} chainId @param {number} turnId
+       * @returns {{ requestId: string, ids: string[], open: string[] }[]}
+       */
+      shownByRequest: (chainId, turnId) => {
+        const open = this.#q("SELECT memory_id AS ref FROM injection_ids WHERE injection_id = ? AND used IS NULL");
+        /** @type {Map<string, { requestId: string, ids: string[], open: string[] }>} */
+        const by = new Map();
+        for (const r of this.#q("SELECT id, request_id, ids_json FROM injections WHERE chain_id = ? AND turn_id = ? AND request_id IS NOT NULL ORDER BY id").all(String(chainId), turnId)) {
+          const unjudged = new Set(open.all(r.id).map((/** @type {any} */ x) => String(x.ref)));
+          const req = by.get(String(r.request_id)) || { requestId: String(r.request_id), ids: [], open: [] };
+          for (const id of parseJson(r.ids_json, []).map(String)) {
+            if (!req.ids.includes(id)) req.ids.push(id);
+            if (unjudged.has(id) && !req.open.includes(id)) req.open.push(id);
+          }
+          by.set(req.requestId, req);
+        }
+        return [...by.values()];
+      },
       forRequest: (r) => this.#injForRequest(r),
       forChain: (c, l) => this.#injForChain(c, l),
       chainsShown: (refs, since) => this.#injChainsShown(refs, since),
@@ -4718,12 +4741,21 @@ export class Archive {
   // The request's verdict (did the reply use any of it — what the activity pages count) and, per id, which items the
   // reply itself echoed (MD-11): one item's echo no longer credits its neighbours.
   // A use credited while the turn ran — its agent looked the memory up again (`creditShownIn`) — stands: the reply's
-  // verdict never takes it back.
-  #injMarkUsed(requestId, used, usedIds = null) {
+  // verdict never takes it back. `judged`: the ids the reply could be judged against, where not all were (a request
+  // that went on with its failed try's showings, whose texts it lacks for some): the others keep no verdict, and a
+  // showing that holds none of them keeps its own.
+  #injMarkUsed(requestId, used, usedIds = null, judged = null) {
     return this.#tx(() => {
-      const rows = used == null ? [] : this.#q("SELECT j.injection_id AS inj, j.memory_id AS id, j.used AS used FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE i.request_id = ?").all(requestId);
-      const credited = rows.some((r) => r.used === 1);
-      const n = this.#q("UPDATE injections SET used = ? WHERE request_id = ?").run(used == null ? null : used || credited ? 1 : 0, requestId).changes;
+      const all = used == null ? [] : this.#q("SELECT j.injection_id AS inj, j.memory_id AS id, j.used AS used FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE i.request_id = ?").all(requestId);
+      const credited = all.some((r) => r.used === 1);
+      const verdict = used == null ? null : used || credited ? 1 : 0;
+      const only = judged ? new Set(judged.map(String)) : null;
+      const rows = only ? all.filter((r) => only.has(String(r.id))) : all;
+      let n = 0;
+      if (only) {
+        const put = this.#q("UPDATE injections SET used = ? WHERE id = ?");
+        for (const inj of new Set(rows.map((r) => r.inj))) n += put.run(verdict, inj).changes;
+      } else n = this.#q("UPDATE injections SET used = ? WHERE request_id = ?").run(verdict, requestId).changes;
       if (used != null) {
         const hit = new Set((usedIds || []).map(String));
         const upd = this.#q("UPDATE injection_ids SET used = ? WHERE injection_id = ? AND memory_id = ?");

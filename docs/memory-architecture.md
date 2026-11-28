@@ -394,6 +394,7 @@ a.injections.add / markUsed / recent / forRequest / forChain(chainId, limit) / c
   creditShownIn(chainId, refs, kind?) / useCounts(refs, since) / recentUse(refs, kind, last) / briefedSinceUse(refs) /
   usedNow(refs) / rollupRows(since)
 a.injections.shownIn(chainId, since)                           // the memory ids a session was shown since, newest first
+a.injections.shownByRequest(chainId, turnId)                   // what each of a turn's requests was shown, and what of it has no verdict yet
 a.turnOfRequest(chainId, requestId)                            // the turn whose request ids hold it (a sub-agent's launcher)
 a.forkChain(chainId, { atTurn, key, title? })                  // the save-state fork → the new chain row + { forkedFrom, atTurn, copied }
 a.backupTo(file) ; a.counts() ; a.chainCounts() ; a.close()    // chainCounts → { byKind, withSettings, compactionsByKind }
@@ -483,7 +484,11 @@ opt-out and the `engine` purpose set). `GET /api/memory/benchmark` aggregates th
    `#judgeBriefing`), its use credited to the briefing's own showing (`creditShownIn(…, "briefing")`), once a session,
    and every use kept as the claim's last (`usedNow` where there is no showing to credit: a fork's briefing is its
    parent's): the briefing is judged on the first reply as it is built, and a claim it shows is not shown again that
-   session. Misses (an item available but not injected) are not judged, and no gate
+   session. A turn that goes on after its failed try (the person's Retry, `sit.goesOn`) sends the try's message as the
+   try's request did — memory's blocks on it placed again, nothing looked up or placed anew — and its reply judges what
+   the try's requests were shown that has no verdict yet (`injections.shownByRequest`), by the texts they were shown,
+   else the claims' own; an id with neither keeps no verdict (`markUsed`'s `judged`). A Retry Filament refuses before
+   it goes on (its folder does not answer) leaves the try's row as it was, and judges nothing. Misses (an item available but not injected) are not judged, and no gate
    moves. Items ignored three times are demoted.
 8. **The dossier** (HarnessV3-Memory M4-7, replacing canon): every briefing of a project carries its dossier after
    the user's rules: the curator's version, or, until one is written, the standing claims that earned a place by
