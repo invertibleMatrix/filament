@@ -37,7 +37,9 @@
 //   config it runs with, and those records lie outside the working folder or in its own `.git`.
 // - The paths: every one a program reads resolves inside the working folder through the hands' fence (real paths: a
 //   link that leads out asks). `..` only at a path's start: after a name the system resolves it through links, where
-//   the fence reads it by its letters.
+//   the fence reads it by its letters. Read for a run whose reads land anywhere (`anywhere`: one held to reading — a
+//   Reviewer — in a chat whose agent reads anywhere, the owner's of 11-26), a path and a `cd` may be outside too, and
+//   reached through links; the rest stands as written here, git's folder and the programs' with it.
 // - The globs: only in a path's last part, not starting with `.` or `[` (either could match `..`), no `**`, from a
 //   folder that holds no link, since the shell picks the names. A glob that starts a word comes after `--`: the
 //   agent can name a file `--pre=x`, and `rg foo *` would hand it to rg as an option. In a long option's value after
@@ -58,7 +60,8 @@ import { holdsKept, keptWords, resolveInside } from "./fs-fence.js";
 /** A word as the program receives it, and where its unquoted glob characters stand. @typedef {{ text: string, globs: number[], quoted: boolean }} Word */
 /** Where the command stands: the working folder (and its real path), the folder a command runs in, the shell's kind,
  * the folders added to it that a read may also land in (`readsAt`), and whether it runs for another machine's agents
- * (`theirs`: fs-fence.js `keptFromAgents`). @typedef {{ root: string, realRoot: string, cwd: string, gitBash: boolean, reads: readonly Added[], theirs: boolean }} Place */
+ * (`theirs`: fs-fence.js `keptFromAgents`), and whether its reads land anywhere (`anywhere`).
+ * @typedef {{ root: string, realRoot: string, cwd: string, gitBash: boolean, reads: readonly Added[], theirs: boolean, anywhere: boolean }} Place */
 /** A folder added to the working folder (`loop.addedFolders`, and a run that only reads its repository's worktrees), by
  * its letters and by its real path. @typedef {{ dir: string, real: string }} Added */
 /** A folder the shell searches for a program; `note` when no program may be looked for past it. @typedef {{ dir: string, note?: string }} Searched */
@@ -264,7 +267,7 @@ function place(text, at) {
   const { root, cwd, gitBash } = at;
   // Git Bash reads /c/… as the drive C:; any other absolute POSIX path is its own tree (/usr, /tmp), or a share.
   const t = gitBash ? text.replace(/^\/([A-Za-z])(?=\/|$)/, "$1:/") : text;
-  if (gitBash && /^[\\/]/.test(t)) return no(`${text} is ${outsideWords(at)}`);
+  if (gitBash && /^[\\/]/.test(t)) return no(at.anywhere ? `${text} is in Git Bash's own tree or a share, which Filament cannot place: name it by its drive (/c/…)` : `${text} is ${outsideWords(at)}`);
   if (gitBash && /^[A-Za-z]:(?![\\/])/.test(t)) return no(`${text} names a drive's current folder`);
   let named = false;
   for (const [n, part] of t.split(gitBash ? /[\\/]+/ : /\/+/).entries()) {
@@ -274,6 +277,7 @@ function place(text, at) {
     } else if (part && part !== "." && !(gitBash && n === 0 && /^[A-Za-z]:$/.test(part))) named = true;
   }
   const abs = resolve(cwd, t);
+  if (at.anywhere) return { ok: true, abs };
   try {
     resolveInside(root, abs, { reads: at.reads.map((r) => r.dir), theirs: at.theirs });
   } catch (/** @type {any} */ e) {
@@ -994,11 +998,29 @@ function cd(args, k, seps, env, at) {
   } catch {
     return no(`cd ${args[0].text}: no such folder`);
   }
-  const base = [{ dir: resolve(at.root), real: at.realRoot }, ...at.reads].find((b) => within(p.abs, b.dir));
-  if (!base || normCase(real) !== normCase(join(base.real, relative(base.dir, p.abs)))) return no(`cd ${args[0].text}: a link on the way`);
-  at.cwd = p.abs;
+  if (!at.anywhere && linkOnTheWay(p.abs, real, at)) return no(`cd ${args[0].text}: a link on the way`);
+  at.cwd = cwdAt(p.abs, real, at);
   return YES;
 }
+
+/**
+ * Whether a folder inside the working folder or one added to it is reached through a link, by its letters against its
+ * real path: a path's leading `..` is read by its letters from it. One outside them all is.
+ * @param {string} abs @param {string} real @param {Place} at
+ */
+function linkOnTheWay(abs, real, at) {
+  const base = [{ dir: resolve(at.root), real: at.realRoot }, ...at.reads].find((b) => within(abs, b.dir));
+  return !base || normCase(real) !== normCase(join(base.real, relative(base.dir, abs)));
+}
+
+/**
+ * Where a command runs after a `cd`, as its later paths are read from it: by its letters, which a link on the way
+ * never stands between — else, where its reads land anywhere, by its real path, so a leading `..` climbs where the
+ * system climbs from it (the second read of 11-28: `cd <link> && git -C .. diff` read by the link's letters named the
+ * working folder, and git ran in the repository behind the link, whose config names the commands it runs).
+ * @param {string} abs @param {string} real @param {Place} at
+ */
+const cwdAt = (abs, real, at) => (at.anywhere && linkOnTheWay(abs, real, at) ? real : abs);
 
 /**
  * The folder a call names for its command to run in (Antigravity's `Cwd`), as `cd` takes one: inside the working folder
@@ -1015,9 +1037,8 @@ function runsIn(folder, at) {
   } catch {
     return no(`it runs in ${folder}, which is not there`);
   }
-  const base = [{ dir: resolve(at.root), real: at.realRoot }, ...at.reads].find((b) => within(p.abs, b.dir));
-  if (!base || normCase(real) !== normCase(join(base.real, relative(base.dir, p.abs)))) return no(`it runs in ${folder}, reached through a link`);
-  at.cwd = p.abs;
+  if (!at.anywhere && linkOnTheWay(p.abs, real, at)) return no(`it runs in ${folder}, reached through a link`);
+  at.cwd = cwdAt(p.abs, real, at);
   return YES;
 }
 
@@ -1100,12 +1121,14 @@ function lookUp(prog, dirs, at, must = false) {
  * (http/admin/exec.js), a chat they started —, for whom Filament's own command line is no read (`NOT_THEIRS`), nor a
  * path in a repository's own `.git` or a credentials folder, named or searched through (`NOT_READ_BY_THEM`). `cwd`: the
  * folder the command runs in where its call names another than the working folder (Antigravity's `Cwd`), read as a
- * `cd` to it is (`runsIn`): its paths are read from there.
+ * `cd` to it is (`runsIn`): its paths are read from there. `anywhere`: its reads may land anywhere — whether a command
+ * held to reading only reads wherever it reads, which its gate judges by the mode it reads under (agent/tools.js
+ * `gate`'s `held`) —, never for another machine's agents.
  * @param {string} command
- * @param {{ root: string, shell: import("./shell.js").Shell, env?: Record<string, string | undefined>, reads?: readonly string[], agentsDevice?: boolean, cwd?: string | null }} o
+ * @param {{ root: string, shell: import("./shell.js").Shell, env?: Record<string, string | undefined>, reads?: readonly string[], agentsDevice?: boolean, cwd?: string | null, anywhere?: boolean }} o
  * @returns {Verdict}
  */
-export function readOnlyCommand(command, { root, shell, env = {}, reads = [], agentsDevice = false, cwd = null }) {
+export function readOnlyCommand(command, { root, shell, env = {}, reads = [], agentsDevice = false, cwd = null, anywhere = false }) {
   if (!BASHES.has(shell.kind)) return no(`${shell.name} is not a bash: its syntax is not read here`);
   let realRoot = "";
   try {
@@ -1123,7 +1146,7 @@ export function readOnlyCommand(command, { root, shell, env = {}, reads = [], ag
     seps[seps.length - 1] = "";
   }
   /** @type {Place} */
-  const at = { root, realRoot, cwd: resolve(root), gitBash: shell.kind === "git-bash", reads: readsAt(reads), theirs: agentsDevice };
+  const at = { root, realRoot, cwd: resolve(root), gitBash: shell.kind === "git-bash", reads: readsAt(reads), theirs: agentsDevice, anywhere: anywhere && !agentsDevice };
   if (cwd) {
     const v = runsIn(cwd, at);
     if (!v.ok) return v;

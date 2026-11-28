@@ -980,7 +980,7 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   browserTeam?: import("./browser/registry.js").TeamOf | null,
  *   look?: { start: (about: import("../core/second-look.js").LookAbout) => import("../core/second-look.js").LookRef, stop: (look: import("../core/second-look.js").LookRef) => void } | null,
  *   acts?: ReadonlySet<string> | null, agentsDevice?: boolean, grantsHold?: (() => boolean) | null,
- *   alwaysRun?: (() => import("./agent/chat-always.js").Kept[]) | null }} o
+ *   alwaysRun?: (() => import("./agent/chat-always.js").Kept[]) | null, readsAs?: (() => import("./agent/prompt.js").PermissionMode) | null }} o
  *   `rules`: the session's (`rulesFrom`); `modeNow`: the mode in force at each request (`sessionMode`); `learned`: the
  *   project's learned permissions, or null; `confine`: the worktree a worker's changes stay in — null for the
  *   session's own agent, and for a worker that shares the folder; `folder`: the developer's folder that worktree
@@ -1001,10 +1001,12 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   asking here (the xd-grants hunt's: a coding agent's worker's grants ran its commands after the switch went off);
  *   `alwaysRun`: the commands the chat keeps always allowed (d-allow), read from its meta at each request
  *   (chat-always.js `keptNow`) — handed to the chat's own seat alone: none for a sub-agent, a worker held to its
- *   worktree or another machine's agents' chat, whose asks have their own roads
+ *   worktree or another machine's agents' chat, whose asks have their own roads; `readsAs`: the mode a run its launch
+ *   holds to reading reads under, asked at each request (agent/turn.js `sessionMode`) — the gate's `held`, for a
+ *   command that only reads past the working folder
  * @returns {Permits}
  */
-export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, held = null, onHeld = null, reads = [], browserAllowed = null, browserTeam = null, look = null, acts = null, agentsDevice = false, grantsHold = null, alwaysRun = null }) {
+export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, held = null, onHeld = null, reads = [], browserAllowed = null, browserTeam = null, look = null, acts = null, agentsDevice = false, grantsHold = null, alwaysRun = null, readsAs = null }) {
   /**
    * What a request would do outside the worker's worktree (`strayOf`): its first call's that strays. Null where nothing
    * confines it or it all stays inside.
@@ -1059,7 +1061,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
    */
   const gateOf = (mode, c, root, reads) => {
     if (c.name === BROWSER) return browserGate(mode, c.input, { page: String(c.input?.page || ""), allowed: (site) => !!browserAllowed?.(site), team: browserTeam });
-    const g = gate(mode, c.name, c.input, learned ? learned.allowed : null, kindOf(c), reads, root);
+    const g = gate(mode, c.name, c.input, learned ? learned.allowed : null, kindOf(c), reads, root, heldOf(root));
     // A routine's run acts through the connections' tools the person switched it on with, read-only or not
     // (HarnessV4_SpacesPlugins_Plan A2c), as the loop's own does: the rules still judge it after.
     return g.verdict !== "run" && isMcpTool(c.name) && acts?.has(c.name) ? { verdict: /** @type {const} */ ("run") } : g;
@@ -1068,13 +1070,19 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
    * Whether a command only reads: a bash one read as the loop's bash hand would run it, in the folder its call names
    * (`cwd`: Antigravity's own, off Windows), else in the agent's folder; a PowerShell script by PowerShell's reader
    * (HarnessV4_Tasks C10), run by the program and in the folder its call names (`program`, `cwd`: Codex's own), else by
-   * the agent's own PowerShell in the agent's folder.
-   * @param {string} root
+   * the agent's own PowerShell in the agent's folder. `anywhere`: its reads may land anywhere (the readers' own).
+   * @param {string} root @param {boolean} [anywhere]
    */
-  const readsOnly = (root) => (/** @type {string} */ command, /** @type {string} */ name, /** @type {any} */ input) =>
+  const readsOnly = (root, anywhere = false) => (/** @type {string} */ command, /** @type {string} */ name, /** @type {any} */ input) =>
     name === "powershell"
-      ? readOnlyPowerShell(command, { root, cwd: typeof input?.cwd === "string" ? input.cwd : null, program: typeof input?.program === "string" ? input.program : null, env: safeEnv(), reads, agentsDevice })
-      : readOnlyCommand(command, { root, shell: SHELL, env: safeEnv(), reads, agentsDevice, cwd: typeof input?.cwd === "string" ? input.cwd : null });
+      ? readOnlyPowerShell(command, { root, cwd: typeof input?.cwd === "string" ? input.cwd : null, program: typeof input?.program === "string" ? input.program : null, env: safeEnv(), reads, agentsDevice, anywhere })
+      : readOnlyCommand(command, { root, shell: SHELL, env: safeEnv(), reads, agentsDevice, cwd: typeof input?.cwd === "string" ? input.cwd : null, anywhere });
+  /**
+   * What a run its launch holds to reading reads under (`readsAs`), for the gate: the mode, and whether a command only
+   * reads wherever its reads land. Null for any other run.
+   * @param {string} root @returns {Parameters<typeof gate>[7]}
+   */
+  const heldOf = (root) => (readsAs ? { mode: readsAs(), reads: readsOnly(root, true) } : null);
   /**
    * `readsOnly` for one judgement of a request, each command read once: its fence, its gate, a review rule and its
    * grants each ask it of the same command, and a reading looks at the disk (each path it names, PowerShell's folders
@@ -1266,7 +1274,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
         const hit = ruleFor(rules, c.name, c.input);
         if (hit?.verdict === "deny")
           return { verdict: "refuse", mode, notes, how: `${who} said yes, but the rule ${describeRule(hit.rule)} refuses it now`, why: `the rule ${describeRule(hit.rule)}`, text: denialText(c.name, hit.rule, hit.subject, yes) };
-        const g = c.name === BROWSER ? gateOf(mode, c, root, reads) : gate(mode, c.name, c.input, null, kindOf(c), reads, root);
+        const g = c.name === BROWSER ? gateOf(mode, c, root, reads) : gate(mode, c.name, c.input, null, kindOf(c), reads, root, heldOf(root));
         if (g.verdict === "refuse") {
           const why = "why" in g && typeof g.why === "string" ? g.why : null;
           const text = c.name === BROWSER || by === "lead" ? String(g.text || readOnlyRefusal(c.name, { why })).replace(/^Not run: /, `${yes} `) : readOnlyRefusal(c.name, { yes: true, why });

@@ -923,6 +923,54 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       yes(`ls ${H}`, { root: main });
     });
   });
+
+  // The owner's of 11-26: a Reviewer fired from the Agents tab could read nothing outside its working folder. Read for a
+  // run held to reading whose reads land anywhere — its gate judges where by the mode it reads under (agent/tools.js
+  // `gate`'s `held`) — a path and a `cd` may be outside; what does more than read is no read anywhere.
+  describe("a run whose reads land anywhere (the owner's of 11-26)", () => {
+    const fw = (/** @type {string} */ p) => p.replaceAll("\\", "/");
+    const far = { anywhere: true };
+    // (fails before: yes — the reader read every path against the working folder and the folders added to it alone)
+    test("a path outside, by `..`, whole or through a link, and a `cd` there: yes", () => {
+      const secret = fw(join(base, "outside", "secret.txt"));
+      for (const c of ["cat ../outside/secret.txt", `cat ${secret}`, `head -n 1 ${secret}`, "cd ../outside && cat secret.txt", "cd linked/out && cat secret.txt", `ls ${fw(join(base, "outside"))}`]) {
+        yes(c, far);
+        no(c, /outside the working folder/);
+      }
+      yes("cat a.txt src/x.js", far);
+    });
+
+    // (fails before: no — pinned: what does more than read was refused before, and stays refused wherever it reads)
+    test("what does more than read, git in another folder and another machine's agents' run: no", () => {
+      no("cat ../outside/secret.txt > ../outside/copy.txt", /^output into a file/, far);
+      no("rm ../outside/secret.txt", /`rm` is not one of the programs known to only read/, far);
+      no("cd ../outside && git status", /^git runs here only in the working folder itself/, far);
+      no("cat ../outside/secret.txt", /is outside the working folder/, { anywhere: true, agentsDevice: true });
+      if (SH.kind === "git-bash") no("cat /tmp/notes.txt", /is in Git Bash's own tree or a share, which Filament cannot place: name it by its drive/, far);
+    });
+
+    // (fails before: yes — the second read of 11-28: with the link check off, a `cd` through a link was read by the
+    // link's letters, so `-C ..` named the working folder while git climbed from the link's target, a repository the
+    // agent could have planted, whose config names the commands git runs)
+    test("a `cd` through a link moves to where the link leads: git's `-C ..` from there is no git of the working folder's", () => {
+      const gitIn = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", ...a], { cwd, stdio: "pipe" });
+      const main = join(base, "held", "main");
+      const inner = join(base, "held", "planted", "inner");
+      mkdirSync(main, { recursive: true });
+      mkdirSync(inner, { recursive: true });
+      gitIn(main, "init", "-q", "-b", "main");
+      writeFileSync(join(main, "a.txt"), "a\n");
+      gitIn(main, "add", "-A");
+      gitIn(main, "commit", "-q", "-m", "one");
+      symlinkSync(inner, join(main, "lk"), "junction");
+      const real = realpathSync(main);
+      yes("git status", { root: real, anywhere: true });
+      no("cd lk && git -C .. status", /^git runs here only in the working folder itself/, { root: real, anywhere: true });
+      no("cd lk && git -C .. status", /cd lk: a link on the way|through a link/, { root: real });
+      no("git -C .. status", /^git runs here only in the working folder itself/, { root: real, anywhere: true, cwd: join(real, "lk") });
+      yes("cd lk && cat ../../main/a.txt", { root: real, anywhere: true });
+    });
+  });
 });
 
 describe("the gate and the loop (HarnessV3-Launch LD-D11)", () => {
@@ -950,6 +998,34 @@ describe("the gate and the loop (HarnessV3-Launch LD-D11)", () => {
     assert.deepEqual(gate("edit", "powershell", { command: "Get-Location" }, null, undefined, reads), { verdict: "run", readOnly: true });
     assert.deepEqual(asked, ["Get-Location"]);
     assert.deepEqual(gate("edit", "bash", { command: "npm test" }, () => true, undefined, nope), { verdict: "run", learned: true }, "a learned permission still runs what the reader turns down");
+  });
+
+  // (fails before: yes — the owner's of 11-26: a run held to reading was judged as a Read-only chat, and its `cat` of a
+  // file outside its folder was refused in a chat in Full access)
+  test("a run held to reading (`held`): a command that only reads past its folder runs, asks or is refused as the mode it reads under says", () => {
+    const OUT = "../far/notes.txt is outside the working folder";
+    const inside = () => /** @type {const} */ ({ ok: false, why: OUT });
+    const anywhere = () => /** @type {const} */ ({ ok: true });
+    const writes = () => /** @type {const} */ ({ ok: false, why: "output into a file: only /dev/null reads nothing back" });
+    const cat = { command: "cat ../far/notes.txt" };
+    assert.deepEqual(gate("read-only", "bash", cat, null, undefined, inside, "", { mode: "auto", reads: anywhere }), { verdict: "run", readOnly: true }, "Full access runs it");
+    const asks = gate("read-only", "bash", cat, null, undefined, inside, "", { mode: "edit", reads: anywhere });
+    assert.equal(asks.verdict, "ask", "Edit asks, as it asks the chat's agent");
+    assert.equal(/** @type {any} */ (asks).why, OUT, "with the reason");
+    assert.equal(gate("read-only", "bash", cat, null, undefined, inside, "", { mode: "ask", reads: anywhere }).verdict, "ask");
+    assert.deepEqual(gate("read-only", "bash", cat, () => true, undefined, inside, "", { mode: "edit", reads: anywhere }), { verdict: "run", learned: true }, "a learned permission runs it in Edit");
+    for (const held of [null, { mode: /** @type {const} */ ("read-only"), reads: anywhere }]) {
+      const v = gate("read-only", "bash", cat, () => true, undefined, inside, "", held);
+      assert.equal(v.verdict, "refuse", "read-only refuses it, a learned permission or not");
+      assert.match(/** @type {any} */ (v).text, /cannot tell that this command only reads inside the working folder: \.\.\/far\/notes\.txt is outside the working folder/);
+    }
+    const copy = gate("read-only", "bash", { command: "cat ../far/notes.txt > copy.txt" }, null, undefined, inside, "", { mode: "auto", reads: writes });
+    assert.equal(copy.verdict, "refuse", "what does more than read stays refused under Full access");
+    assert.equal(/** @type {any} */ (copy).why, "output into a file: only /dev/null reads nothing back", "said by what it does, not where");
+    for (const [name, input] of /** @type {[string, any][]} */ ([["write", { path: "a.txt", content: "" }], ["edit", { path: "a.txt", old_string: "a", new_string: "b" }], ["bash_background", { command: "cat ../far/notes.txt" }], ["bash", { command: "cat ../far/notes.txt", press: { runs: "cat ../far/notes.txt" } }]]))
+      assert.equal(gate("read-only", name, input, null, undefined, inside, "", { mode: "auto", reads: anywhere }).verdict, "refuse", name);
+    assert.equal(gate("read-only", "mcp__notes__save", {}, null, "mutate", inside, "", { mode: "auto", reads: anywhere }).verdict, "refuse", "an MCP tool its server does not vouch for");
+    assert.deepEqual(gate("read-only", "bash", cat, () => true, undefined, inside, "", { mode: "ask", reads: anywhere }), { verdict: "run", learned: true }, "and in Ask");
   });
 
   const toolUse = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });

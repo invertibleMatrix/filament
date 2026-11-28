@@ -321,11 +321,16 @@ export function loopConfig(global, doc) {
  * of the agents' device that started it, `meta.agentDevice`) runs Auto as Edit unless that device's grant `unasked`,
  * or Full control, which holds it, is on in `devices` as it stands (services/devices.js `heldGrant`): a switch of it
  * reaches the next call too.
+ * A run its launch holds to reading (`readsAs`: a sub-agent that may only read) runs
+ * read-only, and reads where the mode it reads under lets a read land (`readsNow`, the owner's of 11-26: a Reviewer the
+ * person fired from the Agents tab could read nothing outside its folder): the launching turn's mode where it fixed one,
+ * else the session's as it stands. Any other run reads under its own mode.
  * @param {{ config: () => any, archive: any, chain: string | null, sit: any, header: unknown,
- *   devices?: import("../../services/devices.js").DeviceStore | null, device?: string | null }} o  `sit`: memory's
- *   situate result for the request, whose settings stand in when the session's document can't be read
+ *   devices?: import("../../services/devices.js").DeviceStore | null, device?: string | null, readsAs?: string | null }} o
+ *   `sit`: memory's situate result for the request, whose settings stand in when the session's document can't be read;
+ *   `readsAs`: left out for a run its launch does not hold to reading, null for one that reads under the session's mode
  */
-export function sessionMode({ config, archive, chain, sit, header, devices = null, device = null }) {
+export function sessionMode({ config, archive, chain, sit, header, devices = null, device = null, readsAs = undefined }) {
   const asked = String(header || "").trim();
   const fixed = asked ? permissionMode(asked) : null;
   /** The session's document as it stands, read the way situate read this request's. */
@@ -333,11 +338,15 @@ export function sessionMode({ config, archive, chain, sit, header, devices = nul
     const resolved = chain && archive ? resolveChainSettings(archive, config(), chain) : null;
     return resolved ? requestDocument(resolved, !!sit?.composed) : sit?.settings || null;
   };
-  const modeNow = () => {
-    const mode = fixed || permissionMode(loopConfig(config().agentLoop || {}, docNow()?.loop || null).permissions);
+  /** @param {import("./prompt.js").PermissionMode | null} named */
+  const modeOf = (named) => {
+    const mode = named || permissionMode(loopConfig(config().agentLoop || {}, docNow()?.loop || null).permissions);
     return mode === "auto" && device !== null && !heldGrant(devices?.get?.(device), "unasked") ? "edit" : mode;
   };
-  return { fixed, docNow, modeNow };
+  const modeNow = () => modeOf(fixed);
+  const held = readsAs !== undefined && fixed === "read-only";
+  const readsNow = held ? () => modeOf(readsAs ? permissionMode(readsAs) : null) : modeNow;
+  return { fixed, docNow, modeNow, readsNow, held };
 }
 
 /**
@@ -896,8 +905,11 @@ export function createAgentLoopTurn(deps) {
     if (fenced) added.folders = fencedAdded(added.folders, (f) => deps.agentsFolder?.(f, agentDevice) ?? null, rec);
     // The permission mode in force, asked at each call (HarnessV3-AtHome AH-F1). A team that changes no file
     // (`readOnly`: BugHunters) holds each turn it leads to reading, as its chat on the side is held: its lead's own
-    // tools, and the workers and the graph its turn opens, whatever the chat's own mode says.
-    const { fixed: fixedMode, docNow, modeNow } = sessionMode({ config, archive: archiveOf, chain: sessionChain || chainRef || null, sit: memState?.sit, header: leadTeam?.readOnly ? "read-only" : inboundHeaders["x-filament-permissions"], devices: deps.devices ?? null, device: agentDevice });
+    // tools, and the workers and the graph its turn opens, whatever the chat's own mode says. A sub-agent that may only
+    // read reads where the mode it reads under lets a read land (`readsNow`): its launching turn's, else the chat's.
+    // Fenced, it reads inside its folder alone.
+    const readsAs = fenced ? undefined : host?.may === "read" ? (host.readsAs ?? null) : undefined;
+    const { fixed: fixedMode, docNow, modeNow, readsNow, held: heldReads } = sessionMode({ config, archive: archiveOf, chain: sessionChain || chainRef || null, sit: memState?.sit, header: leadTeam?.readOnly ? "read-only" : inboundHeaders["x-filament-permissions"], devices: deps.devices ?? null, device: agentDevice, readsAs });
     /** The mode the turn begins under: what its record, its run and the ops line say. */
     const mode = modeNow();
     // A run that only reads for the whole of its turn — its request names read-only, as a Reviewer's does — reads its
@@ -1811,8 +1823,10 @@ export function createAgentLoopTurn(deps) {
     const runHandFn = async (name, input, { root: r, signal, onOutput = null, movable = null, onMoved = null, mayAct = null, mayLook = null, outside = false, afterWrite = false, remote = null, ask = null }) => {
       // A write outside the chat's folder the developer said yes to passes the fence, that call alone (A2b). In another
       // machine's agents' chat without Full control the fence keeps a repository's own .git and a credentials folder from
-      // its read, grep and glob too (`theirs`, fs-fence.js `keptFromAgents`).
-      const take = { maxBytes: RESULT_BUDGET_BYTES, redact, fenced: modeNow() !== "auto" && !(outside && (name === "write" || name === "edit")), theirs: fenced };
+      // its read, grep and glob too (`theirs`, fs-fence.js `keptFromAgents`). Its read, grep and glob reach where its
+      // reads land (`readsNow`): a run held to reading in a chat in Full access reads anywhere, as the chat's agent does.
+      const writes = name === "write" || name === "edit";
+      const take = { maxBytes: RESULT_BUDGET_BYTES, redact, fenced: (writes ? modeNow() : readsNow()) !== "auto" && !(outside && writes), theirs: fenced };
       // A patch moves to a worktree for what needs a checkout, the call past its gate (the owner's plan of 11-09): a
       // command; the language server — after a write, only where one serves the file —; a page of the folder's in the
       // browser.
@@ -1918,7 +1932,7 @@ export function createAgentLoopTurn(deps) {
             let text;
             try {
               // The reader takes text: an image is the line that names it (TL-D17). A patch's reads come from its overlay.
-              const o = { redact, fenced: modeNow() !== "auto", theirs: fenced, reads: [...added.folders, ...worktreeReads, ...linksNow()], fetchLfs: host?.fetchLfs ?? null };
+              const o = { redact, fenced: readsNow() !== "auto", theirs: fenced, reads: [...added.folders, ...worktreeReads, ...linksNow()], fetchLfs: host?.fetchLfs ?? null };
               text = String(patchHands ? await patchHand("read", { path: p }, patchHands, { root: r, ...o }) : await hand("read", { path: p }, r, o));
             } catch (/** @type {any} */ e) {
               text = `(could not read: ${e.message})`;
@@ -2639,6 +2653,9 @@ export function createAgentLoopTurn(deps) {
         // And stays in that worktree whatever the mode (TG2-D38, as a coding agent's worker does): under Auto its hands
         // are not fenced, and a change in the developer's folder would land past its lead's apply.
         fence: host?.workdir && host.folder ? { folder: host.folder } : null,
+        // A run its launch holds to reading reads under its launching turn's mode, else the chat's (`sessionMode`): the
+        // gate runs or asks about a command that only reads past its folder as that mode does a read there.
+        readsAs: heldReads ? readsNow : null,
         hooks,
         reminders,
         observe,

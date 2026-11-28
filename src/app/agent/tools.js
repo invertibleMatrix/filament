@@ -1404,13 +1404,19 @@ export const FOREGROUND_SHELLS = new Set(["bash", "powershell"]);
  *   whether a foreground command only reads, and if not why: bash's by read-only-commands.js, PowerShell's by
  *   read-only-powershell.js — the caller picks by the call's `name`
  * @param {string} [root]  the folder the call works in, below which a path is read for `.git` (`intoGit`)
+ * @param {{ mode: PermissionMode, reads: (command: string, name: string, input: any) => import("../../adapters/tools/read-only-commands.js").Verdict } | null} [held]
+ *   a run its launch holds to reading under read-only (turn.js `sessionMode`'s `readsAs`: a Reviewer's): the mode it
+ *   reads under, and whether a command only reads wherever its reads land (the readers' `anywhere`). Such a command,
+ *   which reads past the working folder, runs where that mode runs one — Full access — and asks where it asks, as the
+ *   chat's own agent's would (the owner's of 11-26: a Reviewer fired from the Agents tab could read nothing outside its
+ *   folder). What does more than read stays refused, said with why.
  * @returns {{ verdict: "run", learned?: true, readOnly?: true, grant?: string[], kept?: string[] } | { verdict: "ask", question: string, why?: string, outside?: true, sends?: true, links?: true } | { verdict: "refuse", text: string, why?: string }}
  *   `grant` is never the gate's own: the grants a worker's brief gives that turned its ask into a run, in the worker's
  *   own worktree (grants.js, HarnessV3-TaskGraph-v2 TG2-D44), as the loop and the session's switch say it; nor is
  *   `kept`: the commands the chat keeps always allowed that did the same for its own seat (chat-always.js); `sends` and
  *   `links` (a link made into the folder, or a deep delete through one), an ask no rule turns into a run (`ruled`)
  */
-export function gate(mode, name, input, learned = null, kind = undefined, readOnly = null, root = "") {
+export function gate(mode, name, input, learned = null, kind = undefined, readOnly = null, root = "", held = null) {
   // A press of a button that sends — it leaves this machine — asks in every mode but read-only, whatever was learned,
   // unless the person let agents press that button (the Space Apps plan of 10-29).
   if (sendsAlways(input)) return mode === "read-only" ? { verdict: "refuse", text: readOnlyRefusal(name) } : { verdict: "ask", sends: true, question: permissionQuestion(name, input, null, root) };
@@ -1434,7 +1440,13 @@ export function gate(mode, name, input, learned = null, kind = undefined, readOn
   const reads = FOREGROUND_SHELLS.has(name) && readOnly && !input?.press ? readOnly(String(input?.command ?? ""), name, input) : null;
   if (reads?.ok) return { verdict: "run", readOnly: true };
   const why = reads && !reads.ok ? reads.why : null;
-  if (mode === "read-only") return { verdict: "refuse", text: readOnlyRefusal(name, { why }), ...(why ? { why } : {}) };
+  if (mode === "read-only") {
+    const far = reads && !reads.ok && held && held.mode !== "read-only" ? held.reads(String(input?.command ?? ""), name, input) : null;
+    if (far?.ok && held?.mode === "auto") return { verdict: "run", readOnly: true };
+    if (far?.ok) return learned && learned(name, input) ? { verdict: "run", learned: true } : { verdict: "ask", question: permissionQuestion(name, input, why, root), ...(why ? { why } : {}) };
+    const said = far && !far.ok ? far.why : why;
+    return { verdict: "refuse", text: readOnlyRefusal(name, { why: said }), ...(said ? { why: said } : {}) };
+  }
   // A write outside the chat's folder asks, where the fence refused it flatly (A2b): a yes lets that write alone through.
   const outside = mutates && !git && outsideRoot(input, root);
   if (mode === "edit" && mutates && !git && !outside) return { verdict: "run" };

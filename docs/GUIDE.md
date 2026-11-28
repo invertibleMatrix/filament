@@ -5024,7 +5024,12 @@ glob may also reach the folders the project or your defaults add for reading (`l
 reads, its repository's worktrees too), and beyond them is refused. A write or an
 edit that resolves outside the project folder asks first in *edit* and *ask*, through a symlink or junction too, and the check is
 case-insensitive on Windows; such a yes is never learned. Under *auto* (Full access) both fences are off: a read reaches
-past the added folders, and a write outside the folder asks nothing. `bash` is different by nature: it runs a real shell with *your* user rights, starting in the
+past the added folders, and a write outside the folder asks nothing. A sub-agent that only reads because its card or its
+launch says so — the Reviewer, one launched with *May* lowered to reading — changes nothing in any mode, and reads where the chat's mode lets the chat's own agent read (where the turn that launched it
+was held to a mode, that turn's): in a chat in Full access its read, grep and glob reach anywhere, and its commands
+that only read run wherever they read; in *edit* and *ask* such a command outside the folder asks you, on its card when
+you launched it, and one your agent launched says in its report what it would have run; in a chat in *read-only* it
+reads inside the folder. `bash` is different by nature: it runs a real shell with *your* user rights, starting in the
 folder, so a command can `cd ..` and reach anything you could reach. It does not inherit your environment whole (next
 paragraph). A long output keeps its tail, where errors live, and the whole of it goes to a temp file that is deleted
 after 30 minutes; every cut says how to read on.

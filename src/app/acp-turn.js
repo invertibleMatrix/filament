@@ -550,6 +550,9 @@ export function createAcpTurn(deps) {
     // is held and the loop's lead is: its lead's own requests, and the workers and the graph its turn opens, whatever
     // the chat's own mode says. Any other turn's mode is the one its request names, else the session's at each call.
     const modeAsked = leadTeam?.readOnly ? "read-only" : inboundHeaders["x-filament-permissions"];
+    // A sub-agent that may only read reads where the mode it reads under lets a read land: its launching turn's, else
+    // the chat's (turn.js `sessionMode`'s `readsAs`). Fenced, it reads inside its folder alone.
+    const readsAs = fenced ? undefined : host?.may === "read" ? (host.readsAs ?? null) : undefined;
     // What the session offers its agent of Filament's sub-agents (HarnessV4_Tasks E12 step 2, E15 step 3): the saved
     // agents its agent may ask. A harness chat's own turn (one the session composed) is given Filament's agent and wait
     // whatever its session names — a launch's model falls back to the agent's own (the owner's of 11-06) — while an outside
@@ -3678,9 +3681,12 @@ export function createAcpTurn(deps) {
       const chain = memChain;
       const browsers = deps.browsers || null;
       const team = host?.team ? { key: String(host.team.key), name: String(host.team.name) } : null;
+      const moded = sessionMode({ config, archive, chain: chain || chainRef || null, sit: mem?.sit, header: modeAsked, devices: deps.devices ?? null, device: agentDevice, readsAs });
       return createAgentPermits({
         rules: rulesFrom(mem?.sit?.settings || null),
-        modeNow: sessionMode({ config, archive, chain: chain || chainRef || null, sit: mem?.sit, header: modeAsked, devices: deps.devices ?? null, device: agentDevice }).modeNow,
+        modeNow: moded.modeNow,
+        // A run its launch holds to reading: a command that only reads past its folder is judged as its reads mode judges.
+        readsAs: moded.held ? moded.readsNow : null,
         learned: projectPermissions({ archive, projectId: mem?.sit?.project?.id, chainId: chain, loop: loopConfig(config().agentLoop || {}, mem?.sit?.settings?.loop || null) }),
         confine: host?.workdir || null,
         folder: host?.workdir ? host.folder || null : null,

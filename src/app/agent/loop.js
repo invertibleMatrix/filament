@@ -418,6 +418,9 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   TG2-D39), in every mode: a change outside it, a read or a search of the developer's folder outside it, and a
  *   command that reaches the developer's folder are refused in Filament's words, before anything else is asked — under
  *   Auto its hands are not fenced, and its change would land past its lead's apply and the folder's check (TG2-D55)
+ * @property {(() => import("./prompt.js").PermissionMode) | null} [readsAs]  a run its launch holds to reading (turn.js
+ *   `sessionMode`): the mode it reads under, asked at each call — the gate's `held`, for a command that only reads past
+ *   the working folder
  * @property {import("./hooks.js").LoopHooks | null} [hooks]  the session's hooks (§5.6): pre-tool, post-tool, turn-end, and the read-back judgement
  * @property {((name: string, input: any) => { id: string, kind: string, line: string }[]) | null} [reminders]  memory at the
  *   moment of action (HarnessV3-Memory M5-3, M5-5): the pitfalls a call walks into and the open threads on the files it
@@ -954,8 +957,16 @@ async function loopTurn(a, ctl) {
    * (HarnessV3-Launch LD-D11); and when not, why, which the gate says (HarnessV3-AtHome AH-F2).
    * @param {string} command @param {string} [name]  the hand: `bash`, or `powershell`
    */
-  const readsOnly = (command, name = "bash") =>
-    name === "powershell" ? readOnlyPowerShell(command, { root, program: POWERSHELL?.file ?? null, env: safeEnv(), reads: added, agentsDevice: a.agentsChat === true }) : readOnlyCommand(command, { root, shell: SHELL, env: safeEnv(), reads: added, agentsDevice: a.agentsChat === true });
+  const readsOnly = (command, name = "bash") => readerOf(command, name, false);
+  /** @param {string} command @param {string} name @param {boolean} anywhere  its reads may land anywhere (the readers' `anywhere`) */
+  const readerOf = (command, name, anywhere) =>
+    name === "powershell" ? readOnlyPowerShell(command, { root, program: POWERSHELL?.file ?? null, env: safeEnv(), reads: added, agentsDevice: a.agentsChat === true, anywhere }) : readOnlyCommand(command, { root, shell: SHELL, env: safeEnv(), reads: added, agentsDevice: a.agentsChat === true, anywhere });
+  /**
+   * What a run its launch holds to reading reads under (`readsAs`), for the gate: the mode, and whether a command only
+   * reads wherever its reads land. Null for any other run.
+   * @returns {Parameters<typeof gate>[7]}
+   */
+  const heldReads = () => (a.readsAs ? { mode: a.readsAs(), reads: (/** @type {string} */ command, /** @type {string} */ name) => readerOf(command, name, true) } : null);
   /**
    * `readsOnly` for one call's judgement, each command read once: its fence, its gate and a review rule each ask it of
    * the same command, and a reading looks at the disk (each path it names, PowerShell's folders walked).
@@ -1020,7 +1031,7 @@ async function loopTurn(a, ctl) {
     // Another machine's agents' chat without Full control never touches Filament's data folder, in any mode (s0d).
     if (a.agentsChat === true && filamentFolderNamed(u, root)) return { verdict: /** @type {const} */ ("refuse"), text: FOLDER_REFUSAL };
     if (u.name === BROWSER) return browserGate(mode, u.input, { page: a.browser?.page() || "", allowed: (site) => !!a.browser?.allowed(site), team: a.browser?.team || null });
-    const g = gate(mode, u.name, u.input, learned, kindOf(u.name), reads, root);
+    const g = gate(mode, u.name, u.input, learned, kindOf(u.name), reads, root, heldReads());
     // A routine's run acts through the connections' tools the person switched it on with, read-only or not (A2c); the
     // rules still judge it after: a deny refuses, an ask asks.
     return g.verdict !== "run" && isMcpTool(u.name) && acts.has(u.name) ? { verdict: "run" } : g;
@@ -1096,7 +1107,9 @@ async function loopTurn(a, ctl) {
       if (isMcpTool(s.name)) return kindOf(s.name) !== "read";
       if (!FOREGROUND_SHELLS.has(s.name)) return false;
       if (s.input?.press) return !(s.input.press.tool === true && s.input.press.effect === "reads");
-      return !readsOnly(String(s.input?.command ?? ""), s.name).ok;
+      // A run held to reading runs a command that reads past its folder (`heldReads`): one that only reads, wherever.
+      const command = String(s.input?.command ?? "");
+      return !readsOnly(command, s.name).ok && !(a.readsAs && readerOf(command, s.name, true).ok);
     } catch {
       return true;
     }

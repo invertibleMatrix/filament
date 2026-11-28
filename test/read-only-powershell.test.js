@@ -339,6 +339,38 @@ describe("readOnlyPowerShell (HarnessV4_Tasks C10)", () => {
     const ruled = createAgentPermits({ rules: [{ tool: "bash", pattern: "Get-Content *", verdict: "deny" }], modeNow: () => "auto", learned: null });
     assert.equal(ruled.judge([{ name: "powershell", input: { command: "Get-Content a.txt", program } }], root).verdict, "refuse");
   });
+
+  // (fails before: yes — the owner's of 11-26: a Reviewer fired from the Agents tab could read nothing outside its
+  // working folder; the reader read every path, the folder it runs in and every link against it alone)
+  test("a run whose reads land anywhere (`anywhere`): a path outside, a folder it runs in there and a listing through a link pass; what does more than read does not", () => {
+    const far = { anywhere: true };
+    for (const [script, o] of /** @type {[string, any][]} */ ([
+      ["Get-Content ../outside/secret.txt", {}],
+      [`Get-Content '${join(base, "outside", "secret.txt")}'`, {}],
+      ["Get-Content secret.txt", { cwd: join(base, "outside") }],
+      ["Get-ChildItem linked -Recurse", {}],
+    ])) {
+      assert.deepEqual(reads(script, { ...o, ...far }), { ok: true }, script);
+      assert.match(why(script, o), /outside the working folder|a link that leads outside/, script);
+    }
+    assert.match(why("Remove-Item ../outside/secret.txt", far), /`Remove-Item` is not one/);
+    assert.match(why("Get-Content ../outside/secret.txt", { anywhere: true, agentsDevice: true }), /outside the working folder/, "never for another machine's agents");
+  });
+
+  // (fails before: yes — a coding agent's sub-agent that may only read was judged as a Read-only chat: its script that
+  // reads outside its folder was refused in a chat in Full access)
+  test("a coding agent's run held to reading (`readsAs`): its script that reads outside runs in Full access, asks in Edit, and a yes runs it", () => {
+    const out = { name: "powershell", input: { command: "Get-Content secret.txt", program, cwd: join(base, "outside") } };
+    const held = (/** @type {"auto" | "edit" | "read-only"} */ m) => createAgentPermits({ rules: [], modeNow: () => "read-only", learned: null, readsAs: () => m });
+    assert.equal(held("auto").judge([out], root).verdict, "run");
+    const asked = held("edit").judge([out], root);
+    assert.equal(asked.verdict, "ask");
+    assert.match(String(asked.reason), /it runs in .*outside, outside the working folder/);
+    assert.equal(held("edit").allowed([out], root).verdict, "run", "the person's yes runs it: read-only does not take it back");
+    assert.equal(held("read-only").judge([out], root).verdict, "refuse", "a chat in Read-only keeps it inside");
+    assert.equal(createAgentPermits({ rules: [], modeNow: () => "read-only", learned: null }).judge([out], root).verdict, "refuse", "and a run nothing holds is its mode");
+    assert.equal(held("auto").judge([{ name: "powershell", input: { command: "Remove-Item a.txt", program } }], root).verdict, "refuse", "what does more than read stays refused");
+  });
 });
 
 describe("Codex's command read back from its wrapper (HarnessV4_Tasks C10)", () => {

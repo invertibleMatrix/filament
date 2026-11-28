@@ -16,10 +16,12 @@
 // - The paths: inside the working folder through the hands' fence (real paths: a link that leads out asks), with a
 //   drive letter or nothing before them — no provider's drive (`Env:`, `HKLM:`), no `~`, no share or device. `..` only
 //   at a path's start. A wildcard only in the last part, in a folder that holds no link: `-Path` reads wildcards inside
-//   quotes too, and the cmdlet picks the names.
+//   quotes too, and the cmdlet picks the names. Read for a run whose reads land anywhere (`anywhere`: one held to
+//   reading in a chat whose agent reads anywhere, bash's reader says how), a path and the folder the script runs in may
+//   be outside, the rest as above.
 // - The pipeline: a cmdlet that takes paths comes first in it — what it would be handed is not followed here.
 // - A listing: what it lists holds no link that leads outside (the whole tree, where it recurses: Windows PowerShell
-//   follows a folder's link, and a listing piped on is read file by file).
+//   follows a folder's link, and a listing piped on is read file by file) — anywhere, where its reads land anywhere.
 // - What PowerShell loads by itself: the folders it takes your profile and its modules from, and the program itself,
 //   are out of the agent's reach — nothing in the working folder.
 // - For another machine's agents (`agentsDevice`): no path in a repository's own `.git` or in a credentials folder
@@ -33,8 +35,9 @@ import { DEVICE, NOT_READ_BY_THEM, outsideWords, reaches, readsAt, within } from
 /** @typedef {import("./read-only-commands.js").Verdict} Verdict */
 /** A word as the cmdlet receives it; `quoted` when it was written in quotes (never a parameter's name). @typedef {{ text: string, quoted: boolean }} Word */
 /** Where the script stands: the working folder (and its real path), the folder it runs in, whether this is Windows,
- * the folders added to it that a read may also land in, and whether it runs for another machine's agents (`theirs`).
- * @typedef {{ root: string, realRoot: string, cwd: string, win: boolean, reads: readonly import("./read-only-commands.js").Added[], theirs: boolean }} Place */
+ * the folders added to it that a read may also land in, whether it runs for another machine's agents (`theirs`), and
+ * whether its reads land anywhere (`anywhere`).
+ * @typedef {{ root: string, realRoot: string, cwd: string, win: boolean, reads: readonly import("./read-only-commands.js").Added[], theirs: boolean, anywhere: boolean }} Place */
 /** What a parameter's value is: a path that may hold wildcards, a path read by its letters, any text, a count, or one of a few words. @typedef {"path" | "literal" | "text" | "int" | readonly string[]} Kind */
 /**
  * What a cmdlet may take: `switches` alone, `values` each with one value, `alias` other names of either, `positional`
@@ -182,6 +185,7 @@ function place(text, at) {
     named = true;
   }
   const abs = resolve(at.cwd, text);
+  if (at.anywhere) return { ok: true, abs };
   try {
     resolveInside(at.root, abs, { reads: at.reads.map((r) => r.dir), theirs: at.theirs });
   } catch (/** @type {any} */ e) {
@@ -225,6 +229,7 @@ function wild(text, at) {
  * @param {string} dir @param {Place} at @param {boolean} deep
  */
 function leadsOut(dir, at, deep) {
+  if (at.anywhere) return null;
   /** @type {Set<string>} */
   const seen = new Set();
   /** @type {string[]} */
@@ -477,14 +482,15 @@ function runner(program, env, at) {
  * Whether a PowerShell `script` only reads, run in the working folder `root` — or in `cwd` inside it — with `env`
  * (the hands' `safeEnv()`): yes, or no with the reason. Anything this reader cannot read is a no.
  * @param {string} script
- * @param {{ root: string, cwd?: string | null, program?: string | null, env?: Record<string, string | undefined>, platform?: string, reads?: readonly string[], agentsDevice?: boolean }} o
+ * @param {{ root: string, cwd?: string | null, program?: string | null, env?: Record<string, string | undefined>, platform?: string, reads?: readonly string[], agentsDevice?: boolean, anywhere?: boolean }} o
  *   `cwd`: the folder the script runs in, when the agent names another than the working folder; `program`: the
  *   PowerShell the agent names (`runner`); `reads`: the folders added to the working folder, where a path it reads
  *   may land too; `agentsDevice`: the script runs for another machine's agents, for whom a path in a repository's own
- *   `.git` or a credentials folder is no read (read-only-commands.js `NOT_READ_BY_THEM`)
+ *   `.git` or a credentials folder is no read (read-only-commands.js `NOT_READ_BY_THEM`); `anywhere`: its reads may land
+ *   anywhere (read-only-commands.js `readOnlyCommand`), never for another machine's agents
  * @returns {Verdict}
  */
-export function readOnlyPowerShell(script, { root, cwd = null, program = null, env = {}, platform = process.platform, reads = [], agentsDevice = false }) {
+export function readOnlyPowerShell(script, { root, cwd = null, program = null, env = {}, platform = process.platform, reads = [], agentsDevice = false, anywhere = false }) {
   let realRoot = "";
   try {
     realRoot = realpathSync(root);
@@ -492,13 +498,14 @@ export function readOnlyPowerShell(script, { root, cwd = null, program = null, e
     return no("the working folder does not exist");
   }
   /** @type {Place} */
-  const at = { root, realRoot, cwd: resolve(root), win: platform === "win32", reads: readsAt(reads), theirs: agentsDevice };
+  const at = { root, realRoot, cwd: resolve(root), win: platform === "win32", reads: readsAt(reads), theirs: agentsDevice, anywhere: anywhere && !agentsDevice };
   if (cwd) {
-    // Inside, and with no link on the way: a path's leading `..` is read by its letters from it.
+    // Inside, and with no link on the way: a path's leading `..` is read by its letters from it. Where its reads land
+    // anywhere, any folder that is there.
     const run = resolve(root, cwd);
     let real = "";
     try {
-      resolveInside(root, run);
+      if (!at.anywhere) resolveInside(root, run);
     } catch {
       return no(`it runs in ${cwd}, outside the working folder`);
     }
@@ -507,7 +514,7 @@ export function readOnlyPowerShell(script, { root, cwd = null, program = null, e
     } catch {
       return no(`it runs in ${cwd}, which is not there`);
     }
-    if (fold(relative(realRoot, real)) !== fold(relative(resolve(root), run))) return no(`it runs in ${cwd}, reached through a link`);
+    if (!at.anywhere && fold(relative(realRoot, real)) !== fold(relative(resolve(root), run))) return no(`it runs in ${cwd}, reached through a link`);
     at.cwd = run;
   }
   const lexed = lex(String(script ?? ""));
