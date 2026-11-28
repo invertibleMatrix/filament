@@ -1,0 +1,182 @@
+// @ts-check
+// Each coding agent's tool limits by the version its program was probed on (src/core/tool-limits.js), written by
+// `node scripts/tool-limits.mjs --write` from the parity probes' records in test/fixtures/agent-traits: never by hand.
+
+/** @type {Readonly<Record<string, readonly import("./tool-limits.js").ProbedLimits[]>>} */
+export const PROBED_TOOL_LIMITS = Object.freeze({
+  "antigravity-acp": [
+    {
+      "version": "1.5.15",
+      "limits": {
+        "names": {
+          "max": 64,
+          "prefix": "mcp_<server>_",
+          "past": "left out",
+          "chars": {
+            ".": "left out",
+            "-": "kept",
+            "A": "kept"
+          }
+        },
+        "description": {
+          "max": null,
+          "deferredMax": null,
+          "past": null
+        },
+        "schema": {
+          "drops": [],
+          "wholeUpTo": 56863,
+          "past": "left out",
+          "liftedBy": null
+        },
+        "deferral": null,
+        "budget": {
+          "bytes": 56150,
+          "overhead": -6,
+          "sharedWithSkills": true,
+          "prefixCounted": false
+        },
+        "results": {
+          "wholeUpTo": 10313,
+          "past": "saved to a file",
+          "liftedBy": null
+        },
+        "binary": {
+          "image": "inline",
+          "audio": "dropped",
+          "pdf": "inline",
+          "blob": "file"
+        },
+        "calls": {
+          "silentMs": 180000,
+          "progressMs": 180000,
+          "asksProgress": true,
+          "progressHolds": false,
+          "over": "streamable HTTP",
+          "liftedBy": null
+        }
+      }
+    }
+  ],
+  "claude-code": [
+    {
+      "version": "0.93.0",
+      "limits": {
+        "names": {
+          "max": 128,
+          "prefix": "mcp__<server>__",
+          "past": "left out",
+          "chars": {
+            ".": "_",
+            "-": "kept",
+            "A": "kept"
+          }
+        },
+        "description": {
+          "max": 4096,
+          "deferredMax": 16384,
+          "past": "tail cut"
+        },
+        "schema": {
+          "drops": [],
+          "wholeUpTo": null,
+          "past": null,
+          "liftedBy": null
+        },
+        "deferral": {
+          "via": "ToolSearch's select, the tool then declared",
+          "whole": false
+        },
+        "budget": null,
+        "results": {
+          "wholeUpTo": 50000,
+          "past": "saved to a file",
+          "liftedBy": null
+        },
+        "binary": {
+          "image": "inline",
+          "audio": "file",
+          "pdf": "file",
+          "blob": "file"
+        },
+        "calls": {
+          "silentMs": 60000,
+          "progressMs": null,
+          "asksProgress": true,
+          "progressHolds": true,
+          "over": "streamable HTTP",
+          "liftedBy": null
+        }
+      }
+    }
+  ],
+  "codex": [
+    {
+      "version": "0.163.0",
+      "limits": {
+        "names": {
+          "max": 128,
+          "prefix": "mcp__<server>__",
+          "past": "cut",
+          "chars": {
+            ".": "_",
+            "-": "_",
+            "A": "kept"
+          }
+        },
+        "description": {
+          "max": null,
+          "deferredMax": null,
+          "past": null
+        },
+        "schema": {
+          "drops": [
+            "$defs",
+            "format",
+            "pattern",
+            "minimum",
+            "maximum",
+            "default",
+            "minItems",
+            "uniqueItems",
+            "examples",
+            "title"
+          ],
+          "wholeUpTo": 45691,
+          "past": "untyped",
+          "liftedBy": [
+            "server"
+          ]
+        },
+        "deferral": {
+          "via": "exec's ALL_TOOLS",
+          "whole": true
+        },
+        "budget": null,
+        "results": {
+          "wholeUpTo": 40000,
+          "past": "middle cut",
+          "liftedBy": [
+            "pragmaAndConfig"
+          ]
+        },
+        "binary": {
+          "image": "inline",
+          "audio": "dropped",
+          "pdf": "text",
+          "blob": "text"
+        },
+        "calls": {
+          "silentMs": 300000,
+          "progressMs": 300000,
+          "asksProgress": true,
+          "progressHolds": false,
+          "over": "streamable HTTP",
+          "liftedBy": [
+            "server"
+          ]
+        }
+      }
+    }
+  ]
+});

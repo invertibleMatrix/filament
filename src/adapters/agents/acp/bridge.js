@@ -32,7 +32,7 @@ import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabe
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
 import { SessionMap, forkGiven, givenAgain, ownAddress, resumedConversation, newConversation } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
-import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, planToolset, noteToolset, toolsetMode, withinBudget, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
+import { CLAUDE_HOOK_MOST, budgetOf, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, planToolset, noteToolset, toolsetMode, withinBudget, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
@@ -3370,7 +3370,7 @@ export class AcpBridge extends TurnBridge {
     // the configuration, and a new token for Filament's own — within what its agent keeps of their tools, where the
     // session opened fitted to it (toolset.js `withinBudget`).
     const configured = configuredMcpServers(upstream.acp || {});
-    const budget = typeof conv.toolsBudget === "number" ? readProfile(proc.initResult, confirmedOf(upstream)).mcpBudget : null;
+    const budget = typeof conv.toolsBudget === "number" ? budgetOf(readProfile(proc.initResult, confirmedOf(upstream))) : null;
     givenAgain(conv, withinBudget(configured, budget, { title: agentTitle(upstream) }).servers);
     // Filament's hooks folder for Antigravity, where it was opened with one: its hook door's address is the new token's,
     // whether its server goes over HTTP or through the relay, as a turn writes it (`#agyHooksFor`).

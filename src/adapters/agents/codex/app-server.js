@@ -2,6 +2,7 @@
 // Codex's app-server (`codex app-server`, HarnessV3-ACP AC2-1): the JSON-RPC peer every agent process is
 // (../agent-process.js), in the app-server's own dialect — no `"jsonrpc"` field on its lines — with its handshake.
 // Filament speaks only the stable API: `experimentalApi` stays off, so a method Codex marks experimental is never used.
+import { toolLimitsAt } from "../../../core/tool-limits.js";
 import { RpcProcess } from "../agent-process.js";
 import { CODEX_SCHEMA } from "./schema-pin.js";
 
@@ -37,7 +38,8 @@ export function codexProfile(version) {
     steering: has("turn/steer"),
     promptSteers: false,
     googleQuota: false,
-    mcpBudget: null,
+    // What its program does to a server's tools and their calls, as probed on its version (core/tool-limits.js).
+    toolLimits: toolLimitsAt("codex", version || CODEX_SCHEMA.codex),
     // A declined approval goes back to its model ("Rejected by user"), and its turn goes on.
     refusalEndsTurn: false,
     // What it asks about is its approvals' to say; the turn's rules reach its calls at its hook before each (codex/hooks.js).

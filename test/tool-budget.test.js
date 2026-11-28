@@ -10,10 +10,12 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { firstSentence, fitTools, keepSmallest, shareBudget, shortenTool, toolBytes, toolGuide } from "../src/core/tool-budget.js";
 import { allowanceFilter, ALLOWANCE_VAR } from "../src/adapters/agents/acp/mcp-allowance.js";
-import { ALLOWANCE_SCRIPT, relayServer, withinBudget } from "../src/adapters/agents/acp/toolset.js";
+import { ALLOWANCE_SCRIPT, budgetOf, relayServer, withinBudget } from "../src/adapters/agents/acp/toolset.js";
 import { RELAY_ADDRESS_VAR } from "../src/adapters/agents/acp/mcp-relay.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { confirmedOf } from "../src/core/catalogues.js";
+import { toolLimitsAt } from "../src/core/tool-limits.js";
+import { PROBED_TOOL_LIMITS } from "../src/core/tool-limits-probed.js";
 import { McpToolServer } from "../src/http/mcp.js";
 
 /** A tool of about `n` bytes as the agent measures it. @param {string} name @param {number} n */
@@ -144,10 +146,17 @@ describe("another server's tools within what is left", () => {
 describe("Antigravity's session given its servers within its budget", () => {
   const agy = { id: "antigravity-acp", acp: { command: "agy" } };
   const init = (/** @type {string} */ version) => ({ agentInfo: { name: "Antigravity ACP Server", version }, agentCapabilities: { _meta: { antigravity: { tier: true, systemPrompt: { append: true } } } } });
-  test("its profile says its budget, as read live on 1.5.15; another agent's says none", () => {
-    assert.equal(readProfile(init("1.5.15"), confirmedOf(agy)).mcpBudget, 56_000);
-    assert.equal(readProfile(init("1.4.5"), confirmedOf(agy)).mcpBudget, null);
-    assert.equal(readProfile(init("1.5.15"), confirmedOf({ acp: { command: "claude-agent-acp" } })).mcpBudget, null);
+  test("its profile says its budget as probed on its version, an older one held to the oldest probed; Claude's says none", () => {
+    const probed = toolLimitsAt("antigravity-acp", "1.5.15");
+    assert.equal(typeof probed?.budget?.bytes, "number");
+    assert.deepEqual(readProfile(init("1.5.15"), confirmedOf(agy)).toolLimits, probed);
+    assert.equal(budgetOf(readProfile(init("1.5.15"), confirmedOf(agy))), probed?.budget?.bytes);
+    assert.equal(budgetOf(readProfile(init("1.4.5"), confirmedOf(agy))), PROBED_TOOL_LIMITS["antigravity-acp"][0].limits.budget?.bytes, "no warrant that an older one has none");
+    // (fails before: yes — the review of 11-28: the program Antigravity ran until an update, never probed, was held to
+    // its new program's limits by version numbers of another program's)
+    assert.equal(readProfile(init("1.5.2"), confirmedOf({ acp: { command: "agy_acp_server" } })).toolLimits, null, "its former program: none");
+    assert.equal(budgetOf(readProfile(init("1.5.15"), confirmedOf({ acp: { command: "claude-agent-acp" } }))), null);
+    assert.equal(budgetOf(readProfile(init("1.5.15"), confirmedOf({ acp: { command: "some-agent-acp" } }))), null, "an agent never probed: none");
   });
   test("each other server over stdio starts through the relay with its share; one over HTTP is given as it is, said", () => {
     const github = { name: "github", command: "github-mcp-server", args: ["stdio"], env: [{ name: "GITHUB_TOKEN", value: "t" }] };

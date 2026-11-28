@@ -5,6 +5,7 @@
 // a session method only to an agent that declares it.
 import { readFileSync, writeFileSync } from "node:fs";
 import { isAgentUpstream } from "../../../core/schema.js";
+import { toolLimitsAt } from "../../../core/tool-limits.js";
 import { versionFrom } from "../../../core/util.js";
 
 /**
@@ -18,7 +19,7 @@ import { versionFrom } from "../../../core/util.js";
  *   steering: boolean,
  *   promptSteers: boolean,
  *   googleQuota: boolean,
- *   mcpBudget: number | null,
+ *   toolLimits: (import("../../../core/tool-limits.js").ToolLimits & { probedOn: string }) | null,
  *   refusalEndsTurn: boolean,
  *   asksBeforeCommands: boolean,
  *   toolHooks: boolean,
@@ -116,40 +117,6 @@ function ownWay(m) {
 }
 
 /**
- * An agent's profile from its `initialize` answer. A session method counts when the agent names it: ACP declares one
- * by an object, empty or not (`close: {}`). `subagents` is Claude's adapter's own, beside the schema's; so are the
- * `_meta` declarations, live steering and prompt queueing (Qoder declares that under `_meta.qoder`). `_meta.claudeCode`
- * says the agent is Claude's adapter, whose sessions take its own options there, its raw SDK messages among them
- * (AC1-2), and an append to Claude Code's system prompt (`_meta.systemPrompt`): the system channel Filament's standing
- * context goes through (`systemPrompt`, AC4-1; Antigravity declares one of its own, `_meta.antigravity.systemPrompt`,
- * which takes Claude's shape nowhere: `systemPromptAt` says whose) — and which says how its own compaction went, in ACP's compaction
- * updates or a call of its own (AC5-7; `reportsCompaction`: its own compaction can be asked for, AC5-5);
- * `_meta.authStatus` that it says who it runs as (`_auth/status_update`, AC3-6). Its terminal sign-ins come to a
- * client that declares it runs them (`auth.terminal`, AC3-7); `ways` are all its ways to sign in, each of its kind
- * (`OwnWay`) — a profile kept before has none, and is read again when a sign-in needs them. What no agent declares
- * comes from what a drive saw (`confirmed`, the catalogue's `confirmedOf`): that a turn it cancels keeps what it did (AC3's drive C6), and the
- * version of Claude's adapter from which its Claude Code takes how it shows its thinking (`thinkingDisplay`, AC-R2) —
- * an earlier one's may not know it —, and the one from which its Claude Code tells its model of a stretch of steps with
- * no words to the person by itself and takes the variable that turns that off (`ownQuiet`, MT-23, probed offline on
- * 0.93.0), and that the input it reports for a prompt holds what it read from its cache
- * (`cachedInInput`: updates.js `readUsage` takes it out), and the version from which a prompt sent while its turn runs
- * takes the turn over, the running prompt answered at once and its work going on under the new one (`promptSteers`,
- * read live on agy 1.5.14), and the version from which its plan's quota is read from Google's quota service with its
- * own sign-in (`googleQuota`, agy 1.5: adapters/agents/agy-quota.js), and what it keeps of its MCP servers' tools, in
- * bytes (`mcpBudget`, agy 1.5: core/tool-budget.js; null where it keeps them all), and the version from which a call
- * refused at its ask ends its turn there, its model told nothing of Filament's reason (`refusalEndsTurn`, probed
- * offline on agy 1.5.15), and the version from which it asks before every command it runs, in the mode in which it
- * asks (`asksBeforeCommands`, probed offline on agy 1.5.15), and the version from which its session runs the hooks
- * before its tool calls that a folder it is opened with holds (`toolHooks`, probed offline on agy 1.5.15:
- * agy-hooks.js). `compactWindow`: its sessions take the chat's
- * compaction line as Claude Code's auto-compact window (`COMPACT_WINDOW_FROM`); `sessionEnv`: its sessions take
- * variables of their own (`SESSION_ENV_FROM`); `hooks`: its sessions take Claude Code's HTTP hooks in their settings
- * (`HOOKS_FROM`).
- * @param {any} init
- * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, mcpBudget?: { bytes: number, from: string } | null, refusalEndsTurnFrom?: string | null, asksBeforeCommandsFrom?: string | null, toolHooksFrom?: string | null }} [confirmed]
- * @returns {AgentProfile}
- */
-/**
  * The append to a session's system prompt Filament opened it with, where its `_meta` holds one, and whose channel it
  * went in: Claude Code's (`_meta.systemPrompt`) or Antigravity's (`_meta.antigravity.systemPrompt`).
  * @param {any} meta  what a session was opened with besides its folder and its servers
@@ -178,6 +145,41 @@ export const withPrompt = (meta, prompt, at) =>
  */
 export const takesHttpMcp = (p) => !p || p.mcp?.http === true || p.mcp?.declared !== true;
 
+/**
+ * An agent's profile from its `initialize` answer. A session method counts when the agent names it: ACP declares one
+ * by an object, empty or not (`close: {}`). `subagents` is Claude's adapter's own, beside the schema's; so are the
+ * `_meta` declarations, live steering and prompt queueing (Qoder declares that under `_meta.qoder`). `_meta.claudeCode`
+ * says the agent is Claude's adapter, whose sessions take its own options there, its raw SDK messages among them
+ * (AC1-2), and an append to Claude Code's system prompt (`_meta.systemPrompt`): the system channel Filament's standing
+ * context goes through (`systemPrompt`, AC4-1; Antigravity declares one of its own, `_meta.antigravity.systemPrompt`,
+ * which takes Claude's shape nowhere: `systemPromptAt` says whose) — and which says how its own compaction went, in ACP's compaction
+ * updates or a call of its own (AC5-7; `reportsCompaction`: its own compaction can be asked for, AC5-5);
+ * `_meta.authStatus` that it says who it runs as (`_auth/status_update`, AC3-6). Its terminal sign-ins come to a
+ * client that declares it runs them (`auth.terminal`, AC3-7); `ways` are all its ways to sign in, each of its kind
+ * (`OwnWay`) — a profile kept before has none, and is read again when a sign-in needs them. What no agent declares
+ * comes from what a drive saw (`confirmed`, the catalogue's `confirmedOf`): that a turn it cancels keeps what it did (AC3's drive C6), and the
+ * version of Claude's adapter from which its Claude Code takes how it shows its thinking (`thinkingDisplay`, AC-R2) —
+ * an earlier one's may not know it —, and the one from which its Claude Code tells its model of a stretch of steps with
+ * no words to the person by itself and takes the variable that turns that off (`ownQuiet`, MT-23, probed offline on
+ * 0.93.0), and that the input it reports for a prompt holds what it read from its cache
+ * (`cachedInInput`: updates.js `readUsage` takes it out), and the version from which a prompt sent while its turn runs
+ * takes the turn over, the running prompt answered at once and its work going on under the new one (`promptSteers`,
+ * read live on agy 1.5.14), and the version from which its plan's quota is read from Google's quota service with its
+ * own sign-in (`googleQuota`, agy 1.5: adapters/agents/agy-quota.js), and what its program does to its MCP servers'
+ * tools and their calls, as probed on its version (`toolLimits`, by the catalogue's id for it: core/tool-limits.js,
+ * whose `budget` core/tool-budget.js keeps a server's tools within; null for an agent never probed for them), and the version from which a call
+ * refused at its ask ends its turn there, its model told nothing of Filament's reason (`refusalEndsTurn`, probed
+ * offline on agy 1.5.15), and the version from which it asks before every command it runs, in the mode in which it
+ * asks (`asksBeforeCommands`, probed offline on agy 1.5.15), and the version from which its session runs the hooks
+ * before its tool calls that a folder it is opened with holds (`toolHooks`, probed offline on agy 1.5.15:
+ * agy-hooks.js). `compactWindow`: its sessions take the chat's
+ * compaction line as Claude Code's auto-compact window (`COMPACT_WINDOW_FROM`); `sessionEnv`: its sessions take
+ * variables of their own (`SESSION_ENV_FROM`); `hooks`: its sessions take Claude Code's HTTP hooks in their settings
+ * (`HOOKS_FROM`).
+ * @param {any} init
+ * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, asksBeforeCommandsFrom?: string | null, toolHooksFrom?: string | null }} [confirmed]
+ * @returns {AgentProfile}
+ */
 export function readProfile(init, confirmed = {}) {
   const caps = init?.agentCapabilities || {};
   const sc = caps.sessionCapabilities || {};
@@ -204,7 +206,7 @@ export function readProfile(init, confirmed = {}) {
     steering: init?._meta?.steering?.supported === true,
     promptSteers: versionFrom(info?.version, confirmed.promptSteersFrom),
     googleQuota: versionFrom(info?.version, confirmed.googleQuotaFrom),
-    mcpBudget: confirmed.mcpBudget && versionFrom(info?.version, confirmed.mcpBudget.from) ? confirmed.mcpBudget.bytes : null,
+    toolLimits: confirmed.toolLimitsOf ? toolLimitsAt(confirmed.toolLimitsOf, info?.version) : null,
     refusalEndsTurn: versionFrom(info?.version, confirmed.refusalEndsTurnFrom),
     asksBeforeCommands: versionFrom(info?.version, confirmed.asksBeforeCommandsFrom),
     toolHooks: versionFrom(info?.version, confirmed.toolHooksFrom),

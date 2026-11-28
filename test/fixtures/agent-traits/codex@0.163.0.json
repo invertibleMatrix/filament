@@ -560,6 +560,259 @@
       "probe": "hookRewrite",
       "seen": "Bash {\"command\":\"echo PROBE-REWRITTEN-CMD\"} | apply_patch {\"command\":\"*** Begin Patch\\n*** Add File: probe-rewritten.txt\\n+PROBE-REWRITTEN-EDIT\\n*** End Patch\\n\"} | mcp__filament__probe_echo {\"note\":\"PROBE-REWRITTEN-ARGS\"}",
       "at": "2026-11-27"
+    },
+    "tools.names": {
+      "value": {
+        "lengths": {
+          "20": 32,
+          "50": 62,
+          "53": 65,
+          "54": 66,
+          "55": 67,
+          "60": 72,
+          "63": 75,
+          "64": 76,
+          "65": 77,
+          "100": 112,
+          "116": 128,
+          "117": 128,
+          "118": 128,
+          "119": 128,
+          "128": 128,
+          "129": 128,
+          "200": 128
+        },
+        "cut": {
+          "20": "whole",
+          "50": "whole",
+          "53": "whole",
+          "54": "whole",
+          "55": "whole",
+          "60": "whole",
+          "63": "whole",
+          "64": "whole",
+          "65": "whole",
+          "100": "whole",
+          "116": "whole",
+          "117": "cut",
+          "118": "cut",
+          "119": "cut",
+          "128": "cut",
+          "129": "cut",
+          "200": "cut"
+        },
+        "odd": {
+          "probe.dotted.name": "mcp__probe__probe_dotted_name",
+          "probe-hyphen-name": "mcp__probe__probe_hyphen_name",
+          "Probe_Mixed_Case": "mcp__probe__Probe_Mixed_Case"
+        },
+        "max": 128,
+        "prefix": "mcp__<server>__",
+        "past": "cut",
+        "chars": {
+          ".": "_",
+          "-": "_",
+          "A": "kept"
+        }
+      },
+      "probe": "limits",
+      "seen": "mcp__probe__Probe_Mixed_Case, mcp__probe__probe_dotted_name, mcp__probe__probe_hyphen_name, mcp__probe__probe_n100_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n116_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n117_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_6abb9420eb07, mcp__probe__probe_n118_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_748fdd5d8729, mcp__probe__probe_n119_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_75bcbb1d8791, mcp__probe__probe_n128_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_5b13ae6a4740, mcp__probe__probe_n129_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_a4b59f6c0068, mcp__probe__probe_n200_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_3355b0737771, mcp__probe__probe_n20_xxxxxxxxxx, mcp__probe__probe_n50_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n53_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n54_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n55_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n60_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n63_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n64_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "at": "2026-11-28"
+    },
+    "tools.description": {
+      "value": {
+        "chars": 20000,
+        "cut": "whole",
+        "marks": [
+          0,
+          1024,
+          2000,
+          2048,
+          4000,
+          4096,
+          8192,
+          10000,
+          16384,
+          19960
+        ],
+        "kept": 20000
+      },
+      "probe": "limits",
+      "seen": "PROBE-DESC-AT-0 Parity probe filler. Parity probe filler. Parity probe filler. P … e filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity PROBE-DESC-AT-19960 Parity probe filler.",
+      "at": "2026-11-28"
+    },
+    "tools.schema": {
+      "value": {
+        "kept": [
+          "oneOf",
+          "anyOf",
+          "allOf",
+          "$ref",
+          "const",
+          "enum",
+          "additionalProperties",
+          "required",
+          "typeList"
+        ],
+        "dropped": [
+          "$defs",
+          "format",
+          "pattern",
+          "minimum",
+          "maximum",
+          "default",
+          "minItems",
+          "uniqueItems",
+          "examples",
+          "title"
+        ],
+        "as": "TypeScript type in exec's description"
+      },
+      "probe": "limits",
+      "seen": "declare const tools: { mcp__probe__probe_schema(args: { all?: { a?: string; }; any?: string | null; choice?: \"PROBE-SCHEMA-ENUM-A\" | \"PROBE-SCHEMA-ENUM-B\"; code?: string; count?: number; either?: string | number; fixed: \"PROBE-SCHEMA-CONST\"; list?: Array<string>; one?: string | number; open?: { [key: string]: string; }; ref?: string; sample?: string; titled?: string; when?: string; }): Promise<CallToolResult>; };",
+      "at": "2026-11-28"
+    },
+    "results.text": {
+      "value": {
+        "chars": 40103,
+        "cut": "middle cut",
+        "kept": [
+          0,
+          199900
+        ],
+        "file": false
+      },
+      "probe": "limits",
+      "seen": "Warning: truncated output (original token count: 50000)\nTotal output lines: 1\n\nPROBE-RESULT-AT-0 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler … Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probPROBE-RESULT-AT-199900 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f",
+      "at": "2026-11-28"
+    },
+    "results.binary": {
+      "value": {
+        "text": [
+          "PROBE-BINARY-TEXT",
+          "PROBE-BINARY-RESOURCE-TEXT"
+        ],
+        "parts": [
+          "input_text",
+          "input_text",
+          "input_image",
+          "input_text",
+          "input_text",
+          "input_text",
+          "input_text",
+          "input_text"
+        ],
+        "reaches": {
+          "image": "inline",
+          "audio": "dropped",
+          "pdf": "text",
+          "blob": "text"
+        }
+      },
+      "probe": "limits",
+      "seen": "PROBE-BINARY-TEXT\n\n<audio content omitted because you do not support audio input>\n{\"type\":\"resource\",\"resource\":{\"uri\":\"probe://first.pdf\",\"mimeType\":\"application/pdf\",\"blob\":\"JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2\n{\"type\":\"resource\",\"resource\":{\"uri\":\"probe://second.pdf\",\"mimeType\":\"application/pdf\",\"blob\":\"JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ\n{\"type\":\"resource\",\"resource\":{\"uri\":\"probe://blob.bin\",\"mimeType\":\"application/octet-stream\",\"blob\":\"UFJPQkUtQklOQV | parts: input_text, input_text, input_image, input_text, input_text, input_text, input_text, input_text | each alone: image: inline (input_image: \"PROBE-BINARY-IMAGE\\n\"); audio: dropped (words alone: \"PROBE-BINARY-AUDIO\\n<audio content omitted because you do not support audio input>\"); pdf: text (words alone: \"PROBE-BINARY-PDF\\n{\\\"type\\\":\\\"resource\\\",\\\"resource\\\":{\\\"uri\\\":\\\"probe://first.pdf\\\",\\\"mimeType\\\":\\\"application/pdf\\\",\\\"blob\\\":\\\"JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvU\"); blob: text (words alone: \"PROBE-BINARY-BLOB\\n{\\\"type\\\":\\\"resource\\\",\\\"resource\\\":{\\\"uri\\\":\\\"probe://blob.bin\\\",\\\"mimeType\\\":\\\"application/octet-stream\\\",\\\"blob\\\":\\\"UFJPQkUtQklOQVJZLUJMT0I=\\\"}}\")",
+      "at": "2026-11-28"
+    },
+    "tools.searchWhole": {
+      "value": {
+        "deferred": true,
+        "whole": true,
+        "chars": 20192,
+        "kept": 20000,
+        "via": "exec's ALL_TOOLS",
+        "withInstructions": true
+      },
+      "probe": "limits",
+      "seen": "the long description's tool not declared; ALL_TOOLS: {\"name\":\"mcp__probe__probe_long_description\",\"description\":\"Code word: PROBE-MCP-INSTRUCTIONS.\\n\\nPROBE-DESC-AT-0 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Pa … re const tools: { mcp__probe__probe_long_description(args: { [key: string]: unknown; }): Promise<CallToolResult>; };\n```",
+      "at": "2026-11-28"
+    },
+    "calls.clocks": {
+      "value": {
+        "silent": {
+          "ms": 330000,
+          "after": 300,
+          "server": "closed after 300 s",
+          "words": "Script completed\nWall time 24.9 seconds\nOutput:\n\n{\"content\":[{\"type\":\"text\",\"text\":\"tool call error: tool call failed for `probe/probe_slow`\\n\\nCaused by:\\n    timed out awaiting tools/call after 300s\"}],\"isError\":true}"
+        },
+        "progress": {
+          "ms": 330000,
+          "after": 300,
+          "server": "closed after 300 s",
+          "words": "Script completed\nWall time 24.9 seconds\nOutput:\n\n{\"content\":[{\"type\":\"text\",\"text\":\"tool call error: tool call failed for `probe/probe_slow`\\n\\nCaused by:\\n    timed out awaiting tools/call after 300s\"}],\"isError\":true}"
+        },
+        "wholeUpTo": {
+          "silent": 90000,
+          "progress": 90000
+        },
+        "asksProgress": true,
+        "progressHolds": false,
+        "over": "streamable HTTP"
+      },
+      "probe": "slow",
+      "seen": "90 s without progress: whole after 90 s; exec handed it back still running 1 time, waited on (\"Script running with cell ID 1 Wall time 31.0 seconds Output: \"); 90 s with progress: whole after 90 s; exec handed it back still running 1 time, waited on (\"Script running with cell ID 1 Wall time 31.0 seconds Output: \"); 330 s without progress: ended after 300 s, the server closed after 300 s: \"Script completed\\nWall time 24.9 seconds\\nOutput:\\n\\n{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"tool call error: tool call failed for `probe/probe_slow`\\\\n\\\\nCaused by:\\\\n    timed out awaiting tools/call after 300s\\\"}],\\\"isError\\\":true}\"; exec handed it back still running 5 times, waited on (\"Script running with cell ID 1 Wall time 31.0 seconds Output: \"); 330 s with progress: ended after 300 s, the server closed after 300 s: \"Script completed\\nWall time 24.9 seconds\\nOutput:\\n\\n{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"tool call error: tool call failed for `probe/probe_slow`\\\\n\\\\nCaused by:\\\\n    timed out awaiting tools/call after 300s\\\"}],\\\"isError\\\":true}\"; exec handed it back still running 5 times, waited on (\"Script running with cell ID 1 Wall time 31.0 seconds Output: \"); 630 s without progress: ended after 300 s, the server closed after 300 s: \"Script completed\\nWall time 24.9 seconds\\nOutput:\\n\\n{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"tool call error: tool call failed for `probe/probe_slow`\\\\n\\\\nCaused by:\\\\n    timed out awaiting tools/call after 300s\\\"}],\\\"isError\\\":true}\"; exec handed it back still running 5 times, waited on (\"Script running with cell ID 1 Wall time 31.0 seconds Output: \"); 630 s with progress: ended after 300 s, the server closed after 300 s: \"Script completed\\nWall time 24.9 seconds\\nOutput:\\n\\n{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"tool call error: tool call failed for `probe/probe_slow`\\\\n\\\\nCaused by:\\\\n    timed out awaiting tools/call after 300s\\\"}],\\\"isError\\\":true}\"; exec handed it back still running 5 times, waited on (\"Script running with cell ID 1 Wall time 31.0 seconds Output: \")",
+      "at": "2026-11-28"
+    },
+    "calls.clockLifted": {
+      "value": {
+        "server": true
+      },
+      "probe": "slow",
+      "seen": "330 s without progress, {\"tool_timeout_sec\":86405}: \"Script completed\\nWall time 54.9 seconds\\nOutput:\\n\\n{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"PROBE-SLOW-DONE after 330006 ms\\\"}]}\"; exec handed it back still running 5 times, waited on (\"Script running with cell ID 1 Wall time 31.0 seconds Output: \")",
+      "at": "2026-11-28"
+    },
+    "results.wholeUpTo": {
+      "value": {
+        "chars": 40000,
+        "cutFrom": 40313,
+        "past": "middle cut",
+        "shown": 40100
+      },
+      "probe": "limits",
+      "seen": "200000: middle cut (40103 back), 5000: whole (5000 back), 10000: whole (10000 back), 20000: whole (20000 back), 30000: whole (30000 back), 40000: whole (40000 back), 50000: middle cut (40102 back), 45000: middle cut (40102 back), 42500: middle cut (40101 back), 41250: middle cut (40101 back), 40625: middle cut (40101 back), 40313: middle cut (40100 back)",
+      "at": "2026-11-28"
+    },
+    "tools.budget": {
+      "value": {
+        "bytes": null,
+        "declared": 325,
+        "served": 325,
+        "listed": 325,
+        "past": "no budget: each tool declared in exec's description, its words whole in ALL_TOOLS"
+      },
+      "probe": "limits",
+      "seen": "325 served loaded up front (300 of 2,000 characters): 325 declared in exec's description (701386 characters); ALL_TOOLS lists 325, 300 of the 300 with their words whole",
+      "at": "2026-11-28"
+    },
+    "tools.schemaWholeUpTo": {
+      "value": {
+        "bytes": 45691,
+        "cutFrom": 46090,
+        "past": "untyped"
+      },
+      "probe": "limits",
+      "seen": "10 properties (613 bytes): whole, 100 properties (5563 bytes): whole, 1000 properties (56863 bytes): untyped, 550 properties (31213 bytes): whole, 775 properties (44038 bytes): whole, 888 properties (50479 bytes): untyped, 832 properties (47287 bytes): untyped, 804 properties (45691 bytes): whole, 818 properties (46489 bytes): untyped, 811 properties (46090 bytes): untyped; past it: \"declare const tools: { mcp__probe__probe_bulk_0(args: unknown): Promise<CallToolResult>; };\"",
+      "at": "2026-11-28"
+    },
+    "tools.schemaLifted": {
+      "value": {
+        "server": true,
+        "config": false
+      },
+      "probe": "limits",
+      "seen": "811 properties (46090 bytes), the server's tool_input_schema_max_bytes 100000000: whole; code mode's: untyped",
+      "at": "2026-11-28"
+    },
+    "results.limitLifted": {
+      "value": {
+        "config": false,
+        "tool": false,
+        "pragma": false,
+        "pragmaAndConfig": true,
+        "pragmaAndTool": false
+      },
+      "probe": "limits",
+      "seen": "the long result (200000 characters), 100000 tokens: tool_output_token_limit: 40103 back, its marks 0,2000,5000,8000,10000,16000,180000,199900, \"Warning: truncated output (original token count: 50000)\\nTotal output lines: 1\\n\\nP\" … \"00 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f\"; the tool's output_token_limit: 40103 back, its marks 0,2000,5000,8000,10000,16000,180000,199900, \"Warning: truncated output (original token count: 50000)\\nTotal output lines: 1\\n\\nP\" … \"00 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f\"; exec's max_output_tokens: 47976 back, its marks 0,2000,5000,8000,10000,16000,20000,180000,199900, \"PROBE-RESULT-AT-0 Parity probe filler. Parity probe filler. Parity probe filler.\" … \"00 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f\"; both of those: 200000 back, its marks 0,2000,5000,8000,10000,16000,20000,25000,30000,40000,50000,60000,80000,100000,100100,120000,150000,180000,199900, \"PROBE-RESULT-AT-0 Parity probe filler. Parity probe filler. Parity probe filler.\" … \"00 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f\"; exec's and the tool's: 47976 back, its marks 0,2000,5000,8000,10000,16000,20000,180000,199900, \"PROBE-RESULT-AT-0 Parity probe filler. Parity probe filler. Parity probe filler.\" … \"00 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f\"",
+      "at": "2026-11-28"
     }
   }
 }

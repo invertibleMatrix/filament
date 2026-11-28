@@ -1,0 +1,119 @@
+// @ts-check
+// What a coding agent's own program does to an MCP server's tools and to their calls (s6 g-probe), in one shape that
+// what Filament gives the agent is shaped by: the longest name it takes and what it does past it, how much of a
+// description it keeps, the schema keywords it drops, the budget its servers' tools share, what it does with a long or
+// a binary result, how long a call may run. Each is measured, never assumed: probes of the agent's own program on a
+// stand-in model (scripts/parity-probe.mjs `limits` and `slow`) keep their traits per agent and version in
+// test/fixtures/agent-traits, and the table this reads (tool-limits-probed.js) is built from those records by
+// `node scripts/tool-limits.mjs --write`, which the probes' --write runs too; test/tool-limits.test.js holds the two
+// alike. Pure.
+
+import { PROBED_TOOL_LIMITS } from "./tool-limits-probed.js";
+import { recordAt } from "./parity/traits.js";
+
+/**
+ * What an agent does to a server's tools and calls. `names`: the longest name it declares a tool by, its own and the
+ * server's together (`max`), what it puts before a tool's name (`prefix`, the server's name as `<server>`), what it does
+ * with a name past `max` (`past`: leaves the tool out, cuts the name, or keeps it whole where no cap was met), and what
+ * it does with a dot, a hyphen and a capital (`chars`: kept, `_`, lowered, left out — the tool with it). `description`:
+ * the characters of a description it keeps, declared up front (`max`) and once its tool search loads the tool
+ * (`deferredMax`), null where whole; what it did with the probe's long one (`past`: its tail, middle or head cut, or
+ * its tool left out, its cap then not found; null: kept it whole). `schema`: the JSON Schema keywords its model never
+ * reads (`drops`), the bytes of the largest schema it declares whole (`wholeUpTo`, null where none was cut) and what
+ * it declares past that (`past`). `deferral`: how its model reaches a tool it leaves to a search, and whether that
+ * hands the tool's words whole; null where it declares every tool. `budget`: the bytes its servers' tools share (the
+ * least the probe found them to), each weighing its name as declared (its own alone where `prefixCounted` is false;
+ * null: not told apart), its description and its schema's JSON, and `overhead` bytes more (the most it was found to
+ * count; less where negative); whether its own skills take of it; null where none. `results`: the longest result its
+ * model reads whole, in characters of the probe's plain words (an agent that cuts by its own count of tokens, as
+ * Codex does, cuts denser words sooner), and what it does past that (null: none was cut). `binary`: where each kind
+ * of binary part of a result ends up for its model. `calls`: how long a call runs before it ends it, ms, without
+ * progress from the server (`silentMs`) and with it (`progressMs`), null where no call the probe made was ended;
+ * whether its calls ask for progress, and whether progress holds its clock off; how the probe reached it (`over`).
+ * Each cut's `liftedBy`: the ways of setting it, as its probe names them, that the probe found lift it (`config`: the
+ * agent's own config as Filament opens it; `server`, `tool`: a server's entry, or one tool's in it; `pragma`: words
+ * its model would have to write; joined by `And` where only together), none where none did, null where none was tried.
+ * @typedef {{
+ *   names: { max: number | null, prefix: string | null, past: "left out" | "cut" | "whole", chars: Record<string, string> },
+ *   description: { max: number | null, deferredMax: number | null, past: string | null },
+ *   schema: { drops: string[], wholeUpTo: number | null, past: string | null, liftedBy: string[] | null },
+ *   deferral: { via: string, whole: boolean } | null,
+ *   budget: { bytes: number, overhead: number, sharedWithSkills: boolean, prefixCounted: boolean | null } | null,
+ *   results: { wholeUpTo: number | null, past: string | null, liftedBy: string[] | null },
+ *   binary: Record<string, "inline" | "file" | "text" | "dropped"> | null,
+ *   calls: { silentMs: number | null, progressMs: number | null, asksProgress: boolean, progressHolds: boolean, over: string, liftedBy: string[] | null } | null,
+ * }} ToolLimits
+ */
+/** An agent's limits at a version it was probed on. @typedef {{ version: string, limits: ToolLimits }} ProbedLimits */
+
+/** @param {unknown} v @returns {any} */
+const valueOf = (v) => (v && typeof v === "object" ? /** @type {any} */ (v).value : null);
+
+/**
+ * The limits a record of an agent's traits holds, or null where it holds none of its tools' shapes: no `limits` probe
+ * ran on that version, or one that kept them in an older shape (its names without what happens past their cap), which
+ * read as this one would say none held.
+ * @param {import("./parity/traits.js").TraitRecord} record
+ * @returns {ToolLimits | null}
+ */
+export function toolLimitsOf(record) {
+  const t = record?.traits || {};
+  const names = valueOf(t["tools.names"]);
+  if (!names || typeof names.past !== "string") return null;
+  const desc = valueOf(t["tools.description"]);
+  const search = valueOf(t["tools.searchWhole"]);
+  const budget = valueOf(t["tools.budget"]);
+  const whole = valueOf(t["results.wholeUpTo"]);
+  const binary = valueOf(t["results.binary"]);
+  const clocks = valueOf(t["calls.clocks"]);
+  const schema = valueOf(t["tools.schemaWholeUpTo"]);
+  /** A call's end, ms, from when the probe heard it. @param {any} ended */
+  const endedMs = (ended) => (ended && typeof ended.after === "number" ? ended.after * 1000 : null);
+  /** The ways a probe found to lift a cut, from its trait (each way and whether it did), null where none was tried. @param {string} name */
+  const liftedBy = (name) => {
+    const ways = valueOf(t[name]);
+    return ways && typeof ways === "object" ? Object.keys(ways).filter((k) => ways[k] === true) : null;
+  };
+  return {
+    names: { max: names.max ?? null, prefix: names.prefix ?? null, past: names.past, chars: { ...(names.chars || {}) } },
+    description: {
+      max: / cut$/.test(String(desc?.cut)) ? (desc.kept ?? null) : null,
+      deferredMax: !search || search.whole ? null : (search.kept ?? null),
+      past: desc && desc.cut !== "whole" ? String(desc.cut) : null,
+    },
+    schema: { drops: [...(valueOf(t["tools.schema"])?.dropped || [])], wholeUpTo: schema?.bytes ?? null, past: schema?.past ?? null, liftedBy: liftedBy("tools.schemaLifted") },
+    deferral: search?.deferred ? { via: String(search.via || ""), whole: search.whole === true } : null,
+    budget:
+      typeof budget?.bytes === "number"
+        ? { bytes: budget.bytes, overhead: Array.isArray(budget.overhead) && Number.isFinite(Number(budget.overhead[1])) ? Number(budget.overhead[1]) : 0, sharedWithSkills: budget.sharedWithSkills === true, prefixCounted: typeof budget.prefixCounted === "boolean" ? budget.prefixCounted : null }
+        : null,
+    results: { wholeUpTo: whole?.chars ?? null, past: whole?.past ?? null, liftedBy: liftedBy("results.limitLifted") },
+    binary: binary?.reaches ? { ...binary.reaches } : null,
+    calls: clocks
+      ? {
+          silentMs: endedMs(clocks.silent),
+          progressMs: endedMs(clocks.progress),
+          asksProgress: clocks.asksProgress === true,
+          progressHolds: clocks.progressHolds === true,
+          over: String(clocks.over || ""),
+          liftedBy: liftedBy("calls.clockLifted"),
+        }
+      : null,
+  };
+}
+
+/**
+ * An agent's tool limits at its program's version (`agent`: its catalogue id, as its records name it): those probed on
+ * that version, else on the newest probed below it; an older program than any probed is held to the oldest probed, as
+ * unknown is no warrant that none hold. `probedOn` says the version they were measured on. Null for an agent never
+ * probed for them.
+ * @param {string} agent @param {string | null | undefined} version
+ * @param {Readonly<Record<string, readonly ProbedLimits[]>>} [table]
+ * @returns {(ToolLimits & { probedOn: string }) | null}
+ */
+export function toolLimitsAt(agent, version, table = PROBED_TOOL_LIMITS) {
+  const kept = table[agent] || [];
+  if (!kept.length) return null;
+  const at = recordAt(kept, version || undefined) || kept[0];
+  return { ...at.limits, probedOn: at.version };
+}

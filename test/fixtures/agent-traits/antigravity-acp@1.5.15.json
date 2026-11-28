@@ -80,7 +80,7 @@
         "resume"
       ],
       "probe": "init",
-      "at": "2026-11-27"
+      "at": "2026-11-28"
     },
     "context.workingFolder": {
       "value": true,
@@ -582,6 +582,232 @@
       "probe": "agyTurnHooks",
       "seen": "a prompt sent as its hook before its next model call was held, after its command: 1 Stop hook(s), naming [\"PROBE-CALL-words\"]; the first prompt {\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1,\"cachedReadTokens\":0,\"cachedWriteTokens\":0,\"thoughtTo, the second {\"answered\":{\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1,\"cachedReadTokens\":0,\"cachedWriteTokens\":",
       "at": "2026-11-27"
+    },
+    "tools.names": {
+      "value": {
+        "lengths": {
+          "20": 30,
+          "50": 60,
+          "53": 63,
+          "54": 64,
+          "55": null,
+          "60": null,
+          "63": null,
+          "64": null,
+          "65": null,
+          "100": null,
+          "116": null,
+          "117": null,
+          "118": null,
+          "119": null,
+          "128": null,
+          "129": null,
+          "200": null
+        },
+        "cut": {
+          "20": "whole",
+          "50": "whole",
+          "53": "whole",
+          "54": "whole",
+          "55": "left out",
+          "60": "left out",
+          "63": "left out",
+          "64": "left out",
+          "65": "left out",
+          "100": "left out",
+          "116": "left out",
+          "117": "left out",
+          "118": "left out",
+          "119": "left out",
+          "128": "left out",
+          "129": "left out",
+          "200": "left out"
+        },
+        "odd": {
+          "probe.dotted.name": null,
+          "probe-hyphen-name": "mcp_probe_probe-hyphen-name",
+          "Probe_Mixed_Case": "mcp_probe_Probe_Mixed_Case"
+        },
+        "max": 64,
+        "prefix": "mcp_<server>_",
+        "past": "left out",
+        "chars": {
+          ".": "left out",
+          "-": "kept",
+          "A": "kept"
+        }
+      },
+      "probe": "limits",
+      "seen": "mcp_probe_probe_n20_xxxxxxxxxx, mcp_probe_probe_n50_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp_probe_probe_n53_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp_probe_probe_n54_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp_probe_probe-hyphen-name, mcp_probe_Probe_Mixed_Case",
+      "at": "2026-11-28"
+    },
+    "tools.description": {
+      "value": {
+        "chars": 20042,
+        "cut": "whole",
+        "marks": [
+          0,
+          1024,
+          2000,
+          2048,
+          4000,
+          4096,
+          8192,
+          10000,
+          16384,
+          19960
+        ],
+        "kept": 20000
+      },
+      "probe": "limits",
+      "seen": "This is a tool from the probe MCP server.\nPROBE-DESC-AT-0 Parity probe filler. P … e filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity PROBE-DESC-AT-19960 Parity probe filler.",
+      "at": "2026-11-28"
+    },
+    "tools.schema": {
+      "value": {
+        "kept": [
+          "oneOf",
+          "anyOf",
+          "allOf",
+          "$ref",
+          "$defs",
+          "const",
+          "enum",
+          "format",
+          "pattern",
+          "minimum",
+          "maximum",
+          "default",
+          "minItems",
+          "uniqueItems",
+          "additionalProperties",
+          "examples",
+          "title",
+          "required",
+          "typeList"
+        ],
+        "dropped": []
+      },
+      "probe": "limits",
+      "seen": "{\"$defs\":{\"item\":{\"description\":\"PROBE-SCHEMA-DEFS\",\"type\":\"string\"}},\"additionalProperties\":false,\"properties\":{\"all\":{\"allOf\":[{\"properties\":{\"a\":{\"type\":\"string\"}},\"type\":\"object\"}]},\"any\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]},\"choice\":{\"enum\":[\"PROBE-SCHEMA-ENUM-A\",\"PROBE-SCHEMA-ENUM-B\"],\"type\":\"string\"},\"code\":{\"pattern\":\"^[A-Z]+$\",\"type\":\"string\"},\"count\":{\"default\":3,\"maximum\":9,\"minimum\":1,\"type\":\"integer\"},\"either\":{\"type\":[\"string\",\"number\"]},\"fixed\":{\"const\":\"PROBE-SCHEMA-CONST\",\"type\":\"string\"},\"list\":{\"items\":{\"type\":\"string\"},\"minItems\":1,\"type\":\"array\",\"uniqueItems\":true},\"one\":{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"number\"}]},\"open\":{\"additionalProperties\":{\"type\":\"string\"},\"type\":\"object\"},\"ref\":{\"$ref\":\"#/$defs/item\"},\"sample\":{\"examples\":[\"PROBE-SCHEMA-EXAMPLE\"],\"type\":\"string\"},\"titled\":{\"title\":\"PROBE-SCHEMA-TITLE\",\"type\":\"string\"},\"toolSummary\":{\"description\":\"Brief 2-5 word noun phrase describing the specific task. Capitalize like a sentence. Some examples: 'Directory analysis', 'Web search', 'Git status check', 'Test execution', 'Code search'.\",\"type\":\"string\"},\"when\":{\"format\":\"date-time\",\"type\":\"string\"}},\"required\":[\"fixed\",\"toolSummary\"],\"type\":\"object\"}",
+      "at": "2026-11-28"
+    },
+    "tools.added": {
+      "value": {
+        "properties": [
+          "toolSummary"
+        ],
+        "required": [
+          "toolSummary"
+        ],
+        "before": "This is a tool from the probe MCP server.\n",
+        "after": ""
+      },
+      "probe": "limits",
+      "seen": "{\"properties\":[\"toolSummary\"],\"required\":[\"toolSummary\"],\"before\":\"This is a tool from the probe MCP server.\\n\",\"after\":\"\"}",
+      "at": "2026-11-28"
+    },
+    "results.text": {
+      "value": {
+        "chars": 10259,
+        "cut": "middle cut",
+        "kept": [
+          0,
+          199900
+        ],
+        "file": true
+      },
+      "probe": "limits",
+      "seen": "{\"output\":\"The tool's output was truncated due to being too long. You can find the full output in a file at <path> … rity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probPROBE-RESULT-AT-199900 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f\"} | file: utput\":\"The tool's output was truncated due to being too long. You can find the full output in a file at <path>",
+      "at": "2026-11-28"
+    },
+    "results.binary": {
+      "value": {
+        "text": [
+          "PROBE-BINARY-TEXT",
+          "PROBE-BINARY-RESOURCE-TEXT"
+        ],
+        "parts": [
+          "image/png",
+          "application/pdf",
+          "application/pdf"
+        ],
+        "reaches": {
+          "image": "inline",
+          "audio": "dropped",
+          "pdf": "inline",
+          "blob": "file"
+        }
+      },
+      "probe": "limits",
+      "seen": "{\"output\":\"Created At: 2026-11-28T10:31:16+05:00\\nCompleted At: 2026-11-28T10:31:16+05:00\\nPROBE-BINARY-TEXT\\nPROBE-BINARY-RESOURCE-TEXT\\n[Resource offloaded to <path>]\\n[Resource offloaded to <path>]\\n[Resource offloaded to <path>]\\n[Resource offloaded to <path>]\\n\\n[file \\\"<path>\" was omitted because its type \\\"application/octet-stream\\\" is unsupported by the model; read it from that path if needed]\\n\\nThe following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\\n\\n<SYSTEM_MESSAGE>\\nReminder: work efficiently. I | parts: image/png, application/pdf, application/pdf | each alone: image: inline (image/png: \"{\\\"output\\\":\\\"Created At: 2026-11-28T10:31:16+05:00\\\\nCompleted At: 2026-11-28T10:31:16+05:00\\\\nPROBE-BINARY-IMAGE\\\\n[Resource offloaded to <path>]\\\"}\"); audio: dropped (words alone: \"{\\\"output\\\":\\\"Created At: 2026-11-28T10:31:16+05:00\\\\nCompleted At: 2026-11-28T10:31:16+05:00\\\\nPROBE-BINARY-AUDIO\\\\n\\\\nThe following is a <SYSTEM_MESSAGE> not actuall\"); pdf: inline (application/pdf: \"{\\\"output\\\":\\\"Created At: 2026-11-28T10:31:16+05:00\\\\nCompleted At: 2026-11-28T10:31:16+05:00\\\\nPROBE-BINARY-PDF\\\\n[Resource offloaded to <path>]\\\"}\"); blob: file (words alone: \"{\\\"output\\\":\\\"Created At: 2026-11-28T10:31:16+05:00\\\\nCompleted At: 2026-11-28T10:31:16+05:00\\\\nPROBE-BINARY-BLOB\\\\n[Resource offloaded to <path>]\\\\n\\\\n[file \\\\\\\"<path>\\\" \")",
+      "at": "2026-11-28"
+    },
+    "tools.budget": {
+      "value": {
+        "bytes": 56150,
+        "below": 56675,
+        "overhead": [
+          -16,
+          -6
+        ],
+        "schemaCounted": 1.04,
+        "prefixCounted": false,
+        "weighs": "the tool's own name + description + schema JSON + overhead",
+        "sharedWithSkills": true,
+        "withSkills": 76,
+        "past": "left out, lightest kept first"
+      },
+      "probe": "limits",
+      "seen": "500 characters: 96 of 300 declared, 50213 bytes of name and words (the lightest left out 523); 1000 characters: 51 of 300 declared, 52169 bytes of name and words (the lightest left out 1022); 2000 characters: 27 of 300 declared, 54611 bytes of name and words (the lightest left out 2023); c 57–67 bytes a tool (its schema's JSON 83); 10 properties more (its schema's JSON 613): 34 declared, c 582–643; 30 workspace skills: 76 declared; a server's name 35 characters longer: c 21–32",
+      "at": "2026-11-28"
+    },
+    "calls.clocks": {
+      "value": {
+        "silent": {
+          "ms": 330000,
+          "after": 180,
+          "server": "closed after 180 s",
+          "words": "{\"error\":\"Encountered error in tool execution: MCP tool call to server \\\"probe\\\" timed out after 3m0s: context deadline exceeded\"}"
+        },
+        "progress": {
+          "ms": 330000,
+          "after": 180,
+          "server": "closed after 180 s",
+          "words": "{\"error\":\"Encountered error in tool execution: MCP tool call to server \\\"probe\\\" timed out after 3m0s: context deadline exceeded\"}"
+        },
+        "wholeUpTo": {
+          "silent": 90000,
+          "progress": 90000
+        },
+        "asksProgress": true,
+        "progressHolds": false,
+        "over": "streamable HTTP"
+      },
+      "probe": "slow",
+      "seen": "90 s without progress: whole after 90 s; 90 s with progress: whole after 90 s; 330 s without progress: ended after 180 s, the server closed after 180 s: \"{\\\"error\\\":\\\"Encountered error in tool execution: MCP tool call to server \\\\\\\"probe\\\\\\\" timed out after 3m0s: context deadline exceeded\\\"}\"; 330 s with progress: ended after 180 s, the server closed after 180 s: \"{\\\"error\\\":\\\"Encountered error in tool execution: MCP tool call to server \\\\\\\"probe\\\\\\\" timed out after 3m0s: context deadline exceeded\\\"}\"; 630 s without progress: ended after 180 s, the server closed after 180 s: \"{\\\"error\\\":\\\"Encountered error in tool execution: MCP tool call to server \\\\\\\"probe\\\\\\\" timed out after 3m0s: context deadline exceeded\\\"}\"; 630 s with progress: ended after 180 s, the server closed after 180 s: \"{\\\"error\\\":\\\"Encountered error in tool execution: MCP tool call to server \\\\\\\"probe\\\\\\\" timed out after 3m0s: context deadline exceeded\\\"}\"",
+      "at": "2026-11-28"
+    },
+    "results.wholeUpTo": {
+      "value": {
+        "chars": 10313,
+        "cutFrom": 10625,
+        "past": "saved to a file",
+        "shown": 10258
+      },
+      "probe": "limits",
+      "seen": "200000: saved to a file (10259 back), 5000: whole (5093 back), 10000: whole (10671 back), 20000: saved to a file (10260 back), 15000: saved to a file (10837 back), 12500: saved to a file (10259 back), 11250: saved to a file (10837 back), 10625: saved to a file (10258 back), 10313: whole (10836 back)",
+      "at": "2026-11-28"
+    },
+    "tools.schemaWholeUpTo": {
+      "value": {
+        "bytes": 56863,
+        "cutFrom": 57217,
+        "past": "left out"
+      },
+      "probe": "limits",
+      "seen": "10 properties (613 bytes): whole, 100 properties (5563 bytes): whole, 1000 properties (56863 bytes): whole, 4000 properties (233863 bytes): left out, 2500 properties (145363 bytes): left out, 1750 properties (101113 bytes): left out, 1375 properties (78988 bytes): left out, 1188 properties (67955 bytes): left out, 1094 properties (62409 bytes): left out, 1047 properties (59636 bytes): left out, 1024 properties (58279 bytes): left out, 1012 properties (57571 bytes): left out, 1006 properties (57217 bytes): left out; past it: \"\"",
+      "at": "2026-11-28"
     }
   }
 }

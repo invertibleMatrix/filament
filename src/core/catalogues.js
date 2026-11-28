@@ -72,10 +72,6 @@
  *   `.agents/hooks.json` — as probed offline on agy 1.5.15 (scripts/parity-probe.mjs `agyHooks`): a deny keeps its turn
  *   going, its model reading the reason; an allow leaves its own ask standing. Filament's own folder judges every call
  *   by the chat's switch, its own file tools among them
- * @property {{ bytes: number, from: string }} [mcpBudget]  what it keeps of its MCP servers' tools, from a version on
- *   (`mcpBudget`, core/tool-budget.js): one budget for every server's tools, in bytes as it measures them, filled
- *   smallest first, the rest left out of its prompt without a word — read live on agy 1.5.15 (the owner's chat of
- *   11-25: 57,834 bytes kept, the next tool to 60,006 left out). Filament's own tools are fitted to it first
  * @property {boolean} [cachedInInput]  the input tokens it reports for a prompt are the whole prompt, what it read
  *   from its cache among them, as its records showed (the owner's chat of 11-11: a second prompt twenty seconds after
  *   a first of 17,096 said 17,273 input and 15,217 cached): its input beside the cache is what is left of them
@@ -284,9 +280,6 @@ export const KNOWN_AGENTS = [
     refusalEndsTurnFrom: "1.5.15",
     asksBeforeCommandsFrom: "1.5.15",
     toolHooksFrom: "1.5.15",
-    // Under the 57,834 bytes seen kept, for what a byte's count may differ by: where a version before 1.5.15 takes more,
-    // Filament's tools are only shortened sooner than they need be.
-    mcpBudget: { bytes: 56_000, from: "1.5.0" },
     // Probed on 1.5.15: AGENTS.md and GEMINI.md, not CLAUDE.md.
     ownInstructions: { files: ["AGENTS.md", "GEMINI.md"] },
     // Probed on 1.5.15: its ask_question, which reaches Filament as ACP's elicitation form, Filament's ask on the page.
@@ -640,14 +633,15 @@ function folderVars(u) {
  * quiet stretch by itself (`ownQuietFrom`, MT-23), whether the input it reports holds what it read from its
  * cache (`cachedInInput`), and the version from which a prompt sent while its turn runs takes the turn over
  * (`promptSteersFrom`, the program it runs now's: never the one it ran until an update), and the version from which
- * its plan's quota is Google's to read with its sign-in (`googleQuotaFrom`, the same program's), and what it keeps of
- * its MCP servers' tools (`mcpBudget`, the same program's), and the version from which a refusal at its ask ends its
- * turn (`refusalEndsTurnFrom`, the same program's), and the version from which it asks before every command
+ * its plan's quota is Google's to read with its sign-in (`googleQuotaFrom`, the same program's), and the agent whose
+ * probed tool limits hold for it (`toolLimitsOf`, its catalogue id: core/tool-limits.js reads them by its program's
+ * version), and the version from which a refusal at its ask ends its turn (`refusalEndsTurnFrom`, the same
+ * program's), and the version from which it asks before every command
  * (`asksBeforeCommandsFrom`, the same program's), and the version from which its session runs an added folder's hooks
  * before its tool calls (`toolHooksFrom`, the same program's) — an agent over ACP that the catalogue knows, by its
  * command.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, mcpBudget: { bytes: number, from: string } | null, refusalEndsTurnFrom: string | null, asksBeforeCommandsFrom: string | null, toolHooksFrom: string | null }}
+ * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, asksBeforeCommandsFrom: string | null, toolHooksFrom: string | null }}
  */
 export function confirmedOf(u) {
   const known = (u?.type || "acp") === "acp" ? KNOWN_AGENTS.find((a) => a.id === agentKey(u)) : null;
@@ -659,7 +653,8 @@ export function confirmedOf(u) {
     cachedInInput: known?.cachedInInput === true,
     promptSteersFrom: (now && now.promptSteersFrom) || null,
     googleQuotaFrom: (now && now.googleQuotaFrom) || null,
-    mcpBudget: (now && now.mcpBudget) || null,
+    // Only the program its probes ran: a former program's versions are another program's numbers.
+    toolLimitsOf: now ? now.id : null,
     refusalEndsTurnFrom: (now && now.refusalEndsTurnFrom) || null,
     asksBeforeCommandsFrom: (now && now.asksBeforeCommandsFrom) || null,
     toolHooksFrom: (now && now.toolHooksFrom) || null,

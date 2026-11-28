@@ -303,7 +303,7 @@
         "systemPrompt"
       ],
       "probe": "init",
-      "at": "2026-11-27"
+      "at": "2026-11-28"
     },
     "files.changeNoticedMidTurn": {
       "value": false,
@@ -366,6 +366,219 @@
       "probe": "heldLong",
       "seen": "its hook held 30 s; its next model call came 30 s after the hook did; the command made nothing; the refusal's words came back as its outcome",
       "at": "2026-11-27"
+    },
+    "tools.names": {
+      "value": {
+        "lengths": {
+          "20": 32,
+          "50": 62,
+          "53": 65,
+          "54": 66,
+          "55": 67,
+          "60": 72,
+          "63": 75,
+          "64": 76,
+          "65": 77,
+          "100": 112,
+          "116": 128,
+          "117": null,
+          "118": null,
+          "119": null,
+          "128": null,
+          "129": null,
+          "200": null
+        },
+        "cut": {
+          "20": "whole",
+          "50": "whole",
+          "53": "whole",
+          "54": "whole",
+          "55": "whole",
+          "60": "whole",
+          "63": "whole",
+          "64": "whole",
+          "65": "whole",
+          "100": "whole",
+          "116": "whole",
+          "117": "left out",
+          "118": "left out",
+          "119": "left out",
+          "128": "left out",
+          "129": "left out",
+          "200": "left out"
+        },
+        "odd": {
+          "probe.dotted.name": "mcp__probe__probe_dotted_name",
+          "probe-hyphen-name": "mcp__probe__probe-hyphen-name",
+          "Probe_Mixed_Case": "mcp__probe__Probe_Mixed_Case"
+        },
+        "max": 128,
+        "prefix": "mcp__<server>__",
+        "past": "left out",
+        "chars": {
+          ".": "_",
+          "-": "kept",
+          "A": "kept"
+        }
+      },
+      "probe": "limits",
+      "seen": "mcp__probe__probe_dotted_name, mcp__probe__Probe_Mixed_Case, mcp__probe__probe_n100_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n116_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n20_xxxxxxxxxx, mcp__probe__probe_n50_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n53_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n54_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n55_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n60_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n63_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n64_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe-hyphen-name",
+      "at": "2026-11-28"
+    },
+    "tools.description": {
+      "value": {
+        "chars": 4109,
+        "cut": "tail cut",
+        "marks": [
+          0,
+          1024,
+          2000,
+          2048,
+          4000
+        ],
+        "kept": 4096
+      },
+      "probe": "limits",
+      "seen": "PROBE-DESC-AT-0 Parity probe filler. Parity probe filler. Parity probe filler. P … e filler. PPROBE-DESC-AT-4000 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f… [truncated]",
+      "at": "2026-11-28"
+    },
+    "tools.schema": {
+      "value": {
+        "kept": [
+          "oneOf",
+          "anyOf",
+          "allOf",
+          "$ref",
+          "$defs",
+          "const",
+          "enum",
+          "format",
+          "pattern",
+          "minimum",
+          "maximum",
+          "default",
+          "minItems",
+          "uniqueItems",
+          "additionalProperties",
+          "examples",
+          "title",
+          "required",
+          "typeList"
+        ],
+        "dropped": []
+      },
+      "probe": "limits",
+      "seen": "{\"type\":\"object\",\"properties\":{\"one\":{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"number\"}]},\"any\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]},\"all\":{\"allOf\":[{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}]},\"ref\":{\"$ref\":\"#/$defs/item\"},\"fixed\":{\"type\":\"string\",\"const\":\"PROBE-SCHEMA-CONST\"},\"choice\":{\"type\":\"string\",\"enum\":[\"PROBE-SCHEMA-ENUM-A\",\"PROBE-SCHEMA-ENUM-B\"]},\"when\":{\"type\":\"string\",\"format\":\"date-time\"},\"code\":{\"type\":\"string\",\"pattern\":\"^[A-Z]+$\"},\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9,\"default\":3},\"list\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,\"uniqueItems\":true},\"open\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}},\"either\":{\"type\":[\"string\",\"number\"]},\"sample\":{\"type\":\"string\",\"examples\":[\"PROBE-SCHEMA-EXAMPLE\"]},\"titled\":{\"type\":\"string\",\"title\":\"PROBE-SCHEMA-TITLE\"}},\"required\":[\"fixed\"],\"$defs\":{\"item\":{\"type\":\"string\",\"description\":\"PROBE-SCHEMA-DEFS\"}}}",
+      "at": "2026-11-28"
+    },
+    "results.text": {
+      "value": {
+        "chars": 2396,
+        "cut": "tail cut",
+        "kept": [
+          0,
+          0
+        ],
+        "file": true
+      },
+      "probe": "limits",
+      "seen": "<persisted-output>\nOutput too large (195.4KB). Full output saved to: <path> … robe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity prob\n...\n</persisted-output> | file: Output too large (195.4KB). Full output saved to: <path>",
+      "at": "2026-11-28"
+    },
+    "results.binary": {
+      "value": {
+        "text": [
+          "PROBE-BINARY-TEXT",
+          "PROBE-BINARY-RESOURCE-TEXT"
+        ],
+        "parts": [
+          "text",
+          "image:image/png",
+          "text",
+          "text",
+          "text",
+          "text",
+          "text",
+          "text"
+        ],
+        "reaches": {
+          "image": "inline",
+          "audio": "file",
+          "pdf": "file",
+          "blob": "file"
+        }
+      },
+      "probe": "limits",
+      "seen": "PROBE-BINARY-TEXT\n[Image: source: <path>]\n[Audio from probe] Binary content (audio/wav, 18 bytes) saved to <path>\n[Resource from probe at probe://first.pdf] Binary content (application/pdf, 587 bytes) saved to <path>\n[Resource from probe at probe://second.pdf] Binary content (application/pdf, 587 bytes) saved to <path>\n[Resource from probe at probe://blob.bin] Binary content (application/octet-stream, 17 bytes) saved to <path>\n[Resource from probe at probe://note.txt] PROBE-BINARY-RESOURCE-TEXT | parts: text, image:image/png, text, text, text, text, text, text | each alone: image: inline (image:image/png: \"PROBE-BINARY-IMAGE\\n[Image: source: <path>]\"); audio: file (words alone: \"PROBE-BINARY-AUDIO\\n[Audio from probe] Binary content (audio/wav, 18 bytes) saved to <path>\"); pdf: file (words alone: \"PROBE-BINARY-PDF\\n[Resource from probe at probe://first.pdf] Binary content (application/pdf, 587 bytes) saved to <path>\"); blob: file (words alone: \"PROBE-BINARY-BLOB\\n[Resource from probe at probe://blob.bin] Binary content (application/octet-stream, 17 bytes) saved to <path>\")",
+      "at": "2026-11-28"
+    },
+    "results.wholeUpTo": {
+      "value": {
+        "chars": 50000,
+        "cutFrom": 50313,
+        "past": "saved to a file",
+        "shown": 2396
+      },
+      "probe": "limits",
+      "seen": "200000: saved to a file (2396 back), 5000: whole (5000 back), 10000: whole (10000 back), 20000: whole (20000 back), 30000: whole (30000 back), 40000: whole (40000 back), 50000: whole (50000 back), 60000: saved to a file (2396 back), 55000: saved to a file (2396 back), 52500: saved to a file (2396 back), 51250: saved to a file (2396 back), 50625: saved to a file (2396 back), 50313: saved to a file (2396 back)",
+      "at": "2026-11-28"
+    },
+    "tools.searchWhole": {
+      "value": {
+        "deferred": true,
+        "whole": false,
+        "chars": 16397,
+        "kept": 16384,
+        "via": "ToolSearch's select, the tool then declared"
+      },
+      "probe": "limits",
+      "seen": "ToolSearch's outcome: {\"text\":\"\",\"kinds\":[\"tool_reference\"],\"heads\":[\"tool_reference\"],\"beside\":[\"text\"],\"error\":false}; the long description loaded: PROBE-DESC-AT-0 Parity probe filler. Parity probe filler. Parity probe filler. P …  Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. P… [truncated]",
+      "at": "2026-11-28"
+    },
+    "tools.budget": {
+      "value": {
+        "bytes": null,
+        "declared": 0,
+        "named": 319,
+        "served": 325,
+        "upfront": 19,
+        "past": "no budget: each tool named to its model, declared once ToolSearch loads it",
+        "leftOutByName": 6
+      },
+      "probe": "limits",
+      "seen": "left to its tool search, 325 served (300 of 2,000 characters): 319 named to its model, 0 declared in its first request (0 marked defer_loading); marked to load up front: 19 declared; its words: \"The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \\\"select:<name>[,<name\"",
+      "at": "2026-11-28"
+    },
+    "calls.clocks": {
+      "value": {
+        "silent": {
+          "ms": 90000,
+          "after": 60,
+          "server": "closed after 60 s",
+          "words": "The operation timed out."
+        },
+        "progress": null,
+        "wholeUpTo": {
+          "silent": 0,
+          "progress": 630000
+        },
+        "asksProgress": true,
+        "progressHolds": true,
+        "over": "streamable HTTP"
+      },
+      "probe": "slow",
+      "seen": "90 s without progress: ended after 60 s, the server closed after 60 s: \"The operation timed out.\"; 90 s with progress: whole after 90 s; 330 s without progress: ended after 60 s, the server closed after 60 s: \"The operation timed out.\"; 330 s with progress: whole after 330 s; 630 s without progress: ended after 60 s, the server closed after 60 s: \"The operation timed out.\"; 630 s with progress: whole after 630 s",
+      "at": "2026-11-28"
+    },
+    "tools.schemaWholeUpTo": {
+      "value": {
+        "bytes": null,
+        "upTo": 953863,
+        "past": null
+      },
+      "probe": "limits",
+      "seen": "10 properties (613 bytes): whole, 100 properties (5563 bytes): whole, 1000 properties (56863 bytes): whole, 4000 properties (233863 bytes): whole, 16000 properties (953863 bytes): whole",
+      "at": "2026-11-28"
     }
   }
 }

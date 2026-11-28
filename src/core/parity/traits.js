@@ -27,9 +27,10 @@ export function versionOrder(a, b) {
 /**
  * Which of an agent's records holds at a version: the record for that version, else the newest kept below it (a trait
  * holds until a probe of a later version says otherwise), else null.
- * @param {TraitRecord[]} records  oldest version first
+ * @template {{ version: string }} R  a record, or anything kept by version as records are (core/tool-limits.js)
+ * @param {readonly R[]} records  oldest version first
  * @param {string} [version] Left out: the newest kept.
- * @returns {TraitRecord | null}
+ * @returns {R | null}
  */
 export function recordAt(records, version) {
   if (!version) return records[records.length - 1] || null;

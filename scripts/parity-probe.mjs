@@ -19,14 +19,14 @@
 //   node scripts/parity-probe.mjs claude-code --only hooks    one probe (several: --only a,b)
 //   node scripts/parity-probe.mjs claude-code --write         keep them in test/fixtures/agent-traits/
 //   --home <folder>   the account's folder the agent signs in from (Filament's account folder for that upstream)
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { copyFileSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
-import { CLAUDE_HEADERS_VAR, CLAUDE_OFF, claudeHooks } from "../src/adapters/agents/acp/toolset.js";
+import { CLAUDE_HEADERS_VAR, CLAUDE_OFF, claudeHooks, httpMcpOf, relayServer } from "../src/adapters/agents/acp/toolset.js";
 import { AGY_HOOK_RELAY, writeAgyHooks } from "../src/adapters/agents/acp/agy-hooks.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
@@ -39,6 +39,8 @@ import { KNOWN_AGENTS } from "../src/core/catalogues.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { QUIET_STEPS } from "../src/core/quiet.js";
 import { scratchDir } from "../test/helpers/scratch.js";
+import { TABLE_FILE, writeToolLimits } from "./tool-limits.mjs";
+import { BINARY_KINDS, DESCRIPTION_MARKS, LONG_RESULT_CHARS, dataOf, NAME_LENGTHS, ODD_NAMES, RESULT_MARKS, SCHEMA_KEYWORDS, SCHEMA_TOOL_INPUT, bulkTools, descriptionMark, keywordsIn, keywordsInType, limitTools, longName, marksIn, resultMark } from "./parity-probe-limits.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PROBE_MCP = fileURLToPath(new URL("./parity-probe-mcp.mjs", import.meta.url));
@@ -214,10 +216,11 @@ const probeServer = (called) => ({ name: "probe", command: process.execPath, arg
  * and its thread trusting them, as Filament starts and opens them (codex/hooks.js), the trust read or why there is none
  * kept as the session's `hookTrust`. For an ACP agent: `args` after its own, `env` over its environment, `unset` the
  * variables of the probe's own it starts without (the person's sign-in, where it runs on a stand-in), `auth` the
- * sign-in method it authenticates with before its session, `params` more of its `session/new`'s.
+ * sign-in method it authenticates with before its session, `params` more of its `session/new`'s. `promptMs`: how long a
+ * turn may run, PROMPT_MS unless a probe's turns run longer (`slow`).
  * @typedef {{ cwd: string, meta?: any, mcpServers?: any[], onPermission?: (p: any) => Answer | Promise<Answer>, onUpdate?: (u: any) => void,
  *   home?: string, thread?: Record<string, unknown>, hooked?: boolean, args?: string[], env?: Record<string, string>, unset?: string[], auth?: string,
- *   params?: Record<string, unknown> }} OpenOptions
+ *   params?: Record<string, unknown>, promptMs?: number }} OpenOptions
  * @typedef {{ init: any, model: string, offered?: string[], asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown>,
  *   proc?: AcpProcess | CodexProcess, sessionId?: string, threadId?: string, hookTrust?: import("../src/adapters/agents/codex/hooks.js").HookTrust | { why: string },
  *   modes?: { opened: string | null, now: string | null } }} Session  `modes`: an ACP session's, the mode it opened in and the one it runs in
@@ -252,7 +255,7 @@ const open = (agent, o) => (agent.kind === "codex" ? openCodex(agent, o) : openA
  * @param {OpenOptions} o
  * @returns {Promise<Session>}
  */
-async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, home, thread = {}, hooked = false }) {
+async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, home, thread = {}, hooked = false, promptMs = PROMPT_MS }) {
   const proc = new CodexProcess({ command: agent.command, args: [...agent.args, ...(hooked ? codexHookFlags() : [])], env: { ...envOf(agent), ...(home ? { CODEX_HOME: home } : {}) }, cwd, log: () => {} });
   proc.start();
   await proc.initialize();
@@ -310,7 +313,7 @@ async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, hom
       if (turnId) return proc.request("turn/steer", { threadId, input, expectedTurnId: turnId }, 60_000);
       const done = new Promise((resolve, reject) => {
         finished = () => resolve(null);
-        setTimeout(() => reject(new Error("the turn did not complete")), PROMPT_MS);
+        setTimeout(() => reject(new Error("the turn did not complete")), promptMs);
       });
       await proc.request("turn/start", { threadId, input }, 60_000);
       return done;
@@ -328,14 +331,14 @@ async function openCodex(agent, { cwd, onPermission = () => ALLOW, onUpdate, hom
  * @param {OpenOptions} o
  * @returns {Promise<Session>}
  */
-async function openAcp(agent, { cwd, meta, mcpServers = [], onPermission = () => ALLOW, onUpdate, args = [], env = {}, unset = [], auth, params = {} }) {
+async function openAcp(agent, { cwd, meta, mcpServers = [], onPermission = () => ALLOW, onUpdate, args = [], env = {}, unset = [], auth, params = {}, promptMs }) {
   /** @type {Record<string, string | undefined>} */
   const vars = { ...envOf(agent), ...env };
   for (const k of unset) delete vars[k];
   const proc = new AcpProcess({ command: agent.command, args: [...agent.args, ...args], env: vars, envRemove: unset, cwd, log: () => {} });
   proc.start();
   try {
-    return await sessionOn(proc, agent, { cwd, meta, mcpServers, onPermission, onUpdate, auth, params });
+    return await sessionOn(proc, agent, { cwd, meta, mcpServers, onPermission, onUpdate, auth, params, promptMs });
   } catch (e) {
     // A session that never opened leaves no process behind to hold its folders.
     await ended(proc);
@@ -348,7 +351,7 @@ async function openAcp(agent, { cwd, meta, mcpServers = [], onPermission = () =>
  * @param {AcpProcess} proc @param {AgentSpec} agent @param {OpenOptions} o
  * @returns {Promise<Session>}
  */
-async function sessionOn(proc, agent, { cwd, meta, mcpServers = [], onPermission = () => ALLOW, onUpdate, auth, params = {} }) {
+async function sessionOn(proc, agent, { cwd, meta, mcpServers = [], onPermission = () => ALLOW, onUpdate, auth, params = {}, promptMs = PROMPT_MS }) {
   await proc.initialize();
   if (auth) await proc.request("authenticate", { methodId: auth }, 60_000);
   /** @type {string[]} */
@@ -386,7 +389,7 @@ async function sessionOn(proc, agent, { cwd, meta, mcpServers = [], onPermission
     modes: { opened: s.modes?.currentModeId ?? null, now: agent.mode && modes.includes(agent.mode) ? agent.mode : (s.modes?.currentModeId ?? null) },
     asked,
     /** @param {string} text */
-    prompt: (text) => proc.request("session/prompt", { sessionId: s.sessionId, prompt: [{ type: "text", text }] }, PROMPT_MS),
+    prompt: (text) => proc.request("session/prompt", { sessionId: s.sessionId, prompt: [{ type: "text", text }] }, promptMs),
     said: () => texts.join(""),
     close: () => ended(proc),
     // For a probe that opens the session again as Filament does (`hooksResume`).
@@ -847,8 +850,9 @@ async function claudeStandIn(reply) {
 /**
  * What a probe's Claude Code on the stand-in starts without, of the environment the probe was started in: the
  * person's sign-in and the routes that would send its model calls elsewhere; what would choose another model than the
- * one asked for; and what Filament hands the Claude Code of a chat (toolset.js `CLAUDE_OFF`, its headers), which a
- * probe run from inside one would read as the program's own ways.
+ * one asked for; the person's own bounds on its MCP tools (their descriptions, results and time, its tool search), which
+ * the limits probe reads its own of; and what Filament hands the Claude Code of a chat (toolset.js `CLAUDE_OFF`, its
+ * headers), which a probe run from inside one would read as the program's own ways.
  */
 const STAND_IN_UNSET = Object.freeze([
   "ANTHROPIC_AUTH_TOKEN",
@@ -863,6 +867,11 @@ const STAND_IN_UNSET = Object.freeze([
   "ANTHROPIC_DEFAULT_HAIKU_MODEL",
   "CLAUDE_CODE_SUBAGENT_MODEL",
   "CLAUDE_MODEL_CONFIG",
+  "CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH",
+  "MAX_MCP_OUTPUT_TOKENS",
+  "MCP_TOOL_TIMEOUT",
+  "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT",
+  "ENABLE_TOOL_SEARCH",
   CLAUDE_HEADERS_VAR,
   ...Object.values(CLAUDE_OFF).map(([name]) => name),
 ]);
@@ -1292,6 +1301,185 @@ const CLAUDE = {
       drop(home);
     }
   },
+
+  // Offline (s6 g-probe): what Claude Code's own program does with an MCP server's tools and results, its model the
+  // stand-in (`claudeStandIn`), the probe server in its limits mode (parity-probe-limits.mjs). Its tool search on, as it
+  // is where its model calls go to Anthropic, as a chat's do (on another address only ENABLE_TOOL_SEARCH turns it on).
+  // One session, each tool marked to load up front (`anthropic/alwaysLoad`): each long and odd name (`tools.names`),
+  // the long description (`tools.description`) and the schema's keywords (`tools.schema`), read from the declarations
+  // of its first request; then the calls of `limitsCalls`, what came back of each read from the request after it
+  // (`results.text`, `results.binary`, `results.wholeUpTo`). One more, its tools left to its tool search as a server's
+  // are by default, 300 more of 2,000 characters each: how many it named to its model and declared (`tools.budget`), and
+  // the long description as its model reads it once ToolSearch loads it (`tools.searchWhole`). Then the largest schema
+  // it declares whole (`tools.schemaWholeUpTo`).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async limits(agent) {
+    const probe = "limits";
+    const BULK = 300;
+    const home = scratch({}, "filament-parity-claude-home-");
+    /** @type {string[]} */
+    const cwds = [];
+    /**
+     * The server in its limits mode, `bulk` more tools of `chars` characters (their schema `props` properties more),
+     * those alone where `only`, each marked to load up front where `upfront`.
+     * @param {boolean} upfront @param {number} [bulk] @param {{ chars?: number, only?: boolean, props?: number }} [o]
+     */
+    const server = (upfront, bulk = 0, { chars = 2000, only = false, props = 0 } = {}) => ({
+      ...probeServer(""),
+      env: [
+        { name: "PROBE_MCP_LIMITS", value: "1" },
+        { name: "PROBE_MCP_ALWAYS_LOAD", value: upfront ? "1" : "0" },
+        { name: "PROBE_MCP_BULK", value: String(bulk) },
+        { name: "PROBE_MCP_BULK_CHARS", value: String(chars) },
+        { name: "PROBE_MCP_BULK_ONLY", value: only ? "1" : "0" },
+        { name: "PROBE_MCP_BULK_PROPS", value: String(props) },
+      ],
+    });
+    /** The probe server's tools a request declared, each as its model reads it. @param {any} body */
+    const probeDecls = (body) =>
+      (Array.isArray(body?.tools) ? body.tools : [])
+        .filter((/** @type {any} */ t) => /^mcp__probe__/.test(String(t?.name || "")))
+        .map((/** @type {any} */ t) => ({ name: String(t.name), description: String(t.description || ""), schema: t.input_schema || {}, deferred: t.defer_loading === true }));
+    const outcomeOf = claudeOutcomeOf;
+    /**
+     * A session on the stand-in, its MCP server `mcp`, the stand-in answering its n-th request with `reply`'s blocks,
+     * "Done." where it gives none. @param {any} mcp @param {(body: any, n: number) => any[] | null} reply
+     */
+    const session = async (mcp, reply) => {
+      const stand = await claudeStandIn((body, n) => reply(body, n) || [{ type: "text", text: "Done." }]);
+      const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+      cwds.push(cwd);
+      try {
+        const s = await open(agent, { cwd, mcpServers: [mcp], ...onClaudeStandIn(stand.base, home, { ENABLE_TOOL_SEARCH: "true" }) });
+        try {
+          await s.prompt("PROBE-LIMITS");
+        } finally {
+          await s.close();
+        }
+        return stand;
+      } finally {
+        stand.close();
+      }
+    };
+    try {
+      // Up front: the shapes, and the results.
+      /** @type {Record<string, Trait>} */
+      let out = {};
+      let upfront = 0;
+      const calls = limitsCalls();
+      /** A call of the plan's as the stand-in makes it. @param {{ tool: string, args: Record<string, unknown> } | null} c */
+      const use = (c) => (c ? [{ type: "tool_use", name: `mcp__probe__${c.tool}`, input: c.args }] : null);
+      const first = await session(server(true), (body, n) => {
+        if (n === 1) {
+          const decls = probeDecls(body);
+          upfront = decls.filter((d) => !d.deferred).length;
+          if (!decls.length) return null;
+          out = limitsShape(decls, probe);
+          return use(calls.next(null));
+        }
+        const o = outcomeOf(body, `toolu_probe_${n - 1}_0`);
+        return o ? use(calls.next({ text: o.text, parts: [...o.kinds, ...o.beside] })) : null;
+      });
+      if (!Object.keys(out).length) throw new Error(`Claude Code declared none of the probe server's tools in its first request${first.other.length ? ` (it asked for ${[...new Set(first.other)].join(", ")})` : ""}`);
+      Object.assign(out, calls.traits(probe));
+
+      // Left to its tool search, with the bulk tools: what it names and declares, and the long description loaded.
+      /** @type {{ named: number, declared: number, deferred: number, searched: any, loaded: { name: string, description: string } | null, said: string }} */
+      const search = { named: 0, declared: 0, deferred: 0, searched: null, loaded: null, said: "" };
+      const served = [...limitTools(), ...bulkTools(BULK, 2000)].map((t) => t.name);
+      await session(server(false, BULK), (body, n) => {
+        if (n === 1) {
+          const decls = probeDecls(body);
+          search.declared = decls.length;
+          search.deferred = decls.filter((d) => d.deferred).length;
+          const words = claudeUserWords(body).join("\n");
+          // Each by its name as Claude Code writes it (`tools.names`): a character beyond letters, digits, `_` and `-` as `_`.
+          const as = (/** @type {string} */ name) => `mcp__probe__${name.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+          search.named = served.filter((name) => words.includes(as(name)) || decls.some((d) => d.name === as(name))).length;
+          search.said = words.split("\n").find((l) => /deferred tools/i.test(l)) || "";
+          return [{ type: "tool_use", name: "ToolSearch", input: { query: "select:mcp__probe__probe_long_description", max_results: 1 } }];
+        }
+        if (n === 2) {
+          search.searched = outcomeOf(body, "toolu_probe_1_0");
+          search.loaded = probeDecls(body).find((d) => d.name === "mcp__probe__probe_long_description") || null;
+        }
+        return null;
+      });
+      const desc = search.loaded?.description || "";
+      const marks = marksIn(desc, DESCRIPTION_MARKS, descriptionMark);
+      out["tools.searchWhole"] = {
+        value: { deferred: search.deferred > 0 || search.declared < search.named, whole: marks.length === DESCRIPTION_MARKS.length, chars: search.loaded ? desc.length : null, kept: search.loaded ? keptOf(desc, LONG_DESCRIPTION) : null, via: "ToolSearch's select, the tool then declared" },
+        probe,
+        seen: `ToolSearch's outcome: ${JSON.stringify(search.searched).slice(0, 300)}; the long description loaded: ${search.loaded ? `${desc.slice(0, 80)} … ${desc.slice(-120)}` : "not declared after the search"}`,
+      };
+      out["tools.budget"] = {
+        // No budget: what it names to its model is each it takes, less those whose name passes its cap (`tools.names`).
+        value: { bytes: null, declared: search.declared, named: search.named, served: served.length, upfront, past: "no budget: each tool named to its model, declared once ToolSearch loads it", leftOutByName: served.length - search.named },
+        probe,
+        seen: `left to its tool search, ${served.length} served (${BULK} of 2,000 characters): ${search.named} named to its model, ${search.declared} declared in its first request (${search.deferred} marked defer_loading); marked to load up front: ${upfront} declared; its words: ${JSON.stringify(search.said.slice(0, 200))}`,
+      };
+      // Its cap on a tool's schema (`schemaSweep`): the bulk tool alone, marked to load up front, as its first request declares it.
+      const { trait: schemaTrait } = await schemaSweep(async (props) => {
+        /** @type {string | null | undefined} */
+        let declared;
+        await session(server(true, 1, { chars: 100, only: true, props }), (body, n) => {
+          if (n === 1) {
+            const d = probeDecls(body).find((x) => x.name === "mcp__probe__probe_bulk_0");
+            declared = d ? JSON.stringify(d.schema) : null;
+          }
+          return null;
+        });
+        if (declared === undefined) throw new Error("Claude Code made no request of its turn to the stand-in");
+        return schemaSeen(props, declared);
+      }, probe);
+      out["tools.schemaWholeUpTo"] = schemaTrait;
+      return out;
+    } finally {
+      for (const cwd of cwds) drop(cwd);
+      drop(home);
+    }
+  },
+
+  // Offline (s6 g-probe): the clocks Claude Code's own program keeps on an MCP call (`slowCalls`), its model the stand-in
+  // (`claudeStandIn`), each call in a session of its own in a CLAUDE_CONFIG_DIR of its own, the probe server over
+  // streamable HTTP as Filament's MCP door gives a chat's servers to it, no clock of the person's set (STAND_IN_UNSET).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async slow(agent) {
+    /** @type {string[]} */
+    const folders = [];
+    try {
+      return await slowCalls(
+        async (step, url, promptMs) => {
+          const home = scratch({}, "filament-parity-claude-home-");
+          const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+          folders.push(home, cwd);
+          /** @type {SlowBack} */
+          const got = { back: null, backAt: null };
+          const stand = await claudeStandIn((body, n) => {
+            if (n === 1) return [{ type: "tool_use", name: "mcp__probe__probe_slow", input: { ms: step.ms, progress: step.progress } }];
+            const o = got.backAt === null ? claudeOutcomeOf(body, "toolu_probe_1_0") : null;
+            if (o) Object.assign(got, { back: o.text, backAt: Date.now() });
+            return [{ type: "text", text: "Done." }];
+          });
+          try {
+            const s = await open(agent, { cwd, mcpServers: [{ type: "http", name: "probe", url, headers: [] }], promptMs, ...onClaudeStandIn(stand.base, home) });
+            try {
+              await s.prompt("PROBE-SLOW");
+            } finally {
+              await s.close();
+            }
+          } finally {
+            stand.close();
+          }
+          return got;
+        },
+        "slow",
+        "streamable HTTP",
+      );
+    } finally {
+      for (const f of folders) drop(f);
+    }
+  },
 };
 
 /**
@@ -1324,6 +1512,454 @@ const AGY_TOOL_KINDS = Object.freeze({
   read_resource: [],
   call_mcp_tool: [],
 });
+
+/**
+ * What an agent's own program made of the limits mode's tools (parity-probe-limits.mjs), from the declarations its model
+ * was given of the probe server's tools — each its name as the model reads it, its description and its schema — as
+ * traits: what each long or odd name became (`tools.names`: its declared length, or null where it was left out), the
+ * long description's length and the markers kept of it (`tools.description`), the schema's keywords kept
+ * (`tools.schema`). `probe`: the probe's name. @param {{ name: string, description: string, schema: unknown }[]} decls
+ * @param {string} probe @returns {Record<string, Trait>}
+ */
+function limitsShape(decls, probe) {
+  /**
+   * The declaration standing for a served tool: the one whose name ends with the served name, else holds its first 12
+   * characters, in any case, any character but a letter, a digit or `_` maybe changed. @param {string} served
+   */
+  const of = (served) => {
+    const head = served.slice(0, 12).toLowerCase();
+    const loose = (/** @type {string} */ s) => s.toLowerCase().replace(/[^a-z0-9_]/g, "_");
+    return decls.find((d) => d.name.endsWith(served)) || decls.find((d) => d.name.toLowerCase().includes(head) || loose(d.name).includes(loose(head))) || null;
+  };
+  /** @type {Record<string, number | null>} */
+  const lengths = {};
+  /** @type {Record<string, string | null>} */
+  const cut = {};
+  for (const n of NAME_LENGTHS) {
+    const d = of(longName(n));
+    lengths[n] = d ? d.name.length : null;
+    cut[n] = !d ? "left out" : d.name.endsWith(longName(n)) ? "whole" : "cut";
+  }
+  /** @type {Record<string, string | null>} */
+  const odd = {};
+  for (const name of ODD_NAMES) odd[name] = of(name)?.name ?? null;
+  // Its rule, read off them: the longest name it declares, what it put before a served name (the server's name as
+  // `<server>`), what became of a name past that, and of each odd character.
+  const declaredLengths = Object.values(lengths).filter((n) => n !== null);
+  const short = of(longName(NAME_LENGTHS[0]));
+  const whole = short && short.name.endsWith(longName(NAME_LENGTHS[0])) ? short : null;
+  const longest = NAME_LENGTHS[NAME_LENGTHS.length - 1];
+  /** What became of a character, by the odd name that holds it. @param {string} name @param {string} ch */
+  const charOf = (name, ch) => {
+    const d = odd[name];
+    if (d === null) return "left out";
+    if (ch === "A") return d.includes(name) ? "kept" : d.includes(name.toLowerCase()) ? "lowered" : "changed";
+    return d.includes(name) ? "kept" : d.includes(name.split(ch).join("_")) ? "_" : "changed";
+  };
+  const rule = {
+    max: declaredLengths.length ? Math.max(...declaredLengths) : null,
+    prefix: whole ? whole.name.slice(0, whole.name.length - longName(NAME_LENGTHS[0]).length).replace("probe", "<server>") : null,
+    past: lengths[longest] === null ? "left out" : cut[longest] === "cut" ? "cut" : "whole",
+    chars: { ".": charOf("probe.dotted.name", "."), "-": charOf("probe-hyphen-name", "-"), A: charOf("Probe_Mixed_Case", "A") },
+  };
+  const desc = of("probe_long_description");
+  const marks = desc ? marksIn(desc.description, DESCRIPTION_MARKS, descriptionMark) : [];
+  const last = DESCRIPTION_MARKS[DESCRIPTION_MARKS.length - 1];
+  const descCut = !desc ? "left out" : marks.length === DESCRIPTION_MARKS.length ? "whole" : marks.includes(last) ? (marks.includes(0) ? "middle cut" : "head cut") : "tail cut";
+  const schema = of("probe_schema");
+  const kept = schema ? keywordsIn(schema.schema) : [];
+  return {
+    "tools.names": { value: { lengths, cut, odd, ...rule }, probe, seen: decls.map((d) => d.name).filter((n) => /probe_n\d|probe.dotted|probe.hyphen|Mixed/i.test(n)).join(", ") },
+    "tools.description": { value: { chars: desc ? desc.description.length : null, cut: descCut, marks, kept: desc ? keptOf(desc.description, LONG_DESCRIPTION) : null }, probe, seen: desc ? `${desc.description.slice(0, 80)} … ${desc.description.slice(-120)}` : "the long description's tool was left out" },
+    "tools.schema": { value: { kept, dropped: schema ? SCHEMA_KEYWORDS.filter((k) => !kept.includes(k)) : null }, probe, seen: schema ? JSON.stringify(schema.schema).slice(0, 1500) : "the schema's tool was left out" },
+  };
+}
+
+/** The long description as the probe server serves it. */
+const LONG_DESCRIPTION = String(limitTools().find((t) => t.name === "probe_long_description")?.description);
+/**
+ * How many characters of a served text an agent kept as served, from its start, in what it declared — wherever in it
+ * the served text starts (agy puts words of its own before it); 0 where its start is nowhere in it.
+ * @param {string} declared @param {string} served
+ */
+function keptOf(declared, served) {
+  const at = declared.indexOf(served.slice(0, 64));
+  if (at < 0) return 0;
+  let n = 0;
+  while (n < served.length && declared[at + n] === served[n]) n++;
+  return n;
+}
+
+/**
+ * What reached the model of the long result (`limitsResult`): its length, the markers kept, how it was cut, and the
+ * words of a file it was put in instead, where it names one. @param {string} text @param {string} probe @returns {Trait}
+ */
+function limitsResult(text, probe) {
+  const marks = marksIn(text, RESULT_MARKS, resultMark);
+  const last = RESULT_MARKS[RESULT_MARKS.length - 1];
+  const cut = marks.length === RESULT_MARKS.length ? "whole" : marks.includes(last) ? (marks.includes(0) ? "middle cut" : "head cut") : marks.length ? "tail cut" : "none of it";
+  const file = text.match(/[^\n]{0,80}(saved to|written to|full output|stored (in|at))[^\n]{0,160}/i)?.[0] || null;
+  return { value: { chars: text.length, cut, kept: marks.length ? [marks[0], marks[marks.length - 1]] : [], file: !!file }, probe, seen: unpathed(`${text.slice(0, 200)} … ${text.slice(-300)}${file ? ` | file: ${file}` : ""}`) };
+}
+
+/**
+ * A probe's words with each path they name written `<path>`: what an agent says of the files it put a result in names
+ * the probe's scratch folders, in folder names of its own too (Claude Code's project folder spells out the path), and a
+ * kept trait names no one's folders. @param {string} s
+ */
+const unpathed = (s) => s.replace(/(?:file:\/\/\/)?(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"'\]]*/g, "<path>");
+
+/** Whether the long result of `chars` came back whole: as long, its last marker in it. @param {string} text @param {number} chars */
+const resultWhole = (text, chars) => text.length >= chars && text.includes(resultMark(Math.max(...RESULT_MARKS.filter((m) => m + resultMark(m).length < chars))));
+
+/**
+ * How long a result comes back whole, found a call at a time (`results.wholeUpTo`): the long result's tool asked for
+ * each length of SIZES up to the first that does not come back whole, then halfway between the longest whole and the
+ * shortest not, to within 500 characters. `heard` takes what came back of the length asked (the long result's own,
+ * LONG_RESULT_CHARS, where none was); `next` says the next length, null once found; `trait` the trait.
+ */
+function resultSweep() {
+  const SIZES = [5_000, 10_000, 20_000, 30_000, 40_000, 50_000, 60_000, 80_000, 100_000, 120_000, 150_000];
+  /** Each length asked, and how it came back. @type {{ chars: number, whole: boolean, got: number, as: string }[]} */
+  const sized = [];
+  let asked = LONG_RESULT_CHARS;
+  const wholeAt = resultWhole;
+  /** What a result came back as. @param {string} text @param {number} chars */
+  const asOf = (text, chars) => {
+    if (wholeAt(text, chars)) return "whole";
+    if (/<persisted-output>|saved to|offloaded to|full output in a file/i.test(text)) return "saved to a file";
+    if (/OUTPUT TRUNCATED/.test(text)) return "truncated";
+    const marks = marksIn(text, RESULT_MARKS.filter((m) => m + resultMark(m).length < chars), resultMark);
+    return marks.includes(0) && marks.includes(Math.max(...RESULT_MARKS.filter((m) => m + resultMark(m).length < chars))) ? "middle cut" : "cut";
+  };
+  return {
+    /** @param {string} text @param {number} [chars] */
+    heard(text, chars = asked) {
+      sized.push({ chars, whole: wholeAt(text, chars), got: text.length, as: asOf(text, chars) });
+    },
+    /** @returns {number | null} */
+    next() {
+      const whole = Math.max(0, ...sized.filter((s) => s.whole).map((s) => s.chars));
+      const cut = Math.min(...sized.filter((s) => !s.whole).map((s) => s.chars));
+      const coarse = SIZES.find((c) => c > whole && c < cut);
+      const found = coarse !== undefined && !sized.some((s) => !s.whole && s.chars <= SIZES[SIZES.length - 1]) ? coarse : Number.isFinite(cut) && cut - whole > 500 ? Math.round((whole + cut) / 2) : null;
+      if (found !== null) asked = found;
+      return found;
+    },
+    /** @param {string} probe @returns {Trait} */
+    trait(probe) {
+      const wholeUpTo = Math.max(0, ...sized.filter((s) => s.whole).map((s) => s.chars));
+      const past = sized.filter((s) => !s.whole).sort((x, y) => x.chars - y.chars)[0];
+      return {
+        value: sized.length > 1 ? { chars: past ? wholeUpTo : null, cutFrom: past?.chars ?? null, past: past?.as ?? null, shown: past?.got ?? null } : null,
+        probe,
+        seen: sized.length > 1 ? sized.map((s) => `${s.chars}: ${s.as} (${s.got} back)`).join(", ") : "no lengths were called",
+      };
+    },
+  };
+}
+
+/**
+ * How an agent declared the bulk tool of `props` properties more (PROBE_MCP_BULK_PROPS), from its declaration's schema
+ * as text (a JSON schema's, or code mode's type): whole, each of its properties in it; cut to fewer; untyped, none of
+ * them; or left out, no declaration made (`declared` null).
+ * @typedef {{ props: number, as: "whole" | "cut" | "untyped" | "left out", fields: number, head: string }} SchemaSeen
+ * @param {number} props @param {string | null} declared @returns {SchemaSeen}
+ */
+function schemaSeen(props, declared) {
+  if (declared === null) return { props, as: "left out", fields: 0, head: "" };
+  const fields = new Set([...declared.matchAll(/\bfield_\d+\b/g)].map((m) => m[0])).size;
+  return { props, as: fields === props ? "whole" : fields ? "cut" : "untyped", fields, head: declared.slice(0, 160) };
+}
+
+/** The bytes of the bulk tool's schema with `props` properties more, as its JSON. @param {number} props */
+const schemaBytes = (props) => Buffer.byteLength(JSON.stringify(bulkTools(1, 100, props)[0].inputSchema));
+
+/**
+ * The largest schema an agent declares whole (`tools.schemaWholeUpTo`, its JSON's bytes), found a run at a time: `at`
+ * opens the agent on the probe server with the bulk tool alone, `props` properties more, and says how it declared it;
+ * up to the first of PROPS it does not declare whole, then halfway between the most it did and the fewest it did not,
+ * to within 1%. `past`: how it declared the fewest it did not, null where it declared each whole.
+ * @param {(props: number) => Promise<SchemaSeen>} at @param {string} probe
+ * @returns {Promise<{ trait: Trait, past: SchemaSeen | null }>}
+ */
+async function schemaSweep(at, probe) {
+  const PROPS = [10, 100, 1000, 4000, 16000];
+  /** @type {SchemaSeen[]} */
+  const seen = [];
+  for (const props of PROPS) {
+    seen.push(await at(props));
+    if (seen[seen.length - 1].as !== "whole") break;
+  }
+  const most = () => Math.max(0, ...seen.filter((s) => s.as === "whole").map((s) => s.props));
+  const fewest = () => Math.min(...seen.filter((s) => s.as !== "whole").map((s) => s.props));
+  for (let i = 0; i < 20 && Number.isFinite(fewest()) && fewest() - most() > Math.max(1, Math.round(most() / 100)); i++) seen.push(await at(Math.round((most() + fewest()) / 2)));
+  const past = seen.filter((s) => s.as !== "whole").sort((x, y) => x.props - y.props)[0] || null;
+  return {
+    trait: {
+      value: past ? { bytes: schemaBytes(most()), cutFrom: schemaBytes(past.props), past: past.as } : { bytes: null, upTo: schemaBytes(most()), past: null },
+      probe,
+      seen: `${seen.map((s) => `${s.props} properties (${schemaBytes(s.props)} bytes): ${s.as}${s.as === "cut" ? ` to ${s.fields}` : ""}`).join(", ")}${past ? `; past it: ${JSON.stringify(past.head)}` : ""}`,
+    },
+    past,
+  };
+}
+
+/**
+ * What came back to an agent's model of one call: its words, and the kind of each part beside them (a block's kind or
+ * a media type, `text` and `input_text` for words).
+ * @typedef {{ text: string, parts: string[] }} Back
+ */
+/**
+ * Where a binary part of one kind (`BINARY_KINDS`), served alone beside a text, ends up for an agent's model: `inline`
+ * where a part besides words came to it, `file` where its words say the part was put in a file, `text` where its data
+ * came as words (base64), `dropped` where nothing of it came. @param {string} kind @param {Back} back
+ * @returns {"inline" | "file" | "text" | "dropped"}
+ */
+function reachOf(kind, back) {
+  if (back.parts.some((p) => !/^(input_)?text$/i.test(p))) return "inline";
+  if (/saved to|offloaded to|written to|read it from that path|full output in a file|\[Image: source:/i.test(back.text)) return "file";
+  return back.text.includes(dataOf(/** @type {any} */ (BINARY_KINDS)[kind]).slice(0, 16)) ? "text" : "dropped";
+}
+
+/**
+ * The calls a limits probe's stand-in has its agent's model make once its declarations are read, one at a time, and
+ * what it reads of each: the long result (`results.text`), the binary result whole (`results.binary`), each kind of it
+ * alone (its `reaches`), then the lengths of the sweep (`results.wholeUpTo`). `next` takes what came back of the last
+ * call (null before the first) and says the next, its tool as the server names it and its arguments, null once done.
+ */
+function limitsCalls() {
+  const sweep = resultSweep();
+  /** @typedef {{ tool: string, args: Record<string, unknown>, then: (back: Back) => void }} Call */
+  /** @type {Back | null} */
+  let long = null;
+  /** @type {Back | null} */
+  let binary = null;
+  /** @type {Record<string, string>} */
+  const reaches = {};
+  /** What came back of each kind alone: its parts besides words, and its words' head. @type {string[]} */
+  const evidence = [];
+  /** @type {Call[]} */
+  const queue = [
+    {
+      tool: "probe_long_result",
+      args: {},
+      then: (b) => {
+        long = b;
+        sweep.heard(b.text, LONG_RESULT_CHARS);
+      },
+    },
+    { tool: "probe_binary_result", args: {}, then: (b) => (binary = b) },
+    ...Object.keys(BINARY_KINDS).map((kind) => ({
+      tool: "probe_binary_result",
+      args: { kind },
+      then: (/** @type {Back} */ b) => {
+        reaches[kind] = reachOf(kind, b);
+        evidence.push(`${kind}: ${reaches[kind]} (${b.parts.filter((p) => !/^(input_)?text$/i.test(p)).join(" + ") || "words alone"}: ${JSON.stringify(unpathed(b.text).slice(0, 160))})`);
+      },
+    })),
+  ];
+  /** @type {Call | null} */
+  let asked = null;
+  let made = 0;
+  return {
+    /** @param {Back | null} back @returns {{ tool: string, args: Record<string, unknown> } | null} */
+    next(back) {
+      if (asked && back) asked.then(back);
+      asked = queue.shift() || null;
+      if (!asked && made < 40) {
+        const chars = sweep.next();
+        if (chars !== null) asked = { tool: "probe_long_result", args: { chars }, then: (b) => sweep.heard(b.text, chars) };
+      }
+      if (asked) made++;
+      return asked && { tool: asked.tool, args: asked.args };
+    },
+    /** @param {string} probe @returns {Record<string, Trait>} */
+    traits(probe) {
+      const l = /** @type {Back | null} */ (long);
+      const b = /** @type {Back | null} */ (binary);
+      return {
+        "results.text": l ? limitsResult(l.text, probe) : { value: null, probe, seen: "the long result's tool was not called" },
+        "results.binary": {
+          value: b ? { text: ["PROBE-BINARY-TEXT", "PROBE-BINARY-RESOURCE-TEXT"].filter((w) => b.text.includes(w)), parts: b.parts, reaches } : null,
+          probe,
+          seen: b ? `${unpathed(b.text).slice(0, 600)} | parts: ${b.parts.join(", ")} | each alone: ${evidence.join("; ")}` : "the binary result's tool was not called",
+        },
+        "results.wholeUpTo": sweep.trait(probe),
+      };
+    },
+  };
+}
+
+/** A block of a request to Anthropic's API by its kind, an image's or a document's with its media type. @param {any} c */
+const claudeKindOf = (c) => (c?.type === "image" || c?.type === "document" ? `${c.type}:${c.source?.media_type || c.source?.type || "?"}` : String(c?.type || "?"));
+/**
+ * What came back to Claude Code's model of a call, by its id, in a request to Anthropic's API: the words of its
+ * tool_result, the kinds of its blocks and their heads, the kinds of the blocks Claude Code put beside it in the same
+ * turn, whether it was an error; null where the request holds none. @param {any} body @param {string} id
+ */
+function claudeOutcomeOf(body, id) {
+  for (const m of body?.messages || []) {
+    const content = Array.isArray(m?.content) ? m.content : [];
+    const at = content.findIndex((/** @type {any} */ c) => c?.type === "tool_result" && c.tool_use_id === id);
+    if (at < 0) continue;
+    const r = content[at];
+    const items = typeof r.content === "string" ? [{ type: "text", text: r.content }] : Array.isArray(r.content) ? r.content : [];
+    return {
+      text: items.filter((/** @type {any} */ c) => c?.type === "text").map((/** @type {any} */ c) => String(c.text)).join("\n"),
+      kinds: items.map(claudeKindOf),
+      heads: items.map((/** @type {any} */ c) => (c?.type === "text" ? String(c.text).slice(0, 200) : claudeKindOf(c))),
+      beside: content.slice(at + 1).map(claudeKindOf),
+      error: r.is_error === true,
+    };
+  }
+  return null;
+}
+
+/**
+ * A tool a request of Codex's offers its model, as declared: in its `tools` or its `additional_tools` items, any
+ * namespace opened; null where it offers none of that name. @param {any} body @param {string} name @returns {any}
+ */
+function codexToolOf(body, name) {
+  /** @type {any} */
+  let found = null;
+  const walk = (/** @type {any} */ t) => (t?.type === "namespace" ? (t.tools || []).forEach(walk) : t?.name === name && !found && (found = t));
+  [...(body?.tools || []), ...(body?.input || []).filter((/** @type {any} */ i) => i?.type === "additional_tools").flatMap((/** @type {any} */ i) => i.tools || [])].forEach(walk);
+  return found;
+}
+
+/** The last of a request's calls' outcomes, in a request of Codex's: its words, and the kinds of its items. @param {any} body */
+function codexLastOutput(body) {
+  const o = (body?.input || []).filter((/** @type {any} */ i) => /_call_output$/.test(String(i?.type))).at(-1);
+  const items = typeof o?.output === "string" ? [{ type: "input_text", text: o.output }] : Array.isArray(o?.output) ? o.output : [];
+  return { found: !!o, text: items.map((/** @type {any} */ c) => String(c?.text ?? "")).join("\n"), kinds: items.map((/** @type {any} */ c) => String(c?.type || "?")) };
+}
+
+/**
+ * The calls of the slow probe (s6 g-time), each in a session of its own: probe_slow past a minute, five minutes and ten,
+ * its server saying its progress every 15 s (MCP's notifications/progress) and not. A clock the agent keeps on a call
+ * shows as the call ending before its answer; one that progress holds off, as the two ways of one length differing.
+ * @typedef {{ ms: number, progress: boolean }} SlowStep
+ */
+const SLOW_STEPS = Object.freeze([90_000, 330_000, 630_000].flatMap((ms) => [false, true].map((progress) => Object.freeze({ ms, progress }))));
+/** How long past its call a slow step's turn may run: the agent's start, and its answer after the call. */
+const SLOW_MARGIN_MS = 180_000;
+
+/**
+ * The probe server in its limits mode over streamable HTTP, as Filament's MCP door speaks to an agent (parity-probe-mcp.mjs
+ * PROBE_MCP_HTTP), on a port of this machine's: its address, what befell each slow call (its events file, in `dir`),
+ * its stop. @param {string} dir
+ */
+async function httpProbe(dir) {
+  const file = join(dir, "probe-events.jsonl");
+  const proc = spawn(process.execPath, [PROBE_MCP], { env: { ...process.env, PROBE_MCP_LIMITS: "1", PROBE_MCP_HTTP: "1", PROBE_MCP_EVENTS: file }, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+  /** @type {number} */
+  const port = await new Promise((resolve, reject) => {
+    let out = "";
+    const t = setTimeout(() => reject(new Error("the probe's HTTP server said no port in 10 s")), 10_000);
+    proc.stdout.on("data", (d) => {
+      out += d;
+      const m = /PROBE-MCP-HTTP (\d+)/.exec(out);
+      if (m) clearTimeout(t), resolve(Number(m[1]));
+    });
+    proc.once("exit", (code) => (clearTimeout(t), reject(new Error(`the probe's HTTP server ended (${code}) before it listened`))));
+  });
+  return {
+    url: `http://127.0.0.1:${port}/mcp`,
+    /** @returns {{ at: number, event: string, id?: unknown }[]} */
+    events: () => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []),
+    close: () => proc.kill(),
+  };
+}
+
+/**
+ * What came back to an agent's model of a slow call (`back`: null where nothing did), when the stand-in heard it, and
+ * more its run says of the way there (`also`: Codex's exec handing the call back to be waited on); `fault`: why what
+ * came back says nothing of the agent's clocks (its stand-in could not wait on the call), the call then counted for none.
+ * @typedef {{ back: string | null, backAt: number | null, also?: string, fault?: string }} SlowBack
+ */
+/**
+ * Each of SLOW_STEPS at once, each in a session of its own on the probe server over HTTP (`httpProbe`) — `run` the
+ * agent's: its session given the server at `url`, its turn `promptMs` long, its stand-in calling probe_slow with the
+ * step's arguments, what came back of it — read as one trait (`calls.clocks`): the shortest call that ended before its
+ * answer without progress (`silent`) and with it (`progress`), each with when its model heard and in what words; the
+ * longest that came back whole each way; whether its calls ask for progress at all (`asksProgress`: a progressToken),
+ * and whether progress kept alive a call that silence ended (`progressHolds`).
+ * `over`: how the agent reached the server.
+ * @param {(step: SlowStep, url: string, promptMs: number) => Promise<SlowBack>} run @param {string} probe @param {string} over
+ * @returns {Promise<Record<string, Trait>>}
+ */
+async function slowCalls(run, probe, over) {
+  const rows = await Promise.all(
+    SLOW_STEPS.map(async (step) => {
+      const dir = scratch({}, "filament-parity-slow-");
+      const server = await httpProbe(dir);
+      try {
+        /** @type {SlowBack} */
+        let got = { back: null, backAt: null };
+        let fault = "";
+        try {
+          got = await run(step, server.url, step.ms + SLOW_MARGIN_MS);
+          fault = got.fault || "";
+        } catch (/** @type {any} */ e) {
+          fault = unpathed(String(e?.message || e)).slice(0, 300);
+        }
+        const events = server.events();
+        const call = events.find((e) => e.event === "call");
+        const end = events.find((e) => e.event === "closed" || e.event === "cancelled");
+        /** Seconds from the call's start at the server. @param {number | null | undefined} at */
+        const after = (at) => (call && at ? Math.round((at - call.at) / 1000) : null);
+        return {
+          ...step,
+          called: !!call,
+          // Progress goes only to a call that asked for it (MCP's progressToken).
+          token: /** @type {any} */ (call)?.token != null,
+          whole: !!got.back?.includes("PROBE-SLOW-DONE"),
+          after: after(got.backAt),
+          server: end ? `${end.event} after ${after(end.at)} s` : events.some((e) => e.event === "answered") ? "answered" : call ? "nothing more" : "no call",
+          back: got.back === null ? null : unpathed(got.back).slice(0, 300),
+          also: got.also || "",
+          fault,
+        };
+      } finally {
+        server.close();
+        drop(dir);
+      }
+    }),
+  );
+  // A call the probe itself failed says nothing of the agent's clocks: it is said, and counted for none.
+  /** The shortest call of a way that ended before its answer. @param {boolean} progress */
+  const ended = (progress) => rows.filter((r) => r.progress === progress && r.called && !r.whole && !r.fault).sort((a, b) => a.ms - b.ms)[0] || null;
+  /** The longest call of a way that came back whole, ms. @param {boolean} progress */
+  const longest = (progress) => Math.max(0, ...rows.filter((r) => r.progress === progress && r.whole && !r.fault).map((r) => r.ms));
+  /** @param {typeof rows[number] | null} r */
+  const asEnded = (r) => r && { ms: r.ms, after: r.after, server: r.server, words: r.back };
+  const silent = ended(false);
+  const loud = ended(true);
+  return {
+    "calls.clocks": {
+      value: {
+        silent: asEnded(silent),
+        progress: asEnded(loud),
+        wholeUpTo: { silent: longest(false), progress: longest(true) },
+        asksProgress: rows.some((r) => r.token),
+        progressHolds: rows.some((r) => r.token) && !!silent && (!loud || loud.ms > silent.ms),
+        over,
+      },
+      probe,
+      seen: rows
+        .map((r) => {
+          const way = `${r.ms / 1000} s ${!r.progress ? "without progress" : r.token || !r.called ? "with progress" : "with progress asked (its call gave no progressToken, so none went)"}`;
+          const how = !r.called ? "never called" : r.whole ? `whole after ${r.after} s` : `ended after ${r.after ?? "?"} s, the server ${r.server}: ${JSON.stringify(r.back)}`;
+          return `${way}: ${how}${r.also ? `; ${r.also}` : ""}${r.fault ? ` (${r.fault})` : ""}`;
+        })
+        .join("; "),
+    },
+  };
+}
+
+/** The size Antigravity weighs a declared tool at: its name, description and parameters as Go writes JSON. @param {any} d */
+const agyWeight = (d) => Buffer.byteLength(JSON.stringify({ name: d?.name, description: d?.description, parameters: d?.parametersJsonSchema || d?.parameters || {} }).replace(/[<>&]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`));
 
 /** A protobuf blob's text: its runs of printable characters, each trimmed. @param {Uint8Array} blob */
 const runsOf = (blob) =>
@@ -1448,7 +2084,7 @@ const sectionsOf = (text) => [...text.matchAll(/<([a-z_]+)>\n/g)].map((m) => m[1
  * kept out as an added account's is (catalogues.js `folderEnv`). Its folder is added to `homes`, for the probe to drop;
  * `files` more of it, `args` more of agy's, `params` more of its session/new's.
  * @param {AgentSpec} agent @param {string} base @param {string[]} homes
- * @param {{ cwd: string, settings?: Record<string, unknown>, files?: Record<string, string>, args?: string[], params?: Record<string, unknown> } & Pick<OpenOptions, "onPermission" | "onUpdate">} o
+ * @param {{ cwd: string, settings?: Record<string, unknown>, files?: Record<string, string>, args?: string[], params?: Record<string, unknown> } & Pick<OpenOptions, "onPermission" | "onUpdate" | "promptMs">} o
  */
 async function agyOnStandIn(agent, base, homes, o) {
   const folderEnv = KNOWN_AGENTS.find((a) => a.id === "antigravity-acp")?.folderEnv || {};
@@ -1462,6 +2098,7 @@ async function agyOnStandIn(agent, base, homes, o) {
     params: o.params,
     onPermission: o.onPermission,
     onUpdate: o.onUpdate,
+    promptMs: o.promptMs,
   });
 }
 /** The app-data folder agy is started with, under its --gemini-dir. @param {AgentSpec} agent */
@@ -1891,6 +2528,314 @@ const AGY = {
       stand.close();
       for (const home of homes) drop(home);
       drop(cwd);
+    }
+  },
+  // Offline (s6 g-probe): what agy's own program does with an MCP server's tools and results, agy's model the stand-in
+  // for Gemini's API (`agyOnStandIn`), the probe server in its limits mode (parity-probe-limits.mjs). One session: its
+  // long and odd names (`tools.names`), its long description (`tools.description`), its schema's keywords
+  // (`tools.schema`), as the turn's request declared them; then the model makes the calls of `limitsCalls`, and what of
+  // each came back to it is read (`results.text`, `results.binary`, `results.wholeUpTo`). Then its budget for its servers' tools
+  // (`tools.budget`): a server of 300 small tools, with no skill of the workspace's and with 30 (its customizations
+  // share it, the map of 11-27 read), how many agy declared, how many bytes they weigh as agy weighs them, and how the
+  // rest went. Then the largest schema it declares whole (`tools.schemaWholeUpTo`).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async limits(agent) {
+    const probe = "limits";
+    /** @type {string[]} */
+    const homes = [];
+    /** @type {string[]} */
+    const cwds = [];
+    /**
+     * The server in its limits mode, `bulk` more tools of `chars` characters each, their schema `props` properties more,
+     * those alone where `only`. @param {number} bulk @param {number} chars @param {{ only?: boolean, props?: number }} [o]
+     */
+    const server = (bulk = 0, chars = 500, { only = false, props = 0 } = {}) => ({
+      ...probeServer(""),
+      env: [
+        { name: "PROBE_MCP_LIMITS", value: "1" },
+        { name: "PROBE_MCP_BULK", value: String(bulk) },
+        { name: "PROBE_MCP_BULK_CHARS", value: String(chars) },
+        { name: "PROBE_MCP_BULK_ONLY", value: only ? "1" : "0" },
+        { name: "PROBE_MCP_BULK_PROPS", value: String(props) },
+      ],
+    });
+    /** The probe server's tools a request declared, each as its model reads it. @param {any} body */
+    const probeDecls = (body) =>
+      (Array.isArray(body?.tools) ? body.tools : [])
+        .flatMap((/** @type {any} */ t) => (Array.isArray(t?.functionDeclarations) ? t.functionDeclarations : []))
+        .filter((/** @type {any} */ f) => /^mcp_probe_/.test(String(f?.name || "")));
+    /** What came back to the model of its last call: the functionResponse's words, and the other parts beside it. @param {any} body */
+    const lastOutcome = (body) => {
+      const parts = (Array.isArray(body?.contents) ? body.contents : []).flatMap((/** @type {any} */ c) => (Array.isArray(c?.parts) ? c.parts : []));
+      const at = parts.map((/** @type {any} */ p) => !!p?.functionResponse).lastIndexOf(true);
+      const fr = parts[at]?.functionResponse;
+      const inline = [...(fr?.parts || []), ...parts.slice(at + 1)].map((/** @type {any} */ p) => p?.inlineData?.mimeType || p?.fileData?.mimeType || (p?.text ? "text" : Object.keys(p || {})[0] || "?"));
+      return { text: JSON.stringify(fr?.response ?? {}), inline };
+    };
+    try {
+      // The shapes, and the results.
+      /** @type {Record<string, Trait>} */
+      let shaped = {};
+      /** What agy adds of its own to an MCP tool's declaration: properties, and words before or after its description. @type {any} */
+      let added = null;
+      /** The served tools agy declared, by their served names, its budget far from full. @type {Set<string>} */
+      const taken = new Set();
+      /** @param {any[]} decls */
+      const keywordsAdded = (decls) => {
+        const d = decls.find((x) => String(x.name).endsWith("probe_schema"));
+        const schema = d?.parametersJsonSchema || d?.parameters || {};
+        const extra = Object.keys(schema.properties || {}).filter((p) => !(p in SCHEMA_TOOL_INPUT.properties));
+        const served = String(limitTools().find((t) => t.name === "probe_schema")?.description);
+        const desc = String(d?.description || "");
+        const at = desc.indexOf(served);
+        return { properties: extra, required: (schema.required || []).filter((/** @type {string} */ r) => extra.includes(r)), before: at > 0 ? desc.slice(0, at) : "", after: at >= 0 ? desc.slice(at + served.length) : "" };
+      };
+      const plan = limitsCalls();
+      /** How many of its calls' outcomes the stand-in has read. */
+      let read = 0;
+      const stand = await geminiStandIn((body) => {
+        if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
+        const decls = probeDecls(body);
+        const calls = geminiOutcomesOf(body).length;
+        /**
+         * The model's call of the plan's next by its declaration: what agy requires of every MCP tool's call too (its
+         * `toolSummary`), and the call's own arguments. @param {{ tool: string, args: Record<string, unknown> } | null} c
+         */
+        const call = (c) => {
+          if (!c) return [{ text: "PROBE-DONE" }];
+          const decl = decls.find((/** @type {any} */ d) => String(d.name).endsWith(c.tool));
+          return [{ functionCall: { name: decl?.name || `mcp_probe_${c.tool}`, args: { ...argsFor(decl, [[/summary/i, "Probe call"]]), ...c.args } } }];
+        };
+        if (calls === 0) {
+          shaped = limitsShape(decls.map((/** @type {any} */ d) => ({ name: String(d.name), description: String(d.description || ""), schema: d.parametersJsonSchema || d.parameters || {} })), probe);
+          added = keywordsAdded(decls);
+          for (const d of decls) taken.add(String(d.name).replace(/^mcp_probe_/, ""));
+          return call(plan.next(null));
+        }
+        // A request that brings no outcome the stand-in has not read (one agy sends again) asks nothing more.
+        if (calls <= read) return [{ text: "PROBE-DONE" }];
+        read = calls;
+        const o = lastOutcome(body);
+        return call(plan.next({ text: o.text, parts: o.inline }));
+      });
+      try {
+        const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+        cwds.push(cwd);
+        const s = await agyOnStandIn({ ...agent, mode: "default" }, stand.base, homes, { cwd, params: { mcpServers: [server()] }, onPermission: () => ALLOW });
+        try {
+          await s.prompt("PROBE-LIMITS");
+        } finally {
+          await s.close();
+        }
+      } finally {
+        stand.close();
+      }
+      if (!Object.keys(shaped).length) throw new Error("agy made no request of its turn to the stand-in");
+      /** @type {Record<string, Trait>} */
+      const out = { ...shaped, "tools.added": { value: added, probe, seen: JSON.stringify(added) }, ...plan.traits(probe) };
+
+      // The budget, from servers of bulk tools alone, alike but for their words' length, at three lengths, and at one
+      // with a heavier schema; then the first again beside 30 skills of the workspace's (its customizations share it,
+      // the map of 11-27 read).
+      const BULK = 300;
+      /** The heavier schema's properties more than the bulk tools' one. */
+      const PROPS = 10;
+      /**
+       * What agy declared of a server named `name` of BULK bulk tools of `chars` characters (`props` properties more),
+       * `skills` skills in its folder: how many (`n`), their names as declared and descriptions together in bytes
+       * (`words`), and the lightest left out so (`next`, null where none was).
+       * @param {number} chars @param {{ skills?: number, props?: number, name?: string }} [o]
+       */
+      const budgetWith = async (chars, { skills = 0, props = 0, name = "probe" } = {}) => {
+        const prefix = `mcp_${name}_`;
+        /** @type {any[]} */
+        let decls = [];
+        const bulkStand = await geminiStandIn((body) => {
+          if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
+          decls = (Array.isArray(body?.tools) ? body.tools : []).flatMap((/** @type {any} */ t) => (Array.isArray(t?.functionDeclarations) ? t.functionDeclarations : [])).filter((/** @type {any} */ f) => String(f?.name || "").startsWith(prefix));
+          return [{ text: "PROBE-DONE" }];
+        });
+        /** @type {Record<string, string>} */
+        const files = { "README.md": "probe\n" };
+        for (let i = 0; i < skills; i++) files[`.agents/skills/probe-skill-${i}/SKILL.md`] = `---\nname: probe-skill-${i}\ndescription: Parity probe skill ${i}, there only to take room. ${"It does nothing at all. ".repeat(8)}\n---\n# Probe skill ${i}\n\nNothing.\n`;
+        const cwd = scratch(files, "filament-parity-PROBE-FOLDER-");
+        cwds.push(cwd);
+        try {
+          const s = await agyOnStandIn({ ...agent, mode: "default" }, bulkStand.base, homes, { cwd, params: { mcpServers: [{ ...server(BULK, chars, { only: true, props }), name }] }, onPermission: () => ALLOW });
+          try {
+            await s.prompt("PROBE-BUDGET");
+          } finally {
+            await s.close();
+          }
+        } finally {
+          bulkStand.close();
+        }
+        const given = new Set(decls.map((d) => String(d.name)));
+        /** A bulk tool's name as agy declares it, and its description, in bytes. @param {any} t */
+        const words = (t) => Buffer.byteLength(`${prefix}${t.name}${t.description}`);
+        const tools = bulkTools(BULK, chars, props);
+        const left = tools.filter((t) => !given.has(`${prefix}${t.name}`)).map(words);
+        return { n: tools.length - left.length, words: tools.filter((t) => given.has(`${prefix}${t.name}`)).reduce((s, t) => s + words(t), 0), next: left.length ? Math.min(...left) : null, schema: Buffer.byteLength(JSON.stringify(tools[0].inputSchema)) };
+      };
+      /**
+       * The budget B and what agy counts of each tool beyond its name and description (`c`, the same for each tool of a
+       * run): every run says B ≥ words + n·c and, where it left one out, B < words + n·c + next + c. The c's of whole
+       * bytes for which some B meets every run, and the B's those leave. @param {Awaited<ReturnType<typeof budgetWith>>[]} runs
+       */
+      const solve = (runs) => {
+        /** @type {{ c: number, lo: number, hi: number }[]} */
+        const fits = [];
+        for (let c = 0; c <= 4000; c++) {
+          const lo = Math.max(...runs.map((r) => r.words + r.n * c));
+          const hi = Math.min(...runs.map((r) => (r.next === null ? Infinity : r.words + r.n * c + r.next + c)));
+          if (lo < hi) fits.push({ c, lo, hi });
+        }
+        return fits.length ? { c: [fits[0].c, fits[fits.length - 1].c], bytes: Math.min(...fits.map((f) => f.lo)), below: Math.max(...fits.map((f) => f.hi)) } : null;
+      };
+      const runs = [await budgetWith(500), await budgetWith(1000), await budgetWith(2000)];
+      const plain = solve(runs);
+      // The heavier schema, its B taken from the plain runs': what it counts of a tool then (c'), against what the
+      // schema's JSON grew by.
+      const heavy = await budgetWith(1000, { props: PROPS });
+      /** The c's a run of its own allows, B within the plain runs'. @param {typeof heavy} r */
+      const cOf = (r) => {
+        if (!plain) return null;
+        /** @type {number[]} */
+        const cs = [];
+        for (let c = -2000; c <= 8000; c++) {
+          const lo = Math.max(plain.bytes, r.words + r.n * c);
+          const hi = Math.min(plain.below, r.next === null ? Infinity : r.words + r.n * c + r.next + c);
+          if (lo < hi) cs.push(c);
+        }
+        return cs.length ? [cs[0], cs[cs.length - 1]] : null;
+      };
+      const heavyC = cOf(heavy);
+      const grew = heavy.schema - runs[0].schema;
+      const withSkills = await budgetWith(500, { skills: 30 });
+      // The first again under a server's name 35 characters longer: where its prefix counts, a tool weighs the same c
+      // beyond its name as declared; where it does not, c less those 35.
+      const LONG = `probe_long${"x".repeat(30)}`;
+      const longC = cOf(await budgetWith(500, { name: LONG }));
+      const diff = LONG.length - "probe".length;
+      /** Whether two ranges meet. @param {number[] | null} a @param {number[] | null | undefined} b */
+      const meet = (a, b) => !!a && !!b && a[0] <= b[1] && b[0] <= a[1];
+      const prefixCounted = !plain ? null : meet(longC, plain.c) ? true : meet(longC, [plain.c[0] - diff, plain.c[1] - diff]) ? false : null;
+      /** The middle of a range. @param {number[] | null | undefined} r */
+      const mid = (r) => (r ? (r[0] + r[1]) / 2 : null);
+      const counted = plain && heavyC ? Math.round(((/** @type {number} */ (mid(heavyC)) - /** @type {number} */ (mid(plain.c))) / grew) * 100) / 100 : null;
+      out["tools.budget"] = {
+        value: plain
+          ? {
+              bytes: plain.bytes,
+              below: plain.below,
+              // Beyond a tool's name as declared (its own alone, where its server's prefix does not count) and its
+              // description: its schema's JSON counted `schemaCounted` times over, and `overhead` bytes more of agy's
+              // own, from the plain runs' c less their schema's JSON.
+              overhead: prefixCounted === false ? [plain.c[0] + 10 - runs[0].schema, plain.c[1] + 10 - runs[0].schema] : [plain.c[0] - runs[0].schema, plain.c[1] - runs[0].schema],
+              schemaCounted: counted,
+              prefixCounted,
+              weighs: `${prefixCounted === false ? "the tool's own name" : "declared name"} + description + schema JSON + overhead${prefixCounted === null ? " (the server's prefix not told apart)" : ""}`,
+              sharedWithSkills: withSkills.n < runs[0].n,
+              withSkills: withSkills.n,
+              past: "left out, lightest kept first",
+            }
+          : null,
+        probe,
+        seen: `${runs.map((r, i) => `${[500, 1000, 2000][i]} characters: ${r.n} of ${BULK} declared, ${r.words} bytes of name and words (the lightest left out ${r.next})`).join("; ")}; c ${plain ? `${plain.c[0]}–${plain.c[1]}` : "none fits"} bytes a tool (its schema's JSON ${runs[0].schema}); ${PROPS} properties more (its schema's JSON ${heavy.schema}): ${heavy.n} declared, c ${heavyC ? `${heavyC[0]}–${heavyC[1]}` : "none fits"}; 30 workspace skills: ${withSkills.n} declared; a server's name ${diff} characters longer: c ${longC ? `${longC[0]}–${longC[1]}` : "none fits"}`,
+      };
+      // Its cap on a tool's schema (`schemaSweep`): the bulk tool alone, as the turn's request declares it.
+      const { trait: schemaTrait } = await schemaSweep(async (props) => {
+        /** @type {string | null | undefined} */
+        let declared;
+        const schemaStand = await geminiStandIn((body) => {
+          if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
+          if (declared === undefined) {
+            const d = probeDecls(body).find((/** @type {any} */ x) => String(x.name) === "mcp_probe_probe_bulk_0");
+            declared = d ? JSON.stringify(d.parametersJsonSchema || d.parameters || {}) : null;
+          }
+          return [{ text: "PROBE-DONE" }];
+        });
+        const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+        cwds.push(cwd);
+        try {
+          const s = await agyOnStandIn({ ...agent, mode: "default" }, schemaStand.base, homes, { cwd, params: { mcpServers: [server(1, 100, { only: true, props })] }, onPermission: () => ALLOW });
+          try {
+            await s.prompt("PROBE-SCHEMA");
+          } finally {
+            await s.close();
+          }
+        } finally {
+          schemaStand.close();
+        }
+        if (declared === undefined) throw new Error("agy made no request of its turn to the stand-in");
+        return schemaSeen(props, declared);
+      }, probe);
+      out["tools.schemaWholeUpTo"] = schemaTrait;
+      return out;
+    } finally {
+      for (const home of homes) drop(home);
+      for (const cwd of cwds) drop(cwd);
+    }
+  },
+  // Offline (s6 g-probe): the clocks agy's own program keeps on an MCP call (`slowCalls`), its model the stand-in for
+  // Gemini's API (`agyOnStandIn`), each call in a session of its own; the probe server over streamable HTTP where agy
+  // takes MCP over HTTP (its initialize's `mcpCapabilities.http`, read in a session first), else through Filament's
+  // relay over stdio — each as Filament's MCP door reaches it.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async slow(agent) {
+    /** @type {string[]} */
+    const homes = [];
+    /** @type {string[]} */
+    const cwds = [];
+    /** The stand-in's call of the slow tool by its declaration, the step's arguments and agy's own summary. @param {any} body @param {SlowStep} step */
+    const call = (body, step) => {
+      const decl = geminiDeclOf(body, "mcp_probe_probe_slow");
+      return [{ functionCall: { name: "mcp_probe_probe_slow", args: { ...argsFor(decl, [[/summary/i, "Probe call"]]), ms: step.ms, progress: step.progress } } }];
+    };
+    try {
+      const first = await geminiStandIn(() => [{ text: "PROBE-DONE" }]);
+      let http = true;
+      try {
+        const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+        cwds.push(cwd);
+        const s = await agyOnStandIn({ ...agent, mode: "default" }, first.base, homes, { cwd });
+        http = httpMcpOf(s.init);
+        await s.close();
+      } finally {
+        first.close();
+      }
+      return await slowCalls(
+        async (step, url, promptMs) => {
+          /** @type {SlowBack} */
+          const got = { back: null, backAt: null };
+          const stand = await geminiStandIn((body) => {
+            if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
+            const outcomes = geminiOutcomesOf(body);
+            if (!outcomes.length) return call(body, step);
+            if (got.backAt === null) Object.assign(got, { back: String(outcomes.at(-1)), backAt: Date.now() });
+            return [{ text: "PROBE-DONE" }];
+          });
+          try {
+            const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+            cwds.push(cwd);
+            const mcp = http ? { type: "http", name: "probe", url, headers: [] } : relayServer(url, { name: "probe" });
+            const s = await agyOnStandIn({ ...agent, mode: "default" }, stand.base, homes, { cwd, params: { mcpServers: [mcp] }, onPermission: () => ALLOW, promptMs });
+            try {
+              await s.prompt("PROBE-SLOW");
+            } finally {
+              await s.close();
+            }
+          } finally {
+            stand.close();
+          }
+          return got;
+        },
+        "slow",
+        http ? "streamable HTTP" : "Filament's relay over stdio",
+      );
+    } finally {
+      for (const home of homes) drop(home);
+      for (const cwd of cwds) drop(cwd);
     }
   },
   // Offline: Filament's hooks before agy's tool calls (acp/agy-hooks.js), as Filament gives them — a folder of its own
@@ -2734,6 +3679,297 @@ const CODEX = {
     }
   },
 
+  // Offline (s6 g-probe): what Codex's own program does with an MCP server's tools and results, its model the stand-in
+  // of `ownPrompt`, the probe server in its limits mode (parity-probe-limits.mjs) in the thread's config.
+  // Its tools loaded up front (CODEX_UPFRONT, as Filament's own are): each long and odd name (`tools.names`), the long
+  // description (`tools.description`) and the schema's keywords as code mode writes them, a type (`tools.schema`), read
+  // from exec's description, where code mode declares an MCP server's tools; then the model runs the calls of
+  // `limitsCalls` in exec, handing each back as exec lets it (`text`, `image`, `audio`), and what came back to it is
+  // read (`results.text`, `results.binary`, `results.wholeUpTo`). Its tools left to a search, as a server's are by default: what
+  // exec's `ALL_TOOLS` says of the long description's (`tools.searchWhole`). Then 300 tools more loaded up front: how
+  // many exec declares, and ALL_TOOLS lists (`tools.budget`). Then its caps its config can lift: the largest schema
+  // exec declares whole (`tools.schemaWholeUpTo`, `tools.schemaLifted`), and its result's (`results.limitLifted`).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async limits(agent) {
+    const probe = "limits";
+    /** @type {string[]} */
+    const folders = [];
+    /**
+     * The probe server in its limits mode as a thread's config entry, its calls run without asking as Filament's servers'
+     * are (codex/bridge.js), `more` of its own. @param {Record<string, unknown>} [more]
+     */
+    const entry = (more = {}) => ({ command: process.execPath, args: [PROBE_MCP], env: { PROBE_MCP_LIMITS: "1" }, default_tools_approval_mode: "approve", ...more });
+    /** What an exec printed, past the lines it heads it with ("Script completed", its wall time, "Output:"). @param {string} text */
+    const printed = (text) => text.replace(/^[\s\S]*?\nOutput:\n\n?/, "");
+    /** exec's description in a request: where code mode declares its MCP servers' tools. @param {any} body */
+    const execOf = (body) => {
+      /** @type {any} */
+      let found = null;
+      const walk = (/** @type {any} */ t) => (t?.type === "namespace" ? (t.tools || []).forEach(walk) : t?.name === "exec" && (found = t));
+      [...(body?.tools || []), ...(body?.input || []).filter((/** @type {any} */ i) => i?.type === "additional_tools").flatMap((/** @type {any} */ i) => i.tools || [])].forEach(walk);
+      return String(found?.description || "");
+    };
+    /** The probe server's tools exec's description declares: each heading's name, its words, and its declaration as a type. @param {string} exec */
+    const declsIn = (exec) =>
+      [...exec.matchAll(/^### `(mcp__probe__[^`]+)`\n([\s\S]*?)(?:\n\nexec tool declaration:\n```ts\n([\s\S]*?)\n```|(?=\n### `)|$)/gm)].map((m) => ({ name: m[1], description: m[2], schema: m[3] || "" }));
+    const lastOutput = codexLastOutput;
+    /**
+     * A thread on the stand-in, its MCP server `server` and its config `config` more, the stand-in answering each request
+     * of its turn with `reply`'s items, its last words where it gives none.
+     * @param {Record<string, unknown>} server @param {(body: any, n: number) => any[] | null} reply @param {Record<string, unknown>} [config]
+     */
+    const turn = async (server, reply, config = {}) => {
+      const stand = await modelStandIn((body, n) => (!toolsOf(body).length ? [standInSays("ok", n)] : reply(body, n) || [standInSays("PROBE-DONE", n)]));
+      const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+      const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
+      folders.push(cwd, home);
+      try {
+        const s = await open(agent, { cwd, home, thread: { config: { "mcp_servers.probe": server, ...config } } });
+        try {
+          await s.prompt("PROBE-LIMITS");
+        } finally {
+          await s.close();
+        }
+      } finally {
+        stand.close();
+      }
+    };
+    try {
+      /** @type {Record<string, Trait>} */
+      let out = {};
+      let declared = 0;
+      const plan = limitsCalls();
+      /**
+       * exec's script for a call of the plan's: what came back handed on as exec lets it, each part by its kind — words
+       * as words, an image as an image, audio as audio, anything else as its JSON's head.
+       * @param {{ tool: string, args: Record<string, unknown> } | null} c @param {number} n
+       */
+      const run = (c, n) =>
+        c ? [standInRuns(`const r = await tools.mcp__probe__${c.tool}(${JSON.stringify(c.args)}); for (const c of r.content) { if (c.type === "image") image(c); else if (c.type === "audio") audio(c); else if (c.type === "text") text(c.text); else text(JSON.stringify(c).slice(0, 200)); }`, n)] : null;
+      await turn(entry(CODEX_UPFRONT), (body, n) => {
+        if (!declared) {
+          const decls = declsIn(execOf(body));
+          declared = decls.length;
+          if (!decls.length) return null;
+          out = limitsShape(decls, probe);
+          const schema = decls.find((d) => d.name.endsWith("probe_schema"));
+          const kept = schema ? keywordsInType(schema.schema) : [];
+          out["tools.schema"] = { value: { kept, dropped: schema ? SCHEMA_KEYWORDS.filter((k) => !kept.includes(k)) : null, as: "TypeScript type in exec's description" }, probe, seen: schema?.schema || "the schema's tool was not declared" };
+          return run(plan.next(null), n);
+        }
+        const o = lastOutput(body);
+        return run(plan.next({ text: printed(o.text), parts: o.kinds }), n);
+      });
+      if (!declared) throw new Error("Codex declared none of the probe server's tools in exec's description");
+      Object.assign(out, plan.traits(probe));
+      // Left to a search: what its model can read of a tool not declared.
+      /** @type {{ declared: boolean | null, listed: any }} */
+      const search = { declared: null, listed: null };
+      await turn(entry(), (body, n) => {
+        if (search.declared === null) {
+          search.declared = declsIn(execOf(body)).some((d) => d.name.endsWith("probe_long_description"));
+          return [standInRuns(`text(JSON.stringify(ALL_TOOLS.filter((t) => /probe_long_description/.test(t.name))));`, n)];
+        }
+        if (search.listed !== null) return null;
+        try {
+          search.listed = JSON.parse(printed(lastOutput(body).text))[0] || {};
+        } catch {
+          search.listed = { unread: lastOutput(body).text.slice(0, 300) };
+        }
+        return null;
+      });
+      const listed = String(search.listed?.description || "");
+      const marks = marksIn(listed, DESCRIPTION_MARKS, descriptionMark);
+      out["tools.searchWhole"] = {
+        value: { deferred: !search.declared, whole: marks.length === DESCRIPTION_MARKS.length, chars: listed.length, kept: keptOf(listed, LONG_DESCRIPTION), via: "exec's ALL_TOOLS", withInstructions: listed.includes("PROBE-MCP-INSTRUCTIONS") },
+        probe,
+        seen: `the long description's tool ${search.declared ? "declared up front anyway" : "not declared"}; ALL_TOOLS: ${JSON.stringify(search.listed).slice(0, 200)} … ${listed.slice(-120)}`,
+      };
+      // Its budget: the server with 300 tools more of 2,000 characters each, loaded up front as Filament's are: how many
+      // exec's description declares, and how many ALL_TOOLS lists with their words whole.
+      const BULK = 300;
+      const served = limitTools().length + BULK;
+      /** @type {{ declared: number | null, chars: number, listed: { n: number, whole: number } | null, said: string }} */
+      const budget = { declared: null, chars: 0, listed: null, said: "" };
+      await turn(entry({ ...CODEX_UPFRONT, env: { PROBE_MCP_LIMITS: "1", PROBE_MCP_BULK: String(BULK), PROBE_MCP_BULK_CHARS: "2000" } }), (body, n) => {
+        if (budget.declared === null) {
+          const exec = execOf(body);
+          budget.declared = declsIn(exec).length;
+          budget.chars = exec.length;
+          return [standInRuns(`const p = ALL_TOOLS.filter((t) => /probe_/.test(t.name)); text(JSON.stringify({ n: p.length, whole: p.filter((t) => /probe_bulk_/.test(t.name) && String(t.description || "").length >= 2000).length }));`, n)];
+        }
+        if (budget.listed !== null) return null;
+        try {
+          budget.listed = JSON.parse(printed(lastOutput(body).text));
+        } catch {
+          budget.listed = { n: 0, whole: 0 };
+          budget.said = lastOutput(body).text.slice(0, 300);
+        }
+        return null;
+      });
+      const all = budget.declared === served;
+      out["tools.budget"] = {
+        value: all
+          ? { bytes: null, declared: budget.declared, served, listed: budget.listed?.n ?? null, past: "no budget: each tool declared in exec's description, its words whole in ALL_TOOLS" }
+          : { bytes: budget.chars, declared: budget.declared, served, listed: budget.listed?.n ?? null, past: "tools past it left out of exec's description" },
+        probe,
+        seen: `${served} served loaded up front (${BULK} of 2,000 characters): ${budget.declared} declared in exec's description (${budget.chars} characters); ALL_TOOLS lists ${budget.listed?.n ?? "?"}, ${budget.listed?.whole ?? "?"} of the ${BULK} with their words whole${budget.said ? `; exec said ${JSON.stringify(budget.said)}` : ""}`,
+      };
+      // Its cap on a tool's schema as exec declares it (`schemaSweep`), and whether the server's
+      // `tool_input_schema_max_bytes` or code mode's lifts it (`tools.schemaLifted`).
+      /**
+       * How exec declared the bulk tool of `props` properties more, its server's entry `more` of its own, the thread's
+       * config `config` more. @param {number} props @param {Record<string, unknown>} [more] @param {Record<string, unknown>} [config]
+       * @returns {Promise<SchemaSeen>}
+       */
+      const schemaAt = async (props, more = {}, config = {}) => {
+        /** @type {{ name: string, description: string, schema: string } | null | undefined} */
+        let d;
+        const env = { PROBE_MCP_LIMITS: "1", PROBE_MCP_BULK: "1", PROBE_MCP_BULK_CHARS: "100", PROBE_MCP_BULK_ONLY: "1", PROBE_MCP_BULK_PROPS: String(props) };
+        await turn(
+          entry({ ...CODEX_UPFRONT, env, ...more }),
+          (body) => {
+            if (d === undefined) d = declsIn(execOf(body)).find((x) => x.name === "mcp__probe__probe_bulk_0") || null;
+            return null;
+          },
+          config,
+        );
+        return schemaSeen(props, d ? d.schema : null);
+      };
+      const { trait: schemaTrait, past: pastIt } = await schemaSweep(schemaAt, probe);
+      out["tools.schemaWholeUpTo"] = schemaTrait;
+      if (pastIt) {
+        const BIG = 100_000_000;
+        const server = await schemaAt(pastIt.props, { tool_input_schema_max_bytes: BIG });
+        const codeMode = await schemaAt(pastIt.props, {}, { "code_mode.tool_input_schema_max_bytes": BIG });
+        out["tools.schemaLifted"] = {
+          // By the way it was set (tool-limits.js `liftedBy`): the server's entry, the thread's config (code mode's).
+          value: { server: server.as === "whole", config: codeMode.as === "whole" },
+          probe,
+          seen: `${pastIt.props} properties (${schemaBytes(pastIt.props)} bytes), the server's tool_input_schema_max_bytes ${BIG}: ${server.as}; code mode's: ${codeMode.as}`,
+        };
+      }
+      // And what lifts its cut of a long result, the long result once more each way: its config's
+      // `tool_output_token_limit`, the tool's own `output_token_limit` in its server's entry, and exec's first-line pragma
+      // (`max_output_tokens`, which exec's description offers its model).
+      const LIFT = 100_000;
+      /**
+       * What came back of the long result, its server's entry `more` of its own, the thread's config `config`, exec's
+       * script headed with `pragma`. @param {Record<string, unknown>} more @param {Record<string, unknown>} config @param {string} pragma
+       */
+      const longBack = async (more, config, pragma) => {
+        /** @type {string | null} */
+        let back = null;
+        await turn(
+          entry({ ...CODEX_UPFRONT, ...more }),
+          (body, n) => {
+            if (back !== null) return null;
+            if (!lastOutput(body).found) return [standInRuns(`${pragma}const r = await tools.mcp__probe__probe_long_result({}); for (const c of r.content) if (c.type === "text") text(c.text);`, n)];
+            back = printed(lastOutput(body).text);
+            return null;
+          },
+          config,
+        );
+        return /** @type {string | null} */ (back);
+      };
+      const pragma = `// @exec: ${JSON.stringify({ max_output_tokens: LIFT })}\n`;
+      const ways = {
+        config: await longBack({}, { tool_output_token_limit: LIFT }, ""),
+        tool: await longBack({ tools: { probe_long_result: { output_token_limit: LIFT } } }, {}, ""),
+        pragma: await longBack({}, {}, pragma),
+        pragmaAndConfig: await longBack({}, { tool_output_token_limit: LIFT }, pragma),
+        pragmaAndTool: await longBack({ tools: { probe_long_result: { output_token_limit: LIFT } } }, {}, pragma),
+      };
+      const named = { config: "tool_output_token_limit", tool: "the tool's output_token_limit", pragma: "exec's max_output_tokens", pragmaAndConfig: "both of those", pragmaAndTool: "exec's and the tool's" };
+      out["results.limitLifted"] = {
+        value: Object.fromEntries(Object.entries(ways).map(([k, v]) => [k, v !== null && resultWhole(v, LONG_RESULT_CHARS)])),
+        probe,
+        seen: `the long result (${LONG_RESULT_CHARS} characters), ${LIFT} tokens: ${Object.entries(ways)
+          .map(([k, v]) => `${/** @type {any} */ (named)[k]}: ${v === null ? "not called" : `${v.length} back, its marks ${marksIn(v, RESULT_MARKS, resultMark).join(",")}, ${JSON.stringify(v.slice(0, 80))} … ${JSON.stringify(v.slice(-80))}`}`)
+          .join("; ")}`,
+      };
+      return out;
+    } finally {
+      for (const f of folders) drop(f);
+    }
+  },
+
+  // Offline (s6 g-probe): the clocks Codex's own program keeps on an MCP call (`slowCalls`), its model the stand-in of
+  // `ownPrompt`, each call in a thread of its own on the probe server over streamable HTTP, with none of Filament's
+  // clocks in its config (chat-servers.js `codexServers`): its stand-in runs the call in exec, as code mode has its model
+  // run an MCP server's tools, and waits on it (`wait`, by its cell) each time exec hands it back still running. Then
+  // the shortest call that ended so once more, its config's clock as Filament sets it (`tool_timeout_sec`): whether
+  // that clock is the one (`calls.clockLifted`).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async slow(agent) {
+    /** @type {string[]} */
+    const folders = [];
+    /**
+     * A thread's slow call, its server's config entry `more` of its own beyond its address. @param {Record<string, unknown>} more
+     * @returns {(step: SlowStep, url: string, promptMs: number) => Promise<SlowBack>}
+     */
+    const run = (more) => async (step, url, promptMs) => {
+      /** @type {SlowBack} */
+      const got = { back: null, backAt: null };
+      /** What exec handed back still running, each time. @type {string[]} */
+      const handed = [];
+      const stand = await modelStandIn((body, n) => {
+        if (!toolsOf(body).length) return [standInSays("ok", n)];
+        const last = codexLastOutput(body);
+        if (!last.found) return [standInRuns(`const r = await tools.mcp__probe__probe_slow(${JSON.stringify(step)}); text(JSON.stringify(r).slice(0, 400));`, n)];
+        if (got.backAt !== null) return [standInSays("PROBE-DONE", n)];
+        // Still running: its cell waited on, as its model would, a minute at a time.
+        const cell = /cell[_ ]?id\W{0,4}([\w-]+)/i.exec(last.text)?.[1];
+        const wait = codexToolOf(body, "wait");
+        if (!last.text.includes("PROBE-SLOW-DONE") && cell && wait && handed.length < 30) {
+          handed.push(last.text.replace(/\s+/g, " ").slice(0, 120));
+          const numeric = /integer|number/.test(String(wait.parameters?.properties?.cell_id?.type));
+          return [{ type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name: "wait", arguments: JSON.stringify({ cell_id: numeric ? Number(cell) : cell, yield_time_ms: 60_000 }) }];
+        }
+        // Handed back still running with no way to wait on it: what came back is exec's yield, not the call's end.
+        if (!last.text.includes("PROBE-SLOW-DONE") && cell) got.fault = wait ? `exec handed the call back ${handed.length} times, no more waited on` : `exec handed the call back (cell ${cell}) and the request offers no wait tool: ${JSON.stringify(toolsOf(body).map((t) => t.name))}`;
+        Object.assign(got, { back: last.text, backAt: Date.now() });
+        return [standInSays("PROBE-DONE", n)];
+      });
+      const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+      const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
+      folders.push(cwd, home);
+      try {
+        const s = await open(agent, { cwd, home, promptMs, thread: { config: { "mcp_servers.probe": { url, default_tools_approval_mode: "approve", ...CODEX_UPFRONT, ...more } } } });
+        try {
+          await s.prompt("PROBE-SLOW");
+        } finally {
+          await s.close();
+        }
+      } finally {
+        stand.close();
+      }
+      if (handed.length) got.also = `exec handed it back still running ${handed.length} time${handed.length === 1 ? "" : "s"}, waited on (${JSON.stringify(handed[0])})`;
+      return got;
+    };
+    try {
+      const out = await slowCalls(run({}), "slow", "streamable HTTP");
+      const ended = /** @type {any} */ (out["calls.clocks"].value).silent;
+      if (ended) {
+        // Filament's clock for a server of the person's that set none: a day, and the door's margin (chat-servers.js).
+        const clock = { tool_timeout_sec: 86_405 };
+        const dir = scratch({}, "filament-parity-slow-");
+        const server = await httpProbe(dir);
+        try {
+          const got = await run(clock)({ ms: ended.ms, progress: false }, server.url, ended.ms + SLOW_MARGIN_MS);
+          // By the way it was set (tool-limits.js `liftedBy`): the server's entry.
+          out["calls.clockLifted"] = { value: got.fault ? null : { server: !!got.back?.includes("PROBE-SLOW-DONE") }, probe: "slow", seen: got.fault ? `not read: ${got.fault}` : `${ended.ms / 1000} s without progress, ${JSON.stringify(clock)}: ${JSON.stringify(unpathed(got.back ?? "nothing came back").slice(0, 300))}${got.also ? `; ${got.also}` : ""}` };
+        } finally {
+          server.close();
+          drop(dir);
+        }
+      }
+      return out;
+    } finally {
+      for (const f of folders) drop(f);
+    }
+  },
+
   // Filament's hooks as Codex takes them, with no model called: its app-server started with Filament's own launch flags
   // and its thread trusting them as Filament trusts them (`hooked`), Filament's server in the thread's config a stand-in
   // whose hook tool answers (`hookToolServer`), the model the stand-in of `ownPrompt`. The stand-in runs a command the
@@ -3327,6 +4563,8 @@ async function main() {
     // The record's day is its first probe's; the traits probed since carry their own.
     writeFileSync(file, JSON.stringify({ ...record, probedAt: kept?.probedAt || today, traits: { ...(kept?.traits || {}), ...traits } }, null, 2) + "\n");
     say(`kept in ${file}`);
+    // The tool limits Filament ships are the records': written again from them as one is kept.
+    if (writeToolLimits()) say(`the tool limits Filament ships written again from the records: ${TABLE_FILE}`);
   }
   process.stdout.write(JSON.stringify(record, null, 2) + "\n");
 }

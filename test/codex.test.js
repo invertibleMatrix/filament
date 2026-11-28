@@ -17,6 +17,8 @@ import { commandCall, fileCall, hookCalls, patchChanges } from "../src/core/code
 import { READS_ON_WINDOWS, CodexBridge, codexPolicy, expandCodexModels, selectCodexModel, codexError } from "../src/adapters/agents/codex/bridge.js";
 import { codexProfile } from "../src/adapters/agents/codex/app-server.js";
 import { CODEX_SCHEMA } from "../src/adapters/agents/codex/schema-pin.js";
+import { toolLimitsAt } from "../src/core/tool-limits.js";
+import { PROBED_TOOL_LIMITS } from "../src/core/tool-limits-probed.js";
 import { createAgentPermits } from "../src/app/agent-permits.js";
 import { classifyFailure } from "../src/adapters/agents/acp/failures.js";
 import { commandLine } from "../src/core/catalogues.js";
@@ -509,6 +511,9 @@ describe("Codex's policy, model and failure words", () => {
     assert.deepEqual(p.auth, ["chatgpt", "apiKey"]);
     // (fails before: no — a guard the mutation pass asked for: nothing read whether Codex takes a running turn's steer)
     assert.equal(p.steering, true, "Codex takes turn/steer");
+    // (fails before: yes — s6 g-probe: Codex's profile held no tool limits, its budget alone said, as none)
+    assert.deepEqual(p.toolLimits, toolLimitsAt("codex", "0.154.0"), "what its program does to a server's tools, as probed");
+    assert.equal(p.toolLimits?.probedOn, PROBED_TOOL_LIMITS.codex[0].version, "older than any probed: held to the oldest");
   });
 });
 

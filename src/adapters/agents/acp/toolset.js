@@ -57,8 +57,15 @@ export const relayGiven = ({ name, url }) => {
 export const ALLOWANCE_SCRIPT = fileURLToPath(new URL("./mcp-allowance.js", import.meta.url));
 
 /**
+ * The bytes an agent's servers' tools share, as its profile's probed tool limits say (core/tool-limits.js `budget`);
+ * null where it keeps them all, or its limits were never probed.
+ * @param {{ toolLimits?: { budget: { bytes: number } | null } | null } | null | undefined} profile
+ */
+export const budgetOf = (profile) => profile?.toolLimits?.budget?.bytes ?? null;
+
+/**
  * The servers a session is given beside Filament's own, for an agent that keeps only so much of its servers' tools
- * (`mcpBudget`, core/tool-budget.js: Antigravity fills one budget smallest tool first and leaves the rest out of its
+ * (`budgetOf`, core/tool-budget.js: Antigravity fills one budget smallest tool first and leaves the rest out of its
  * prompt unseen): Filament's own tools are fitted to their share (`own`, http/mcp.js), and each other server lists only
  * its share of its tools, smallest first — so none can crowd Filament's task graph, agent tool or mailbox out (the
  * owner's chat of 11-25): a chat's server at Filament's MCP door (`base`'s) by its address, over HTTP or through the
@@ -66,7 +73,7 @@ export const ALLOWANCE_SCRIPT = fileURLToPath(new URL("./mcp-allowance.js", impo
  * or a server is reached over HTTP elsewhere, it is given as it is and the words say so. No budget: given as they are,
  * and Filament's own whole.
  * @param {any[]} servers  ACP's shape (`acpServers`), Filament's own not among them
- * @param {number | null | undefined} budget  the profile's `mcpBudget`
+ * @param {number | null | undefined} budget  the profile's (`budgetOf`)
  * @param {{ title: string, base?: string, execPath?: string, electron?: boolean, here?: boolean }} o
  * @returns {{ servers: any[], own: number | null, words: string[] }}
  */
@@ -762,13 +769,13 @@ export function planToolset({
   }
   // `native` on the pending context means "list the file tools", not "the built-ins are off" — steering needs the
   // former without the latter.
-  // An agent that keeps only so much of its servers' tools (`mcpBudget`): Filament's own come first, the others within
+  // An agent that keeps only so much of its servers' tools (`budgetOf`): Filament's own come first, the others within
   // what is left — given Filament's server alone; without it, the others are given as they are.
   // The person's switches off (`loop.tools`), and Filament's file tools they stand for, where the session is given them
   // (k18): kept from its list, refused when called, and named in its standing context (`offNamed`).
   const switchedOff = new Set(Array.isArray(turn.toolsAt?.off) ? turn.toolsAt.off : []);
   const handsOff = toolsetOffered ? handsOffOf(switchedOff) : [];
-  const budgeted = wantMcp ? withinBudget(mcpServers, profile?.mcpBudget, { title, base: String(mcpBase || "") }) : { servers: mcpServers, own: null, words: [] };
+  const budgeted = wantMcp ? withinBudget(mcpServers, budgetOf(profile), { title, base: String(mcpBase || "") }) : { servers: mcpServers, own: null, words: [] };
   mcpServers.splice(0, mcpServers.length, ...budgeted.servers);
   chatWords.push(...budgeted.words);
   if (wantMcp) {
