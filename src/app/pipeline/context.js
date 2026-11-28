@@ -50,6 +50,12 @@
  *   earlier turns by the session's method and composes the turn again; `history` is every message ahead of the turn's
  *   own, as that composition has them, beside the compaction made (its row's `id`, its turns, kind and method); `ahead`,
  *   for a turn that answers the loop's pause, every message ahead of the reply that asked (`resumeAhead`)
+ * @property {{ messages: any[], work: any[], round: number, kept?: import("../agent/loop.js").TurnKept | null, moved?: boolean }} [goesOn]
+ *   a session turn of Filament's own loop that goes on after its failed try, on the person's Retry (the sessions
+ *   service's `goingOn`): the earlier turns and the try's message as this request's composition sends them, the try's
+ *   work as the archive keeps it — the two together the request that failed —, the try's last finished round, after
+ *   which the turn's own rounds are numbered, what the try held of its own (`kept`), which the turn starts from, and
+ *   whether this send made room in the earlier turns (`moved`)
  * @property {{ messages: any[], fresh: boolean }} [resumeAhead]  a session turn that answers the loop's pause: every
  *   message ahead of the reply that asked, as this request's composition sends it — the asking turn sent raw joins its
  *   answer, as the composer joins the two (compose.js `assemble`), else the answer follows it as the turn's own message;

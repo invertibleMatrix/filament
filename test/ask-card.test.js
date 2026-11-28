@@ -562,7 +562,7 @@ describe("the card that asks before a message is sent", () => {
     // The page: every way on hands sendMessage the turn it sends again; the row goes before the new turn is numbered,
     // and only the row: the chat is not drawn again.
     const app = readFileSync("src/ui/harness/app.js", "utf8");
-    assert.match(app, /sendMessage\(again\.text, again\.attachments, "normal", \{ \.\.\.o, \.\.\.overrules, replaces: turn, \.\.\.sendsIn\(chat\) \}\)/);
+    assert.match(app, /sendMessage\(again\.text, again\.attachments, "normal", \{ \.\.\.o, \.\.\.overrules, \.\.\.continues, replaces: turn, \.\.\.sendsIn\(chat\) \}\)/);
     const send = app.slice(app.indexOf("async function sendMessage("));
     assert.match(send, /const unasked = withoutAsked\(chat\.turns, replaces\);\s+if \(unasked\) \{\s+chat\.turns = unasked;\s+transcript\.dropTurn\(replaces\);\s+\}/);
     assert.ok(send.indexOf("const unasked = withoutAsked(") < send.indexOf("n: nextNumber(chat.turns),"));
@@ -581,7 +581,7 @@ describe("the card that asks before a message is sent", () => {
   test("an answer sends the message again in the card's own chat, whichever chat is shown by the time it goes", () => {
     const app = readFileSync("src/ui/harness/app.js", "utf8");
     // (a thread's brief goes again as the brief it was, in the card's own chat too: the line before the message's)
-    assert.match(app, /function sendAgain\(chat, turn, o = \{\}\) \{\s+const again = againOf\(turn\);\s+if \(again\.brief\) return sendMessage\("", \[\], "normal", \{ \.\.\.o, replaces: turn, \.\.\.sendsIn\(chat\), brief: \{ block: again\.brief, view: turn\.brief \} \}\);\s+const overrules = [^\n]+\n\s+return again\.text \|\| again\.attachments\.length \? sendMessage\(again\.text, again\.attachments, "normal", \{ \.\.\.o, \.\.\.overrules, replaces: turn, \.\.\.sendsIn\(chat\) \}\) : Promise\.resolve\(false\);/);
+    assert.match(app, /function sendAgain\(chat, turn, o = \{\}\) \{\s+const again = againOf\(turn\);\s+if \(again\.brief\) return sendMessage\("", \[\], "normal", \{ \.\.\.o, replaces: turn, \.\.\.sendsIn\(chat\), brief: \{ block: again\.brief, view: turn\.brief \} \}\);\s+const overrules = [^\n]+\n\s+const n = [^\n]+\n\s+const continues = [^\n]+\n\s+return again\.text \|\| again\.attachments\.length \? sendMessage\(again\.text, again\.attachments, "normal", \{ \.\.\.o, \.\.\.overrules, \.\.\.continues, replaces: turn, \.\.\.sendsIn\(chat\) \}\) : Promise\.resolve\(false\);/);
     // Not shown, it goes as the queue of a chat not shown sends: that chat's model, folder and turns.
     assert.match(app, /const sendsIn = \(chat\) => \(chatOf\(state\.currentId\) === chat \? \{\} : \{ chat \}\);/);
     assert.match(app, /let chat = away \|\| chatOf\(state\.currentId\);/);
@@ -885,7 +885,7 @@ describe("the card a switch asks with", () => {
     // of 11-27) —, then the message past the card.
     assert.match(app, /async function handoffAndSend\(chat, turn, handoff\) \{[^]*?made = handoff\.way === "side"\s+\? await compactNow\(chat, \{ method: "summary", once: \{ writer: "model" \}, sending: true \}\)\s+: await compactNow\(chat, \{ \.\.\.\(handoff\.way === "summary" \? \{ method: "summary", once: \{ writer: "session" \} \} : \{ way: handoff\.way \}\), by: "last", sending: true \}\);[^]*?return await sendAsked\(chat, turn, \{ sendAsIs: true \}\);/);
     assert.match(app, /\.\.\.\(onceTurnEnds \? \{ onceTurnEnds: true \} : \{\}\), \.\.\.\(by \? \{ by \} : \{\}\), \.\.\.\(sending \? \{ sending: true \} : \{\}\) \} \}\);/, "the compaction asks the server as the model that answered last, its message to follow");
-    assert.match(app, /overrules = \[\], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null \} = \{\}\) \{/);
+    assert.match(app, /overrules = \[\], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null \} = \{\}\) \{/);
     assert.match(app, /overrules: overrulesSent\(overrules\),\s+carry,/);
     const api = readFileSync("src/ui/harness/lib/api.js", "utf8");
     assert.match(api, /\.\.\.\(carry \? \{ carry \} : \{\}\)/);

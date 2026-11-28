@@ -270,6 +270,10 @@ const READER_MAX_CHARS = 200_000;
  * @property {{ messages: any[], fresh: boolean } | null} [resumeAhead]  a session's own turn that answers the loop's
  *   pause: every message ahead of the reply that asked, as the composition sends it, and whether the chat was compacted
  *   since the pause (pipeline/context.js `resumeAhead`)
+ * @property {{ messages: any[], work: any[], round: number, kept?: import("./loop.js").TurnKept | null, moved?: boolean } | null} [goesOn]
+ *   a session's own turn that goes on after its failed try: its history and the try's message as the composition sends
+ *   them, the try's work as the archive keeps it, its last finished round, what the try held of its own, and whether
+ *   its send made room in the earlier turns (pipeline/context.js `goesOn`)
  */
 
 /** Where the model name `agent/<model>` points, or null when the name is not the loop's. @param {string} name */
@@ -671,7 +675,7 @@ export function createAgentLoopTurn(deps) {
   }
 
   /** @param {AgentTurnArgs} args */
-  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, runEvents = false, earlier = null, weights = null, handover = null, resumeAhead = null }) {
+  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, runEvents = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null }) {
     /** When this request began: its outcome's time (M7-D48). */
     const startedAt = Date.now();
     /** Why its request was cut: Filament's stop (`cutAll`), else its client's hang-up. */
@@ -806,6 +810,17 @@ export function createAgentLoopTurn(deps) {
         (rec.changes ||= []).push("agent: resumed from the archived pause (this process kept no paused turn of it)");
       }
     }
+    // A turn that goes on after its failed try (`goesOn`, the person's Retry; sessions service `goingOn`): the try's start
+    // was its own, so it says, runs and snapshots nothing of a start again — no start's lines on its message, no
+    // session-start or prompt hooks, no snapshot of the folder before it —, and goes on from the try's last finished
+    // round, the request that failed asked again, its rounds numbered after the try's, from what the try held. The try's
+    // work is the turn's own: the loop folds it at its line as it folds its own rounds, and the row keeps the turn's
+    // work as the loop last held it (`setWork`). What is still open and due as it starts rides its first call's result
+    // (`openOnCall`).
+    const goingOn = !resume && !host && Array.isArray(goesOn?.messages) && goesOn.messages.length > 0 && Array.isArray(goesOn.work) && goesOn.work.length > 0 ? goesOn : null;
+    /** This turn's start is its own: neither a resume nor a failed try's that goes on. */
+    const anew = !resume && !goingOn;
+    if (goingOn) (rec.changes ||= []).push(`agent: the turn goes on after its failed try, past round ${goingOn.round}: its work so far kept, the request that failed asked again`);
     // The pause this turn answers, and the reply that asked in it: that reply opens this turn's work, unless a
     // compaction mid-turn folds it into a summary.
     const asking = resume && resume.paused.workFrom != null ? { kind: resume.paused.kind, reply: resume.paused.convo[resume.paused.workFrom] } : null;
@@ -1245,7 +1260,7 @@ export function createAgentLoopTurn(deps) {
     // A session has started once a turn got past its session-start hooks (`meta.hooksStarted`): a blocked or failed
     // first turn leaves the next one to run them again, rather than the turn number alone deciding.
     const chainMeta = sessionChain && archiveOf?.getChain ? archiveOf.getChain(sessionChain)?.meta || {} : {};
-    if (hooks && !resume && !host && (memState?.prep?.turnN === 1 || (memState?.prep?.turnN && !chainMeta.hooksStarted && hooksFor(doc, "session-start").length))) {
+    if (hooks && anew && !host && (memState?.prep?.turnN === 1 || (memState?.prep?.turnN && !chainMeta.hooksStarted && hooksFor(doc, "session-start").length))) {
       const started = await hooks.sessionStart();
       recordHooks(started);
       for (const o of started) (rec.changes ||= []).push(`hook: ${describeHook(o)}`);
@@ -1264,7 +1279,7 @@ export function createAgentLoopTurn(deps) {
     // The person's message, before the model reads it (Claude's UserPromptSubmit): a block refuses it in the hook's
     // words; what the hooks that allowed said rides the message, in this request alone.
     let promptSaid = "";
-    if (hooks && !resume && !host) {
+    if (hooks && anew && !host) {
       const heard = await hooks.promptSubmit(newestUserText(format, body));
       recordHooks(heard);
       for (const o of heard) (rec.changes ||= []).push(`hook: ${describeHook(o)}`);
@@ -1274,7 +1289,7 @@ export function createAgentLoopTurn(deps) {
     }
     // The person's message goes to the model now, past every refusal above: a chat's name may be read from it
     // (memory's `messageSent`, app/chat-namer.js) — never from a message a hook blocked.
-    if (!resume && !host && memState?.prep?.turn) /** @type {any} */ (memory).messageSent?.(String(memState.prep.chain), Number(memState.prep.turn));
+    if (anew && !host && memState?.prep?.turn) /** @type {any} */ (memory).messageSent?.(String(memState.prep.chain), Number(memState.prep.turn));
     // A plugin's words at the chat's start, while its hooks are on here (a session-start hook of it still joined).
     const startSaid = startSaidOf(doc, chainMeta.hooksSaid);
     // The graph lives on the chain (`meta.graph`, TG-D7).
@@ -1289,10 +1304,10 @@ export function createAgentLoopTurn(deps) {
     const mcpTrack = !host && !wordsOnly && !!sessionChain;
     const mcpNow = mcpLine.map((s) => s.name);
     const mcpSeen = Array.isArray(chainMeta.mcpSeen) ? chainMeta.mcpSeen.map(String) : null;
-    const mcpNote = mcpTrack && mcpSeen && !resume && Number(memState?.prep?.turnN) > 1 ? mcpChangeNote(mcpSeen, mcpNow, mcpServers) : null;
+    const mcpNote = mcpTrack && mcpSeen && anew && Number(memState?.prep?.turnN) > 1 ? mcpChangeNote(mcpSeen, mcpNow, mcpServers) : null;
     // The chat moved to another place since its last turn (HarnessV4_Git_Plan GW-D72): its newest message says where it
     // works now, in this request alone, until a turn runs to its end.
-    const moved = !host && !resume && sessionChain ? moveNote(chainMeta) : null;
+    const moved = !host && anew && sessionChain ? moveNote(chainMeta) : null;
     if (moved) (rec.changes ||= []).push("agent: the chat moved to another folder since its last turn — the newest message carries the note in this request alone");
     if (mcpNote) (rec.changes ||= []).push(`agent: the session's MCP servers changed since its last turn (${[mcpNote.gone.length ? `gone: ${mcpNote.gone.join(", ")}` : "", mcpNote.added.length ? `new: ${mcpNote.added.join(", ")}` : ""].filter(Boolean).join("; ")}) — the newest message carries the note in this request alone`);
     // Each tasks call goes through the runner, which keeps the graph with the session and sends it to the pages. While
@@ -1326,15 +1341,17 @@ export function createAgentLoopTurn(deps) {
     // The session inspector's "what is in force" names the permission mode this session's loop runs under: a mode
     // this request fixed, else none — its calls follow the session's own, which the inspector reads (AH-F1).
     if (sessionChain && !host) /** @type {any} */ (memory).setSessionAgent?.(sessionChain, { permissions: fixedMode, model });
-    let messages = forked ? forked.messages : Array.isArray(body.messages) ? body.messages : [];
+    let messages = forked ? forked.messages : goingOn ? goingOn.messages : Array.isArray(body.messages) ? body.messages : [];
     // What earlier turns' starts said on the person's messages goes back on them, as each went out (the owner's of
     // 11-06): the archive keeps a message as the person sent it, and a turn that replayed it bare sent other bytes than
     // the provider cached — a chat with an open task graph wrote its whole history again every turn. Each on its own
     // turn's message (turn-said.js `turnsOf`), before anything is put on it; a fork's messages hold them already.
     const saidChain = !host && !forked && sessionChain && archiveOf?.saidOf && archiveOf?.getMessage ? sessionChain : null;
     if (saidChain) {
-      const kept = saidEntries(archiveOf, saidChain, memState?.prep?.turn);
-      const back = putSaidBack(messages, kept.said, kept.turns);
+      // A turn that goes on after its failed try sends that try's message with what its start said on it, as the try
+      // sent it: its own row is matched as an earlier turn's is, its message the newest person's (`own`).
+      const kept = saidEntries(archiveOf, saidChain, goingOn ? null : memState?.prep?.turn);
+      const back = putSaidBack(messages, kept.said, kept.turns, { own: !!goingOn });
       messages = back.messages;
       if (back.put) (rec.changes ||= []).push(`agent: what earlier turns' starts said on ${back.put} of the person's messages went back on them — the history is the bytes the provider cached`);
     }
@@ -1344,7 +1361,7 @@ export function createAgentLoopTurn(deps) {
      * Whether this turn can keep what its start says (`keepSaid`): a chat's own turn, not a resume, that memory counted.
      * One that cannot sends its message bare next time, so a block said for good (the chat's mode) is never said on it.
      */
-    const keepsSaid = !!saidChain && !resume && !!memState?.prep?.turn && !!archiveOf?.putMessage && !!archiveOf?.mergeTurnMeta;
+    const keepsSaid = !!saidChain && anew && !!memState?.prep?.turn && !!archiveOf?.putMessage && !!archiveOf?.mergeTurnMeta;
     /** What waits for those lines to be kept: a mark that they were told. @type {(() => void)[]} */
     const onSaidKept = [];
     if (promptSaid) {
@@ -1414,8 +1431,9 @@ export function createAgentLoopTurn(deps) {
     // A $<name> in the message names a skill its agent loads with the skill tool, as it needs it (the owner's of 11-07).
     // A plugin's command the message names is the request itself: it rides the message whole, as every skill it names
     // does where the turn offers no skill tool — kept with it as the lines above are, never the system prompt, whose
-    // bytes would move for this turn alone. A fork's messages hold the main agent's.
-    const typed = forked || !doc ? "" : newestUserText(format, body);
+    // bytes would move for this turn alone. A fork's messages hold the main agent's, and a failed try's message that
+    // goes on holds what its start put on it.
+    const typed = forked || !doc || goingOn ? "" : newestUserText(format, body);
     const called = typed ? calledNotes(skillsBase, typed).filter((c) => !skillOn || c.skill.kind === "command") : [];
     for (const c of called) {
       messages = withNote(messages, c.text);
@@ -1432,7 +1450,8 @@ export function createAgentLoopTurn(deps) {
         const gained = chatKept ? Object.keys(instr.read).filter((p) => !Object.hasOwn(chatKept, p)) : [];
         if (gained.length) archiveOf.mergeMeta(instrChain, { instructionsRead: { head: compactionHead, root, texts: { ...chatKept, ...Object.fromEntries(gained.map((p) => [p, instr.read[p]])) } } });
         const toldNow = Number(chainMeta.instructionsTold?.head) === compactionHead && chainMeta.instructionsTold?.hashes ? chainMeta.instructionsTold.hashes : {};
-        const changed = instructionsChanged(instructionsKept, instructionsBlock(instrDoc, root).read, toldNow);
+        // A turn that goes on after its failed try sends no message of its own to tell them on: the next one does.
+        const changed = goingOn ? [] : instructionsChanged(instructionsKept, instructionsBlock(instrDoc, root).read, toldNow);
         for (const c of changed) {
           messages = withNote(messages, c.text);
           said.tail.push(c.text);
@@ -1489,8 +1508,9 @@ export function createAgentLoopTurn(deps) {
     // the way out), so Tools read 1 in the meter. Now that fullSystem and the real tool set exist, restamp the
     // composition with what actually goes on the wire, so the meter's breakdown is a measurement, not a remainder.
     try {
-      // `messages` is the loop's own (anthropic-shaped, as its door takes them) — what the ticks actually send.
-      const realComp = composition(messages, "anthropic", { system: fullSystem, tools });
+      // `messages` is the loop's own (anthropic-shaped, as its door takes them) — what the ticks actually send, a failed
+      // try's work after them where the turn goes on with it.
+      const realComp = composition(goingOn ? [...messages, ...goingOn.work] : messages, "anthropic", { system: fullSystem, tools });
       rec.view = { ...(rec.view || {}), composition: realComp };
     } catch { /* a composition hiccup must never fail the turn */ }
 
@@ -1571,7 +1591,7 @@ export function createAgentLoopTurn(deps) {
       // answer stays where it was asked — the sidebar gives its chat no working mark and no unread dot for it; nor for
       // `weighs`, a fork that weighs the person's message aside (the owner's forked steer of 11-04), by the message's id.
       // `hooks`: the session's hooks run commands in this run that no call of it says (app/watchers/own-times.js reads it).
-      meta: { model, mode, root, promptVersion: PROMPT_VERSION, resumed: !!resume, session: sessionKey.slice(0, 64), ...(hooks?.commands ? { hooks: true } : {}), ...(host ? { subagent: host.id, card: host.card.tag, chain: chainRef || null, ...(host.second ? { second: true } : {}), ...(host.weighs ? { weighs: host.weighs } : {}) } : { steerImages: true, chain: sessionChain || chainRef || null }) },
+      meta: { model, mode, root, promptVersion: PROMPT_VERSION, resumed: !anew, session: sessionKey.slice(0, 64), ...(hooks?.commands ? { hooks: true } : {}), ...(host ? { subagent: host.id, card: host.card.tag, chain: chainRef || null, ...(host.second ? { second: true } : {}), ...(host.weighs ? { weighs: host.weighs } : {}) } : { steerImages: true, chain: sessionChain || chainRef || null }) },
       ...(host?.brief ? { brief: host.brief } : {}),
     });
     // Its words are held from the run's start to its end (`closeRun`).
@@ -2168,9 +2188,10 @@ export function createAgentLoopTurn(deps) {
     // The pipe's agent-lane stamp — the pipeline's autofit stage stamps the plain lanes, this stamps the loop's
     // own request: which window applies, where it came from, how much is usable, and the start-of-turn estimate
     // on the same scale the loop's line measures (furniture included). "unknown" is a first-class verdict: a
-    // model with no known window is exactly what the surfaces must be able to say.
+    // model with no known window is exactly what the surfaces must be able to say. A turn that goes on after its failed
+    // try starts with the try's work after its message.
     const startEstimate =
-      compact.usable > 0 ? compact.fixed + estimateBodyTokens({ messages }, "conversation", compact.factor, { thinking: compact.thinking, weights }) : null;
+      compact.usable > 0 ? compact.fixed + estimateBodyTokens({ messages: goingOn ? [...messages, ...goingOn.work] : messages }, "conversation", compact.factor, { thinking: compact.thinking, weights }) : null;
     rec.context = {
       window: loopWindow || null,
       source: windowOf.source,
@@ -2180,7 +2201,7 @@ export function createAgentLoopTurn(deps) {
     };
     ops.record("agent", `agent turn ${body.model} started`, {
       sub: "start",
-      detail: { model, mode, resumed: !!resume, promptVersion: PROMPT_VERSION },
+      detail: { model, mode, resumed: !anew, promptVersion: PROMPT_VERSION },
       ref: { requestId: rec.id },
     });
     const thinking = forked
@@ -2400,18 +2421,22 @@ export function createAgentLoopTurn(deps) {
     // change it was told waits for it went since — said with the turn's first request, a resumed turn's never.
     // The chat moved to the loop from a coding agent (`handover`; the owner's of 11-08): what stands goes with the first
     // request where the list goes — the list is part of it — and the chat keeps that the loop heard it once a reply came.
-    const handedOver = handover?.text && !resume ? handover : null;
+    const handedOver = handover?.text && anew ? handover : null;
     // What the folder holds is read where the list is said now (`dueNow`), and for a fold in the turn (`refresh`).
     /** @type {{ text: string, keys: string[], why: "lost" | "folded" | "failed" | "changed" | "waits" | "more" | "switched" } | null} */
-    const openAtStart = openFor && !resume ? (handedOver ? { text: handedOver.text, keys: openFor.keys(shellOwner.session), why: "switched" } : await openFor.dueNow(shellOwner.session)) : null;
+    const openAtStart = openFor && (anew || goingOn) ? (handedOver ? { text: handedOver.text, keys: openFor.keys(shellOwner.session), why: "switched" } : await openFor.dueNow(shellOwner.session)) : null;
     if (openFor) void openFor.refresh(shellOwner.session);
     // A change that waits long in this turn with nothing said of it is weighed from its start (`waited`).
     if (openFor) openFor.begin(shellOwner.session);
-    const opening = openAtStart?.text || handedOver?.text || "";
+    // A turn that goes on after its failed try sends no message of its own to say the list on — the try's failure is
+    // likely in it, with where its sub-agents stand: it rides the first call's result, kept with the turn's work, as a
+    // long wait's list does (`openWaited`). Said there, it is said for the turn; a turn that calls nothing leaves it due.
+    let openOnCall = goingOn ? openAtStart : null;
+    const opening = goingOn ? "" : openAtStart?.text || handedOver?.text || "";
     try {
       // The folder as the turn begins, before the model hears of it: what was there before, work not yet committed or
       // edits by hand since the last turn, is never this turn's change (HarnessV3-ACP, AC3's drive D1).
-      if (tree && !resume && !host) await tree.begin({ signal: clientAbort?.signal || null });
+      if (tree && anew && !host) await tree.begin({ signal: clientAbort?.signal || null });
       // The PDFs the conversation carries, read before the loop weighs it: what each goes as, and its pages.
       if (compact.media) await readPdfs({ messages });
       if (worktreesListed) worktreeReads = await worktreesListed;
@@ -2463,7 +2488,7 @@ export function createAgentLoopTurn(deps) {
         // Its background shells' ends, told as the loop takes them: at a round boundary, with the result of work the
         // session keeps; for the turn's first request, held to hand back until a request comes back whole (`startTook`).
         shellNews: () => {
-          if (resume || saidKept) return takeShellExits(shellOwner);
+          if (!anew || saidKept) return takeShellExits(shellOwner);
           const due = peekShellExits(shellOwner);
           const told = tellShellExits(shellOwner, due.map((d) => d.id));
           startTook.exits = startTook.exits ? { items: [...startTook.exits.items, ...told.items], lost: startTook.exits.lost + told.lost } : told;
@@ -2475,7 +2500,7 @@ export function createAgentLoopTurn(deps) {
         // sightings move as they are told; those the turn's first request names, once a request comes back whole.
         fileNews: async () => {
           const told = { root, redact, left: (/** @type {string} */ abs) => forgetSighting(seen, abs) };
-          if (resume || saidKept) return staleNote(await changedSightings(seen), told);
+          if (!anew || saidKept) return staleNote(await changedSightings(seen), told);
           const { changes, commit } = await peekSightings(seen);
           startTook.files = commit;
           return staleNote(changes, told);
@@ -2494,6 +2519,18 @@ export function createAgentLoopTurn(deps) {
         // the session's redaction as at the start; the chat keeps that the agent heard it as it rides the call's result.
         openWaited: openFor
           ? () => {
+              if (openOnCall) {
+                const o = openOnCall;
+                openOnCall = null;
+                return {
+                  text: redact ? redact(o.text) : o.text,
+                  why: "due as the turn went on after its failed try",
+                  heard: () => {
+                    openSaidAtStart = true;
+                    openFor.startSaid(shellOwner.session, o.keys);
+                  },
+                };
+              }
               const w = openFor.waited(shellOwner.session);
               return w ? { text: redact ? redact(w.text) : w.text, heard: () => openFor.waitedHeard(shellOwner.session, w) } : null;
             }
@@ -2505,7 +2542,7 @@ export function createAgentLoopTurn(deps) {
         // coding agent: what stands, handed over.
         openNote: handedOver
           ? `agent: what stands, handed to the loop with the turn's first request as the chat moved from ${handedOver.from}`
-          : openAtStart && openAtStart.why === "lost" && !openAtStart.keys.length
+          : openAtStart && !goingOn && openAtStart.why === "lost" && !openAtStart.keys.length
             ? "agent: the chat's context was compacted with nothing said after it, and nothing is open: recall's list of the turns named with the turn's first request"
             : null,
         // A folder below this one tells its instruction files as the agent first works there (the Designer's answer of
@@ -2620,6 +2657,7 @@ export function createAgentLoopTurn(deps) {
         sink,
         signal: clientAbort?.signal || null,
         resume,
+        goesOn: goingOn ? { work: goingOn.work, round: goingOn.round, kept: goingOn.kept ?? null, moved: goingOn.moved === true } : null,
       });
     } catch (/** @type {any} */ e) {
       const aborted = requestWasAborted(e, clientAbort);
@@ -2734,9 +2772,18 @@ export function createAgentLoopTurn(deps) {
     // The turn's work for the archive (D7). A pause parks the reply whose tool calls are waiting: it is stored with
     // the pause and becomes the first message of the resumed turn's work, so both halves render as valid trajectories.
     const work = out.pause && out.work.at(-1)?.role === "assistant" ? out.work.slice(0, -1) : out.work;
+    // A turn that goes on after its failed try holds the try's work as its own (`goingOn`): its row keeps the turn's
+    // work as the loop last held it, the try's rounds folded where the loop folded them, put whole in its place.
+    /** @param {number} turnId @param {any[]} list */
+    const keepWork = (turnId, list) => (goingOn ? archiveOf.setWork(turnId, list) : archiveOf.addWork(turnId, list));
+    // The calls this run made, by their ids: the try's were counted with the try.
+    /** @param {any} m @returns {any[]} */
+    const usesOf = (m) => (m?.role === "assistant" && Array.isArray(m.content) ? m.content.filter((/** @type {any} */ b) => b?.type === "tool_use") : []);
+    const tried = new Set(goingOn ? goingOn.work.flatMap((m) => usesOf(m).map((b) => String(b.id))) : []);
+    const ranNow = tried.size ? work.map((m) => (usesOf(m).length ? { ...m, content: m.content.filter((/** @type {any} */ b) => !(b?.type === "tool_use" && tried.has(String(b.id)))) } : m)) : work;
     // What the turn spent (M7-D48): this request's own model calls, the calls of its work, and its time — on top of
     // what the half before a pause spent. A pause keeps it, so the resume's end is the whole turn's.
-    const spent = addSpent(resume?.paused?.spent || null, { counts: countCalls(callsOf(work)), tokensIn: ownSpend.tokensIn, tokensOut: ownSpend.tokensOut, usd: pricedSum(ownSpend.costs), ms: Date.now() - startedAt });
+    const spent = addSpent(resume?.paused?.spent || null, { counts: countCalls(callsOf(ranNow)), tokensIn: ownSpend.tokensIn, tokensOut: ownSpend.tokensOut, usd: pricedSum(ownSpend.costs), ms: Date.now() - startedAt });
     if (out.pause) {
       out.pause.spent = spent;
       out.pause.treeFrom = tree?.next() || null;
@@ -2806,12 +2853,19 @@ export function createAgentLoopTurn(deps) {
       // A session's turn that failed after doing work stays in the history (HarnessV3-FailurePoints §6 item 1): its
       // work, and why it failed with what it had said, which the next turn reads as its reply (`modelTurnsOf`). One
       // that did nothing drops out, and Retry sends it again. A sub-agent's calls are memory-quiet and open no turn:
-      // its conversation is the registry's.
-      if (memState?.prep?.turn && work.length && archiveOf?.addWork) {
+      // its conversation is the registry's. One that went on after its failed try and failed again keeps the turn's
+      // work whole, and its newest failure.
+      if (memState?.prep?.turn && work.length && archiveOf?.addWork && archiveOf?.setWork) {
         try {
-          archiveOf.addWork(memState.prep.turn, work);
+          keepWork(memState.prep.turn, work);
           const said = out.final.filter((b) => b?.type === "text").map((b) => String(b.text || "")).join("\n").trim();
-          archiveOf.mergeTurnMeta(memState.prep.turn, { failed: { at: Date.now(), cause: out.error || "the turn failed", ...(said ? { text: said } : {}), ...(out.failure ? { failure: out.failure } : {}) } });
+          // Its last finished round, the one before the round it failed in (core/failure.js `keptRounds`), and what it held of
+          // its own (loop.js `keptNow`): a Retry goes on after that round, from that, asking the failed round's request
+          // again (`goesOn`). `alone`: the row's work is this try's alone — a row it began, or the turn it went on as —,
+          // never one a send of the same words again went on in after an earlier try, whose request held that try too.
+          const finished = Math.max(0, Number(out.totals?.rounds) - 1 || 0);
+          const alone = !!goingOn || memState.prep.newTurn === true;
+          archiveOf.mergeTurnMeta(memState.prep.turn, { failed: { at: Date.now(), cause: out.error || "the turn failed", ...(said ? { text: said } : {}), ...(out.failure ? { failure: out.failure } : {}), round: finished, ...(alone ? { alone: true } : {}), ...(out.kept ? { kept: out.kept } : {}) } });
         } catch (/** @type {any} */ e) {
           log("warn", `${rec.id} the failed turn's work was not kept: ${e.message}`);
         }
@@ -2838,6 +2892,8 @@ export function createAgentLoopTurn(deps) {
         // The archived final is the reply that closed the turn: the earlier rounds' words are in the work already, and
         // a turn that ended on a silent reply after tool rounds still needs a final to count as answered.
         const finalContent = out.final.length ? out.final : work.length ? [{ type: "text", text: EMPTY_REPLY_LINE }] : texts;
+        // A turn that went on after its failed try: its row's work is put whole first, what memory adds of it then none.
+        if (goingOn && work.length && archiveOf?.setWork && memState.prep.turn) keepWork(memState.prep.turn, work);
         memory.afterReply({
           chainId: memState.prep.chain,
           turnId: memState.prep.turn,
@@ -2849,6 +2905,9 @@ export function createAgentLoopTurn(deps) {
           injectedIds: memState.prep.ids || [],
           trace: null,
         });
+        // A failed try that went on to its end is the turn's work, no failure of it: the history sends its rounds and this
+        // reply as the requests did, with no line on a failure between them.
+        if (goingOn) archiveOf?.mergeTurnMeta?.(memState.prep.turn, { failed: undefined });
         // A turn the developer stopped carries the stamp a cut reply carries (BUG-07): after a reload its footer says
         // it was stopped — never a normal turn. The loop's own stops (the compaction line under `ask`, the window) are
         // no one's, and are not stamped.

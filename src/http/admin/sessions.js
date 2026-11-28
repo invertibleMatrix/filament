@@ -1626,7 +1626,7 @@ export function sessionRoutes(a) {
         // When the turn reached the route, and when the page says it sent it (BUG-19, F3 item 17): the record's timing.
         const receivedAt = Date.now();
         const b = await r.json();
-        if (!b || typeof b !== "object") return sendJson(r.res, 400, { error: "a JSON object is required: { content, stream?, permissions?, allow?, modeSwitch?, settingsPatch?, load?, runEvents?, sendAsIs?, unattended?, overrules?, carry?, by?, resume?, wake?, byFilament?, thread?, watch?, works?, sendId? }" });
+        if (!b || typeof b !== "object") return sendJson(r.res, 400, { error: "a JSON object is required: { content, stream?, permissions?, allow?, modeSwitch?, settingsPatch?, load?, runEvents?, sendAsIs?, unattended?, overrules?, carry?, by?, resume?, wake?, byFilament?, thread?, watch?, works?, sendId?, continues? }" });
         const sentAt = Number(r.req.headers["x-filament-sent-at"]);
         // The admin gate let its caller in, so the pipeline asks it for no inbound key: a page on another machine sends
         // its turn with its session alone, and the keys never leave this one (the owner's remote Filament of 11-06).

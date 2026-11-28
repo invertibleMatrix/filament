@@ -1958,6 +1958,10 @@ async function wakeAgain(chat, wake) {
  * A thread's brief goes again as the brief it was (`sendMessage`'s `brief`): Filament's block, with no words for the
  * page to read a command, a tag or a note from. A watcher's wake has no words to send: the answer that asks for it
  * asks its watcher's run again before it comes here (`sendAsked`, `wakeAgain`).
+ * A turn that failed is named by its number (`continues`): where Filament's own loop ran it and it did work, the turn
+ * goes on from its last finished round, its work kept and the failed request asked again, and its message is not sent a
+ * second time (the owner's of 11-26). Filament judges whether it can. A row a card stopped names the failed turn its
+ * message went on from, where it did — never its own number, a guess for a turn that never ran.
  * Answers the send, which settles once its turn has run — or at once, where it was refused — and false with nothing to
  * send. @param {any} chat @param {any} turn @param {Parameters<typeof sendMessage>[3]} [o]
  */
@@ -1965,7 +1969,9 @@ function sendAgain(chat, turn, o = {}) {
   const again = againOf(turn);
   if (again.brief) return sendMessage("", [], "normal", { ...o, replaces: turn, ...sendsIn(chat), brief: { block: again.brief, view: turn.brief } });
   const overrules = turn.overrules?.length ? { overrules: turn.overrules } : {};
-  return again.text || again.attachments.length ? sendMessage(again.text, again.attachments, "normal", { ...o, ...overrules, replaces: turn, ...sendsIn(chat) }) : Promise.resolve(false);
+  const n = Number.isInteger(turn.continues) ? turn.continues : turn.status === "error" && !turn.askedAt ? Number(turn.n) : NaN;
+  const continues = Number.isInteger(n) && n > 0 ? { continues: n } : {};
+  return again.text || again.attachments.length ? sendMessage(again.text, again.attachments, "normal", { ...o, ...overrules, ...continues, replaces: turn, ...sendsIn(chat) }) : Promise.resolve(false);
 }
 
 /**
@@ -7738,7 +7744,7 @@ function readyAway(chat) {
 
 /**
  * @param {string} text @param {any[]} attachments @param {string} [modifier]
- * @param {{ allow?: boolean | null, modeSwitch?: boolean, sendAsIs?: boolean, queued?: boolean, overrules?: import("./composer/overrule-line.js").Overruling[], carry?: string | null, replaces?: any, chat?: any, goes?: (() => void) | null, went?: (() => void) | null, boxed?: boolean, ours?: boolean, fresh?: boolean, via?: import("./composer/queue.js").SendVia | null, brief?: { block: string, view?: any } | null }} [o]  `allow`:
+ * @param {{ allow?: boolean | null, modeSwitch?: boolean, sendAsIs?: boolean, queued?: boolean, overrules?: import("./composer/overrule-line.js").Overruling[], carry?: string | null, replaces?: any, chat?: any, goes?: (() => void) | null, went?: (() => void) | null, boxed?: boolean, ours?: boolean, fresh?: boolean, via?: import("./composer/queue.js").SendVia | null, brief?: { block: string, view?: any } | null, continues?: number | null }} [o]  `allow`:
  *   the person's press on the card of the call the turn waits on — Allow (true) or Deny (false), none for words; `modeSwitch`:
  *   the message is the permission switch answering a waiting call; `sendAsIs`: it goes past the cold-cache question, the card's answer (HarnessV4_Tasks C26); `queued`: the queue
  *   sent it, and takes it back where the send refuses it (HarnessV4_Tasks U4, V4-D192); `overrules`: the saved agents'
@@ -7760,9 +7766,10 @@ function readyAway(chat) {
  *   starts says it in its request's head; `brief`: a thread's brief sent again as the brief it was (`sendAgain`) — its
  *   `block` is the message, with no words (`text` is "") and nothing attached, its row drawn as the brief's (`view`),
  *   and the server takes it as its starter's agent's (`postTurn`'s `thread`); it is no note into a running turn and
- *   waits in no queue, so where a message would, it is refused in words
+ *   waits in no queue, so where a message would, it is refused in words; `continues`: the failed turn whose message
+ *   this sends again (`sendAgain`), which goes on from where it failed where it can (`postTurn`'s `continues`)
  */
-async function sendMessage(text, attachments, modifier, { allow = null, modeSwitch = false, sendAsIs = false, queued = false, overrules = [], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null } = {}) {
+async function sendMessage(text, attachments, modifier, { allow = null, modeSwitch = false, sendAsIs = false, queued = false, overrules = [], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null } = {}) {
   refusal = "";
   refusalAgain = true;
   // A view-only device's page sends nothing: a send that reaches here from a door left standing is refused in its words.
@@ -8011,6 +8018,8 @@ async function sendMessage(text, attachments, modifier, { allow = null, modeSwit
     // A message a card stopped, gone again in this turn's place: the left bar's Now says it at work until the server's
     // word of the turn comes (`askedChats`).
     ...(unasked ? { again: againMark(replaces) } : {}),
+    // The failed turn it goes on from: a card that stops it keeps it, and the card's answer sends it again so (`sendAgain`).
+    ...(Number.isInteger(continues) ? { continues } : {}),
   };
   // The next message goes out: a compaction before it answers this turn now, and can no longer be undone.
   for (const t of chat.turns)
@@ -8220,6 +8229,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, modeSwit
       flow: flowAsk != null,
       plan: planAsk != null,
       thread: !!brief,
+      continues,
       // Parallelize tasks rides no message: the session reads Settings › Experimental's switch for a /plan, a team's lead aside, and the agent's prompt says the rest once (the owner's of 11-09; the review of 11-09).
       load: first && chat.load ? chat.load : null,
       via,
@@ -8308,7 +8318,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, modeSwit
       turn.status = "waiting";
       turn.error = null;
       // It waits as it was sent: its words as typed (a /flow's are Filament's once it goes), and what went with them.
-      const opts = { ...(typeof allow === "boolean" ? { allow } : {}), ...(modeSwitch ? { modeSwitch } : {}), ...(sendAsIs ? { sendAsIs } : {}), ...(overrules.length ? { overrules } : {}), ...(carry ? { carry } : {}) };
+      const opts = { ...(typeof allow === "boolean" ? { allow } : {}), ...(modeSwitch ? { modeSwitch } : {}), ...(sendAsIs ? { sendAsIs } : {}), ...(overrules.length ? { overrules } : {}), ...(carry ? { carry } : {}), ...(Number.isInteger(continues) ? { continues } : {}) };
       const waits = { text: typed, attachments, holder, opts };
       wstore.save(String(chat.chainId), waits);
       armWaiting(chat, turn, waits);

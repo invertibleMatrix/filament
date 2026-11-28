@@ -2600,6 +2600,16 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   **reset**. A call there that succeeds lets it go, and so do a change of its key, address or type in Settings, its
   **reset**, and, for a coding agent, a plan window that has reset or its signing in as another login (signed in
   again as the same login, use **reset**). Such a 429 teaches no ceiling.
+- **Retry goes on where the turn failed.** A turn of Filament's own agent loop that failed after doing work — its
+  provider's limit, a refusal, a connection that kept dropping — keeps its work, and **Retry** under it (or *Continue
+  on* on its limit card, to a model the loop runs) goes on from its last finished round: the request that failed is
+  asked again with everything the turn had done, its message is not sent a second time, and no call it made runs again.
+  It stays one turn in the chat, its work and its answer together, and makes room at its line as any turn does, the
+  failed try's steps folded with its own. What came for the agent meanwhile — a sub-agent's report, a command's end —
+  reaches it at the turn's next step. Where the try no longer stands as it ran — the chat was compacted over it, its
+  files were undone, or the chat moved to another model — Retry sends the message again after it. A message you type
+  yourself goes after the failed turn, with Filament's line on the failure between them; a coding agent's failed turn
+  is sent again as its message, the agent holding its own session.
 - **A team's lead hears it in one line.** When a worker's run ends on its provider, its lead reads why in the
   provider's words, where the worker's work so far is, and its choices: launch the brief again (on the next row of
   the worker's list, at that row's effort), follow the worker up once the provider serves again (first, for a busy provider or a rate), or leave it and

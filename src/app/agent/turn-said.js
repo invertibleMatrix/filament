@@ -26,18 +26,22 @@ const isPerson = (m) => m?.role === "user" && (typeof m.content === "string" || 
 /**
  * Which turn each of a request's person messages is, read from the newest back: a message is the newest of the turns
  * before the one matched last whose message has its words. The newest message is the request's own turn's, none of
- * these; one no turn has — a summary's lead, a message a fold reshaped — is none's. A turn whose message the history no
- * longer holds (a summary took it, a command answered it) is passed over. A message is matched without memory's blocks,
- * which memory puts back on it before these lines are: its turn was pinned by the message as the person sent it.
+ * these — save where the request goes on in a turn whose message and work it carries whole (`own`: a failed try that
+ * goes on, agent/turn.js `goingOn`), whose turn is among `turns` and whose message is matched as an earlier one's is.
+ * One no turn has — a summary's lead, a message a fold reshaped — is none's. A turn whose message the history no longer
+ * holds (a summary took it, a command answered it) is passed over. A message is matched without memory's blocks, which
+ * memory puts back on it before these lines are: its turn was pinned by the message as the person sent it.
  * @param {any[]} messages @param {readonly TurnPin[]} turns  the chain's turns standing before this one, oldest first
+ *   (with `own`, through the one it goes on in)
+ * @param {{ own?: boolean }} [o]
  * @returns {Map<number, number>} a message's index → its turn's number
  */
-export function turnsOf(messages, turns) {
+export function turnsOf(messages, turns, { own = false } = {}) {
   /** @type {Map<number, number>} */
   const out = new Map();
   const persons = (Array.isArray(messages) ? messages : []).flatMap((m, i) => (isPerson(m) ? [i] : []));
   let left = turns.length - 1;
-  for (let j = persons.length - 2; j >= 0 && left >= 0; j--) {
+  for (let j = persons.length - (own ? 1 : 2); j >= 0 && left >= 0; j--) {
     const pin = pinHashOf(stripMessageMemoryBlocks(messages[persons[j]]));
     let k = left;
     while (k >= 0 && turns[k].key !== pin) k--;
@@ -62,15 +66,16 @@ export function withSaid(m, said) {
 
 /**
  * The request's messages with each person's message carrying again what its own turn's start said on it. The rest
- * stays as it is.
+ * stays as it is. `own`: the request carries its own turn's message, as `turnsOf` reads it.
  * @param {any[]} messages @param {ReadonlyMap<number, Said>} said  by turn number @param {readonly TurnPin[]} turns
+ * @param {{ own?: boolean }} [o]
  * @returns {{ messages: any[], put: number }}
  */
-export function putSaidBack(messages, said, turns) {
+export function putSaidBack(messages, said, turns, o = {}) {
   if (!Array.isArray(messages) || !said?.size) return { messages, put: 0 };
   let put = 0;
   const out = messages.slice();
-  for (const [i, n] of turnsOf(messages, turns)) {
+  for (const [i, n] of turnsOf(messages, turns, o)) {
     const s = said.get(n);
     if (!s) continue;
     out[i] = withSaid(messages[i], s);

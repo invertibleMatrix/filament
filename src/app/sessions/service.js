@@ -58,7 +58,7 @@ import { afterSummaryCandidates, backAfterSummary, handoverFor } from "./reattac
 import { createBlockWeights, estimateTokens, keepNamed, tailWithinTokens } from "../../core/tokens.js";
 import { cacheSaid } from "../../core/cache-facts.js";
 import { teamsSpendOf, usageOf } from "../../services/spend.js";
-import { compactedShapeOf, cutOffBefore, modelTurnsOf, rawMessages, refusedTurn, statusResults } from "./shapes.js";
+import { compactedShapeOf, conversationProblem, cutOffBefore, modelTurnsOf, rawMessages, refusedTurn, statusResults } from "./shapes.js";
 import { mediaWeights, readPdfs } from "../pipeline/dispatch/pdfs.js";
 import { LEAD_WORDS_CHARS, compactionWords, leadNow, newestCompaction, runningWork } from "../../core/run-work.js";
 import { SHIPPED_CREW, teamRow } from "../../core/roster.js";
@@ -2459,13 +2459,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * traffic addressed to this chain, then stamp the turn with the settings hash and the composition. The reply goes
    * to `res` in the Anthropic wire shape (SSE when `stream`), exactly as a `/v1/messages` client would get it.
    * @param {string} id
-   * @param {{ content: any, stream?: boolean, permissions?: string | null, allow?: boolean, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, runEvents?: boolean, sendAsIs?: boolean, unattended?: boolean, overrules?: unknown, use?: unknown, useTeams?: unknown, flow?: boolean, parallel?: boolean, plan?: boolean, carry?: string, resume?: boolean, wake?: boolean, goal?: boolean, sync?: boolean, beside?: boolean, byFilament?: boolean, thread?: boolean, watch?: boolean, works?: boolean, by?: unknown, sendId?: unknown }} input
+   * @param {{ content: any, stream?: boolean, permissions?: string | null, allow?: boolean, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, runEvents?: boolean, sendAsIs?: boolean, unattended?: boolean, overrules?: unknown, use?: unknown, useTeams?: unknown, flow?: boolean, parallel?: boolean, plan?: boolean, carry?: string, resume?: boolean, wake?: boolean, goal?: boolean, sync?: boolean, beside?: boolean, byFilament?: boolean, thread?: boolean, watch?: boolean, works?: boolean, by?: unknown, sendId?: unknown, continues?: unknown }} input
    *   `by`: who begins the turn (core/turn-by.js `turnBy`), the person's message where it names none; each boolean below
    *   names its kind as an older caller did, read as that kind — two kinds at once, or a `by` no kind is, refused 400.
    *   `routine`, `ask` and `team`: a routine's run, a Space ask's run, a team's opening, each its chat's first message,
    *   taken only in the chat Filament made for it (`meta.routine`, `meta.ask`, a team's own chat beside)
    *   `sendId`: the page's own name for this send, which the turn keeps (`sends`): a page whose reply's head never came
    *   knows its turn by it
+   *   `continues`: the number of the failed turn whose message this sends again (the page's Retry, Continue on): a turn
+   *   of Filament's own loop that did work goes on from its last finished round (`goingOn`)
    *   `allow`: the person's press on the card of the call the chat's turn waits on — true for Allow, the one way it
    *   runs; false for Deny, which answers it "Not run" in its words whatever they say; without it a message answers it
    *   "Not run" too, unless it is /allow alone
@@ -2854,6 +2856,38 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // A turn nobody is at the page for (`unattended`: Filament's replay of a session's turns in a copy,
       // replay-compare.js) has no one to answer a question: it asks none, and makes room by the session's method.
       const unattended = input?.unattended === true;
+      // Retry of a turn of the loop's own that failed after doing work (the owner's of 11-26: Retry sent the message again,
+      // after Filament's line on the failure, where the turn should go on): the page names the turn it sends again
+      // (`continues`), and the turn goes on in its row from its last finished round. The try is then this turn's own
+      // work, never history: the composition is the earlier turns and the try's message, as for any turn, and the loop
+      // goes on with the try's work as the archive keeps it — what the request that failed sent (`goesOn`), its replies'
+      // thinking and its results as they were. So no compaction at its send stands for the try, the loop folds the try's
+      // rounds at its line as it folds its own, and the send asks nothing first: a turn at work makes room by itself, as
+      // one a message answers does (C26). Only where all of that holds:
+      // - the chat's newest row is the one named, failed with work no request runs now, and the history's newest;
+      // - its message ends with the send's words, as the page sends them again;
+      // - its work is that try's alone (`failed.alone`): a send of the same words again after it went on in its row, and
+      //   its request held the earlier try and Filament's line on it;
+      // - it answered no pause: its request was the paused half's, joined with the answer;
+      // - Filament's own loop ran it, on the chat's model now, and goes on with it as it ran (`adaptForCompose` leaves it
+      //   be): never a coding agent's, whose work is its own session's, nor one another engine or model made;
+      // - its message and work are a conversation that ends on the side a request is asked from (`conversationProblem`);
+      // - no compaction reaches it: one that stands for it, or marked it, stands for work no request sends whole then;
+      // - no rewind stands: what the try did is no longer what the folder holds, and the message says so as it goes.
+      // Anything else goes as a turn's message after the try, Filament's line on its failure between them. It is no new
+      // word of the person's: it halts no goal's drive, and what waits for the agent reaches it at its next step
+      // (`carriesNone`). Its message is not sent again: the composition ends with it as the archive keeps it, the row the
+      // archive's `beginTurn` goes on in by its key.
+      const newest = all.at(-1);
+      const triedOn = newest?.meta?.facts?.upstream ? findUpstream(cfg, String(newest.meta.facts.upstream)) || null : null;
+      const goingOn =
+        !agentUp && !answering && !typedCommand && !resuming && Number.isInteger(input?.continues) && !!newest && newest.n === input.continues && !newest.finished && newest.meta?.failed?.alone === true && newest.workCount > 0 && !newest.meta?.running && viewed.at(-1)?.turnId === newest.turnId &&
+        textOfMessage(newest.user).trim().endsWith(textOfMessage({ content }).trim()) && !newest.meta?.answers && !newest.meta?.resumes &&
+        !!newest.meta?.engine && typeof newest.meta?.facts?.agentSession !== "boolean" && !(triedOn && isAgentUpstream(triedOn)) && !!newest.model && sameModel(cfg, String(newest.model), model) && adaptForCompose([newest], eff, chain, [], { loop: true })[0] === newest &&
+        !conversationProblem([newest.user, ...(newest.work || [])], "user") &&
+        !newest.meta?.compacted && !compactions.some((k) => Number(k.to_turn) >= newest.n) && !rewindOf(chain)?.note;
+      /** The turns this send composes: the try a turn goes on with is its own work, no turn of its history. @param {any[]} turns */
+      const historyOf = (turns) => (goingOn ? turns.filter((t) => t.turnId !== newest.turnId) : turns);
       // A coding agent's session (HarnessV3-ACP AC5-3): the agent composes its own context and compacts it itself, and
       // Filament's composition only seeds a fresh agent session. Its line is the share of the agent's window the session
       // chose, against what the agent last said it holds (`agentHeld`); the composition's line below is not for it.
@@ -2953,7 +2987,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // resume, a sync, a team's result, a flow's line — ask nothing either, as they pass the switch's, the change's and
       // the cold questions below: nobody sees the card, and a goal's round counted at its start would be spent (the hunt
       // of 11-08, T1 #4).
-      const asks = eff.context?.compaction?.mode === "ask" && !answering && !unattended && who.person;
+      const asks = eff.context?.compaction?.mode === "ask" && !answering && !goingOn && !unattended && who.person;
       // The line the agent is handed (HarnessV4_Tasks A3): Filament weighs the session between turns only, so an agent
       // that takes a line of its own acts on it in the middle of one — under `ask` too, where it is a message that
       // asks and a running turn that makes room. The share the session chose of the window the agent named, else of
@@ -3033,7 +3067,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // definitions its transcript holds), so only a fresh one surely reads them. Either asks first (`context.compaction.changeQuestion`). A compaction since the loop's last print made
       // the history it writes again small: nothing is asked of it.
       const print = typedCommand ? null : printOf(chain, eff, agentUp, compactions);
-      const changeAsks = !!print && !answering && !unattended && who.person && input?.sendAsIs !== true && compactionSettingsOf(eff).changeQuestion;
+      const changeAsks = !!print && !answering && !goingOn && !unattended && who.person && input?.sendAsIs !== true && compactionSettingsOf(eff).changeQuestion;
       const changes = print && changeAsks && (!agentUp || !seeds) ? print.changes : [];
       // A session whose cache has gone cold asks first (the cold question, `context.compaction.resumeQuestion`), where
       // the message could go as it is — unless it is the answer Send as it is (`sendAsIs`), answers a waiting turn, or
@@ -3042,7 +3076,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // the composition says what they will read (below).
       // A resume after a restart goes as it is, as Send as it is would (TG2-D83): its every other question stops it.
       // So does a wake (E21, FO-D16): the developer asked for the chat to go on — and a sync, which the person ran.
-      const coldAsks = !typedCommand && !answering && !unattended && who.person && input?.sendAsIs !== true && compactionSettingsOf(eff).resumeQuestion;
+      const coldAsks = !typedCommand && !answering && !goingOn && !unattended && who.person && input?.sendAsIs !== true && compactionSettingsOf(eff).resumeQuestion;
       const agentCold = coldAsks && cache?.state === "cold";
       if (agentUp && !seeds && !agentAt?.over && (agentCold || changes.length)) {
         /** @type {import("./cache-clock.js").ResumeQuestion} */
@@ -3053,9 +3087,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // developer typed — archived with it, so every later request carries the same bytes. A chat command's turn is
       // Filament's, not the model's: the reports wait for a turn a model reads. So does an answer to a waiting question
       // or permission, which the loop reads whole as the answer (HarnessV3-AtHome AH-F3): the resumed loop's inbox
-      // opens with the queue, and its next round delivers them. They leave the queue once the turn can no longer be
-      // refused.
-      const carriesNone = typedCommand || (!!parked && !leaves);
+      // opens with the queue, and its next round delivers them. So does a turn that goes on after its failed try
+      // (`goingOn`), whose message is not sent again. They leave the queue once the turn can no longer be refused.
+      const carriesNone = typedCommand || (!!parked && !leaves) || goingOn;
       const queued = carriesNone ? [] : subagents?.peekQueued(chain.id) || [];
       // The developer's words overrule what saved agents answered the agent (`overrules`, HarnessV4_Tasks E15 step 3):
       // Filament says whose answers, ahead of the words. They are composed here and recorded once the turn can no longer
@@ -3135,7 +3169,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // after it —, or the one a resume goes on (the review of c9eb95f24).
       const goesOn = answering ? (parked ? all.find((t) => (t.requestIds || []).map(String).includes(String(parked.requestId))) : null) || all.at(-1) : resuming ? all.at(-1) : null;
       const planAnswered = goesOn && (goesOn.meta?.plan === true || goesOn.meta?.planHeld === true) ? goesOn.meta : null;
-      const planFrom = planOn ? { planSince: now(), planRev: Number(archive().metaOf(chain.id, ["graph"])?.graph?.rev ?? -1) } : planAnswered && Number(planAnswered.planSince) > 0 ? { planSince: Number(planAnswered.planSince), planRev: Number(planAnswered.planRev ?? -1) } : null;
+      // A turn that goes on after its failed try plans from where the try began to.
+      const planTried = goingOn && Number(newest.meta?.planSince) > 0 ? { planSince: Number(newest.meta.planSince), planRev: Number(newest.meta.planRev ?? -1) } : null;
+      const planFrom = planOn ? planTried || { planSince: now(), planRev: Number(archive().metaOf(chain.id, ["graph"])?.graph?.rev ?? -1) } : planAnswered && Number(planAnswered.planSince) > 0 ? { planSince: Number(planAnswered.planSince), planRev: Number(planAnswered.planRev ?? -1) } : null;
       // A turn of Filament's own — a report that woke the agent, a goal's round, a resume — while a plan waits for the
       // person's Approve (11-06), and an answer to a question one asked: it plans on, read-only, and its start lets
       // nothing go — only a message of the person's own can. Their own turn's answer is theirs, as the turn is.
@@ -3159,7 +3195,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // Parallelize tasks rides no message of the person's own (the owner's of 11-09): the agent's prompt says it once —
       // the loop's system prompt, a coding agent's context — where a line rode ahead of each (piece D, SIDE_BY_SIDE_LINE,
       // whose readers still leave it out of the messages that carried it).
-      const reports = [...asking, ...uses, ...flowAsks, ...planAsks, ...rewindNotes, ...goalNotes, ...queued.map((d) => d.text), ...framed.map((d) => d.text), ...exits.map((x) => x.text)];
+      // A turn that goes on after its failed try sends no message for any of them to ride.
+      const reports = goingOn ? [] : [...asking, ...uses, ...flowAsks, ...planAsks, ...rewindNotes, ...goalNotes, ...queued.map((d) => d.text), ...framed.map((d) => d.text), ...exits.map((x) => x.text)];
       // Of what came for the main agent, the flows the person started beside the chat (OA-D8): Filament's word, not an
       // agent's message, and the row says so.
       const flowStarts = queued.filter((d) => isFlowStart(d.text)).length;
@@ -3167,12 +3204,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const flowNews = queued.filter((d) => isFlowNews(d.text)).length;
       // Which sub-agent exchange each carried message belongs to: the session's rows say which turn took it.
       const carried = [...queued, ...framed].filter((d) => Number.isInteger(d.exchange)).map((d) => ({ agentId: d.from, exchange: Number(d.exchange), kind: d.kind }));
-      const newUser = { role: "user", content: reports.length ? [...reports.map((text) => ({ type: "text", text })), ...content] : content };
+      // A turn that goes on after its failed try ends its composition with the try's message as the archive keeps it —
+      // what came with it then included —, whose key the row is found by.
+      const newUser = goingOn ? { role: "user", content: newest.user.content } : { role: "user", content: reports.length ? [...reports.map((text) => ({ type: "text", text })), ...content] : content };
       // This message again, after the turn it began failed or was cut off: the history holds that try, then the
       // message, and the chat one turn — the try's, in whose row the new one goes on (the archive's `beginTurn`, by
       // the message's key). A coding agent's session, which counts the chat's turns it has seen, is told
       // (HarnessV4_Tasks B8).
-      const newest = all.at(-1);
       const earlierTry = !!newest && !newest.final && viewed.at(-1)?.turnId === newest.turnId && archive().pinOfTurn(newest) === pinHashOf(newUser);
       // This message answers the loop's pause, which the row it goes on ended on (`goesOn`): composed as the two turns
       // will be once both are kept (compose.js `answers`), and the resumed turn told what stands ahead (`aheadOf`).
@@ -3193,7 +3231,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         asks,
         answers: answersLoop,
       });
-      let adapted = adaptForCompose(turnsNow, eff, chain, compactions, { loop: !agentUp });
+      let adapted = adaptForCompose(historyOf(turnsNow), eff, chain, compactions, { loop: !agentUp });
       let c = await composeWith.compose(adapted, compactions);
       clock.mark("compose");
       // What the model the chat moves to is handed from the model that answered last (`from`; `handoverFor`, below), as
@@ -3343,7 +3381,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         if (compacted.ok) {
           compactions = compactionsOf(chain.id);
           turnsNow = modelTurns(chain.id);
-          adapted = adaptForCompose(turnsNow, eff, chain, compactions, { loop: !agentUp });
+          adapted = adaptForCompose(historyOf(turnsNow), eff, chain, compactions, { loop: !agentUp });
           c = await composeWith.compose(adapted, compactions);
           clock.mark("recompose");
           c.report.notes.push(compacted.note);
@@ -3422,9 +3460,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // A message of the person's own: the chats it tags are its agent's to write letters to, and its letters since they
       // last wrote count from none again (app/letters.js). Another machine's agents' message (`commands: false`) is not
       // the person's: it opens no chat here to letters.
-      if (commands && who.person) letters?.heard(chain.id, typed);
+      // A turn that goes on after its failed try is no new message: its own, as the try sent it, said and overruled what
+      // it does already.
+      if (commands && who.person && !goingOn) letters?.heard(chain.id, typed);
       if (framed.length) subagents?.overruled?.(chain.id, framed, typed);
-      else if (overrules.length) subagents?.overrule?.(chain.id, input?.overrules, typed);
+      else if (overrules.length && !goingOn) subagents?.overrule?.(chain.id, input?.overrules, typed);
       const exitsTold = exits.length ? tellShellExits(shellOwner, exits.map((x) => x.id)) : null;
       if (rewound) archive().mergeMeta(chain.id, { rewind: undefined });
       // The person's words halt the goal's drive, and its line is told: no turn after carries it again.
@@ -3600,12 +3640,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         }
         if (!made.ok) return { error: made.error };
         compactions = compactionsOf(chain.id);
-        adapted = adaptForCompose(modelTurns(chain.id), eff, chain, compactions, { loop: !agentUp });
+        // A turn that goes on after its failed try holds the try as its own work: the earlier turns give way, never it.
+        adapted = adaptForCompose(historyOf(modelTurns(chain.id)), eff, chain, compactions, { loop: !agentUp });
         c = await composeWith.compose(adapted, compactions);
         const stamp = madeStamp(made);
         stamps.push(stamp);
         // The composition ends with the turn's own message, which the loop holds as it was sent.
-        return { history: c.body.messages.slice(0, -1), ...(answersLoop ? { ahead: aheadOf(c) } : {}), ...stamp, note: made.note };
+        const ahead = answersLoop ? aheadOf(c) : null;
+        return { history: c.body.messages.slice(0, -1), ...(ahead ? { ahead } : {}), ...stamp, note: made.note };
       };
       // The model the chat moved to is handed what stands (the owner's of 11-08: a switch lost the plan, the skills loaded,
       // what was still open and the task graph's notes): into a coding agent from another engine — past its card — or
@@ -3638,6 +3680,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           : owedFrom && !opens ? Number(movedRow?.meta?.handoverAfter) || 0 : 0;
       const handover = movedFrom ? handoverOf(movedFrom, after) : null;
       if (handover?.text) c.report.notes.push(`agent: the chat moved from ${movedFrom}: its first ${agentUp ? "prompt" : "request"} is handed what stands (~${handover.tokens.toLocaleString()} tokens: ${handedNote(handover)})`);
+      // A turn that goes on after its failed try: the try's last finished round, after which its rounds are numbered —
+      // each round's snapshot of the folder is named by its number (turn-tree.js), and none may be named twice. The
+      // newest of what the try says (`meta.failed.round`), its replies in the work and its writing rounds: a fault of
+      // Filament's in the middle of a round keeps that round's reply and what its hands wrote.
+      const goesRound = goingOn
+        ? Math.max(Number(newest.meta.failed.round) || 0, newest.work.filter((/** @type {any} */ m) => m?.role === "assistant").length, ...archive().roundChanges(chain.id, { turn: newest.n }).map((r) => Number(r.round) || 0))
+        : 0;
+      if (goingOn) c.report.notes.push(`agent: the turn goes on from its failed try's last finished round (round ${goesRound}): its message and work as kept, the request that failed asked again`);
       const copyHead = agentUp ? compactionHead(compactions) : null;
       /** @type {import("../pipeline/context.js").PreParsed} */
       const pre = {
@@ -3692,6 +3742,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // chat was compacted since the pause — at this send, on the card, by Compact now —, which the resumed turn goes
         // on from rather than the conversation it paused with.
         ...(answersLoop ? { resumeAhead: { messages: aheadOf(c), fresh: compactions.some((k) => (Number(k.created_at) || 0) > pausedAt && !ofCopyAlone(k)) } } : {}),
+        // A turn that goes on after its failed try (`goingOn`): its history and message as composed, the try's work as the
+        // archive keeps it, the round after which its own are numbered, what the try held of its own (loop.js `keptNow`),
+        // and whether this send made room in the earlier turns the try's thinking was bound to (`moved`).
+        ...(goingOn ? { goesOn: { messages: c.body.messages.slice(), work: newest.work, round: goesRound, kept: newest.meta.failed.kept ?? null, ...(compacted?.ok ? { moved: true } : {}) } } : {}),
         // A coding agent's turn: its seed made to fit, should the agent refuse it for its size (D9) — or, where the
         // message asks before room is made, the refusal left as the turn's own (C26).
         ...(agentUp ? { reseed: asks ? /** @type {const} */ ("ask") : reseed } : {}),

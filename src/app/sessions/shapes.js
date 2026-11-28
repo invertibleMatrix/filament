@@ -153,10 +153,20 @@ export const lowerShape = (a, b) => ((SHAPE_RANK[/** @type {keyof typeof SHAPE_R
  */
 export function trajectoryProblem(t) {
   if (t.meta?.cut?.logged) return "its work was rebuilt from its run log after a restart cut it off";
-  const msgs = rawMessages(t);
+  return conversationProblem(rawMessages(t), "assistant");
+}
+
+/**
+ * Why messages cannot go to the model as they are, or null when they can: the roles alternate from the user's message
+ * to the last, which is `ends`'s — the assistant's reply for a finished turn, the user's side for a request to ask (a
+ * failed try's work, its last request's: sessions service `goingOn`) —, and every tool_use is answered by the next
+ * message's tool_results.
+ * @param {readonly any[]} msgs @param {"user" | "assistant"} ends
+ */
+export function conversationProblem(msgs, ends) {
   if (msgs.length < 2) return "fewer than two messages";
   if (msgs[0]?.role !== "user") return "does not start with the user's message";
-  if (msgs[msgs.length - 1]?.role !== "assistant") return "does not end with the assistant's reply";
+  if (msgs[msgs.length - 1]?.role !== ends) return ends === "assistant" ? "does not end with the assistant's reply" : "does not end with the user's side";
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
     const want = i % 2 === 0 ? "user" : "assistant";

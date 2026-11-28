@@ -1401,11 +1401,11 @@ describe("the page's side of a turn of the agent's own (HarnessV3-ACP AC3-9)", (
     assert.equal((app.match(/\bsendAgain\(chat, turn(, \{[^}]*\}|, o)?\)(\.then\(|;)/g) || []).length, 2, "Continue on, and sendAsked's");
     assert.equal((app.match(/\breturn (?:await )?sendAsked\(chat, turn(, \{[^}]*\}|, cold \|\| changed \? \{ sendAsIs: true, carry \} : \{\})?\);/g) || []).length, 7, "Retry, Compact and send, Switch and send with a form, a switch's Send as it is, a switch's handoff, Send as it is, Don't ask again");
     // (a thread's brief goes again as the brief it was: the line before the message's)
-    assert.match(app, /function sendAgain\(chat, turn, o = \{\}\) \{\s+const again = againOf\(turn\);\s+if \(again\.brief\) return sendMessage\("", \[\], "normal", \{ \.\.\.o, replaces: turn, \.\.\.sendsIn\(chat\), brief: \{ block: again\.brief, view: turn\.brief \} \}\);\s+const overrules = turn\.overrules\?\.length \? \{ overrules: turn\.overrules \} : \{\};\s+return again\.text \|\| again\.attachments\.length \? sendMessage\(again\.text, again\.attachments, "normal", \{ \.\.\.o, \.\.\.overrules, replaces: turn, \.\.\.sendsIn\(chat\) \}\) : Promise\.resolve\(false\);/);
+    assert.match(app, /function sendAgain\(chat, turn, o = \{\}\) \{\s+const again = againOf\(turn\);\s+if \(again\.brief\) return sendMessage\("", \[\], "normal", \{ \.\.\.o, replaces: turn, \.\.\.sendsIn\(chat\), brief: \{ block: again\.brief, view: turn\.brief \} \}\);\s+const overrules = turn\.overrules\?\.length \? \{ overrules: turn\.overrules \} : \{\};\s+const n = [^\n]+\n\s+const continues = [^\n]+\n\s+return again\.text \|\| again\.attachments\.length \? sendMessage\(again\.text, again\.attachments, "normal", \{ \.\.\.o, \.\.\.overrules, \.\.\.continues, replaces: turn, \.\.\.sendsIn\(chat\) \}\) : Promise\.resolve\(false\);/);
     assert.match(app, /attachments: attachments\.map\(\(a\) => \(\{ name: a\.name, size: a\.size, kind: a\.kind \}\)\),\s+\/\/ [^\n]*\n\s+sent: \[\.\.\.attachments\],/);
     assert.doesNotMatch(app, /wordsAgain\(/, "no way on sends the words alone");
     assert.match(src("composer/composer.js"), /ownAgent = agentQueues \? run\?\.own \|\| null : null;/);
-    assert.match(src("sidebar.js"), /state\.holders\.set\(h\.chainId, \{ window: h\.window, client: h\.client, label: h\.label, since: h\.since, own: h\.own \|\| null \}\);/);
+    assert.match(src("sidebar.js"), /state\.holders\.set\(h\.chainId, \{ window: h\.window, client: h\.client, label: h\.label, since: h\.since, own: h\.own \|\| null, phase: h\.phase \|\| null \}\);/);
   });
 
   test("a way on sends the developer's words again; for a turn of the agent's own, \"continue\"", () => {

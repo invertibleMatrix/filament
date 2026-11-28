@@ -119,6 +119,14 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   rest of its session
  */
 /**
+ * What a turn holds of its own that the request going on with it starts from: a pause's half (`PausedTurn`), or a try
+ * that failed (`LoopResult.kept`, kept with its failure for the Retry that goes on). A try's says too where its work's
+ * rounds are numbered from and folded to, since the turn that goes on holds that work as its own: `workFirst`, the round
+ * its work opens with; `firstWhole`, the oldest round a fold left whole; `headed`, a fold's head opens the work; `gone`,
+ * the rounds that left its conversation.
+ * @typedef {Pick<PausedTurn, "plan" | "subagentWrote" | "wrote" | "quiet" | "drift" | "unread" | "changed"> & { workFirst?: number, firstWhole?: number, headed?: boolean, gone?: number[] }} TurnKept
+ */
+/**
  * @typedef {object} PausedTurn  the state parked while the developer answers
  * @property {"ask" | "permission"} kind
  * @property {any[]} convo  the conversation up to and including the assistant reply that asked
@@ -306,9 +314,10 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   Code tells them; "" when none did
  * @property {(() => string) | null} [openNews]  what is still open, where something the agent was told of ended or
  *   changed since it heard it (agent/still-open.js): with the turn's first request; "" when nothing did
- * @property {(() => { text: string, heard: () => void } | null) | null} [openWaited]  what is still open, where a change
- *   waited long in the turn with nothing said of it (agent/still-open.js `waited`): asked at each call, said on its
- *   result, and `heard` as it is; null where none waited so
+ * @property {(() => { text: string, why?: string, heard: () => void } | null) | null} [openWaited]  what is still open,
+ *   where a change waited long in the turn with nothing said of it (agent/still-open.js `waited`), or where it was due
+ *   as a turn that opens with no message of its own began (`why` says so): asked at each call, said on its result, and
+ *   `heard` as it is; null where none is owed so
  * @property {string | null} [openNote]  the record's note for what `openNews` said, where it is not a change: a compaction
  *   since, with nothing open, said with recall's list of the turns (the review of 11-08)
  * @property {boolean} [switched]  the chat moved to the loop for this turn: what `openNews` says is the handover, which
@@ -435,6 +444,12 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   developer's answer; `allow`: their press of Allow (or a client's /allow), the one way a waiting permission runs —
  *   any other answer refuses it in their words; `modeSwitch`: the answer is the permission switch itself, so a waiting
  *   permission is judged again under the mode now in force (AH-F1)
+ * @property {{ work: any[], round: number, kept?: TurnKept | null, moved?: boolean } | null} [goesOn]  the turn goes on
+ *   after its failed try (the page's Retry, the owner's of 11-26): `messages` end with that try's message, and `work` is
+ *   the try's work, the turn's own from there on — the two together the request that failed, asked again; its rounds
+ *   are numbered past `round`, the try's last finished one, it starts from what the try held (`kept`), and nothing opens
+ *   the turn again — its message and what came with it were said. `moved`: the send made room in the earlier turns, so
+ *   the try's thinking is bound to what they were
  */
 /**
  * @typedef {object} LoopResult
@@ -442,6 +457,8 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {string | null} error
  * @property {import("../../core/failure.js").Failure | null} [failure]  why a failed turn failed, in one shape
  *   (HarnessV3-FailurePoints §5.2); `error` says it in one line
+ * @property {TurnKept} [kept]  what a failed turn held of its own as it failed (`keptNow`): a Retry that goes on starts
+ *   from it (`goesOn.kept`)
  * @property {PausedTurn | null} pause
  * @property {string} [stoppedBy]  who stopped the turn when a developer's stop ended it (the steer's `from`, e.g.
  *   "harness") — unset for the loop's own stops (the compaction line under `ask`, the window), which are no one's
@@ -643,7 +660,7 @@ async function loopTurn(a, ctl) {
     totalOut = 0,
     spent = 0,
     toolCalls = 0;
-  let round = a.resume ? a.resume.paused.round : 0;
+  let round = a.resume ? a.resume.paused.round : Number(a.goesOn?.round) > 0 ? Number(a.goesOn?.round) : 0;
   /** The turn's lead reads along with its workers (HarnessV3-TaskGraph-v2 §12): a look at them rides the inbox, and its wait says so. */
   const reads = !!inbox?.reads;
   /** Whom it reads along with, and what the record calls the reader: a team's lead and its workers, or the agent and its graph's sub-agents (V2-0c). */
@@ -656,7 +673,14 @@ async function loopTurn(a, ctl) {
    * tool that puts something before the person — a question, a picture in the chat —, begins a new one, and so do the
    * person's words that reach the turn. A turn resumed after a permission's answer goes on with the stretch it paused in.
    */
-  const quiet = createQuiet(Number(a.quietSteps) || 0, a.resume?.paused.quiet);
+  /**
+   * What the turn held of its own before this request: the half before its pause, or the try that failed before it goes
+   * on (`goesOn.kept`) — its stretch of quiet steps, the files it wrote and has not read back, what it changed, its drift
+   * watch, the sub-agents that wrote and its checklist.
+   * @type {TurnKept | null}
+   */
+  const heldBefore = a.resume ? a.resume.paused : a.goesOn?.kept || null;
+  const quiet = createQuiet(Number(a.quietSteps) || 0, heldBefore?.quiet);
   // An answer in the person's own words — a question's, a Deny typed — begins a new stretch; an Allow, or the mode
   // switched under the card, says nothing to the agent of its own.
   if (a.resume && !a.resume.allow && !a.resume.modeSwitch) quiet.heard();
@@ -691,15 +715,16 @@ async function loopTurn(a, ctl) {
   const hookOutcomes = [];
   /** Files written or edited this turn, by the call number that wrote them; reads after the write clear the debt. A
    *  resumed turn starts with the debt its pause left, as written before its first call (the bug report's H7: the
-   *  read-back and the hooks a write calls for forgot what the turn wrote before it paused). @type {Map<string, number>} */
-  const written = new Map((a.resume?.paused.unread || []).map((p) => [p, 0]));
+   *  read-back and the hooks a write calls for forgot what the turn wrote before it paused), and one that goes on after
+   *  its failed try the debt the try left. @type {Map<string, number>} */
+  const written = new Map((heldBefore?.unread || []).map((p) => [p, 0]));
   /** @type {Map<string, number>} */
   const readAt = new Map();
   /** The files the turn's writes and edits changed, as the hands resolve them (`fileKey`), until there are two: the
    *  second is where `UNPLANNED_LINE` is judged, once a turn. @type {Set<string>} */
-  const changedFiles = new Set(a.resume?.paused.changed || []);
+  const changedFiles = new Set(heldBefore?.changed || []);
   /** The turn's drift watch (core/drift.js): the command that failed in a row with nothing changed between. */
-  const drift = newDriftState(a.resume?.paused.drift);
+  const drift = newDriftState(heldBefore?.drift);
   /** The files written or edited whose result was written before the language server spoke of them, by file: as the
    *  agent named it, the call (its name, id and round), and its errors once they come (`errorsAfter`) — null where it
    *  said nothing of them. A later write of the file stands for it.
@@ -709,9 +734,9 @@ async function loopTurn(a, ctl) {
   const errorsTelling = errorsLedger();
   /** Ends the language server's checks still waiting as the turn ends: what they find would come after its last step. */
   const errorsOver = new AbortController();
-  let wroteThisTurn = a.resume?.paused.wrote === true;
+  let wroteThisTurn = heldBefore?.wrote === true;
   /** The agent calls whose sub-agent wrote to the working tree: their round is snapshotted like a write's. @type {Set<string>} */
-  const subagentWrote = new Set(a.resume?.paused.subagentWrote || []);
+  const subagentWrote = new Set(heldBefore?.subagentWrote || []);
   /** A delivered report's sub-agent wrote since the last snapshot: one is taken as it is delivered. */
   let deliveredWrites = false;
   /** The files helpers wrote in the folder they share with the turn, by the call that ran them and as their reports
@@ -741,7 +766,7 @@ async function loopTurn(a, ctl) {
    *  a stop's cut does (the bug report's L3). @type {(() => void) | null} */
   let inFlight = null;
   /** @type {any[] | null} */
-  let plan = a.resume ? a.resume.paused.plan : null;
+  let plan = heldBefore?.plan ?? null;
   let state = "idle";
   // Every tool event carries its card (D8) — the same `{ kind, title, subject }` the transcript's archived tools
   // read, computed once at the call's start from its input and joined back by id, so start and end agree whatever
@@ -832,6 +857,8 @@ async function loopTurn(a, ctl) {
       status,
       error,
       ...(failure ? { failure } : {}),
+      // A failed turn keeps what it held, and where its work's rounds stand: a Retry goes on from it.
+      ...(status === "failed" ? { kept: { ...keptNow(), workFirst, firstWhole, headed, gone: [...gone] } } : {}),
       pause: null,
       notice: note,
       totals: { rounds: round, toolCalls, learnedRuns, ruleRuns, denied, firstIn, firstCacheRead, firstCacheWrite, firstCacheSaid, totalIn, totalOut, spentUsd: spent, roundIds, textBlocks, contextTokens: contextTokens() },
@@ -887,7 +914,8 @@ async function loopTurn(a, ctl) {
    *  @param {PausedTurn} pause @param {string} question */
   const pauseWith = (pause, question) => ({ ...endWith("paused", question ? { kind: pause.kind, text: question } : null), pause: { ...pause, question } });
 
-  const convo = a.resume ? a.resume.paused.convo : a.messages.map((m) => structuredClone(m));
+  // A turn that goes on after its failed try holds the try's work as its own, after its message.
+  const convo = a.resume ? a.resume.paused.convo : [...a.messages, ...(a.goesOn?.work || [])].map((m) => structuredClone(m));
   // What each block of it weighs, kept for the turn: it is measured two or three times a round. Every rewrite of the
   // conversation puts new blocks and messages where the old ones were and changes none in place, so a block's weight
   // stays its own (`createBlockWeights`). A copy of a block the request's keeper weighed is weighed by it (`namedCopies`):
@@ -900,8 +928,14 @@ async function loopTurn(a, ctl) {
   a.expose?.(convo, () => round, () => weighNow());
   // Where the client's messages end and the turn's own work begins (a resumed turn remembers its own line).
   // Both move together when the earlier turns give way in the middle of the turn (`compactEarlier`).
-  let baseLen = a.resume ? (a.resume.paused.baseLen ?? a.resume.paused.convo.length) : convo.length;
+  let baseLen = a.resume ? (a.resume.paused.baseLen ?? a.resume.paused.convo.length) : a.messages.length;
   let workFrom = a.resume ? (a.resume.paused.workFrom ?? baseLen) : baseLen;
+  // A failed try's replies' thinking was bound to the earlier turns as the try sent them: where its send made room in
+  // them since (`goesOn.moved`), it is left out, as when they give way in the middle of a turn.
+  if (a.goesOn?.moved) {
+    const unbound = unbindThinking(convo, 0);
+    if (unbound) notes.push(`agent: the earlier turns were compacted since the failed try was sent — ${unboundWords(unbound)} of its replies left out`);
+  }
 
   /**
    * The gate's verdict under the rules that cover the call (`ruled`), with the record's line when a rule reaches only
@@ -1621,8 +1655,10 @@ async function loopTurn(a, ctl) {
   const parked = (kind, pending, remaining, results) => {
     mailbox?.unweigh?.("the turn paused for your answer before its fork weighed it");
     if (mailbox) heard = [...heard, ...mailbox.read((m) => m.kind === "note")];
-    return { kind, convo, results, pending, remaining, round, plan, root, readerModel, heard, baseLen, workFrom: convo.length - 1, subagentWrote: [...subagentWrote], wrote: wroteThisTurn, unread: unreadWrites(), changed: [...changedFiles], supervise: reads, quiet: quiet.state(), drift: driftKept(drift) };
+    return { kind, convo, results, pending, remaining, round, root, readerModel, heard, baseLen, workFrom: convo.length - 1, ...keptNow(), supervise: reads };
   };
+  /** What the turn holds of its own now, as a pause parks it and a failure keeps it (`TurnKept`). @returns {TurnKept} */
+  const keptNow = () => ({ plan, subagentWrote: [...subagentWrote], wrote: wroteThisTurn, unread: unreadWrites(), changed: [...changedFiles], quiet: quiet.state(), drift: driftKept(drift) });
   /**
    * The pause `admit` asked for, parked: a permission's always-allow (HarnessV3-Views V3) or the chat's own (d-allow),
    * the reason it asks (V6-9), and a review rule's second look (HarnessV4_Space_Plan S3b) ride it.
@@ -1689,15 +1725,18 @@ async function loopTurn(a, ctl) {
     }
     return lines.join("\n");
   };
-  /** The round the work opens with: a resumed turn's work starts at the reply that asked, round `paused.round`. */
-  const workFirst = a.resume ? a.resume.paused.round : 1;
+  /**
+   * The round the work opens with: a resumed turn's work starts at the reply that asked, round `paused.round`; one that
+   * goes on after its failed try holds the try's work, which opens where the try's did.
+   */
+  const workFirst = a.resume ? a.resume.paused.round : Number(a.goesOn?.kept?.workFirst) > 0 ? Number(a.goesOn?.kept?.workFirst) : 1;
   /**
    * The rounds that left the conversation, by number (HarnessV3-TaskGraph-v2 TG2-D24: a wait a lead answered a look
    * with, and that wait's answer). They still count — in the turn's rounds, its spend, its run log — and wherever the
    * rounds the conversation holds are numbered, they are stepped over.
    * @type {Set<number>}
    */
-  const gone = new Set();
+  const gone = new Set((a.goesOn?.kept?.gone || []).map(Number));
   /** The number of the round `k` rounds after `first`, among those the conversation still holds. @param {number} first @param {number} k */
   const roundAfter = (first, k) => {
     let n = first;
@@ -1708,10 +1747,10 @@ async function loopTurn(a, ctl) {
     }
     return n;
   };
-  /** The oldest round of the work still whole: the next fold takes the rounds from it on. */
-  let firstWhole = workFirst;
-  /** This run folded: its head (`roundsHead`) opens the work, the model's line and the summary, and is no round. */
-  let headed = false;
+  /** The oldest round of the work still whole: the next fold takes the rounds from it on — where the try left it. */
+  let firstWhole = Number(a.goesOn?.kept?.firstWhole) >= workFirst ? Number(a.goesOn?.kept?.firstWhole) : workFirst;
+  /** This run folded: its head (`roundsHead`) opens the work, the model's line and the summary, and is no round — or the try's did. */
+  let headed = a.goesOn?.kept?.headed === true;
   /** Set when a fold at the line left the conversation at or past the line: folding again this turn can only repeat
    * that (the history's bulk sits beneath the summary head, out of this turn's reach) — the next message's compaction
    * takes the whole history instead of a summarizer call per round. The window's own fold is not stood down. */
@@ -1869,7 +1908,8 @@ async function loopTurn(a, ctl) {
    * turn's first round, so there the earlier turns are the bigger part whenever the line is reached. A turn that goes
    * on after a pause weighs everything ahead of the reply that asked — the earlier turns and the paused half's own
    * work, which its fold cannot reach — against its steps since: they give way together, as the session's composition
-   * stands once they have (`resumeAhead`; the owner's GLM chat of 11-26, whose resumed turns ran past their line).
+   * stands once they have (`resumeAhead`; the owner's GLM chat of 11-26, whose resumed turns ran past their line). One
+   * that goes on after its failed try holds the try's rounds as its own steps, as a turn holds those it took.
    * @param {any} c  the loop's compaction config
    */
   const earlierIsBigger = (c) => {
@@ -2538,7 +2578,7 @@ async function loopTurn(a, ctl) {
     for (const b of atCall.blocks) out += `\n\n${b.text}`;
     if (waited) {
       waited.heard();
-      notes.push(`agent: what is still open, said on ${u.name}'s result — a sub-agent's change waited long in the turn with nothing said of it`);
+      notes.push(`agent: what is still open, said on ${u.name}'s result — ${waited.why || "a sub-agent's change waited long in the turn with nothing said of it"}`);
     }
     if (reminded.length)
       notes.push(`agent: memory reminded ${u.name}'s result of ${reminded.map((p) => `${p.id} (${p.kind === "thread" ? "an open thread on a file it touched" : "a pitfall the call walked into"})`).join(", ")}`);
@@ -3232,7 +3272,7 @@ async function loopTurn(a, ctl) {
   const began = convo.at(-1);
   // The turn's checkpoint (checkpoint.js `compose`, the owner's of 11-10: the coding agents hear the same, in the same
   // order): what stands is read once, in this order, and the composer says which blocks the turn opens with and where.
-  const opening = !a.resume && convo.length === workFrom && began?.role === "user";
+  const opening = !a.resume && !a.goesOn && convo.length === workFrom && began?.role === "user";
   const exits = opening && shellNews ? shellNews() : [];
   // The files it read that changed since it last saw them — between turns, the developer's work as a rule: told after
   // the message that began the turn, on the model's copy, as Claude Code tells them.

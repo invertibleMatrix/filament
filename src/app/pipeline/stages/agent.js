@@ -55,6 +55,8 @@ export const agent =
       handover: ctx.pre?.api === "session" ? ctx.pre.handover ?? null : null,
       // A turn that answers the loop's pause: what stands ahead of the reply that asked, as the composition sends it.
       resumeAhead: ctx.pre?.api === "session" ? ctx.pre.resumeAhead ?? null : null,
+      // A turn that goes on after its failed try: what it goes on from, and the round its try ended in.
+      goesOn: ctx.pre?.api === "session" ? ctx.pre.goesOn ?? null : null,
     });
     return "replied";
   };
