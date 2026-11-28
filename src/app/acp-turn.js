@@ -25,7 +25,7 @@ import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
 import { requestWasAborted } from "../services/health.js";
 import { agentOwn, observeAgentStart, observeCountedModel } from "../services/token-calib.js";
 import { agentCause, classifyFailure, saysPlanRefused, saysSignedOut, thrashWords } from "../adapters/agents/acp/failures.js";
-import { meteredApart } from "../core/agent-limits.js";
+import { meteredApart, meteredWith } from "../core/agent-limits.js";
 import { isWall, wallWords } from "../core/provider-cause.js";
 import { worded } from "../core/failure.js";
 import { houseAuth } from "../services/house.js";
@@ -117,6 +117,9 @@ import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
  * @property {any} rec
  * @property {AbortController} clientAbort
  * @property {boolean} [isLast]  whether a failure before output may still fall back to another candidate
+ * @property {readonly import("./agent/still-open.js").FailedWhere[]} [failedBefore]  where the turn failed before this
+ *   candidate, on a route with backups: each agent that failed before its output, on its provider's word (`failedEarly`'s
+ *   `where`) — a failure of this one's is the turn's, and Still open says them all (still-open.js `failed`)
  * @property {{ sit: any, prep: any, chain: string | null, rowless: boolean } | null} [mem]  memory's situate/prepare
  *   results for this request, or its session's settings alone where memory left it out, the session the turn's own tools
  *   ride, and whether memory keeps no row of the turn, whose own agent's pictures are then kept on that session
@@ -355,9 +358,10 @@ export function createAcpTurn(deps) {
 
   /**
    * @param {AcpTurnArgs} args
-   * @returns {Promise<{ failedEarly: true, error: string, reason?: string, detail?: string | null, spent?: any } | void>}  `failedEarly`
+   * @returns {Promise<{ failedEarly: true, error: string, reason?: string, detail?: string | null, spent?: any, where?: import("./agent/still-open.js").FailedWhere[] } | void>}  `failedEarly`
    *   hands the request to the next candidate, with the failure's headline and what the agent wrote as it ended — and
-   *   what it spent, where it reported any (`spent`: its upstream and model, the failure, its tokens priced, its `acp`)
+   *   what it spent, where it reported any (`spent`: its upstream and model, the failure, its tokens priced, its `acp`),
+   *   and where the turn failed (`where`: before, and here on its provider's word), for the next to carry on
    */
   async function turn({
     res,
@@ -372,6 +376,7 @@ export function createAcpTurn(deps) {
     rec,
     clientAbort,
     isLast = true,
+    failedBefore = [],
     mem = null,
     leftOut = false,
     confined = false,
@@ -741,7 +746,7 @@ export function createAcpTurn(deps) {
     // and what the turn's end takes as said — rides with what stands, where its session has Filament's tools.
     const owedRecall = !!handedOver && !!openFor && !!memChain && !ownCycle && declaredOwn() && openFor.due(memChain)?.why === "lost";
     // What the folder holds is read where the list is said now (`dueNow`), and for its own compaction in the turn.
-    /** @type {{ text: string, keys: string[], why: "lost" | "folded" | "changed" | "waits" | "more" | "switched" } | null} */
+    /** @type {{ text: string, keys: string[], why: "lost" | "folded" | "failed" | "changed" | "waits" | "more" | "switched" } | null} */
     const openAtStart = openFor && memChain && !ownCycle ? (handedOver ? { text: owedRecall ? `${handedOver.text}\n\n${RECALL_AFTER}` : handedOver.text, keys: openFor.keys(memChain), why: "switched" } : await openFor.dueNow(memChain, { recall: declaredOwn(), dismiss: dismissOk })) : null;
     if (openFor && memChain) void openFor.refresh(memChain);
     /** The words under the session's redaction, as the block after a summary has them. @param {string} text */
@@ -4011,7 +4016,7 @@ export function createAcpTurn(deps) {
             : openAtStart.why === "switched"
             ? `acp: what stands, handed to ${agentName} with its first prompt of the turn as the chat moved from ${handedOver?.from}`
             : openAtStart.keys.length || openAtStart.why !== "lost"
-            ? `acp: what is still open, listed with ${agentName}'s first prompt of the turn — ${openAtStart.why === "lost" ? "it compacted its context since it was last told" : openAtStart.why === "folded" ? "Filament folded the chat's turns since it was last told" : openAtStart.why === "waits" ? `a sub-agent's change still waits for it, unsaid for ${WAITS_AGAIN} turns` : openAtStart.why === "more" ? "an answer of its last turn counted what else is open and named only a part" : "a change it was told waits for it was applied or dropped since"}`
+            ? `acp: what is still open, listed with ${agentName}'s first prompt of the turn — ${openAtStart.why === "lost" ? "it compacted its context since it was last told" : openAtStart.why === "folded" ? "Filament folded the chat's turns since it was last told" : openAtStart.why === "failed" ? "its last turn failed while sub-agents of its worked" : openAtStart.why === "waits" ? `a sub-agent's change still waits for it, unsaid for ${WAITS_AGAIN} turns` : openAtStart.why === "more" ? "an answer of its last turn counted what else is open and named only a part" : "a change it was told waits for it was applied or dropped since"}`
             : `acp: recall's list of the turns, named with ${agentName}'s first prompt of the turn — it compacted its context since, with nothing open`,
         );
       openFor.ended(memChain, told && !compactedUnsaid);
@@ -5244,6 +5249,12 @@ export function createAcpTurn(deps) {
         // windows say now: a sub-agent's run carries it to its lead, and a wall holds the agent as one that cannot serve.
         const account = aborted || ownCycle ? null : deps.agentAccount?.(upstream.id) ?? null;
         const cause = aborted || ownCycle ? null : agentCause(e, account, modelId);
+        // Where the turn failed, on the agent's word: its account, or — where its plan meters the model apart, as
+        // Antigravity's groups are — the models that stop with it (still-open.js `FailedWhere`), after those of the
+        // route's agents that failed before it.
+        const apart = cause?.kind === "out" ? meteredWith(account, modelId) : [];
+        /** @type {import("./agent/still-open.js").FailedWhere[]} */
+        const failedWhere = [...failedBefore, ...(cause ? [{ kind: cause.kind, provider: upstream.id, model: String(body.model || "") || null, sent: windowName || null, ...(apart.length ? { models: apart } : {}) }] : [])];
         // A sign-in the agent asks for says nobody is signed in there (app/agent-logins.js `turnSaid`); an allowance used
         // up, or a session or file it may not open, says nothing of it.
         if (!aborted && !ownCycle && saysSignedOut(e)) deps.agentSignIn?.(upstream.id, false, String(failed));
@@ -5304,8 +5315,11 @@ export function createAcpTurn(deps) {
           const attempt = spent
             ? { upstream: upstream.id, upstreamModel: modelId, error: failed, tokens: { input: spent.input, output: spent.output, cacheRead: spent.cacheRead, cacheWrite: spent.cacheWrite, ...(spent.cacheSeen ? { cacheSeen: true } : {}) }, ...costs, acp: acpBlock({ ...factsOf(spentFacts), sessionId: run.facts?.sessionId ?? e.sessionId ?? null }), call: run.agent?.lastModelCall() || null, ...(costSaid ? { changes: [costSaid] } : {}) }
             : null;
-          return { failedEarly: true, error: `${kindName} "${upstream.id}" failed: ${failed}`, reason: failed, detail, ...(attempt ? { spent: attempt } : {}) };
+          return { failedEarly: true, error: `${kindName} "${upstream.id}" failed: ${failed}`, reason: failed, detail, ...(attempt ? { spent: attempt } : {}), ...(failedWhere.length ? { where: failedWhere } : {}) };
         }
+        // The turn failed here, no backup to serve it: its sub-agents at work may meet what it failed on — the same
+        // account's limit —, and the next turn's start says where each stands (still-open.js `failed`).
+        if (!aborted && !ownCycle && openFor && memChain) openFor.failed(memChain, { said: String(failed), where: failedWhere });
         (rec.changes ||= []).push(...said);
         if (costSaid) rec.changes.push(costSaid);
         if (forks.said) rec.changes.push(forks.said);

@@ -40,7 +40,7 @@ import { putSaidBack } from "./turn-said.js";
 import { runWebHand, isWebTool } from "../../adapters/tools/web-hands.js";
 import { callRoom, findRoute, findUpstream, outputCeiling, renderUpstreamModel, thinkingOnWire } from "../../core/routing.js";
 import { sessionWindowFor } from "../../core/model-families.js";
-import { modelCapsFor } from "../../core/model-caps.js";
+import { modelCapsFor, placeOfName } from "../../core/model-caps.js";
 import { mergeRules, parseModelSuffix } from "../../core/shaping.js";
 import { estimateTokens, estimateBodyTokens, fittedMaxTokens } from "../../core/tokens.js";
 import { MediaResult } from "../../core/media.js";
@@ -2339,7 +2339,7 @@ export function createAgentLoopTurn(deps) {
     // request where the list goes — the list is part of it — and the chat keeps that the loop heard it once a reply came.
     const handedOver = handover?.text && !resume ? handover : null;
     // What the folder holds is read where the list is said now (`dueNow`), and for a fold in the turn (`refresh`).
-    /** @type {{ text: string, keys: string[], why: "lost" | "folded" | "changed" | "waits" | "more" | "switched" } | null} */
+    /** @type {{ text: string, keys: string[], why: "lost" | "folded" | "failed" | "changed" | "waits" | "more" | "switched" } | null} */
     const openAtStart = openFor && !resume ? (handedOver ? { text: handedOver.text, keys: openFor.keys(shellOwner.session), why: "switched" } : await openFor.dueNow(shellOwner.session)) : null;
     if (openFor) void openFor.refresh(shellOwner.session);
     // A change that waits long in this turn with nothing said of it is weighed from its start (`waited`).
@@ -2561,6 +2561,8 @@ export function createAgentLoopTurn(deps) {
     } catch (/** @type {any} */ e) {
       const aborted = requestWasAborted(e, clientAbort);
       if (host) registry?.finish(host.id, { status: aborted ? "aborted" : "failed", error: String(e.message).slice(0, 300), report: "", convo: null, rounds: 0, toolCalls: 0, tokensIn: 0, tokensOut: 0, spentUsd: tickIds.reduce((n, id) => n + costOf(id), 0), roundIds: [...tickIds] });
+      // The loop threw: its sub-agents at work are said where they stand at the next turn's start (still-open.js `failed`).
+      if (!aborted && openFor) openFor.failed(shellOwner.session, { said: `agent loop failed: ${e.message}` });
       closeRun(aborted ? "aborted" : "error", { error: String(e.message).slice(0, 160) });
       ops.record("agent", `agent turn ${body.model} ${aborted ? "aborted" : "threw"}`, {
         sub: aborted ? "aborted" : "error",
@@ -2724,6 +2726,17 @@ export function createAgentLoopTurn(deps) {
     const byStop = out.status === "aborted" && cutByStop(clientAbort?.signal);
     if (out.status === "aborted" && !byStop) return failWith("client disconnected", "aborted", { input: t.firstIn, output: t.totalOut });
     if (out.status === "failed" || byStop) {
+      // Its sub-agents at work may meet what it failed on — the same provider's limit: the next turn's start says where
+      // each stands (still-open.js `failed`). Filament's stop is no failure of the turn's.
+      // Where it failed: the provider the reply named, and the model by the name that provider receives it by where its
+      // route lands there (`placeOfName`) — a backup it failed over to is named by the provider alone.
+      const cause = out.failure?.cause;
+      if (out.status === "failed" && openFor) {
+        const on = cause?.kind && cause.provider ? { kind: cause.kind, provider: cause.provider } : null;
+        const place = on ? placeOfName(config(), model) : null;
+        const sent = on && place?.up && String(place.up.id) === on.provider ? String(place.sent) : null;
+        openFor.failed(shellOwner.session, { said: out.failure?.head || out.error || "the turn failed", where: on ? [{ ...on, model, ...(sent ? { sent } : {}) }] : [] });
+      }
       // A session's turn that failed after doing work stays in the history (HarnessV3-FailurePoints §6 item 1): its
       // work, and why it failed with what it had said, which the next turn reads as its reply (`modelTurnsOf`). One
       // that did nothing drops out, and Retry sends it again. A sub-agent's calls are memory-quiet and open no turn:

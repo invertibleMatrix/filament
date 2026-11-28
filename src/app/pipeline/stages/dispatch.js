@@ -51,7 +51,7 @@ function keepAttempt(ctx, { usage, finish }, spent) {
 }
 
 /**
- * @param {{ turn: (args: AcpTurnArgs) => Promise<{ failedEarly: true, error: string, reason?: string, detail?: string | null, spent?: any } | void> }} agentTurn
+ * @param {{ turn: (args: AcpTurnArgs) => Promise<{ failedEarly: true, error: string, reason?: string, detail?: string | null, spent?: any, where?: NonNullable<AcpTurnArgs["failedBefore"]> } | void> }} agentTurn
  * @returns {import("../context.js").Stage}
  */
 export const dispatch = (agentTurn) => async (ctx, deps) => {
@@ -91,6 +91,8 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
           return { ...r, body: await forAgent(r.body, agentId) };
         }
       : asked;
+  /** Where the turn failed so far, on a provider's word: each agent that failed before its output (`failedEarly`). @type {NonNullable<AcpTurnArgs["failedBefore"]>} */
+  let failedBefore = [];
   for (let i = 0; i < candidates.length; i++) {
     if (ownCycle && candidates[i].upstream !== ownCycle.upstream) continue;
     // An ACP agent can be the primary or a fallback; if it fails before producing output, the next candidate runs.
@@ -133,6 +135,8 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         rec,
         clientAbort: ctx.client.abort,
         isLast: !!ownCycle || i === candidates.length - 1,
+        // Where the turn failed before this agent, on a provider's word: a failure of its own says them all.
+        failedBefore,
         // Memory left the request out or did not prepare it: its rules and knobs all the same, and the session its own
         // tools ride.
         mem: turnMemState(ctx.memory),
@@ -159,6 +163,7 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         // it ended (HarnessV4_Tasks B10).
         trail.note(candUp.id, null, r.reason || r.error, r.detail);
         if (r.spent) keepAttempt(ctx, deps, r.spent);
+        if (r.where) failedBefore = r.where;
         rec.attempt = i + 1;
         continue;
       }

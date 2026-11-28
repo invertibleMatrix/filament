@@ -54,6 +54,22 @@ export function bounds(w, model) {
 export const meteredApart = (account, model) => !!model && (account?.windows || []).some((w) => Array.isArray(w.models) && w.models.length > 0 && bounds(w, model));
 
 /**
+ * The models that stop with `model` as its allowance is used up where the account's plan meters it apart
+ * (`meteredApart`): those of its windows of some models alone that bound it — the spent ones where the store says which
+ * is spent —, each a model's id or the start of their ids ending `*`. None where a window of the whole account is spent
+ * (`spent`, the store's word): every model stops with it — nor where no such window bounds it.
+ * @param {{ spent?: boolean, windows?: { models?: string[], state?: string }[] } | null | undefined} account
+ * @param {string | null | undefined} model
+ * @returns {string[]}
+ */
+export const meteredWith = (account, model) => {
+  if (!model || account?.spent) return [];
+  const groups = (account?.windows || []).filter((w) => Array.isArray(w.models) && w.models.length > 0 && bounds(w, model));
+  const spent = groups.filter((w) => w.state === "spent");
+  return [...new Set((spent.length ? spent : groups).flatMap((w) => (w.models || []).map(String)))];
+};
+
+/**
  * What a plan's extra usage stands at, as Claude says it, each of its channels its own part: its rate-limit info,
  * whether it is in use now, its own status and reset, and why it is off where it is; its `/usage` report, whether it
  * can cover sends, what it has spent this month and its monthly limit, in its currency's minor units (cents for USD).

@@ -182,6 +182,8 @@ const CAUSE_WORDS = /** @type {Record<CauseKind, (p: string) => string>} */ ({
 });
 /** The cause in words, of its provider: "zai says this account's allowance is used up". @param {CauseKind} kind @param {string | null} [provider] */
 export const causeWords = (kind, provider) => CAUSE_WORDS[kind](provider || "the provider");
+/** Whether a stored value is a cause kind (`CauseKind`): one another build wrote has no words here. @param {unknown} kind @returns {kind is CauseKind} */
+export const isCauseKind = (kind) => typeof kind === "string" && Object.hasOwn(CAUSE_WORDS, kind);
 
 /** A hold's length in words: "40 s", "14 min", "4 h 50 min". @param {number} ms */
 export function holdWords(ms) {

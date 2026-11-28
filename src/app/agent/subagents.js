@@ -3841,6 +3841,20 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   };
 
   /**
+   * The ids of a session's sub-agents at work whose end comes to its main agent, the oldest first: those whose report
+   * comes to it — not the person's own kept aside, nor one that started by itself — and a graph's tasks, whose ends its
+   * runner tells it. `workers` false: not a team's worker, whose lead hears its team in words of its own (`openWork`).
+   * @param {string} chainId @param {{ workers?: boolean }} [o] @returns {string[]}
+   */
+  const workingFor = (chainId, { workers = true } = {}) => {
+    const id = String(chainId || "");
+    return [...subs.values()]
+      .filter((s) => s.chainId === id && s.status === "running" && (workers || !s.team) && (!!s.task || (s.deliver && !s.aside && s.origin !== "self" && s.run?.detached !== "aside")))
+      .sort((a, b) => a.startedAt - b.startedAt)
+      .map((s) => s.id);
+  };
+
+  /**
    * The team that leads a session now, by its key, as its settings say it (`engine.mode`, with `engine.team` its key or
    * its name as written); null where its agent answers — every chat's but a team's own while Settings › Experimental's
    * Teams switch is off (core/teams-on.js `leadingTeams`).
@@ -3877,6 +3891,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const publicOf = (sa, { whole = false, leads = leadsNow(sa.chainId), head = false, unread = null } = {}) => {
     const last = sa.exchanges.at(-1) || null;
     const chars = whole ? Infinity : head ? HEAD_CHARS : CARD_CHARS;
+    // Where its model lands: the provider, by its id and its name, and the name the model receives there.
+    const at = sa.remote ? null : ctx?.modelFacts?.(sa.model)?.at ?? null;
     return {
       id: sa.id,
       chainId: sa.chainId,
@@ -3902,7 +3918,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       model: sa.model,
       // The provider its model runs on, by the name the Providers page gives it: its header says it (the owner's words
       // of 10-26: "which provider this agent is from").
-      provider: sa.remote ? null : ctx?.modelFacts?.(sa.model)?.at?.name ?? null,
+      provider: at?.name ?? null,
+      // And its id, which a failure names its provider by (core/failure.js `FailureCause`), and the model's name there:
+      // a failed turn's Still open says which of those at work run where it failed (still-open.js `failedWhere`).
+      upstream: at?.upstream ?? null,
+      upstreamModel: at?.model ?? null,
       seat: sa.seat,
       // Its card's models, where it runs on one of a list (the owner's 10-19 list): those passed and those failed.
       models: sa.models ? { list: [...sa.models.list], passed: sa.models.passed.map((p) => ({ ...p })), failed: sa.models.failed.map((f) => ({ ...f })) } : null,
@@ -10430,12 +10450,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * tasks to the graph's own words; here they count, as their end wakes the chat all the same.
      * @param {string} chainId
      */
-    wakingWork: (chainId) => {
-      const id = String(chainId || "");
-      let n = 0;
-      for (const s of subs.values()) if (s.chainId === id && s.status === "running" && (!!s.task || (s.deliver && !s.aside && s.origin !== "self" && s.run?.detached !== "aside"))) n++;
-      return n;
-    },
+    wakingWork: (chainId) => workingFor(chainId).length,
+    /**
+     * The same sub-agents by their ids, the oldest first: those a failed turn of the main agent's leaves at work
+     * (still-open.js `failed`), a team's workers unless `workers` is false.
+     * @param {string} chainId @param {{ workers?: boolean }} [o] @returns {string[]}
+     */
+    workingFor: (chainId, o) => workingFor(chainId, o),
     /** The session's kept threads join the registry: before a sub-agent is asked for by its id alone. @param {string} chainId */
     recall,
     /** @param {string} id */

@@ -4893,7 +4893,21 @@ of its own:
   what the compaction left, and beside it go what is open as it stands and the skills to load again, each said once;
 - at the start of a turn, once it was told the list, where a sub-agent's change it was told waits for it was applied
   or dropped meanwhile — the list as it stands then, once. Everything else it hears of by itself: a command's end is
-  told to it, a sub-agent's report comes to it, and its agent tells it of its own tasks.
+  told to it, a sub-agent's report comes to it, and its agent tells it of its own tasks;
+- at the start of the turn after one that failed — a limit reached, a provider that refused it, a loop that threw, in
+  Filament's loop or a coding agent's, with no backup on its route to serve it — while sub-agents of its were at work:
+  the list as each of them stands now, once, its first line what the turn failed on and how many were at work. One
+  still at work where the turn failed says so — *it works on m, where your last turn failed — m says this account's
+  allowance is used up — and may stop on the same* —, and so does its row on the Plan's Still open card; a graph task's
+  sub-agent there has a line of its own. Where it failed is the provider whose word ended the turn, and each coding
+  agent of its route that failed before a backup took it, by its account — or, where its plan's spent window meters the
+  model apart, as Antigravity's groups are, by the models that stop with it; a model the provider refused is matched by
+  the name the provider receives it by. One that failed since is listed as failed, with its error; one that finished
+  says so in its own report. The failure is a line of the list, so whatever says the list says it — the turn's start,
+  the block after a summary or a fold, a move to another agent —, and the agent can dismiss it as any line. It is said
+  only while a line of the list ties it to one of them — at work where it failed, or failed since —: a failure that was
+  no provider's, or one whose sub-agents all work elsewhere or ended by themselves, says nothing. The turn that failed
+  keeps it for the next however its own start went.
 
 What it was told is kept with the chat only once it reached it: a turn that failed before the agent said or did
 anything on its prompt — refused as sent, or at its plan's wall —, or an agent's own command (`/review`), which
