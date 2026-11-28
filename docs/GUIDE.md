@@ -5241,10 +5241,19 @@ tools can reach your account", **Later** and **Sign in**.
 
 The same list is the `plugins.mcp` setting (`/set plugins.mcp [...]`): `{ name, command, args, env, cwd }` for a server
 Filament starts, `{ name, url, headers }` for one over HTTP, `{ name, enabled: false }` to switch an inherited one off.
-Their tools reach the agent as `mcp__<name>__<tool>`; a server that does not answer
-within 15 seconds is left out of the turn, said in a line — unless it answered before, when its tools stay as it
-listed them and a call says it is down. On Windows a `command` is found the way a terminal finds
-it: `npx` is `npx.cmd` on the PATH (a `PATH` in the server's `env` replaces the inherited one), and a batch file runs
+A server over HTTP is spoken to over Streamable HTTP. One that refuses that the way a server of the older HTTP+SSE
+transport does is spoken to that way, and so is one written with `"type": "sse"`, unless it answers only the newer way.
+Filament takes each server as it is: every tool it lists, each description whole, a call's answer as the server gave it
+(its content, or its structured data where it gave no content), and its progress and log lines. Their tools reach the
+agent as `mcp__<name>__<tool>`.
+
+**Time limits.** A server has 15 seconds to start and list its tools. A server that does not answer in time is left out
+of the turn, said in a line — unless it answered before, when its tools stay as it listed them and a call says it is
+down. A call has no limit of its own: it runs until it answers, or until you stop the chat. Each server's sheet has
+**Time limits** to change either (`startupTimeoutSec`, up to 600, and `toolTimeoutSec`, up to 86,400, both in seconds).
+Import from other apps brings Codex's `startup_timeout_sec` and `tool_timeout_sec` with its servers.
+
+On Windows a `command` is found the way a terminal finds it: `npx` is `npx.cmd` on the PATH (a `PATH` in the server's `env` replaces the inherited one), and a batch file runs
 through cmd.exe with every argument passed exactly as written. The project folder itself is not searched: a program
 there is named by its path (`./tools/server.cmd`). That holds for every program Filament starts by name on Windows —
 git, a search, a language server, a dashboard's command —: Windows would look in the folder a program runs in before

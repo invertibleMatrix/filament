@@ -82,8 +82,10 @@ export const TEST_SAYS = Object.freeze({
 export const NOT_JSON = "This is not JSON: copy the JSON block from the server's page";
 /** A key put in the arguments (HC-13, HS-D8's downside). */
 export const KEY_IN_ARGS = "This looks like a key in the arguments: put it in the environment, where it is kept sealed and never shown. Saving anyway is allowed.";
-/** A server written the old SSE way (HC-5, HS-D10). */
-export const OLD_SSE = "The old SSE way: Filament speaks Streamable HTTP, which this server may not answer. Test will tell.";
+/** A server written the old SSE way (HC-5, HS-D10): Filament speaks it so first, the newer way where it answers that instead (s6 g-client). */
+export const OLD_SSE = "Written as SSE: reached the older way (HTTP+SSE), or the newer way if the server answers only that.";
+/** Under a server's time limits: what empty means (s6 g-client). */
+export const CLOCKS_HINT = "Empty: 15 s to start, and no limit for a call, which runs until it answers or the chat stops it.";
 /** A server's folder on an agent that takes none (HC-27). */
 export const FOLDER_HINT = "Optional. Claude over ACP starts a server in the chat's folder: it takes no folder for one.";
 
@@ -325,6 +327,18 @@ export function needsWords(waits) {
 }
 
 /**
+ * The time limits a server's spec sets, in words, or "" where it keeps Filament's own (s6 g-client).
+ * @param {Record<string, any> | null | undefined} spec
+ */
+export function clocksWords(spec) {
+  const said = [
+    ...(Number(spec?.startupTimeoutSec) > 0 ? [`${spec?.startupTimeoutSec} s to start`] : []),
+    ...(Number(spec?.toolTimeoutSec) > 0 ? [`${spec?.toolTimeoutSec} s a call`] : []),
+  ];
+  return said.length ? `Time limits: ${said.join(", ")}` : "";
+}
+
+/**
  * The row's lines under its name, past what it runs: why it is on or off where that is another layer's word, whose
  * server it replaces, the account and the load this place picked over what it inherits, its sign-in, and its last test.
  * A plugin's server names the page its plugin is switched on at (Library › Plugins & Connectors), save in that page's own
@@ -351,6 +365,8 @@ export function rowLines(row, at, now, here = LAYER_WORDS[at], { pluginsPage = f
   // What ↺ takes back: a server this place holds keeps its load on itself, and says nothing of it here.
   if (row.loadHere && !row.own) out.push({ text: `${LOAD_WORDS[loadOf(row)].name}: picked for ${here}` });
   if (row.sse) out.push({ text: OLD_SSE });
+  const clocked = clocksWords(row.spec);
+  if (clocked) out.push({ text: clocked });
   const signed = signInLine(row, now);
   if (signed) out.push(signed);
   const t = row.test;
@@ -1123,7 +1139,7 @@ export function createMcpList(o, io = {}) {
     const env = pairs(spec.env, "Add variable", "NAME", "variable");
     const headers = pairs(spec.headers, "Add header", "Authorization", "header");
     const warn = m("p", { class: "mcps-warn" });
-    const sseNote = m("p", { class: "mcps-warn" });
+    const sseNote = m("p", { class: "mcps-hint", hidden: "" });
     const result = m("div", { class: "mcps-result" });
     const error = m("p", { class: "mcps-error", role: "alert" });
     const says = m("span", { class: "mcps-says" });
@@ -1161,6 +1177,15 @@ export function createMcpList(o, io = {}) {
       },
     }, ...loads.map((id) => (loadBtns[id] = m("button", { class: "set-seg-btn", type: "button", role: "radio", title: LOAD_WORDS[id].line, onclick: () => pickLoad(id) }, LOAD_WORDS[id].name))));
     const loadLine = m("span", { class: "mcps-hint" });
+    // Its clocks (s6 g-client): empty is Filament's own — 15 s to start, no limit for a call, which runs until it answers
+    // or the chat stops it.
+    const secs = (/** @type {unknown} */ v, /** @type {string} */ placeholder, /** @type {string} */ label) =>
+      field({ value: v == null ? "" : String(v), placeholder, inputmode: "decimal", class: "zc-input mcps-input mcps-secs", "aria-label": label });
+    const startSecs = secs(spec.startupTimeoutSec, "15", "Seconds it may take to start");
+    const callSecs = secs(spec.toolTimeoutSec, "none", "Seconds a call may take");
+    const clocks = m("div", { class: "mcps-clocks" },
+      m("label", { class: "mcps-clock" }, "To start", startSecs, "s"),
+      m("label", { class: "mcps-clock" }, "A call", callSecs, "s"));
     const testBtn = btn(m, "Test", "outline", () => runTest());
     const saveBtn = btn(m, "Save", "default", () => save());
     const body = m("div", { class: "mcps-sheet" },
@@ -1168,6 +1193,7 @@ export function createMcpList(o, io = {}) {
       stdioRows, httpRows, warn,
       // After how it is reached, how the agent gets its tools: the same for a command and an address.
       m("div", { class: "mcps-fields mcps-load-field" }, formRow("Tools", load, loadLine)),
+      m("div", { class: "mcps-fields" }, formRow("Time limits", clocks, CLOCKS_HINT)),
       disclose, pasteArea,
       result, error,
       m("div", { class: "mcps-sheet-foot" }, says, testBtn, btn(m, "Cancel", "outline", () => d.close()), saveBtn));
@@ -1230,17 +1256,34 @@ export function createMcpList(o, io = {}) {
       };
     }
 
+    /** A clock as typed: its seconds, null where empty (Filament's own), NaN where it is no number. @param {any} input */
+    const secsOf = (input) => {
+      const t = String(input.value || "").trim().replace(",", ".");
+      return t ? Number(t) : null;
+    };
+
+    /**
+     * A clock as Save sends it: its seconds where typed; null where it is emptied of one the server had, which Save then
+     * takes away; nothing where there was none and is none (the server keeps what an editor does not name).
+     * @param {"startupTimeoutSec" | "toolTimeoutSec"} k @param {any} input
+     */
+    const clock = (k, input) => {
+      const v = secsOf(input);
+      return v !== null ? { [k]: v } : spec[k] != null ? { [k]: null } : {};
+    };
+
     /** The server as the sheet stands. */
     function entry() {
       const n = String(name.value || "").trim();
+      const clocked = { ...clock("startupTimeoutSec", startSecs), ...clock("toolTimeoutSec", callSecs) };
       if (st.way === "http") {
         const hd = headers.value();
-        return { name: n, url: String(url.value || "").trim(), ...(Object.keys(hd).length ? { headers: hd } : {}), ...(st.sse ? { type: "sse" } : {}) };
+        return { name: n, url: String(url.value || "").trim(), ...(Object.keys(hd).length ? { headers: hd } : {}), ...(st.sse ? { type: "sse" } : {}), ...clocked };
       }
       const a = splitArgs(String(args.value || ""));
       const e = env.value();
       const folder = String(cwd.value || "").trim();
-      return { name: n, command: String(command.value || "").trim(), ...(a.length ? { args: a } : {}), ...(Object.keys(e).length ? { env: e } : {}), ...(folder ? { cwd: folder } : {}) };
+      return { name: n, command: String(command.value || "").trim(), ...(a.length ? { args: a } : {}), ...(Object.keys(e).length ? { env: e } : {}), ...(folder ? { cwd: folder } : {}), ...clocked };
     }
 
     /** Why Save waits, in words; "" when it may go. */
@@ -1251,6 +1294,8 @@ export function createMcpList(o, io = {}) {
       if (e.name === "filament") return "\"filament\" is Filament's own server's name";
       if (st.way === "stdio" && !e.command) return "Say the command that starts it";
       if (st.way === "http" && !/^https?:\/\//.test(e.url)) return "Say its address: http:// or https://";
+      for (const [k, most, what] of /** @type {const} */ ([["startupTimeoutSec", 600, "To start"], ["toolTimeoutSec", 86_400, "A call"]]))
+        if (e[k] != null && !(e[k] > 0 && e[k] <= most)) return `${what}: a number of seconds above 0, ${most.toLocaleString("en-US")} at most, or empty for Filament's own`;
       return "";
     }
 
@@ -1270,6 +1315,7 @@ export function createMcpList(o, io = {}) {
       says.replaceChildren(TEST_SAYS[st.way]);
       warn.replaceChildren(st.way === "stdio" && keyInArgs(splitArgs(String(args.value || ""))) ? KEY_IN_ARGS : "");
       sseNote.replaceChildren(st.sse ? OLD_SSE : "");
+      sseNote.hidden = !st.sse;
       const r = st.result;
       result.replaceChildren(...(r
         ? [m("div", { class: "mcps-result-head" }, m("span", { class: `mcps-dot ${r.ok ? "is-ok" : "is-bad"}` }), r.ok ? `Connected · ${r.words}` : r.words),
@@ -1313,6 +1359,8 @@ export function createMcpList(o, io = {}) {
       url.value = p.url || "";
       env.load(p.env);
       headers.load(p.headers);
+      startSecs.value = p.startupTimeoutSec == null ? "" : String(p.startupTimeoutSec);
+      callSecs.value = p.toolTimeoutSec == null ? "" : String(p.toolTimeoutSec);
       error.replaceChildren("");
       show();
     }

@@ -14,11 +14,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeDirs } from "./helpers/wait.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
-import { connectMcp, createMcpPool, messagesFromHttp, specKey, isMcpTool, McpError } from "../src/adapters/tools/mcp-client.js";
+import { connectMcp, createMcpPool, messagesFromHttp, sseReader, specKey, isMcpTool, McpError } from "../src/adapters/tools/mcp-client.js";
 import { gate, permissionQuestion, argSummary, isLoopTool } from "../src/app/agent/tools.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { POWERSHELL } from "../src/adapters/tools/shell.js";
 import { useTaskkill } from "../src/adapters/tools/kill-tree.js";
+import { nativeOffer } from "../src/app/agent/mcp-offer.js";
 
 /** The powershell hand rides only where there is a PowerShell (Windows): the tool list below holds its place. */
 const PS = POWERSHELL ? ["powershell"] : [];
@@ -101,6 +102,72 @@ describe("MCP client — pure", () => {
     for (const nl of ["\r\n", "\r", "\n"]) assert.deepEqual(messagesFromHttp(events(nl), "text/event-stream").map((m) => m.id ?? m.method), ["notifications/message", 2], JSON.stringify(nl));
   });
 
+  // (fails before: yes — s6 g-client: an SSE answer was read once its stream had ended, so nothing it carried was heard
+  // as it came, and a CRLF split between two of its chunks could not have been told from a CR and an LF)
+  test("sseReader reads a stream as it comes: a CRLF split between chunks is one line end, comments are skipped, id and retry kept, a last event with no blank line dispatched at the end", () => {
+    /** @type {{ event: string, data: string, id: string }[]} */
+    const got = [];
+    const sse = sseReader((e) => void got.push(e));
+    for (const chunk of [": open\r\n\r\nid: 7\r\nretry: 2500\r\nevent: endpoint\r\ndata: /messages?s=1\r", "\n\r\ndata: one\r\nda", "ta: two\n\ndata: tail"]) sse.push(chunk);
+    assert.deepEqual(got, [{ event: "endpoint", data: "/messages?s=1", id: "7" }, { event: "message", data: "one\ntwo", id: "7" }]);
+    assert.deepEqual([sse.id, sse.retry], ["7", 2500]);
+    sse.end();
+    assert.deepEqual(got.at(-1), { event: "message", data: "tail", id: "7" });
+  });
+
+  // The review of g-client: a result's data after its words doubled a Python SDK server's every result, which writes its
+  // value both ways, and moved a dashboard's outcome off its words.
+  test("a call's text is its content, its structured content only where it has none; a raw call has the result whole", async () => {
+    const results = [
+      { content: [{ type: "text", text: "hello" }], structuredContent: { result: "hello" } },
+      { content: [{ type: "text", text: "two found" }], structuredContent: { found: 2 } },
+      { content: [], structuredContent: { found: 0 } },
+    ];
+    /** @type {typeof fetch} */
+    const fetchImpl = async (_url, init) => {
+      const m = JSON.parse(String(init?.body));
+      if (m.id === undefined) return new Response(null, { status: 202 });
+      if (m.method === "initialize") return Response.json({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "s" } } });
+      if (m.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "t", inputSchema: { type: "object" } }] } });
+      return Response.json({ jsonrpc: "2.0", id: m.id, result: results[Number(m.params.arguments.n)] });
+    };
+    const c = await connectMcp({ name: "s", url: "http://127.0.0.1:1/mcp" }, { fetchImpl });
+    try {
+      assert.deepEqual([await c.call("t", { n: 0 }), await c.call("t", { n: 1 }), await c.call("t", { n: 2 })], ["hello", "two found", '{"found":0}']);
+      assert.deepEqual(await c.call("t", { n: 1 }, { raw: true }), results[1]);
+    } finally {
+      await c.close();
+    }
+  });
+
+  // (fails before: yes — s6 g-client: a pooled connection had no way to put a server's question to anyone)
+  test("a pooled connection serves its server with the latest asker's handlers; an asker that serves other requests is another connection", async () => {
+    /** @type {any[]} */
+    const given = [];
+    const pool = createMcpPool({
+      connect: async (spec, o) => {
+        given.push(o?.handlers);
+        return /** @type {any} */ ({ name: spec.name, tools: [], transport: "stdio", serverInfo: null, alive: () => true, call: async () => "", close: async () => {} });
+      },
+    });
+    try {
+      const spec = { name: "s", command: "x" };
+      const first = { requests: { "roots/list": async () => ({ roots: [{ uri: "file:///one" }] }) }, notification: () => {} };
+      const second = { requests: { "roots/list": async () => ({ roots: [{ uri: "file:///two" }] }) } };
+      await pool.servers("chat", [spec], { handlers: first });
+      await pool.servers("chat", [spec], { handlers: second });
+      assert.equal(given.length, 1, "one connection for both");
+      const served = given[0];
+      assert.deepEqual(Object.keys(served.requests), ["roots/list"], "what it said it serves: the first asker's");
+      assert.deepEqual(await served.requests["roots/list"]({}, { signal: new AbortController().signal }), { roots: [{ uri: "file:///two" }] }, "answered by the latest");
+      assert.doesNotThrow(() => served.notification({ method: "notifications/message" }), "an asker with no notification handler hears nothing");
+      await pool.servers("chat", [spec], { handlers: { requests: { ...second.requests, "elicitation/create": async () => ({ action: "decline" }) } } });
+      assert.equal(given.length, 2, "it serves more: connected anew, so its initialize says so");
+    } finally {
+      await pool.closeAll();
+    }
+  });
+
   test("the gate treats an MCP tool by its nature: read-only runs everywhere; anything else is a command (read-only refuses, edit and ask ask, auto runs, a learned rule runs); the question and the summary name the call", () => {
     assert.deepEqual(gate("read-only", "mcp__n__echo", { text: "x" }, null, "read"), { verdict: "run" });
     assert.match(String(/** @type {any} */ (gate("read-only", "mcp__n__write_note", { name: "a" }, null, "mutate")).text), /this session is read-only, so mcp__n__write_note is not available\. Say precisely what you would call/);
@@ -137,7 +204,7 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
       assert.equal(await c.call("odd name.v2", {}), "odd ok");
       assert.equal(await c.call("write_note", { name: "note1", text: "body" }), "wrote note1.txt");
       assert.equal(readFileSync(join(dir, "note1.txt"), "utf8"), "body", "the server ran in the session's folder");
-      assert.equal(await c.call("rich", {}), "line one\n[image image/png]\n[resource file:///x — x]");
+      assert.equal(await c.call("rich", {}), "line one\n[image image/png]\n[resource file:///x — x]", "its content, which is what it means the model to read");
       await assert.rejects(c.call("fail", {}), (e) => e instanceof McpError && /it broke/.test(e.message));
       await assert.rejects(c.call("nope", {}), /unknown tool nope/);
       // The session's redaction covers what the server says — a result, a failure it reports, an error it answers.
@@ -157,30 +224,44 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
     assert.ok(!c.alive(), "closed: the process is gone when close resolves");
   });
 
-  // (fails before: yes — the bug hunt of 10-30: a server's tools past the 100 Filament offers were left out and nothing
-  // said so, nor of the pages it never asked for)
-  test("a server with more tools than Filament offers: the first 100 are offered, and the connection names the rest it listed and says whether pages were left unasked", async () => {
+  // (fails before: yes — s6 g-client: the client kept the first 100 of a server's tools and asked for no page past them,
+  // so no agent Filament serves the server on to could have the rest; the bug hunt of 10-30 had the native loop say so)
+  test("a server with more tools than the native loop offers: the connection carries every one, every page asked; the native loop's offer takes the first 100 and names the rest", async () => {
     const tools = (/** @type {number} */ from, /** @type {number} */ to) => Array.from({ length: to - from }, (_, i) => `tool_${from + i}`);
-    const whole = await connectMcp({ name: "big", command: process.execPath, args: [FIXTURE, "--many", "150"] }, { cwd: dir, timeoutMs: 10_000 });
-    try {
-      assert.equal(whole.tools.length, 100);
-      assert.deepEqual(whole.capped, { at: 100, names: tools(94, 150), more: false }, "the six of its own and tool_0…tool_93 offered");
-    } finally {
-      await whole.close();
-    }
-    const paged = await connectMcp({ name: "big", command: process.execPath, args: [FIXTURE, "--many", "150", "--page", "40"] }, { cwd: dir, timeoutMs: 10_000 });
-    try {
-      assert.equal(paged.tools.length, 100);
-      assert.deepEqual(paged.capped, { at: 100, names: tools(94, 114), more: true }, "three pages asked, the fourth left");
-    } finally {
-      await paged.close();
+    for (const args of [["--many", "150"], ["--many", "150", "--page", "40"]]) {
+      const c = await connectMcp({ name: "big", command: process.execPath, args: [FIXTURE, ...args] }, { cwd: dir, timeoutMs: 10_000 });
+      try {
+        assert.equal(c.tools.length, 156, "the six of its own and tool_0…tool_149");
+        assert.equal(c.more, false, "every page asked");
+        assert.ok(c.tools.some((t) => t.description.length > 2000) || c.tools.every((t) => t.description === String(t.raw.description)), "each description whole");
+        const offer = nativeOffer(c);
+        assert.equal(offer.tools.length, 100);
+        assert.deepEqual(offer.capped, { at: 100, names: tools(94, 150), more: false }, "the six of its own and tool_0…tool_93 offered");
+      } finally {
+        await c.close();
+      }
     }
     const small = await connectMcp({ name: "fx", command: process.execPath, args: [FIXTURE, "--page", "4"] }, { cwd: dir, timeoutMs: 10_000 });
     try {
-      assert.deepEqual([small.tools.length, small.capped], [6, null], "a server within the cap, every page asked");
+      assert.deepEqual([small.tools.length, small.more, nativeOffer(small).capped], [6, false, null], "a server within the cap, every page asked");
     } finally {
       await small.close();
     }
+  });
+
+  // (fails before: yes — s6 g-client: a description past 2,000 characters was cut by the client, and two tools whose
+  // names met after sanitising kept only the first, for every agent alike)
+  test("a tool's whole description and every tool whose name meets another's are carried; the native loop's offer cuts the one and leaves out the other, as it always did", () => {
+    const raw = [
+      { name: "a.b", description: "d".repeat(2500) },
+      { name: "a_b", description: "second" },
+      { name: "c" },
+    ];
+    const tools = raw.map((t) => ({ name: `mcp__s__${t.name.replace(/\./g, "_")}`, description: t.description || t.name, input_schema: { type: "object" }, server: "s", tool: t.name, readOnly: false, raw: t }));
+    const offer = nativeOffer({ tools });
+    assert.deepEqual(offer.tools.map((t) => [t.tool, t.description.length]), [["a.b", 2000], ["c", 1]]);
+    assert.deepEqual([offer.dropped, offer.capped], [["a_b"], null]);
+    assert.equal(tools[0].description.length, 2500, "the connection's own tool is not changed");
   });
 
   // (fails before: yes — the bug hunt of 10-30: a server that answered every page with no tools and a next cursor was
@@ -206,7 +287,7 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
       try {
         assert.equal(pages, server.pages);
         assert.equal(c.tools[0].tool, "first");
-        assert.equal(c.capped?.more, true, "the pages after them said, not asked for");
+        assert.equal(c.more, true, "the pages after them said, not asked for");
       } finally {
         await c.close();
       }

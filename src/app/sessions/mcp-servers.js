@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { readFile } from "node:fs/promises";
 import { connectMcp, specKey } from "../../adapters/tools/mcp-client.js";
 import { ACCOUNT_RE, MAIN_ACCOUNT, accountOf, accountWords, addressOf } from "../../core/oauth.js";
-import { flatten, mcpEntryProblem, mcpServerProblem, validateLayer } from "../../services/session-settings.js";
+import { flatten, mcpEntryProblem, mcpServerProblem, validateLayer, MCP_CLOCKS_MOST } from "../../services/session-settings.js";
 import { LOADS, MCP_KNOB, NOTE_MAX, isPick, isSwitch, loadOf, maskEntry, mergeServers, noteOf, restoreList, specOf, withAccount, withNote } from "../../services/mcp-servers.js";
 import { foundIn, foundSources, nameFrom, sameKey } from "./mcp-found.js";
 import { refusal } from "./service.js";
@@ -47,7 +47,6 @@ export function testWords(e, spec) {
   const msg = String(e?.message || e || "");
   const output = typeof e?.data?.output === "string" && e.data.output.trim() ? lastLines(e.data.output) : "";
   const withOutput = (/** @type {string} */ words) => (output ? { words, output } : { words });
-  const old = spec?.type === "sse" ? " It is written as an old SSE server: Filament speaks Streamable HTTP, which it may not answer." : "";
   if (/could not start \(spawn .*ENOENT/.test(msg))
     return { words: /[\\/]/.test(String(spec?.command || "")) ? `${spec.command} was not found: no program is there` : `${spec?.command} was not found on this computer's PATH` };
   if (/could not start \(/.test(msg)) return { words: `${spec?.command} could not start: ${msg.replace(/^.*could not start \((.*)\)$/s, "$1")}` };
@@ -60,12 +59,12 @@ export function testWords(e, spec) {
   }
   const http = /HTTP (\d{3})/.exec(msg);
   if (http && (http[1] === "401" || http[1] === "403"))
-    return { words: `The server refused: ${http[1]}. Check the Authorization header.${old}` };
-  if (http) return { words: `The server answered HTTP ${http[1]}${msg.includes(" — ") ? `: ${msg.slice(msg.indexOf(" — ") + 3)}` : ""}.${old}` };
+    return { words: `The server refused: ${http[1]}. Check the Authorization header.` };
+  if (http) return { words: `The server answered HTTP ${http[1]}${msg.includes(" — ") ? `: ${msg.slice(msg.indexOf(" — ") + 3)}` : ""}.` };
   const late = /did not answer within (\d+) s/.exec(msg);
-  if (late) return withOutput(`No answer in ${late[1]} s${spec?.url ? "" : "; the program was stopped"}.${old}`);
+  if (late) return withOutput(`No answer in ${late[1]} s${spec?.url ? "" : "; the program was stopped"}.`);
   const unreached = /(\S+ could not be reached.*)$/s.exec(msg);
-  if (unreached) return { words: `${unreached[1]}.${old}` };
+  if (unreached) return { words: `${unreached[1]}.` };
   const named = typeof spec?.name === "string" ? spec.name : "";
   return withOutput((named ? msg.replace(new RegExp(`^(MCP server )?${named}:? `), "") : msg) || "the test failed, and the client said nothing of why");
 }
@@ -397,6 +396,19 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    * no note; the ⋯ says it. @param {Record<string, any> | null} mine @param {Record<string, any>} entry
    */
   const keepNote = (mine, entry) => ("note" in entry || !mine || isSwitch(mine) || isPick(mine) || !noteOf(mine) ? entry : { ...entry, note: noteOf(mine) });
+  /**
+   * A server as an editor sends it with its clocks (s6 g-client): each the entry names, null for none; each it does not
+   * name, the place's own entry's — an editor that shows no clock changes none.
+   * @param {Record<string, any> | null} mine @param {Record<string, any>} entry
+   */
+  const keepClocks = (mine, entry) => {
+    const out = { ...entry };
+    for (const [k] of MCP_CLOCKS_MOST) {
+      if (!(k in entry) && mine && !isSwitch(mine) && !isPick(mine) && mine[k] != null) out[k] = mine[k];
+      if (out[k] == null) delete out[k];
+    }
+    return out;
+  };
 
   /**
    * Add, change or switch one server in a place. `entry` is a server (`{ command … }` or `{ url … }`, credentials the
@@ -453,7 +465,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
       if (newName !== key && cur.some((e) => e && e.name === newName)) throw refusal(409, `${p.label} already has a server named ${newName}`);
       // The credentials kept for the server by its name before any rename: this place's own, then the nearest beneath.
       const sources = [mine, ...layersOf(p).filter((l) => l.at !== p.at).reverse().map((l) => l.list.find((e) => e && e.name === key))].map((e) => (e ? [e] : null));
-      const r = restoreList([keepNote(mine, keepLoad(mine, keepAccount(p, key, { ...entry, name: key })))], sources);
+      const r = restoreList([keepClocks(mine, keepNote(mine, keepLoad(mine, keepAccount(p, key, { ...entry, name: key }))))], sources);
       if (r.errors.length) throw refusal(400, r.errors.join("; "), { errors: r.errors });
       const server = { ...r.list[0], name: newName };
       // A switch the place held stays the server's state, unless the entry says its own.

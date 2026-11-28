@@ -153,6 +153,30 @@ describe("the files, as Filament's servers", () => {
       ["github", { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"], env: { GITHUB_TOKEN: TOKEN } }, []],
     ]);
   });
+
+  // (fails before: yes — s6 g-client: Codex's clocks for a server were left behind, so a call Codex lets run ten minutes
+  // was stopped after Filament's own minute)
+  test("the clocks Codex gives a server come with it: seconds, the older milliseconds, and none past what Filament takes", () => {
+    const [CODEX_SOURCE] = foundSources({ home: HOME, platform: "win32" }).slice(2);
+    const got = foundIn(CODEX_SOURCE, [
+      "[mcp_servers.slow]",
+      'command = "slow-server"',
+      "startup_timeout_sec = 45",
+      "tool_timeout_sec = 600.5",
+      "[mcp_servers.older]",
+      'url = "https://mcp.dev/mcp"',
+      "startup_timeout_ms = 20_000",
+      "[mcp_servers.wild]",
+      'command = "w"',
+      "startup_timeout_sec = 0",
+      "tool_timeout_sec = 999_999",
+    ].join("\n"));
+    assert.deepEqual(got.map((f) => [f.from, f.spec]), [
+      ["slow", { command: "slow-server", startupTimeoutSec: 45, toolTimeoutSec: 600.5 }],
+      ["older", { url: "https://mcp.dev/mcp", startupTimeoutSec: 20 }],
+      ["wild", { command: "w" }],
+    ]);
+  });
 });
 
 describe("Import from other apps (HS-D75)", () => {

@@ -1,10 +1,12 @@
 // A provider's redirect is never followed (adapters/providers/fetch.js): a call carries its provider's key, and Node's
 // fetch hands a header of the provider's own (`x-api-key`) on to the address a redirect names. The call, the model
 // listing and Qoder's chat each fail in words, and the other address hears nothing. A connector's own redirects are
-// mcp-connector.test.js's.
+// mcp-connector.test.js's. And a process's first request through that fetch goes without Node's two limits too.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import http from "node:http";
+import { promisify } from "node:util";
 import { fetchUpstreamModels, forwardRequest, httpDestination, probeProviderModels, testProvider } from "../src/adapters/providers/http.js";
 import { providerFetch, redirected } from "../src/adapters/providers/fetch.js";
 import { chat as qoderChat } from "../src/adapters/providers/qoder.js";
@@ -102,4 +104,18 @@ test("the fetch every provider's call goes through never follows a redirect, wha
   assert.equal(redirected(r), true);
   assert.equal(r.headers.get("location"), `${thereUrl}/v1/embeddings`);
   assert.deepEqual(heard, []);
+});
+
+// (fails before: yes — the review of g-client: Node loads its fetch, and the dispatcher with it, at fetch's first call,
+// so until a request had gone a process's calls kept Node's 300 s limits, and Filament's start said they were not lifted)
+test("a process's first request goes without Node's two limits too", async () => {
+  /** @param {string} p */
+  const at = (p) => JSON.stringify(new URL(p, import.meta.url).href);
+  const probe = `import { fetchLimitsLifted, providerFetch } from ${at("../src/adapters/providers/fetch.js")};
+import { watchDispatches } from ${at("./helpers/dispatch.js")};
+const lifted = fetchLimitsLifted();
+const seen = await watchDispatches(async () => void (await providerFetch(process.argv[1])).body?.cancel());
+process.stdout.write(JSON.stringify({ lifted, asked: seen.map((s) => [s.headersTimeout, s.bodyTimeout]) }));`;
+  const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", probe, `${hereUrl}/v1/models`]);
+  assert.deepEqual(JSON.parse(stdout), { lifted: true, asked: [[0, 0]] });
 });

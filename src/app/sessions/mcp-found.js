@@ -62,9 +62,23 @@ function fromJson(from, s) {
 }
 
 /**
+ * The clocks Codex gives a server, as Filament keeps them (s6 g-client): `startup_timeout_sec` (or the older
+ * `startup_timeout_ms`) and `tool_timeout_sec`, each where it says a time Filament takes.
+ * @param {Record<string, any>} s @returns {{ startupTimeoutSec?: number, toolTimeoutSec?: number }}
+ */
+function codexClocks(s) {
+  const start = Number(s.startup_timeout_sec) > 0 ? Number(s.startup_timeout_sec) : Number(s.startup_timeout_ms) > 0 ? Number(s.startup_timeout_ms) / 1000 : 0;
+  const call = Number(s.tool_timeout_sec) > 0 ? Number(s.tool_timeout_sec) : 0;
+  return {
+    ...(start > 0 && start <= 600 ? { startupTimeoutSec: start } : {}),
+    ...(call > 0 && call <= 86_400 ? { toolTimeoutSec: call } : {}),
+  };
+}
+
+/**
  * One server of Codex's `[mcp_servers.<name>]`: a command with its args, env and folder, or an address with its
- * headers. What Codex fills from its own environment — a bearer token, a header, a passed-through variable — Filament
- * cannot read: the server comes in with a note to set it here (HC-133).
+ * headers, each with the clocks Codex gives it. What Codex fills from its own environment — a bearer token, a header, a
+ * passed-through variable — Filament cannot read: the server comes in with a note to set it here (HC-133).
  * @param {string} from @param {Record<string, any>} s @returns {FoundServer | null}
  */
 function fromCodex(from, s) {
@@ -72,13 +86,14 @@ function fromCodex(from, s) {
   const notes = [];
   const off = s.enabled === false;
   if (off) notes.push("Off in Codex: it comes in off");
+  const clocks = codexClocks(s);
   if (typeof s.url === "string") {
     const headers = stringsOf(s.http_headers);
     if (typeof s.bearer_token_env_var === "string" && s.bearer_token_env_var)
       notes.push(`Codex sends the token in ${s.bearer_token_env_var} as its Authorization header: add that header here`);
     const envHeaders = isObject(s.env_http_headers) ? Object.keys(s.env_http_headers) : [];
     if (envHeaders.length) notes.push(`Codex fills the header${envHeaders.length === 1 ? "" : "s"} ${listWords(envHeaders)} from its environment: add ${envHeaders.length === 1 ? "it" : "them"} here`);
-    return { from, spec: { url: s.url, ...(Object.keys(headers).length ? { headers } : {}), ...(off ? { enabled: false } : {}) }, notes };
+    return { from, spec: { url: s.url, ...(Object.keys(headers).length ? { headers } : {}), ...clocks, ...(off ? { enabled: false } : {}) }, notes };
   }
   if (typeof s.command !== "string" || !s.command.trim()) return null;
   const args = Array.isArray(s.args) ? s.args.map(String) : [];
@@ -87,7 +102,7 @@ function fromCodex(from, s) {
   if (passed.length) notes.push(`Codex passes ${listWords(passed)} from its environment: add ${passed.length === 1 ? "it" : "them"} here`);
   return {
     from,
-    spec: { command: s.command, ...(args.length ? { args } : {}), ...(Object.keys(env).length ? { env } : {}), ...(typeof s.cwd === "string" && s.cwd ? { cwd: s.cwd } : {}), ...(off ? { enabled: false } : {}) },
+    spec: { command: s.command, ...(args.length ? { args } : {}), ...(Object.keys(env).length ? { env } : {}), ...(typeof s.cwd === "string" && s.cwd ? { cwd: s.cwd } : {}), ...clocks, ...(off ? { enabled: false } : {}) },
     notes,
   };
 }

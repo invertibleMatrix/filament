@@ -776,6 +776,7 @@ export const COMMANDS = [
       "  add <name> --command <program> [--args a,b, or a JSON list] [--cwd <dir>] | --url <address> [--type sse] [--note <words>]",
       "      the program alone: its arguments in --args (--args=--stdio, or a JSON list, for one that starts with --)",
       "      env and headers, which may hold keys, only on stdin: --json-stdin {\"env\": {…}} or {\"headers\": {…}}",
+      "      [--startup-timeout <s>: 15 unless given] [--tool-timeout <s>: none unless given, a call runs until it answers]",
       "  edit <name> takes the same fields and keeps the rest (env and headers by name; null takes one out; --note \"\" clears)",
       "  on, off; test connects and lists its tools; remove on one from beneath clears the place's own switch",
       "  no --chat or --project: every chat (your defaults); sign-ins stay Settings › MCP servers'",

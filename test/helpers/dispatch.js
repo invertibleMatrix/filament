@@ -3,6 +3,8 @@
 // asked of it. A call to a provider asks for no limit on its reply's head nor between the chunks of its body
 // (adapters/providers/fetch.js, HarnessV3-FailurePoints §4 A); a fetch as it is asks for neither, so Node's 300 s stand.
 
+import { fetchLimitsLifted } from "../../src/adapters/providers/fetch.js";
+
 const SLOT = Symbol.for("undici.globalDispatcher.1");
 
 /** @typedef {{ origin: string, path: string, headersTimeout: number | undefined, bodyTimeout: number | undefined }} Dispatched */
@@ -14,7 +16,7 @@ const SLOT = Symbol.for("undici.globalDispatcher.1");
  * @returns {Promise<Dispatched[]>}
  */
 export async function watchDispatches(fn, { refuse = false } = {}) {
-  void globalThis.fetch;
+  if (!fetchLimitsLifted()) throw new Error("this Node keeps its fetch's dispatcher out of reach");
   const g = /** @type {any} */ (globalThis);
   const own = g[SLOT];
   /** @type {Dispatched[]} */

@@ -60,13 +60,16 @@ function rowIn(list, name, place) {
 }
 
 /** The flags a connector's fields take, each with a value. */
-const SERVER_FLAGS = ["command", "args", "cwd", "url", "type", "note"];
+const SERVER_FLAGS = ["command", "args", "cwd", "url", "type", "note", "startup-timeout", "tool-timeout"];
+/** Each time limit's flag, and the field it sets (s6 g-client). */
+const CLOCK_FLAGS = /** @type {const} */ ([["startup-timeout", "startupTimeoutSec"], ["tool-timeout", "toolTimeoutSec"]]);
 
 /**
  * The server fields the flags give: `--command` (the program alone: a path with spaces stays one), `--args` (commas, or
- * a JSON list), `--cwd`, `--url`, `--type sse|http`, `--note` (`--note ""` takes the place's note away). Env and
- * headers are refused here: stdin carries them. A flag typed with no value — `--args --stdio` reads as one — is a usage
- * error, never a field dropped unsaid.
+ * a JSON list), `--cwd`, `--url`, `--type sse|http`, `--note` (`--note ""` takes the place's note away),
+ * `--startup-timeout` and `--tool-timeout` in seconds (`""` takes one away: Filament's own). Env and headers are refused
+ * here: stdin carries them. A flag typed with no value — `--args --stdio` reads as one — is a usage error, never a
+ * field dropped unsaid.
  * @param {any} r
  */
 function serverFields(r) {
@@ -87,6 +90,16 @@ function serverFields(r) {
     out.type = f("type") === "sse" ? "sse" : undefined;
   }
   if (typeof r.flags.note === "string") out.note = r.flags.note.trim();
+  for (const [flag, field] of CLOCK_FLAGS) {
+    if (typeof r.flags[flag] !== "string") continue;
+    const said = r.flags[flag].trim();
+    if (!said) {
+      out[field] = null;
+      continue;
+    }
+    if (!(Number(said) > 0)) throw new CliError(`--${flag} takes a number of seconds above 0, or "" for Filament's own`, EXIT.usage);
+    out[field] = Number(said);
+  }
   return out;
 }
 
@@ -120,6 +133,7 @@ function connectorLines(s) {
     ...(spec.env && Object.keys(spec.env).length ? [`  env: ${Object.keys(spec.env).join(", ")} (values kept, not shown)`] : []),
     ...(spec.headers && Object.keys(spec.headers).length ? [`  headers: ${Object.keys(spec.headers).join(", ")} (values kept, not shown)`] : []),
     ...(s.note ? [`  note: ${s.note}`] : []),
+    ...(spec.startupTimeoutSec || spec.toolTimeoutSec ? [`  time limits: ${[spec.startupTimeoutSec ? `${spec.startupTimeoutSec} s to start` : "", spec.toolTimeoutSec ? `${spec.toolTimeoutSec} s a call` : ""].filter(Boolean).join(", ")}`] : []),
     ...(s.account ? [`  signs in as: ${s.account}`] : []),
     ...(s.waits ? [`  waits for: ${s.waits}`] : []),
     `  last test: ${s.test ? `${s.test.ok ? "answered" : "failed"}: ${s.test.words}` : "none yet"}`,
@@ -165,7 +179,7 @@ export async function runConnectors(client, r) {
   if (sub === "edit") {
     const s = rowIn(list, n, place);
     const body = { ...(await bodyIn(r)), ...serverFields(r) };
-    if (!Object.keys(body).length) throw new CliError("say what changes: --command, --args, --cwd, --url, --type, --note, or --json-stdin (env, headers, the whole entry)", EXIT.usage);
+    if (!Object.keys(body).length) throw new CliError("say what changes: --command, --args, --cwd, --url, --type, --note, --startup-timeout, --tool-timeout, or --json-stdin (env, headers, the whole entry)", EXIT.usage);
     // A note alone is the place's word on any connector that reaches it; the rest changes the place's own server.
     const noteOnly = Object.keys(body).length === 1 && "note" in body;
     if (!noteOnly && !s.own) throw new CliError(`${n} comes from ${fromOf(s)}: change it there, or switch it off here (filament library connectors off ${n}${place.flag})`, EXIT.usage);

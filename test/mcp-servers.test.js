@@ -173,7 +173,7 @@ describe("Test in words (HC-7 to HC-11)", () => {
   const dir = mkdtempSync(join(tmpdir(), "filament-mcps-test-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
 
-  test("each failure says what to do: not on PATH, no program at a path, a refusal, another status, no answer, no host; old SSE is named", () => {
+  test("each failure says what to do: not on PATH, no program at a path, a refusal, another status, no answer, no host", () => {
     const stdio = { name: "github", command: "npx" };
     const http = { name: "linear", url: "https://mcp.linear.app/mcp" };
     assert.deepEqual(testWords(new McpError("MCP server github could not start (spawn npx ENOENT)"), stdio), { words: "npx was not found on this computer's PATH" });
@@ -183,7 +183,8 @@ describe("Test in words (HC-7 to HC-11)", () => {
     assert.deepEqual(testWords(new McpError("github: initialize did not answer within 15 s"), stdio), { words: "No answer in 15 s; the program was stopped." });
     assert.deepEqual(testWords(new McpError("linear: initialize did not answer within 15 s"), http), { words: "No answer in 15 s." });
     assert.deepEqual(testWords(new McpError("linear: initialize: mcp.linear.app could not be reached (ENOTFOUND)"), http), { words: "mcp.linear.app could not be reached (ENOTFOUND)." });
-    assert.match(testWords(new McpError("linear: initialize: HTTP 405 — no"), { ...http, type: "sse" }).words, /It is written as an old SSE server/);
+    // (fails before: yes — s6 g-client: an SSE server was said to be one Filament may not answer; it speaks SSE now)
+    assert.deepEqual(testWords(new McpError("linear: initialize: HTTP 405 — no"), { ...http, type: "sse" }), { words: "The server answered HTTP 405: no." });
     assert.deepEqual(testWords(new McpError("MCP server github: something else"), stdio), { words: "something else" });
   });
 
@@ -337,6 +338,23 @@ describe("one place's list, through the admin rows", () => {
     r = await call("PUT", `/mcp-servers/all/fs`, { name: "github", command: "fs-server" });
     assert.deepEqual([r.status, r.body.error], [409, "all chats already has a server named github"]);
     assert.deepEqual(config.get().sessions.defaults.plugins.mcp.map((/** @type {any} */ e) => e.name), ["github", "fs"]);
+  });
+
+  // (fails before: yes — s6 g-client: a server had no clocks of its own; a call stopped after Filament's minute)
+  test("a server's time limits: kept as said, kept by an edit that names none, taken away by null; one past its range refused in words", async () => {
+    const fs = () => config.get().sessions.defaults.plugins.mcp.find((/** @type {any} */ e) => e.name === "fs");
+    let r = await call("PUT", `/mcp-servers/all/fs`, { command: "fs-server", startupTimeoutSec: 45, toolTimeoutSec: 600 });
+    assert.deepEqual([r.status, fs()], [200, { name: "fs", command: "fs-server", startupTimeoutSec: 45, toolTimeoutSec: 600 }]);
+    assert.deepEqual(r.body.servers.find((/** @type {any} */ s) => s.name === "fs").spec, fs(), "the row carries them for the sheet");
+    r = await call("PUT", `/mcp-servers/all/fs`, { command: "fs-server", args: ["--v2"] });
+    assert.deepEqual(fs(), { name: "fs", command: "fs-server", args: ["--v2"], startupTimeoutSec: 45, toolTimeoutSec: 600 }, "an editor that shows no clock changes none");
+    r = await call("PUT", `/mcp-servers/all/fs`, { command: "fs-server", toolTimeoutSec: null, startupTimeoutSec: null });
+    assert.deepEqual(fs(), { name: "fs", command: "fs-server" });
+    r = await call("PUT", `/mcp-servers/all/fs`, { command: "fs-server", toolTimeoutSec: 0 });
+    assert.deepEqual([r.status, r.body.error], [400, "server fs toolTimeoutSec must be a number of seconds above 0, 86,400 at most"]);
+    r = await call("PUT", `/mcp-servers/all/fs`, { command: "fs-server", startupTimeoutSec: "30" });
+    assert.deepEqual([r.status, r.body.error], [400, "server fs startupTimeoutSec must be a number of seconds above 0, 600 at most"]);
+    assert.deepEqual(fs(), { name: "fs", command: "fs-server" }, "nothing written");
   });
 
   test("an edit for a place of a server it inherits becomes the place's own, its credentials kept from beneath; a rename keeps them too", async () => {

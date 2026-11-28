@@ -539,8 +539,17 @@ export function mcpServerProblem(m) {
   if (m.load != null && !LOADS.includes(m.load)) return `load must be ${LOADS.map((l) => `"${l}"`).join(" or ")}: every tool in full with every request, or each by its name until the agent needs it`;
   // What of it this place uses, said to every agent beside its tools (the owner's word of 10-26).
   if (m.note != null && (typeof m.note !== "string" || m.note.length > NOTE_MAX)) return `note must be words, ${NOTE_MAX} characters at most: what of this server the place uses`;
+  // Its clocks, the person's (s6 g-client): none for a call, which runs until it answers or is stopped; 15 s to start.
+  for (const [k, most] of MCP_CLOCKS_MOST)
+    if (m[k] != null && (typeof m[k] !== "number" || !(m[k] > 0) || m[k] > most)) return `${k} must be a number of seconds above 0, ${most.toLocaleString("en-US")} at most`;
   return null;
 }
+
+/** A server's clocks, each the most seconds it may say: a day for a call, ten minutes to start. @type {readonly [string, number][]} */
+export const MCP_CLOCKS_MOST = Object.freeze([
+  ["startupTimeoutSec", 600],
+  ["toolTimeoutSec", 86_400],
+]);
 
 /**
  * What is wrong with one entry of a layer's `plugins.mcp` list, in words, or null (HarnessV4_Settings_Plan HS-D7): a

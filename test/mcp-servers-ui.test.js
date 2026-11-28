@@ -9,8 +9,8 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  DEFAULT_LOAD, FOOT_WORDS, KEY_IN_ARGS, LOAD_FOR, LOAD_WORDS, NOT_JSON, OLD_SSE, SECRET_MARK, SIGN_IN_AFTER_SAVE,
-  agoWords, chipOf, createMcpList, joinArgs, keyInArgs, loadChipOf, loadOf, namesAccount, nameFrom, needsWords, parseServersJson, reachWords, rowLines, signInLine, signInOf, splitArgs,
+  CLOCKS_HINT, DEFAULT_LOAD, FOOT_WORDS, KEY_IN_ARGS, LOAD_FOR, LOAD_WORDS, NOT_JSON, OLD_SSE, SECRET_MARK, SIGN_IN_AFTER_SAVE,
+  agoWords, chipOf, clocksWords, createMcpList, joinArgs, keyInArgs, loadChipOf, loadOf, namesAccount, nameFrom, needsWords, parseServersJson, reachWords, rowLines, signInLine, signInOf, splitArgs,
 } from "../src/ui/harness/lib/mcp-list.js";
 import { renderMcpServers } from "../src/ui/harness/settings/mcp-servers.js";
 import { settingChangeWords } from "../src/ui/harness/lib/labels.js";
@@ -431,7 +431,7 @@ describe("the sheet", () => {
     await flush();
     assert.deepEqual([s.calls.at(-1)?.path, s.d.closed], ["/mcp-servers/all/time", false]);
     assert.deepEqual([s.field("Name").value, s.field("Address").value], ["events", "https://ev.dev/sse"], "the next one is in the sheet");
-    assert.match(textOf(s.body), new RegExp(OLD_SSE.replace(/[.]/g, "\\.")));
+    assert.ok(textOf(s.body).includes(OLD_SSE), "the sheet says it is reached the SSE way");
     assert.match(textOf(allWith(s.body, "mcps-pick")[0]), /\|✓ time\|events$/);
     button(s.body, "Save").dispatch("click");
     await flush();
@@ -582,7 +582,7 @@ describe("how a server's tools load (load: on-demand | core)", () => {
     const field = allWith(s.body, "mcps-load-field")[0];
     assert.equal(textOf(field), `Tools|On demand|Always loaded|${LOAD_WORDS["on-demand"].line} ${LOAD_FOR}`);
     const at = s.body.kids.indexOf(field);
-    assert.deepEqual([s.body.kids[at - 1].attrs.class, s.body.kids[at + 1].attrs.class], ["mcps-warn", "mcps-disclose"], "after how it is reached, for both ways; before the pasted JSON");
+    assert.deepEqual([s.body.kids[at - 1].attrs.class, textOf(s.body.kids[at + 1]).split("|")[0], s.body.kids[at + 2].attrs.class], ["mcps-warn", "Time limits", "mcps-disclose"], "after how it is reached, for both ways; its time limits after it; before the pasted JSON");
     always.dispatch("click");
     assert.deepEqual([checked(), always.classList.contains("on"), onDemand.classList.contains("on")], [["false", "true"], true, false]);
     assert.equal(textOf(field), `Tools|On demand|Always loaded|${LOAD_WORDS.core.line} ${LOAD_FOR}`, "the chosen one's line");
@@ -632,6 +632,32 @@ describe("how a server's tools load (load: on-demand | core)", () => {
     button(s.body, "Save").dispatch("click");
     await flush();
     assert.deepEqual([s.calls.at(-1)?.body.name, s.calls.at(-1)?.body.load, s.d.closed], ["time", "on-demand", true]);
+  });
+
+  // (fails before: yes — s6 g-client: a server had no time limits of its own, and a sheet had no place to say one)
+  test("Time limits: empty is Filament's own and sends nothing; a typed one is sent; one emptied is taken away; one that is no time waits in words", async () => {
+    const s = await sheetWith({}, "Add");
+    s.field("Name").value = "slow";
+    s.field("Command").value = "slow-server";
+    assert.deepEqual([s.field("Seconds it may take to start").attrs.placeholder, s.field("Seconds a call may take").attrs.placeholder], ["15", "none"]);
+    assert.ok(textOf(s.body).includes(CLOCKS_HINT));
+    s.field("Seconds a call may take").value = "abc";
+    button(s.body, "Save").dispatch("click");
+    await flush();
+    assert.equal(s.error(), "A call: a number of seconds above 0, 86,400 at most, or empty for Filament's own");
+    s.field("Seconds a call may take").value = "600";
+    button(s.body, "Save").dispatch("click");
+    await flush();
+    assert.deepEqual(s.calls.at(-1)?.body, { name: "slow", command: "slow-server", toolTimeoutSec: 600, load: "on-demand" });
+    const e = await sheetWith({ answer: listOf({ servers: [row({ spec: { name: "github", command: "npx", startupTimeoutSec: 45, toolTimeoutSec: 600 } })] }) }, "Edit");
+    assert.deepEqual([e.field("Seconds it may take to start").value, e.field("Seconds a call may take").value], ["45", "600"]);
+    e.field("Seconds a call may take").value = "";
+    button(e.body, "Save").dispatch("click");
+    await flush();
+    assert.deepEqual(e.calls.at(-1)?.body, { name: "github", command: "npx", startupTimeoutSec: 45, toolTimeoutSec: null, load: "on-demand" });
+    assert.equal(clocksWords({ startupTimeoutSec: 45, toolTimeoutSec: 600 }), "Time limits: 45 s to start, 600 s a call");
+    assert.ok(rowLines(row({ spec: { name: "github", command: "npx", toolTimeoutSec: 600 } }), "global", Date.now()).some((l) => l.text === "Time limits: 600 s a call"));
+    assert.ok(!rowLines(row(), "global", Date.now()).some((l) => /Time limits/.test(l.text)), "a server on Filament's own says nothing of them");
   });
 });
 

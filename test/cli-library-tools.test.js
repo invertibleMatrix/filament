@@ -97,6 +97,14 @@ describe("filament library connectors, skills, plugins and flows, against a runn
     assert.deepEqual([merged.spec.args.at(-1), Object.keys(merged.spec.env).sort()], ["--stderr", ["EXTRA", "TOKEN"]]);
     assert.equal((await run(["library", "connectors", "edit", "demo", "--note", ""])).code, EXIT.ok);
     assert.doesNotMatch((await run(["library", "connectors", "show", "demo"])).out.join("\n"), /note:/, '--note "" takes the note away');
+    // (fails before: yes — s6 g-client: a server had no time limits of its own to set)
+    assert.equal((await run(["library", "connectors", "edit", "demo", "--startup-timeout", "45", "--tool-timeout", "600"])).code, EXIT.ok);
+    assert.match((await run(["library", "connectors", "show", "demo"])).out.join("\n"), /\n {2}time limits: 45 s to start, 600 s a call\n/);
+    const bad = await run(["library", "connectors", "edit", "demo", "--tool-timeout", "soon"]);
+    assert.equal(bad.code, EXIT.usage);
+    assert.match(bad.text, /--tool-timeout takes a number of seconds above 0, or "" for Filament's own/);
+    assert.equal((await run(["library", "connectors", "edit", "demo", "--tool-timeout", ""])).code, EXIT.ok);
+    assert.match((await run(["library", "connectors", "show", "demo"])).out.join("\n"), /\n {2}time limits: 45 s to start\n/, '--tool-timeout "" takes that one away');
     const tested = await run(["library", "connectors", "test", "demo"]);
     assert.equal(tested.code, EXIT.ok, tested.text);
     assert.match(tested.out[0], /^demo answered: \d+ tools?/);

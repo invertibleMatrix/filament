@@ -6,14 +6,25 @@
 // The request goes to Node's own global dispatcher, asked for no head and no body limit: no transport of Filament's own.
 // The dispatcher's key is undici's, not a documented Node API. Should a Node version drop it, `fetchLimitsLifted` says
 // so, the composition root says it once at start, and calls keep Node's limits.
-// A redirect is never followed: a call carries its provider's key, and Node's fetch hands a header of the provider's own
+// An MCP server's requests go the same way (`withoutLimits`), their redirects followed as Node follows them.
+// A provider's redirect is never followed: a call carries its provider's key, and Node's fetch hands a header of the provider's own
 // (`x-api-key`) on to the address a redirect names, where it drops `Authorization`. The 3xx answer is its caller's to say.
 
 const GLOBAL = Symbol.for("undici.globalDispatcher.1");
 
-/** Whether Node's global dispatcher is where Filament reaches for it: fetch loads it, so it is touched first. */
+// Node loads its fetch, and the dispatcher with it, at fetch's first call: until a request had gone, the first calls of
+// a process kept the limits and the start said they were not lifted. A `data:` URL, answered in-process with nothing
+// sent, loads it as this module loads. A fetch put in Node's place that fails at it leaves the limits as they are.
+if (typeof globalThis.fetch === "function" && /** @type {any} */ (globalThis)[GLOBAL] === undefined) {
+  try {
+    void Promise.resolve(globalThis.fetch("data:,"))
+      .then((r) => r?.body?.cancel())
+      .catch(() => {});
+  } catch {}
+}
+
+/** Whether Node's global dispatcher is where Filament reaches for it. */
 export function fetchLimitsLifted() {
-  void globalThis.fetch;
   return typeof (/** @type {any} */ (globalThis)[GLOBAL]?.dispatch) === "function";
 }
 
@@ -24,14 +35,19 @@ const unbounded = {
 };
 
 /**
+ * A request's init with no limit on its head or between the chunks of its body, where Node's dispatcher is reached:
+ * an MCP server's call, or its stream, waits as long as the server takes too (s6 g-client).
+ * @param {RequestInit} init @returns {RequestInit}
+ */
+export const withoutLimits = (init) => (fetchLimitsLifted() ? /** @type {RequestInit} */ ({ ...init, dispatcher: unbounded }) : init);
+
+/**
  * `fetch`, waiting as long as the provider takes, its redirects never followed.
  * @param {string | URL} url @param {RequestInit} [init]
  * @returns {Promise<Response>}
  */
 export function providerFetch(url, init = {}) {
-  /** @type {RequestInit} */
-  const own = { ...init, redirect: "manual" };
-  return fetch(url, fetchLimitsLifted() ? /** @type {RequestInit} */ ({ ...own, dispatcher: unbounded }) : own);
+  return fetch(url, withoutLimits({ ...init, redirect: "manual" }));
 }
 
 /** Whether an answer sends its call on elsewhere (HTTP 3xx), which a call to a provider never follows. @param {Response} r */

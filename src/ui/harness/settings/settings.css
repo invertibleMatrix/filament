@@ -997,6 +997,9 @@
 .mcps-pair { display: flex; align-items: center; gap: 6px; width: 100%; }
 .mcps-pair > .mcps-key { flex: 0 0 38%; }
 .mcps-pair > .mcps-input:not(.mcps-key), .mcps-masked { flex: 1; min-width: 0; }
+.mcps-clocks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+.mcps-clock { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.mcps-clock > .mcps-secs { width: 72px; text-align: right; }
 .mcps-masked {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; padding: 0 2px 0 9px;
   border: 1px solid var(--aq-hairline); border-radius: 7px; letter-spacing: 1px; color: var(--aq-label-2);

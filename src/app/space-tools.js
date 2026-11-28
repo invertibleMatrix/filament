@@ -13,6 +13,8 @@ import { toolSplits } from "../core/watchers.js";
 
 /** A button's call has no clock (SG-D11): the longest a timer can wait. */
 const NO_CLOCK_MS = 2 ** 31 - 1;
+/** What a button's or a draft's call keeps of its result's text, its notice inside: the client keeps all of it (s6 g-client). */
+const SAID_MAX_BYTES = 100_000;
 
 /** @typedef {import("../core/dashboard-sources.js").Tool} Tool */
 /**
@@ -179,7 +181,7 @@ export function createSpaceTools({ serverFor, auth = null, log = () => {}, pool 
       const sent = /** @type {Record<string, unknown>} */ (argsAsSchema(args, t.input_schema));
       if (signal?.aborted) return { ok: false, error: "you stopped it", said: "", sent: false };
       try {
-        const r = await c.conn.call(tool.name, sent, { timeoutMs: NO_CLOCK_MS, signal: signal || null });
+        const r = await c.conn.call(tool.name, sent, { timeoutMs: NO_CLOCK_MS, signal: signal || null, maxBytes: SAID_MAX_BYTES });
         return { ok: true, said: typeof r === "string" ? r : String(r?.text ?? ""), args: sent };
       } catch (e) {
         // Stopped once sent: Filament lets the call go and tells the server to cancel it (mcp-client.js); what the tool
@@ -218,7 +220,7 @@ export function createSpaceTools({ serverFor, auth = null, log = () => {}, pool 
       if (t.readOnly) return { ok: false, error: `${tool.connection} says ${tool.name} only reads: it sends nothing`, said: "" };
       const sent = /** @type {Record<string, unknown>} */ (argsAsSchema(args, t.input_schema));
       try {
-        const r = await c.conn.call(tool.name, sent, { timeoutMs: NO_CLOCK_MS, signal: signal || null });
+        const r = await c.conn.call(tool.name, sent, { timeoutMs: NO_CLOCK_MS, signal: signal || null, maxBytes: SAID_MAX_BYTES });
         return { ok: true, said: typeof r === "string" ? r : String(r?.text ?? ""), args: sent };
       } catch (e) {
         return { ok: false, error: signal?.aborted ? "you stopped it" : said(e), said: "", args: sent, ...(signal?.aborted ? { sent: true } : {}) };

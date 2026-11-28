@@ -83,6 +83,7 @@ import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, lookSecondsOf, mcpServerProblem, readsAlong, requestDocument, resolveChainSettings, resultCapOf } from "../../services/session-settings.js";
 import { createMcpPool, isMcpTool, specKey, MCP_FAILED_WAIT_MS } from "../../adapters/tools/mcp-client.js";
+import { nativeOffer } from "./mcp-offer.js";
 import { DOOR_TOOL, MCP_DOOR, doorAnswer, doorIndex, doorLines, shortName } from "../../core/mcp-door.js";
 import { MCP_RESOURCES, MCP_RESOURCES_TOOL, resourcesAnswer } from "./mcp-resources.js";
 import { SKILL_TOOL, SKILL_TOOL_NAME, calledNotes, loadSkills, skillAnswer, taggedSkills } from "./skills.js";
@@ -988,7 +989,7 @@ export function createAgentLoopTurn(deps) {
     const mcpLetGo = () => (ownMcp ? mcpPool.close(mcpKey) : Promise.resolve());
     // A run that ends some other way than through the loop's end lets them go with its reply.
     if (ownMcp) res?.once?.("close", () => void mcpLetGo());
-    const mcpServers = mcpSpecs.length ? await mcpPool.servers(mcpKey, ownMcp ? mcpSpecs.map(inWorktree) : mcpSpecs, { cwd: ownMcp ? root : sessionCwd }) : [];
+    const mcpServers = (mcpSpecs.length ? await mcpPool.servers(mcpKey, ownMcp ? mcpSpecs.map(inWorktree) : mcpSpecs, { cwd: ownMcp ? root : sessionCwd }) : []).map((s) => ({ ...s, offer: s.conn ? nativeOffer(s.conn) : null }));
     if (ownMcp) (rec.changes ||= []).push(`agent: the session's MCP servers run in this worker's own worktree (${root}), started for its run and closed with it`);
     // The chat's language servers (`lsp.servers` and its plugins', then Filament's own): each started in the folder the
     // turn works in at the lsp tool's first ask about a file it serves. A worker in its own worktree has its own there,
@@ -1002,7 +1003,7 @@ export function createAgentLoopTurn(deps) {
     /** @type {import("../../adapters/tools/mcp-client.js").McpTool[]} */
     const mcpTools = [];
     for (const s of mcpServers)
-      for (const t of s.conn?.tools || []) {
+      for (const t of s.offer?.tools || []) {
         if (mcpByName.has(t.name) || !s.conn) continue;
         mcpByName.set(t.name, { conn: s.conn, tool: t.tool });
         if (t.readOnly) mcpReadOnly.add(t.name);
@@ -1017,7 +1018,7 @@ export function createAgentLoopTurn(deps) {
     const notes = new Map(mcpSpecs.map((m) => [m.name, noteOf(m)]));
     const mcpLine = mcpServers.filter((s) => s.conn).map((s) => {
       const note = notes.get(s.name) || "";
-      return { name: s.name, tools: (s.conn?.tools || []).length, ...(mcpCore.has(s.name) ? {} : { names: toolsOf(s).map(shortName) }), ...(note ? { note } : {}) };
+      return { name: s.name, tools: (s.offer?.tools || []).length, ...(mcpCore.has(s.name) ? {} : { names: toolsOf(s).map(shortName) }), ...(note ? { note } : {}) };
     });
     const mcpIndex = mcpTools.length ? doorIndex(mcpTools) : null;
     const doorOn = mcpLine.some((s) => s.names);
@@ -1094,22 +1095,24 @@ export function createAgentLoopTurn(deps) {
     if (webOn.length) (rec.changes ||= []).push(`agent: web hands offered by the session (plugins.web): ${webOn.join(", ")}${webCfg.allowPrivate ? " — private addresses allowed (agentLoop.web.allowPrivate)" : ""}`);
     if (browserOn) (rec.changes ||= []).push(`agent: the browser offered by the session (plugins.browser)${browsers?.available ? "" : " — no desktop app is connected now and no Chrome was found on this machine, and its calls say so"}`);
     for (const s of mcpServers) {
+      const offered = s.offer?.tools || [];
       (rec.changes ||= []).push(
         s.conn && s.problem
-          ? `agent: MCP server ${s.name} did not answer this turn (${s.problem.split("\n")[0].slice(0, 200)}) — offered as it last listed itself, ${s.conn.tools.length} tool${s.conn.tools.length === 1 ? "" : "s"}, so the request's tools and prompt hold; each call says it is down`
+          ? `agent: MCP server ${s.name} did not answer this turn (${s.problem.split("\n")[0].slice(0, 200)}) — offered as it last listed itself, ${offered.length} tool${offered.length === 1 ? "" : "s"}, so the request's tools and prompt hold; each call says it is down`
           : s.conn
-          ? `agent: MCP server ${s.name} offers ${s.conn.tools.length} tool${s.conn.tools.length === 1 ? "" : "s"} (${s.conn.transport}${s.fresh ? `, connected in ${s.ms} ms` : ", kept from an earlier turn"}${s.conn.tools.filter((t) => t.readOnly).length ? `, ${s.conn.tools.filter((t) => t.readOnly).length} read-only` : ""}) — ${mcpCore.has(s.name) ? "in full with every request (load core)" : "by name in the prompt, each loaded through mcp when the agent needs it (load on-demand)"}`
+          ? `agent: MCP server ${s.name} offers ${offered.length} tool${offered.length === 1 ? "" : "s"} (${s.conn.transport}${s.fresh ? `, connected in ${s.ms} ms` : ", kept from an earlier turn"}${offered.filter((t) => t.readOnly).length ? `, ${offered.filter((t) => t.readOnly).length} read-only` : ""}) — ${mcpCore.has(s.name) ? "in full with every request (load core)" : "by name in the prompt, each loaded through mcp when the agent needs it (load on-demand)"}`
           : `agent: MCP server ${s.name} left out — ${s.problem}`,
       );
-      if (s.conn?.dropped?.length)
-        rec.changes.push(`agent: MCP server ${s.name}: ${s.conn.dropped.length} tool${s.conn.dropped.length === 1 ? "" : "s"} not offered — the model-facing name collides with another's after sanitising: ${s.conn.dropped.map((t) => `"${t}"`).join(", ")}`);
+      const dropped = s.offer?.dropped || [];
+      if (dropped.length)
+        rec.changes.push(`agent: MCP server ${s.name}: ${dropped.length} tool${dropped.length === 1 ? "" : "s"} not offered — the model-facing name collides with another's after sanitising: ${dropped.map((t) => `"${t}"`).join(", ")}`);
       // What a server lists past the tools Filament offers of one, by the first names, the rest counted: a server may list
       // thousands on one page.
-      const capped = s.conn?.capped;
+      const capped = s.offer?.capped;
       if (capped) {
         const named = capped.names.slice(0, 20).map((t) => `"${t}"`);
         const left = capped.names.length - named.length;
-        rec.changes.push(`agent: MCP server ${s.name} lists more tools than the ${capped.at} Filament offers of one server — not offered: ${[...named, ...(left ? [`${left} more`] : []), ...(capped.more ? ["those on the pages after them, not asked for"] : [])].join(", ")}`);
+        rec.changes.push(`agent: MCP server ${s.name} lists more tools than the ${capped.at} Filament offers of one server — not offered: ${[...named, ...(left ? [`${left} more`] : []), ...(capped.more ? ["those on the pages its listing did not reach"] : [])].join(", ")}`);
       }
     }
     rec.upstream = "agent-loop";
@@ -1124,7 +1127,7 @@ export function createAgentLoopTurn(deps) {
       ...(browserOn ? { browser: true } : {}),
       ...(graphOn ? { graph: true } : {}),
       ...(superviseOn ? { supervise: true } : {}),
-      ...(mcpServers.length ? { mcp: mcpServers.map((s) => ({ name: s.name, ...(s.conn ? { transport: s.conn.transport, tools: s.conn.tools.length, readOnly: s.conn.tools.filter((t) => t.readOnly).length, load: mcpCore.has(s.name) ? "core" : "on-demand" } : {}), ...(s.problem ? { problem: s.problem } : {}), ms: s.ms })) } : {}),
+      ...(mcpServers.length ? { mcp: mcpServers.map((s) => ({ name: s.name, ...(s.conn && s.offer ? { transport: s.conn.transport, tools: s.offer.tools.length, readOnly: s.offer.tools.filter((t) => t.readOnly).length, load: mcpCore.has(s.name) ? "core" : "on-demand" } : {}), ...(s.problem ? { problem: s.problem } : {}), ms: s.ms })) } : {}),
     };
     // The session's hooks (§5.6) run in the working folder with the turn's identity; the first turn of a session
     // runs the session-start hooks first, and a block refuses the turn in the hook's words.
