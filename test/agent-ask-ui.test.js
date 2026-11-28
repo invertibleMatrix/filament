@@ -455,6 +455,22 @@ describe("a coding agent's questions on its run (AC2-4)", () => {
       assert.equal(roundRows(done.byRound.get(1))[0].querySelector(".ask-a")?.textContent, "Opened");
     });
 
+    // (fails before: yes — g-asks: an MCP server's question in the middle of a call was drawn in the dock alone: once
+    // answered, the call's card said nothing of it)
+    test("an MCP server's question keeps its words and the person's answer on its call's card", () => {
+      const form = fromElicitation({ message: "Which branch?", requestedSchema: { type: "object", properties: { branch: { type: "string" } } } }, { agent: "ref" });
+      const start = [
+        { type: "round-start", round: 1 },
+        { type: "tool-start", round: 1, id: "a1", name: "mcp__ref__ask", args: "{}" },
+        { type: "ask", round: 1, id: "asked-1", kind: "question", call: "a1", waits: true, form },
+      ];
+      /** @param {any} row */
+      const said = (row) => [row.querySelector(".ask-q")?.textContent, row.querySelector(".ask-a")?.textContent];
+      assert.deepEqual(said(roundRows(alignEvents(start).byRound.get(1))[0]), ["Which branch?", "Waiting for your answer"]);
+      const done = alignEvents([...start, { type: "ask-end", round: 1, id: "asked-1", call: "a1", outcome: "answered", words: ["branch: main"] }, { type: "tool-end", round: 1, id: "a1", ok: true, preview: "asked" }]);
+      assert.deepEqual(said(roundRows(done.byRound.get(1))[0]), ["Which branch?", "branch: main"]);
+    });
+
     test("a question's card draws its inline marks, in its row and opened", () => {
       const title = "Claude wants to run `npm test`";
       const perm = fromJudged({ agent: "Claude", tool: "bash", words: title });

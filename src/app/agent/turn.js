@@ -83,6 +83,7 @@ import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, lookSecondsOf, mcpServerProblem, readsAlong, requestDocument, resolveChainSettings, resultCapOf } from "../../services/session-settings.js";
 import { createMcpPool, isMcpTool, specKey, MCP_FAILED_WAIT_MS } from "../../adapters/tools/mcp-client.js";
+import { callServes, tellRoots, turnHandlers } from "./mcp-asks.js";
 import { nativeOffer } from "./mcp-offer.js";
 import { DOOR_TOOL, MCP_DOOR, doorAnswer, doorIndex, doorLines, shortName } from "../../core/mcp-door.js";
 import { MCP_RESOURCES, MCP_RESOURCES_TOOL, resourcesAnswer } from "./mcp-resources.js";
@@ -612,6 +613,8 @@ export function createAgentLoopTurn(deps) {
   // One that did not connect is not asked again by the next turns for a while (the slowness of 11-01: each turn waited
   // out its connect before its first request).
   const mcpPool = createMcpPool({ log: (level, msg) => log(level, msg), auth: deps.mcpSignIns?.auth || null, failedWaitMs: MCP_FAILED_WAIT_MS, keepListed: true });
+  /** The folder each pooled connection's server was last given as its roots, so a turn in another tells it they changed (g-asks). @type {WeakMap<object, string>} */
+  const mcpRootsTold = new WeakMap();
   // The language servers the lsp tool asks (the owner's LSP of 11-04): one per folder and server, started at an agent's
   // first ask there and shared by every chat working in it; closed when idle or with the app.
   const lspPool = deps.lspPool || createLspPool({ log: (level, msg) => log(level, msg) });
@@ -985,11 +988,19 @@ export function createAgentLoopTurn(deps) {
       const rel = own && isAbsolute(own) && host?.folder ? relative(host.folder, own) : null;
       return rel != null && !rel.startsWith("..") && !isAbsolute(rel) ? { ...spec, cwd: rel ? join(root, rel) : root } : spec;
     };
+    // What the servers ask of this turn (agent/mcp-asks.js, g-asks): their roots, the folder they work in; a question
+    // asked outside any call, cancelled. A call's own questions go on its card (`callServes`).
+    const mcpRoot = ownMcp ? root : sessionCwd;
+    /** @param {string} line */
+    const mcpSaid = (line) => void (rec.changes ||= []).push(line);
+    // A worker's servers of its own, in its worktree, say no question is answered: nobody answers its cards yet.
+    const mcpHandlers = turnHandlers(mcpRoot, mcpSaid, { asks: !ownMcp });
     /** The worker's own servers closed, each with its whole tree; nothing for any other turn's. */
     const mcpLetGo = () => (ownMcp ? mcpPool.close(mcpKey) : Promise.resolve());
     // A run that ends some other way than through the loop's end lets them go with its reply.
     if (ownMcp) res?.once?.("close", () => void mcpLetGo());
-    const mcpServers = (mcpSpecs.length ? await mcpPool.servers(mcpKey, ownMcp ? mcpSpecs.map(inWorktree) : mcpSpecs, { cwd: ownMcp ? root : sessionCwd }) : []).map((s) => ({ ...s, offer: s.conn ? nativeOffer(s.conn) : null }));
+    const mcpServers = (mcpSpecs.length ? await mcpPool.servers(mcpKey, ownMcp ? mcpSpecs.map(inWorktree) : mcpSpecs, { cwd: mcpRoot, handlers: mcpHandlers }) : []).map((s) => ({ ...s, offer: s.conn ? nativeOffer(s.conn) : null }));
+    tellRoots(mcpRootsTold, mcpServers, mcpRoot);
     if (ownMcp) (rec.changes ||= []).push(`agent: the session's MCP servers run in this worker's own worktree (${root}), started for its run and closed with it`);
     // The chat's language servers (`lsp.servers` and its plugins', then Filament's own): each started in the folder the
     // turn works in at the lsp tool's first ask about a file it serves. A worker in its own worktree has its own there,
@@ -1703,7 +1714,7 @@ export function createAgentLoopTurn(deps) {
      * replaced pushes a notice off the end. What a source says in an error is redacted by it the same way.
      * @type {import("./loop.js").LoopArgs["runHand"]}
      */
-    const runHandFn = async (name, input, { root: r, signal, onOutput = null, movable = null, onMoved = null, mayAct = null, mayLook = null, outside = false, afterWrite = false, remote = null }) => {
+    const runHandFn = async (name, input, { root: r, signal, onOutput = null, movable = null, onMoved = null, mayAct = null, mayLook = null, outside = false, afterWrite = false, remote = null, ask = null }) => {
       // A write outside the chat's folder the developer said yes to passes the fence, that call alone (A2b). In another
       // machine's agents' chat without Full control the fence keeps a repository's own .git and a credentials folder from
       // its read, grep and glob too (`theirs`, fs-fence.js `keptFromAgents`).
@@ -1775,7 +1786,7 @@ export function createAgentLoopTurn(deps) {
       if (isMcpTool(name)) {
         const t = mcpByName.get(name);
         if (!t) throw new Error(`no MCP server offers ${name} in this session`);
-        return settled(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take }));
+        return settled(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, serve: ask ? callServes(t.conn.name, ask, mcpSaid) : null }));
       }
       if (isWebTool(name))
         return capResult(name, String(await runWebHand(name, input, { searchEndpoint: webCfg.searchEndpoint, searchProvider: webCfg.searchProvider, searchApiKey: webCfg.searchApiKey, allowPrivate: webCfg.allowPrivate === true, signal: signal || null, ...take })));
@@ -2456,6 +2467,9 @@ export function createAgentLoopTurn(deps) {
               start: (input, o) => commandsThere.start(input, { folder: o.root, owner: shellOwner, ask: o.ask, rule: o.rule ?? null, signal: o.signal ?? null, mode: o.mode ?? null }),
             }
           : null,
+        // A question an MCP server asks in the middle of a call waits on the call's card in the chat's own run, which its
+        // page answers (g-asks); a sub-agent's run, whose cards its session answers otherwise, asks nobody yet.
+        answerCard: !host && runs ? (id, o) => runs.awaitAnswer(rec.id, id, o) : null,
         // A review rule's second look (HarnessV4_Space_Plan S3b): the Reviewer, read-only, in this chat — a worker's in
         // its session's — on the call that asks, stopped once it is answered.
         secondLook: looks && chainRef ? lookIn(looks, chainRef) : null,

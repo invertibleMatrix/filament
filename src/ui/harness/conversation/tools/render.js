@@ -1305,7 +1305,15 @@ function stubOf(t, o = {}) {
   // whose title is all it says (an agent's own title for a call it names no tool for) is cut short like a sentence.
   const title = t.card?.title || t.name || "tool";
   const said = subj && subj !== title ? line(subj) : "";
-  return toolRow({ ...base, icon: ICONS.wrench, kind: title, fit: !said, primary: said ? [said] : [], secondary: shown !== said && shown !== title ? shown : "", body: arrivedBody(t, shown), open: pictured(t) });
+  // A question its MCP server asked in the middle of the call (s6 g-asks), and the person's answer: answered in the
+  // dock while it waits, kept on the call's card above what arrived.
+  const asked = t.form?.from === "elicitation"
+    ? h("div", { class: "ask-card" },
+        h("div", { class: "ask-q" }, String(t.form.title || t.form.questions?.[0]?.prompt || t.form.link?.url || "A question")),
+        h("div", { class: "ask-a" }, t.answer || (running ? "Waiting for your answer" : "No answer recorded")))
+    : null;
+  const arrived = arrivedBody(t, shown);
+  return toolRow({ ...base, icon: ICONS.wrench, kind: title, fit: !said, primary: said ? [said] : [], secondary: shown !== said && shown !== title ? shown : "", body: asked ? h("div", {}, asked, arrived) : arrived, open: pictured(t) });
 }
 
 /**

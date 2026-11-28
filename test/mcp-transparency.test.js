@@ -7,49 +7,12 @@
 // client's reading of it.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { connectMcp, createMcpPool } from "../src/adapters/tools/mcp-client.js";
-import { scratchDir } from "./helpers/scratch.js";
+import { REF_TOKEN as TOKEN, answerTo, asked, serve, theirs } from "./helpers/mcp-ref.js";
 import { until } from "./helpers/wait.js";
 
-const REF = fileURLToPath(new URL("./fixtures/mcp-reference-server.mjs", import.meta.url));
-const TOKEN = "reference-token";
 const ROOTS = { roots: [{ uri: "file:///work", name: "work" }] };
 const ELICITED = { action: "accept", content: { branch: "main" } };
-
-/**
- * The reference server over `wire`, and what it tapped.
- * @param {import("node:test").TestContext} t @param {"stdio" | "http" | "sse"} wire
- * @param {{ auth?: boolean, typed?: boolean, get?: "refused" | "streams" }} [o]  `typed`: an SSE server's spec says so;
- *   else the client finds it by its POST's refusal. `get`: how a streamable HTTP server answers a GET, as some do
- */
-async function serve(t, wire, { auth = false, typed = true, get } = {}) {
-  const tapFile = join(scratchDir("filament-mcp-ref-"), "tap.jsonl");
-  /** @returns {any[]} */
-  const tap = () => (existsSync(tapFile) ? readFileSync(tapFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
-  if (wire === "stdio") return { spec: { name: "ref", command: process.execPath, args: [REF], env: { MCP_REF_TAP: tapFile } }, tap };
-  const proc = spawn(process.execPath, [REF, `--${wire}`, "0", ...(auth ? ["--auth", TOKEN] : []), ...(get ? ["--get", get] : [])], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, MCP_REF_TAP: tapFile } });
-  t.after(() => void proc.kill());
-  const port = await new Promise((resolve, reject) => {
-    let buf = "";
-    proc.stdout?.on("data", (d) => {
-      buf += d;
-      const m = /listening (\d+)/.exec(buf);
-      if (m) resolve(Number(m[1]));
-    });
-    proc.once("exit", () => reject(new Error("the reference server exited")));
-  });
-  const url = `http://127.0.0.1:${port}/${wire === "http" ? "mcp" : "sse"}`;
-  return { spec: { name: "ref", url, ...(wire === "sse" && typed ? { type: /** @type {const} */ ("sse") } : {}) }, tap };
-}
-
-/** The server's answer to Filament's request `id`, as it sent it. @param {any[]} tap @param {number} id */
-const answerTo = (tap, id) => tap.find((e) => e.dir === "out" && e.msg?.id === id && e.msg.method === undefined)?.msg;
-/** Filament's requests of `method`, as the server got them. @param {any[]} tap @param {string} method */
-const asked = (tap, method) => tap.filter((e) => e.dir === "in" && e.msg?.method === method && e.msg.id !== undefined).map((e) => e.msg);
 /** The server's notifications, as it sent them, each as JSON, in order. @param {any[]} tap */
 const notified = (tap) => tap.filter((e) => e.dir === "out" && e.msg?.method?.startsWith("notifications/")).map((e) => JSON.stringify(e.msg));
 
@@ -89,7 +52,7 @@ async function carriesWhole(t, wire, o = {}) {
 
   // initialize: what Filament says it serves, and all the server said of itself.
   const [init] = asked(tap, "initialize");
-  assert.deepEqual(init.params.capabilities, { roots: {}, elicitation: {} }, "only what the owner serves: no sampling");
+  assert.deepEqual(init.params.capabilities, { roots: { listChanged: true }, elicitation: {} }, "only what the owner serves: no sampling");
   const said = answerTo(tap, init.id).result;
   assert.deepEqual([conn.serverInfo, conn.server], [said.serverInfo, { protocolVersion: said.protocolVersion, capabilities: said.capabilities, instructions: said.instructions }]);
   assert.deepEqual([conn.prompts, conn.resources], [true, true]);
@@ -307,5 +270,108 @@ describe("what the client waits for, and how long", () => {
       (x) => x,
     );
     assert.deepEqual([e?.data?.signIn, /needs you to sign in/.test(String(e?.message))], [true, true], String(e?.message));
+  });
+});
+
+describe("a server's questions go to the call they belong to (g-asks)", () => {
+  /** A call's own answer to the server's question: its branch. @param {string} branch @param {string[]} [heard] */
+  const answering = (branch, heard = []) => ({ "elicitation/create": async () => (heard.push(branch), { action: "accept", content: { branch } }) });
+  /** What the server's `ask` heard of its question. @param {any} r */
+  const elicited = (r) => r.structuredContent.elicited.result;
+
+  // (fails before: yes — every question of a server went to its connection's handlers, the turn's latest, whichever call
+  // it belonged to: a card could not say which call asked)
+  for (const wire of /** @type {const} */ (["stdio", "http", "sse"])) {
+    test(`over ${wire}: a call's own handler answers what it asks, not the connection's`, { timeout: 30_000 }, async (t) => {
+      const ref = await serve(t, wire);
+      /** @type {string[]} */
+      const theirs = [];
+      const conn = await connectMcp(/** @type {any} */ (ref.spec), {
+        timeoutMs: 20_000,
+        handlers: { requests: { "roots/list": async () => ROOTS, "elicitation/create": async () => (theirs.push("connection"), { action: "cancel" }) } },
+      });
+      t.after(() => conn.close());
+      if (wire === "http") {
+        // Two at once: each question rides its own call's stream, so each reaches its own call.
+        const [one, two] = await Promise.all([conn.call("ask", {}, { raw: true, serve: answering("one") }), conn.call("ask", {}, { raw: true, serve: answering("two") })]);
+        assert.deepEqual([elicited(one), elicited(two)], [{ action: "accept", content: { branch: "one" } }, { action: "accept", content: { branch: "two" } }]);
+      } else {
+        const one = await conn.call("ask", {}, { raw: true, serve: answering("one") });
+        assert.deepEqual(elicited(one), { action: "accept", content: { branch: "one" } });
+        // What the call does not serve is the connection's: its roots.
+        assert.deepEqual(one.structuredContent.roots, { result: ROOTS });
+      }
+      assert.deepEqual(theirs, [], "the connection's handler was not asked");
+      // A call that serves nothing: its question is the connection's.
+      assert.deepEqual(elicited(await conn.call("ask", {}, { raw: true })), { action: "cancel" });
+      assert.deepEqual(theirs, ["connection"]);
+    });
+  }
+
+  // (fails before: yes — a question outlived the call it belonged to: its card stayed up after the call was stopped; and,
+  // the second review of g-asks, a question let go with its call was never answered, its server left waiting)
+  test("a call stopped while its question waits lets the question go, and the server hears it cancelled", { timeout: 30_000 }, async (t) => {
+    const ref = await serve(t, "stdio");
+    const conn = await connectMcp(/** @type {any} */ (ref.spec), { timeoutMs: 20_000, handlers: { requests: { "roots/list": async () => ROOTS, "elicitation/create": async () => ({ action: "decline" }) } } });
+    t.after(() => conn.close());
+    const stop = new AbortController();
+    /** @type {AbortSignal | null} */
+    let asked = null;
+    const waiting = conn.call("ask", {}, {
+      signal: stop.signal,
+      serve: { "elicitation/create": (_p, { signal }) => ((asked = signal), new Promise((done) => signal.addEventListener("abort", () => done({ action: "cancel" }), { once: true }))) },
+    });
+    await until(() => asked, "the call's question");
+    stop.abort();
+    await assert.rejects(waiting, /cancelled/);
+    assert.equal(/** @type {any} */ (asked).aborted, true, "the question let go with its call");
+    const q = /** @type {{ answer: any }} */ (await until(() => theirs(ref.tap(), "elicitation/create").find((x) => x.answer), "the question answered"));
+    assert.deepEqual(q.answer.result, { action: "cancel" });
+  });
+
+  // (fails before: yes — the review of g-asks: a call's clock ran while the person read its question, and one that ran
+  // out was never cancelled at the server)
+  test("a call's clock holds while its question waits on the person; one that runs out is cancelled at the server", { timeout: 30_000 }, async (t) => {
+    const ref = await serve(t, "stdio");
+    const conn = await connectMcp(/** @type {any} */ (ref.spec), { timeoutMs: 20_000, handlers: { requests: { "roots/list": async () => ROOTS } } });
+    t.after(() => conn.close());
+    const slow = { "elicitation/create": async () => (await new Promise((r) => setTimeout(r, 900)), { action: "accept", content: { branch: "slow" } }) };
+    const r = await conn.call("ask", {}, { timeoutMs: 400, raw: true, serve: slow });
+    assert.deepEqual(elicited(r), { action: "accept", content: { branch: "slow" } }, "answered after its clock would have run out");
+    await assert.rejects(conn.call("wait", {}, { timeoutMs: 300 }), /did not answer within/);
+    const call = asked(ref.tap(), "tools/call").at(-1);
+    await until(() => ref.tap().some((e) => e.dir === "in" && e.msg?.method === "notifications/cancelled" && e.msg.params.requestId === call.id && e.msg.params.reason === "timed out"), "the server told it timed out");
+  });
+
+  // (fails before: yes — the review of g-asks: two calls of one server side by side over stdio left a question with no
+  // one owner, and it went to the connection's handler, which no card could answer)
+  test("over stdio, a question asked while two calls of its server wait goes to the first's", { timeout: 30_000 }, async (t) => {
+    const ref = await serve(t, "stdio");
+    /** @type {string[]} */
+    const heard = [];
+    const conn = await connectMcp(/** @type {any} */ (ref.spec), { timeoutMs: 20_000, handlers: { requests: { "roots/list": async () => ROOTS, "elicitation/create": async () => (heard.push("connection"), { action: "cancel" }) } } });
+    t.after(() => conn.close());
+    const [one, two] = await Promise.all([conn.call("ask", {}, { raw: true, serve: answering("one", heard) }), conn.call("ask", {}, { raw: true, serve: answering("two", heard) })]);
+    assert.deepEqual([elicited(one), elicited(two)].map((e) => e.content.branch), ["one", "one"]);
+    assert.deepEqual(heard, ["one", "one"], "both on the first call's card, none to nobody");
+  });
+
+  // (fails before: yes — the review of g-asks: a server that says nothing it pushes got no GET stream, so a question or
+  // a roots ask it makes outside any call, once told its roots changed, reached nobody)
+  test("over streamable HTTP, a server Filament answers gets its GET stream though it says nothing it pushes", { timeout: 30_000 }, async (t) => {
+    for (const serves of [false, true]) {
+      const ref = await serve(t, "http", { noPush: true });
+      const conn = await connectMcp(/** @type {any} */ (ref.spec), { timeoutMs: 20_000, handlers: serves ? { requests: { "roots/list": async () => ROOTS } } : {} });
+      try {
+        if (serves) await until(() => ref.tap().some((e) => e.get), "its GET stream");
+        else {
+          await conn.call("later", {});
+          await new Promise((r) => setTimeout(r, 300));
+          assert.equal(ref.tap().some((e) => e.get), false, "no stream for a server that pushes nothing and is answered nothing");
+        }
+      } finally {
+        await conn.close();
+      }
+    }
   });
 });

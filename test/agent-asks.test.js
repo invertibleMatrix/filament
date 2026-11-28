@@ -125,6 +125,11 @@ test("an MCP form: a yes or no, a number, words, a list; a field the card can't 
   assert.match(String(fromElicitation({ mode: "form", requestedSchema: { properties: { x: { type: "object" } } } })), /field “x” is of a kind the card doesn't draw \(object\)/);
   assert.match(String(fromElicitation({ mode: "_vendor" })), /doesn't draw \(_vendor\)/);
   assert.match(String(fromElicitation({ mode: "form", requestedSchema: { properties: {} } })), /asks nothing/);
+  // (fails before: yes — g-asks: MCP's 2025-06-18 elicitation names no mode, so every MCP server's question was refused
+  // as one the card doesn't draw)
+  const mcp = /** @type {any} */ (fromElicitation({ message: "Which branch?", requestedSchema: { type: "object", properties: { branch: { type: "string" } }, required: ["branch"] } }, { agent: "ref" }));
+  assert.deepEqual([mcp.kind, mcp.title, mcp.questions.map((/** @type {any} */ q) => [q.id, q.words, q.required])], ["question", "Which branch?", [["branch", "text", true]]]);
+  assert.match(String(fromElicitation({ message: "No schema" })), /doesn't draw \(no mode\)/);
 });
 
 // (fails before: no — a guard the mutation pass asked for: no form titled a choice without its value, gave a number

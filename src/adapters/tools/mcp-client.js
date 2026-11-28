@@ -79,8 +79,11 @@ const CLIENT_INFO = { name: "Filament", version: "0.1" };
  * caller's budget for a call's text, its notice included, the rest thrown away (none: whole); `redact`: applied to the
  * server's text — a result's or an error's — before any cut; `raw`: the result as the server sent it, an error result
  * too — a dashboard's source reads its data (HarnessV4_Space_Plan S4a) —, else its text (or a `MediaResult`), an error
- * result thrown.
- * @typedef {{ timeoutMs?: number, signal?: AbortSignal | null, onProgress?: ((p: any) => void) | null, maxBytes?: number, redact?: ((text: string) => string) | null, raw?: boolean }} McpAsk
+ * result thrown. `serve`: what this call serves of the server's own requests that belong to it (g-asks) — one its
+ * answer's stream carries, or, where the wire says no such thing (stdio, the older SSE), one asked while it is the
+ * only call waiting that serves that method; let go when the call ends. Any other goes to the connection's handlers,
+ * which say in initialize what may be asked.
+ * @typedef {{ timeoutMs?: number, signal?: AbortSignal | null, onProgress?: ((p: any) => void) | null, maxBytes?: number, redact?: ((text: string) => string) | null, raw?: boolean, serve?: McpHandlers["requests"] | null }} McpAsk
  */
 /**
  * @typedef {object} McpConnection
@@ -278,21 +281,29 @@ async function readMessages(res, receive, seen) {
  * One JSON-RPC session with a server, over whichever wire carries it (`send`; what comes back goes to `receive`).
  * Requests carry their own ids and clocks; a progress notification for one winds its clock back and reaches its
  * `onProgress`; a stop cancels it at the server (notifications/cancelled). A request of the server's own is answered by
- * the owner's handler for its method (`ping` always), "not supported" where there is none, and let go where the server
- * cancels it; its other notifications go to `heard`. `close` fails what still waits.
+ * the handler of the request it belongs to (`serve`: the one whose stream carried it, else the oldest one waiting that
+ * serves its method), whose clock holds while it waits, else the owner's handler for its method (`ping` always), "not
+ * supported" where there is none. The request it belongs to ending lets it go, answered as its handler leaves it; the
+ * server cancelling it lets it go unanswered, as MCP has it. A request whose clock runs out is cancelled at the server.
+ * Its other notifications go to `heard`. `close` fails what still waits.
  * @param {{ name: string, send: (msg: any, o?: Sending) => Promise<void>, handlers: McpHandlers, heard: (msg: any) => void }} o
  */
 function createSession({ name, send, handlers, heard }) {
   let nextId = 1;
   /**
    * @typedef {{ id: number, resolve: (v: any) => void, reject: (e: any) => void, timer: ReturnType<typeof setTimeout> | undefined, ms: number,
-   *   what: string, onProgress: ((p: any) => void) | null, token: string | null, let: AbortController, unhook: () => void }} Waiting
+   *   what: string, onProgress: ((p: any) => void) | null, token: string | null, let: AbortController, unhook: () => void,
+   *   serve: McpHandlers["requests"] | null, method: string, held: number }} Waiting  `held`: its own questions waiting
    */
   /** @type {Map<number, Waiting>} */
   const waiting = new Map();
   /** Each progress token, the request it is for. @type {Map<string, number>} */
   const tokens = new Map();
-  /** The server's own requests being answered, by their id, each its way to be let go. @type {Map<string, AbortController>} */
+  /**
+   * The server's own requests being answered, by their id, each its way to be let go and whether the server let it go
+   * itself (`theirs`), which takes no answer.
+   * @type {Map<string, { ctl: AbortController, theirs: boolean }>}
+   */
   const serving = new Map();
   /** @type {Error | null} */
   let over = null;
@@ -310,39 +321,79 @@ function createSession({ name, send, handlers, heard }) {
   };
   /** @param {number} id @param {unknown} e */
   const fail = (id, e) => settle(id, (w) => w.reject(e));
-  /** Its clock started again. @param {Waiting} w */
+  /** The server told a request of Filament's is let go, as MCP has it: one that heeds it stops the work too. @param {number} id @param {string} reason */
+  const tellCancelled = (id, reason) => void send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason } }).catch(() => {});
+  /**
+   * Its clock started again — none while a question of its own waits on the person (`held`), who takes as long as they
+   * take. One that runs out fails it, and the server is told, as of a stop (initialize aside, which MCP never cancels).
+   * @param {Waiting} w
+   */
   const arm = (w) => {
     clearTimeout(w.timer);
-    if (Number.isFinite(w.ms)) w.timer = setTimeout(() => fail(w.id, new McpError(`${w.what} did not answer within ${Math.round(w.ms / 1000)} s`)), Math.max(0, w.ms));
+    w.timer = undefined;
+    if (w.held > 0 || !Number.isFinite(w.ms)) return;
+    w.timer = setTimeout(() => {
+      fail(w.id, new McpError(`${w.what} did not answer within ${Math.round(w.ms / 1000)} s`));
+      if (w.method !== "initialize") tellCancelled(w.id, "timed out");
+    }, Math.max(0, w.ms));
   };
-  /** @param {any} msg */
-  const serve = async (msg) => {
+  /**
+   * The request a server's request belongs to: the one whose stream carried it, or, where the wire says none, the one
+   * waiting that serves its method — the oldest, where several do (stdio and the older SSE name none: two calls of one
+   * server side by side, its question goes on the first one's card rather than to nobody).
+   * @param {string} method @param {number | null} related @returns {Waiting | null}
+   */
+  const ownerOf = (method, related) => {
+    if (related != null) return waiting.get(related) ?? null;
+    return [...waiting.values()].find((w) => w.serve?.[method]) ?? null;
+  };
+  /** @param {any} msg @param {number | null} related */
+  const serve = async (msg, related) => {
     const key = String(msg.id);
     /** @param {any} body */
     const answer = (body) => send({ jsonrpc: "2.0", id: msg.id, ...body }).catch(() => {});
-    const handler = handlers.requests?.[msg.method] || (msg.method === "ping" ? async () => ({}) : null);
+    const found = ownerOf(String(msg.method), related);
+    const owner = found?.serve?.[msg.method] ? found : null;
+    const handler = owner?.serve?.[msg.method] || handlers.requests?.[msg.method] || (msg.method === "ping" ? async () => ({}) : null);
     if (!handler) return answer({ error: { code: -32601, message: `Filament's MCP client does not support ${msg.method}` } });
-    const ctl = new AbortController();
-    serving.set(key, ctl);
+    const entry = { ctl: new AbortController(), theirs: false };
+    serving.set(key, entry);
+    // The request it belongs to ends: what it asked ends with it, answered as its handler leaves it (a question,
+    // cancelled). While it waits, its request's clock does not run.
+    const onEnded = () => entry.ctl.abort();
+    if (owner) {
+      owner.let.signal.addEventListener("abort", onEnded, { once: true });
+      owner.held++;
+      arm(owner);
+    }
     try {
-      const result = await handler(msg.params ?? {}, { signal: ctl.signal });
-      if (!ctl.signal.aborted) await answer({ result: result ?? {} });
+      const result = await handler(msg.params ?? {}, { signal: entry.ctl.signal });
+      if (!entry.theirs) await answer({ result: result ?? {} });
     } catch (/** @type {any} */ e) {
-      if (!ctl.signal.aborted) await answer({ error: { code: typeof e?.code === "number" ? e.code : -32603, message: String(e?.message || e) } });
+      if (!entry.theirs) await answer({ error: { code: typeof e?.code === "number" ? e.code : -32603, message: String(e?.message || e) } });
     } finally {
       serving.delete(key);
+      if (owner) {
+        owner.let.signal.removeEventListener("abort", onEnded);
+        owner.held--;
+        if (waiting.has(owner.id)) arm(owner);
+      }
     }
   };
-  /** @param {any} msg */
-  const receive = (msg) => {
+  /**
+   * A message from the server. `related`: the request of Filament's whose answer's stream carried it (streamable HTTP),
+   * else null.
+   * @param {any} msg @param {number | null} [related]
+   */
+  const receive = (msg, related = null) => {
     if (Array.isArray(msg)) {
-      for (const m of msg) receive(m);
+      for (const m of msg) receive(m, related);
       return;
     }
     if (!msg || typeof msg !== "object") return;
     if (typeof msg.method === "string") {
       if (msg.id !== undefined && msg.id !== null) {
-        void serve(msg);
+        void serve(msg, related);
         return;
       }
       const params = msg.params || {};
@@ -354,7 +405,13 @@ function createSession({ name, send, handlers, heard }) {
             w.onProgress?.(params);
           } catch {}
         }
-      } else if (msg.method === "notifications/cancelled") serving.get(String(params.requestId))?.abort();
+      } else if (msg.method === "notifications/cancelled") {
+        const s = serving.get(String(params.requestId));
+        if (s) {
+          s.theirs = true;
+          s.ctl.abort();
+        }
+      }
       heard(msg);
       return;
     }
@@ -373,7 +430,7 @@ function createSession({ name, send, handlers, heard }) {
      *   words a stop fails it with
      * @returns {Promise<any>}
      */
-    request(method, params, { timeoutMs = MCP_NO_CLOCK, signal = null, onProgress = null, what = `${name}: ${method}`, cancelled = "the request was cancelled" } = {}) {
+    request(method, params, { timeoutMs = MCP_NO_CLOCK, signal = null, onProgress = null, serve = null, what = `${name}: ${method}`, cancelled = "the request was cancelled" } = {}) {
       if (over) return Promise.reject(over);
       // Stopped before it was sent: it is not sent (a listener added now would never hear the stop).
       if (signal?.aborted) return Promise.reject(new McpError(`${what} was cancelled before it was sent`));
@@ -383,12 +440,11 @@ function createSession({ name, send, handlers, heard }) {
       return new Promise((resolve, reject) => {
         const onAbort = () => {
           fail(id, new McpError(cancelled));
-          // The server is told, as MCP has it: one that heeds it stops the work too.
-          void send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "stopped" } }).catch(() => {});
+          tellCancelled(id, "stopped");
         };
         signal?.addEventListener("abort", onAbort, { once: true });
         /** @type {Waiting} */
-        const w = { id, resolve, reject, timer: undefined, ms: timeoutMs, what, onProgress, token, let: new AbortController(), unhook: () => signal?.removeEventListener("abort", onAbort) };
+        const w = { id, resolve, reject, timer: undefined, ms: timeoutMs, what, onProgress, token, let: new AbortController(), unhook: () => signal?.removeEventListener("abort", onAbort), serve, method, held: 0 };
         waiting.set(id, w);
         if (token) tokens.set(token, id);
         arm(w);
@@ -401,15 +457,18 @@ function createSession({ name, send, handlers, heard }) {
     close(e) {
       over ||= e;
       for (const id of [...waiting.keys()]) fail(id, e);
-      for (const ctl of serving.values()) ctl.abort();
+      for (const s of serving.values()) s.ctl.abort();
     },
   };
 }
 
-/** What Filament says it can do in initialize: only what the owner serves. @param {McpHandlers} h */
+/**
+ * What Filament says it can do in initialize: only what the owner serves. An owner that serves its roots says when
+ * they change (`notify("notifications/roots/list_changed")`, g-asks).
+ * @param {McpHandlers} h
+ */
 const capabilitiesOf = (h) => ({
-  // No listChanged on roots: nothing here says they changed yet (g-asks).
-  ...(h.requests?.["roots/list"] ? { roots: {} } : {}),
+  ...(h.requests?.["roots/list"] ? { roots: { listChanged: true } } : {}),
   ...(h.requests?.["sampling/createMessage"] ? { sampling: {} } : {}),
   ...(h.requests?.["elicitation/create"] ? { elicitation: {} } : {}),
 });
@@ -612,9 +671,9 @@ async function opened(spec, wire, session, { timeoutMs, log, handlers, heard }) 
       }
       return made.tools;
     },
-    async call(tool, args, { timeoutMs: ms = toolMs, signal = null, onProgress = null, maxBytes = Infinity, redact = null, raw = false } = {}) {
+    async call(tool, args, { timeoutMs: ms = toolMs, signal = null, onProgress = null, maxBytes = Infinity, redact = null, raw = false, serve = null } = {}) {
       const answer = await session
-        .request("tools/call", { name: tool, arguments: args && typeof args === "object" ? args : {} }, { timeoutMs: ms, signal, onProgress, what: `${spec.name}: ${tool}`, cancelled: "the call was cancelled" })
+        .request("tools/call", { name: tool, arguments: args && typeof args === "object" ? args : {} }, { timeoutMs: ms, signal, onProgress, serve, what: `${spec.name}: ${tool}`, cancelled: "the call was cancelled" })
         .catch((e) => Promise.reject(redactedError(e, redact)));
       return raw ? answer : resultText(answer, maxBytes, redact);
     },
@@ -817,8 +876,9 @@ const LISTEN_WAIT_MIN_MS = 1_000;
  * Connect over streamable HTTP: each message one POST, the server's session id from initialize echoed on each after it
  * with the protocol version agreed; an answer as JSON, or as an SSE stream read as it comes — a server's progress, log
  * line or question of its own in the middle of a call is heard while the call runs. A server that says it pushes (a
- * list that changes, subscriptions, logging) gets a stream of its own over GET, opened again with the last event's id
- * where it ends; one that offers none answers the GET 405. DELETE on close ends the server's session.
+ * list that changes, subscriptions, logging), or that Filament said it answers (its roots, a question), gets a stream
+ * of its own over GET, opened again with the last event's id where it ends; one that offers none answers the GET 405.
+ * DELETE on close ends the server's session.
  * @param {McpSpec} spec
  * @param {{ timeoutMs: number, log: (level: string, msg: string) => void, fetchImpl: typeof fetch, auth: McpAuth | null, handlers: McpHandlers }} o
  * @returns {Promise<McpConnection>}
@@ -852,7 +912,8 @@ async function connectHttp(spec, { timeoutMs, log, fetchImpl, auth, handlers }) 
       throw await httpFailure(res, `${what} (the server ended its session)`);
     }
     if (res.status >= 400) throw await httpFailure(res, what, { method: msg.method });
-    await readMessages(res, (m) => session.receive(m));
+    // What its answer's stream carries belongs to its request: a question the server asks in the middle of a call.
+    await readMessages(res, (m) => session.receive(m, request));
     if (request != null && session.waits(request)) throw new McpError(`${what}: the server answered without a result for request ${request}`);
   };
   session = createSession({ name: spec.name, send, handlers, heard: (msg) => heard.on(msg) });
@@ -898,7 +959,10 @@ async function connectHttp(spec, { timeoutMs, log, fetchImpl, auth, handlers }) 
     agreed: (v) => void (version = v),
     started: (capabilities) => {
       const pushes = !!(capabilities.tools?.listChanged || capabilities.prompts?.listChanged || capabilities.resources?.listChanged || capabilities.resources?.subscribe || capabilities.logging);
-      if (pushes) void listen();
+      // A server Filament said it answers (its roots, a question) may ask outside any call — its roots again, once told
+      // they changed —, which only the GET stream carries.
+      const asks = Object.keys(handlers.requests || {}).length > 0;
+      if (pushes || asks) void listen();
     },
     async close() {
       if (closed && !sessionId) return;

@@ -5253,6 +5253,18 @@ down. A call has no limit of its own: it runs until it answers, or until you sto
 **Time limits** to change either (`startupTimeoutSec`, up to 600, and `toolTimeoutSec`, up to 86,400, both in seconds).
 Import from other apps brings Codex's `startup_timeout_sec` and `tool_timeout_sec` with its servers.
 
+**What a server asks.** A server may ask Filament things while it works, and in a chat Filament's own agent runs:
+- **Its roots**: the chat's folder (a helper's worktree, for the servers it runs there). When the chat works in another
+  folder, the server is told they changed. A server that takes its roots as the folders it may work in (the filesystem
+  server does) works in the chat's folder, whatever folders its own arguments name.
+- **A question** in the middle of one of its tools' calls (MCP's elicitation): you answer it where the chat asks you
+  things, as the server asked it, and your answer goes back to the server; the call's card keeps the question and your
+  answer. The call's own time limit waits while you read it. A routine's question waits the same way, in Needs you.
+  Stopping the chat ends the question unanswered, and the server hears it cancelled. A question a server asks outside
+  any call, or in a helper's run (whose servers of its own are told it answers none), is cancelled, said in the turn.
+- **Sampling** (asking the chat's model to write for it) is not served: Filament does not offer it, and a server that
+  asks anyway is refused.
+
 On Windows a `command` is found the way a terminal finds it: `npx` is `npx.cmd` on the PATH (a `PATH` in the server's `env` replaces the inherited one), and a batch file runs
 through cmd.exe with every argument passed exactly as written. The project folder itself is not searched: a program
 there is named by its path (`./tools/server.cmd`). That holds for every program Filament starts by name on Windows —

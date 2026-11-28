@@ -183,7 +183,8 @@ function fieldQuestion(key, f, required, lone) {
  * @param {any} params @param {{ agent?: string }} [o] @returns {AskForm | string}
  */
 export function fromElicitation(params, { agent = "" } = {}) {
-  const mode = String(params?.mode || "");
+  // MCP's 2025-06-18 form names no mode, and later ones take none as a form: a schema with no mode is one.
+  const mode = String(params?.mode || (params?.requestedSchema && typeof params.requestedSchema === "object" ? "form" : ""));
   const title = keep(params?.message);
   const call = params?.toolCallId ? String(params.toolCallId) : null;
   if (mode === "url") {

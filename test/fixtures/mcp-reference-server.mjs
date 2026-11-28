@@ -5,7 +5,7 @@
 // stream whose `endpoint` event names where to POST) — signed in or not (`--auth <token>`: every request must carry it
 // as a Bearer, else 401 with a Bearer challenge). Streamable HTTP's GET as other servers answer it (`--get refused`: 405
 // to every GET, before the sign-in, as a server with no GET route; `--get streams`: a GET without a session kept open as
-// a stream that names nothing, as a stateless server's). Every message it sends and every one it receives is written, as JSON,
+// a stream that names nothing, as a stateless server's); `--no-push`: capabilities that say nothing it pushes. Every message it sends and every one it receives is written, as JSON,
 // to the tap file `MCP_REF_TAP` names (one line each, `{ dir: "out" | "in", msg, headers? }`), so the suite compares
 // what Filament's client hands on with what the server sent, and what the server got with what Filament's handlers gave.
 //
@@ -28,6 +28,8 @@ const flag = (/** @type {string} */ name) => (args.includes(name) ? args[args.in
 const TAP = process.env.MCP_REF_TAP || "";
 const AUTH = flag("--auth");
 const GET = flag("--get");
+/** `--no-push`: it says no list of its changes, has no subscriptions and no logging, as many servers do. */
+const NO_PUSH = args.includes("--no-push");
 const VERSION = "2025-06-18";
 
 /** @param {"out" | "in"} dir @param {any} msg @param {Record<string, any>} [more] */
@@ -91,7 +93,7 @@ function session(send) {
         send({ jsonrpc: "2.0", method: "notifications/message", params: { level: "info", logger: "reference", data: "starting" } }, msg.id);
         return answer(msg.id, {
           protocolVersion: VERSION,
-          capabilities: { tools: { listChanged: true }, prompts: { listChanged: true }, resources: { listChanged: true, subscribe: false }, logging: {}, completions: {} },
+          capabilities: NO_PUSH ? { tools: {}, prompts: {}, resources: {}, completions: {} } : { tools: { listChanged: true }, prompts: { listChanged: true }, resources: { listChanged: true, subscribe: false }, logging: {}, completions: {} },
           serverInfo: { name: "reference", title: "The reference server", version: "1.0" },
           instructions: "Call report first.",
         });

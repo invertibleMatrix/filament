@@ -55,7 +55,7 @@ import { ruleFor, describeRule, denialText, asItRuns, asksFirst } from "./rules.
 import { declinedWords, objectedWords } from "../../core/refusal-words.js";
 import { AGENTS_CHAT_THERE, CWD_HERE, ENDED_THERE, NOT_OFFERED_THERE, READ_ONLY_THERE, onMachine, thereForm, thereReply } from "./remote-commands.js";
 import { ANSWERED_THERE } from "./remote-agents.js";
-import { answerWords, checkAnswer } from "../../adapters/agents/asks.js";
+import { answerWords, askedOf, checkAnswer } from "../../adapters/agents/asks.js";
 import { grantFor, grantedBy } from "./grants.js";
 import { alwaysWords, keepsFor, keptFor } from "./chat-always.js";
 import { FILAMENT_FOLDER_WORDS, climbsOut, filamentFolderNamed, namesOutside, strayOf, strayWhy, strayWords } from "../agent-permits.js";
@@ -235,11 +235,12 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   reply (ms), from its record (services/daily-usage.js writingMs); null where too short to rate
  * @property {((requestId: string | null) => boolean) | null} [cacheSaidOf]  whether a finished call's usage said its
  *   cache numbers, from its record (core/cache-facts.js `cacheSaid`): one that said none is no `round-cache`
- * @property {(name: string, input: any, opts: { root: string, signal?: AbortSignal | null, onOutput?: ((text: string) => void) | null, movable?: ((move: () => { id: string } | null) => () => void) | null, onMoved?: ((m: { id: string, timedOut: boolean }) => void) | null, mayAct?: ((site: string, page: string) => boolean) | null, mayLook?: ((page: string) => boolean) | null, outside?: boolean, afterWrite?: boolean, remote?: ((input: any) => Promise<{ id: string, s: any }>) | null }) => Promise<string | MediaResult>} runHand  a hand's words, or words with an image beside them (HarnessV3-Tools TL-D17);
+ * @property {(name: string, input: any, opts: { root: string, signal?: AbortSignal | null, onOutput?: ((text: string) => void) | null, movable?: ((move: () => { id: string } | null) => () => void) | null, onMoved?: ((m: { id: string, timedOut: boolean }) => void) | null, mayAct?: ((site: string, page: string) => boolean) | null, mayLook?: ((page: string) => boolean) | null, outside?: boolean, afterWrite?: boolean, remote?: ((input: any) => Promise<{ id: string, s: any }>) | null, ask?: ((form: import("../../adapters/agents/asks.js").AskForm, gone: AbortSignal) => Promise<import("../../adapters/agents/asks.js").AskAnswer | null>) | null }) => Promise<string | MediaResult>} runHand  a hand's words, or words with an image beside them (HarnessV3-Tools TL-D17);
  *   `outside`: a write outside the chat's folder the developer said yes to (HarnessV4_SpacesPlugins_Plan A2b), past the fence;
  *   `movable` hands a running command's way to the background on (HarnessV4_Four_Plan E21); `mayAct`, a browser
  *   batch's later steps judged on the page each acts on, as its call was (HarnessV4_Browser_Plan BR2); `remote`,
- *   bash_background's start on another machine (`machines`)
+ *   bash_background's start on another machine (`machines`); `ask`, an MCP tool's server's question put on its call's
+ *   card (`answerCard`, g-asks)
  * @property {{ apply: (input: any) => { ok: true, text: string, view: any, changed: boolean, media?: any[], more?: Promise<string> } | { ok: false, error: string }, open: () => string | null, hasOpen?: (() => boolean) | null, checklistOpen?: (() => number) | null, begin?: (() => string | null) | null, nudges?: (() => string | null) | null, where?: ((o?: { back?: boolean }) => string | null) | null, onTask?: (() => string | null) | null, ownWork?: (() => string | null) | null, outside?: ((file: string, folder: string) => { path: string, tasks: { id: string, name: string, writes: string[] }[] } | null) | null, soFar?: ((input: any) => Promise<string | null>) | null, plan?: ((items: { text: string, status: string }[], task?: string) => { text: string, view: any, changed: boolean, more?: Promise<string> }) | null, stepsRefusal?: ((task: string) => string | null) | null, idleAtEnd?: (() => { id: string, name: string }[]) | null, idleAtEndSaid?: ((ids: readonly string[]) => void) | null } | null} [graph]
  *   the session's task graph (HarnessV3-TaskGraph), behind the `tasks` tool: `apply` runs one
  *   call against it and keeps what changed — the words the model reads, the view the page draws, or the refusal's
@@ -358,6 +359,9 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   chat's rule that asks first (`rule`) — waits on this run's card for the person's press (`answer`, the run's
  *   `awaitAnswer`); `agentsChat`: the chat was started by another
  *   machine's agents, which may answer its asks — no command of it runs on another machine
+ * @property {((id: string, o: { check: (answer: any) => string, signal: AbortSignal }) => Promise<any>) | null} [answerCard]
+ *   the run's cards answered (its `awaitAnswer`): a question an MCP server asks in the middle of its tool's call waits
+ *   on that call's card for the person's press (g-asks, `askOnCard`); none, nobody is asked and it ends unanswered
  * @property {boolean} [agentsChat]  the chat was started by another machine's agents, whether or not this Filament
  *   keeps a machine: Filament's own command line is no read for its commands (tools/read-only-commands.js `NOT_THEIRS`)
  * @property {((q: { question: string, options: string[] }, o: { signal: AbortSignal | null, emit: (e: any) => void }) => Promise<import("./subagents.js").LeadAnswer>) | null} [askLead]
@@ -522,6 +526,8 @@ const REPORT_CHARS = 8000;
  * the model's call id, which a provider may give again in a later round — a late press on an old card settles nothing.
  */
 let thereCards = 0;
+/** How many questions MCP servers have put on their calls' cards in this process (`askOnCard`), each id its own so. */
+let askedCards = 0;
 /** How often a round's calls' input is said as the model writes it (ms): `round-writing`, the speed gauge's count. */
 const WRITING_MS = 500;
 /** The calls whose result is a sub-agent's report: the foreground launch, the envelope opened. */
@@ -584,7 +590,7 @@ export function runAgentTurn(a) {
  * @returns {Promise<LoopResult>}
  */
 async function loopTurn(a, ctl) {
-  const { lead = false, model, tools, modeNow, root, added = [], readerModel, maxTokens, thinking: thinkingParam = null, call, costOf, writingOf = null, cacheSaidOf = null, runHand, delegateRead, subagents = null, inbox = null, letter = null, dismiss = null, shellNews = null, fileNews = null, openNews = null, openWaited = null, folderNews = null, problemsOf = null, movedNews = null, widen = null, shellDue = null, shellsWaited = null, shellsRunning = null, unattended = false, asker = null, machines = null, askLead = null, checkedVet = null, planHeld = null, notCallable = null, steerPictures = null, mailbox, permissions, rules = [], rateMovesOn = false, grants = null, fence = null, hooks = null, reminders = null, observe = null, mcpReadOnly = new Set(), mcpDoor = null, acts = new Set(), tree, saysPlace = false, onEvent, signal } = a;
+  const { lead = false, model, tools, modeNow, root, added = [], readerModel, maxTokens, thinking: thinkingParam = null, call, costOf, writingOf = null, cacheSaidOf = null, runHand, delegateRead, subagents = null, inbox = null, letter = null, dismiss = null, shellNews = null, fileNews = null, openNews = null, openWaited = null, folderNews = null, problemsOf = null, movedNews = null, widen = null, shellDue = null, shellsWaited = null, shellsRunning = null, unattended = false, asker = null, machines = null, answerCard = null, askLead = null, checkedVet = null, planHeld = null, notCallable = null, steerPictures = null, mailbox, permissions, rules = [], rateMovesOn = false, grants = null, fence = null, hooks = null, reminders = null, observe = null, mcpReadOnly = new Set(), mcpDoor = null, acts = new Set(), tree, saysPlace = false, onEvent, signal } = a;
   // After a Force stop the reply is closed: the loop's later writes land nowhere.
   /** @type {LoopArgs["sink"]} */
   const sink = {
@@ -1434,6 +1440,43 @@ async function loopTurn(a, ctl) {
     return "result" in v ? v.result : "ask" in v ? askInPlace(u, v.ask) : runOne(u, "run" in v && v.run);
   };
   /**
+   * The questions open on this run's cards now (`askOnCard`), and the state the first of them found: calls side by
+   * side may each ask, and the run waits until the last is settled.
+   * @type {{ open: number, was: any }}
+   */
+  const onCards = { open: 0, was: null };
+  /**
+   * A question an MCP server asks in the middle of its tool's call (g-asks): put to the person on that call's card,
+   * where it waits in place, as a command's ask on another machine does, and the answer goes back to the server. A run
+   * nobody answers, or with no card to answer on, asks nobody: it ends unanswered (null), said in the notes, as the
+   * run's stop, the hang-up and the server's own let-go (`gone`: its call ended, or it cancelled) end the wait.
+   * @param {any} u @param {import("../../adapters/agents/asks.js").AskForm} form @param {AbortSignal} gone
+   * @returns {Promise<import("../../adapters/agents/asks.js").AskAnswer | null>}
+   */
+  const askOnCard = async (u, form, gone) => {
+    const asked = askedOf(form).slice(0, 80);
+    if (!answerCard || unattended) {
+      notes.push(`agent: ${u.name} asked “${asked}” — ${unattended ? NOBODY_ANSWERS[unattended] : "nobody answers a card in this run"}, so it ends unanswered`);
+      return null;
+    }
+    const id = `asked-${++askedCards}`;
+    emit({ type: "ask", round, kind: "question", id, call: String(u.id), form, waits: true });
+    if (onCards.open++ === 0) onCards.was = state;
+    go("waiting", `the developer's answer to ${form.agent || u.name}`);
+    const ends = cut ? AbortSignal.any([cut, gone]) : gone;
+    /** @type {import("../../adapters/agents/asks.js").AskAnswer | null} */
+    const answer = await answerCard(id, { check: (x) => checkAnswer(form, x), signal: ends }).catch(() => null);
+    emit({ type: "ask-end", round, id, call: String(u.id), outcome: answer?.outcome ?? "cancelled", words: answerWords(form, answer) });
+    if (--onCards.open === 0) go(onCards.was, answer ? "the developer answered" : "no answer: the wait was cut");
+    notes.push(`agent: ${u.name} asked “${asked}” — ${answer ? `answered (${answer.outcome})` : "no answer, the wait was cut"}`);
+    return answer;
+  };
+  /** This chat's ask or review rule that speaks for a command on another machine, as describeRule says it, or null. @param {any} u */
+  const thereRule = (u) => {
+    const hit = ruleFor(rules, u.name, subjectOf(u), here);
+    return asksFirst(hit) ? describeRule(/** @type {any} */ (hit).rule) : null;
+  };
+  /**
    * A command on another machine whose mode asks there, or a rule of this chat that asks first (`q.rule`) (the
    * remote-agents plan's c-tools): the call waits in place, on a permission card in this chat that names the machine and
    * the command (remote-commands.js `thereForm`), for the person's press. This chat's mode answers nothing there: a
@@ -1442,11 +1485,6 @@ async function loopTurn(a, ctl) {
    * @param {any} u @param {import("./remote-commands.js").ThereAsk} q @param {AbortSignal} gone
    * @returns {Promise<{ allow: boolean, words: string } | null>}
    */
-  /** This chat's ask or review rule that speaks for a command on another machine, as describeRule says it, or null. @param {any} u */
-  const thereRule = (u) => {
-    const hit = ruleFor(rules, u.name, subjectOf(u), here);
-    return asksFirst(hit) ? describeRule(/** @type {any} */ (hit).rule) : null;
-  };
   const askThere = async (u, q, gone) => {
     const there = /** @type {NonNullable<typeof machines>} */ (machines);
     const id = `there-${++thereCards}`;
@@ -2378,6 +2416,8 @@ async function loopTurn(a, ctl) {
             ...(u.name === BROWSER ? { mayAct: browserMayAct, mayLook: browserMayLook } : {}),
             ...(outsideYes.has(String(u.id)) ? { outside: true } : {}),
             ...(there && machines ? { remote: (/** @type {any} */ given) => machines.start(given, { root, signal: cut || null, rule: thereRule(u), ask: (q, gone) => askThere(u, q, gone), mode: modeNow() }) } : {}),
+            // A question its server asks while it runs goes on its card (g-asks).
+            ...(isMcpTool(u.name) ? { ask: (/** @type {any} */ form, /** @type {AbortSignal} */ gone) => askOnCard(u, form, gone) } : {}),
           });
           // Every step below works on the words; the images ride beside them — unless this turn's provider already
           // refused images, when the words say so instead.
