@@ -35,7 +35,7 @@ const connectorOf = ({ listed = ["echo", "write_note"], whole = ["echo", "write_
     calls,
     asked,
     tools: async (/** @type {string} */ chat, /** @type {any} */ as, /** @type {readonly string[]} */ names) => (asked.push({ chat, as, names }), chat === "chat-1" && names.includes("files") ? [{ server: "files", tools: [ECHO, WRITE, HIDDEN], listed: new Set(listed), whole: new Set(whole), problem: null }] : []),
-    call: async (/** @type {string} */ chat, /** @type {string} */ server, /** @type {string} */ tool, /** @type {any} */ args) => (calls.push({ chat, server, tool, args }), { content: [{ type: "text", text: `${tool} ran${args?.text ? `: ${args.text}` : ""}` }] }),
+    callHanded: async (/** @type {string} */ chat, /** @type {string} */ server, /** @type {string} */ tool, /** @type {any} */ args) => (calls.push({ chat, server, tool, args }), { answer: { content: [{ type: "text", text: `${tool} ran${args?.text ? `: ${args.text}` : ""}` }] } }),
   };
 };
 

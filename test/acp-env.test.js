@@ -4,7 +4,7 @@
 // whole: the agent process, the login-status probe and the `--list-models` probe alike.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ import { dropElectronVars, pathNode, resolveAgentCommand, scriptNode } from "../
 import { AGENT_GIVEN, AGENT_HOMES, AGENT_OWN, AGENT_SET, TEST_HOMES } from "./helpers/clean-env.js";
 import { claudeHooksRefused } from "../src/adapters/agents/acp/toolset.js";
 import { removeDirs } from "./helpers/wait.js";
+import { copyFakeAcp } from "./helpers/app.js";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
 
@@ -207,8 +208,7 @@ test("every way Filament starts an agent hands it the arguments a turn does: its
   // the PATH, naming its script beside it as npm's do; elsewhere a script.
   const win = process.platform === "win32";
   if (win) {
-    copyFileSync(FAKE, join(dir, "fake-acp-agent.mjs"));
-    copyFileSync(join(dirname(FAKE), "person-words.mjs"), join(dir, "person-words.mjs"));
+    copyFakeAcp(dir);
     writeFileSync(join(dir, "argv-agent.cmd"), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
   } else {
     writeFileSync(join(dir, "argv-agent"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
@@ -239,8 +239,7 @@ test("an agent's list in its own words: printed (Cursor's `--list-models`) and k
   const dir = mkdtempSync(join(tmpdir(), "filament-listed-"));
   const win = process.platform === "win32";
   if (win) {
-    copyFileSync(FAKE, join(dir, "fake-acp-agent.mjs"));
-    copyFileSync(join(dirname(FAKE), "person-words.mjs"), join(dir, "person-words.mjs"));
+    copyFakeAcp(dir);
     writeFileSync(join(dir, "list-agent.cmd"), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
   } else {
     writeFileSync(join(dir, "list-agent"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);

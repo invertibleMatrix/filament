@@ -23,6 +23,7 @@ import { shapeServer } from "../core/tool-shape.js";
 import { SETTINGS_UNREAD, redactSecrets, redactedResult } from "../core/redact.js";
 import { answerText, fittedResult, resultBudget } from "../core/result-fit.js";
 import { filedParts } from "../app/served-answer.js";
+import { callClock, createProgress, handBackAfter, handedBackWords } from "../core/call-clock.js";
 
 export { CONNECTOR_PATH };
 /** The protocol versions the door answers an agent in: the agent's where it is one of these, else the one it speaks to servers. */
@@ -88,7 +89,7 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * go once it has gone `idleMs` unasked, the clock its agent holds its session by, and a margin more. `calls`: how many
  * calls through Filament's own door run on its servers now (`call`), which keep them as an agent's own do. `redact`: the
  * chat's redaction as its settings stand, read as a call starts (k15, TL-16); it throws where they cannot be read.
- * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, calls: number, redact: (() => ((text: string) => string) | null) | null }} DoorChat
+ * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, calls: number, redact: (() => ((text: string) => string) | null) | null, running?: Map<string, Running> }} DoorChat
  */
 /**
  * An agent's MCP session on one server: the version it was answered in, its streams for what the server says by itself
@@ -100,8 +101,10 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * the server carried what ended sessions held (`Held.carried`), those — the agent may be one of them, back. `limits`:
  * the agent's program's, as probed, that its address named (`?shape=`, turn-bridge.js `withShape`), which its tools are
  * shaped for (core/tool-shape.js), null for none; `own`: the tool's own name for each name its last list gave one (null until one is asked).
- * `door`: its session has Filament's door as well (`?door=1`, s6 g-door), which its words past the program's cap point to.
- * @typedef {{ id: string, held: Held, version: string, streams: Set<ServerResponse>, calls: Map<string, AbortController>, allowance: number | null, left: string, owed: Set<string>, holds: string, inherits: Set<string> | null, limits: import("../core/tool-limits.js").ToolLimits | null, own: Record<string, string> | null, door: boolean }} DoorSession
+ * `door`: its session has Filament's door as well (`?door=1`, s6 g-door), which its words past the program's cap point to,
+ * and its wait for a call handed back (s6 g-time). `clockMs`: the clock Filament set on the agent's entry for the
+ * server (`?clock=` seconds, chat-servers.js), where it set one.
+ * @typedef {{ id: string, held: Held, version: string, streams: Set<ServerResponse>, calls: Map<string, AbortController>, allowance: number | null, left: string, owed: Set<string>, holds: string, inherits: Set<string> | null, limits: import("../core/tool-limits.js").ToolLimits | null, own: Record<string, string> | null, door: boolean, clockMs: number | null }} DoorSession
  */
 /**
  * How an agent's session is served a server's tools: the limits of its program, whether it has Filament's door, and the
@@ -158,6 +161,21 @@ const servedOf = ({ limits, door, allowance }, server, listed) => {
 };
 /** An agent's own cancel of its call, which MCP answers with nothing; any other end of a call is answered in words. */
 const CANCELLED = "the agent cancelled it";
+/** The most calls a chat holds that its agent was handed back, running or answered and not yet waited for. */
+const RUNNING_MAX = 32;
+/** A call still running when its hand-back came. */
+const LATE = Symbol("late");
+/**
+ * A call handed back to the agent before its own clock ends it (s6 g-time): running on, kept by its chat until its
+ * answer reaches the agent through a wait (`waitFor`, then `handedOver`), the person stops the chat (`stopCalls`), its
+ * servers are let go of, or no turn of the chat waits on it for the chat's idle clock. `done`: its answer or its
+ * failure, once it ends (`ended`, when); `waited`: when a wait last asked for it; `handing`: a wait is handing its answer
+ * over now, which no other wait takes until it `settled` — whether it reached the agent; `hooked`: its answer as the
+ * person's hooks left it, which a wait that did not reach the agent leaves for the next; `callId`: the agent's call it
+ * was made in, which its hooks pair it by.
+ * @typedef {{ settled: Promise<boolean>, settle: (reached: boolean) => void }} Handing
+ * @typedef {{ id: string, server: string, tool: string, args: Record<string, any>, started: number, own: AbortController, done: Promise<{ answer: any } | { error: any }>, ended: number | null, waited: number, handing: Handing | null, hooked?: any, callId: string | null }} Running
+ */
 /** @param {ServerResponse} res @param {any} msg */
 const sse = (res, msg) => {
   if (!res.writableEnded && !res.destroyed) res.write(`event: message\ndata: ${JSON.stringify(msg)}\n\n`);
@@ -183,9 +201,9 @@ const offered = (caps) => {
  * server the person left at work anew under the agent. `now`: the clock, and `pingMs` how often a quiet stream hears a
  * comment (PING_MS): a test's own. `results`: where an answer is kept whole that a session's agent's program would take
  * only a head of (app/result-store.js, s6 g-results), under the chat's name at the door; none, and every answer goes whole.
- * @param {{ key?: Buffer, auth?: McpAuth | null, pool?: ReturnType<typeof createMcpPool> | null, log?: (level: string, msg: string) => void, now?: () => number, pingMs?: number, results?: import("../core/ports.js").ResultStore | null }} [o]
+ * @param {{ key?: Buffer, auth?: McpAuth | null, pool?: ReturnType<typeof createMcpPool> | null, log?: (level: string, msg: string) => void, now?: () => number, pingMs?: number, results?: import("../core/ports.js").ResultStore | null, clockOf?: typeof callClock }} [o]
  */
-export function createConnectorDoor({ key = randomBytes(32), auth = null, pool = null, log = () => {}, now = Date.now, pingMs = PING_MS, results = null } = {}) {
+export function createConnectorDoor({ key = randomBytes(32), auth = null, pool = null, log = () => {}, now = Date.now, pingMs = PING_MS, results = null, clockOf = callClock } = {}) {
   // One a server that did not answer is not asked again for a while, each agent's request under it answered in words;
   // one that answered before and does not now is served as it last listed itself, which the agent's cache holds. Its
   // connections close with their chat, never by their own idleness.
@@ -333,10 +351,35 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
     const c = chats.get(chat);
     if (!c) return;
     chats.delete(chat);
+    stopRunning(c, why);
     await Promise.all([...c.servers.values()].map((h) => letGo(h, why)));
   };
-  /** Whether a chat is at work: one of its turns runs, or a call of its servers does — an agent's, or one through Filament's door. @param {DoorChat} c */
-  const atWork = (c) => !!c.busy?.() || c.calls > 0 || [...c.servers.values()].some((h) => [...h.sessions].some((s) => s.calls.size > 0));
+  /** The calls a chat's agent was handed back, stopped where they still run and forgotten. @param {DoorChat} c @param {string} why */
+  const stopRunning = (c, why) => {
+    for (const r of c.running?.values() || []) {
+      r.own.abort(new Error(why));
+      r.handing?.settle(true);
+    }
+    c.running?.clear();
+  };
+  /**
+   * Whether a chat is at work: one of its turns runs, or a call of its servers does — an agent's, one through Filament's
+   * door, or one handed back that still runs (an answered one waiting to be waited for is not work).
+   * @param {DoorChat} c
+   */
+  const atWork = (c) => !!c.busy?.() || c.calls > 0 || [...(c.running?.values() || [])].some((r) => r.ended == null) || [...c.servers.values()].some((h) => [...h.sessions].some((s) => s.calls.size > 0));
+  /**
+   * The calls of a chat handed back that no turn of it has waited on for its idle clock, while none of its turns runs:
+   * stopped where they still run, and an answer nobody came for forgotten. @param {DoorChat} c
+   */
+  const sweepRunning = (c) => {
+    if (!c.running?.size || c.busy?.()) return;
+    for (const [k, r] of [...c.running]) {
+      if (now() - Math.max(r.waited, r.ended ?? 0) <= c.idleMs + IDLE_MARGIN_MS) continue;
+      c.running.delete(k);
+      r.own.abort(new Error(`no turn of the chat waited for it in ${Math.round(c.idleMs / 60_000)} minutes`));
+    }
+  };
   /** A chat whose servers are asked something: its idle clock starts again. @param {Held} h */
   const used = (h) => {
     const c = chats.get(h.chat);
@@ -349,6 +392,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
   const sweep = () => {
     conns.sweep?.();
     for (const [chat, c] of [...chats]) {
+      sweepRunning(c);
       if (atWork(c)) c.usedAt = now();
       else if (now() - c.usedAt > c.idleMs + IDLE_MARGIN_MS) void drop(chat, `the chat went unused ${Math.round(c.idleMs / 60_000)} minutes, and Filament let go of its MCP servers`);
     }
@@ -366,6 +410,53 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
     return s;
   };
 
+  /**
+   * A call of one of a chat's servers' tools: its answer, or — where it runs past `handBackMs` from the agent's request
+   * (`arrived`) — handed back, running on and kept by the chat for its agent to wait on (`waitFor`), so the agent's own
+   * clock never ends it. Until then the agent's `signal` stops it; after, the chat's servers let go of, or the person's
+   * own clock on the server, do — which, ending it before the hand-back, the agent hears as its answer.
+   * @param {DoorChat | undefined} c @param {Held} h @param {string} tool @param {Record<string, any>} args
+   * @param {(signal: AbortSignal) => Promise<any>} run
+   * @param {{ signal: AbortSignal | null, handBackMs: number | null, arrived?: number | null, callId?: string | null }} o
+   * @returns {Promise<{ answer: any } | { running: Running }>}
+   */
+  const handedCall = async (c, h, tool, args, run, { signal, handBackMs, arrived = null, callId = null }) => {
+    const own = new AbortController();
+    let handed = false;
+    const forward = () => void (handed || own.abort(signal?.reason));
+    if (signal?.aborted) forward();
+    else signal?.addEventListener("abort", forward, { once: true });
+    const started = arrived ?? now();
+    // The person's own clock on the server ends the call where it comes first: the race hands its end over as the answer.
+    const after = c ? handBackAfter(handBackMs, { spentMs: now() - started }) : null;
+    const done = run(own.signal);
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    try {
+      if (after == null || !c) return { answer: await done };
+      const first = await Promise.race([done, new Promise((r) => (timer = setTimeout(() => r(LATE), after)))]);
+      if (first !== LATE) return { answer: first };
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", forward);
+    }
+    handed = true;
+    /** @type {Running} */
+    const r = { id: randomBytes(4).toString("hex"), server: h.name, tool, args, started, own, done: done.then((answer) => ({ answer }), (error) => ({ error })), ended: null, waited: now(), handing: null, callId };
+    const running = (c.running ||= new Map());
+    running.set(r.id, r);
+    // Past the most, the oldest goes: stopped where it still runs.
+    for (const [k, old] of running) {
+      if (running.size <= RUNNING_MAX) break;
+      running.delete(k);
+      old.own.abort(new Error(`the chat's agent was handed back more than ${RUNNING_MAX} calls it did not wait for`));
+    }
+    void r.done.then(() => {
+      r.ended = now();
+      used(h);
+    });
+    return { running: r };
+  };
   /**
    * One of the agent's requests answered: its result, or its error as JSON-RPC says it; null where the agent cancelled
    * it, which MCP answers with nothing, or hung up, where nobody would read it. One the door stopped — its server let
@@ -415,7 +506,14 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
   const dispatch = async (s, m, signal, push) => {
     const h = s.held;
     const token = m.params?._meta?.progressToken;
-    const onProgress = push && token != null ? (/** @type {any} */ p) => push({ jsonrpc: "2.0", method: "notifications/progress", params: { ...p, progressToken: token } }) : null;
+    // A call's progress, strictly rising as MCP asks: its server's, and Filament's word between that it still runs.
+    const rising = createProgress();
+    let saidAt = now();
+    const tell = (/** @type {any} */ p) => {
+      saidAt = now();
+      push?.({ jsonrpc: "2.0", method: "notifications/progress", params: { ...p, progressToken: token } });
+    };
+    const onProgress = push && token != null ? (/** @type {any} */ p) => tell(rising.said(p)) : null;
     // A list asked is a list's change heard: what it owed of it is paid.
     const listed = /^(\w+)\/list$/.exec(String(m.method));
     if (listed) s.owed.delete(`notifications/${listed[1]}/list_changed`);
@@ -452,6 +550,8 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         return { tools: served.tools };
       }
       case "tools/call": {
+        // The agent's clock runs from its request: the server's start counts against it.
+        const arrived = now();
         const conn = await reached(h);
         const args = m.params?.arguments && typeof m.params.arguments === "object" ? m.params.arguments : {};
         // A name Filament gave a tool for the agent's program is called by the tool's own — found from the server's tools
@@ -467,16 +567,27 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         } catch {
           return { content: [{ type: "text", text: SETTINGS_UNREAD }], isError: true };
         }
-        /** @type {any} */
-        let answer;
+        // The agent's clock on this call (core/call-clock.js, s6 g-time): where progress holds it off and the agent hears
+        // the call's, Filament says it each beat the server is quiet; where nothing does and the session has Filament's
+        // door, the call is handed back before it, running on for the agent to wait on through the door.
+        const clock = clockOf(s.limits, { liftedMs: s.clockMs, beats: !!onProgress });
+        const beatMs = onProgress ? clock.beatMs : null;
+        const beat = beatMs ? setInterval(() => void (now() - saidAt >= beatMs - 50 && tell(rising.beat(now() - arrived))), beatMs) : null;
+        beat?.unref?.();
+        const tool = Object.hasOwn(s.own, name) ? s.own[name] : name;
+        /** @type {{ answer: any } | { running: Running }} */
+        let got;
         try {
-          answer = await conn.call(Object.hasOwn(s.own, name) ? s.own[name] : name, args, { raw: true, signal, onProgress, serve: servesOf(h) });
+          got = await handedCall(chats.get(h.chat), h, tool, args, (sig) => conn.call(tool, args, { raw: true, signal: sig, onProgress, serve: servesOf(h) }), { signal, handBackMs: s.door ? clock.handBackMs : null, arrived });
         } catch (/** @type {any} */ e) {
           // What the server said in its error reaches the model too, through the same redaction.
           if (clean && e instanceof Error) e.message = clean(e.message);
           throw e;
+        } finally {
+          if (beat) clearInterval(beat);
         }
-        return servedAnswer(h, s, redactedResult(answer, clean), clean);
+        if ("running" in got) return { content: [{ type: "text", text: handedBackWords(h.name, tool, got.running.id, now() - got.running.started) }] };
+        return servedAnswer(h, s, redactedResult(got.answer, clean), clean);
       }
       default: {
         // Resources, prompts, completions, the server's logging level, and whatever else it serves: asked as the agent asked.
@@ -601,11 +712,26 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
      * One of a chat's servers' tools called through Filament's own door (http/mcp.js, s6 g-door), by its own name, on
      * the connection the agent's calls of it take, its questions asked on the chat's turn: the server's answer as it
      * gave it. It keeps the chat's servers while it runs, as an agent's own call does. Throws in words where the chat
-     * holds no such server at the door now, or the server does not answer.
+     * holds no such server at the door now, or the server does not answer. Its progress reaches `onProgress` as the
+     * server says it.
      * @param {string} chat @param {string} server @param {string} tool @param {Record<string, any>} args
-     * @param {{ signal?: AbortSignal | null }} [o]
+     * @param {{ signal?: AbortSignal | null, onProgress?: ((p: any) => void) | null }} [o]
      */
-    async call(chat, server, tool, args, { signal = null } = {}) {
+    async call(chat, server, tool, args, { signal = null, onProgress = null } = {}) {
+      const got = await this.callHanded(chat, server, tool, args, { signal, onProgress, handBackMs: null });
+      return "answer" in got ? got.answer : null;
+    },
+
+    /**
+     * As `call`, handed back where it runs past `handBackMs` from the agent's request (`arrived`, s6 g-time): it runs
+     * on, kept by the chat, and its agent waits on it with `waitFor` — the agent's own clock, which would end it, never
+     * comes.
+     * @param {string} chat @param {string} server @param {string} tool @param {Record<string, any>} args
+     * `callId`: the agent's call it comes in, which a wait's hooks pair its answer by.
+     * @param {{ signal?: AbortSignal | null, onProgress?: ((p: any) => void) | null, handBackMs?: number | null, arrived?: number | null, callId?: string | null }} [o]
+     * @returns {Promise<{ answer: any } | { running: Running }>}
+     */
+    async callHanded(chat, server, tool, args, { signal = null, onProgress = null, handBackMs = null, arrived = null, callId = null } = {}) {
       const c = chats.get(chat);
       const h = c?.servers.get(server);
       if (!c || !h) throw rpcError(-32602, `no MCP server named ${server} is at Filament's door for this chat now: its next turn gives the chat's servers again`);
@@ -613,17 +739,96 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       c.calls++;
       try {
         const conn = await reached(h);
-        return await conn.call(tool, args, { raw: true, signal, serve: servesOf(h) });
+        return await handedCall(c, h, tool, args, (sig) => conn.call(tool, args, { raw: true, signal: sig, onProgress, serve: servesOf(h) }), { signal, handBackMs, arrived: arrived ?? null, callId });
       } finally {
         c.calls--;
         used(h);
       }
     },
 
+    /**
+     * A call its chat's agent was handed back, waited on for `ms` at most (s6 g-time): its answer once it ends, or its
+     * failure (`failed`), for one wait alone to hand over — `handedOver` then says whether it reached the agent —, or
+     * that it still runs, how long so far. Where another wait is handing its answer over, this one waits for that to
+     * settle: null where it reached the agent, the answer where it did not, `handing` where it has not settled within
+     * `ms`. Null where the chat holds no such call. `signal`: the wait's, which ends the wait alone, never the call.
+     * @param {string} chat @param {string} id  as its words name it, `c:` and eight hex digits
+     * @param {number} ms @param {{ signal?: AbortSignal | null }} [o]
+     * @returns {Promise<{ answer: any, call: Running } | { failed: any, call: Running } | { running: Running, ms: number } | { handing: Running } | null>}
+     */
+    async waitFor(chat, id, ms, { signal = null } = {}) {
+      const c = chats.get(chat);
+      const r = c?.running?.get(String(id || "").trim().replace(/^c:/i, "").toLowerCase());
+      if (!c || !r) return null;
+      r.waited = now();
+      /** @type {ReturnType<typeof setTimeout> | undefined} */
+      let timer;
+      /** @type {(() => void) | undefined} */
+      let stop;
+      const late = new Promise((done) => {
+        if (Number.isFinite(ms)) timer = setTimeout(() => done(LATE), Math.max(0, ms));
+        stop = () => done(LATE);
+        if (signal?.aborted) done(LATE);
+        else signal?.addEventListener("abort", stop, { once: true });
+      });
+      try {
+        for (;;) {
+          // Another wait hands it over: this one takes it where that did not reach the agent.
+          if (r.handing) {
+            const reached = await Promise.race([r.handing.settled, late]);
+            if (reached === LATE) return { handing: r };
+            if (reached || c.running?.get(r.id) !== r) return null;
+            continue;
+          }
+          const got = await Promise.race([r.done, late]);
+          r.waited = now();
+          if (got === LATE) return { running: r, ms: now() - r.started };
+          if (c.running?.get(r.id) !== r) return null;
+          // Two waits on one call: the first to come back hands it over.
+          if (r.handing) continue;
+          /** @type {(reached: boolean) => void} */
+          let settle = () => {};
+          const settled = /** @type {Promise<boolean>} */ (new Promise((s) => (settle = s)));
+          r.handing = { settled, settle };
+          return "error" in got ? { failed: got.error, call: r } : { answer: got.answer, call: r };
+        }
+      } finally {
+        clearTimeout(timer);
+        if (stop) signal?.removeEventListener("abort", stop);
+      }
+    },
+
+    /**
+     * A call's answer a wait handed over (`waitFor`): forgotten where it reached the agent, kept for its next wait where
+     * the agent hung up first. @param {string} chat @param {string} id @param {boolean} reached
+     */
+    handedOver(chat, id, reached) {
+      const c = chats.get(chat);
+      const r = c?.running?.get(String(id || "").trim().replace(/^c:/i, "").toLowerCase());
+      if (!c || !r) return;
+      const handing = r.handing;
+      r.handing = null;
+      if (reached) c.running?.delete(r.id);
+      handing?.settle(reached);
+    },
+
+    /**
+     * The calls a chat's agent was handed back, stopped and forgotten, and what its agent still waits on at the door
+     * stopped: the person stopped the chat, and nothing the agent began runs on past that — one it had made still to be
+     * handed back neither. @param {string} chat @param {string} why
+     */
+    stopCalls(chat, why) {
+      const c = chats.get(chat);
+      if (!c) return;
+      stopRunning(c, why);
+      for (const h of c.servers.values()) for (const s of h.sessions) for (const ctl of s.calls.values()) ctl.abort(new Error(why));
+    },
+
     /** Every session ended and every server's connection closed, settled once each has gone (a stdio server's tree). */
     async close() {
       clearInterval(sweeper);
       for (const s of [...sessions.values()]) end(s, "Filament is stopping");
+      for (const c of chats.values()) stopRunning(c, "Filament is stopping");
       chats.clear();
       await conns.closeAll();
     },
@@ -698,7 +903,9 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         const allowance = asked == null || !(Number(asked) >= 0) ? null : Math.floor(Number(asked));
         // The agent's program's limits, as its address names them, held for the session: its shape is fixed as it opens.
         const limits = limitsNamed(words.get("shape"));
-        s = touch({ id: randomBytes(16).toString("hex"), held: h, version: "", streams: new Set(), calls: new Map(), allowance, left: "", owed: new Set(), holds: "", inherits: h.carried.size ? new Set(h.carried) : null, limits, own: null, door: words.get("door") === "1" });
+        // The clock Filament set on the agent's entry for this server, where it set one (Codex's tool_timeout_sec).
+        const clock = Number(words.get("clock"));
+        s = touch({ id: randomBytes(16).toString("hex"), held: h, version: "", streams: new Set(), calls: new Map(), allowance, left: "", owed: new Set(), holds: "", inherits: h.carried.size ? new Set(h.carried) : null, limits, own: null, door: words.get("door") === "1", clockMs: Number.isFinite(clock) && clock > 0 ? clock * 1000 : null });
         h.sessions.add(s);
       } else s = ofAgent();
       if (!s) return noSession(sid ? "no such session: initialize again" : "initialize first: name the session (Mcp-Session-Id)");

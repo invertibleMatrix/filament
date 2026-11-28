@@ -6,7 +6,8 @@
 // tool reaches an agent's model is its probed limits played on what its program was served (harness.js
 // `modelToolsOf`), held to what Filament holds of its own tools and to what the chat's server lists itself: none
 // dropped, cut or renamed (s6, the owner's decision of 11-27). Its own part's step, `bulk`, opens a chat with a planted
-// server (fixtures/mcp-bulk-server.mjs) past every agent's limits, and calls through Filament's door and the agent's own.
+// server (fixtures/mcp-bulk-server.mjs) past every agent's limits, and calls through Filament's door and the agent's own;
+// `long` calls a stand-in server (fixtures/mcp-server.mjs) for longer than every agent's own clock on a call lets one run.
 import { join } from "node:path";
 import { modelToolsOf } from "../../src/core/parity/harness.js";
 import { trait } from "../../src/core/parity/traits.js";
@@ -19,7 +20,7 @@ import { refsWritten } from "../../src/core/tool-shape.js";
 import { partText } from "../../src/core/result-fit.js";
 import { FIXTURES } from "../helpers/app.js";
 import { BIG_ANSWER, BIG_ANSWER_TEXT, DOTTED, LONG_WORDS, LONG_WORDS_TEXT, PLANTED_TOOLS } from "../fixtures/mcp-bulk-server.mjs";
-import { brainSays, script } from "./stage.js";
+import { CALL_SCALE, brainSays, script } from "./stage.js";
 
 /** @typedef {import("../../src/core/parity/harness.js").Probe} Probe */
 /** @typedef {import("../../src/core/parity/harness.js").Observation} Observation */
@@ -362,6 +363,16 @@ const readsBack = (cut, answers) => {
   return { met: false, why: `a head and a pointer (r:${ref}) whose reads back join to other words than the whole, from character ${same}` };
 };
 
+/** The stand-in server of the long call, and how long its call runs: 6 minutes, past every agent's own clock, at the stage's scale. */
+const STAND = "stand";
+const LONG_MS = 360_000;
+/** Its answer (fixtures/mcp-server.mjs `slow`). */
+const LONG_DONE = /\bslow done\b/;
+/** The most waits on a call handed back the step makes. */
+const MOST_WAITS = 12;
+/** A span of the agent's own time, from one of the stage's (at CALL_SCALE). @param {number} ms */
+const agentSecs = (ms) => `${Math.round(ms / CALL_SCALE / 1000)} s`;
+
 /** A door call's input: find the planted server's tools, load two, call one. */
 const DOOR = Object.freeze({
   find: { action: "find", server: PLANTED_SERVER },
@@ -416,6 +427,33 @@ export const STEPS = {
       next = nextRead(String(stage.observe(agent, "bulk", from, { main: sessions }).filter((o) => o.boundary === "tool-answer").at(-1)?.text || ""));
     }
     return [...stage.observe(agent, "bulk", from, { main: sessions }), ...calls];
+  },
+  // A call of the chat's stand-in server that runs 6 minutes, past every agent's own clock on a call, made under its
+  // clock as its fake plays it at the stage's scale (`~clocked`, fixtures/agent-clock.mjs); where Filament handed it
+  // back, waited on through its door, under the same clock, until its answer comes (TL-23). The loop keeps no clock of
+  // its own: it is not asked.
+  async long(stage, agent) {
+    if (agent === "native") return [];
+    const settings = { plugins: { mcp: [{ name: STAND, command: process.execPath, args: [join(FIXTURES, "mcp-server.mjs")] }] } };
+    const from = stage.mark(agent);
+    const id = await stage.open(agent, { settings });
+    /** @type {(string | null)[]} */
+    const sessions = [];
+    /** @param {string} words */
+    const turn = async (words) => {
+      const t = await stage.start(id, words);
+      const r = await t.done;
+      if (r.status !== 200) throw new Error(`a long turn of ${id} failed (${r.status})`);
+      sessions.push(r.session);
+    };
+    const seen = () => stage.observe(agent, "long", from, { main: sessions });
+    await turn(`~servercall ${STAND} slow ${JSON.stringify({ ms: Math.round(LONG_MS * CALL_SCALE) })} ~clocked`);
+    const handed = /call: "(c:[0-9a-f]{8})"/.exec(String(seen().filter((o) => o.boundary === "served-answer").at(-1)?.text || ""))?.[1];
+    for (let n = 0; handed && n < MOST_WAITS; n++) {
+      await turn(`~mcpcall ${MCP_DOOR} ${JSON.stringify({ action: "wait", call: handed })} ~clocked`);
+      if (!/ is still running\b/.test(String(seen().filter((o) => o.boundary === "tool-answer").at(-1)?.text || ""))) break;
+    }
+    return seen();
   },
 };
 
@@ -504,24 +542,32 @@ export const probes = (_stage) => ({
       return { met: false, why: `its program hands its model ${read.read.length} of its ${text.length} characters (${read.past} past ${limits?.results.wholeUpTo})` };
     },
   },
-  // A long call of the chat's server outlives the agent's own clock on a call: it keeps none, or what Filament set on
-  // the session (the server's entry's clock) lifts it. What else holds a clock off — progress, a call handed back — is
-  // the gateway's to show (s6 g-time), with what this probe reads of it.
+  // A long call of the chat's server outlives the agent's own clock on a call, as its fake plays the clock its probe
+  // measured: its answer reaches the model — through Filament's progress where progress holds the clock off, by the
+  // clock Filament set on the server's entry where that lifts it, or handed back before the clock and its answer handed
+  // over by Filament's door's wait, none of them ended by the clock (s6 g-time).
   "TL-23": {
-    step: "bulk",
+    step: "long",
     test: (seen, ctx) => {
       if (ctx.agent === "native") return { met: true, why: "the loop keeps no clock of its own on a server's call: the person's alone (mcp-client.js MCP_NO_CLOCK)" };
-      const r = reachedOf(seen, ctx);
       const limits = ctx.record ? toolLimitsOf(ctx.record) : null;
       if (!limits?.calls) return { met: false, why: `no probe measured ${of(ctx)}'s clock on a call` };
-      const { silentMs, progressMs, liftedBy, progressHolds } = limits.calls;
+      const { silentMs, progressMs, progressHolds } = limits.calls;
       if (silentMs === null && progressMs === null) return { met: true, why: "its program keeps no clock on a call" };
-      const entry = /** @type {any} */ (r.servers?.find((s) => s.name === PLANTED_SERVER)?.entry || {});
-      const clock = Number(entry.tool_timeout_sec) || 0;
-      if (liftedBy?.includes("server") && clock >= 86_400) return { met: true, why: `its clock lifted by the server's entry (tool_timeout_sec=${clock})` };
-      const ends = `its program ends a call ${silentMs !== null ? `silent past ${Math.round(silentMs / 1000)} s` : `past ${Math.round(Number(progressMs) / 1000)} s`}${progressHolds ? ", which progress holds off" : ""}`;
-      const lifts = !liftedBy ? "no probe tried what lifts it" : !liftedBy.length ? "a probe saw nothing lift it" : liftedBy.includes("server") ? `the server's entry, which lifts it, holds ${clock ? `a clock of ${clock} s` : "none"}` : `Filament set none of what lifts it (${liftedBy.join(", ")})`;
-      return { met: false, why: `${ends}; ${lifts}` };
+      const ends = `its program's clock (${silentMs !== null ? `a call silent ${Math.round(silentMs / 1000)} s` : `a call of ${Math.round(Number(progressMs) / 1000)} s`}${progressHolds ? ", progress holding it off" : ""})`;
+      const call = /** @type {any} */ (seen.find((o) => o.boundary === "served-answer" && /** @type {any} */ (o.facts)?.tool === "slow"));
+      const played = call?.facts?.played;
+      if (!played) return { met: false, why: `its program's ${LONG_MS / 1000} s call of the stand-in server was not seen under its clock` };
+      if (played.cut || call.facts.error) return { met: false, why: `${ends} ended the ${LONG_MS / 1000} s call after ${agentSecs(played.ms)}${call.facts.error ? `: ${call.facts.error}` : ""}` };
+      const text = String(call.text || "");
+      if (LONG_DONE.test(text)) return { met: true, why: `answered after ${agentSecs(played.ms)}, past ${ends}${played.progress ? `, Filament's progress said ${played.progress} times` : played.hardMs != null ? `, lifted to ${agentSecs(played.hardMs)} by the server's entry` : ""}` };
+      if (!/call: "c:[0-9a-f]{8}"/.test(text)) return { met: false, why: `neither its answer nor a way to it came back: ${text.slice(0, 160)}` };
+      const waits = /** @type {any[]} */ (seen.filter((o) => o.boundary === "tool-answer" && /** @type {any} */ (o.facts)?.tool === MCP_DOOR));
+      const cut = waits.find((w) => w.facts.played?.cut);
+      if (cut) return { met: false, why: `handed back after ${agentSecs(played.ms)}, and ${ends} ended a wait on it after ${agentSecs(cut.facts.played.ms)}` };
+      const got = waits.findIndex((w) => LONG_DONE.test(String(w.text || "")));
+      if (got < 0) return { met: false, why: `handed back after ${agentSecs(played.ms)}, and none of ${waits.length} waits on it handed its answer over` };
+      return { met: true, why: `handed back after ${agentSecs(played.ms)}, before ${ends}, its answer handed over by the ${got + 1}${["st", "nd", "rd"][got] || "th"} of Filament's waits on it, each within the clock` };
     },
   },
 });

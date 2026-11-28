@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { personWords } from "./person-words.mjs";
+import { clockedAsk, playedClock } from "./agent-clock.mjs";
 let buf = "";
 const sessions = new Map();
 // Claude Code's one model beyond those it lists (ANTHROPIC_CUSTOM_MODEL_OPTION), offered last, as its adapter offers it:
@@ -2566,11 +2567,15 @@ async function handle(m) {
       // `~mcplate`: the call goes out a moment after it was announced, as an agent's does — its announcement and the
       // call reach Filament by two ways, and a test of what rides its answer needs the first one heard first.
       if (/~mcplate\b/.test(text)) await new Promise((r) => setTimeout(r, 50));
-      const r = await askFilament(s, mcpCall[1], JSON.parse(mcpCall[2]), drop?.signal);
+      // `~clocked`: under the agent's own clock on a call (agent-clock.mjs, FAKE_CALL_CLOCK), over Filament's address.
+      const clock = /~clocked\b/.test(text) && s.mcpUrl && !s.mcpStdio ? playedClock() : null;
+      /** @type {any} */
+      let played = null;
+      const r = clock ? await clockedAsk(s.mcpUrl, "tools/call", { name: mcpCall[1], arguments: JSON.parse(mcpCall[2]) }, clock).then((x) => ((played = x.played), x.answer)) : await askFilament(s, mcpCall[1], JSON.parse(mcpCall[2]), drop?.signal);
       s.dropCall = null;
       if (drop?.signal.aborted) { notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: callId, status: "failed" }); return void write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "cancelled" } }); }
       const answer = r.error ? `mcperr:${r.error.message}` : `mcp:${r.result?.isError ? "error:" : ""}${(r.result?.content || []).map((c) => c.text).join("")}`;
-      seen("answer", sessionId, { tool: mcpCall[1], text: (r.result?.content || []).map((c) => c.text).join(""), error: r.error?.message ?? null });
+      seen("answer", sessionId, { tool: mcpCall[1], text: (r.result?.content || []).map((c) => c.text).join(""), error: r.error?.message ?? null, ...(played ? { played } : {}) });
       // Claude's hook after the call runs as the call ends, before its result goes on (k3).
       if (claude) await afterHook(s, sessionId, "PostToolUse", { tool_name: `mcp__filament__${mcpCall[1]}`, tool_input: JSON.parse(mcpCall[2]), tool_response: r.result?.content || [], tool_use_id: callId });
       if (rawCall) res(callId, answer);
@@ -2588,9 +2593,14 @@ async function handle(m) {
       const [, server, tool, json] = serverCall;
       const callId = `srv_${s.prompts.length}`;
       notify(sessionId, { sessionUpdate: "tool_call", toolCallId: callId, title: `mcp__${server}__${tool}`, kind: "other", status: "pending", rawInput: JSON.parse(json), ...named(`mcp__${server}__${tool}`) });
-      const r = await callServer((s.given || []).find((x) => x?.name === server), tool, JSON.parse(json));
+      // `~clocked`: under the agent's own clock on a call, what it saw logged beside the answer (`played`).
+      const x = (s.given || []).find((g) => g?.name === server);
+      const clock = /~clocked\b/.test(text) && x?.url ? playedClock() : null;
+      /** @type {any} */
+      let played = null;
+      const r = clock ? await clockedAsk(x.url, "tools/call", { name: tool, arguments: JSON.parse(json) }, clock, { open: true }).then((c) => ((played = c.played), c.answer)) : await callServer(x, tool, JSON.parse(json));
       const words = (r.result?.content || []).map((c) => c.text ?? "").join("");
-      seen("served-answer", sessionId, { server, tool, text: words, error: r.error?.message ?? null });
+      seen("served-answer", sessionId, { server, tool, text: words, error: r.error?.message ?? null, ...(played ? { played } : {}) });
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: callId, status: r.error || r.result?.isError ? "failed" : "completed" });
       await agyStepped();
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${r.error ? `served:error:${r.error.message}` : `served:${words.length}`} ` } });

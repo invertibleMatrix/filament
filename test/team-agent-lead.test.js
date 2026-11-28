@@ -25,6 +25,7 @@ import { createAgentTools } from "../src/app/agent-tools.js";
 import { agentContext } from "../src/app/agent-context.js";
 import { planToolset } from "../src/adapters/agents/acp/toolset.js";
 import { McpToolServer } from "../src/http/mcp.js";
+import { limitsKey, toolLimitsAt } from "../src/core/tool-limits.js";
 import { WAKE_HEAD } from "../src/core/watchers.js";
 import { MEMBERS } from "./helpers/roster.js";
 import { shippedTeam } from "./helpers/team.js";
@@ -130,8 +131,10 @@ test("a part stands first in the agent's context: a lead's with the words for it
 });
 
 // (fails before: no — a guard the mutation pass asked for: a call over MCP that lost its agent's patience on the way,
-// and a lead whose session wanted nothing else of Filament's MCP server given none, passed every test)
-test("a lead's team tools alone bring Filament's MCP server to its session; a call over it carries its agent's patience where the bridge knows it (Codex's 600 s)", async () => {
+// and a lead whose session wanted nothing else of Filament's MCP server given none, passed every test. Where the bridge
+// knows none, the agent's own clock on a call gives it where a probe measured it (core/call-clock.js, s6 g-time):
+// Antigravity's, to its hand-back at 170 s; one no probe measured keeps Filament's own default)
+test("a lead's team tools alone bring Filament's MCP server to its session; a call over it carries its agent's patience: the bridge's where it knows it (Codex's 600 s), else its probed clock's", async () => {
   /** What a turn that wants only `want` offers the agent. @param {Record<string, boolean>} want */
   const plan = (want) => planToolset({ acp: {}, upstream: { id: "cli" }, proc: { initResult: { agentCapabilities: { mcpCapabilities: { http: true } } } }, profile: /** @type {any} */ ({}), turn: { bridge: "prompts" }, fullBridge: false, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: false, existingToken: null, notes: [], ...want });
   assert.equal(plan({}).wantMcp, false, "nothing wanted, no server");
@@ -139,15 +142,17 @@ test("a lead's team tools alone bring Filament's MCP server to its session; a ca
   assert.deepEqual([led.wantMcp, led.mcpServers.map((s) => s.name), led.pending?.team], [true, ["filament"], true]);
   /** @type {any[]} */
   const seen = [];
-  for (const patienceMs of [600_000, undefined]) {
+  const agy = limitsKey(/** @type {any} */ (toolLimitsAt("antigravity-acp", "1.5.15")));
+  for (const [patienceMs, shape] of /** @type {const} */ ([[600_000, null], [undefined, null], [undefined, agy]])) {
     const mcp = new McpToolServer({
-      bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "/w", upstream: { id: "codex", acp: {} }, native: false, chain: "c1", graph: false, team: true, ...(patienceMs ? { patienceMs } : {}) }), hands: {} },
+      bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "/w", upstream: { id: "codex", acp: {} }, native: false, chain: "c1", graph: false, team: true, shape, ...(patienceMs ? { patienceMs } : {}) }), hands: {} },
       tools: { memoryOn: () => false, list: () => [], has: (/** @type {string} */ n) => n === "wait", call: async (/** @type {string} */ _n, /** @type {any} */ _a, /** @type {any} */ ctx) => (seen.push(ctx.patienceMs), { text: "ok" }) },
     });
     const res = { writeHead() {}, end() {} };
     await mcp.handle({ method: "POST" }, res, "tok", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "wait", arguments: {} } }));
   }
-  assert.deepEqual(seen, [600_000, undefined]);
+  assert.deepEqual(seen.slice(0, 2), [600_000, undefined], "an agent no probe measured: Filament's own default (MCP_PATIENCE_MS)");
+  assert.ok(seen[2] <= 170_000 && seen[2] > 165_000, `Antigravity's, to its hand-back, from the request: ${seen[2]}`);
 });
 
 // (fails before: yes — V2-0b's second drive: a lead on Claude Code launched its own sub-agent, which no team holds,

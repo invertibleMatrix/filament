@@ -36,6 +36,8 @@ const CODEX_START_MARGIN_S = 5;
  * (`toolTimeoutSec`), so the call ends when the server answers or the chat is stopped, as it does in Filament's own loop.
  */
 const CODEX_CALL_CLOCK_S = 86_400;
+/** The clock Codex is told to keep on a server's calls, s: the person's, or a day's, with the door's margin. @param {{ toolTimeoutSec?: number }} s */
+const codexCallClockS = (s) => (Number(s.toolTimeoutSec) > 0 ? Number(s.toolTimeoutSec) : CODEX_CALL_CLOCK_S) + CODEX_START_MARGIN_S;
 
 /** A map of strings from an upstream's env, which may be written as ACP's own list. @param {any} env */
 const mapOf = (env) =>
@@ -79,7 +81,9 @@ export function serversFor(acp, chat, { title, http, cwd, fenced = false, relay 
   const door = [];
   for (const entry of Array.isArray(chat) ? chat : []) {
     const doored = !!entry.url && !entry.command && !!shape?.base && atDoor(shape.base, entry.url);
-    const s = doored && shape?.limits ? { ...entry, url: withShape(String(entry.url), shape.limits, shape.door === true) } : entry;
+    // Where the agent keeps the person's clocks (Codex), its address names the one it is told, which the door hands a
+    // long call back by (s6 g-time).
+    const s = doored && shape?.limits ? { ...entry, url: withShape(String(entry.url), shape.limits, shape.door === true, clocks ? codexCallClockS(entry) : null) } : entry;
     const relayed = s.url && !s.command && !http && relay && !Object.keys(s.headers || {}).length ? relay({ name: s.name, url: String(s.url) }) : null;
     if (s.url && !s.command && !http && !relayed) {
       words.push(`mcp: the chat's server ${s.name} is not given to ${title}: it is reached over HTTP, and ${title} takes MCP over stdio only (mcpCapabilities.http)`);
@@ -153,7 +157,7 @@ export const codexServers = (servers) =>
           ? { url: s.url, ...(Object.keys(s.headers).length ? { http_headers: s.headers } : {}) }
           : { command: s.command, args: s.args, ...(Object.keys(s.env).length ? { env: s.env } : {}), ...(s.cwd ? { cwd: s.cwd } : {}) }),
         startup_timeout_sec: (s.startupTimeoutSec || MCP_CONNECT_TIMEOUT_MS / 1000) + CODEX_START_MARGIN_S,
-        tool_timeout_sec: (s.toolTimeoutSec || CODEX_CALL_CLOCK_S) + CODEX_START_MARGIN_S,
+        tool_timeout_sec: codexCallClockS(s),
       },
     ]),
   );

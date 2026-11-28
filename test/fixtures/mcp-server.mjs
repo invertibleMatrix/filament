@@ -1,6 +1,6 @@
 // A scripted MCP server for the tests: stdio (newline JSON-RPC) by default, streamable HTTP with `--http`.
 // Tools: echo (read-only: returns its text), write_note (writes <name>.txt in the cwd — not read-only), slow (answers
-// after `ms`), fail (an isError result), rich (text + image + structured content; with `png` the image is PNG bytes, `bytes`
+// after `ms`; over stdio, with `every`, its progress said that often where the call asked for it), fail (an isError result), rich (text + image + structured content; with `png` the image is PNG bytes, `bytes`
 // long, else bytes that are no image). Records the requests it saw in
 // the file named by MCP_FIXTURE_LOG when set, one JSON line each; `--crash` exits before answering; `--stderr`
 // writes a line to stderr first. Over HTTP the initialize answer carries an mcp-session-id, tools/call `sse` answers
@@ -85,9 +85,14 @@ async function handle(msg) {
       case "write_note":
         writeFileSync(join(process.cwd(), `${a.name}.txt`), String(a.text));
         return { content: [{ type: "text", text: `wrote ${a.name}.txt` }] };
-      case "slow":
+      case "slow": {
+        const token = msg.params?._meta?.progressToken;
+        let n = 0;
+        const beat = Number(a.every) > 0 && token != null && !args.includes("--http") ? setInterval(() => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: ++n } })}\n`), Number(a.every)) : null;
         await new Promise((r) => setTimeout(r, Number(a.ms) || 1000));
+        if (beat) clearInterval(beat);
         return { content: [{ type: "text", text: "slow done" }] };
+      }
       case "fail":
         return { content: [{ type: "text", text: "it broke" }], isError: true };
       case "rich":

@@ -16,7 +16,7 @@ import { PassThrough } from "node:stream";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { FIXTURES, parseSse, startApp } from "./helpers/app.js";
+import { FIXTURES, parseSse, startApp, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { confirmedOf } from "../src/core/catalogues.js";
@@ -33,8 +33,7 @@ const programNamed = (root, name) => {
   const dir = join(root, name);
   mkdirSync(dir);
   if (process.platform === "win32") {
-    copyFileSync(FAKE_ACP, join(dir, "fake-acp-agent.mjs"));
-    copyFileSync(join(FIXTURES, "person-words.mjs"), join(dir, "person-words.mjs"));
+    copyFakeAcp(dir);
     writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
     return join(dir, `${name}.cmd`);
   }

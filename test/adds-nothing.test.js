@@ -9,10 +9,10 @@
 // model it names is itself a coding agent's.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { startApp, fakeUpstream, FAKE_ACP_AGENT, FIXTURES } from "./helpers/app.js";
+import { startApp, fakeUpstream, FAKE_ACP_AGENT, FIXTURES, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 import { AcpBridge } from "../src/acp.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
@@ -273,8 +273,7 @@ test("a session's settings say Claude Code's headers so the ask rides where that
 function fakeClaude(dir) {
   const win = process.platform === "win32";
   if (win) {
-    copyFileSync(FAKE_ACP_AGENT, join(dir, "fake-acp-agent.mjs"));
-    copyFileSync(join(dirname(FAKE_ACP_AGENT), "person-words.mjs"), join(dir, "person-words.mjs"));
+    copyFakeAcp(dir);
     writeFileSync(join(dir, "claude-agent-acp.cmd"), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
   } else {
     writeFileSync(join(dir, "claude-agent-acp"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_ACP_AGENT}" "$@"\n`);

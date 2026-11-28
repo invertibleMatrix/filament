@@ -5331,8 +5331,19 @@ of the turn, said in a line — unless it answered before, when its tools stay a
 down. A call has no limit of its own: it runs until it answers, or until you stop the chat. Each server's sheet has
 **Time limits** to change either (`startupTimeoutSec`, up to 600, and `toolTimeoutSec`, up to 86,400, both in seconds).
 Import from other apps brings Codex's `startup_timeout_sec` and `tool_timeout_sec` with its servers. Codex keeps a
-clock of its own on every call (60 seconds unless told): Filament tells it your limit, or a day where you set none,
+clock of its own on every call (300 seconds unless told): Filament tells it your limit, or a day where you set none,
 and its time to start, with five seconds' room for Filament's door between.
+
+Each coding agent's own program keeps a clock on a call, and Filament keeps it from ending a long one. Claude Code ends
+a call that is silent for 60 seconds, so while a server is quiet Filament tells it every 15 seconds that the call is
+still running; its waits on Filament's own tools run up to ten minutes the same way. Antigravity ends any call at 180
+seconds, so a call still running at 170 seconds is handed back to it: the call runs on, and the agent waits for its
+answer through Filament's `mcp` tool (`action: "wait"`), each wait answering within its clock, your post-tool hooks
+reading the answer once it comes. An agent whose clock nobody has measured is handed a call back at 40 seconds. Your
+own limit still ends a call, handed back or not; where it ends the call before the hand-back would come, the agent
+hears that as the call's answer. Stopping the chat ends the calls it was handed back, and so does its servers being
+let go of. One that no turn of the chat waits for is stopped once the chat has gone unused as long as its servers stay
+for, and an answer nobody came for is forgotten then.
 
 **What a server asks.** A server may ask Filament things while it works, and in a chat Filament's own agent runs:
 - **Its roots**: the chat's folder (a helper's worktree, for the servers it runs there). When the chat works in another

@@ -5,7 +5,7 @@
 // The app runs in the test's process: what a coding agent's terminal set there is taken out first (`clean-env.js`).
 import "./clean-env.js";
 import http from "node:http";
-import { writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "../../src/server.js";
@@ -19,6 +19,24 @@ import { ENVIRONMENT_VERSION } from "../../src/app/agent/environment.js";
 export const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures");
 export const FAKE_SIDECAR = join(FIXTURES, "fake-sidecar.mjs");
 export const FAKE_ACP_AGENT = join(FIXTURES, "fake-acp-agent.mjs");
+/**
+ * The fake ACP agent copied into `dir` as `fake-acp-agent.mjs`, with every module of the fixtures it imports beside it,
+ * theirs too — read from its own imports, so a copy never lacks one it gained: a program of an agent's name on Windows
+ * is a shim beside its script. → the copy's path. @param {string} dir
+ */
+export function copyFakeAcp(dir) {
+  /** @type {Set<string>} */
+  const taken = new Set();
+  /** @param {string} name */
+  const take = (name) => {
+    if (taken.has(name)) return;
+    taken.add(name);
+    copyFileSync(join(FIXTURES, name), join(dir, name));
+    for (const m of readFileSync(join(FIXTURES, name), "utf8").matchAll(/^import [^;]*? from "\.\/([\w.-]+\.mjs)";/gm)) take(m[1]);
+  };
+  take("fake-acp-agent.mjs");
+  return join(dir, "fake-acp-agent.mjs");
+}
 
 /**
  * @typedef {object} UpstreamCall  What the fake upstream received: one entry per HTTP request.

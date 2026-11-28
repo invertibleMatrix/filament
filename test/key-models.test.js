@@ -9,7 +9,7 @@ import "./helpers/clean-env.js";
 import { describe, test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,7 @@ import * as keyModelsJs from "../src/adapters/agents/acp/key-models.js";
 import { renderHints } from "../src/core/notes.js";
 
 const { keyAccess, keyModels } = keyModelsJs;
-import { startApp, fakeUpstream } from "./helpers/app.js";
+import { startApp, fakeUpstream, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
@@ -68,8 +68,7 @@ let n = 0;
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "filament-key-models-"));
   if (process.platform === "win32") {
-    copyFileSync(FAKE, join(dir, "fake-acp-agent.mjs"));
-    copyFileSync(join(dirname(FAKE), "person-words.mjs"), join(dir, "person-words.mjs"));
+    copyFakeAcp(dir);
     writeFileSync(join(dir, "claude-agent-acp.cmd"), `@ECHO off\r\nSET dp0=%~dp0\r\n"${process.execPath}" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
     command = join(dir, "claude-agent-acp.cmd");
   } else {

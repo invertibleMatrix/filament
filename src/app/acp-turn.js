@@ -5353,6 +5353,9 @@ export function createAcpTurn(deps) {
         }
         openEnded(agentFailed);
         planEnded();
+        // A stop ends the calls of the chat's servers its agent was handed back to wait on (s6 g-time): nothing it was
+        // told runs on outlives the person's stop. A turn that ended on its own leaves them for its next turn's wait.
+        if (door && (stopCtl.signal.aborted || clientAbort.signal.aborted)) door.stopCalls?.(doorChat, "the chat was stopped");
         // The turn is over, however it ended: Still open weighs a long wait in a running turn alone (`over`).
         if (openFor && memChain) openFor.over(memChain);
         // A turn that ended on its own leaves each task of the planner's own still running idle where nothing is at work

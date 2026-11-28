@@ -5,13 +5,14 @@
 import "./helpers/clean-env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpBridge } from "../src/acp.js";
 import { ownAgentsOff, ownOffAtStart } from "../src/adapters/agents/acp/own-agents.js";
 import { removeDirs } from "./helpers/wait.js";
+import { copyFakeAcp } from "./helpers/app.js";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
 const lines = (/** @type {string} */ f) => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -24,8 +25,7 @@ const lines = (/** @type {string} */ f) => (existsSync(f) ? readFileSync(f, "utf
 const fakeIn = (dir) => {
   const win = process.platform === "win32";
   if (win) {
-    copyFileSync(FAKE, join(dir, "fake-acp-agent.mjs"));
-    copyFileSync(join(dirname(FAKE), "person-words.mjs"), join(dir, "person-words.mjs"));
+    copyFakeAcp(dir);
   }
   return (name) => {
     if (win) writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);

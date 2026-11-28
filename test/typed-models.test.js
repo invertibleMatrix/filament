@@ -6,7 +6,7 @@
 // turn on one it does not offer always says so.
 import { describe, test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,7 @@ import { bindUi, state as runtimeState } from "../src/ui/runtime.js";
 import { upstreams } from "../src/ui/pages/destinations.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { fmt } from "../src/ui/lib/format.js";
-import { startApp, fakeUpstream } from "./helpers/app.js";
+import { startApp, fakeUpstream, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 
 describe("a coding agent that picks its model per session (Claude over ACP)", () => {
@@ -146,8 +146,7 @@ describe("Claude Code given a name typed on its card that it does not list", () 
     // The fake under the name of Claude Code's adapter, so Filament takes it for Claude Code — named by its path: a bare
     // name is looked up in npm's own folder before the PATH, where the person's real adapter is.
     if (process.platform === "win32") {
-      copyFileSync(FAKE, join(dir, "fake-acp-agent.mjs"));
-      copyFileSync(join(dirname(FAKE), "person-words.mjs"), join(dir, "person-words.mjs"));
+      copyFakeAcp(dir);
       // npm's shim as it is written, which Filament reads to run the script with a node of its own (`shimScript`).
       writeFileSync(join(dir, "claude-agent-acp.cmd"), `@ECHO off\r\nSET dp0=%~dp0\r\n"${process.execPath}" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
       command = join(dir, "claude-agent-acp.cmd");

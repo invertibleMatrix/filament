@@ -11,7 +11,7 @@
 // 11-11: Claude's adapter announces a call bare and says its input after; Cursor's SDK writes one out as its model does).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -22,7 +22,7 @@ import { QUIET_MARK, quietWords } from "../src/core/quiet.js";
 import { projectIdOf } from "../src/core/project-id.js";
 import { disposeBackgroundShells, disposeSpills, startCommandShell, stopShell } from "../src/adapters/tools/hands.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
-import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
+import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { hookedIn } from "./helpers/fake-calls.js";
 
@@ -48,8 +48,7 @@ const cursorProgram = (root) => {
   const dir = join(root, "cursor");
   mkdirSync(dir);
   if (process.platform === "win32") {
-    copyFileSync(FAKE_ACP_AGENT, join(dir, "fake-acp-agent.mjs"));
-    copyFileSync(join(FIXTURES, "person-words.mjs"), join(dir, "person-words.mjs"));
+    copyFakeAcp(dir);
     writeFileSync(join(dir, "cursor-agent.cmd"), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
     return join(dir, "cursor-agent.cmd");
   }

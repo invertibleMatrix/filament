@@ -12,16 +12,39 @@ import { MCP_DOOR } from "../../src/core/mcp-door.js";
 import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
 import { FORK_SUMMARY_INSTRUCTION } from "../../src/app/sessions/compactor.js";
 import { trait } from "../../src/core/parity/traits.js";
+import { callClock } from "../../src/core/call-clock.js";
+import { toolLimitsOf } from "../../src/core/tool-limits.js";
 import { traitsOf } from "./records.js";
 import { projectIdOf } from "../../src/core/project-id.js";
 import { EVIDENCE_HEAD } from "../../src/services/memory/brain.js";
 import { newGoal } from "../../src/services/memory/goal.js";
-import { FAKE_ACP_AGENT, FIXTURES, TEST_CLOCK, anthropicReply, fakeUpstream, startApp } from "../helpers/app.js";
+import { FAKE_ACP_AGENT, FIXTURES, TEST_CLOCK, anthropicReply, fakeUpstream, startApp, copyFakeAcp } from "../helpers/app.js";
 import { scratchDir } from "../helpers/scratch.js";
 import { removeDirs, until } from "../helpers/wait.js";
 
 /** @typedef {import("../../src/core/parity/harness.js").Observation} Observation */
 /** @typedef {import("../../src/core/parity/contract.js").SessionKind} SessionKind */
+
+/**
+ * How much faster than the agents' own the stage's clocks on a call run (s6 g-time): each fake plays its probed clock on
+ * a `~clocked` call this much faster (fixtures/agent-clock.mjs), and Filament's on a chat server's call, for an agent a
+ * probe measured, keeps step with it — a 6-minute call takes 18 s.
+ */
+export const CALL_SCALE = 0.05;
+/**
+ * Filament's clock on a call of the agent's (core/call-clock.js), as the stage runs it: an agent's that a probe measured
+ * at the stage's scale, as its fake plays its own; one that none measured as Filament keeps it, its fake playing none.
+ * @type {typeof callClock}
+ */
+const stageClock = (limits, o) => {
+  const c = callClock(limits, o);
+  if (!limits?.calls) return c;
+  // The hand-back's margin before the clock kept at 2 s at least, as a scaled one would leave a moment: the agent's
+  // answer has to travel back under the load of a whole run.
+  const patienceMs = c.patienceMs * CALL_SCALE;
+  const handBackMs = c.handBackMs == null ? null : Math.max(1_000, patienceMs - Math.max((c.patienceMs - c.handBackMs) * CALL_SCALE, 2_000));
+  return { beatMs: c.beatMs == null ? null : c.beatMs * CALL_SCALE, patienceMs, handBackMs };
+};
 
 /** The words a sub-agent of Filament's loop is opened with: its requests are its own session's. */
 export const SUB_LOOP = "You are a sub-agent run by Filament";
@@ -131,8 +154,7 @@ function programNamed(root, name) {
   const dir = join(root, name);
   mkdirSync(dir);
   if (process.platform === "win32") {
-    copyFileSync(FAKE_ACP_AGENT, join(dir, "fake-acp-agent.mjs"));
-    copyFileSync(join(FIXTURES, "person-words.mjs"), join(dir, "person-words.mjs"));
+    copyFakeAcp(dir);
     writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
     return join(dir, `${name}.cmd`);
   }
@@ -207,6 +229,17 @@ export async function openStage() {
    * @returns {Record<string, string>}
    */
   const agyHooksOf = () => (trait(traitsOf("antigravity-acp"), "hooks.addedFolder") === true ? { FAKE_ACP_AGY_HOOKS: "1" } : {});
+  /**
+   * The clock on a call an agent's fake plays on a `~clocked` call (fixtures/agent-clock.mjs): the agent's own as its probe
+   * measured it (`calls`), at the stage's scale; none where no probe did.
+   * @param {string} agent The agent's trait records' name.
+   * @returns {Record<string, string>}
+   */
+  const clockOf = (agent) => {
+    const record = traitsOf(agent);
+    const calls = record ? toolLimitsOf(record)?.calls : null;
+    return calls ? { FAKE_CALL_CLOCK: JSON.stringify({ ...calls, scale: CALL_SCALE }) } : {};
+  };
   /** Each agent: the route its chats take, and how Filament runs it. */
   const AGENTS = /** @type {const} */ ({
     native: { model: "agent/brain-model" },
@@ -244,15 +277,16 @@ export async function openStage() {
       // (`checksIn`), so it comes within the step; a real minute in every other: no check-in comes ahead of the wake a
       // step waits for, as none would five minutes after a turn. What is still open is weighed by a clock a step may run
       // ahead.
-      overrides: { idleWakeMinuteMs: (/** @type {string} */ chat) => (checkingIn.has(chat) ? 400 : 60_000), stillOpenNow: () => Date.now() + ahead, today },
+      // Filament's clock on a call keeps step with the fakes' (`stageClock`).
+      overrides: { idleWakeMinuteMs: (/** @type {string} */ chat) => (checkingIn.has(chat) ? 400 : 60_000), stillOpenNow: () => Date.now() + ahead, today, callClock: stageClock },
       configure: (cfg) => {
         const at = { cwdDefault: projDir, permissions: "allow-all", hints: false };
         // Claude runs its hook before each call and its Stop hook as every turn would end, as Claude Code does.
         cfg.upstreams = [
-          { id: "claude", name: "Claude", type: "acp", acp: { command: claudeProgram, args: [], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_STOP_HOOK: "1", FAKE_ACP_COMPACT_HOOK: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code"), ...capsOf("claude-code") }), ...at } },
-          { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex"), FAKE_CODEX_SERVED: "1" }, cwdDefault: projDir, permissions: "allow-all" } },
+          { id: "claude", name: "Claude", type: "acp", acp: { command: claudeProgram, args: [], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_STOP_HOOK: "1", FAKE_ACP_COMPACT_HOOK: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code"), ...capsOf("claude-code"), ...clockOf("claude-code") }), ...at } },
+          { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex"), FAKE_CODEX_SERVED: "1", ...clockOf("codex") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step"), FAKE_ACP_MCP_GATE: join(gateOf("cursor"), "mcp"), ...capsOf("cursor") }), ...at } },
-          { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity"), ...capsOf("antigravity-acp"), ...agyHooksOf() }), ...at } },
+          { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity"), ...capsOf("antigravity-acp"), ...agyHooksOf(), ...clockOf("antigravity-acp") }), ...at } },
           { id: "acp", name: "Some agent", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("acp", { FAKE_ACP_TICK_DIR: gateOf("acp"), FAKE_ACP_MCP_GATE: join(gateOf("acp"), "mcp") }), ...at } },
           // `brain-plain` takes no tools, as some models a person runs the loop on: a turn on it is offered none.
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "brain-model": { input: 1, output: 1, contextTokens: 200000 }, "brain-plain": { input: 1, output: 1, contextTokens: 200000, tools: false } } },
@@ -594,11 +628,12 @@ export async function openStage() {
         // its own tools for the session: what reached its model of them is the judge's to play (harness.js `modelToolsOf`).
         else if (l.what === "served") out.push({ step, boundary: "model-tools", session, facts: { servers: l.servers || [], held: heldOf(l.servers) } });
         // A chat server's tool's answer as it reached the agent's program, whole.
-        else if (l.what === "served-answer") out.push({ step, boundary: "served-answer", text: String(l.text || ""), session, facts: { server: l.server, tool: l.tool, error: l.error ?? null } });
+        // Under the agent's clock (`~clocked`), what that clock saw of the call (`played`: how long, the progress heard, whether it ended it).
+        else if (l.what === "served-answer") out.push({ step, boundary: "served-answer", text: String(l.text || ""), session, facts: { server: l.server, tool: l.tool, error: l.error ?? null, ...(l.played ? { played: l.played } : {}) } });
         else if (l.what === "history") {
           if (l.text) out.push({ step, boundary: "first-prompt", text: String(l.text), session });
         } else if (l.what === "permission") out.push({ step, boundary: "permission", text: [l.title, JSON.stringify(l.outcome), l.meta ? JSON.stringify(l.meta) : ""].join("\n"), session });
-        else if (l.what === "answer") out.push({ step, boundary: "tool-answer", text: String(l.text), session });
+        else if (l.what === "answer") out.push({ step, boundary: "tool-answer", text: String(l.text), session, ...(l.played ? { facts: { tool: l.tool, error: l.error ?? null, played: l.played } } : {}) });
         // What its model read of a call of its own tool's, after what a hook of the agent's rewrote of it (k15).
         else if (l.what === "result") out.push({ step, boundary: "tool-answer", text: String(l.text), session });
         // What a hook of the agent's answered that reaches its model: a refusal its hook before a call carried (k2).

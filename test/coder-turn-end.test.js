@@ -8,10 +8,10 @@
 // server.mjs under FAKE_CODEX_HOOKS=0.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FIXTURES, parseSse, startApp } from "./helpers/app.js";
+import { FIXTURES, parseSse, startApp, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { idleAtEndLine } from "../src/core/task-graph.js";
 import { keepComeBack, peekShellExits, runningShellsOf, stopShell } from "../src/adapters/tools/hands.js";
@@ -34,8 +34,7 @@ describe("a turn that would end keeps going for an agent with no Stop hook (s4-t
     const dir = join(root, name);
     mkdirSync(dir);
     if (process.platform === "win32") {
-      copyFileSync(FAKE_ACP, join(dir, "fake-acp-agent.mjs"));
-      copyFileSync(join(FIXTURES, "person-words.mjs"), join(dir, "person-words.mjs"));
+      copyFakeAcp(dir);
       writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
       return join(dir, `${name}.cmd`);
     }

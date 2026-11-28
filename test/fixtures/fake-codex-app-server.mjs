@@ -111,6 +111,7 @@ import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 
 import { basename, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { personWords } from "./person-words.mjs";
+import { clockedAsk, playedClock } from "./agent-clock.mjs";
 
 const env = process.env;
 /** The login kept in CODEX_HOME, where FAKE_CODEX_SIGNED_OUT is `home`. */
@@ -597,7 +598,8 @@ let mcpCalls = 0;
 /**
  * `~mcpcall <tool> <json>`: a call of one of Filament's own tools over the MCP server its thread was given (its config's
  * `mcp_servers.filament`), as Codex makes one — an `mcpToolCall` item —, its answer said back: `mcp:<text>`,
- * `mcp:error:<text>` for a call it refused, `mcperr:<why>` where none answered.
+ * `mcp:error:<text>` for a call it refused, `mcperr:<why>` where none answered. With `~clocked`, under Codex's own
+ * clock on a call, as `~servercall`'s, Filament's entry's `tool_timeout_sec` lifting it.
  * @param {string} threadId @param {string} turnId @param {string} text
  */
 async function mcpCall(threadId, turnId, text) {
@@ -616,14 +618,19 @@ async function mcpCall(threadId, turnId, text) {
     notify("item/started", { threadId, turnId, item: { ...item, status: "inProgress" } });
     // The call goes out a moment after its item started, as Codex's does: the two reach Filament by two ways.
     await new Promise((r) => setTimeout(r, 50));
+    const clock = /~clocked\b/.test(text) ? playedClock(env) : null;
+    /** @type {any} */
+    let played = null;
     const r = url
-      ? await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: asked[1], arguments: sent } }) })
-          .then((x) => x.json())
-          .catch((e) => ({ error: { message: e.message } }))
+      ? clock
+        ? await clockedAsk(url, "tools/call", { name: asked[1], arguments: sent }, clock, { liftedS: Number(threads.get(threadId)?.servers?.filament?.tool_timeout_sec) || null }).then((x) => ((played = x.played), x.answer))
+        : await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: asked[1], arguments: sent } }) })
+            .then((x) => x.json())
+            .catch((e) => ({ error: { message: e.message } }))
       : { error: { message: "no MCP server" } };
     const words = (r.result?.content || []).map((/** @type {any} */ c) => c.text).join("");
     answer = r.error ? `mcperr:${r.error.message}` : `mcp:${r.result?.isError ? "error:" : ""}${words}`;
-    seen("answer", threadId, { tool: asked[1], text: words, error: r.error?.message ?? null });
+    seen("answer", threadId, { tool: asked[1], text: words, error: r.error?.message ?? null, ...(played ? { played } : {}) });
     const done = r.error || r.result?.isError ? { status: "failed", error: { message: r.error?.message || words } } : { status: "completed", result: { content: r.result.content, structuredContent: null } };
     notify("item/completed", { threadId, turnId, item: { ...item, ...done, durationMs: 5 } });
     return r.result ?? { error: r.error?.message ?? null };
@@ -716,7 +723,9 @@ const servedOf = (config) =>
  * `~servercall <server> <tool> <json>`: a call of a tool of one of the chat's servers its thread was given, as Codex
  * makes one — an `mcpToolCall` item —, its answer logged whole (`served-answer`) for the parity harness to read as Codex
  * hands it to its model (core/model-tools.js `modelReads`), and said back by its length: `served:<characters>`, or
- * `served:error:<why>`.
+ * `served:error:<why>`. With `~clocked`, under Codex's own clock on a call (agent-clock.mjs, FAKE_CALL_CLOCK): its
+ * progress taken as a stream, ended where the clock ends it — the server's entry's `tool_timeout_sec` where it lifts it —,
+ * what the clock saw logged beside the answer (`played`).
  * @param {string} threadId @param {string} turnId @param {string} text
  */
 async function serverCall(threadId, turnId, text) {
@@ -726,9 +735,13 @@ async function serverCall(threadId, turnId, text) {
   const args = JSON.parse(json);
   const item = { type: "mcpToolCall", id: `mcp_${++mcpCalls}`, server, tool, arguments: args, result: null, error: null, durationMs: null };
   notify("item/started", { threadId, turnId, item: { ...item, status: "inProgress" } });
-  const r = await askServer(threads.get(threadId)?.servers?.[server], "tools/call", { name: tool, arguments: args });
+  const entry = threads.get(threadId)?.servers?.[server];
+  const clock = /~clocked\b/.test(text) ? playedClock(env) : null;
+  /** @type {any} */
+  let played = null;
+  const r = clock && entry?.url ? await clockedAsk(String(entry.url), "tools/call", { name: tool, arguments: args }, clock, { open: true, liftedS: Number(entry.tool_timeout_sec) || null }).then((x) => ((played = x.played), x.answer)) : await askServer(entry, "tools/call", { name: tool, arguments: args });
   const words = (r.result?.content || []).map((/** @type {any} */ c) => c.text ?? "").join("");
-  seen("served-answer", threadId, { server, tool, text: words, error: r.error?.message ?? null });
+  seen("served-answer", threadId, { server, tool, text: words, error: r.error?.message ?? null, ...(played ? { played } : {}) });
   const done = r.error || r.result?.isError ? { status: "failed", error: { message: r.error?.message || words } } : { status: "completed", result: { content: r.result.content, structuredContent: null } };
   notify("item/completed", { threadId, turnId, item: { ...item, ...done, durationMs: 5 } });
   await say(threadId, turnId, r.error ? `served:error:${r.error.message}` : `served:${words.length}`);

@@ -1,0 +1,325 @@
+// @ts-check
+// A long call outlives each coding agent's own clock on it (s6 g-time): the clock as each agent's probe measured it
+// (core/call-clock.js), Filament's progress where progress holds that clock off, and a call handed back where nothing
+// does, running on for the agent to wait on through Filament's door (http/mcp-connector.js, http/mcp.js).
+import { test, describe } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { BEAT_MS, UNMEASURED_PATIENCE_MS, callClock, createProgress, handBackAfter, handedBackWords, stillRunningWords } from "../src/core/call-clock.js";
+import { toolLimitsAt } from "../src/core/tool-limits.js";
+import { createConnectorDoor } from "../src/http/mcp-connector.js";
+import { McpToolServer } from "../src/http/mcp.js";
+import { MCP_DOOR } from "../src/core/mcp-door.js";
+import { connectMcp } from "../src/adapters/tools/mcp-client.js";
+import { CONNECTOR_PATH, withShape } from "../src/adapters/agents/turn-bridge.js";
+import { removeDirs } from "./helpers/wait.js";
+
+const CLAUDE = toolLimitsAt("claude-code", "0.93.0");
+const CODEX = toolLimitsAt("codex", "0.163.0");
+const AGY = toolLimitsAt("antigravity-acp", "1.5.15");
+/** The stand-in server, whose `slow` answers after `ms`. */
+const SERVER = { name: "stand", command: process.execPath, args: [fileURLToPath(new URL("./fixtures/mcp-server.mjs", import.meta.url))] };
+
+describe("each agent's clock on a call (s6 g-time)", () => {
+  test("progress holds Claude Code's off; Codex's is the entry's where Filament set one; Antigravity's comes whatever is said; an agent no probe measured keeps today's", () => {
+    assert.deepEqual(callClock(CLAUDE), { beatMs: BEAT_MS, patienceMs: Infinity, handBackMs: null }, "a beat every 15 s: never handed back");
+    assert.deepEqual(callClock(CLAUDE, { beats: false }), { beatMs: null, patienceMs: 60_000, handBackMs: 50_000 }, "a call that cannot say progress meets its 60 s");
+    assert.deepEqual(callClock(CODEX, { liftedMs: 86_405_000 }), { beatMs: null, patienceMs: 86_405_000, handBackMs: 86_405_000 - 4_320_250 }, "a day, as its entry says");
+    assert.deepEqual(callClock(CODEX), { beatMs: null, patienceMs: 300_000, handBackMs: 285_000 }, "300 s where no entry said otherwise");
+    assert.deepEqual(callClock(AGY), { beatMs: null, patienceMs: 180_000, handBackMs: 170_000 }, "180 s, progress or not");
+    assert.deepEqual(callClock(AGY, { liftedMs: 86_405_000 }), callClock(AGY), "an entry its probe never saw lift it lifts nothing");
+    assert.deepEqual(callClock(null), { beatMs: BEAT_MS, patienceMs: UNMEASURED_PATIENCE_MS, handBackMs: UNMEASURED_PATIENCE_MS - 10_000 });
+  });
+
+  test("a call's progress rises, the server's and Filament's beats between; the words name the wait", () => {
+    const p = createProgress();
+    const seen = [p.said({ progress: 5, total: 10 }).progress, p.beat(15_000).progress, p.said({ progress: 5 }).progress, p.said({ progress: 9 }).progress, p.beat(30_000).progress];
+    for (let i = 1; i < seen.length; i++) assert.ok(seen[i] > seen[i - 1], `rising: ${seen.join(", ")}`);
+    assert.equal(seen[3], 9, "the server's own value where it rises");
+    assert.equal(p.beat(125_000).message, "still running (125 s)");
+    assert.equal(handedBackWords("stand", "slow", "0a1b2c3d", 170_400), '[Filament: stand\'s slow is still running after 2 min 50 s, longer than your program lets one call run. It runs on, and Filament keeps its answer for you: mcp({ action: "wait", call: "c:0a1b2c3d" }) waits for it.]');
+    assert.match(stillRunningWords("stand", "slow", "0a1b2c3d", 4_000), /still running, 4 s so far\. mcp\(\{ action: "wait", call: "c:0a1b2c3d" \}\) waits on\.\]$/);
+  });
+
+  test("a hand-back counts from the agent's request; none comes where the agent's clock never does", () => {
+    assert.equal(handBackAfter(170_000), 170_000);
+    assert.equal(handBackAfter(170_000, { spentMs: 20_000 }), 150_000, "a server's start counts against the agent's clock");
+    assert.equal(handBackAfter(170_000, { spentMs: 200_000 }), 1, "past it: at once");
+    assert.equal(handBackAfter(null), null);
+    assert.equal(handBackAfter(Infinity), null);
+  });
+});
+
+/**
+ * The connector behind an HTTP server of its own, its clock `clock` whatever the agent, serving `spec` (the chat's idle
+ * clock `idleMs`; the door's own `now`), closed with the test.
+ * @param {import("node:test").TestContext} t @param {import("../src/core/call-clock.js").CallClock} clock @param {any} [spec]
+ * @param {{ idleMs?: number, now?: () => number }} [o]
+ */
+async function hosted(t, clock, spec = SERVER, { idleMs, now } = {}) {
+  const door = createConnectorDoor({ clockOf: () => clock, ...(now ? { now } : {}) });
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    const p = new URL(String(req.url), "http://door").pathname;
+    if (!p.startsWith(CONNECTOR_PATH)) return void res.writeHead(404).end();
+    await door.handle(req, res, p.slice(CONNECTOR_PATH.length), body);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
+  const folder = mkdtempSync(join(tmpdir(), "filament-call-clock-"));
+  t.after(async () => {
+    await door.close();
+    server.closeAllConnections();
+    await new Promise((r) => server.close(() => r(undefined)));
+    await removeDirs(folder);
+  });
+  const base = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
+  const [given] = await door.set(base, "chat-t", [spec], { cwd: folder, ...(idleMs ? { idleMs } : {}) });
+  /** The agent's connection to the stand-in at the door, its address as its bridge writes it. @param {boolean} doored */
+  const agent = async (doored) => {
+    const conn = await connectMcp({ name: given.name, url: withShape(given.url, AGY, doored), type: "http" }, { timeoutMs: 20_000 });
+    t.after(() => conn.close());
+    return conn;
+  };
+  return { door, agent };
+}
+
+/** An answer's words. @param {any} r */
+const wordsOf = (r) => (r?.content || []).map((/** @type {any} */ c) => c.text).join("");
+
+describe("a long call of a chat's server at Filament's door (s6 g-time)", () => {
+  // (fails before: yes — Antigravity's 180 s ended a call of the person's server, whatever it was doing)
+  test("past the agent's clock the call is handed back, runs on, and the door's wait hands its answer over once", async (t) => {
+    const { door, agent } = await hosted(t, { beatMs: null, patienceMs: 600, handBackMs: 300 });
+    const conn = await agent(true);
+    const handed = wordsOf(await conn.call("slow", { ms: 1500 }, { raw: true }));
+    const id = /call: "c:([0-9a-f]{8})"/.exec(handed)?.[1];
+    assert.ok(id, handed);
+    assert.match(handed, /^\[Filament: stand's slow is still running after 0 s, longer than your program lets one call run\./);
+    const early = await door.waitFor("chat-t", `c:${id}`, 50);
+    assert.ok(early && "running" in early, "still running");
+    const got = await door.waitFor("chat-t", `c:${id}`, 10_000);
+    assert.ok(got && "answer" in got, "its answer, once it ends");
+    assert.match(wordsOf(/** @type {any} */ (got).answer), /slow done/);
+    door.handedOver("chat-t", `c:${id}`, true);
+    assert.equal(await door.waitFor("chat-t", `c:${id}`, 50), null, "handed over once");
+    // One within the clock is answered as it is; a session with no door to wait through is never handed one back.
+    assert.match(wordsOf(await conn.call("slow", { ms: 10 }, { raw: true })), /slow done/);
+    const bare = await agent(false);
+    assert.match(wordsOf(await bare.call("slow", { ms: 600 }, { raw: true })), /slow done/);
+  });
+
+  test("a call handed back stops with its chat's servers, and its wait then finds none", async (t) => {
+    const { door, agent } = await hosted(t, { beatMs: null, patienceMs: 600, handBackMs: 200 });
+    const conn = await agent(true);
+    const id = /call: "c:([0-9a-f]{8})"/.exec(wordsOf(await conn.call("slow", { ms: 60_000 }, { raw: true })))?.[1];
+    assert.ok(id);
+    await door.set("http://127.0.0.1:1", "chat-t", []);
+    assert.equal(await door.waitFor("chat-t", `c:${id}`, 50), null);
+  });
+
+  // (fails before: yes — the person's own clock turned the hand-back off, though it waits out silence alone: a server
+  // that said its progress ran past it, and Antigravity's 180 s ended the call)
+  test("a call that says its progress past the person's own clock is handed back all the same, and its answer comes", async (t) => {
+    const { door, agent } = await hosted(t, { beatMs: null, patienceMs: 2_000, handBackMs: 1_500 }, { ...SERVER, toolTimeoutSec: 1 });
+    const conn = await agent(true);
+    const id = /call: "c:([0-9a-f]{8})"/.exec(wordsOf(await conn.call("slow", { ms: 3_000, every: 200 }, { raw: true, onProgress: () => {} })))?.[1];
+    assert.ok(id, "handed back at 1.5 s, past the person's 1 s that its progress holds off");
+    const got = await door.waitFor("chat-t", `c:${id}`, 10_000);
+    assert.match(wordsOf(/** @type {any} */ (got)?.answer), /slow done/, "it ran its 3 s");
+  });
+
+  // (fails before: yes — two waits on one call both handed its answer over, the person's hooks reading it twice; one
+  // that never reached the agent lost it, and a wait while another handed it over was told it was gone)
+  test("a call's answer is handed over by one wait alone: another waits on that, and takes it where it never reached the agent", async (t) => {
+    const { door, agent } = await hosted(t, { beatMs: null, patienceMs: 600, handBackMs: 100 });
+    const conn = await agent(true);
+    const id = `c:${/call: "c:([0-9a-f]{8})"/.exec(wordsOf(await conn.call("slow", { ms: 600 }, { raw: true })))?.[1]}`;
+    const kind = (/** @type {any} */ g) => (g == null ? null : Object.keys(g).find((k) => k !== "call" && k !== "ms"));
+    // Two at once: the first to come back hands it over; the other waits on that, and it reached the agent.
+    const both = [door.waitFor("chat-t", id, 5_000), door.waitFor("chat-t", id, 5_000)];
+    assert.equal(kind(await Promise.race(both)), "answer");
+    const during = await door.waitFor("chat-t", id, 50);
+    assert.ok(during && "handing" in during, "one that cannot wait for the hand-over hears it is being handed over");
+    door.handedOver("chat-t", id, false);
+    assert.deepEqual((await Promise.all(both)).map(kind), ["answer", "answer"], "the first's agent hung up: the other takes it");
+    door.handedOver("chat-t", id, true);
+    assert.equal(await door.waitFor("chat-t", id, 50), null, "it reached the agent: forgotten");
+  });
+
+  // (fails before: yes — a call handed back ran on past the person's stop, until Filament restarted, and one still to be
+  // handed back was handed back after it)
+  test("the person's stop ends the calls the chat's agent was handed back, and those it still waits on", async (t) => {
+    const handed = await hosted(t, { beatMs: null, patienceMs: 600, handBackMs: 100 });
+    const id = /call: "c:([0-9a-f]{8})"/.exec(wordsOf(await (await handed.agent(true)).call("slow", { ms: 60_000 }, { raw: true })))?.[1];
+    assert.ok(id);
+    handed.door.stopCalls("chat-t", "the chat was stopped");
+    assert.equal(await handed.door.waitFor("chat-t", `c:${id}`, 50), null);
+    const waiting = await hosted(t, { beatMs: null, patienceMs: 60_000, handBackMs: 30_000 });
+    const conn = await waiting.agent(true);
+    const at = Date.now();
+    const call = conn.call("slow", { ms: 60_000 }, { raw: true }).then((r) => wordsOf(r), (e) => String(e?.message || e));
+    await new Promise((r) => setTimeout(r, 300));
+    waiting.door.stopCalls("chat-t", "the chat was stopped");
+    assert.match(await call, /stopped, as the chat was stopped/, "answered why, never handed back after the stop");
+    assert.ok(Date.now() - at < 5_000, `at the stop: ${Date.now() - at} ms`);
+  });
+
+  // (fails before: yes — a call handed back and never waited for kept its chat at work, its servers held until restart)
+  test("a call no turn waited on for the chat's idle clock is stopped, and the chat's servers then go as an idle chat's do", async (t) => {
+    let clock = 1_000_000;
+    const { door, agent } = await hosted(t, { beatMs: null, patienceMs: 600, handBackMs: 100 }, SERVER, { idleMs: 1_000, now: () => clock });
+    const conn = await agent(true);
+    const id = /call: "c:([0-9a-f]{8})"/.exec(wordsOf(await conn.call("slow", { ms: 60_000 }, { raw: true })))?.[1];
+    assert.ok(id);
+    door.sweep();
+    assert.ok(await door.waitFor("chat-t", `c:${id}`, 10), "within the clock it stays");
+    clock += 1_000 + 10 * 60_000 + 1;
+    door.sweep();
+    assert.equal(await door.waitFor("chat-t", `c:${id}`, 10), null, "stopped and forgotten");
+    assert.deepEqual(await door.tools("chat-t", { limits: null, door: false, allowance: null }, ["stand"]), [], "its servers let go of");
+  });
+
+  // (fails before: no — the person's clock ended a call before; it must still, handed back or not)
+  test("the person's own clock on the server still ends a call: as its answer where it comes first, through the wait where it comes after the hand-back", async (t) => {
+    const timed = { ...SERVER, toolTimeoutSec: 1 };
+    const first = await hosted(t, { beatMs: null, patienceMs: 3_000, handBackMs: 2_000 }, timed);
+    const conn = await first.agent(true);
+    let at = Date.now();
+    const answered = await conn.call("slow", { ms: 5_000 }, { raw: true }).then((r) => wordsOf(r), (e) => String(e?.message || e));
+    assert.doesNotMatch(answered, /still running|slow done/, answered);
+    assert.ok(Date.now() - at < 1_900, `at the person's 1 s, never handed back: ${Date.now() - at} ms`);
+    const late = await hosted(t, { beatMs: null, patienceMs: 600, handBackMs: 300 }, timed);
+    const agent = await late.agent(true);
+    at = Date.now();
+    const id = /call: "c:([0-9a-f]{8})"/.exec(wordsOf(await agent.call("slow", { ms: 5_000 }, { raw: true })))?.[1];
+    assert.ok(id, "handed back at 0.3 s");
+    const got = await late.door.waitFor("chat-t", `c:${id}`, 5_000);
+    assert.ok(got && "failed" in got, `ended by the person's clock, as the wait hears it: ${JSON.stringify(got && Object.keys(got))}`);
+    assert.ok(Date.now() - at < 2_500, `at 1 s, never at the server's 5 s: ${Date.now() - at} ms`);
+  });
+
+  // (fails before: yes — the door said ": ping" comments alone, which Claude Code's clock never hears: a quiet call ended at 60 s)
+  test("a quiet call the agent hears progress of is said to run each beat, strictly rising", async (t) => {
+    const { agent } = await hosted(t, { beatMs: 150, patienceMs: Infinity, handBackMs: null });
+    const conn = await agent(true);
+    /** @type {any[]} */
+    const heard = [];
+    assert.match(wordsOf(await conn.call("slow", { ms: 800 }, { raw: true, onProgress: (p) => void heard.push(p) })), /slow done/);
+    assert.ok(heard.length >= 3, `beats: ${heard.length}`);
+    for (let i = 1; i < heard.length; i++) assert.ok(heard[i].progress > heard[i - 1].progress);
+    assert.match(String(heard[0].message), /^still running \(\d+ s\)$/);
+  });
+});
+
+describe("a long call of Filament's own server (s6 g-time)", () => {
+  /** A session whose door reaches a chat whose call of `slow` takes `ms`. @param {number} ms */
+  const serverOf = (ms) => {
+    const turn = { done: false, over: new AbortController(), toolsAt: { callOf: async () => ({ id: "call-1", round: 1 }), callIsOwn: async () => true, beforeCall: async () => null, afterCall: async () => ({ text: "", withheld: false }) } };
+    const ctx = { conv: null, turn, cwd: "C:/p", upstream: { id: "coder", acp: {} }, native: false, chain: "c1", graph: false, shape: null, door: { chat: "chat-1", servers: ["stand"], shape: null, allowance: null }, permit: async () => ({ asked: false }) };
+    const tool = { name: "slow", description: "Answer after ms milliseconds.", inputSchema: { type: "object" } };
+    const srv = new McpToolServer({ bridge: /** @type {any} */ ({ contextForMcpToken: () => ctx }), tools: /** @type {any} */ ({ memoryOn: () => false, list: () => [], has: () => false }), redactOf: null });
+    srv.connectors = /** @type {any} */ ({
+      tools: async () => [{ server: "stand", tools: [tool], listed: new Set(["slow"]), whole: new Set(["slow"]), problem: null }],
+      callHanded: async (/** @type {any} */ _c, /** @type {any} */ _s, /** @type {any} */ _t, /** @type {any} */ _a, /** @type {any} */ o) => {
+        await new Promise((r) => setTimeout(r, ms));
+        o.onProgress?.({ progress: 1, message: "the server's own" });
+        return { answer: { content: [{ type: "text", text: `slept ${ms}` }] } };
+      },
+    });
+    return srv;
+  };
+  /** The agent hanging up the request `sent` is answering now. */
+  let hangUp = () => {};
+  /** A request to the server, as an agent that streams sends it; what it wrote. @param {McpToolServer} srv @param {any} msg @param {string} accept */
+  const sent = async (srv, msg, accept) => {
+    const out = { head: /** @type {any} */ (null), body: "" };
+    /** @type {(() => void)[]} */
+    const closers = [];
+    hangUp = () => closers.forEach((c) => c());
+    const res = { writableEnded: false, destroyed: false, on(/** @type {string} */ e, /** @type {() => void} */ cb) { if (e === "close") closers.push(cb); }, writeHead(/** @type {number} */ s, /** @type {any} */ h) { out.head = { s, h }; }, write(/** @type {string} */ b) { out.body += b; return true; }, end(/** @type {any} */ b) { out.body += b || ""; this.writableEnded = true; } };
+    await srv.handle(/** @type {any} */ ({ method: "POST", headers: { accept } }), /** @type {any} */ (res), "tok", JSON.stringify({ jsonrpc: "2.0", id: 1, ...msg }));
+    return out;
+  };
+  const call = { method: "tools/call", params: { name: MCP_DOOR, arguments: { action: "call", tool: "mcp__stand__slow", args: {} }, _meta: { progressToken: "p1" } } };
+
+  // (fails before: yes — Filament's server answered every call in JSON, silent while it ran, so Claude Code's 60 s ended it)
+  test("a call whose agent hears its progress is answered as a stream: beats while it runs, the server's own between, then its answer", async () => {
+    const srv = serverOf(700);
+    srv.clockOf = () => ({ beatMs: 150, patienceMs: Infinity, handBackMs: null });
+    const out = await sent(srv, call, "application/json, text/event-stream");
+    assert.equal(out.head.h["content-type"], "text/event-stream");
+    const events = out.body.split("\n\n").filter(Boolean).map((e) => JSON.parse(e.replace(/^event: message\ndata: /, "")));
+    const progress = events.filter((e) => e.method === "notifications/progress").map((e) => e.params);
+    assert.ok(progress.length >= 3, `beats: ${progress.length}`);
+    assert.ok(progress.every((p) => p.progressToken === "p1"));
+    for (let i = 1; i < progress.length; i++) assert.ok(progress[i].progress > progress[i - 1].progress);
+    assert.equal(progress.at(-1)?.message, "the server's own");
+    assert.equal(events.at(-1).id, 1);
+    assert.equal(events.at(-1).result.content[0].text, "slept 700");
+    // An agent that takes no stream, or whose progress holds no clock off, is answered in JSON as before.
+    const plain = await sent(srv, call, "application/json");
+    assert.equal(plain.head.h["content-type"], "application/json; charset=utf-8");
+    srv.clockOf = () => ({ beatMs: null, patienceMs: 180_000, handBackMs: 170_000 });
+    assert.match(String((await sent(srv, call, "application/json, text/event-stream")).head.h["content-type"]), /^application\/json/);
+  });
+
+  // (fails before: yes — Antigravity's 180 s ended a door call of the person's server, and nothing waited on what it left)
+  test("a door call handed back is waited on through the door: still running within the agent's clock, then its answer, read by the person's hooks then, once, under the call it was made in", async () => {
+    const srv = serverOf(0);
+    /** @type {any} */
+    const running = { id: "0a1b2c3d", server: "stand", tool: "slow", args: { ms: 1 }, started: Date.now() - 170_000, callId: null };
+    /** @type {any[]} */
+    const waits = [];
+    /** @type {any[]} */
+    const hooked = [];
+    /** @type {any[]} */
+    const handed = [];
+    /** @type {any[]} */
+    const asked = [];
+    let ends = 0;
+    srv.clockOf = () => ({ beatMs: null, patienceMs: 180_000, handBackMs: 170_000 });
+    const connectors = /** @type {any} */ (srv.connectors);
+    connectors.callHanded = async (/** @type {any} */ _c, /** @type {any} */ _s, /** @type {any} */ _t, /** @type {any} */ _a, /** @type {any} */ o) => (asked.push(o), (running.callId = o.callId), { running });
+    connectors.handedOver = (/** @type {string} */ chat, /** @type {string} */ id, /** @type {boolean} */ reached) => void handed.push([chat, id, reached]);
+    connectors.waitFor = async (/** @type {string} */ chat, /** @type {string} */ id, /** @type {number} */ ms) => {
+      waits.push({ chat, id, ms });
+      ends++;
+      // The second wait's agent hangs up before it reads the answer: the third hands it over again.
+      if (ends === 2) hangUp();
+      return ends === 1 ? { running, ms: 175_000 } : ends <= 3 ? { answer: { content: [{ type: "text", text: "slow done" }] }, call: running } : null;
+    };
+    const ctx = /** @type {any} */ (srv.bridge).contextForMcpToken();
+    ctx.turn.toolsAt.afterCall = async (/** @type {any[]} */ ...a) => (hooked.push(a), { text: "", withheld: false });
+    let claims = 0;
+    ctx.turn.toolsAt.callOf = async () => ({ id: `call-${++claims}`, round: 1 });
+    const text = async (/** @type {any} */ args) => {
+      const body = (await sent(srv, { method: "tools/call", params: { name: MCP_DOOR, arguments: args } }, "application/json")).body;
+      return JSON.parse(body).result.content.map((/** @type {any} */ c) => c.text).join("");
+    };
+    assert.match(await text({ action: "call", tool: "mcp__stand__slow", args: { ms: 1 } }), /^\[Filament: stand's slow is still running after 2 min 5\d s, longer than your program lets one call run\. .*mcp\(\{ action: "wait", call: "c:0a1b2c3d" \}\) waits for it\.\]$/);
+    assert.equal(asked[0].callId, "call-1", "handed the agent's call it came in");
+    assert.deepEqual(hooked, [], "no hook reads an answer not there yet");
+    assert.equal(await text({ action: "wait", call: "c:0a1b2c3d" }), stillRunningWords("stand", "slow", "0a1b2c3d", 175_000));
+    await text({ action: "wait", call: "c:0a1b2c3d" });
+    assert.deepEqual(hooked, [["call-1", "mcp__stand__slow", { ms: 1 }, "slow done", true]], "the person's hooks read it as it is handed over, under the call it was made in and the tool's own name");
+    assert.deepEqual(handed, [["chat-1", "c:0a1b2c3d", false]], "its agent hung up: kept for the next wait");
+    assert.equal(await text({ action: "wait", call: "c:0a1b2c3d" }), "slow done");
+    assert.equal(hooked.length, 1, "handed over again as the hooks left it, not read by them twice");
+    assert.deepEqual(handed.at(-1), ["chat-1", "c:0a1b2c3d", true]);
+    assert.match(await text({ action: "wait", call: "c:0a1b2c3d" }), /^No call c:0a1b2c3d is running for this chat/);
+    assert.ok(waits.every((w) => w.ms <= 170_000 && w.ms > 165_000), `each within the agent's clock on a call of Filament's, from the request: ${waits.map((w) => w.ms)}`);
+    assert.match(await text({ action: "wait", call: "0a1b2c3d" }), /^wait needs call: the id of a call handed back/);
+    // A weighing fork takes no answer of the agent's; a wait with no turn of the chat running hands nothing over.
+    ctx.weighs = true;
+    assert.match(await text({ action: "wait", call: "c:0a1b2c3d" }), /^Not run/);
+    ctx.weighs = false;
+    ctx.turn.done = true;
+    assert.match(await text({ action: "wait", call: "c:0a1b2c3d" }), /^No turn of this chat runs to hand c:0a1b2c3d's answer over in/);
+    assert.equal(waits.length, 4, "neither waited");
+  });
+});

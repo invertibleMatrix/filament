@@ -14,6 +14,7 @@ import { resultRef } from "../src/app/sessions/shapes.js";
 import { fitAnswer, partOf } from "../src/core/result-fit.js";
 import { probes as startProbes } from "./parity/start.js";
 import { probes as midturnProbes } from "./parity/midturn.js";
+import { CALL_SCALE } from "./parity/stage.js";
 import { QUIET_MARK } from "../src/core/quiet.js";
 
 const claude = traitsOf("claude-code");
@@ -167,8 +168,8 @@ test("TL-02 and TL-03 hold Filament's tools to what Filament holds of them, by w
 test("the chat's server's tools: each reachable (TL-06) and whole under its own name (TL-20); its door (TL-21); its answer (TL-22); a long call (TL-23)", () => {
   const p = toolProbes(/** @type {any} */ ({}));
   const mine = [own("tasks")];
-  const planted = (/** @type {any} */ entry = {}) => ({ name: "planted", transport: "http", entry, tools: PLANTED_TOOLS.map((t) => ({ ...t, alwaysLoad: false })) });
-  const bulk = (/** @type {any} */ entry = {}) => served([ownServer(mine, upfront), planted(entry)], mine, "bulk");
+  const planted = () => ({ name: "planted", transport: "http", entry: {}, tools: PLANTED_TOOLS.map((t) => ({ ...t, alwaysLoad: false })) });
+  const bulk = () => served([ownServer(mine, upfront), planted()], mine, "bulk");
   // Codex: every tool reachable, its search handing it whole; the dotted name written with _ is renamed, and a
   // schema's keywords its model never reads are cut.
   assert.equal(p["TL-06"].test?.(bulk(), { agent: "codex", record: codex })?.met, true);
@@ -241,12 +242,25 @@ test("the chat's server's tools: each reachable (TL-06) and whole under its own 
   const pointed = String(head(ref).text);
   assert.equal(p["TL-22"].test?.([...answered(pointed), ...parts()], { agent: "claude-code", record: claude })?.met, true);
   assert.match(String(p["TL-22"].test?.([...answered(`${pointed}${"x".repeat(60_000)}`)], { agent: "codex", record: codex })?.why), /^its program cuts Filament's pointer from the \d+ characters it was handed \(middle cut past 40000\)$/);
-  // A long call: Codex's clock lifted by the entry's, Claude Code's by nothing Filament sets.
-  assert.deepEqual(p["TL-23"].test?.(bulk({ tool_timeout_sec: 86_400 }), { agent: "codex", record: codex }), { met: true, why: "its clock lifted by the server's entry (tool_timeout_sec=86400)" });
-  assert.deepEqual(p["TL-23"].test?.(bulk(), { agent: "codex", record: codex }), { met: false, why: "its program ends a call silent past 300 s; the server's entry, which lifts it, holds none" });
-  assert.deepEqual(p["TL-23"].test?.(bulk({ tool_timeout_sec: 600 }), { agent: "codex", record: codex }), { met: false, why: "its program ends a call silent past 300 s; the server's entry, which lifts it, holds a clock of 600 s" });
-  assert.deepEqual(p["TL-23"].test?.(bulk(), { agent: "claude-code", record: claude }), { met: false, why: "its program ends a call silent past 60 s, which progress holds off; no probe tried what lifts it" });
-  assert.deepEqual(p["TL-23"].test?.(bulk(), { agent: "acp", record: null }), { met: false, why: "no probe measured acp's clock on a call" });
+  // A 6-minute call, as each agent's fake played its probed clock on it at the stage's scale: answered through
+  // Filament's progress (Claude Code), by the entry's lifted clock (Codex), or handed back and waited for (Antigravity);
+  // not, where the clock ended it.
+  const at = (/** @type {number} */ s) => s * 1000 * CALL_SCALE;
+  const long = (/** @type {string} */ text, /** @type {any} */ played, /** @type {string | null} */ error = null) => ({ step: "long", boundary: /** @type {const} */ ("served-answer"), text, facts: { server: "stand", tool: "slow", error, played } });
+  const waited = (/** @type {string} */ text, /** @type {any} */ played) => ({ step: "long", boundary: /** @type {const} */ ("tool-answer"), text, facts: { tool: "mcp", error: null, played } });
+  assert.deepEqual(p["TL-23"].test?.([long("slow done", { ms: at(361), progress: 24, cut: false, silentMs: at(60), hardMs: null })], { agent: "claude-code", record: claude }), { met: true, why: "answered after 361 s, past its program's clock (a call silent 60 s, progress holding it off), Filament's progress said 24 times" });
+  assert.deepEqual(p["TL-23"].test?.([long("", { ms: at(60), progress: 0, cut: true, silentMs: at(60), hardMs: null }, "MCP error -32001: Request timed out")], { agent: "claude-code", record: claude }), { met: false, why: "its program's clock (a call silent 60 s, progress holding it off) ended the 360 s call after 60 s: MCP error -32001: Request timed out" });
+  assert.deepEqual(p["TL-23"].test?.([long("slow done", { ms: at(360), progress: 0, cut: false, silentMs: null, hardMs: at(86_405) })], { agent: "codex", record: codex }), { met: true, why: "answered after 360 s, past its program's clock (a call silent 300 s), lifted to 86405 s by the server's entry" });
+  const handed = '[Filament: stand\'s slow is still running after 2 min 50 s, longer than your program lets one call run. It runs on, and Filament keeps its answer for you: mcp({ action: "wait", call: "c:0a1b2c3d" }) waits for it.]';
+  const agyClock = (/** @type {number} */ s, cut = false) => ({ ms: at(s), progress: 0, cut, silentMs: null, hardMs: at(180) });
+  const still = '[Filament: stand\'s slow is still running, 5 min 40 s so far. mcp({ action: "wait", call: "c:0a1b2c3d" }) waits on.]';
+  assert.deepEqual(p["TL-23"].test?.([long(handed, agyClock(170)), waited(still, agyClock(170)), waited("slow done", agyClock(20))], { agent: "antigravity", record: agy }), { met: true, why: "handed back after 170 s, before its program's clock (a call silent 180 s), its answer handed over by the 2nd of Filament's waits on it, each within the clock" });
+  assert.deepEqual(p["TL-23"].test?.([long(handed, agyClock(170)), waited("", agyClock(180, true))], { agent: "antigravity", record: agy }), { met: false, why: "handed back after 170 s, and its program's clock (a call silent 180 s) ended a wait on it after 180 s" });
+  assert.deepEqual(p["TL-23"].test?.([long(handed, agyClock(170)), waited(still, agyClock(170))], { agent: "antigravity", record: agy }), { met: false, why: "handed back after 170 s, and none of 1 waits on it handed its answer over" });
+  assert.deepEqual(p["TL-23"].test?.([long("[Filament: something else]", agyClock(1))], { agent: "antigravity", record: agy }), { met: false, why: "neither its answer nor a way to it came back: [Filament: something else]" });
+  assert.deepEqual(p["TL-23"].test?.(bulk(), { agent: "codex", record: codex }), { met: false, why: "its program's 360 s call of the stand-in server was not seen under its clock" });
+  assert.deepEqual(p["TL-23"].test?.([], { agent: "acp", record: null }), { met: false, why: "no probe measured acp's clock on a call" });
+  assert.equal(p["TL-23"].test?.([], { agent: "native", record: null })?.met, true);
 });
 
 // (fails before: yes — TL-15 named Antigravity's own question and sub-agent tools standing in a sub-agent, not that a

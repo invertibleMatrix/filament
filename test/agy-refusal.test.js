@@ -11,11 +11,11 @@
 // a program named agy (fixtures/fake-acp-agent.mjs under FAKE_ACP_AGY_STEER, `~agyrun`).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FIXTURES, parseSse, startApp } from "./helpers/app.js";
+import { FIXTURES, parseSse, startApp, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { confirmedOf } from "../src/core/catalogues.js";
@@ -37,8 +37,7 @@ describe("Antigravity's turn goes on past a call Filament refused, with Filament
     const dir = join(root, name);
     mkdirSync(dir);
     if (process.platform === "win32") {
-      copyFileSync(FAKE_ACP, join(dir, "fake-acp-agent.mjs"));
-      copyFileSync(join(FIXTURES, "person-words.mjs"), join(dir, "person-words.mjs"));
+      copyFakeAcp(dir);
       writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
       return join(dir, `${name}.cmd`);
     }

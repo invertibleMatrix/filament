@@ -7,7 +7,7 @@
 // account's identity and plan's tier, and its windows after a turn.
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,7 @@ import { createAgentAccounts } from "../src/services/agent-accounts.js";
 import { agentCause } from "../src/adapters/agents/acp/failures.js";
 import { planLimit } from "../src/core/turn-facts.js";
 import { checkWords, notYetWords } from "../src/ui/lib/accounts.js";
-import { startApp } from "./helpers/app.js";
+import { startApp, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -290,8 +290,7 @@ describe("Antigravity's plan through the app (fake agy 1.5, a stand-in for Googl
     const dir = join(root, name);
     mkdirSync(dir);
     if (process.platform === "win32") {
-      copyFileSync(FAKE_ACP, join(dir, "fake-acp-agent.mjs"));
-      copyFileSync(join(FIXTURES, "person-words.mjs"), join(dir, "person-words.mjs"));
+      copyFakeAcp(dir);
       writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
       return join(dir, `${name}.cmd`);
     }

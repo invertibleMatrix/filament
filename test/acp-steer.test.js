@@ -11,11 +11,11 @@
 import { test, describe, before, after } from "node:test";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { startApp, parseSse } from "./helpers/app.js";
+import { startApp, parseSse, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs, scaledMs, until } from "./helpers/wait.js";
 import { agentTakesWords, alignEvents, canTakeBack, steerWords } from "../src/ui/harness/lib/labels.js";
 import { createNextStep, nextStepPrompt } from "../src/adapters/agents/acp/next-step.js";
@@ -56,8 +56,7 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     const dir = join(root, name);
     mkdirSync(dir);
     if (process.platform === "win32") {
-      copyFileSync(FAKE_ACP, join(dir, "fake-acp-agent.mjs"));
-      copyFileSync(join(FIXTURES, "person-words.mjs"), join(dir, "person-words.mjs"));
+      copyFakeAcp(dir);
       writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
       return join(dir, `${name}.cmd`);
     }

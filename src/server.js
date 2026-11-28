@@ -1808,14 +1808,17 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Sign-ins to remote MCP servers (HarnessV4_Settings_Plan HS-7): kept by the server's address in mcp-sign-ins.json,
   // sealed as the configuration's secrets are; every engine's servers take their tokens from here.
   const mcpSignIns = createMcpSignIns({ store: createSignInStore({ dataDir, encrypt: () => config.get().server?.encryptSecrets !== false, log }), selfBase, log });
+  // Each agent's clock on a call (core/call-clock.js, s6 g-time): a test's own, scaled, where it gives one.
+  const clockOf = typeof overrides.callClock === "function" ? overrides.callClock : undefined;
   // A coding agent reaches each of its chat's MCP servers at Filament's door (http/mcp-connector.js, s6 g-gateway),
   // which holds the connection — the sign-in's token added there (the owner's of 11-07) — so the agent holds no secret,
   // and a renewal changes nothing it was given. Its key is this run's.
-  const connectors = createConnectorDoor({ auth: mcpSignIns.auth, log, results });
+  const connectors = createConnectorDoor({ auth: mcpSignIns.auth, log, results, ...(clockOf ? { clockOf } : {}) });
   // Filament's own server reaches the chats' servers through it, for its door to every tool of a session's (s6 g-door).
   mcp.connectors = connectors;
   // What Filament keeps whole of an answer its server hands a coding agent only a head of (s6 g-results).
   mcp.results = results;
+  if (clockOf) mcp.clockOf = clockOf;
   // What the application layer (src/app) is handed: the services and adapters built above and the closures over them
   // that more than one use case needs. The shape is app/deps.js's AppDeps; every use case takes it as its first
   // argument instead of reaching into this scope.

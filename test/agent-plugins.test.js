@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudePluginsOn } from "../src/adapters/agents/acp/toolset.js";
 import { agentOwnPlugins, ownPluginsOf, readsOwnPlugins, samePlugins, withoutPlugins } from "../src/app/agent-plugins.js";
-import { FAKE_ACP_AGENT, startApp } from "./helpers/app.js";
+import { FAKE_ACP_AGENT, startApp, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
 const HOOK = fileURLToPath(new URL("./fixtures/claude-hook.mjs", import.meta.url));
@@ -150,8 +150,7 @@ describe("a chat's settings without a plugin the agent runs itself (agent-plugin
 function fakeClaude(dir) {
   const win = process.platform === "win32";
   if (win) {
-    copyFileSync(FAKE_ACP_AGENT, join(dir, "fake-acp-agent.mjs"));
-    copyFileSync(join(dirname(FAKE_ACP_AGENT), "person-words.mjs"), join(dir, "person-words.mjs"));
+    copyFakeAcp(dir);
     writeFileSync(join(dir, "claude-agent-acp.cmd"), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
   } else {
     writeFileSync(join(dir, "claude-agent-acp"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_ACP_AGENT}" "$@"\n`);

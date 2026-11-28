@@ -7,10 +7,10 @@
 // Claude Code: fixtures/fake-acp-agent.mjs through a program of each one's name, as the catalogue knows them by it.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FIXTURES, TEST_ENVIRONMENT, startApp } from "./helpers/app.js";
+import { FIXTURES, TEST_ENVIRONMENT, startApp, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
 
@@ -37,8 +37,7 @@ describe("care with actions and the environment for an agent whose own program g
     const dir = join(root, name);
     mkdirSync(dir);
     if (process.platform === "win32") {
-      copyFileSync(FAKE_ACP, join(dir, "fake-acp-agent.mjs"));
-      copyFileSync(join(FIXTURES, "person-words.mjs"), join(dir, "person-words.mjs"));
+      copyFakeAcp(dir);
       writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
       return join(dir, `${name}.cmd`);
     }

@@ -59,13 +59,16 @@ export const withAllowance = (url, allowance) => withParam(url, "allowance", Str
  * (core/tool-shape.js, s6 g-shape): their names inside its rule, mapped back as a call comes, and the schema keywords its
  * model never reads said in words. As it is for an agent no probe measured. `door`: the session has Filament's door
  * (http/mcp.js, s6 g-door), so words past the program's cap are served as their head and the door's place for the rest,
- * and a tool no name holds is left to it — said on the address as `door=1`.
+ * and a tool no name holds is left to it — said on the address as `door=1`. `clockS`: the clock the agent was told to
+ * keep on the server's calls, seconds (Codex's `tool_timeout_sec`), which the door hands a long call back by (s6 g-time).
  * @param {string} url @param {{ agent: string, probedOn: string } | null | undefined} limits @param {boolean} [door]
+ * @param {number | null} [clockS]
  */
-export const withShape = (url, limits, door = false) => {
+export const withShape = (url, limits, door = false, clockS = null) => {
   if (!limits) return url;
   const shaped = withParam(url, "shape", limitsKey(limits));
-  return door ? withParam(shaped, "door", "1") : shaped;
+  const doored = door ? withParam(shaped, "door", "1") : shaped;
+  return clockS ? withParam(doored, "clock", String(clockS)) : doored;
 };
 /** An address with one of its words set, the others kept. @param {string} url @param {string} key @param {string} value */
 const withParam = (url, key, value) => {

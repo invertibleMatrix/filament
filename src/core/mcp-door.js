@@ -42,13 +42,21 @@ export const DOOR_TOOL = Object.freeze({
 /**
  * The door as Filament's own MCP server serves it to a coding agent (s6 g-door; http/mcp.js), in MCP's shape: the same
  * actions, in words for an agent whose own list holds the servers' tools — every one of them reached here under its
- * own name, those its program left out or cut short among them, and its words read before a call of it runs.
+ * own name, those its program left out or cut short among them, and its words read before a call of it runs — and
+ * the wait on a call that ran longer than the agent's program lets one run, handed back to it running (s6 g-time).
  */
 export const DOOR_SERVED = Object.freeze({
   name: MCP_DOOR,
   description:
-    "Reaches every tool of this session's MCP servers, Filament's own among them, under its own name, mcp__<server>__<tool>: those Filament's context names as not among your tools, and the whole words of one your tools show cut short. find: list one server's tools (server), or search them by what they do (query; with server, that server's only). load: read what named tools do and the input each takes, word for word (tools: their names). call: run one (tool: its name; args: its input), judged as its own call would be — one that changes something may ask the developer first; a call of one whose words you have not read yet hands them back instead of running it. Name a tool whole, as find lists it, or with its server.",
-  inputSchema: DOOR_TOOL.input_schema,
+    "Reaches every tool of this session's MCP servers, Filament's own among them, under its own name, mcp__<server>__<tool>: those Filament's context names as not among your tools, and the whole words of one your tools show cut short. find: list one server's tools (server), or search them by what they do (query; with server, that server's only). load: read what named tools do and the input each takes, word for word (tools: their names). call: run one (tool: its name; args: its input), judged as its own call would be — one that changes something may ask the developer first; a call of one whose words you have not read yet hands them back instead of running it. wait: a call that ran longer than your program lets one run comes back running, its id named (call: \"c:…\"); wait waits for its answer. Name a tool whole, as find lists it, or with its server.",
+  inputSchema: Object.freeze({
+    ...DOOR_TOOL.input_schema,
+    properties: Object.freeze({
+      ...DOOR_TOOL.input_schema.properties,
+      action: Object.freeze({ type: "string", enum: Object.freeze(["find", "load", "call", "wait"]) }),
+      call: Object.freeze({ type: "string", description: "wait: the call's id, as the words that handed it back name it" }),
+    }),
+  }),
 });
 
 /** @param {readonly DoorTool[]} tools @returns {DoorIndex} */
@@ -111,6 +119,7 @@ export function doorCall(name, input) {
   const action = actionOf(input);
   if (action === "find") return { title: "Look for tools", subject: String(input?.query ?? "") };
   if (action === "load") return { title: "Load tools", subject: (Array.isArray(input?.tools) ? input.tools : [input?.tool]).filter((t) => typeof t === "string" && t).join(", ") };
+  if (action === "wait") return { title: "Wait for a call", subject: String(input?.call ?? "") };
   if (action !== "call") return null;
   const tool = String(input?.tool ?? "").trim();
   const server = String(input?.server ?? "").trim();

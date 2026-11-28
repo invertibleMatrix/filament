@@ -37,9 +37,10 @@ export const BACK_PATH = "/api/mcp-servers/sign-in/back";
  * turn lists them, each at the door's address and by its own name, and holds what the turn gave for their questions
  * (`ask`), their folder (`cwd`), the environment one over stdio starts from (`env`), the record (`said`), how long
  * they stay unasked (`idleMs`) and whether a turn of the chat runs (`busy`); `drop` lets go of a chat's servers,
- * settled once they have gone; `close` of all.
+ * settled once they have gone; `stopCalls` stops the calls its agent was handed back to wait on (s6 g-time), at the
+ * person's stop; `close` of all.
  * @typedef {{ set: (base: string, chat: string, list: readonly any[], o?: { cwd?: string, env?: Record<string, string | undefined> | null, ask?: ((form: any, o: { signal?: AbortSignal | null }) => Promise<any>) | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, redact?: (() => ((text: string) => string) | null) | null }) => Promise<import("../../adapters/agents/turn-bridge.js").ChatServer[]>,
- *   drop: (chat: string, why?: string) => Promise<void>, close: () => Promise<void> }} ConnectorDoor
+ *   drop: (chat: string, why?: string) => Promise<void>, stopCalls?: (chat: string, why: string) => void, close: () => Promise<void> }} ConnectorDoor
  */
 
 /**

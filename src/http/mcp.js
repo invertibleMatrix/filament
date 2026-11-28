@@ -11,6 +11,7 @@ import { globToRegExp } from "../core/path-glob.js";
 import { canonicalOf } from "../core/tool-vocab.js";
 import { fitTools, toolGuide } from "../core/tool-budget.js";
 import { limitsNamed } from "../core/tool-limits.js";
+import { callClock, createProgress, handBackAfter, handedBackWords, handingWords, stillRunningWords } from "../core/call-clock.js";
 import { answerText, fittedResult, resultBudget } from "../core/result-fit.js";
 import { filedParts } from "../app/served-answer.js";
 import { shapeServer } from "../core/tool-shape.js";
@@ -128,6 +129,26 @@ async function walk(root, { maxFiles = 20000 } = {}) {
 const theirFence = (ctx) => (theirChat(ctx) && ctx.modeNow?.() !== "auto" ? { reads: Array.isArray(ctx.turn?.toolsAt?.dirs) ? ctx.turn.toolsAt.dirs : [] } : null);
 /** Whether the call is a chat another machine's agents drive without Full control: under Auto too, its searches never reach Filament's data folder. @param {any} ctx */
 const theirChat = (ctx) => ctx.turn?.toolsAt?.agentsChat === true || ctx.conv?.opened?.fenced === true;
+
+/** A call's stream, as `handle` hands it to the call's sink: whether it beats, and its server's progress. */
+const STREAMED = Symbol("streamed");
+/** The longest one of Filament's own tools holds a call, whatever the agent's clock (a wait's own longest). */
+const OWN_PATIENCE_MS = 600_000;
+/**
+ * How long the session's agent lets one of Filament's calls run from here, where its bridge set none (Codex sets its
+ * own) and a probe measured its clock (core/call-clock.js, s6 g-time): to the clock's hand-back, the margin a call of the
+ * chat's servers keeps, less what the request spent before it reached the tool; held off by the call's beats where it
+ * beats, never past Filament's own longest. An agent no probe measured keeps Filament's own default (agent-inbox.js
+ * MCP_PATIENCE_MS). Its own tools' waits answer within it, by the agent's own clock whatever clock a test gives a call of
+ * the chat's servers (`McpToolServer.clockOf`). @param {any} ctx @param {any} sink
+ */
+const patienceOf = (ctx, sink) => {
+  const limits = ctx.patienceMs ? null : limitsNamed(ctx.shape);
+  if (!limits?.calls) return {};
+  const c = callClock(limits, { beats: sink?.beats === true });
+  const spent = typeof sink?.arrived === "number" ? Date.now() - sink.arrived : 0;
+  return { patienceMs: Math.max(1_000, Math.min(OWN_PATIENCE_MS, c.handBackMs ?? c.patienceMs) - Math.max(0, spent)) };
+};
 
 /**
  * Where a call to Filament's own tools stands, from what the token's bridge knows of its session.
@@ -271,6 +292,12 @@ export class McpToolServer {
      * g-results): the server gives it; none, and every answer goes whole. @type {import("../core/ports.js").ResultStore | null}
      */
     this.results = null;
+    /**
+     * Each agent's clock on a call (core/call-clock.js, s6 g-time) — when a call streams with beats, and when a call of a
+     * chat's server through the door is handed back —: the server gives it, a test one of its own.
+     * @type {typeof callClock}
+     */
+    this.clockOf = callClock;
   }
   /**
    * Each session's door, by its token, the one asked longest ago let go first past READ_MAX: the tools it read through
@@ -321,7 +348,10 @@ export class McpToolServer {
     };
   }
 
-  // Streamable HTTP: JSON-RPC over POST; notifications get 202; GET (SSE stream) is not offered.
+  // Streamable HTTP: JSON-RPC over POST; notifications get 202; GET (SSE stream) is not offered. A call whose agent asked
+  // for its progress and takes its answer as a stream, where progress holds the agent's clock off (core/call-clock.js,
+  // s6 g-time), is answered as one: the call's progress while it runs — its server's, through the door, and Filament's
+  // word that it still runs, each beat it is quiet —, then its answer; every other request in JSON.
   async handle(req, res, token, body) {
     if (req.method === "DELETE") { res.writeHead(200); return res.end(); }
     if (req.method !== "POST") { res.writeHead(405, { allow: "POST, DELETE" }); return res.end("MCP: POST JSON-RPC only"); }
@@ -337,18 +367,25 @@ export class McpToolServer {
     const one = async (m) => {
       if (!m || m.jsonrpc !== "2.0" || !m.method) return { jsonrpc: "2.0", id: m?.id ?? null, error: { code: -32600, message: "invalid request" } };
       if (m.id == null) return null; // notification
-      const sink = {};
+      const sink = { ...(m[STREAMED] || {}), arrived: Date.now() };
       sinks.push(sink);
       // Recorded by the tool the call ran: a call through the door by the server's own tool (`sink.tool`, s6 g-door).
       try { const result = await this.#dispatch(m, ctx, sink, hungUp.signal, token); this.#hit(token, m.method, sink.tool || m.params?.name, !result?.isError, result?.isError ? refusalOf(result) : null, sink); sink.answered = true; return { jsonrpc: "2.0", id: m.id, result }; }
       catch (e) { this.#hit(token, m.method, sink.tool || m.params?.name, false, e.message, sink); return { jsonrpc: "2.0", id: m.id, error: { code: e.code && Number.isInteger(e.code) ? e.code : -32000, message: e.message } }; }
     };
+    const progressToken = !Array.isArray(msg) && msg?.method === "tools/call" && msg.id != null ? msg.params?._meta?.progressToken : undefined;
+    const clock = progressToken != null && /\btext\/event-stream\b/i.test(String(req.headers?.accept || "")) ? this.clockOf(limitsNamed(ctx.shape)) : null;
     try {
       if (Array.isArray(msg)) { const out = (await Promise.all(msg.map(one))).filter(Boolean); return out.length ? this.#json(res, 200, out) : (res.writeHead(202), res.end()); }
+      if (clock?.beatMs) return await this.#streamed(res, msg, progressToken, clock.beatMs, one);
       const r = await one(msg); if (!r) { res.writeHead(202); return res.end(); }
       return this.#json(res, 200, r);
     } finally {
-      for (const s of sinks) s.written?.(s.answered === true && s.own === true && !hungUp.signal.aborted);
+      for (const s of sinks) {
+        s.written?.(s.answered === true && s.own === true && !hungUp.signal.aborted);
+        // A call's answer a wait handed over, kept for the next where it never reached the agent (s6 g-time).
+        s.delivered?.(s.answered === true && !hungUp.signal.aborted);
+      }
     }
   }
   /**
@@ -363,6 +400,33 @@ export class McpToolServer {
   }
   /** The answer for a token whose conversation is gone, the call's id where its body was read. */
   #gone(res, token, msg) { this.#hit(token, msg?.method || "?", null, false, "unknown token"); return this.#json(res, 404, { jsonrpc: "2.0", id: msg?.id ?? null, error: { code: -32001, message: "unknown Filament MCP token (the conversation is gone)" } }); }
+  /**
+   * A call answered as a stream: its progress while it runs, strictly rising — the server's own through the door
+   * (`sink.progress`), Filament's word that it still runs each `beatMs` it is quiet — and then its answer. The call
+   * knows it beats (`sink.beats`): a wait of Filament's answers within its own longest then, not the agent's clock.
+   * @param {import("node:http").ServerResponse} res @param {any} msg @param {string | number} progressToken
+   * @param {number} beatMs @param {(m: any) => Promise<any>} one
+   */
+  async #streamed(res, msg, progressToken, beatMs, one) {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    const send = (/** @type {any} */ o) => void (res.writableEnded || res.destroyed || res.write(`event: message\ndata: ${JSON.stringify(o)}\n\n`));
+    const progress = createProgress();
+    const started = Date.now();
+    let said = started;
+    const tell = (/** @type {any} */ p) => {
+      said = Date.now();
+      send({ jsonrpc: "2.0", method: "notifications/progress", params: { ...p, progressToken } });
+    };
+    const beat = setInterval(() => void (Date.now() - said >= beatMs - 50 && tell(progress.beat(Date.now() - started))), beatMs);
+    beat.unref?.();
+    try {
+      const r = await one({ ...msg, [STREAMED]: { beats: true, progress: (/** @type {any} */ p) => tell(progress.said(p)) } });
+      if (r) send(r);
+    } finally {
+      clearInterval(beat);
+      res.end();
+    }
+  }
   #json(res, status, obj) { const s = JSON.stringify(obj); res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(s) }); res.end(s); }
   // The instructions as the agent connects, naming the Space's, the team's, the thread's and the flow's tools only where
   // the session's list has them: each is listed only where its chat resolves (a project, a chain that fires teams),
@@ -516,7 +580,7 @@ export class McpToolServer {
     const said = (/** @type {string} */ text) => (clean ? clean(text) : text);
     const run = async () => {
       if (this.tools?.has(name)) {
-        const r = await this.tools.call(name, args, calledThrough(toolCtxOf(at, signal), sink.door));
+        const r = await this.tools.call(name, args, calledThrough({ ...toolCtxOf(at, signal), ...patienceOf({ shape: at.shape ?? ctx.shape, patienceMs: at.patienceMs ?? ctx.patienceMs }, sink) }, sink.door));
         // A picture comes beside its words, as MCP's image content (the browser's screenshot, AT-D7).
         const pictures = (r.media || []).map((/** @type {any} */ m) => ({ type: "image", data: m.source.data, mimeType: m.source.media_type }));
         return { content: [{ type: "text", text: String(r.text ?? "") }, ...pictures], ...(r.isError ? { isError: true } : {}) };
@@ -592,6 +656,7 @@ export class McpToolServer {
     // by what runs nothing.
     const claimed = Promise.resolve(toolsAt?.callOf?.(MCP_DOOR) ?? null).catch(() => null);
     const action = String(input?.action ?? "").trim().toLowerCase();
+    if (action === "wait") return this.#doorWait(input, at, ctx, sink, hungUp, door, claimed, toolsAt);
     if (action !== "call") {
       let text;
       try {
@@ -627,16 +692,8 @@ export class McpToolServer {
     const signal = over && hungUp ? AbortSignal.any([over, hungUp]) : over || hungUp;
     // Its answer leaves through the chat's redaction (k15, TL-16), as the agent's model and the person's hooks read a
     // server's answers: read before it runs, and a chat whose settings cannot be read is answered nothing run.
-    /** @type {((text: string) => string) | null} */
-    let clean = null;
-    const chain = at.chain ?? at.privacyChain ?? null;
-    if (this.redactOf && chain) {
-      try {
-        clean = this.redactOf(chain);
-      } catch {
-        return wordsOf(SETTINGS_UNREAD, true);
-      }
-    }
+    const clean = this.#cleanOf(at);
+    if (clean === SETTINGS_UNREAD) return wordsOf(SETTINGS_UNREAD, true);
     const id = (await claimed)?.id || `mcp-door-${randomBytes(6).toString("hex")}`;
     const before = typeof toolsAt?.beforeCall === "function" ? await toolsAt.beforeCall({ tool_use_id: id, tool_name: t.name, tool_input: args }) : null;
     if (before?.text) return wordsOf(String(before.text), true);
@@ -647,18 +704,94 @@ export class McpToolServer {
       // In the words its model reads (turn-bridge.js `permitCalls`): Read-only's own (TL-17), the person's no with theirs.
       return wordsOf(typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.`, true);
     }
+    // Past the agent's own clock on a call of Filament's — and with beats, where progress holds it off, never —, the call
+    // is handed back, running on for the agent to wait on (s6 g-time).
+    const clock = this.#clockOf(ctx, sink);
     /** @type {any} */
     let result;
     try {
-      result = await this.connectors.call(door.chat, t.server, t.tool, args, { signal });
+      const got = await this.connectors.callHanded(door.chat, t.server, t.tool, args, { signal, onProgress: typeof sink.progress === "function" ? sink.progress : null, handBackMs: clock.handBackMs, arrived: sink.arrived ?? null, callId: id });
+      if ("running" in got) return wordsOf(handedBackWords(t.server, t.tool, got.running.id, Date.now() - got.running.started));
+      result = got.answer;
     } catch (/** @type {any} */ e) {
       result = wordsOf(String(e?.message || e), true);
     }
-    result = redactedResult(result, clean);
-    const text = (Array.isArray(result?.content) ? result.content : []).filter((/** @type {any} */ c) => c?.type === "text").map((/** @type {any} */ c) => c.text).join("\n");
-    const after = typeof toolsAt?.afterCall === "function" ? await toolsAt.afterCall(id, t.name, args, text, !result?.isError) : null;
+    return this.#doorAnswered(result, clean, toolsAt, id, t.name, args);
+  }
+
+  /**
+   * The chat's redaction for a door call's answer, read as its settings stand: null where it has none,
+   * SETTINGS_UNREAD where they cannot be read. @param {any} at
+   */
+  #cleanOf(at) {
+    const chain = at.chain ?? at.privacyChain ?? null;
+    if (!this.redactOf || !chain) return null;
+    try {
+      return this.redactOf(chain);
+    } catch {
+      return SETTINGS_UNREAD;
+    }
+  }
+
+  /**
+   * The session's agent's clock on a call of Filament's server (core/call-clock.js, s6 g-time): its probed one, held off
+   * where the call beats, lifted to what its bridge set on Filament's entry where it set one (Codex's).
+   * @param {any} ctx @param {any} sink
+   */
+  #clockOf(ctx, sink) {
+    return this.clockOf(limitsNamed(ctx.shape), { liftedMs: ctx.patienceMs ?? null, beats: sink?.beats === true });
+  }
+
+  /**
+   * A chat server's answer through the door, as the agent's model reads it: through the chat's redaction, then the
+   * person's post-tool hooks for the tool (`afterCall`, under the agent's call `id`), a block withholding it.
+   * @param {any} result @param {any} clean @param {any} toolsAt @param {string} id @param {string} name @param {Record<string, any>} args
+   */
+  async #doorAnswered(result, clean, toolsAt, id, name, args) {
+    const said = redactedResult(result, typeof clean === "function" ? clean : null);
+    const text = (Array.isArray(said?.content) ? said.content : []).filter((/** @type {any} */ c) => c?.type === "text").map((/** @type {any} */ c) => c.text).join("\n");
+    const after = typeof toolsAt?.afterCall === "function" ? await toolsAt.afterCall(id, name, args, text, !said?.isError) : null;
     if (after?.withheld) return wordsOf(String(after.text), true);
-    return after?.text ? { ...result, content: [...(Array.isArray(result?.content) ? result.content : []), { type: "text", text: String(after.text) }] } : result;
+    return after?.text ? { ...said, content: [...(Array.isArray(said?.content) ? said.content : []), { type: "text", text: String(after.text) }] } : said;
+  }
+
+  /**
+   * The door's wait on a call handed back (s6 g-time): its answer once it ends — as a call through the door is answered,
+   * through the chat's redaction and the person's post-tool hooks for the tool, under the agent's call it was made in —,
+   * or that it still runs, within the agent's own clock on a call of Filament's counted from the request (where the wait
+   * beats, within Filament's own longest). Its answer is handed over once: where the agent hung up before it read it,
+   * the next wait hands it over as the hooks left it. A wait runs in a turn of the chat, which its stop ends; a weighing
+   * fork takes no answer of the agent's.
+   * @param {any} input @param {any} at @param {any} ctx @param {any} sink @param {AbortSignal | null} hungUp @param {any} door
+   * @param {Promise<any>} claimed @param {any} toolsAt
+   */
+  async #doorWait(input, at, ctx, sink, hungUp, door, claimed, toolsAt) {
+    if (at.weighs === true) return wordsOf(String(weighingRefusal(MCP_DOOR)), true);
+    const asked = String(input?.call ?? "").trim();
+    if (!/^c:[0-9a-f]{8}$/i.test(asked)) return wordsOf('wait needs call: the id of a call handed back, as the words that handed it back name it ("c:" and eight hex digits).', true);
+    if (!door.chat || !this.connectors) return wordsOf(`No call ${asked} is running for this session: its chat's servers are not at Filament's door now.`, true);
+    const live = at.turn && !at.turn.done ? at.turn : null;
+    if (!live) return wordsOf(`No turn of this chat runs to hand ${asked}'s answer over in: Filament keeps it, and a wait in the chat's next turn hands it over.`, true);
+    const clean = this.#cleanOf(at);
+    if (clean === SETTINGS_UNREAD) return wordsOf(SETTINGS_UNREAD, true);
+    const clock = this.#clockOf(ctx, sink);
+    const spent = typeof sink.arrived === "number" ? Date.now() - sink.arrived : 0;
+    const within = Math.min(OWN_PATIENCE_MS, handBackAfter(clock.handBackMs, { spentMs: spent }) ?? OWN_PATIENCE_MS);
+    const over = live.over?.signal || null;
+    const ends = over && hungUp ? AbortSignal.any([over, hungUp]) : over || hungUp;
+    const got = await this.connectors.waitFor(door.chat, asked, within, { signal: ends });
+    if (!got) return wordsOf(`No call ${asked} is running for this chat: its answer was handed over already, or the chat's servers were let go of.`, true);
+    if ("running" in got) return wordsOf(stillRunningWords(got.running.server, got.running.tool, got.running.id, got.ms));
+    if ("handing" in got) return wordsOf(handingWords(got.handing.server, got.handing.tool, got.handing.id));
+    const r = got.call;
+    const name = door.index.tools.find((/** @type {any} */ x) => x.server === r.server && x.tool === r.tool)?.name ?? `mcp__${r.server}__${r.tool}`;
+    sink.tool = name;
+    sink.delivered = (/** @type {boolean} */ reached) => this.connectors?.handedOver(door.chat, asked, reached);
+    if (r.hooked !== undefined) return r.hooked;
+    const id = r.callId || (await claimed)?.id || `mcp-door-${randomBytes(6).toString("hex")}`;
+    const result = "failed" in got ? wordsOf(String(got.failed?.message || got.failed), true) : got.answer;
+    r.hooked = await this.#doorAnswered(result, clean, toolsAt, id, name, r.args);
+    return r.hooked;
   }
 
   /**
