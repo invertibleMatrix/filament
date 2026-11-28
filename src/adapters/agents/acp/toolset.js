@@ -407,7 +407,7 @@ export const claudeHooks = (mcpUrl) =>
  * `tool_use` id, which the adapter's tool call and its ask carry too. Null for a tool whose ask Claude's adapter answers
  * in its own way — its question to the person (AskUserQuestion), its plan (ExitPlanMode), both answered inside its
  * ask, which an allow would skip — and for one Filament's switch never weighs: its own sub-agent, its tasks and
- * skills, a background shell's output; those go on to Claude Code's own ask, as before. An MCP tool is its server's.
+ * skills, a background shell's output; those go on to Claude Code's own ask. An MCP tool is its server's.
  * @param {any} payload
  * @returns {{ toolCallId: string, name: string, kind: string, title: string, rawInput: any, locations: { path: string }[], content: any[] } | null}
  */

@@ -4017,9 +4017,9 @@ export class AcpBridge extends TurnBridge {
    * The folder of Filament's hooks for a conversation with Antigravity, written as it should stand now (agy-hooks.js
    * `writeAgyHooks`: its hook door's address at the session's token), or null where its session takes none: an agent
    * whose program runs no folder's hooks before its calls (`toolHooks`, from agy 1.5.15) or takes no added folders, a
-   * turn no chat's switch judges (an outside client's: its upstream's policy answers what its agent asks, as before),
+   * turn no chat's switch judges (an outside client's: its upstream's policy answers what its agent asks),
    * Filament's server not offered, or not over HTTP, which its hook posts to. Written where it cannot be, said on the
-   * record, and none: its own file tools then go judged by nobody, as before. The folders no conversation holds go first,
+   * record, and none: its own file tools then go judged by nobody. The folders no conversation holds go first,
    * once a start.
    * @param {{ can: import("./profile.js").AgentProfile, turn: LiveTurn, plan: { wantMcp: boolean, mcpToken: string }, mcpBase: unknown, convKey: string, title: string, notes: string[] }} o
    * @returns {string | null}
@@ -4199,11 +4199,11 @@ export class AcpBridge extends TurnBridge {
    * for a call its ask's answer keeps from running. A call the switch runs is `{}`: Claude Code judges it by the person's
    * own settings, their deny rules standing, and its own ask, where they ask, takes the run kept for it (`#preJudged`),
    * no second card — never the hook's allow, which may overrule those rules. One that only reads stays Claude Code's to
-   * run or ask about, as before. A call the switch asks about puts the card up from the hook, where the turn has someone
+   * run or ask about. A call the switch asks about puts the card up from the hook, where the turn has someone
    * to put it to (`asker`), and holds the hook for the answer, the door waiting up to the hook's own time (turn-bridge.js
    * `HOOK_ASK_S`): the person's Deny is the hook's deny with their words, as the loop's ("Not run: the developer
    * declined — …"), its lead's as the loop's says a lead's; a yes is a run, as above. Undecided (`{}`) too, Claude Code
-   * going on to its own ask as before: a turn no switch answers, a tool whose ask Claude's adapter answers its own way
+   * going on to its own ask: a turn no switch answers, a tool whose ask Claude's adapter answers its own way
    * (`claudeHookCall`), Filament's own hand, judged where it acts, a plan, a question with nobody of the turn's to put it
    * to, and a card still unanswered as the hook's time runs out or Claude hangs the hook up — its HTTP client may give
    * up on a long wait —, which that ask then claims as it stands (`handOver`).

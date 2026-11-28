@@ -416,7 +416,7 @@ function startWatcher() {
 }
 /**
  * A line to the watcher, started where none runs: where none can be, the commands are Filament's own stop's alone to
- * end, as before, and those still listed are told the next one.
+ * end, and those still listed are told the next one.
  * @param {WatchLine} line
  */
 function toWatcher(line) {

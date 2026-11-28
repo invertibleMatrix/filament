@@ -640,7 +640,7 @@ async function opened(spec, wire, session, { timeoutMs, log, handlers, heard }) 
   const init = await session.request("initialize", { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: capabilitiesOf(handlers), clientInfo: CLIENT_INFO }, { timeoutMs, what: `${spec.name}: initialize` });
   const version = String(init?.protocolVersion || MCP_PROTOCOL_VERSION);
   wire.agreed?.(version);
-  // A server that refuses the note, or is slow to take it, is still asked for its tools, as it always was.
+  // A server that refuses the note, or is slow to take it, is still asked for its tools.
   await session.notify("notifications/initialized").catch((e) => log("debug", `mcp ${spec.name}: notifications/initialized: ${e?.message || e}`));
   const capabilities = init?.capabilities && typeof init.capabilities === "object" ? init.capabilities : {};
   const page = (/** @type {string | undefined} */ cursor) => session.request("tools/list", cursor ? { cursor } : {}, { timeoutMs, what: `${spec.name}: tools/list` });

@@ -1655,13 +1655,13 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   rules and pre-tool hooks run on it, and your objection (Object, while it works) refuses its next call, of any kind.
   A refusal reaches its model in Filament's words as that call's result, and its turn goes on. Its commands meet the
   same at the hook first; Antigravity still asks before running one, and that ask takes the hook's judgement, with no
-  second card. The tools of its MCP servers go on to its own ask, judged there as before. Its own plans and notes,
+  second card. The tools of its MCP servers go on to its own ask, judged there. Its own plans and notes,
   which it keeps in its app data (never in your project's folders), are its own and run in any mode, as Claude Code's
   plan file does. Where Filament cannot be reached, or no turn of the chat runs to judge, its file tools are refused,
   and so is a call the turn's Stop came before. The same folder gives it Filament's hook before each of its model
   calls and as its turn would end, which carry what Filament says to it while it works (see **Steering** below). The folder shows among its workspaces: nothing of Antigravity's, Auto
   included, may change it. A session opened before this is given the folder the next time it is opened again (after a
-  restart, or another model), which writes its prompt cache once more; until then its file tools run as before, and its
+  restart, or another model), which writes its prompt cache once more; until then its file tools go without the chat's judgement, and its
   record says so.
 - A call Filament refuses at Antigravity's own ask ends its turn there, and its model reads only that the user denied
   it: the tools of the MCP servers it asks about, and the commands of a session given none of Filament's hooks. So in a

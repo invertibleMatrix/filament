@@ -1115,7 +1115,7 @@ export function createAcpTurn(deps) {
       // An agent that runs a hook's rewrite (`rewrites`, Codex's) runs the call as rewritten instead, as the loop runs
       // it: each hook's rewrite, in the agent's input (`callRewritten`), is the call the hooks of what follows judge — a
       // patch's next file of the patch that makes it —, and the call goes as the last left it (`rewrite`). A rewrite of a
-      // patch no input of the agent's makes is refused as before; one of another call, which the agent could never make
+      // patch no input of the agent's makes is refused; one of another call, which the agent could never make
       // as told (a command's timeout), as a block (`preToolUncarried`). Refused after a rewrite, it is named as the hooks
       // left it (`input`).
       /** The call as the person's hooks left it: rewritten where one rewrote it and the agent runs it so (`rewrittenBy`). @type {Record<string, any>} */
