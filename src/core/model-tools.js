@@ -46,6 +46,9 @@ function writtenName(name, chars) {
   return out;
 }
 
+/** The keywords whose values are data, not schemas: nothing in them is a keyword. */
+const DATA = new Set(["default", "examples", "enum", "const"]);
+
 /** A schema without the keywords the agent's model never reads. @param {any} schema @param {Set<string>} drops */
 function withoutKeywords(schema, drops) {
   if (Array.isArray(schema)) return schema.map((s) => withoutKeywords(s, drops));
@@ -54,20 +57,33 @@ function withoutKeywords(schema, drops) {
   const out = {};
   for (const [k, v] of Object.entries(schema)) {
     if (drops.has(k)) continue;
-    // A property's own name is no keyword: only its schema is read for them.
-    out[k] = k === "properties" && v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([p, s]) => [p, withoutKeywords(s, drops)])) : withoutKeywords(v, drops);
+    // A property's own name is no keyword: only its schema is read for them; nor is anything in a value that is data.
+    out[k] = DATA.has(k) ? v : k === "properties" && v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([p, s]) => [p, withoutKeywords(s, drops)])) : withoutKeywords(v, drops);
   }
   return out;
 }
 
-/** The keywords of `drops` a schema holds anywhere. @param {any} schema @param {Set<string>} drops @param {Set<string>} [found] */
-function keywordsHeld(schema, drops, found = new Set()) {
-  if (Array.isArray(schema)) for (const s of schema) keywordsHeld(s, drops, found);
+/**
+ * Whether a schema's words say one of its keywords its model never reads: its name, then its value as JSON, together,
+ * in its own description (the root's: in the tool's own words) — words that merely hold the name and the value apart
+ * say neither. A title is said where the words hold it, and the root's by the tool's name.
+ * @param {unknown} words @param {string} k @param {unknown} v @param {boolean} root
+ */
+const saidIn = (words, k, v, root) =>
+  k === "title" ? root || (typeof words === "string" && typeof v === "string" && words.toLowerCase().includes(v.toLowerCase())) : typeof words === "string" && words.includes(`${k} ${JSON.stringify(v)}`);
+
+/**
+ * The keywords of `drops` a schema holds anywhere that its words do not say (`saidIn`): what of it its model does not
+ * read. @param {any} schema @param {Set<string>} drops @param {string} [toolWords] @param {Set<string>} [found] @param {boolean} [root]
+ */
+function keywordsHeld(schema, drops, toolWords = "", found = new Set(), root = true) {
+  if (Array.isArray(schema)) for (const s of schema) keywordsHeld(s, drops, toolWords, found, false);
   else if (schema && typeof schema === "object")
     for (const [k, v] of Object.entries(schema)) {
-      if (drops.has(k)) found.add(k);
-      if (k === "properties" && v && typeof v === "object") for (const s of Object.values(v)) keywordsHeld(s, drops, found);
-      else keywordsHeld(v, drops, found);
+      if (drops.has(k) && !saidIn(root ? `${schema.description ?? ""}\n${toolWords}` : schema.description, k, v, root)) found.add(k);
+      if (DATA.has(k)) continue;
+      if (k === "properties" && v && typeof v === "object") for (const s of Object.values(v)) keywordsHeld(s, drops, toolWords, found, false);
+      else keywordsHeld(v, drops, toolWords, found, false);
     }
   return found;
 }
@@ -109,9 +125,9 @@ export function modelTools(limits, servers) {
       const cap = deferred ? description.deferredMax : description.max;
       const read = cap !== null && words.length > cap ? words.slice(0, cap) : words;
       if (read !== words) cut.push(`its description, ${words.length} characters, to ${cap}`);
-      // Its schema: the keywords its model never reads, then its size against the cap.
-      const held = [...keywordsHeld(served, drops)];
-      let shown = held.length ? withoutKeywords(served, drops) : served;
+      // Its schema: the keywords its model never reads and no words of it say, then its size against the cap.
+      const held = [...keywordsHeld(served, drops, words)];
+      let shown = drops.size ? withoutKeywords(served, drops) : served;
       if (held.length) cut.push(`its schema's ${held.join(", ")}`);
       const bytes = new TextEncoder().encode(JSON.stringify(served)).length;
       if (schema.wholeUpTo !== null && bytes > schema.wholeUpTo) {

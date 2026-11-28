@@ -15,6 +15,7 @@ import { modelReads } from "../../src/core/model-tools.js";
 import { toolLimitsOf } from "../../src/core/tool-limits.js";
 import { resultRef } from "../../src/app/sessions/shapes.js";
 import { toolNameFor } from "../../src/adapters/tools/mcp-client.js";
+import { refsWritten } from "../../src/core/tool-shape.js";
 import { FIXTURES } from "../helpers/app.js";
 import { BIG_ANSWER, BIG_ANSWER_TEXT, DOTTED, LONG_WORDS, LONG_WORDS_TEXT, PLANTED_TOOLS } from "../fixtures/mcp-bulk-server.mjs";
 import { brainSays, script } from "./stage.js";
@@ -93,11 +94,25 @@ export function howNot(whole, got, { served, words = false } = {}) {
   const wrong = [];
   if (!words && got.renamed) wrong.push(`renamed ${got.name}`);
   const text = String(whole.description ?? "");
-  if (served && String(served.description ?? "") !== text) wrong.push(`Filament served its description cut, ${String(served.description ?? "").length} of ${text.length} characters`);
-  if (served && JSON.stringify(served.inputSchema ?? null) !== JSON.stringify(whole.inputSchema ?? null)) wrong.push("Filament served its schema cut");
+  if (served && !String(served.description ?? "").startsWith(text)) wrong.push(`Filament served its description cut, ${String(served.description ?? "").length} of ${text.length} characters`);
+  if (served && !holdsWhole(whole.inputSchema ?? null, served.inputSchema ?? null)) wrong.push("Filament served its schema cut");
   if (got.cut.length) wrong.push(`its program cuts ${got.cut.join(", ")}`);
   return wrong.length ? wrong.join("; ") : null;
 }
+
+/**
+ * Whether what Filament served of a schema holds the whole of it: every key and value, where a description may say more
+ * (Filament's words for a keyword the agent's model never reads, core/tool-shape.js) and none other is added — or so
+ * with each reference written out where it stood, for a program that drops `$defs`. @param {any} whole @param {any} served
+ */
+export const holdsWhole = (whole, served) => holds(whole, served) || (!!(whole?.$defs || whole?.definitions) && holds(refsWritten(whole), served));
+/** @param {any} w @param {any} s @returns {boolean} */
+const holds = (w, s) => {
+  if (Array.isArray(w)) return Array.isArray(s) && w.length === s.length && w.every((x, i) => holds(x, s[i]));
+  if (!w || typeof w !== "object") return w === s;
+  if (!s || typeof s !== "object" || Array.isArray(s) || Object.keys(s).some((k) => !(k in w) && k !== "description")) return false;
+  return Object.entries(w).every(([k, v]) => (k === "description" && typeof v === "string" ? typeof s[k] === "string" && s[k].startsWith(v) : holds(v, s[k])));
+};
 
 /** A find of a server's tools at Filament's door, as it answers one: `<server>'s <n> tools:`, then a line each. */
 const FOUND = /^(\S+)'s (\d+) tools?:\n/;
@@ -128,8 +143,15 @@ function missedOf(wanted, r, seen, { words = false, upfront = false, door = fals
       if (g) got = { ...g, renamed: true };
     }
     // What was served of it, held to the whole: by Filament's server or its door to a coding agent's program; by the
-    // native loop, which is its own program, as its request sends it.
-    const served = w.served ?? (r.servers ? r.servers.find((s) => s.name === w.server)?.tools?.find((t) => t.name === w.whole.name) : got && { name: w.whole.name, description: got.description ?? "", inputSchema: got.schema });
+    // native loop, which is its own program, as its request sends it. One served under a name of Filament's (a name the
+    // agent's program would leave out, core/tool-shape.js) is found by its words: served, renamed.
+    const ofServer = r.servers?.find((s) => s.name === w.server)?.tools || [];
+    let served = w.served ?? (r.servers ? ofServer.find((t) => t.name === w.whole.name) : got && { name: w.whole.name, description: got.description ?? "", inputSchema: got.schema });
+    if (!served && !got && r.servers) {
+      const as = ofServer.filter((t) => !wanted.some((o) => o.server === w.server && o.whole.name === t.name) && String(t.description ?? "").startsWith(String(w.whole.description ?? "")) && holdsWhole(w.whole.inputSchema ?? null, t.inputSchema ?? null));
+      const g = as.length === 1 ? r.model?.find((t) => t.server === w.server && t.tool === as[0].name) : undefined;
+      if (g) [served, got] = [as[0], { ...g, renamed: true, name: `${g.name} (Filament's name for it)` }];
+    }
     let how = howNot(w.whole, got, { served, words });
     if (!how && upfront && got?.reach === "deferred") how = "left to its tool search";
     if (how && named.has(w.whole.name)) continue;

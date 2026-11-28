@@ -9,6 +9,8 @@ import { join, relative, sep } from "node:path";
 import { globToRegExp } from "../core/path-glob.js";
 import { canonicalOf } from "../core/tool-vocab.js";
 import { fitTools, toolGuide } from "../core/tool-budget.js";
+import { limitsNamed } from "../core/tool-limits.js";
+import { shapeServer } from "../core/tool-shape.js";
 import { HOOK_EVENTS, HOOK_TOOL, WRITING_REFUSAL } from "../adapters/agents/turn-bridge.js";
 import { runHand, ENV_WORDS, RESULT_BUDGET_BYTES } from "../adapters/tools/hands.js";
 import { filamentBelow, keptBelow, resolveInside } from "../adapters/tools/fs-fence.js";
@@ -20,7 +22,7 @@ import { FLOW_NAME } from "../app/agent/flow-tool.js";
 import { THREAD } from "../app/agent/thread-tool.js";
 import { BACKGROUND_COMMAND } from "../app/agent/commands.js";
 import { COME_BACK } from "../app/agent/come-back.js";
-import { SETTINGS_UNREAD, loadsWhole, weighingRefusal } from "../app/agent-tools.js";
+import { CORE_TOOLS, SETTINGS_UNREAD, loadsWhole, weighingRefusal } from "../app/agent-tools.js";
 import { handOffWords, handsOffOf } from "../core/tools-off.js";
 
 const VERSION = "0.1";
@@ -309,7 +311,12 @@ export class McpToolServer {
     const off = new Set(ctx.handsOff || []);
     const hands = ctx.native === false ? [] : MCP_TOOLS.filter((t) => !off.has(t.name));
     const whole = [...hands, ...(this.tools ? this.tools.list(toolCtxOf(ctx)) : [])].map(loadsWhole);
-    return { whole, fit: typeof ctx.budget === "number" && ctx.budget > 0 ? fitTools(whole, ctx.budget) : null };
+    // Shaped for the agent's program where a probe measured it (core/tool-shape.js, s6 g-shape): a name it takes, and the
+    // schema keywords its model never reads said in words. With no door on this server yet, their words go whole.
+    const limits = limitsNamed(ctx.shape);
+    const shaped = limits ? shapeServer(limits, "filament", whole, { core: [...CORE_TOOLS, ...hands.map((t) => t.name)], door: false }) : null;
+    const listed = shaped ? shaped.tools : whole;
+    return { whole, listed, own: shaped?.own ?? {}, fit: typeof ctx.budget === "number" && ctx.budget > 0 ? fitTools(listed, ctx.budget) : null };
   }
   /**
    * What Filament holds of its own tools for a session: each whole as it is defined, before an agent's budget shortens
@@ -340,15 +347,19 @@ export class McpToolServer {
       // What this address listed is Filament's own hand for the agent's permission requests (turn-bridge `loopCalls`):
       // a server's name is the agent's config's to give, this address only Filament's.
       case "tools/list": {
-        const { whole, fit } = this.#fitted(ctx);
+        const { listed, fit } = this.#fitted(ctx);
         if (fit?.shortened.length)
           this.log(fit.over ? "warn" : "info", `[mcp] tools/list fitted to ${ctx.budget.toLocaleString("en-US")} bytes (${fit.bytes.toLocaleString("en-US")}): shortened ${fit.shortened.join(", ")}${fit.over ? " — still over, the agent may leave some out" : ""}`);
-        const tools = fit ? fit.tools : whole;
+        const tools = fit ? fit.tools : listed;
         ctx.listed?.(tools.map((t) => t.name));
         return { tools };
       }
       case "tools/call": {
-        const name = m.params?.name; const args = m.params?.arguments || {};
+        const args = m.params?.arguments || {};
+        // A name the agent's program was given in place of a tool's own (core/tool-shape.js `own`) is called by the tool's own.
+        const asked = m.params?.name;
+        const own = typeof asked === "string" && ctx.shape && asked !== HOOK_TOOL && !this.tools?.has(asked) && !MCP_TOOLS.some((t) => t.name === asked) ? this.#fitted(ctx).own : null;
+        const name = own && Object.hasOwn(own, asked) ? own[asked] : asked;
         if (name === HOOK_TOOL && !this.tools?.has(name)) return this.#hook(args, ctx, token, sink, hungUp);
         // The session writes Filament's summary (HarnessV3-ACP AC5-4): it reads only, so no tool runs for it. Its tools
         // stay listed — the list is part of the prompt the agent's cache holds.

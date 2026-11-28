@@ -3837,7 +3837,7 @@ export class AcpBridge extends TurnBridge {
       if (c.mcpToken === token)
         return { ...this.#mcpAt(c, token, this.turns.get(c.sessionId) || null), listed, settled: async () => this.#mcpAt(c, token, (await this.#turnFor(c.sessionId)) || null) };
     const p = this.pendingMcp.get(token);
-    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, budget: p.budget ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), ...(p.checklist === false ? { checklist: false } : {}), handsOff: p.handsOff ?? [], emit: null, listed };
+    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, budget: p.budget ?? null, shape: p.shape ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), ...(p.checklist === false ? { checklist: false } : {}), handsOff: p.handsOff ?? [], emit: null, listed };
     return null;
   }
   /**
@@ -3887,6 +3887,9 @@ export class AcpBridge extends TurnBridge {
       // `withinBudget`): as the turn opening it plans, which may share it otherwise than the open before, else as the
       // session opened.
       budget: this.pendingMcp.has(token) ? (this.pendingMcp.get(token)?.budget ?? null) : (c.toolsBudget ?? null),
+      // What Filament's own tools are shaped for, the agent's program's probed limits by name (core/tool-shape.js), as the
+      // turn opening it plans, else as the session opened.
+      shape: this.pendingMcp.has(token) ? (this.pendingMcp.get(token)?.shape ?? null) : (c.toolsShape ?? null),
       // The sub-agent, and a card without the Space, as its newest turn says them, or the turn opening the session where
       // none runs yet — not that alone, which the sweep lets go of 30 minutes on, a longer turn's calls left as nobody's
       // (the bug hunt of 11-08).
@@ -5226,6 +5229,7 @@ export class AcpBridge extends TurnBridge {
       conv.toolsBrowser = wantMcp && browserWanted;
       conv.toolsSkills = wantMcp && skillsWanted;
       conv.toolsBudget = wantMcp ? plan.budget : null;
+      conv.toolsShape = plan.shape;
       conv.toolsSpace = wantMcp && spaceWanted;
       conv.toolsChecklist = !checklistOff;
       conv.toolsHandsOff = plan.handsOff.join(",");

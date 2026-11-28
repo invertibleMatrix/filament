@@ -5,7 +5,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { toolLimitsAt, toolLimitsOf } from "../src/core/tool-limits.js";
+import { limitsKey, limitsNamed, toolLimitsAt, toolLimitsOf } from "../src/core/tool-limits.js";
 import { PROBED_TOOL_LIMITS } from "../src/core/tool-limits-probed.js";
 import { probedTable, tableSource, TABLE_FILE } from "../scripts/tool-limits.mjs";
 
@@ -96,11 +96,22 @@ describe("an agent's tool limits at its version", () => {
     ],
   };
   test("those probed on it, else on the newest below it; an older one held to the oldest; an agent never probed has none", () => {
-    assert.deepEqual(toolLimitsAt("a", "1.10.0", table), { names: { max: 128 }, probedOn: "1.10.0" });
-    assert.deepEqual(toolLimitsAt("a", "1.9.3", table), { names: { max: 64 }, probedOn: "1.2.0" }, "1.9 is below 1.10");
-    assert.deepEqual(toolLimitsAt("a", "2.0.0", table), { names: { max: 128 }, probedOn: "1.10.0" });
-    assert.deepEqual(toolLimitsAt("a", "0.9.0", table), { names: { max: 64 }, probedOn: "1.2.0" }, "unknown is no warrant that none hold");
-    assert.deepEqual(toolLimitsAt("a", null, table), { names: { max: 128 }, probedOn: "1.10.0" }, "no version said: the newest");
+    assert.deepEqual(toolLimitsAt("a", "1.10.0", table), { names: { max: 128 }, agent: "a", probedOn: "1.10.0" });
+    assert.deepEqual(toolLimitsAt("a", "1.9.3", table), { names: { max: 64 }, agent: "a", probedOn: "1.2.0" }, "1.9 is below 1.10");
+    assert.deepEqual(toolLimitsAt("a", "2.0.0", table), { names: { max: 128 }, agent: "a", probedOn: "1.10.0" });
+    assert.deepEqual(toolLimitsAt("a", "0.9.0", table), { names: { max: 64 }, agent: "a", probedOn: "1.2.0" }, "unknown is no warrant that none hold");
+    assert.deepEqual(toolLimitsAt("a", null, table), { names: { max: 128 }, agent: "a", probedOn: "1.10.0" }, "no version said: the newest");
     assert.equal(toolLimitsAt("b", "1.0.0", table), null);
+  });
+  // (fails before: yes — nothing named an agent's limits where they could not go whole: Filament's MCP door, which an
+  // agent's session reaches by its address alone, had no way to know whose program it served: s6 g-shape)
+  test("named by their agent and the version they were probed on, and found again by that name alone", () => {
+    const at = /** @type {any} */ (toolLimitsAt("a", "1.9.3", table));
+    assert.equal(limitsKey(at), "a@1.2.0");
+    assert.deepEqual(limitsNamed("a@1.2.0", table), at);
+    assert.equal(limitsNamed("a@1.9.3", table), null, "a version never probed names none: toolLimitsAt chose the one probed");
+    assert.equal(limitsNamed("b@1.0.0", table), null);
+    assert.equal(limitsNamed("constructor@1", table), null);
+    assert.equal(limitsNamed("nonsense", table), null);
   });
 });

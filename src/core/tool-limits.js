@@ -105,15 +105,31 @@ export function toolLimitsOf(record) {
 /**
  * An agent's tool limits at its program's version (`agent`: its catalogue id, as its records name it): those probed on
  * that version, else on the newest probed below it; an older program than any probed is held to the oldest probed, as
- * unknown is no warrant that none hold. `probedOn` says the version they were measured on. Null for an agent never
- * probed for them.
+ * unknown is no warrant that none hold. `probedOn` says the version they were measured on, `agent` whose they are: what
+ * names them where they cannot go whole (Filament's MCP door's address for the agent's session, `limitsKey`). Null for
+ * an agent never probed for them.
  * @param {string} agent @param {string | null | undefined} version
  * @param {Readonly<Record<string, readonly ProbedLimits[]>>} [table]
- * @returns {(ToolLimits & { probedOn: string }) | null}
+ * @returns {(ToolLimits & { agent: string, probedOn: string }) | null}
  */
 export function toolLimitsAt(agent, version, table = PROBED_TOOL_LIMITS) {
   const kept = table[agent] || [];
   if (!kept.length) return null;
   const at = recordAt(kept, version || undefined) || kept[0];
-  return { ...at.limits, probedOn: at.version };
+  return { ...at.limits, agent, probedOn: at.version };
+}
+
+/** Probed limits by name, as `toolLimitsAt` gave them: `<agent>@<version>`. @param {{ agent: string, probedOn: string }} limits */
+export const limitsKey = (limits) => `${limits.agent}@${limits.probedOn}`;
+
+/**
+ * The limits a name of `limitsKey`'s stands for, or null where it names none probed (a name made up, or a release of
+ * Filament's that no longer ships them: the tools then go as they are). @param {unknown} key
+ * @param {Readonly<Record<string, readonly ProbedLimits[]>>} [table]
+ */
+export function limitsNamed(key, table = PROBED_TOOL_LIMITS) {
+  const m = /^([\w.-]+)@([\w.+-]+)$/.exec(String(key ?? ""));
+  if (!m || !Object.hasOwn(table, m[1])) return null;
+  const at = table[m[1]].find((r) => r.version === m[2]);
+  return at ? { ...at.limits, agent: m[1], probedOn: at.version } : null;
 }

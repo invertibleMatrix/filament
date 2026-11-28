@@ -244,7 +244,9 @@
  * `settled`: the same once the turn the call is for is known, the one the session's own requests find (the bug
  * report's P1). `listed`: told the names the server listed at the address, Filament's own hand for the session's
  * permission requests (turn-bridge.js `loopCalls`). `budget`: the bytes Filament's own tools are fitted to, for an
- * agent that keeps only so much of its servers' tools (core/tool-budget.js); none where it keeps them all.
+ * agent that keeps only so much of its servers' tools (core/tool-budget.js); none where it keeps them all. `shape`: the
+ * agent's program's probed limits by name (core/tool-limits.js `limitsKey`), which Filament's own tools are shaped for
+ * (core/tool-shape.js, s6 g-shape); none for an agent no probe measured.
  * `hookAnswer`: what the running turn answers one of its agent's hooks (http/agent-hooks.js), none between turns or
  * where its bridge takes none — told the agent hung the hook up (`signal`), how to hold it for the person's answer
  * (`holding`) and whether its answer reached the agent (`sent`: adapters/agents/turn-bridge.js `HookHold`);
@@ -258,7 +260,7 @@
  * its hooks answered by its own handle. `handsOff`: Filament's hands the person switched off (k18, core/tools-off.js
  * `FILAMENT_HANDS`), kept from the session's list as it opened (or as the turn opening it plans) and refused when called.
  * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, handsOff?: string[],
- *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, budget?: number | null,
+ *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, budget?: number | null, shape?: string | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],
  *   askPerson?: AgentToolCtx["askPerson"], rulesAsk?: AgentToolCtx["rulesAsk"],

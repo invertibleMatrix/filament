@@ -16,6 +16,7 @@ import { CLAUDE_HOOK_EVENTS, atDoor, hookAddress, hookTimeoutS, mcpAddress, with
 import { RELAY_ADDRESS_VAR } from "./mcp-relay.js";
 import { ADDED_VAR, ALLOWANCE_VAR } from "./mcp-allowance.js";
 import { shareBudget } from "../../../core/tool-budget.js";
+import { limitsKey } from "../../../core/tool-limits.js";
 import { HOOKS_FROM } from "./profile.js";
 import { FILAMENT_HANDS, handsOffOf } from "../../../core/tools-off.js";
 
@@ -709,7 +710,9 @@ export function planToolset({
   // Another machine's agents' chat (acp-turn.js `fenced`): none of this machine's servers, and Claude Code's own tools
   // that reach past the folder off.
   const fenced = turn.toolsAt?.agentsChat === true;
-  const chat = serversFor(acp, turn.toolsAt?.mcp, { title, http: mcpHttpOk, cwd: false, fenced, relay: relayed ? relayGiven : null });
+  // Each at an address that names the agent's probed limits, so Filament's MCP door shapes their tools for its program
+  // (core/tool-shape.js, s6 g-shape).
+  const chat = serversFor(acp, turn.toolsAt?.mcp, { title, http: mcpHttpOk, cwd: false, fenced, relay: relayed ? relayGiven : null, shape: { limits: profile?.toolLimits, base: String(mcpBase || "") } });
   const mcpServers = acpServers(chat.servers);
   const chatWords = [...chat.words];
   // The folders the chat adds for reading (OV-D23), to an agent that takes them: Claude Code's added directories.
@@ -812,6 +815,8 @@ export function planToolset({
       ...(handsOff.length ? { handsOff } : {}),
       // What Filament's own tools are fitted to, for an agent that keeps only so much of its servers' (`withinBudget`).
       ...(budgeted.own != null ? { budget: budgeted.own } : {}),
+      // What Filament's own tools are shaped for: the agent's program's probed limits, by name (core/tool-shape.js, s6 g-shape).
+      ...(profile?.toolLimits ? { shape: limitsKey(profile.toolLimits) } : {}),
     };
   }
   // Claude's adapter takes its session options under `_meta.claudeCode`: its raw messages, and the options it hands
@@ -957,6 +962,7 @@ export function planToolset({
     mcpServers,
     mcpToken,
     budget: budgeted.own,
+    shape: wantMcp && profile?.toolLimits ? limitsKey(profile.toolLimits) : null,
     sessionMeta,
     dirs,
     chatWords,

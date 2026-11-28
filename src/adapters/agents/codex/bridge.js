@@ -17,6 +17,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { pushNote, appendNotes } from "../../../core/notes.js";
+import { limitsKey } from "../../../core/tool-limits.js";
 import { readToml } from "../../../core/toml.js";
 import { estimateTokens } from "../../../core/tokens.js";
 import { flattenMessages, isUserTurn } from "../../../core/wire/flatten.js";
@@ -47,7 +48,7 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  * @typedef {{ sessionId: string, upstreamId: string, cwd: string, turns: number, lastUsed: number, idleMs: number,
  *   modelId: string | null, mode: string, title: string | null, seenUserTurns: number | null, policy: string | null,
  *   effort?: string | null, context?: { used: number, size?: number } | null,
- *   given?: import("../context.js").ContextState, toolsGraph?: boolean, toolsMemory?: boolean, toolsReport?: boolean, toolsAsksLead?: string, toolsTeam?: boolean, toolsReads?: boolean, toolsLaunch?: string, toolsVisuals?: boolean, toolsArtifacts?: boolean, toolsBeside?: boolean, toolsThread?: boolean, toolsFlow?: boolean, toolsBrowser?: boolean, toolsSkills?: boolean, toolsSpace?: boolean, toolsOffNamed?: string[], toolsMcp?: string,
+ *   given?: import("../context.js").ContextState, toolsGraph?: boolean, toolsMemory?: boolean, toolsReport?: boolean, toolsAsksLead?: string, toolsTeam?: boolean, toolsReads?: boolean, toolsLaunch?: string, toolsVisuals?: boolean, toolsArtifacts?: boolean, toolsBeside?: boolean, toolsThread?: boolean, toolsFlow?: boolean, toolsBrowser?: boolean, toolsSkills?: boolean, toolsSpace?: boolean, toolsOffNamed?: string[], toolsMcp?: string, toolsShape?: string | null,
  *   mcpToken?: string | null, basedOn?: number, before?: any, made?: boolean, fresh?: boolean, harness?: boolean,
  *   opened?: any, chatServers?: string[], fenced?: boolean, said?: { model: string, asked: string | null } | null,
  *   readOnlySaid?: boolean }} CodexConv
@@ -56,6 +57,7 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  *   `given`: what the thread has of Filament's context. `toolsGraph`: whether it was given the task graph's tool as it
  *   last opened; `toolsMemory`, memory's tools (D4 of 11-01); `toolsReport`, a graph task's report (AC6-1); `toolsAsksLead`, the id of the team's worker whose ask_lead it was given (HarnessV3-TaskGraph-v2 TG2-D49), "" for none; `toolsTeam`, a team's tools (AC6-3), `toolsReads` those of a lead that reads along with its workers; `toolsLaunch`, the
  *   word of what the session offered of Filament's sub-agents (HarnessV4_Tasks E12 step 2), "" for nothing;
+ *   `toolsShape`, Codex's probed limits by name as the thread opened, which Filament's own tools are shaped for (core/tool-shape.js);
  *   `toolsVisuals`, the visual tools (HarnessV4_Visuals_Plan E16); `toolsArtifacts`, the artifact tool
  *   (HarnessV4_Artifacts_Plan E18); `toolsBeside`, the team tool (team_v2_plan §5.5); `toolsThread`, the thread tool (app/threads.js); `toolsFlow`, the flow tool (OA3); `toolsBrowser`, the browser (HarnessV4_AgentTools_Plan AT-D7); `toolsSkills`, the skill tool (HarnessV4_Skills_Plan S1-1); `toolsSpace`, the space tool, its project's Space made and on (the owner's of 11-08, h3); `toolsMcp`, the chat's own MCP servers by their key
  *   (`chatKeyOf`, HarnessV4_Overnight_Plan OV-D18), "" for none. `mcpToken`: the
@@ -463,7 +465,7 @@ export class CodexBridge extends TurnBridge {
      * MCP token -> where Filament's tools stand, while a thread opens with it: Codex connects to its MCP servers as the
      * thread starts or resumes, before the thread is the chat's. `confined`: the opening turn's caller reaches its own
      * project's sessions alone; `by` and `space`, the sub-agent it is and a card without the Space; `held`, Codex's own
-     * sub-agents off beside Filament's. @type {Map<string, { cwd: string, upstream: any, chain: string | null, graph: boolean, report: boolean, asksLead: string | null, team: boolean, reads?: boolean, launch: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined: boolean, by?: any, space?: boolean, at: number }>}
+     * sub-agents off beside Filament's. @type {Map<string, { cwd: string, upstream: any, chain: string | null, graph: boolean, report: boolean, asksLead: string | null, team: boolean, reads?: boolean, launch: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined: boolean, by?: any, space?: boolean, shape?: string | null, at: number }>}
      */
     this.pendingMcp = new Map();
     /**
@@ -1623,6 +1625,11 @@ export class CodexBridge extends TurnBridge {
     const proc = this.procs.get(upstream.id);
     return proc && !proc.exited ? proc.version || "" : "";
   }
+  /** Codex's probed limits on the version its app-server runs, by name (core/tool-limits.js `limitsKey`). @param {string} upstreamId */
+  #shapeOf(upstreamId) {
+    const limits = codexProfile(this.#versionAt({ id: upstreamId })).toolLimits;
+    return limits ? limitsKey(limits) : null;
+  }
   /**
    * Where the chat's thread stands for a way of Codex's own: "open" in the app-server, "closed" where none holds it
    * and its record keeps what it was opened with (`opened`) — resumed first then (`#openAgain`) — else null.
@@ -1980,7 +1987,7 @@ export class CodexBridge extends TurnBridge {
     if (w) return this.#weighAt(w);
     for (const c of this.convs.values()) if (c.mcpToken === token) return this.#mcpAt(c);
     const p = this.pendingMcp.get(token);
-    return p ? { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: false, chain: p.chain, turnId: null, graph: p.graph, report: p.report, asksLead: p.asksLead || null, team: p.team, reads: p.reads === true, launch: p.launch, held: p.launch === true && p.held === true, visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), patienceMs: TOOL_TIMEOUT_SEC * 1000, emit: null } : null;
+    return p ? { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: false, chain: p.chain, turnId: null, graph: p.graph, report: p.report, asksLead: p.asksLead || null, team: p.team, reads: p.reads === true, launch: p.launch, held: p.launch === true && p.held === true, visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), patienceMs: TOOL_TIMEOUT_SEC * 1000, shape: p.shape ?? this.#shapeOf(String(p.upstream?.id || "")), emit: null } : null;
   }
   /**
    * Where Filament's tools stand for a chat's thread (`contextForMcpToken`).
@@ -2022,6 +2029,9 @@ export class CodexBridge extends TurnBridge {
       // (a restart, a turn ended long ago), unsaid: Filament's server keeps memory's tools to the project then.
       ...(turn ? { confined: turn.toolsAt?.confined === true } : {}),
       patienceMs: TOOL_TIMEOUT_SEC * 1000,
+      // What Filament's own tools are shaped for: Codex's probed limits by name (core/tool-shape.js), as the thread opened
+      // with them, so its list never moves with a version that names other ones; else as its app-server runs now.
+      shape: c.toolsShape ?? this.#shapeOf(c.upstreamId),
       // What the call says once it is done goes to the request it came in under, should the turn end meanwhile (`sayer`).
       emit: live ? live.sayer() : null,
       // A call of Filament's own that acts for the agent — the browser — judged by the chat's switch (AT-D7).
@@ -2251,7 +2261,11 @@ export class CodexBridge extends TurnBridge {
     // Another machine's agents' chat (app/acp-turn.js `fenced`) is given none of them, and those of the person's own
     // Codex config are off (`theirsOff`).
     const fenced = turn.toolsAt?.agentsChat === true;
-    const chat = serversFor(acp, turn.toolsAt?.mcp, { title: agentTitle(upstream), http: true, cwd: true, fenced, clocks: true });
+    // Each at an address that names Codex's probed limits, so Filament's MCP door shapes their tools for its program
+    // (core/tool-shape.js, s6 g-shape).
+    const limits = codexProfile(this.#versionAt(upstream)).toolLimits;
+    const shape = limits ? limitsKey(limits) : null;
+    const chat = serversFor(acp, turn.toolsAt?.mcp, { title: agentTitle(upstream), http: true, cwd: true, fenced, clocks: true, shape: { limits, base: String(mcpBase || "") } });
     // A side agent's compaction line, handed as Claude Code's is: Codex compacts its thread by itself once a turn's
     // context crosses it (`model_auto_compact_token_limit`), in the middle of a turn. A main chat's line is weighed by
     // Filament between turns.
@@ -2262,7 +2276,7 @@ export class CodexBridge extends TurnBridge {
     const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...holdConfig, ...doorAsk.asks };
     const openWith = () => {
       if (!mcpToken) return Object.keys(own).length ? { ...settings, config: own } : settings;
-      this.pendingMcp.set(mcpToken, { cwd, upstream: { id: upstream.id, name: upstream.name || upstream.id, acp }, chain: turn.toolsAt?.chain ?? null, graph: graphWanted, report: reportWanted, asksLead: asksLeadWanted || null, team: teamWanted, reads: readsWanted, launch: !!launchWanted && !teamWanted, held: ownHeld, visuals: visualsWanted, artifacts: artifactsWanted, beside: besideWanted, thread: threadWanted, flow: flowWanted, browser: browserWanted, skills: skillsWanted, ...(turn.toolsAt?.leftOut ? { leftOut: true } : {}), confined: turn.toolsAt?.confined === true, ...(turn.toolsAt?.by ? { by: turn.toolsAt.by } : {}), ...(turn.toolsAt?.space === false ? { space: false } : {}), at: Date.now() });
+      this.pendingMcp.set(mcpToken, { cwd, upstream: { id: upstream.id, name: upstream.name || upstream.id, acp }, chain: turn.toolsAt?.chain ?? null, graph: graphWanted, report: reportWanted, asksLead: asksLeadWanted || null, team: teamWanted, reads: readsWanted, launch: !!launchWanted && !teamWanted, held: ownHeld, visuals: visualsWanted, artifacts: artifactsWanted, beside: besideWanted, thread: threadWanted, flow: flowWanted, browser: browserWanted, skills: skillsWanted, ...(turn.toolsAt?.leftOut ? { leftOut: true } : {}), confined: turn.toolsAt?.confined === true, ...(turn.toolsAt?.by ? { by: turn.toolsAt.by } : {}), ...(turn.toolsAt?.space === false ? { space: false } : {}), shape, at: Date.now() });
       // Filament's hooks, which call its server (codex/hooks.js), trusted in the thread that has it: the turn's words
       // mid-turn go with them (`hooked` below).
       const trusted = "why" in hookTrust ? {} : { [HOOKS_STATE]: hookTrust.state };
@@ -2418,6 +2432,7 @@ export class CodexBridge extends TurnBridge {
       conv.opened = proc.opened.get(conv.sessionId) || null;
       conv.chatServers = (turn.toolsAt?.mcp || []).map((m) => m.name).filter((n) => !!conv.opened?.config?.[`mcp_servers.${n}`]);
       conv.toolsGraph = wantMcp && graphWanted;
+      conv.toolsShape = wantMcp ? shape : null;
       conv.toolsMemory = wantMcp && memoryWanted;
       conv.toolsReport = wantMcp && reportWanted;
       conv.toolsAsksLead = wantMcp ? asksLeadWanted : "";

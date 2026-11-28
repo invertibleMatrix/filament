@@ -9,10 +9,13 @@ import { createServer } from "node:http";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { connectMcp } from "../src/adapters/tools/mcp-client.js";
 import { CONNECTOR_PATH, createConnectorDoor } from "../src/http/mcp-connector.js";
 import { rootsOf } from "../src/app/agent/mcp-asks.js";
-import { withAllowance } from "../src/adapters/agents/turn-bridge.js";
+import { withAllowance, withShape } from "../src/adapters/agents/turn-bridge.js";
+import { toolLimitsAt } from "../src/core/tool-limits.js";
+import { DOTTED, LONG_WORDS, LONG_WORDS_TEXT } from "./fixtures/mcp-bulk-server.mjs";
 import { REF_TOKEN, asked, serve, theirs } from "./helpers/mcp-ref.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
@@ -266,6 +269,28 @@ describe("Filament's MCP door", () => {
     assert.deepEqual(conn.tools.map((x) => x.tool).sort(), ["add_tool", "ask", "big", "later", "wait"], "the 5,000-character one left out");
     await conn.relist?.();
     assert.deepEqual(said, ["mcp: Filament kept 5 of ref's 6 tools within the agent's budget for its servers' tools (2,000 bytes); left out: report"], "said once");
+  });
+
+  // (fails before: yes — a server's tools went to every agent as listed, and each agent's program dropped, cut or renamed
+  // them past its own limits: Antigravity left the dotted tool out, Codex's model read no format or pattern; s6 g-shape)
+  test("an address that names an agent's probed limits lists the tools shaped for its program, and a call by Filament's name reaches the tool's own", { timeout: 60_000 }, async (t) => {
+    const { door, base, folder } = await hosted(t);
+    const bulk = { name: "planted", command: process.execPath, args: [fileURLToPath(new URL("./fixtures/mcp-bulk-server.mjs", import.meta.url))] };
+    const [given] = await door.set(base, "chat-shape", [bulk], { cwd: folder });
+    const agy = toolLimitsAt("antigravity-acp", "1.5.15");
+    const { conn } = await agentAt(t, { name: given.name, url: withShape(given.url, agy) });
+    assert.equal(conn.tools.some((x) => x.tool === DOTTED), false, "never by a name its program leaves the tool out for");
+    const named = conn.tools.find((x) => x.tool.startsWith("acme_reports_quarterly"));
+    assert.ok(named && `mcp_planted_${named.tool}`.length <= 64, named?.tool);
+    const out = await conn.call(named.tool, {}, { raw: true });
+    assert.equal(out.content[0].text, `${DOTTED}: done`, "called by its own name at the server");
+    assert.equal(conn.tools.find((x) => x.tool === LONG_WORDS)?.description, LONG_WORDS_TEXT, "its words whole while the door has no load for them");
+    const { conn: codex } = await agentAt(t, { name: given.name, url: withShape(given.url, toolLimitsAt("codex", "0.163.0")) });
+    const dated = codex.tools.find((x) => x.tool === "dated");
+    assert.equal(dated?.raw.inputSchema.properties.at.description, 'When. (format "date-time")', "a keyword Codex's model never reads, said in words");
+    assert.equal(codex.tools.some((x) => x.tool === DOTTED), true, "a dot Codex writes as _ and maps back itself: the tool's own name");
+    const { conn: plain } = await agentAt(t, { name: given.name, url: `${given.url}?shape=nobody@1.0.0` });
+    assert.equal(plain.tools.find((x) => x.tool === "dated")?.raw.inputSchema.properties.at.description, "When.", "limits no probe measured: as listed");
   });
 
   test("a server that does not start is said to the agent in words at initialize", { timeout: 60_000 }, async (t) => {

@@ -149,6 +149,8 @@ function kept(c) {
     // What Filament's own tools were fitted to, for an agent that keeps only so much of its servers' (toolset.js
     // `withinBudget`): a session reopened after a restart lists them as it opened.
     ...(typeof c.toolsBudget === "number" ? { toolsBudget: c.toolsBudget } : {}),
+    // What its own tools were shaped for (core/tool-shape.js): the agent's program's probed limits, by name.
+    ...(typeof c.toolsShape === "string" ? { toolsShape: c.toolsShape } : {}),
     // Whether its chat's project had its Space as it opened (the owner's of 11-08, h3).
     toolsSpace: c.toolsSpace === true,
     // Whether Filament's checklist was kept from it, Filament's file tools kept from it (k18), and what the person switched

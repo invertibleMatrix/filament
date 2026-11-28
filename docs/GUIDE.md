@@ -5276,7 +5276,13 @@ card, as it does for Filament's own agent; one asked outside any call is cancell
 roots are the chat's folder. A call the agent cancels is cancelled at the server. An agent that takes MCP servers over
 stdio alone reaches each through Filament's relay (see *Coding agents*). Antigravity, which keeps its servers' tools
 within a budget, is listed each server's share of it, the smallest tools first; the turn's record names what was left
-out. The address is signed with a key of this run's: good for that chat's server alone, and for as long as the chat
+out. Where Filament has measured what an agent's own program does with a server's tools (Claude Code, Codex,
+Antigravity), it lists them so that program takes each: a tool whose name the program would leave out (Antigravity
+skips a name with a dot in it, or past 64 characters with its `mcp_<server>_` before it) is listed under a name of
+Filament's for it, and a call by that name reaches the tool by its own; a limit the server's schema sets that the
+agent's model never reads (Codex drops `format`, `pattern`, `minimum`, `maximum`, `default` and a few more, and a
+schema's `$defs`) is said in words beside it, the reference written out where it stood. Nothing of what the server
+said is taken away. The address is signed with a key of this run's: good for that chat's server alone, and for as long as the chat
 lists it; it stays the same across the chat's turns, a renewal of its sign-in and an edit of yours. An edit that
 leaves its tools as they were changes nothing the agent holds, so its session goes on with the provider's cache; one
 that changed its tools opens the agent's session again, as a server added or removed does. A change of its time

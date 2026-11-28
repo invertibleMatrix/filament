@@ -18,6 +18,8 @@ import { CONNECTOR_PATH } from "../adapters/agents/turn-bridge.js";
 import { callServes, rootsOf, tellRoots } from "../app/agent/mcp-asks.js";
 import { same, shortHash } from "../core/hash.js";
 import { keepSmallest } from "../core/tool-budget.js";
+import { limitsNamed } from "../core/tool-limits.js";
+import { shapeServer } from "../core/tool-shape.js";
 import { redactSecrets } from "../core/redact.js";
 
 export { CONNECTOR_PATH };
@@ -91,8 +93,10 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * `?allowance=`, turn-bridge.js `withAllowance`), null for all; `left`: what it was last said to have left out. `owed`:
  * the lists' changes it had no stream open to hear (one between a relay's openings), said once one opens, unless it
  * asked that list again since. `holds`: the tools it was last listed ("" for none); `inherits`: for one opened while
- * the server carried what ended sessions held (`Held.carried`), those — the agent may be one of them, back.
- * @typedef {{ id: string, held: Held, version: string, streams: Set<ServerResponse>, calls: Map<string, AbortController>, allowance: number | null, left: string, owed: Set<string>, holds: string, inherits: Set<string> | null }} DoorSession
+ * the server carried what ended sessions held (`Held.carried`), those — the agent may be one of them, back. `limits`:
+ * the agent's program's, as probed, that its address named (`?shape=`, turn-bridge.js `withShape`), which its tools are
+ * shaped for (core/tool-shape.js), null for none; `own`: the tool's own name for each name its last list gave one (null until one is asked).
+ * @typedef {{ id: string, held: Held, version: string, streams: Set<ServerResponse>, calls: Map<string, AbortController>, allowance: number | null, left: string, owed: Set<string>, holds: string, inherits: Set<string> | null, limits: import("../core/tool-limits.js").ToolLimits | null, own: Record<string, string> | null }} DoorSession
  */
 /**
  * One of the chat's servers as its agent is given it: its own name and the door's address, and no secret. The person's
@@ -372,15 +376,21 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       case "ping":
         return {};
       case "tools/list": {
-        // Every tool in one page, each as the server listed it, its description whole (the owner's of 11-27); for an
-        // agent with a budget for its servers' tools, its share of them, smallest first, as the agent would fill it — so
-        // none crowds Filament's own out of its prompt (the owner's chat of 11-25).
+        // Every tool in one page, each as the server listed it, its description whole (the owner's of 11-27), shaped for
+        // the agent's program where its address named its limits: a name it takes, mapped back as a call comes, and the
+        // schema keywords its model never reads said in words (core/tool-shape.js, s6 g-shape; with no door yet, its
+        // words go whole). For an agent with a budget for its servers' tools, its share of them, smallest first, as the
+        // agent would fill it — so none crowds Filament's own out of its prompt (the owner's chat of 11-25).
         const conn = await reached(h);
         h.served = s.holds = toolsPrint(conn);
-        const all = conn.tools.map((t) => t.raw);
+        const listed = conn.tools.map((t) => t.raw);
+        const shaped = s.limits ? shapeServer(s.limits, h.name, listed, { door: false }) : null;
+        s.own = shaped?.own ?? {};
+        const all = shaped?.tools ?? listed;
         if (s.allowance == null) return { tools: all };
         const kept = keepSmallest(all, s.allowance);
-        const left = kept.left.join(", ");
+        // Named by their own names, as the person knows them, whatever the agent was given them by.
+        const left = kept.left.map((n) => (s.own && Object.hasOwn(s.own, n) ? s.own[n] : n)).join(", ");
         if (left && left !== s.left)
           chats.get(h.chat)?.said(`mcp: Filament kept ${kept.tools.length} of ${h.name}'s ${all.length} tools within the agent's budget for its servers' tools (${s.allowance.toLocaleString("en-US")} bytes); left out: ${left}`);
         s.left = left;
@@ -389,7 +399,11 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       case "tools/call": {
         const conn = await reached(h);
         const args = m.params?.arguments && typeof m.params.arguments === "object" ? m.params.arguments : {};
-        return await conn.call(String(m.params?.name ?? ""), args, { raw: true, signal, onProgress, serve: servesOf(h) });
+        // A name Filament gave a tool for the agent's program is called by the tool's own — found from the server's tools
+        // as they stand where this session listed none (an agent back on a session of its own calls by what it held).
+        const name = String(m.params?.name ?? "");
+        if (!s.own) s.own = s.limits ? shapeServer(s.limits, h.name, conn.tools.map((t) => t.raw), { door: false }).own : {};
+        return await conn.call(Object.hasOwn(s.own, name) ? s.own[name] : name, args, { raw: true, signal, onProgress, serve: servesOf(h) });
       }
       default: {
         // Resources, prompts, completions, the server's logging level, and whatever else it serves: asked as the agent asked.
@@ -557,9 +571,12 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       /** @type {DoorSession | null} */
       let s;
       if (initializing) {
-        const asked = new URL(String(req.url || "/"), "http://door").searchParams.get("allowance");
+        const words = new URL(String(req.url || "/"), "http://door").searchParams;
+        const asked = words.get("allowance");
         const allowance = asked == null || !(Number(asked) >= 0) ? null : Math.floor(Number(asked));
-        s = touch({ id: randomBytes(16).toString("hex"), held: h, version: "", streams: new Set(), calls: new Map(), allowance, left: "", owed: new Set(), holds: "", inherits: h.carried.size ? new Set(h.carried) : null });
+        // The agent's program's limits, as its address names them, held for the session: its shape is fixed as it opens.
+        const limits = limitsNamed(words.get("shape"));
+        s = touch({ id: randomBytes(16).toString("hex"), held: h, version: "", streams: new Set(), calls: new Map(), allowance, left: "", owed: new Set(), holds: "", inherits: h.carried.size ? new Set(h.carried) : null, limits, own: null });
         h.sessions.add(s);
       } else s = ofAgent();
       if (!s) return noSession(sid ? "no such session: initialize again" : "initialize first: name the session (Mcp-Session-Id)");

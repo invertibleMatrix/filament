@@ -16,6 +16,7 @@ import { agentTitle } from "../../core/catalogues.js";
 import { classifyFailure, overflowSaid } from "./acp/failures.js";
 import { mcpCallOf } from "./acp/updates.js";
 import { ACP } from "../../core/schema.js";
+import { limitsKey } from "../../core/tool-limits.js";
 
 /** The permission policies an upstream's `acp.permissions` takes (core/schema.js). @type {readonly string[]} */
 const POLICIES = ACP.permissions.options;
@@ -51,7 +52,21 @@ export const atDoor = (base, url) => !!base && typeof url === "string" && url.st
  * budget for its servers' tools fills it (core/tool-budget.js `keepSmallest`; Antigravity's).
  * @param {string} url @param {number} allowance
  */
-export const withAllowance = (url, allowance) => `${url.split("?")[0]}?allowance=${Math.max(0, Math.floor(allowance))}`;
+export const withAllowance = (url, allowance) => withParam(url, "allowance", String(Math.max(0, Math.floor(allowance))));
+/**
+ * A server's address at the door, which shapes its tools for the program whose probed limits `limits` are
+ * (core/tool-shape.js, s6 g-shape): their names inside its rule, mapped back as a call comes, and the schema keywords its
+ * model never reads said in words. As it is for an agent no probe measured.
+ * @param {string} url @param {{ agent: string, probedOn: string } | null | undefined} limits
+ */
+export const withShape = (url, limits) => (limits ? withParam(url, "shape", limitsKey(limits)) : url);
+/** An address with one of its words set, the others kept. @param {string} url @param {string} key @param {string} value */
+const withParam = (url, key, value) => {
+  const at = url.indexOf("?");
+  const params = new URLSearchParams(at < 0 ? "" : url.slice(at + 1));
+  params.set(key, value);
+  return `${at < 0 ? url : url.slice(0, at)}?${params}`;
+};
 /** Filament's own server's address as a record on disk keeps it: its token left out. @param {string} url */
 export const addressKept = (url) => url.replace(/\/mcp\/[^/]*$/, "/mcp/");
 /**

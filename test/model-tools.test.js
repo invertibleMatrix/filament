@@ -48,6 +48,21 @@ describe("a server's tools as each agent's program puts them before its model", 
     const late = one(codex, tool("words", 20_000));
     assert.deepEqual([late?.reach, late?.description?.length, late?.cut], ["deferred", 20_000, []], "ALL_TOOLS hands its words whole");
   });
+  // (fails before: yes — a keyword its model never reads was cut whatever the words beside it said, so no shaping of
+  // Filament's could show it reached the model: s6 g-shape)
+  test("Codex: a keyword its words say, its name and its value, is read; a title its words hold, and the root's, too", () => {
+    const said = one(codex, { name: "dated", description: "Dated.", inputSchema: { type: "object", title: "datedArguments", properties: { at: { type: "string", format: "date-time", description: 'When. (format "date-time")' }, code: { type: "string", title: "Code", description: "The code." } } }, upfront: true });
+    assert.deepEqual(said?.cut, []);
+    const half = one(codex, { name: "dated", description: "Dated.", inputSchema: { type: "object", properties: { at: { type: "string", format: "date-time", pattern: "^x", description: 'When. (format "date-time")' } } }, upfront: true });
+    assert.match(String(half?.cut), /its schema's pattern$/, "the one its words leave out");
+    const root = one(codex, { name: "r", description: 'Its input: minItems 1.', inputSchema: { type: "array", minItems: 1 }, upfront: true });
+    assert.deepEqual(root?.cut, [], "the root's said in the tool's own words");
+    // (fails before: yes — the review of 11-28: words that held the keyword's name and its value apart passed as saying it)
+    const apart = one(codex, { name: "w", description: "W.", inputSchema: { type: "object", properties: { n: { type: "integer", maximum: 5, description: "Retries; 5 by default, the maximum wait is 10 s" } } }, upfront: true });
+    assert.match(String(apart?.cut), /its schema's maximum$/, "said apart, not said");
+    const data = one(codex, { name: "d", description: "D.", inputSchema: { type: "object", properties: { f: { type: "object", enum: [{ format: "x" }] } } }, upfront: true });
+    assert.deepEqual(data?.cut, [], "a value that is data holds no keyword");
+  });
   test("Antigravity: a dot leaves the tool out; its servers' tools share one budget, the lightest kept first", () => {
     assert.equal(one(agy, tool("acme.search"))?.reach, "dropped");
     const tools = [...Array(300).keys()].map((i) => tool(`bulk_${i}`, 500 + i));

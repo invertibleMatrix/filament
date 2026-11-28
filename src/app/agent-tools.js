@@ -47,6 +47,7 @@ import { SETTINGS_UNREAD } from "../core/redact.js";
 import { CRAFT_OFF, CRAFT_TOOL, craftAtOf, craftCall } from "./agent/craft-tool.js";
 import { dismissAnswer, dismisses, otherThanDismiss, writesLetter } from "./agent/envelopes.js";
 import { browserArgWords } from "../core/browser.js";
+import { MCP_DOOR } from "../core/mcp-door.js";
 import { readerNames } from "../core/space.js";
 import { MediaResult } from "../core/media.js";
 import { PIN_STOPPED } from "../core/web-pins.js";
@@ -206,6 +207,16 @@ export const buildAgentTools = () => [
   BROWSER_DEF,
   CRAFT_DEF,
 ];
+/**
+ * Filament's core set (s6 g-shape): the tools its working rules ask of an agent before it knows it needs them — the
+ * graph and the checklist, the chat's recall, its sub-agents and a lead's workers, the waits and the mailbox, a command
+ * in the background, a skill, memory's search, a sub-agent's report, its question to its lead and its task's check, the
+ * crafter's own tool — and the door to every other (core/mcp-door.js). Declared whole as a session opens for every
+ * agent (core/tool-shape.js), each marked to load up front (`loadsWhole`); the rest of Filament's — a come-back and
+ * memory's keeping among them, which a turn reaches for at its end — may go behind the door where an agent's budget
+ * holds no more. Within `CORE_SHARE` of every probed budget, with a dozen saved agents and a team of six, which a test holds.
+ */
+export const CORE_TOOLS = Object.freeze([TASKS_DEF.name, CHECKLIST_DEF.name, RECALL_DEF.name, TEAM_AGENT_TOOL.name, WORKER_TOOL.name, CODER_WAIT_DEF.name, ENVELOPE_DEF.name, BACKGROUND_DEF.name, RUN_CHECK_DEF.name, SKILL_DEF.name, "filament_memory_search", REPORT_DEF.name, ASK_LEAD_DEF.name, CRAFT_DEF.name, MCP_DOOR]);
 /** A call to the skill tool where the chat offers none now. */
 const SKILLS_OFF = "Not run: this chat offers no skills now (Settings › Instructions, or a plugin turned on).";
 /** A call to memory's tools in a chat Memory settings leave out (D4 of 11-01). */

@@ -19,7 +19,7 @@ import { versionFrom } from "../../../core/util.js";
  *   steering: boolean,
  *   promptSteers: boolean,
  *   googleQuota: boolean,
- *   toolLimits: (import("../../../core/tool-limits.js").ToolLimits & { probedOn: string }) | null,
+ *   toolLimits: (import("../../../core/tool-limits.js").ToolLimits & { agent: string, probedOn: string }) | null,
  *   refusalEndsTurn: boolean,
  *   asksBeforeCommands: boolean,
  *   toolHooks: boolean,
