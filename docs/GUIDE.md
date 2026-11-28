@@ -4849,7 +4849,10 @@ again and wake once with what had waited, its dashboards' watches look again a l
 as any chat by what comes from then on; what waited for a chat's agent rides that chat's next turn.
 
 A turn Filament sends that fails before the agent did anything — its provider is down, say — loses nothing: what it
-carried waits again, untold, and Filament wakes the chat for it again after 1 minute, then 5, then 15. Past the third
+carried waits again, untold, and Filament wakes the chat for it again after 1 minute, then 5, then 15. Where the
+chat's model cannot be served until a time — every provider its route tries has said this account's allowance is used
+up, or its coding agent's plan is spent — that try waits for that time, its reset, instead; where each refuses the
+account itself, which holds until you fix it, Filament does not wake the chat for it by itself. Past the third
 try it wakes the chat for it no more by itself: what came rides ahead of your next message, or with a turn something
 new wakes the chat for, and Filament's log says so. A turn of your own that fails so gives back what it carried too,
 for your next message. A turn you stopped is not sent again.

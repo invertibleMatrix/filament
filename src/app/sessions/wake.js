@@ -108,6 +108,8 @@ const WAKE_WORDS = Object.freeze({ came: (/** @type {string} */ session) => `wha
 
 /** A wait in the log's words: whole minutes, or seconds under one. @param {number} ms */
 const waitWords = (ms) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round(ms / 100) / 10} s`);
+/** The longest a timer waits: past it, Node fires it at once. */
+const TIMER_MOST_MS = 2 ** 31 - 1;
 
 /**
  * The waker: `wake(session)` sends that chat Filament's turn once nothing else will tell its agent of the end — `due`
@@ -161,7 +163,8 @@ export function createWaker({ post, due, attended, idle = () => {}, log = () => 
       // meanwhile: a provider that fails is not asked again at once for each thing that comes.
       for (let f = failing.get(session); !stopped && f && f.until > Date.now(); f = failing.get(session)) {
         const waits = f;
-        await sleep(waits.until - Date.now(), (end) => (waits.go = end));
+        // A hold past a timer's reach (a weekly limit's reset can be days away) is slept in steps a timer can take.
+        await sleep(Math.min(waits.until - Date.now(), TIMER_MOST_MS), (end) => (waits.go = end));
         delete waits.go;
       }
       if (stopped || !due(session) || attended(session)) return "none";
@@ -217,10 +220,14 @@ export function createWaker({ post, due, attended, idle = () => {}, log = () => 
      * started by itself failed before its model did any work, and what it carried waits untold again (sessions/service.js
      * `carriedEnded`) — the chat is woken again after `againMs`' next wait, and past the last of them not again for it:
      * what is owed waits for the chat's next turn, and the log says so. Something new that comes still wakes the chat
-     * once. Nothing where nothing that wakes the chat waits.
-     * @param {string} session @param {boolean} kept
+     * once. Nothing where nothing that wakes the chat waits. `hold`: what holds the chat's model back now — every
+     * upstream its route tries held as a wall, a coding agent's plan spent (server.js `wakeHold`) —, whose end the next
+     * try waits for, never sooner than its own wait (eb-subs-open's: a chat whose provider was held for an hour was woken
+     * three times a minute apart into it); one that holds until it is fixed (`until` null, an account refused) wakes the
+     * chat no more by itself.
+     * @param {string} session @param {boolean} kept @param {{ until: number | null, why: string } | null} [hold]
      */
-    ended(session, kept) {
+    ended(session, kept, hold = null) {
       if (stopped || !session) return;
       const f = failing.get(session);
       if (kept) {
@@ -235,8 +242,15 @@ export function createWaker({ post, due, attended, idle = () => {}, log = () => 
         log("warn", `sessions: Filament's turn in ${session} failed before its model did any work, ${againMs.length} tries after the first; what it carried waits untold for the chat's next turn, and Filament wakes the chat for it no more by itself`);
         return;
       }
-      failing.set(session, { n: n + 1, until: Date.now() + againMs[n] });
-      log("info", `sessions: Filament's turn in ${session} failed before its model did any work; what it carried waits untold again, and Filament wakes the chat again in ${waitWords(againMs[n])} (try ${n + 1} of ${againMs.length})`);
+      if (hold && hold.until == null) {
+        failing.set(session, { n: againMs.length, until: 0 });
+        log("warn", `sessions: Filament's turn in ${session} failed before its model did any work, and ${hold.why}; what it carried waits untold for the chat's next turn, and Filament wakes the chat for it no more by itself`);
+        return;
+      }
+      const at = Math.max(Date.now() + againMs[n], hold?.until ?? 0);
+      failing.set(session, { n: n + 1, until: at });
+      const when = hold?.until != null && hold.until >= Date.now() + againMs[n] ? `once its hold ends, in ${waitWords(at - Date.now())} (${hold.why})` : `in ${waitWords(againMs[n])}`;
+      log("info", `sessions: Filament's turn in ${session} failed before its model did any work; what it carried waits untold again, and Filament wakes the chat again ${when} (try ${n + 1} of ${againMs.length})`);
       wake(session);
     },
     /** Whether a wake is on its way to the chat. @param {string} session */

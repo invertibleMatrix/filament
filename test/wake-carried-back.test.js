@@ -163,6 +163,42 @@ describe("the waker tries a failed wake again", () => {
     assert.ok(!room.said.some((s) => /next turn carries the end/.test(s)), `the room's refusal says only itself: ${room.said.join("\n")}`);
   });
 
+  // (fails before: yes — t-wake-wall, found by eb-subs-open's: a chat whose provider was held for an hour was woken
+  // again a minute later, then five, then fifteen, each into the same hold, and given up before it lifted)
+  test("a wake into a held provider waits for the hold's end, never less than its own wait; one held until it is fixed is not tried again by itself", async () => {
+    const WHY = "m cannot serve now: this account's allowance is used up — for 60 min more, or until a call there succeeds";
+    const h = made({ againMs: [40, 40] });
+    h.waker.wake("A");
+    await posted(h, 1);
+    h.waker.ended("A", false, { until: Date.now() + 300, why: WHY });
+    await posted(h, 2);
+    assert.ok(h.posts[1].at - h.posts[0].at >= 295, `at the hold's end, not after 40 ms: ${h.posts[1].at - h.posts[0].at}`);
+    assert.match(h.said.find((s) => /try 1 of 2/.test(s)) || "", /wakes the chat again once its hold ends, in 0\.\d s \(m cannot serve now: .+\) \(try 1 of 2\)$/);
+    // A hold that ends before the try's own wait: the wait.
+    h.waker.ended("A", false, { until: Date.now() + 5, why: WHY });
+    await posted(h, 3);
+    assert.ok(h.posts[2].at - h.posts[1].at >= 35, `its own wait: ${h.posts[2].at - h.posts[1].at}`);
+    assert.match(h.said.find((s) => /try 2 of 2/.test(s)) || "", /wakes the chat again in 0 s \(try 2 of 2\)|wakes the chat again in 0\.\d s \(try 2 of 2\)/);
+    h.waker.stop();
+    // An account refused holds until it is fixed: what it carried waits for the chat's next turn.
+    const f = made({ againMs: [40] });
+    f.waker.wake("B");
+    await posted(f, 1);
+    f.waker.ended("B", false, { until: null, why: "m refuses this account or its key — until it is fixed in Settings, or Reset on the Providers page" });
+    await sleep(200);
+    assert.deepEqual([f.posts.length, f.waker.coming("B")], [1, false]);
+    assert.match(f.said.at(-1) || "", /failed before its model did any work, and m refuses this account or its key — until it is fixed in Settings, or Reset on the Providers page; what it carried waits untold for the chat's next turn, and Filament wakes the chat for it no more by itself$/);
+    f.waker.stop();
+    // A hold past a timer's reach (a weekly limit's reset, days away) waits: no timer fires at once.
+    const w = made({ againMs: [40] });
+    w.waker.wake("C");
+    await posted(w, 1);
+    w.waker.ended("C", false, { until: Date.now() + 30 * 86_400_000, why: WHY });
+    await sleep(200);
+    assert.deepEqual([w.posts.length, w.waker.coming("C")], [1, true], "still waiting, untried");
+    w.waker.stop();
+  });
+
   // (fails before: yes — a goal's round was logged as "what the agent waited on came … its next turn carries the end")
   test("its log lines say what is so: a turn sent is a turn begun, and a waker of another kind says its own", async () => {
     const m = made();
@@ -537,6 +573,26 @@ describe("a chat on Filament's loop: the wake is tried again", () => {
     const user = wordsOf((await app.transcript(id)).turns.at(-1).user);
     assert.ok(user.includes("REPORT-SIX") && !user.includes("NOTE-SIX"), `their next message carries the report, not the come-back's note: ${user}`);
     assert.equal(await app.queued(id), 0, "told now");
+  });
+
+  // (fails before: yes — t-wake-wall, found by eb-subs-open's: the try came at the waker's own wait, into the provider's
+  // hold, and a provider held for an hour met all three tries inside it)
+  test("a wake whose provider is held until its reset is tried again once the reset comes, not at its own wait", async () => {
+    const id = await app.create();
+    assert.equal((await app.send(id, "hello")).status, 200);
+    // Claude's plan's limit, its reset in epoch seconds: an out, held on m until then.
+    const reset = Math.ceil((Date.now() + 2500) / 1000);
+    let fails = 1;
+    app.state.brain = (call) =>
+      isWakeMessage(lastOf(call)) && fails-- > 0
+        ? { status: 429, json: { type: "error", error: { type: "rate_limit_error", message: `Claude AI usage limit reached|${reset}` } } }
+        : said(wordsOf(lastOf(call)).includes("REPORT-WALL") ? "READ IT" : "HI");
+    app.report(id, "[Filament: t1 is done: REPORT-WALL]");
+    await until(() => (app.wakesOf("REPORT-WALL").length === 2 ? true : null), "the try after the reset", { timeoutMs: 20_000 });
+    const [first, again] = app.wakesOf("REPORT-WALL").map((w) => w.at);
+    assert.ok(again >= reset * 1000 - 20, `at the reset (${reset * 1000}), not ${AGAIN[0]} ms after the failure: ${again} (the first at ${first})`);
+    await app.rests(id);
+    assert.equal(await app.queued(id), 0, "the try carried the report");
   });
 });
 

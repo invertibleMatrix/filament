@@ -92,7 +92,7 @@ import { createGraphNotes, graphNoteSources } from "./app/agent/graph-notes.js";
 import { createTaskNotes } from "./services/task-notes.js";
 import { createGuests } from "./app/agent-guests.js";
 import { createAcpTurn } from "./app/acp-turn.js";
-import { agentModeOf, agentSessionOf, upstreamsOffProblem, walledProblem } from "./app/engine.js";
+import { agentModeOf, agentSessionOf, upstreamsOffProblem, walledProblem, walledUntil } from "./app/engine.js";
 import { createModelBook } from "./app/model-book.js";
 import { chatEffortOf, chooseModel as chooseModelOf, effortOf as effortOfModel, modelList as modelListOf } from "./core/model-choice.js";
 import { wireOwnTurns } from "./app/own-turns.js";
@@ -2572,7 +2572,25 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // WAKE_AGAIN_MS); a test's own waits (test/wake-carried-back.test.js): the real ones everywhere else.
   const wakeAgainMs = Array.isArray(overrides.wakeAgainMs) ? overrides.wakeAgainMs.map(Number) : WAKE_AGAIN_MS;
   const waker = createWaker({ post: postWake, due: wakeOwed, attended: (session) => shellsAttended(session) || subagents.turnRuns(session), idle: (session) => sessions.stretchCheck(session), log, againMs: wakeAgainMs });
-  wakeEnded = (chainId, kept) => waker.ended(chainId, kept);
+  /**
+   * What holds a chat's model back now, for the waker's next try at a turn of Filament's that failed before any work
+   * (wake.js `ended`): every upstream its route tries held as a wall, until the first lifts by itself — an out's reset or
+   * its hold's end, none for an account refused (`walledUntil`) —, or a coding agent's plan spent, until it is free
+   * again as its windows say (services/agent-accounts.js). Null where it can run. @param {string} chainId
+   */
+  const wakeHold = (chainId) => {
+    const cfg = config.get();
+    const name = String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.getChain(String(chainId))?.model || "").trim();
+    const inner = parseAgentModel(name)?.model || name;
+    if (!inner) return null;
+    const wall = walledUntil(cfg, inner, (id) => health.wallOf(id));
+    if (wall) return wall;
+    const up = agentSessionOf(cfg, inner);
+    const plan = up ? accounts.view(up) : null;
+    // A plan spent with no time to be free again said waits as any failure's tries do.
+    return plan?.spent && typeof plan.freeAt === "number" ? { until: plan.freeAt, why: `${up}'s plan is spent` } : null;
+  };
+  wakeEnded = (chainId, kept) => waker.ended(chainId, kept, kept ? null : wakeHold(chainId));
   /**
    * A wake asked for while Filament starts — from memory's open, where what the last stop left is settled, to the sweep
    * once the cut turns went on (`afterListening`) — waits for that sweep (sessions/owed-wakes.js, the nudge map of 11-10):

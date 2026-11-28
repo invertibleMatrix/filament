@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { NEAR_WAIT_S, OUT_HOLD_MS, WALLS, causeWords, holdWords, isWall, providerCause, wallWords } from "../src/core/provider-cause.js";
 import { agentCause, classifyFailure, saysPlanRefused } from "../src/adapters/agents/acp/failures.js";
 import { causeOf, transient } from "../src/core/retry.js";
-import { walledProblem } from "../src/app/engine.js";
+import { walledProblem, walledUntil } from "../src/app/engine.js";
 import { errorWordsOf } from "../src/app/pipeline/dispatch/verdict.js";
 import { wallPill } from "../src/ui/pages/home.js";
 
@@ -194,6 +194,32 @@ test("a model whose every upstream is held cannot run an agent, in the first one
   held.add("zai-b");
   assert.equal(walledProblem(cfg, "both/glm-5.3-flash", wallOf, NOW), words);
   assert.equal(walledProblem(cfg, "nowhere/x", wallOf, NOW), null, "a name with no route is another check's");
+});
+
+// (fails before: yes — t-wake-wall: nothing said until when a held model stays held, so a wake into it was tried again
+// a minute later into the same hold)
+test("until when a model whose every upstream is held stays held: the first lift of any, an out's reset or its hold's end; none for accounts refused", () => {
+  const cfg = {
+    upstreams: [{ id: "a" }, { id: "b" }],
+    routes: [{ match: "both/*", upstream: "a", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "b", upstreamModel: "m" }] }],
+    rules: { resilience: { failover: true } },
+  };
+  /** @type {Record<string, import("../src/core/provider-cause.js").Wall | null>} */
+  const walls = {
+    a: { kind: "out", said: "", status: 429, at: NOW, until: NOW + 3_600_000, reset: NOW + 3_600_000, as: null },
+    b: { kind: "out", said: "", status: 429, at: NOW, until: NOW + 900_000, reset: null, as: null },
+  };
+  const wallOf = (/** @type {string} */ id) => walls[id] ?? null;
+  const both = walledUntil(cfg, "both/m", wallOf, NOW);
+  assert.equal(both?.until, NOW + 900_000, "the first to lift");
+  assert.equal(both?.why, walledProblem(cfg, "both/m", wallOf, NOW), "in walledProblem's words");
+  walls.b = { kind: "account", said: "bad key", status: 401, at: NOW, until: null, reset: null, as: null };
+  assert.equal(walledUntil(cfg, "both/m", wallOf, NOW)?.until, NOW + 3_600_000, "an account refused lifts by nobody's clock: the out's reset");
+  walls.a = { kind: "account", said: "bad key", status: 401, at: NOW, until: null, reset: null, as: null };
+  const fixed = walledUntil(cfg, "both/m", wallOf, NOW);
+  assert.deepEqual([fixed?.until, /until it is fixed/.test(String(fixed?.why))], [null, true], "every one refused: until it is fixed");
+  walls.b = null;
+  assert.equal(walledUntil(cfg, "both/m", wallOf, NOW), null, "one that serves: nothing holds it");
 });
 
 // (fails before: yes — the page drew a held provider as healthy, or as cooling down for seconds)

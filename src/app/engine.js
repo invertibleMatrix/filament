@@ -144,13 +144,29 @@ export function upstreamsOffProblem(cfg, name) {
  * @returns {string | null}
  */
 export function walledProblem(cfg, name, wallOf, now = Date.now()) {
+  return walledUntil(cfg, name, wallOf, now)?.why ?? null;
+}
+
+/**
+ * Until when `name` cannot run because every upstream its route tries that is switched on is held as a wall
+ * (`walledProblem`'s), with the first one's words — or null, where one serves. `until`: the first moment one of them
+ * lifts by itself, an out's reset or the end of its hold; null where each refuses the account, which holds until it is
+ * fixed.
+ * @param {any} cfg @param {string} name
+ * @param {(id: string) => import("../core/provider-cause.js").Wall | null} wallOf
+ * @param {number} [now]
+ * @returns {{ until: number | null, why: string } | null}
+ */
+export function walledUntil(cfg, name, wallOf, now = Date.now()) {
   const route = findRoute(cfg, parseModelSuffix(name, cfg.rules).base) || findRoute(cfg, name);
   if (!route) return null;
   const backups = cfg.rules?.resilience?.failover === true && Array.isArray(route.fallbacks) ? route.fallbacks : [];
   const ids = [...new Set([route.upstream, ...backups.map((/** @type {any} */ f) => (typeof f === "string" ? f : f?.upstream))].filter(Boolean).map(String))].filter((id) => findUpstream(cfg, id));
   const walls = ids.map((id) => wallOf(id));
   const first = walls[0];
-  return ids.length && first && walls.every(Boolean) ? wallWords(first, ids[0], now) : null;
+  if (!ids.length || !first || !walls.every(Boolean)) return null;
+  const lifts = walls.map((w) => w?.until).filter((u) => typeof u === "number");
+  return { until: lifts.length ? Math.min(...lifts) : null, why: wallWords(first, ids[0], now) };
 }
 
 /**
