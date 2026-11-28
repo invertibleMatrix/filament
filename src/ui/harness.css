@@ -3537,6 +3537,8 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .si-way-text span { font-size: var(--text-ui-sm); line-height: 1.4; color: var(--aq-label-2); }
 .si-key { display: flex; flex-direction: column; gap: 6px; }
 .si-key-label { font-size: var(--text-ui-sm); font-weight: 600; color: var(--aq-label); }
+.si-held { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.si-held-lead { font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); }
 .tk-term { height: 340px; padding: 6px 0 6px 8px; overflow: hidden; border: 1px solid var(--aq-hairline); border-radius: 10px; background: var(--color-terminal-bg); }
 .tk-term .xterm { height: 100%; }
 .tk-line, .si-code { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--aq-hairline); border-radius: 8px; background: var(--aq-code-chip); }

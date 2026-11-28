@@ -27,7 +27,7 @@ import { callWaits } from "../services/call-waits.js";
 import { agentOwn, observeAgentStart, observeCountedModel } from "../services/token-calib.js";
 import { agentCause, classifyFailure, saysPlanRefused, saysSignedOut, thrashWords } from "../adapters/agents/acp/failures.js";
 import { meteredApart, meteredWith } from "../core/agent-limits.js";
-import { isWall, wallWords } from "../core/provider-cause.js";
+import { isWall, saysBalanceGone, wallWords } from "../core/provider-cause.js";
 import { worded } from "../core/failure.js";
 import { houseAuth } from "../services/house.js";
 import { loopbackPost } from "../services/loopback.js";
@@ -5294,7 +5294,7 @@ export function createAcpTurn(deps) {
         // route's agents that failed before it.
         const apart = cause?.kind === "out" ? meteredWith(account, modelId) : [];
         /** @type {import("./agent/still-open.js").FailedWhere[]} */
-        const failedWhere = [...failedBefore, ...(cause ? [{ kind: cause.kind, provider: upstream.id, model: String(body.model || "") || null, sent: windowName || null, ...(apart.length ? { models: apart } : {}) }] : [])];
+        const failedWhere = [...failedBefore, ...(cause ? [{ kind: cause.kind, provider: upstream.id, model: String(body.model || "") || null, sent: windowName || null, ...(apart.length ? { models: apart } : {}), ...(cause.kind === "out" && saysBalanceGone(String(failed)) ? { gone: /** @type {const} */ (true) } : {}) }] : [])];
         // A sign-in the agent asks for says nobody is signed in there (app/agent-logins.js `turnSaid`); an allowance used
         // up, or a session or file it may not open, says nothing of it.
         if (!aborted && !ownCycle && saysSignedOut(e)) deps.agentSignIn?.(upstream.id, false, String(failed));

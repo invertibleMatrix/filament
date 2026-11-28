@@ -75,7 +75,7 @@ test("an out and an account are tried once: the turn fails at the first refusal,
   let n = 0;
   const out = await runAgentTurn(args({ call: async () => (++n, refused(429, "api_error", ZAI_OUT)), onEvent: (e) => events.push(e) }));
   assert.deepEqual([n, out.status, waitsIn(events).length], [1, "failed", 0]);
-  assert.equal(out.error, "round 1's model call to m at zai failed: Insufficient balance or no resource package. Please recharge (HTTP 429). Not tried again: zai says this account's allowance is used up.");
+  assert.equal(out.error, "round 1's model call to m at zai failed: Insufficient balance or no resource package. Please recharge (HTTP 429). Not tried again: zai says this account or its key has no balance or plan left to serve it.");
   assert.deepEqual(out.failure?.cause, { kind: "out", provider: "zai", resets: null });
   assert.ok(out.notes.includes(`agent: round 1 failed (zai: out, not tried again — ${ZAI_OUT})`), out.notes.join("\n"));
   let m = 0;
@@ -106,13 +106,13 @@ test("a failure on a wall says it was not tried again, and until when, where the
   const f = (cause) => worded({ what: "round 3's model call", where: "glm-5.3-flash at zai", said: ZAI_OUT, code: null, status: 429, tries: null, began: null, at: 1_000_000, streamed: null, kept: "2 finished rounds are kept", next: null, cause });
   assert.deepEqual(failureParts(f({ kind: "out", provider: "zai", resets: 1_000_000 + 290 * 60_000 })), {
     head: "round 3's model call to glm-5.3-flash at zai failed: Insufficient balance or no resource package. Please recharge (HTTP 429).",
-    more: "Not tried again: zai says this account's allowance is used up, until it resets in 4 h 50 min. 2 finished rounds are kept.",
+    more: "Not tried again: zai says this account or its key has no balance or plan left to serve it, until it resets in 4 h 50 min. 2 finished rounds are kept.",
   });
   assert.equal(f({ kind: "account", provider: "zai", resets: null }).more, "Not tried again: zai refuses this account or its key. 2 finished rounds are kept.");
-  assert.equal(f({ kind: "out", provider: "zai", resets: 999 }).more, "Not tried again: zai says this account's allowance is used up. 2 finished rounds are kept.", "a reset already past is not said");
+  assert.equal(f({ kind: "out", provider: "zai", resets: 999 }).more, "Not tried again: zai says this account or its key has no balance or plan left to serve it. 2 finished rounds are kept.", "a reset already past is not said");
   assert.equal(f({ kind: "busy", provider: "zai", resets: null }).more, "2 finished rounds are kept.");
   assert.equal(f(null).more, "2 finished rounds are kept.");
-  assert.equal(failureLine(f({ kind: "out", provider: null, resets: null })), "round 3's model call to glm-5.3-flash at zai failed: Insufficient balance or no resource package. Please recharge (HTTP 429). Not tried again: the provider says this account's allowance is used up. 2 finished rounds are kept.");
+  assert.equal(failureLine(f({ kind: "out", provider: null, resets: null })), "round 3's model call to glm-5.3-flash at zai failed: Insufficient balance or no resource package. Please recharge (HTTP 429). Not tried again: the provider says this account or its key has no balance or plan left to serve it. 2 finished rounds are kept.");
 });
 
 // ---------------------------------------------------------------------------------------------------
@@ -202,7 +202,7 @@ describe("through the front door", () => {
   const healthOf = async (/** @type {string} */ id) => (await (await shim.api("/api/usage/upstreams?hours=1")).json()).health[id];
   const problemOf = async (/** @type {string} */ model) => (await (await shim.api(`/api/subagents/model-problem?model=${encodeURIComponent(model)}`)).json()).problem;
   const OUT_BODY = { status: 429, json: { error: { code: "1113", message: ZAI_OUT } } };
-  const held = `zai cannot serve now: this account's allowance is used up ("${ZAI_OUT}") — for 15 min more, or until a call there succeeds`;
+  const held = `zai cannot serve now: this account or its key has no balance or plan left to serve it ("${ZAI_OUT}") — until it is recharged or signed in with a key a plan covers; tried again in 15 min, or once a call there succeeds`;
   const settle = () => new Promise((r) => setTimeout(r, 20));
 
   // (fails before: yes — zai's 1113 cooled zai down for 10 s and taught its model a ceiling; the pool lent its seats, a
@@ -294,7 +294,7 @@ describe("through the front door", () => {
 
 describe("the lead", () => {
   const POOL = [{ model: "zai/glm-5.3-flash", seats: 2 }, { model: "zai-b/glm-5.3-flash", seats: 2 }];
-  const HELD = `zai cannot serve now: this account's allowance is used up ("${ZAI_OUT}") — for 15 min more, or until a call there succeeds`;
+  const HELD = `zai cannot serve now: this account or its key has no balance or plan left to serve it ("${ZAI_OUT}") — until it is recharged or signed in with a key a plan covers; tried again in 15 min, or once a call there succeeds`;
   /** A team on that pool, and the providers held as the health board would hold them, by why. */
   const team = () => {
     /** @type {Map<string, string>} */
@@ -344,7 +344,7 @@ describe("the lead", () => {
     const [d] = l.door.inbox.take();
     assert.equal(
       d.text,
-      `[Filament: your builder ${id} ("Fix the parser") stopped on its provider, not on its task: zai says this account's allowance is used up — "${ZAI_OUT}" (HTTP 429). It was not tried again, and the pool skips zai for 15 min. What it changed so far is in your folder. You can launch its brief again as a new builder, which the pool puts on zai-b/glm-5.3-flash now; follow it up with worker once zai serves again, keeping its conversation; or leave it, and tell the developer.]`,
+      `[Filament: your builder ${id} ("Fix the parser") stopped on its provider, not on its task: zai says this account or its key has no balance or plan left to serve it — "${ZAI_OUT}" (HTTP 429). It was not tried again, and the pool skips zai for 15 min. What it changed so far is in your folder. You can launch its brief again as a new builder, which the pool puts on zai-b/glm-5.3-flash now; follow it up with worker once zai serves again, keeping its conversation; or leave it, and tell the developer.]`,
     );
     const f = await l.tools.worker(l.call({ agent_id: id, prompt: "go on" }));
     assert.deepEqual([f.ok, f.text], [false, `Nothing sent: builder ${id} runs on zai/glm-5.3-flash, and ${HELD}. Launch its brief again as a new builder, which the pool puts on zai-b/glm-5.3-flash now, or follow it up once it can run.`]);

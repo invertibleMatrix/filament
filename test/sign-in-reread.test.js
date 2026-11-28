@@ -249,7 +249,7 @@ describe("the re-read's findings 4 and 15, and 14's ways: through the app, again
       const first = await call("POST", "/gated/sign-in", { way: "fake-key", key: GOOD });
       assert.equal(first.status, 200, first.error);
       const second = await call("POST", "/gated/sign-in", { way: "fake-key", key: OTHER });
-      assert.deepEqual([second.status, second.error], [409, "Gated is signing in already: let that sign-in end, or cancel it, then paste the key again"]);
+      assert.deepEqual([second.status, second.error], [409, "Gated is signing in already: let that sign-in end, or cancel it, then sign in with the key again"]);
       assert.equal(keptKey("gated"), GOOD, "the first key stands");
       const asked = await call("POST", "/gated/sign-in", {});
       assert.deepEqual([asked.status, asked.signIn, asked.already, asked.agent.signingIn], [200, first.signIn, true, first.signIn], "the one under way, said as that");

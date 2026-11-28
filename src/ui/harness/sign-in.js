@@ -129,14 +129,15 @@ export function openSignIn(upstream, o, io = {}) {
   });
 
   /**
-   * Ask the server to sign in, by the way chosen — with its key, for a key's way; with none, the server takes the agent's
-   * one way or names them. @param {string} [way] @param {string} [key]
+   * Ask the server to sign in, by the way chosen — with its key, for a key's way, or the upstream whose key Filament
+   * keeps (`from`), which never comes to the page; with none, the server takes the agent's one way or names them.
+   * @param {string} [way] @param {string} [key] @param {string} [from]
    */
-  async function start(way, key) {
+  async function start(way, key, from) {
     st.busy = true;
     paint();
     try {
-      const r = await call(`${route}/sign-in`, { method: "POST", body: way ? { way, ...(key ? { key } : {}) } : {} });
+      const r = await call(`${route}/sign-in`, { method: "POST", body: way ? { way, ...(key ? { key } : {}), ...(from ? { from } : {}) } : {} });
       if (r?.choose) {
         st.phase = "choose";
         st.ways = r.choose;
@@ -252,6 +253,12 @@ export function openSignIn(upstream, o, io = {}) {
       if (keyed) {
         keyField.setAttribute("aria-label", keyed.label || keyed.name);
         parts.push(m("label", { class: "si-key" }, m("span", { class: "si-key-label" }, keyed.label || keyed.name), keyField));
+        // The keys Filament keeps for this provider (Settings › Providers): one goes to the agent from the server, never
+        // through this page.
+        if (keyed.held?.length)
+          parts.push(m("div", { class: "si-held" },
+            m("span", { class: "si-held-lead" }, "Or use a key Filament already keeps for this provider. It goes to the agent without being shown:"),
+            ...keyed.held.map((k) => btn("secondary", `Use ${k.upstream}'s key (${k.name})`, () => void start(st.picked, "", k.upstream), { disabled: st.busy }))));
       }
       if (far && st.ways.some((w) => ANOTHER_COMPUTER_WAYS.includes(w.id))) note = ANOTHER_COMPUTER_NOTE;
       acts = [

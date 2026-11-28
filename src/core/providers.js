@@ -14,8 +14,11 @@
  *   id: string, name: string, type: "openai-compatible" | "anthropic-compatible" | "openai" | "anthropic",
  *   plans: ProviderPlan[], prefix: string, blurb: string, keyless?: boolean, keyUrl?: string, docsUrl?: string,
  *   fields?: ProviderField[], hints?: Record<string, Record<string, any>>, otherKinds?: string, pickNone?: boolean,
- *   route?: { discoverPrefixes?: string[] }
+ *   route?: { discoverPrefixes?: string[] }, keyVars?: string[]
  * }} Provider
+ *   `keyVars`: the variables the provider's own tools and SDKs read its key from, which a coding agent's key way may name
+ *   (GLM Agent's `Z_AI_API_KEY`): the agent's sign-in offers the key Filament keeps for the provider in a pasted one's
+ *   place (app/agent-logins.js `heldKeys`).
  */
 
 /** Model ids that are not chat models: embeddings, rerankers, speech, images, moderation. A catalogue entry may say
@@ -29,6 +32,7 @@ const WORKSPACE = /** @type {ProviderField} */ ({ id: "workspace", label: "Works
 export const PROVIDERS = deepFreeze([
   {
     id: "zai", name: "Z.AI (GLM)", type: "openai-compatible", prefix: "zai",
+    keyVars: ["Z_AI_API_KEY", "ZAI_API_KEY", "ZHIPUAI_API_KEY"],
     blurb: "GLM models from Zhipu. The coding plan is a subscription; the API bills per token.",
     keyUrl: "https://z.ai/manage-apikey/apikey-list", docsUrl: "https://docs.z.ai/devpack/quick-start",
     plans: [
@@ -39,6 +43,7 @@ export const PROVIDERS = deepFreeze([
   },
   {
     id: "kimi", name: "Kimi (Moonshot)", type: "openai-compatible", prefix: "kimi",
+    keyVars: ["MOONSHOT_API_KEY", "KIMI_API_KEY"],
     blurb: "Kimi models. Kimi Code is a subscription; the Moonshot platform bills per token.",
     keyUrl: "https://www.kimi.com/code", docsUrl: "https://platform.kimi.ai",
     plans: [
@@ -49,6 +54,7 @@ export const PROVIDERS = deepFreeze([
   },
   {
     id: "xai", name: "xAI (Grok)", type: "openai-compatible", prefix: "xai",
+    keyVars: ["XAI_API_KEY"],
     blurb: "Grok models, billed per token. States what each reply cost.",
     keyUrl: "https://console.x.ai", docsUrl: "https://docs.x.ai",
     plans: [{ id: "api", label: "API", baseUrl: "https://api.x.ai/v1", billing: "metered" }],
@@ -58,6 +64,7 @@ export const PROVIDERS = deepFreeze([
   },
   {
     id: "nvidia", name: "NVIDIA NIM", type: "openai-compatible", prefix: "nvidia",
+    keyVars: ["NVIDIA_API_KEY"],
     blurb: "Open models hosted by NVIDIA.",
     keyUrl: "https://build.nvidia.com/settings/api-keys", docsUrl: "https://docs.api.nvidia.com",
     plans: [{ id: "api", label: "API", baseUrl: "https://integrate.api.nvidia.com/v1", billing: "metered" }],
@@ -70,12 +77,14 @@ export const PROVIDERS = deepFreeze([
   },
   {
     id: "deepseek", name: "DeepSeek", type: "openai-compatible", prefix: "deepseek",
+    keyVars: ["DEEPSEEK_API_KEY"],
     blurb: "DeepSeek's own models, billed per token.",
     keyUrl: "https://platform.deepseek.com/api_keys", docsUrl: "https://api-docs.deepseek.com",
     plans: [{ id: "api", label: "API", baseUrl: "https://api.deepseek.com", billing: "metered" }],
   },
   {
     id: "openrouter", name: "OpenRouter", type: "openai-compatible", prefix: "openrouter",
+    keyVars: ["OPENROUTER_API_KEY"],
     blurb: "Hundreds of models from many providers behind one key.",
     keyUrl: "https://openrouter.ai/settings/keys", docsUrl: "https://openrouter.ai/docs",
     plans: [{ id: "api", label: "API", baseUrl: "https://openrouter.ai/api/v1", billing: "metered" }],
@@ -83,12 +92,14 @@ export const PROVIDERS = deepFreeze([
   },
   {
     id: "groq", name: "Groq", type: "openai-compatible", prefix: "groq",
+    keyVars: ["GROQ_API_KEY"],
     blurb: "Open models on Groq's fast inference hardware.",
     keyUrl: "https://console.groq.com/keys", docsUrl: "https://console.groq.com/docs",
     plans: [{ id: "api", label: "API", baseUrl: "https://api.groq.com/openai/v1", billing: "metered" }],
   },
   {
     id: "minimax", name: "MiniMax", type: "openai-compatible", prefix: "minimax",
+    keyVars: ["MINIMAX_API_KEY"],
     blurb: "MiniMax's own models.",
     keyUrl: "https://platform.minimax.io/console/access", docsUrl: "https://platform.minimax.io/docs",
     plans: [
@@ -98,24 +109,28 @@ export const PROVIDERS = deepFreeze([
   },
   {
     id: "mistral", name: "Mistral", type: "openai-compatible", prefix: "mistral",
+    keyVars: ["MISTRAL_API_KEY"],
     blurb: "Mistral's own models, billed per token.",
     keyUrl: "https://console.mistral.ai/api-keys", docsUrl: "https://docs.mistral.ai",
     plans: [{ id: "api", label: "API", baseUrl: "https://api.mistral.ai/v1", billing: "metered" }],
   },
   {
     id: "together", name: "Together", type: "openai-compatible", prefix: "together",
+    keyVars: ["TOGETHER_API_KEY"],
     blurb: "Open models hosted by Together AI.",
     keyUrl: "https://api.together.ai/settings/api-keys", docsUrl: "https://docs.together.ai",
     plans: [{ id: "api", label: "API", baseUrl: "https://api.together.ai/v1", billing: "metered" }],
   },
   {
     id: "fireworks", name: "Fireworks", type: "openai-compatible", prefix: "fireworks",
+    keyVars: ["FIREWORKS_API_KEY"],
     blurb: "Open models hosted by Fireworks AI.",
     keyUrl: "https://app.fireworks.ai/account/api-keys", docsUrl: "https://docs.fireworks.ai",
     plans: [{ id: "api", label: "API", baseUrl: "https://api.fireworks.ai/inference/v1", billing: "metered" }],
   },
   {
     id: "gemini", name: "Google Gemini", type: "openai-compatible", prefix: "gemini",
+    keyVars: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
     blurb: "Gemini models through Google's OpenAI-compatible endpoint.",
     keyUrl: "https://aistudio.google.com/apikey", docsUrl: "https://ai.google.dev/gemini-api/docs/openai",
     // Google's compatible base is …/v1beta/openai/: without a /vN at its end Filament would append /v1/chat/completions,
@@ -130,6 +145,7 @@ export const PROVIDERS = deepFreeze([
   },
   {
     id: "dashscope", name: "Qwen (Alibaba Model Studio)", type: "openai-compatible", prefix: "qwen",
+    keyVars: ["DASHSCOPE_API_KEY"],
     blurb: "Qwen models on Alibaba Cloud Model Studio (DashScope).",
     keyUrl: "https://modelstudio.console.alibabacloud.com", docsUrl: "https://www.alibabacloud.com/help/en/model-studio",
     fields: [WORKSPACE],
@@ -142,12 +158,14 @@ export const PROVIDERS = deepFreeze([
   },
   {
     id: "openai", name: "OpenAI", type: "openai", prefix: "openai",
+    keyVars: ["OPENAI_API_KEY"],
     blurb: "GPT models with your own OpenAI API key.",
     keyUrl: "https://platform.openai.com/api-keys", docsUrl: "https://platform.openai.com/docs",
     plans: [{ id: "api", label: "API", baseUrl: "https://api.openai.com", billing: "metered" }],
   },
   {
     id: "anthropic", name: "Anthropic", type: "anthropic", prefix: "anthropic",
+    keyVars: ["ANTHROPIC_API_KEY"],
     blurb: "Claude with your own Anthropic API key. Its model list states each model's reasoning and thinking.",
     keyUrl: "https://platform.claude.com/settings/keys", docsUrl: "https://docs.claude.com",
     plans: [{ id: "api", label: "API", baseUrl: "https://api.anthropic.com", billing: "metered" }],
@@ -173,6 +191,11 @@ function deepFreeze(v) {
     Object.freeze(v);
   }
   return v;
+}
+
+/** The providers whose key a coding agent reads from the variable `name` (`keyVars`). @param {string} name @returns {Provider[]} */
+export function providersOfKeyVar(name) {
+  return PROVIDERS.filter((p) => p.keyVars?.includes(name));
 }
 
 /** @param {string} id @returns {Provider | null} */

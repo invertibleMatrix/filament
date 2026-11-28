@@ -177,7 +177,7 @@ export const failedWhere = (a, failed) => {
   const w = failed.where.find((w) => w.provider === on.upstream && (w.kind === "model" ? same(w) : !w.models?.length || (!!sent && bounds({ models: w.models }, sent))));
   if (!w) return null;
   const name = on.name || on.upstream;
-  return { name, cause: causeWords(w.kind, name) };
+  return { name, cause: causeWords(w.kind, name, w.gone === true) };
 };
 /** A task's kind as its line names it (the SDK's `task_type`). @param {string} kind */
 const taskWord = (kind) => (kind === "local_bash" ? "shell" : kind === "local_agent" ? "agent" : kind === "remote_agent" ? "remote agent" : kind === "local_workflow" ? "workflow" : "task");

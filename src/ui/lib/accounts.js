@@ -38,9 +38,11 @@
  *   noWindows: string | null, at: number }} AccountView
  */
 /**
- * A way an agent signs in, in its own words (HarnessV3-ACP AC3-7); a key's way says so, with its field's label; a
- * page's way that finishes from a browser on another computer says that (`far`), which the command line sorts by.
- * @typedef {{ id: string, name: string, description: string, kind?: "key", label?: string, far?: true }} Way
+ * A way an agent signs in, in its own words (HarnessV3-ACP AC3-7); a key's way says so, with its field's label, and the
+ * keys Filament keeps for its providers that it takes instead (`held`: each one's upstream and its provider and plan,
+ * never the key); a page's way that finishes from a browser on another computer says that (`far`), which the command
+ * line sorts by.
+ * @typedef {{ id: string, name: string, description: string, kind?: "key", label?: string, held?: { upstream: string, name: string }[], far?: true }} Way
  */
 /**
  * A sign-in under way: in a terminal (the terminal's id), on a page in the browser (its address, and the code to type

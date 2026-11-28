@@ -1345,7 +1345,10 @@ Sign in under Settings → Coding agents takes each agent's own ways. Codex: Cha
 device, or **OpenAI API key** — paste a key and Codex keeps it in its own folder; Filament keeps none. Cursor's SDK:
 Cursor's page, or **Cursor API key** — checked with Cursor, then kept, sealed, for the account. An agent of ACP's
 registry may sign in itself (it opens its own page), or read a key from a variable: the key you paste is kept, sealed,
-in the account's environment. A key the agent then refuses is not kept, and the key before it comes back; where
+in the account's environment. Where Filament already keeps a key for that provider (GLM Agent's `Z_AI_API_KEY`, your
+Z.AI provider's key), the sign-in offers it under the field — **Use zai's key** — and it goes from Filament's
+configuration to the agent without being shown; at a terminal, `filament agents sign-in <id> --from <provider id>`
+does the same. A key the agent then refuses is not kept, and the key before it comes back; where
 nothing can check a key, the sign-in ends **Key kept**, and the agent's next turn tries it; **Sign out** forgets the
 key, whether or not the agent has a sign-out of its own. One sign-in runs for an account at a time: asked for again, it
 is the one under way. An agent that names no way says its program's full path, to run in a terminal. A key
@@ -2592,7 +2595,10 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   (a balance or credits, a plan's window, a daily limit, or a wait of more than ten minutes), or your account or its key
   refused (an invalid or expired key or sign-in, a suspended account). The first two are tried again as above. The last
   two never are — no wait passes them — so the call fails at its first refusal, saying "Not tried again: zai says this
-  account's allowance is used up." Then Filament holds the provider as one that cannot serve: a spent allowance until the
+  account's allowance is used up." Words that say the balance or plan itself is gone — zai's "Insufficient balance or no
+  resource package", which a key its Coding Plan does not cover meets too — are said as that: "this account or its key
+  has no balance or plan left to serve it", until it is recharged or signed in with a key a plan covers (a coding
+  agent's sign-in offers the key Filament keeps for that provider). Then Filament holds the provider as one that cannot serve: a spent allowance until the
   reset the provider gave (its `Retry-After`, a time with its zone, a coding agent's plan window) or for 15 minutes, a
   refused account until you fix it. While it holds, sub-agents do not run on its models (the chat's list says why
   under the row, and a launch takes the next row), a route's backups are tried before it, a follow-up of an

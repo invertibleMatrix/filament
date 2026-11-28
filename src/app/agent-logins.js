@@ -25,8 +25,9 @@ import { CURSOR_SDK_OFF, KNOWN_AGENTS, accountId, accountStyle, agentKey, agentN
 import { CANNOT_TELL, notSignedIn } from "../core/agent-limits.js";
 import { placeAgentRoute, withoutUpstreams } from "../core/routing.js";
 import { accountIsOff, isAgentUpstream } from "../core/schema.js";
+import { providerForBaseUrl, providersOfKeyVar } from "../core/providers.js";
 import { agentEnv, resolveAgentCommand } from "../adapters/agents/agent-process.js";
-import { SECRET_ENV_RE } from "../services/config/secrets.js";
+import { SECRET_ENV_RE, isSealed } from "../services/config/secrets.js";
 import { changeConfig, failure } from "./config-change.js";
 
 /** A variable's name that ends in a credential's word: what an account added beside another leaves behind of it. */
@@ -47,9 +48,15 @@ const FROM_SIGN_OUT = "sign-out";
 
 /**
  * A way an agent signs in, as the page offers it: the agent's own name for it and what it says of it; a key's way says
- * so, with its field's label; a page's way that finishes from a browser on another computer says that (`far`), for the
- * command line, which offers it first where no page comes back.
- * @typedef {{ id: string, name: string, description: string, kind?: "key", label?: string, far?: true }} Way
+ * so, with its field's label, and the keys Filament keeps that it takes in a pasted one's place (`held`); a page's way
+ * that finishes from a browser on another computer says that (`far`), for the command line, which offers it first where
+ * no page comes back.
+ * @typedef {{ id: string, name: string, description: string, kind?: "key", label?: string, held?: HeldKey[], far?: true }} Way
+ */
+/**
+ * A key Filament keeps for one of its providers that a key's way takes (`heldKeys`): its upstream, and the provider
+ * and plan its address is. The key itself never leaves the server.
+ * @typedef {{ upstream: string, name: string }} HeldKey
  */
 /**
  * A sign-in under way, as the page shows it: in a terminal (the terminal's id), on a page in the browser (its address,
@@ -82,14 +89,14 @@ const slugOf = (name) =>
 /**
  * A way as the page reads it: its name and its words, not the program it runs; a key's, its field's label; a page's
  * that finishes from another computer, that it does (the re-read of 11-11: the command line sorts by it, and it was
- * left out here).
- * @param {SignInWay} w @returns {Way}
+ * left out here); a key's, the keys Filament keeps that it takes (`heldKeys`).
+ * @param {SignInWay} w @param {HeldKey[]} [held] @returns {Way}
  */
-const shown = (w) => ({
+const shown = (w, held = []) => ({
   id: w.id,
   name: w.name,
   description: w.description,
-  ...(w.kind === "key" ? { kind: w.kind, label: w.label } : {}),
+  ...(w.kind === "key" ? { kind: w.kind, label: w.label, ...(held.length ? { held } : {}) } : {}),
   ...(w.kind === "browser" && w.far ? { far: /** @type {const} */ (true) } : {}),
 });
 
@@ -161,6 +168,26 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     const ways = bridge.signInWays ? await bridge.signInWays(u, { start }) : [];
     return ways.filter((w) => w.kind !== "key" || !w.variable || SECRET_ENV_RE.test(w.variable));
   };
+  /**
+   * The keys Filament keeps for its providers that a key's way takes in a pasted one's place (core/providers.js
+   * `keyVars`): each upstream at an address of a provider whose own tools read their key under the way's variable — GLM
+   * Agent's `Z_AI_API_KEY`, the Z.AI provider's key — whose key opens here. The key goes from the configuration to the
+   * agent's environment, never to the page, the command line or an agent's model.
+   * @param {SignInWay} w @returns {(HeldKey & { key: string })[]}
+   */
+  const heldKeys = (w) => {
+    if (w.kind !== "key" || !w.variable) return [];
+    const of = new Set(providersOfKeyVar(w.variable).map((p) => p.id));
+    if (!of.size) return [];
+    return (config.get().upstreams || []).flatMap((/** @type {any} */ x) => {
+      const at = isAgentUpstream(x) ? null : providerForBaseUrl(String(x.baseUrl || ""));
+      const key = typeof x.apiKey === "string" ? x.apiKey.trim() : "";
+      const usable = !!key && !isSealed(key) && key.length <= KEY_MAX && !/\s/.test(key);
+      return at && of.has(at.provider.id) && usable ? [{ upstream: String(x.id), name: `${at.provider.name}, ${at.plan.label}`, key }] : [];
+    });
+  };
+  /** A way as the page reads it, with the keys Filament keeps that it takes. @param {SignInWay} w @returns {Way} */
+  const offered = (w) => shown(w, heldKeys(w).map(({ upstream, name }) => ({ upstream, name })));
   /** An account's folder, where it has one. @param {any} u */
   const homeOf = (u) => String(u?.acp?.home || "").trim();
   /**
@@ -362,20 +389,23 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    * asked again, the one under way comes back, said as that (`already`). An agent that names no way at all is refused
    * with its own program to run in a terminal, by its full path where Filament installed it in a folder of its own (the
    * review of 11-10: on no PATH, "its own CLI" named nothing that could be run).
-   * @param {string} id @param {{ way?: string, key?: string }} [o]  `key`: the key a key's way signs in with
+   * @param {string} id @param {{ way?: string, key?: string, from?: string }} [o]  `key`: the key a key's way signs in
+   *   with; `from`: the upstream whose key Filament keeps it takes instead (`heldKeys`)
    * @returns {Promise<{ choose: Way[] } | { signIn: SignIn, already?: true } | { line: string }>}  `line`: no terminal
    *   can run here — the line to run in one, then Check now; `already`: the sign-in was under way before this was asked
    */
-  async function signIn(id, { way = "", key = "" } = {}) {
+  async function signIn(id, { way = "", key = "", from = "" } = {}) {
     const u = upstreamOf(id);
     if (!u || u.enabled === false) throw failure(404, "no such coding agent");
     mustRun(u);
     const pasted = String(key || "").trim();
-    const open = underWay(u, pasted);
+    const held = String(from || "").trim();
+    if (pasted && held) throw failure(400, "paste a key, or name the provider whose key Filament keeps: one of the two");
+    const open = underWay(u, pasted || held);
     if (open) return open;
     const ways = await waysOf(u, true);
     // Asked twice at once, the first one's sign-in is the answer.
-    const meanwhile = underWay(u, pasted);
+    const meanwhile = underWay(u, pasted || held);
     if (meanwhile) return meanwhile;
     if (!ways.length) {
       const own = String(u.acp?.command || "").trim();
@@ -387,7 +417,12 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
       );
     }
     const chosen = ways.find((w) => w.id === way) || (ways.length === 1 ? ways[0] : null);
-    if (!chosen || (chosen.kind === "key" && !pasted)) return { choose: ways.map(shown) };
+    if (!chosen || (chosen.kind === "key" && !pasted && !held)) return { choose: ways.map(offered) };
+    if (chosen.kind === "key" && held) {
+      const kept = heldKeys(chosen).find((k) => k.upstream === held);
+      if (!kept) throw failure(400, `Filament keeps no key of ${held} that ${agentTitle(u)}'s ${chosen.name} takes: paste one`);
+      return inEnvironment(u, chosen, kept.key, kept);
+    }
     if (chosen.kind === "key") {
       if (pasted.length > KEY_MAX || /\s/.test(pasted)) throw failure(400, "paste the key alone: one line, with no spaces in it");
       return chosen.variable ? inEnvironment(u, chosen, pasted) : begin(id, inBrowser(u, chosen, pasted));
@@ -406,7 +441,7 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     const open = pending.get(u.id);
     const start = starting.get(u.id);
     if (!open && !start) return null;
-    if (key) throw failure(409, `${agentTitle(u)} is signing in already: let that sign-in end, or cancel it, then paste the key again`);
+    if (key) throw failure(409, `${agentTitle(u)} is signing in already: let that sign-in end, or cancel it, then sign in with the key again`);
     if (open) return { signIn: view(open), already: true };
     return /** @type {NonNullable<typeof start>} */ (start).then((r) => ("signIn" in r ? { ...r, already: /** @type {const} */ (true) } : r));
   }
@@ -462,16 +497,17 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    * the next one starts with it — and the account is checked afresh, as after a terminal's sign-in. Nothing waits on a
    * page: the sign-in is the check, under way until it ends. A check that fails, and a stop meanwhile, put back what
    * the variable held — the key before it, or none (the re-read of 11-11: a key its agent called nobody's stayed, in
-   * place of the one that worked).
-   * @param {any} u @param {SignInWay & { kind: "key" }} w @param {string} key
+   * place of the one that worked). A key Filament keeps for one of its providers (`heldKeys`) goes the same way.
+   * @param {any} u @param {SignInWay & { kind: "key" }} w @param {string} key @param {HeldKey} [from]  the provider's
+   *   key it is, where it is one Filament keeps
    */
-  function inEnvironment(u, w, key) {
+  function inEnvironment(u, w, key, from) {
     const variable = String(w.variable);
     const held = upstreamOf(u.id)?.acp?.env?.[variable];
     const had = typeof held === "string" ? held : undefined;
     keepVar(u.id, variable, key);
     /** @type {SignIn} */
-    const s = { kind: "key", way: w.id, name: w.name, at: Date.now() };
+    const s = { kind: "key", way: w.id, name: from ? `${w.name}: ${from.upstream}'s key` : w.name, at: Date.now() };
     const mine = {
       ...s,
       // The variable holds again what it held, and the process started with the key goes.
@@ -481,7 +517,7 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     };
     pending.set(u.id, mine);
     ended.delete(u.id);
-    log("info", `accounts: ${agentTitle(u)} signs in with ${w.name}: its key kept, sealed, as ${variable}`);
+    log("info", `accounts: ${agentTitle(u)} signs in with ${w.name}: ${from ? `the key Filament keeps for ${from.upstream} (${from.name})` : "its key"} kept, sealed, as ${variable}`);
     void settled(u.id, { outside: true, pasted: mine, had: had !== undefined }).catch(async (e) => {
       if (pending.get(u.id) === mine) {
         pending.delete(u.id);
@@ -854,7 +890,7 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
       home: homeOf(u) || null,
       style: accountStyle(u),
       oneAccount: oneAccount(u),
-      ways: ways.map(shown),
+      ways: ways.map(offered),
       signsOut: !!bridgeOf(u).signsOut?.(u),
       keyKept: keyVars(u, ways).length > 0,
       signingIn: p ? view(p) : null,

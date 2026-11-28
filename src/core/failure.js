@@ -7,7 +7,7 @@
 // of the provider (`cause`, HarnessV3-TaskGraph-v2 TG2-D54): one that is a wall, or a model the provider refuses this
 // account, says it was not tried again. Pure.
 import { aboutTokens, durationWords } from "./text.js";
-import { causeWords, holdWords, isFinal } from "./provider-cause.js";
+import { causeWords, holdWords, isFinal, saysBalanceGone } from "./provider-cause.js";
 
 /**
  * @typedef {object} Failure
@@ -41,8 +41,9 @@ import { causeWords, holdWords, isFinal } from "./provider-cause.js";
  * Where a call or a turn failed on its provider's word: the cause, the upstream's id, the model as the session or the
  * call names it and as the upstream received it (`sent`, where it is known), and — where the provider's plan meters
  * that model apart from its others, as Antigravity's groups are (core/agent-limits.js `meteredWith`) — the models its
- * spent window bounds, each an id or the start of ids ending `*` (`bounds`): only those stop with it.
- * @typedef {{ kind: import("./provider-cause.js").CauseKind, provider: string, model: string | null, sent?: string | null, models?: string[] }} FailedOn
+ * spent window bounds, each an id or the start of ids ending `*` (`bounds`): only those stop with it. `gone`: an out
+ * whose words said the account's balance or plan is gone (provider-cause.js `saysBalanceGone`), which no wait brings back.
+ * @typedef {{ kind: import("./provider-cause.js").CauseKind, provider: string, model: string | null, sent?: string | null, models?: string[], gone?: true }} FailedOn
  */
 
 /** A network error's code in plain words: the codes Node's sockets and its fetch (undici) give. */
@@ -119,7 +120,7 @@ function wallLine(f) {
   const c = f.cause;
   if (!c || !isFinal({ kind: c.kind, resets: c.resets })) return "";
   const resets = c.kind === "out" && c.resets != null && c.resets > f.at ? `, until it resets in ${holdWords(c.resets - f.at)}` : "";
-  return `Not tried again: ${causeWords(c.kind, c.provider)}${resets}.`;
+  return `Not tried again: ${causeWords(c.kind, c.provider, c.kind === "out" && saysBalanceGone(f.said))}${resets}.`;
 }
 
 /** The failure in one line: its cause, then what it had done and what comes of it (`failureParts`). @param {Failure} f */

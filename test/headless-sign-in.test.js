@@ -31,6 +31,8 @@ const CLAUDE_WAYS = [
   { id: "claude-ai-login", name: "Claude Subscription", description: "Use Claude subscription" },
   { id: "console-login", name: "Anthropic Console", description: "Use Anthropic Console (API usage billing)" },
 ];
+// GLM Agent's: a key read from a variable, which takes the key Filament keeps for its Z.AI provider.
+const GLM_WAYS = [{ id: "z_ai_api_key", name: "Z.AI API key", description: "Your Coding Plan key", kind: "key", label: "Z.AI API key", held: [{ upstream: "zai", name: "Z.AI (GLM), Coding plan" }] }];
 const DEVICE_PAGE = "https://auth.openai.com/codex/device";
 const DEVICE_CODE = "K7QD-93TXW";
 const CLAUDE_LINE = "CLAUDE_CONFIG_DIR=/home/ada/.config/filament/agents/claude-code claude-agent-acp --cli auth login --claudeai";
@@ -41,14 +43,17 @@ const CLAUDE_LINE = "CLAUDE_CONFIG_DIR=/home/ada/.config/filament/agents/claude-
  * finds it still under way — the person types the code on their other machine meanwhile —, the next one finds it signed
  * in. Claude Code signs in by its line, run in a terminal of the person's own: signed in once they say it is (`claude`).
  * `terminal`: Filament runs Claude Code's sign-in in a terminal of its own (node-pty); without one it names the line alone.
- * @param {{ terminal?: boolean }} [o]
+ * `glm`: GLM Agent connected too, signed in by a key — one Filament keeps for its Z.AI provider among its ways.
+ * @param {{ terminal?: boolean, glm?: boolean }} [o]
  */
-const headlessFilament = async ({ terminal = true } = {}) => {
+const headlessFilament = async ({ terminal = true, glm: withGlm = false } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), "filament-headless-"));
   /** @type {{ method: string, path: string, body: any }[]} */
   const came = [];
   const codex = { state: "out", at: 0, waited: 0 };
   const claude = { signedIn: false };
+  const glm = { kept: 0 };
+  const glmRow = () => ({ upstream: "glm", name: "GLM Agent", label: "Default", off: false, signingIn: false, lastSignIn: glm.kept ? { outcome: "key-kept", at: glm.kept, error: null } : null, account: { identity: { kind: "none" } } });
   const codexRow = () => ({
     upstream: "codex",
     name: "Codex",
@@ -73,16 +78,24 @@ const headlessFilament = async ({ terminal = true } = {}) => {
       entries: [
         { id: "claude-code", name: "Claude Code", state: "connected", primary: "claude-code", upstreams: ["claude-code"] },
         { id: "codex", name: "Codex", state: "connected", primary: "codex", upstreams: ["codex"] },
+        ...(withGlm ? [{ id: "glm", name: "GLM Agent", state: "connected", primary: "glm", upstreams: ["glm"] }] : []),
       ],
     }),
     "GET /agent-accounts": () => {
+      const glmRows = withGlm ? [glmRow()] : [];
       if (codex.state === "signing") {
         codex.waited++;
         const row = codexRow();
         Object.assign(codex, { state: "in", at: Date.now() });
-        return { agents: [claudeRow(), row] };
+        return { agents: [claudeRow(), row, ...glmRows] };
       }
-      return { agents: [claudeRow(), codexRow()] };
+      return { agents: [claudeRow(), codexRow(), ...glmRows] };
+    },
+    // A key's way with neither a key nor a key Filament keeps: the ways again; with one, kept at once.
+    "POST /agent-accounts/glm/sign-in": (b) => {
+      if (!b?.way || (!b.key && !b.from)) return { choose: GLM_WAYS };
+      glm.kept = Date.now();
+      return { signIn: { kind: "key", way: b.way, name: b.from ? `Z.AI API key: ${b.from}'s key` : "Z.AI API key", at: glm.kept } };
     },
     "POST /agent-accounts/codex/sign-in": (b) => {
       if (!b?.way) return { choose: CODEX_WAYS };
@@ -160,6 +173,8 @@ const sshTerminal = (answer) => {
     const q = screen.slice(at).split("\n").at(-1) || "";
     at = screen.length;
     asked.push(q);
+    // A question asked again and again is one the test cannot answer: the terminal hangs up, which ends the command.
+    if (asked.length > 20) return void setImmediate(() => input.end());
     const a = answer(q, screen) ?? "n";
     setImmediate(() => input.write(`${a}\n`));
   };
@@ -169,6 +184,8 @@ const sshTerminal = (answer) => {
 
 /** The number the screen's last list gives a way, by its name. @param {string} screen @param {string} name */
 const numberOf = (screen, name) => screen.match(new RegExp(` {2}(\\d+)\\. ${name} — [^\\n]*\\n(?:[^\\n]*\\n)*Number: $`))?.[1];
+/** The number the screen's last list gives a choice said whole on its line. @param {string} screen @param {string} line */
+const numberOfLine = (screen, line) => [...screen.matchAll(/^ {2}(\d+)\. (.*)$/gm)].findLast((m) => m[2] === line)?.[1];
 
 describe("a coding agent signed in over SSH, on a machine with no browser", () => {
   /** @type {PropertyDescriptor | undefined} */
@@ -264,6 +281,34 @@ describe("a coding agent signed in over SSH, on a machine with no browser", () =
       assert.deepEqual(f.came.filter((c) => c.path === "/agent-accounts/codex/sign-in").map((c) => c.body), [{ way: "api-key" }, { way: "api-key" }, { way: "api-key", key: "sk-test-0123" }]);
       assert.match(r.out, /^Signing Codex in with OpenAI API key…\n[^]*✓ Codex is signed in: ada@example\.com · plus\.$/);
       assert.ok(!r.out.includes("sk-test-0123") && !r.err.includes("sk-test-0123"), "the key is said nowhere");
+    } finally {
+      await f.close();
+    }
+  });
+
+  // (fails before: yes — a key's way took a key typed or piped in alone: the one Filament keeps for the provider was
+  // typed again, or one its plan did not cover was, the owner's of 11-29)
+  test("GLM Agent with the key Filament keeps for its Z.AI provider: --from names it, or the terminal offers it; only its upstream goes in the sign-in's body", async () => {
+    const f = await headlessFilament({ glm: true });
+    try {
+      /** @param {string[]} argv */
+      const run = async (argv) => {
+        /** @type {{ out: string[], err: string[] }} */
+        const said = { out: [], err: [] };
+        const term = /** @type {any} */ ({ input: Readable.from([]), output: new PassThrough(), tty: false });
+        const code = await runCli(argv, { dataDir: f.dir, term, out: (s) => said.out.push(s), err: (s) => said.err.push(s) });
+        return { code, out: said.out.join("\n"), err: said.err.join("\n") };
+      };
+      const stranger = await run(["agents", "sign-in", "glm", "--way", "z_ai_api_key", "--from", "moon"]);
+      assert.deepEqual([stranger.code, stranger.err], [EXIT.usage, "filament agents: Z.AI API key takes the key Filament keeps for zai, not moon"]);
+      const r = await run(["agents", "sign-in", "glm", "--way", "z_ai_api_key", "--from", "zai"]);
+      assert.equal(r.code, EXIT.ok, `${r.out}\n${r.err}`);
+      assert.match(r.out, /^Signing GLM Agent in with Z\.AI API key: zai's key…\n[^]*Key kept; GLM Agent's next turn tries it\.$/);
+      const ssh = sshTerminal((q, screen) => (q === "Number: " && /Sign in with which Z\.AI API key\?/.test(screen) ? numberOfLine(screen, "The key Filament keeps for zai (Z.AI (GLM), Coding plan)") : undefined));
+      const code = await runCli(["agents", "sign-in", "glm", "--way", "z_ai_api_key"], { dataDir: f.dir, term: ssh.term, out: ssh.say, err: () => {} });
+      assert.equal(code, EXIT.ok, ssh.screen());
+      const bodies = f.came.filter((c) => c.path === "/agent-accounts/glm/sign-in").map((c) => c.body);
+      assert.deepEqual(bodies, [{ way: "z_ai_api_key" }, { way: "z_ai_api_key" }, { way: "z_ai_api_key", from: "zai" }, { way: "z_ai_api_key" }, { way: "z_ai_api_key", from: "zai" }]);
     } finally {
       await f.close();
     }

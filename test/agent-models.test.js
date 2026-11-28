@@ -396,7 +396,7 @@ describe("a run its provider failed goes on to its card's next model", () => {
     assert.deepEqual([o.ok, o.report, posts], [true, "The login form. (m-3)", ["agent/m-out", "agent/m-busy", "agent/m-3"]]);
     assert.equal(sa?.exchanges.length, 1, "one exchange: the question was asked once");
     assert.deepEqual(sa?.models?.failed.map((f) => [f.model, f.exchange]), [["m-out", 0], ["m-busy", 0]]);
-    assert.match(String(sa?.models?.failed[0].why), /^zai says this account's allowance is used up — "Insufficient balance" \(HTTP 402\)$/);
+    assert.match(String(sa?.models?.failed[0].why), /^zai says this account or its key has no balance or plan left to serve it — "Insufficient balance" \(HTTP 402\)$/);
     assert.match(String(sa?.models?.failed[1].why), /^zai was busy or failing for everyone/);
     const arrival = marks.find((m) => m.event === "arrival");
     assert.deepEqual([arrival?.model, arrival?.status, sa?.model], ["m-3", "done", "m-3"], "its answer says the model it gave it on");

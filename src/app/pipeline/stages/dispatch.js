@@ -9,6 +9,7 @@ import { namesAgentUpstream, namesMachineUpstream } from "../../../core/schema.j
 import { forAnotherMachine, modelsLentTo } from "../../../services/devices.js";
 import { addsNothing } from "../../../core/conversation.js";
 import { errorBody } from "../../../core/wire/errors.js";
+import { saysBalanceGone } from "../../../core/provider-cause.js";
 import { callWaits } from "../../../services/call-waits.js";
 import { sendJson } from "../respond.js";
 import { createFailoverTrail, createAttempt, failureHead, unreachable } from "../dispatch/attempt.js";
@@ -111,11 +112,13 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
   };
   /**
    * Where a provider's model failed the turn, on the provider's word (still-open.js `FailedWhere`): the model by the
-   * route's name for it, and by the name the provider was sent where the attempt reached it (`rec.upstreamModel`).
-   * @param {any} candUp @param {import("../../../core/provider-cause.js").Cause} cause
+   * route's name for it, and by the name the provider was sent where the attempt reached it (`rec.upstreamModel`); an
+   * out whose words say its balance or plan is gone, as that (`gone`).
+   * @param {any} candUp @param {import("../../../core/provider-cause.js").Cause} cause @param {string | null | undefined} said
+   *   the provider's words
    * @returns {import("../../agent/still-open.js").FailedWhere}
    */
-  const failedOn = (candUp, cause) => ({ kind: cause.kind, provider: candUp.id, model: String(body.model || "") || null, sent: rec.upstream === candUp.id && rec.upstreamModel ? String(rec.upstreamModel) : null });
+  const failedOn = (candUp, cause, said) => ({ kind: cause.kind, provider: candUp.id, model: String(body.model || "") || null, sent: rec.upstream === candUp.id && rec.upstreamModel ? String(rec.upstreamModel) : null, ...(cause.kind === "out" && saysBalanceGone(said) ? { gone: /** @type {const} */ (true) } : {}) });
   /**
    * A harness chat's own turn that ended failed on a provider's model, no candidate left to serve it — the route's coding
    * agents failed before their output, or none was asked: its sub-agents at work may meet what it failed on, and the
@@ -219,8 +222,8 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
       // Where it failed, this candidate with it: told as one that failed before the next only where a next is asked —
       // the last one's failure, a provider out of reach, is the reply's to name.
       const cause = trail.lastError?.cause;
-      if (cause && i < candidates.length - 1) failedSoFar([...failedBefore, failedOn(candUp, cause)]);
-      else if (cause) failedBefore = [...failedBefore, failedOn(candUp, cause)];
+      if (cause && i < candidates.length - 1) failedSoFar([...failedBefore, failedOn(candUp, cause, trail.lastError?.message)]);
+      else if (cause) failedBefore = [...failedBefore, failedOn(candUp, cause, trail.lastError?.message)];
       continue;
     }
     if (verdict === "done") return "replied";
@@ -234,7 +237,7 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
     // Its cause: the refusal's the verdict judged, else what ended a reply it answered 200, where it ended it (reply.js
     // `ProviderEnd`).
     const cause = verdict.cause ?? theirs?.cause ?? null;
-    endedFailed(refused, cause ? [...failedBefore, failedOn(candUp, cause)] : failedBefore);
+    endedFailed(refused, cause ? [...failedBefore, failedOn(candUp, cause, refused)] : failedBefore);
     return "replied";
   }
   const status = trail.lastError?.status || 502;

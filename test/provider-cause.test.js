@@ -9,8 +9,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NEAR_WAIT_S, OUT_HOLD_MS, WALLS, causeWords, holdWords, isWall, providerCause, wallWords } from "../src/core/provider-cause.js";
-import { agentCause, classifyFailure, saysPlanRefused } from "../src/adapters/agents/acp/failures.js";
+import { NEAR_WAIT_S, OUT_HOLD_MS, WALLS, causeWords, holdWords, isWall, providerCause, saysBalanceGone, wallWords } from "../src/core/provider-cause.js";
+import { agentCause, classifyFailure, saysPlanRefused, saysSignedOut } from "../src/adapters/agents/acp/failures.js";
 import { causeOf, transient } from "../src/core/retry.js";
 import { walledProblem, walledUntil } from "../src/app/engine.js";
 import { errorWordsOf } from "../src/app/pipeline/dispatch/verdict.js";
@@ -18,6 +18,8 @@ import { wallPill } from "../src/ui/pages/home.js";
 
 const NOW = Date.parse("2026-10-14T12:00:00Z");
 const ZAI_OUT = "Insufficient balance or no resource package. Please recharge.";
+/** zai's 1308: its plan's five-hour window spent, which comes back on its own. */
+const ZAI_5H = "Usage limit reached for 5 hour. Your limit will reset at 2026-10-14 16:50:58";
 
 /** @type {[string, import("../src/core/provider-cause.js").Said, string | null][]} */
 const READINGS = [
@@ -103,13 +105,28 @@ test("the words a lead, the record and the pages read: the cause of its provider
   assert.deepEqual([0, 40_000, 119_000, 14 * 60_000, 119 * 60_000, 120 * 60_000, 290 * 60_000].map(holdWords), ["1 s", "40 s", "119 s", "14 min", "119 min", "2 h", "4 h 50 min"]);
   assert.equal(OUT_HOLD_MS, 15 * 60_000);
   /** @type {import("../src/core/provider-cause.js").Wall} */
-  const out = { kind: "out", said: `${ZAI_OUT.replace(". ", ".\n  ")}`, status: 429, at: NOW, until: NOW + OUT_HOLD_MS, reset: null, as: null };
-  assert.equal(wallWords(out, "zai", NOW + 60_000), `zai cannot serve now: this account's allowance is used up ("${ZAI_OUT}") — for 14 min more, or until a call there succeeds`);
+  const out = { kind: "out", said: `${ZAI_5H.replace(". ", ".\n  ")}`, status: 429, at: NOW, until: NOW + OUT_HOLD_MS, reset: null, as: null };
+  assert.equal(wallWords(out, "zai", NOW + 60_000), `zai cannot serve now: this account's allowance is used up ("${ZAI_5H}") — for 14 min more, or until a call there succeeds`);
   assert.equal(wallWords({ ...out, said: "" }, "zai", NOW), "zai cannot serve now: this account's allowance is used up — for 15 min more, or until a call there succeeds");
   assert.equal(wallWords({ ...out, said: "x".repeat(400) }, "zai", NOW).length, `zai cannot serve now: this account's allowance is used up ("") — for 15 min more, or until a call there succeeds`.length + 160);
   /** @type {import("../src/core/provider-cause.js").Wall} */
   const account = { kind: "account", said: "invalid x-api-key", status: 401, at: NOW, until: null, reset: null, as: null };
   assert.equal(wallWords(account, "anthropic", NOW), `anthropic refuses this account or its key ("invalid x-api-key") — until it is fixed in Settings, or Reset on the Providers page`);
+});
+
+// (fails before: yes — the owner's GLM Agent of 11-29, on a key Z.AI's Coding Plan did not cover: "Insufficient balance
+// or no resource package" was said as an allowance used up for 15 min more, which no wait brought back)
+test("an allowance whose words say the balance or plan is gone is said as that: what brings it back, and when it is tried again", () => {
+  for (const said of [ZAI_OUT, "余额不足或无可用资源包,请充值。", "Insufficient Balance", "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.", "This request requires more credits, or fewer max_tokens."])
+    assert.equal(saysBalanceGone(said), said !== "This request requires more credits, or fewer max_tokens.", said);
+  for (const said of [ZAI_5H, "Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-10-20 08:00:00", "You exceeded your current quota, please check your plan and billing details.", "", null]) assert.equal(saysBalanceGone(said), false, String(said));
+  assert.equal(causeWords("out", "zai", true), "zai says this account or its key has no balance or plan left to serve it");
+  assert.equal(causeWords("out", "zai", false), "zai says this account's allowance is used up");
+  assert.equal(causeWords("account", "zai", true), "zai refuses this account or its key", "an out's alone");
+  /** @type {import("../src/core/provider-cause.js").Wall} */
+  const gone = { kind: "out", said: ZAI_OUT, status: 429, at: NOW, until: NOW + OUT_HOLD_MS, reset: null, as: null };
+  assert.equal(wallWords(gone, "glm-acp-agent", NOW + 60_000), `glm-acp-agent cannot serve now: this account or its key has no balance or plan left to serve it ("${ZAI_OUT}") — until it is recharged or signed in with a key a plan covers; tried again in 14 min, or once a call there succeeds`);
+  assert.equal(wallWords({ ...gone, until: null }, "zai", NOW), `zai cannot serve now: this account or its key has no balance or plan left to serve it ("${ZAI_OUT}") — until it is recharged or signed in with a key a plan covers; tried again later, or once a call there succeeds`);
 });
 
 // (fails before: yes — every 429 was tried again, whatever it said)
@@ -167,6 +184,10 @@ test("a coding agent's failure, read with its account: a sign-in an account, a s
   // (fails before: yes — the review of 11-19: its weight is a sign-in's, so its banner said nobody was signed in)
   for (const e of [Object.assign(new Error(CURSOR_FREE), { code: "plan_required" }), new Error(CURSOR_FREE), rpc("billing_error", "your plan has no credit"), new Error("Your credit balance is too low")]) assert.equal(saysPlanRefused(e), true, String(e.message));
   for (const e of [rpc("authentication_failed", "Not logged in"), new Error("Cursor SDK has no Cursor API key"), Object.assign(new Error("the agent's process exited"), { code: "ENOENT" })]) assert.equal(saysPlanRefused(e), false, String(e.message));
+  // (fails before: yes — the owner's GLM Agent of 11-29, on a key Z.AI's Coding Plan did not cover: "transport:
+  // retryable", its banner saying nobody was signed in nowhere, tried again and cooled)
+  const GLM_1113 = new Error(`Internal error: 429 ${ZAI_OUT}`);
+  assert.deepEqual([classifyFailure(GLM_1113), saysPlanRefused(GLM_1113), saysSignedOut(GLM_1113), agentCause(GLM_1113)], [{ kind: "auth", retryable: false, cools: true }, true, false, { kind: "out", resets: null }]);
   assert.deepEqual(agentCause(new Error("the agent's process exited (code 1)")), { kind: "busy", resets: null }, "a process that died is not its account's");
   assert.equal(agentCause(rpc("invalid_request", "Prompt is too long: 212000 tokens > 200000 maximum")), null, "a prompt too long is the request's");
   assert.equal(agentCause(rpc("invalid_request", "the request was refused as sent")), null);
@@ -187,7 +208,7 @@ test("a model whose every upstream is held cannot run an agent, in the first one
   const wall = { kind: "out", said: "Insufficient balance", status: 429, at: NOW, until: NOW + OUT_HOLD_MS, reset: null, as: null };
   const held = new Set(["zai"]);
   const wallOf = (/** @type {string} */ id) => (held.has(id) ? wall : null);
-  const words = `zai cannot serve now: this account's allowance is used up ("Insufficient balance") — for 15 min more, or until a call there succeeds`;
+  const words = `zai cannot serve now: this account or its key has no balance or plan left to serve it ("Insufficient balance") — until it is recharged or signed in with a key a plan covers; tried again in 15 min, or once a call there succeeds`;
   assert.equal(walledProblem(cfg, "zai/glm-5.3-flash", wallOf, NOW), words);
   assert.equal(walledProblem(cfg, "both/glm-5.3-flash", wallOf, NOW), null, "its fallback serves, and the failover order tries it first");
   assert.equal(walledProblem({ ...cfg, rules: { resilience: { failover: false } } }, "both/glm-5.3-flash", wallOf, NOW), words, "with failover off, its fallback is never tried");

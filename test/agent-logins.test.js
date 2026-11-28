@@ -719,6 +719,8 @@ describe("an ACP agent's own ways to sign in beyond a terminal's, through the ap
   };
   /** Ways of the agent's own: one it carries out itself, opened by `authenticate`. */
   const BROWSER_WAY = [{ id: "browser-login", name: "Log in", description: "Log in with your account, in your browser" }];
+  /** The key Filament keeps for its Z.AI provider, the one Glmish takes. */
+  const ZAI_KEY = "zk-plan-0123456789abcdef";
 
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "filament-logins-acp-"));
@@ -761,8 +763,23 @@ describe("an ACP agent's own ways to sign in beyond a terminal's, through the ap
             }),
           },
           { id: "bare", name: "Bare", type: "acp", acp: fake("bare", { FAKE_ACP_AUTH_METHODS: "[]" }) },
+          // GLM Agent's way: the variable Z.AI's own tools read its key from, which takes the key of Filament's Z.AI
+          // providers — its Coding plan's and its API's —, never Moonshot's. Theirs are off: nothing calls them here.
+          {
+            id: "glmish",
+            name: "Glmish",
+            type: "acp",
+            acp: fake("glmish", {
+              FAKE_ACP_AUTH_METHODS: JSON.stringify([{ type: "env_var", id: "z_ai_api_key", name: "Z.AI API key", description: "Your Coding Plan key", vars: [{ name: "Z_AI_API_KEY", label: "Z.AI API key" }] }]),
+              FAKE_ACP_KEY_VAR: "Z_AI_API_KEY",
+              FAKE_ACP_KEY_TAKES: ZAI_KEY,
+            }),
+          },
+          { id: "zai", name: "zai", type: "openai-compatible", baseUrl: "https://api.z.ai/api/coding/paas/v4", apiKey: ZAI_KEY, enabled: false },
+          { id: "zai-metered", name: "zai-metered", type: "openai-compatible", baseUrl: "https://api.z.ai/api/paas/v4", apiKey: "zk-metered-0123456789", enabled: false },
+          { id: "moon", name: "moon", type: "openai-compatible", baseUrl: "https://api.moonshot.ai/v1", apiKey: "mk-0123456789abcdef", enabled: false },
         ];
-        cfg.routes = cfg.upstreams.map((/** @type {any} */ u) => ({ match: `${u.id}/*`, upstream: u.id, upstreamModel: "{1}", enabled: true }));
+        cfg.routes = cfg.upstreams.filter((/** @type {any} */ u) => u.type === "acp").map((/** @type {any} */ u) => ({ match: `${u.id}/*`, upstream: u.id, upstreamModel: "{1}", enabled: true }));
       },
     });
   });
@@ -857,6 +874,42 @@ describe("an ACP agent's own ways to sign in beyond a terminal's, through the ap
       assert.ok(!kept.includes(key), "no answer, row, operation or record says it");
       assert.ok(!readFileSync(join(shim.dataDir, "config.json"), "utf8").includes(key), "sealed on disk");
       assert.ok(!lines.some((l) => l.includes(key)), "its log says none, at the debug level either");
+    } finally {
+      restore();
+    }
+  });
+
+  // (fails before: yes — a key's way took a pasted key alone: the key Filament keeps for the same provider was typed again,
+  // and the owner's of 11-29 pasted one Z.AI's Coding Plan did not cover, which failed every turn "Insufficient balance")
+  test("a key's way offers the keys Filament keeps for a provider whose tools read theirs under its variable: taken, the provider's key goes to the agent from the server, said nowhere", async () => {
+    /** @type {string[]} */
+    const lines = [];
+    const restore = hear(lines);
+    try {
+      // Signed out, its turn is refused, and its start says its ways.
+      const before = await turn("glmish/glm-5.3");
+      assert.notEqual(before.status, 200);
+      const held = [{ upstream: "zai", name: "Z.AI (GLM), Coding plan" }, { upstream: "zai-metered", name: "Z.AI (GLM), API" }];
+      const way = { id: "z_ai_api_key", name: "Z.AI API key", description: "Your Coding Plan key", kind: "key", label: "Z.AI API key", held };
+      assert.deepEqual((await row("glmish")).ways, [way], "Z.AI's keys, by their upstream and plan; Moonshot's is none of them");
+      const asked = await call("POST", "/glmish/sign-in", {});
+      assert.deepEqual([asked.status, asked.choose], [200, [way]]);
+      const both = await call("POST", "/glmish/sign-in", { way: "z_ai_api_key", key: "zk-pasted-0123456789", from: "zai" });
+      assert.deepEqual([both.status, both.error], [400, "paste a key, or name the provider whose key Filament keeps: one of the two"]);
+      const stranger = await call("POST", "/glmish/sign-in", { way: "z_ai_api_key", from: "moon" });
+      assert.deepEqual([stranger.status, stranger.error], [400, "Filament keeps no key of moon that Glmish's Z.AI API key takes: paste one"]);
+      const r = await call("POST", "/glmish/sign-in", { way: "z_ai_api_key", from: "zai" });
+      assert.equal(r.status, 200, r.error);
+      assert.deepEqual([r.signIn.kind, r.signIn.way, r.signIn.name], ["key", "z_ai_api_key", "Z.AI API key: zai's key"]);
+      const done = await ended("glmish");
+      assert.deepEqual([done.lastSignIn.outcome, done.lastSignIn.error], ["signed-in", null], "the agent takes the one key it was made to take: the provider's");
+      const after = await turn("glmish/glm-5.3");
+      assert.equal(after.status, 200, after.error);
+      const kept = JSON.stringify([asked, r, done, await row("glmish"), (await (await shim.api("/api/state")).json()).config, await (await shim.api("/api/ops?kinds=all&limit=1000")).json(), await shim.records(200)]);
+      assert.ok(!kept.includes(ZAI_KEY), "no answer, row, operation or record says it");
+      assert.ok(!readFileSync(join(shim.dataDir, "config.json"), "utf8").includes(ZAI_KEY), "sealed on disk, where the agent keeps it too");
+      assert.ok(!lines.some((l) => l.includes(ZAI_KEY)), "its log says none");
+      assert.ok(lines.some((l) => l.includes("the key Filament keeps for zai (Z.AI (GLM), Coding plan) kept, sealed, as Z_AI_API_KEY")), "its log says whose key went");
     } finally {
       restore();
     }

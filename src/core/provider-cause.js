@@ -89,6 +89,15 @@ const ACCOUNT_WORDS =
 /** An account's allowance spent: its balance, credits or quota, a plan's window, a daily limit. */
 const OUT_WORDS =
   /insufficient[ _-]?(balance|credits?|funds|quota|account balance)|credit balance|\bout of (credits|funds|quota|usage)|\bbalance\b[^.]{0,20}\b(too low|insufficient|not enough|exhausted|empty)|exceeded (your )?(current )?quota|\bquota\b[^.]{0,20}\b(exceeded|exhausted|used up|reached)|usage[ _-]limit|\b(5|five)[ -]?hours? limit|\b(weekly|monthly|daily)\b[^.]{0,20}\blimit|\blimit[ _-]exhausted|limit will reset|hit your (usage )?limit|per[ _-]?day\b|\b(TPD|RPD)\b|\brecharge\b|\btop[ -]?up\b|(purchase|buy|add) (more )?credits|payment required|\b(plan|package|subscription)\b[^.]{0,20}\bexpired|arrear|余额不足|欠费|充值|已达.{0,12}(上限|限额)|用量上限/i;
+/**
+ * Of an allowance spent, words that say it is the account's balance or plan itself, gone — which no wait brings back,
+ * only a recharge, a plan or a key one covers: zai's "Insufficient balance or no resource package. Please recharge.",
+ * which a key its Coding Plan does not cover meets.
+ */
+const BALANCE_WORDS =
+  /insufficient[ _-]?(balance|credits?|funds|account balance)|credit balance|\bbalance\b[^.]{0,20}\b(too low|insufficient|not enough|exhausted|empty)|\bno resource package\b|\brecharge\b|\btop[ -]?up\b|(purchase|buy|add) (more )?credits|payment required|arrear|余额不足|欠费|充值/i;
+/** Whether an allowance's words say its balance or plan is gone (`BALANCE_WORDS`). @param {string | null | undefined} said */
+export const saysBalanceGone = (said) => BALANCE_WORDS.test(String(said || ""));
 /** A provider busy for everyone, in its words. */
 const BUSY_WORDS = /overload|at capacity|high demand|temporarily unavailable|service unavailable|server (is )?busy|当前API请求过多|繁忙/i;
 /** A content refusal, which a 403 can be: the request's own, not the account's. */
@@ -172,16 +181,23 @@ export const isWall = (c) => !!c && WALLS.includes(c.kind);
 /** Whether a cause ends a call's tries: a wall, or a model refused this account. @param {Cause | null | undefined} c */
 export const isFinal = (c) => !!c && FINAL.includes(c.kind);
 
-/** What each cause says of its provider, in words a lead and the developer read. */
-const CAUSE_WORDS = /** @type {Record<CauseKind, (p: string) => string>} */ ({
+/**
+ * What each cause says of its provider, in words a lead and the developer read; an out whose balance or plan is gone
+ * (`saysBalanceGone`), as that.
+ */
+const CAUSE_WORDS = /** @type {Record<CauseKind, (p: string, gone: boolean) => string>} */ ({
   busy: (p) => `${p} was busy or failing for everyone`,
   rate: (p) => `${p} limited this account's rate of calls`,
-  out: (p) => `${p} says this account's allowance is used up`,
+  out: (p, gone) => (gone ? `${p} says this account or its key has no balance or plan left to serve it` : `${p} says this account's allowance is used up`),
   account: (p) => `${p} refuses this account or its key`,
   model: (p) => `${p} says this account may not use this model`,
 });
-/** The cause in words, of its provider: "zai says this account's allowance is used up". @param {CauseKind} kind @param {string | null} [provider] */
-export const causeWords = (kind, provider) => CAUSE_WORDS[kind](provider || "the provider");
+/**
+ * The cause in words, of its provider: "zai says this account's allowance is used up".
+ * @param {CauseKind} kind @param {string | null} [provider] @param {boolean} [gone]  an out's balance or plan is gone, as
+ *   the provider's words said (`saysBalanceGone`)
+ */
+export const causeWords = (kind, provider, gone = false) => CAUSE_WORDS[kind](provider || "the provider", gone);
 /** Whether a stored value is a cause kind (`CauseKind`): one another build wrote has no words here. @param {unknown} kind @returns {kind is CauseKind} */
 export const isCauseKind = (kind) => typeof kind === "string" && Object.hasOwn(CAUSE_WORDS, kind);
 
@@ -204,11 +220,15 @@ export function holdWords(ms) {
 /**
  * Why a held provider cannot serve, in words for the pool's row, a refused follow-up and the Providers page:
  * "zai cannot serve now: this account's allowance is used up ("…") — for 14 min more, or until a call there succeeds".
+ * A balance or plan gone (`saysBalanceGone`) comes back with no wait: what brings it back is said, and when it is tried
+ * again.
  * @param {Wall} w @param {string} provider @param {number} [now]
  */
 export function wallWords(w, provider, now = Date.now()) {
   const said = w.said ? ` ("${w.said.replace(/\s+/g, " ").trim().slice(0, 160)}")` : "";
   if (w.kind === "account") return `${provider} refuses this account or its key${said} — until it is fixed in Settings, or Reset on the Providers page`;
   const left = w.until != null ? holdWords(Math.max(0, w.until - now)) : null;
+  if (saysBalanceGone(w.said))
+    return `${provider} cannot serve now: this account or its key has no balance or plan left to serve it${said} — until it is recharged or signed in with a key a plan covers; tried again ${left ? `in ${left}` : "later"}, or once a call there succeeds`;
   return `${provider} cannot serve now: this account's allowance is used up${said} — ${left ? `for ${left} more, ` : ""}or until a call there succeeds`;
 }

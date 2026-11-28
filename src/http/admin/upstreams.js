@@ -456,7 +456,7 @@ export function upstreamRoutes(a) {
       "/agent-accounts/:id/sign-in",
       async (r) => {
         const body = await r.json();
-        return changed(r, () => logins.signIn(r.params.id, { way: String(body?.way || ""), key: typeof body?.key === "string" ? body.key : "" }));
+        return changed(r, () => logins.signIn(r.params.id, { way: String(body?.way || ""), key: typeof body?.key === "string" ? body.key : "", from: typeof body?.from === "string" ? body.from : "" }));
       },
     ],
     ["POST", "/agent-accounts/:id/sign-in/cancel", (r) => changed(r, async () => ({ stopped: await logins.cancelSignIn(r.params.id) }))],

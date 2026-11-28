@@ -87,7 +87,7 @@ import { SIDE_BY_SIDE, WRITING_HANDS } from "./loop.js";
 import { FOREGROUND_SHELLS, handsIn, launchKinds, madeChange, permissionMode, workerFor } from "./tools.js";
 import { PERMISSION_MODES } from "./prompt.js";
 import { RETRY_TRIES, withRetries } from "../../core/retry.js";
-import { OUT_HOLD_MS, causeWords, holdWords } from "../../core/provider-cause.js";
+import { OUT_HOLD_MS, causeWords, holdWords, saysBalanceGone } from "../../core/provider-cause.js";
 import { checkCommandsProblem, checkedRefusal, grantsHit, grantsNote, grantsOf, grantsRefusal, refusalWords, runRefusal, teamCheckWhy, withCardRuns, withTeamCheck } from "./grants.js";
 import { CHECK_NOT_RUN, CHECK_RETURNS, FOLDER_NOT_CHECKED, MERGE_NOT_CHECKED, TASK_NOT_CHECKED, TASK_NOT_RUN, bounceText, checkRuled, checkWords, failedAlike, failedRun, folderBackText, folderCheckNote, folderRuled, folderTail, stuckText, taskRuled, undoneNote, undoneText, waitingText } from "./check.js";
 import { RUN_CHECK_OFF, runCheckAnswer } from "./run-check.js";
@@ -4683,7 +4683,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const p = c.provider || "its provider";
     const said = String(f.said || "").replace(/\s+/g, " ").trim().slice(0, 200);
     const status = f.status ? ` (HTTP ${f.status})` : "";
-    const cause = `${causeWords(c.kind, p)}${said ? ` — "${said}"${status}` : status}`;
+    const cause = `${causeWords(c.kind, p, c.kind === "out" && saysBalanceGone(f.said))}${said ? ` — "${said}"${status}` : status}`;
     const wall = c.kind === "out" || c.kind === "account";
     // A model its provider refuses this account meets the same refusal on every try, a follow-up's and a launch's on
     // it too, and the pool does not know it: only the developer can put another model in its place.

@@ -371,6 +371,8 @@ export const COMMANDS = [
       "filament agents connect <id>  let Filament run it; off <id> stops that",
       "filament agents sign-in <id>  sign it in: a page in your browser, or a line to run (--way <id> where it has",
       "                              several, --no-open to only print the page's address); check <id> reads it again",
+      "                              A key's way takes a key typed as stars, piped in (--key-stdin), or the one Filament",
+      "                              keeps for a provider of yours (--from <provider id>: GLM Agent takes zai's)",
       "filament agents sign-out <id> sign it out",
       "--account <name>              one of an agent's accounts (Default, or one you added in Settings › Coding agents)",
       "                              for sign-in, check and sign-out; check alone reads each that is on",

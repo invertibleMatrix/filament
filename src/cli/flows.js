@@ -329,6 +329,28 @@ async function wayKey({ term, flags }, way, id) {
 }
 
 /**
+ * What a key's way signs in with: the key Filament keeps for one of its providers that the way takes (`--from <its
+ * upstream>`, or picked at the terminal from those the way offers), which goes from Filament's configuration to the
+ * agent and never through here; else a key typed or piped in (`wayKey`).
+ * @param {Ctx} ctx @param {any} way @param {string} id @returns {Promise<{ from: string } | { key: string }>}
+ */
+async function wayKeyOrHeld(ctx, way, id) {
+  const { term, flags } = ctx;
+  /** @type {{ upstream: string, name: string }[]} */
+  const held = Array.isArray(way.held) ? way.held : [];
+  const from = flagValue(flags, "from");
+  if (from) {
+    if (!held.some((k) => k.upstream === from)) throw new CliError(held.length ? `${way.name} takes the key Filament keeps for ${held.map((k) => k.upstream).join(" or ")}, not ${from}` : `Filament keeps no key ${way.name} takes: paste one`, EXIT.usage);
+    return { from };
+  }
+  if (held.length && term.tty && flags["key-stdin"] !== true) {
+    const i = await askChoice(term, `Sign in with which ${way.label || way.name}?`, [...held.map((k) => `The key Filament keeps for ${k.upstream} (${k.name})`), "Paste a key"]);
+    if (i < held.length) return { from: held[i].upstream };
+  }
+  return { key: await wayKey(ctx, way, id) };
+}
+
+/**
  * Sign a coding agent in (POST /api/agent-accounts/:id/sign-in): a way chosen where it has several (`--way`, or at the
  * terminal); a browser's page opened, its code shown — or, where the agent opens its page itself, said so; a key's way's
  * key typed or piped in (`wayKey`); a terminal's line given to the person to run — Filament's own terminal is not theirs
@@ -357,7 +379,7 @@ export async function signIn(ctx, word) {
       if (!term.tty) throw new CliError(`${row.name} signs in more than one way: give --way, one of ${ways.map((x) => x.id).join(", ")}`, EXIT.needsPerson);
       w = ways[await askChoice(term, `How should ${row.name} sign in?`, ways.map((x) => `${x.name}${x.description ? ` — ${x.description}` : ""}`))];
     }
-    r = await client.post(`${path}/sign-in`, { way: w.id, ...(w.kind === "key" ? { key: await wayKey(ctx, w, id) } : {}) });
+    r = await client.post(`${path}/sign-in`, { way: w.id, ...(w.kind === "key" ? await wayKeyOrHeld(ctx, w, id) : {}) });
   }
   const s = r.signIn;
   if (s?.kind === "browser" && !s.url) {

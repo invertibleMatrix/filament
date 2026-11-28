@@ -1,10 +1,12 @@
 // @ts-check
 // What kind of failure an agent's error is (HarnessV3-ACP AC0-3), so that a prompt the agent refuses is not held
-// against its health. Read, in this order: a prompt too long for the agent's context, or an account without credit,
-// by its words; the `errorKind` Claude's adapter attaches (the Agent SDK's error types and its own), or Codex's bridge
-// (its turn's `codexErrorInfo`, AC2-1); the JSON-RPC code; the rest of the words. What it says of the agent's account
-// — busy, rate, out or account (HarnessV3-TaskGraph-v2 TG2-D54) — is `agentCause`'s, read with the account's windows.
-import { providerCause, typeCause } from "../../../core/provider-cause.js";
+// against its health. Read, in this order: a prompt too long for the agent's context, or an account without credit or
+// a key no plan covers (Anthropic's "credit balance", zai's "Insufficient balance or no resource package":
+// provider-cause.js `saysBalanceGone`), by its words; the `errorKind` Claude's adapter attaches (the Agent SDK's error
+// types and its own), or Codex's bridge (its turn's `codexErrorInfo`, AC2-1); the JSON-RPC code; the rest of the
+// words. What it says of the agent's account — busy, rate, out or account (HarnessV3-TaskGraph-v2 TG2-D54) — is
+// `agentCause`'s, read with the account's windows.
+import { providerCause, saysBalanceGone, typeCause } from "../../../core/provider-cause.js";
 import { bounds } from "../../../core/agent-limits.js";
 
 /** @typedef {"auth" | "limit" | "refusal" | "overflow" | "timeout" | "transport"} FailureKind */
@@ -15,9 +17,6 @@ import { bounds } from "../../../core/agent-limits.js";
  * API as "The input token count (N) exceeds the maximum number of tokens allowed (M)".
  */
 const OVERFLOW = /prompt is too long|context (length|window)|maximum context|too many tokens|exceeds? the (model's )?context|input token count .{0,40}exceeds the maximum number of tokens/i;
-/** An account without credit: the API says so as an invalid request, and nothing sent again can pass until it has. */
-const NO_CREDIT = /credit balance/i;
-
 /** @type {Record<string, FailureKind>} */
 const BY_ERROR_KIND = {
   authentication_failed: "auth",
@@ -158,7 +157,7 @@ export function classifyFailure(e) {
   /** @type {FailureKind} */
   const kind = OVERFLOW.test(words)
     ? "overflow"
-    : NO_CREDIT.test(words)
+    : saysBalanceGone(words)
       ? "auth"
       : (Object.hasOwn(BY_ERROR_KIND, errorKind) ? BY_ERROR_KIND[errorKind] : undefined) ||
         (typeof e?.code === "number" && BY_CODE[e.code]) ||
@@ -180,7 +179,7 @@ export function saysSignedOut(e) {
   const errorKind = typeof e?.data?.errorKind === "string" ? e.data.errorKind : "";
   if (errorKind) return SIGNED_OUT_KINDS.has(errorKind);
   const words = `${e?.message || ""} ${typeof e?.data?.details === "string" ? e.data.details : ""}`;
-  if (NO_CREDIT.test(words)) return false;
+  if (saysBalanceGone(words)) return false;
   return e?.code === -32000 || SIGN_IN_WORDS.test(words);
 }
 
@@ -195,7 +194,7 @@ const REFUSED_PLAN_KINDS = new Set(["billing_error", "plan_required"]);
  */
 export function saysPlanRefused(e) {
   const words = `${e?.message || ""} ${typeof e?.data?.details === "string" ? e.data.details : ""}`;
-  return NO_CREDIT.test(words) || REFUSED_PLAN_KINDS.has(errorKindOf(e, (k) => REFUSED_PLAN_KINDS.has(k)));
+  return saysBalanceGone(words) || REFUSED_PLAN_KINDS.has(errorKindOf(e, (k) => REFUSED_PLAN_KINDS.has(k)));
 }
 
 /**

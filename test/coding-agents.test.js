@@ -864,6 +864,23 @@ describe("the sign-in sheet", () => {
     assert.deepEqual([turn.sheet.closed, sent], [true, 1]);
   });
 
+  // (fails before: yes — a key's way took a pasted key alone, the owner's of 11-29 one its plan did not cover)
+  test("a key's way that takes a key Filament keeps: its button under the field signs in with it by its upstream alone, the key never on the page", async () => {
+    const way = { ...KEYED_WAY, held: [{ upstream: "zai", name: "Z.AI (GLM), Coding plan" }] };
+    const keyed = acct({ upstream: "keyed", name: "Keyed", agent: "keyed", agentName: "Keyed", says: false, login: null, ways: [way], signsOut: false });
+    const signIn = { kind: "key", way: "fake-key", name: "Fake API key: zai's key", at: NOW };
+    const p = signInSheet([keyed], "keyed", { answer: (_method, _path, body) => (body?.from || body?.key ? { ok: true, signIn, agent: keyed } : { ok: true, choose: [way], agent: keyed }) });
+    await settle();
+    assert.equal(textOf(one(p.sheet.body, "si-held")), "Or use a key Filament already keeps for this provider. It goes to the agent without being shown:|Use zai's key (Z.AI (GLM), Coding plan)");
+    btn(p.sheet.body, "Use zai's key (Z.AI (GLM), Coding plan)").dispatch("click");
+    await settle();
+    assert.deepEqual(p.calls.at(-1), ["POST", "/agent-accounts/keyed/sign-in", { way: "fake-key", from: "zai" }]);
+    assert.equal(p.said(), "Signing in with Fake API key: zai's key…");
+    const plain = signInSheet([acct({ upstream: "plain", name: "Plain", agent: "plain", agentName: "Plain", says: false, login: null, ways: [KEYED_WAY], signsOut: false })], "plain", { answer: () => ({ ok: true, choose: [KEYED_WAY] }) });
+    await settle();
+    assert.equal(every(plain.sheet.body, "si-held").length, 0, "none where Filament keeps no key it takes");
+  });
+
   // (fails before: yes — a page sign-in was always one with a page of Filament's to open: an ACP agent's own one, which it
   // opens itself, drew an empty link)
   test("a sign-in the agent carries out itself: no page to open here, the agent's own words, and its wait", async () => {
