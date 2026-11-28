@@ -26,8 +26,10 @@ import { toolBytes } from "./tool-budget.js";
 /**
  * A server's tools as the agent is served them: `tools`, those it declares, each as its server listed it but for what
  * Filament shaped (its name, its words, its schema); `door`, those left to Filament's door, and why; `own`, the tool's own
- * name for each name Filament gave one, to call it by; `shaped`, what Filament did to each tool, by its own name.
- * @typedef {{ name: string, tools: ServerTool[], door: { tool: string, why: string }[], own: Record<string, string>, shaped: Record<string, string[]> }} ShapedServer
+ * name for each name Filament gave one, to call it by; `shaped`, what Filament did to each tool, by its own name; `cut`,
+ * the declared ones whose words or schema the agent's model reads only in part, by their own names (the rest is at the
+ * door, where their words say).
+ * @typedef {{ name: string, tools: ServerTool[], door: { tool: string, why: string }[], own: Record<string, string>, shaped: Record<string, string[]>, cut: string[] }} ShapedServer
  */
 /**
  * The session's tools as its agent is served them, server by server. `bytes`: what the declared set weighs against the
@@ -217,7 +219,7 @@ export function shapeServer(limits, server, tools, { core = [], door = true, lif
   const up = new Set(core);
   const names = servedNames(limits, server, tools.map((t) => t.name));
   /** @type {ShapedServer} */
-  const out = { name: server, tools: [], door: [], own: {}, shaped: {} };
+  const out = { name: server, tools: [], door: [], own: {}, shaped: {}, cut: [] };
   for (const t of tools) {
     /** @type {string[]} */
     const shaped = [];
@@ -268,13 +270,17 @@ export function shapeServer(limits, server, tools, { core = [], door = true, lif
       }
       words = `${words}\n\n[Filament: its input schema, ${bytes.toLocaleString("en-US")} bytes, is past what this program declares; ${doorLoad(server, t.name)}.]`;
       shaped.push("its schema's place at the door said");
+      out.cut.push(t.name);
     }
     // Its words: whole within the cap where the program reads them — up front, or once its search loads the tool.
     const upfront = up.has(t.name) || t._meta?.["anthropic/alwaysLoad"] === true;
     const cap = limits.deferral && !upfront ? limits.description.deferredMax : limits.description.max;
     if (door) {
       const within = wordsWithin(words, cap, doorLoad(server, t.name));
-      if (within !== words) shaped.push(`its description, ${words.length.toLocaleString("en-US")} characters, shown to ${cap?.toLocaleString("en-US")} with where the rest is`);
+      if (within !== words) {
+        shaped.push(`its description, ${words.length.toLocaleString("en-US")} characters, shown to ${cap?.toLocaleString("en-US")} with where the rest is`);
+        if (!out.cut.includes(t.name)) out.cut.push(t.name);
+      }
       words = within;
     }
     out.tools.push({ ...t, name, ...(words || t.description !== undefined ? { description: words } : {}), inputSchema: schema });

@@ -492,7 +492,8 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
         try {
           await ctx.permit([{ name: "bash", input: { command } }], `run in the background: ${shown(command, clean)}`);
         } catch (/** @type {any} */ e) {
-          return { text: `Not run: ${String(e?.message || e)}.`, isError: true };
+          // In the words its model reads where the switch gave them (turn-bridge.js `permitCalls`: Read-only's, TL-17).
+          return { text: typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.`, isError: true };
         }
       }
       /**

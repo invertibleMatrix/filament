@@ -83,8 +83,9 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * A chat at the door: its servers by name, and what its newest turn gave — the folder they work in, the environment one
  * over stdio starts from (its agent's), how their questions reach the person, and where that turn's record hears what
  * came of one —, and when it was last asked anything or at work (`usedAt`, `busy`: one of its turns runs): its servers
- * go once it has gone `idleMs` unasked, the clock its agent holds its session by, and a margin more.
- * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null }} DoorChat
+ * go once it has gone `idleMs` unasked, the clock its agent holds its session by, and a margin more. `calls`: how many
+ * calls through Filament's own door run on its servers now (`call`), which keep them as an agent's own do.
+ * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, calls: number }} DoorChat
  */
 /**
  * An agent's MCP session on one server: the version it was answered in, its streams for what the server says by itself
@@ -96,7 +97,19 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * the server carried what ended sessions held (`Held.carried`), those — the agent may be one of them, back. `limits`:
  * the agent's program's, as probed, that its address named (`?shape=`, turn-bridge.js `withShape`), which its tools are
  * shaped for (core/tool-shape.js), null for none; `own`: the tool's own name for each name its last list gave one (null until one is asked).
- * @typedef {{ id: string, held: Held, version: string, streams: Set<ServerResponse>, calls: Map<string, AbortController>, allowance: number | null, left: string, owed: Set<string>, holds: string, inherits: Set<string> | null, limits: import("../core/tool-limits.js").ToolLimits | null, own: Record<string, string> | null }} DoorSession
+ * `door`: its session has Filament's door as well (`?door=1`, s6 g-door), which its words past the program's cap point to.
+ * @typedef {{ id: string, held: Held, version: string, streams: Set<ServerResponse>, calls: Map<string, AbortController>, allowance: number | null, left: string, owed: Set<string>, holds: string, inherits: Set<string> | null, limits: import("../core/tool-limits.js").ToolLimits | null, own: Record<string, string> | null, door: boolean }} DoorSession
+ */
+/**
+ * How an agent's session is served a server's tools: the limits of its program, whether it has Filament's door, and the
+ * bytes of them it is listed where it keeps only so much (`DoorSession`'s).
+ * @typedef {{ limits: import("../core/tool-limits.js").ToolLimits | null, door: boolean, allowance: number | null }} ServedAs
+ */
+/**
+ * A server's tools as such a session is served them (`servedOf`): the list, each name it was given for a tool's own, the
+ * tools left out of its allowance, and by their own names those it holds (`listed`) and those it holds whole (`whole`:
+ * their words and schema as the server gave them, or said in words its model reads).
+ * @typedef {{ tools: any[], own: Record<string, string>, left: string[], listed: Set<string>, whole: Set<string> }} Served
  */
 /**
  * One of the chat's servers as its agent is given it: its own name and the door's address, and no secret. The person's
@@ -122,6 +135,24 @@ const toolsPrint = (conn) =>
         .sort(),
     ),
   );
+/**
+ * A server's tools as an agent's session is served them (core/tool-shape.js `shapeServer`, s6 g-shape): shaped for its
+ * program where its limits were probed, then — for an agent with a budget for its servers' tools — its share of them,
+ * smallest first, as the agent would fill it (core/tool-budget.js `keepSmallest`). One computation, for the session's
+ * own list and for what Filament's door says the session holds.
+ * @param {ServedAs} as @param {string} server @param {any[]} listed  the server's tools, as it listed them
+ * @returns {Served}
+ */
+const servedOf = ({ limits, door, allowance }, server, listed) => {
+  const shaped = limits ? shapeServer(limits, server, listed, { door }) : null;
+  const own = shaped?.own ?? {};
+  const all = shaped?.tools ?? listed;
+  const kept = allowance == null ? { tools: all, left: /** @type {string[]} */ ([]) } : keepSmallest(all, allowance);
+  const ownOf = (/** @type {string} */ n) => (Object.hasOwn(own, n) ? own[n] : n);
+  const names = new Set(kept.tools.map((t) => ownOf(String(t.name))));
+  const cut = new Set(shaped?.cut ?? []);
+  return { tools: kept.tools, own, left: kept.left.map(ownOf), listed: names, whole: new Set([...names].filter((n) => !cut.has(n))) };
+};
 /** An agent's own cancel of its call, which MCP answers with nothing; any other end of a call is answered in words. */
 const CANCELLED = "the agent cancelled it";
 /** @param {ServerResponse} res @param {any} msg */
@@ -213,8 +244,9 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
   /**
    * The server's connection now, through the pool: the live one, made anew where it ended or its spec changed — its
    * roots told where the chat's folder moved, and the agent told its tools changed where they did since it was served
-   * them — or, while it does not answer, as it last listed itself; none, with the problem, where it never answered.
-   * @param {Held} h @returns {Promise<{ conn: McpConnection | null, problem: string | null }>}
+   * them — or, while it does not answer, as it last listed itself; none, with the problem, where it never answered
+   * (`cause`: the problem without when it is asked again).
+   * @param {Held} h @returns {Promise<{ conn: McpConnection | null, problem: string | null, cause: string | null }>}
    */
   const connOf = async (h) => {
     const c = chats.get(h.chat);
@@ -236,7 +268,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         x.inherits = null;
       }
     }
-    return { conn, problem: s.problem };
+    return { conn, problem: s.problem, cause: s.cause ?? s.problem };
   };
   /** The server's connection, or the problem thrown in words — a server's own words redacted. @param {Held} h */
   const reached = async (h) => {
@@ -299,8 +331,8 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
     chats.delete(chat);
     await Promise.all([...c.servers.values()].map((h) => letGo(h, why)));
   };
-  /** Whether a chat is at work: one of its turns runs, or a call of its servers does. @param {DoorChat} c */
-  const atWork = (c) => !!c.busy?.() || [...c.servers.values()].some((h) => [...h.sessions].some((s) => s.calls.size > 0));
+  /** Whether a chat is at work: one of its turns runs, or a call of its servers does — an agent's, or one through Filament's door. @param {DoorChat} c */
+  const atWork = (c) => !!c.busy?.() || c.calls > 0 || [...c.servers.values()].some((h) => [...h.sessions].some((s) => s.calls.size > 0));
   /** A chat whose servers are asked something: its idle clock starts again. @param {Held} h */
   const used = (h) => {
     const c = chats.get(h.chat);
@@ -383,18 +415,14 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         // agent would fill it — so none crowds Filament's own out of its prompt (the owner's chat of 11-25).
         const conn = await reached(h);
         h.served = s.holds = toolsPrint(conn);
-        const listed = conn.tools.map((t) => t.raw);
-        const shaped = s.limits ? shapeServer(s.limits, h.name, listed, { door: false }) : null;
-        s.own = shaped?.own ?? {};
-        const all = shaped?.tools ?? listed;
-        if (s.allowance == null) return { tools: all };
-        const kept = keepSmallest(all, s.allowance);
+        const served = servedOf(s, h.name, conn.tools.map((t) => t.raw));
+        s.own = served.own;
         // Named by their own names, as the person knows them, whatever the agent was given them by.
-        const left = kept.left.map((n) => (s.own && Object.hasOwn(s.own, n) ? s.own[n] : n)).join(", ");
+        const left = served.left.join(", ");
         if (left && left !== s.left)
-          chats.get(h.chat)?.said(`mcp: Filament kept ${kept.tools.length} of ${h.name}'s ${all.length} tools within the agent's budget for its servers' tools (${s.allowance.toLocaleString("en-US")} bytes); left out: ${left}`);
+          chats.get(h.chat)?.said(`mcp: Filament kept ${served.tools.length} of ${h.name}'s ${served.tools.length + served.left.length} tools within the agent's budget for its servers' tools (${Number(s.allowance).toLocaleString("en-US")} bytes); left out: ${left}${s.door ? ", each reached through Filament's mcp tool" : ""}`);
         s.left = left;
-        return { tools: kept.tools };
+        return { tools: served.tools };
       }
       case "tools/call": {
         const conn = await reached(h);
@@ -402,7 +430,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         // A name Filament gave a tool for the agent's program is called by the tool's own — found from the server's tools
         // as they stand where this session listed none (an agent back on a session of its own calls by what it held).
         const name = String(m.params?.name ?? "");
-        if (!s.own) s.own = s.limits ? shapeServer(s.limits, h.name, conn.tools.map((t) => t.raw), { door: false }).own : {};
+        if (!s.own) s.own = s.limits ? servedOf(s, h.name, conn.tools.map((t) => t.raw)).own : {};
         return await conn.call(Object.hasOwn(s.own, name) ? s.own[name] : name, args, { raw: true, signal, onProgress, serve: servesOf(h) });
       }
       default: {
@@ -435,7 +463,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         void drop(chat, "the chat no longer lists its MCP servers");
         return [];
       }
-      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy };
+      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy, calls: 0 };
       chats.delete(chat);
       chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy }));
       // Past the most chats, the one given longest ago goes — one at work stays, and the door holds one more meanwhile.
@@ -497,6 +525,54 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
 
     /** The chats gone unasked past their clock let go of (a test's own clock; else every minute by itself). */
     sweep,
+
+    /**
+     * The tools of a chat's servers at the door, for Filament's own (http/mcp.js, s6 g-door): each server's as it lists
+     * them, and of them, by their own names, those an agent's session served `as` holds and holds whole (`servedOf`, the
+     * computation its own list makes). A server that does not answer is named with why, its words redacted and the same
+     * turn after turn while it stays down (never when it is asked again: they stand in the session's context). Only
+     * those named (`names`: the servers the session was given, \`McpDoor.servers\`); none for a chat the door holds no
+     * servers of now.
+     * @param {string} chat @param {ServedAs} as @param {readonly string[]} names
+     * @returns {Promise<{ server: string, tools: any[], listed: Set<string>, whole: Set<string>, problem: string | null }[]>}
+     */
+    async tools(chat, as, names) {
+      const c = chats.get(chat);
+      if (!c) return [];
+      const given = new Set(names);
+      return Promise.all(
+        [...c.servers.values()].filter((h) => given.has(h.name)).map(async (h) => {
+          const { conn, cause } = await connOf(h).catch((/** @type {any} */ e) => ({ conn: null, cause: String(e?.message || e) }));
+          if (!conn) return { server: h.name, tools: [], listed: new Set(), whole: new Set(), problem: redactSecrets(cause || "no connection") };
+          const raw = conn.tools.map((t) => t.raw);
+          const served = servedOf(as, h.name, raw);
+          return { server: h.name, tools: raw, listed: served.listed, whole: served.whole, problem: null };
+        }),
+      );
+    },
+
+    /**
+     * One of a chat's servers' tools called through Filament's own door (http/mcp.js, s6 g-door), by its own name, on
+     * the connection the agent's calls of it take, its questions asked on the chat's turn: the server's answer as it
+     * gave it. It keeps the chat's servers while it runs, as an agent's own call does. Throws in words where the chat
+     * holds no such server at the door now, or the server does not answer.
+     * @param {string} chat @param {string} server @param {string} tool @param {Record<string, any>} args
+     * @param {{ signal?: AbortSignal | null }} [o]
+     */
+    async call(chat, server, tool, args, { signal = null } = {}) {
+      const c = chats.get(chat);
+      const h = c?.servers.get(server);
+      if (!c || !h) throw rpcError(-32602, `no MCP server named ${server} is at Filament's door for this chat now: its next turn gives the chat's servers again`);
+      used(h);
+      c.calls++;
+      try {
+        const conn = await reached(h);
+        return await conn.call(tool, args, { raw: true, signal, serve: servesOf(h) });
+      } finally {
+        c.calls--;
+        used(h);
+      }
+    },
 
     /** Every session ended and every server's connection closed, settled once each has gone (a stdio server's tree). */
     async close() {
@@ -576,7 +652,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         const allowance = asked == null || !(Number(asked) >= 0) ? null : Math.floor(Number(asked));
         // The agent's program's limits, as its address names them, held for the session: its shape is fixed as it opens.
         const limits = limitsNamed(words.get("shape"));
-        s = touch({ id: randomBytes(16).toString("hex"), held: h, version: "", streams: new Set(), calls: new Map(), allowance, left: "", owed: new Set(), holds: "", inherits: h.carried.size ? new Set(h.carried) : null, limits, own: null });
+        s = touch({ id: randomBytes(16).toString("hex"), held: h, version: "", streams: new Set(), calls: new Map(), allowance, left: "", owed: new Set(), holds: "", inherits: h.carried.size ? new Set(h.carried) : null, limits, own: null, door: words.get("door") === "1" });
         h.sessions.add(s);
       } else s = ofAgent();
       if (!s) return noSession(sid ? "no such session: initialize again" : "initialize first: name the session (Mcp-Session-Id)");

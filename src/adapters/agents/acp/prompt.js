@@ -48,6 +48,20 @@ export const TOOLS_GUIDE_GONE = "Filament's tools are listed whole again: each s
 export const guideBlocks = (guide) =>
   guide ? [{ id: TOOLS_GUIDE_BLOCK, text: `<filament-context kind="tools">\n${TOOLS_GUIDE_HEAD}\n\n${guide}\n</filament-context>`, gone: TOOLS_GUIDE_GONE }] : [];
 
+/** The block of Filament's context that names what its door to the session's MCP servers reaches (s6 g-door). */
+export const DOOR_BLOCK = "mcp";
+/** What the session is told once it no longer has the door. */
+export const DOOR_GONE = "Filament's mcp tool no longer reaches MCP servers of this chat: it has none at Filament's door now.";
+
+/**
+ * What Filament's door reaches of the session's MCP servers (http/mcp.js `doorWords`, core/mcp-door.js `doorContext`),
+ * as a block of the context that stands for the session: in the agent's system channel where the session opens with
+ * it, else ahead of the prompt once, and again after its agent compacted. None where the session has no door.
+ * @param {string | null | undefined} words
+ * @returns {import("../context.js").ContextBlock[]}
+ */
+export const doorBlocks = (words) => (words ? [{ id: DOOR_BLOCK, text: `<filament-context kind="mcp">\n${words}\n</filament-context>`, gone: DOOR_GONE }] : []);
+
 /**
  * For a session Filament gives no context (an outside client's): what a prompt says of its mode ahead of the person's
  * words, and what the session has heard once it goes out (`modeSaid`): Read-only once its session runs in it, and its

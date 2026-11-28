@@ -37,7 +37,7 @@ import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
 import { applySessionSettings, askingMode } from "./configure.js";
-import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, guideBlocks, modeAhead, modeBlocks, steerPrompt, told, unheard } from "./prompt.js";
+import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, doorBlocks, guideBlocks, modeAhead, modeBlocks, steerPrompt, told, unheard } from "./prompt.js";
 import { handsOffOf, toolsOffBlocks } from "../../../core/tools-off.js";
 import { addedBlocks } from "../../../core/added-folders.js";
 import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR_ANSWERS, isProgressFrame, ledgerSpend, readingOf, growth, serverNames } from "./updates.js";
@@ -688,6 +688,11 @@ export class AcpBridge extends TurnBridge {
      * session's context: the server sets it. @type {(token: string) => string | null}
      */
     this.toolGuideFor = () => null;
+    /**
+     * What the door to a session's chat servers reaches, in words for its context (http/mcp.js `doorWords`, s6 g-door):
+     * the server sets it. @type {(door: import("../../../core/ports.js").McpDoor | null | undefined) => Promise<string | null>}
+     */
+    this.toolDoorFor = async () => null;
     this.accounts = new Map(); // upstream id -> { identity, windows, extra, at }: the account its agent last said (AC3-6)
     this.usageEveryMs = USAGE_EVERY_MS; // how long the plan's usage, read last, stands before `/usage` is asked again
     this.usageRetryMs = USAGE_RETRY_MS; // how long an ask that read nothing stands before the next
@@ -3837,7 +3842,7 @@ export class AcpBridge extends TurnBridge {
       if (c.mcpToken === token)
         return { ...this.#mcpAt(c, token, this.turns.get(c.sessionId) || null), listed, settled: async () => this.#mcpAt(c, token, (await this.#turnFor(c.sessionId)) || null) };
     const p = this.pendingMcp.get(token);
-    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, budget: p.budget ?? null, shape: p.shape ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), ...(p.checklist === false ? { checklist: false } : {}), handsOff: p.handsOff ?? [], emit: null, listed };
+    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, budget: p.budget ?? null, shape: p.shape ?? null, door: p.door ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), ...(p.checklist === false ? { checklist: false } : {}), handsOff: p.handsOff ?? [], emit: null, listed };
     return null;
   }
   /**
@@ -3890,6 +3895,8 @@ export class AcpBridge extends TurnBridge {
       // What Filament's own tools are shaped for, the agent's program's probed limits by name (core/tool-shape.js), as the
       // turn opening it plans, else as the session opened.
       shape: this.pendingMcp.has(token) ? (this.pendingMcp.get(token)?.shape ?? null) : (c.toolsShape ?? null),
+      // Its door to the chat's servers at Filament's MCP door (s6 g-door), as the turn opening it plans, else as it opened.
+      door: this.pendingMcp.has(token) ? (this.pendingMcp.get(token)?.door ?? null) : (c.toolsDoor ?? null),
       // The sub-agent, and a card without the Space, as its newest turn says them, or the turn opening the session where
       // none runs yet — not that alone, which the sweep lets go of 30 minutes on, a longer turn's calls left as nobody's
       // (the bug hunt of 11-08).
@@ -5116,13 +5123,16 @@ export class AcpBridge extends TurnBridge {
     // What Filament's tools say in full where its server lists them shortened to the agent's budget (prompt.js
     // `guideBlocks`): asked of the server as the session opens, before its agent lists them, and as it stands after.
     const guided = (/** @type {string | null | undefined} */ token) => (context && token ? guideBlocks(this.toolGuideFor(token)) : []);
+    // What the door to the chat's servers reaches (prompt.js `doorBlocks`, s6 g-door): as the servers list their tools
+    // as the session opens, and as they stand at each turn after — a change said ahead of the prompt.
+    const doored = async (/** @type {import("../../../core/ports.js").McpDoor | null | undefined} */ door) => (context && door ? doorBlocks(await this.toolDoorFor(door).catch(() => null)) : []);
     // What the person switched off that the session is opened without, named (k13, SS-28): as the session holds them
     // (`conv.toolsOffNamed`), so a session that could not be opened again names none it still has.
     // The chat's instruction files as the files stand now (k5b): what a session opened again whose agent read them
     // otherwise holds is said ahead of its prompt (context.js `ownRead`), as the session's open may be a new one.
     // The chat's added folders, named where the agent takes none of its own (SS-02, core/added-folders.js).
     const addedNamed = () => (context ? addedBlocks(can.sessions.additionalDirectories ? [] : turn.toolsAt?.dirs || []) : []);
-    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(plan.offNamed) : []), ...addedNamed(), ...(wantMcp ? guided(mcpToken) : [])];
+    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(plan.offNamed) : []), ...addedNamed(), ...(wantMcp ? guided(mcpToken) : []), ...(wantMcp ? await doored(plan.door) : [])];
     // Filament's hooks before Antigravity's tool calls (t-agy-own-edits, agy-hooks.js): a folder of Filament's for the
     // conversation, among the folders its session opens with, whose hook carries each call to the session's hook door.
     const hooksAt = this.#agyHooksFor({ can, turn, plan, mcpBase, convKey, title: agentTitle(upstream), notes });
@@ -5230,6 +5240,8 @@ export class AcpBridge extends TurnBridge {
       conv.toolsSkills = wantMcp && skillsWanted;
       conv.toolsBudget = wantMcp ? plan.budget : null;
       conv.toolsShape = plan.shape;
+      // Its door to the chat's servers, as it opened with it (s6 g-door): Filament's server lists it, and its words stand.
+      conv.toolsDoor = plan.door;
       conv.toolsSpace = wantMcp && spaceWanted;
       conv.toolsChecklist = !checklistOff;
       conv.toolsHandsOff = plan.handsOff.join(",");
@@ -5256,7 +5268,7 @@ export class AcpBridge extends TurnBridge {
     ownRead(conv.given, context, offeredNow ? (reused ? "load" : "new") : null);
     readingFor(conv, context);
     const has = givenTools({ graph: conv.toolsGraph === true, launch: !!conv.toolsLaunch, team: conv.toolsTeam === true, skills: conv.toolsSkills === true });
-    const standing = [...standingFor(context, has, ownHeld, conv.given), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(conv.toolsOffNamed || []) : []), ...addedNamed(), ...guided(conv.mcpToken)];
+    const standing = [...standingFor(context, has, ownHeld, conv.given), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(conv.toolsOffNamed || []) : []), ...addedNamed(), ...guided(conv.mcpToken), ...(await doored(conv.toolsDoor))];
     // The chat's MCP servers changed since the conversation last went by them (TS-04): the loop's note, after the
     // person's words as the loop puts it, until a prompt that carries it goes out. Only a harness chat's session holds
     // the chat's servers, and only it is given Filament's context. Claude Code names their tools as the loop does.

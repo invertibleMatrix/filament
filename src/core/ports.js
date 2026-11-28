@@ -226,6 +226,13 @@
  *   the chat's mode now, which a command there is judged in (null where no turn runs)
  */
 /**
+ * A coding agent's session's door to its chat's MCP servers (http/mcp.js, s6 g-door): the chat at Filament's MCP door
+ * (http/mcp-connector.js; its turn's `toolsAt.door`), the names of its servers the session was given there, and how the
+ * agent is served them — its program's probed limits by name (`shape`), and the bytes of each server's tools it is
+ * listed where it keeps only so much (`allowance`, acp/toolset.js `withinBudget`).
+ * @typedef {{ chat: string, servers: string[], shape: string | null, allowance: number | null }} McpDoor
+ */
+/**
  * Where Filament's MCP server stands for the conversation behind a token (src/http/mcp.js; each bridge's
  * `contextForMcpToken`): the conversation and its newest turn, the agent's folder and upstream, whether the session was
  * given Filament's hands (`native`), memory's chain, the running turn's id and events, the task graph's tool, a graph
@@ -246,7 +253,8 @@
  * permission requests (turn-bridge.js `loopCalls`). `budget`: the bytes Filament's own tools are fitted to, for an
  * agent that keeps only so much of its servers' tools (core/tool-budget.js); none where it keeps them all. `shape`: the
  * agent's program's probed limits by name (core/tool-limits.js `limitsKey`), which Filament's own tools are shaped for
- * (core/tool-shape.js, s6 g-shape); none for an agent no probe measured.
+ * (core/tool-shape.js, s6 g-shape); none for an agent no probe measured. `door`: the session's door to its chat's servers
+ * at Filament's MCP door (`McpDoor`, s6 g-door), as the turn opening it plans, else as it opened; none where it has none.
  * `hookAnswer`: what the running turn answers one of its agent's hooks (http/agent-hooks.js), none between turns or
  * where its bridge takes none — told the agent hung the hook up (`signal`), how to hold it for the person's answer
  * (`holding`) and whether its answer reached the agent (`sent`: adapters/agents/turn-bridge.js `HookHold`);
@@ -260,7 +268,7 @@
  * its hooks answered by its own handle. `handsOff`: Filament's hands the person switched off (k18, core/tools-off.js
  * `FILAMENT_HANDS`), kept from the session's list as it opened (or as the turn opening it plans) and refused when called.
  * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, handsOff?: string[],
- *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, budget?: number | null, shape?: string | null,
+ *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, budget?: number | null, shape?: string | null, door?: McpDoor | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],
  *   askPerson?: AgentToolCtx["askPerson"], rulesAsk?: AgentToolCtx["rulesAsk"],

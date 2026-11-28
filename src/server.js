@@ -1029,6 +1029,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   mcp.contextFor = (token) => bridge.contextForMcpToken(token) || codexBridge.contextForMcpToken(token);
   // What Filament's tools say in full where an ACP agent's budget shortens them (Antigravity's), for its context.
   bridge.toolGuideFor = (token) => mcp.guideFor(token);
+  // What the door to a session's chat servers reaches, for its context (s6 g-door), an ACP agent's and Codex's.
+  bridge.toolDoorFor = codexBridge.toolDoorFor = (door) => mcp.doorWords(door);
   // The admin routes that look across the agents (their status, a process killed, a conversation forgotten).
   const agentBridges = [bridge, codexBridge, sdkBridge];
   // Each coding agent's account and its plan's windows, as the agents say them (HarnessV3-ACP AC3-6): every bridge
@@ -1804,6 +1806,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // which holds the connection — the sign-in's token added there (the owner's of 11-07) — so the agent holds no secret,
   // and a renewal changes nothing it was given. Its key is this run's.
   const connectors = createConnectorDoor({ auth: mcpSignIns.auth, log });
+  // Filament's own server reaches the chats' servers through it, for its door to every tool of a session's (s6 g-door).
+  mcp.connectors = connectors;
   // What the application layer (src/app) is handed: the services and adapters built above and the closures over them
   // that more than one use case needs. The shape is app/deps.js's AppDeps; every use case takes it as its first
   // argument instead of reaching into this scope.

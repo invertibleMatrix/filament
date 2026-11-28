@@ -163,13 +163,14 @@ describe("Antigravity's session given its servers within its budget", () => {
     const web = { type: "http", name: "web", url: "https://example.com/mcp", headers: [] };
     const out = withinBudget([github, web], 56_000, { title: "Antigravity", execPath: "/app/filament", electron: true, here: true });
     assert.equal(out.own, 37_334);
+    assert.equal(out.each, 9_333, "each other server's share, which the door's words are served by (s6 g-door)");
     const [g, w] = out.servers;
     assert.deepEqual([g.name, g.command, g.args], ["github", "/app/filament", [ALLOWANCE_SCRIPT, "github-mcp-server", "stdio"]]);
     assert.deepEqual(g.env, [{ name: "GITHUB_TOKEN", value: "t" }, { name: ALLOWANCE_VAR, value: "9333" }, { name: "ELECTRON_RUN_AS_NODE", value: "1" }, { name: "FILAMENT_MCP_ADDED", value: "ELECTRON_RUN_AS_NODE" }]);
     assert.equal(w, web);
     assert.match(out.words.join("\n"), /fitted to 37 KB/);
     assert.match(out.words.join("\n"), /web is given to Antigravity as it is \(reached over HTTP\)/);
-    assert.deepEqual(withinBudget([github], null, { title: "Claude" }), { servers: [github], own: null, words: [] }, "no budget: as they are");
+    assert.deepEqual(withinBudget([github], null, { title: "Claude" }), { servers: [github], own: null, each: null, words: [] }, "no budget: as they are");
     assert.equal(withinBudget([], 56_000, { title: "Antigravity" }).own, 56_000, "alone, Filament's own have it all");
   });
   // (fails before: yes — s6 g-gateway: a chat's server at Filament's door was reached over HTTP, given as it was, its

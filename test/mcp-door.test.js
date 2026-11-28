@@ -293,10 +293,48 @@ describe("Filament's MCP door", () => {
     assert.equal(plain.tools.find((x) => x.tool === "dated")?.raw.inputSchema.properties.at.description, "When.", "limits no probe measured: as listed");
   });
 
+  // (fails before: yes — with no door on Filament's server, words past a program's cap went whole and its program cut
+  // them, and nothing of Filament's could reach a chat's server but the agent; s6 g-door)
+  test("a session that has Filament's door is served words past its program's cap as their head and the door's place; Filament reaches the chat's servers through the door", { timeout: 60_000 }, async (t) => {
+    const { door, base, folder } = await hosted(t);
+    const bulk = { name: "planted", command: process.execPath, args: [fileURLToPath(new URL("./fixtures/mcp-bulk-server.mjs", import.meta.url))] };
+    const [given] = await door.set(base, "chat-door", [bulk], { cwd: folder });
+    const claude = toolLimitsAt("claude-code", "0.93.0");
+    const { conn } = await agentAt(t, { name: given.name, url: withShape(given.url, claude, true) });
+    const words = String(conn.tools.find((x) => x.tool === LONG_WORDS)?.description);
+    assert.ok(words.length <= 16_384, `within Claude's cap behind its search: ${words.length}`);
+    assert.ok(LONG_WORDS_TEXT.startsWith(words.slice(0, words.indexOf("\n\n[Filament:"))), "its head as the server wrote it");
+    assert.match(words, new RegExp(`Filament's mcp tool reads it whole \\(action load, server "planted", tools \\["${LONG_WORDS}"\\]\\)`));
+    const { conn: without } = await agentAt(t, { name: given.name, url: withShape(given.url, claude) });
+    assert.equal(without.tools.find((x) => x.tool === LONG_WORDS)?.description, LONG_WORDS_TEXT, "without the door, whole: nothing else would reach its model");
+    // What Filament's door holds of them, by the same computation as the session's list.
+    const [held] = await door.tools("chat-door", { limits: claude, door: true, allowance: null }, ["planted"]);
+    assert.equal(held.server, "planted");
+    assert.equal(held.tools.length, conn.tools.length, "every tool, as the server listed it");
+    assert.equal(held.listed.has(LONG_WORDS), true);
+    assert.equal(held.whole.has(LONG_WORDS), false, "its words reach the agent's model in part");
+    assert.equal(held.whole.has(DOTTED), true, "a tool listed under Filament's name is held whole");
+    const [kept] = await door.tools("chat-door", { limits: null, door: true, allowance: 400 }, ["planted"]);
+    assert.deepEqual(await door.tools("chat-door", { limits: null, door: true, allowance: null }, ["other"]), [], "only the servers the session was given");
+    assert.ok(kept.listed.size < kept.tools.length && kept.listed.size > 0, `an allowance keeps some: ${kept.listed.size} of ${kept.tools.length}`);
+    const out = await door.call("chat-door", "planted", DOTTED, {});
+    assert.equal(out.content[0].text, `${DOTTED}: done`, "called by its own name, on the chat's connection");
+    await assert.rejects(door.call("no-chat", "planted", DOTTED, {}), /no MCP server named planted is at Filament's door for this chat now/);
+    assert.deepEqual(await door.tools("no-chat", { limits: null, door: true, allowance: null }, ["planted"]), []);
+  });
+
   test("a server that does not start is said to the agent in words at initialize", { timeout: 60_000 }, async (t) => {
     const { door, base, folder } = await hosted(t);
     const [given] = await door.set(base, "chat-8", [{ name: "gone", command: process.execPath, args: ["-e", "process.exit(3)"] }], { cwd: folder });
     await assert.rejects(connectMcp({ name: "gone", url: given.url, type: "http" }, { timeoutMs: 20_000 }), /MCP server gone did not answer/);
+    // (fails before: yes — the door said when it would be asked again, a count of seconds, which a session's context held)
+    const as = { limits: null, door: true, allowance: null };
+    const [first] = await door.tools("chat-8", as, ["gone"]);
+    await new Promise((r) => setTimeout(r, 1_100));
+    const [then] = await door.tools("chat-8", as, ["gone"]);
+    assert.ok(first.problem, "named with why");
+    assert.equal(then.problem, first.problem, "the same words while it stays down");
+    assert.doesNotMatch(String(first.problem), /asked again/);
   });
 
   // (fails before: yes — the relay read an answer only once it ended, so a call's progress came with its result, and it

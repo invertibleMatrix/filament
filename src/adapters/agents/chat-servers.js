@@ -49,21 +49,23 @@ const mapOf = (env) =>
  * The servers an agent's session opens with, in one shape, and the record's words for the chat's.
  * @param {any} acp  the upstream's agent settings: its own `mcpServers` (stdio entries)
  * @param {readonly ChatServer[] | null | undefined} chat  the chat's own (`plugins.mcp`), as its settings hold them
- * @param {{ title: string, http: boolean, cwd: boolean, fenced?: boolean, relay?: ((s: { name: string, url: string }) => Given) | null, clocks?: boolean, shape?: { limits: { agent: string, probedOn: string } | null | undefined, base: string } | null }} o
+ * @param {{ title: string, http: boolean, cwd: boolean, fenced?: boolean, relay?: ((s: { name: string, url: string }) => Given) | null, clocks?: boolean, shape?: { limits: { agent: string, probedOn: string } | null | undefined, base: string, door?: boolean } | null }} o
  *   `title`: the agent's name in the words; `http`: it takes MCP over HTTP; `cwd`: its field carries a stdio server's
  *   folder; `fenced`: a session of another machine's agents' chat (app/acp-turn.js), given none of this machine's
  *   servers, its upstream's nor the chat's; `relay`: for an agent without `http`, a server at an address of Filament's
  *   (one that names no header) as the agent starts Filament's relay to it over stdio (acp/toolset.js); `clocks`: the
  *   agent is given the person's clocks (Codex), so a change of them is one of what it holds; `shape`: the agent's probed
  *   limits and Filament's own address, so a server at Filament's MCP door is reached at an address that names them, and
- *   the door shapes its tools for the agent's program (turn-bridge.js `withShape`, s6 g-shape)
- * @returns {{ servers: Given[], words: string[], key: string }}  `key`: the chat's list as the session holds it, which a
- *   change of opens the session again (OV-D18)
+ *   the door shapes its tools for the agent's program (turn-bridge.js `withShape`, s6 g-shape) — `door`, for a session
+ *   that has Filament's door too (s6 g-door)
+ * @returns {{ servers: Given[], words: string[], key: string, door: string[] }}  `key`: the chat's list as the session
+ *   holds it, which a change of opens the session again (OV-D18); `door`: the names of the chat's servers given at
+ *   Filament's MCP door (`shape.base`'s), over HTTP or through the relay
  */
 export function serversFor(acp, chat, { title, http, cwd, fenced = false, relay = null, clocks = false, shape = null }) {
   if (fenced) {
     const own = Array.isArray(acp?.mcpServers) ? acp.mcpServers.filter((x) => x && typeof x.command === "string" && x.command).length : 0;
-    return { servers: [], words: own ? [`mcp: ${title}'s own MCP servers (its upstream's mcpServers) are not given: the session is another machine's agents' chat`] : [], key: "" };
+    return { servers: [], words: own ? [`mcp: ${title}'s own MCP servers (its upstream's mcpServers) are not given: the session is another machine's agents' chat`] : [], key: "", door: [] };
   }
   /** @type {Given[]} */
   const servers = (Array.isArray(acp?.mcpServers) ? acp.mcpServers : [])
@@ -73,8 +75,11 @@ export function serversFor(acp, chat, { title, http, cwd, fenced = false, relay 
   const given = [];
   /** @type {string[]} */
   const words = [];
+  /** @type {string[]} */
+  const door = [];
   for (const entry of Array.isArray(chat) ? chat : []) {
-    const s = entry.url && !entry.command && shape?.limits && atDoor(shape.base, entry.url) ? { ...entry, url: withShape(String(entry.url), shape.limits) } : entry;
+    const doored = !!entry.url && !entry.command && !!shape?.base && atDoor(shape.base, entry.url);
+    const s = doored && shape?.limits ? { ...entry, url: withShape(String(entry.url), shape.limits, shape.door === true) } : entry;
     const relayed = s.url && !s.command && !http && relay && !Object.keys(s.headers || {}).length ? relay({ name: s.name, url: String(s.url) }) : null;
     if (s.url && !s.command && !http && !relayed) {
       words.push(`mcp: the chat's server ${s.name} is not given to ${title}: it is reached over HTTP, and ${title} takes MCP over stdio only (mcpCapabilities.http)`);
@@ -85,6 +90,7 @@ export function serversFor(acp, chat, { title, http, cwd, fenced = false, relay 
       words.push(`mcp: the chat's server ${s.name} is given in place of ${title}'s own of that name (its upstream's mcpServers)`);
       servers.splice(at, 1);
     }
+    if (doored) door.push(s.name);
     if (relayed) {
       servers.push({ ...relayed, ...clocksOf(s) });
       given.push(`${s.name} (stdio, through Filament's relay)`);
@@ -100,7 +106,7 @@ export function serversFor(acp, chat, { title, http, cwd, fenced = false, relay 
     }
   }
   if (given.length) words.unshift(`mcp: the chat's MCP server${given.length === 1 ? "" : "s"} given to ${title}: ${given.join(", ")}`);
-  return { servers, words, key: chatKeyOf(chat, { clocks }) };
+  return { servers, words, key: chatKeyOf(chat, { clocks }), door };
 }
 
 /**

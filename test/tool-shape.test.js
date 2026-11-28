@@ -12,7 +12,7 @@ import { modelTools } from "../src/core/model-tools.js";
 import { toolLimitsAt } from "../src/core/tool-limits.js";
 import { PROBED_TOOL_LIMITS } from "../src/core/tool-limits-probed.js";
 import { toolBytes } from "../src/core/tool-budget.js";
-import { DOOR_TOOL, MCP_DOOR } from "../src/core/mcp-door.js";
+import { DOOR_SERVED, MCP_DOOR } from "../src/core/mcp-door.js";
 import { CORE_TOOLS, createAgentTools, loadsWhole } from "../src/app/agent-tools.js";
 import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { MCP_TOOLS } from "../src/http/mcp.js";
@@ -28,8 +28,8 @@ const agy = /** @type {ToolLimits} */ (toolLimitsAt("antigravity-acp", "1.5.15")
 /** Every probed agent's limits, each at the newest version probed. */
 const PROBED = Object.entries(PROBED_TOOL_LIMITS).map(([agent, kept]) => ({ agent, limits: /** @type {ToolLimits} */ (toolLimitsAt(agent, kept.at(-1)?.version)) }));
 
-/** The door as Filament's server lists it. */
-const DOOR = loadsWhole({ name: DOOR_TOOL.name, description: DOOR_TOOL.description, inputSchema: DOOR_TOOL.input_schema });
+/** The door as Filament's server lists it (s6 g-door). */
+const DOOR = loadsWhole(DOOR_SERVED);
 
 /**
  * The saved agents a session's agent tool names, which its words grow by: those that ship that a launch takes (a lead's

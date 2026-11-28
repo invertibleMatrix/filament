@@ -1031,10 +1031,11 @@ export function createAcpTurn(deps) {
      * command, as loop.js names it) or for a reason (a rule, a hook's rewrite, which the loop would run instead). Where the
      * agent runs a hook's rewrite (`may.rewrites`), the call as the person's hooks rewrote it instead (`rewrite`, in the
      * input its hook takes back); one refused after a rewrite names the call as the hooks left it (`input`), which its
-     * cards are drawn from.
+     * cards are drawn from. `may.answered`: Filament answers the call itself (its door's, s6 g-door), so the person's
+     * hooks run whatever the agent's own hooks carry (`callHooksOn`): their words go in that answer.
      * @param {any} payload  the call in Claude's terms, as its hook is handed it: `tool_use_id`, `tool_name`, `tool_input`
      * @param {import("../adapters/agents/turn-bridge.js").HookHold} [o]  `sent`: the refusal reached the agent's model
-     * @param {{ rewrites?: boolean }} [may]
+     * @param {{ rewrites?: boolean, answered?: boolean }} [may]
      * @returns {Promise<{ text: string, why: string, how: "vetoed" | "refused", hook?: string, input?: Record<string, any> } | { rewrite: Record<string, any>, why: string } | null>}
      */
     const preCallOwn = async (payload, o = {}, may = {}) => {
@@ -1096,7 +1097,7 @@ export function createAcpTurn(deps) {
       const rewrittenBy = [];
       /** A refusal, naming the call as the hooks left it where one rewrote it. @template {{ text: string }} R @param {R} r */
       const refusing = (r) => (rewrittenBy.length ? { ...r, input: runs } : r);
-      if (personHooks && callHooksOn() && tool && hooksSeeCall(tool)) {
+      if (personHooks && (may.answered === true || callHooksOn()) && tool && hooksSeeCall(tool)) {
         const shellPatches = { shellPatches: !!steerNow?.shellPatches };
         let calls = filamentCalls(tool, input, workCwd, shellPatches);
         for (let at = 0; at < calls.length; at++) {
@@ -1617,6 +1618,19 @@ export function createAcpTurn(deps) {
         if (refusal && payload?.tool_use_id) refusedCalls.add(String(payload.tool_use_id));
         return refusal;
       },
+      // What the turn says of a call Filament runs for the agent through its door (http/mcp.js, s6 g-door), before it runs,
+      // by the tool it runs — the agent's own hooks see only Filament's: its own rules (`preCallOwn`), the person's
+      // pre-tool hooks among them whatever the agent's hooks carry, since Filament answers the call itself. A refusal and
+      // why, or null, the switch's to judge.
+      beforeCall: async (/** @type {any} */ payload) => {
+        const said = await preCallOwn(payload, {}, { answered: true });
+        const refusal = said && "text" in said ? said : null;
+        if (refusal && payload?.tool_use_id) refusedCalls.add(String(payload.tool_use_id));
+        return refusal;
+      },
+      // What the person's post-tool hooks say of a call Filament ran for the agent through its door, by the tool it ran: a
+      // block withholds its answer (`withheld`), a note goes with it, as the loop's hooks after its calls.
+      afterCall: (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input, /** @type {string} */ result, /** @type {boolean} */ ok) => postToolRun(id, name, input, result, ok),
       ...(ownCall ? { none: true } : {}),
       // The chat's name at Filament's MCP door: a question its servers ask in the middle of a call finds this turn by it.
       ...(door ? { door: doorChat } : {}),

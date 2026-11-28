@@ -76,14 +76,15 @@ export const budgetOf = (profile) => profile?.toolLimits?.budget?.bytes ?? null;
  * @param {any[]} servers  ACP's shape (`acpServers`), Filament's own not among them
  * @param {number | null | undefined} budget  the profile's (`budgetOf`)
  * @param {{ title: string, base?: string, execPath?: string, electron?: boolean, here?: boolean }} o
- * @returns {{ servers: any[], own: number | null, words: string[] }}
+ * @returns {{ servers: any[], own: number | null, each: number | null, words: string[] }}  `each`: the bytes each other
+ *   server lists of its tools, null where none is given a share
  */
 export function withinBudget(servers, budget, { title, base = "", execPath = process.execPath, electron = !!process.versions.electron, here = existsSync(ALLOWANCE_SCRIPT) }) {
-  if (!budget) return { servers, own: null, words: [] };
+  if (!budget) return { servers, own: null, each: null, words: [] };
   const share = shareBudget(budget, servers.length);
   const kb = (/** @type {number} */ n) => `${Math.round(n / 1000)} KB`;
   const words = [`acp: ${title} keeps about ${kb(budget)} of its MCP servers' tools and leaves the rest out of its prompt unseen: Filament's own are fitted to ${kb(share.own)}`];
-  if (!servers.length) return { servers, own: share.own, words };
+  if (!servers.length) return { servers, own: share.own, each: null, words };
   const wrapped = servers.map((s) => {
     if (atDoor(base, s.url)) return { ...s, url: withAllowance(s.url, share.each) };
     const relayed = s.args?.[0] === RELAY_SCRIPT && Array.isArray(s.env) ? s.env.find((/** @type {any} */ e) => e?.name === RELAY_ADDRESS_VAR) : null;
@@ -103,7 +104,7 @@ export function withinBudget(servers, budget, { title, base = "", execPath = pro
   if (kept.length) words.push(`acp: the other MCP servers given to ${title} (${kept.join(", ")}) list ${kb(share.each)} of their tools each, their smallest first`);
   if (asIs.length)
     words.push(`acp: ${asIs.join(", ")} ${asIs.length === 1 ? "is" : "are"} given to ${title} as ${asIs.length === 1 ? "it is" : "they are"} (${here ? "reached over HTTP" : `Filament's allowance relay is missing from its install (${ALLOWANCE_SCRIPT})`}): ${asIs.length === 1 ? "its" : "their"} tools may crowd Filament's own out of ${title}'s prompt`);
-  return { servers: wrapped, own: share.own, words };
+  return { servers: wrapped, own: share.own, each: share.each, words };
 }
 
 /**
@@ -710,9 +711,21 @@ export function planToolset({
   // Another machine's agents' chat (acp-turn.js `fenced`): none of this machine's servers, and Claude Code's own tools
   // that reach past the folder off.
   const fenced = turn.toolsAt?.agentsChat === true;
+  // Hands for the toolset, memory's tools whenever memory is on in a chat it works in (`memoryWanted`; the pending
+  // context keeps `leftOut` for a chat Memory settings leave out, D4 of 11-01, and `confined`, whether the turn's caller
+  // reaches its own project's sessions alone), the task graph's for the session's own agent, a
+  // graph task's report for a sub-agent on one, ask_lead for a team's worker whose lead reads along, a team's tools for
+  // an agent that leads one, Filament's agent tool for a plain chat whose session offers it, the visual tools for a chat
+  // that shows them, the artifact tool for one that makes them, the team tool and the flow tool for a harness chat's
+  // own agent, the browser for the agents of a chat that drives one (HarnessV4_AgentTools_Plan AT-D7), the skill tool
+  // for the agents of a chat that offers skills (HarnessV4_Skills_Plan S1-1), the space tool for those of a chat whose
+  // project has its Space (the owner's of 11-08, h3), and the background command for a sub-agent (h1, the owner's of
+  // 11-08), whatever else it goes without.
+  const subWanted = !!turn.toolsAt?.by;
+  const wantMcp = mcpOk && (toolsetOffered || memoryWanted || graphWanted || reportWanted || !!asksLeadWanted || teamWanted || launchWanted || visualsWanted || artifactsWanted || besideWanted || threadWanted || flowWanted || browserWanted || skillsWanted || spaceWanted || subWanted);
   // Each at an address that names the agent's probed limits, so Filament's MCP door shapes their tools for its program
-  // (core/tool-shape.js, s6 g-shape).
-  const chat = serversFor(acp, turn.toolsAt?.mcp, { title, http: mcpHttpOk, cwd: false, fenced, relay: relayed ? relayGiven : null, shape: { limits: profile?.toolLimits, base: String(mcpBase || "") } });
+  // (core/tool-shape.js, s6 g-shape) — and, given Filament's own server, that the session has its door (s6 g-door).
+  const chat = serversFor(acp, turn.toolsAt?.mcp, { title, http: mcpHttpOk, cwd: false, fenced, relay: relayed ? relayGiven : null, shape: { limits: profile?.toolLimits, base: String(mcpBase || ""), door: wantMcp } });
   const mcpServers = acpServers(chat.servers);
   const chatWords = [...chat.words];
   // The folders the chat adds for reading (OV-D23), to an agent that takes them: Claude Code's added directories.
@@ -729,18 +742,6 @@ export function planToolset({
     notes.push(
       `acp: steering is on but clientBridge is "off", which promises the chat client is never involved — steering was skipped. Use prompts or full to steer.`,
     );
-  // Hands for the toolset, memory's tools whenever memory is on in a chat it works in (`memoryWanted`; the pending
-  // context keeps `leftOut` for a chat Memory settings leave out, D4 of 11-01, and `confined`, whether the turn's caller
-  // reaches its own project's sessions alone), the task graph's for the session's own agent, a
-  // graph task's report for a sub-agent on one, ask_lead for a team's worker whose lead reads along, a team's tools for
-  // an agent that leads one, Filament's agent tool for a plain chat whose session offers it, the visual tools for a chat
-  // that shows them, the artifact tool for one that makes them, the team tool and the flow tool for a harness chat's
-  // own agent, the browser for the agents of a chat that drives one (HarnessV4_AgentTools_Plan AT-D7), the skill tool
-  // for the agents of a chat that offers skills (HarnessV4_Skills_Plan S1-1), the space tool for those of a chat whose
-  // project has its Space (the owner's of 11-08, h3), and the background command for a sub-agent (h1, the owner's of
-  // 11-08), whatever else it goes without.
-  const subWanted = !!turn.toolsAt?.by;
-  const wantMcp = mcpOk && (toolsetOffered || memoryWanted || graphWanted || reportWanted || !!asksLeadWanted || teamWanted || launchWanted || visualsWanted || artifactsWanted || besideWanted || threadWanted || flowWanted || browserWanted || skillsWanted || spaceWanted || subWanted);
   // One note for everything the missing capability cost this turn, so the record explains a `full` where `native`
   // was configured, a steering setting with nothing to measure, and memory tools that never arrived — and does not
   // claim any of them. Written only when something was actually wanted; an agent nobody asked for MCP loses nothing.
@@ -778,7 +779,11 @@ export function planToolset({
   // (k18): kept from its list, refused when called, and named in its standing context (`offNamed`).
   const switchedOff = new Set(Array.isArray(turn.toolsAt?.off) ? turn.toolsAt.off : []);
   const handsOff = toolsetOffered ? handsOffOf(switchedOff) : [];
-  const budgeted = wantMcp ? withinBudget(mcpServers, budgetOf(profile), { title, base: String(mcpBase || "") }) : { servers: mcpServers, own: null, words: [] };
+  const budgeted = wantMcp ? withinBudget(mcpServers, budgetOf(profile), { title, base: String(mcpBase || "") }) : { servers: mcpServers, own: null, each: null, words: [] };
+  // The session's door to its chat's servers (http/mcp.js, s6 g-door): where it is given Filament's server and the chat
+  // has servers at Filament's MCP door, the chat there, their names, and how the agent is served them — so Filament's
+  // server lists the door, its index reaches them, and its words name what the agent's program was not given.
+  const door = wantMcp && chat.door.length && turn.toolsAt?.door ? { chat: String(turn.toolsAt.door), servers: chat.door, shape: profile?.toolLimits ? limitsKey(profile.toolLimits) : null, allowance: budgeted.each } : null;
   mcpServers.splice(0, mcpServers.length, ...budgeted.servers);
   chatWords.push(...budgeted.words);
   if (wantMcp) {
@@ -817,6 +822,8 @@ export function planToolset({
       ...(budgeted.own != null ? { budget: budgeted.own } : {}),
       // What Filament's own tools are shaped for: the agent's program's probed limits, by name (core/tool-shape.js, s6 g-shape).
       ...(profile?.toolLimits ? { shape: limitsKey(profile.toolLimits) } : {}),
+      // Its door to the chat's servers (s6 g-door).
+      ...(door ? { door } : {}),
     };
   }
   // Claude's adapter takes its session options under `_meta.claudeCode`: its raw messages, and the options it hands
@@ -963,6 +970,7 @@ export function planToolset({
     mcpToken,
     budget: budgeted.own,
     shape: wantMcp && profile?.toolLimits ? limitsKey(profile.toolLimits) : null,
+    door,
     sessionMeta,
     dirs,
     chatWords,

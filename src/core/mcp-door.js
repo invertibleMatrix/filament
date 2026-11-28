@@ -13,8 +13,10 @@ export const DOOR_FIND_MAX = 20;
 export const DOOR_LOAD_MAX = 20;
 
 /**
- * A tool the door reaches: `name` the model-facing mcp__<server>__<tool>, `tool` the server's own name for it.
- * @typedef {{ name: string, description: string, input_schema: any, server: string, tool: string, readOnly?: boolean }} DoorTool
+ * A tool the door reaches: `name` the model-facing mcp__<server>__<tool>, `tool` the server's own name for it. `held`:
+ * a coding agent's model holds it whole among its own tools (s6 g-door) — its words read, so a call of it through the
+ * door runs at once.
+ * @typedef {{ name: string, description: string, input_schema: any, server: string, tool: string, readOnly?: boolean, held?: boolean }} DoorTool
  */
 /** @typedef {{ byName: ReadonlyMap<string, DoorTool>, tools: readonly DoorTool[] }} DoorIndex */
 
@@ -35,6 +37,18 @@ export const DOOR_TOOL = Object.freeze({
     }),
     required: Object.freeze(["action"]),
   }),
+});
+
+/**
+ * The door as Filament's own MCP server serves it to a coding agent (s6 g-door; http/mcp.js), in MCP's shape: the same
+ * actions, in words for an agent whose own list holds the servers' tools — every one of them reached here under its
+ * own name, those its program left out or cut short among them, and its words read before a call of it runs.
+ */
+export const DOOR_SERVED = Object.freeze({
+  name: MCP_DOOR,
+  description:
+    "Reaches every tool of this session's MCP servers, Filament's own among them, under its own name, mcp__<server>__<tool>: those Filament's context names as not among your tools, and the whole words of one your tools show cut short. find: list one server's tools (server), or search them by what they do (query; with server, that server's only). load: read what named tools do and the input each takes, word for word (tools: their names). call: run one (tool: its name; args: its input), judged as its own call would be — one that changes something may ask the developer first; a call of one whose words you have not read yet hands them back instead of running it. Name a tool whole, as find lists it, or with its server.",
+  inputSchema: DOOR_TOOL.input_schema,
 });
 
 /** @param {readonly DoorTool[]} tools @returns {DoorIndex} */
@@ -164,7 +178,7 @@ export function doorAnswer(input, index) {
 }
 
 /** One tool loaded: its whole name, what it does, the input it takes, and how to call it. @param {DoorTool} t */
-const toolText = (t) =>
+export const toolText = (t) =>
   [
     `## ${t.name}${t.readOnly ? " (reads only)" : ""}`,
     String(t.description || "").trim() || "(its server says nothing of what it does)",
@@ -179,3 +193,32 @@ const toolText = (t) =>
  */
 export const doorLines = (servers) =>
   servers.map((s) => `- ${s.name}: ${s.names.length ? `${s.names.length} tool${s.names.length === 1 ? "" : "s"}` : "no tools"}${s.note ? ` — in this project: ${s.note}` : ""}`).join("\n");
+
+/**
+ * A call through the door of a tool whose words the model has not read (s6 g-door): its words instead of a run, so no
+ * call goes out on a guess at its input — the next call of it runs.
+ * @param {DoorTool} t
+ */
+export const doorFirst = (t) => `Not run yet: you had not read this tool's words in this session. Here they are; call it again with args as they say.\n\n${toolText(t)}`;
+
+/**
+ * The words of Filament's context for a coding agent's session that names what the door reaches (s6 g-door): each of
+ * its servers with how many tools it has, and each tool its agent's program was not given, by its whole name and first
+ * line — what the model would otherwise never know is there. A server that did not answer is named as such.
+ * @param {readonly { name: string, tools: readonly { name: string, description?: string }[], unseen: readonly { name: string, description?: string }[], problem?: string | null }[]} servers
+ * @returns {string | null}  none where the session has no server at the door
+ */
+export function doorContext(servers) {
+  if (!servers.length) return null;
+  const lines = servers.flatMap((s) => {
+    if (s.problem) return [`- ${s.name}: its tools could not be listed (${s.problem})`];
+    const count = `${s.tools.length} tool${s.tools.length === 1 ? "" : "s"}`;
+    if (!s.unseen.length) return [`- ${s.name}: ${count}`];
+    const which = s.unseen.length === s.tools.length ? "none of them among yours, each reached here alone" : `${s.unseen.length} of them not among yours, reached here alone`;
+    return [`- ${s.name}: ${count}, ${which}:`, ...s.unseen.map((t) => `  - ${PREFIX}${s.name}__${t.name}: ${firstLine(String(t.description ?? ""))}`)];
+  });
+  return [
+    "Filament's `mcp` tool reaches every tool of this session's MCP servers under its own name, mcp__<server>__<tool>: find searches them, load reads what one does and the input it takes, whole, and call runs one, judged as a call of it would be. Load a tool there before you call it where your own list shows its words cut short, or does not hold it.",
+    ...lines,
+  ].join("\n");
+}

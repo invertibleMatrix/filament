@@ -591,7 +591,8 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         try {
           await ctx.permit([{ name: LSP, input }], `ask the language server: ${lspSubject(input)}`);
         } catch (/** @type {any} */ e) {
-          return { text: `Not run: ${String(e?.message || e)}.`, isError: true };
+          // In the words its model reads where the switch gave them (turn-bridge.js `permitCalls`: Read-only's, TL-17).
+          return { text: typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.`, isError: true };
         }
         try {
           return { text: await runLsp(input, { root: ctx.cwd, servers: chat.servers, pool, signal: ctx.signal || null, theirs: ctx.fenced === true && ctx.modeNow?.() !== "auto" }) };

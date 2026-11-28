@@ -17,6 +17,7 @@ import { classifyFailure, overflowSaid } from "./acp/failures.js";
 import { mcpCallOf } from "./acp/updates.js";
 import { ACP } from "../../core/schema.js";
 import { limitsKey } from "../../core/tool-limits.js";
+import { declinedWords } from "../../core/refusal-words.js";
 
 /** The permission policies an upstream's `acp.permissions` takes (core/schema.js). @type {readonly string[]} */
 const POLICIES = ACP.permissions.options;
@@ -56,10 +57,16 @@ export const withAllowance = (url, allowance) => withParam(url, "allowance", Str
 /**
  * A server's address at the door, which shapes its tools for the program whose probed limits `limits` are
  * (core/tool-shape.js, s6 g-shape): their names inside its rule, mapped back as a call comes, and the schema keywords its
- * model never reads said in words. As it is for an agent no probe measured.
- * @param {string} url @param {{ agent: string, probedOn: string } | null | undefined} limits
+ * model never reads said in words. As it is for an agent no probe measured. `door`: the session has Filament's door
+ * (http/mcp.js, s6 g-door), so words past the program's cap are served as their head and the door's place for the rest,
+ * and a tool no name holds is left to it — said on the address as `door=1`.
+ * @param {string} url @param {{ agent: string, probedOn: string } | null | undefined} limits @param {boolean} [door]
  */
-export const withShape = (url, limits) => (limits ? withParam(url, "shape", limitsKey(limits)) : url);
+export const withShape = (url, limits, door = false) => {
+  if (!limits) return url;
+  const shaped = withParam(url, "shape", limitsKey(limits));
+  return door ? withParam(shaped, "door", "1") : shaped;
+};
 /** An address with one of its words set, the others kept. @param {string} url @param {string} key @param {string} value */
 const withParam = (url, key, value) => {
   const at = url.indexOf("?");
@@ -1423,6 +1430,7 @@ export class TurnBridge {
    * Permission for one of Filament's own tools that acts for the agent in a harness chat — the browser
    * (HarnessV4_AgentTools_Plan AT-D7): its calls judged by the session's switch as the loop's are (`judged`), the
    * permission card where it asks. With no turn of the chat running nothing stands for the person, and it is refused.
+   * A refusal throws its reason as its message, and as `words` what the agent's model reads of it.
    * `asked`: it runs on the person's yes — `by: "lead"`, on a worker's lead's, which holds for its team alone.
    * @param {LiveTurn | null | undefined} turn @param {any} upstream @param {LoopCall[]} calls @param {string} what
    * @returns {Promise<{ asked: boolean, by?: "lead" }>}
@@ -1433,7 +1441,11 @@ export class TurnBridge {
     const agent = String(upstream?.name || upstream?.id || "the agent").replace(" (agent via ACP)", "");
     const j = await this.judged(turn, calls, { agent, what, call: null });
     if (j.outcome === "run") return { asked: j.asked === true, ...(j.by ? { by: j.by } : {}) };
-    throw Object.assign(new Error(j.outcome === "refused" ? `${j.why} refused it` : j.outcome === "declined" ? "the person declined it" : "the question was not answered"), { code: -32000 });
+    const why = j.outcome === "refused" ? `${j.why} refused it` : j.outcome === "declined" ? "the person declined it" : "the question was not answered";
+    // Its message the reason; `words`, what the agent's model reads of it, as the loop's reads it: a refusal in its own
+    // words where it has them (Read-only's, TL-17), a no with the person's words in theirs.
+    const words = j.outcome === "refused" && j.text ? j.text : j.outcome === "declined" && j.words ? declinedWords(j.words, j.by) : `Not run: ${why}.`;
+    throw Object.assign(new Error(why), { code: -32000, words });
   }
   /**
    * What the session's switch would answer a request now, asking nobody and saying nothing — a browser batch's later

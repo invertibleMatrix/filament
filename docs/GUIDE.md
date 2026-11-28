@@ -5270,7 +5270,8 @@ is written into its own config: Codex has the address, with its time limits, in 
 starts, and the others in the session they open (servers set on the agent's own card are its own, and go as written).
 What it
 hears is the server's whole: every tool in one list,
-each description whole, a call's answer as the server gave it, its progress as it comes, and its prompts and
+each description whole (or, where the agent's own program would cut it, its head and where the rest is: see
+*Filament's door* below), a call's answer as the server gave it, its progress as it comes, and its prompts and
 resources as asked. When a server asks you something in the middle of a call, the question comes to you on the chat's
 card, as it does for Filament's own agent; one asked outside any call is cancelled, and the turn's record says so. Its
 roots are the chat's folder. A call the agent cancels is cancelled at the server. An agent that takes MCP servers over
@@ -5282,7 +5283,21 @@ skips a name with a dot in it, or past 64 characters with its `mcp_<server>_` be
 Filament's for it, and a call by that name reaches the tool by its own; a limit the server's schema sets that the
 agent's model never reads (Codex drops `format`, `pattern`, `minimum`, `maximum`, `default` and a few more, and a
 schema's `$defs`) is said in words beside it, the reference written out where it stood. Nothing of what the server
-said is taken away. The address is signed with a key of this run's: good for that chat's server alone, and for as long as the chat
+said is taken away.
+
+**Filament's door.** A coding agent whose chat has servers at Filament's address also has Filament's `mcp` tool,
+which reaches every tool of the session's servers, and Filament's own, under its own name, `mcp__<server>__<tool>`:
+`find` searches them, `load` hands one's description and input schema word for word, and `call` runs one. Where an
+agent's program cuts a description (Claude Code keeps 4,096 characters of one it declares up front, 16,384 behind its
+tool search), the tool is listed with the head of its words and where the rest is. A tool the program could be given
+under no name, or one past Antigravity's share, is reached through `mcp` alone, and Filament's context for the session
+names each such tool with its first line. A call through `mcp` of a tool whose words the agent has not read yet — with
+`load`, or whole among its own tools — hands them back instead of running it, and its next call runs. A call through
+it is judged as the tool's own: your pre-tool and post-tool hooks for `mcp__<server>__<tool>` run on it, whatever the
+agent's own hooks carry, and the chat's mode judges it — a tool its server says only reads is read as reading, and
+Read-only refuses one that writes, in the words it refuses any call with. Its answer leaves through the chat's
+redaction, as your hooks read it too. The run's card names the tool, where the agent named it whole or with its
+server. A session given `mcp` keeps it until it ends. The address is signed with a key of this run's: good for that chat's server alone, and for as long as the chat
 lists it; it stays the same across the chat's turns, a renewal of its sign-in and an edit of yours. An edit that
 leaves its tools as they were changes nothing the agent holds, so its session goes on with the provider's cache; one
 that changed its tools opens the agent's session again, as a server added or removed does. A change of its time

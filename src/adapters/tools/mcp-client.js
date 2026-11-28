@@ -1523,7 +1523,7 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
    * another way, is another connection.
    * @param {string} slot @param {McpSpec} spec @param {string} cwd @param {number} timeoutMs @param {McpHandlers} handlers
    * @param {Record<string, string | undefined> | null} env
-   * @returns {Promise<{ name: string, conn: McpConnection | null, problem: string | null, ms: number, fresh: boolean }>}
+   * @returns {Promise<{ name: string, conn: McpConnection | null, problem: string | null, cause: string | null, ms: number, fresh: boolean }>}
    */
   const one = async (slot, spec, cwd, timeoutMs, handlers, env) => {
     const key = poolKey(spec, handlers, env);
@@ -1536,7 +1536,7 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
       have.usedAt = now();
       const l = listed.get(slot);
       if (l) l.usedAt = have.usedAt;
-      return { name: spec.name, conn: have.conn, problem: null, ms: 0, fresh: false };
+      return { name: spec.name, conn: have.conn, problem: null, cause: null, ms: 0, fresh: false };
     }
     if (have) {
       live.delete(slot);
@@ -1569,7 +1569,10 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
         if (!all.size && waits.get(slot) === all) waits.delete(slot);
       }
       // Its slot closed meanwhile: nothing is connected for it, which nobody would close.
-      if (wait.gone) return { name: spec.name, conn: null, problem: `MCP server ${spec.name} was let go of`, ms: 0, fresh: false };
+      if (wait.gone) {
+        const gone = `MCP server ${spec.name} was let go of`;
+        return { name: spec.name, conn: null, problem: gone, cause: gone, ms: 0, fresh: false };
+      }
       if (token && token !== signed.bearer) failed.delete(key);
     }
     // One known not to answer is never waited for: once its wait is over it is asked again behind the turn, and the
@@ -1580,15 +1583,15 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
       if (due && connecting.get(slot)?.key !== key) attempt(slot, spec, key, cwd, timeoutMs, env).promise.catch(() => {});
       const when = due ? "asked again now, behind this turn" : `asked again in ${Math.ceil((held.until - t0) / 1000)} s`;
       const problem = `${held.problem} — ${when}`;
-      return { name: spec.name, conn: downAs(problem, held.signIn), problem, ms: 0, fresh: false };
+      return { name: spec.name, conn: downAs(problem, held.signIn), problem, cause: held.problem, ms: 0, fresh: false };
     }
     const { promise, shared } = attempt(slot, spec, key, cwd, timeoutMs, env);
     try {
       const conn = await promise;
-      return { name: spec.name, conn, problem: null, ms: now() - t0, fresh: !shared };
+      return { name: spec.name, conn, problem: null, cause: null, ms: now() - t0, fresh: !shared };
     } catch (/** @type {any} */ e) {
       const problem = String(e?.message || e);
-      return { name: spec.name, conn: downAs(problem, e?.data?.signIn === true), problem, ms: now() - t0, fresh: true };
+      return { name: spec.name, conn: downAs(problem, e?.data?.signIn === true), problem, cause: problem, ms: now() - t0, fresh: true };
     }
   };
   /** A slot's connection and what it was given gone with it. @param {string} slot */
@@ -1601,10 +1604,11 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
      * The session's servers, connected side by side. Each entry, in the specs' order: the connection, or the problem
      * in words. `handlers`: what this asker serves of the servers' own requests and hears of their notifications —
      * a pooled connection serves the latest asker's. `env`: the environment its servers over stdio start from
-     * (`connectMcp`'s), Filament's own commands' unless given.
+     * (`connectMcp`'s), Filament's own commands' unless given. `cause`: the problem without when it is asked again, the
+     * same words turn after turn while it stays down.
      * @param {string} session @param {McpSpec[]} specs
      * @param {{ cwd?: string, timeoutMs?: number, handlers?: McpHandlers, env?: Record<string, string | undefined> | null }} [o]
-     * @returns {Promise<{ name: string, conn: McpConnection | null, problem: string | null, ms: number, fresh: boolean }[]>}
+     * @returns {Promise<{ name: string, conn: McpConnection | null, problem: string | null, cause: string | null, ms: number, fresh: boolean }[]>}
      */
     async servers(session, specs, { cwd = "", timeoutMs = MCP_CONNECT_TIMEOUT_MS, handlers = {}, env = null } = {}) {
       const wanted = new Set(specs.map((spec) => `${session}|${spec.name}`));

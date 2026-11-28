@@ -4,6 +4,7 @@
 // Reads, edits, writes and commands go through the live turn's client bridge when the client has the tool; Glob
 // and Grep, and anything the client cannot do, run here on the same machine. Beside them, Filament's own tools for the
 // agent's session (app/agent-tools.js): memory's, and the task graph's (HarnessV3-ACP AC4-2, AC4-5).
+import { randomBytes } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { globToRegExp } from "../core/path-glob.js";
@@ -11,6 +12,7 @@ import { canonicalOf } from "../core/tool-vocab.js";
 import { fitTools, toolGuide } from "../core/tool-budget.js";
 import { limitsNamed } from "../core/tool-limits.js";
 import { shapeServer } from "../core/tool-shape.js";
+import { DOOR_SERVED, MCP_DOOR, doorAnswer, doorContext, doorFirst, doorIndex, resolveTool } from "../core/mcp-door.js";
 import { HOOK_EVENTS, HOOK_TOOL, WRITING_REFUSAL } from "../adapters/agents/turn-bridge.js";
 import { runHand, ENV_WORDS, RESULT_BUDGET_BYTES } from "../adapters/tools/hands.js";
 import { filamentBelow, keptBelow, resolveInside } from "../adapters/tools/fs-fence.js";
@@ -23,9 +25,12 @@ import { THREAD } from "../app/agent/thread-tool.js";
 import { BACKGROUND_COMMAND } from "../app/agent/commands.js";
 import { COME_BACK } from "../app/agent/come-back.js";
 import { CORE_TOOLS, SETTINGS_UNREAD, loadsWhole, weighingRefusal } from "../app/agent-tools.js";
+import { redactedValue } from "../core/redact.js";
 import { handOffWords, handsOffOf } from "../core/tools-off.js";
 
 const VERSION = "0.1";
+/** The most sessions whose door Filament keeps (`#doorBy`), the one asked longest ago let go first. */
+const READ_MAX = 2000;
 const SKIP_DIRS = new Set(["node_modules", ".git", ".hg", ".svn", "dist", "build", ".next", ".cache", "__pycache__", ".venv", "venv", "target"]);
 
 // Defaults for the agent-facing result page. These MIRROR `acp.nativePageLines` / `acp.nativePageChars` in
@@ -178,7 +183,9 @@ export const serverInstructions = (ctx) => {
   // Its command line, as the loop's Environment section names it (agent/environment.js `cliCommand`): a coding agent
   // has no such section, and Filament's setup skill reads the line from here (the owner's of 11-05).
   const cli = ctx.cli ? ` Its command line: \`${ctx.cli} --help\` (status, models, keys, coding agents, memory, settings).` : "";
-  return `${own}${hands}${launch}${envelope}${background}${comeBack}${visuals}${artifacts}${team}${thread}${flow}${space}${browser}${skills}${cli} The project folder is ${ctx.cwd || "unknown"}.`;
+  // The door to every tool of the session's MCP servers (s6 g-door), named where the list has it.
+  const door = ctx.door === true ? " Its `mcp` reaches every tool of this session's MCP servers under its own name: it finds them, reads one's words whole, and calls it." : "";
+  return `${own}${hands}${launch}${envelope}${background}${comeBack}${visuals}${artifacts}${team}${thread}${flow}${space}${browser}${skills}${door}${cli} The project folder is ${ctx.cwd || "unknown"}.`;
 };
 
 
@@ -195,6 +202,53 @@ const refusalOf = (result) =>
  * @param {any} e @param {string} said
  */
 const toldIn = (e, said) => (said ? Object.assign(new Error(`${e?.message ?? e}${said}`), e?.code != null ? { code: e.code } : {}) : e);
+
+/**
+ * One server's tool as the door reaches it (core/mcp-door.js `DoorTool`): by its whole name and its own, its words and
+ * schema as its server gave them, read only where the server says it only reads, and `held` where the session's agent
+ * holds it whole among its own tools. @param {string} server @param {any} t @param {boolean} held
+ * @returns {import("../core/mcp-door.js").DoorTool}
+ */
+const doorToolOf = (server, t, held) => ({
+  name: `mcp__${server}__${t.name}`,
+  description: String(t.description ?? ""),
+  input_schema: t.inputSchema ?? { type: "object" },
+  server,
+  tool: String(t.name),
+  ...(t.annotations?.readOnlyHint === true ? { readOnly: true } : {}),
+  ...(held ? { held: true } : {}),
+});
+/** An answer of words, a failure's where `failed`. @param {string} text @param {boolean} [failed] */
+const wordsOf = (text, failed = false) => ({ content: [{ type: "text", text }], ...(failed ? { isError: true } : {}) });
+/**
+ * A server's answer through the chat's redaction (k15, TL-16), as the agent's model reads it: its words, a resource's
+ * text and what it gives as structured content; a picture's bytes as they are. @param {any} result
+ * @param {((text: string) => string) | null} clean
+ */
+const cleanedOf = (result, clean) => {
+  if (!clean || !result || typeof result !== "object") return result;
+  const content = (Array.isArray(result.content) ? result.content : []).map((/** @type {any} */ c) =>
+    c?.type === "text" && typeof c.text === "string" ? { ...c, text: clean(c.text) }
+      : c?.type === "resource" && typeof c.resource?.text === "string" ? { ...c, resource: { ...c.resource, text: clean(c.resource.text) } }
+        : c,
+  );
+  const structured = result.structuredContent == null ? null : redactedValue(result.structuredContent, clean);
+  return { ...result, content, ...(structured != null ? { structuredContent: structured } : {}) };
+};
+/**
+ * A tool's context for a call of one of Filament's own tools through the door (s6 g-door): the agent's call it came in
+ * is the door's, claimed by it already (`call`), so the tool that looks for its call by its own name finds that one, and
+ * whose call it is by the door's.
+ * @param {any} tctx @param {{ tool: string, call: { id: string, round: number } | null } | undefined} door
+ */
+const calledThrough = (tctx, door) =>
+  !door || !tctx.callOf
+    ? tctx
+    : {
+        ...tctx,
+        callOf: (/** @type {string} */ n) => (n === door.tool ? Promise.resolve(door.call) : tctx.callOf(n)),
+        callIsOwn: tctx.callIsOwn ? (/** @type {string} */ n) => tctx.callIsOwn(n === door.tool ? MCP_DOOR : n) : null,
+      };
 
 export class McpToolServer {
   /**
@@ -219,6 +273,31 @@ export class McpToolServer {
     this.hits = [];
     /** The session behind a token: the ACP bridge's, and any other bridge's the server adds (Codex's). @type {(token: string) => any} */
     this.contextFor = (token) => this.bridge.contextForMcpToken(token);
+    /**
+     * Filament's MCP door to the chats' servers (http/mcp-connector.js), which the door of this server reaches their
+     * tools through (s6 g-door): the server gives it once it is made; none, and a session has the door for Filament's
+     * own tools alone. @type {ReturnType<typeof import("./mcp-connector.js").createConnectorDoor> | null}
+     */
+    this.connectors = null;
+  }
+  /**
+   * Each session's door, by its token, the one asked longest ago let go first past READ_MAX: the tools it read through
+   * it (a load, or a call that handed their words), a call of one of which runs, and `listed` once its list held the
+   * door, which it then keeps for the session whatever Filament's own words become (`#fitted`). A session opened again
+   * after a restart reads a tool's words once more before its call runs.
+   * @type {Map<string, { read: Set<string>, listed: boolean }>}
+   */
+  #doors = new Map();
+  /** @param {string} token */
+  #doorBy(token) {
+    const s = this.#doors.get(token) || { read: new Set(), listed: false };
+    this.#doors.delete(token);
+    this.#doors.set(token, s);
+    for (const k of this.#doors.keys()) {
+      if (this.#doors.size <= READ_MAX) break;
+      this.#doors.delete(k);
+    }
+    return s;
   }
   // Tool calls as durable operations, injected by the server as `mcp.onOp`. `hits` is in-RAM and capped at 100, so
   // "which tool calls failed overnight" had no durable answer. Every field it records is a fixed enum or a truncated
@@ -268,8 +347,9 @@ export class McpToolServer {
       if (m.id == null) return null; // notification
       const sink = {};
       sinks.push(sink);
-      try { const result = await this.#dispatch(m, ctx, sink, hungUp.signal, token); this.#hit(token, m.method, m.params?.name, !result?.isError, result?.isError ? refusalOf(result) : null, sink); sink.answered = true; return { jsonrpc: "2.0", id: m.id, result }; }
-      catch (e) { this.#hit(token, m.method, m.params?.name, false, e.message, sink); return { jsonrpc: "2.0", id: m.id, error: { code: e.code && Number.isInteger(e.code) ? e.code : -32000, message: e.message } }; }
+      // Recorded by the tool the call ran: a call through the door by the server's own tool (`sink.tool`, s6 g-door).
+      try { const result = await this.#dispatch(m, ctx, sink, hungUp.signal, token); this.#hit(token, m.method, sink.tool || m.params?.name, !result?.isError, result?.isError ? refusalOf(result) : null, sink); sink.answered = true; return { jsonrpc: "2.0", id: m.id, result }; }
+      catch (e) { this.#hit(token, m.method, sink.tool || m.params?.name, false, e.message, sink); return { jsonrpc: "2.0", id: m.id, error: { code: e.code && Number.isInteger(e.code) ? e.code : -32000, message: e.message } }; }
     };
     try {
       if (Array.isArray(msg)) { const out = (await Promise.all(msg.map(one))).filter(Boolean); return out.length ? this.#json(res, 200, out) : (res.writeHead(202), res.end()); }
@@ -296,27 +376,70 @@ export class McpToolServer {
   // the session's list has them: each is listed only where its chat resolves (a project, a chain that fires teams),
   // which the session's flags alone do not say (the review of 11-08). The background command is named wherever the list
   // has it, a sub-agent's list too (h1).
-  #instructions(ctx) {
+  #instructions(ctx, token = "") {
     const names = new Set((this.tools?.list(toolCtxOf(ctx)) || []).map((t) => t.name));
-    return serverInstructions({ ...ctx, cli: this.cli, space: names.has(SPACE), beside: ctx.beside === true && names.has(BESIDE_TEAM), thread: ctx.thread === true && names.has(THREAD), flow: ctx.flow === true && names.has(FLOW_NAME), teams: this.tools?.teamsOn?.() !== false, background: names.has(BACKGROUND_COMMAND), comeBack: names.has(COME_BACK) });
+    return serverInstructions({ ...ctx, cli: this.cli, space: names.has(SPACE), beside: ctx.beside === true && names.has(BESIDE_TEAM), thread: ctx.thread === true && names.has(THREAD), flow: ctx.flow === true && names.has(FLOW_NAME), teams: this.tools?.teamsOn?.() !== false, background: names.has(BACKGROUND_COMMAND), comeBack: names.has(COME_BACK), door: this.#fitted(ctx, token).door });
   }
 
   // The session's list: Filament's own tools, and the hands where it takes them. An agent that keeps only so much of its
   // servers' tools (Antigravity: the rest go unseen) is given them all, the largest shortened as far as they need be to
   // fit Filament's share (core/tool-budget.js `fitTools`); what they say in full stands in the session's context
-  // (`guideFor`).
-  #fitted(ctx) {
+  // (`guideFor`). `token`: the session's, whose door stays once its list held it.
+  #fitted(ctx, token = "") {
     // Every one marked to load whole, the hands too (agent-tools.js `loadsWhole`, TL-03) — less those the person switched
     // off (k18).
     const off = new Set(ctx.handsOff || []);
     const hands = ctx.native === false ? [] : MCP_TOOLS.filter((t) => !off.has(t.name));
-    const whole = [...hands, ...(this.tools ? this.tools.list(toolCtxOf(ctx)) : [])].map(loadsWhole);
-    // Shaped for the agent's program where a probe measured it (core/tool-shape.js, s6 g-shape): a name it takes, and the
-    // schema keywords its model never reads said in words. With no door on this server yet, their words go whole.
+    const own = [...hands, ...(this.tools ? this.tools.list(toolCtxOf(ctx)) : [])].map(loadsWhole);
+    // Shaped for the agent's program where a probe measured it (core/tool-shape.js, s6 g-shape): a name it takes, the
+    // schema keywords its model never reads said in words, and words past its cap as their head and the door's place for
+    // the rest (s6 g-door).
     const limits = limitsNamed(ctx.shape);
-    const shaped = limits ? shapeServer(limits, "filament", whole, { core: [...CORE_TOOLS, ...hands.map((t) => t.name)], door: false }) : null;
+    const core = [...CORE_TOOLS, ...hands.map((t) => t.name)];
+    const ownShaped = limits ? shapeServer(limits, "filament", own, { core }) : null;
+    // The door is the session's where the chat's servers reach it through Filament's (`ctx.door`), or Filament's own
+    // need it: a tool its program could be given no name of, or words it reads only in part. Once its list held it, it
+    // stays the session's: Filament's own words change as the person saves agents, and the agent holds its list.
+    const door = !!ctx.door?.servers?.length || (!!ownShaped && (ownShaped.door.length > 0 || ownShaped.cut.length > 0)) || (!!token && this.#doors.get(token)?.listed === true);
+    const whole = door ? [...own, loadsWhole(DOOR_SERVED)] : own;
+    const shaped = door && limits ? shapeServer(limits, "filament", whole, { core }) : ownShaped;
     const listed = shaped ? shaped.tools : whole;
-    return { whole, listed, own: shaped?.own ?? {}, fit: typeof ctx.budget === "number" && ctx.budget > 0 ? fitTools(listed, ctx.budget) : null };
+    return { whole, listed, own: shaped?.own ?? {}, shaped, door, fit: typeof ctx.budget === "number" && ctx.budget > 0 ? fitTools(listed, ctx.budget) : null };
+  }
+  /**
+   * The door's index for a session (core/mcp-door.js, s6 g-door): Filament's own tools, and every tool of the chat's
+   * servers at Filament's MCP door, each by its whole name and its own, marked `held` where the session's agent holds
+   * it whole among its own tools — listed under a name, its words and schema not cut, not shortened to its budget. As
+   * the servers given it list their tools now. Null where the session has no door.
+   * @param {any} ctx @param {string} token
+   * @returns {Promise<{ index: import("../core/mcp-door.js").DoorIndex, chat: string | null } | null>}
+   */
+  async #doorOf(ctx, token) {
+    const f = this.#fitted(ctx, token);
+    if (!f.door) return null;
+    const ownOf = (/** @type {string} */ n) => (Object.hasOwn(f.own, n) ? f.own[n] : n);
+    const partly = new Set([...(f.shaped?.cut ?? []), ...(f.shaped?.door ?? []).map((d) => d.tool), ...(f.fit?.shortened ?? []).map(ownOf)]);
+    const own = f.whole.filter((t) => t.name !== MCP_DOOR).map((t) => doorToolOf("filament", t, !partly.has(t.name)));
+    const chat = ctx.door?.servers?.length ? String(ctx.door.chat || "") : "";
+    const theirs = chat && this.connectors ? await this.connectors.tools(chat, this.#servedAs(ctx.door), ctx.door.servers) : [];
+    return { index: doorIndex([...own, ...theirs.flatMap((s) => s.tools.map((t) => doorToolOf(s.server, t, s.whole.has(String(t.name)))))]), chat: chat || null };
+  }
+  /** How the session's agent is served its chat's servers at Filament's MCP door, as its door names it. @param {any} door */
+  #servedAs(door) {
+    return { limits: limitsNamed(door?.shape), door: true, allowance: typeof door?.allowance === "number" ? door.allowance : null };
+  }
+  /**
+   * The words of Filament's context for a session that has the door to its chat's servers (core/mcp-door.js
+   * `doorContext`, s6 g-door): each server, and each tool its agent's program was not given, by its whole name and first
+   * line. Asked by the bridge as the session opens, and as it stands at each turn after. Null where the session's chat
+   * has no server at the door.
+   * @param {{ chat: string, servers: readonly string[], shape?: string | null, allowance?: number | null } | null | undefined} door
+   * @returns {Promise<string | null>}
+   */
+  async doorWords(door) {
+    if (!door?.servers?.length || !this.connectors) return null;
+    const servers = await this.connectors.tools(String(door.chat), this.#servedAs(door), door.servers);
+    return doorContext(servers.map((s) => ({ name: s.server, tools: s.tools, unseen: s.tools.filter((t) => !s.listed.has(String(t.name))), problem: s.problem })));
   }
   /**
    * What Filament holds of its own tools for a session: each whole as it is defined, before an agent's budget shortens
@@ -325,7 +448,7 @@ export class McpToolServer {
    */
   heldFor(token) {
     const ctx = token ? this.contextFor(token) : null;
-    return ctx ? this.#fitted(ctx).whole : null;
+    return ctx ? this.#fitted(ctx, String(token)).whole : null;
   }
   /**
    * What the tools the session's list shortens say in full (core/tool-budget.js `toolGuide`), for its context: the
@@ -335,35 +458,39 @@ export class McpToolServer {
   guideFor(token) {
     const ctx = token ? this.contextFor(token) : null;
     if (!ctx || !(typeof ctx.budget === "number" && ctx.budget > 0)) return null;
-    const { whole, fit } = this.#fitted(ctx);
+    const { whole, fit } = this.#fitted(ctx, String(token));
     return fit?.shortened.length ? toolGuide(whole, fit.shortened) : null;
   }
 
   async #dispatch(m, ctx, sink = {}, hungUp = null, token = "") {
     switch (m.method) {
-      case "initialize": return { protocolVersion: typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : "2025-03-26", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "filament", version: VERSION }, instructions: this.#instructions(ctx) };
+      case "initialize": return { protocolVersion: typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : "2025-03-26", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "filament", version: VERSION }, instructions: this.#instructions(ctx, token) };
       case "ping": return {};
       // The hands only when the agent's built-in tools are off or steered; Filament's own tools as the session has them.
       // What this address listed is Filament's own hand for the agent's permission requests (turn-bridge `loopCalls`):
       // a server's name is the agent's config's to give, this address only Filament's.
       case "tools/list": {
-        const { listed, fit } = this.#fitted(ctx);
+        const { listed, fit } = this.#fitted(ctx, token);
         if (fit?.shortened.length)
           this.log(fit.over ? "warn" : "info", `[mcp] tools/list fitted to ${ctx.budget.toLocaleString("en-US")} bytes (${fit.bytes.toLocaleString("en-US")}): shortened ${fit.shortened.join(", ")}${fit.over ? " — still over, the agent may leave some out" : ""}`);
         const tools = fit ? fit.tools : listed;
         ctx.listed?.(tools.map((t) => t.name));
+        if (token && tools.some((t) => t.name === MCP_DOOR)) this.#doorBy(token).listed = true;
         return { tools };
       }
       case "tools/call": {
         const args = m.params?.arguments || {};
         // A name the agent's program was given in place of a tool's own (core/tool-shape.js `own`) is called by the tool's own.
         const asked = m.params?.name;
-        const own = typeof asked === "string" && ctx.shape && asked !== HOOK_TOOL && !this.tools?.has(asked) && !MCP_TOOLS.some((t) => t.name === asked) ? this.#fitted(ctx).own : null;
+        const own = typeof asked === "string" && ctx.shape && asked !== HOOK_TOOL && !this.tools?.has(asked) && !MCP_TOOLS.some((t) => t.name === asked) ? this.#fitted(ctx, token).own : null;
         const name = own && Object.hasOwn(own, asked) ? own[asked] : asked;
         if (name === HOOK_TOOL && !this.tools?.has(name)) return this.#hook(args, ctx, token, sink, hungUp);
         // The session writes Filament's summary (HarnessV3-ACP AC5-4): it reads only, so no tool runs for it. Its tools
         // stay listed — the list is part of the prompt the agent's cache holds.
         if (ctx.writing === true) return { content: [{ type: "text", text: WRITING_REFUSAL }], isError: true };
+        // The door to every tool of the session's MCP servers (s6 g-door): its find and load answered, a call unwrapped to
+        // the tool it names and judged as that tool's own call.
+        if (name === MCP_DOOR && !this.tools?.has(name)) return this.#door(args, ctx, sink, hungUp, token);
         // A fork that weighs the person's note beside the running turn (k16) only reads: anything else is refused before
         // it runs, in the words the loop's fork is answered. Its tools stay listed, as the session's — its cache.
         const weighed = ctx.weighs === true ? weighingRefusal(name) : null;
@@ -383,7 +510,7 @@ export class McpToolServer {
         const said = (/** @type {string} */ text) => (clean ? clean(text) : text);
         const run = async () => {
           if (this.tools?.has(name)) {
-            const r = await this.tools.call(name, args, toolCtxOf(at, signal));
+            const r = await this.tools.call(name, args, calledThrough(toolCtxOf(at, signal), sink.door));
             // A picture comes beside its words, as MCP's image content (the browser's screenshot, AT-D7).
             const pictures = (r.media || []).map((/** @type {any} */ m) => ({ type: "image", data: m.source.data, mimeType: m.source.media_type }));
             return { content: [{ type: "text", text: String(r.text ?? "") }, ...pictures], ...(r.isError ? { isError: true } : {}) };
@@ -412,6 +539,100 @@ export class McpToolServer {
       case "prompts/list": return { prompts: [] };
       default: throw Object.assign(new Error(`method not found: ${m.method}`), { code: -32601 });
     }
+  }
+
+  /**
+   * A call of the door (core/mcp-door.js, s6 g-door). find and load answered from the session's index — a load marks
+   * what it read —, a weighing fork's among them, which runs nothing else. A call names a tool of the index: one the
+   * session's agent does not hold whole and has not read through the door hands its words instead of running
+   * (`doorFirst`). One of Filament's own is called by its own name, as the agent's call of it would be. A chat server's
+   * is judged before it runs as the agent's own call of it is, under its own name, mcp__<server>__<tool>: the turn's
+   * rules — the person's objection, their pre-tool hooks — by the call the door call came in (acp-turn.js
+   * `beforeCall`), then the session's switch, which reads it as only reading where its server says so (Read-only's
+   * refusal in its own words, TL-17); it runs on the chat's connection at Filament's MCP door, its answer goes through
+   * the chat's redaction, and the person's post-tool hooks read it (`afterCall`), a block withholding it. Each claims
+   * the agent's call it came in, so a call beside a find never takes the find's.
+   * @param {any} input @param {any} ctx @param {any} sink @param {AbortSignal | null} hungUp @param {string} token
+   */
+  async #door(input, ctx, sink, hungUp, token) {
+    const at = ctx.settled ? await ctx.settled() : ctx;
+    const door = await this.#doorOf(at, token);
+    if (!door) throw Object.assign(new Error(`unknown tool: ${MCP_DOOR}`), { code: -32601 });
+    const { read } = this.#doorBy(token);
+    const live = at.turn && !at.turn.done ? at.turn : null;
+    const toolsAt = live?.toolsAt ?? null;
+    // The agent's call this one came in, as the turn's run draws it, claimed by it whatever it asks — a find's and a
+    // load's too, so a call beside them never takes theirs —: a call's rules and hooks name it by it. Not waited for
+    // by what runs nothing.
+    const claimed = Promise.resolve(toolsAt?.callOf?.(MCP_DOOR) ?? null).catch(() => null);
+    const action = String(input?.action ?? "").trim().toLowerCase();
+    if (action !== "call") {
+      let text;
+      try {
+        text = doorAnswer(input, door.index);
+      } catch (/** @type {any} */ e) {
+        return wordsOf(String(e?.message || e), true);
+      }
+      if (action === "load")
+        for (const n of Array.isArray(input?.tools) ? input.tools : [input?.tool]) {
+          const r = resolveTool(door.index, n, input?.server);
+          if ("tool" in r) read.add(r.tool.name);
+        }
+      return wordsOf(text);
+    }
+    if (at.weighs === true) return wordsOf(String(weighingRefusal(MCP_DOOR)), true);
+    const r = resolveTool(door.index, input?.tool, input?.server);
+    if (!("tool" in r)) return wordsOf(r.error, true);
+    const t = r.tool;
+    const args = input?.args && typeof input.args === "object" && !Array.isArray(input.args) ? input.args : {};
+    if (!t.held && !read.has(t.name)) {
+      read.add(t.name);
+      return wordsOf(doorFirst(t));
+    }
+    // Recorded as the tool it ran, Filament's own by its own name as its direct calls are, which finds its call by that
+    // name as the door's (`calledThrough`).
+    sink.tool = t.server === "filament" ? t.tool : t.name;
+    if (t.server === "filament") {
+      sink.door = { tool: t.tool, call: await claimed };
+      return this.#dispatch({ jsonrpc: "2.0", id: null, method: "tools/call", params: { name: t.tool, arguments: args } }, ctx, sink, hungUp, token);
+    }
+    if (!door.chat || !this.connectors) return wordsOf(`No MCP server named ${t.server} is at Filament's door for this session now.`, true);
+    const over = live?.over?.signal || null;
+    const signal = over && hungUp ? AbortSignal.any([over, hungUp]) : over || hungUp;
+    // Its answer leaves through the chat's redaction (k15, TL-16), as the agent's model and the person's hooks read a
+    // server's answers: read before it runs, and a chat whose settings cannot be read is answered nothing run.
+    /** @type {((text: string) => string) | null} */
+    let clean = null;
+    const chain = at.chain ?? at.privacyChain ?? null;
+    if (this.redactOf && chain) {
+      try {
+        clean = this.redactOf(chain);
+      } catch {
+        return wordsOf(SETTINGS_UNREAD, true);
+      }
+    }
+    const id = (await claimed)?.id || `mcp-door-${randomBytes(6).toString("hex")}`;
+    const before = typeof toolsAt?.beforeCall === "function" ? await toolsAt.beforeCall({ tool_use_id: id, tool_name: t.name, tool_input: args }) : null;
+    if (before?.text) return wordsOf(String(before.text), true);
+    try {
+      if (!at.permit) throw new Error("no turn of the chat runs to judge it, so Filament did not run it");
+      await at.permit([{ name: t.name, input: args, reads: t.readOnly === true }], `call ${t.name}`);
+    } catch (/** @type {any} */ e) {
+      // In the words its model reads (turn-bridge.js `permitCalls`): Read-only's own (TL-17), the person's no with theirs.
+      return wordsOf(typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.`, true);
+    }
+    /** @type {any} */
+    let result;
+    try {
+      result = await this.connectors.call(door.chat, t.server, t.tool, args, { signal });
+    } catch (/** @type {any} */ e) {
+      result = wordsOf(String(e?.message || e), true);
+    }
+    result = cleanedOf(result, clean);
+    const text = (Array.isArray(result?.content) ? result.content : []).filter((/** @type {any} */ c) => c?.type === "text").map((/** @type {any} */ c) => c.text).join("\n");
+    const after = typeof toolsAt?.afterCall === "function" ? await toolsAt.afterCall(id, t.name, args, text, !result?.isError) : null;
+    if (after?.withheld) return wordsOf(String(after.text), true);
+    return after?.text ? { ...result, content: [...(Array.isArray(result?.content) ? result.content : []), { type: "text", text: String(after.text) }] } : result;
   }
 
   /**
