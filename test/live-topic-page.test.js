@@ -521,6 +521,32 @@ describe("the holders the page is told of: another tab's turn is followed, a cha
     assert.deepEqual(p.said, [], "its own turn runs: the turn's holder is its own");
   });
 
+  // (fails before: yes — on 207bf464e the resync passed a chat whose own turn runs by, and the five-second read kept no
+  // phase: a phase's end the feed dropped left the live line saying "compacting first" while the turn went on for minutes,
+  // the owner's GLM chat of 11-26)
+  test("a chat whose own turn runs: its live line's phase follows the holders read, its holder left to the turn", () => {
+    const turn = /** @type {any} */ ({});
+    const chat = /** @type {any} */ ({ id: "c1", chainId: "s-c1", turns: [], view: { holder: HARNESS }, live: { turn } });
+    const p = page([chat]);
+    p.fns.selectChat("c1");
+    /** @type {any[]} */
+    const phases = [];
+    p.scope.transcript = standIn({ phase: (/** @type {any} */ t, /** @type {any} */ ph) => (phases.push(ph), (t.phase = ph)) });
+    p.said.length = 0;
+    const compacting = { kind: "compacting", method: "summary", since: 5 };
+    p.state.holders.set("s-c1", { ...HARNESS, phase: compacting });
+    p.fns.resyncHolder?.(chat);
+    assert.deepEqual([phases, turn.phase], [[compacting], compacting], "a phase the feed dropped: the live line says it");
+    p.fns.resyncHolder?.(chat);
+    assert.equal(phases.length, 1, "read again, the same: nothing more");
+    p.state.holders.set("s-c1", { ...HARNESS, phase: null });
+    p.fns.resyncHolder?.(chat);
+    assert.deepEqual([phases.at(-1), turn.phase], [null, null], "its end, dropped too: the line no longer says it");
+    p.state.holders.set("s-c1", { ...MOVE, phase: compacting });
+    p.fns.resyncHolder?.(chat);
+    assert.deepEqual([phases.length, p.said, chat.view.holder], [2, [], HARNESS], "a holder not the page's: no phase of the turn's, and the holder its own");
+  });
+
   // (fails before: yes — on e7f453755 a turn followed from elsewhere (followLiveTurn) read the chat at its end and left
   // `hydrateAfterSend` set, so the chat was never let go (lib/release.js `letGoable`) until its next send's end read it
   // again)

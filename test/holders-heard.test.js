@@ -79,6 +79,20 @@ test("a holders read asked before the feed's word on a chat keeps the feed's wor
     reads.shift()?.({ holders: [] });
     await after;
     assert.equal(state.holders.has("c1"), false, "the read's word: nobody holds it");
+    // A turn's phase rides the read, and its end with it (app.js `resyncHolder` sets the live line by it).
+    // (fails before: yes — on 207bf464e the read kept no phase, so a phase's end the feed dropped was never set right)
+    const compacting = { kind: "compacting", method: "summary", since: 5 };
+    const phased = sb.loadHolders();
+    reads.shift()?.({ holders: [{ chainId: "c1", ...OUTSIDE, window: "harness", phase: compacting }] });
+    await phased;
+    assert.deepEqual(state.holders.get("c1")?.phase, compacting, "the read's phase");
+    const ended = sb.loadHolders();
+    reads.shift()?.({ holders: [{ chainId: "c1", ...OUTSIDE, window: "harness" }] });
+    await ended;
+    assert.equal(state.holders.get("c1")?.phase, null, "and its end");
+    const gone = sb.loadHolders();
+    reads.shift()?.({ holders: [] });
+    await gone;
     // A turn let go reads the list again a moment later: it is drawn before the stub document goes.
     await until(() => listReads > listed, "the list read again once the turn was let go");
     await new Promise((r) => setTimeout(r, 50));
