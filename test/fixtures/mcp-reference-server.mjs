@@ -12,7 +12,7 @@
 // It logs a line as it starts, before initialize's answer. What it serves: its tools two to a page, each with a long description, a title, an outputSchema, annotations and
 // _meta; prompts and resources with their lists; logging/setLevel; completion/complete; ping. Its tools:
 // - report: three progress notifications (where a progressToken is given) and a log line, then a result with text,
-//   structured content and _meta;
+//   structured content and _meta — `hold` ms later, where given;
 // - add_tool: lists one more tool and says its tools changed;
 // - ask: asks the client roots/list, elicitation/create, sampling/createMessage and ping, and answers with what each
 //   answer was (an error's code and words where it refused);
@@ -114,6 +114,11 @@ function session(send) {
       case "resources/templates/list":
         return answer(msg.id, { resourceTemplates: [{ uriTemplate: "ref://notes/{name}", name: "note" }] });
       case "resources/read":
+        // `ref://cwd`: the folder it runs in, which a client that starts it chose; `ref://pid`, its process, which tells
+        // one started anew from one kept; `ref://env/<NAME>`, a variable it was started with ("" for none).
+        if (p.uri === "ref://cwd") return answer(msg.id, { contents: [{ uri: p.uri, mimeType: "text/plain", text: process.cwd() }] });
+        if (p.uri === "ref://pid") return answer(msg.id, { contents: [{ uri: p.uri, mimeType: "text/plain", text: String(process.pid) }] });
+        if (String(p.uri).startsWith("ref://env/")) return answer(msg.id, { contents: [{ uri: p.uri, mimeType: "text/plain", text: process.env[String(p.uri).slice("ref://env/".length)] || "" }] });
         return answer(msg.id, { contents: [{ uri: p.uri, mimeType: "text/markdown", text: "# One\n\nbody", _meta: { "reference/read": true } }] });
       case "completion/complete":
         return answer(msg.id, { completion: { values: ["a.js", "b.js"], total: 2, hasMore: false } });
@@ -131,7 +136,11 @@ function session(send) {
       case "report":
         for (let i = 1; i <= 3; i++) if (token !== undefined) send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: i, total: 3, message: `step ${i}` } }, msg.id);
         send({ jsonrpc: "2.0", method: "notifications/message", params: { level: "info", logger: "reference", data: { reported: a.thing } } }, msg.id);
-        return answer(msg.id, { content: [{ type: "text", text: `Reported ${a.thing}.` }], structuredContent: { thing: a.thing, steps: 3 }, _meta: { "reference/took": 3 } });
+        {
+          const result = { content: [{ type: "text", text: `Reported ${a.thing}.` }], structuredContent: { thing: a.thing, steps: 3 }, _meta: { "reference/took": 3 } };
+          if (Number(a.hold) > 0) return void setTimeout(() => answer(msg.id, result), Number(a.hold));
+          return answer(msg.id, result);
+        }
       case "add_tool":
         if (!TOOLS.some((t) => t.name === "added")) TOOLS.push({ name: "added", description: "Added at a call.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } });
         send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }, null);

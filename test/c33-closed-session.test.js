@@ -338,7 +338,7 @@ describe("Codex", () => {
     const second = new CodexBridge({ log: quiet, stateFile: file });
     try {
       await second.compactOwn({ ...at, keep: "", fork: true, record: () => 5 });
-      assert.deepEqual(config("thread/resume")["mcp_servers.keys"], { command: process.execPath, args: ["-e", "0"], env: { API_TOKEN: "s3cret-api-token-5678" } }, "resumed with it again, from the configuration");
+      assert.deepEqual(config("thread/resume")["mcp_servers.keys"], { command: process.execPath, args: ["-e", "0"], env: { API_TOKEN: "s3cret-api-token-5678" }, startup_timeout_sec: 20, tool_timeout_sec: 86405 }, "resumed with it again, from the configuration, Filament's clock for its start with it");
     } finally {
       await second.shutdown();
     }

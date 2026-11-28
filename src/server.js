@@ -1800,9 +1800,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Sign-ins to remote MCP servers (HarnessV4_Settings_Plan HS-7): kept by the server's address in mcp-sign-ins.json,
   // sealed as the configuration's secrets are; every engine's servers take their tokens from here.
   const mcpSignIns = createMcpSignIns({ store: createSignInStore({ dataDir, encrypt: () => config.get().server?.encryptSecrets !== false, log }), selfBase, log });
-  // A coding agent reaches a chat's signed-in connector at Filament's door, which adds the token as it forwards (the
-  // owner's of 11-07): the agent holds none, and a renewal changes nothing it was given. Its key is this run's.
-  const connectors = createConnectorDoor({ auth: mcpSignIns.connectorAuth, log });
+  // A coding agent reaches each of its chat's MCP servers at Filament's door (http/mcp-connector.js, s6 g-gateway),
+  // which holds the connection — the sign-in's token added there (the owner's of 11-07) — so the agent holds no secret,
+  // and a renewal changes nothing it was given. Its key is this run's.
+  const connectors = createConnectorDoor({ auth: mcpSignIns.auth, log });
   // What the application layer (src/app) is handed: the services and adapters built above and the closures over them
   // that more than one use case needs. The shape is app/deps.js's AppDeps; every use case takes it as its first
   // argument instead of reaching into this scope.
@@ -4175,8 +4176,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // The apps' databases are let go with their process.
           await Promise.race([appSql.stop(), new Promise((r) => setTimeout(r, 3000).unref())]);
           // The sessions' MCP servers go with their whole process trees, each close bounded on its own; awaited, so a
-          // folder one of them worked in is free when Filament has stopped (HarnessV3-Readiness RD1 d).
-          await Promise.race([Promise.all([agentLoop.close(), spaceTools?.close()]), new Promise((r) => setTimeout(r, 3000).unref())]);
+          // folder one of them worked in is free when Filament has stopped (HarnessV3-Readiness RD1 d). The coding
+          // agents' chats' servers, which Filament's door holds, too.
+          await Promise.race([Promise.all([agentLoop.close(), spaceTools?.close(), connectors.close()]), new Promise((r) => setTimeout(r, 3000).unref())]);
           for (const c of sseClients) c.end();
           // Bounded by a race, because a hung filesystem must never stop the proxy from shutting down. The op log is
           // in the race too: the operations most likely to be in flight here are the last ones ever recorded — the

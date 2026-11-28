@@ -840,9 +840,9 @@ test("a coding agent that leads its team is given the chat's own MCP servers, be
   const first = /** @type {any} */ (promptWith("hello, lead with servers"));
   const opened = lines(join(logs, "calls.jsonl")).find((c) => c.method === "session/new" && c.sessionId === first.sessionId);
   assert.ok(opened?.mcpUrl, "Filament's own server, with its team's tools");
-  assert.deepEqual(opened.servers, ["files:stdio"], "and the chat's");
+  assert.deepEqual(opened.servers, ["files:http"], "and the chat's, at Filament's door");
   const { notes } = await notesOf(t.id);
-  assert.ok(notes.some((n) => /^mcp: the chat's MCP server given to .+: files \(stdio\)$/.test(n)), notes.join("\n"));
+  assert.ok(notes.some((n) => /^mcp: the chat's MCP server given to .+: files \(http\)$/.test(n)), notes.join("\n"));
 });
 
 // (fails before: no — HarnessV4_Tasks decision 9 took a lead's own refusal away: a lead answers to the switch as any

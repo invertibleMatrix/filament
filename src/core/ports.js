@@ -99,9 +99,13 @@
  * of its sign-in: opened, or refused asking for one, in the refusal's words.
  * `restByRequest` has the agent let go of the session a request's conversation holds, where it holds one open between
  * turns, while the bridge keeps the record: a sub-agent's exchange ends with it, and its follow-up opens the session
- * again (HarnessV4_Tasks E15, step 1).
+ * again (HarnessV4_Tasks E15, step 1). `askOn` puts a question to the person on the turn at work now of the chat
+ * whose turns give their servers under `door` at Filament's MCP door (their `toolsAt.door`), else to nobody: a chat's
+ * MCP server asking in the middle of a call there (s6 g-gateway); `liveOn`, whether such a turn runs now.
  * @typedef {{
  *   run: (opts: any) => Promise<any>,
+ *   askOn?: (door: string, form: any, o?: { signal?: AbortSignal | null }) => Promise<any>,
+ *   liveOn?: (door: string) => boolean,
  *   listen?: (opts: any) => Promise<any>,
  *   turnForRequest: (args: any) => any,
  *   resume: (args: { turn: any, results?: any[], onEvent: (ev: any) => void, signal?: AbortSignal | null }) =>

@@ -17,7 +17,7 @@ export const REF_TOKEN = "reference-token";
  * @param {{ auth?: boolean, typed?: boolean, get?: "refused" | "streams", noPush?: boolean }} [o]  `typed`: an SSE
  *   server's spec says so; else the client finds it by its POST's refusal. `get`: how a streamable HTTP server answers
  *   a GET, as some do. `noPush`: its capabilities say nothing it pushes
- * @returns {Promise<{ spec: Record<string, any>, tap: () => any[] }>}
+ * @returns {Promise<{ spec: import("../../src/adapters/tools/mcp-client.js").McpSpec & Record<string, any>, tap: () => any[] }>}
  */
 export async function serve(t, wire, { auth = false, typed = true, get, noPush = false } = {}) {
   const tapFile = join(scratchDir("filament-mcp-ref-"), "tap.jsonl");

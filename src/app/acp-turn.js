@@ -52,7 +52,8 @@ import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js
 import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
 import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes } from "../core/catalogues.js";
 import { coderEnvironmentText, createEnvironmentKeeper } from "./agent/environment.js";
-import { agentEnv } from "../adapters/agents/agent-process.js";
+import { agentEnv, serverEnvOf } from "../adapters/agents/agent-process.js";
+import { sessionIdleMs } from "../adapters/agents/idle.js";
 import { agentOwnPlugins, leftWords, ownPluginsOf, readsOwnPlugins, samePlugins, withoutPlugins } from "./agent-plugins.js";
 import { watchParts } from "./agent/team-tools.js";
 import { FILAMENT, lookOf, whoseStop } from "./agent/looks.js";
@@ -64,6 +65,7 @@ import { compactionSettingsOf, transcriptSummary, ASSUMED_WINDOW, FORK_SUMMARY_I
 import { sideLineOf, summaryLead, summaryOfReply } from "./sessions/compaction.js";
 import { LINE_HEADER, lineOf } from "../adapters/agents/compactions.js";
 import { claudeCompactWindow, relayHere } from "../adapters/agents/acp/toolset.js";
+import { determineCwd } from "../adapters/agents/acp/bridge.js";
 import { modeAsks } from "../adapters/agents/acp/configure.js";
 import { agentTurnModel } from "./engine.js";
 import { sessionWindowFor } from "../core/model-families.js";
@@ -627,7 +629,9 @@ export function createAcpTurn(deps) {
     // The chat's instruction files (k5): the ones its agent's own program does not read, from the folder it works in. Another
     // machine's agents' chat is told none of the person's own by Filament, as on the loop's fenced path (what an agent's
     // own program reads of them there: instructions.js `ownReads`).
-    const agentReads = ownReads(agentOwnInstructions(upstream, agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env), { fenced });
+    /** The environment the agent starts with, and what it starts with it. */
+    const launchEnv = agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env;
+    const agentReads = ownReads(agentOwnInstructions(upstream, launchEnv), { fenced });
     const instrDoc = mem?.sit?.composed && !ownCall && workCwd && mem?.sit?.settings ? (fenced ? { ...mem.sit.settings, instructions: { ...mem.sit.settings.instructions, userFiles: [] } } : mem.sit.settings) : null;
     const agentInstructions = instrDoc ? instructionsBlock(instrDoc, workCwd, { own: agentReads }) : null;
     // What its own program read is pinned with its session (k5b, context.js `ownRead`): the blocks are written here
@@ -935,18 +939,37 @@ export function createAcpTurn(deps) {
     // request is given no server of Filament's for it.
     const spaceOn = harnessChat && !fenced && !cardOff.has("space") && !!memChain && !!deps.space && !!spaceProjectOf(deps.space, memChain) && deps.space.on(memChain);
     const listed = harnessChat && !fenced && !cardOff.has("mcp") ? (Array.isArray(mem?.sit?.settings?.plugins?.mcp) ? mem.sit.settings.plugins.mcp : []).filter((m) => m && !mcpServerProblem(m)) : [];
-    // A signed-in server goes at Filament's door, which adds its token as it forwards each request (the owner's of 11-07):
-    // a renewal changes nothing the agent was given, so its session goes on. One whose sign-in ended is left out, in
-    // words (HarnessV4_Settings_Plan HS-D88, HC-149).
-    // The door names the chat by the conversation the agent's session is kept under, and lets go of what its last turn
-    // gave: a server no longer listed answers no more.
-    // A client that names no conversation keeps no session: its turn is its own.
+    // Where the agent works: a sub-agent's own worktree, when it has one (its request names the session's folder, its
+    // project), else the folder the request names.
+    // A call of Filament's own reads no project: it runs in a folder of Filament's, apart from the person's.
+    const cwdHint = ownCall ? deps.ownCallFolder?.() || null : host?.workdir || inboundHeaders["x-filament-cwd"];
+    // Every server the chat lists reaches its agent through Filament's MCP door (http/mcp-connector.js, s6 g-gateway):
+    // the agent is given its address alone, under the server's own name, and the door holds the connection — a stdio
+    // server started in the folder the agent's session works in (its bridge's `determineCwd`), a signed-in one's token
+    // added and renewed there (the owner's of 11-07) — so the agent holds no secret, and a renewal, or an edit that
+    // leaves the tools as they were, changes nothing it was given. One whose sign-in ended is left out, in words
+    // (HarnessV4_Settings_Plan HS-D88, HC-149). A server's question in the middle of a call goes to the person on this
+    // turn's running prompt. The door names the chat by the conversation the agent's session is kept under, and lets go
+    // of what it no longer lists; a client that names no conversation keeps no session, its turn its own, let go as it ends.
     const door = deps.connectors;
     const doorChat = conversationId || `turn:${rec.id}`;
-    door?.forget(doorChat);
-    const signed = listed.length && deps.mcpSignIns && door ? deps.mcpSignIns.forAgent(listed, (s) => door.give(selfBase(), doorChat, s)) : { list: listed, words: [] };
-    const chatServers = signed.list;
+    const signed = door && listed.length && deps.mcpSignIns ? deps.mcpSignIns.forAgent(listed) : { list: listed, words: [] };
     for (const w of signed.words) (rec.priorChanges ||= []).push(w);
+    const hinted = determineCwd(acp, [], cwdHint);
+    const doorCwd = hinted.where === "header" ? hinted.cwd : determineCwd(acp, flattenMessages(format, body), cwdHint).cwd;
+    // A stdio server starts from the environment the agent would have started it from (`serverEnvOf`), and stays while
+    // one of the chat's turns runs and as long as the agent holds its session after; a server's question goes to the
+    // chat's turn at work, this one or the next.
+    const chatServers = door
+      ? await door.set(selfBase(), doorChat, signed.list, {
+          cwd: doorCwd,
+          env: serverEnvOf(upstream, launchEnv),
+          ask: (form, o) => (bridge.askOn ? bridge.askOn(doorChat, form, o) : Promise.resolve(null)),
+          said: (line) => void (rec.changes ||= []).push(line),
+          idleMs: sessionIdleMs(acp),
+          busy: () => !!bridge.liveOn?.(doorChat),
+        })
+      : signed.list;
     const added = harnessChat ? addedFoldersOf(config(), mem?.sit?.settings?.loop?.addedFolders, whose) : { folders: [], left: [] };
     for (const l of added.left) (rec.priorChanges ||= []).push(`acp: an added folder is left out — ${l}`);
     // Another machine's agents' chat without Full control reads none their fence refuses (turn.js `fencedAdded`).
@@ -1595,11 +1618,9 @@ export function createAcpTurn(deps) {
         return refusal;
       },
       ...(ownCall ? { none: true } : {}),
+      // The chat's name at Filament's MCP door: a question its servers ask in the middle of a call finds this turn by it.
+      ...(door ? { door: doorChat } : {}),
     };
-    // Where the agent works: a sub-agent's own worktree, when it has one (its request names the session's folder, its
-    // project), else the folder the request names.
-    // A call of Filament's own reads no project: it runs in a folder of Filament's, apart from the person's.
-    const cwdHint = ownCall ? deps.ownCallFolder?.() || null : host?.workdir || inboundHeaders["x-filament-cwd"];
     // The folder the request names, judged as Filament's own loop judges its working folder (`folderVerdict`): one
     // outside the roots agentLoop.roots lists has the turn answered in the loop's words, the agent not called (below,
     // where Filament answers by itself); with none listed, any folder is the agent's. Filament's own call runs in its
@@ -5320,9 +5341,14 @@ export function createAcpTurn(deps) {
         if (!agentFailed && !host && !ownCycle && !handedBack && graphOn && graphs && memChain && !stopCtl.signal.aborted && !clientAbort.signal.aborted)
           graphs.turnEnded(memChain, { commands: ownWorkRuns(), comeBack: !!comeBackOf(memChain) });
         // A sub-agent's exchange is over, however it ended: its agent lets go of the session, so nothing of the agent's
-        // stands in the sub-agent's worktree when its work is captured and the folder goes. A follow-up opens the
-        // same session again. Where the bridge has a session to let go of.
+        // stands in the sub-agent's worktree when its work is captured and the folder goes — the servers the door started
+        // there for it neither, waited for until they have gone. A follow-up opens the same session again, and the door
+        // starts them again. Where the bridge has a session to let go of.
         if (host) await bridge.restByRequest?.({ upstream, format, body, cwdHint, conversationId });
+        if (door && host) await door.drop(doorChat, "the sub-agent's exchange ended");
+        // A client that names no conversation keeps no session, nor does a call of Filament's own: the servers its turn
+        // gave at the door go with it.
+        else if (door && (!conversationId || ownCall)) void door.drop(doorChat, "the turn ended");
       }
     // The developer's stop (HarnessV3-ACP AC1-1): the agent cancelled its turn on the run's stop, or a Force stop ended
     // it. The turn ends in the stop's words, as the loop's does: the notice first, so a page reading the run beside the

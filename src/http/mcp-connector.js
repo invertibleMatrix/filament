@@ -1,92 +1,502 @@
 // @ts-check
-// A chat's signed-in connector, reached by its coding agent through Filament (the owner's of 11-07): the agent is given
-// an address of Filament's for it, `/mcp/c/<chat>/<name>/<sig>`, and Filament adds the sign-in's token as it forwards
-// each request — renewing it there, on a 401 from the server — so the agent holds no token, and a renewal changes
-// nothing it was given. Before, the token rode the server's Authorization header in what the agent was given: each
-// renewal changed the chat's list (chat-servers.js `chatKeyOf`), and the agent's session opened again, its whole
-// conversation written to the provider's cache again, about hourly. The address is signed with a key of this run's,
-// for the chat's conversation, the server's name, its address and its account: the same across its turns and
-// renewals, good for that server alone, and for as long as the chat's turns give it — an agent's session opens again
-// after a restart in any case (its servers are kept on no disk).
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { Readable } from "node:stream";
+// Filament's MCP door (s6 g-gateway; the owner's of 11-07 and 11-27): every MCP server a chat holds reaches its coding
+// agent here, at an address of Filament's for it, `/mcp/c/<chat>/<name>/<sig>`, under the server's own name — so the
+// agent still names its tools `mcp__<name>__…`, and the person's rules and hooks in the agent still match them. The door
+// speaks MCP to the agent (streamable HTTP) and holds the connection to the server itself, through Filament's own client
+// (adapters/tools/mcp-client.js): a stdio server started in the chat's folder, which ACP has no field for; a remote one
+// over either HTTP transport, signed in with Filament's sign-ins — the token renewed there, on a 401 — or with its own
+// headers. The agent holds no token, no env and no header: a renewal, or an edit of the person's that leaves the tools
+// as they were, changes nothing it was given, and its session goes on with the provider's cache. A server's question in
+// the middle of a call goes to the person on the chat's running turn; its roots are the chat's folder. The address is
+// signed with a key of this run's, for the chat and the server's name: the same across the chat's turns and edits, good
+// for that server alone, and for as long as the chat's turns give it — an agent's session opens again after a restart in
+// any case (its servers are kept on no disk).
+import { createHmac, randomBytes } from "node:crypto";
 import { sendJson } from "../app/pipeline/respond.js";
-import { providerFetch, redirected, redirectRefusal } from "../adapters/providers/fetch.js";
+import { createMcpPool, MCP_FAILED_WAIT_MS, MCP_PROTOCOL_VERSION } from "../adapters/tools/mcp-client.js";
+import { CONNECTOR_PATH } from "../adapters/agents/turn-bridge.js";
+import { callServes, rootsOf, tellRoots } from "../app/agent/mcp-asks.js";
+import { same, shortHash } from "../core/hash.js";
+import { keepSmallest } from "../core/tool-budget.js";
+import { redactSecrets } from "../core/redact.js";
 
-/** The path a connector's address starts with, after Filament's own. */
-export const CONNECTOR_PATH = "/mcp/c/";
-/** What of the agent's request goes on to the server, by name: what MCP's streamable HTTP reads. */
-const ASKED = Object.freeze(["content-type", "accept", "mcp-session-id", "mcp-protocol-version", "last-event-id"]);
-/** What of the server's answer comes back to the agent. */
-const ANSWERED = Object.freeze(["content-type", "mcp-session-id", "cache-control"]);
-/** The most servers the door holds at once, the ones given longest ago let go first. */
-const GIVEN_MAX = 500;
-/** How long an agent is told to wait before it asks again, where a sign-in could not be renewed just now, s. */
-const RETRY_AFTER_S = 30;
+export { CONNECTOR_PATH };
+/** The protocol versions the door answers an agent in: the agent's where it is one of these, else the one it speaks to servers. */
+const PROTOCOLS = Object.freeze(["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]);
+/** The most chats the door holds the servers of at once, the one whose turn gave them longest ago let go first. */
+const CHATS_MAX = 1000;
+/** The most agents' sessions it holds at once, the one used longest ago let go first: its agent is told to initialize again. */
+const SESSIONS_MAX = 4000;
 /**
- * The most redirects a request follows, each a 307 or 308 to the server's own origin (a server that answers `/mcp` at
- * `/mcp/`): its token and headers go to that server alone, never on to another address, and its method and body stay.
+ * How often an agent's stream hears a comment — its stream of what a server says by itself, and a call's answer while
+ * the call runs — so neither the agent's HTTP client nor anything between takes it for idle.
  */
-const SAME_SERVER_REDIRECTS = 3;
+const PING_MS = 30_000;
+/**
+ * How long a chat's servers stay with nothing asked of them, where its turn gave no clock of its agent's (`set`'s
+ * `idleMs`): an agent's session is held this long by default (acp/sessions.js, `sessionIdleMinutes`).
+ */
+const CHAT_IDLE_MS = 240 * 60_000;
+/** How often the door looks for chats gone idle. */
+const SWEEP_MS = 60_000;
+/**
+ * How much longer than its agent's clock a chat's servers stay unasked: the agent lets go of its session first (its
+ * sweep runs every minute too), so it never names a session the door no longer holds — its next one opens anew.
+ */
+const IDLE_MARGIN_MS = 10 * 60_000;
+/** The most servers whose last tools and edits the door remembers past their chat's going. */
+const MEMO_MAX = 4000;
+/** The most fingerprints a server keeps of the tools held by agents' sessions the door ended (`Held.carried`). */
+const CARRIED_MAX = 8;
+/** A change of a server's tools, as MCP says it. */
+const TOOLS_CHANGED = "notifications/tools/list_changed";
+/** What a server says by itself that goes on to the agent as it was said, besides its lists' changes. */
+const PASSED_ON = Object.freeze(new Set(["notifications/resources/updated", "notifications/message"]));
+/** A list's change: the same however often said, so one an agent had no stream open to hear is kept for it. */
+const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
 
 /**
- * @typedef {import("../app/sessions/mcp-sign-in.js").Connector} Connector
- * @typedef {import("../app/sessions/mcp-sign-in.js").ConnectorAuth} ConnectorAuth
+ * @typedef {import("../adapters/tools/mcp-client.js").McpSpec} McpSpec
+ * @typedef {import("../adapters/tools/mcp-client.js").McpConnection} McpConnection
+ * @typedef {import("../adapters/tools/mcp-client.js").McpHandlers} McpHandlers
+ * @typedef {import("../adapters/tools/mcp-client.js").McpAuth} McpAuth
+ * @typedef {import("../adapters/agents/asks.js").AskForm} AskForm
+ * @typedef {import("../adapters/agents/asks.js").AskAnswer} AskAnswer
+ * @typedef {import("node:http").ServerResponse} ServerResponse
+ */
+/**
+ * How a server's question reaches the person: on the chat's running turn, its answer as the card took it; one asked with
+ * no turn running is answered as nobody answered it.
+ * @typedef {(form: AskForm, o: { signal?: AbortSignal | null }) => Promise<AskAnswer | null>} DoorAsk
+ */
+/**
+ * A chat's server at the door: as the chat lists it (`spec`, its secrets with it, which never leave Filament), its
+ * address's signature, the spec's identity (`key`), the tools an agent was last served of it (`served`, their
+ * fingerprint; "" for none yet), how many times an edit of the person's changed them (`edits`), and the agents' sessions on it.
+ * `carried`: the tools held by the agents' sessions the door ended under them (their chat let go of, or the most
+ * sessions passed), whose agents may come back in a session of their own, and are told the tools changed where they did.
+ * @typedef {{ chat: string, name: string, sig: string, spec: McpSpec, key: string, served: string, edits: number, sessions: Set<DoorSession>, carried: Set<string> }} Held
+ */
+/**
+ * A chat at the door: its servers by name, and what its newest turn gave — the folder they work in, the environment one
+ * over stdio starts from (its agent's), how their questions reach the person, and where that turn's record hears what
+ * came of one —, and when it was last asked anything or at work (`usedAt`, `busy`: one of its turns runs): its servers
+ * go once it has gone `idleMs` unasked, the clock its agent holds its session by, and a margin more.
+ * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null }} DoorChat
+ */
+/**
+ * An agent's MCP session on one server: the version it was answered in, its streams for what the server says by itself
+ * (GET), and its requests under way by id, which its `notifications/cancelled` or its hang-up ends. `allowance`: the
+ * most bytes of the server's tools it is listed, smallest first, for an agent with a budget for them (its address's
+ * `?allowance=`, turn-bridge.js `withAllowance`), null for all; `left`: what it was last said to have left out. `owed`:
+ * the lists' changes it had no stream open to hear (one between a relay's openings), said once one opens, unless it
+ * asked that list again since. `holds`: the tools it was last listed ("" for none); `inherits`: for one opened while
+ * the server carried what ended sessions held (`Held.carried`), those — the agent may be one of them, back.
+ * @typedef {{ id: string, held: Held, version: string, streams: Set<ServerResponse>, calls: Map<string, AbortController>, allowance: number | null, left: string, owed: Set<string>, holds: string, inherits: Set<string> | null }} DoorSession
+ */
+/**
+ * One of the chat's servers as its agent is given it: its own name and the door's address, and no secret. The person's
+ * clocks go with it for an agent that keeps clocks of its own around a server (Codex), its `note` and `load` for what
+ * Filament says of it; `edits`, where an edit of the person's changed its tools since an agent was served them, which a
+ * change of opens the agent's session again (chat-servers.js `chatKeyOf`), the session's tools being its anyway.
+ * @typedef {{ name: string, url: string, toolTimeoutSec?: number, startupTimeoutSec?: number, note?: string, load?: string, edits?: number }} DoorGiven
  */
 
+/** @param {number} code @param {string} message */
+const rpcError = (code, message) => Object.assign(new Error(message), { code });
+/** An id as a key: a number and its string are two ids. @param {unknown} id */
+const idKey = (id) => JSON.stringify(id ?? null);
 /**
- * The door: `give` hands a chat's server out at Filament's address, and keeps what it stands for until the chat's next
- * turn gives its servers again (`forget` first: one it no longer gives answers no more); `handle` answers a request at
- * such an address. Its fetch waits as long as the server takes (`providerFetch`): a tool's answer, or a stream's next
- * event, may come after minutes.
- * @param {{ key?: Buffer, auth: ConnectorAuth, fetchImpl?: (url: string, init: RequestInit) => Promise<Response>, log?: (level: string, msg: string) => void }} o
+ * What the tools a server lists are, to tell a change of them from none: each as listed, in any order — a server that
+ * lists them in another order after it started again has not changed them. @param {McpConnection} conn
  */
-export function createConnectorDoor({ key = randomBytes(32), auth, fetchImpl = providerFetch, log = () => {} }) {
-  /** chat + name → the server as the chat lists it, and its address's signature. @type {Map<string, { chat: string, url: string, headers: Record<string, string>, account: string, sig: string }>} */
-  const given = new Map();
-  /** @param {string} chat @param {string} name @param {string} url @param {string} account */
-  const sign = (chat, name, url, account) => createHmac("sha256", key).update([chat, name, url, account].join("\n")).digest("base64url").slice(0, 32);
-  const host = (/** @type {string} */ url) => {
+const toolsPrint = (conn) =>
+  shortHash(
+    JSON.stringify(
+      conn.tools
+        .map((t) => JSON.stringify(t.raw))
+        .sort(),
+    ),
+  );
+/** An agent's own cancel of its call, which MCP answers with nothing; any other end of a call is answered in words. */
+const CANCELLED = "the agent cancelled it";
+/** @param {ServerResponse} res @param {any} msg */
+const sse = (res, msg) => {
+  if (!res.writableEnded && !res.destroyed) res.write(`event: message\ndata: ${JSON.stringify(msg)}\n\n`);
+};
+/** The spec the door connects by: the chat's entry less what is Filament's own of it. @param {any} s @returns {McpSpec} */
+const specOf = ({ load: _loop, note: _said, ...spec }) => spec;
+/**
+ * What the agent is told the server offers: what the server said, and that its tools may change, which the door says
+ * where an edit of the person's or the server's own changed them. @param {any} caps
+ */
+const offered = (caps) => {
+  const c = caps && typeof caps === "object" ? caps : {};
+  return { ...c, tools: { ...(c.tools && typeof c.tools === "object" ? c.tools : {}), listChanged: true } };
+};
+
+/**
+ * The door: `set` gives a chat's servers as its turn lists them, each at its address, and lets go of those it no longer
+ * lists; `handle` answers an agent's request at such an address; `drop` lets go of a chat's servers; `close` of all.
+ * `pool`: the connections to the servers, one per chat and server, shared by every session of the chat's agent on it
+ * (a test's own; else one with Filament's sign-ins, `auth`). A chat's servers stay as long as its agent may still call
+ * them: until the chat has gone unasked as long as its agent holds its session (`set`'s `idleMs`), its turn ends where
+ * the chat keeps no session, or the chat no longer lists them — never on a clock of the pool's, which would start a
+ * server the person left at work anew under the agent. `now`: the clock, and `pingMs` how often a quiet stream hears a
+ * comment (PING_MS): a test's own.
+ * @param {{ key?: Buffer, auth?: McpAuth | null, pool?: ReturnType<typeof createMcpPool> | null, log?: (level: string, msg: string) => void, now?: () => number, pingMs?: number }} [o]
+ */
+export function createConnectorDoor({ key = randomBytes(32), auth = null, pool = null, log = () => {}, now = Date.now, pingMs = PING_MS } = {}) {
+  // One a server that did not answer is not asked again for a while, each agent's request under it answered in words;
+  // one that answered before and does not now is served as it last listed itself, which the agent's cache holds. Its
+  // connections close with their chat, never by their own idleness.
+  const conns = pool || createMcpPool({ log, auth, failedWaitMs: MCP_FAILED_WAIT_MS, keepListed: true, idleMs: Infinity, now });
+  /** @type {Map<string, DoorChat>} oldest given first */
+  const chats = new Map();
+  /** @type {Map<string, DoorSession>} oldest used first */
+  const sessions = new Map();
+  /** The folder each connection's server was last told is its root. @type {WeakMap<object, string>} */
+  const rootsTold = new WeakMap();
+  /**
+   * The connections whose tools were weighed against what the agent was served, once each: one made anew behind a
+   * server's wait, or by another request, is weighed the first time it is met. @type {WeakSet<object>}
+   */
+  const weighed = new WeakSet();
+  /**
+   * A server's spec identity, the tools an agent was last served of it and its edits, by its slot, kept past its chat's
+   * going (oldest first, MEMO_MAX at most): given again, it goes on from them — its key the agent's session holds, and
+   * a change of its tools since still told. @type {Map<string, { key: string, served: string, edits: number, carried: Set<string> }>}
+   */
+  const memo = new Map();
+  /** @param {string} chat @param {string} name */
+  const sign = (chat, name) => createHmac("sha256", key).update(`${chat}\n${name}`).digest("base64url").slice(0, 32);
+  /** A server's slot in the pool, a session of its own there: no other server's list closes it. @param {Held} h */
+  const slotOf = (h) => JSON.stringify([h.chat, h.name]);
+
+  /**
+   * A notification to each of the server's sessions, on one of its streams — its newest, as MCP sends a message on one
+   * stream alone; a list's change is owed to a session with none open, which may be reopening one, and which would
+   * otherwise never hear it. @param {Held} h @param {string} method @param {any} [params]
+   */
+  const tell = (h, method, params) => {
+    for (const s of h.sessions) say(s, method, params);
+  };
+  /** The same to one session. @param {DoorSession} s @param {string} method @param {any} [params] */
+  const say = (s, method, params) => {
+    const res = [...s.streams].at(-1);
+    if (res) sse(res, { jsonrpc: "2.0", method, ...(params === undefined ? {} : { params }) });
+    else if (LIST_CHANGED.test(method)) s.owed.add(method);
+  };
+  /**
+   * What the door serves of a server's own requests, and hears of what it says by itself: its roots, the chat's folder
+   * now; a question outside any call, which no card can take, cancelled and said; its lists' changes and the rest of
+   * what it says, passed on to the agent. The same methods every time: the pool keeps one connection by them.
+   * @param {Held} h @returns {McpHandlers}
+   */
+  const handlersOf = (h) => ({
+    requests: {
+      "roots/list": async () => rootsOf(chats.get(h.chat)?.cwd || process.cwd()),
+      "elicitation/create": async (/** @type {any} */ params) => {
+        chats.get(h.chat)?.said(`mcp: the server ${h.name} asked “${String(params?.message || "a question").slice(0, 80)}” outside any call of its tools, where no card can take it: cancelled`);
+        return { action: "cancel" };
+      },
+    },
+    listChanged: (what) => tell(h, `notifications/${what}/list_changed`),
+    notification: (msg) => {
+      if (PASSED_ON.has(String(msg?.method))) tell(h, String(msg.method), msg.params);
+    },
+  });
+  /**
+   * The server's connection now, through the pool: the live one, made anew where it ended or its spec changed — its
+   * roots told where the chat's folder moved, and the agent told its tools changed where they did since it was served
+   * them — or, while it does not answer, as it last listed itself; none, with the problem, where it never answered.
+   * @param {Held} h @returns {Promise<{ conn: McpConnection | null, problem: string | null }>}
+   */
+  const connOf = async (h) => {
+    const c = chats.get(h.chat);
+    const folder = c?.cwd || "";
+    const [s] = await conns.servers(slotOf(h), [h.spec], { cwd: folder, handlers: handlersOf(h), env: c?.env || null });
+    const conn = s.conn;
+    if (conn?.alive()) {
+      tellRoots(rootsTold, [{ conn, fresh: s.fresh }], folder || process.cwd());
+      if (!weighed.has(conn)) {
+        weighed.add(conn);
+        if (h.served && toolsPrint(conn) !== h.served) tell(h, TOOLS_CHANGED);
+      }
+      // A session opened where ended ones held other tools than these: its agent may be one of them, back, holding them.
+      // One that asks the list itself first hears nothing of it (`owed`, paid by its list).
+      for (const x of h.sessions) {
+        if (!x.inherits) continue;
+        const print = toolsPrint(conn);
+        if ([...x.inherits].some((p) => p !== print)) say(x, TOOLS_CHANGED);
+        x.inherits = null;
+      }
+    }
+    return { conn, problem: s.problem };
+  };
+  /** The server's connection, or the problem thrown in words — a server's own words redacted. @param {Held} h */
+  const reached = async (h) => {
+    const { conn, problem } = await connOf(h);
+    if (!conn) throw rpcError(-32603, redactSecrets(`MCP server ${h.name} did not answer: ${problem || "no connection"}`));
+    return conn;
+  };
+  /** What a call serves of its server's questions: the person's answer, on the chat's turn. @param {Held} h */
+  const servesOf = (h) => {
+    const c = chats.get(h.chat);
+    return callServes(h.name, (form, gone) => (c?.ask ? c.ask(form, { signal: gone }) : Promise.resolve(null)), (line) => c?.said(line));
+  };
+
+  /**
+   * An agent's session ended: its requests stopped — each answered why (`why`), since the agent still waits on it —,
+   * its streams closed. One the door ended under its agent leaves what it held with its server (`carried`), for the
+   * agent that comes back in a session of its own: not one its agent ended (`theirs`).
+   * @param {DoorSession} s @param {string} why @param {{ theirs?: boolean }} [o]
+   */
+  const end = (s, why, { theirs = false } = {}) => {
+    sessions.delete(s.id);
+    s.held.sessions.delete(s);
+    if (!theirs && s.holds) {
+      const kept = s.held.carried;
+      kept.delete(s.holds);
+      kept.add(s.holds);
+      for (const p of kept) {
+        if (kept.size <= CARRIED_MAX) break;
+        kept.delete(p);
+      }
+    }
+    for (const ctl of s.calls.values()) ctl.abort(new Error(why));
+    s.calls.clear();
+    for (const res of s.streams) res.end();
+    s.streams.clear();
+  };
+  /**
+   * A server let go of: its sessions ended, its connection closed. → settled once it has gone (a stdio server's tree).
+   * @param {Held} h @param {string} why
+   */
+  const letGo = (h, why) => {
+    for (const s of [...h.sessions]) end(s, why);
+    chats.get(h.chat)?.servers.delete(h.name);
+    const slot = slotOf(h);
+    memo.delete(slot);
+    memo.set(slot, { key: h.key, served: h.served, edits: h.edits, carried: h.carried });
+    for (const k of memo.keys()) {
+      if (memo.size <= MEMO_MAX) break;
+      memo.delete(k);
+    }
+    return conns.close(slot).catch(() => {});
+  };
+  /**
+   * A chat's servers let go of. → settled once each has gone: a sub-agent's, before its worktree is given back.
+   * @param {string} chat @param {string} [why]
+   */
+  const drop = async (chat, why = `the chat's servers were let go of at Filament's MCP door`) => {
+    const c = chats.get(chat);
+    if (!c) return;
+    chats.delete(chat);
+    await Promise.all([...c.servers.values()].map((h) => letGo(h, why)));
+  };
+  /** Whether a chat is at work: one of its turns runs, or a call of its servers does. @param {DoorChat} c */
+  const atWork = (c) => !!c.busy?.() || [...c.servers.values()].some((h) => [...h.sessions].some((s) => s.calls.size > 0));
+  /** A chat whose servers are asked something: its idle clock starts again. @param {Held} h */
+  const used = (h) => {
+    const c = chats.get(h.chat);
+    if (c) c.usedAt = now();
+  };
+  /**
+   * The chats gone unasked past their clock let go of — none while a call of theirs runs, whose end starts the clock
+   * again. A test calls it with its own clock.
+   */
+  const sweep = () => {
+    conns.sweep?.();
+    for (const [chat, c] of [...chats]) {
+      if (atWork(c)) c.usedAt = now();
+      else if (now() - c.usedAt > c.idleMs + IDLE_MARGIN_MS) void drop(chat, `the chat went unused ${Math.round(c.idleMs / 60_000)} minutes, and Filament let go of its MCP servers`);
+    }
+  };
+  const sweeper = setInterval(sweep, SWEEP_MS);
+  sweeper.unref?.();
+  /** A session in use: kept, the least recently used let go past the cap. @param {DoorSession} s */
+  const touch = (s) => {
+    sessions.delete(s.id);
+    sessions.set(s.id, s);
+    for (const old of sessions.values()) {
+      if (sessions.size <= SESSIONS_MAX) break;
+      end(old, `the agent's MCP session went unused longest of the ${SESSIONS_MAX.toLocaleString("en-US")} Filament's MCP door holds, and was let go of: initialize again`);
+    }
+    return s;
+  };
+
+  /**
+   * One of the agent's requests answered: its result, or its error as JSON-RPC says it; null where the agent cancelled
+   * it, which MCP answers with nothing, or hung up, where nobody would read it. One the door stopped — its server let
+   * go of, its session ended — is answered why: the agent still waits on it. `gone`: the request that carried it hung
+   * up; `push`: a progress notification for it, on that request's stream, where it streams.
+   * @param {DoorSession} s @param {any} m @param {AbortSignal} gone @param {((msg: any) => void) | null} push
+   */
+  const answer = async (s, m, gone, push) => {
+    if (m.jsonrpc !== "2.0") return { jsonrpc: "2.0", id: m.id ?? null, error: { code: -32600, message: "invalid request" } };
+    const id = idKey(m.id);
+    const ctl = new AbortController();
+    s.calls.set(id, ctl);
     try {
-      return new URL(url).host;
-    } catch {
-      return "the server";
+      return { jsonrpc: "2.0", id: m.id, result: await dispatch(s, m, AbortSignal.any([gone, ctl.signal]), push) };
+    } catch (/** @type {any} */ e) {
+      if (gone.aborted || (ctl.signal.aborted && ctl.signal.reason?.message === CANCELLED)) return null;
+      const stopped = ctl.signal.aborted ? `MCP server ${s.held.name}: stopped, as ${ctl.signal.reason?.message || "the door let it go"}` : null;
+      return { jsonrpc: "2.0", id: m.id, error: { code: Number.isInteger(e?.code) && !stopped ? e.code : -32603, message: stopped || String(e?.message || e) } };
+    } finally {
+      if (s.calls.get(id) === ctl) s.calls.delete(id);
+    }
+  };
+  /** @param {DoorSession} s @param {any} m @param {AbortSignal} signal @param {((msg: any) => void) | null} push */
+  const dispatch = async (s, m, signal, push) => {
+    const h = s.held;
+    const token = m.params?._meta?.progressToken;
+    const onProgress = push && token != null ? (/** @type {any} */ p) => push({ jsonrpc: "2.0", method: "notifications/progress", params: { ...p, progressToken: token } }) : null;
+    // A list asked is a list's change heard: what it owed of it is paid.
+    const listed = /^(\w+)\/list$/.exec(String(m.method));
+    if (listed) s.owed.delete(`notifications/${listed[1]}/list_changed`);
+    switch (m.method) {
+      case "initialize": {
+        const conn = await reached(h);
+        const asked = m.params?.protocolVersion;
+        s.version = PROTOCOLS.includes(asked) ? asked : MCP_PROTOCOL_VERSION;
+        const said = conn.server;
+        return {
+          protocolVersion: s.version,
+          capabilities: offered(said?.capabilities),
+          serverInfo: conn.serverInfo && typeof conn.serverInfo === "object" ? conn.serverInfo : { name: h.name, version: "" },
+          ...(said?.instructions ? { instructions: said.instructions } : {}),
+        };
+      }
+      case "ping":
+        return {};
+      case "tools/list": {
+        // Every tool in one page, each as the server listed it, its description whole (the owner's of 11-27); for an
+        // agent with a budget for its servers' tools, its share of them, smallest first, as the agent would fill it — so
+        // none crowds Filament's own out of its prompt (the owner's chat of 11-25).
+        const conn = await reached(h);
+        h.served = s.holds = toolsPrint(conn);
+        const all = conn.tools.map((t) => t.raw);
+        if (s.allowance == null) return { tools: all };
+        const kept = keepSmallest(all, s.allowance);
+        const left = kept.left.join(", ");
+        if (left && left !== s.left)
+          chats.get(h.chat)?.said(`mcp: Filament kept ${kept.tools.length} of ${h.name}'s ${all.length} tools within the agent's budget for its servers' tools (${s.allowance.toLocaleString("en-US")} bytes); left out: ${left}`);
+        s.left = left;
+        return { tools: kept.tools };
+      }
+      case "tools/call": {
+        const conn = await reached(h);
+        const args = m.params?.arguments && typeof m.params.arguments === "object" ? m.params.arguments : {};
+        return await conn.call(String(m.params?.name ?? ""), args, { raw: true, signal, onProgress, serve: servesOf(h) });
+      }
+      default: {
+        // Resources, prompts, completions, the server's logging level, and whatever else it serves: asked as the agent asked.
+        const conn = await reached(h);
+        if (!conn.request) throw rpcError(-32601, `MCP server ${h.name} does not answer ${String(m.method).slice(0, 60)} now: it does not answer at all`);
+        return await conn.request(String(m.method), m.params, { signal, onProgress, serve: servesOf(h) });
+      }
     }
   };
 
   return {
     /**
-     * A chat's server as its coding agent is given it: at Filament's address, with no header — Filament adds them, and
-     * the token, as it forwards. The same server gives the same address every time.
-     * @template {Connector} S @param {string} base  Filament's own address @param {string} chat @param {S} s @returns {S}
+     * A chat's servers as its turn lists them (`list`, the chat's `plugins.mcp` entries), each as its agent is given it:
+     * at the door's address, by its own name, with no secret. The door holds each one's spec, and the turn's folder,
+     * the environment a server over stdio starts from (`env`: its agent's, which started them before the door; else
+     * Filament's own commands'), how a question reaches the person and the record (`ask`, `said`) for what the servers
+     * ask; one no longer listed answers no more. `idleMs`: how long the chat's servers stay unasked, the clock its agent
+     * holds its session by; `busy`: whether one of the chat's turns runs now, which keeps them however long it runs. A
+     * spec the person edited is connected again before the turn goes on: where its tools are what an agent was served,
+     * nothing the agent holds changes; where they changed, its `edits` says so — as for one given again after its chat
+     * went, from what the door remembers of it.
+     * @param {string} base  Filament's own address @param {string} chat
+     * @param {readonly (McpSpec & { note?: string, load?: string })[]} list
+     * @param {{ cwd?: string, env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null }} [o]
+     * @returns {Promise<DoorGiven[]>}
      */
-    give(base, chat, s) {
-      const account = String(s.account || "");
-      const url = String(s.url || "");
-      const sig = sign(chat, s.name, url, account);
-      const at = `${chat}\n${s.name}`;
-      // Each header by its name in lower case: the agent's own of the same name goes on in its place, never beside it.
-      const headers = Object.fromEntries(Object.entries(s.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
-      given.delete(at);
-      given.set(at, { chat, url, headers, account, sig });
-      for (const k of given.keys()) {
-        if (given.size <= GIVEN_MAX) break;
-        given.delete(k);
+    async set(base, chat, list, { cwd = "", env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null } = {}) {
+      if (!list.length) {
+        void drop(chat, "the chat no longer lists its MCP servers");
+        return [];
       }
-      const { headers: _held, ...rest } = s;
-      return /** @type {S} */ ({ ...rest, url: `${base}${CONNECTOR_PATH}${encodeURIComponent(chat)}/${encodeURIComponent(s.name)}/${sig}` });
-    },
-
-    /** A chat's servers let go, as its turn gives them again: one it no longer lists answers no more. @param {string} chat */
-    forget(chat) {
-      for (const [k, v] of given) if (v.chat === chat) given.delete(k);
+      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy };
+      chats.delete(chat);
+      chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy }));
+      // Past the most chats, the one given longest ago goes — one at work stays, and the door holds one more meanwhile.
+      for (const [k, held] of [...chats]) {
+        if (chats.size <= CHATS_MAX) break;
+        if (k === chat || atWork(held)) continue;
+        void drop(k, `Filament's MCP door holds the servers of ${CHATS_MAX.toLocaleString("en-US")} chats at most, and let go of the one given longest ago`);
+      }
+      const names = new Set(list.map((s) => s.name));
+      for (const h of [...c.servers.values()]) if (!names.has(h.name)) void letGo(h, `the chat no longer lists ${h.name}`);
+      /** @type {Held[]} */
+      const edited = [];
+      for (const s of list) {
+        const spec = specOf(s);
+        const k = shortHash(JSON.stringify(spec));
+        const h = c.servers.get(s.name);
+        if (!h) {
+          /** @type {Held} */
+          const made = { chat, name: s.name, sig: sign(chat, s.name), spec, key: k, served: "", edits: 0, sessions: new Set(), carried: new Set() };
+          const was = memo.get(slotOf(made));
+          if (was) {
+            memo.delete(slotOf(made));
+            Object.assign(made, { served: was.served, edits: was.edits, carried: was.carried });
+            if (was.key !== k && was.served) edited.push(made);
+          }
+          c.servers.set(s.name, made);
+        } else if (h.key !== k) {
+          h.spec = spec;
+          h.key = k;
+          if (h.served) edited.push(h);
+        }
+      }
+      await Promise.all(
+        edited.map(async (h) => {
+          // One that does not answer now changes nothing the agent holds: its calls say why until it does.
+          const { conn } = await connOf(h).catch(() => ({ conn: null }));
+          if (conn?.alive() && toolsPrint(conn) !== h.served) h.edits++;
+        }),
+      );
+      return list.map((s) => {
+        const h = /** @type {Held} */ (c.servers.get(s.name));
+        return {
+          name: s.name,
+          url: `${base}${CONNECTOR_PATH}${encodeURIComponent(chat)}/${encodeURIComponent(s.name)}/${h.sig}`,
+          ...(Number(s.toolTimeoutSec) > 0 ? { toolTimeoutSec: Number(s.toolTimeoutSec) } : {}),
+          ...(Number(s.startupTimeoutSec) > 0 ? { startupTimeoutSec: Number(s.startupTimeoutSec) } : {}),
+          ...(s.note ? { note: s.note } : {}),
+          ...(s.load ? { load: s.load } : {}),
+          ...(h.edits ? { edits: h.edits } : {}),
+        };
+      });
     },
 
     /**
-     * A request at a connector's address (`rest`: the path after CONNECTOR_PATH), forwarded to its server with its
-     * sign-in's token; a 401 renews the token and goes again, once. Its answer streams back as it comes.
-     * @param {import("node:http").IncomingMessage} req @param {import("node:http").ServerResponse} res
-     * @param {string} rest @param {string} body
+     * A chat's servers let go of, settled once each has gone: a turn's that keeps no session, a sub-agent's run's, as
+     * each ends. @type {(chat: string, why?: string) => Promise<void>}
+     */
+    drop,
+
+    /** The chats gone unasked past their clock let go of (a test's own clock; else every minute by itself). */
+    sweep,
+
+    /** Every session ended and every server's connection closed, settled once each has gone (a stdio server's tree). */
+    async close() {
+      clearInterval(sweeper);
+      for (const s of [...sessions.values()]) end(s, "Filament is stopping");
+      chats.clear();
+      await conns.closeAll();
+    },
+
+    /**
+     * An agent's request at a server's address (`rest`: the path after CONNECTOR_PATH), MCP's streamable HTTP: a POST of
+     * JSON-RPC answered as a stream where the agent takes one (its progress on it), else in JSON; a GET, its stream for
+     * what the server says by itself; a DELETE, its session's end.
+     * @param {import("node:http").IncomingMessage} req @param {ServerResponse} res @param {string} rest @param {string} body
      */
     async handle(req, res, rest, body) {
       const parts = rest.split("/");
@@ -96,93 +506,108 @@ export function createConnectorDoor({ key = randomBytes(32), auth, fetchImpl = p
         chat = decodeURIComponent(parts[0] || "");
         name = decodeURIComponent(parts[1] || "");
       } catch {}
-      const sig = String(parts[2] || "");
-      const at = parts.length === 3 ? given.get(`${chat}\n${name}`) : undefined;
+      const h = parts.length === 3 ? chats.get(chat)?.servers.get(name) : undefined;
       // A wrong signature is answered as no server at all: the answer tells no one which chats hold which servers.
-      const a = Buffer.from(sig);
-      const b = Buffer.from(at?.sig || "");
-      if (!at || a.length !== b.length || !timingSafeEqual(a, b)) return sendJson(res, 404, { error: "no connector at this address now: the chat's next turn gives its servers again" });
+      if (!h || !same(String(parts[2] || ""), h.sig)) return sendJson(res, 404, { error: "no MCP server at this address now: the chat's next turn gives its servers again" });
+      used(h);
       const method = String(req.method || "GET").toUpperCase();
-      if (!["POST", "GET", "DELETE"].includes(method)) return sendJson(res, 405, { error: `${method} is not a request MCP makes` });
-      /** @type {Record<string, string>} */
-      const asked = {};
-      for (const k of ASKED) {
-        const v = req.headers[k];
-        if (typeof v === "string" && v) asked[k] = v;
+      const sid = String(req.headers["mcp-session-id"] || "");
+      const streams = /text\/event-stream/i.test(String(req.headers.accept || ""));
+      /** The agent's session by its header, on this server alone. */
+      const ofAgent = () => {
+        const s = sid ? sessions.get(sid) : undefined;
+        return s && s.held === h ? touch(s) : null;
+      };
+      /** @param {string} message */
+      const noSession = (message) => sendJson(res, sid ? 404 : 400, { jsonrpc: "2.0", id: null, error: { code: -32001, message } });
+      if (method === "DELETE") {
+        const s = ofAgent();
+        if (!s) return noSession("no such session");
+        end(s, "the agent ended its MCP session", { theirs: true });
+        res.writeHead(200);
+        return res.end();
       }
-      const ctl = new AbortController();
-      res.on("close", () => {
-        if (!res.writableFinished) ctl.abort();
-      });
-      /** The token's header now; null where none can be had; an Error where asking for it failed. @returns {Promise<string | null | Error>} */
-      const header = () => auth.header(at.url, at.headers, at.account).catch((/** @type {any} */ e) => (e instanceof Error ? e : new Error(String(e))));
-      /**
-       * The request sent with its token, a redirect to the server's own origin followed (SAME_SERVER_REDIRECTS); one to
-       * anywhere else, or of a kind that changes the request, fails in words (fetch.js `redirectRefusal`).
-       * @param {string} authorization @returns {Promise<Response>}
-       */
-      const send = async (authorization) => {
-        let url = at.url;
-        for (let hop = 0; ; hop++) {
-          const r = await fetchImpl(url, { method, headers: { ...at.headers, ...asked, authorization }, ...(method === "POST" ? { body } : {}), signal: ctl.signal, redirect: "manual" });
-          if (!redirected(r)) return r;
-          /** @type {URL | null} */
-          let to = null;
-          try {
-            to = new URL(String(r.headers.get("location") || ""), url);
-          } catch {}
-          if (!to || to.origin !== new URL(url).origin || (r.status !== 307 && r.status !== 308) || hop >= SAME_SERVER_REDIRECTS) throw redirectRefusal(`${name} at ${host(at.url)}`, r);
-          void r.body?.cancel().catch(() => {});
-          url = to.href;
-        }
-      };
-      /** No token to send: a sign-in that ended, or none, asks the person to sign in; one that could not be renewed just now, to ask again. @param {Error | null} [e] */
-      const noToken = (e = null) => {
-        const standing = e ? "in" : auth.standing ? auth.standing(at.url, at.headers, at.account) : "none";
-        if (standing !== "in") return sendJson(res, 401, { error: `Filament holds no sign-in for ${name} at ${host(at.url)} now: sign in again in Library › Plugins & Connectors` });
-        if (e) log("warn", `mcp connector: the sign-in for ${name} at ${host(at.url)} could not be read (${String(e.message).slice(0, 120)})`);
-        res.setHeader("retry-after", String(RETRY_AFTER_S));
-        return sendJson(res, 503, { error: `Filament could not renew the sign-in for ${name} at ${host(at.url)} just now: ask again in a moment` });
-      };
-      let sent = await header();
-      if (sent instanceof Error || !sent) return noToken(sent instanceof Error ? sent : null);
-      let up;
+      if (method === "GET") {
+        const s = ofAgent();
+        if (!s) return noSession(sid ? "no such session: initialize again" : "initialize first: name the session (Mcp-Session-Id)");
+        if (!streams) return sendJson(res, 406, { error: "the stream of what the server says is text/event-stream: accept it" });
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "mcp-session-id": s.id });
+        res.write(": open\n\n");
+        s.streams.add(res);
+        for (const owed of s.owed) sse(res, { jsonrpc: "2.0", method: owed });
+        s.owed.clear();
+        // Ended by the door (`end`) before its close is heard: nothing more is written to it.
+        const ping = setInterval(() => void (res.writableEnded || res.destroyed || res.write(": ping\n\n")), pingMs);
+        ping.unref?.();
+        res.on("close", () => {
+          clearInterval(ping);
+          s.streams.delete(res);
+        });
+        return;
+      }
+      if (method !== "POST") return sendJson(res, 405, { error: `${method} is not a request MCP makes` }, { allow: "GET, POST, DELETE" });
+      let msg;
       try {
-        up = await send(sent);
-        if (up.status === 401) {
-          await up.body?.cancel().catch(() => {});
-          // A token newer than the one sent (another request renewed it meanwhile) goes first; the renewal only where none is.
-          const now = await header();
-          if (now instanceof Error) return noToken(now);
-          if (now && now !== sent) sent = now;
-          else {
-            const renewed = await auth.renew(at.url, at.headers, at.account).catch(() => ({ ok: false }));
-            const after = renewed.ok ? await header() : null;
-            if (!after || after instanceof Error) return noToken(after instanceof Error ? after : null);
-            sent = after;
-          }
-          up = await send(sent);
-        }
-      } catch (/** @type {any} */ e) {
-        if (ctl.signal.aborted) return;
-        if (e?.redirect) {
-          log("warn", `mcp connector: ${String(e.message).slice(0, 300)}`);
-          return sendJson(res, 502, { error: String(e.message) });
-        }
-        log("warn", `mcp connector: ${name} at ${host(at.url)} did not answer (${String(e?.message || e).slice(0, 120)})`);
-        return sendJson(res, 502, { error: `${name} at ${host(at.url)} did not answer: ${String(e?.message || e).slice(0, 200)}` });
+        msg = JSON.parse(body);
+      } catch {
+        return sendJson(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
       }
-      /** @type {Record<string, string>} */
-      const back = {};
-      for (const k of ANSWERED) {
-        const v = up.headers.get(k);
-        if (v) back[k] = v;
+      const list = Array.isArray(msg) ? msg : [msg];
+      const initializing = list.some((m) => m?.method === "initialize");
+      /** @type {DoorSession | null} */
+      let s;
+      if (initializing) {
+        const asked = new URL(String(req.url || "/"), "http://door").searchParams.get("allowance");
+        const allowance = asked == null || !(Number(asked) >= 0) ? null : Math.floor(Number(asked));
+        s = touch({ id: randomBytes(16).toString("hex"), held: h, version: "", streams: new Set(), calls: new Map(), allowance, left: "", owed: new Set(), holds: "", inherits: h.carried.size ? new Set(h.carried) : null });
+        h.sessions.add(s);
+      } else s = ofAgent();
+      if (!s) return noSession(sid ? "no such session: initialize again" : "initialize first: name the session (Mcp-Session-Id)");
+      const ours = s;
+      for (const m of list)
+        if (m && typeof m === "object" && m.id == null && m.method === "notifications/cancelled") ours.calls.get(idKey(m.params?.requestId))?.abort(new Error(CANCELLED));
+      // The agent's requests; its notifications (and answers to nothing the door asked) are heard and let be — its roots,
+      // since the chat's folder is the server's; anything neither is answered as invalid.
+      const asks = list.filter((m) => m && typeof m === "object" && typeof m.method === "string" && m.id != null);
+      const bad = list.filter((m) => !m || typeof m !== "object" || (m.method == null && m.id == null));
+      const head = { "mcp-session-id": ours.id };
+      if (!asks.length && !bad.length) {
+        res.writeHead(202, head);
+        return res.end();
       }
-      res.writeHead(up.status, back);
-      if (!up.body) return void res.end();
-      Readable.fromWeb(/** @type {any} */ (up.body))
-        .on("error", () => res.destroy())
-        .pipe(res);
+      const invalid = bad.map(() => ({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } }));
+      const hung = new AbortController();
+      res.on("close", () => {
+        if (!res.writableFinished) hung.abort(new Error("the agent hung up"));
+      });
+      // A call's answer as a stream, where the agent takes one: its progress as it comes, and a comment while it is quiet,
+      // so a call longer than the agent's HTTP client waits on a silent body is not cut. An initialize is answered in
+      // JSON, which MCP lets a server answer any request in: one that failed leaves no session for the agent to use.
+      if (streams && !initializing) {
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", ...head });
+        const ping = setInterval(() => void (res.writableEnded || res.destroyed || res.write(": ping\n\n")), pingMs);
+        ping.unref?.();
+        try {
+          await Promise.all(
+            asks.map(async (m) => {
+              const a = await answer(ours, m, hung.signal, (n) => sse(res, n));
+              if (a) sse(res, a);
+            }),
+          );
+        } finally {
+          clearInterval(ping);
+        }
+        for (const a of invalid) sse(res, a);
+        return res.end();
+      }
+      const out = [...(await Promise.all(asks.map((m) => answer(ours, m, hung.signal, null)))).filter(Boolean), ...invalid];
+      const opened = !initializing || !!ours.version;
+      if (!opened) end(ours, "its initialize failed");
+      if (!out.length) {
+        res.writeHead(202, opened ? head : {});
+        return res.end();
+      }
+      return sendJson(res, 200, Array.isArray(msg) ? out : out[0], opened ? head : {});
     },
   };
 }

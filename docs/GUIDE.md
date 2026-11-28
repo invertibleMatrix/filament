@@ -1332,6 +1332,12 @@ MCP server: over HTTP where the agent takes an MCP server so, and otherwise over
 take, through Filament's relay: a small program the agent starts (`mcp-relay.js`, on Filament's own program run as Node)
 that carries its messages to Filament's address, each call with no time limit; a call the agent cancels is stopped at
 Filament. The address, which holds the session's key, goes in the relay's environment, never on its command line.
+A call's progress comes back through it as it comes, before its result, and what the server says by itself — that its
+tools changed — reaches the agent too. Where Filament no longer knows the relay's session (the chat went unused past
+its time), the relay opens a new one with the agent's own handshake, as MCP asks of a client, and what the agent sends
+meanwhile waits for it; one that could not be opened is tried again at the agent's next message, and the message it
+failed for is answered why. Your own MCP servers reach such an agent the same way, each through a relay of
+its own under its own name (see *How your servers reach a coding agent* under Connectors).
 `FILAMENT_MCP_RELAY=off` keeps the relay off, and such an agent goes without Filament's tools. The turn's record says
 which way the tools went.
 
@@ -5227,12 +5233,13 @@ tools can reach your account", **Later** and **Sign in**.
   page, log or record ever holds one.
 - **Filament's own agent.** It sends the token with each request. When the token runs out, it renews it once and asks
   again.
-- **Claude Code, Codex and Cursor.** Each is given the server at an address of Filament's,
-  `/mcp/c/<chat>/<server>/<signature>`, never the token. Filament adds the token as it passes each request on, and when
-  the server answers 401 it renews it once and asks again. A renewal changes nothing the agent was given, so its session
-  goes on, its cache whole. The address is signed with a key of this run's: it is good for that chat's server alone,
-  for as long as the chat lists it. A sign-in that could not be renewed just now answers 503 with Retry-After, so the
-  agent asks again; one that ended answers 401.
+- **Claude Code, Codex, Cursor and the other coding agents.** Each is given the server at an address of Filament's
+  (see *How your servers reach a coding agent* below), never the token. Filament holds the connection and sends the
+  token with each request; when the server answers 401 it takes a token renewed meanwhile, or renews it once, and asks
+  again. A renewal changes nothing the agent was given, so its session goes on, its cache whole. A sign-in that ended
+  leaves the server out of the chat's turns, and their record says why; one that could not be renewed just now fails
+  the call in words, and the next call asks again — or, where it failed as the server was connected, the server is
+  held back 30 seconds, then longer each time up to 5 minutes, and its calls say when it is asked again.
 - **When the server ends the sign-in.** If it refuses a renewal (you revoked Filament, or the sign-in ran out), the row
   says *Signed out by mcp.linear.app: sign in again*. Chats leave the server out, and their record says why.
 - **Sign out and Remove.** Sign out asks first, tells the server where it offers that, and forgets the tokens. The row
@@ -5247,11 +5254,45 @@ Filament takes each server as it is: every tool it lists, each description whole
 (its content, or its structured data where it gave no content), and its progress and log lines. Their tools reach the
 agent as `mcp__<name>__<tool>`.
 
+**How your servers reach a coding agent.** Every server a chat has — one Filament starts, one over the web, signed in
+or with headers of its own — reaches its coding agent (Claude Code, Codex, Cursor, Antigravity and the other ACP
+agents) through Filament, at an address of Filament's for that chat and server,
+`/mcp/c/<chat>/<server>/<signature>`, under the server's own name, so its tools are still `mcp__<name>__<tool>` there
+and the rules and hooks you wrote in the agent still match them. Filament starts a server of yours in the chat's
+folder, with the environment the agent would have started it with, the server's `env` over it: Codex's from the
+environment Filament's own commands get (see *What a command sees of your environment*), which holds the few
+variables Codex passed its servers and more, nothing secret; every other agent's from the agent's own, less
+Filament's own `FILAMENT_…` variables. It keeps the connection while a turn of the chat runs and for as long as the
+agent holds the chat's session after — until the chat has gone unused that long (the agent's `sessionIdleMinutes`, 4
+hours unless set) and ten minutes more, however long between calls; a sub-agent's go as its exchange ends. The agent
+is given the address alone — no command, no environment, no header and no token — and nothing of the chat's servers
+is written into its own config: Codex has the address, with its time limits, in the settings of the thread Filament
+starts, and the others in the session they open (servers set on the agent's own card are its own, and go as written).
+What it
+hears is the server's whole: every tool in one list,
+each description whole, a call's answer as the server gave it, its progress as it comes, and its prompts and
+resources as asked. When a server asks you something in the middle of a call, the question comes to you on the chat's
+card, as it does for Filament's own agent; one asked outside any call is cancelled, and the turn's record says so. Its
+roots are the chat's folder. A call the agent cancels is cancelled at the server. An agent that takes MCP servers over
+stdio alone reaches each through Filament's relay (see *Coding agents*). Antigravity, which keeps its servers' tools
+within a budget, is listed each server's share of it, the smallest tools first; the turn's record names what was left
+out. The address is signed with a key of this run's: good for that chat's server alone, and for as long as the chat
+lists it; it stays the same across the chat's turns, a renewal of its sign-in and an edit of yours. An edit that
+leaves its tools as they were changes nothing the agent holds, so its session goes on with the provider's cache; one
+that changed its tools opens the agent's session again, as a server added or removed does. A change of its time
+limits reaches Codex, which is told them, by resuming its thread, its history whole; no other agent is told them, and
+none opens again for them. A change of tools the server makes by itself — or that it makes as it starts again — reaches
+the agent as MCP says it, and the agent lists them again; one made while Filament had let go of the chat's servers
+reaches each of the agent's sessions as it comes back. A call that runs long keeps its stream alive while it is
+quiet, and one Filament stops (the chat no longer lists the server) is answered why.
+
 **Time limits.** A server has 15 seconds to start and list its tools. A server that does not answer in time is left out
 of the turn, said in a line — unless it answered before, when its tools stay as it listed them and a call says it is
 down. A call has no limit of its own: it runs until it answers, or until you stop the chat. Each server's sheet has
 **Time limits** to change either (`startupTimeoutSec`, up to 600, and `toolTimeoutSec`, up to 86,400, both in seconds).
-Import from other apps brings Codex's `startup_timeout_sec` and `tool_timeout_sec` with its servers.
+Import from other apps brings Codex's `startup_timeout_sec` and `tool_timeout_sec` with its servers. Codex keeps a
+clock of its own on every call (60 seconds unless told): Filament tells it your limit, or a day where you set none,
+and its time to start, with five seconds' room for Filament's door between.
 
 **What a server asks.** A server may ask Filament things while it works, and in a chat Filament's own agent runs:
 - **Its roots**: the chat's folder (a helper's worktree, for the servers it runs there). When the chat works in another

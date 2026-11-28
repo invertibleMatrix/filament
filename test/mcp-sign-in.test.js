@@ -310,7 +310,7 @@ describe("the token on the wire: Filament's own agent (HC-146 to HC-148) and a c
   });
 
   // (fails before: yes — a coding agent was given the token as the server's header, and each renewal changed its list)
-  test("HC-149: a coding agent is given a signed-in server at Filament's door, nothing renewed for it; an ended sign-in is left out; the words hold no token", async () => {
+  test("HC-149: a coding agent is given a signed-in server, nothing renewed for it; an ended sign-in is left out; the words hold no token", async () => {
     const live = await startOAuthMcp();
     const gone = await startOAuthMcp();
     fakes.push(live, gone);
@@ -323,15 +323,9 @@ describe("the token on the wire: Filament's own agent (HC-146 to HC-148) and a c
     const stdio = { name: "fs", command: "fs-server" };
     const own = { name: "own", url: live.url.replace("/mcp", "/mcp2"), headers: { Authorization: "Bearer mine" } };
     const unsigned = { name: "other", url: "https://other.example/mcp" };
-    /** @type {any[]} */
-    const handed = [];
-    /** @param {any} x */
-    const give = (x) => (handed.push(x), { name: x.name, url: `http://127.0.0.1:4321/mcp/c/chat/${x.name}/sig` });
-    const r = s.forAgent(/** @type {any[]} */ ([stdio, { name: "live", url: live.url, headers: { Accept: "x" } }, { name: "gone", url: gone.url }, own, unsigned]), give);
-    assert.deepEqual(r.list.map((x) => x.name), ["fs", "live", "own", "other"]);
-    assert.deepEqual([r.list[0], r.list[2], r.list[3]], [stdio, own, unsigned], "the others as written");
-    assert.deepEqual(handed, [{ name: "live", url: live.url, headers: { Accept: "x" } }], "the signed-in one alone goes to the door");
-    assert.equal(r.list[1].url, "http://127.0.0.1:4321/mcp/c/chat/live/sig");
+    const signedLive = { name: "live", url: live.url, headers: { Accept: "x" } };
+    const r = s.forAgent(/** @type {any[]} */ ([stdio, signedLive, { name: "gone", url: gone.url }, own, unsigned]));
+    assert.deepEqual(r.list, [stdio, signedLive, own, unsigned], "each as written, for Filament's door to give: the ended one left out");
     assert.equal(live.seen.token.filter((t) => t.grant_type === "refresh_token").length, 0, "nothing renewed to give it");
     assert.deepEqual(r.words, [
       `mcp: the chat's server live is given through Filament, with its sign-in on ${new URL(live.url).host}`,

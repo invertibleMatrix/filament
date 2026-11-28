@@ -165,8 +165,8 @@ describe("sign-ins per account, against a fake OAuth server", () => {
     // A coding agent: each server at Filament's door, its token of its spec's account, said in the record by account.
     /** @type {{ name: string, url: string, account?: string, headers?: Record<string, string> }[]} */
     const asked = [{ name: "ci", url: f.url }, { name: "ci2", url: f.url, account: "personal" }, { name: "ci3", url: f.url, account: "work" }];
-    const given = s.forAgent(asked, (x) => ({ ...x, url: `door/${x.name}` }));
-    assert.deepEqual(given.list.map((x) => x.url), ["door/ci", "door/ci2", f.url], "an account with no sign-in goes as it is: its server asks");
+    const given = s.forAgent(asked);
+    assert.deepEqual(given.list, asked, "an account with no sign-in goes too: its server asks");
     assert.match(String(await s.auth.header(f.url, {}, "personal")), /^Bearer at-2-\d+$/, "the door adds the account's own");
     assert.deepEqual(given.words, [`mcp: the chat's server ci is given through Filament, with its sign-in on ${host}`, `mcp: the chat's server ci2 is given through Filament, with its sign-in on ${host} as personal`]);
     // Sign out of one: the other stays.

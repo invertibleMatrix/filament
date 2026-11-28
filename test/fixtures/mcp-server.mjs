@@ -33,6 +33,8 @@ if (args.includes("--grandchild")) {
   const g = spawn(process.execPath, ["-e", "setInterval(() => {}, 1 << 30)"], { cwd: process.cwd(), stdio: "ignore", windowsHide: true });
   record({ pid: process.pid, grandchild: g.pid });
 }
+// What it started with of its environment: a variable the test names (MCP_FIXTURE_ECHO), and the names of Filament's own.
+if (process.env.MCP_FIXTURE_ECHO) record({ started: { echoed: process.env[process.env.MCP_FIXTURE_ECHO] ?? null, filament: Object.keys(process.env).filter((k) => /^FILAMENT_/i.test(k)) } });
 if (args.includes("--stderr")) process.stderr.write("fixture: hello from stderr\n");
 if (crash) process.exit(3);
 

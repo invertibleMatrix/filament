@@ -10,7 +10,8 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { firstSentence, fitTools, keepSmallest, shareBudget, shortenTool, toolBytes, toolGuide } from "../src/core/tool-budget.js";
 import { allowanceFilter, ALLOWANCE_VAR } from "../src/adapters/agents/acp/mcp-allowance.js";
-import { ALLOWANCE_SCRIPT, withinBudget } from "../src/adapters/agents/acp/toolset.js";
+import { ALLOWANCE_SCRIPT, relayServer, withinBudget } from "../src/adapters/agents/acp/toolset.js";
+import { RELAY_ADDRESS_VAR } from "../src/adapters/agents/acp/mcp-relay.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 import { McpToolServer } from "../src/http/mcp.js";
@@ -161,6 +162,20 @@ describe("Antigravity's session given its servers within its budget", () => {
     assert.match(out.words.join("\n"), /web is given to Antigravity as it is \(reached over HTTP\)/);
     assert.deepEqual(withinBudget([github], null, { title: "Claude" }), { servers: [github], own: null, words: [] }, "no budget: as they are");
     assert.equal(withinBudget([], 56_000, { title: "Antigravity" }).own, 56_000, "alone, Filament's own have it all");
+  });
+  // (fails before: yes — s6 g-gateway: a chat's server at Filament's door was reached over HTTP, given as it was, its
+  // tools free to crowd Filament's own out)
+  test("a chat's server at Filament's door, over HTTP or through the relay, is given its share in its address", () => {
+    const base = "http://127.0.0.1:4321";
+    const door = { type: "http", name: "github", url: `${base}/mcp/c/chat/github/sig`, headers: [] };
+    const relayed = { ...relayServer(`${base}/mcp/c/chat/linear/sig`, { name: "linear", execPath: "/app/filament", electron: false }) };
+    const elsewhere = { type: "http", name: "web", url: "https://example.com/mcp", headers: [] };
+    const out = withinBudget([door, relayed, elsewhere], 56_000, { title: "Antigravity", base, here: true });
+    const [d, r, e] = out.servers;
+    assert.equal(d.url, `${base}/mcp/c/chat/github/sig?allowance=6222`);
+    assert.deepEqual(r.env, [{ name: RELAY_ADDRESS_VAR, value: `${base}/mcp/c/chat/linear/sig?allowance=6222` }]);
+    assert.equal(e, elsewhere, "another's address, given as it is");
+    assert.match(out.words.join("\n"), /\(github, linear\) list 6 KB of their tools each, their smallest first/);
   });
   // (fails before: yes — tools/list served every tool whole whatever the agent keeps)
   test("Filament's server lists its tools fitted to the session's share", async () => {

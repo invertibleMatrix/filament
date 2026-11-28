@@ -12,7 +12,7 @@ import { FILAMENT_PR_LINE, FILAMENT_TRAILER } from "../../../core/schema.js";
 import { ADDS_HEADER, ADDS_NOTHING_LINE } from "../../../core/conversation.js";
 import { filamentsOwn } from "../../../core/browser.js";
 import { acpServers, serversFor } from "../chat-servers.js";
-import { CLAUDE_HOOK_EVENTS, hookAddress, hookTimeoutS, mcpAddress } from "../turn-bridge.js";
+import { CLAUDE_HOOK_EVENTS, atDoor, hookAddress, hookTimeoutS, mcpAddress, withAllowance } from "../turn-bridge.js";
 import { RELAY_ADDRESS_VAR } from "./mcp-relay.js";
 import { ADDED_VAR, ALLOWANCE_VAR } from "./mcp-allowance.js";
 import { shareBudget } from "../../../core/tool-budget.js";
@@ -34,15 +34,24 @@ const relayAway = () => (process.env.FILAMENT_MCP_RELAY === "off" ? "is off here
  * Filament's own server as an agent that takes MCP over stdio alone starts it: the relay, on the program Filament runs on
  * — the desktop app's own as Node — given the address it carries the agent's messages to in its variable, which only
  * its own user can read: a command line anyone on the computer can, and the address holds the session's token (the
- * review of 11-10).
- * @param {string} url @param {{ execPath?: string, electron?: boolean }} [o]
+ * review of 11-10). A chat's server at Filament's MCP door goes so too, under its own name (`relayGiven`).
+ * @param {string} url @param {{ name?: string, execPath?: string, electron?: boolean }} [o]
  */
-export const relayServer = (url, { execPath = process.execPath, electron = !!process.versions.electron } = {}) => ({
-  name: "filament",
+export const relayServer = (url, { name = "filament", execPath = process.execPath, electron = !!process.versions.electron } = {}) => ({
+  name,
   command: execPath,
   args: [RELAY_SCRIPT],
   env: [{ name: RELAY_ADDRESS_VAR, value: url }, ...(electron ? [{ name: "ELECTRON_RUN_AS_NODE", value: "1" }] : [])],
 });
+/**
+ * A chat's server at Filament's MCP door as an agent that takes MCP over stdio alone is given it (chat-servers.js
+ * `serversFor`): the relay to its address, under its own name.
+ * @param {{ name: string, url: string }} s @returns {import("../chat-servers.js").Given}
+ */
+export const relayGiven = ({ name, url }) => {
+  const r = relayServer(url, { name });
+  return { name, command: r.command, args: r.args, env: Object.fromEntries(r.env.map((e) => [e.name, e.value])), headers: {} };
+};
 
 /** The allowance relay (mcp-allowance.js), which keeps another server's tools within what the agent keeps of them. */
 export const ALLOWANCE_SCRIPT = fileURLToPath(new URL("./mcp-allowance.js", import.meta.url));
@@ -50,22 +59,27 @@ export const ALLOWANCE_SCRIPT = fileURLToPath(new URL("./mcp-allowance.js", impo
 /**
  * The servers a session is given beside Filament's own, for an agent that keeps only so much of its servers' tools
  * (`mcpBudget`, core/tool-budget.js: Antigravity fills one budget smallest tool first and leaves the rest out of its
- * prompt unseen): Filament's own tools are fitted to their share (`own`, http/mcp.js), and each other server over stdio
- * starts through the allowance relay, which lists only its share of its tools, smallest first — so none can crowd
- * Filament's task graph, agent tool or mailbox out (the owner's chat of 11-25). Where the relay is missing, or a server
- * is reached over HTTP, it is given as it is and the words say so. No budget: given as they are, and Filament's own whole.
+ * prompt unseen): Filament's own tools are fitted to their share (`own`, http/mcp.js), and each other server lists only
+ * its share of its tools, smallest first — so none can crowd Filament's task graph, agent tool or mailbox out (the
+ * owner's chat of 11-25): a chat's server at Filament's MCP door (`base`'s) by its address, over HTTP or through the
+ * relay (http/mcp-connector.js); another over stdio started through the allowance relay. Where the relay is missing,
+ * or a server is reached over HTTP elsewhere, it is given as it is and the words say so. No budget: given as they are,
+ * and Filament's own whole.
  * @param {any[]} servers  ACP's shape (`acpServers`), Filament's own not among them
  * @param {number | null | undefined} budget  the profile's `mcpBudget`
- * @param {{ title: string, execPath?: string, electron?: boolean, here?: boolean }} o
+ * @param {{ title: string, base?: string, execPath?: string, electron?: boolean, here?: boolean }} o
  * @returns {{ servers: any[], own: number | null, words: string[] }}
  */
-export function withinBudget(servers, budget, { title, execPath = process.execPath, electron = !!process.versions.electron, here = existsSync(ALLOWANCE_SCRIPT) }) {
+export function withinBudget(servers, budget, { title, base = "", execPath = process.execPath, electron = !!process.versions.electron, here = existsSync(ALLOWANCE_SCRIPT) }) {
   if (!budget) return { servers, own: null, words: [] };
   const share = shareBudget(budget, servers.length);
   const kb = (/** @type {number} */ n) => `${Math.round(n / 1000)} KB`;
   const words = [`acp: ${title} keeps about ${kb(budget)} of its MCP servers' tools and leaves the rest out of its prompt unseen: Filament's own are fitted to ${kb(share.own)}`];
   if (!servers.length) return { servers, own: share.own, words };
   const wrapped = servers.map((s) => {
+    if (atDoor(base, s.url)) return { ...s, url: withAllowance(s.url, share.each) };
+    const relayed = s.args?.[0] === RELAY_SCRIPT && Array.isArray(s.env) ? s.env.find((/** @type {any} */ e) => e?.name === RELAY_ADDRESS_VAR) : null;
+    if (relayed && atDoor(base, relayed.value)) return { ...s, env: s.env.map((/** @type {any} */ e) => (e === relayed ? { ...e, value: withAllowance(e.value, share.each) } : e)) };
     if (!here || typeof s.command !== "string") return s;
     const env = Array.isArray(s.env) ? s.env : [];
     const added = electron && !env.some((/** @type {any} */ e) => e?.name === "ELECTRON_RUN_AS_NODE") ? ["ELECTRON_RUN_AS_NODE"] : [];
@@ -682,12 +696,13 @@ export function planToolset({
   // not get, which is the one thing a "which mode am I in" display must not do.
   const bridgeEffective = native ? "native" : fullBridge ? "full" : turn.bridge === "off" ? "off" : "prompts";
   // The upstream's own servers and the chat's (HarnessV4_Overnight_Plan OV-D15, OV-D16): ACP carries no server's
-  // folder, and an HTTP one only to an agent that takes MCP over HTTP.
+  // folder — the chat's start at Filament's MCP door, in the session's — and an address only to an agent that takes MCP
+  // over HTTP: one that takes it over stdio alone reaches the chat's through Filament's relay, as it does Filament's own.
   const title = agentTitle(upstream);
   // Another machine's agents' chat (acp-turn.js `fenced`): none of this machine's servers, and Claude Code's own tools
   // that reach past the folder off.
   const fenced = turn.toolsAt?.agentsChat === true;
-  const chat = serversFor(acp, turn.toolsAt?.mcp, { title, http: mcpHttpOk, cwd: false, fenced });
+  const chat = serversFor(acp, turn.toolsAt?.mcp, { title, http: mcpHttpOk, cwd: false, fenced, relay: relayed ? relayGiven : null });
   const mcpServers = acpServers(chat.servers);
   const chatWords = [...chat.words];
   // The folders the chat adds for reading (OV-D23), to an agent that takes them: Claude Code's added directories.
@@ -753,7 +768,7 @@ export function planToolset({
   // (k18): kept from its list, refused when called, and named in its standing context (`offNamed`).
   const switchedOff = new Set(Array.isArray(turn.toolsAt?.off) ? turn.toolsAt.off : []);
   const handsOff = toolsetOffered ? handsOffOf(switchedOff) : [];
-  const budgeted = wantMcp ? withinBudget(mcpServers, profile?.mcpBudget, { title }) : { servers: mcpServers, own: null, words: [] };
+  const budgeted = wantMcp ? withinBudget(mcpServers, profile?.mcpBudget, { title, base: String(mcpBase || "") }) : { servers: mcpServers, own: null, words: [] };
   mcpServers.splice(0, mcpServers.length, ...budgeted.servers);
   chatWords.push(...budgeted.words);
   if (wantMcp) {

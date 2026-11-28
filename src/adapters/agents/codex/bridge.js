@@ -2251,7 +2251,7 @@ export class CodexBridge extends TurnBridge {
     // Another machine's agents' chat (app/acp-turn.js `fenced`) is given none of them, and those of the person's own
     // Codex config are off (`theirsOff`).
     const fenced = turn.toolsAt?.agentsChat === true;
-    const chat = serversFor(acp, turn.toolsAt?.mcp, { title: agentTitle(upstream), http: true, cwd: true, fenced });
+    const chat = serversFor(acp, turn.toolsAt?.mcp, { title: agentTitle(upstream), http: true, cwd: true, fenced, clocks: true });
     // A side agent's compaction line, handed as Claude Code's is: Codex compacts its thread by itself once a turn's
     // context crosses it (`model_auto_compact_token_limit`), in the middle of a turn. A main chat's line is weighed by
     // Filament between turns.

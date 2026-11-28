@@ -42,6 +42,16 @@ export const policyRefused = (policy) => (isPolicy(policy) ? `the ${policy} perm
  * @param {string} base @param {string} token
  */
 export const mcpAddress = (base, token) => `${base}/mcp/${token}`;
+/** The path a chat's MCP server's address at Filament's MCP door starts with, after Filament's own (http/mcp-connector.js). */
+export const CONNECTOR_PATH = "/mcp/c/";
+/** Whether an address is one of Filament's MCP door's, from Filament's own `base`. @param {string} base @param {unknown} url */
+export const atDoor = (base, url) => !!base && typeof url === "string" && url.startsWith(`${base}${CONNECTOR_PATH}`);
+/**
+ * A server's address at the door, which lists at most `allowance` bytes of its tools, smallest first, as an agent with a
+ * budget for its servers' tools fills it (core/tool-budget.js `keepSmallest`; Antigravity's).
+ * @param {string} url @param {number} allowance
+ */
+export const withAllowance = (url, allowance) => `${url.split("?")[0]}?allowance=${Math.max(0, Math.floor(allowance))}`;
 /** Filament's own server's address as a record on disk keeps it: its token left out. @param {string} url */
 export const addressKept = (url) => url.replace(/\/mcp\/[^/]*$/, "/mcp/");
 /**
@@ -159,8 +169,10 @@ const ASK_IDS = new WeakMap();
  *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>,
  *   hookAnswer?: (event: string, payload: any, o?: HookHold) => Promise<object>, askAnswer?: (payload: any, o?: HookHold) => Promise<{ text: string, why: string, how?: "vetoed" | "refused" } | null>,
  *   none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[],
- *   redact?: ((text: string) => string) | null }} ToolsAt  `redact`: the chat's redaction as the turn read its settings
- *   at its start (k15), which Filament's answers fall back on where the settings cannot be read now
+ *   redact?: ((text: string) => string) | null, door?: string }} ToolsAt  `redact`: the chat's redaction as the turn read its settings
+ *   at its start (k15), which Filament's answers fall back on where the settings cannot be read now. `door`: the chat's
+ *   name at Filament's MCP door, which its servers are given under (http/mcp-connector.js): a server's question in the
+ *   middle of a call reaches the chat's turn at work by it (`TurnBridge.askOn`)
  */
 /**
  * What the hook door hands the turn answering a hook (http/agent-hooks.js): `signal`, aborted once the agent hangs the
@@ -179,9 +191,14 @@ const ASK_IDS = new WeakMap();
  * @typedef {{ how: "vetoed" | "refused", why: string, hook?: string, said: string, input?: Record<string, any> }} HookRefusal
  */
 /**
- * One of the chat's own MCP servers (`plugins.mcp`): over stdio or streamable HTTP. `load` is Filament's own loop's
- * (E49), which no agent is given; `note`, what of it the place uses, is said in the agent's standing context.
- * @typedef {{ name: string, command?: string, args?: string[], env?: Record<string, string>, cwd?: string, url?: string, headers?: Record<string, string>, load?: string, note?: string }} ChatServer
+ * One of the chat's own MCP servers (`plugins.mcp`), as a turn hands it on: at Filament's MCP door, an address under its
+ * own name (http/mcp-connector.js `DoorGiven`, s6 g-gateway) — or, with no door, as the chat lists it, over stdio or
+ * HTTP (`type` "sse" for the older transport). `load` is Filament's own loop's (E49), which no agent is given; `note`,
+ * what of it the place uses, is said in the agent's standing context; the person's clocks (`toolTimeoutSec`,
+ * `startupTimeoutSec`) go to an agent that keeps clocks of its own; `edits`: the door's count of the person's edits that
+ * changed its tools, which reopens the agent's session (chat-servers.js `chatKeyOf`).
+ * @typedef {{ name: string, command?: string, args?: string[], env?: Record<string, string>, cwd?: string, url?: string, type?: "http" | "sse", headers?: Record<string, string>,
+ *   account?: string, toolTimeoutSec?: number, startupTimeoutSec?: number, edits?: number, load?: string, note?: string }} ChatServer
  */
 /** @typedef {import("./asks.js").AskForm} AskForm @typedef {import("./asks.js").AskAnswer} AskAnswer */
 /**
@@ -1274,6 +1291,22 @@ export class TurnBridge {
     }
     say({ type: "ask-end", id, outcome: answer.outcome, words: answerWords(form, answer), ...(nobody ? { nobody: true } : {}) });
     return answer;
+  }
+  /**
+   * A question put to the person on the chat's turn at work now, as `askPerson` puts it; with none running, to nobody.
+   * A chat's MCP server asking in the middle of a call at Filament's door (http/mcp-connector.js), which knows the chat by
+   * the name its turns give their servers under there (`toolsAt.door`), not by its agent's session. A chat's turns run
+   * one after another, each live from its start — the next one waiting on the one before —, so the one at work is the
+   * earliest of them still live.
+   * @param {string} door @param {AskForm} form @param {{ signal?: AbortSignal | null }} [o]
+   */
+  askOn(door, form, o = {}) {
+    const live = [...this.live].find((t) => !t.done && !!door && t.toolsAt?.door === door) || null;
+    return this.askPerson(live, form, o);
+  }
+  /** Whether a turn of the chat whose servers Filament's MCP door gives under `door` runs now (`askOn`). @param {string} door */
+  liveOn(door) {
+    return !!door && [...this.live].some((t) => !t.done && t.toolsAt?.door === door);
   }
   /**
    * A card a pre-tool hook held, handed to the agent's own ask as the hook let it go (asks.js `handOverCard`): said on

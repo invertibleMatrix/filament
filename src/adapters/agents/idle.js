@@ -13,6 +13,13 @@
 export const CHAT_KEPT_MS = 30 * 24 * 3600_000;
 
 /**
+ * How long an agent holds a chat's session unused before it lets go of it: the upstream's `acp.sessionIdleMinutes`, 240
+ * unless set — the clock a chat's servers at Filament's MCP door stay by too (http/mcp-connector.js).
+ * @param {any} acp  the upstream's agent settings
+ */
+export const sessionIdleMs = (acp) => Math.max(1, Number(acp?.sessionIdleMinutes) || 240) * 60000;
+
+/**
  * What the idle sweep does with a chat's record:
  * - `keep`: work is queued or running on it (`inUse`), or it has not been idle past its own limit (`idleMs`, the
  *   upstream's `acp.sessionIdleMinutes` as the record was made);

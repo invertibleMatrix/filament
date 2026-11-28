@@ -76,6 +76,20 @@ export function agentEnv(extra = {}, remove = []) {
 }
 
 /**
+ * The environment a coding agent's chat's MCP servers over stdio start from at Filament's MCP door, as the agent
+ * started them before the door (s6 g-gateway): Codex from a short list of its own, which Filament's own commands'
+ * (hands.js `safeEnv`, null here) holds and more, nothing secret; every other agent from its own environment (`env`,
+ * as `agentEnv` gives it), less Filament's own variables (`FILAMENT_*`), which no program but Filament reads. The
+ * server's own `env` goes over either.
+ * @param {{ type?: string } | null | undefined} upstream @param {Record<string, string>} env
+ * @returns {Record<string, string> | null}
+ */
+export function serverEnvOf(upstream, env) {
+  if (upstream?.type === "codex") return null;
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !/^FILAMENT_/i.test(k)));
+}
+
+/**
  * Take the variables an Electron program sets for itself out of `env` — Filament's own, at its start, so that every
  * program it runs inherits none: a terminal's shell, git, an MCP server, a coding agent (HarnessV3-Native NA-D5).
  * Answers the names taken.

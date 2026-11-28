@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { mcpServerProblem, mergeFolders, reachOf, resolveSettings, scopeOf, validateLayer, valueProblems } from "../src/services/session-settings.js";
 import { acpServers, chatKeyOf, codexServers, cursorServers, serversFor } from "../src/adapters/agents/chat-servers.js";
 import { resolveInside } from "../src/adapters/tools/fs-fence.js";
+import { connectMcp } from "../src/adapters/tools/mcp-client.js";
 import { runHand } from "../src/adapters/tools/hands.js";
 import { addedFoldersOf } from "../src/app/agent/turn.js";
 import { systemPromptFor } from "../src/app/agent/prompt.js";
@@ -102,6 +103,18 @@ describe("one list for every engine (OV-D15, OV-D16)", () => {
     assert.ok(stdioOnly.words.includes("mcp: the chat's server web is not given to Gemini CLI: it is reached over HTTP, and Gemini CLI takes MCP over stdio only (mcpCapabilities.http)"), stdioOnly.words.join("\n"));
   });
 
+  // (fails before: yes — s6 g-gateway: a server reached over HTTP never reached an agent that takes MCP over stdio alone)
+  test("one that takes MCP over stdio alone reaches a server at Filament's door through Filament's relay, under its own name; an older SSE server is said so", () => {
+    const door = { name: "web", url: "http://127.0.0.1:4321/mcp/c/chat/web/sig" };
+    const relay = (/** @type {{ name: string, url: string }} */ s) => ({ name: s.name, command: "node", args: ["relay.js"], env: { FILAMENT_RELAY_ADDRESS: s.url }, headers: {} });
+    const r = serversFor({}, [door], { title: "Gemini CLI", http: false, cwd: false, relay });
+    assert.deepEqual(acpServers(r.servers), [{ name: "web", command: "node", args: ["relay.js"], env: [{ name: "FILAMENT_RELAY_ADDRESS", value: door.url }] }]);
+    assert.deepEqual(r.words, ["mcp: the chat's MCP server given to Gemini CLI: web (stdio, through Filament's relay)"]);
+    const sse = serversFor({}, [{ name: "old", url: "http://127.0.0.1:9/sse", type: "sse" }], { title: "Claude Code", http: true, cwd: false });
+    assert.deepEqual(acpServers(sse.servers), [{ type: "sse", name: "old", url: "http://127.0.0.1:9/sse", headers: [] }], "given as the older transport it is, not as streamable HTTP");
+    assert.deepEqual(sse.words, ["mcp: the chat's MCP server given to Claude Code: old (sse)"]);
+  });
+
   // (fails before: yes — Codex and Cursor's SDK were given no server but Filament's own)
   test("each engine's own field: ACP's session params, Codex's config keys, Cursor's SDK option", () => {
     const { servers } = serversFor(CARD, CHAT, { title: "Codex", http: true, cwd: true });
@@ -111,10 +124,19 @@ describe("one list for every engine (OV-D15, OV-D16)", () => {
       { type: "http", name: "web", url: "http://127.0.0.1:9/mcp", headers: [{ name: "Authorization", value: "Bearer s3cret-header" }] },
     ]);
     assert.deepEqual(codexServers(servers), {
-      "mcp_servers.git": { command: "git-mcp", args: [], env: { G: "2" } },
-      "mcp_servers.files": { command: "node", args: ["files.mjs"], env: { TOKEN: "s3cret-env" }, cwd: "/srv/files" },
-      "mcp_servers.web": { url: "http://127.0.0.1:9/mcp", http_headers: { Authorization: "Bearer s3cret-header" } },
+      "mcp_servers.git": { command: "git-mcp", args: [], env: { G: "2" }, startup_timeout_sec: 20, tool_timeout_sec: 86405 },
+      "mcp_servers.files": { command: "node", args: ["files.mjs"], env: { TOKEN: "s3cret-env" }, cwd: "/srv/files", startup_timeout_sec: 20, tool_timeout_sec: 86405 },
+      "mcp_servers.web": { url: "http://127.0.0.1:9/mcp", http_headers: { Authorization: "Bearer s3cret-header" }, startup_timeout_sec: 20, tool_timeout_sec: 86405 },
     });
+    // (fails before: yes — Codex was given none of the person's clocks, and its own 10 s start was shorter than the door's)
+    const timed = serversFor({}, [{ name: "slow", url: "http://127.0.0.1:1/mcp/c/chat/slow/sig", startupTimeoutSec: 60, toolTimeoutSec: 600 }], { title: "Codex", http: true, cwd: true });
+    assert.deepEqual(codexServers(timed.servers), { "mcp_servers.slow": { url: "http://127.0.0.1:1/mcp/c/chat/slow/sig", startup_timeout_sec: 65, tool_timeout_sec: 605 } }, "the person's, and room for the door between");
+    // (fails before: yes — a clock edit opened every agent's session again, Claude Code's and Antigravity's too, which
+    // are never told the clocks; review of 11-28)
+    const slow = [{ name: "slow", url: "http://127.0.0.1:1/mcp/c/chat/slow/sig", toolTimeoutSec: 600 }];
+    const slower = [{ ...slow[0], toolTimeoutSec: 900 }];
+    assert.equal(chatKeyOf(slower), chatKeyOf(slow), "an agent never told the clocks keeps its session");
+    assert.notEqual(serversFor({}, slower, { title: "Codex", http: true, cwd: true, clocks: true }).key, serversFor({}, slow, { title: "Codex", http: true, cwd: true, clocks: true }).key, "Codex, told them, resumes its thread with them");
     assert.deepEqual(cursorServers(servers), {
       git: { command: "git-mcp", args: [], env: { G: "2" } },
       files: { command: "node", args: ["files.mjs"], env: { TOKEN: "s3cret-env" }, cwd: "/srv/files" },
@@ -234,8 +256,10 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
   const olderSeen = join(root, "older-seen.jsonl");
   /** @type {(call: any) => any} */
   let brain = () => undefined;
+  /** What the stdio server was sent, and the secret of its env it read as it was. */
+  const filesLog = join(root, "files-log.jsonl");
   /** The chat's servers: a real stdio server, and one over HTTP no one answers at. */
-  const FILES = { name: "files", command: process.execPath, args: [MCP_FIXTURE], env: { TOKEN: "s3cret-env" } };
+  const FILES = { name: "files", command: process.execPath, args: [MCP_FIXTURE], env: { TOKEN: "s3cret-env", FIXTURE_FLAG: "s3cret-flag", MCP_FIXTURE_LOG: filesLog, MCP_FIXTURE_ECHO: "FAKE_ACP_SESSION_CAPS" } };
   const WEB = { name: "web", url: "http://127.0.0.1:9/mcp", headers: { Authorization: "Bearer s3cret-header" } };
   before(async () => {
     for (const d of [projDir, added]) mkdirSync(d);
@@ -249,7 +273,7 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
       configure: (cfg) => {
         cfg.upstreams = [
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
-          { id: "claudeish", name: "claudeish", type: "acp", acp: acp({ FAKE_ACP_CALLS: calls, FAKE_ACP_SEEN: claudeishSeen, FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_SESSION_CAPS: "additionalDirectories,resume", FAKE_ACP_MCP_CAPS: "http" }) },
+          { id: "claudeish", name: "claudeish", type: "acp", acp: acp({ FAKE_ACP_CALLS: calls, FAKE_ACP_SEEN: claudeishSeen, FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_SESSION_CAPS: "additionalDirectories,resume", FAKE_ACP_MCP_CAPS: "http", FILAMENT_AGENT_ONLY: "1" }) },
           { id: "older", name: "older", type: "acp", acp: acp({ FAKE_ACP_CALLS: olderCalls, FAKE_ACP_SEEN: olderSeen, FAKE_ACP_NO_LOAD: "1" }) },
         ];
         cfg.routes = [
@@ -370,17 +394,32 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
     assert.equal(existsSync(join(added, "two.md")), false);
   });
 
-  // (fails before: yes — a coding agent's session opened with its upstream's servers and Filament's own alone)
-  test("a coding agent is given the chat's servers and folders as its session opens; a change opens it again; nothing secret is kept", async () => {
+  // (fails before: yes — a coding agent's session opened with its upstream's servers and Filament's own alone; then,
+  // s6 g-gateway, with the chat's servers as written, an env's and a header's secrets with them)
+  test("a coding agent is given the chat's servers and folders as its session opens, each at Filament's door, no secret given; a change opens it again; nothing secret is kept", async () => {
     const id = await session("claudeish/fake-a", { plugins: { mcp: [FILES, WEB] }, loop: { addedFolders: [added] } });
     const first = await turn(id, "hello");
     const opened = opens(calls).at(-1);
     assert.equal(opened?.method, "session/new");
-    assert.deepEqual(opened.servers, ["files:stdio", "web:http"]);
+    assert.deepEqual(opened.servers, ["files:http", "web:http"]);
+    assert.equal(opened.doors?.length, 2, "each at Filament's door");
+    for (const [i, name] of ["files", "web"].entries()) assert.match(String(opened.doors[i]), new RegExp(`^${shim.url}/mcp/c/[^/]+/${name}/[\\w-]{32}$`), "under its own name");
+    assert.deepEqual(secretsIn(opened), [], "no secret in what the agent opened with");
+    // The agent's call at its address reaches the server itself: started in the chat's folder, its env as the chat wrote it.
+    const agent = await connectMcp({ name: "files", url: String(opened.doors[0]), type: "http" }, { timeoutMs: 20_000 });
+    try {
+      assert.equal(await agent.call("write_note", { name: "through-door", text: "hi" }), "wrote through-door.txt");
+    } finally {
+      await agent.close();
+    }
+    assert.equal(readFileSync(join(projDir, "through-door.txt"), "utf8"), "hi", "in the chat's folder");
+    const called = sent(filesLog).find((m) => m.method === "tools/call");
+    assert.equal(called?.env, "s3cret-flag", "its env reached it, at Filament");
+    assert.deepEqual(sent(filesLog).find((m) => m.started)?.started, { echoed: "additionalDirectories,resume", filament: [] }, "started from the agent's environment, Filament's own variables left out");
     assert.ok(typeof opened.mcpUrl === "string" && /\/mcp\//.test(opened.mcpUrl), "Filament's own server beside them");
     assert.equal(opened.dirs?.length, 1);
     assert.ok(same(opened.dirs[0], realpathSync.native(added)), opened.dirs[0]);
-    assert.ok(first.changes.includes("mcp: the chat's MCP servers given to claudeish: files (stdio), web (http)"), first.changes.join("\n"));
+    assert.ok(first.changes.includes("mcp: the chat's MCP servers given to claudeish: files (http), web (http)"), first.changes.join("\n"));
     assert.ok(first.changes.some((c) => /^acp: claudeish is given the chat's added folder to read: /.test(c)), first.changes.join("\n"));
     assert.ok(![...prompted(), JSON.stringify(opened)].some((p) => p.includes('<filament-context kind=\\"folders\\">') || p.includes('<filament-context kind="folders">')), "opened with them, it is not told them again in words");
     assert.deepEqual(secretsIn(first.rec), [], "the turn's record");
@@ -406,7 +445,8 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
     const fewer = await turn(id, "fewer", false, true);
     const reopened = opens(calls).at(-1);
     assert.match(String(reopened?.method), /^session\/(resume|load)$/);
-    assert.deepEqual(reopened.servers, ["files:stdio"]);
+    assert.deepEqual(reopened.servers, ["files:http"]);
+    assert.equal(reopened.doors?.[0], opened.doors[0], "the server it keeps, at the same address");
     assert.equal(reopened.dirs?.length, 1, "the folders, whole at every open");
     assert.ok(fewer.changes.some((c) => /(resumed|loaded) again: the chat's own MCP servers or added folders changed what it opens with$/.test(c)), fewer.changes.join("\n"));
     assert.notEqual(reopened.mcpUrl, opened.mcpUrl, "at a new address: Claude's adapter keeps a session's query while its servers stay as they were");
@@ -453,16 +493,15 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
       const door = String(opened.doors?.[0]);
       assert.match(door, new RegExp(`^${shim.url}/mcp/c/[^/]+/linear/[\\w-]{32}$`));
       assert.ok(first.changes.includes(`mcp: the chat's server linear is given through Filament, with its sign-in on ${new URL(f.url).host}`), first.changes.join("\n"));
-      /** What the agent asks at the address it was given. @returns {Promise<[number, string]>} */
-      const whoami = async () => {
-        const r = await fetch(door, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "whoami", arguments: {} } }) });
-        return [r.status, JSON.stringify(await r.json())];
-      };
-      const [status, said] = await whoami();
-      assert.equal(status, 200);
-      assert.ok(said.includes("signed in as test-user (grant 1)"), said);
-      f.expireAll();
-      assert.equal((await whoami())[0], 200, "run out: renewed at the door");
+      // What the agent asks at the address it was given, as its own client would.
+      const agent = await connectMcp({ name: "linear", url: door, type: "http" }, { timeoutMs: 20_000 });
+      try {
+        assert.equal(await agent.call("whoami", {}), "signed in as test-user (grant 1)");
+        f.expireAll();
+        assert.equal(await agent.call("whoami", {}), "signed in as test-user (grant 1)", "run out: renewed at the door");
+      } finally {
+        await agent.close();
+      }
       const count = opens(calls).length;
       const again = await turn(id, "again");
       assert.equal(opens(calls).length, count, "renewed: no open");
@@ -480,7 +519,7 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
     const first = await turn(id, "hello");
     const opened = opens(olderCalls).at(-1);
     assert.equal(opened?.method, "session/new");
-    assert.deepEqual(opened.servers, ["files:stdio"]);
+    assert.deepEqual(opened.servers, ["files:http"]);
     assert.equal(opened.dirs, undefined);
     assert.ok(first.changes.some((c) => /^acp: older takes no added folders \(sessionCapabilities\.additionalDirectories\), so the chat's are named in its context instead/.test(c)), first.changes.join("\n"));
     const heard = sent(olderSeen).filter((c) => c.what === "prompt").map((c) => String(c.text)).join("\n");
@@ -592,9 +631,9 @@ describe("Codex and Cursor's SDK, each given the chat's servers and folders its 
     try {
       const first = await run("hello", { mcp: CHAT, dirs: [added] });
       const [start] = heard("thread/start");
-      assert.deepEqual(start.params.config["mcp_servers.git"], { command: "git-mcp", args: [] });
-      assert.deepEqual(start.params.config["mcp_servers.files"], { command: "node", args: ["files.mjs"], env: { TOKEN: "s3cret-env" }, cwd: "/srv/files" });
-      assert.deepEqual(start.params.config["mcp_servers.web"], { url: "http://127.0.0.1:9/mcp", http_headers: { Authorization: "Bearer s3cret-header" } });
+      assert.deepEqual(start.params.config["mcp_servers.git"], { command: "git-mcp", args: [], startup_timeout_sec: 20, tool_timeout_sec: 86405 });
+      assert.deepEqual(start.params.config["mcp_servers.files"], { command: "node", args: ["files.mjs"], env: { TOKEN: "s3cret-env" }, cwd: "/srv/files", startup_timeout_sec: 20, tool_timeout_sec: 86405 });
+      assert.deepEqual(start.params.config["mcp_servers.web"], { url: "http://127.0.0.1:9/mcp", http_headers: { Authorization: "Bearer s3cret-header" }, startup_timeout_sec: 20, tool_timeout_sec: 86405 });
       assert.ok(first.notes.includes("mcp: the chat's MCP servers given to cx: files (stdio), web (http)"), first.notes.join("\n"));
       assert.ok(first.notes.includes(`codex: the chat's added folders are readable to Codex as they stand: its sandbox reads anywhere, and Filament's judge of its commands takes ${added} as readable`), first.notes.join("\n"));
       assert.deepEqual(secretsIn(first.notes), []);

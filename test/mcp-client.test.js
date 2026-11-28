@@ -12,7 +12,7 @@ import { copyFileSync, mkdtempSync, rmSync, readFileSync, existsSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { removeDirs } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { connectMcp, createMcpPool, messagesFromHttp, sseReader, specKey, isMcpTool, McpError } from "../src/adapters/tools/mcp-client.js";
 import { gate, permissionQuestion, argSummary, isLoopTool } from "../src/app/agent/tools.js";
@@ -571,10 +571,13 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
       assert.deepEqual(events, ["connect a:3"]);
       assert.deepEqual([c1[0].fresh, c2[0].fresh], [true, false]);
       assert.equal(pool.size(), 1);
-      // A spec changed while its first version was still connecting: the newer wins and the older is closed, not left running.
+      // A spec changed while its first version was still connecting: the newer wins and the older is closed, not left
+      // running — nor handed, closing, to the turn that asked for it, which hears why instead.
       events.length = 0;
       const [d1, d2] = await Promise.all([pool.servers("s4", [{ name: "a", command: "x", args: ["4"] }]), pool.servers("s4", [{ name: "a", command: "x", args: ["5"] }])]);
-      assert.ok(d1[0].conn && d2[0].conn && d1[0].conn !== d2[0].conn);
+      assert.equal(d1[0].conn, null);
+      assert.match(String(d1[0].problem), /let go of as it started/);
+      assert.ok(d2[0].conn);
       assert.deepEqual(events.slice(0, 2), ["connect a:4", "connect a:5"]);
       assert.ok(events.includes("close a:4"), events.join(", "));
       assert.equal(pool.size(), 2, "s3 and s4 hold one each");
@@ -611,6 +614,104 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
     } finally {
       pool.closeAll();
     }
+  });
+
+  // (fails before: yes — a server refused for its sign-in was held back with the token Filament held for it, read with
+  // no bound: a renewal that stalled held the turn's servers with it, for good; review of 11-28)
+  test("a server refused for its sign-in is answered for within seconds, however long the sign-in takes to say its token", { timeout: 30_000 }, async () => {
+    const pool = createMcpPool({
+      connect: /** @type {any} */ (async (/** @type {any} */ spec) => { throw new McpError(`MCP server ${spec.name}: signed out`, { data: { signIn: true } }); }),
+      auth: /** @type {any} */ ({ header: () => new Promise(() => {}) }),
+      failedWaitMs: 30_000,
+    });
+    try {
+      const t0 = Date.now();
+      const [s] = await pool.servers("s", [{ name: "r", url: "https://r.example/mcp" }]);
+      assert.equal(s.conn, null);
+      assert.match(String(s.problem), /signed out/);
+      assert.ok(Date.now() - t0 < 15_000, `answered in ${Date.now() - t0} ms`);
+    } finally {
+      await pool.closeAll();
+    }
+  });
+
+  // (fails before: yes — a connect on its way as its spec was edited was let go of by nothing: a close stopped the newer
+  // alone, and the older landed in a slot no one held, its server running on; review of 11-28)
+  test("a connect replaced by an edited spec's is let go of, and a close waits for both: neither lands, nor is handed out", async () => {
+    /** @type {Map<string, { ok: (c: any) => void, signal: AbortSignal }>} */
+    const waiting = new Map();
+    /** @type {string[]} */
+    const closed = [];
+    const conn = (/** @type {string} */ tag) => ({ name: "a", transport: "stdio", serverInfo: null, tools: [], alive: () => true, call: async () => "", close: async () => void closed.push(tag) });
+    // A server that lands whatever its signal says, as one may that had answered as it was let go of.
+    const fakeConnect = (/** @type {any} */ spec, /** @type {any} */ o) => new Promise((ok) => waiting.set(spec.args[0], { ok, signal: o.signal }));
+    const pool = createMcpPool({ connect: /** @type {any} */ (fakeConnect) });
+    const settle = () => new Promise((r) => setImmediate(r));
+    const first = pool.servers("s", [{ name: "a", command: "x", args: ["v1"] }]);
+    await settle();
+    const second = pool.servers("s", [{ name: "a", command: "x", args: ["v2"] }]);
+    await settle();
+    assert.equal(waiting.get("v1")?.signal.aborted, true, "the first let go of as the edited one began");
+    let settled = false;
+    const closing = pool.close("s").then(() => (settled = true));
+    assert.equal(waiting.get("v2")?.signal.aborted, true, "the edited one let go of by the close");
+    waiting.get("v2")?.ok(conn("v2"));
+    for (let i = 0; i < 5; i++) await settle();
+    assert.equal(settled, false, "the close waits for the first too");
+    waiting.get("v1")?.ok(conn("v1"));
+    await closing;
+    assert.deepEqual(closed.sort(), ["v1", "v2"], "each closed as it landed, before the close settled");
+    assert.equal(pool.size(), 0, "neither kept");
+    for (const asked of [first, second]) {
+      const [r] = await asked;
+      assert.equal(r.conn, null, "nor handed to whoever asked");
+      assert.match(String(r.problem), /let go of as it started/);
+    }
+  });
+
+  // (fails before: yes — a turn asking for a server held back for its sign-in read the sign-in's token, and connected
+  // the server once it had it, though its slot was closed meanwhile: a server no one would close; review of 11-28)
+  test("a slot closed while its server's sign-in is read is not connected again by the ask that read it", async () => {
+    let refuse = true;
+    const conn = (/** @type {string} */ name) => ({ name, transport: "http", serverInfo: null, tools: [], alive: () => true, call: async () => "", close: async () => {} });
+    /** @type {(token: string) => void} */
+    let give = () => {};
+    let reads = 0;
+    const pool = createMcpPool({
+      connect: /** @type {any} */ (async (/** @type {any} */ spec) => {
+        if (refuse) throw new McpError(`MCP server ${spec.name}: signed out`, { data: { signIn: true } });
+        return conn(spec.name);
+      }),
+      auth: /** @type {any} */ ({ header: () => (++reads === 1 ? Promise.resolve("Bearer old") : new Promise((r) => (give = r))) }),
+      failedWaitMs: 30_000,
+    });
+    try {
+      const spec = { name: "r", url: "https://r.example/mcp" };
+      assert.equal((await pool.servers("s", [spec]))[0].conn, null, "refused, and held back with the token it was refused with");
+      refuse = false;
+      const asked = pool.servers("s", [spec]);
+      await until(() => reads === 2 || null, "the ask reading the sign-in's token");
+      await pool.close("s");
+      give("Bearer new");
+      const [r] = await asked;
+      assert.equal(r.conn, null, "nothing connected for a slot closed meanwhile");
+      assert.equal(pool.size(), 0);
+    } finally {
+      await pool.closeAll();
+    }
+  });
+
+  // (fails before: yes — every pool made added a listener for the process's exit and never took it away: a closed pool
+  // stayed held by the process, with what it last knew)
+  test("a pool listens for the process's exit only from its first server on, and no longer once it is closed", async () => {
+    const conn = (/** @type {string} */ name) => ({ name, transport: "stdio", serverInfo: null, tools: [], alive: () => true, call: async () => "", close: async () => {} });
+    const before = process.listenerCount("exit");
+    const pool = createMcpPool({ connect: /** @type {any} */ (async (spec) => conn(spec.name)) });
+    assert.equal(process.listenerCount("exit"), before, "nothing for a pool that holds no server");
+    await pool.servers("s", [{ name: "a", command: "x" }, { name: "b", command: "y" }]);
+    assert.equal(process.listenerCount("exit"), before + 1, "one, however many servers");
+    await pool.closeAll();
+    assert.equal(process.listenerCount("exit"), before, "none once closed");
   });
 
   // (fails before: yes — the slowness of 11-01: a server that did not answer was asked again by every turn, and every

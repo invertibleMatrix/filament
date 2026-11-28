@@ -33,17 +33,13 @@ export const BACK_PATH = "/api/mcp-servers/sign-in/back";
  */
 
 /**
- * A server as a chat lists it, which Filament's connector door (http/mcp-connector.js) gives a coding agent at its own
- * address.
- * @typedef {{ name: string, url?: string, headers?: Record<string, string>, account?: string }} Connector
- * The door's view of the sign-ins (`connectorAuth`): `standing`, whether a sign-in stands that gave no token now (a
- * renewal that failed for now: "in"), ended, or none.
- * @typedef {{ header: (url: string, headers: Record<string, string>, account?: string) => Promise<string | null>,
- *   renew: (url: string, headers: Record<string, string>, account?: string) => Promise<{ ok: boolean }>,
- *   standing?: (url: string, headers: Record<string, string>, account?: string) => "in" | "ended" | "none" }} ConnectorAuth
- * The door as a turn reaches it: `give` hands a chat's server out at Filament's address, `forget` lets go of what the
- * chat's last turn gave.
- * @typedef {{ give: <S extends Connector>(base: string, chat: string, s: S) => S, forget: (chat: string) => void }} ConnectorDoor
+ * Filament's MCP door as a turn reaches it (http/mcp-connector.js, s6 g-gateway): `set` gives the chat's servers as its
+ * turn lists them, each at the door's address and by its own name, and holds what the turn gave for their questions
+ * (`ask`), their folder (`cwd`), the environment one over stdio starts from (`env`), the record (`said`), how long
+ * they stay unasked (`idleMs`) and whether a turn of the chat runs (`busy`); `drop` lets go of a chat's servers,
+ * settled once they have gone; `close` of all.
+ * @typedef {{ set: (base: string, chat: string, list: readonly any[], o?: { cwd?: string, env?: Record<string, string | undefined> | null, ask?: ((form: any, o: { signal?: AbortSignal | null }) => Promise<any>) | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null }) => Promise<import("../../adapters/agents/turn-bridge.js").ChatServer[]>,
+ *   drop: (chat: string, why?: string) => Promise<void>, close: () => Promise<void> }} ConnectorDoor
  */
 
 /**
@@ -324,9 +320,10 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
 
   /**
    * New tokens for one sign-in (an address and an account, `signInKey`), one renewal at a time; a refusal ends the
-   * sign-in (HS-D89). `asks`: there is no sign-in to renew.
+   * sign-in (HS-D89), `ended`; one that failed otherwise (the server's sign-in page not answering) may go through later.
+   * `asks`: there is no sign-in to renew.
    * @param {string} key
-   * @returns {Promise<{ ok: boolean, words?: string, asks?: boolean }>}
+   * @returns {Promise<{ ok: boolean, words?: string, asks?: boolean, ended?: boolean }>}
    */
   function renew(key) {
     const inFlight = renewing.get(key);
@@ -336,7 +333,7 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
     const run = (async () => {
       const rec = store.get(key);
       if (!rec) return { ok: false, asks: true };
-      if (rec.ended) return { ok: false, words: `signed out by ${host}: sign in again in Library › Plugins & Connectors` };
+      if (rec.ended) return { ok: false, ended: true, words: `signed out by ${host}: sign in again in Library › Plugins & Connectors` };
       try {
         const t = await renewTokens(/** @type {any} */ (rec), { fetchImpl, now });
         store.put(key, withNew(rec, t));
@@ -347,7 +344,7 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
         if (!e.refused) return { ok: false, words: `its sign-in on ${host} could not be renewed: ${e.message}` };
         store.end(key, e.message, now());
         log("info", `mcp sign-in: ${host} ended its sign-in (${e.message})`);
-        return { ok: false, words: `signed out by ${host}: sign in again in Library › Plugins & Connectors` };
+        return { ok: false, ended: true, words: `signed out by ${host}: sign in again in Library › Plugins & Connectors` };
       }
     })().finally(() => renewing.delete(key));
     renewing.set(key, run);
@@ -388,16 +385,16 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
   };
 
   /**
-   * The chat's servers as a coding agent is given them (HS-D88, HC-149; the owner's of 11-07): a signed-in server at
-   * Filament's door (`give`, http/mcp-connector.js), which adds its token — of the account its place picks (S4b) — as it
-   * forwards each request, and renews it there: the agent holds no token, and a renewal changes nothing it was given, so
-   * its session goes on. One whose sign-in ended, or that holds no token, is left out, since the agent would meet only a
-   * refusal there. The record's words name each, never a token.
+   * The chat's servers a coding agent is given, each through Filament's door (http/mcp-connector.js, s6 g-gateway; HS-D88,
+   * HC-149; the owner's of 11-07), whose client adds a signed-in one's token — of the account its place picks (S4b) — to
+   * each request and renews it there: the agent holds no token, and a renewal changes nothing it was given, so its
+   * session goes on. One whose sign-in ended, or that holds no token, is left out, since the agent would meet only a
+   * refusal there. The record's words name each signed-in one, never a token.
    * @template {{ name: string, url?: string, headers?: Record<string, string>, account?: string }} S
-   * @param {readonly S[]} list @param {(s: S) => S} give
+   * @param {readonly S[]} list
    * @returns {{ list: S[], words: string[] }}
    */
-  function forAgent(list, give) {
+  function forAgent(list) {
     /** @type {S[]} */
     const out = [];
     /** @type {string[]} */
@@ -424,27 +421,11 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
         words.push(`mcp: the chat's server ${s.name} is left out: ${rec.ended ? `signed out by ${host} (sign in again in Library › Plugins & Connectors)` : `no token for ${host}`}`);
         continue;
       }
-      out.push(give(s));
+      out.push(s);
       words.push(`mcp: the chat's server ${s.name} is given through Filament, with its sign-in on ${host}`);
     }
     return { list: out, words };
   }
 
-  /**
-   * The connector door's view of the sign-ins (http/mcp-connector.js): the header and the renewal as Filament's own agent
-   * has them, and whether a sign-in stands that gave no token now — a renewal that failed for now, which the agent is
-   * told to ask again after — or ended, or there is none, which it is told to sign in for.
-   * @type {ConnectorAuth}
-   */
-  const connectorAuth = {
-    header: auth.header,
-    renew: auth.renew,
-    standing(url, headers, account = "") {
-      if (ownAuthorization(headers)) return "none";
-      const rec = store.get(signInKey(addressOf(url), account));
-      return !rec ? "none" : rec.ended ? "ended" : "in";
-    },
-  };
-
-  return { start, back, status, cancel, stateOf, look, signOut, signOutEvery, answered, auth, connectorAuth, forAgent };
+  return { start, back, status, cancel, stateOf, look, signOut, signOutEvery, answered, auth, forAgent };
 }

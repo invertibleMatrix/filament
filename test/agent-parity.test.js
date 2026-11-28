@@ -213,7 +213,13 @@ test("the relay carries an agent's MCP messages to Filament's address side by si
   const sessions = [];
   /** The calls whose connection closed before their answer, by id. @type {unknown[]} */
   const closedEarly = [];
+  /** The relay's asks for the stream of what the server says by itself, which this one keeps none of. */
+  let listens = 0;
   const server = createServer((req, res) => {
+    if (req.method === "GET") {
+      listens++;
+      return void res.writeHead(405, { allow: "POST" }).end();
+    }
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
@@ -256,6 +262,7 @@ test("the relay carries an agent's MCP messages to Filament's address side by si
     assert.match(got.find((m) => m.id === 4)?.error?.message, /^Filament's MCP server answered 500: it broke$/);
     assert.equal(got.find((m) => m.id === null)?.error?.code, -32700);
     assert.deepEqual(sessions.slice(1), ["s-1", "s-1", "s-1", "s-1"], "the session Filament gave goes with each message after");
+    await until(() => listens > 0 || null, "the relay's ask for the stream of what the server says by itself");
     // A call the agent cancels is closed at Filament, which stops it there; nothing is written for it.
     send({ jsonrpc: "2.0", id: 7, method: "endless" });
     await until(() => sessions.length === 6, "the endless call at Filament");
@@ -268,6 +275,7 @@ test("the relay carries an agent's MCP messages to Filament's address side by si
     await done;
     await until(() => closedEarly.includes(8), "the open call closed at Filament");
     assert.equal(got.length, 5, "nothing written for a call closed on purpose");
+    assert.equal(listens, 1, "a server that keeps no stream of what it says by itself is not asked for one again");
     const away = new PassThrough();
     let said = "";
     const awayOut = new PassThrough();
