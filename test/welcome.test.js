@@ -1623,8 +1623,9 @@ describe("the welcome tour", () => {
     assert.match(app, /onWelcome: \(\) => openTour\(\),/);
     assert.match(app, /await api\("\/config\/fields", \{ method: "PATCH", body: \{ set: \{ "ui\.welcome\.seen": true \} \} \}\);/);
     assert.match(app, /onStep: \(_i, id\) => prefs\.set\("welcomeStep", id\),/);
-    assert.match(app, /onExample: \(text\) => \{\n\s*if \(!chatOf\(state\.currentId\)\?\.chainId\) \{ pushNextAddress = true; newChat\(\); leaveScreen\(\); \}\n\s*composer\.fill\(text\);/, "a chat not sent yet takes the model the tour set");
-    assert.match(app, /onStart: \(\) => \{ pushNextAddress = true; newChat\(\); leaveScreen\(\); composer\.focus\?\.\(\); \},/);
+    // (a start that names its model is a chat of its own: a parked new chat on another model is not taken up — dc29afeb8)
+    assert.match(app, /onExample: \(text\) => \{\n\s*if \(!chatOf\(state\.currentId\)\?\.chainId\) \{ pushNextAddress = true; newChat\(\{ model: newChatModel\(\) \}\); leaveScreen\(\); \}\n\s*composer\.fill\(text\);/, "a chat not sent yet takes the model the tour set");
+    assert.match(app, /onStart: \(\) => \{ pushNextAddress = true; newChat\(\{ model: newChatModel\(\) \}\); leaveScreen\(\); composer\.focus\?\.\(\); \},/);
     // (fails before: yes — a folder picked left the screen under the tour, and the new address closed the tour with it)
     assert.match(app, /pickFolder: \(path\) => \(path \? Promise\.resolve\(path\) : pickProjectFolder\(\)\)\.then\(\(p\) => \{ if \(p\) \{ pushNextAddress = true; newChat\(\{ cwd: p \}\); \} return p \|\| null; \}\),\n\s*folders: \(\) => recentFolders\(\),\n\s*onSettings: \(section\) => \{ location\.hash = routeFor\("settings", \{ section \}\); \},/, "a folder picked leaves no screen while the tour is open");
     assert.match(app, /step: stepAt\(prefs\.get\("welcomeStep"\)\),\n\s*\/\/ Where a new chat starts now: Your work and Ready say it\.\n\s*folder: folderIn\.value\.trim\(\),/, "the tour told where a new chat starts now");
