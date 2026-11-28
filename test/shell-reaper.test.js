@@ -13,6 +13,7 @@ import { createInterface } from "node:readline";
 import { POWERSHELL, reapedWords, SHELL } from "../src/adapters/tools/shell.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { until } from "./helpers/wait.js";
+import { processesNow, runningWith } from "./helpers/processes.js";
 
 const SHELL_URL = new URL("../src/adapters/tools/shell.js", import.meta.url).href;
 
@@ -61,18 +62,8 @@ console.log(JSON.stringify(heard));`;
   });
 });
 
-/**
- * The processes whose command line carries `marker`, as Windows lists them — read only.
- * @param {string} marker @returns {{ ProcessId: number, Name: string }[]}
- */
-const running = (marker) =>
-  JSON.parse(
-    execFileSync(
-      String(POWERSHELL?.file),
-      ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${marker}*' -and $_.Name -ne 'powershell.exe' -and $_.Name -ne 'pwsh.exe' } | Select-Object ProcessId, Name)`],
-      { encoding: "utf8", windowsHide: true },
-    ).trim() || "[]",
-  );
+/** The processes whose command line carries a marker, as Windows' own table lists them — read only. */
+const running = runningWith;
 
 /**
  * A process that starts, as Filament does, a Git Bash command that forks a sleep and sleeps, and a PowerShell command
@@ -102,7 +93,7 @@ setInterval(() => {}, 1000);`;
     createInterface({ input: /** @type {any} */ (child.stdout) }).once("line", done);
     child.once("exit", (c) => fail(new Error(`it ended (${c}) before it started its commands`)));
   });
-  await until(() => running(m).length >= (left ? 1 : 3), "its commands' sleeps and node to run", { timeoutMs: 20_000 });
+  await until(async () => (await running(m)).length >= (left ? 1 : 3), "its commands' sleeps and node to run", { timeoutMs: 20_000 });
   return child;
 }
 
@@ -124,7 +115,7 @@ describe("a Filament that ends without stopping its commands (TL-D3, t-shell-cra
     const child = await filamentLike(m, null, report);
     child.kill();
     await ended(child);
-    await until(() => running(m).length === 0, "its commands to be ended", { timeoutMs: 60_000 });
+    await until(async () => (await running(m)).length === 0, "its commands to be ended", { timeoutMs: 60_000 });
     const r = await reportOf(report);
     assert.equal(r.commands, 2);
     // At least the node PowerShell ran, under its dead shell: what carries the tag in MSYS is its rounds' first.
@@ -139,7 +130,7 @@ describe("a Filament that ends without stopping its commands (TL-D3, t-shell-cra
     const child = await filamentLike(m, 300, report);
     child.stdin?.write("stop\n");
     await ended(child);
-    await until(() => running(m).length === 0, "its commands to be ended", { timeoutMs: 60_000 });
+    await until(async () => (await running(m)).length === 0, "its commands to be ended", { timeoutMs: 60_000 });
   });
 
   // (fails before: yes — the drops its stops wrote last were still on their way as it exited: the watcher looked
@@ -158,14 +149,8 @@ console.log(process.pid);
 process.exit(0);`;
     const pid = Number(execFileSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", windowsHide: true, timeout: 60_000 }).trim());
     // Its watcher, a child of a process gone, ends at its stdin's end: with something listed, only after looking for it.
-    const watchers = () =>
-      Number(
-        execFileSync(String(POWERSHELL?.file), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", `@(Get-CimInstance Win32_Process -Filter "ParentProcessId = ${pid}" | Where-Object { $_.CommandLine -like '*shell-reaper.js*' }).Count`], {
-          encoding: "utf8",
-          windowsHide: true,
-        }).trim(),
-      );
-    await until(() => watchers() === 0, "its watcher to end", { timeoutMs: 60_000 });
+    const watchers = async () => (await processesNow()).filter((p) => p.ppid === pid && p.commandLine?.includes("shell-reaper.js")).length;
+    await until(async () => (await watchers()) === 0, "its watcher to end", { timeoutMs: 60_000 });
     assert.equal(existsSync(report), false, existsSync(report) ? readFileSync(report, "utf8") : "");
   });
 
@@ -176,7 +161,7 @@ process.exit(0);`;
     const child = await filamentLike(m, 0, report, { left: true });
     child.stdin?.write("stop\n");
     await ended(child);
-    await until(() => running(m).length === 0, "what its command left to be ended", { timeoutMs: 60_000 });
+    await until(async () => (await running(m)).length === 0, "what its command left to be ended", { timeoutMs: 60_000 });
     assert.equal((await reportOf(report)).commands, 1);
   });
 });

@@ -597,10 +597,10 @@ export class RpcProcess extends EventEmitter {
   }
 
   // Agents spawn helpers (Cursor's node, Claude Code itself, Codex's sandbox), so the agent goes with its tree
-  // (kill-tree.js). An agent Node saw exit gets no taskkill. Settles once the kill is carried out; a kill after the
+  // (kill-tree.js). An agent Node saw exit gets no tree's end. Settles once the kill is carried out; a kill after the
   // first settles with it, so a stop that kills an agent whose kill began before it waits for that one (t-stop-all).
-  // The first kill says `ended` at once, before the tree is: its exit comes once taskkill is done, and what the tree
-  // was doing ends now.
+  // The first kill says `ended` at once, before the tree is: its exit comes once its tree's end is done, and what the
+  // tree was doing ends now.
   /** @returns {Promise<void>} */
   kill() {
     if (this.killing) return this.killing;
@@ -610,7 +610,7 @@ export class RpcProcess extends EventEmitter {
     this.exited = true;
     this.ended = true;
     if (first) this.emit("ended");
-    this.killing = killTree(child, { gone, warn: (what) => this.log("warn", `[${this.tag}] agent ${child?.pid}: taskkill ${what}; killing the agent directly`) });
+    this.killing = killTree(child, { gone, warn: (what) => this.log("warn", `[${this.tag}] agent ${child?.pid}: ${what}; killing the agent directly`) });
     return this.killing;
   }
 }

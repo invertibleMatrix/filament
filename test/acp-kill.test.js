@@ -1,7 +1,9 @@
 // @ts-check
-// An agent's kill is carried out, not assumed. On Windows the agent's tree goes through taskkill (agents spawn helpers
-// a bare kill would leave running); a full-suite run hung twice on an agent the bridge believed gone — nothing had read
-// taskkill's exit, and the agent's open pipes held the test file's process. An agent already gone gets no taskkill.
+// An agent's kill is carried out, not assumed. On Windows the agent's tree is ended with it (agents spawn helpers a
+// bare kill would leave running): through Windows' own table, and taskkill where that cannot run, which the tests of a
+// tree's end that fails take alone (`useTaskkill`). A full-suite run hung twice on an agent the bridge believed gone —
+// nothing had read taskkill's exit, and the agent's open pipes held the test file's process. An agent already gone gets
+// no tree's end.
 import "./helpers/clean-env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/acp.js";
+import { useTaskkill } from "../src/adapters/tools/kill-tree.js";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
 /** The process module carries no types of its own. */
@@ -54,7 +57,10 @@ test("a kill that taskkill fails to carry out, or that cannot start taskkill, st
   copyFileSync(join(process.env.SystemRoot || "C:\\Windows", "System32", "where.exe"), join(dir, "taskkill.exe"));
   const path = process.env.PATH;
   process.env.PATH = `${dir};${path}`;
+  // Trees end through the taskkill the PATH finds first.
+  useTaskkill("taskkill");
   t.after(() => {
+    useTaskkill(null);
     process.env.PATH = path;
     rmSync(dir, { recursive: true, force: true });
   });
@@ -75,22 +81,21 @@ test("a kill that taskkill fails to carry out, or that cannot start taskkill, st
 // (fails before: yes — kill() judged an agent gone by its exit code alone, and one that ended by a signal has none: taskkill
 // went after a pid another process may hold by then) — with a guard the mutation pass asked for: a taskkill that worked
 // leaves nothing to fall back on, and says nothing
-test("a taskkill that works ends the agent and says nothing; an agent already ended by a signal gets no taskkill at all", { skip: process.platform !== "win32" && "taskkill is Windows'" }, async (t) => {
+test("a tree's end that works ends the agent and says nothing; an agent already ended by a signal gets none at all", { skip: process.platform !== "win32" && "taskkill is Windows'" }, async (t) => {
   const worked = await agent(t);
   await worked.p.kill();
   await until(() => !alive(worked.pid), "the agent to end");
   assert.deepEqual(worked.lines, []);
-  // Ended by a signal, then killed again with a taskkill that refuses every call on the PATH: none is started.
+  // Ended by a signal, then killed again with trees ending through a taskkill that refuses every call: none is started.
   const ended = await agent(t);
   ended.p.child.kill();
   await until(() => !!ended.p.exitInfo, "Node to see it end");
   assert.deepEqual([ended.p.child.exitCode, ended.p.child.signalCode], [null, "SIGTERM"], "a signal's end has no exit code");
   const dir = mkdtempSync(join(tmpdir(), "filament-acp-kill-"));
   copyFileSync(join(process.env.SystemRoot || "C:\\Windows", "System32", "where.exe"), join(dir, "taskkill.exe"));
-  const path = process.env.PATH;
-  process.env.PATH = `${dir};${path}`;
+  useTaskkill(join(dir, "taskkill.exe"));
   t.after(() => {
-    process.env.PATH = path;
+    useTaskkill(null);
     rmSync(dir, { recursive: true, force: true });
   });
   await ended.p.kill();
@@ -108,9 +113,11 @@ test("a taskkill whose spawn throws at once still ends the agent, and says so", 
     return real.apply(this, args);
   };
   syncBuiltinESMExports();
+  useTaskkill("taskkill");
   try {
     await thrown.p.kill();
   } finally {
+    useTaskkill(null);
     cp.spawn = real;
     syncBuiltinESMExports();
   }

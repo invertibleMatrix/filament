@@ -17,7 +17,7 @@ import { createInterface } from "node:readline";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { listProcesses, orphansOf } from "../agents/left-running.js";
-import { SHELL, stopRounds, tagRound, taskkillPids } from "./shell.js";
+import { SHELL, endTreesOf, stopRounds, tagRound } from "./shell.js";
 
 /**
  * A command as Filament listed it: its key, its tag on Windows, its shell's id, when Filament started it and, where its
@@ -53,16 +53,17 @@ export async function reap(listed, endedAt) {
       .map((e) =>
         stopRounds(GONE, {
           scan: (round, until) => tagRound(/** @type {string} */ (e.tag), /** @type {string} */ (gitBash), round, until),
-          kill: taskkillPids,
+          kill: endTreesOf,
           gone: async () => true,
         }),
       ),
   );
   /** @type {string[]} */
   const unread = [];
+  const read = Date.now();
   const table = await listProcesses({ waitMs: TABLE_WAIT_MS, log: (_l, t) => unread.push(t) });
   const pids = orphansOf(table, listed, endedAt);
-  const kill = pids.length ? await taskkillPids(pids.map(String)) : { through: true, why: "" };
+  const kill = pids.length ? await endTreesOf(pids.map((pid) => ({ pid, notAfter: read }))) : { through: true, why: "" };
   return { processes: pids.length, left: [...left.filter(Boolean), ...unread, kill.through ? "" : kill.why].filter(Boolean).join("; ") };
 }
 

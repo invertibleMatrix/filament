@@ -161,6 +161,6 @@ export class LocalHands {
   kill(term) {
     if (!term.child || term.exit != null) return Promise.resolve();
     if (term.stop) return term.stop().then(() => {}, () => {});
-    return killTree(term.child, { warn: (what) => this.log("warn", `terminal ${term.child.pid}: taskkill ${what}; killing its shell directly`) });
+    return killTree(term.child, { warn: (what) => this.log("warn", `terminal ${term.child.pid}: ${what}; killing its shell directly`) });
   }
 }

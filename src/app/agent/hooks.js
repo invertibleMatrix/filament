@@ -177,7 +177,7 @@ export function runHook(hook, payload, { timeoutMs = DEFAULT_HOOK_TIMEOUT_MS, si
     const kill = () => {
       if (!proc.pid || killing) return;
       killing = killTree(proc, {
-        warn: (what) => (unkilled = `; Filament could not end what it started (taskkill ${what}) and killed its shell alone`),
+        warn: (what) => (unkilled = `; Filament could not end what it started (${what}) and killed its shell alone`),
         direct: () => (process.platform === "win32" ? proc.kill() : process.kill(-Number(proc.pid), "SIGKILL")),
       }).then(() => {
         const end = () => {

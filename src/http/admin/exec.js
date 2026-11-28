@@ -337,7 +337,7 @@ export function execRoutes(a) {
   /**
    * Stop its process tree (shell.js `startCommand`'s stop: on POSIX its process group — a child that left the group by
    * setsid, or daemonized, is out of its reach —; on Windows every process MSYS started that carries the shell's tag,
-   * found by Git Bash, with what it started, and taskkill /T over the shell while it lives — a program another Windows
+   * found by Git Bash, with what it started, and the shell's tree ended while it lives — a program another Windows
    * program started detached once the shell had exited, or with no Git Bash anything that outlived the shell, is out of
    * its reach). Once: an exec's end and its stop each ask for it, and each waits for the one stop (`treeStop`), which
    * may run on after the exec is "ended" — its shell gone, the passes still looking — and holds its copy till done.

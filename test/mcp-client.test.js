@@ -18,6 +18,7 @@ import { connectMcp, createMcpPool, messagesFromHttp, specKey, isMcpTool, McpErr
 import { gate, permissionQuestion, argSummary, isLoopTool } from "../src/app/agent/tools.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { POWERSHELL } from "../src/adapters/tools/shell.js";
+import { useTaskkill } from "../src/adapters/tools/kill-tree.js";
 
 /** The powershell hand rides only where there is a PowerShell (Windows): the tool list below holds its place. */
 const PS = POWERSHELL ? ["powershell"] : [];
@@ -301,9 +302,12 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
   });
 
   // (fails before: no — L4's mutation pass: waiting on the server's exit alone passed the test above, since taskkill
-  // takes the tree before that exit is heard; nothing held the close to taskkill's own end)
+  // takes the tree before that exit is heard; nothing held the close to taskkill's own end) — the tree's end here is
+  // taskkill's alone (`useTaskkill`), whose end can be heard late; Windows' own table's is waited on the same way
   test("on Windows the close settles only once taskkill itself is done, not at the server's exit", { skip: process.platform !== "win32" }, async (t) => {
     const c = await connectMcp({ name: "fx", command: process.execPath, args: [FIXTURE] }, { cwd: dir, timeoutMs: 10_000 });
+    useTaskkill("taskkill");
+    t.after(() => useTaskkill(null));
     const cp = /** @type {any} */ (childProcess);
     const real = cp.spawn;
     /** @type {number | null} */
@@ -345,7 +349,10 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
     // A taskkill that refuses every call: where.exe exits 2 on taskkill's arguments.
     copyFileSync(join(process.env.SystemRoot || "C:\\Windows", "System32", "where.exe"), join(bin, "taskkill.exe"));
     const path = process.env.PATH;
+    // Trees end through the taskkill the PATH finds first.
+    useTaskkill("taskkill");
     t.after(() => {
+      useTaskkill(null);
       process.env.PATH = path;
       rmSync(bin, { recursive: true, force: true });
     });
@@ -387,8 +394,10 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
         return real.apply(this, args);
       };
       syncBuiltinESMExports();
+      useTaskkill("taskkill");
       await fails.close();
     } finally {
+      useTaskkill(null);
       t.mock.timers.reset();
       cp.spawn = real;
       syncBuiltinESMExports();
@@ -409,9 +418,11 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
       return real.apply(this, args);
     };
     syncBuiltinESMExports();
+    useTaskkill("taskkill");
     try {
       await closedAtItsEnd(t, () => c.close());
     } finally {
+      useTaskkill(null);
       cp.spawn = real;
       syncBuiltinESMExports();
     }

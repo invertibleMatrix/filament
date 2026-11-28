@@ -1,17 +1,18 @@
 // @ts-check
-// HarnessV4_Tasks C4. Ending a process with what it started (adapters/tools/kill-tree.js). On Windows that is
+// HarnessV4_Tasks C4. Ending a process with what it started (adapters/tools/kill-tree.js). On Windows that was
 // taskkill's work, and three kills started it without reading its exit: a hook's command, a terminal's shell and
 // memory's engine. With taskkill failing, each kept running while Filament believed it gone. An agent's process and an
 // MCP server had the fix already, each in its own copy (test/acp-kill.test.js, test/mcp-client.test.js); all six go
-// through the one kill now.
+// through the one kill now. Its tree's end is Windows' own table's since (proc-tree.js, t-wmi-stop), taskkill's only
+// where that cannot run: the ends that fail here are taskkill's, taken alone (`useTaskkill`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { killTree } from "../src/adapters/tools/kill-tree.js";
+import { killTree, useTaskkill } from "../src/adapters/tools/kill-tree.js";
 import { LocalHands } from "../src/adapters/tools/local-hands.js";
 import { runHook } from "../src/app/agent/hooks.js";
 import { MemoryEngine } from "../src/memory-engine.js";
@@ -44,26 +45,29 @@ const scratch = (t) => {
 };
 
 /**
- * A taskkill that refuses every call, first on the PATH for this test: where.exe exits 2 on taskkill's arguments.
+ * A taskkill that refuses every call, the one trees end through alone for this test (`useTaskkill`): where.exe exits
+ * 2 on taskkill's arguments.
  * @param {import("node:test").TestContext} t
- * @returns {{ none: () => void, back: () => void }}  `none`: no taskkill to start at all; `back`: the refusing one
+ * @returns {{ none: () => void, back: () => void, missing: string }}  `none`: no taskkill to start at all (`missing`);
+ *   `back`: the refusing one
  */
 const refusingTaskkill = (t) => {
   const dir = mkdtempSync(join(tmpdir(), "filament-killtree-bin-"));
   copyFileSync(join(process.env.SystemRoot || "C:\\Windows", "System32", "where.exe"), join(dir, "taskkill.exe"));
-  const path = process.env.PATH;
-  const back = () => void (process.env.PATH = `${dir};${path}`);
+  const missing = join(dir, "nothing-here", "taskkill.exe");
+  const back = () => useTaskkill(join(dir, "taskkill.exe"));
   back();
   t.after(async () => {
-    process.env.PATH = path;
+    useTaskkill(null);
     await removeDirs(dir);
   });
-  return { none: () => void (process.env.PATH = join(dir, "nothing-here")), back };
+  return { none: () => useTaskkill(missing), back, missing };
 };
 
 /**
- * A taskkill that hangs, first on the PATH for this test: Node under taskkill's name, made to wait a minute before it
- * reads its arguments; its program (`exe`). It is ended at the test's end, where nothing ended it before.
+ * A taskkill that hangs, the one trees end through alone for this test: Node under taskkill's name, made to wait a
+ * minute before it reads its arguments; its program (`exe`). It is ended at the test's end, where nothing ended it
+ * before.
  * @param {import("node:test").TestContext} t
  */
 const hangingTaskkill = (t) => {
@@ -72,13 +76,12 @@ const hangingTaskkill = (t) => {
   const pidFile = join(dir, "pid");
   const wait = join(dir, "wait.cjs");
   writeFileSync(wait, `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);`);
-  const path = process.env.PATH;
   const options = process.env.NODE_OPTIONS;
-  process.env.PATH = `${dir};${path}`;
+  useTaskkill(join(dir, "taskkill.exe"));
   // NODE_OPTIONS reads a backslash in quotes as an escape.
   process.env.NODE_OPTIONS = `--require "${wait.replace(/\\/g, "/")}"`;
   t.after(async () => {
-    process.env.PATH = path;
+    useTaskkill(null);
     if (options === undefined) delete process.env.NODE_OPTIONS;
     else process.env.NODE_OPTIONS = options;
     const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
@@ -140,7 +143,7 @@ test("a taskkill that fails, or cannot start, leaves the process to the direct k
   path.back();
   await killing;
   await until(() => !alive(none.pid), "the parent to end");
-  assert.deepEqual(said, ["exited 2", "could not start (spawn taskkill ENOENT)"]);
+  assert.deepEqual(said, ["taskkill exited 2", `taskkill could not start (spawn ${path.missing} ENOENT)`]);
 });
 
 test("no taskkill for a process already gone, on the caller's word or by Node's own; none where there is no taskkill", ONLY_WIN, async (t) => {
@@ -181,24 +184,22 @@ test("a process that ended while taskkill looked for it is not a failure", ONLY_
   assert.deepEqual([said, ended.kills], [[], 0]);
   const stays = standIn();
   await killTree(stays, { warn: (w) => said.push(w) });
-  assert.deepEqual([said, stays.kills], [["exited 2"], 1]);
+  assert.deepEqual([said, stays.kills], [["taskkill exited 2"], 1]);
 });
 
 // (fails before: yes — the bug hunt of 10-30: nothing ended the wait for a taskkill that hung, so the kill, and every
 // stop that waited for it — memory's engine's among them — hung with it)
 test("a taskkill that hangs holds the kill no longer than its time: the process goes to the direct kill, and why is said", ONLY_WIN, async (t) => {
-  const fake = hangingTaskkill(t);
-  // The hanging one is the taskkill the kill starts: the first found in the folder, then on the PATH, as Node's spawn
-  // looks. Whether it gets as far as saying it started is node's start against the kill's half second, which a loaded
+  hangingTaskkill(t);
+  // Whether it gets as far as saying it started is node's start against the kill's half second, which a loaded
   // machine loses: the kill ends it at its time, up or not.
-  assert.equal(execFileSync("where", ["taskkill"], { encoding: "utf8", windowsHide: true }).split(/\r?\n/)[0], fake.exe, "the hanging taskkill is the one started");
   /** @type {string[]} */
   const said = [];
   const child = standIn();
   const killed = killTree(child, { warn: (w) => said.push(w), waitMs: 500 }).then(() => "settled");
   const out = await Promise.race([killed, new Promise((r) => setTimeout(() => r("still waiting"), 8_000))]);
   assert.equal(out, "settled", "the kill settles once taskkill's time is up");
-  assert.deepEqual([said, child.kills], [["did not finish in 1 s"], 1]);
+  assert.deepEqual([said, child.kills], [["taskkill did not finish in 1 s"], 1]);
 });
 
 // (fails before: yes — the hook's kill started taskkill and never read its exit: with taskkill failing nothing was

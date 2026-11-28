@@ -432,7 +432,7 @@ export class MemoryEngine {
 
   // The engine goes with what it started (kill-tree.js). Settles once the kill is carried out; only a stop waits for it.
   #kill(child) {
-    return killTree(child, { warn: (what) => this.log("warn", `memory engine ${child?.pid}: taskkill ${what}; killing the engine directly`) });
+    return killTree(child, { warn: (what) => this.log("warn", `memory engine ${child?.pid}: ${what}; killing the engine directly`) });
   }
 
   // The engine's answers, a line each: an answer carrying a whole recall or a long document arrives in many chunks, and
@@ -677,11 +677,11 @@ export class MemoryEngine {
     // sidecar did over its lifetime.
     this.#op(`memory engine stopped (pid ${pid ?? "?"})`, { sub: "stop", detail: this.#counts({ pid }) });
     // An install over this engine (the release's, at start) replaces files its process holds until it has ended.
-    // taskkill has no clock of its own: one not done in the time the exit is given is let go, and the engine ended
+    // Its tree's end is given the time the exit is: one not done by then is let go, and the engine ended
     // directly, so a stop always settles.
     const late = await Promise.race([killed.then(() => false), new Promise((r) => setTimeout(() => r(true), STOP_WAIT_MS).unref?.())]);
     if (late && child.exitCode == null && child.signalCode == null) {
-      this.log("warn", `memory engine ${pid}: taskkill did not finish in ${STOP_WAIT_MS / 1000} s; killing the engine directly`);
+      this.log("warn", `memory engine ${pid}: its tree's end did not finish in ${STOP_WAIT_MS / 1000} s; killing the engine directly`);
       try {
         child.kill();
       } catch {}

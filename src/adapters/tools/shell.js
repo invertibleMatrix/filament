@@ -8,15 +8,14 @@
 // else Windows PowerShell 5.1) for what is PowerShell's on Windows: processes, services, the registry, .NET.
 // Elsewhere `bash` is /bin/bash, or /bin/sh where there is none.
 import { readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
-import { spawn, execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { win32, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { SHELL_STOP_MS } from "../../core/stop-limits.js";
-import { durationWords } from "../../core/text.js";
-import { TASKKILL_MS, keepEnding } from "./kill-tree.js";
+import { TASKKILL_MS, endWindowsTrees, keepEnding } from "./kill-tree.js";
 import { listProcesses, orphansOf } from "../agents/left-running.js";
 
 /**
@@ -589,18 +588,18 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
   return { proc, stop };
 }
 
-const TASKKILL = () => win32.join(process.env.SystemRoot || process.env.SYSTEMROOT || "C:\\Windows", "System32", "taskkill.exe");
 /**
  * One pass of the stop (TL-D3), in bash builtins only (no PATH is needed): every process MSYS knows whose environment
  * carries the tag `$1`. One that runs the MSYS runtime (msys-2.0.dll in its maps) is killed there and then the MSYS
  * way — kill -9 waits out a fork in progress, where taskkill killed the parent mid-fork and left the half-born child
  * running for good, invisible to MSYS and lost to Windows' tree (probed: 2 of 8 stops of a forking loop leaked one;
  * none this way). A Windows program a bash started (node, npm) is not killed here but named by its Windows id, for
- * taskkill /T to take with the processes it started, which MSYS never sees. "msys" stands for each killed; "end", its
- * last line, says the pass looked through every process (one whose bash never started prints nothing).
+ * its tree's end (kill-tree.js `endWindowsTrees`) to take with the processes it started, which MSYS never sees.
+ * "msys<id>" stands for each killed, by its MSYS id; "end", its last line, says the pass looked through every process
+ * (one whose bash never started prints nothing).
  */
 const TAG_STOP =
-  'for d in /proc/[0-9]*; do while IFS= read -r -d "" v; do if [ "$v" = "$1=1" ]; then rt=; while read -r m; do case "$m" in *msys-2.0.dll*) rt=1; break;; esac; done 2>/dev/null < "$d/maps"; if [ -n "$rt" ]; then kill -9 "${d#/proc/}" 2>/dev/null; echo msys; else read -r w < "$d/winpid"; echo "$w"; fi; break; fi; done 2>/dev/null < "$d/environ"; done; echo end';
+  'for d in /proc/[0-9]*; do while IFS= read -r -d "" v; do if [ "$v" = "$1=1" ]; then rt=; while read -r m; do case "$m" in *msys-2.0.dll*) rt=1; break;; esac; done 2>/dev/null < "$d/maps"; if [ -n "$rt" ]; then kill -9 "${d#/proc/}" 2>/dev/null; echo "msys${d#/proc/}"; else read -r w < "$d/winpid"; echo "$w"; fi; break; fi; done 2>/dev/null < "$d/environ"; done; echo end';
 /**
  * How long the first pass of TAG_STOP may go quiet; each pass after it may go this much longer (a machine under load
  * starts Git Bash slowly, and a look that finds nothing says nothing until its end). One walks the system's processes
@@ -625,11 +624,12 @@ const PASSES_MS = STOP_MS - TASKKILL_MS - 2 * GONE_MS;
 const STOP_ROUNDS = 5;
 
 /**
- * One pass's look: whether it found any tagged process, the Windows ids of the Windows programs among them, and
- * whether it can be believed (`sure`: its "end" came through; false where the pass was cut — it went quiet, or ran
- * into the passes' end —, or its bash could not start or died before its end, so finding nothing says nothing of what
- * still runs).
- * @typedef {{ found: boolean, programs: string[], sure: boolean }} Scan
+ * One pass's look: each tagged process it found (`seen`: "msys<id>" for one it killed the MSYS way, the Windows id of
+ * a program), the Windows programs among them — each by its Windows id and, where the look named it, the moment it
+ * did (`notAfter`: a process under that id made later is another) —, and whether it can be believed (`sure`: its
+ * "end" came through; false where the pass was cut — it went quiet, or ran into the passes' end —, or its bash could
+ * not start or died before its end, so finding nothing says nothing of what still runs).
+ * @typedef {{ seen: string[], programs: import("./proc-tree.js").Root[], sure: boolean }} Scan
  */
 
 /**
@@ -655,7 +655,7 @@ export const stopTagged = (tag, gitBash, until, quietMs = SCAN_QUIET_MS, named) 
       clearTimeout(timer);
       const lines = out.split(/\s+/).filter(Boolean);
       const seen = lines.filter((w) => w !== "end");
-      done({ found: seen.length > 0, programs: seen.filter((w) => /^\d+$/.test(w)), sure: closed && lines.includes("end") });
+      done({ seen, programs: seen.filter((w) => /^\d+$/.test(w)).map((w) => ({ pid: Number(w) })), sure: closed && lines.includes("end") });
     };
     const cutPass = () => {
       try {
@@ -695,55 +695,47 @@ export const stopTagged = (tag, gitBash, until, quietMs = SCAN_QUIET_MS, named) 
     }
   });
 
-/**
- * What a taskkill did: whether it ran through (`through`: not when it could not start, nor when it outran TASKKILL_MS
- * and was ended — what it had killed by then stays killed —; an exit code of its own, an id already gone among
- * several, is a run through), and "" where it ended well, else why not ("exited 128", "did not finish in 10 s",
- * "could not start (…)").
- * @typedef {{ through: boolean, why: string }} Kill
- */
+/** @typedef {import("./kill-tree.js").Kill} Kill */
 
 /**
- * taskkill /F /T over `pids`: each with the native processes under it, given TASKKILL_MS.
- * @param {string[]} pids @returns {Promise<Kill>}
+ * Each Windows id ended with its tree (kill-tree.js `endWindowsTrees`), given `waitMs` (TASKKILL_MS).
+ * @param {import("./proc-tree.js").Root[]} roots @param {number} [waitMs] @returns {Promise<Kill>}
  */
-export const taskkillPids = (pids) =>
-  new Promise((done) => {
-    /** @type {import("node:child_process").ChildProcess | undefined} */
-    let k;
-    const timer = setTimeout(() => {
-      try {
-        k?.kill();
-      } catch {}
-      done({ through: false, why: `taskkill did not finish in ${durationWords(TASKKILL_MS)}` });
-    }, TASKKILL_MS);
-    try {
-      k = execFile(TASKKILL(), ["/F", "/T", ...pids.flatMap((p) => ["/PID", p])], { windowsHide: true }, (e) => {
-        clearTimeout(timer);
-        if (!e) return done({ through: true, why: "" });
-        const own = typeof e.code === "number";
-        done({ through: own, why: `taskkill ${own ? `exited ${e.code}` : `failed (${e.message})`}` });
-      });
-    } catch (e) {
-      clearTimeout(timer);
-      done({ through: false, why: `taskkill could not start (${e instanceof Error ? e.message : e})` });
-    }
-  });
+export const endTreesOf = (roots, waitMs = TASKKILL_MS) => endWindowsTrees(roots, { waitMs });
+
+/** The least time a tree's end during a pass is begun with: one with less is left to the round's kill. */
+const PASS_END_MS = 1_000;
 
 /**
  * A round's look for `tag` (`stopTagged`, given longer to go quiet each round), each Windows program it names
- * killed with its tree as it is named: one named and killed only at the pass's end — up to PASSES_MS later — may have
- * ended meanwhile, its id another process's by then. → the look, its `programs` the ones whose kill did not run
- * through, for the round's kill to take again.
+ * ended with its tree soon after it is named, as the moment it was named: one ended only at the pass's end — up to
+ * PASSES_MS later — may have ended meanwhile, its id another process's by then. One tree's end runs at a time: those
+ * named while it runs go to the next, together. Each is given no more than the passes have left (`until`, on
+ * performance.now()'s clock): past it, the round's kill takes them, with the time kept for it. → the look, its
+ * `programs` the ones whose end did not run through, for the round's kill to take again.
  * @param {string} tag @param {string} gitBash @param {number} round @param {number} until
  * @returns {Promise<Scan>}
  */
 export async function tagRound(tag, gitBash, round, until) {
-  /** @type {Promise<{ pids: string[], kill: Kill }>[]} */
-  const kills = [];
-  const look = await stopTagged(tag, gitBash, until, SCAN_QUIET_MS * (round + 1), (pids) => kills.push(taskkillPids(pids).then((kill) => ({ pids, kill }))));
-  const done = await Promise.all(kills);
-  return { ...look, programs: done.filter((d) => !d.kill.through).flatMap((d) => d.pids) };
+  /** @type {import("./proc-tree.js").Root[]} */
+  let named = [];
+  /** @type {import("./proc-tree.js").Root[]} */
+  const missed = [];
+  let ending = Promise.resolve();
+  const next = async () => {
+    const roots = named;
+    named = [];
+    if (!roots.length) return;
+    const left = until - performance.now();
+    if (left < PASS_END_MS || !(await endTreesOf(roots, Math.min(TASKKILL_MS, left))).through) missed.push(...roots);
+  };
+  const look = await stopTagged(tag, gitBash, until, SCAN_QUIET_MS * (round + 1), (pids) => {
+    const at = Date.now();
+    named.push(...pids.map((p) => ({ pid: Number(p), notAfter: at })));
+    ending = ending.then(next);
+  });
+  await ending;
+  return { ...look, programs: missed };
 }
 
 /** Whether the process Node spawned has ended. @param {import("node:child_process").ChildProcess} proc */
@@ -770,20 +762,24 @@ const goneWithin = (proc, ms) =>
 
 /**
  * The Windows stop's rounds (TL-D3), each with what it is given: `scan` looks for the tagged processes, killing the
- * MSYS ones (TAG_STOP), handed its round and the passes' end; `kill` is taskkill /T over the tagged Windows programs
- * and the shell while it lives; `gone` waits to see the shell end. A round is made again:
+ * MSYS ones (TAG_STOP), handed its round and the passes' end; `kill` ends the tagged Windows programs and the shell
+ * while it lives, each with its tree (`endTreesOf`); `gone` waits to see the shell end. A round is made again:
  * - while its look still finds any (a fork that kill -9 waited out is the next pass's);
  * - while its look could not be believed (it was cut or ran out of time under load: finding nothing there said
  *   nothing — the 11-26 full suite's copies-route, whose shell, bash and node lived on);
- * - while its kill did not run through (one cut while /T walked the shell's tree leaves what it had not reached, which
- *   carries the tag for the next look);
+ * - while its kill did not run through (one cut while it walked the shell's tree leaves what it had not reached,
+ *   which carries the tag for the next look);
  * - and while the shell outlives the kill, which is then ended directly (`direct`) so the next look finds what it
  *   started.
- * STOP_ROUNDS at most, none begun past PASSES_MS (`now`: performance.now()), so the last one's kill and waits end by
- * STOP_MS. `killed` is told once the first round's kill has run. → what it could not tell ended, in words ("" for
- * nothing).
+ * None begun past PASSES_MS (`now`: performance.now()), so the last one's kill and waits end by STOP_MS. A round whose
+ * believed look found what no look before it had and whose kill ran through is getting somewhere: rounds go on while
+ * there is time for one (t-wmi-stop: copies-route's stop gave up 5.7 s in, its five rounds spent, its forks still
+ * turning up). STOP_ROUNDS of the others at most — one that finds only what its kill could not end before stalls. The
+ * shell is named to its tree's end with the moment it was: Node may let go of it as it ends meanwhile, its id another
+ * process's by then. `killed` is told once the first round's kill has run. → what it could not tell ended, in words
+ * ("" for nothing).
  * @param {import("node:child_process").ChildProcess} proc
- * @param {{ scan: (round: number, until: number) => Promise<Scan>, kill: (pids: string[]) => Promise<Kill>, gone: (proc: import("node:child_process").ChildProcess) => Promise<boolean>, direct?: () => void, killed?: () => void, now?: () => number }} io
+ * @param {{ scan: (round: number, until: number) => Promise<Scan>, kill: (roots: import("./proc-tree.js").Root[]) => Promise<Kill>, gone: (proc: import("node:child_process").ChildProcess) => Promise<boolean>, direct?: () => void, killed?: () => void, now?: () => number }} io
  * @returns {Promise<string>}
  */
 export async function stopRounds(proc, io) {
@@ -793,11 +789,15 @@ export async function stopRounds(proc, io) {
   let look = null;
   /** @type {Kill} */
   let kill = { through: true, why: "" };
-  for (let round = 0; round < STOP_ROUNDS && now() < until; round++) {
+  /** What the looks so far found. */
+  const before = new Set();
+  for (let round = 0, stalled = 0; stalled < STOP_ROUNDS && now() < until; round++) {
     look = await io.scan(round, until);
+    const fresh = look.seen.some((w) => !before.has(w));
+    for (const w of look.seen) before.add(w);
     const live = !ended(proc);
-    const pids = [...(live ? [String(proc.pid)] : []), ...look.programs];
-    kill = pids.length ? await io.kill(pids) : { through: true, why: "" };
+    const roots = [...(live && proc.pid ? [{ pid: proc.pid, notAfter: Date.now() }] : []), ...look.programs];
+    kill = roots.length ? await io.kill(roots) : { through: true, why: "" };
     let shellLives = false;
     if (live && !(await io.gone(proc))) {
       shellLives = true;
@@ -808,13 +808,14 @@ export async function stopRounds(proc, io) {
     // The pipes go once the first round has seen the shell end, or ended it directly: what the processes it killed
     // wrote just before has come through.
     if (round === 0) io.killed?.();
-    if (!look.found && look.sure && kill.through && !shellLives) return "";
+    if (!look.seen.length && look.sure && kill.through && !shellLives) return "";
+    if (!(fresh && look.sure && kill.through)) stalled++;
   }
   // The last round's direct kill is waited for, as each before it was by the next round's look.
   if (!ended(proc)) await io.gone(proc);
   const left = [
-    !ended(proc) ? `its shell (${proc.pid}) still runs after taskkill and a direct kill${kill.why ? ` (${kill.why})` : ""}` : !kill.through ? `what the last taskkill was given may still run (${kill.why})` : "",
-    look && !look.sure ? "the look for what it started did not finish" : look?.found ? "what it started was still being found on the last pass" : "",
+    !ended(proc) ? `its shell (${proc.pid}) still runs after its tree's end and a direct kill${kill.why ? ` (${kill.why})` : ""}` : !kill.through ? `what the last tree's end was given may still run (${kill.why})` : "",
+    look && !look.sure ? "the look for what it started did not finish" : look?.seen.length ? "what it started was still being found on the last pass" : "",
   ].filter(Boolean);
   return left.join("; ");
 }
@@ -822,8 +823,8 @@ export async function stopRounds(proc, io) {
 /**
  * Stop a started command with everything it started (TL-D3), within STOP_MS. POSIX: its process group. Windows:
  * `stopRounds` — first every MSYS process carrying its tag, killed the MSYS way (TAG_STOP): Git Bash's forks are
- * orphaned in Windows' process tree, so /T from the shell alone misses them; then taskkill /T over the tagged Windows
- * programs and the shell itself; beside them, where its shell outside MSYS had ended (`gone`), its children made while
+ * orphaned in Windows' process tree, so a tree's end from the shell alone misses them; then the tagged Windows
+ * programs and the shell itself, each with its tree (`endTreesOf`); beside them, where its shell outside MSYS had ended (`gone`), its children made while
  * it ran, with all under them (left-running.js `orphansOf`). Only the process Filament spawned — while Node still holds
  * it, so its id cannot have been reused —, processes carrying its random tag, and those Windows says that shell made
  * between its spawn and its end are ever stopped. `killed`: told once its first kill has run. → what it could not tell
@@ -840,8 +841,8 @@ async function stopTree(proc, tag, platform, killed, gone = null) {
     return "";
   }
   const rounds = stopRounds(proc, {
-    scan: (round, until) => (GIT_BASH && tag ? tagRound(tag, GIT_BASH, round, until) : Promise.resolve({ found: false, programs: [], sure: true })),
-    kill: taskkillPids,
+    scan: (round, until) => (GIT_BASH && tag ? tagRound(tag, GIT_BASH, round, until) : Promise.resolve({ seen: [], programs: [], sure: true })),
+    kill: endTreesOf,
     gone: (p) => goneWithin(p, GONE_MS),
     killed,
   });
@@ -857,7 +858,8 @@ async function stopTree(proc, tag, platform, killed, gone = null) {
 async function leftByShell(shell) {
   /** @type {string[]} */
   const unread = [];
-  const pids = orphansOf(await listProcesses({ log: (_l, t) => unread.push(t) }), [shell], Date.now());
-  const kill = pids.length ? await taskkillPids(pids.map(String)) : { through: true, why: "" };
+  const read = Date.now();
+  const pids = orphansOf(await listProcesses({ log: (_l, t) => unread.push(t) }), [shell], read);
+  const kill = pids.length ? await endTreesOf(pids.map((pid) => ({ pid, notAfter: read }))) : { through: true, why: "" };
   return [...unread, kill.through ? "" : kill.why].filter(Boolean).join("; ");
 }

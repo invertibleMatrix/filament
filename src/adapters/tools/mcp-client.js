@@ -375,17 +375,17 @@ async function connectStdio(spec, { cwd, timeoutMs, log }) {
   };
   /**
    * Stop the server with what it started, and settle when that is gone — never later than MCP_CLOSE_WAIT_MS. On
-   * Windows the tree is taken first, while the server still runs: `taskkill /T` finds a process's children through
-   * it, and a server that left on its stdin's end left its own children behind, holding the folder they ran in.
-   * taskkill's exit is read: one that failed, or could not start, leaves the server to a direct kill, said in the log —
-   * a server the pool believes gone must not keep running, nor hold its pipes open. Elsewhere the server's stdin ends
-   * and it is sent SIGTERM; the close settles on its exit.
+   * Windows the tree is taken first, while the server still runs: its children are found through it (kill-tree.js),
+   * and a server that left on its stdin's end left its own children behind, holding the folder they ran in.
+   * What the tree's end did is read: one that failed, or could not start, leaves the server to a direct kill, said in
+   * the log — a server the pool believes gone must not keep running, nor hold its pipes open. Elsewhere the server's
+   * stdin ends and it is sent SIGTERM; the close settles on its exit.
    */
   const kill = () => {
     if (exited) return Promise.resolve();
     const bounded = (/** @type {Promise<unknown>} */ p) => Promise.race([p, new Promise((r) => setTimeout(r, MCP_CLOSE_WAIT_MS).unref())]);
     if (isWin && proc.pid) {
-      const killed = killTree(proc, { warn: (what) => log("warn", `mcp ${spec.name}: taskkill ${what}; killing the server directly`) });
+      const killed = killTree(proc, { warn: (what) => log("warn", `mcp ${spec.name}: ${what}; killing the server directly`) });
       return bounded(Promise.all([killed, ended]));
     }
     try {

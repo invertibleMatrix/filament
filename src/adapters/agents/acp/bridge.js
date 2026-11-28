@@ -6273,8 +6273,8 @@ export class AcpBridge extends TurnBridge {
   /**
    * Its agents end, each with its tree — its sessions', those it had let go of (`stopLetGo`) and its usage readers —,
    * and so do the terminals Filament runs for them, which are Filament's children and no agent's. → once all of it is
-   * carried out (kill-tree.js: taskkill done and the process seen to end, on Windows), for a stop to wait on: there a
-   * folder a process works in stays held until it has ended (t-idle-eperm, t-stop-all).
+   * carried out (kill-tree.js: its tree's end done and the process seen to end, on Windows), for a stop to wait on:
+   * there a folder a process works in stays held until it has ended (t-idle-eperm, t-stop-all).
    * @returns {Promise<void>}
    */
   shutdown() {

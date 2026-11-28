@@ -193,7 +193,7 @@ export const appSecretsOf = ({ kept, values }) => (project, names) => {
  * (`programSpawn`), stdin closed, what it prints handed on as text. Only a program `programFile` finds is started —
  * the file the approval looked at. A name it does not find is handed to no spawn, and ends as not found: Windows' own
  * search for a bare name looks in the folder the program runs in, for `<name>.exe` — a file of the project no pin
- * covers. `kill` ends it with everything it started — on Windows through taskkill's tree, elsewhere by its process
+ * covers. `kill` ends it with everything it started — on Windows by its tree (kill-tree.js), elsewhere by its process
  * group, which it leads — and settles once its end was said, or after `KILL_WAIT_MS`.
  * @param {readonly string[]} argv @param {ProgramIo} io @returns {Program}
  */
@@ -232,7 +232,7 @@ export function startProgram(argv, { cwd, env, out, err, end, warn = () => {} })
           child.kill("SIGKILL");
         }
       };
-      await killTree(child, { direct, warn: (what) => warn(`taskkill ${what}`) });
+      await killTree(child, { direct, warn });
       /** @type {ReturnType<typeof setTimeout> | undefined} */
       let timer;
       await Promise.race([closed, new Promise((done) => (timer = setTimeout(done, KILL_WAIT_MS)))]);

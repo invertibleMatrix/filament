@@ -68,12 +68,37 @@ describe("the system's process table, read", () => {
     const rows = "60 1 1760000000000 agent.exe\r\n70 60 1760000005000 powershell.exe\r\n71 70 1760000005100 node.exe\r\n";
     /** @type {string[]} */
     const said = [];
-    // The program that reads the table answers after 5 s, run as the real one is: under the read's own wait.
+    // The program that reads the table answers after 5 s, run as the real one is: under the read's own wait. Windows'
+    // own table is one whose type cannot run here, so it is that program that reads it.
     const slow = /** @type {any} */ ((_file, _args, options, done) => execFile(process.execPath, ["-e", `setTimeout(() => process.stdout.write(${JSON.stringify(rows)}), 5000)`], options, done));
+    const none = async () => ({ procs: null, started: false, why: "its type could not load" });
     const began = Date.now();
-    const was = await startedSince({ agentPid: 60, since: 1760000004000, platform: "win32", log: (_l, t) => void said.push(t), list: (o) => listProcesses({ ...o, exec: slow }) });
+    const was = await startedSince({ agentPid: 60, since: 1760000004000, platform: "win32", log: (_l, t) => void said.push(t), list: (o) => listProcesses({ ...o, exec: slow, table: none }) });
     assert.deepEqual([was?.map((p) => p.pid), said], [[70, 71], []]);
     assert.ok(Date.now() - began >= 5000, "the table came as its program answered, 5 s on");
+  });
+
+  // (fails before: yes — t-wmi-stop: the table was read through WMI alone, which a busy machine stalls past the read's
+  // wait)
+  test("on Windows its own table is read first; WMI's only where that type cannot run, not once it ran and failed", async () => {
+    /** @type {string[]} */
+    const said = [];
+    /** @type {string[]} */
+    const ran = [];
+    const exec = /** @type {any} */ ((/** @type {string} */ file, _args, _options, /** @type {Function} */ done) => {
+      ran.push(file);
+      done(null, "60 1 1760000000000 agent.exe\r\n");
+    });
+    const o = { platform: "win32", log: (/** @type {string} */ _l, /** @type {string} */ t) => void said.push(t), exec };
+    const own = [{ pid: 9, ppid: 1, startedAt: 5, name: "own.exe" }];
+    assert.deepEqual(await listProcesses({ ...o, table: async () => ({ procs: own }) }), own);
+    assert.deepEqual([ran, said], [[], []], "Windows' own table answered: nothing else was run");
+    assert.deepEqual(await listProcesses({ ...o, table: async () => ({ procs: null, started: true, why: "no answer within 15 s" }) }), []);
+    assert.deepEqual([ran, said], [[], ["the system's process table could not be read (no answer within 15 s)"]], "one that ran and failed is said, and WMI is not tried in what is left");
+    said.length = 0;
+    assert.deepEqual((await listProcesses({ ...o, table: async () => ({ procs: null, started: false, why: "its type could not load" }) })).map((p) => p.pid), [60]);
+    assert.equal(ran.length, 1, "one whose type could not run gives way to WMI's");
+    assert.deepEqual(said, []);
   });
 
   // (fails before: yes — the live drive, 2026-10-11: Cursor's cancel ended the shell it ran the command in, and the

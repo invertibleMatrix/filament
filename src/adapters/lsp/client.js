@@ -347,12 +347,12 @@ export async function startLsp(spec, { root, log = () => {}, timeoutMs = spec.st
 
   /**
    * Stop the server with what it started, and settle when that is gone — never later than LSP_CLOSE_WAIT_MS. On Windows
-   * the tree is taken through taskkill while the server still runs.
+   * its tree is ended while the server still runs (kill-tree.js).
    */
   const kill = () => {
     if (exited) return Promise.resolve();
     const bounded = (/** @type {Promise<unknown>} */ p) => Promise.race([p, new Promise((r) => setTimeout(r, LSP_CLOSE_WAIT_MS).unref())]);
-    if (process.platform === "win32" && proc.pid) return bounded(Promise.all([killTree(proc, { warn: (what) => log("warn", `lsp ${spec.name}: taskkill ${what}; killing the server directly`) }), ended])).then(() => {});
+    if (process.platform === "win32" && proc.pid) return bounded(Promise.all([killTree(proc, { warn: (what) => log("warn", `lsp ${spec.name}: ${what}; killing the server directly`) }), ended])).then(() => {});
     try {
       proc.stdin?.end();
       proc.kill("SIGTERM");

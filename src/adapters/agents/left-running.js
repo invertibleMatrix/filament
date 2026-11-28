@@ -9,9 +9,12 @@
 // was the one thing the agent's process was doing then, in any session of it. Where the agent did other work
 // meanwhile — another call of the turn's, another chat's turn on the same process — a process born then may be that
 // work's (a server the agent put in the background), so nothing is ended and the turn says what still runs.
-// The processes are read from the system's own table: Windows' through PowerShell, elsewhere through ps.
+// The processes are read from the system's own table: Windows' through the type proc-tree.js has PowerShell compile
+// (Get-CimInstance, which walks WMI, where that cannot run), elsewhere through ps.
 import { execFile } from "node:child_process";
 import { win32 } from "node:path";
+import { TASKKILL_MS, endWindowsTrees } from "../tools/kill-tree.js";
+import { windowsTable } from "../tools/proc-tree.js";
 
 /**
  * A process of the system's table. `startedAt`: when it was created, by the machine's clock — to the millisecond on
@@ -66,13 +69,34 @@ export function readPsRows(text, now) {
 export const LIST_WAIT_MS = 15_000;
 
 /**
- * The system's processes now; none where its table cannot be read, said to `log`.
- * @param {{ platform?: string, log?: (level: string, text: string) => void, now?: () => number, waitMs?: number, exec?: typeof execFile }} [o]
- *   `waitMs`: how long the table is waited for; `exec`: what runs the program that reads it
+ * The system's processes now; none where its table cannot be read, said to `log`. On Windows its own table first
+ * (proc-tree.js `windowsTable`: no WMI, which a busy machine stalls), Get-CimInstance's where that type cannot run.
+ * @param {{ platform?: string, log?: (level: string, text: string) => void, now?: () => number, waitMs?: number, exec?: typeof execFile, table?: typeof windowsTable }} [o]
+ *   `waitMs`: how long the table is waited for; `exec`: what runs the program that reads it where Windows' own table
+ *   cannot be read; `table`: what reads that
  * @returns {Promise<Proc[]>}
  */
-export function listProcesses({ platform = process.platform, log = () => {}, now = Date.now, waitMs = LIST_WAIT_MS, exec = execFile } = {}) {
+export async function listProcesses({ platform = process.platform, log = () => {}, now = Date.now, waitMs = LIST_WAIT_MS, exec = execFile, table = windowsTable } = {}) {
   const win = platform === "win32";
+  const began = now();
+  if (win) {
+    const t = await table({ waitMs });
+    if (t.procs) return t.procs;
+    // Read and failed — out of time, or on its way —: the same table through WMI would fare no better in what is left.
+    if (t.started) {
+      log("warn", `the system's process table could not be read (${t.why})`);
+      return [];
+    }
+  }
+  return listBy({ win, log, now, waitMs: Math.max(1000, waitMs - (now() - began)), exec });
+}
+
+/**
+ * The system's processes through PowerShell's Get-CimInstance on Windows, ps elsewhere; none where they cannot be read.
+ * @param {{ win: boolean, log: (level: string, text: string) => void, now: () => number, waitMs: number, exec: typeof execFile }} o
+ * @returns {Promise<Proc[]>}
+ */
+function listBy({ win, log, now, waitMs, exec }) {
   const file = win ? win32.join(process.env.SystemRoot || process.env.SYSTEMROOT || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "ps";
   const args = win ? ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_ROWS] : ["-A", "-o", "pid=,ppid=,etime=,comm="];
   return new Promise((done) => {
@@ -190,12 +214,13 @@ export async function startedSince({ agentPid, since, platform = process.platfor
 }
 
 /**
- * End a process with everything under it: Windows' taskkill takes the tree; elsewhere each process under it is
- * killed, the deepest first, then itself. → whether it is gone.
+ * End a process with everything under it: on Windows its tree's end (kill-tree.js `endWindowsTrees`, TASKKILL_MS at
+ * most), the process the one `procs` saw (made no later than it says); elsewhere each process under it is killed, the
+ * deepest first, then itself. → whether it is gone.
  * @param {number} pid @param {{ platform?: string, procs?: Proc[] }} [o]  `procs`: the table the tree is read from
  * @returns {Promise<boolean>}
  */
-export function endTree(pid, { platform = process.platform, procs = [] } = {}) {
+export async function endTree(pid, { platform = process.platform, procs = [] } = {}) {
   if (platform !== "win32") {
     /** @param {number} of @returns {number[]} */
     const under = (of) => procs.filter((p) => p.ppid === of && p.pid !== of).flatMap((k) => [...under(k.pid), k.pid]);
@@ -207,16 +232,12 @@ export function endTree(pid, { platform = process.platform, procs = [] } = {}) {
         if (e?.code !== "ESRCH") ended = false;
       }
     }
-    return Promise.resolve(ended);
+    return ended;
   }
-  const taskkill = win32.join(process.env.SystemRoot || process.env.SYSTEMROOT || "C:\\Windows", "System32", "taskkill.exe");
-  return new Promise((done) => {
-    try {
-      execFile(taskkill, ["/PID", String(pid), "/T", "/F"], { windowsHide: true }, (e) => done(!e));
-    } catch {
-      done(false);
-    }
-  });
+  const seen = procs.find((p) => p.pid === pid);
+  // To the millisecond each table says it, the one read through WMI rounded its own way.
+  const kill = await endWindowsTrees([{ pid, ...(seen ? { notAfter: seen.startedAt + 1 } : {}) }], { waitMs: TASKKILL_MS });
+  return kill.through && !kill.why;
 }
 
 /** How long after a first look the second comes: what an agent was ending as it answered its cancel is gone by then. */

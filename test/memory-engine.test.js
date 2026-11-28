@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { MemoryEngine, sidecarEnv, writeMnemosyneConfig } from "../src/memory-engine.js";
 import { engineState } from "../src/memory-install.js";
 import { stallWords } from "../src/ui/lib/engine.js";
+import { useTaskkill } from "../src/adapters/tools/kill-tree.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
 const FAKE = fileURLToPath(new URL("./fixtures/fake-sidecar.mjs", import.meta.url));
@@ -158,6 +159,8 @@ test("engine: a stop whose taskkill never finishes ends the engine directly, and
     return k;
   };
   syncBuiltinESMExports();
+  // The engine's tree ends through taskkill alone, the one that never finishes here.
+  useTaskkill("taskkill");
   let settled = false;
   try {
     t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -167,6 +170,7 @@ test("engine: a stop whose taskkill never finishes ends the engine directly, and
       await new Promise((r) => setImmediate(r));
     }
   } finally {
+    useTaskkill(null);
     t.mock.timers.reset();
     cp.spawn = real;
     syncBuiltinESMExports();
@@ -180,7 +184,7 @@ test("engine: a stop whose taskkill never finishes ends the engine directly, and
   assert.equal(taskkills.length, 1, "taskkill was started");
   assert.equal(settled, true, "the stop settled though taskkill never finished");
   await until(() => !alive(pid), "the engine to end");
-  assert.ok(lines.includes(`warn memory engine ${pid}: taskkill did not finish in 5 s; killing the engine directly`), lines.join(" | "));
+  assert.ok(lines.includes(`warn memory engine ${pid}: its tree's end did not finish in 5 s; killing the engine directly`), lines.join(" | "));
 });
 
 // (fails before: yes — the Hunter's find: an engine memory had dropped started again for whoever still held it, a turn
