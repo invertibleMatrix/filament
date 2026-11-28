@@ -441,8 +441,18 @@ describe("through the app", () => {
     const r = await onAgent(id, "thought/sonnet", `${WALLED} ~thinkfirst: go on`);
     assert.equal(r.status, 200, await r.clone().text());
     assert.equal((await shim.record(String(r.headers.get("x-filament-request-id"))))?.upstream, "served", "its backup served it");
-    /** The whole of the newest prompt an agent was sent. @param {string} agent */
-    const sentTo = (agent) => String(JSON.parse(readFileSync(join(folder, `${agent}-prompts.jsonl`), "utf8").trim().split("\n").at(-1) || "{}").prompt ?? "");
+    /**
+     * The whole of the newest prompt an agent was sent with the turn's words: a walled agent is asked its plan's usage
+     * after (acp/bridge.js `/usage`), a prompt of its own. @param {string} agent
+     */
+    const sentTo = (agent) =>
+      String(
+        readFileSync(join(folder, `${agent}-prompts.jsonl`), "utf8")
+          .trim()
+          .split("\n")
+          .map((l) => JSON.parse(l || "{}"))
+          .findLast((p) => String(p.text ?? "").includes(`${WALLED} ~thinkfirst: go on`))?.prompt ?? "",
+      );
     assert.ok(sentTo("thinker").includes(`- sub-agent ${sa} ("Audit the cache"): still working`), sentTo("thinker"));
     assert.ok(sentTo("served").includes(`- sub-agent ${sa} ("Audit the cache"): still working`), sentTo("served"));
     // The backup heard it: the chat keeps the list as heard.
