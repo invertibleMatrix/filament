@@ -11,8 +11,9 @@
 //               prompt cache when it can, so the conversation is read at the cache's price (method summary, writer
 //               session);
 //   side model  a side model writes it (`context.compaction.model`, else memory's model where one is set; writer model);
-//   fold        every finished turn but the newest `keepWhole` folds to its report — local, no model call; offered
-//               where the earlier turns it leaves weigh `context.compaction.instantTokens` or less.
+//   fold        every finished turn but the newest `keepWhole` folds to its report, and those it keeps their rounds
+//               but the newest KEEP_ROUNDS — local, no model call; offered where the earlier turns it leaves weigh
+//               `context.compaction.instantTokens` or less.
 // A writer that does not fork reads the turns whole where they fit one call of its window; else their tool calls fold
 // first (`readingOf`): a side model's folded turns at the instant line or under are that fold, with no call; above it,
 // the folded copy is summarized in one call where it fits, and in the slice pass's sequential slices where nothing else does.
@@ -26,10 +27,10 @@ import { textOfMessage } from "../../core/messages.js";
 import { billingForModel, contextWindowWithSourceFor, outputCeiling, priceCardFor } from "../../core/routing.js";
 import { parseModelSuffix } from "../../core/shaping.js";
 import { sliceRoom, normalizeTrimPolicy } from "../../core/trim.js";
-import { COMPACTION_AGENT_WAYS, COMPACTION_METHODS, COMPACTION_WRITERS, INSTANT_TOKENS, SHAPE_RANK } from "../../services/session-settings.js";
+import { COMPACTION_AGENT_WAYS, COMPACTION_METHODS, COMPACTION_WRITERS, INSTANT_TOKENS, KEEP_ROUNDS, SHAPE_RANK } from "../../services/session-settings.js";
 import { compactionModelOf, compactionHead, copyWindow, earlierOf, earlierSummaries, summarize, summaryOfReply, summaryRequest, writtenTokens, readMessages, summaryPieces, transcriptOf, transcriptTokens, transcriptWithin, summaryHead, usableWindow, spanWords, SUMMARY_SHAPE, SUMMARY_ESTIMATE_CEILING } from "./compaction.js";
 import { methodName } from "../../core/context-words.js";
-import { compactedShapeOf } from "./shapes.js";
+import { compactedShapeOf, roundsCut } from "./shapes.js";
 import { backAfterSummary } from "./reattach.js";
 import { MORE_WAIT_MS } from "../agent/still-open.js";
 import { CHATS_AGENT, createSkillsBack } from "../agent/skills-back.js";
@@ -259,9 +260,48 @@ export async function transcriptSummary(memory, { gone, model, window, ceiling, 
  */
 export const filler = (tokens) => "word ".repeat(Math.max(1, Math.round(tokens)));
 
-/** The turns with `turnIds` carrying a compaction mark at `shape` (clones — the archive's turns are never touched). @param {any[]} turns @param {Set<number>} turnIds @param {string} shape */
-function marked(turns, turnIds, shape) {
-  return turns.map((t) => (turnIds.has(t.turnId) ? { ...t, meta: { ...(t.meta || {}), compacted: { shape, id: 0, at: 0 } } } : t));
+/**
+ * Why a fold has nothing to fold, in the card's words: no finished turn; every one folded; or the older ones folded or
+ * under the summary, and those it keeps no rounds before their newest KEEP_ROUNDS — or, the one it keeps, a turn that
+ * paused for the person (`paused` "asked") or answers such a pause ("answered"), which joins the other whole
+ * (shapes.js `roundsCut`).
+ * @param {number} turns  the finished turns past the head @param {number} keeps  of them, those the fold keeps
+ * @param {boolean} headed  a summary stands before them @param {"asked" | "answered" | null} [paused]
+ */
+export function nothingToFold(turns, keeps, headed, paused = null) {
+  if (!turns) return "no finished turn to fold";
+  if (!keeps) return "every turn is folded already";
+  const older = turns > keeps || headed ? "every older turn is folded or under the summary, and " : "";
+  if (paused && keeps === 1) return `nothing left to fold: ${older}the newest turn ${paused === "asked" ? "paused for your answer" : "answers a pause"}, and goes whole with ${paused === "asked" ? "the turn that answers it" : "the turn that paused"}`;
+  return `nothing left to fold: ${older}the newest ${keeps === 1 ? "turn has" : `${keeps} turns have`} nothing to fold before ${keeps === 1 ? "its" : "their"} last ${KEEP_ROUNDS} rounds`;
+}
+
+/**
+ * What a fold folds, in a note's words: the turns it folds whole, and the earlier rounds of those it keeps — "turns
+ * 1–3", "turns 1–3 and the earlier rounds of turn 4", "the earlier rounds of turn 4".
+ * @param {readonly FoldMark[]} marks
+ */
+export function foldedWords(marks) {
+  const whole = marks.filter((m) => m.shape === "fold").map((m) => Number(m.turn.n));
+  const part = marks.filter((m) => m.shape === "rounds").map((m) => Number(m.turn.n));
+  const span = whole.length ? spanWords(whole[0], whole[whole.length - 1]) : "";
+  const rounds = part.length ? `the earlier rounds of turn${part.length === 1 ? "" : "s"} ${part.length === 1 ? part[0] : `${part.slice(0, -1).join(", ")} and ${part[part.length - 1]}`}` : "";
+  return [span, rounds].filter(Boolean).join(" and ");
+}
+
+/**
+ * A fold's mark on one turn: its shape — the whole turn folded, or (`rounds`) a turn it keeps, folded up to the call
+ * `cutAfter` (shapes.js `roundsCut`), `folds` of its rounds.
+ * @typedef {{ turn: any, shape: "fold" | "rounds", cutAfter?: string, folds?: number }} FoldMark
+ */
+
+/** The turns carrying a fold's marks (clones — the archive's turns are never touched). @param {any[]} turns @param {readonly FoldMark[]} marks */
+function marked(turns, marks) {
+  const by = new Map(marks.map((m) => [m.turn.turnId, m]));
+  return turns.map((t) => {
+    const m = by.get(t.turnId);
+    return m ? { ...t, meta: { ...(t.meta || {}), compacted: { shape: m.shape, id: 0, at: 0, ...(m.cutAfter != null ? { cutAfter: m.cutAfter } : {}) } } } : t;
+  });
 }
 
 /**
@@ -386,12 +426,21 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
     // What the session holds now: the composition — or what a coding agent's context holds.
     const now = Number(held) > 0 ? Number(held) : cur.sent;
 
-    // fold: every finished turn in the window but the newest `keepWhole` — those a mark would move further.
+    // fold: every finished turn in the window but the newest `keepWhole` folds whole; each of those it keeps, where it
+    // ran more than KEEP_ROUNDS rounds, folds its earlier rounds and keeps its newest whole (`roundsCut`), as the loop
+    // folds a turn of its own at the line — those a mark would move further. A native turn crosses the line by itself,
+    // so the summary at the line leaves one turn past it: kept whole, a fold had nothing to fold (the owner's of 11-27:
+    // "i always see that instant fold is not available").
     const kept = new Set(inWindow.slice(Math.max(0, inWindow.length - set.keepWhole)).map((t) => t.turnId));
-    const targetsFor = (/** @type {string} */ shape) =>
-      inWindow.filter((t) => !kept.has(t.turnId) && (SHAPE_RANK[/** @type {keyof typeof SHAPE_RANK} */ (compactedShapeOf(t) || "raw")] ?? 0) < (SHAPE_RANK[/** @type {keyof typeof SHAPE_RANK} */ (shape)] ?? 0));
-    const foldTargets = targetsFor("fold");
-    const folded = foldTargets.length ? await measure({ turns: marked(turns, new Set(foldTargets.map((t) => t.turnId)), "fold"), compactions }) : cur;
+    const rank = (/** @type {string} */ s) => SHAPE_RANK[/** @type {keyof typeof SHAPE_RANK} */ (s)] ?? 0;
+    const foldMarks = inWindow.flatMap(/** @param {any} t @returns {FoldMark[]} */ (t) => {
+      const was = rank(compactedShapeOf(t) || "raw");
+      if (!kept.has(t.turnId)) return was < SHAPE_RANK.fold ? [{ turn: t, shape: /** @type {const} */ ("fold") }] : [];
+      const cut = was < SHAPE_RANK.rounds ? roundsCut(t) : null;
+      return cut ? [{ turn: t, shape: /** @type {const} */ ("rounds"), cutAfter: cut.cutAfter, folds: cut.folded }] : [];
+    });
+    const foldTargets = foldMarks.map((m) => m.turn);
+    const folded = foldMarks.length ? await measure({ turns: marked(turns, foldMarks), compactions }) : cur;
     const foldAfter = folded.sent;
     // A mark only makes room where it renders smaller than the turns already go: turns of words alone, or turns an
     // earlier fold already marked, fold to what they are, and marking them frees nothing — said so, never written as
@@ -515,10 +564,12 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
         listCost: 0,
         possible: foldRuns,
         instant,
+        // The turns it keeps whose earlier rounds it folds: each by its number, with how many fold and how many stay whole.
+        ...(foldMarks.some((m) => m.shape === "rounds") ? { rounds: foldMarks.flatMap((m) => (m.shape === "rounds" ? [{ n: Number(m.turn.n), folds: Number(m.folds), keeps: KEEP_ROUNDS }] : [])) } : {}),
         ...(!foldTargets.length
-          ? { why: inWindow.length ? "every older turn is already folded or kept whole" : "no finished turn to fold" }
+          ? { why: nothingToFold(inWindow.length, Math.min(set.keepWhole, inWindow.length), !!head, inWindow.at(-1)?.meta?.notice?.kind ? "asked" : inWindow.at(-1)?.meta?.resumes ? "answered" : null) }
           : !foldFrees
-            ? { why: "folding frees nothing: every older turn already goes as its fold or smaller" }
+            ? { why: "folding frees nothing: what it would fold already goes as its fold or smaller" }
             : !instant
               ? { instantWhy: set.instantTokens > 0 ? `it leaves ≈${folded.earlier.toLocaleString()} tokens of the earlier turns, over the ${set.instantTokens.toLocaleString()} an instant fold may leave` : "an instant fold is off (context.compaction.instantTokens 0)" }
               : {}),
@@ -549,6 +600,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
       },
       work: {
         lists: { fold: foldTargets, summary: inWindow },
+        foldMarks,
         writer: writers.chosen,
         lead,
         head,
@@ -681,11 +733,17 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
       if (stop) return { ok: /** @type {const} */ (false), method: /** @type {const} */ ("fold"), status: 409, error: stop };
       const list = work.lists.fold;
       const fromTurn = list[0].n, toTurn = list[list.length - 1].n;
-      const { id } = a.compactTurns(chain.id, { turnIds: list.map((/** @type {any} */ t) => t.turnId), shape: "fold", kind, method: "fold", fromTurn, toTurn, window: "harness", detail: { before: p.now, after: lest.after, exact: !!lest.exact, model: null, how: "local" } });
+      const marks = work.foldMarks.map((m) => ({ turnId: m.turn.turnId, shape: m.shape, ...(m.cutAfter != null ? { cutAfter: m.cutAfter } : {}) }));
+      // The turns it kept, their earlier rounds folded, and the newest it folded whole: the row says them
+      // (labels.js `compactionWords`).
+      const rounds = work.foldMarks.flatMap((m) => (m.shape === "rounds" ? [Number(m.turn.n)] : []));
+      const wholeTo = work.foldMarks.findLast((m) => m.shape === "fold")?.turn.n;
+      const parts = rounds.length ? { rounds, ...(wholeTo != null ? { foldedTo: Number(wholeTo) } : {}) } : {};
+      const { id } = a.compactTurns(chain.id, { marks, kind, method: "fold", fromTurn, toTurn, window: "harness", detail: { before: p.now, after: lest.after, exact: !!lest.exact, model: null, how: "local", ...parts } });
       // A fold brings nothing back after it: the next turn's first message says what is open (the owner's of 11-09).
       stillOpen?.folded?.(chain.id);
       const learning = learns(chain, trigger);
-      const note = `compaction: ${spanWords(fromTurn, toTurn)} folded ${words}${lwhy} — ≈${p.now.toLocaleString()} → ≈${lest.after.toLocaleString()} tokens${learningWords(learning)}`;
+      const note = `compaction: ${foldedWords(work.foldMarks)} folded ${words}${lwhy} — ≈${p.now.toLocaleString()} → ≈${lest.after.toLocaleString()} tokens${learningWords(learning)}`;
       ops.record("compaction", `session ${chain.id}: turns ${fromTurn}–${toTurn} folded (fold, ${words})`, { sub: "fold", detail: { chainId: chain.id, fromTurn, toTurn, turns: list.length, before: p.now, after: lest.after, trigger, ...learningDetail(learning) }, ref: { chainId: chain.id } });
       return { ok: /** @type {const} */ (true), method: /** @type {const} */ ("fold"), kind, id, fromTurn, toTurn, chars: 0, before: p.now, after: lest.after, model: null, how: "local", note, learning };
     };

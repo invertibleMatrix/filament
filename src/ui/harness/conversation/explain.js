@@ -6,6 +6,10 @@
 import { h } from "../../lib/dom.js";
 import { fmt } from "../../lib/format.js";
 import { costWords } from "../../lib/cost.js";
+import { SHAPE_WORDS } from "../../lib/settings/knobs.js";
+
+/** A turn's shape in the forms' words ("whole", "partly folded", "folded"), as the Next request pane says it. @param {string} s */
+const shapeWords = (s) => SHAPE_WORDS[s] || s;
 
 /** @param {string} label @param {any} value */
 const kv = (label, value) => (value == null || value === "" ? null : [h("span", { class: "k" }, label), h("span", { class: "v" }, String(value))]);
@@ -29,7 +33,7 @@ export function shapeStrip(shapes) {
     ...shapes.map((s) => h("span", {
       class: `cell shape-${s.shape}${s.adapted === "folded" ? " is-folded" : ""}`,
       style: `flex-grow: ${Math.max(1, Math.round(((s.tokens || 0) / max) * 20))}`,
-      title: `turn ${s.n}: ${s.shape}${s.tokens != null ? ` · ${fmt.n(s.tokens)} tok` : ""}${s.adapted === "folded" ? " · folded — its tools have no equivalent here" : s.adapted ? " · rebuilt from another window's vocabulary" : ""}`,
+      title: `turn ${s.n}: ${shapeWords(s.shape)}${s.tokens != null ? ` · ${fmt.n(s.tokens)} tok` : ""}${s.adapted === "folded" ? " · folded — its tools have no equivalent here" : s.adapted ? " · rebuilt from another window's vocabulary" : ""}`,
     }, String(s.n))));
 }
 
@@ -41,7 +45,7 @@ export function renderExplain(report) {
   const r = report;
   const v = r.view;
   const shapesByKind = r.shapes.reduce((acc, s) => ((acc[s.shape] = (acc[s.shape] || 0) + 1), acc), /** @type {Record<string, number>} */ ({}));
-  const shapeLine = Object.entries(shapesByKind).map(([k, n]) => `${n} ${k}`).join(" · ");
+  const shapeLine = Object.entries(shapesByKind).map(([k, n]) => `${n} ${shapeWords(k)}`).join(" · ");
   const request = section("request", [
     kv("model", r.request.model),
     kv("upstream", r.request.upstream && r.request.upstreamModel ? `${r.request.upstream} as ${r.request.upstreamModel}` : r.request.upstream),

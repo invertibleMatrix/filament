@@ -6,17 +6,19 @@
 // pointer). A pointer is `r:<hash8>` (a result), which `filament_recall` resolves, as it brings a turn back by its
 // number (§6.4).
 //
-// The shapes go one way (SHAPE_RANK): a compaction folds a turn, and no form sends it raw again.
+// The shapes go one way (SHAPE_RANK): a compaction folds a turn, and no form sends it raw again. Between them is a
+// turn a fold kept (`rounds`): its earlier rounds folded, its newest whole.
 import { foldGroup, resultSummary, stubKey, VIEW_VERSION } from "../../core/fold.js";
 import { shortHash } from "../../core/hash.js";
 import { lazyOver } from "../../core/lazy.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { callsMade } from "../../core/messages.js";
 import { kindOfName, pathsWritten } from "../../core/tool-vocab.js";
-import { SHAPE_RANK } from "../../services/session-settings.js";
+import { KEEP_ROUNDS, SHAPE_RANK } from "../../services/session-settings.js";
 
 export { VIEW_VERSION };
-export const SHAPES = Object.freeze(["raw", "fold"]);
+/** The shapes a turn renders at. `rounds` only a fold's mark gives (its `cutAfter`, `roundsCut`): no form plans it. */
+export const SHAPES = Object.freeze(["raw", "rounds", "fold"]);
 /** Only these tools' results are cleared by the loop's overflow recovery. */
 export const COMPACTABLE_TOOLS = Object.freeze(["read", "bash", "powershell", "grep", "glob", "web_fetch", "web_search", "edit", "write", "apply_patch"]);
 export const CLEARED_TEXT = "[Old tool result content cleared]";
@@ -381,12 +383,13 @@ export function withoutNote(t) {
 /**
  * Render one completed turn under a shape. `fold` is deterministic from the bytes and the fold's knobs (VIEW_VERSION). A
  * turn asked for raw whose trajectory is not a valid conversation renders as a fold instead, with the reason in
- * `fallback`.
+ * `fallback`. `rounds` (`roundsOf`) folds the turn's rounds up to its mark's call and sends the rest as they ran; a turn
+ * that call no longer cuts folds whole, as a mark never moves a turn back toward raw.
  * @param {TurnBody} t @param {string} kind
  * @param {{ stubChars?: number, foldImages?: boolean, keepThinking?: boolean, calls?: "each" | "tally", recall?: boolean }} [view]
  *   `recall`: false where the reader has no filament_recall (a coding agent that takes no MCP tools) — a count then
  *   says to re-run a tool, never names the recall
- * @returns {{ kind: "raw" | "fold", messages: any[], stubs: number, fallback?: string, stripped?: number }}
+ * @returns {{ kind: "raw" | "rounds" | "fold", messages: any[], stubs: number, fallback?: string, stripped?: number }}
  */
 export function renderTurn(t, kind, view = {}) {
   const raw = rawMessages(t);
@@ -397,8 +400,50 @@ export function renderTurn(t, kind, view = {}) {
     const s = stripThinking(raw);
     return { kind: "raw", messages: s.messages, stubs: 0, ...(s.stripped ? { stripped: s.stripped } : {}) };
   }
+  const part = kind === "rounds" ? roundsOf(t, raw, view) : null;
+  if (part) return part;
   // A turn asked for raw that folded says why: without it the composer wrote no note.
   return { ...foldOf(t, raw, view), ...(problem ? { fallback: problem } : {}) };
+}
+
+/**
+ * Where a fold that keeps a turn cuts it (the `rounds` shape): after the last call of the round before its newest
+ * `keep` — a round is a reply of the model's in the work that calls a tool — so those rounds and the reply that closed
+ * the turn go as they ran. Null where the turn has `keep` rounds or fewer, cannot go raw (`trajectoryProblem`), or
+ * paused or answers a pause: those two join only raw (compose.js `assemble`, V6-11).
+ * @param {TurnBody} t @param {number} [keep]
+ * @returns {{ cutAfter: string, folded: number } | null}  `folded`: how many rounds fold
+ */
+export function roundsCut(t, keep = KEEP_ROUNDS) {
+  if (t.meta?.notice?.kind || t.meta?.resumes || trajectoryProblem(t)) return null;
+  const rounds = (t.work || []).filter((m) => m?.role === "assistant" && Array.isArray(m.content) && m.content.some((/** @type {any} */ b) => b?.type === "tool_use"));
+  if (rounds.length <= keep) return null;
+  const last = rounds[rounds.length - keep - 1].content.filter((/** @type {any} */ b) => b?.type === "tool_use").at(-1);
+  return last?.id ? { cutAfter: String(last.id), folded: rounds.length - keep } : null;
+}
+
+/**
+ * A kept turn under its fold's mark (`rounds`): the person's message, then the rounds up to the mark's call as a fold
+ * renders them (`foldGroup`, byte for byte its lines) opening the reply of the first round kept, then the rest of the
+ * work and the final as they ran — their thinking left out whatever the session keeps, since what it was bound to is
+ * folded (the provider refuses it bound to another conversation). No message is added: the turn holds as many of the
+ * person's messages as it did, which a coding agent's session counts its place by (acp/prompt.js `composePrompt`), and
+ * the model's words stay its own. Null where the work no longer holds that call's results followed by a reply, or
+ * cannot go raw: the turn folds whole.
+ * @param {TurnBody} t @param {any[]} raw @param {{ stubChars?: number, foldImages?: boolean, calls?: "each" | "tally", recall?: boolean }} view
+ * @returns {{ kind: "rounds", messages: any[], stubs: number } | null}
+ */
+function roundsOf(t, raw, view) {
+  const call = t.meta?.compacted?.cutAfter == null ? null : String(t.meta.compacted.cutAfter);
+  if (call == null || trajectoryProblem(t)) return null;
+  const at = raw.findIndex((m) => m?.role === "user" && Array.isArray(m.content) && m.content.some((/** @type {any} */ b) => b?.type === "tool_result" && String(b.tool_use_id) === call));
+  if (at < 1 || raw[at + 1]?.role !== "assistant") return null;
+  const turn = view.recall !== false && Number(t.n) > 0 ? { turn: Number(t.n) } : {};
+  const folded = foldGroup(raw, { from: 0, to: at + 1 }, "anthropic", { stubChars: view.stubChars ?? 160, foldImages: view.foldImages ?? true, calls: view.calls ?? "each", part: true, ...turn });
+  const [person, lines] = folded.messages;
+  const [next, ...rest] = stripThinking(raw.slice(at + 1)).messages;
+  const own = Array.isArray(next.content) ? next.content : [{ type: "text", text: String(next.content ?? "") }];
+  return { kind: "rounds", messages: [person, { ...next, content: [...lines.content, ...own] }, ...rest], stubs: folded.stubs };
 }
 
 /**

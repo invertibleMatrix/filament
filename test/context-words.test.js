@@ -53,8 +53,9 @@ test("the words, as UX-4 lays them out", () => {
   assert.deepEqual(["trim", "auto", "newest", "digest"].map((id) => methodName(id)), ["One summary", "One summary", "One summary", "One summary"], "a method no layer holds any more reads as the default's");
   // An agent session's ways, with the agent's name.
   assert.deepEqual(["own", "self", "ours", "suggested"].map((w) => wayName(w, "Claude Code")), ["Claude Code's own compaction", "Claude Code writes a summary", "Filament's copy", "Suggested"]);
-  // A finished turn is whole or folded; "summary" means a span of turns, never one.
-  assert.deepEqual(names(FORMS), ["Whole", "Folded"]);
+  // A finished turn is whole, partly folded (a fold kept it, its newest rounds whole: eb-fold) or folded; "summary"
+  // means a span of turns, never one.
+  assert.deepEqual(names(FORMS), ["Whole", "Partly folded", "Folded"]);
   assert.deepEqual(names(SUBAGENT_VIEW_WORDS), ["Nothing", "Folded", "Context window", "A live copy"]);
   // (fails before: yes — the owner's words of 10-19: the views never said where they start)
   for (const v of SUBAGENT_VIEW_WORDS.filter((x) => !["none", "fork"].includes(x.id))) assert.match(v.line, /since (the|its) last compaction/, `${v.name} says where it starts`);
@@ -96,6 +97,6 @@ test("the page says a change in the same words: the row's name, then the value's
   // A sub-agent's view beside its model; the task alone says nothing.
   assert.deepEqual(["folded", "window", "fork", "none", "moderate"].map(subagentViewFact), ["sees Folded", "sees Context window", "a live copy of the main agent", "", ""]);
   // The context map speaks the forms' names.
-  assert.deepEqual(SHAPE_WORDS, { raw: "whole", fold: "folded" });
+  assert.deepEqual(SHAPE_WORDS, { raw: "whole", rounds: "partly folded", fold: "folded" });
   assert.deepEqual(Object.keys(SHAPE_MEANS), ids(FORMS));
 });

@@ -2547,6 +2547,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 
 /* --- the shapes' swatches ------------------------------------------------------------------------------------ */
 .ctx-map-swatch.shape-raw { background: var(--color-context-breakdown-1); }
+.ctx-map-swatch.shape-rounds { background: var(--color-context-breakdown-2); }
 .ctx-map-swatch.shape-fold { background: var(--color-context-breakdown-4); }
 .ctx-map-swatch.shape-compacted { background: var(--color-tag); }
 .ctx-map-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--color-border); }
@@ -3205,6 +3206,7 @@ textarea.zc-input { height: auto; padding: 8px; }
 .explain-strip { display: flex; gap: 1px; height: 14px; margin-top: 6px; border-radius: 3px; overflow: hidden; }
 .explain-strip .cell { flex: 1 1 0; min-width: 4px; font-size: var(--text-ui-xs); line-height: 14px; text-align: center; color: var(--color-foreground); overflow: hidden; }
 .explain-strip .cell.shape-raw { background: var(--color-context-breakdown-1); }
+.explain-strip .cell.shape-rounds { background: var(--color-context-breakdown-2); }
 .explain-strip .cell.shape-fold { background: var(--color-context-breakdown-4); }
 .explain-notes { margin: 0; padding-left: 20px; font-size: var(--text-ui-sm); line-height: 1.5; max-height: 220px; overflow: auto; }
 .explain-gaps { margin: 0; }
@@ -3268,6 +3270,7 @@ textarea.zc-input { height: auto; padding: 8px; }
 .ctx-turn-bar { height: 12px; border-radius: 4px; background: color-mix(in srgb, var(--color-foreground) 7%, transparent); overflow: hidden; }
 .ctx-turn-fill { display: block; height: 100%; border-radius: 4px; }
 .ctx-turn-fill.shape-raw { background: var(--color-context-breakdown-1); }
+.ctx-turn-fill.shape-rounds { background: var(--color-context-breakdown-2); }
 .ctx-turn-fill.shape-fold { background: var(--color-context-breakdown-4); }
 .ctx-turn-tokens { font-family: var(--mono); font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); text-align: right; }
 .ctx-turn-shape { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }

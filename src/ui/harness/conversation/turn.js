@@ -1067,7 +1067,8 @@ export function footerEl(turn, cb, asked = false) {
   const when = messageTimeLabel(turn.endedAt || turn.startedAt);
   const explain = turn.requestId && cb.onExplain ? cb.onExplain : null;
   // The shape this turn takes in later requests (HarnessV2 §6.6): the one a compaction left it in, or the fork it came with.
-  const shape = turn.history && turn.shape && turn.shape !== "raw" ? { text: `${turn.shape === "fold" ? "folded" : turn.shape} by a compaction` } : null;
+  // A turn a fold kept (`rounds`) went on with its newest rounds whole and the earlier folded.
+  const shape = turn.history && turn.shape && turn.shape !== "raw" ? { text: `${turn.shape === "fold" ? "folded" : turn.shape === "rounds" ? "earlier rounds folded" : turn.shape} by a compaction` } : null;
   const act = (title, iconName, onclick, disabled = false, kind = "") =>
     h("button", { class: kind ? `a-act ${kind}` : "a-act", type: "button", title, "aria-label": title, html: ICONS[iconName], onclick, ...(disabled ? { disabled: "" } : {}) });
 

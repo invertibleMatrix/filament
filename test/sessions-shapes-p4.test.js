@@ -65,7 +65,8 @@ test("thinking: earlier turns' thinking blocks are stripped from raw unless keep
 });
 
 test("shapePlan: whole unless a form folds or a compaction marked the turn — a mark holds under every form, never back up", () => {
-  assert.deepEqual(SHAPE_RANK, { raw: 0, fold: 1 });
+  // Between them, a turn a fold kept: its earlier rounds folded, its newest whole (eb-fold).
+  assert.deepEqual(SHAPE_RANK, { raw: 0, rounds: 1, fold: 2 });
   assert.equal(lowerShape("fold", "raw"), "fold"); assert.equal(lowerShape("raw", "fold"), "fold"); assert.equal(lowerShape("raw", "raw"), "raw");
   assert.deepEqual(shapePlan(3, "plain"), ["raw", "raw", "raw"], "Whole: every turn as it was sent");
   assert.deepEqual(shapePlan(3, "plain", ["fold", "fold", null]), ["fold", "fold", "raw"], "a fold compaction's marks fold its turns under Whole");

@@ -1837,7 +1837,7 @@ export const steerForkRefusal = (why) =>
  * Filament summarizes them. A summary Filament wrote for its copy alone (`detail.copy`, C29) says why, and that the
  * agent's own session went on. `here`: said on the turn it fell in, where it happened (the owner's words of 10-18:
  * "it should sit where it happened") — "here", not "during turn N".
- * @param {{ fromTurn?: number | null, toTurn?: number | null, method?: string | null, chars?: number | null, detail?: { by?: string, during?: number, copy?: string, leftFrom?: number } | null }} b
+ * @param {{ fromTurn?: number | null, toTurn?: number | null, method?: string | null, chars?: number | null, detail?: { by?: string, during?: number, copy?: string, leftFrom?: number, rounds?: number[], foldedTo?: number } | null }} b
  * @param {{ here?: boolean }} [o]
  */
 export function compactionWords(b, { here = false } = {}) {
@@ -1853,7 +1853,16 @@ export function compactionWords(b, { here = false } = {}) {
     const why = b.detail.copy === "line" ? "the copy passed the session's line" : `${who} compacted its own context and handed no summary over`;
     return `${span} compacted into one summary for Filament's copy alone (${why}): ${who}'s own session goes on as it is`;
   }
-  if (b.method === "fold") return `${span} folded`;
+  if (b.method === "fold") {
+    // The turns a fold kept whose earlier rounds it folded (`detail.rounds`), and the newest it folded whole
+    // (`detail.foldedTo`; none where it folded only rounds).
+    const kept = (Array.isArray(b.detail?.rounds) ? b.detail.rounds : []).map(Number).filter((n) => n > 0);
+    if (!kept.length) return `${span} folded`;
+    const rounds = `the earlier rounds of turn${kept.length === 1 ? "" : "s"} ${kept.length === 1 ? kept[0] : `${kept.slice(0, -1).join(", ")} and ${kept[kept.length - 1]}`}`;
+    const upTo = Number(b.detail?.foldedTo) || 0;
+    const from = Number(b.fromTurn) || 0;
+    return from > 0 && upTo >= from ? `${from === upTo ? `turn ${from}` : `turns ${from}–${upTo}`} folded, and ${rounds}` : `${rounds} folded`;
+  }
   return `${span} compacted into one summary`;
 }
 

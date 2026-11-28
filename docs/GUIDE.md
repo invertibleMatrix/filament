@@ -8172,7 +8172,9 @@ the same page as Settings (a project holds none of these). A chat follows your d
     keeps Filament's from its list too: the agent is told it is not offered, and a call to it is refused.
 - **How it makes room**
   - **The way** — *One summary* unless you choose *Instant fold* (every finished turn but the newest folds to your
-    words, the model's and one line per tool call, with no model call). Its ▾ lists each with what it would leave now —
+    words, the model's and one line per tool call, with no model call; the newest, where it ran more than three rounds,
+    folds its earlier rounds and keeps its last three whole, so a chat whose last summary stands right behind its
+    newest turn still has a fold to make). Its ▾ lists each with what it would leave now —
     a summary not yet written as an estimate, marked ≈; a fold, what it leaves of the earlier turns —, or why it
     cannot run. A way that would leave the chat no smaller than it is now says so, here and on the
     card: "no smaller than now". It is still offered. A coding agent's own prompt and tools are counted for that,
@@ -8190,7 +8192,8 @@ the same page as Settings (a project holds none of these). A chat follows your d
     a turn whose lines save 10K tokens or more is sent as lines: the change costs the cache one miss over that turn,
     which a smaller saving does not pay back, so a turn of small results goes as it ran. A chat that chose *Newest only*, *Pointers* or the line without an id before keeps sending as it did, said beside
     the row, until you pick one of the two; the fork dialog offers the same two, or the results as the chat sends them now.
-  - **Making room** — **Keep whole** (the newest finished turns a fold keeps as they are, under Instant fold) and
+  - **Making room** — **Keep whole** (the newest finished turns a fold keeps as they are, under Instant fold: a long one
+    keeps its last three rounds whole) and
     **Instant fold up to** (*Off*, 10K, 20K — the default —, 40K): the most a fold may leave of the earlier turns, the
     system prompt and tools not counted, for the card to offer it.
 

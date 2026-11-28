@@ -57,10 +57,11 @@ function rig({ turns = [], answer = async () => "THE SUMMARY", summarizer = "hou
       rows.push({ id, chainId, ...o });
       return { id, hash: o.summaryText == null ? null : "h" };
     },
-    compactTurns(chainId, { turnIds, shape, kind, method, fromTurn, toTurn, window }) {
+    compactTurns(chainId, { turnIds = [], shape = "fold", marks = null, kind, method, fromTurn, toTurn, window }) {
       const { id } = this.addCompaction(chainId, { fromTurn, toTurn, summaryText: null, kind, window, method });
-      for (const t of turns) if (turnIds.includes(t.turnId)) t.meta = { ...(t.meta || {}), compacted: { shape, id, at: 1 } };
-      return { id, marked: turnIds.length };
+      const list = marks || turnIds.map((/** @type {number} */ turnId) => ({ turnId, shape }));
+      for (const m of list) for (const t of turns) if (t.turnId === m.turnId) t.meta = { ...(t.meta || {}), compacted: { shape: m.shape, id, at: 1, ...(m.cutAfter != null ? { cutAfter: m.cutAfter } : {}) } };
+      return { id, marked: list.length };
     },
     turnBodies: () => turns,
   };
@@ -285,7 +286,7 @@ test("run fold: the older turns marked fold in one row with no text; no model; t
   // A second fold has nothing left to do.
   const again = await runWith(r, { doc, turns, method: "fold" });
   assert.deepEqual({ ok: again.ok, status: again.status }, { ok: false, status: 409 });
-  assert.match(again.error, /already folded or kept whole/);
+  assert.match(again.error, /nothing left to fold: every older turn is folded or under the summary, and the newest turn has nothing to fold before its last 3 rounds/);
 });
 
 // ---- the summaries: who writes them, and how ------------------------------------------------------------------------

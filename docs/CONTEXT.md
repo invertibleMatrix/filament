@@ -44,7 +44,7 @@ One idea has one name wherever it is said: the page, a command's reply, a settin
 |---|---|---|
 | Same model | `method: summary`, `writer: session` | the session's own model writes one summary of every finished turn since the last summary, reading its warm prompt cache when it can: the kind to pick while the cache is warm |
 | Side model | `method: summary`, `writer: model` | a side model (`context.compaction.model`, else memory's model where one is set) writes that summary: the kind to pick once the cache is cold |
-| Instant fold | `method: fold` | every finished turn but the newest `context.compaction.keepWhole` (1) folds. No model call. |
+| Instant fold | `method: fold` | every finished turn but the newest `context.compaction.keepWhole` (1) folds; each it keeps that ran more than three rounds folds its earlier rounds and keeps its last three whole, as the loop folds a turn of its own at the line. No model call. |
 
 `context.compaction.method` is `summary` (the default) or `fold`; `context.compaction.writer` is `session` or `model`, and unset it is the named `context.compaction.model` where there is one, else the session's own model. A coding agent's model can be named as the writer too. The agent then reads the transcript in a session of its own: opened for the one call in a folder of Filament's, read-only, with none of Filament's tools, and closed after it. It runs on the agent's plan, with the agent's own prompt on top of each call, and the card says "in a session of its own". The chat's own agent stands in for no writer nobody named.
 

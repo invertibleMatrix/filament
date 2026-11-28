@@ -167,12 +167,14 @@ export async function compose(args) {
     // A raw asking turn whose trajectory cannot go raw folds as any other shape does: without the note.
     if (asked[i] && kind === "raw" && r.kind !== "raw") r = { ...renderTurn(withoutNote(t), "fold", view), ...(r.fallback ? { fallback: r.fallback } : {}) };
     let msgs = r.messages;
-    if (r.kind === "raw" && results === "status") msgs = statusResults(msgs).messages;
-    if (r.kind === "raw" && results === "pointer") msgs = pointerResults(msgs).messages;
+    // The policies act on the results a turn sends: a raw turn's, and the rounds a fold kept whole of one.
+    const sends = r.kind === "raw" || r.kind === "rounds";
+    if (sends && results === "status") msgs = statusResults(msgs).messages;
+    if (sends && results === "pointer") msgs = pointerResults(msgs).messages;
     // One line: each result its line and, where the line leaves something out, its recall id, on a turn whose lines
     // save LINE_MIN_TOKENS or more.
     let ids = 0;
-    if (r.kind === "raw" && results === "line") ({ messages: msgs, ids } = lineResults(msgs, { recall: args.recall !== false }));
+    if (sends && results === "line") ({ messages: msgs, ids } = lineResults(msgs, { recall: args.recall !== false }));
     // A fold of the loop's in the turn's work keeps its letters' lines without the recall words: said to a reader that
     // has filament_recall (reattach.js `withLettersRecall`; the owner's of 11-09, D6).
     msgs = lettersSaid(msgs, args.recall !== false);
@@ -247,7 +249,7 @@ export async function compose(args) {
     if (r.fallback && plan[i] === "raw") notes.push(`turn ${t.n} folded instead of raw: its archived trajectory is not a valid conversation (${r.fallback})`);
   });
   const thinkingStripped = rendered.reduce((n, r) => n + (r.stripped || 0), 0);
-  const pointers = results === "line" ? rendered.reduce((n, r) => n + r.ids, 0) : results === "pointer" ? rendered.filter((r) => r.kind === "raw").reduce((n, r) => n + r.messages.reduce((k, m) => k + (m.role === "user" && Array.isArray(m.content) ? m.content.filter((b) => b?.type === "tool_result").length : 0), 0), 0) : 0;
+  const pointers = results === "line" ? rendered.reduce((n, r) => n + r.ids, 0) : results === "pointer" ? rendered.filter((r) => r.kind === "raw" || r.kind === "rounds").reduce((n, r) => n + r.messages.reduce((k, m) => k + (m.role === "user" && Array.isArray(m.content) ? m.content.filter((b) => b?.type === "tool_result").length : 0), 0), 0) : 0;
   if (deduped) notes.push(`dedupe-to-tail: ${deduped} older result${deduped === 1 ? "" : "s"} of repeated calls point at the newest`);
 
   let needsCompaction = false;
@@ -310,7 +312,8 @@ export async function compose(args) {
     // or the new message: what an instant fold is held to (`context.compaction.instantTokens`).
     earlierTokens: estBody({ messages: [...headMsgs, ...history] }),
     totalTurns: turns.length, underSummary: turns.length - inWindow.length,
-    foldedTurns: count("fold"), rawTurns: count("raw"),
+    // A turn a fold kept, its earlier rounds folded, counts among the folded.
+    foldedTurns: count("fold") + count("rounds"), rawTurns: count("raw"),
     stubs: perTurn.reduce((n, p) => n + p.stubs, 0), deduped, pointers, thinkingStripped,
     // The calibration factor these numbers carry (null = the plain heuristic): the meter can say which scale it is
     // showing instead of mixing one with the other unlabeled.

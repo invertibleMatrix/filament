@@ -51,6 +51,7 @@ import { detectOverflow } from "../../core/autofit.js";
 import { earlierRounds, opensWithSummary, roundsHead, roundsLead, roundsSummaryOf } from "../sessions/compaction.js";
 import { blockFiles, filesWorked, foldedLetters, livePlan, loadedSkills, planIn, touchedFiles, unshown } from "../sessions/reattach.js";
 import { clearResults } from "../sessions/shapes.js";
+import { KEEP_ROUNDS } from "../../services/session-settings.js";
 import { ruleFor, describeRule, denialText, asItRuns, asksFirst } from "./rules.js";
 import { declinedWords, objectedWords } from "../../core/refusal-words.js";
 import { AGENTS_CHAT_THERE, CWD_HERE, ENDED_THERE, NOT_OFFERED_THERE, READ_ONLY_THERE, onMachine, thereForm, thereReply } from "./remote-commands.js";
@@ -1826,7 +1827,8 @@ async function loopTurn(a, ctl) {
    * @param {any} c  the loop's compaction config @param {"line" | "overflow" | "manual"} door
    */
   const foldWork = async (c, door) => {
-    let done = await compactWork(c?.self ? 0 : 3, c, door);
+    // As many as a fold keeps of a finished turn (KEEP_ROUNDS).
+    let done = await compactWork(c?.self ? 0 : KEEP_ROUNDS, c, door);
     if (done === "little" && !c?.self) done = await compactWork(1, c, door);
     if (done === "compacted" || done === "empty") tellAfterSummary();
     return done;

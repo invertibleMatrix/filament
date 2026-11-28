@@ -24,7 +24,7 @@
 import { h } from "../../lib/dom.js";
 import { METHODS as METHOD_WORDS, methodOf as methodWordsOf, methodName, roomWords, WAYS as WAY_WORDS } from "../../lib/context-words.js";
 import { ICONS } from "../lib/icons.js";
-import { compactionFacts } from "../lib/labels.js";
+import { compactionFacts, compactionWords } from "../lib/labels.js";
 import { group, row, section, segmented, tok, usd, clock, ago, kids, spanWords } from "./kit.js";
 import { windowFacts, heldFigure } from "./context.js";
 import { createModelSelect } from "../composer/model.js";
@@ -121,13 +121,15 @@ const HISTORY_VERB = { fold: "folded", summary: "summarized", own: "compacted by
 /**
  * A history row's label: its turns and how the compaction made room. One a coding agent made of its own context in the
  * middle of a turn (`detail.during`) says that turn and whose it was; a summary Filament wrote for its copy of the chat
- * alone (`detail.copy`, HarnessV4_Tasks C29) says so.
- * @param {{ fromTurn: number, toTurn: number, method: string, detail?: { during?: number, by?: string, copy?: string } | null }} c
+ * alone (`detail.copy`, HarnessV4_Tasks C29) says so; a fold that kept a turn's newest rounds (`detail.rounds`) says
+ * which turns it folded whole and whose earlier rounds, as the transcript's row does (`compactionWords`).
+ * @param {{ fromTurn: number, toTurn: number, method: string, detail?: { during?: number, by?: string, copy?: string, rounds?: number[], foldedTo?: number } | null }} c
  */
 export const historyLabel = (c) =>
   Number(c.detail?.during) > 0 ? `During turn ${c.detail?.during}: compacted by ${c.detail?.by || "the agent"}`
     : c.detail?.copy ? `Turns ${c.fromTurn}–${c.toTurn} summarized for Filament's copy`
-      : `Turns ${c.fromTurn}–${c.toTurn} ${HISTORY_VERB[c.method] || "compacted"}`;
+      : c.method === "fold" && Array.isArray(c.detail?.rounds) && c.detail.rounds.length ? compactionWords(c).replace(/^./, (x) => x.toUpperCase())
+        : `Turns ${c.fromTurn}–${c.toTurn} ${HISTORY_VERB[c.method] || "compacted"}`;
 
 /**
  * The history as a method leaves it, five turns oldest on top: a whole turn a long bar, a fold a short one, a summary
@@ -328,6 +330,17 @@ function agentWays(plan, a, agentName, now) {
  */
 
 /**
+ * The turns a fold keeps whose earlier rounds it folds (the plan's `fold.rounds`), after the fold's note: "· turn 13
+ * keeps its last 3 rounds whole". Empty where it keeps every turn whole. @param {any} fold
+ */
+export function keptRounds(fold) {
+  const r = Array.isArray(fold?.rounds) ? fold.rounds : [];
+  if (!r.length) return "";
+  const keeps = Number(r[0].keeps) || 3;
+  return r.length === 1 ? ` · turn ${r[0].n} keeps its last ${keeps} rounds whole` : ` · turns ${r.map((x) => x.n).join(", ")} keep their last ${keeps} rounds whole`;
+}
+
+/**
  * The choices of the card that asks before a message is sent (HarnessV4_Tasks C26, U3-6; the owner's rules of 10-31): a
  * coding agent's own ways first, where it has them, then the three kinds — one summary by the same model (in an
  * agent's session, the agent writing it is its own way), by the side model, and the fold, offered wherever it frees room:
@@ -375,7 +388,7 @@ export function askChoices({ plan, agent, agentName, now, chosen = null, changed
     const words = roomWords(id, { agent: who });
     const folds = id === "fold" || est?.reads === "instant";
     const figures = off ? { after: "", cost: "", pace: "" } : { after: afterWords(est, a, plan.now), cost: costWords(id, est, { model: true }), pace: paceWords(est) || (folds ? "instant" : "") };
-    const note = off ? "" : id === "fold" ? `Leaves ${tok(Number(fold.earlier) || 0)} of the earlier turns${over ? `, over your ${tok(Number(plan.instantTokens))} instant line` : ""}` : readsWords(est);
+    const note = off ? "" : id === "fold" ? `Leaves ${tok(Number(fold.earlier) || 0)} of the earlier turns${over ? `, over your ${tok(Number(plan.instantTokens))} instant line` : ""}${keptRounds(fold)}` : readsWords(est);
     return {
       id, label: words?.name || id, sub: off ? why : [figures.after, figures.cost, paceWords(est)].filter(Boolean).join(" · "),
       recommended: false, disabled: off, title: off ? why.replace(/^./, (c) => c.toUpperCase()) : words?.line || "",
@@ -530,7 +543,7 @@ export function compactionParts(ctx, io = {}) {
     if (method() !== "fold") return null;
     return group(m, row(m, {
       label: "Keep whole",
-      sub: "The newest finished turns, as they are",
+      sub: "The newest finished turns, as they are: a long one keeps its last 3 rounds whole",
       trailing: segmented(m, {
         options: [0, 1, 2, 3].map((n) => ({ id: String(n), label: String(n) })),
         value: () => String(keepWhole()),

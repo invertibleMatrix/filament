@@ -1732,12 +1732,15 @@ export class Archive {
         ).run(copy, id, c.from_turn, c.to_turn != null && c.to_turn > at ? at : c.to_turn, c.summary_hash, c.kind, c.window ?? null, t, c.method, c.detail_json ?? null);
         rowIds.set(Number(c.id), copy);
       }
-      // A compaction mark names its row: in the fork it names the fork's copy of it.
+      // A compaction mark names its row: in the fork it names the fork's copy of it, and so does the mark under it
+      // (`compactTurns`), which goes where its row stayed behind.
       for (const ft of this.#q("SELECT id, meta_json FROM turns WHERE chain_id = ?").all(id)) {
         const m = parseJson(ft.meta_json, null);
         const was = Number(m?.compacted?.id);
         if (!rowIds.has(was)) continue;
-        m.compacted = { ...m.compacted, id: rowIds.get(was) };
+        const { under, ...mark } = m.compacted;
+        const below = under && rowIds.has(Number(under.id)) ? { under: { ...under, id: rowIds.get(Number(under.id)) } } : {};
+        m.compacted = { ...mark, id: rowIds.get(was), ...below };
         this.#q("UPDATE turns SET meta_json = ? WHERE id = ?").run(JSON.stringify(m), ft.id);
       }
       this.link(id, src.id, "forked", 1);
@@ -3793,18 +3796,24 @@ export class Archive {
   }
   /**
    * A compaction that reshapes turns instead of summarizing them (fold): its row — no summary text — and each
-   * turn's mark (`meta.compacted`, the shape the turn renders at from now on), in one transaction.
+   * turn's mark (`meta.compacted`, the shape the turn renders at from now on), in one transaction. `turnIds` all take
+   * `shape`; `marks` give each turn its own, and a turn the fold keeps the call it is cut after (`cutAfter`,
+   * app/sessions/shapes.js `rounds`). A turn marked already keeps that mark under the new one (`under`), which an undo
+   * of the new one puts back: the turn renders as it did, never whole again under a fold that still stands.
    * @param {string} chainId
-   * @param {{ turnIds: number[], shape: string, kind: string, method: string, fromTurn: number, toTurn: number, window?: string | null, detail?: any }} o
+   * @param {{ turnIds?: number[], shape?: string, marks?: { turnId: number, shape: string, cutAfter?: string }[] | null, kind: string, method: string, fromTurn: number, toTurn: number, window?: string | null, detail?: any }} o
    * @returns {{ id: number, marked: number }}
    */
-  compactTurns(chainId, { turnIds, shape, kind, method, fromTurn, toTurn, window = null, detail = null }) {
+  compactTurns(chainId, { turnIds = [], shape = "fold", marks = null, kind, method, fromTurn, toTurn, window = null, detail = null }) {
     return this.#tx(() => {
       const { id } = this.addCompaction(chainId, { fromTurn, toTurn, summaryText: null, kind, window, method, detail });
       const at = this.now();
       let marked = 0;
-      for (const turnId of turnIds) {
-        this.mergeTurnMeta(turnId, { compacted: { shape: String(shape), id, at } });
+      for (const m of marks || turnIds.map((turnId) => ({ turnId, shape }))) {
+        const was = parseJson(this.#q("SELECT meta_json FROM turns WHERE id = ?").get(m.turnId)?.meta_json, null)?.compacted;
+        // One mark deep: only the newest compaction is undone, so what lies under the one it covers is never asked for.
+        const { under: _deeper, ...under } = was && typeof was === "object" ? was : {};
+        this.mergeTurnMeta(m.turnId, { compacted: { shape: String(m.shape), id, at, ...(m.cutAfter != null ? { cutAfter: String(m.cutAfter) } : {}), ...(was && typeof was === "object" ? { under } : {}) } });
         marked++;
       }
       return { id, marked };
@@ -3844,8 +3853,9 @@ export class Archive {
     });
   }
   /**
-   * Undo a compaction: its row goes, and with a fold compaction the marks that name it — its turns go whole again, and
-   * a summary's turns come back from under it. A summary's text stays in the message
+   * Undo a compaction: its row goes, and with a fold compaction the marks that name it — its turns go back to the mark
+   * it covered (`under`, a kept turn's earlier rounds folded), else whole, and a summary's turns come back from under
+   * it. A mark left under another that names this row goes too. A summary's text stays in the message
    * store (content-addressed; nothing reads it once its row is gone). One transaction. The row
    * removed, with how many turns lost their mark, or null when the chain has no such row.
    * @param {string} chainId @param {number} id
@@ -3858,10 +3868,15 @@ export class Archive {
       let unmarked = 0;
       for (const t of this.#q("SELECT id, meta_json FROM turns WHERE chain_id = ?").all(chainId)) {
         const m = parseJson(t.meta_json, null);
-        if (Number(m?.compacted?.id) !== Number(id)) continue;
-        delete m.compacted;
+        const c = m?.compacted;
+        if (Number(c?.under?.id) === Number(id)) delete c.under;
+        else if (Number(c?.id) !== Number(id)) continue;
+        else {
+          if (c.under && typeof c.under === "object") m.compacted = c.under;
+          else delete m.compacted;
+          unmarked++;
+        }
         this.#q("UPDATE turns SET meta_json = ? WHERE id = ?").run(JSON.stringify(m), t.id);
-        unmarked++;
       }
       const { detail_json: d, ...rest } = plain(row);
       return { ...rest, detail: parseJson(d, null), unmarked };

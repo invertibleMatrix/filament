@@ -250,6 +250,7 @@ function callsOf(m, format) {
 // wire format without any pairing bookkeeping. `P.calls: "tally"` leaves the stubs out for one line that counts them
 // (`callTally`), ahead of the model's text, and keeps what the turn's sub-agents reported where it fell (`reportOf`);
 // `P.turn`, the turn's number where the caller knows it, lets that line name the recall that brings the rest back.
+// `P.part`: the group is a turn's earlier rounds alone, its newest kept whole after it (app/sessions/shapes.js `roundsOf`).
 export function foldGroup(messages, group, format, P) {
   const { from, to } = group;
   const results = collectResults(messages, from, to, format);
@@ -299,7 +300,7 @@ export function foldGroup(messages, group, format, P) {
   const head = tally
     ? tally.line(P.turn)
     : stubs
-      ? `[Filament folded this turn: ${stubs} tool call${stubs === 1 ? "" : "s"} shown one line each — ${Number(P.turn) > 0 ? `filament_recall({ turn: ${Number(P.turn)} }) brings its output back` : "re-run a tool if you need its output"}]`
+      ? `[Filament folded ${P.part ? "this turn's earlier rounds" : "this turn"}: ${stubs} tool call${stubs === 1 ? "" : "s"} shown one line each — ${Number(P.turn) > 0 ? `filament_recall({ turn: ${Number(P.turn)} }) brings its output back` : "re-run a tool if you need its output"}]`
       : null;
   const body = [head, ...lines].filter(Boolean).join("\n");
   const asstMsg =
