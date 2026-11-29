@@ -54,6 +54,7 @@ import { clearResults } from "../sessions/shapes.js";
 import { KEEP_ROUNDS } from "../../services/session-settings.js";
 import { ruleFor, describeRule, denialText, asItRuns, asksFirst } from "./rules.js";
 import { declinedWords, objectedWords } from "../../core/refusal-words.js";
+import { AGENT_HEAD, FILAMENT_HEAD, LEAD_HEAD, STEERING_HEAD, relayedWords } from "../../core/relay-words.js";
 import { AGENTS_CHAT_THERE, CWD_HERE, ENDED_THERE, NOT_OFFERED_THERE, READ_ONLY_THERE, onMachine, thereForm, thereReply } from "./remote-commands.js";
 import { ANSWERED_THERE } from "./remote-agents.js";
 import { answerWords, askedOf, checkAnswer } from "../../adapters/agents/asks.js";
@@ -491,19 +492,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   it gave none
  */
 
-export const STEERING_HEAD = "Message from the developer, relayed by Filament";
-/** A team's worker hears its lead's messages apart from the developer's, in their own block (HarnessV3-AtHome P2). */
-export const LEAD_HEAD = "Message from your team's lead, relayed by Filament";
-/**
- * The same for a sub-agent, from the session's agent that launched it: a graph task's planner (HarnessV3-TaskGraph-v2
- * TG2-D20), and the letters of the agent that launched any other (letters.js, the owner's of 11-04).
- */
-export const AGENT_HEAD = "Message from the main agent, relayed by Filament";
-/**
- * The head of Filament's own block of words to a worker (`FILAMENT`, looks.js) — a stuck one sent to its lead
- * (HarnessV3-TaskGraph-v2 TG2-D59), why a call of a coding agent's was refused: neither the developer's nor its lead's.
- */
-export const FILAMENT_HEAD = "Word from Filament, which runs this session and answers your permission requests";
+export { STEERING_HEAD, LEAD_HEAD, AGENT_HEAD, FILAMENT_HEAD };
 export { FILAMENT };
 /**
  * What the `wait` tool answers, after how long it waited, where what ended it is no report (the nudge map of 11-10: each
@@ -2734,13 +2723,7 @@ async function loopTurn(a, ctl) {
         return `${m.text || "(no words)"} [with ${m.images.length === 1 ? "a picture" : `${m.images.length} pictures`}, ${where}]`;
       };
       for (const [head, list] of /** @type {const} */ ([[STEERING_HEAD, developer], [LEAD_HEAD, lead], [AGENT_HEAD, planner], [FILAMENT_HEAD, shim]]))
-        if (list.length)
-          results.push({
-            type: "text",
-            text: `${head} (${list.length} message${list.length === 1 ? "" : "s"}). Acknowledge what you heard in your next reply before acting on it:\n${list
-              .map((m) => (m.kind === "veto" ? `- (objection, arrived after ${after}) ${withPictures(m)}` : `- ${withPictures(m)}`))
-              .join("\n")}`,
-          });
+        if (list.length) results.push({ type: "text", text: relayedWords(head, list.map((m) => (m.kind === "veto" ? `(objection, arrived after ${after}) ${withPictures(m)}` : withPictures(m)))) });
       for (const text of guideBlocks(guided)) results.push({ type: "text", text });
       for (const p of pictures) results.push({ type: "image", source: { type: "base64", media_type: p.mediaType, data: p.data } });
       if (carried.length && imagesRefused) emit({ type: "steer-pictures", round, ids: carried.map((m) => m.id), refused: refusedSaid });

@@ -5760,7 +5760,8 @@ export class AcpBridge extends TurnBridge {
       };
       // Words that take the turn over go as a prompt of their own, which agy's model reads as the person's: Filament's
       // own go at the end of its next tool answer instead (`prompts`, checkpoint.js "tool-answer"). An agent with no way
-      // into its running turn takes none (`none`): Filament's own ride that tail all the same.
+      // into its running turn takes none (`none`): what comes while it works rides that tail all the same, the person's
+      // relayed as theirs (acp-turn.js `deliver`).
       /** @type {import("../turn-bridge.js").Steer} */
       const steer = queued
         ? { at: "queued", send: countTaken(conv, userTurns, afterPrompt(queued.send)), ...(interrupt ? { interrupt } : {}), ...pictures, ...hooked }

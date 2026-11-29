@@ -5715,7 +5715,7 @@ but its screenshots are files in the temp folder, outside the project, which the
   your words, the model sees them at its next step, and the message's bubble names them. That holds for Filament's
   own loop, Claude Code and Codex. A model that reads no pictures has its provider refuse them: the turn goes on
   with your words, the model is told a picture was refused, and the bubble strikes the file's name and says it was
-  not sent. Cursor and an agent that takes no words mid-turn get no pictures while they run, so there the message
+  not sent. Cursor and an agent with no way into its running turn get no pictures while they run, so there the message
   waits, as below.
 - **Change or take back a message before the agent has it**: a message you send while the agent works waits for
   its next step — Filament's own loop reads it at its next step, and a coding agent's turn hands it over at the
@@ -6058,12 +6058,15 @@ What differs is how an agent takes your words while it works, and what it does n
     Filament's next tool answer to it, so no step is cancelled for it; where one of Cursor's own calls runs as those
     words wait, or starts while they do, they go at that call's end instead, at its next step, said as Filament's,
     never as yours.
-  - An agent that takes none while it works (Qoder) keeps it in the queue, and it goes out when the turn ends. What
-    Filament itself says to it while it works goes at the end of Filament's next tool answer to it, and waits for the
-    turn's end where it calls none of Filament's tools before then.
-  - Words at the end of a tool answer come under a line of their own that says they are Filament's, sent while the
-    agent works, and no part of that tool's answer. They count as said once the answer reached the agent: where it let
-    go of the call first, a note of Filament's goes as the next message, and what Filament found (a file that changed
+  - An agent with no way into its running turn (Qoder, any other ACP agent) takes it at the end of Filament's next
+    tool answer to it, under the line Filament's own loop puts over a message of yours it relays, so its model reads it
+    as yours and says what it heard before acting on it; where it calls none of Filament's tools before its turn ends,
+    the message goes as your next one. Its bubble says so: *Goes to Qoder with Filament's next answer to it — or as
+    your next message, if its turn ends first*. What Filament itself says to it while it works goes the same way, said
+    as Filament's. A message with pictures waits in the queue for the turn's end, to go whole.
+  - Words at the end of a tool answer come under a line of their own that says they come from Filament while the agent
+    works — its own words, and any message it relays — and are no part of that tool's answer. They count as said once
+    the answer reached the agent: where it let go of the call first, a message goes as the next one, and what Filament found (a file that changed
     since, say) with a later answer. An answer too long for the agent to read whole is cut ahead of them, so they are
     never what the cut leaves out, and words longer than half of what it reads go in pieces, the rest with its next
     answer once the first piece reached it: each counts as said once all of it went. Two answers at once never both

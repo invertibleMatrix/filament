@@ -4,7 +4,8 @@
 // agent its part — through its standing context channel, since the agent keeps its own system prompt — the words a
 // message to it goes in, the asker that puts a permission the session's switch asks about to the developer on its
 // lead's timeline, and how its turn ended in the registry's words.
-import { AGENT_HEAD, LEAD_HEAD, FILAMENT, FILAMENT_HEAD, STEERING_HEAD } from "./agent/loop.js";
+import { FILAMENT } from "./agent/loop.js";
+import { AGENT_HEAD, FILAMENT_HEAD, LEAD_HEAD, STEERING_HEAD, relayedWords } from "../core/relay-words.js";
 import { PROMPT, readAlongReport } from "./agent/prompt.js";
 import { unansweredAs, unattendedAsk } from "./agent/tools.js";
 import { ALWAYS_REASON, cardHandedOver, nobodyAnswer } from "../adapters/agents/asks.js";
@@ -75,7 +76,7 @@ export function workerWords(host) {
  * developer's objection (a veto) is marked as the loop marks one that came after its reply (TE-02).
  * @param {{ text: string, from: string, kind?: string, title?: string }} m
  */
-export const workerNote = (m) => m.from === WATCHER ? guideBlock(m.title, [m.text]) : `${m.from === "lead" ? LEAD_HEAD : m.from === "agent" ? AGENT_HEAD : m.from === SHIM ? SHIM_HEAD : STEERING_HEAD} (1 message). Acknowledge what you heard in your next reply before acting on it:\n- ${m.kind === "veto" ? `${LATE_OBJECTION} ` : ""}${m.text}`;
+export const workerNote = (m) => m.from === WATCHER ? guideBlock(m.title, [m.text]) : relayedWords(m.from === "lead" ? LEAD_HEAD : m.from === "agent" ? AGENT_HEAD : m.from === SHIM ? SHIM_HEAD : STEERING_HEAD, [`${m.kind === "veto" ? `${LATE_OBJECTION} ` : ""}${m.text}`]);
 
 /**
  * A permission's answer: Allow, or Deny with words the agent reads — and, where nobody was asked, why (`reason`),

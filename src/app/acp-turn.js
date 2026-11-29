@@ -3358,12 +3358,13 @@ export function createAcpTurn(deps) {
     /** The notes handed to the agent, by id. @type {Set<string>} */
     const handed = new Set();
     /**
-     * Whether the running prompt's way in takes note `m` while it runs: any way but none (`none`), which takes Filament's
-     * own words alone, a watcher's among them, at the tail of its next tool answer (`waitingOf`) — the person's, a lead's
-     * and words with pictures go as the next message.
+     * Whether the running prompt's way in takes note `m` while it runs: any way but none (`none`), which takes words at
+     * the tail of Filament's next tool answer to it alone (`waitingOf`) — Filament's own, a watcher's, and the person's,
+     * a lead's or the main agent's relayed as theirs (`deliver`), but a team's lead's, whose next prompt takes those
+     * (`wakeWith`) —; words with pictures, or that ask to interrupt it, go as the next message.
      * @param {Steer | null} steer @param {import("../services/runs.js").SteerMessage} m
      */
-    const takesNote = (steer, m) => !!steer && (steer.at !== "none" || ((m.from === FILAMENT || m.from === WATCHER) && !m.interrupt && !m.images?.length && !!waitingOf(steer)));
+    const takesNote = (steer, m) => !!steer && (steer.at !== "none" || (!m.interrupt && !m.images?.length && !!waitingOf(steer) && (m.from === FILAMENT || m.from === WATCHER || !leadTeam)));
     /**
      * A note that ended a wait of the agent's goes to it now (HarnessV3-TaskGraph-v2 TG2-D43): the wait's answer says
      * Filament hands it over next, so it waits for the note to go — `HAND_OVER_MS` at most.
@@ -3450,9 +3451,10 @@ export function createAcpTurn(deps) {
         // the run does with a note, which the composer says — "queued", queued at the agent, which takes it at its next
         // step or after its turn's answer; "live", the agent takes it into its running turn; "next", at its next step,
         // where the turn goes on with it — a team's lead's next prompt, which Filament wakes it with (AC6-4), where its
-        // agent takes none while one runs; "queue", it waits for the turn's end — an agent's whose way in takes none
-        // (`none`), where Filament's own, a watcher's among them, ride its next tool answer all the same (`tail`, the
-        // run's `waitingOf`). `interrupts`: a note can interrupt the
+        // agent takes none while one runs; "tail", with Filament's next tool answer to it, relayed under whose it is, else
+        // as the next message — an agent's whose way in takes none (`none`), where Filament's own, a watcher's among them,
+        // ride that answer too (`tail`, the run's `waitingOf`); "queue", it waits for the turn's end — such an agent's
+        // with no chat for that answer to be owed in. `interrupts`: a note can interrupt the
         // agent instead (FP-D8). `holds`: a note waits in Filament for the agent's next tool call, and the developer may
         // change it or take it back until then (HarnessV4_Tasks C34). `steerImages`: a note's pictures go in with its
         // words (C22), so the composer sends a message with pictures into the turn instead of queueing it for the
@@ -3461,7 +3463,7 @@ export function createAcpTurn(deps) {
         // `vetoes`: the person's objection refuses the calls the agent proposed, at its hook before its next one (k2).
         // `weighs`: a fork of the agent's session weighs the person's note aside first, where they ask or the chat's
         // switch says so (k16), as the loop's turn's does.
-        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer && steer.at !== "none" ? steer.at : leadTeam ? "next" : "queue", ...(steer?.at === "none" && waitingOf(steer) ? { tail: true } : {}), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(steer?.vetoes ? { vetoes: true } : {}), ...(forkOf(steer) ? { weighs: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
+        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer && steer.at !== "none" ? steer.at : leadTeam ? "next" : steer && waitingOf(steer) ? "tail" : "queue", ...(steer?.at === "none" && waitingOf(steer) ? { tail: true } : {}), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(steer?.vetoes ? { vetoes: true } : {}), ...(forkOf(steer) ? { weighs: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
         ...(host?.brief ? { brief: host.brief } : {}),
       });
       liveWords?.start(rec.id);
@@ -3600,12 +3602,14 @@ export function createAcpTurn(deps) {
      * @param {import("../services/runs.js").Mailbox} mb @param {import("../services/runs.js").SteerMessage} note
      * @param {boolean | "after"} took @param {Steer["at"] | "interrupt" | "hook" | "tail"} how  `hook`:
      *   Filament's own, with the agent's next hook (k3); `tail`: with Filament's next tool answer to it (`waitingOf`) — the
-     *   only way a way in that takes no words while the prompt runs (`none`) takes any
+     *   only way a way in that takes no words while the prompt runs (`none`) takes any, the person's relayed as theirs
      * @param {SteerImage[]} pictures  the pictures that went with its words, which the archive keeps with them
      */
     const settled = (mb, note, took, how, pictures) => {
       // The person's alone, as the loop counts them: never a lead's, the main agent's, Filament's or a watcher's.
       const theirs = !["lead", "agent", FILAMENT, WATCHER].includes(String(note.from));
+      /** Filament's own words, a watcher's among them, as the record names them: no message it relays. */
+      const ownWords = note.from === FILAMENT || note.from === WATCHER;
       if (took && pictures.length && theirs) heardPictures.push(...pictures);
       if (!took || !mb.took(note, { after: took === "after" })) {
         handedBack = true;
@@ -3616,7 +3620,7 @@ export function createAcpTurn(deps) {
               : how === "hook"
                 ? `acp: ${agentName}'s turn ended before a hook of its took a note of Filament's; it goes as the next message`
                 : how === "tail"
-                ? `acp: a note of Filament's never reached ${agentName} with an answer of Filament's tools — its prompt ended first, or it let go of the call that answer was for; it goes as the next message`
+                ? `acp: ${ownWords ? "a note of Filament's" : "a message sent while it worked"} never reached ${agentName} with an answer of Filament's tools — its prompt ended first, or it let go of the call that answer was for; it goes as the next message`
                 : how === "queued"
                 ? `acp: ${agentName} never took a message queued while it worked — its turn ended or stopped first, or it refused the message; it goes as the next message`
                 : `acp: ${agentName} handed back a message sent while it ran; it goes as the next message`,
@@ -3633,7 +3637,9 @@ export function createAcpTurn(deps) {
           : how === "hook"
             ? `acp: a note of Filament's went to ${agentName} with its next hook`
             : how === "tail"
-            ? `acp: a note of Filament's went to ${agentName} with Filament's next tool answer to it`
+            ? ownWords
+              ? `acp: a note of Filament's went to ${agentName} with Filament's next tool answer to it`
+              : `acp: a message sent while ${agentName} worked went to it with Filament's next tool answer, relayed under whose it is`
             : how === "queued"
             ? took === "after"
               ? `acp: a message sent while ${agentName} worked was queued and ran as its next prompt: its turn had ended first`
@@ -3715,13 +3721,17 @@ export function createAcpTurn(deps) {
           // The person's words, followed by whose answers they overrule and which task of its own they came during, and how
           // to take them up first, as the loop's are (checkpoint.js "note") — each marked said once the words went in.
           const told = by === "person" && !host ? noteBlocks(steer.at) : null;
+          // Where its way in takes none of their words (`none`), the person's ride Filament's next tool answer to it, as
+          // Filament's own do, relayed under whose they are as the loop's results relay them (`workerNote`) — so its
+          // model reads them as theirs, to acknowledge — with their frame after them in that same answer.
+          const relayed = steer.at === "none" && by === "person" && !host;
           // Where the agent's session takes its hooks (k3, checkpoint.js `viaOf`), that frame is Filament's: it goes with
           // the agent's next hook once the words went in, so its model reads the person's words as theirs and the frame
           // after them as Filament's — never ahead of words its queue has not taken yet. Where its way in takes words only
           // as a prompt of their own, the frame goes with Filament's next tool answer to it once they went in (`waitingOf`).
-          const frameWay = told && told.via !== "steer" && !interrupting ? waitingOf(steer) : null;
+          const frameWay = told && told.via !== "steer" && !interrupting && !relayed ? waitingOf(steer) : null;
           const framed = !!frameWay;
-          const words = host ? workerNote(note) : guided ? guideBlock(note.title, [note.text]) : [note.text, told && !framed ? textOf(told.blocks) : ""].filter(Boolean).join("\n\n");
+          const words = host ? workerNote(note) : guided ? guideBlock(note.title, [note.text]) : [relayed ? workerNote(note) : note.text, told && !framed ? textOf(told.blocks) : ""].filter(Boolean).join("\n\n");
           const frameOwed = () => told && frameWay?.owe({ text: textOf(told.blocks), said: told.said, dropped: told.unsaid });
           /** @param {unknown} took */
           const toldNow = (took) => void (!took ? told?.unsaid() : framed ? frameOwed() : told?.said());
@@ -3731,17 +3741,17 @@ export function createAcpTurn(deps) {
           // its next hook after a call, or the one as its turn would end — queued as a prompt, its model would read them as
           // the person's —; where its way in takes words only as a prompt of their own, with Filament's next tool answer
           // to it (`waitingOf`). A principal's words go as theirs: the person's, and a worker's lead's or planning agent's,
-          // which Filament relays under whose they are. Pictures only a prompt carries, and a note that interrupts goes
-          // the way it asks.
-          const waits = (note.from === FILAMENT || guided) && !interrupting && !pictures.length ? waitingOf(steer) : null;
+          // which Filament relays under whose they are — with Filament's next tool answer too where its way in takes no
+          // words while it works (`none`). Pictures only a prompt carries, and a note that interrupts goes the way it asks.
+          const waits = (note.from === FILAMENT || guided || steer.at === "none") && !interrupting && !pictures.length ? waitingOf(steer) : null;
           if (waits) {
             /** @type {(v: void) => void} */
             let done = () => {};
             atAgent.set(note.id, new Promise((r) => (done = r)));
             waits.owe({
               text: words,
-              said: (way) => (settled(mb, note, true, way ?? waits.took, []), done()),
-              dropped: () => (settled(mb, note, false, waits.took, []), done()),
+              said: (way) => (told?.said(), settled(mb, note, true, way ?? waits.took, []), done()),
+              dropped: () => (told?.unsaid(), settled(mb, note, false, waits.took, []), done()),
             });
             continue;
           }

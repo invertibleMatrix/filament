@@ -614,6 +614,9 @@ function createAlignment() {
   /** The agent a note is queued at, where the run says it queues them (`steer: "queued"`, HarnessV3-FailurePoints
    *  §7.2): the note waits in the agent's own queue, goes in at its next step, or runs next. @type {string | null} */
   let queuedAt = null;
+  /** The agent whose next tool answer from Filament a note rides, where the run says its way in takes none of the
+   *  person's words while it works but that (`steer: "tail"`). @type {string | null} */
+  let tailAt = null;
   /** The run's coding agent by its name, as its run says it: whose commands a `/word` note waits on. */
   let agentName = "";
   /** What the developer types waits for the run to take it — the loop's next step, or a coding agent's next tool call
@@ -659,6 +662,7 @@ function createAlignment() {
         agentRun = e.kind === "coding-agent";
         agentName = agentRun && e.meta?.agent ? String(e.meta.agent) : "";
         queuedAt = agentRun && e.meta?.steer === "queued" ? agentName || "the agent" : null;
+        tailAt = agentRun && e.meta?.steer === "tail" ? agentName || "the agent" : null;
         holds = agentRun && e.meta?.holds === true;
         takesBack = !agentRun || holds;
         break;
@@ -975,7 +979,7 @@ function createAlignment() {
         // holds it for its agent's next tool call, unless it interrupts (C34).
         const typed = !STEER_FROM.has(String(e.from)) && (e.kind === "note" || e.kind === "veto");
         const back = { ...(takesBack && typed ? { canTakeBack: true } : {}), ...(holds && typed && !e.interrupt ? { holds: true, agent: agentName } : {}) };
-        steers.set(e.id, { ...back, id: e.id, kind: e.kind, text: e.text, at: e.at, read: false, unread: false, round: roundOf(e), ...(STEER_FROM.has(String(e.from)) ? { from: String(e.from), ...(typeof e.title === "string" && e.title ? { title: e.title } : {}) } : {}), ...(queuedAt && e.kind === "note" ? { queuedAt } : {}), ...(e.interrupt ? { interrupt: true } : {}), ...(e.aside ? { aside: "weighing" } : {}), ...(Array.isArray(e.overrules) && e.overrules.length ? { overrules: e.overrules.map((/** @type {any} */ o) => ({ name: String(o?.name || "") })) } : {}), ...(pics.length ? { files: pics.map((/** @type {any} */ p) => String(p?.name || "picture")) } : {}), ...(kept ? { shots: pics.map((/** @type {any} */ p) => (typeof p?.ref === "string" ? { ref: p.ref } : null)) } : {}) });
+        steers.set(e.id, { ...back, id: e.id, kind: e.kind, text: e.text, at: e.at, read: false, unread: false, round: roundOf(e), ...(STEER_FROM.has(String(e.from)) ? { from: String(e.from), ...(typeof e.title === "string" && e.title ? { title: e.title } : {}) } : {}), ...(queuedAt && e.kind === "note" ? { queuedAt } : {}), ...(tailAt && e.kind === "note" ? { tailAt } : {}), ...(e.interrupt ? { interrupt: true } : {}), ...(e.aside ? { aside: "weighing" } : {}), ...(Array.isArray(e.overrules) && e.overrules.length ? { overrules: e.overrules.map((/** @type {any} */ o) => ({ name: String(o?.name || "") })) } : {}), ...(pics.length ? { files: pics.map((/** @type {any} */ p) => String(p?.name || "picture")) } : {}), ...(kept ? { shots: pics.map((/** @type {any} */ p) => (typeof p?.ref === "string" ? { ref: p.ref } : null)) } : {}) });
         break;
       }
       // The loop folded this turn's older rounds (the line, or the developer's Compact), or a coding agent compacted
@@ -1177,6 +1181,8 @@ const ACTION_WORDS = Object.freeze({
  * A note to an agent that queues what is typed, as Claude Code does (`queuedAt`: the agent, HarnessV3-FailurePoints
  * §7.2; HarnessV4_Tasks U1), says where it is: queued at the agent for its next step; taken, once the agent has it in
  * its turn; or — its turn ended first (`after`) — runs next. One sent to interrupt it (`interrupt`, FP-D8) says so.
+ * A note to an agent that takes the person's words only with Filament's next tool answer to it (`tailAt`: the agent)
+ * says it waits for that answer, and goes as the next message where its turn ends first.
  * A `/word` note its run does not hand over at once says why (`waits`, the run's `steer-weighed`): it is the agent's
  * own command (`command`), which waits for the turn's end and goes as the next message; or it may be one and the agent
  * (`agent`) has not said its commands yet (`commands`) — it waits for them, and reads as any note once it is weighed.
@@ -1187,7 +1193,7 @@ const ACTION_WORDS = Object.freeze({
  * planned as tasks (`work`, `tasks`) is done with, and says what came of it — and that the agent was written to
  * (`letter`); one that went in unweighed (`straight`) reads as any note, and says why where its run said (`why`):
  * the fork failed, gave no verdict, or none could start as its turn in line came.
- * @param {{ kind?: string, text?: string, read?: boolean, unread?: boolean, undelivered?: boolean, held?: boolean, next?: boolean, taken?: boolean, queuedAt?: string | null, interrupt?: boolean, after?: boolean, waits?: "command" | "commands" | null, word?: string, agent?: string, files?: string[], refused?: string, holds?: boolean, sent?: boolean, aside?: string, why?: string, tasks?: string, letter?: boolean, from?: string }} s
+ * @param {{ kind?: string, text?: string, read?: boolean, unread?: boolean, undelivered?: boolean, held?: boolean, next?: boolean, taken?: boolean, queuedAt?: string | null, tailAt?: string | null, interrupt?: boolean, after?: boolean, waits?: "command" | "commands" | null, word?: string, agent?: string, files?: string[], refused?: string, holds?: boolean, sent?: boolean, aside?: string, why?: string, tasks?: string, letter?: boolean, from?: string }} s
  * @param {{ settled?: boolean, stopped?: boolean }} [o]
  * @returns {{ tone: "pending" | "read" | "unread" | "undelivered", action: boolean, text: string, state: string }}
  */
@@ -1202,9 +1208,10 @@ export function steerWords(s, { settled = false, stopped = false } = {}) {
   const unread = s.from === "watcher" ? "The turn ended before the agent read this — Filament sends it on as a turn of its own"
     : s.next ? (own ? `${own} — queued as your next message` : "The turn ended before the agent took this — queued as your next message") : stopped ? "The turn stopped before reading this" : "The run ended before reading this";
   const who = s.queuedAt || "";
+  const tail = s.tailAt || "";
   // Where a coding agent takes the note in its own way, its own words say where it waits (the review of 11-05), and a
   // note the person asked a fork for that none weighed says why after them.
-  const agentWaits = !!(who || own || s.waits || s.holds);
+  const agentWaits = !!(who || tail || own || s.waits || s.holds);
   const unweighed = s.aside === "straight" && s.why ? ` — not weighed aside: ${s.why}` : "";
   // What the fork that weighed it made of it, once it is done with it.
   if (s.read && s.aside === "question") return { tone, action: false, text: String(s.text || ""), state: `Answered aside — the agent worked on${s.letter ? ", and was told what it changes for its work" : ""}` };
@@ -1223,6 +1230,7 @@ export function steerWords(s, { settled = false, stopped = false } = {}) {
         : s.held ? "Waiting for the run to start…"
           : s.holds && !s.sent ? `Waits for ${s.agent || "the agent"}'s next tool call`
             : who ? (s.interrupt ? `Interrupting ${who}…` : `Queued at ${who} — goes in at its next step`)
+              : tail ? `Goes to ${tail} with Filament's next answer to it — or as your next message, if its turn ends first`
               : "Waiting for the run's next step…";
   // Its words reached the model and its pictures did not (the run's `steer-pictures`): said beside the state.
   const lost = s.refused && s.files?.length ? ` — ${s.files.length === 1 ? "its picture was not sent: the model's provider refused it" : "its pictures were not sent: the model's provider refused them"}` : "";
@@ -2582,11 +2590,12 @@ export function againOf(turn) {
 
 /**
  * Whether a coding agent's run takes what is typed while it works, as the run says: queued at the agent, which takes
- * it at its next step (`queued`, HarnessV3-FailurePoints §7.2), into its running turn (`live`, HarnessV3-ACP AC3-1), or
- * at its next step (`next`, AC-D6); else it waits for the turn's end.
+ * it at its next step (`queued`, HarnessV3-FailurePoints §7.2), into its running turn (`live`, HarnessV3-ACP AC3-1), at
+ * its next step (`next`, AC-D6), or with Filament's next tool answer to it, relayed as the person's (`tail`); else it
+ * waits for the turn's end.
  * @param {string | null | undefined} steer
  */
-export const agentTakesWords = (steer) => steer === "queued" || steer === "live" || steer === "next";
+export const agentTakesWords = (steer) => steer === "queued" || steer === "live" || steer === "next" || steer === "tail";
 
 /**
  * What is said when what is typed waits for a coding agent's running turn (HarnessV3-ACP AC3-1): it goes out when the

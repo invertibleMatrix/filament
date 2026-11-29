@@ -3084,11 +3084,12 @@ export function createTimeline(host, cb) {
       }
       for (const s of al.steers.values()) if (!seen.has(s.id)) { turn.steers.push(s); dirty = true; }
       /** What the log says of a message beyond what was typed. */
-      const FROM_LOG = /** @type {const} */ (["read", "unread", "taken", "after", "queuedAt", "interrupt", "waits", "word", "agent", "refused", "text", "sent", "holds", "canTakeBack", "aside", "why", "fork", "answer", "letter", "tasks"]);
+      const FROM_LOG = /** @type {const} */ (["read", "unread", "taken", "after", "queuedAt", "tailAt", "interrupt", "waits", "word", "agent", "refused", "text", "sent", "holds", "canTakeBack", "aside", "why", "fork", "answer", "letter", "tasks"]);
       for (const s of turn.steers) {
         const src = al.steers.get(s.id);
-        // How its agent takes it — queued at it, interrupting it, run next, waiting on its commands, held for its next
-        // tool call, handed over — and its words as last changed are the log's to say, too.
+        // How its agent takes it — queued at it, with Filament's next tool answer to it, interrupting it, run next,
+        // waiting on its commands, held for its next tool call, handed over — and its words as last changed are the
+        // log's to say, too.
         if (src && FROM_LOG.some((k) => src[k] !== s[k])) {
           for (const k of FROM_LOG) s[k] = src[k];
           dirty = true;

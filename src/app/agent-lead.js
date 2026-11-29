@@ -15,7 +15,7 @@
 // context while a worker of its turn runs or has a change waiting, Filament tells it how its team stands, by the same
 // door (TG2-D56).
 import { PROMPT, leadLines } from "./agent/prompt.js";
-import { STEERING_HEAD } from "./agent/loop.js";
+import { STEERING_HEAD, relayedWords } from "../core/relay-words.js";
 import { WATCHER, guideBlocks } from "../core/watchers.js";
 import { createTeamTools } from "./agent/team-tools.js";
 import { waitedCommands } from "./agent/commands.js";
@@ -88,7 +88,7 @@ export const leadGone = (team) =>
  */
 export const heardBlock = (notes) => {
   const typed = notes.filter((m) => m.from !== WATCHER);
-  const theirs = typed.length ? [`${STEERING_HEAD} (${typed.length} message${typed.length === 1 ? "" : "s"}). Acknowledge what you heard in your next reply before acting on it:\n${typed.map((m) => `- ${m.text}`).join("\n")}`] : [];
+  const theirs = typed.length ? [relayedWords(STEERING_HEAD, typed.map((m) => m.text))] : [];
   return [...theirs, ...guideBlocks(notes)].join("\n\n");
 };
 

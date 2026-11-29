@@ -1033,7 +1033,8 @@ export function createComposer(host, cb) {
    * @param {{ kind: string, steer?: string | null, own?: string | null, interrupts?: boolean, pictures?: boolean, vetoes?: boolean, weighs?: boolean, unfollowed?: boolean } | null} [run]  the live
    *   turn's run, once known: its kind, what a coding agent's does with a note ("live": its agent takes it into its
    *   running turn, HarnessV3-ACP AC3-1; "next": at its next step, AC-D6; "queued": it waits in the agent's own
-   *   queue for its next step, HarnessV3-FailurePoints §7.2), whether a note can interrupt it instead (FP-D8), whether
+   *   queue for its next step, HarnessV3-FailurePoints §7.2; "tail": with Filament's next tool answer to it), whether a
+   *   note can interrupt it instead (FP-D8), whether
    *   a fork of its session weighs a note aside first (k16), and the agent, when the turn is one it began by itself
    *   (AC3-9)
    * @param {"done" | "stopped" | "error" | "paused" | "waiting"} [endedBy]  how the shown chat's turn ended; none when

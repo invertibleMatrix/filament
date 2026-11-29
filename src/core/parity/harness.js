@@ -6,6 +6,7 @@
 // read as the person's, a permission answer's words dropped, a hook's context said as a hook's. Nothing here assumes
 // what an agent does; an agent nobody probed is read by what its protocol alone guarantees, and the result says so.
 import { budgetFill, modelTools } from "../model-tools.js";
+import { STEERING_HEAD } from "../relay-words.js";
 import { toolLimitsOf, withLifts } from "../tool-limits.js";
 import { CONTRACT } from "./contract.js";
 import { SENDER_NOT_SAID, trait } from "./traits.js";
@@ -186,11 +187,22 @@ function inFilamentBlock(text, at) {
 }
 
 /**
+ * Whether the words at `at` of what rode a tool's answer stand in a message of the developer's that Filament relayed
+ * there, under the head the loop's own results carry one with (core/relay-words.js `STEERING_HEAD`): a paragraph of its
+ * own, which the agent's model reads as theirs. @param {string} text @param {number} at
+ */
+function inRelay(text, at) {
+  const para = text.lastIndexOf("\n\n", at);
+  return text.startsWith(STEERING_HEAD, para < 0 ? 0 : para + 2);
+}
+
+/**
  * What an agent's program does with a boundary, from its traits. The native loop's program is Filament: each boundary
  * reads as itself. A trait no probe recorded is read as the protocol's guarantee alone: a prompt is the person's
  * message, and a permission answer carries no words of the client's to the model. `words`: the text seen there and
  * where the words judged begin in it — a coding agent's turn goes on with a prompt, which its model reads as its
- * person's message but for the blocks Filament's bracket names as its own.
+ * person's message but for the blocks Filament's bracket names as its own; and a tool's answer is Filament's but for
+ * a message of the developer's it relays there.
  * @param {Boundary} boundary
  * @param {{ native: boolean, record: TraitRecord | null, event?: string, words?: { text: string, at: number } }} who
  * @returns {Reading}
@@ -218,7 +230,7 @@ export function readingOf(boundary, { native, record, event, words }) {
     }
     case "tool-tail":
     case "tool-answer":
-      return as("tool-answer");
+      return as("tool-answer", !native && words && inRelay(words.text, words.at) ? "person" : "filament");
     case "permission":
       if (native || trait(record, "refusal.metaReachesModel", false) === true) return as("refusal");
       return dropped("refusal", record ? `${record.agent}@${record.version} gives its model its own words for a refusal, not Filament's` : "ACP carries no words of the client's on a refusal to the model");

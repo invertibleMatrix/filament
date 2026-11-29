@@ -18,6 +18,8 @@ import { CALL_SCALE } from "./parity/stage.js";
 import { QUIET_MARK } from "../src/core/quiet.js";
 import { CLAUDE_LIFT } from "../src/adapters/agents/acp/toolset.js";
 import { CODEX_SCHEMA_BYTES } from "../src/adapters/agents/chat-servers.js";
+import { STEERING_HEAD, relayedWords } from "../src/core/relay-words.js";
+import { TAIL_HEAD } from "../src/app/agent/tool-tail.js";
 
 const claude = traitsOf("claude-code");
 const codex = traitsOf("codex");
@@ -100,6 +102,21 @@ test("an item is met on an allowed channel, framed as it asks, in its step and i
   const held = { step: "open", test: (/** @type {any[]} */ seen) => ({ met: seen.some((o) => /** @type {any} */ (o.facts)?.heldBack?.includes("Agent")), why: "Agent held back" }) };
   assert.equal(judge(item("TL-08"), held, [{ step: "open", boundary: "options", facts: { heldBack: ["Agent"] } }], ctx).result, "met");
   assert.throws(() => judge(item("TL-08"), { step: "open" }, [], ctx), /needs a marker or a test/);
+});
+
+// (fails before: yes — s4r-mt18: a tool's answer read as Filament's whatever it carried, so the developer's message
+// Filament relays there, MT-18, read as Filament's)
+test("a tool's answer reads as Filament's, but for a message of the developer's it relays there, under the loop's head", () => {
+  const ctx = { agent: "acp", record: null };
+  const relayed = relayedWords(STEERING_HEAD, ["PARITY-MT18: use the notes folder."]);
+  const frame = "[Filament: this came while you are on t1 \"Write the lexer\".]";
+  const tail = `${TAIL_HEAD}\n\n${relayed}\n\n${frame}`;
+  assert.deepEqual(judge(item("MT-18"), { step: "mid", marker: "PARITY-MT18" }, [{ step: "mid", boundary: "tool-tail", text: tail }], ctx), { result: "met", why: "on tool-answer", channel: "tool-answer" });
+  // Its frame after it, and Filament's own words before it, stay Filament's.
+  assert.equal(judge(item("MT-11"), { step: "mid", marker: "[Filament: this came while you are on" }, [{ step: "mid", boundary: "tool-tail", text: tail }], ctx).result, "met");
+  assert.deepEqual(readingOf("tool-tail", { native: false, record: null, words: { text: tail, at: 0 } }).framing, "filament");
+  // The developer's words with no relay head are the tool's answer's, Filament's.
+  assert.deepEqual(judge(item("MT-18"), { step: "mid", marker: "PARITY-MT18" }, [{ step: "mid", boundary: "tool-tail", text: `${TAIL_HEAD}\n\nPARITY-MT18: use the notes folder.` }], ctx), { result: "not met", why: "sent on tool-answer, read as the filament's" });
 });
 
 // (fails before: yes — s4r-ask: a coding agent's prompt that carried its turn on read as Filament's whatever its words,

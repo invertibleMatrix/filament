@@ -16,8 +16,11 @@
  * @typedef {{ text: string | (() => string), said?: (way?: "next") => void, dropped?: () => void }} Owed
  */
 
-/** The line that heads Filament's words at the end of a tool's answer: its model reads them as Filament's, not the tool's. */
-export const TAIL_HEAD = "[Filament: what follows is Filament's, sent while you work — not part of this tool's answer.]";
+/**
+ * The line that heads Filament's words at the end of a tool's answer: its model reads them as Filament's — and a message
+ * it relays as whose it says it is (core/relay-words.js) —, not the tool's.
+ */
+export const TAIL_HEAD = "[Filament: what follows comes from Filament while you work — its own words, and any message it relays — not part of this tool's answer.]";
 
 /** The line that ends words cut to one answer's room (`cutWords`). */
 export const CUT_LINE = "[Filament: the rest of these words comes with your next step.]";

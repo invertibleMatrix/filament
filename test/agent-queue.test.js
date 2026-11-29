@@ -357,17 +357,17 @@ describe("Claude takes what is typed while it works as Claude Code does (Harness
   });
 
   // (fails before: no — a guard the mutation pass asked for: no agent here declared prompt queueing without its raw
-  // messages, where no echo would ever say it took the words)
-  test("an agent that queues prompts but sends none of its raw messages (Qoder's CLI) takes no words while it works: they wait for its turn's end", async () => {
+  // messages, where no echo would ever say it took the words; s4r-mt18 gave such an agent Filament's next tool answer)
+  test("an agent that queues prompts but sends none of its raw messages (Qoder's CLI) is never sent a prompt while it works: what is typed waits for Filament's next tool answer to it, else its turn's end", async () => {
     const id = await session("qoderq/haiku");
     const { runId, body } = await turn(id, "hang on");
     await until(async () => (await runEvents(runId)).some((e) => e.type === "tool-end") || null, "its read to end");
-    assert.equal((await runOf(runId)).meta.steer, "queue", "the composer holds what is typed for the turn's end");
-    const refused = await steer(runId, { kind: "note", text: "also this", from: "harness" });
-    assert.deepEqual([refused.status, (await refused.json()).error], [400, "this agent takes no words while its turn runs; send them when it ends"]);
+    assert.equal((await runOf(runId)).meta.steer, "tail", "the composer says what is typed goes with Filament's next answer to it");
+    const waiting = await note(runId, "also this");
     assert.equal((await steer(runId, { kind: "stop", text: "", from: "harness" })).status, 200);
     await body;
     assert.deepEqual(sentWhileWorking("also this"), [], "nothing reached the agent");
+    assert.ok((await runEvents(runId)).some((e) => e.type === "steer-unread" && e.ids.includes(waiting)), "left for the next message");
   });
 });
 
@@ -470,6 +470,6 @@ describe("the prompts a turn queues at the agent (adapters/agents/acp/queued.js)
   });
 
   test("the page sends a note to a run whose agent queues words; it holds one only where the agent takes none mid-turn", () => {
-    assert.deepEqual(["queued", "live", "next", "queue", null].map(agentTakesWords), [true, true, true, false, false]);
+    assert.deepEqual(["queued", "live", "next", "tail", "queue", null].map(agentTakesWords), [true, true, true, true, false, false]);
   });
 });

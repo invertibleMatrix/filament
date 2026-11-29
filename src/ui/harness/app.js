@@ -7870,11 +7870,13 @@ async function sendMessage(text, attachments, modifier, { allow = null, modeSwit
   if (chat.live && chat.live.runId && !chat.live.turn.paused) {
     // A veto goes to the loop, and to an agent whose run says it hears one (k2); another agent's turn takes a note.
     const kind = modifier === "veto" && (!agentTurn || chat.live.vetoes === true) ? "veto" : "note";
-    // An agent that queues what is typed (HarnessV3-FailurePoints §7.2): the bubble says where the note waits, from
-    // the first moment — a veto waits in Filament for the agent's next call. Interrupt and send (FP-D8) is the menu's,
-    // and only where the run says it can be interrupted.
+    // An agent that queues what is typed (HarnessV3-FailurePoints §7.2), or takes it only with Filament's next tool
+    // answer to it (`tail`): the bubble says where the note waits, from the first moment — a veto waits in Filament for
+    // the agent's next call. Interrupt and send (FP-D8) is the menu's, and only where the run says it can be interrupted.
     const interrupt = modifier === "interrupt" && agentTurn && chat.live.interrupts === true;
-    const how = agentTurn && kind === "note" && chat.live.steer === "queued" ? { queuedAt: chat.live.agent || "the agent", ...(interrupt ? { interrupt: true } : {}) } : {};
+    const how = agentTurn && kind === "note" && chat.live.steer === "queued" ? { queuedAt: chat.live.agent || "the agent", ...(interrupt ? { interrupt: true } : {}) }
+      : agentTurn && kind === "note" && chat.live.steer === "tail" ? { tailAt: chat.live.agent || "the agent" }
+      : {};
     // Pictures go into a run that reads them, with the words (the composer sends them here only then); any other
     // file, or a run that reads none, and the message goes back to the box whole.
     // A team's result is words (team_v2_plan §10 O3): it goes in ahead of the person's, and the bubble names it.

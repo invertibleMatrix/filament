@@ -381,7 +381,8 @@ describe("a watcher's guidance on a real Filament: each coding agent", () => {
           // Claude's adapter: Filament's words while it works go with its hooks, the person's are queued at it and go in at
           // its next step; a `~queue` turn's steps run until FAKE_ACP_QUEUE_GATE/<step> is there.
           { id: "claude", name: "claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.claude, FAKE_ACP_QUEUE_GATE: join(root, "gates") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
-          // A plain ACP agent takes no words while its turn runs; its `~drip` turn runs until the gate's file is there.
+          // A plain ACP agent has no way into its running turn: what comes then rides Filament's next tool answer to it.
+          // Its `~drip` turn runs until the gate's file is there.
           { id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_HOLD_GATE: join(root, "hold"), FAKE_ACP_LOG: logs.plain, FAKE_ACP_SEEN: logs.plainSeen, FAKE_ACP_MCP_GATE: mcpGate }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: logs.codex, FAKE_CODEX_SEEN: logs.codexSeen, FAKE_CODEX_TICK_DIR: join(root, "cxticks") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "sdk", name: "Cursor SDK", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir, permissions: "allow-all", hints: false } },
