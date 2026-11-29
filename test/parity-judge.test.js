@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CONTRACT } from "../src/core/parity/contract.js";
-import { AGENTS, BOUNDARIES, judge, judgeAll, readingOf } from "../src/core/parity/harness.js";
+import { AGENTS, BOUNDARIES, judge, judgeAll, readingOf, scriptOf } from "../src/core/parity/harness.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { traitsOf } from "./parity/records.js";
 import { TOOL_PROBES, probes as toolProbes } from "./parity/tools.js";
@@ -27,8 +27,11 @@ const codex = traitsOf("codex");
 const marks = (r) => ({ ...r, traits: { ...r?.traits, "tools.upfrontByConfig": undefined } });
 const item = (/** @type {string} */ id) => /** @type {import("../src/core/parity/contract.js").ContractItem} */ (CONTRACT.find((i) => i.id === id));
 
-test("the six agents, each named once; every boundary has a reading", () => {
-  assert.deepEqual(AGENTS.map((a) => a.id), ["native", "claude-code", "codex", "cursor", "antigravity", "acp"]);
+// (fails before: yes — GLM Agent had no row: nothing scored what its probed record makes Filament do)
+test("the seven agents, each named once, GLM Agent on the plain ACP agent's script; every boundary has a reading", () => {
+  assert.deepEqual(AGENTS.map((a) => a.id), ["native", "claude-code", "codex", "cursor", "antigravity", "glm", "acp"]);
+  assert.deepEqual(AGENTS.map((a) => scriptOf(a.id)), ["native", "claude-code", "codex", "cursor", "antigravity", "acp", "acp"]);
+  assert.ok(traitsOf("glm-acp-agent"), "GLM Agent's record is kept");
   for (const b of /** @type {(keyof typeof BOUNDARIES)[]} */ (Object.keys(BOUNDARIES))) {
     const r = readingOf(b, { native: true, record: null, event: "PostToolUse" });
     assert.ok(r.channel, b);

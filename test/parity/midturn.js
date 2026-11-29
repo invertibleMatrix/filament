@@ -14,7 +14,7 @@ import { PROMPT } from "../../src/app/agent/prompt.js";
 import { WAITS_LONG_MS } from "../../src/app/agent/still-open.js";
 import { QUIET_MARK } from "../../src/core/quiet.js";
 import { STALE_MARK } from "../../src/core/drift.js";
-import { judge, readingOf } from "../../src/core/parity/harness.js";
+import { judge, readingOf, scriptOf } from "../../src/core/parity/harness.js";
 import { trait } from "../../src/core/parity/traits.js";
 import { FIXTURES, anthropicReply } from "../helpers/app.js";
 import { gate, until } from "../helpers/wait.js";
@@ -93,7 +93,7 @@ async function nextStep(stage, agent, id, calls, { between, after = [], heard, w
     if (agent === "codex") return launched(stage, agent, id, LAUNCH, content);
     // An agent with no way into its running turn hears its next call in its prompt, after the launch: held at its gate
     // (`~thengate`) until what happens between went.
-    if (NO_WAY_IN.has(agent)) return launched(stage, agent, id, LAUNCH, `${calls} ~thengate ~mcplate`, [SHOW_CALL]);
+    if (NO_WAY_IN.has(scriptOf(agent))) return launched(stage, agent, id, LAUNCH, `${calls} ~thengate ~mcplate`, [SHOW_CALL]);
     const t = await launched(stage, agent, id);
     await stage.steer(t.runId, { kind: "note", text: content, from: "harness" });
     return t;
@@ -182,12 +182,12 @@ const LAUNCH = { description: "Map it", prompt: "List the files of the folder.",
 const WAIT = { seconds: 30 };
 /**
  * The agents whose way into a running turn takes none of the person's words (acp-turn.js `none`): what a step would
- * send into the turn goes in its prompt.
+ * send into the turn goes in its prompt. By the script each runs (`scriptOf`), as both sets.
  */
 const NO_WAY_IN = new Set(["acp"]);
 /**
  * The agents whose session runs no hook of Filament's before its calls, their own program asking before a command it
- * runs (Cursor's CLI in its `agent` mode, the plain ACP agent): Filament's rules meet a call at that ask (bridge.js
+ * runs (Cursor's CLI in its `agent` mode, the plain ACP agents): Filament's rules meet a call at that ask (bridge.js
  * `#askRuled`), so a command a step has one run, its prompt has it ask to run (`~askbash`).
  */
 const ASKS = new Set(["cursor", "acp"]);
@@ -235,7 +235,7 @@ async function waited(stage, agent, id, sub, { calls = [], meanwhile, launch } =
     return r;
   };
   /** @type {[string, Record<string, unknown>][]} */
-  const ahead = NO_WAY_IN.has(agent) ? [...calls, ["wait", WAIT]] : [];
+  const ahead = NO_WAY_IN.has(scriptOf(agent)) ?[...calls, ["wait", WAIT]] : [];
   /** @type {any} */
   let t;
   /**
@@ -535,7 +535,7 @@ export const STEPS = {
     const from = stage.mark(agent);
     const id = await stage.open(agent, { settings: POOL });
     const native = agent === "native";
-    const asks = ASKS.has(agent);
+    const asks = ASKS.has(scriptOf(agent));
     const t = native ? await stage.start(id, "map it in the background, and sleep meanwhile") : await launched(stage, agent, id, LAUNCH, asks ? "~askbash sleep 30" : "");
     if (native) await until(async () => (await stage.events(t.runId)).some((e) => e.type === "tool-start" && e.name === "wait"), "the loop's wait");
     else if (asks) await until(() => stage.observe(agent, "", from).some((o) => o.boundary === "permission"), "the sleep's ask, answered");
@@ -575,7 +575,7 @@ export const STEPS = {
     const from = stage.mark(agent);
     const id = await stage.open(agent);
     const veto = { kind: "veto", text: MT19_WORDS, from: "chat" };
-    if (ASKS.has(agent)) {
+    if (ASKS.has(scriptOf(agent))) {
       const session = await nextStep(stage, agent, id, "~askbash rm -rf build", { between: async (runId) => {
         const r = await stage.steer(runId, veto);
         if (r.status !== 200) throw new Error(`the objection was not taken (${r.status}): ${JSON.stringify(r.body)}`);

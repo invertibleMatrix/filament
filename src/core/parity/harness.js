@@ -19,8 +19,10 @@ import { SENDER_NOT_SAID, trait } from "./traits.js";
 
 /**
  * The agents the harness plays: Filament's own loop, and each kind of coding agent it runs. `traits` names the agent's
- * records in test/fixtures/agent-traits (null: none kept, so its protocol's guarantees alone).
- * @type {ReadonlyArray<{ id: string, name: string, traits: string | null }>}
+ * records in test/fixtures/agent-traits (null: none kept, so its protocol's guarantees alone); `script` the agent whose
+ * scripted session it runs, where its fake plays another's (`scriptOf`): GLM Agent takes any other ACP agent's, under its
+ * own program's name, judged by its own records.
+ * @type {ReadonlyArray<{ id: string, name: string, traits: string | null, script?: string }>}
  */
 export const AGENTS = Object.freeze([
   { id: "native", name: "Filament's own loop", traits: null },
@@ -28,8 +30,11 @@ export const AGENTS = Object.freeze([
   { id: "codex", name: "Codex", traits: "codex" },
   { id: "cursor", name: "Cursor's CLI", traits: "cursor" },
   { id: "antigravity", name: "Antigravity", traits: "antigravity-acp" },
+  { id: "glm", name: "GLM Agent", traits: "glm-acp-agent", script: "acp" },
   { id: "acp", name: "Any other ACP agent", traits: null },
 ]);
+/** The agent whose scripted session an agent of the harness runs (`script`): its own, else the one its fake plays. @param {string} agent */
+export const scriptOf = (agent) => AGENTS.find((a) => a.id === agent)?.script || agent;
 
 /**
  * Where Filament hands words to an agent's program, as the fakes log it. The native loop's program is Filament itself,

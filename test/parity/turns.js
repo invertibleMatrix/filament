@@ -17,6 +17,7 @@ import { IDLE_AT_END_MARK, REPORT_ASK } from "../../src/core/task-graph.js";
 import { DATE_MARK } from "../../src/core/date-words.js";
 import { FIXTURES } from "../helpers/app.js";
 import { until } from "../helpers/wait.js";
+import { scriptOf } from "../../src/core/parity/harness.js";
 import { SUB_LOOP, brainSays, systemOf } from "./stage.js";
 
 /** @typedef {import("../../src/core/parity/harness.js").Probe} Probe */
@@ -118,16 +119,22 @@ const letter = async (stage, to, toAgent, subject) => {
   if (r.status !== 200 || !r.text.includes("mcp:Sent")) throw new Error(`no letter from ${by} to ${to} (${r.status}): ${r.text}`);
 };
 
-/** The file a plain ACP agent's held turn waits for. @param {Stage} stage @param {string} step */
-const holdFile = (stage, step) => join(stage.root, `${step}.go`);
+/**
+ * The file a plain ACP agent's held turn waits for: its own and its step's, as each agent on that script runs the step
+ * in turn and the one before leaves its file there. @param {Stage} stage @param {string} agent @param {string} step
+ */
+const holdFile = (stage, agent, step) => join(stage.root, `${agent}-${step}.go`);
 /**
  * Words that hold a coding agent's turn open while something comes into it: Claude's takes words as it works and ends
  * on them (`~steerable`), as Codex's does on its steer and Antigravity's on a prompt sent while it works — its steps
  * calls of Filament's tools, whose answers carry Filament's words (`~agycall`); Cursor's first step ends once its gate
- * is open (`~steps`), and the plain ACP agent's turn once a file is there.
+ * is open (`~steps`), and a plain ACP agent's turn once a file is there — by the script each runs (`scriptOf`).
  * @param {Stage} stage @param {Exclude<AgentId, "native">} agent @param {string} step
  */
-const holding = (stage, agent, step) => ({ "claude-code": "~steerable", codex: "~steer", antigravity: `~agysteer ~agycall tasks ${JSON.stringify({ action: "show" })}`, cursor: "~steps", acp: `~waitfor ${holdFile(stage, step)}` })[agent];
+const holding = (stage, agent, step) =>
+  ({ "claude-code": "~steerable", codex: "~steer", antigravity: `~agysteer ~agycall tasks ${JSON.stringify({ action: "show" })}`, cursor: "~steps", acp: `~waitfor ${holdFile(stage, agent, step)}` })[
+    /** @type {Exclude<AgentId, "native" | "glm">} */ (scriptOf(agent))
+  ];
 /**
  * A held turn, once its prompt reached the agent: its run, to send words into, and what it left once it ends.
  * @param {Stage} stage @param {Exclude<AgentId, "native">} agent @param {string} id @param {string} step
@@ -147,7 +154,7 @@ const held = async (stage, agent, id, step) => {
  */
 const letGo = async (stage, agent, step, run, ms) => {
   if (agent === "cursor") stage.gate("cursor", "step");
-  else if (agent === "acp") writeFileSync(holdFile(stage, step), "");
+  else if (scriptOf(agent) === "acp") writeFileSync(holdFile(stage, agent, step), "");
   else stage.gate(agent);
   let over = false;
   run.done.then(() => (over = true));
