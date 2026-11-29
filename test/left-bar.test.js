@@ -596,7 +596,7 @@ describe("Now: one chat, one place in the left bar", () => {
     assert.match(bar, /place: true,\n\s+held: \(\) => hold\.held\(\),/);
     assert.match(bar, /const pinned = sessions\.filter\(\(s\) => s\.pinned && home\(s\)\);/);
     assert.match(bar, /const rest = sessions\.filter\(\(s\) => !s\.pinned && home\(s\)\)\.sort\(byTime\);/);
-    assert.match(bar, /const before = moving\(\) && layout === laidOut \? notePlaces\(host\) : new Map\(\);/, "still while the page first places what already works");
+    assert.match(bar, /const before = moving\(\) && pageShown\(\) && layout === laidOut \? notePlaces\(host\) : new Map\(\);/, "still while the page first places what already works, and while it is hidden");
     assert.match(bar, /playMoves\(host, fly, before, \{ homeOf \}\);/);
     assert.match(bar, /"data-flip": `chat:\$\{s\.id\}`,/, "a chat's row keyed the same in either place");
     // A Space's button running (10-29) is no chat's: keyed as a thread is. Another machine's row by its machine (s1b).
