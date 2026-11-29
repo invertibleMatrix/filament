@@ -14,6 +14,7 @@ import { toolSetFor } from "../src/app/agent/tools.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { UPDATE_HEAD } from "../src/adapters/agents/context.js";
 import { agentOwnContext } from "../src/core/catalogues.js";
+import { clockOf } from "../src/app/agent/environment.js";
 import { startApp, fakeUpstream, anthropicReply, FIXTURES } from "./helpers/app.js";
 
 const FAKE_ACP = join(FIXTURES, "fake-acp-agent.mjs");
@@ -303,6 +304,50 @@ describe("the date changed, on a coding agent whose own program never says it", 
   test("the catalogue: Claude Code, Codex and Antigravity tell their own models the day; Cursor's CLI, its SDK and any other agent are told it by Filament", () => {
     const of = (/** @type {string} */ command, type = "acp") => agentOwnContext({ type, acp: { command } }).dateChange;
     assert.deepEqual([of("claude-agent-acp"), of("codex", "codex"), of("agy"), of("agent"), of("agent", "cursor-sdk"), of("my-agent")], [true, true, true, false, false, false]);
+  });
+});
+
+// (fails before: yes — server.js's name for a test's call clock shadowed environment.js `clockOf`, which today's day is
+// read by: every turn of a coding agent Filament tells the day failed "clockOf is not a function" where no test fixed it)
+describe("the day by this machine's clock, where no test fixes it", () => {
+  /** @type {Awaited<ReturnType<typeof startApp>>} */
+  let shim;
+  /** @type {string} */
+  let root;
+  let log = "";
+  before(async () => {
+    root = mkdtempSync(join(tmpdir(), "filament-date-machine-"));
+    log = join(root, "prompts.jsonl");
+    shim = await startApp({
+      memory: true,
+      environment: null,
+      configure: (cfg) => {
+        cfg.upstreams = [{ id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP], env: { FAKE_ACP_LOG: log }, cwdDefault: root, permissions: "allow-all", hints: false } }];
+        cfg.routes = [{ match: "plainacp/*", upstream: "plainacp", upstreamModel: "{1}", enabled: true }];
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+        cfg.memory.engine = { ...(cfg.memory.engine || {}), autoInstall: false };
+      },
+    });
+  });
+  after(async () => {
+    await shim.stop();
+    try { rmSync(root, { recursive: true, force: true }); } catch {}
+  });
+
+  test("a coding agent's turns run, its prompt's environment stating today by this machine's clock, and no note of another day", async () => {
+    const days = [clockOf(new Date()).date];
+    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "plainacp/fake", preset: "plain" } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const id = String((await made.json()).id);
+    for (const content of ["one", "two"]) {
+      const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: false } });
+      assert.equal(r.status, 200, await r.text());
+    }
+    days.push(clockOf(new Date()).date);
+    const sent = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    const one = String(sent.find((p) => p.text === "one")?.prompt);
+    assert.ok(days.some((d) => one.includes(d)), `today, ${days.join(" or ")}, in its environment: ${one.slice(0, 400)}`);
+    if (days[0] === days[1]) assert.equal(notes(sent.find((p) => p.text === "two")?.prompt), 0, "the day its environment states is today's");
   });
 });
 
