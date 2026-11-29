@@ -464,7 +464,7 @@ describe("the page's wiring", () => {
     assert.match(composer, /const toQueue = \(by = "click"\) => \{\s+const it = boxMessage\(\{ row: "when-done", by \}\);\s+if \(!it\) return;\s+queue\.push\(it\);\s+ta\.value = "";\s+atts\.clear\(\);/);
     assert.match(composer, /const sendNow = \(\) => \{\s+const it = boxMessage\(\{ row: "stop-and-send", by: "click" \}\);\s+if \(!it\) return;\s+queue\.sendNow\(it\);/);
     assert.match(composer, /onEdit: \(it\) => \{\s+ta\.value = queuedText\(it\);\s+atts\.restore\(queuedFiles\(it\)\);/, "the box becomes the message");
-    const drain = composer.slice(composer.indexOf("const drain = () => {"), composer.indexOf("const autosize = "));
+    const drain = composer.slice(composer.indexOf("const drain = () => {"), composer.indexOf("const doneChars = "));
     assert.match(drain, /Promise\.resolve\(cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\) \}\)\)\.then\(\s*\(ok\) => \{\s+(\/\/[^\n]*\n\s*)*if \(ok === "queue"\) queue\.putBack\(next\);\s+else if \(ok === false\) \{\s+const why = cb\.whyRefused\?\.\(\);\s+queue\.refused\(next, why\?\.said \|\| "", why\?\.again \?\? true\);\s+\} else return;\s+paintQueue\(\);/);
     // (fails before: yes — the review of s2c, plausible: a send that threw lost the message it had taken off the queue)
     assert.match(drain, /\(e\) => \{\s+queue\.refused\(next, `It may not have gone [^`]*`, true\);\s+paintQueue\(\);/, "a send that threw: the message waits, paused");
@@ -574,7 +574,7 @@ describe("the page's wiring", () => {
   // (fails before: yes — U4's closing, V4-D192: a queued message the chat's own running turn refused went back into the
   // queue, and its toast said it was back in the box)
   test("a message the queue sent, refused because the chat's own turn runs, is said to be back in the queue, not the box", () => {
-    const drain = composer.slice(composer.indexOf("const drain = () => {"), composer.indexOf("const autosize = "));
+    const drain = composer.slice(composer.indexOf("const drain = () => {"), composer.indexOf("const doneChars = "));
     assert.match(drain, /cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\) \}\)/, "the drain says the message is the queue's");
     assert.match(composer, /onSteer: \(it\) => \{[\s\S]*?cb\.onSend\(queuedText\(it\), \[\], "normal", \{ queued: true, overrules: queuedOverrules\(it\), \.\.\.queuedAnswer\(it\), /, "so does a row's Steer");
     assert.match(app, /onSend: \(text, attachments, modifier, o\) => sendMessage\(text, attachments, modifier, \{ modeSwitch: o\?\.modeSwitch === true, queued: o\?\.queued === true, overrules: o\?\.overrules \|\| \[\], sendAsIs: o\?\.sendAsIs === true, carry: o\?\.carry \|\| null, boxed: o\?\.queued !== true, fresh: o\?\.queued !== true, via: o\?\.via \|\| null \}\),/);

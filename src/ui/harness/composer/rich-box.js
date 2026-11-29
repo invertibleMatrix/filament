@@ -156,8 +156,36 @@ export function createRichBox({ placeholder = "", label = "Message" } = {}) {
   };
 
   const focused = () => doc.activeElement === el;
+  /**
+   * What lies before a point of the box, as a range from the box's start to it would copy it — the nodes before it
+   * whole, each node it stands in cut there (a text its words before it, an element its children before it, its own
+   * name and attributes kept) — read in place, never copied: the caret is read at every key.
+   * @param {Node} node @param {number} offset @returns {any[]}
+   */
+  const before = (node, offset) => {
+    /** @type {Node[]} */
+    const path = [];
+    for (let n = /** @type {Node | null} */ (node); n && n !== el; n = n.parentNode) path.unshift(n);
+    /** @param {Node} parent @param {number} depth @returns {any[]} */
+    const kidsBefore = (parent, depth) => {
+      const kids = Array.from(parent.childNodes);
+      if (depth === path.length) return kids.slice(0, offset);
+      const at = /** @type {Node} */ (path[depth]);
+      return [...kids.slice(0, kids.indexOf(/** @type {ChildNode} */ (at))), cutAt(at, depth + 1)];
+    };
+    /** @param {Node} n @param {number} depth */
+    const cutAt = (n, depth) => {
+      if (n.nodeType === 3) return { nodeType: 3, data: /** @type {Text} */ (n).data.slice(0, depth === path.length ? offset : undefined) };
+      if (n.nodeType !== 1) return { nodeType: n.nodeType };
+      const e = /** @type {Element} */ (n);
+      return { nodeType: 1, tagName: e.tagName, getAttribute: (/** @type {string} */ a) => e.getAttribute(a), childNodes: kidsBefore(e, depth) };
+    };
+    return kidsBefore(el, 0);
+  };
   /** The text's offset at a point of the box: what lies before it, read as text. @param {Node} node @param {number} offset */
   const offsetAt = (node, offset) => {
+    if (node === el || el.contains(node)) return textOfNodes(before(node, offset), false).length;
+    // A point outside the box (a selection that runs past it): the range's own copy reads it.
     const r = doc.createRange();
     r.setStart(el, 0);
     r.setEnd(node, offset);
@@ -191,7 +219,8 @@ export function createRichBox({ placeholder = "", label = "Message" } = {}) {
     const s = doc.getSelection?.();
     if (s && s.rangeCount && s.anchorNode && el.contains(s.anchorNode)) {
       const r = s.getRangeAt(0);
-      sel = [offsetAt(r.startContainer, r.startOffset), offsetAt(r.endContainer, r.endOffset)];
+      const start = offsetAt(r.startContainer, r.startOffset);
+      sel = [start, r.collapsed ? start : offsetAt(r.endContainer, r.endOffset)];
     }
     return sel;
   };

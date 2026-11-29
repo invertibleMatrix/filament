@@ -33,7 +33,8 @@ const PAGE = `<!doctype html><meta charset="utf-8">
 <style>.composer-input { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 20px; font: 16px/20px sans-serif; width: 400px; }</style>
 <div id="host"></div>
 <script type="module">
-  import { createRichBox } from "/ui/harness/composer/rich-box.js";
+  import { createRichBox, textOfNodes } from "/ui/harness/composer/rich-box.js";
+  window.textOfNodes = textOfNodes;
   const box = createRichBox();
   document.getElementById("host").append(box);
   const draw = box.replaceChildren.bind(box);
@@ -225,5 +226,42 @@ describe("the message box, in Chrome, keeps the browser's undo", { skip: CHROME 
     await type("[agent](chat:abc123)");
     const after = await page(`({ value: box.value, redraws: window.redraws, link: box.querySelector("[data-tag]")?.getAttribute("data-chat") })`);
     assert.deepEqual(after, { value: "see [agent](chat:abc123)", redraws: 1, link: "abc123" });
+  });
+
+  // (fails before: no — the caret was read from a copy of the range before it; this holds the read in place, which no
+  // longer copies the box at every key, to the copy's at every point)
+  test("the caret read in place is the offset a copy of the range reads, at every point of a box with lines, a tagged chat and Chrome's own markup", async () => {
+    await fresh();
+    const read = () =>
+      page(`(() => {
+        const s = getSelection();
+        const points = [];
+        const walk = (n) => {
+          const end = n.nodeType === 3 ? n.data.length : n.childNodes.length;
+          for (let i = 0; i <= end; i++) points.push([n, i]);
+          for (const k of n.childNodes) walk(k);
+        };
+        walk(box);
+        const out = [];
+        for (const [n, i] of points) {
+          s.setBaseAndExtent(n, i, n, i);
+          const r = document.createRange();
+          r.setStart(box, 0);
+          r.setEnd(n, i);
+          out.push([box.selectionStart, textOfNodes(r.cloneContents().childNodes, false).length]);
+          // A selection from the box's start to the point: its end read the same way.
+          s.setBaseAndExtent(box, 0, n, i);
+          out.push([box.selectionEnd, textOfNodes(r.cloneContents().childNodes, false).length]);
+        }
+        return out;
+      })()`);
+    await page(`box.value = "ab\\ncd [agent](chat:abc123) ef\\n\\ngh\\n"; box.focus()`);
+    const drawn = await read();
+    assert.ok(drawn.length > 20, "points in the box as it draws itself");
+    assert.deepEqual(drawn.filter(([a, b]) => a !== b), [], "the box as it draws itself");
+    // Chrome's own markup within it: a block of its own, a span around words, as an insert may leave them.
+    await page(`box.innerHTML = "ab<div>cd <span>e<b>f</b></span></div><div><br></div>gh"; box.focus()`);
+    const chromes = await read();
+    assert.deepEqual(chromes.filter(([a, b]) => a !== b), [], "markup the browser wrote");
   });
 });

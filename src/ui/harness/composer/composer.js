@@ -10,7 +10,8 @@
 // The widgets are not the composer's (HarnessV3 Step 4 D8): it offers two slots — `bar`, in the typing row beside the
 // model, and `strip`, under the box beside Session — and the app mounts the widget layout into them. What the
 // composer owns for them is its live figures (`live()`): the reply's record and usage, the streamed output and the
-// typed estimate, which the Context widget reads; `cb.onLive` says when they moved — and `cb.onModel`, the model
+// typed estimate, which the Context widget reads; `cb.onLive` says when they moved, `cb.onDraft` when the draft did
+// and its estimate stood — and `cb.onModel`, the model
 // chosen, which the Account instrument follows. Over the box it says the plan's notice the app hands it
 // (HarnessV3-ACP AC3-6).
 import { h } from "../../lib/dom.js";
@@ -57,7 +58,7 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
 /**
  * @param {HTMLElement} host
  * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "veto", o?: { queued?: boolean, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, modeSwitch?: boolean, via?: import("./queue.js").SendVia }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), whyRefused?: () => { said: string, again: boolean }, onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
- *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void, onLive?: () => void, onHeldChange?: () => void, newChatEffort?: () => string | null, onTakeOver?: () => void,
+ *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void, onLive?: () => void, onDraft?: () => void, onHeldChange?: () => void, newChatEffort?: () => string | null, onTakeOver?: () => void,
  *   onForgetRule?: (rule: import("./mode.js").RuleRow) => void, onModel?: (name: string) => void,
  *   onPlanDetails?: () => void,
  *   agentCards?: () => import("../lib/agent-cards.js").AgentCard[], askFacts?: () => import("./ask-line.js").AskFacts,
@@ -516,10 +517,24 @@ export function createComposer(host, cb) {
     );
   };
 
-  const autosize = () => { ta.style.height = "0"; ta.style.height = Math.min(220, ta.scrollHeight + 2) + "px"; };
+  /**
+   * The characters of a chat's turns before its newest, kept per read of its turns (a read makes the list anew): they
+   * are done and stay as they are, so a key counts the newest turn and the draft alone.
+   * @type {WeakMap<any[], { length: number, chars: number }>}
+   */
+  const doneChars = new WeakMap();
+  /** @param {any} t */
+  const charsOf = (t) => (t.userText || "").length + (t.blocks || []).reduce((/** @type {number} */ m, /** @type {any} */ b) => m + (b.text || "").length, 0);
+  /** @param {any[]} turns */
+  const turnsChars = (turns) => {
+    const kept = doneChars.get(turns);
+    const done = kept && kept.length === turns.length ? kept.chars : turns.slice(0, -1).reduce((n, t) => n + charsOf(t), 0);
+    if (!kept || kept.length !== turns.length) doneChars.set(turns, { length: turns.length, chars: done });
+    return done + (turns.length ? charsOf(turns[turns.length - 1]) : 0);
+  };
 
+  // The box's height is its words' own, up to its max-height (harness.css, aqua.css): no key measures it.
   const refresh = () => {
-    autosize();
     // A panel over a word the box no longer holds at the caret — the box emptied by a send, set by the page — closes:
     // Enter then sends or makes its line, never picks a row of it (the Hunter's of 10-28).
     if (!/(?:^|\s)[/@#$][^\s]*$/.test(ta.value.slice(0, ta.selectionStart ?? ta.value.length))) slash.close();
@@ -528,10 +543,12 @@ export function createComposer(host, cb) {
       saveDraft(c, ta.value);
       saveDraftFiles(c, atts.list());
     }
-    const chars = c
-      ? c.turns.reduce((n, t) => n + (t.userText || "").length + t.blocks.reduce((m, b) => m + (b.text || "").length, 0), 0) + ta.value.length
-      : ta.value.length;
-    setFigures({ estimate: fmt.tokens(chars) });
+    const chars = (c ? turnsChars(c.turns) : 0) + ta.value.length;
+    // The live figures paint again where the estimate moved; the draft's own readers (the Next request bar, the Start
+    // board's weight) hear every change of it.
+    const estimate = fmt.tokens(chars);
+    if (estimate !== figures.estimate) setFigures({ estimate });
+    else cb.onDraft?.();
     paintQueue();
     paintAsk();
     sendBtn.classList.toggle("idle", !(ta.value.trim() || atts.list().length));

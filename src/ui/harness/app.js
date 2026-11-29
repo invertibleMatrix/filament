@@ -3281,6 +3281,12 @@ shell.convFrame.append(shell.dock);
 // A dotted path becomes the patch's nested document, the shape the settings writer takes. @param {string} path @param {any} value */
 const setPath = (path, value) => path.split(".").reduceRight((v, k) => ({ [k]: v }), value);
 
+/** The draft moved: its readers hear it — the Next request bar, and an unborn chat's Start board, which weighs the message too (NT-D5). */
+function draftChanged() {
+  draftMoved();
+  if (!chatOf(state.currentId)?.chainId) transcript.startChanged();
+}
+
 const composer = createComposer(shell.dock, {
   getChat: () => chatOf(state.currentId),
   // A pane on top keeps no box under it (the owner's word of 10-24): words or the keys going to the box bring Chat.
@@ -3330,10 +3336,10 @@ const composer = createComposer(shell.dock, {
   onOpenOverview: () => views.show("overview"),
   onLive: () => {
     widgets.paintLive();
-    draftMoved();
-    // The draft's estimate moved: an unborn chat's Start board weighs the message too (NT-D5).
-    if (!chatOf(state.currentId)?.chainId) transcript.startChanged();
+    draftChanged();
   },
+  // The draft changed, its estimate as it was: its readers alone, the live figures as they stand.
+  onDraft: () => draftChanged(),
   onHeldChange: () => transcript.startChanged(),
   // A new chat's effort until one is picked in it: your defaults' (`loadNewChatMode`).
   newChatEffort: () => state.newChatEffort,
