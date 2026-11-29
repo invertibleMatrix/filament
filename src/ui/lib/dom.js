@@ -378,10 +378,22 @@ function drawChildren(parent, wanted) {
 }
 
 /**
+ * `n` put before `ref` in `parent` (at its end where `ref` is null). A node that stands in the document moves within it
+ * as itself (`moveBefore`): a frame keeps its document, a focus stays, an animation runs on — taken out and put back, a
+ * turn's visual loaded again as its chat went to the transcript's shelf and came back. One that comes in from outside
+ * the document, or where the page cannot move a node as itself, is inserted.
+ * @param {any} parent @param {any} n @param {any} [ref]
+ */
+export function moveIn(parent, n, ref = null) {
+  if (typeof parent.moveBefore === "function" && n.isConnected && parent.isConnected) parent.moveBefore(n, ref);
+  else parent.insertBefore(n, ref);
+}
+
+/**
  * Make `parent`'s children exactly `wanted`, in order, moving only the nodes that are out of place: the longest run of
- * them already in order stays, the rest move. A node that is detached and inserted again restarts its CSS animations,
- * so a child already where it belongs is never touched — `replaceChildren` detaches every child, even the ones it puts
- * back —, and one on a clock that moves is set on it again (`clocked`).
+ * them already in order stays, the rest move (`moveIn`). A node that is detached and inserted again restarts its CSS
+ * animations, so a child already where it belongs is never touched — `replaceChildren` detaches every child, even the
+ * ones it puts back —, and one on a clock that comes in or moves is set on it again (`clocked`).
  * @param {Node} parent
  * @param {Node[]} wanted
  */
@@ -403,7 +415,7 @@ function place(parent, wanted) {
     const n = wanted[i];
     const ref = wanted[i + 1] ?? null;
     if (n.parentNode === parent && n.nextSibling === ref) continue;
-    parent.insertBefore(n, ref);
+    moveIn(parent, n, ref);
     if (!timed && onClock(n)) timed = true;
   }
 }

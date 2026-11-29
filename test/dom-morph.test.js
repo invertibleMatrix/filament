@@ -6,8 +6,9 @@
 // the newest draw: its attributes, its words and its handlers are the new draw's.
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { clocked, h, morph, morphChildren, on, placeChildren, same, setHtml, standing } from "../src/ui/lib/dom.js";
+import { clocked, h, morph, morphChildren, moveIn, on, placeChildren, same, setHtml, standing } from "../src/ui/lib/dom.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
 let doc;
@@ -337,5 +338,67 @@ describe("morph: a part drawn again keeps its elements", () => {
     assert.equal(morph(c, same(a)), a);
     assert.equal(list.childNodes[list.childNodes.length - 1], a, "in c's place");
     assert.equal(c.parentNode, null);
+  });
+});
+
+// (fails before: yes — placeChildren and the transcript's shelf moved every node with insertBefore and append, which take
+// it out of the document and put it back: a turn's visual loaded its frame again as its chat went to the shelf and came
+// back, and a focus in a row that moved was lost)
+describe("moveIn: a node that stands in the document moves as itself", () => {
+  /** A parent in the document that moves as the page's does, each node it moved so counted. @param {any} el */
+  const moving = (el) => {
+    /** @type {any[]} */
+    const moved = [];
+    el.moveBefore = (/** @type {any} */ n, /** @type {any} */ ref) => {
+      moved.push(n);
+      el.insertBefore(n, ref);
+    };
+    return moved;
+  };
+
+  /** Each node by its key. @param {any[]} nodes */
+  const keys = (nodes) => nodes.map((n) => n.getAttribute("data-key"));
+
+  test("moved within its parent, from another in the document, or in from outside it", () => {
+    const shelf = h("div", {});
+    const list = h("div", {});
+    doc.document.body.append(list, shelf);
+    const [a, b, c] = ["a", "b", "c"].map((k) => h("p", { "data-key": k }));
+    list.append(a, b);
+    shelf.append(c);
+    const moved = moving(list);
+    placeChildren(list, [b, a]);
+    assert.deepEqual([keys(list.childNodes), moved.length], [["b", "a"], 1], "the one out of place moved as itself");
+    moveIn(list, c, a);
+    assert.deepEqual([keys(list.childNodes), shelf.childNodes.length], [["b", "c", "a"], 0], "from the shelf");
+    assert.equal(moved.at(-1), c);
+    const fresh = h("p", { "data-key": "d" });
+    placeChildren(list, [fresh, b, c, a]);
+    assert.deepEqual(keys(list.childNodes), ["d", "b", "c", "a"]);
+    assert.equal(moved.includes(fresh), false, "one from outside the document is inserted");
+    list.remove();
+    shelf.remove();
+  });
+
+  test("a parent out of the document, or a page that cannot move a node as itself, inserts", () => {
+    const apart = h("div", {});
+    const [a, b] = ["a", "b"].map((k) => h("p", { "data-key": k }));
+    apart.append(a, b);
+    const moved = moving(apart);
+    placeChildren(apart, [b, a]);
+    assert.deepEqual([keys(apart.childNodes), moved.length], [["b", "a"], 0], "not in the document: inserted");
+    const plain = h("div", {});
+    doc.document.body.append(plain);
+    plain.append(a, b);
+    placeChildren(plain, [b, a]);
+    assert.deepEqual(keys(plain.childNodes), ["b", "a"], "no moveBefore: inserted");
+    plain.remove();
+  });
+
+  test("the transcript's rows back from the shelf move in as themselves", () => {
+    const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
+    assert.match(timeline, /const coming = \[\.\.\.view\.values\(\)\]\.filter\(\(v\) => v\.root\.parentNode !== inner\);\s+for \(const v of coming\) moveIn\(inner, v\.root\);/);
+    const dom = readFileSync(new URL("../src/ui/lib/dom.js", import.meta.url), "utf8");
+    assert.match(dom.slice(dom.indexOf("function place(parent, wanted) {")), /^[^]*?moveIn\(parent, n, ref\);/, "placeChildren moves through it");
   });
 });

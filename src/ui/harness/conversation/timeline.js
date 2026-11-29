@@ -4,7 +4,7 @@
 // Streaming updates only the open block (md-stream's cache); the follow rule re-arms inside 40px of the bottom and
 // never fights an upward read; a finished turn's fold stays open until the chat's next turn starts, unless the
 // developer opened or closed it by hand.
-import { h, setHtml, placeChildren, isAside } from "../../lib/dom.js";
+import { h, setHtml, placeChildren, isAside, moveIn } from "../../lib/dom.js";
 import { catchUp, whenBack } from "../lib/follow-drawn.js";
 import { fmt } from "../../lib/format.js";
 import { mdChat } from "../lib/md-stream.js";
@@ -2431,7 +2431,7 @@ export function createTimeline(host, cb) {
         // first (placed in their order below), then those of the chat that was on screen to the shelf. A pictures strip
         // moved starts at its first picture: brought to its newest again, as a strip drawn anew is.
         const coming = [...view.values()].filter((v) => v.root.parentNode !== inner);
-        inner.append(...coming.map((v) => v.root));
+        for (const v of coming) moveIn(inner, v.root);
         for (const v of coming) if (v.shots) shotsToNewest(v.shots);
         placeChildren(shelf, onShelf ? [...onShelf.view.values()].map((v) => v.root) : []);
       }
