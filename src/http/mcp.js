@@ -610,6 +610,9 @@ export class McpToolServer {
     // own turn is asked for, the one that takes the session. A bridge whose agent begins no turns of its own has
     // none to wait for.
     const at = ctx.settled ? await ctx.settled() : ctx;
+    // The running turn hears what it asked for, which finds the agent's call it came in where the agent names that one
+    // nowhere Filament reads (agent-run.js `served`).
+    if (at.turn && !at.turn.done) at.turn.toolsAt?.served?.(name, args);
     // The call stops with its turn, or when the agent lets go of it.
     const over = at.turn?.over?.signal || null;
     const signal = over && hungUp ? AbortSignal.any([over, hungUp]) : over || hungUp;
@@ -725,7 +728,9 @@ export class McpToolServer {
     sink.tailAs = { name: MCP_DOOR, ctx: toolCtxOf(at, signal) };
     // The agent's call this one came in, as the turn's run draws it, claimed by it whatever it asks — a find's and a
     // load's too, so a call beside them never takes theirs —: a call's rules and hooks name it by it. Not waited for
-    // by what runs nothing.
+    // by what runs nothing. Where the agent names it nowhere Filament reads, the turn finds it by what it asked for first
+    // (agent-run.js `served`).
+    toolsAt?.served?.(MCP_DOOR, input);
     const claimed = Promise.resolve(toolsAt?.callOf?.(MCP_DOOR) ?? null).catch(() => null);
     const action = String(input?.action ?? "").trim().toLowerCase();
     if (action === "wait") return this.#doorWait(input, at, ctx, sink, hungUp, door, claimed, toolsAt);

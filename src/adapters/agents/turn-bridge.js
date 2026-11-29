@@ -175,7 +175,8 @@ const ASK_IDS = new WeakMap();
  * (`artifacts`, HarnessV4_Artifacts_Plan E18), a version of which names the model the turn asked for (`model`).
  * `callOf`: the agent's own call a
  * call over MCP came in, on the turn's run; `callIsOwn`: whether a call over MCP came in the agent's own call or a
- * sub-agent's of its own, claiming none. `hookAnswer`: what the turn answers one of its agent's hooks, by the event and
+ * sub-agent's of its own, claiming none; `served`: a call Filament's server took for the turn, by its tool and its
+ * arguments, which pair it with the call it came in where the agent names that one nowhere Filament reads. `hookAnswer`: what the turn answers one of its agent's hooks, by the event and
  * its payload (http/agent-hooks.js) — `{}`, carry on, where it has nothing to say; `signal`, the agent hung the hook up,
  * and `holding`, the turn holds the hook for the person's answer (`HookHold`). `askAnswer`: what the turn says of a call
  * its agent asks about where its session runs no hook of Filament's before its calls — a refusal in the loop's words and
@@ -192,7 +193,8 @@ const ASK_IDS = new WeakMap();
  * false where a sub-agent's card goes without the Space (SA2).
  * @typedef {{ chain: string | null, turn: string | null, graph: boolean, report?: boolean, asksLead?: string, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, memoryWorks?: boolean, rowless?: boolean, visuals?: boolean, artifacts?: boolean, spaceOn?: boolean, space?: false, model?: string, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } },
  *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>,
- *   hookAnswer?: (event: string, payload: any, o?: HookHold) => Promise<object>, askAnswer?: (payload: any, o?: HookHold) => Promise<{ text: string, why: string, how?: "vetoed" | "refused" } | null>,
+ *   served?: (name: string, input: unknown) => void,
+ *   hookAnswer?:(event: string, payload: any, o?: HookHold) => Promise<object>, askAnswer?: (payload: any, o?: HookHold) => Promise<{ text: string, why: string, how?: "vetoed" | "refused" } | null>,
  *   none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[],
  *   redact?: ((text: string) => string) | null, door?: string }} ToolsAt  `redact`: the chat's redaction as the turn read its settings
  *   at its start (k15), which Filament's answers fall back on where the settings cannot be read now. `door`: the chat's
@@ -630,7 +632,7 @@ export class LiveTurn {
     // `#mcpAt`); which call of its own a call came in is asked of a running turn alone (http/mcp.js), and so is what a
     // hook of its agent's is answered (http/agent-hooks.js).
     if (this.toolsAt) {
-      const { callOf, callIsOwn, hookAnswer, ...kept } = this.toolsAt;
+      const { callOf, callIsOwn, served, hookAnswer, ...kept } = this.toolsAt;
       this.toolsAt = kept;
     }
     // An error holds the functions on the stack it was made on until its stack is read, and the turn keeps both: its

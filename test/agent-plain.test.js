@@ -229,6 +229,54 @@ describe("a plain agent's calls (AC2-3)", () => {
     assert.deepEqual([call.name, call.input], ["mcp__my_docs__search", { q: "tabs" }]);
   });
 
+  // (fails before: yes — parity of 11-29: an agent that names its calls of Filament's tools nowhere Filament reads had
+  // them drawn and recorded by its title's kind, `other`, and a call through Filament's door never as the tool it
+  // reached: TL-21's "its call of big_answer was not recorded as mcp__planted__big_answer")
+  test("a call of Filament's own that the agent names nowhere Filament reads is Filament's, paired with the call its server took by what both asked for", async () => {
+    const t = make({ root: ROOT });
+    const read = readerOf(t);
+    // Announced first: drawn once Filament's server took it, as Filament's tool, and claimed by a call over MCP.
+    read({ sessionUpdate: "tool_call", toolCallId: "u1", status: "pending", kind: "other", title: "mcp__filament__tasks", rawInput: { action: "show" } });
+    t.run.served("tasks", { action: "show" });
+    assert.equal((await t.run.callFor("tasks"))?.id, "u1");
+    // Through the door: as the tool it reaches.
+    const door = { action: "call", tool: "mcp__planted__big_answer", args: { size: 3 } };
+    read({ sessionUpdate: "tool_call", toolCallId: "u2", status: "pending", kind: "other", title: "mcp__filament__mcp", rawInput: door });
+    t.run.served("mcp", door);
+    assert.equal((await t.run.callFor("mcp"))?.id, "u2");
+    // Taken by Filament's server before the agent said it: paired as it is said.
+    t.run.served("envelope", { open: 1 });
+    read({ sessionUpdate: "tool_call", toolCallId: "u3", status: "pending", kind: "other", title: "mcp__filament__envelope", rawInput: { open: 1 } });
+    assert.equal((await t.run.callFor("envelope"))?.id, "u3");
+    for (const id of ["u1", "u2", "u3"]) read({ sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", content: said("ok") });
+    assert.deepEqual(t.of("tool-start").map((e) => [e.id, e.name]), [["u1", "tasks"], ["u2", "mcp__planted__big_answer"], ["u3", "envelope"]]);
+  });
+
+  // (fails before: yes — there was no pairing of an unnamed call at all; it is the guard against one by guess)
+  test("two calls alike pair neither, one drawn before Filament's server took it keeps its card, and the run says why of each; empty arguments pair none", async () => {
+    /** @type {string[]} */
+    const notes = [];
+    const t = make({ root: ROOT, note: (/** @type {string} */ n) => void notes.push(n) });
+    const read = readerOf(t);
+    read({ sessionUpdate: "tool_call", toolCallId: "a1", status: "pending", kind: "other", title: "mcp__filament__read", rawInput: { path: "a.js" } });
+    read({ sessionUpdate: "tool_call", toolCallId: "a2", status: "pending", kind: "other", title: "mcp__docs__read", rawInput: { path: "a.js" } });
+    t.run.served("read", { path: "a.js" });
+    t.run.served("read", { path: "a.js" });
+    // Drawn as it ran, before the call over MCP came in it.
+    read({ sessionUpdate: "tool_call", toolCallId: "d1", status: "in_progress", kind: "other", title: "search the notes", rawInput: { query: "tabs" } });
+    t.run.served("grep", { query: "tabs" });
+    // Nothing to pair by.
+    read({ sessionUpdate: "tool_call", toolCallId: "e1", status: "pending", kind: "other", title: "mcp__filament__envelope", rawInput: {} });
+    t.run.served("envelope", {});
+    for (const id of ["a1", "a2", "d1", "e1"]) read({ sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", content: said("ok") });
+    assert.deepEqual(t.of("tool-start").map((e) => [e.id, e.name]).sort(), [["a1", "other"], ["a2", "other"], ["d1", "other"], ["e1", "other"]]);
+    assert.deepEqual(notes, [
+      "acp: 2 calls the agent named no tool for asked for what a call of Filament's read did: none is drawn as read, as which it came in cannot be told",
+      "acp: a call of Filament's grep came in a call of the agent's that names no tool and was drawn before Filament's server took it: its card stays the agent's own",
+    ]);
+    await t.run.close({ status: "done" });
+  });
+
   // (fails before: yes — an agent's MCP call carried its name as its arguments: its card showed no parameters, and
   // the name under Parameters)
   test("an MCP call's card carries its input as the loop's does: its JSON, never its name", () => {

@@ -1618,7 +1618,9 @@ export function createAcpTurn(deps) {
     // `by`: the sub-agent whose run it is and which of its exchanges, which its visuals are kept under. `callOf`: the
     // agent's own call a call over MCP came in, on the turn's run (agent-run.js `callFor`), whose id and round a visual
     // takes; `callIsOwn`: whether it came in the agent's own call or a sub-agent's of its own, which calls over the
-    // agent's session — what the turn owes the agent's next answer rides only its own (agent-tools.js `tail`).
+    // agent's session — what the turn owes the agent's next answer rides only its own (agent-tools.js `tail`); `served`:
+    // a call Filament's server took for the turn, which finds the agent's call it came in by what it asked for where the
+    // agent names that one nowhere Filament reads (agent-run.js `served`).
     // `hookAnswer`: what a hook of the agent's is answered while the turn runs (the hook door, http/agent-hooks.js).
     // `off`: the loop's tools a harness chat's person switched off (`loop.tools`), which its session is opened without
     // where the agent holds them back, and named (k13, SS-28): the loop's own go without them too, its sub-agents with it.
@@ -1673,6 +1675,7 @@ export function createAcpTurn(deps) {
       ...(host ? { by: { id: host.id, exchange: host.brief.exchange, name: host.card.name, ...(host.team ? { team: { key: String(host.team.key), name: String(host.team.name) } } : {}) } } : {}),
       callOf: (/** @type {string} */ name) => (run.agent ? run.agent.callFor(name) : Promise.resolve(null)),
       callIsOwn: (/** @type {string} */ name) => (run.agent ? run.agent.callIsOwn(name) : Promise.resolve(null)),
+      served: (/** @type {string} */ name, /** @type {unknown} */ input) => run.agent?.served(name, input),
       // Each hook counted by its event on the turn's record (`hooksHeard`); the one before a call answered as the turn
       // judges it (`preToolOwn`), the one after a call — or before the next model call, where that one stands for it —
       // and the one as the turn would end with what the turn owes its agent (`hookSaid`), the rest carried on (`{}`).

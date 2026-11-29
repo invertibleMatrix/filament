@@ -7,6 +7,7 @@
 // reply breaks its block there and the round's cards land after its own words.
 import { statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { cardOf } from "../core/tool-vocab.js";
 import { MCP_DOOR, doorCall } from "../core/mcp-door.js";
 import { driveSpelled, editsSaid } from "../core/call-place.js";
@@ -535,6 +536,16 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
   const recorded = (c) => c.reaches?.name ?? c.name;
 
   /**
+   * A call that names no tool Filament reads, of no kind of its own: how an agent that says none of its calls' tools
+   * (ACP's guarantee alone) announces a call of an MCP server's — Filament's own among them. @param {Call} c
+   */
+  const unnamed = (c) => !ownName(c) && (!c.kind || c.kind === "other");
+  /** What a call asked for, as the key a call over MCP pairs by: arguments with something in them, else none. @param {unknown} v */
+  const keyOf = (v) => (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length ? v : null);
+  /** The agent's own calls still running that name no tool and asked for exactly these arguments. @param {object} key */
+  const alike = (key) => [...calls.values()].filter((c) => !c.nested && !c.ended && unnamed(c) && isDeepStrictEqual(keyOf(inputOf(c)), key));
+
+  /**
    * A call's card: the loop's, from its name and input; where the input names no target, its location or its title
    * (a path whole until it is made relative to the working folder: the page cuts it where it is drawn; a fetch by the
    * address its title names). A call the agent names no tool for, of a kind the vocabulary has no tool for, reads by
@@ -664,6 +675,58 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       const kind = kindWord(input.subagentType ?? input.subagent_type);
       publish({ type: "subagent-start", round, parent: c.id, description: c.card.subject, ...(kind ? { agent: kind } : {}), prompt: redactSecrets(cut(String(input.prompt ?? ""), SUBAGENT_CHARS)) });
     }
+  };
+
+  /**
+   * The calls over MCP waiting to see the agent's call they came in, answered by this one where it is theirs: a call of
+   * Filament's tool by their name (`callFor`, `callIsOwn`). @param {Call} c
+   */
+  const seenBy = (c) => {
+    const seeker = seeking.findIndex((s) => claimable(c, s.name));
+    if (seeker >= 0) seeking.splice(seeker, 1)[0].found(claim(c));
+    const asker = asking.findIndex((s) => runsAs(c, s.name));
+    if (asker >= 0) asking.splice(asker, 1)[0].found(!c.nested);
+  };
+
+  /** Filament's tools whose calls came in a call the agent's card was drawn for already, said once each. @type {Set<string>} */
+  const drawnFirst = new Set();
+  /**
+   * A call the agent named no tool for, known as one of Filament's own: its server took the call over MCP that came in it
+   * (`served`), and it is drawn, claimed and recorded so. One whose card was drawn before keeps it — its start and its
+   * record said what was known then, and a call is drawn once —, and the run says so.
+   * @param {Call} c @param {string} name
+   */
+  const servedIn = (c, name) => {
+    if (c.started) {
+      if (!drawnFirst.has(name)) note(`acp: a call of Filament's ${name} came in a call of the agent's that names no tool and was drawn before Filament's server took it: its card stays the agent's own`);
+      drawnFirst.add(name);
+      return;
+    }
+    c.toolName = `mcp__filament__${name}`;
+    seenBy(c);
+  };
+
+  /**
+   * Calls Filament's server took for the turn that came in no call the agent had said: a call it says within
+   * CALL_SEEN_MS that names no tool and asked for the same is theirs (`servedEarly`).
+   * @type {{ name: string, key: object, timer: ReturnType<typeof setTimeout> }[]}
+   */
+  const early = [];
+  /** The calls over MCP alike calls of the agent's left unpaired, said once each. @type {Set<string>} */
+  const toldAlike = new Set();
+
+  /**
+   * A call the agent names no tool for, said after a call of Filament's that asked for the same: that one's, where it
+   * is the only call of the agent's running that asked so, and the early calls that asked so name one tool.
+   * @param {Call} c
+   */
+  const servedEarly = (c) => {
+    const key = keyOf(inputOf(c));
+    const took = key ? early.filter((s) => isDeepStrictEqual(s.key, key)) : [];
+    if (!key || !took.length || new Set(took.map((s) => s.name)).size > 1 || alike(key).length > 1) return;
+    early.splice(early.indexOf(took[0]), 1);
+    clearTimeout(took[0].timer);
+    servedIn(c, took[0].name);
   };
 
   /** @param {Call} c */
@@ -884,11 +947,10 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     if (ev.exitCode != null) c.exitCode = Number(ev.exitCode);
     if (typeof ev.file === "string" && ev.file) c.file = ev.file;
     if (typeof ev.model === "string" && ev.model) c.model = ev.model;
+    // A call of Filament's its server took before the agent said this one, where this one is it: drawn as it from the start.
+    if (early.length && !c.nested && !c.ended && unnamed(c)) servedEarly(c);
     if (!c.started && ready(c)) start(c);
-    const seeker = seeking.findIndex((s) => claimable(/** @type {Call} */ (c), s.name));
-    if (seeker >= 0) seeking.splice(seeker, 1)[0].found(claim(c));
-    const asker = asking.findIndex((s) => runsAs(/** @type {Call} */ (c), s.name));
-    if (asker >= 0) asking.splice(asker, 1)[0].found(!c.nested);
+    seenBy(c);
     if (ev.terminalOutput?.output) addOutput(c, String(ev.terminalOutput.output));
     // A call its permission's answer, or a hook before it, kept from running (the bridge's word, not the agent's: such an
     // agent says nothing more of it), answered in the archive as the loop answers one — in the words its model read in
@@ -1482,6 +1544,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       for (const s of seeking.splice(0)) s.found(null);
       for (const s of asking.splice(0)) s.found(null);
       for (const s of awaitingMessage.splice(0)) s.found(null);
+      for (const s of early.splice(0)) clearTimeout(s.timer);
       return closing;
     },
     /** The round the turn is in: 0 before the agent's first model call. */
@@ -1524,6 +1587,33 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       if (closing) return;
       wroteSinceSnapshot = true;
       if (writes) roundWrote.writes.push(writes);
+    },
+    /**
+     * A call Filament's own server took for the turn, by its tool's own name and its arguments (http/mcp.js), for an
+     * agent that names its calls of Filament's tools nowhere Filament reads (no `_meta` name, no input or title of an
+     * agent Filament knows: ACP's guarantee alone). The call it came in is the one running call of the agent's own that
+     * names no tool and asked for exactly these arguments: drawn as Filament's tool — its card, its record, and the calls
+     * over MCP that look for it by that name — where its card was not drawn yet (`servedIn`). Arguments with nothing in
+     * them pair none; two calls alike pair neither, and the run says why; one the agent says only after it is waited for,
+     * CALL_SEEN_MS at most. What no key tells apart: a call of another server's tool that asked exactly what Filament's
+     * did at the same moment, while the agent had not said Filament's yet. Nothing where the agent named the call.
+     * @param {string} name  the tool, as its card reads it @param {unknown} input
+     */
+    served(name, input) {
+      if (closing) return;
+      const key = keyOf(input);
+      if (!key || [...calls.values()].some((c) => !c.ended && filaments(c) && nameOf(c) === name && isDeepStrictEqual(keyOf(inputOf(c)), key))) return;
+      const found = alike(key);
+      if (found.length === 1) return void servedIn(found[0], name);
+      if (found.length > 1) {
+        const told = JSON.stringify([name, key]);
+        if (!toldAlike.has(told)) note(`acp: ${found.length} calls the agent named no tool for asked for what a call of Filament's ${name} did: none is drawn as ${name}, as which it came in cannot be told`);
+        toldAlike.add(told);
+        return;
+      }
+      /** @type {(typeof early)[number]} */
+      const s = { name, key, timer: setTimeout(() => early.includes(s) && early.splice(early.indexOf(s), 1), CALL_SEEN_MS) };
+      early.push(s);
     },
     /**
      * The agent's own call of one of Filament's tools that a call over MCP answers (AC6-7): the oldest by that name
