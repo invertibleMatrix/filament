@@ -1946,10 +1946,16 @@ async function handle(m) {
           const tc = { toolCallId: "k_b1", kind: "execute", title: "npm test", rawInput: { command: "npm test", description: "Run the tests again" } };
           notify(sessionId, { sessionUpdate: "tool_call", ...tc, status: "pending", ...named("Bash") });
           asst(`kw${n}`, [{ type: "tool_use", id: "k_b1", name: "Bash", input: tc.rawInput }]);
-          const asked = askClient("session/request_permission", { sessionId, options: [{ optionId: "allow-once", name: "Yes", kind: "allow_once" }, { optionId: "reject", name: "No", kind: "reject_once" }], toolCall: { ...tc, status: "pending" }, _meta: { permission: { version: 1, title: tc.title } } });
-          notify(sessionId, { sessionUpdate: "session_info_update", title: "Asked to run npm test" });
+          // FAKE_ACP_PRE_HOOK: its hook before the call goes first, as in a turn of the person's (`~perm…`): its deny ends
+          // the call failed with the hook's words, its allow runs it unasked, anything else goes on to the ask.
+          // `~hookopen`: the call waits for `opened` first, so its hook comes once the cycle's own turn runs.
+          if (process.env.FAKE_ACP_PRE_HOOK && /~hookopen\b/i.test(text)) await new Promise((r) => opened(sessionId, r));
+          const pre = process.env.FAKE_ACP_PRE_HOOK ? await preToolHook(s, sessionId, { ...tc, name: "Bash" }) : null;
+          if (pre?.decision === "deny") notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "k_b1", status: "failed", content: [{ type: "content", content: { type: "text", text: pre.reason } }] });
+          const asked = pre ? null : askClient("session/request_permission", { sessionId, options: [{ optionId: "allow-once", name: "Yes", kind: "allow_once" }, { optionId: "reject", name: "No", kind: "reject_once" }], toolCall: { ...tc, status: "pending" }, _meta: { permission: { version: 1, title: tc.title } } });
+          if (asked) notify(sessionId, { sessionUpdate: "session_info_update", title: "Asked to run npm test" });
           const r = await asked;
-          const chosen = r?.outcome?.optionId || r?.outcome?.outcome;
+          const chosen = pre ? (pre.decision === "allow" ? "allow-once" : "hook-deny") : r?.outcome?.optionId || r?.outcome?.outcome;
           if (chosen === "allow-once") notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "k_b1", status: "completed", content: [{ type: "content", content: { type: "text", text: "12 passing" } }] });
           words = `${words} Told: ${chosen}.`;
           msg = `kw${n}b`;
@@ -2682,6 +2688,20 @@ async function handle(m) {
       await agyStepped();
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${answer} ` } });
       if (rawCall) asst(`m_${callId}_said`, [{ type: "text", text: `${answer} ` }]);
+    }
+    // `~askbash <command>`, the rest of its line: after those calls, a command it asks to run, as an ACP agent with no
+    // hooks asks (Cursor's CLI in its `agent` mode): run where allowed, failed where not; its answer said back,
+    // `askbash: <option>`, and the turn goes on.
+    const askBash = /~askbash ([^\n~]+)/i.exec(text);
+    if (askBash) {
+      const command = askBash[1].trim();
+      const tc = { toolCallId: `ab_${s.prompts.length}`, title: `\`${command}\``, kind: "execute", rawInput: { command } };
+      notify(sessionId, { sessionUpdate: "tool_call", ...tc, status: "pending" });
+      const options = [{ optionId: "allow-once", name: "Allow once", kind: "allow_once" }, { optionId: "allow-always", name: "Allow always", kind: "allow_always" }, { optionId: "reject-once", name: "Reject", kind: "reject_once" }];
+      const r = await askClient("session/request_permission", { sessionId, options, toolCall: { ...tc, status: "pending" } });
+      const chosen = r?.outcome?.optionId || r?.outcome?.outcome;
+      notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: chosen === "allow-once" || chosen === "allow-always" ? "completed" : "failed" });
+      notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `askbash: ${chosen} ` } });
     }
     // `~mcppair <tool> <json>`: two calls of one of Filament's own tools at once, announced together and asked side by
     // side — once the gate is there where `~mcpgate` asks for one —, each ended as both answered; their answers said

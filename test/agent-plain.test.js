@@ -6,7 +6,7 @@
 // (fixtures/fake-acp-agent.mjs), a refusal by the permission policy, and a load whose replay goes on after its answer.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createAgentRun } from "../src/app/agent-run.js";
@@ -475,10 +475,13 @@ describe("a plain agent through the app (AC2-3)", () => {
   let root = "";
   let projDir = "";
   let prompts = "";
+  /** What the plain agent was prompted with. */
+  let plainPrompts = "";
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "filament-agent-plain-"));
     projDir = join(root, "project");
     prompts = join(root, "prompts.jsonl");
+    plainPrompts = join(root, "plain-prompts.jsonl");
     mkdirSync(projDir);
     writeFileSync(join(projDir, "README.md"), "hello agent\n");
     /** @param {string} permissions @param {Record<string, string>} [env] */
@@ -486,7 +489,7 @@ describe("a plain agent through the app (AC2-3)", () => {
     shim = await startApp({
       configure: (cfg) => {
         cfg.upstreams = [
-          { id: "plain", name: "plain", type: "acp", acp: acp("allow-all") },
+          { id: "plain", name: "plain", type: "acp", acp: acp("allow-all", { FAKE_ACP_LOG: plainPrompts }) },
           { id: "late", name: "late", type: "acp", acp: acp("allow-all", { FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_LATE_REPLAY: "1", FAKE_ACP_SLOW_MS: "300", FAKE_ACP_LOG: prompts }) },
         ];
         cfg.routes = ["plain", "late"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
@@ -586,8 +589,15 @@ describe("a plain agent through the app (AC2-3)", () => {
   test("under read-only, the calls it asks about are refused and say why; the rest run", async () => {
     writeFileSync(join(projDir, "README.md"), "hello agent\n");
     for (const word of ["~gemini", "~qoder"]) {
+      const from = existsSync(plainPrompts) ? readFileSync(plainPrompts, "utf8").trim().split("\n").filter(Boolean).length : 0;
       const t = await turn("plain/m", `${word} go`, "read-only");
-      assert.equal(t.words, "Done: the edit not made, the tests not run.", word);
+      assert.ok(t.words.startsWith("Done: the edit not made, the tests not run."), `${word}: ${t.words}`);
+      // Its model reads only that the user denied each: its turn goes on, as it would end, with Filament's words for
+      // them (TL-17, s4r-ask).
+      const said = readFileSync(plainPrompts, "utf8").trim().split("\n").filter(Boolean).slice(from).map((l) => String(JSON.parse(l).text));
+      assert.equal(said.length, 2, `${word}: ${said.join("\n----\n")}`);
+      assert.ok(said[1].startsWith("[Filament: 2 calls of yours were not run. Your tool said only that the user denied them;"), said[1]);
+      assert.equal(said[1].split("Not run: this session is read-only").length, 3, said[1]);
       const refused = t.of("tool-end").filter((/** @type {any} */ e) => e.refused).map((/** @type {any} */ e) => [e.card.kind, e.reason, e.chars]);
       assert.deepEqual(refused, [["edit", "this session's read-only mode", 0], ["shell", "this session's read-only mode", 0]], word);
       assert.equal(t.of("tool-start").length, t.of("tool-end").length, `${word}: every card ends`);

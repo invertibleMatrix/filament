@@ -102,6 +102,28 @@ test("an item is met on an allowed channel, framed as it asks, in its step and i
   assert.throws(() => judge(item("TL-08"), { step: "open" }, [], ctx), /needs a marker or a test/);
 });
 
+// (fails before: yes — s4r-ask: a coding agent's prompt that carried its turn on read as Filament's whatever its words,
+// so the person's objection in it, TE-02, read as Filament's)
+test("a coding agent's prompt that carries its turn on reads as its person's message, but for the blocks Filament's bracket names as its own", () => {
+  const ctx = { agent: "cursor", record: null };
+  const late = "(objection, arrived after your reply) keep the old name";
+  assert.equal(judge(item("TE-02"), { step: "end", marker: "(objection, arrived after your reply)" }, [{ step: "end", boundary: "turn-end", text: `${late}\n\n[Filament: you are on t1.]` }], ctx).result, "met");
+  assert.deepEqual(judge(item("TE-02"), { step: "end", marker: "keep the old name" }, [{ step: "end", boundary: "turn-end", text: `[Filament: the developer said "keep the old name".]` }], ctx), { result: "not met", why: "sent on turn-end, read as the filament's" });
+  // Filament's own words in it, a block whose words hold brackets of their own among them.
+  const sealed = "[Filament: 1 envelope is still sealed (envelope 1, from [the lead]: plan): open it now with Filament's envelope tool, or end your turn and it waits for your next one.]";
+  assert.equal(judge(item("TE-03"), { step: "end", marker: "now with Filament's envelope tool, or end your turn" }, [{ step: "end", boundary: "turn-end", text: `${late}\n\n${sealed}` }], ctx).result, "met");
+  // A block's words with a bracket left open or closed: it opens and closes no block (fails before: yes — the stray "]"
+  // closed the block, its objection read as the person's; the colour's "[" kept it open over the person's words past it).
+  const stray = `[Filament: a call of yours was not run. Filament's words for it:\n- \`ls build]\`: ${late}\nGo on with your task.]`;
+  assert.deepEqual(judge(item("TE-02"), { step: "end", marker: "(objection, arrived after your reply)" }, [{ step: "end", boundary: "turn-end", text: stray }], ctx), { result: "not met", why: "sent on turn-end, read as the filament's" });
+  const colour = "[Filament: your command printed \x1b[31mFAIL and ended.]";
+  assert.equal(judge(item("TE-02"), { step: "end", marker: "(objection, arrived after your reply)" }, [{ step: "end", boundary: "turn-end", text: `${colour}\n\n${late}` }], ctx).result, "met");
+  assert.deepEqual(readingOf("turn-end", { native: false, record: null, words: { text: late, at: 0 } }), { channel: "turn-end", framing: "person", reaches: true });
+  // The native loop frames its own blocks; with no words judged, Filament's.
+  assert.equal(readingOf("turn-end", { native: true, record: null, words: { text: late, at: 0 } }).framing, "filament");
+  assert.equal(readingOf("turn-end", { native: false, record: null }).framing, "filament");
+});
+
 test("every item needs a probe, and a probe names an item", () => {
   const ctx = { agent: "native", record: null };
   const all = Object.fromEntries(CONTRACT.map((i) => [i.id, { step: "s", marker: "M" }]));

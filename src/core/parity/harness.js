@@ -170,14 +170,32 @@ function servedAs(record, servers) {
  */
 
 /**
+ * Whether the words at `at` of a prompt stand inside a block of Filament's, which the agent's model reads as Filament's.
+ * Filament writes each block as paragraphs of their own: one opens with "[Filament" at a paragraph's start and closes
+ * with the "]" that ends a paragraph, so the brackets of the words it carries (a command's, a terminal's colours, the
+ * person's) open or close none.
+ * @param {string} text @param {number} at
+ */
+function inFilamentBlock(text, at) {
+  let open = text.lastIndexOf("[Filament", at);
+  while (open > 0 && !text.startsWith("\n\n", open - 2)) open = text.lastIndexOf("[Filament", open - 1);
+  if (open < 0) return false;
+  for (let close = text.indexOf("]", open); close >= 0; close = text.indexOf("]", close + 1))
+    if (close === text.length - 1 || text.startsWith("\n\n", close + 1)) return at <= close;
+  return true;
+}
+
+/**
  * What an agent's program does with a boundary, from its traits. The native loop's program is Filament: each boundary
  * reads as itself. A trait no probe recorded is read as the protocol's guarantee alone: a prompt is the person's
- * message, and a permission answer carries no words of the client's to the model.
+ * message, and a permission answer carries no words of the client's to the model. `words`: the text seen there and
+ * where the words judged begin in it — a coding agent's turn goes on with a prompt, which its model reads as its
+ * person's message but for the blocks Filament's bracket names as its own.
  * @param {Boundary} boundary
- * @param {{ native: boolean, record: TraitRecord | null, event?: string }} who
+ * @param {{ native: boolean, record: TraitRecord | null, event?: string, words?: { text: string, at: number } }} who
  * @returns {Reading}
  */
-export function readingOf(boundary, { native, record, event }) {
+export function readingOf(boundary, { native, record, event, words }) {
   const as = (/** @type {Channel} */ channel, /** @type {Framing} */ framing = "filament") => ({ channel, framing, reaches: true });
   const dropped = (/** @type {Channel} */ channel, /** @type {string} */ why) => ({ channel, framing: /** @type {Framing} */ ("filament"), reaches: false, why });
   switch (boundary) {
@@ -215,7 +233,7 @@ export function readingOf(boundary, { native, record, event }) {
     case "round":
       return as("round");
     case "turn-end":
-      return as("turn-end");
+      return as("turn-end", !native && words && !inFilamentBlock(words.text, words.at) ? "person" : "filament");
     case "own-turn":
       return as("wake");
     case "summary-ask":
@@ -267,8 +285,15 @@ export function readingOf(boundary, { native, record, event }) {
 /** @typedef {{ result: "met" | "not met" | "na", why: string, channel?: Channel }} Result */
 /** Words that show an item arrived: any of a list. @typedef {string | RegExp | (string | RegExp)[]} Marker */
 
-/** @param {Marker} marker @param {string} text @returns {boolean} */
-const holds = (marker, text) => (Array.isArray(marker) ? marker.some((m) => holds(m, text)) : typeof marker === "string" ? text.includes(marker) : marker.test(text));
+/** Where a marker's words begin in a text — the first of a list's that it holds —, or -1. @param {Marker} marker @param {string} text @returns {number} */
+const whereHolds = (marker, text) => {
+  if (!Array.isArray(marker)) return typeof marker === "string" ? text.indexOf(marker) : text.search(marker);
+  for (const m of marker) {
+    const at = whereHolds(m, text);
+    if (at >= 0) return at;
+  }
+  return -1;
+};
 
 /**
  * One item's result for an agent. Met where an observation of the probe's step, in a session the item is for, carries
@@ -329,8 +354,10 @@ function arrived(item, marker, seen, native, ctx) {
   /** @type {string[]} */
   const instead = [];
   for (const o of seen) {
-    if (!holds(marker, o.text || "")) continue;
-    const r = readingOf(o.boundary, { native, record: ctx.record, event: o.event });
+    const text = o.text || "";
+    const at = whereHolds(marker, text);
+    if (at < 0) continue;
+    const r = readingOf(o.boundary, { native, record: ctx.record, event: o.event, words: { text, at } });
     if (!r.reaches) instead.push(`at ${o.boundary}, but ${r.why}`);
     else if (!item.channels.includes(r.channel)) instead.push(`on ${r.channel}, which it may not ride`);
     // The native loop frames each of its blocks itself — Filament's bracketed, the developer's named as theirs.

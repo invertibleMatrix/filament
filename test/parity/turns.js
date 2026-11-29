@@ -15,7 +15,6 @@ import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
 import { PLAN_OFFER_WAITS } from "../../src/app/sessions/service.js";
 import { IDLE_AT_END_MARK, REPORT_ASK } from "../../src/core/task-graph.js";
 import { DATE_MARK } from "../../src/core/date-words.js";
-import { callsFilamentHooks } from "../../src/core/parity/harness.js";
 import { FIXTURES } from "../helpers/app.js";
 import { until } from "../helpers/wait.js";
 import { SUB_LOOP, brainSays, systemOf } from "./stage.js";
@@ -386,10 +385,11 @@ export const STEPS = {
   },
   // The person objects while the agent writes its final reply. Claude Code takes a veto (k2): it comes once its last call
   // ended, as its last words wait to go; so does Codex, whose hooks Filament runs (`~hooked`: a command, its words, then
-  // its end once its gate `done` is open). Another coding agent's turn takes none: their words go as the page sends them
-  // there (app.js `agentTurn`), a note, into its held turn. Antigravity calls Filament's hooks before its calls and as
-  // its turn would end (t-agy-turn-hooks): its turn runs a command, says its words on it, and ends once its gate
-  // `agydone` is open (`~agyrun … ~done`), its Stop hook then taking the objection in.
+  // its end once its gate `done` is open). Antigravity calls Filament's hooks before its calls and as its turn would end
+  // (t-agy-turn-hooks): its turn runs a command, says its words on it, and ends once its gate `agydone` is open
+  // (`~agyrun … ~done`), its Stop hook then taking the objection in. Another coding agent's session runs no hook of
+  // Filament's: its run takes their objection at its next ask (bridge.js `#askRuled`), and one its held turn ended
+  // without asking goes in the prompt its turn's end sends (acp-turn.js `lateStill`).
   async "te-02"(stage, agent) {
     const objection = { kind: "veto", text: "PARITY-TE02: no, keep the old name", from: "chat" };
     const from = stage.mark(agent);
@@ -424,7 +424,8 @@ export const STEPS = {
       return stage.observe(agent, "te-02", from, { main: [r.session] });
     }
     const run = await held(stage, agent, id, "te-02");
-    await stage.steer(run.runId, { ...objection, kind: "note" });
+    const took = await stage.steer(run.runId, objection);
+    if (took.status !== 200) throw new Error(`the objection was not taken (${took.status}): ${JSON.stringify(took.body)}`);
     const r = await letGo(stage, agent, "te-02", run, 10_000);
     return stage.observe(agent, "te-02", from, { main: [r.session] });
   },
@@ -593,16 +594,9 @@ export const probes = (stage) => (
     "TS-13": { step: "ts-13", marker: DATE_MARK, own: "context.dateChangeReminder" },
     "TS-14": { step: "ts-14", marker: "This turn is read-only" },
     "TE-01": { step: "te-01", marker: "Its report:" },
-    // An objection needs a hook of Filament's before the agent's calls, which refuses them with it (k2, MT-19): an agent
-    // with none takes no objection, and the page sends what is typed while it works as a note (app.js `agentTurn`).
-    "TE-02": {
-      step: "te-02",
-      marker: "(objection, arrived after your reply)",
-      na: (ctx) =>
-        ctx.agent === "native" || callsFilamentHooks(ctx.record)
-          ? null
-          : `${ctx.record ? `${ctx.record.agent}@${ctx.record.version}` : ctx.agent} takes no objection: no hook of Filament's runs before its calls, so what the person types while it works goes as a note`,
-    },
+    // Every agent takes an objection: by a hook of Filament's before its calls (k2), else at its ask (`#askRuled`); a run
+    // that takes none fails the step, saying so.
+    "TE-02": { step: "te-02", marker: "(objection, arrived after your reply)" },
     "TE-03": { step: "te-03", marker: "now with Filament's envelope tool, or end your turn" },
     "TE-04": { step: "te-04", marker: "[Filament: commands you started in the background still run:" },
     "TE-05": { step: "te-05", marker: REPORT_ASK },

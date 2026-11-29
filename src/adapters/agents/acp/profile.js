@@ -21,7 +21,6 @@ import { versionFrom } from "../../../core/util.js";
  *   googleQuota: boolean,
  *   toolLimits: (import("../../../core/tool-limits.js").ToolLimits & { agent: string, probedOn: string }) | null,
  *   refusalEndsTurn: boolean,
- *   asksBeforeCommands: boolean,
  *   toolHooks: boolean,
  *   cancelKeepsWork: boolean,
  *   cachedInInput: boolean,
@@ -169,15 +168,14 @@ export const takesHttpMcp = (p) => !p || p.mcp?.http === true || p.mcp?.declared
  * tools and their calls, as probed on its version (`toolLimits`, by the catalogue's id for it: core/tool-limits.js,
  * whose `budget` core/tool-budget.js keeps a server's tools within; null for an agent never probed for them), and the version from which a call
  * refused at its ask ends its turn there, its model told nothing of Filament's reason (`refusalEndsTurn`, probed
- * offline on agy 1.5.15), and the version from which it asks before every command it runs, in the mode in which it
- * asks (`asksBeforeCommands`, probed offline on agy 1.5.15), and the version from which its session runs the hooks
+ * offline on agy 1.5.15), and the version from which its session runs the hooks
  * before its tool calls that a folder it is opened with holds (`toolHooks`, probed offline on agy 1.5.15:
  * agy-hooks.js). `compactWindow`: its sessions take the chat's
  * compaction line as Claude Code's auto-compact window (`COMPACT_WINDOW_FROM`); `sessionEnv`: its sessions take
  * variables of their own (`SESSION_ENV_FROM`); `hooks`: its sessions take Claude Code's HTTP hooks in their settings
  * (`HOOKS_FROM`).
  * @param {any} init
- * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, asksBeforeCommandsFrom?: string | null, toolHooksFrom?: string | null }} [confirmed]
+ * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, toolHooksFrom?: string | null }} [confirmed]
  * @returns {AgentProfile}
  */
 export function readProfile(init, confirmed = {}) {
@@ -208,7 +206,6 @@ export function readProfile(init, confirmed = {}) {
     googleQuota: versionFrom(info?.version, confirmed.googleQuotaFrom),
     toolLimits: confirmed.toolLimitsOf ? toolLimitsAt(confirmed.toolLimitsOf, info?.version) : null,
     refusalEndsTurn: versionFrom(info?.version, confirmed.refusalEndsTurnFrom),
-    asksBeforeCommands: versionFrom(info?.version, confirmed.asksBeforeCommandsFrom),
     toolHooks: versionFrom(info?.version, confirmed.toolHooksFrom),
     cancelKeepsWork: confirmed.cancelKeepsWork === true,
     cachedInInput: confirmed.cachedInInput === true,

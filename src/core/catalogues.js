@@ -63,10 +63,6 @@
  *   model handed nothing of it until its next prompt, and then in its own words as the user's denial, whatever the
  *   answer carried (`refusalEndsTurn`): as probed offline on agy 1.5.15 (scripts/parity-probe.mjs `refusalOutcome`),
  *   both after its reject and after the ask failed in Filament's words
- * @property {string} [asksBeforeCommandsFrom]  the version from which, in the mode in which it asks before it acts, it
- *   asks before every command it runs, one that only sleeps or reads among them (`asksBeforeCommands`): as probed
- *   offline on agy 1.5.15 (`refusalOutcome`: the traits `permission.asksSleep`, `permission.asksRead`) — its own file
- *   tools it runs without asking (`permission.asksEdit`, `permission.asksReadFile`)
  * @property {string} [toolHooksFrom]  the version from which its session runs the hooks before each tool call that a
  *   folder it is opened with holds (`toolHooks`, acp/agy-hooks.js): ACP's `additionalDirectories`, each folder's
  *   `.agents/hooks.json` — as probed offline on agy 1.5.15 (scripts/parity-probe.mjs `agyHooks`): a deny keeps its turn
@@ -278,7 +274,6 @@ export const KNOWN_AGENTS = [
     promptSteersFrom: "1.5.0",
     googleQuotaFrom: "1.5.0",
     refusalEndsTurnFrom: "1.5.15",
-    asksBeforeCommandsFrom: "1.5.15",
     toolHooksFrom: "1.5.15",
     // Probed on 1.5.15: AGENTS.md and GEMINI.md, not CLAUDE.md.
     ownInstructions: { files: ["AGENTS.md", "GEMINI.md"] },
@@ -636,12 +631,10 @@ function folderVars(u) {
  * its plan's quota is Google's to read with its sign-in (`googleQuotaFrom`, the same program's), and the agent whose
  * probed tool limits hold for it (`toolLimitsOf`, its catalogue id: core/tool-limits.js reads them by its program's
  * version), and the version from which a refusal at its ask ends its turn (`refusalEndsTurnFrom`, the same
- * program's), and the version from which it asks before every command
- * (`asksBeforeCommandsFrom`, the same program's), and the version from which its session runs an added folder's hooks
- * before its tool calls (`toolHooksFrom`, the same program's) — an agent over ACP that the catalogue knows, by its
- * command.
+ * program's), and the version from which its session runs an added folder's hooks before its tool calls
+ * (`toolHooksFrom`, the same program's) — an agent over ACP that the catalogue knows, by its command.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, asksBeforeCommandsFrom: string | null, toolHooksFrom: string | null }}
+ * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, toolHooksFrom: string | null }}
  */
 export function confirmedOf(u) {
   const known = (u?.type || "acp") === "acp" ? KNOWN_AGENTS.find((a) => a.id === agentKey(u)) : null;
@@ -656,7 +649,6 @@ export function confirmedOf(u) {
     // Only the program its probes ran: a former program's versions are another program's numbers.
     toolLimitsOf: now ? now.id : null,
     refusalEndsTurnFrom: (now && now.refusalEndsTurnFrom) || null,
-    asksBeforeCommandsFrom: (now && now.asksBeforeCommandsFrom) || null,
     toolHooksFrom: (now && now.toolHooksFrom) || null,
   };
 }

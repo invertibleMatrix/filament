@@ -383,9 +383,10 @@ export class LiveTurn {
     this.planBack = false;
     /**
      * Calls kept from running at the agent's ask — Filament's refusals, the person's no with their words — whose words
-     * its model has not read, where its own program ends its turn at such a call (`refusalEndsTurn`): what each was, and
-     * Filament's words for it, which carry the turn on (refusal-words.js `refusedPrompt`), and `heard`, told whether they
-     * reached its model so (an objection is read on the run only then). @type {{ what: string, text: string, heard?: (ok: boolean) => void }[]}
+     * its model has not read — where its own program ends its turn at such a call (`refusalEndsTurn`), or no hook of
+     * Filament's before the call said them (acp/bridge.js `#ruledAtHook`): what each was, and Filament's words for it,
+     * which carry the turn on (refusal-words.js `refusedPrompt`), and `heard`, told whether they reached its model so (an
+     * objection is read on the run only then). @type {{ what: string, text: string, heard?: (ok: boolean) => void }[]}
      */
     this.untold = [];
     /** The mode the agent goes back to when a yes to its plan moves it on to another: the turn's asking mode. @type {string | null} */

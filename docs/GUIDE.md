@@ -1675,6 +1675,17 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   no hook of Filament's, Filament's own rules before a call answer at its ask instead: your objection refuses the next
   command it asks to run, your pre-tool hooks run on its commands, and a plain sleep while one of its background
   sub-agents runs is refused, its model told to call `wait`.
+- Any other agent whose session runs no hook of Filament's before its calls — Cursor's CLI, another ACP agent, Claude
+  Code where your own settings keep hooks off — meets Filament's own rules before a call at its ask the same way, on
+  the calls it asks to run: your objection refuses the next one, your pre-tool hooks run on it, and a plain sleep while
+  one of its background sub-agents runs is refused. A call it runs without asking meets none of them. Its model reads
+  only that the user denied the call, so once its prompt ends its turn goes on with a message of Filament's saying
+  which call was refused and why, in Filament's own loop's words. Your objection is offered in the mode in which it
+  asks before it changes anything (Cursor's `agent`), or in any where the agent offers no modes; in one in which it
+  asks nobody (Cursor's `ask`) it is not. One no ask of its took — sent as it wrote its last reply, or past calls it ran
+  unasked — goes in the prompt that keeps its turn going as it would end, marked as having come after that reply, once
+  its sub-agents' reports it still waits for are in; one with pictures, or behind a note of yours not yet sent, goes as
+  your next message.
 - `auto` (`cursor/auto`) is the agent's own pick of model: the one it offers as `auto`, or of that kind
   (Cursor's `auto-smart`), switched to on each turn, since Cursor opens a session on the model it was last switched
   to. An agent offering none keeps its session's model.
@@ -5656,7 +5667,11 @@ but its screenshots are files in the temp folder, outside the project, which the
   together); one sent as it writes its last reply goes into its turn as its Stop hook lets it end, marked as having
   come after that reply, and Codex goes on with it as yours — unless words you typed before it still wait, or it
   carries pictures: then it goes as your next message. Codex shows no call its hook refused, so Filament draws its
-  card: vetoed, or refused by your pre-tool hook or a rule (a sleep while its sub-agents work), as the loop's are.
+  card: vetoed, or refused by your pre-tool hook or a rule (a sleep while its sub-agents work), as the loop's are. In a
+  chat on Cursor's CLI or another ACP agent, in the mode in which it asks before it changes anything, it refuses the
+  next call the agent asks to run, with your words, which its model reads once its prompt ends, as its turn goes on;
+  one no ask took goes as its turn would end, marked as having come after its reply — unless it carries pictures or
+  words you typed before it still wait: then it goes as your next message.
   Esc never stops anything. Settings › General changes
   both keys: with *Send with Ctrl+Enter* that key sends and the veto is in the ⌄ menu, and with *Wait for the turn's
   end* a message joins the chat's queue instead of steering. A turn that does not stop

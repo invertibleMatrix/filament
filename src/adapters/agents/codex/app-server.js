@@ -42,8 +42,6 @@ export function codexProfile(version) {
     toolLimits: toolLimitsAt("codex", version || CODEX_SCHEMA.codex),
     // A declined approval goes back to its model ("Rejected by user"), and its turn goes on.
     refusalEndsTurn: false,
-    // What it asks about is its approvals' to say; the turn's rules reach its calls at its hook before each (codex/hooks.js).
-    asksBeforeCommands: false,
     // Its hooks are its own config's (codex/hooks.js), never a folder's it is opened with.
     toolHooks: false,
     cancelKeepsWork: false,

@@ -37,16 +37,18 @@ export const LATE_OBJECTION = "(objection, arrived after your reply)";
 
 /**
  * The prompt that carries a coding agent's turn on past calls kept from running at its ask — Filament's refusals, and
- * the person's no with their words —, where its own program ends its turn there and its model reads the outcome only
- * in the program's own words, as the user's denial with no reason (agy 1.5.15: "user denied permission to run command
- * … Proceed without performing this action.", the trait `refusal.keptWords`): Filament's words for each call — those
- * its own loop's model reads in the call's result, which say whose no it was and why — under what the call was.
- * @param {readonly { what: string, text: string }[]} refused
+ * the person's no with their words —, where its model reads the outcome only in its program's own words, as the
+ * user's denial with no reason (agy 1.5.15: "user denied permission to run command … Proceed without performing this
+ * action.", the trait `refusal.keptWords`): Filament's words for each call — those its own loop's model reads in the
+ * call's result, which say whose no it was and why — under what the call was. `ended`: its own program ended its
+ * turn there; else the turn went on past them, and this comes as it would end.
+ * @param {readonly { what: string, text: string }[]} refused @param {{ ended?: boolean }} [o]
  */
-export const refusedPrompt = (refused) => {
+export const refusedPrompt = (refused, { ended = true } = {}) => {
   const one = refused.length === 1;
   const words = refused.map((r) => `- ${r.what}: ${String(r.text).slice(0, WORDS_KEPT)}`).join("\n");
-  return `[Filament: ${one ? "a call of yours was" : `${refused.length} calls of yours were`} not run, and your turn ended at ${one ? "it" : "them"}. Your tool said only that the user denied ${one ? "it" : "them"}; Filament's words for ${one ? "it" : "each"}:\n${words}\nGo on with your task from where you left off, as ${one ? "they say" : "each says"}.]`;
+  const at = ended ? `, and your turn ended at ${one ? "it" : "them"}` : "";
+  return `[Filament: ${one ? "a call of yours was" : `${refused.length} calls of yours were`} not run${at}. Your tool said only that the user denied ${one ? "it" : "them"}; Filament's words for ${one ? "it" : "each"}:\n${words}\nGo on with your task from where you left off, as ${one ? "they say" : "each says"}.]`;
 };
 
 /** The message that carries an objection's pictures, after the calls it refused (`objectedWords`). @param {number} pictures */

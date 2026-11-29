@@ -25,6 +25,7 @@ import { SessionMap } from "../src/adapters/agents/acp/sessions.js";
 import { HOOKS_FROM, readProfile } from "../src/adapters/agents/acp/profile.js";
 import { CLAUDE_HEADERS_VAR, CLAUDE_LIFT, CLAUDE_OFF, claudeHookCall, claudeLiftsSet, claudeHooks, claudeHooksRefused, claudeManagedSettings, planToolset, withSettingsHeaders, withSettingsHooks } from "../src/adapters/agents/acp/toolset.js";
 import { confirmedOf } from "../src/core/catalogues.js";
+import { createAgentPermits } from "../src/app/agent-permits.js";
 
 /** @type {(() => Promise<void>)[]} */
 const closing = [];
@@ -421,32 +422,44 @@ describe("the hook before a call, answered as Filament's loop answers its own ca
   const folder = join(root, "project");
   const calls = join(root, "calls.jsonl");
   const gates = join(root, "gates");
+  /** Where a cycle of the agent's own waits for its turn (`~hookopen`, the fake's FAKE_ACP_WAKE_GATE). */
+  const wakeGates = join(root, "wake-gates");
   /** Where Filament's sub-agents hold: their model answers once it opens. */
   const sub = gate();
+  /** Where a sub-agent launched by the agent with no hooks holds (`HOLDASK`): its own, so no test before opens it. */
+  const subAsked = gate();
+  /** What the agent with no hooks was prompted with. */
+  const plainPrompts = join(root, "plain-prompts.jsonl");
   /** The door's held wait here, so a card left unanswered is handed over within a test (`overrides.agentHookHeldMs`). */
   const HELD_MS = 4000;
   before(async () => {
     mkdirSync(folder);
     mkdirSync(gates);
+    mkdirSync(wakeGates);
     writeFileSync(join(folder, "README.md"), "hello agent\n");
     up = await fakeUpstream(async (call) => {
       const b = call.body || {};
       const said = (/** @type {string} */ text) => anthropicReply("", { model: String(b.model || ""), stop: "end_turn", blocks: [{ type: "text", text }], usage: { input_tokens: 5, output_tokens: 3 } });
-      if (JSON.stringify(b.messages || []).includes("HOLD")) await sub.promise;
+      const asked = JSON.stringify(b.messages || []);
+      if (asked.includes("HOLDASK")) await subAsked.promise;
+      else if (asked.includes("HOLD")) await sub.promise;
       return said("SUB REPORT: a.txt");
     });
     shim = await startApp({
       memory: true,
       overrides: { agentHookHeldMs: HELD_MS },
       configure: (cfg) => {
-        const env = { FAKE_ACP_CLAUDE: "1", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_SESSION_CAPS: "resume,close", FAKE_ACP_QUEUE_GATE: gates };
+        const env = { FAKE_ACP_CLAUDE: "1", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_SESSION_CAPS: "resume,close", FAKE_ACP_QUEUE_GATE: gates, FAKE_ACP_WAKE_GATE: wakeGates };
         cfg.upstreams = [
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
           { id: "cc", name: "cc", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env, cwdDefault: folder, permissions: "allow-all", hints: false } },
+          // An ACP agent with no hooks, which asks before a command it runs (`~askbash`).
+          { id: "plain", name: "plain", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_LOG: plainPrompts }, cwdDefault: folder, permissions: "allow-all", hints: false } },
         ];
         cfg.routes = [
           { match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true },
           { match: "cc/*", upstream: "cc", upstreamModel: "{1}", enabled: true },
+          { match: "plain/*", upstream: "plain", upstreamModel: "{1}", enabled: true },
         ];
         cfg.agentLoop = { enabled: true, permissions: "edit", roots: [root], readerModel: "" };
         cfg.memory.autopilot = { enabled: false };
@@ -455,17 +468,18 @@ describe("the hook before a call, answered as Filament's loop answers its own ca
   });
   after(async () => {
     sub.open();
+    subAsked.open();
     await shim.stop();
     await up.close();
     await removeDirs(root);
   });
 
   /**
-   * A harness session on Claude, its switch at `mode`, in `cwd` (the project, else).
-   * @param {string} mode @param {{ rules?: any[], more?: Record<string, unknown>, cwd?: string }} [o]
+   * A harness session on Claude — or `model` —, its switch at `mode`, in `cwd` (the project, else).
+   * @param {string} mode @param {{ rules?: any[], more?: Record<string, unknown>, cwd?: string, model?: string }} [o]
    */
-  const session = async (mode, { rules, more = {}, cwd = folder } = {}) => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model: "cc/fake-a", preset: "plain", settings: { loop: { permissions: mode, ...(rules ? { rules } : {}) }, ...more } } });
+  const session = async (mode, { rules, more = {}, cwd = folder, model = "cc/fake-a" } = {}) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model, preset: "plain", settings: { loop: { permissions: mode, ...(rules ? { rules } : {}) }, ...more } } });
     assert.equal(r.status, 200, await r.clone().text());
     return String((await r.json()).id);
   };
@@ -640,24 +654,30 @@ describe("the hook before a call, answered as Filament's loop answers its own ca
     assert.ok(evs.some((e) => e.type === "steer-unread" && e.ids?.includes(veto)), "unread at the run's end, for the page to send as the next message");
   });
 
-  // (fails before: yes — the reviewer's of k2: the hook took the veto however the person's settings kept it from Claude)
-  test("where the person's own Claude settings keep its hooks out, no objection is offered nor taken", async () => {
+  // (fails before: yes — the reviewer's of k2: the hook took the veto however the person's settings kept it from Claude;
+  // s4r-ask: none was taken, though its asks and its turn's end could carry it)
+  test("where the person's own Claude settings keep its hooks out, an objection waits for its asks instead, and one none took goes as its turn would end", async () => {
     fresh();
     const held = join(root, "held");
     mkdirSync(join(held, ".claude"), { recursive: true });
     writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
+    const from = lines(calls).length;
     const t = await turn(await session("auto", { cwd: held }), "~queue");
+    let veto = "";
     try {
       await q1Began(t.runId);
-      assert.equal((await runOf(t.runId)).meta.vetoes, undefined);
+      assert.equal((await runOf(t.runId)).meta.vetoes, true);
       const r = await steer(t.runId, { kind: "veto", text: "not that file", from: "chat" });
-      assert.equal(r.status, 400);
-      assert.match(String((await r.json()).error), /; this was a veto$/);
+      assert.equal(r.status, 200, await r.clone().text());
+      veto = String((await r.json()).message.id);
     } finally {
       // Its steps end whatever was found, so no step of its waits on the next test's gates.
       for (const g of ["q1", "q2", "end"]) writeFileSync(join(gates, g), "");
       await words(t.res);
     }
+    assert.equal(preHooks(from).length, 0, "no hook of Filament's reached it");
+    const evs = await runEvents(t.runId);
+    assert.ok(evs.some((e) => e.type === "steer-read" && e.ids?.includes(veto)), "read once the prompt its turn's end sent reached it");
   });
 
   // (fails before: yes — the reviewer's of k2: the look at the hook took the switch's move, which no verdict then said)
@@ -689,6 +709,72 @@ describe("the hook before a call, answered as Filament's loop answers its own ca
     sub.open();
     await words(t.res);
     assert.equal(preHooks(from)[0].out?.permissionDecisionReason, SLEEP_REFUSAL);
+  });
+
+  // (fails before: yes — s4r-ask: the turn's rules met the asks of Antigravity's alone; another agent's sleep ran while
+  // the sub-agent it launched worked)
+  test("an agent with no hook of Filament's before its calls: a shell sleep it asks to run while its sub-agent works is refused at its ask, its turn going on with the loop's words", async () => {
+    const id = await session("auto", { model: "plain/fake-a", more: { subagents: { pool: [{ model: "m-1", seats: 4 }] } } });
+    const from = lines(plainPrompts).length;
+    const t = await turn(id, `~askbash sleep 30 ~mcpcall agent ${JSON.stringify({ description: "Map it", prompt: "HOLDASK: list the files", run_in_background: true })}`);
+    await until(() => lines(plainPrompts).length - from >= 2, "the prompt that carried its turn on");
+    subAsked.open();
+    assert.match(await words(t.res), /askbash: reject-once/);
+    const said = lines(plainPrompts).slice(from).map((l) => String(l.text));
+    assert.ok(said[1].startsWith("[Filament: a call of yours was not run. Your tool said only that the user denied it;"), said[1]);
+    assert.ok(said[1].includes(`: ${SLEEP_REFUSAL}\n`), said[1]);
+  });
+
+  // (fails before: yes — the review of s4r-ask: the turn's rules met a call at its ask save where the session's prompt
+  // turn was given Filament's hook before a call, whichever turn that hook reached: a cycle of Claude's own whose hook
+  // reached its turn met them again at its ask; one that took the prompt turn's flag met them nowhere where its hook came
+  // before its turn opened)
+  test("a cycle of Claude's own meets the turn's rules once a call: at its hook where that reached the cycle's turn, else at its ask", async () => {
+    const acp = /** @type {any} */ (shim.app).acp;
+    const upstream = /** @type {any} */ (shim.app).config.upstreams.find((/** @type {any} */ u) => u.id === "cc");
+    const real = acp.onOwnCycle;
+    /** The cycles Claude began by itself, taken here: the test opens their turns. @type {any[]} */
+    const cycles = [];
+    acp.onOwnCycle = (/** @type {any} */ c) => void cycles.push(c);
+    /** A cycle's turn, whose rules say each call that reached them, at its hook or at its ask. @param {any} c */
+    const listen = (c) => {
+      const met = { hook: /** @type {string[]} */ ([]), ask: /** @type {string[]} */ ([]) };
+      let open = false;
+      const toolsAt = {
+        hookAnswer: async (/** @type {string} */ event, /** @type {any} */ p) => {
+          if (event === "PreToolUse") met.hook.push(String(p?.tool_name));
+          return {};
+        },
+        askAnswer: async (/** @type {any} */ p) => {
+          met.ask.push(String(p?.tool_name));
+          return null;
+        },
+      };
+      const permits = createAgentPermits({ rules: [], modeNow: () => /** @type {const} */ ("auto"), learned: null });
+      const out = acp.listen({ upstream, sessionId: c.sessionId, onEvent: (/** @type {any} */ ev) => void (ev?.type === "session" && (open = true)), toolsAt, permits });
+      return { met, out, opened: () => until(() => open || null, "the cycle's turn open") };
+    };
+    try {
+      // Its hook comes before its turn opened: the door answers it, and its ask meets the rules.
+      let from = lines(calls).length;
+      await words((await turn(await session("auto"), "~wake-perm please")).res);
+      const begun = await until(() => cycles.shift() || null, "the cycle");
+      await until(() => preHooks(from).some((h) => h.tool === "Bash") || null, "its hook");
+      const early = listen(begun);
+      await early.out;
+      assert.deepEqual(early.met, { hook: [], ask: ["Bash"] });
+      // Its hook comes once its turn runs: the rules meet it there, and its ask is the switch's alone.
+      from = lines(calls).length;
+      await words((await turn(await session("auto"), "~wake-perm ~hookopen please")).res);
+      const cycle = await until(() => cycles.shift() || null, "the cycle");
+      const late = listen(cycle);
+      await late.opened();
+      writeFileSync(join(wakeGates, String(cycle.sessionId)), "");
+      await late.out;
+      assert.deepEqual(late.met, { hook: ["Bash"], ask: [] });
+    } finally {
+      acp.onOwnCycle = real;
+    }
   });
 
   // (fails before: yes — there was no hold: the hook was answered {} at once, and a card left standing was never the

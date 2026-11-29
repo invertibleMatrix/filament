@@ -21,6 +21,7 @@ import { agentTakesWords, alignEvents, canTakeBack, steerWords } from "../src/ui
 import { createNextStep, nextStepPrompt } from "../src/adapters/agents/acp/next-step.js";
 import { BACKGROUND_COMMAND } from "../src/app/agent/commands.js";
 import { TAIL_HEAD } from "../src/app/agent/tool-tail.js";
+import { LATE_OBJECTION, objectedWords } from "../src/core/refusal-words.js";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const FAKE_ACP = join(FIXTURES, "fake-acp-agent.mjs");
@@ -45,7 +46,7 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
   const projDir = join(root, "project");
   /** The file a `~askslow` turn of agy's waits for before it announces its command. */
   const agyAskGate = join(root, "agy-ask-gate");
-  const logs = { steers: join(root, "steers-calls.jsonl"), steerPrompts: join(root, "steers-prompts.jsonl"), codex: join(root, "codex-calls.jsonl"), cursor: join(root, "cursor-prompts.jsonl"), agy: join(root, "agy-calls.jsonl"), agySeen: join(root, "agy-seen.jsonl") };
+  const logs = { steers: join(root, "steers-calls.jsonl"), steerPrompts: join(root, "steers-prompts.jsonl"), codex: join(root, "codex-calls.jsonl"), cursor: join(root, "cursor-prompts.jsonl"), agy: join(root, "agy-calls.jsonl"), agySeen: join(root, "agy-seen.jsonl"), plain: join(root, "plain-prompts.jsonl") };
   /** The file a `~steps` turn's first step waits for: until it is written, the step runs. */
   const stepGate = join(root, "step-gate");
   /** The file a `~mcpgate` turn's call of Filament's tools waits for: until it is written, none is announced. */
@@ -92,7 +93,7 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
           { id: "heldsteer", name: "heldsteer", type: "acp", acp: acp({ FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.steers, FAKE_ACP_STEER_GATE: held.steer, FAKE_ACP_CANCEL_GATE: held.stop }) },
           { id: "latecmds", name: "latecmds", type: "acp", acp: acp({ FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.steers, FAKE_ACP_COMMANDS_GATE: commandsGate }) },
           { id: "nocmds", name: "nocmds", type: "acp", acp: acp({ FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.steers, FAKE_ACP_COMMANDS_GATE: answersGate, FAKE_ACP_NO_COMMANDS: "1" }) },
-          { id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP], env: { FAKE_ACP_MCP_GATE: mcpGate }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP], env: { FAKE_ACP_MCP_GATE: mcpGate, FAKE_ACP_LOG: logs.plain }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "cursorcli", name: "Cursor", type: "acp", acp: { command: programNamed("cursor-agent"), args: [], env: { FAKE_ACP_STEP_GATE: stepGate, FAKE_ACP_MCP_GATE: mcpGate, FAKE_ACP_LOG: logs.cursor, FAKE_ACP_SLOW_MS: "1500" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "agycli", name: "Antigravity", type: "acp", acp: { command: programNamed("agy"), args: [], env: { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: ticks, FAKE_ACP_CALLS: logs.agy, FAKE_ACP_SEEN: logs.agySeen, FAKE_ACP_AGY_ASK_GATE: agyAskGate }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [FAKE_CODEX], env: { FAKE_CODEX_CALLS: logs.codex, FAKE_CODEX_TICK_DIR: ticks }, cwdDefault: projDir, permissions: "allow-all" } },
@@ -640,8 +641,9 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.ok(!lines(logs.cursor).some((l) => String(l.text).includes("never mind")), "never sent to the agent");
   });
 
-  // (fails before: yes — k2: a veto was the loop's alone; Claude's turn, its hook before a call given, now takes one)
-  test("an agent that takes no words mid-turn: its run says so, and a note to it is refused in words; a veto reaches only an agent whose hook before a call carries it", async () => {
+  // (fails before: yes — k2: a veto was the loop's alone; Claude's turn, its hook before a call given, now takes one;
+  // s4r-ask: an agent that asks before its calls took none)
+  test("an agent that takes no words mid-turn: its run says so, and a note to it is refused in words; a veto waits for its next ask in the mode in which it asks, none taken in one in which it asks nobody", async () => {
     const id = await session("plainacp/fake");
     const res = await turn(id, "hang on");
     const runId = String(res.headers.get("x-filament-request-id"));
@@ -650,10 +652,21 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.equal((await runOf(runId)).meta.steer, "queue");
     const refused = await steer(runId, { kind: "note", text: "also this", from: "harness" });
     assert.deepEqual([refused.status, (await refused.json()).error], [400, "this agent takes no words while its turn runs; send them when it ends"]);
-    const unheard = await steer(runId, { kind: "veto", text: "not that", from: "harness" });
-    assert.deepEqual([unheard.status, (await unheard.json()).error], [400, "a coding agent's turn takes a stop; this was a veto"], "no hook of Filament's before its calls: nothing would carry it");
+    // In its `agent` mode it asks before it changes anything: no hook of Filament's before its calls, but its asks.
+    assert.equal((await runOf(runId)).meta.vetoes, true);
+    const waits = await steer(runId, { kind: "veto", text: "not that", from: "harness" });
+    assert.equal(waits.status, 200, await waits.clone().text());
     assert.equal((await steer(runId, { kind: "stop", text: "", from: "harness" })).status, 200);
     await body;
+    const askless = await session("plainacp/fake@ask");
+    const quiet = await turn(askless, "hang on");
+    const quietRun = String(quiet.headers.get("x-filament-request-id"));
+    const quietBody = quiet.text();
+    await until(async () => (await runEvents(quietRun)).some((e) => e.type === "run-start"), "the run");
+    const unheard = await steer(quietRun, { kind: "veto", text: "not that", from: "harness" });
+    assert.deepEqual([unheard.status, (await unheard.json()).error], [400, "a coding agent's turn takes a stop; this was a veto"], "nothing would carry it");
+    assert.equal((await steer(quietRun, { kind: "stop", text: "", from: "harness" })).status, 200);
+    await quietBody;
     const steerId = await session("steers/haiku");
     const live = await turn(steerId, "~steerable");
     const liveRun = String(live.headers.get("x-filament-request-id"));
@@ -703,6 +716,60 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.ok(evs.some((e) => e.type === "steer-read" && e.ids.includes(own)), "read on the run once the answer reached it");
     const rec = await recordOf(runId);
     assert.ok(rec.changes.some((/** @type {string} */ c) => /^acp: a note of Filament's went to .+ with Filament's next tool answer to it$/.test(c)), rec.changes.join("\n"));
+  });
+
+  /** What the plain agent was prompted with from `from` on. @param {number} from */
+  const plainPrompts = (from) => lines(logs.plain).slice(from).map((l) => String(l.text));
+
+  // (fails before: yes — s4r-ask: an agent with no hook of Filament's before its calls took no objection, and the
+  // turn's rules met the asks of Antigravity's alone)
+  test("an ACP agent with no hooks: the person's objection refuses the next command it asks to run, its turn going on with Filament's words for it, the objection read once they reached it", async () => {
+    rmSync(mcpGate, { force: true });
+    const id = await session("plainacp/fake");
+    const from = lines(logs.plain).length;
+    const res = await turn(id, `~askbash rm -rf build ~mcpgate ${SHOW_TASKS}`);
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    await until(async () => (await runEvents(runId)).some((e) => e.type === "run-start"), "the run");
+    const veto = await steer(runId, { kind: "veto", text: "keep the build", from: "harness" });
+    assert.equal(veto.status, 200, await veto.clone().text());
+    writeFileSync(mcpGate, "");
+    assert.match(wordsOf(parseSse(await body)), /askbash: reject-once/);
+    const said = plainPrompts(from);
+    assert.equal(said.length, 2, said.join("\n----\n"));
+    // Its own program went on past the refusal: the words say nothing of a turn that ended at it.
+    assert.ok(said[1].startsWith("[Filament: a call of yours was not run. Your tool said only that the user denied it; Filament's words for it:\n"), said[1]);
+    assert.ok(said[1].includes(`: ${objectedWords("keep the build")}\n`), said[1]);
+    const evs = await runEvents(runId);
+    assert.ok(evs.some((e) => e.type === "steer-read" && e.kinds?.includes("veto")), "read once the prompt that carried its turn on took it");
+    assert.deepEqual(evs.filter((e) => e.type === "tool-end" && (e.vetoed || e.refused)).map((e) => [e.ok, !!e.vetoed]), [[false, true]], "its card vetoed, as the loop's");
+    const rec = await recordOf(runId);
+    assert.ok(rec.changes.includes("acp: plainacp's turn ended past a call kept from running, its model told none of Filament's words for it: the turn went on with them"), rec.changes.join("\n"));
+  });
+
+  // (fails before: yes — s4r-ask: an objection to an agent with no Stop hook of Filament's reached nothing as its turn
+  // ended, and went as the person's next message)
+  test("an ACP agent with no hooks: an objection no ask of its took goes in the prompt its turn's end sends, as one that came after its reply, read once that prompt reached it", async () => {
+    rmSync(mcpGate, { force: true });
+    const id = await session("plainacp/fake");
+    const from = lines(logs.plain).length;
+    const res = await turn(id, `~mcpgate ${SHOW_TASKS}`);
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    await until(async () => (await runEvents(runId)).some((e) => e.type === "run-start"), "the run");
+    const veto = await steer(runId, { kind: "veto", text: "keep the old name", from: "harness" });
+    assert.equal(veto.status, 200, await veto.clone().text());
+    const vetoId = String((await veto.json()).message.id);
+    writeFileSync(mcpGate, "");
+    await body;
+    const said = plainPrompts(from);
+    const evs = await runEvents(runId);
+    const rec = await recordOf(runId);
+    assert.equal(said.length, 2, [...said, JSON.stringify(evs.filter((e) => /^steer|^run-end/.test(e.type))), ...rec.changes].join("\n----\n"));
+    assert.equal(said[1], `${LATE_OBJECTION} keep the old name`);
+    assert.ok(evs.some((e) => e.type === "steer-read" && e.ids.includes(vetoId)), "read once its prompt reached it");
+    assert.ok(!evs.some((e) => e.type === "steer-unread" && e.ids.includes(vetoId)), "never left for the next message");
+    assert.ok(rec.changes.includes("acp: the developer objected as plainacp wrote its last reply — their words went with Filament's prompt as its turn ended, which it goes on with"), rec.changes.join("\n"));
   });
 
   // (fails before: yes — s4r-tail: Filament's own words to Cursor's CLI went only at its next step, its turn cancelled

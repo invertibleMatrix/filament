@@ -543,18 +543,21 @@ const queuesWords = (profile) => profile.promptQueueing && profile.rawMessages;
  */
 const ASK_SETTLE_MS = 60;
 /**
- * The most prompts that carry one turn on past calls kept from running, where the agent's turn ends at each
- * (`refusalEndsTurn`): each reason goes once a turn already, and this bounds reasons that differ at every call.
+ * The most prompts that carry one turn on past calls kept from running, its model told none of Filament's words for
+ * them (`refusedPrompt`): each reason goes once a turn already, and this bounds reasons that differ at every call.
  */
 const REFUSALS_CARRIED = 3;
 /**
- * Whether the turn's own rules before a call answer an agent's ask (`#askRuled`), where its session runs no hook of
- * Filament's before its calls: its program asks before every command it runs, so each reaches them, and a refusal
- * there ends its turn, which goes on with the refusal's words (`refusalEndsTurn`): Antigravity's from 1.5.15. Any other
- * agent's model reads nothing of a refusal's words at its ask (the trait `refusal.metaReachesModel`).
- * @param {import("./profile.js").AgentProfile} profile
+ * Whether the person's objection waits for an agent's next ask (`#askRuled`, the steer's `vetoes`), where its session
+ * runs no hook of Filament's before its calls: in the mode in which it asks before it changes anything, or, offering no
+ * modes, whenever it asks. One that asks before none of the calls after it hears it as its turn would end (acp-turn.js
+ * `owed`, TE-02).
+ * @param {{ availableModes?: string[], mode?: string | null }} conv
  */
-const rulesAtAsk = (profile) => profile.asksBeforeCommands && profile.refusalEndsTurn;
+const vetoesAtAsk = (conv) => {
+  const asking = askingMode(conv);
+  return asking ? conv.mode === asking : !conv.availableModes?.length;
+};
 
 /**
  * Where the agent's session makes room by itself, for a turn's result (HarnessV4_Tasks U3-2): the line it was opened
@@ -1963,9 +1966,10 @@ export class AcpBridge extends TurnBridge {
         // Filament's own tool judges each call where it acts, so an "always" the agent keeps grants it nothing past that.
         d = pick(optionFor(options, true) || (onlyAlways ? alwaysOf(options) : null));
         how = "the session's switch: Filament's own hand, judged where it acts";
-      } else if (calls && calls !== "plan" && callId && rulesAtAsk(readProfile(p.initResult, confirmedOf(upstream))) && (ruled = await this.#askRuled(turn, calls, callId, (h) => (ruledHeard = h)))) {
+      } else if (calls && calls !== "plan" && callId && (ruled = await this.#askRuled(turn, calls, callId, (h) => (ruledHeard = h)))) {
         // The turn's own rules refused it at its agent's ask (`#askRuled`): their words are the refusal's, the switch not
-        // asked. Kept from running as a refusal is below: its reject for this once, else the request failing.
+        // asked. Kept from running as a refusal is below: its reject for this once, else the request failing; the words
+        // reach its model in the prompt that carries its turn on (`untold`).
         d = { outcome: { outcome: "cancelled" } };
         how = `the turn's rules: refused (${ruled.why})`;
         kept = { how: "refused", why: ruled.why };
@@ -2071,13 +2075,15 @@ export class AcpBridge extends TurnBridge {
       const shown = end?.how === "refused" && ruled?.how === "vetoed" ? /** @type {const} */ ("vetoed") : end?.how;
       if (end && shown && callId) this.#toTurn(params.sessionId, (read, from) => read.notRun(callId, shown, end.why, from));
       const words = end?.how === "refused" ? refusedText || `Not run: ${end.why || "Filament"} refused it.` : end?.how === "declined" ? refusedText || null : null;
-      // In a harness chat, a refusal of the switch's — or the person's no with their words — that ends the agent's turn
-      // before its model reads a word of Filament's, whatever the answer carries (`refusalEndsTurn`): its words carry
-      // the turn on (`refusedPrompt`), as the loop's model reads them in the call's result. A bare no needs none: the
-      // agent's own words for it say the user denied it.
-      // A refusal of the turn's own rules whose words go no other way never reached its model: an objection among them
-      // stays the person's (`ruledHeard`).
-      if (words && turn?.permits && !turn.done && readProfile(p.initResult, confirmedOf(upstream)).refusalEndsTurn)
+      // In a harness chat, a refusal of the switch's — or the person's no with their words — reaches the agent's model
+      // as the user's denial alone, whatever the answer carries (the trait `refusal.metaReachesModel`), where no hook of
+      // Filament's before the call said them already (`#ruledAtHook`): its words carry the turn on once its prompt ends
+      // — at once where its own program ends its turn there (`refusalEndsTurn`) — as the loop's model reads them in the
+      // call's result (`refusedPrompt`). A request that fails says them itself (`failing`). A bare no needs none: the
+      // agent's own words for it say the user denied it. A refusal of the turn's own rules whose words go no other way
+      // never reached its model: an objection among them stays the person's (`ruledHeard`).
+      const hookSaid = !!callId && !!turn && !!this.#ruledAtHook.get(turn)?.has(String(callId));
+      if (words && turn?.permits && !turn.done && (readProfile(p.initResult, confirmedOf(upstream)).refusalEndsTurn || (!hookSaid && !failing)))
         turn.untold.push({ what: Array.isArray(calls) ? askedWhat(calls, tc) : describeToolCall(tc), text: words, ...(ruledHeard ? { heard: ruledHeard } : {}) });
       else ruledHeard?.(false);
       if (failing && end) throw Object.assign(new Error(words ?? "Not run: the person declined it."), { code: -32000 });
@@ -2255,11 +2261,19 @@ export class AcpBridge extends TurnBridge {
    */
   #preJudged = new WeakMap();
   /**
-   * The calls Antigravity's hook before them brought to the turn (`#agyHookAnswer`), by the turn and the call's id: the
-   * turn's own rules met them there, so its ask for one of them, where it asks, puts it to them no second time
-   * (`#askRuled`). @type {WeakMap<LiveTurn, Set<string>>}
+   * The calls whose hook before them brought them to the turn's own rules — Claude Code's or Codex's (`#hookAnswer`),
+   * Antigravity's where the switch reads the call (`#agyHookAnswer`) —, by the turn and the call's id: they met them
+   * there, so its ask for one of them puts it to them no second time (`#askRuled`). A call whose hook reached no turn
+   * (a cycle the agent began by itself, before its turn opened; a hook its settings kept from it) meets them at its ask.
+   * @type {WeakMap<LiveTurn, Set<string>>}
    */
-  #agyHooked = new WeakMap();
+  #ruledAtHook = new WeakMap();
+  /** The call `id` of `live` met the turn's rules at its hook (`#ruledAtHook`). @param {LiveTurn} live @param {string} id */
+  #markRuled(live, id) {
+    if (!id) return;
+    const met = this.#ruledAtHook.get(live) || new Set();
+    this.#ruledAtHook.set(live, met.add(id));
+  }
   /** Whether the hooks folders no conversation holds were let go of since the bridge started (`#agyHooksFor`). */
   #hooksPruned = false;
   /** How many of each session's requests the agent waits on are being answered now (`#answering`), by its root session. @type {Map<string, number>} */
@@ -4133,7 +4147,17 @@ export class AcpBridge extends TurnBridge {
     if (typeof payload?.hookEventName === "string") return this.#agyHookAnswer(live, c, payload, o);
     const own = live.toolsAt?.hookAnswer;
     if (typeof own !== "function") return {};
-    const said = await own(event, payload, o);
+    const id = event === "PreToolUse" ? String(payload?.tool_use_id || "") : "";
+    this.#markRuled(live, id);
+    /** @type {object} */
+    let said;
+    try {
+      said = await own(event, payload, o);
+    } catch (e) {
+      // Its rules never came to an answer: its ask meets them.
+      if (id) this.#ruledAtHook.get(live)?.delete(id);
+      throw e;
+    }
     if (event !== "PreToolUse" || /** @type {any} */ (said)?.hookSpecificOutput?.permissionDecision) return said;
     return this.#preToolAnswer(live, c, payload, o);
   }
@@ -4208,8 +4232,7 @@ export class AcpBridge extends TurnBridge {
     }
     if (live.done) return agyDeny(AGY_TURN_ENDED);
     if (!read || !tc) return AGY_ALLOW;
-    const met = this.#agyHooked.get(live) || new Set();
-    this.#agyHooked.set(live, met.add(id));
+    this.#markRuled(live, id);
     if (!live.permits) return AGY_ALLOW;
     const folders = [String(live.conv?.cwd || c.cwd || ""), ...(dirsOf(c.opened).additionalDirectories || [])].filter(Boolean);
     if (agyOwnArtifact(payload, folders)) return AGY_ALLOW;
@@ -4277,9 +4300,9 @@ export class AcpBridge extends TurnBridge {
   }
   /**
    * What the turn's own rules before a call say at its agent's ask (app/acp-turn.js `toolsAt.askAnswer`: the person's
-   * objection, their pre-tool hooks, the sleep rule), where its session runs no hook of Filament's before its calls —
-   * Claude Code's, given one, meets them there (`#hookAnswer`), and its ask after is that call's again — and its
-   * profile says the asks reach them and a refusal's words its model (`rulesAtAsk`, the caller's). Each of the
+   * objection, their pre-tool hooks, the sleep rule), where no hook of Filament's before the call brought it to them
+   * (`#ruledAtHook`), whatever agent it is: its answer carries none of the refusal's words to its model, which hears them
+   * as its turn goes on (`untold`, `refusedPrompt`). Each of the
    * loop's calls the ask was read as goes to them in Claude's terms, as a hook is handed it, until one is refused: that
    * refusal, its words and why, or null, the switch's to judge. `heard` takes what tells the rules whether the refusal's
    * words reached the agent's model (their `sent`), which only the turn's carrying on can say (`refusedPrompt`). A fault
@@ -4290,8 +4313,8 @@ export class AcpBridge extends TurnBridge {
    */
   async #askRuled(turn, calls, callId, heard) {
     const rules = turn.toolsAt?.askAnswer;
-    // Antigravity's hook before the call brought it to them already (`#agyHookAnswer`): its ask is the switch's alone.
-    if (typeof rules !== "function" || turn.done || turn.conv?.opened?.sessionMeta?._meta?.claudeCode?.options?.settings?.hooks?.PreToolUse || this.#agyHooked.get(turn)?.has(String(callId))) return null;
+    // Its hook before the call met them already: its ask is the switch's alone.
+    if (typeof rules !== "function" || turn.done || this.#ruledAtHook.get(turn)?.has(String(callId))) return null;
     /** @type {(ok: boolean) => void} */
     let told = () => {};
     const sent = new Promise((/** @type {(ok: boolean) => void} */ resolve) => (told = resolve));
@@ -5703,8 +5726,8 @@ export class AcpBridge extends TurnBridge {
         : null;
       const pictures = proc.initResult?.agentCapabilities?.promptCapabilities?.image === true ? { images: true } : {};
       // The person's objection reaches the agent where its session was given Filament's hook before a call, which its
-      // turn answers (k2): the calls its model proposed are refused with their words (app/acp-turn.js `preToolOwn`) —
-      // not where the person's own settings may keep that hook from it (`hooksOut`): their objection would reach nothing.
+      // turn answers (k2): the calls its model proposed are refused with their words (app/acp-turn.js `preToolOwn`). Where
+      // the person's own settings may keep that hook from it (`hooksOut`), it waits for the agent's ask, as below.
       const given = conv.opened?.sessionMeta?._meta?.claudeCode?.options?.settings?.hooks;
       const answered = !plan.hooksOut && typeof turn.toolsAt?.hookAnswer === "function";
       // Filament's own words mid-turn go with its hook after a call and the one as its turn would end, where it was given
@@ -5715,13 +5738,6 @@ export class AcpBridge extends TurnBridge {
       // it: the one before a call keeps the fork to reading, the one as its turn would end holds it for the verdict.
       const ways = readProfile(proc.initResult).sessions;
       const forks = !!given?.PreToolUse && !!given?.Stop && answered && !!ways.fork && !!(ways.delete || ways.close) && conv.mcpNative !== true && conv.steering !== true && turn.bridge !== "full" && turn.bridge !== "native";
-      // Where it was given none, at its ask (`#askRuled`), as its own program asks before every command it runs and its
-      // turn, ending at a refusal, is carried on with the refusal's words (`rulesAtAsk`: Antigravity's) — in the mode in
-      // which it asks, never one a turn named in which it asks nobody (`@yolo`): their objection refuses the next
-      // command it asks to run, and their words reach its model. Its own file tools run unasked (t-agy-own-edits): the
-      // objection waits past them for its next ask, or its turn's end.
-      const asking = askingMode(conv);
-      const askVetoes = !given?.PreToolUse && rulesAtAsk(readProfile(proc.initResult, confirmedOf(upstream))) && !!asking && conv.mode === asking && typeof turn.toolsAt?.askAnswer === "function" && !!turn.permits;
       // Antigravity given Filament's hooks folder (`#agyHookAnswer`): their objection refuses the next call it makes, in
       // any mode, its own file tools among them, and its model reads their words as that call's result. Filament's own
       // words go with its hook before its next model call, and with its Stop, whole (`#agyTurnHook`), its folder's hooks
@@ -5730,8 +5746,14 @@ export class AcpBridge extends TurnBridge {
       // that hook lets the turn end (`hooks.lateAtStop`, TE-02).
       const agyVetoes = hooksHeld(conv.opened, hooksAt) && typeof turn.toolsAt?.hookAnswer === "function";
       turn.turnHooks = agyVetoes;
+      const preHooked = (!!given?.PreToolUse && answered) || agyVetoes;
+      // Where none of its hooks before a call reaches it, at its ask (`#askRuled`) — in the mode in which it asks, never
+      // one a turn named in which it asks nobody (`@yolo`, `vetoesAtAsk`): their objection refuses the next call it asks
+      // to run, and their words reach its model as its turn goes on (`untold`). Calls it runs unasked (Antigravity's own
+      // file tools, t-agy-own-edits) pass: the objection waits for its next ask, or its turn's end (acp-turn.js `owed`).
+      const askVetoes = !preHooked && vetoesAtAsk(conv) && typeof turn.toolsAt?.askAnswer === "function" && !!turn.permits;
       const hooked = {
-        ...((given?.PreToolUse && answered) || askVetoes || agyVetoes ? { vetoes: /** @type {const} */ (true) } : {}),
+        ...(preHooked || askVetoes ? { vetoes: /** @type {const} */ (true) } : {}),
         ...(given?.PostToolUse && given?.Stop && answered ? { hooks: /** @type {const} */ (true), hookMost: CLAUDE_HOOK_MOST } : {}),
         ...(agyVetoes ? { hooks: /** @type {const} */ (true), hookMost: AGY_HOOK_MOST, beforeModel: /** @type {const} */ (true), atStop: /** @type {const} */ (true), endsUnhooked: /** @type {const} */ (true) } : {}),
         ...(forks ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ signal) => this.#weighFork(turn, upstream, prompt, signal) } } : {}),
@@ -5825,9 +5847,10 @@ export class AcpBridge extends TurnBridge {
           results.push(r);
           resultsAt = heardAt(r);
         }
-        // A turn that ended at calls Filament refused, its model told nothing of Filament's words for them, where its own
-        // program ends its turn there (`refusalEndsTurn`), goes on with them as its next prompt (`refusedPrompt`), as the
-        // loop's model reads them in each call's result (TL-17) — a prompt the person's words can take over too. Each
+        // A turn that ended with calls Filament refused at its ask, its model told nothing of Filament's words for them —
+        // there, where its own program ends its turn at such a call (`refusalEndsTurn`), else as it would end, past
+        // them — goes on with them as its next prompt (`refusedPrompt`), as the loop's model reads them in each call's
+        // result (TL-17) — a prompt the person's words can take over too. Each
         // reason once a turn, whichever call it refused: a model that asks again for what it was told no to ends there,
         // as its own words for the refusal say it may; and REFUSALS_CARRIED prompts at most, for reasons that differ at
         // each call (a person's hook that names the call).
@@ -5844,14 +5867,15 @@ export class AcpBridge extends TurnBridge {
           break;
         }
         if (carriedOn >= REFUSALS_CARRIED) {
-          notes.push(`acp: ${agentTitle(upstream)}'s turn ended at a call kept from running after ${REFUSALS_CARRIED} prompts that carried it on past others: it ends there`);
+          notes.push(`acp: ${agentTitle(upstream)}'s turn ended with a call kept from running after ${REFUSALS_CARRIED} prompts that carried it on past others: it ends there`);
           unheard();
           break;
         }
         carriedOn++;
         for (const r of refused) carriedPast.add(r.text);
-        notes.push(`acp: ${agentTitle(upstream)}'s turn ended at ${refused.length === 1 ? "a call" : `${refused.length} calls`} kept from running, its model told none of Filament's words for ${refused.length === 1 ? "it" : "them"}: the turn went on with them`);
-        const carried = ask([{ type: "text", text: refusedPrompt(refused) }]);
+        const ended = readProfile(proc.initResult, confirmedOf(upstream)).refusalEndsTurn;
+        notes.push(`acp: ${agentTitle(upstream)}'s turn ended ${ended ? "at" : "past"} ${refused.length === 1 ? "a call" : `${refused.length} calls`} kept from running, its model told none of Filament's words for ${refused.length === 1 ? "it" : "them"}: the turn went on with them`);
+        const carried = ask([{ type: "text", text: refusedPrompt(refused, { ended }) }]);
         // A prompt the person stopped as it went may have reached nothing: what it carried is not heard.
         void carried.then(
           (/** @type {any} */ r) => refused.forEach((x) => x.heard?.(r?.stopReason !== "cancelled")),

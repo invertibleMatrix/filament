@@ -185,6 +185,12 @@ const WAIT = { seconds: 30 };
  * send into the turn goes in its prompt.
  */
 const NO_WAY_IN = new Set(["acp"]);
+/**
+ * The agents whose session runs no hook of Filament's before its calls, their own program asking before a command it
+ * runs (Cursor's CLI in its `agent` mode, the plain ACP agent): Filament's rules meet a call at that ask (bridge.js
+ * `#askRuled`), so a command a step has one run, its prompt has it ask to run (`~askbash`).
+ */
+const ASKS = new Set(["cursor", "acp"]);
 /** Where a coding agent's sub-agents run: on the native loop's scripted model, so a step holds them as it holds the loop's. */
 const POOL = { subagents: { pool: [{ model: "brain-model", seats: 4 }] } };
 
@@ -521,15 +527,18 @@ export const STEPS = {
   // A shell sleep while a background sub-agent of the agent's runs: the loop's, at the call. A coding agent's own
   // shell's sleep, in the turn its launch holds: put to Filament as its permission (its fake's `~permbash`; Antigravity's
   // run_command, asked as agy asks before every command, `~agyrun`), or Codex's command run with its hooks around it
-  // (`~shell`), which Codex asks no approval of where its sandbox runs it.
+  // (`~shell`), which Codex asks no approval of where its sandbox runs it. An agent with no hook of Filament's before its
+  // calls asks to run it after the launch, as its prompt says (`ASKS`): its sub-agent is let go once that ask was answered.
   async "mt-15"(stage, agent) {
     const sub = gate();
     stage.brain(script([brainSays.call("a1", "agent", LAUNCH), brainSays.call("s1", "bash", { command: "sleep 30" }), brainSays.call("w1", "wait", { seconds: 30 })], { sub: async () => (await sub.promise, brainSays.words("SUB REPORT: two files.")) }));
     const from = stage.mark(agent);
     const id = await stage.open(agent, { settings: POOL });
     const native = agent === "native";
-    const t = native ? await stage.start(id, "map it in the background, and sleep meanwhile") : await launched(stage, agent, id);
+    const asks = ASKS.has(agent);
+    const t = native ? await stage.start(id, "map it in the background, and sleep meanwhile") : await launched(stage, agent, id, LAUNCH, asks ? "~askbash sleep 30" : "");
     if (native) await until(async () => (await stage.events(t.runId)).some((e) => e.type === "tool-start" && e.name === "wait"), "the loop's wait");
+    else if (asks) await until(() => stage.observe(agent, "", from).some((o) => o.boundary === "permission"), "the sleep's ask, answered");
     else {
       const at = stage.mark(agent);
       const sleeps = agent === "codex" ? "~shell sleep 30" : agent === "antigravity" ? "~agyrun sleep 30" : "~permbash sleep 30";
@@ -560,11 +569,19 @@ export const STEPS = {
   },
   // The person's objection to the calls the model just proposed. Antigravity's reaches the next command it asks to run
   // (agy asks before every one): its model proposes it once the objection waits (`~agyrun ~tick`), and its turn, ended at
-  // the refusal, goes on with the developer's words.
+  // the refusal, goes on with the developer's words. Another agent with no hook of Filament's before its calls hears it
+  // at its next ask (`ASKS`): a command after a call of Filament's tools, which waits at its gate as the objection comes.
   async "mt-19"(stage, agent) {
     const from = stage.mark(agent);
     const id = await stage.open(agent);
     const veto = { kind: "veto", text: MT19_WORDS, from: "chat" };
+    if (ASKS.has(agent)) {
+      const session = await nextStep(stage, agent, id, "~askbash rm -rf build", { between: async (runId) => {
+        const r = await stage.steer(runId, veto);
+        if (r.status !== 200) throw new Error(`the objection was not taken (${r.status}): ${JSON.stringify(r.body)}`);
+      } });
+      return stage.observe(agent, "mt-19", from, { main: [session] });
+    }
     if (agent === "antigravity") {
       const prompt = "~agyrun ~tick rm -rf build";
       const t = await stage.start(id, prompt);

@@ -406,15 +406,18 @@ describe("a watcher's turn in the chat that proposed it, on a real Filament: a c
   let shim;
   let root = "";
   let project = "";
+  /** What the coder agent was prompted with. */
+  let coderPrompts = "";
   before(async () => {
     root = fresh("agent");
     repo(root);
+    coderPrompts = join(fresh("agent-log"), "coder-prompts.jsonl");
     /** @param {Record<string, string>} [env] */
     const acp = (env = {}) => ({ command: process.execPath, args: [FAKE_ACP_AGENT], env, cwdDefault: root, permissions: "allow-all", hints: false });
     shim = await startApp({
       memory: true,
       configure: (/** @type {any} */ cfg) => {
-        cfg.upstreams = [{ id: "coder", name: "coder", type: "acp", acp: acp() }, { id: "claudeish", name: "claudeish", type: "acp", acp: acp({ FAKE_ACP_CONFIG: "1" }) }];
+        cfg.upstreams = [{ id: "coder", name: "coder", type: "acp", acp: acp({ FAKE_ACP_LOG: coderPrompts }) }, { id: "claudeish", name: "claudeish", type: "acp", acp: acp({ FAKE_ACP_CONFIG: "1" }) }];
         cfg.routes = ["coder", "claudeish"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
         cfg.memory.autopilot = { enabled: false };
         cfg.memory.capture = { turns: true, learn: false };
@@ -449,11 +452,17 @@ describe("a watcher's turn in the chat that proposed it, on a real Filament: a c
   // (fails before: yes — the chat's Auto answered the agent: "permbash: allow-once")
   test("what the agent asks to run is refused by the turn's switch, read-only, whatever the chat's own; a watcher that writes is answered as that chat answers", async () => {
     const reads = await woken("coder/fake-a", "~permbash");
+    /** What the coder agent was prompted with, in order. */
+    const prompted = () => (existsSync(coderPrompts) ? readFileSync(coderPrompts, "utf8").trim().split("\n").filter(Boolean).map((l) => String(JSON.parse(l).text)) : []);
+    const from = prompted().length;
     const ran = await runNow(reads);
     assert.deepEqual([ran.status, ran.chain], [200, reads.chat], JSON.stringify(ran));
     await until(() => (reads.of()?.last?.state !== "running" && reads.of()?.last) || null, "its run ended with its turn", { timeoutMs: 30_000 });
-    // The refusal says why to the agent (dc29afeb8): the turn's read-only switch, not the chat's Auto.
-    assert.deepEqual([reads.of()?.last?.state, reads.of()?.last?.said], ["done", "permbash: reject (this session's read-only mode)"], JSON.stringify(reads.of()?.last));
+    // The refusal says why to the agent (dc29afeb8): the turn's read-only switch, not the chat's Auto — its model reads
+    // only that the user denied it, so its turn goes on with Filament's words for it (TL-17).
+    assert.equal(reads.of()?.last?.state, "done", JSON.stringify(reads.of()?.last));
+    const said = prompted().slice(from);
+    assert.ok(said.some((t) => t.startsWith("[Filament: a call of yours was not run.") && t.includes("Not run: this session is read-only")), said.join("\n----\n"));
     const works = await woken("coder/fake-a", "~permbash", { writes: true });
     await runNow(works);
     await until(() => (works.of()?.last?.state !== "running" && works.of()?.last) || null, "its run ended with its turn", { timeoutMs: 30_000 });

@@ -218,15 +218,12 @@ describe("Antigravity's turn goes on past a call Filament refused, with Filament
   });
 
   // (fails before: yes — no profile said it)
-  test("its profile says a refusal ends its turn, and that it asks before every command, from 1.5.15, as probed; no other agent's does", () => {
+  test("its profile says a refusal ends its turn from 1.5.15, as probed; no other agent's does", () => {
     const agy = { type: "acp", acp: { command: "agy" } };
     const init = (/** @type {string} */ version) => ({ agentInfo: { name: "Antigravity ACP Server", version } });
     assert.deepEqual(["1.5.15", "1.6.0", "1.5.14", ""].map((v) => readProfile(init(v), confirmedOf(agy)).refusalEndsTurn), [true, true, false, false]);
     assert.equal(readProfile(init("1.5.15")).refusalEndsTurn, false, "nothing seen of it: not taken");
     assert.equal(readProfile(init("1.5.15"), confirmedOf({ type: "acp", acp: { command: "claude-agent-acp" } })).refusalEndsTurn, false);
-    // It asks before every command from 1.5.15, as probed: the turn's rules reach its commands at its ask.
-    assert.deepEqual(["1.5.15", "1.6.0", "1.5.14", ""].map((v) => readProfile(init(v), confirmedOf(agy)).asksBeforeCommands), [true, true, false, false]);
-    assert.equal(readProfile(init("1.5.15"), confirmedOf({ type: "acp", acp: { command: "claude-agent-acp" } })).asksBeforeCommands, false);
   });
 
   test("Filament's words for several calls, each under what it was", () => {
