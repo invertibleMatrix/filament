@@ -7,7 +7,7 @@
 // goes by Send it; a guidance turn's end wakes no watcher of the chat, the person's next does, and each turn reviewed
 // is kept. Each coding agent that takes words while it works reads the same block — Claude's hook after its next call
 // (its queue where the person's settings keep its hooks out), Codex's turn/steer, Cursor's SDK's steer —, and one that
-// takes none gets it as a turn once its own has ended.
+// takes none at the end of Filament's next tool answer to it, or as a turn once its own has ended where it called none.
 // (fails before: yes — nothing delivered a watcher's guidance: `guides` was a word on its row)
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -19,6 +19,7 @@ import { GUIDES_PER_MESSAGE, GUIDE_HEAD, WAKE_HEAD, guideBlock } from "../src/co
 import { routineFields } from "../src/core/routines.js";
 import { needWords } from "../src/core/space.js";
 import { STEERING_HEAD } from "../src/app/agent/loop.js";
+import { TAIL_HEAD } from "../src/app/agent/tool-tail.js";
 import { PLAN_OFFER_WAITS } from "../src/app/sessions/service.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { FAKE_ACP_AGENT, FIXTURES, startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
@@ -359,16 +360,19 @@ describe("a watcher's guidance on a real Filament: each coding agent", () => {
   let projDir = "";
   let project = "";
   let lead = "";
-  const logs = { claude: "", plain: "", codex: "", codexSeen: "", sdk: "" };
+  const logs = { claude: "", plain: "", plainSeen: "", codex: "", codexSeen: "", sdk: "" };
+  /** The file a plain agent's `~mcpgate` call of Filament's tools waits for. */
+  let mcpGate = "";
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "filament-guide-agents-"));
     projDir = join(root, "project");
+    mcpGate = join(root, "mcp-gate");
     mkdirSync(projDir);
     mkdirSync(join(root, "hold"));
     mkdirSync(join(root, "gates"));
     mkdirSync(join(root, "cxticks"));
     writeFileSync(join(projDir, "notes.txt"), "hello\n");
-    Object.assign(logs, { claude: join(root, "claude-calls.jsonl"), plain: join(root, "plain-prompts.jsonl"), codex: join(root, "codex-calls.jsonl"), codexSeen: join(root, "codex-seen.jsonl"), sdk: join(root, "sdk.jsonl") });
+    Object.assign(logs, { claude: join(root, "claude-calls.jsonl"), plain: join(root, "plain-prompts.jsonl"), plainSeen: join(root, "plain-seen.jsonl"), codex: join(root, "codex-calls.jsonl"), codexSeen: join(root, "codex-seen.jsonl"), sdk: join(root, "sdk.jsonl") });
     process.env.FAKE_SDK_LOG = logs.sdk;
     shim = await startApp({
       memory: true,
@@ -378,7 +382,7 @@ describe("a watcher's guidance on a real Filament: each coding agent", () => {
           // its next step; a `~queue` turn's steps run until FAKE_ACP_QUEUE_GATE/<step> is there.
           { id: "claude", name: "claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.claude, FAKE_ACP_QUEUE_GATE: join(root, "gates") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           // A plain ACP agent takes no words while its turn runs; its `~drip` turn runs until the gate's file is there.
-          { id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_HOLD_GATE: join(root, "hold"), FAKE_ACP_LOG: logs.plain }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_HOLD_GATE: join(root, "hold"), FAKE_ACP_LOG: logs.plain, FAKE_ACP_SEEN: logs.plainSeen, FAKE_ACP_MCP_GATE: mcpGate }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: logs.codex, FAKE_CODEX_SEEN: logs.codexSeen, FAKE_CODEX_TICK_DIR: join(root, "cxticks") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "sdk", name: "Cursor SDK", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir, permissions: "allow-all", hints: false } },
         ];
@@ -515,11 +519,25 @@ describe("a watcher's guidance on a real Filament: each coding agent", () => {
     await until(() => kept(g.x)[0]?.[0] === "read" || null, "the note read");
   });
 
-  test("an agent that takes no words while it works: the guidance waits, said so, and goes as a turn of Filament's own once its turn has ended", async () => {
+  // (fails before: yes — s4r-tail: an agent that takes no words while it works heard the guidance only once its turn
+  // had ended, as a turn of its own)
+  test("an agent that takes no words while it works: the note goes as the watcher's block at the end of Filament's next tool answer to it, and is read once that answer reached it", async () => {
+    rmSync(mcpGate, { force: true });
+    const from = lines(logs.plainSeen).length;
+    const g = await guidedAtWork("plainacp/fake", `~mcpgate ~mcpcall tasks ${JSON.stringify({ action: "show" })}`);
+    assert.deepEqual([g.sent.ok, g.sent.how], [true, "note"], g.sent.text);
+    await until(async () => (await runEvents(g.run)).some((e) => e.type === "steer-sent") || null, "the note handed over");
+    writeFileSync(mcpGate, "");
+    await g.body;
+    const answers = lines(logs.plainSeen).slice(from).filter((s) => s.what === "answer").map((s) => String(s.text));
+    assert.equal(answers.length, 1);
+    assert.ok(answers[0].endsWith(`\n\n${TAIL_HEAD}\n\n${BLOCK}`), answers[0]);
+    await until(() => kept(g.x)[0]?.[0] === "read" || null, "the note read");
+  });
+
+  test("an agent that takes no words while it works, and calls none of Filament's tools: the guidance goes as a turn of Filament's own once its turn has ended", async () => {
     const g = await guidedAtWork("plainacp/fake", "~drip");
-    assert.deepEqual([g.sent.ok, g.sent.how], [true, "waits"], g.sent.text);
-    assert.match(g.sent.text, /^Not sent yet: .+'s agent takes no words while it works, so it goes as its turn ends\. Filament keeps it/);
-    assert.deepEqual(kept(g.x), [["waiting", null]]);
+    assert.deepEqual([g.sent.ok, g.sent.how], [true, "note"], g.sent.text);
     writeFileSync(join(root, "hold", "drip"), "");
     await g.body;
     await until(() => kept(g.x)[0]?.[0] === "read" || null, "the guidance sent as a turn, and that turn ended", { timeoutMs: 30_000 });

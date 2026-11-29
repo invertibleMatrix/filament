@@ -1977,7 +1977,12 @@ export class CursorSdkBridge extends TurnBridge {
           inputSchema: t.inputSchema,
           execute: async (/** @type {any} */ a) => {
             try {
-              const r = await tools.call(t.name, a || {}, at());
+              const ctx = at();
+              const done = await tools.call(t.name, a || {}, ctx);
+              // What its turn owes the end of the answer, as Filament's server adds it (http/mcp.js `#tailed`): handed
+              // to the SDK in-process, the answer reaches its agent as it returns.
+              const tail = tools.tail ? await tools.tail(t.name, ctx, { sent: Promise.resolve(true) }) : "";
+              const r = tail ? { ...done, text: `${done.text}\n\n${tail}` } : done;
               if (r.isError) return failed(r.text);
               // A screenshot comes as a picture beside its words (HarnessV4_AgentTools_Plan AT-D7).
               return r.media?.length ? { content: [{ type: "text", text: r.text }, ...r.media.map((/** @type {any} */ m) => ({ type: "image", data: m.source.data, mimeType: m.source.media_type }))] } : r.text;

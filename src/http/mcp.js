@@ -244,6 +244,18 @@ const doorToolOf = (server, t, held) => ({
 /** An answer of words, a failure's where `failed`. @param {string} text @param {boolean} [failed] */
 const wordsOf = (text, failed = false) => ({ content: [{ type: "text", text }], ...(failed ? { isError: true } : {}) });
 /**
+ * An answer with Filament's words after it (`#tailed`): at the end of its last part where that is words, else as a part
+ * of their own after its pictures. @param {any} result @param {string} tail
+ */
+const withTail = (result, tail) => {
+  const content = Array.isArray(result?.content) ? result.content : [];
+  const last = content.at(-1);
+  return {
+    ...result,
+    content: last?.type === "text" ? [...content.slice(0, -1), { ...last, text: last.text ? `${last.text}\n\n${tail}` : tail }] : [...content, { type: "text", text: tail }],
+  };
+};
+/**
  * A tool's context for a call of one of Filament's own tools through the door (s6 g-door): the agent's call it came in
  * is the door's, claimed by it already (`call`), so the tool that looks for its call by its own name finds that one, and
  * whose call it is by the door's.
@@ -362,7 +374,8 @@ export class McpToolServer {
     const hungUp = new AbortController();
     res.on?.("close", () => { if (!res.writableEnded) hungUp.abort(new Error("the agent let go of the call")); });
     // Each call's sink: a hook's says, once its answer was written or could not be, whether the turn's own reached the
-    // agent (`#hook`), as the HTTP hook door says it.
+    // agent (`#hook`), as the HTTP hook door says it; a call's whose answer carried the turn's words, whether they did
+    // (`#tailed`).
     const sinks = [];
     const one = async (m) => {
       if (!m || m.jsonrpc !== "2.0" || !m.method) return { jsonrpc: "2.0", id: m?.id ?? null, error: { code: -32600, message: "invalid request" } };
@@ -385,6 +398,7 @@ export class McpToolServer {
         s.written?.(s.answered === true && s.own === true && !hungUp.signal.aborted);
         // A call's answer a wait handed over, kept for the next where it never reached the agent (s6 g-time).
         s.delivered?.(s.answered === true && !hungUp.signal.aborted);
+        for (const reached of s.tailSent || []) reached(s.answered === true && !hungUp.signal.aborted);
       }
     }
   }
@@ -560,8 +574,9 @@ export class McpToolServer {
         return { tools };
       }
       case "tools/call":
-        // What Filament answers reaches the agent's model whole, or as its head and a pointer it reads back (s6 g-results).
-        return this.#keptWithin(await this.#toolCall(m, ctx, sink, hungUp, token), ctx, String(m.params?.name ?? ""));
+        // What Filament answers reaches the agent's model whole, or as its head and a pointer it reads back (s6 g-results),
+        // and what the agent's turn owes it after that (`#tailed`).
+        return this.#tailed(await this.#toolCall(m, ctx, sink, hungUp, token), ctx, String(m.params?.name ?? ""), sink);
       case "resources/list": return { resources: [] };
       case "prompts/list": return { prompts: [] };
       default: throw Object.assign(new Error(`method not found: ${m.method}`), { code: -32601 });
@@ -603,9 +618,12 @@ export class McpToolServer {
     /** @type {((text: string) => string) | null} */
     let clean = null;
     const said = (/** @type {string} */ text) => (clean ? clean(text) : text);
+    // Whose turn's words its answer's end carries, by the tool it ran (`#tailed`).
+    const tctx = calledThrough({ ...toolCtxOf(at, signal), ...patienceOf({ shape: at.shape ?? ctx.shape, patienceMs: at.patienceMs ?? ctx.patienceMs }, sink) }, sink.door);
+    sink.tailAs = { name, ctx: tctx };
     const run = async () => {
       if (this.tools?.has(name)) {
-        const r = await this.tools.call(name, args, calledThrough({ ...toolCtxOf(at, signal), ...patienceOf({ shape: at.shape ?? ctx.shape, patienceMs: at.patienceMs ?? ctx.patienceMs }, sink) }, sink.door));
+        const r = await this.tools.call(name, args, tctx);
         // A picture comes beside its words, as MCP's image content (the browser's screenshot, AT-D7).
         const pictures = (r.media || []).map((/** @type {any} */ m) => ({ type: "image", data: m.source.data, mimeType: m.source.media_type }));
         return { content: [{ type: "text", text: String(r.text ?? "") }, ...pictures], ...(r.isError ? { isError: true } : {}) };
@@ -638,14 +656,16 @@ export class McpToolServer {
    * part at a time; whole where nothing keeps it. A binary part its program would leave out or hand as raw bytes is
    * kept as a file first, named in its place (app/served-answer.js), a PDF's text beside it through the chat's
    * redaction. One the store could not keep goes as its head within the budget all the same, and words that say why the
-   * rest is not there. A hook's answer is the agent's program's to read, never its model's: as it is.
-   * @param {any} result @param {any} ctx @param {string} name
+   * rest is not there. A hook's answer is the agent's program's to read, never its model's: as it is. `reserve`: bytes
+   * of the budget words after the answer take (`#tailed`).
+   * @param {any} result @param {any} ctx @param {string} name @param {number} [reserve]
    */
-  async #keptWithin(result, ctx, name) {
+  async #keptWithin(result, ctx, name, reserve = 0) {
     if (name === HOOK_TOOL || !this.results || !ctx.results) return result;
     const limits = limitsNamed(ctx.shape);
     const filed = await filedParts(result, { limits, results: this.results, key: String(ctx.results), redact: typeof ctx.redact === "function" ? ctx.redact : null, log: this.log });
-    const budget = resultBudget(limits);
+    const most = resultBudget(limits);
+    const budget = most ? Math.max(1, most - reserve) : most;
     const whole = budget ? answerText(filed) : "";
     if (!budget || Buffer.byteLength(whole) <= budget) return filed;
     try {
@@ -654,6 +674,27 @@ export class McpToolServer {
       this.log("warn", `[mcp] ${name}'s answer could not be kept whole, so its head goes: ${e?.message || e}`);
       return fittedResult(filed, budget, null, String(e?.message || e));
     }
+  }
+
+  /**
+   * An answer of Filament's server as it goes to the agent: fitted to what its program reads whole (`#keptWithin`), then
+   * what the agent's turn owes its end (agent-tools.js `tail`, tool-tail.js) after it — outside the cut, in the room the
+   * fit left it, half the budget at most —, by the tool the call ran (`sink.tailAs`: Filament's own, a hand, the door).
+   * What it carries is said once the answer was written to the agent (`handle`, `sink.tailSent`), and never where it was
+   * not. A hook's answer is the agent's program's to read: no words ride it.
+   * @param {any} result @param {any} ctx @param {string} name @param {any} sink
+   */
+  async #tailed(result, ctx, name, sink) {
+    const by = sink.tailAs;
+    if (!by || name === HOOK_TOOL || typeof this.tools?.tail !== "function") return this.#keptWithin(result, ctx, name);
+    /** @type {(ok: boolean) => void} */
+    let reached = () => {};
+    const sent = /** @type {Promise<boolean>} */ (new Promise((r) => (reached = r)));
+    const most = resultBudget(limitsNamed(ctx.shape));
+    const tail = await this.tools.tail(by.name, by.ctx, { sent, room: most ? Math.floor(most / 2) : null });
+    if (!tail) return this.#keptWithin(result, ctx, name);
+    (sink.tailSent ||= []).push(reached);
+    return withTail(await this.#keptWithin(result, ctx, name, Buffer.byteLength(`\n\n${tail}`)), tail);
   }
 
   /**
@@ -676,6 +717,11 @@ export class McpToolServer {
     const { read } = this.#doorBy(token);
     const live = at.turn && !at.turn.done ? at.turn : null;
     const toolsAt = live?.toolsAt ?? null;
+    const over = live?.over?.signal || null;
+    const signal = over && hungUp ? AbortSignal.any([over, hungUp]) : over || hungUp;
+    // Its answer's end carries what the agent's turn owes it (`#tailed`), as the door's own: a call of one of Filament's
+    // own tools through it, as that tool's.
+    sink.tailAs = { name: MCP_DOOR, ctx: toolCtxOf(at, signal) };
     // The agent's call this one came in, as the turn's run draws it, claimed by it whatever it asks — a find's and a
     // load's too, so a call beside them never takes theirs —: a call's rules and hooks name it by it. Not waited for
     // by what runs nothing.
@@ -710,11 +756,9 @@ export class McpToolServer {
     sink.tool = t.server === "filament" ? t.tool : t.name;
     if (t.server === "filament") {
       sink.door = { tool: t.tool, call: await claimed };
-      return this.#dispatch({ jsonrpc: "2.0", id: null, method: "tools/call", params: { name: t.tool, arguments: args } }, ctx, sink, hungUp, token);
+      return this.#toolCall({ jsonrpc: "2.0", id: null, method: "tools/call", params: { name: t.tool, arguments: args } }, ctx, sink, hungUp, token);
     }
     if (!door.chat || !this.connectors) return wordsOf(`No MCP server named ${t.server} is at Filament's door for this session now.`, true);
-    const over = live?.over?.signal || null;
-    const signal = over && hungUp ? AbortSignal.any([over, hungUp]) : over || hungUp;
     // Its answer leaves through the chat's redaction (k15, TL-16), as the agent's model and the person's hooks read a
     // server's answers: read before it runs, and a chat whose settings cannot be read is answered nothing run.
     const clean = this.#cleanOf(at);

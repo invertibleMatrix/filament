@@ -252,6 +252,8 @@ const READ_UP_MS = 2000;
  * `hooks.injectMost`, `hooks.stopReasonMost`).
  */
 const AGY_HOOK_MOST = Object.freeze({ PostToolUse: null, Stop: null });
+/** The way into a running prompt of an agent that has none (the steer's `none`): it takes no words. */
+const noWayIn = () => Promise.resolve(/** @type {const} */ (false));
 
 /**
  * Whether an update is work a turn draws (AC3-9): words or a thought that say something, a call, a plan — the agent's
@@ -5735,8 +5737,9 @@ export class AcpBridge extends TurnBridge {
         ...(forks ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ signal) => this.#weighFork(turn, upstream, prompt, signal) } } : {}),
       };
       // Words that take the turn over go as a prompt of their own, which agy's model reads as the person's: Filament's
-      // own go at the end of its next tool answer instead (`prompts`, checkpoint.js "tool-answer").
-      /** @type {import("../turn-bridge.js").Steer | null} */
+      // own go at the end of its next tool answer instead (`prompts`, checkpoint.js "tool-answer"). An agent with no way
+      // into its running turn takes none (`none`): Filament's own ride that tail all the same.
+      /** @type {import("../turn-bridge.js").Steer} */
       const steer = queued
         ? { at: "queued", send: countTaken(conv, userTurns, afterPrompt(queued.send)), ...(interrupt ? { interrupt } : {}), ...pictures, ...hooked }
         : interrupt
@@ -5745,7 +5748,7 @@ export class AcpBridge extends TurnBridge {
             ? { at: "live", send: takeOver, prompts: true, ...pictures, ...hooked }
             : next
             ? { at: "next", send: countTaken(conv, userTurns, afterPrompt((text, _images, by) => next.send(text, by))), ...hooked }
-            : null;
+            : { at: "none", send: noWayIn, ...hooked };
       // Who the agent runs as and its plan's windows, as they stand now and again at the end (AC3-6).
       out.account = this.#accountRecord(upstream.id);
       // The reader notes where the working tree stands before the agent hears the prompt; a stop meanwhile ends here.
@@ -6077,7 +6080,8 @@ export class AcpBridge extends TurnBridge {
       // sent once the session holds what came past the cycle (`#pastOwn`) are no longer the turn's: handed back, they
       // go as the next message.
       const takes = (/** @type {string} */ text, /** @type {import("./prompt.js").SteerImage[]} */ images = []) => (queued && !this.#pastOwn(conv.sessionId) ? queued.send(text, images) : Promise.resolve(/** @type {const} */ (false)));
-      const steer = queued ? { at: /** @type {const} */ ("queued"), send: countTaken(conv, (conv.seenUserTurns ?? 0) + 1, takes) } : null;
+      /** @type {import("../turn-bridge.js").Steer} */
+      const steer = queued ? { at: "queued", send: countTaken(conv, (conv.seenUserTurns ?? 0) + 1, takes) } : { at: "none", send: noWayIn };
       onEvent({ type: "session", sessionId: conv.sessionId, cwd: conv.cwd, rawMessages: true, facts: out, steer, ownCommands: ownCommands(conv) });
       // From here the turn reads the session, what it held first: nothing the agent says comes in between.
       this.turns.set(conv.sessionId, turn);

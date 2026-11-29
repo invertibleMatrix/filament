@@ -13,13 +13,14 @@
 /**
  * What an agent can take, which decides how a block reaches it: `kind` — Filament's own loop, or a coding agent run as
  * a chat's turn; `steer` — how words reach its running turn: queued at it (Claude Code's queue), into it live (Codex's
- * turn/steer, Cursor's SDK, an ACP agent's steering), or only once a step ended (`next`, Cursor's CLI);
- * null where none do. `envelopes`: it has Filament's envelope tool. `lead`: it leads a team; `worker`: it is a sub-agent.
+ * turn/steer, Cursor's SDK, an ACP agent's steering), only once a step ended (`next`, Cursor's CLI), or not at all
+ * while it runs (`none`, an ACP agent with no way in); null before its session is up. `envelopes`: it has Filament's
+ * envelope tool. `lead`: it leads a team; `worker`: it is a sub-agent.
  * `hooks`: its session runs Filament's hook after each of its calls and as its turn would end, whose answers its model
  * reads as a hook's words (Claude Code's PostToolUse and Stop, k3) — known as its session is up. `prompts`: what goes
  * into its running turn goes as a prompt of its own that takes the turn over (Antigravity's), which its model reads as
  * the person's next message, whoever's words they are — known as its session is up.
- * @typedef {{ kind: "loop" | "coding", steer: "queued" | "live" | "next" | null, envelopes: boolean, lead: boolean, worker: boolean, hooks?: boolean, prompts?: boolean }} Reader
+ * @typedef {{ kind: "loop" | "coding", steer: "queued" | "live" | "next" | "none" | null, envelopes: boolean, lead: boolean, worker: boolean, hooks?: boolean, prompts?: boolean }} Reader
  */
 /**
  * How the blocks reach the agent: `message` — on the model's copy of the message the moment rides (the loop's turn
@@ -58,7 +59,7 @@
 /** Every moment, in the order a turn meets them. */
 export const MOMENTS = /** @type {readonly Moment[]} */ (Object.freeze(["turn-start", "switch", "after-compact", "action", "tick", "note"]));
 
-/** The readers a chat has, by what they can take: the matrix's rows. @type {Readonly<Record<"loop" | "loopLead" | "loopWorker" | "claude" | "codex" | "cursorSdk" | "cursorCli" | "antigravity" | "codingLead" | "codingWorker", Reader>>} */
+/** The readers a chat has, by what they can take: the matrix's rows. @type {Readonly<Record<"loop" | "loopLead" | "loopWorker" | "claude" | "codex" | "cursorSdk" | "cursorCli" | "antigravity" | "acp" | "codingLead" | "codingWorker", Reader>>} */
 export const READERS = Object.freeze({
   loop: { kind: "loop", steer: "live", envelopes: true, lead: false, worker: false },
   loopLead: { kind: "loop", steer: "live", envelopes: true, lead: true, worker: false },
@@ -68,6 +69,7 @@ export const READERS = Object.freeze({
   cursorSdk: { kind: "coding", steer: "live", envelopes: true, lead: false, worker: false },
   cursorCli: { kind: "coding", steer: "next", envelopes: true, lead: false, worker: false },
   antigravity: { kind: "coding", steer: "live", envelopes: true, lead: false, worker: false, prompts: true },
+  acp: { kind: "coding", steer: "none", envelopes: true, lead: false, worker: false },
   codingLead: { kind: "coding", steer: "queued", envelopes: true, lead: true, worker: false },
   codingWorker: { kind: "coding", steer: "queued", envelopes: false, lead: false, worker: true },
 });
@@ -91,7 +93,7 @@ export const DIVERGENCE = Object.freeze([
   { id: "owed-back", moments: ["turn-start"], block: "back", part: null, only: "coding", via: null, why: "a coding agent that compacted its own context with nothing said after — it took no step Filament could send words in at, or it compacted outside a turn — is owed what comes back with its next turn's first prompt, in place of what is open and, where the block carries its task graph, of where it stands; the loop's fold says what comes back in the request it folds in, so its turn's start owes none" },
   { id: "where-held", moments: ["turn-start"], block: "where", part: "held", only: "loop", via: null, why: "the loop's turn start is told where the summary at the head of the same request holds where it stands (`whereHeld`), and leaves the block out, saying alone what of it asks something of the turn (`nudges`); a coding agent's start composes it all the same, and its bridge leaves it out where the seed or the catch-up that goes with its prompt holds it (context.js `notHeldIn`): the same rule, kept where each one's history is read" },
   { id: "next-hook", moments: ["after-compact", "action", "note"], block: null, part: null, only: null, via: "hook", why: "an agent whose session runs Filament's hook after each call (Claude Code's PostToolUse) hears what comes at its calls with that hook's answer, which its model reads as a hook's words beside the call's result, as the loop's ride its call's results — but what only a call's end shows (a file it changed, a command that failed) with the next call's hook: Claude Code runs the hook before it says the call ended. One whose hook after a call reaches no model but whose hook before each model call does (Antigravity's PreInvocation, its folder's hooks Filament's) hears it with that one, which comes after the calls before it ended, its model reading the words after their results. What no call's hook took goes with the hook as its turn would end (Stop), which keeps the turn going with them, as the loop's next request would carry them; the person's words as it wrote its last reply go into its turn as their own while that hook runs (Antigravity's as a prompt, which it takes once the hook lets the turn end). A note's blocks (which task of its own the person's words came during) go with its next hook once those words went in, never ahead of them. Queued as a prompt, Filament's words would read as the person's (the probe's queuedPrompt.readsAsPerson): the person's own words alone go that way" },
-  { id: "next-tool-answer", moments: ["after-compact", "action", "note"], block: null, part: null, only: null, via: "tool-answer", why: "an agent that takes words only once a step ended (Cursor's CLI) hears what comes at its calls at the tail of Filament's next tool answer to it (tool-tail.js): a steer would cancel its step. So does one that takes words only as a prompt of their own, which takes its turn over (Antigravity's, where its prompt went without Filament's hooks folder: an agy before 1.5.15, a session opened before it was given one, a folder that could not be written): its model would read Filament's words as the person's, so the person's words alone go that way, and a note's blocks follow them at the tail of its next tool answer once they went in. Where it calls none of Filament's tools before its turn ends, an action's blocks go with the turn — an unplanned line would be stale by then, memory's was for a call long past, and a long wait is weighed again in the turn that follows — while a compaction's block is owed to its next turn's start. Cursor's CLI's note's blocks ride the person's words, which go in at its next step all the same, said as whose they are" },
+  { id: "next-tool-answer", moments: ["after-compact", "action", "note"], block: null, part: null, only: null, via: "tool-answer", why: "an agent that takes words only once a step ended (Cursor's CLI) hears what comes at its calls at the tail of Filament's next tool answer to it (tool-tail.js), under Filament's head line: a steer would cancel its step, and its model reads the prompt that carries its turn on as the person's. So does one that takes words only as a prompt of their own, which takes its turn over (Antigravity's, where its prompt went without Filament's hooks folder: an agy before 1.5.15, a session opened before it was given one, a folder that could not be written): its model would read Filament's words as the person's. And so does an ACP agent with no way into its running turn: no word goes in but there. The person's words alone go the agent's own way in — at Cursor's next step, as Antigravity's prompt, as an ACP agent's next message —, and a note's blocks follow them at the tail of its next tool answer once they went in. Filament's notes, reports and news that wait through a call of Cursor's own for that answer go at its next step instead, said as Filament's. Where it calls none of Filament's tools before its turn ends, an action's blocks go with the turn — an unplanned line would be stale by then, memory's was for a call long past, and a long wait is weighed again in the turn that follows — while a compaction's block is owed to its next turn's start" },
 ]);
 
 /** The blocks of each moment, in the order the agent hears them. */
@@ -165,9 +167,10 @@ const hears = (moment, reader, id, facts) => {
  * How the blocks of `moment` reach `reader`. A turn's start and a move ride the message that begins the turn; a tick,
  * the tool's answer. Mid-turn — a compaction, a call's end, a note — the loop's ride its next request, and a coding
  * agent's with its next hook where its session runs Filament's (DIVERGENCE next-hook), else into its running turn where
- * it takes words while it works, else at the tail of Filament's next tool answer to it (a steer to a `next` agent would
- * cancel its step; one that goes as a prompt of its own would read as the person's: DIVERGENCE next-tool-answer) — but a
- * note's, which ride the person's words however those go in, or follow them with its next hook or tool answer.
+ * it takes words while it works, a note's riding the person's words, else at the tail of Filament's next tool answer to
+ * it (a steer to a `next` agent would cancel its step, and its model reads the prompt that carries the turn on as the
+ * person's; one that goes as a prompt of its own would read as theirs too; one with no way in takes none: DIVERGENCE
+ * next-tool-answer) — a note's following the person's words there once they went in.
  * @param {Moment} moment @param {Reader} reader @returns {Via}
  */
 export const viaOf = (moment, reader) => {
@@ -179,8 +182,7 @@ export const viaOf = (moment, reader) => {
   // Where what goes into its turn goes as a prompt of its own, read as the person's, the person's words alone go that
   // way: Filament's ride its next tool answer, a note's blocks among them once those words went in.
   if (reader.prompts) return "tool-answer";
-  // Else a note's blocks ride the person's words, which go in however the agent takes words while it works.
-  if (moment === "note") return "steer";
+  // Where it takes words while it works, Filament's go in as Filament's, and a note's blocks ride the person's words.
   return reader.steer === "queued" || reader.steer === "live" ? "steer" : "tool-answer";
 };
 

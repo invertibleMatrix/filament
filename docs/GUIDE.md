@@ -2954,7 +2954,7 @@ a chat runs hears it once the call has said what it runs or which file it touche
 it announces the call —, in one message with anything else Filament says then: Claude Code from Filament's hook after
 that call or its next, beside the call's result, as Filament's words (queued at its next step where your Claude
 settings keep its hooks out); Codex in its running turn as it takes its next step; Cursor's CLI, which takes words only
-once a step ended, at the end of Filament's next tool answer to it, and not at all where it calls none of Filament's tools before its turn ends — by then the call was long past. A
+once a step ended, and any other agent that takes none while it works, at the end of Filament's next tool answer to it, and not at all where it calls none of Filament's tools before its turn ends — by then the call was long past. A
 reminder that never reached the agent is not counted as said, and comes at the next call that walks into it:
 - **A pitfall:** a memory that says a command goes wrong here ("don't run `npm test` bare, run it with `env -u
   CLAUDECODE`") is said on the very call that would make the mistake, and not on one that already runs it the right
@@ -6037,9 +6037,22 @@ What differs is how an agent takes your words while it works, and what it does n
     again when it comes. A message with pictures waits for the turn's end, to go whole. The line under the turn says
     what the turn waits for: "waiting for its sub-agent “Map the code” to report".
   - Cursor's CLI takes it at its next step: the turn is cancelled once a call ends, and goes on with your message.
-    Two sent before that step both go, in their order; Filament's own words that wait for the step (a sub-agent's
-    report, say) go the same way, said as Filament's, never as yours.
-  - An agent that takes none while it works (Qoder) keeps it in the queue, and it goes out when the turn ends.
+    Two sent before that step both go, in their order, and what Filament says with them (which task of its own they
+    came during, say) goes in at that step after them, said as Filament's. What Filament itself says to it while it works (a sub-agent's
+    report, a watcher's guidance, a background command's end, a file it read that changed since) goes at the end of
+    Filament's next tool answer to it, so no step is cancelled for it; where one of Cursor's own calls runs as those
+    words wait, or starts while they do, they go at that call's end instead, at its next step, said as Filament's,
+    never as yours.
+  - An agent that takes none while it works (Qoder) keeps it in the queue, and it goes out when the turn ends. What
+    Filament itself says to it while it works goes at the end of Filament's next tool answer to it, and waits for the
+    turn's end where it calls none of Filament's tools before then.
+  - Words at the end of a tool answer come under a line of their own that says they are Filament's, sent while the
+    agent works, and no part of that tool's answer. They count as said once the answer reached the agent: where it let
+    go of the call first, a note of Filament's goes as the next message, and what Filament found (a file that changed
+    since, say) with a later answer. An answer too long for the agent to read whole is cut ahead of them, so they are
+    never what the cut leaves out, and words longer than half of what it reads go in pieces, the rest with its next
+    answer once the first piece reached it: each counts as said once all of it went. Two answers at once never both
+    carry the same words.
 
   Pictures go in with the words to Claude Code, Codex and Antigravity. While a message waits, its bubble says how the agent has
   it: waiting for its next tool call, queued at the agent, taken, read. Where the agent
@@ -6110,8 +6123,10 @@ What differs is how an agent takes your words while it works, and what it does n
   post-tool hooks run, the language server is asked of a file it edited, and what they say — with a file it read that
   someone changed since — goes with Filament's hook before its next model call; where its session runs no hooks
   folder of Filament's, at the end of Filament's next tool answer to it, nowhere where it calls none of Filament's
-  tools before its turn ends. Cursor's CLI and the other agents run the session-start, prompt-submit and turn-end hooks alone
-  for now. A plugin Claude Code has on by itself (its `enabledPlugins`, in your settings, the folder's or your
+  tools before its turn ends. Cursor's CLI and any other agent that takes none of Filament's words while it works go
+  the same way: once one of its own calls ended, its post-tool hooks run and the language server is asked of a file it
+  edited, and what they say goes at the end of Filament's next tool answer to it (Cursor's at its next step where
+  another call of its own runs by then). A plugin Claude Code has on by itself (its `enabledPlugins`, in your settings, the folder's or your
   organization's, and installed for the account it runs with) runs its hooks, skills and connectors there itself: one on
   in both is left to Claude Code in a Claude chat, Filament joining none of its hooks, skills, commands or connectors
   there, and the turn's record says so. It runs once, and its skills come through Claude's own Skill. Where Claude's

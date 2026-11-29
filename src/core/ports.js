@@ -317,12 +317,16 @@
  * Filament's own tools for a coding agent's session, one list and one way to call them for every bridge — over
  * Filament's MCP server, or as Cursor SDK's custom tools: memory's while its tools are on (`memoryOn`), the task graph's
  * `tasks` while the session has it; `teamsOn`: Settings › Experimental's Teams switch (core/teams-on.js). `has` says whether a tool is one of them; `call` runs one, its refusals in words — a picture beside its words in `media` (the browser's screenshot).
+ * `tail`: what the turn of the agent that made a call owes the end of its answer (agent/tool-tail.js), taken as the
+ * answer goes — any of Filament's server's answers, its own tools', its hands', its door's: "" where none is; each owed
+ * word said once `sent` says the answer reached the agent, within `room` bytes, the rest owed to its next.
  * @typedef {{
  *   memoryOn: () => boolean,
  *   teamsOn?: () => boolean,
  *   list: (ctx: AgentToolCtx) => { name: string, description: string, inputSchema: any }[],
  *   has: (name: string) => boolean,
  *   call: (name: string, args: any, ctx: AgentToolCtx) => Promise<{ text: string, isError?: boolean, media?: any[] }>,
+ *   tail?: (name: string, ctx: AgentToolCtx, o: { sent: Promise<boolean>, room?: number | null }) => Promise<string>,
  * }} AgentTools
  */
 /**

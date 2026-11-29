@@ -20,6 +20,7 @@ import { removeDirs, scaledMs, until } from "./helpers/wait.js";
 import { agentTakesWords, alignEvents, canTakeBack, steerWords } from "../src/ui/harness/lib/labels.js";
 import { createNextStep, nextStepPrompt } from "../src/adapters/agents/acp/next-step.js";
 import { BACKGROUND_COMMAND } from "../src/app/agent/commands.js";
+import { TAIL_HEAD } from "../src/app/agent/tool-tail.js";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const FAKE_ACP = join(FIXTURES, "fake-acp-agent.mjs");
@@ -47,6 +48,8 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
   const logs = { steers: join(root, "steers-calls.jsonl"), steerPrompts: join(root, "steers-prompts.jsonl"), codex: join(root, "codex-calls.jsonl"), cursor: join(root, "cursor-prompts.jsonl"), agy: join(root, "agy-calls.jsonl"), agySeen: join(root, "agy-seen.jsonl") };
   /** The file a `~steps` turn's first step waits for: until it is written, the step runs. */
   const stepGate = join(root, "step-gate");
+  /** The file a `~mcpgate` turn's call of Filament's tools waits for: until it is written, none is announced. */
+  const mcpGate = join(root, "mcp-gate");
   /**
    * An agent as the catalogue knows it, by its program's name (`cursor-agent`, `agy`): the fake beside a shim of npm's
    * kind on Windows, whose script Filament runs with its own Node; elsewhere a script.
@@ -89,8 +92,8 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
           { id: "heldsteer", name: "heldsteer", type: "acp", acp: acp({ FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.steers, FAKE_ACP_STEER_GATE: held.steer, FAKE_ACP_CANCEL_GATE: held.stop }) },
           { id: "latecmds", name: "latecmds", type: "acp", acp: acp({ FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.steers, FAKE_ACP_COMMANDS_GATE: commandsGate }) },
           { id: "nocmds", name: "nocmds", type: "acp", acp: acp({ FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.steers, FAKE_ACP_COMMANDS_GATE: answersGate, FAKE_ACP_NO_COMMANDS: "1" }) },
-          { id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP], env: {}, cwdDefault: projDir, permissions: "allow-all", hints: false } },
-          { id: "cursorcli", name: "Cursor", type: "acp", acp: { command: programNamed("cursor-agent"), args: [], env: { FAKE_ACP_STEP_GATE: stepGate, FAKE_ACP_LOG: logs.cursor, FAKE_ACP_SLOW_MS: "1500" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP], env: { FAKE_ACP_MCP_GATE: mcpGate }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "cursorcli", name: "Cursor", type: "acp", acp: { command: programNamed("cursor-agent"), args: [], env: { FAKE_ACP_STEP_GATE: stepGate, FAKE_ACP_MCP_GATE: mcpGate, FAKE_ACP_LOG: logs.cursor, FAKE_ACP_SLOW_MS: "1500" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "agycli", name: "Antigravity", type: "acp", acp: { command: programNamed("agy"), args: [], env: { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: ticks, FAKE_ACP_CALLS: logs.agy, FAKE_ACP_SEEN: logs.agySeen, FAKE_ACP_AGY_ASK_GATE: agyAskGate }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [FAKE_CODEX], env: { FAKE_CODEX_CALLS: logs.codex, FAKE_CODEX_TICK_DIR: ticks }, cwdDefault: projDir, permissions: "allow-all" } },
         ];
@@ -513,9 +516,32 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.deepEqual([rec.status, rec.tokens.input, rec.tokens.output], ["ok", 20, 10], "both prompts' tokens");
   });
 
+  // (fails before: yes — s4r-tail: what Filament says with the person's words to Cursor's CLI waited for Filament's
+  // next tool answer after the step that took them, and a turn that called none of Filament's tools after it never heard it)
+  test("Cursor: what Filament says with the person's words — which task of its own they came during — goes in at the same step, after them, as Filament's", async () => {
+    rmSync(stepGate, { force: true });
+    const id = await session("cursorcli/auto");
+    const graphs = /** @type {any} */ (shim.app).graphs;
+    graphs.apply(id, { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] }, { crew: "agent" });
+    graphs.apply(id, { action: "start", ids: ["t1"] }, { crew: "agent" });
+    const from = lines(logs.cursor).length;
+    const res = await turn(id, "~steps");
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    await until(async () => (await begun(runId)).includes("c_step1"), "its first step to run");
+    await note(runId, "Also fix the docs.");
+    writeFileSync(stepGate, "");
+    await body;
+    const step = lines(logs.cursor).slice(from).filter((l) => String(l.text).includes("Also fix the docs."));
+    assert.equal(step.length, 1, "one step carries them");
+    assert.match(String(step[0].text), /The person sent this:\nAlso fix the docs\.\n\n---\nFilament sent this:\n\[Filament: [^]*this came while you are on/);
+    const rec = await recordOf(runId);
+    assert.ok(rec.changes.includes("acp: the person's words came while a task of the agent's own ran — Filament said which, and how to take them up first"), rec.changes.join("\n"));
+  });
+
   // (fails before: yes — FabeleHelper's of 11-10: on a main chat every note was said as the person's, Filament's own
   // too — a Space sync, a team's result beside it — so Cursor read "The person sent this" above Filament's words)
-  test("Cursor: Filament's own words into a main chat's turn go in at its next step as Filament's", async () => {
+  test("Cursor: Filament's own words into a main chat's turn while a call of its own runs go in at its next step as Filament's", async () => {
     rmSync(stepGate, { force: true });
     const id = await session("cursorcli/auto");
     const res = await turn(id, "~steps");
@@ -640,6 +666,83 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     await note(liveRun, "that's all");
     await tick();
     await liveBody;
+  });
+
+  /** A call of Filament's tasks tool, as a fake's prompt names one. */
+  const SHOW_TASKS = `~mcpcall tasks ${JSON.stringify({ action: "show" })}`;
+  /**
+   * A note of Filament's own into the run, once it is on its way to the agent: its id.
+   * @param {string} runId @param {string} text
+   */
+  const filamentSays = async (runId, text) => {
+    const r = await steer(runId, { kind: "note", text, from: "filament" });
+    assert.equal(r.status, 200, await r.clone().text());
+    const id = String((await r.json()).message.id);
+    await until(async () => (await runEvents(runId)).some((e) => e.type === "steer-sent" && e.ids.includes(id)) || null, "Filament's words on their way");
+    return id;
+  };
+
+  // (fails before: yes — s4r-tail: an ACP agent with no way into its running turn heard nothing of Filament's while it
+  // worked: its run refused Filament's own notes, which waited for its turn's end)
+  test("an ACP agent with no way in: Filament's own words while it works ride the end of Filament's next tool answer to it, under Filament's head line; the person's still wait for its turn's end", async () => {
+    rmSync(mcpGate, { force: true });
+    const id = await session("plainacp/fake");
+    const res = await turn(id, `~mcpgate ${SHOW_TASKS}`);
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    await until(async () => (await runEvents(runId)).some((e) => e.type === "run-start"), "the run");
+    const meta = (await runOf(runId)).meta;
+    assert.deepEqual([meta.steer, meta.tail], ["queue", true], "the composer still says the person's words wait for its turn's end");
+    const own = await filamentSays(runId, "[Filament: the Space synced]");
+    const refused = await steer(runId, { kind: "note", text: "also this", from: "harness" });
+    assert.equal(refused.status, 400, "the person's words wait for its turn's end");
+    writeFileSync(mcpGate, "");
+    const words = wordsOf(parseSse(await body));
+    assert.ok(words.includes(`\n\n${TAIL_HEAD}\n\n[Filament: the Space synced]`), words);
+    const evs = await runEvents(runId);
+    assert.ok(evs.some((e) => e.type === "steer-read" && e.ids.includes(own)), "read on the run once the answer reached it");
+    const rec = await recordOf(runId);
+    assert.ok(rec.changes.some((/** @type {string} */ c) => /^acp: a note of Filament's went to .+ with Filament's next tool answer to it$/.test(c)), rec.changes.join("\n"));
+  });
+
+  // (fails before: yes — s4r-tail: Filament's own words to Cursor's CLI went only at its next step, its turn cancelled
+  // for a prompt its model reads as the person's, though its next call was one of Filament's tools)
+  test("Cursor: Filament's own words while no call of its own runs ride the end of Filament's next tool answer to it; no step is cancelled for them", async () => {
+    rmSync(mcpGate, { force: true });
+    const id = await session("cursorcli/auto");
+    const from = lines(logs.cursor).length;
+    const res = await turn(id, `~mcpgate ${SHOW_TASKS}`);
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    // Its read of the README, a call of its own, ended: words owed while one ran would go at its end, at its next step.
+    await until(async () => (await runEvents(runId)).some((e) => e.type === "tool-end" && e.id === "t1") || null, "its own read to end");
+    await filamentSays(runId, "[Filament: the Space synced]");
+    writeFileSync(mcpGate, "");
+    const words = wordsOf(parseSse(await body));
+    assert.ok(words.includes(`\n\n${TAIL_HEAD}\n\n[Filament: the Space synced]`), words);
+    assert.ok(!lines(logs.cursor).slice(from).some((l) => /sent this while you were working/.test(String(l.text))), "no prompt of its own");
+    const rec = await recordOf(runId);
+    assert.ok(rec.changes.includes("acp: a note of Filament's went to Cursor with Filament's next tool answer to it"), rec.changes.join("\n"));
+  });
+
+  // (fails before: yes — the tail's map, sa_3edb153b: two answers of Filament's at once each worked out the files the
+  // agent read that changed since, and both carried them)
+  test("two answers of Filament's at once: a file the agent read that changed since is said once, with one of them", async () => {
+    rmSync(mcpGate, { force: true });
+    writeFileSync(join(projDir, "twice.txt"), "one\n");
+    const id = await session("plainacp/fake");
+    const res = await turn(id, `~readslashed twice.txt ~mcpgate ~mcppair tasks ${JSON.stringify({ action: "show" })}`);
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    await until(async () => (await runEvents(runId)).some((e) => e.type === "tool-end" && e.id === "rs1") || null, "its read to end");
+    // Filament has the file as it read it (its read's end, taken without blocking), then the person edits it.
+    await new Promise((r) => setTimeout(r, scaledMs(300)));
+    writeFileSync(join(projDir, "twice.txt"), "one\ntwo, the person's\n");
+    writeFileSync(mcpGate, "");
+    const words = wordsOf(parseSse(await body));
+    assert.match(words, /mcpa:[^]*mcpb:/);
+    assert.match(words, /a file you read changed since[^]*\n- twice\.txt: 1 line added\./, words);
+    assert.equal(words.split("a file you read changed since").length, 2, words);
   });
 
   // (fails before: yes — read live on agy 1.5.14: a prompt sent while its turn runs takes the turn over, but Filament

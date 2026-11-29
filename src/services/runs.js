@@ -1720,11 +1720,12 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       if (!STEER_KINDS.has(k)) return { ok: false, error: `kind must be one of ${[...STEER_KINDS].join(", ")}` };
       // A coding agent's turn (HarnessV3-ACP AC1-1) hears a stop, which cancels it, and a note where its agent takes
       // words while it works: queued at it (`steer: "queued"`, HarnessV3-FailurePoints §7.2), into its running turn
-      // (`"live"`, AC3-1) or at its next step (`"next"`, AC-D6). A note interrupts the agent only where the run says it
-      // can (`interrupts`, FP-D8). A Compact is the loop's, and a veto too but where the run says the agent hears one
-      // (`vetoes`: its hook before a call refuses what it proposed, k2).
+      // (`"live"`, AC3-1) or at its next step (`"next"`, AC-D6) — and Filament's own, a watcher's among them, where the
+      // run says they ride the end of its next tool answer (`tail`) though it takes no others. A note interrupts the
+      // agent only where the run says it can (`interrupts`, FP-D8). A Compact is the loop's, and a veto too but where
+      // the run says the agent hears one (`vetoes`: its hook before a call refuses what it proposed, k2).
       if (entry.meta.kind === "coding-agent" && k !== "stop" && !(k === "veto" && entry.meta.meta?.vetoes === true)) {
-        const takes = ["queued", "live", "next"].includes(String(entry.meta.meta?.steer));
+        const takes = ["queued", "live", "next"].includes(String(entry.meta.meta?.steer)) || (entry.meta.meta?.tail === true && (from === "filament" || from === "watcher"));
         const vetoes = entry.meta.meta?.vetoes === true;
         if (k !== "note") return { ok: false, error: `a coding agent's turn takes ${takes ? (vetoes ? "a note, a veto or a stop" : "a note or a stop") : vetoes ? "a veto or a stop" : "a stop"}; this was a ${k}` };
         if (!takes) return { ok: false, error: "this agent takes no words while its turn runs; send them when it ends" };

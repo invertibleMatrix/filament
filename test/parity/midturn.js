@@ -31,6 +31,10 @@ import { brainSays, script, systemOf } from "./stage.js";
 const HEARD_MS = 4_000;
 /** The call of Filament's own a coding agent makes at its next step, whose answer's end carries words for it. */
 const SHOW = `~mcplate ~mcpcall tasks ${JSON.stringify({ action: "show" })}`;
+/** The same call, as a prompt names it after another (`~mcpthen`). @type {[string, Record<string, unknown>]} */
+const SHOW_CALL = ["tasks", { action: "show" }];
+/** The call of its own that opens each of the ACP fake's turns: a read of the README. */
+const OPENING_READ = "t1";
 /** The same call as Antigravity's next steps, each a tick of its `~agysteer` turn (fake-acp-agent.mjs `~agycall`). */
 const AGY_SHOW = `~agycall tasks ${JSON.stringify({ action: "show" })}`;
 /** The person's post-tool hook (fixtures/hook.mjs), which notes each call it saw. */
@@ -63,7 +67,8 @@ const ended = (stage, runId, ids) => until(async () => {
  * what it has for that step its own way in: Claude Code queued at its next step (`~queue`, its steps held at their gates
  * until the words came), Codex steered into its turn (`~steer`, its next call a tick), Antigravity at the end of
  * Filament's next tool answer (`~agysteer`, its next call one of Filament's tools: `AGY_SHOW`), the person's words in a
- * prompt that takes its turn over, Cursor's CLI and an ACP agent at the end of Filament's next tool answer (`SHOW`).
+ * prompt that takes its turn over, Cursor's CLI and an ACP agent at the end of Filament's next tool answer (`SHOW`) —
+ * one with no way into its running turn hearing that call in its prompt where the turn launched (`NO_WAY_IN`).
  * `between`: what happens once the calls named in `after` ended, before that step — the person's words into the turn
  * among it (`words`), which Cursor's CLI takes at its next step, ending the step it is on (`~steps`). `heard`: the words
  * Filament says there; a turn they never reach — Codex's and Antigravity's wait for words — is ended once Filament had
@@ -86,6 +91,9 @@ async function nextStep(stage, agent, id, calls, { between, after = [], heard, w
     // Codex's turn launches as its first call and goes on as `content` says, a step at each tick, as the fake's steer
     // turn takes `~mcpcall` first: its next call comes after what happens between, never its turn's end first.
     if (agent === "codex") return launched(stage, agent, id, LAUNCH, content);
+    // An agent with no way into its running turn hears its next call in its prompt, after the launch: held at its gate
+    // (`~thengate`) until what happens between went.
+    if (NO_WAY_IN.has(agent)) return launched(stage, agent, id, LAUNCH, `${calls} ~thengate ~mcplate`, [SHOW_CALL]);
     const t = await launched(stage, agent, id);
     await stage.steer(t.runId, { kind: "note", text: content, from: "harness" });
     return t;
@@ -129,10 +137,11 @@ async function nextStep(stage, agent, id, calls, { between, after = [], heard, w
     return (await t.done).session;
   }
   if (!between && !launch) return (await turn(stage, id, `${calls} ${SHOW}`)).session;
-  // Its call waits for its gate: what happens between goes before it.
+  // Its call waits for its gate: what happens between goes before it, once the fake's read of the README that opens
+  // each of its turns ended — Filament's words that wait while a call of Cursor's own runs go at its next step.
   const t = await begin(`${calls} ~mcpgate ${SHOW}`);
   await stage.working(t.runId);
-  await ended(stage, t.runId, after);
+  await ended(stage, t.runId, [OPENING_READ, ...after]);
   await between?.(t.runId);
   stage.gate(agent, "mcp");
   return (await t.done).session;
@@ -158,16 +167,24 @@ async function loopHears(stage, id, content, body, first, rest = []) {
  * The person's words (`body`, as the page sends them) into a turn of the agent's while it works, at its next step: the
  * loop's at its round's boundary, a coding agent's its own way in (`nextStep`). A way in that refuses them — a veto to a
  * coding agent, a note to an agent that takes no words while it works — sends nothing. `heard`: what Filament says with
- * them. → the agent session the chat's turn ran in, the loop's none.
+ * them. A watcher's guidance goes as Filament's own words go, never as the person's. → the agent session the chat's
+ * turn ran in, the loop's none.
  * @param {Stage} stage @param {AgentId} agent @param {string} id @param {Record<string, unknown>} body @param {Marker} [heard]
  */
 async function personSays(stage, agent, id, body, heard) {
   if (agent === "native") return (await loopHears(stage, id, "go on", body, brainSays.call("w1", "write", { path: "mt-words/a.txt", content: "a\n" }))).session;
-  return nextStep(stage, agent, id, "", { words: true, between: (runId) => stage.steer(runId, body), heard });
+  return nextStep(stage, agent, id, "", { words: body.from !== "watcher", between: (runId) => stage.steer(runId, body), heard });
 }
 
 /** A background sub-agent the chat's agent launches. */
 const LAUNCH = { description: "Map it", prompt: "List the files of the folder.", run_in_background: true };
+/** The wait a coding agent's turn makes for its sub-agent's report (agent-inbox.js `wait`). */
+const WAIT = { seconds: 30 };
+/**
+ * The agents whose way into a running turn takes none of the person's words (acp-turn.js `none`): what a step would
+ * send into the turn goes in its prompt.
+ */
+const NO_WAY_IN = new Set(["acp"]);
 /** Where a coding agent's sub-agents run: on the native loop's scripted model, so a step holds them as it holds the loop's. */
 const POOL = { subagents: { pool: [{ model: "brain-model", seats: 4 }] } };
 
@@ -175,12 +192,14 @@ const POOL = { subagents: { pool: [{ model: "brain-model", seats: 4 }] } };
  * A coding agent's turn that launches a background sub-agent (`LAUNCH`, or a worker a lead's `launch` names), once the
  * launch's answer reached the agent, as its fake logs it: the run names a call of Filament's tools by the tool only where
  * the agent says it (Claude Code, Codex). `then`: what the turn's prompt says ahead of the launch, which its fake does
- * after it. @param {Stage} stage @param {AgentId} agent @param {string} id
- * @param {Record<string, unknown>} [launch] @param {string} [then]
+ * after it; `after`: calls of Filament's tools its prompt names after the launch, made one after another (`~mcpthen`).
+ * @param {Stage} stage @param {AgentId} agent @param {string} id
+ * @param {Record<string, unknown>} [launch] @param {string} [then] @param {[string, Record<string, unknown>][]} [after]
  */
-async function launched(stage, agent, id, launch = LAUNCH, then = "") {
+async function launched(stage, agent, id, launch = LAUNCH, then = "", after = []) {
   const at = stage.mark(agent);
-  const t = await stage.start(id, `${then.trim() ? `${then.trim()} ` : ""}~mcpcall agent ${JSON.stringify(launch)}`);
+  const more = after.map(([tool, input]) => `\n~mcpthen ${tool} ${JSON.stringify(input)}`).join("");
+  const t = await stage.start(id, `${then.trim() ? `${then.trim()} ` : ""}~mcpcall agent ${JSON.stringify(launch)}${more}`);
   await until(() => stage.observe(agent, "", at).some((o) => o.boundary === "tool-answer"), "the launch's answer, at the agent");
   return t;
 }
@@ -190,13 +209,13 @@ async function launched(stage, agent, id, launch = LAUNCH, then = "") {
  * the report it owes, waits for it with Filament's wait (agent-inbox.js `wait`): the person's words — `calls`, calls of
  * Filament's tools first where a step names them, one after another, then the wait's — go into the turn as it holds, and what came for the
  * agent meanwhile is said in the wait's answer. `meanwhile`: what happens once the wait has begun — the sub-agent let go
- * to report among it; it is let go after, where it was not. An agent that takes no words while it works never waits:
- * its sub-agent is let go at once. `launch`: a lead's worker, launched instead. → what the turn left.
+ * to report among it; it is let go after, where it was not. An agent with no way into its running turn (`NO_WAY_IN`)
+ * hears those calls in its prompt instead, after the launch, as its model would make them. A way in that refuses the
+ * words never waits: its sub-agent is let go at once. `launch`: a lead's worker, launched instead. → what the turn left.
  * @param {Stage} stage @param {AgentId} agent @param {string} id @param {{ open: () => void }} sub  the gate its sub-agent waits at
  * @param {{ calls?: [string, Record<string, unknown>][], meanwhile?: (runId: string) => unknown, launch?: Record<string, unknown> }} [o]
  */
 async function waited(stage, agent, id, sub, { calls = [], meanwhile, launch } = {}) {
-  const t = await launched(stage, agent, id, launch);
   // When a call reaches Filament's tools, as its MCP server hands it over: the run shows a call of Filament's only as it
   // ends where the agent's own message is what draws it (Claude's) or it is announced whole at its end (Cursor's CLI,
   // Antigravity), so a wait's start is timed here. What the agent is handed is read from its fake's log all the same.
@@ -209,6 +228,10 @@ async function waited(stage, agent, id, sub, { calls = [], meanwhile, launch } =
     made.set(name, [...(made.get(name) || []), r]);
     return r;
   };
+  /** @type {[string, Record<string, unknown>][]} */
+  const ahead = NO_WAY_IN.has(agent) ? [...calls, ["wait", WAIT]] : [];
+  /** @type {any} */
+  let t;
   /**
    * A call of Filament's tools into the turn as the person's words, once Filament took it: its answer to come, or null
    * where the agent's way in refused the words. @param {string} tool @param {Record<string, unknown>} input
@@ -220,16 +243,22 @@ async function waited(stage, agent, id, sub, { calls = [], meanwhile, launch } =
     return { answer: made.get(tool)?.[n] };
   };
   try {
-    let took = true;
-    for (const c of calls) {
-      const r = await into(...c);
-      if (!r) {
-        took = false;
-        break;
+    t = await launched(stage, agent, id, launch, "", ahead);
+    if (ahead.length) {
+      await until(() => made.has("wait"), "wait, at Filament");
+      await meanwhile?.(t.runId);
+    } else {
+      let took = true;
+      for (const c of calls) {
+        const r = await into(...c);
+        if (!r) {
+          took = false;
+          break;
+        }
+        await r.answer;
       }
-      await r.answer;
+      if (took && (await into("wait", WAIT))) await meanwhile?.(t.runId);
     }
-    if (took && (await into("wait", { seconds: 30 }))) await meanwhile?.(t.runId);
   } finally {
     tools.call = was;
   }

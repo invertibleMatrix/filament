@@ -73,8 +73,11 @@ const coding = (mid) => ({
 test("the composer's rules: each reader's blocks at each moment from every fact, in order, and how they reach it", () => {
   assert.deepEqual(row(READERS.loop), MAIN);
   for (const r of [READERS.claude, READERS.codex, READERS.cursorSdk]) assert.deepEqual(row(r), coding("steer"));
-  // Cursor's CLI takes words only once a step ended: what comes mid-turn rides Filament's next tool answer to it.
-  assert.deepEqual(row(READERS.cursorCli), coding("tool-answer"));
+  // (fails before: yes — s4r-tail: a note's blocks went with the person's words, which Cursor's CLI takes at its next step
+  // as a prompt, read as theirs) Cursor's CLI takes words only once a step ended, and an ACP agent with no way in none
+  // while it works: what comes mid-turn rides Filament's next tool answer to it, a note's blocks among it — Cursor's go
+  // in at the step that takes the person's words, after them, said as Filament's (acp-turn.js `byStep`).
+  for (const r of [READERS.cursorCli, READERS.acp]) assert.deepEqual(row(r), { ...coding("tool-answer"), note: "on-task | tool-answer" });
   // (fails before: yes — s4-agy-midturn: Antigravity's model read Filament's words mid-turn as the person's, sent as a
   // prompt that took its turn over) Antigravity takes words only as a prompt of their own: Filament's ride its next tool
   // answer, a note's blocks after the person's words among them.

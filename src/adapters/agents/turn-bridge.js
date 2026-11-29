@@ -251,7 +251,9 @@ const ASK_IDS = new WeakMap();
 /**
  * How a bridge hands the person's words to its agent's turn (the `session` event's `steer`): queued at the agent, which
  * takes them at its next step or after its turn's answer (`queued`, HarnessV3-FailurePoints §7.2), into the running turn
- * (`live`, HarnessV3-ACP AC3-1) or at its next step (`next`, AC-D6). `send` is true once the agent took them — `"after"`
+ * (`live`, HarnessV3-ACP AC3-1), at its next step (`next`, AC-D6), or not at all while its prompt runs (`none`: an ACP
+ * agent with no way in, whose `send` takes nothing — the person's words go as the next message, Filament's own at the
+ * tail of its next tool answer, checkpoint.js "tool-answer"). `send` is true once the agent took them — `"after"`
  * when it took them after its turn's answer — `words` the person's own where the agent hears them wrapped (a
  * sub-agent's), `images` the pictures they carry. `interrupt`, where the agent can be: the words interrupt it instead
  * (FP-D8). `images`: the agent takes pictures with the words (HarnessV4_Tasks C22); where it doesn't, none are sent.
@@ -284,7 +286,7 @@ const ASK_IDS = new WeakMap();
  * hook after it names (Codex 0.163: the probe's `hooks.preToolRewriteRuns`, `hooks.preToolRewriteApproval`,
  * `hooks.postToolSeesRewrite`): a person's hook that rewrites a call runs it rewritten, as the loop does.
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork }} Steer
+ * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork }} Steer
  */
 /**
  * The most bytes of Filament's words (UTF-8) one answer of the agent's hook after a call, and of the one as its turn

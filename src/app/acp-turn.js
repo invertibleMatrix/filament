@@ -258,10 +258,11 @@ const AGENT_WORKS = new Set(["text", "thought", "tool", "plan", "compaction", "s
 /**
  * Whether what the developer types waits in Filament for the agent's next call, theirs to change or take back until
  * then (HarnessV4_Tasks C34): where the agent takes words into its running turn, queued at it or live — not where
- * Filament cancels its turn at its next step (`next`), whose words wait for that step in Filament already.
+ * Filament cancels its turn at its next step (`next`), whose words wait for that step in Filament already, nor where it
+ * takes none (`none`).
  * @param {Steer | null} steer
  */
-const holds = (steer) => !!steer && steer.at !== "next";
+const holds = (steer) => !!steer && (steer.at === "queued" || steer.at === "live");
 
 /**
  * What a model's name is read by beyond the model, each mark with what it names (the security review of f-fence):
@@ -803,7 +804,7 @@ export function createAcpTurn(deps) {
      * now (`steer`: none before its session is up), whether its session has Filament's envelope tool, and whether it
      * runs Filament's hooks after its calls (`hooks`, the running prompt's session's: k3) — or takes words into its turn
      * only as a prompt of their own, read as the person's (`prompts`, the running prompt's way in's).
-     * @param {"queued" | "live" | "next" | null} steer @param {boolean} envelopes
+     * @param {Steer["at"] | null} steer @param {boolean} envelopes
      */
     const readerOf = (steer, envelopes) => ({ ...(leadTeam ? READERS.codingLead : host ? READERS.codingWorker : READERS.claude), steer, envelopes, hooks: !!steerNow?.hooks, prompts: !!steerNow?.prompts });
     /**
@@ -819,7 +820,7 @@ export function createAcpTurn(deps) {
      * `keys`: what is open as it says it; `envelopes`: the ones it lists; `graph`: the graph's words where it carries the
      * graph, else null; "" where nothing comes back.
      * @param {"now" | "since"} when
-     * @param {{ lines?: readonly string[] | null, team?: string | null, sealed?: boolean, steer?: "queued" | "live" | "next" | null, session?: string | null, opens?: boolean, recall?: boolean }} [o]
+     * @param {{ lines?: readonly string[] | null, team?: string | null, sealed?: boolean, steer?: Steer["at"] | null, session?: string | null, opens?: boolean, recall?: boolean }} [o]
      */
     const backText = (when, { lines = null, team = null, sealed = true, steer = null, session = null, opens = declaredOwn(), recall = declaredOwn() } = {}) => {
       const graph = graphOn && memChain && !ownCycle && graphs ? graphs.open(memChain, leadTeam ? leadTeam.members : "agent", { starting: when === "since" }) : null;
@@ -1562,7 +1563,7 @@ export function createAcpTurn(deps) {
     // `by`: the sub-agent whose run it is and which of its exchanges, which its visuals are kept under. `callOf`: the
     // agent's own call a call over MCP came in, on the turn's run (agent-run.js `callFor`), whose id and round a visual
     // takes; `callIsOwn`: whether it came in the agent's own call or a sub-agent's of its own, which calls over the
-    // agent's session — what the turn owes the agent's next answer rides only its own (agent-tools.js `tailed`).
+    // agent's session — what the turn owes the agent's next answer rides only its own (agent-tools.js `tail`).
     // `hookAnswer`: what a hook of the agent's is answered while the turn runs (the hook door, http/agent-hooks.js).
     // `off`: the loop's tools a harness chat's person switched off (`loop.tools`), which its session is opened without
     // where the agent holds them back, and named (k13, SS-28): the loop's own go without them too, its sub-agents with it.
@@ -1877,9 +1878,9 @@ export function createAcpTurn(deps) {
     /**
      * Whether Filament's words wait for this turn's agent mid-turn rather than go into its turn (`waitingOf`): with its
      * next hook, where its session runs Filament's (Claude Code's, Codex's: codex/hooks.js), or at the end of Filament's
-     * next tool answer to it, where it takes words only as a prompt of their own (Antigravity's; `tailWords`).
+     * next tool answer to it, where its way in takes none of Filament's while it works (`tailOnly`).
      */
-    const wordsWait = () => !!steerNow && (!!steerNow.hooks || (!!steerNow.prompts && !!tailWords));
+    const wordsWait = () => !!steerNow && (!!steerNow.hooks || tailOnly(steerNow));
     /**
      * Whether the person's hooks of a call's moments run for this turn's agent (k8), as the loop runs them for its own:
      * where its words wait (`wordsWait`). Its hooks run them before its calls, after them, as its turn would end and
@@ -2221,8 +2222,8 @@ export function createAcpTurn(deps) {
       if (wait.took === "hook") postOwed.add(id);
       wait.owe({
         text: said,
-        said: () => (rec.priorChanges ||= []).push(`acp: what the post-tool hooks said of ${agentName}'s ${called} call went ${wait.how}${wait.took === "hook" ? " — the call had none after it" : ""}`),
-        dropped: () => (rec.priorChanges ||= []).push(`acp: what the post-tool hooks said of ${agentName}'s ${called} call never reached it — its turn ended before ${wait.took === "hook" ? "another hook of its" : "another answer of Filament's to it"}`),
+        said: (way) => (rec.priorChanges ||= []).push(`acp: what the post-tool hooks said of ${agentName}'s ${called} call went ${wentHow(wait, way)}${wait.took === "hook" ? " — the call had none after it" : ""}`),
+        dropped: () => (rec.priorChanges ||= []).push(`acp: what the post-tool hooks said of ${agentName}'s ${called} call never reached it — ${wait.took === "hook" ? "its turn ended before another hook of its" : "its turn ended before another answer of Filament's to it, or it let go of the call that answer was for"}`),
       });
     };
     /** The session the run started on. @type {{ sessionId: string | null, cwd: string | null }} */
@@ -2350,46 +2351,113 @@ export function createAcpTurn(deps) {
     };
     /**
      * Whose tail of Filament's next tool answer this turn owes (tool-tail.js `tailOf`): the chat's own agent's, or a
-     * sub-agent's of Filament's, whose calls say whose they are (agent-tools.js `tailed`) — never the chat agent's.
+     * sub-agent's of Filament's, whose calls say whose they are (agent-tools.js `tail`) — never the chat agent's.
      */
     const tailAt = memChain ? tailOf(memChain, host ? String(host.id) : null) : null;
     /**
      * What the running prompt owes the tail of Filament's next tool answer to the chat's own agent, where its way in takes
-     * words as a prompt of their own, which its model reads as the person's (checkpoint.js "tool-answer", `prompts`):
-     * Filament's notes and what landed at its door (`deliver`, `pumpReports`) — the counterpart of `hookWords`, let go as
-     * they are when the way in moves. It rides the turn's tail (tool-tail.js) as one, owed there while any of it waits:
-     * the chat's agent's, or a sub-agent's own, which only its calls' answers take (`tailAt`). Null where the turn has no
-     * chat. A step's words owe that tail themselves (`stepWords`), judged as they go, whenever that is.
+     * none of Filament's words while it works (checkpoint.js "tool-answer", `tailOnly`): Filament's notes and what landed
+     * at its door (`deliver`, `pumpReports`) — the counterpart of `hookWords`, let go as they are when the way in moves.
+     * It rides the turn's tail (tool-tail.js) as one, owed there while any of it waits: the chat's agent's, or a
+     * sub-agent's own, which only its calls' answers take (`tailAt`); each said once the answer that carried it reached
+     * the agent. Where Filament cancels the agent's turn at its next step (`next`), what waits while a call of its own
+     * runs goes at that step instead (`stepIfOwn`). Null where the turn has no chat. A step's words owe that tail
+     * themselves (`stepWords`), judged as they go, whenever that is.
      */
     const tailWords = tailAt && deps.toolTails ? (() => {
       const tails = deps.toolTails;
       const at = tailAt;
       const words = createToolTails();
       let riding = false;
+      /**
+       * What waits, taken for one way to the agent: each said once that way reached it — with `way` where it is not the
+       * tail — or dropped where it never did. @param {Promise<boolean>} reached @param {"next"} [way]
+       */
+      const takeFor = (reached, way) => words.take(HOOKED, way ? reached.then((ok) => (ok ? way : false)) : reached);
       return {
         /** @param {import("./agent/tool-tail.js").Owed} o */
         owe: (o) => {
           words.owe(HOOKED, o);
           if (riding) return;
           riding = true;
-          tails.owe(at, { text: () => ((riding = false), words.take(HOOKED)), dropped: () => void (riding = false) });
+          /** @type {(ok: boolean) => void} */
+          let reached = () => {};
+          tails.owe(at, {
+            text: () => {
+              riding = false;
+              return takeFor(new Promise((r) => (reached = r)));
+            },
+            said: () => reached(true),
+            dropped: () => {
+              riding = false;
+              reached(false);
+            },
+          });
         },
         drop: () => words.drop(HOOKED),
+        /**
+         * What waits goes at the agent's next step instead (`send`: its turn cancelled there, said as Filament's), each
+         * said once it went in: where one of its own calls runs (`stepIfOwn`), Filament's next answer is no nearer.
+         * @param {(text: string) => Promise<boolean | "after">} send
+         */
+        byStep: (send) => {
+          if (!words.owes(HOOKED)) return;
+          /** @type {(ok: boolean) => void} */
+          let reached = () => {};
+          const text = takeFor(new Promise((r) => (reached = r)), "next");
+          if (!text) {
+            reached(false);
+            return;
+          }
+          void send(text)
+            .catch(() => false)
+            .then((took) => reached(!!took));
+        },
       };
     })() : null;
     /**
+     * The agent's own calls of the running prompt that run now, by id — a call of Filament's server apart (`routed`),
+     * whose answer carries what waits —: where one runs, Filament's next answer to it is no nearer than its end.
+     * @type {Set<string>}
+     */
+    const ownRunning = new Set();
+    /**
+     * Where Filament cancels the agent's turn at its next step (`next`, Cursor's CLI) and one of its own calls runs, what
+     * waits for Filament's next tool answer to it goes at that call's end instead, said as Filament's (`byStep`) — the
+     * person's never wait so; `news`: with what its calls left to say, worked out first (`tailReady`), as a call of its
+     * own begins. Else that answer takes it. @param {Steer | null} steer @param {boolean} [news]
+     */
+    const stepIfOwn = (steer, news = false) => {
+      if (!steer || steer.at !== "next" || steer !== steerNow || !tailWords || !tailOnly(steer) || !ownRunning.size) return;
+      const step = () => void (steer === steerNow && ownRunning.size && tailWords.byStep((text) => steer.send(text, text, [], "filament")));
+      step();
+      if (news) void tailReady().then(step);
+    };
+    /**
+     * Whether Filament's own words for the running prompt's agent ride the tail of Filament's next tool answer to it
+     * (`tailWords`, checkpoint.js "tool-answer"): its session runs no hook of Filament's, and its way in takes words only
+     * as a prompt of their own, which its model reads as the person's (`prompts`), only once a step of its ended, which
+     * it cancels (`next`), or not at all (`none`). @param {Steer} steer
+     */
+    const tailOnly = (steer) => !steer.hooks && !!tailWords && (!!steer.prompts || steer.at === "next" || steer.at === "none");
+    /**
      * Where Filament's own words wait for the running prompt's agent rather than go into its turn, whose model would read
      * them as the person's (checkpoint.js `viaOf`): its next hook, where its session runs Filament's (k3, `hookWords`),
-     * else the tail of Filament's next tool answer to it, where its way in takes words only as a prompt of their own
-     * (`tailWords`) — null where they go into its running turn. `took`: which; `how`: as the record says it; `door`: what
-     * waits at the turn's door, taken as they go (a hook's answer takes it once, `doorOnce`).
+     * else the tail of Filament's next tool answer to it, where its way in takes none of them while it works (`tailOnly`)
+     * — null where they go into its running turn. `took`: which; `how`: as the record says it; `door`: what waits at the
+     * turn's door, taken as they go (a hook's answer takes it once, `doorOnce`). What rides the tail is said with the
+     * way it went where that is the agent's next step instead (`stepIfOwn`).
      * @param {Steer} steer
      * @returns {{ owe: (o: import("./agent/tool-tail.js").Owed) => void, took: "hook" | "tail", how: string, door: (lt: import("./agent-inbox.js").AgentTurn) => string[] } | null}
      */
     const waitingOf = (steer) =>
       steer.hooks ? { owe: (o) => hookWords.owe(HOOKED, o), took: "hook", how: "with its next hook", door: doorOnce }
-      : steer.prompts && tailWords ? { owe: tailWords.owe, took: "tail", how: "with Filament's next tool answer to it", door: (lt) => lt.take({ seal: true }) }
+      : tailWords && tailOnly(steer) ? { owe: (o) => (tailWords.owe(o), stepIfOwn(steer)), took: "tail", how: "with Filament's next tool answer to it", door: (lt) => lt.take({ seal: true }) }
       : null;
+    /** How the record says words that rode the tail went: `way`, where they went at the agent's next step instead. @param {{ how: string }} waits @param {"next"} [way] */
+    const wentHow = (waits, way) => (way === "next" ? "at its next step, as Filament's" : waits.how);
+    /** Whether news for the tail is at work, owed or on its way (`tailReady`). */
+    let newsGoing = false;
     /**
      * What the agent's earlier calls left to say, worked out as Filament's next tool answer to it goes — for an agent whose
      * words ride that answer's end (`tailWords`), as its next hook works it out for one that takes Filament's (`hookOwed`):
@@ -2398,44 +2466,62 @@ export function createAcpTurn(deps) {
      * caught, the time it set to come back), the files it read that changed since (c-news, MT-07), then the errors the
      * server found (MT-05), in the order its hook after a call says them — owed to the tail ahead of what the answer
      * takes (tool-tail.js `prepare`). The news is told once that answer took it, else it waits again: for the next
-     * answer, the wake its turn's end makes, or the chat's next turn.
+     * answer, the wake its turn's end makes, or the chat's next turn. One news at a time (`newsGoing`), from its work to
+     * its answer's end: two answers at once tell it once.
      */
     const tailReady = async () => {
       const steer = steerNow;
-      if (!steer?.prompts || steer.hooks || !tailWords || runStatus) return;
+      if (!steer || !tailOnly(steer) || !tailWords || runStatus || newsGoing) return;
+      newsGoing = true;
+      let owed = false;
+      try {
+        owed = await newsOwed(steer, tailWords);
+      } finally {
+        if (!owed) newsGoing = false;
+      }
+    };
+    /**
+     * The news `tailReady` works out, owed to the tail: true where any was, which lets `newsGoing` go as it is said or
+     * dropped. @param {Steer} steer @param {NonNullable<typeof tailWords>} tail
+     */
+    const newsOwed = async (steer, tail) => {
       // Its prompt that ended meanwhile let go of what its tail owed (`steerTo`), and the turn's end of its news: what
       // this answer would take of them now no answer carries, nor would anything tell it again.
       const gone = () => steerNow !== steer || forced || !!runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted;
       await workedOut();
-      if (gone()) return;
+      if (gone()) return false;
       // What the chat's agent read is the chat's: a sub-agent's next hook says none of it either (`hookOwed`).
       const seen = memChain && !ownCycle && !host ? agentSightings(memChain) : null;
       const files = seen?.size ? await newsOf(seen, workCwd) : null;
-      if (gone()) return;
+      if (gone()) return false;
       const errors = errorsLater();
       const shells = shellsHere;
       const news = shells ? peekShellExits(shells) : [];
       const told = shells && news.length ? tellShellExits(shells, news.map((x) => x.id)) : null;
-      if (!news.length && !files?.names && !errors.text) return;
-      tailWords.owe({
+      if (!news.length && !files?.names && !errors.text) return false;
+      tail.owe({
         text: [news.map((x) => x.text).join("\n"), files?.names, errors.text].filter(Boolean).join("\n\n"),
-        said: () => {
+        said: (way) => {
+          newsGoing = false;
+          const how = wentHow({ how: "with Filament's next tool answer to it" }, way);
           if (told) {
-            (rec.priorChanges ||= []).push(`acp: ${newsWords(news)} told to ${agentName} with Filament's next tool answer to it`);
+            (rec.priorChanges ||= []).push(`acp: ${newsWords(news)} told to ${agentName} ${how}`);
             const ended = news.filter((x) => (x.kind || "exit") === "exit");
             if (ended.length) events.publish(topic, { round: run.agent?.round() ?? 0, type: "shell-exit", shells: ended.map(({ id, command, code }) => ({ id, command, code })) });
           }
           if (files?.names) {
             files.commit();
-            (rec.priorChanges ||= []).push(`acp: files ${agentName} read changed since — told with Filament's next tool answer to it`);
+            (rec.priorChanges ||= []).push(`acp: files ${agentName} read changed since — told ${how}`);
           }
           errors.heard();
         },
         dropped: () => {
+          newsGoing = false;
           if (shells && told) untellShellExits(shells, told);
           errors.missed();
         },
       });
+      return true;
     };
     if (tailAt) deps.toolTails?.prepare(tailAt, tailReady);
     // The person's pictures this turn, as its agent's `attach` numbers them (attach.js): its message's, then those of the
@@ -2453,6 +2539,7 @@ export function createAcpTurn(deps) {
       if (steer !== steerNow) {
         hookWords.drop(HOOKED);
         tailWords?.drop();
+        ownRunning.clear();
       }
       if (steer) {
         endHooked = !!steer.hooks;
@@ -3110,6 +3197,16 @@ export function createAcpTurn(deps) {
       const kind = String(ev.kind || (id && callKinds.get(id)) || "").toLowerCase();
       const paths = [...(Array.isArray(ev.locations) ? ev.locations.map((/** @type {any} */ l) => l?.path) : []), ev.rawInput?.file_path, ev.rawInput?.path, ev.rawInput?.notebook_path].filter((p) => typeof p === "string" && p);
       const ended = ev.status === "completed" || ev.status === "failed";
+      // One of its own calls, Filament's server's apart (`routed`), running from its first word of it to its end: what
+      // waits for Filament's next answer to it may go at that end instead, with what its calls left to say (`stepIfOwn`).
+      // One a later word of it says is Filament's (its reader marks it `routed` from there on) runs as none of its own.
+      if (id) {
+        if (ended || ev.routed) ownRunning.delete(id);
+        else if (!ownRunning.has(id)) {
+          ownRunning.add(id);
+          stepIfOwn(steerNow, true);
+        }
+      }
       // Its tool and its input, as the newest of its events to say each has them: Claude's adapter announces a call bare
       // and says its input on the update after, and neither it nor Codex says them again as the call ends.
       const given = ev.rawInput && typeof ev.rawInput === "object" && Object.keys(ev.rawInput).length ? ev.rawInput : null;
@@ -3212,12 +3309,19 @@ export function createAcpTurn(deps) {
     /** The notes handed to the agent, by id. @type {Set<string>} */
     const handed = new Set();
     /**
+     * Whether the running prompt's way in takes note `m` while it runs: any way but none (`none`), which takes Filament's
+     * own words alone, a watcher's among them, at the tail of its next tool answer (`waitingOf`) — the person's, a lead's
+     * and words with pictures go as the next message.
+     * @param {Steer | null} steer @param {import("../services/runs.js").SteerMessage} m
+     */
+    const takesNote = (steer, m) => !!steer && (steer.at !== "none" || ((m.from === FILAMENT || m.from === WATCHER) && !m.interrupt && !m.images?.length && !!waitingOf(steer)));
+    /**
      * A note that ended a wait of the agent's goes to it now (HarnessV3-TaskGraph-v2 TG2-D43): the wait's answer says
      * Filament hands it over next, so it waits for the note to go — `HAND_OVER_MS` at most.
      * @param {import("../services/runs.js").SteerMessage} m @returns {Promise<void>}
      */
     const handOver = (m) => {
-      if (!steerNow || handedBack || atAgent.has(m.id) || due.has(m.id)) return Promise.resolve();
+      if (!takesNote(steerNow, m) || handedBack || atAgent.has(m.id) || due.has(m.id)) return Promise.resolve();
       return new Promise((resolve) => {
         const done = () => {
           clearTimeout(timer);
@@ -3272,7 +3376,7 @@ export function createAcpTurn(deps) {
      * held for the turn's end, ends no wait, and nor does a message with pictures that only the next message can carry.
      * @param {import("../services/runs.js").SteerMessage} m @returns {import("./agent-inbox.js").Reach}
      */
-    const reach = (m) => (m.kind !== "note" || weigh(m) !== "words" ? null : atAgent.has(m.id) || (steerNow && !handedBack) ? "step" : m.images?.length ? null : "reply");
+    const reach = (m) => (m.kind !== "note" || weigh(m) !== "words" ? null : atAgent.has(m.id) || (takesNote(steerNow, m) && !handedBack) ? "step" : m.images?.length ? null : "reply");
     /** Whether the developer's stop ended the agent's wait for its sub-agents — a lead's for its workers — between its prompts (AC6-6). */
     let waitStopped = false;
     /**
@@ -3297,7 +3401,9 @@ export function createAcpTurn(deps) {
         // the run does with a note, which the composer says — "queued", queued at the agent, which takes it at its next
         // step or after its turn's answer; "live", the agent takes it into its running turn; "next", at its next step,
         // where the turn goes on with it — a team's lead's next prompt, which Filament wakes it with (AC6-4), where its
-        // agent takes none while one runs; "queue", it waits for the turn's end. `interrupts`: a note can interrupt the
+        // agent takes none while one runs; "queue", it waits for the turn's end — an agent's whose way in takes none
+        // (`none`), where Filament's own, a watcher's among them, ride its next tool answer all the same (`tail`, the
+        // run's `waitingOf`). `interrupts`: a note can interrupt the
         // agent instead (FP-D8). `holds`: a note waits in Filament for the agent's next tool call, and the developer may
         // change it or take it back until then (HarnessV4_Tasks C34). `steerImages`: a note's pictures go in with its
         // words (C22), so the composer sends a message with pictures into the turn instead of queueing it for the
@@ -3306,7 +3412,7 @@ export function createAcpTurn(deps) {
         // `vetoes`: the person's objection refuses the calls the agent proposed, at its hook before its next one (k2).
         // `weighs`: a fork of the agent's session weighs the person's note aside first, where they ask or the chat's
         // switch says so (k16), as the loop's turn's does.
-        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer?.at || (leadTeam ? "next" : "queue"), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(steer?.vetoes ? { vetoes: true } : {}), ...(forkOf(steer) ? { weighs: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
+        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer && steer.at !== "none" ? steer.at : leadTeam ? "next" : "queue", ...(steer?.at === "none" && waitingOf(steer) ? { tail: true } : {}), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(steer?.vetoes ? { vetoes: true } : {}), ...(forkOf(steer) ? { weighs: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
         ...(host?.brief ? { brief: host.brief } : {}),
       });
       liveWords?.start(rec.id);
@@ -3443,8 +3549,9 @@ export function createAcpTurn(deps) {
      * queued with any after it: the run's end says them unread, and the harness sends them as the next message, and the
      * deliveries end until the turn's next prompt. → whether it was taken.
      * @param {import("../services/runs.js").Mailbox} mb @param {import("../services/runs.js").SteerMessage} note
-     * @param {boolean | "after"} took @param {"queued" | "live" | "next" | "interrupt" | "hook" | "tail"} how  `hook`:
-     *   Filament's own, with the agent's next hook (k3); `tail`: with Filament's next tool answer to it (`waitingOf`)
+     * @param {boolean | "after"} took @param {Steer["at"] | "interrupt" | "hook" | "tail"} how  `hook`:
+     *   Filament's own, with the agent's next hook (k3); `tail`: with Filament's next tool answer to it (`waitingOf`) — the
+     *   only way a way in that takes no words while the prompt runs (`none`) takes any
      * @param {SteerImage[]} pictures  the pictures that went with its words, which the archive keeps with them
      */
     const settled = (mb, note, took, how, pictures) => {
@@ -3460,7 +3567,7 @@ export function createAcpTurn(deps) {
               : how === "hook"
                 ? `acp: ${agentName}'s turn ended before a hook of its took a note of Filament's; it goes as the next message`
                 : how === "tail"
-                ? `acp: ${agentName}'s prompt ended before an answer of Filament's tools took a note of Filament's; it goes as the next message`
+                ? `acp: a note of Filament's never reached ${agentName} with an answer of Filament's tools — its prompt ended first, or it let go of the call that answer was for; it goes as the next message`
                 : how === "queued"
                 ? `acp: ${agentName} never took a message queued while it worked — its turn ended or stopped first, or it refused the message; it goes as the next message`
                 : `acp: ${agentName} handed back a message sent while it ran; it goes as the next message`,
@@ -3511,10 +3618,11 @@ export function createAcpTurn(deps) {
       delivering = true;
       try {
         /**
-         * A note not yet weighed: words to hand over, or a command the turn holds.
+         * A note not yet weighed, that the way in takes while the prompt runs (`takesNote`): words to hand over, or a
+         * command the turn holds.
          * @param {import("../services/runs.js").SteerMessage} m
          */
-        const fresh = (m) => m.kind === "note" && heldNotes.get(m.id) !== m.text && !atAgent.has(m.id);
+        const fresh = (m) => m.kind === "note" && heldNotes.get(m.id) !== m.text && !atAgent.has(m.id) && takesNote(steerNow, m);
         /** The turn's stop. @type {Promise<void>} */
         const stopped = new Promise((r) => (stopCtl.signal.aborted ? r(undefined) : stopCtl.signal.addEventListener("abort", () => r(undefined), { once: true })));
         for (;;) {
@@ -3583,7 +3691,7 @@ export function createAcpTurn(deps) {
             atAgent.set(note.id, new Promise((r) => (done = r)));
             waits.owe({
               text: words,
-              said: () => (settled(mb, note, true, waits.took, []), done()),
+              said: (way) => (settled(mb, note, true, way ?? waits.took, []), done()),
               dropped: () => (settled(mb, note, false, waits.took, []), done()),
             });
             continue;
@@ -3606,8 +3714,17 @@ export function createAcpTurn(deps) {
             );
             continue;
           }
-          const took = await send(words, note.text, pictures, by).catch(() => /** @type {const} */ (false));
-          toldNow(took);
+          // Where Filament cancels the agent's turn at its next step for them (`next`), what waits for Filament's next tool
+          // answer to it goes in at that same step, after them, as Filament's — their frame with it (`byStep`): the step
+          // comes first, and they are never ahead of the words.
+          const along = steer.at === "next" && !interrupting && tailOnly(steer) ? tailWords : null;
+          const going = send(words, note.text, pictures, by).catch(() => /** @type {const} */ (false));
+          if (along) {
+            if (framed) frameOwed();
+            along.byStep((text) => steer.send(text, text, [], "filament"));
+          }
+          const took = await going;
+          if (!along || !framed) toldNow(took);
           if (!settled(mb, note, took, interrupting ? "interrupt" : steer.at, pictures)) return;
         }
       } finally {
@@ -4452,18 +4569,21 @@ export function createAcpTurn(deps) {
             let back = null;
             /** @type {string[]} */
             let texts = [];
+            let text = "";
             waits.owe({
               text: () => {
                 back = backNow(steer, { tail: true });
                 texts = waits.door(lt);
-                if (texts.length) return [...(back ? [back.text] : []), ...texts].join("\n\n");
+                if (texts.length) return (text = [...(back ? [back.text] : []), ...texts].join("\n\n"));
                 back?.keep();
                 back = null;
                 return "";
               },
-              said: () => {
-                back?.heard(waits.took, texts);
-                (rec.priorChanges ||= []).push(`acp: ${fromFilament(texts)} went to ${agentName} ${waits.how}`);
+              said: (way) => {
+                // Gone at the agent's next step instead (`byStep`), the words are a prompt of the run's, as a steer's.
+                if (way) run.agent?.steered(text, [], false);
+                back?.heard(way ? true : waits.took, texts);
+                (rec.priorChanges ||= []).push(`acp: ${fromFilament(texts)} went to ${agentName} ${wentHow(waits, way)}`);
                 gone(undefined);
               },
               dropped: () => {

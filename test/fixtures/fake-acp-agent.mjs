@@ -2644,11 +2644,18 @@ async function handle(m) {
     // agent it plays streams one (`mcpAnnounced`: Claude's, or agy 1.5's), its answer said back: `mcp:<text>`,
     // `mcp:error:<text>` for a call it refused, `mcperr:<why>` where none answered. With `~dropcall` in the prompt a
     // session/cancel while the call waits drops the call and ends the turn cancelled, as a real agent does. With
-    // `~mcpgate`, the call is announced only once the file FAKE_ACP_MCP_GATE is there: a test moves on meanwhile.
-    const mcpCall = /~mcpcall (\S+) (\{.*\})/.exec(text);
-    if (mcpCall && /~mcpgate\b/.test(text)) while (!existsSync(process.env.FAKE_ACP_MCP_GATE || "")) await new Promise((r) => setTimeout(r, 10));
-    if (mcpCall) {
-      const callId = `mcp_${s.prompts.length}`;
+    // `~mcpgate`, the call is announced only once the file FAKE_ACP_MCP_GATE is there: a test moves on meanwhile. Each
+    // `~mcpthen <tool> <json>`, a line of its own, is a call after it, one after another as its model would make them:
+    // what an agent with no way into its running turn is to call goes in its prompt. With `~thengate`, those wait for
+    // the gate instead of the first: a test moves on between.
+    const firstCall = /~mcpcall (\S+) (\{.*\})/.exec(text);
+    const mcpGated = async () => {
+      while (!existsSync(process.env.FAKE_ACP_MCP_GATE || "")) await new Promise((r) => setTimeout(r, 10));
+    };
+    if (firstCall && /~mcpgate\b/.test(text)) await mcpGated();
+    for (const [i, mcpCall] of (firstCall ? [firstCall, ...text.matchAll(/~mcpthen (\S+) (\{.*\})/g)] : []).entries()) {
+      if (i === 1 && /~thengate\b/.test(text)) await mcpGated();
+      const callId = i ? `mcp_${s.prompts.length}_${i}` : `mcp_${s.prompts.length}`;
       notify(sessionId, { sessionUpdate: "tool_call", toolCallId: callId, status: "pending", ...mcpAnnounced("filament", mcpCall[1], JSON.parse(mcpCall[2])) });
       // With `~rawmcp`, Claude's own messages of the call and its answer, by the tool's MCP name, as its raw messages carry
       // them (the owner's of 11-08); the rest of this fake's turn says no raw message, so it is asked for.
@@ -2675,6 +2682,20 @@ async function handle(m) {
       await agyStepped();
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${answer} ` } });
       if (rawCall) asst(`m_${callId}_said`, [{ type: "text", text: `${answer} ` }]);
+    }
+    // `~mcppair <tool> <json>`: two calls of one of Filament's own tools at once, announced together and asked side by
+    // side — once the gate is there where `~mcpgate` asks for one —, each ended as both answered; their answers said
+    // back in the order called: `mcpa:<text> mcpb:<text>`.
+    const pair = /~mcppair (\S+) (\{.*\})/.exec(text);
+    if (pair && /~mcpgate\b/.test(text)) while (!existsSync(process.env.FAKE_ACP_MCP_GATE || "")) await new Promise((r) => setTimeout(r, 10));
+    if (pair) {
+      const args = JSON.parse(pair[2]);
+      const ids = ["mcp_pa", "mcp_pb"];
+      for (const id of ids) notify(sessionId, { sessionUpdate: "tool_call", toolCallId: id, status: "pending", ...mcpAnnounced("filament", pair[1], args) });
+      const answers = await Promise.all(ids.map(() => askFilament(s, pair[1], args)));
+      for (const [i, id] of ids.entries()) notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: answers[i].error || answers[i].result?.isError ? "failed" : "completed" });
+      const said = answers.map((r, i) => `mcp${"ab"[i]}:${r.error ? `error:${r.error.message}` : (r.result?.content || []).map((c) => c.text).join("")}`).join(" ");
+      notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${said} ` } });
     }
     // `~servercall <server> <tool> <json>`: a call of a tool of one of the chat's servers the session opens with (at
     // Filament's door, over HTTP or Filament's relay), announced and ended as an agent's program streams one; its answer
