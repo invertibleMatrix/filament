@@ -12,7 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { groupRuns, roundRows } from "../src/ui/harness/conversation/tools/render.js";
-import { alignEvents, alignOnto } from "../src/ui/harness/lib/labels.js";
+import { alignEvents, alignOnto, callRev, mergedCell } from "../src/ui/harness/lib/labels.js";
 
 /** A mark on a row's own element, which a drawing of it takes off: whether it was drawn since. @param {any} el */
 const mark = (el) => el.setAttribute("data-unchanged", "");
@@ -100,6 +100,25 @@ test("a sub-agent's card is kept while nothing it shows moved, and drawn again w
   } finally {
     doc.restore();
   }
+});
+
+// (fails before: yes — a box merged from rounds made copies of their calls that no alignment had made: each row of the
+// box was read whole, its record made into JSON, at every frame of a live turn)
+test("a box's calls merged from its rounds count their calls' moves: their rows stand while nothing moved", () => {
+  const al = alignEvents([
+    { type: "round-start", round: 1 },
+    { type: "tool-start", round: 1, id: "r1", name: "read", args: { path: "a.js" } },
+    { type: "tool-end", round: 1, id: "r1", name: "read", ok: true, ms: 1, preview: "x" },
+    { type: "round-start", round: 2 },
+    { type: "tool-start", round: 2, id: "r2", name: "read", args: { path: "b.js" } },
+  ]);
+  const cells = [al.byRound.get(1), al.byRound.get(2)];
+  const box = mergedCell(cells);
+  for (const [id, cell] of /** @type {[string, any][]} */ ([["r1", cells[0]], ["r2", cells[1]]])) {
+    assert.ok(callRev(cell.tools.get(id)), `${id}: its alignment counts its moves`);
+    assert.equal(callRev(box.tools.get(id)), callRev(cell.tools.get(id)), `${id}: the box's copy counts them too`);
+  }
+  assert.equal(box.tools.get("r2").round, 2, "each keeps its own round");
 });
 
 test("the log read again from its head keeps the rows of calls that did not change", () => {

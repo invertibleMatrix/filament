@@ -21,6 +21,8 @@ const ROLE_CLASS = { user: "user", assistant: "assistant", system: "system" };
 // it already fetched are not pulled again a second later.
 /** @type {Map<string, { rows: any[], capped: boolean, at: number }>} chain → the fetched rows, briefly */
 const rowCache = new Map();
+/** How long fetched rows stand for the pulse, ms; older ones are let go as rows land. */
+const ROWS_FRESH_MS = 8000;
 /** Cards the developer left open, by record id — a pane drawn anew (another chat, Refresh) rebuilds them open. */
 const openCards = new Set();
 /** What each body shows, for the pulse: its chat, and the list drawn again in place. @type {WeakMap<HTMLElement, { chainId: string, again: () => void }>} */
@@ -88,7 +90,7 @@ export function renderPrompt(body, ctx) {
 
   const load = () => {
     const hit = rowCache.get(chainId);
-    if (hit && Date.now() - hit.at < 8000 && hit.rows.length) {
+    if (hit && Date.now() - hit.at < ROWS_FRESH_MS && hit.rows.length) {
       rows = hit.rows;
       capped = hit.capped;
       ctx.setBadge?.(rows.length);
@@ -99,7 +101,9 @@ export function renderPrompt(body, ctx) {
     api(`/sessions/${encodeURIComponent(chainId)}/requests?limit=100`).then((r) => {
       rows = r.requests || [];
       capped = !!r.capped;
-      rowCache.set(chainId, { rows, capped, at: Date.now() });
+      const at = Date.now();
+      for (const [chain, had] of rowCache) if (at - had.at >= ROWS_FRESH_MS) rowCache.delete(chain);
+      rowCache.set(chainId, { rows, capped, at });
       ctx.setBadge?.(rows.length);
       paintList();
     }).catch((e) => { morphChildren(list, [h("div", { class: "pane-empty", "data-key": "empty" }, String(e?.message || e))]); });

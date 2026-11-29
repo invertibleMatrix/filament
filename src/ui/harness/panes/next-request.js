@@ -16,6 +16,7 @@ import { mapCells, SHAPE_WORDS, SHAPE_MEANS } from "../../lib/settings/knobs.js"
 import { openDryRun } from "./inspector/inspector.js";
 import { createInspectorCallbacks } from "../context-callbacks.js";
 import { kids, legend, stackBar } from "../widgets/kit.js";
+import { releasesWithChat } from "../lib/release.js";
 
 /**
  * @typedef {{ chat: any, preview: () => Promise<any | null>, draft: () => string, onToast: (msg: string, kind?: string) => void,
@@ -36,8 +37,14 @@ const snippetOf = (content) => {
   return String(text || "").replace(/\s+/g, " ").trim().slice(0, 110);
 };
 
-/** The transcript's rows by turn number (snippets, work counts), read once per chat and turn count. */
+/** A turn's line in the stack as the transcript said it: its snippet and how many work messages it holds. @typedef {{ snippet: string, workCount: number }} TurnLine */
+/**
+ * What the pane read of each chat's transcript: its turns' lines by their numbers, read once per turn count — the
+ * transcript's rows themselves are never kept —, until the page lets the chat go (lib/release.js).
+ * @type {Map<string, { turns: number, rows: Map<number, TurnLine> | null }>}
+ */
 const rowsRead = new Map();
+releasesWithChat((chain) => void rowsRead.delete(chain));
 
 /** The shown pane's draft painter: the composer's live figures move it as you type. @type {null | (() => void)} */
 let livePaint = null;
@@ -144,10 +151,13 @@ export function renderNextRequest(body, ctx) {
     const turnsNow = (chat.turns || []).length;
     const had = rowsRead.get(chainId);
     if (!had || had.turns !== turnsNow) {
-      rowsRead.set(chainId, { turns: turnsNow, rows: had?.rows || null });
+      const mine = { turns: turnsNow, rows: had?.rows || null };
+      rowsRead.set(chainId, mine);
       api(`/sessions/${encodeURIComponent(chainId)}/transcript?work=0`)
         .then((tr) => {
-          rowsRead.set(chainId, { turns: turnsNow, rows: new Map((tr?.turns || []).map((/** @type {any} */ r) => [Number(r.n), r])) });
+          // A read asked since — this chat's at a later turn — stands in its place; a chat let go keeps none.
+          if (rowsRead.get(chainId) !== mine) return;
+          mine.rows = new Map((tr?.turns || []).map((/** @type {any} */ r) => [Number(r.n), { snippet: snippetOf(r.user?.content), workCount: Number(r.workCount) || 0 }]));
           if (body.isConnected && cells) paintTurns();
         })
         .catch(() => {});
@@ -179,14 +189,15 @@ export function refreshNextRequest(body, ctx) {
 /**
  * One turn of the stack: its figures and form on the first line, your words for it under them, so the stack reads as
  * the conversation.
- * @param {any} c  a mapCells cell @param {number} maxTok  the largest turn's tokens @param {any} row  its transcript row, or null
+ * @param {any} c  a mapCells cell @param {number} maxTok  the largest turn's tokens @param {TurnLine | undefined | null} row  its
+ *   line read from the transcript, or none
  */
 function turnCard(c, maxTok, row) {
   const words = SHAPE_WORDS[c.shape] || c.shape;
   const means = SHAPE_MEANS[c.shape] || "";
   const marks = [c.fallback || ""].filter(Boolean);
   const w = maxTok ? Math.max(3, Math.round((c.tokens / maxTok) * 100)) : 3;
-  const snippet = row ? snippetOf(row.user?.content) : "";
+  const snippet = row?.snippet || "";
   const tools = Number(row?.workCount) || 0;
   return h("div", {
     class: `ctx-turn shape-${c.shape}`,
@@ -206,7 +217,7 @@ function turnCard(c, maxTok, row) {
  * The stack: the window's turns as proportional bars, the turns a compaction summarised banded, your draft as a ghost
  * at the top, and the legend with the tally. Each part is keyed by what it is — a card by its turn, a band by the first
  * turn under it, the legend's keys by their shape — for a paint in place to keep it as the chat grows.
- * @param {any[] | null} cells  mapCells of the compose answer @param {Map<number, any> | null} rowsByN
+ * @param {any[] | null} cells  mapCells of the compose answer @param {Map<number, TurnLine> | null} rowsByN
  * @param {number} draftTokens
  */
 export function mapStack(cells, rowsByN, draftTokens) {

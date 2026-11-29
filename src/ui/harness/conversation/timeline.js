@@ -10,7 +10,7 @@ import { mdChat } from "../lib/md-stream.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { alignEvents, toldWords, alignOnto, letGoOfLog, fillCalls, subsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, steerWords, boxSteers, canTakeBack, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce } from "../lib/labels.js";
+import { alignEvents, toldWords, alignOnto, letGoOfLog, fillCalls, subsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce } from "../lib/labels.js";
 import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd, revealCalls, foldCalls } from "./tools/render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
 import { callsByLaunch, readCalls } from "../lib/run-calls.js";
@@ -2312,6 +2312,7 @@ export function createTimeline(host, cb) {
       const again = c === chat;
       const followed = !again || c.following !== false;
       const kept = followed ? null : topOnScreen();
+      const before = chat;
       chat = c;
       view.clear();
       turnTops = null;
@@ -2320,6 +2321,10 @@ export function createTimeline(host, cb) {
       clampSeen?.disconnect();
       inner.replaceChildren(loadEarlier);
       letStripsGo();
+      // The chat drawn before lets its drawing go: a turn read from its session makes its segments anew at its next
+      // draw (`drawTurn`), and the elements they held, each holding its parent, held the whole drawing off the page for
+      // as long as the page kept the chat.
+      if (!again) for (const t of before?.turns || []) if (t.history && t.status !== "streaming") t.segments = [];
       const turns = c.turns || [];
       // A chat followed at its latest turn draws its newest page: a chat kept open for days draws a page at each of its
       // turns' ends, never every turn added since it opened. One whose reader reads back draws from where they asked
@@ -2924,7 +2929,7 @@ export function createTimeline(host, cb) {
       turn.segments = (turn.segments || []).filter((s) => s.kind !== "web");
       if (sites.length) turn.segments.push({ kind: "web", el: h("div", { class: "web-cards" }, ...sites.map(websiteCard)) });
       if (turn.requestId) {
-        try { turn.rec = await api(`/requests/${encodeURIComponent(turn.requestId)}`); } catch {}
+        try { turn.rec = turnRecord(await api(`/requests/${encodeURIComponent(turn.requestId)}`)); } catch {}
         // The record says how the run ended (BUG-07): stopped by a developer on any surface, or done after all.
         turn.status = endedStatus(turn.status, turn.rec, { aborted: !!live.aborter?.signal?.aborted });
       }

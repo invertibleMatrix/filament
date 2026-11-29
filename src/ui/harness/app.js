@@ -64,7 +64,7 @@ import { PICKS_PREF, picksOf } from "./lib/brief.js";
 import { familyName, locate, prettyModel, priceLine } from "./lib/families.js";
 import { NO_SESSION_YET, SIDE_EFFORTS, isGuest, ownGearPaths, rowIcon, sideTeamItem } from "./lib/side.js";
 import { craftOpenedWords, craftLineOf } from "./lib/craft.js";
-import { chatsToLet, keptOf, noteUnseenTurn, readSince, readsOnShow } from "./lib/release.js";
+import { chatReleased, chatsToLet, keptOf, noteUnseenTurn, readSince, readsOnShow } from "./lib/release.js";
 import { pageShown, whenPageShown, stillWhileHidden } from "./lib/page-shown.js";
 import { withReadRuns } from "./lib/turn-reads.js";
 import { readCalls } from "./lib/run-calls.js";
@@ -89,7 +89,7 @@ import { openOut } from "./artifact-acts.js";
 import { sessionStartBody, chipStanding } from "./session-start.js";
 import { dialog, closeOverlays, confirmDialog, sheet, toast as noticeToast } from "./lib/ui.js";
 import { crashNoticeOf, addressWithoutCrash, CRASH_NOTICE_MS } from "./lib/crash-notice.js";
-import { compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, possessive, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, letGoOfLog } from "./lib/labels.js";
+import { compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, possessive, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, letGoOfLog, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
@@ -5614,7 +5614,7 @@ function paintMeter(chat) {
     api(`/requests/${encodeURIComponent(newest.requestId)}`)
       .then((r) => {
         if (!r) return;
-        meterRecords.set(newest, r);
+        meterRecords.set(newest, turnRecord(r));
         if (chatOf(state.currentId) === chat && !chat.live) paintMeter(chat);
       })
       .catch(() => {});
@@ -7152,6 +7152,7 @@ function letChatsGo() {
     letGo.set(chain, keptOf(chat));
     if (letGo.size > 200) letGo.delete(/** @type {string} */ (letGo.keys().next().value));
     state.chats.delete(id);
+    chatReleased(chain);
   }
 }
 
@@ -9441,6 +9442,8 @@ function chatByChain(chainId) {
  * @param {string} chainId
  */
 function leaveDeleted(chainId) {
+  // What the page's parts keep by its session goes, whether or not the page still held the chat.
+  chatReleased(String(chainId));
   const chat = chatByChain(chainId);
   if (!chat) return;
   chat.waiting?.cancel();
@@ -9931,11 +9934,13 @@ async function boot() {
   // else they show is drawn as it moves (a run's mark, a turn's holder), and drawing the bar anew whole every five
   // seconds measured each of its rows twice.
   // Out of sight, the reads wait, and run once as the page shows again (lib/page-shown.js): the runs list waits by
-  // itself (sidebar.js `loadRuns`), the holders here.
+  // itself (sidebar.js `loadRuns`), the holders here; and nothing is painted that nobody sees — shown again, the next
+  // tick says the ages and the figures as they stand.
   window.setInterval(() => {
-    sidebar.paintAges();
     sidebar.loadRuns();
     whenPageShown("the holders resync", resyncHolders);
+    if (!pageShown()) return;
+    sidebar.paintAges();
     if (!document.querySelector(".widget-pill.is-open")) widgets.paintLive();
   }, 5000);
   // The speed gauge reads the stream while it pauses too (AH-S1): a reply that stops writing turns from its rate to

@@ -216,6 +216,8 @@ export function createSidebar(host, cb, rail = null) {
   /** The teams' chats on the side of a chat (HarnessV4_Tasks U13-D5), as the sessions list answers `kind=team`: each
    * stands under its chat's row. @type {any[]} */
   let sideChats = [];
+  /** The list of the person's chats as last read whole — no search, not the Archived view —, by id: Now names a chat by it. @type {Map<string, any>} */
+  let listedWhole = new Map();
   /** Each chat's teams on its side, as the last draw read them. @type {ReturnType<typeof sideChatsUnder>} */
   let under = new Map();
   /** Each chat's threads drawn under its row (labels.js `threadsNested`), as the last draw placed them. @type {Map<string, any[]>} */
@@ -454,7 +456,8 @@ export function createSidebar(host, cb, rail = null) {
     nowHeld = null;
     if (drawing) { fn(); return; }
     const key = focusedKey();
-    const before = moving() ? notePlaces(host) : new Map();
+    // Out of sight nothing flies (`draw`).
+    const before = moving() && pageShown() ? notePlaces(host) : new Map();
     fn();
     refocus(key);
     playMoves(host, fly, before, { homeOf });
@@ -473,7 +476,8 @@ export function createSidebar(host, cb, rail = null) {
 
   /** A chat as Now names it: its title, its project, its newest activity. @param {string} chain */
   function chatFacts(chain) {
-    const s = (state.sessions || []).find((x) => x.id === chain) || null;
+    // While a search or the Archived view lists others, a chat at work stands in Now as the whole list last named it.
+    const s = (state.sessions || []).find((x) => x.id === chain) || listedWhole.get(chain) || null;
     const c = [...state.chats.values()].find((x) => x.chainId === chain) || null;
     // A team beside a chat is no row of the bar (team_v2_plan §5.3): Now names it by its team and the chat it works for,
     // as it names an agent's thread ("Reviewer · for opus55", the Designer's answer of 10-27).
@@ -893,6 +897,7 @@ export function createSidebar(host, cb, rail = null) {
         const n = justNamed.get(String(s.id));
         if (n && n.at >= askedAt) s.title = n.title;
       }
+      if (!q && !showArchived) listedWhole = new Map(state.sessions.map((s) => [String(s.id), s]));
       sideChats = sides?.sessions || [];
       state.sessionsLoadedAt = Date.now();
       if (p) {
@@ -1063,6 +1068,9 @@ export function createSidebar(host, cb, rail = null) {
       // list this poll already has, never a record per run. Fetching each run's full record every 5 s held the
       // browser's connections (BUG-14/15/19): a steer typed mid-turn reached the server 30–60 s late, a sub-agent
       // window stayed on "Loading…".
+      // Kept for the runs this list names alone: one past the newest 50 is never read again.
+      const listed = new Set(runs.map((/** @type {any} */ run) => run.id));
+      for (const id of state.runChains.keys()) if (!listed.has(id)) state.runChains.delete(id);
       for (const run of runs) {
         if (state.runChains.has(run.id)) continue;
         state.runChains.set(run.id, run.kind === "replay-compare" ? run.meta?.fork || run.meta?.source || null : run.meta?.chain ? String(run.meta.chain) : null);
@@ -1922,7 +1930,9 @@ export function createSidebar(host, cb, rail = null) {
     draws++;
     factsSaid.clear();
     const layout = `${organizeBy}|${nowOnTop}|${showArchived}`;
-    const before = moving() && layout === laidOut ? notePlaces(host) : new Map();
+    // Out of sight nothing flies: a flight's lifted copies go as it ends, and a hidden page's animations wait for frames
+    // that do not come — each draw in a window kept hidden left its copies standing (bar-flight.js).
+    const before = moving() && pageShown() && layout === laidOut ? notePlaces(host) : new Map();
     laidOut = layout;
     const key = focusedKey();
     drawing = true;

@@ -29,6 +29,7 @@ import { planFacts } from "../lib/plan-watch.js";
 import { openReader } from "./note-reader.js";
 import { PLAN_GO_TEXT } from "../lib/plan-ask.js";
 import { armCanvas, zoomAround } from "./canvas-pan.js";
+import { releasesWithChat } from "../lib/release.js";
 
 /**
  * What the view keeps of a chat between draws — a run's events draw it again every moment, and the task the developer
@@ -71,8 +72,17 @@ const kept = new Map();
 /** What the view keeps for a chat, made the first time it is asked for. @param {any} c */
 const keptFor = (c) => {
   const key = String(c?.chainId || c?.id || "");
-  if (!kept.has(key)) kept.set(key, { chosen: null, shown: null, states: null, scroll: 0, reveal: false, dir: "down", order: null, said: null, huntModel: "", hunts: new Map(), hunting: new Set(), foldOpen: false, opened: new Set(), steps: new Map(), zoom: null, pan: null, more: new Set(), older: false, hand: false, justDone: new Map() });
-  return /** @type {Kept} */ (kept.get(key));
+  // The newest asked last: the cap a chat let go of holds (`releasesWithChat`) takes the one asked longest ago.
+  const had = kept.get(key);
+  if (had) {
+    kept.delete(key);
+    kept.set(key, had);
+    return had;
+  }
+  /** @type {Kept} */
+  const made = { chosen: null, shown: null, states: null, scroll: 0, reveal: false, dir: "down", order: null, said: null, huntModel: "", hunts: new Map(), hunting: new Set(), foldOpen: false, opened: new Set(), steps: new Map(), zoom: null, pan: null, more: new Set(), older: false, hand: false, justDone: new Map() };
+  kept.set(key, made);
+  return made;
 };
 
 /** How long a task just done stays marked, ms: views.css's `tg-just-done`. */
@@ -148,6 +158,16 @@ const fontSize = () =>
  * @type {Map<string, { key: string, at: number, answer: any, last: any, asking: boolean, heard: Set<() => void>, stale?: boolean, again: number }>}
  */
 const answers = new Map();
+
+// A chat the page lets go of (lib/release.js) takes its session's answer with it, and what the view read whole for its
+// cards; how the view was left — chosen, scrolled, zoomed, folded — stays, so it opens as it was: for the 200 chats it
+// was asked for last (`keptFor`).
+releasesWithChat((chain) => {
+  answers.delete(chain);
+  const k = kept.get(chain);
+  if (k?.kept) k.kept = { rev: -1, lists: new Map(), notes: new Map(), graph: k.kept.graph };
+  while (kept.size > 200) kept.delete(/** @type {string} */ (kept.keys().next().value));
+});
 
 /**
  * The session's answer for a chain to be asked for again at the next read — at once, or as the one on its way lands:

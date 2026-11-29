@@ -104,6 +104,21 @@ test("a reader reading back keeps the turns they asked for as turns end, until t
   assert.deepEqual([drawn().length, drawn()[0]], [60, 72], "back at the latest turn: its newest page again");
 });
 
+// (fails before: yes — each turn read from its session kept the elements it was last drawn with, each holding its
+// parent: a chat the page kept, switched away from, held its whole last drawing, sixty turns of it)
+test("a chat drawn over by another lets its drawing go, and draws its turns whole when shown again", () => {
+  const read = (/** @type {number} */ count) => turnsOf(count).map((t) => ({ ...t, past: true, history: true }));
+  const away = /** @type {any} */ ({ turns: read(5), live: null });
+  tl.render(away);
+  assert.ok(away.turns.every((/** @type {any} */ t) => t.segments.length > 0), "drawn: each turn's parts in its segments");
+  const first = away.turns.map((/** @type {any} */ t) => t.segments[0].el);
+  tl.render(/** @type {any} */ ({ turns: read(2), live: null }));
+  assert.ok(away.turns.every((/** @type {any} */ t) => t.segments.length === 0), "drawn over: none of its elements held");
+  tl.render(away);
+  assert.deepEqual(drawn(), [1, 2, 3, 4, 5]);
+  assert.ok(away.turns.every((/** @type {any} */ t, /** @type {number} */ i) => t.segments.length > 0 && t.segments[0].el !== first[i]), "shown again: drawn whole, anew");
+});
+
 // (fails before: no — a jump drew the turns from it before too; this holds it as a followed chat's render now trims)
 test("a jump to a turn the page hid draws from it, and the chat stops following its latest turn", () => {
   const chat = /** @type {any} */ ({ turns: turnsOf(100), live: null });

@@ -1269,6 +1269,18 @@ export function endedStatus(status, rec, { aborted = false } = {}) {
 }
 
 /**
+ * A request's record as a turn keeps it: what its footer, the meter and its end read. The bodies, the translation, the
+ * shaped headers and the memory trace are the inspector's, which reads the record again as it opens (panes/prompt.js,
+ * panes/devtools.js): kept on every turn a page sent, a chat open for days held them all.
+ * @param {any} rec
+ */
+export function turnRecord(rec) {
+  if (!rec || typeof rec !== "object") return rec ?? null;
+  const { inboundBody, shapedBody, translation, shapedHeaders, memoryTrace, ...kept } = rec;
+  return kept;
+}
+
+/**
  * A reply cut at its ceiling that the turn went on from (the run's `output-cut`, HarnessV3-TaskGraph-v2 TG2-D62), in
  * words: what it was cut at, where, and that Filament went on. @param {any} e
  */
@@ -3447,7 +3459,12 @@ export function mergedCell(cells) {
     for (const id of c.order) {
       const t = c.tools.get(id);
       if (!t) continue;
-      tools.set(id, { ...t, round: c.round });
+      const copy = { ...t, round: c.round };
+      // The copy counts its call's moves as the call does (`callRev`): its row stands while nothing of the call changed,
+      // and is not read whole again at every frame of a live turn.
+      const m = moved.get(t);
+      if (m) moved.set(copy, m);
+      tools.set(id, copy);
       order.push(id);
     }
   return { ...cells.at(-1), round: null, notesRound: cells.at(-1).round, order, tools, planLater: cells.some((c) => c.planLater) };

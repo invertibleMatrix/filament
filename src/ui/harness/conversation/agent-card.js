@@ -39,6 +39,7 @@ import { mdChat } from "../lib/md-stream.js";
 import { chipActions } from "./tools/layout.js";
 import { visualCard } from "./visual.js";
 import { waitsWords } from "../lib/apply-words.js";
+import { releasesWithChat } from "../lib/release.js";
 
 /** How an exchange that did not finish is said after the agent's name. @type {Readonly<Record<string, string>>} */
 const ENDED_WORDS = Object.freeze({ failed: "failed", stopped: "was stopped", aborted: "was cut off", "budget-stopped": "stopped at a budget" });
@@ -167,6 +168,15 @@ export function cardFacts(s) {
 const shownUnder = new Map();
 /** @param {string} chain @param {string} vid */
 const underKey = (chain, vid) => `${chain}\u0000${vid}`;
+// A chat the page lets go of (lib/release.js) takes its pictures with it: each stands in the box drawn last for it, and
+// held here it held that drawing too.
+releasesWithChat((chain) => {
+  for (const [k, held] of shownUnder) {
+    if (!k.startsWith(`${chain}\u0000`)) continue;
+    held.pic.el.remove();
+    shownUnder.delete(k);
+  }
+});
 /** A picture's ask and its Tell, from under a card: into the message box (HarnessV4_Visuals_Plan VS-D51). @param {string} text */
 const intoBox = (text) => chipActions.visualWords?.(text);
 

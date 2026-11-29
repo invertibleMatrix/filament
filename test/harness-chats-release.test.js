@@ -6,11 +6,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { KEEP_SHOWN, chatsToLet, keptOf, letGoable, noteUnseenTurn, readSince, readsOnShow } from "../src/ui/harness/lib/release.js";
+import { KEEP_SHOWN, chatReleased, chatsToLet, keptOf, letGoable, noteUnseenTurn, readSince, readsOnShow, releasesWithChat } from "../src/ui/harness/lib/release.js";
 import { lift } from "./helpers/app-lift.js";
 import { transcriptTurns, withReadWork, mergedTurns, newestOnRecord } from "../src/ui/harness/conversation/history.js";
 import { withReadRuns } from "../src/ui/harness/lib/turn-reads.js";
 import { transcriptWhole, writtenSince } from "../src/ui/harness/lib/transcript-since.js";
+import { turnRecord } from "../src/ui/harness/lib/labels.js";
 
 const tick = () => new Promise((r) => setImmediate(r));
 
@@ -40,6 +41,7 @@ test("a chat with anything of the page's own stays, however old", () => {
     ["a saved agent summoned", { summoned: {} }],
     ["a resume armed", { resume: { at: 1 } }],
     ["a compaction once its turn ends", { compactAfter: true }],
+    ["a compaction asked for, the server's first word of it still to come", { compactAsked: 1 }],
     ["a catch-up being read", { catchingUp: true }],
     ["a read owed after its send", { hydrateAfterSend: true }],
   ])) assert.equal(letGoable(chat("x", 1, more), known1), false, why);
@@ -48,6 +50,51 @@ test("a chat with anything of the page's own stays, however old", () => {
   // from the page's chat, so it stays.
   assert.equal(letGoable(chat("x", 1), new Set()), false);
   assert.equal(letGoable({ id: "n", chainId: null, shownAt: 1 }, known1), false, "a new chat's only copy is the page's");
+});
+
+// (fails before: yes — a chat whose session was not in the left bar's list stayed in the page for good, its transcript
+// and its last drawing with it: a team's chat, one past the list's newest 200, every chat opened while a search listed
+// others)
+test("a chat read from its session goes though the left bar's list does not hold it; one with a turn the page drew itself stays", () => {
+  const none = new Set();
+  const read = (/** @type {Record<string, any>} */ more = {}) => chat("x", 1, { readDrawn: 2, turns: [{ past: true }, { past: true }], ...more });
+  assert.equal(letGoable(read(), none), true, "every turn it holds came with a read of its session");
+  assert.equal(letGoable(read({ turns: [] }), none), true, "a session read with no turn yet");
+  assert.equal(letGoable(read({ turns: [{ past: true }, { past: false }] }), none), false, "a turn the page sent and drew itself: its row is the page's");
+  assert.equal(letGoable(read({ readDrawn: 0 }), none), false, "no read of it landed");
+  assert.equal(letGoable(read({ paused: {} }), none), false, "and what the page alone holds keeps it, as for any chat");
+  const chats = ["a", "b", "c", "d", "e", "f"].map((id, i) => chat(id, 100 + i, { readDrawn: 1 }));
+  assert.deepEqual(chatsToLet(chats, { current: "f", known: none }), ["a"], "past the four shown last, with no list at all");
+});
+
+// (fails before: yes — nothing heard a chat go: the Plan kept each chat's session answer and the notes it read, a
+// picture opened under a helper's card and a routine's card held the drawing they stood in)
+test("the parts of the page that keep things by a chat's session hear it go, let go of or deleted", () => {
+  /** @type {string[]} */
+  const heard = [];
+  releasesWithChat((chain) => void heard.push(chain));
+  chatReleased("s-a");
+  assert.deepEqual(heard, ["s-a"]);
+  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const letGo = app.slice(app.indexOf("function letChatsGo("), app.indexOf("/** The chat the transcript draws now"));
+  assert.match(letGo, /state\.chats\.delete\(id\);\s*chatReleased\(chain\);/);
+  const deleted = app.slice(app.indexOf("function leaveDeleted("), app.indexOf("function backTo("));
+  assert.match(deleted, /^function leaveDeleted\(chainId\) \{\n[^\n]*\n {2}chatReleased\(String\(chainId\)\);\n {2}const chat = chatByChain\(chainId\);/, "deleted, whether or not the page still held it");
+  for (const f of ["views/plan.js", "conversation/agent-card.js", "conversation/routine-card.js", "panes/next-request.js"])
+    assert.match(readFileSync(new URL(`../src/ui/harness/${f}`, import.meta.url), "utf8"), /\nreleasesWithChat\(\(chain\) =>/, f);
+});
+
+// (fails before: yes — each turn the page sent kept the server's whole record, its bodies and memory trace with it, for
+// as long as the chat was open)
+test("a turn keeps its request's record without the inspector's parts, which the inspector reads again", () => {
+  const rec = { id: "r1", tokens: { input: 5 }, cost: 0.01, agent: { status: "done", spentUsd: 0.02 }, memory: { chain: "c", turn: 3 }, changes: [{ path: "a" }],
+    inboundBody: "x".repeat(1000), shapedBody: "y", translation: { a: 1 }, shapedHeaders: { h: "v" }, memoryTrace: { steps: [] } };
+  assert.deepEqual(turnRecord(rec), { id: "r1", tokens: { input: 5 }, cost: 0.01, agent: { status: "done", spentUsd: 0.02 }, memory: { chain: "c", turn: 3 }, changes: [{ path: "a" }] });
+  assert.equal(turnRecord(null), null);
+  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const tl = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
+  assert.match(tl, /turn\.rec = turnRecord\(await api\(`\/requests\//, "the turn's own, as its reply ends");
+  assert.match(app, /meterRecords\.set\(newest, turnRecord\(r\)\)/, "the meter's, read for a reloaded turn");
 });
 
 test("what a chat let go of takes back: the view it showed and the cards opened on it", () => {

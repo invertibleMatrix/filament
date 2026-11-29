@@ -5,7 +5,7 @@
 // lazily on the first diff, so chats without changes pay nothing; until it loads (or if it fails), the plain
 // renderer's rows are what show, never an empty box.
 import { h, setHtml, standing } from "../../lib/dom.js";
-import { langOf } from "./highlighter.js";
+import { langOf, shikiCore } from "./highlighter.js";
 import { whenShown } from "./when-shown.js";
 
 /** @type {Promise<any> | null} */
@@ -15,13 +15,6 @@ const load = () =>
     pierrePromise = null;
     return null;
   }));
-
-/** @type {any} */
-let highlighterPromise = null;
-const highlighter = () =>
-  (highlighterPromise ??= import("../vendor/shiki/shiki.mjs").then((m) =>
-    m.createHighlighterCore({ themes: Object.values(m.THEMES), langs: Object.values(m.LANGS), engine: m.createJavaScriptRegexEngine() }),
-  ));
 
 /**
  * The shiki themes a rich diff is drawn in, both at once: each token carries its light and its dark color
@@ -81,7 +74,7 @@ export function richPainter(preview) {
  * @param {{ lang?: string, unified?: boolean }} [o]
  */
 export async function richDiff(patch, o = {}) {
-  const [pierre, hl] = await Promise.all([load(), highlighter()]);
+  const [pierre, hl] = await Promise.all([load(), shikiCore()]);
   if (!pierre || !hl) return null;
   try {
     const parsed = pierre.parsePatchFiles(patch);

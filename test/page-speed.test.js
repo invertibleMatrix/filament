@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { onceAFrame } from "../src/ui/harness/lib/once-a-frame.js";
-import { createFencePainter, KEPT_FENCES, SLICE_MS } from "../src/ui/harness/lib/highlighter.js";
+import { createFencePainter, KEPT_CHARS, KEPT_FENCES, SLICE_MS } from "../src/ui/harness/lib/highlighter.js";
 
 const src = (/** @type {string} */ p) => readFileSync(new URL(`../src/ui/${p}`, import.meta.url), "utf8");
 
@@ -77,7 +77,7 @@ function painterOf({ cost = 1, theme = () => "github-dark" } = {}) {
   };
   const painter = createFencePainter({
     load: async () => hl,
-    parse: (html) => ({ html, cloneNode: () => ({ html, copy: true }) }),
+    parse: (html) => ({ html }),
     theme,
     now: () => clock,
     rest: async () => {
@@ -101,8 +101,20 @@ test("a fence drawn again is coloured from what was kept: shiki colours each cod
   await painter.paint(rootOf(again));
   assert.equal(w.coloured.length, 2, "nothing coloured twice");
   assert.deepEqual(painted, [2, 1, 4, 3]);
-  assert.equal(again[0].pre.copy, true, "each block takes a copy of its own");
-  assert.notEqual(again[0].pre, first[0].pre);
+  assert.equal(again[0].pre.html, first[0].pre.html, "the colouring kept");
+  assert.notEqual(again[0].pre, first[0].pre, "each block takes a pre of its own");
+});
+
+// (fails before: yes — the kept were shiki's parsed pre elements, a node a token: full, about a million nodes held off
+// the page)
+test("what it keeps of a coloured fence is shiki's HTML, its characters counted against the bound", async () => {
+  const { painter } = painterOf({ cost: 0 });
+  await painter.paint(rootOf([fence("let a = 1;", "js", 1, [])]));
+  const [[key, html]] = [...painter.kept];
+  assert.equal(typeof html, "string");
+  assert.equal(html, "<pre>let a = 1;</pre>");
+  assert.equal(key, "github-dark\njavascript\nlet a = 1;");
+  assert.ok(KEPT_CHARS >= 4_000_000, "words are cheap beside the nodes they make");
 });
 
 // (fails before: yes — in document order, all in one task)
@@ -123,7 +135,7 @@ test("a fence drawn away, coloured by another pass, or streaming while a slice w
   let clock = 0;
   const painter = createFencePainter({
     load: async () => ({ codeToHtml: (/** @type {string} */ code) => { clock += SLICE_MS; return code; } }),
-    parse: (html) => ({ cloneNode: () => ({ html }) }),
+    parse: (html) => ({ html }),
     theme: () => "github-light",
     now: () => clock,
     rest: async () => {

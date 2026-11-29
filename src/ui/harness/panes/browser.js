@@ -633,8 +633,17 @@ export function renderBrowser(body, ctx) {
     if (!stage.isConnected) return stop();
     if (viewOnly) return park();
     const tab = String(shownTab()?.id || "");
+    // Not before the person — the window hidden, a screen over the panes —: parked, and nothing of the window measured
+    // (the check runs four times a second).
+    if (!seen()) {
+      park();
+      picture.classList.add("hidden");
+      // Seen again with the stage covered, its picture is read at once, not a throttle's wait later.
+      shotAt = 0;
+      return;
+    }
     const { rect, covered } = where();
-    const visible = seen() && rect.width >= 8 && rect.height >= 8;
+    const visible = rect.width >= 8 && rect.height >= 8;
     if (!st?.available || !tab || !visible || covered) {
       park();
       if (covered && st?.available && tab) shot();
@@ -687,10 +696,12 @@ export function renderBrowser(body, ctx) {
 
   // Out of sight the reads wait: a page kept hidden (a tab behind, a window minimized, another machine's page the
   // desktop app keeps out of view) asked for the chat's browser every 1.5 s, and kept the tab it shows from ever
-  // closing unused. Shown again, `onShown` reads it at once.
+  // closing unused — so did a pane under Library, Settings or a Space. Shown again, `onShown` reads it at once; a
+  // screen gone, the next look.
   const looks = setInterval(() => {
     if (!stage.isConnected) return stop();
-    if (doc.visibilityState !== "hidden") void look();
+    if (seen()) void look();
+    else unwatch();
   }, LOOK_MS);
   const places = bridge ? setInterval(place, PLACE_MS) : setInterval(() => (stage.isConnected ? shot() : stop()), SHOT_MS);
   /** @type {any} */

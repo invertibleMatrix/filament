@@ -4,12 +4,14 @@
 // chat without code pays nothing. Closed blocks are highlighted in place; an open fence (still streaming) stays
 // plain until it closes; the theme follows the page (github-dark / github-light); a highlighter that fails to load
 // leaves the escaped plain text in place — the renderer degrades, it never breaks.
-// A fence is coloured once for what it holds (HarnessV4_Worktrees_Plan S2): shiki's pre is kept by theme, grammar and
-// code, and a block drawn again — a chat switched back to, a turn redrawn — takes a copy of it. shiki is slow (about
+// A fence is coloured once for what it holds (HarnessV4_Worktrees_Plan S2): shiki's HTML is kept by theme, grammar and
+// code, and a block drawn again — a chat switched back to, a turn redrawn — takes a pre parsed from it. Kept as words,
+// not as elements: a pre holds a node a token, and the cache full was about a million nodes held off the page. shiki is slow (about
 // 13 ms for 24 lines), and a switch coloured every fence of the chat again, in one task: half of its half second on
 // three short chats. The rest is done in slices of a few milliseconds, the newest fence first (a chat opens on its
 // tail), so a chat with many fences never holds the page.
 import { prefs } from "../prefs.js";
+import { setHtml } from "../../lib/dom.js";
 
 /** @type {Promise<any> | null} */
 let hlPromise = null;
@@ -20,6 +22,12 @@ const load = () =>
       hlPromise = null;
       return null;
     }));
+
+/**
+ * shiki's highlighter, the page's one: the fences', the code viewer's and the diffs' (lib/diff-render.js), each grammar
+ * and theme loaded once. Null where it cannot load, asked again at the next use.
+ */
+export const shikiCore = () => load();
 
 /** The aliases the fence labels actually arrive as → the vendored grammar names. */
 const ALIAS = {
@@ -47,38 +55,38 @@ const themeNow = () => (document.documentElement.classList.contains("theme-zai-l
 
 /** How long one slice of colouring runs before the page has its turn, in ms. */
 export const SLICE_MS = 12;
-/** The coloured fences kept: at most this many, holding at most this much code. */
+/** The coloured fences kept: at most this many, their code and HTML at most this many characters. */
 export const KEPT_FENCES = 400;
-export const KEPT_CHARS = 4_000_000;
+export const KEPT_CHARS = 12_000_000;
 
 /**
  * A painter of fences: `load` gives shiki's highlighter (null when it cannot load), `parse` turns its HTML into the
- * page's own pre, `theme` reads the page's theme; `now` and `rest` time the slices (a test's own). DOM-free.
+ * page's own pre, a new one each time; `theme` reads the page's theme; `now` and `rest` time the slices (a test's own).
+ * DOM-free.
  * @param {{ load: () => Promise<any>, parse: (html: string) => any, theme: () => string, now?: () => number, rest?: () => Promise<unknown> }} io
  */
 export function createFencePainter(io) {
   const now = io.now || (() => performance.now());
   const rest = io.rest || (() => new Promise((r) => setTimeout(r, 0)));
-  /** shiki's pre by theme, grammar and code, the one used longest ago first. @type {Map<string, any>} */
+  /** shiki's HTML by theme, grammar and code, the one used longest ago first. @type {Map<string, string>} */
   const kept = new Map();
   let chars = 0;
-  /** A copy of the fence's coloured pre: kept, else made and kept. @param {any} hl @param {string} code @param {string} lang @param {string} theme */
+  /** The fence's coloured pre, parsed from shiki's HTML: kept, else made and kept. @param {any} hl @param {string} code @param {string} lang @param {string} theme */
   const shinyOf = (hl, code, lang, theme) => {
     const key = `${theme}\n${lang}\n${code}`;
-    let pre = kept.get(key);
-    if (pre) kept.delete(key);
-    else {
-      pre = io.parse(hl.codeToHtml(code, { lang, theme }));
-      if (!pre) return null;
-      chars += key.length;
-    }
-    kept.set(key, pre);
-    for (const k of kept.keys()) {
+    const had = kept.get(key);
+    const html = had ?? String(hl.codeToHtml(code, { lang, theme }));
+    const pre = io.parse(html);
+    if (!pre) return null;
+    if (had === undefined) chars += key.length + html.length;
+    else kept.delete(key);
+    kept.set(key, html);
+    for (const [k, v] of kept) {
       if (kept.size <= KEPT_FENCES && chars <= KEPT_CHARS) break;
       kept.delete(k);
-      chars -= k.length;
+      chars -= k.length + v.length;
     }
-    return pre.cloneNode(true);
+    return pre;
   };
   return {
     kept,
@@ -120,13 +128,18 @@ export function createFencePainter(io) {
   };
 }
 
-/** shiki's HTML as the page's pre: the card's own surface, not github's page background. @param {string} html */
+/**
+ * shiki's HTML as the page's pre — parsed in a template's own inert document, then taken into the page —: the card's own
+ * surface, not github's page background. @param {string} html
+ */
 const pageShiny = (html) => {
-  const shiny = new DOMParser().parseFromString(html, "text/html").querySelector("pre");
+  const parsing = document.createElement("template");
+  setHtml(parsing, html);
+  const shiny = parsing.content.querySelector("pre");
   if (!shiny) return null;
   shiny.removeAttribute("style");
   shiny.classList.add("code");
-  return document.importNode(shiny, true);
+  return document.adoptNode(shiny);
 };
 const painter = createFencePainter({ load, parse: pageShiny, theme: themeNow });
 

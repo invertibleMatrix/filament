@@ -2,21 +2,30 @@
 // The chats the page lets go of (the bench of 10-25: every chat opened stayed in `state.chats` with its transcript
 // whole, and a page open all day only grew — 19 → 122 MB over one long turn among 60 chats). The open chat and the few
 // shown last are kept; an older one goes once nothing of it lives only in the page: its session is in the archive's
-// list, so the sidebar draws its row from there, and opening it again reads it again from its session. The view it
-// showed and the cards opened on it are kept apart, small, so it opens as it was left.
+// list, so the sidebar draws its row from there, or every turn it holds came with a read of its session — a team's
+// chat, one past the list's newest 200, one opened while a search lists others — so its row is no page's own either.
+// Opening it again reads it again from its session. The view it showed and the cards opened on it are kept apart,
+// small, so it opens as it was left.
 
 /** How many chats are kept besides the open one, the most recently shown first. */
 export const KEEP_SHOWN = 4;
 
 /**
- * Whether a chat holds nothing the page alone has: a session in the archive's list, no turn of its own running or
- * waiting to send, no message queued, no ask paused on it, no summon, resume or compaction armed.
+ * Whether the chat is as a read of its session left it: one landed (app.js `hydrate`), and each turn it holds came
+ * with one — none the page sent and drew itself. @param {any} chat
+ */
+const asRead = (chat) => (Number(chat.readDrawn) || 0) > 0 && (chat.turns || []).every((/** @type {any} */ t) => t.past);
+
+/**
+ * Whether a chat holds nothing the page alone has: a session in the archive's list or read as it stands, no turn of
+ * its own running or waiting to send, no message queued, no ask paused on it, no summon, resume or compaction armed or
+ * asked for.
  * @param {any} chat @param {Set<string>} known  the archive's session ids
  */
 export function letGoable(chat, known) {
-  if (!chat?.chainId || !known.has(String(chat.chainId))) return false;
+  if (!chat?.chainId || !(known.has(String(chat.chainId)) || asRead(chat))) return false;
   if (chat.live || chat.waiting || chat.paused || chat.summoned || chat.resume) return false;
-  if (chat.compactAfter || chat.catchingUp || chat.hydrateAfterSend) return false;
+  if (chat.compactAfter || chat.catchingUp || chat.hydrateAfterSend || Number(chat.compactAsked) > 0) return false;
   return !(chat.queue?.items?.length);
 }
 
@@ -30,6 +39,21 @@ export function chatsToLet(chats, o) {
   const others = [...chats].filter((c) => c && c.id !== o.current);
   others.sort((a, b) => (Number(b.shownAt) || 0) - (Number(a.shownAt) || 0));
   return others.slice(keep).filter((c) => letGoable(c, o.known)).map((c) => String(c.id));
+}
+
+/** What the parts of the page that keep things by a chat's session do as the chat goes. @type {Set<(chain: string) => void>} */
+const holders = new Set();
+
+/**
+ * A part of the page that keeps things by a chat's session — reads of it, what it drew for it — lets them go with the
+ * chat: `fn` hears each chat the page lets go of or deletes.
+ * @param {(chain: string) => void} fn
+ */
+export const releasesWithChat = (fn) => void holders.add(fn);
+
+/** A chat the page let go of or deleted: every part that keeps things by its session lets them go. @param {string} chain */
+export function chatReleased(chain) {
+  for (const fn of holders) fn(chain);
 }
 
 /**

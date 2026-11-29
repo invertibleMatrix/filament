@@ -14,6 +14,7 @@ import { ICONS } from "../lib/icons.js";
 import { followWhileDrawn } from "../lib/follow-drawn.js";
 import { routineView } from "../space/routine-sheet.js";
 import { routineHands } from "../space/routine-presses.js";
+import { releasesWithChat } from "../lib/release.js";
 
 /**
  * What a call made, as its run said it (the `routine` event, kept on the call by labels.js), or as its answer says it
@@ -87,6 +88,11 @@ const folds = {
  * @type {Map<string, { el: HTMLElement, key: string }>}
  */
 const cards = new Map();
+// A chat the page lets go of (lib/release.js) takes its cards with it: a card that follows no Space has no leaving of
+// the page to let it go, and held here it held its turn's drawing.
+releasesWithChat((chain) => {
+  for (const k of cards.keys()) if (k.startsWith(`${chain}|`)) cards.delete(k);
+});
 
 /**
  * The card under a call that made a routine: the one that stands for that call, else a new one, which reads its

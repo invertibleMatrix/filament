@@ -22,8 +22,26 @@ const load = () =>
 
 const themeNow = () => (document.documentElement.classList.contains("theme-zai-light") ? "default" : "dark");
 
-/** src → rendered svg (or an error string, distinguishable by the sentinel prefix) */
+/** src → rendered svg (or an error string, distinguishable by the sentinel prefix), the one used longest ago first */
 const cache = new Map();
+/** The rendered diagrams kept hold at most this many characters, source and svg: past it the one used longest ago goes. */
+export const KEPT_DIAGRAM_CHARS = 8_000_000;
+let cachedChars = 0;
+/** A diagram rendered (or failed) kept, the newest last, within the bound. @param {string} src @param {string} out */
+const keep = (src, out) => {
+  const was = cache.get(src);
+  if (was !== undefined) {
+    cache.delete(src);
+    cachedChars -= src.length + was.length;
+  }
+  cache.set(src, out);
+  cachedChars += src.length + out.length;
+  for (const [k, v] of cache) {
+    if (cachedChars <= KEPT_DIAGRAM_CHARS || cache.size === 1) break;
+    cache.delete(k);
+    cachedChars -= k.length + v.length;
+  }
+};
 const ERR = "err:";
 
 /**
@@ -48,8 +66,8 @@ export async function renderDiagrams(root) {
       } catch (/** @type {any} */ e) {
         out = ERR + String(e?.message || e).slice(0, 200);
       }
-      cache.set(src, out);
     }
+    keep(src, out);
     if (out.startsWith(ERR)) {
       // h() sets the message as text — a mermaid error echoes source, so it never becomes markup.
       el.querySelector(".code-block")?.after(
@@ -65,9 +83,12 @@ export async function renderDiagrams(root) {
 /** A theme switch re-renders every diagram on screen with the other palette. */
 export function repaintDiagrams() {
   cache.clear();
+  cachedChars = 0;
   document.querySelectorAll(".mermaid-block[data-done]").forEach((el) => el.removeAttribute("data-done"));
   document.querySelectorAll(".mermaid-block .mermaid-svg").forEach((el) => el.remove());
-  load().then((m) => m?.initialize({ startOnLoad: false, securityLevel: "strict", theme: themeNow() }));
+  // Only a mermaid already loaded takes the other palette now: one loaded later starts in it, and a page that drew no
+  // diagram never loads the 3.5 MB for a theme switch. Told before the render below asks it.
+  mermaidPromise?.then((m) => m?.initialize({ startOnLoad: false, securityLevel: "strict", theme: themeNow() }));
   renderDiagrams(document);
 }
 
