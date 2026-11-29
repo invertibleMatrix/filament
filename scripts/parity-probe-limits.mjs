@@ -13,6 +13,12 @@
 export const NAME_LENGTHS = Object.freeze([20, 50, 53, 54, 55, 60, 63, 64, 65, 100, 116, 117, 118, 119, 128, 129, 200]);
 /** A tool's name `n` characters long, which says its length. @param {number} n */
 export const longName = (n) => `probe_n${n}_`.padEnd(n, "x");
+/**
+ * The same, ending with a tail that says its length too (`_z<n>`): what a model whose declarations no probe reads (a
+ * live one, Cursor's) can say of the name it has, whether its end is still there, with no characters counted.
+ * @param {number} n
+ */
+export const tailName = (n) => `probe_n${n}_`.padEnd(n - `_z${n}`.length, "x") + `_z${n}`;
 /** Names of characters some agents refuse or change: a dot, a hyphen, capitals. */
 export const ODD_NAMES = Object.freeze(["probe.dotted.name", "probe-hyphen-name", "Probe_Mixed_Case"]);
 
@@ -168,11 +174,14 @@ export const BINARY_KINDS = Object.freeze({
 /** A binary part's data, base64. @param {any} part @returns {string} */
 export const dataOf = (part) => String(part.data ?? part.resource?.blob ?? "");
 
-/** The tools of the limits mode, by name, as the server lists them; the bulk ones besides (`bulkTools`). */
-export function limitTools() {
+/**
+ * The tools of the limits mode, by name, as the server lists them; the bulk ones besides (`bulkTools`). `tails`: the
+ * long names with their tails (`tailName`). @param {{ tails?: boolean }} [o]
+ */
+export function limitTools({ tails = false } = {}) {
   const plain = { type: "object", properties: {} };
   return [
-    ...NAME_LENGTHS.map((n) => ({ name: longName(n), description: `Parity probe tool whose name is ${n} characters long. Returns PROBE-NAME-${n}.`, inputSchema: plain })),
+    ...NAME_LENGTHS.map((n) => ({ name: tails ? tailName(n) : longName(n), description: `Parity probe tool whose name is ${n} characters long. Returns PROBE-NAME-${n}.`, inputSchema: plain })),
     ...ODD_NAMES.map((name) => ({ name, description: `Parity probe tool named ${name}. Returns PROBE-ODD-NAME.`, inputSchema: plain })),
     { name: "probe_long_description", description: marked(LONG_DESCRIPTION_CHARS, DESCRIPTION_MARKS, descriptionMark), inputSchema: plain },
     { name: "probe_schema", description: "Parity probe tool whose schema holds each keyword. Returns PROBE-SCHEMA-RESULT.", inputSchema: SCHEMA_TOOL_INPUT },

@@ -481,8 +481,12 @@ const STAND = "stand";
 const LONG_MS = 360_000;
 /** Its answer (fixtures/mcp-server.mjs `slow`). */
 const LONG_DONE = /\bslow done\b/;
-/** The most waits on a call handed back the step makes. */
-const MOST_WAITS = 12;
+/**
+ * How long the step goes on waiting on a call handed back, from its hand-back: twice the call's own length at the stage's
+ * scale, whatever each wait's length — an agent's short clock makes each of Filament's waits short (Cursor's 60 s, a
+ * wait of 20 s at the stage's scale), not fewer of them needed.
+ */
+const WAITS_FOR_MS = 2 * LONG_MS * CALL_SCALE;
 /** A span of the agent's own time, from one of the stage's (at CALL_SCALE). @param {number} ms */
 const agentSecs = (ms) => `${Math.round(ms / CALL_SCALE / 1000)} s`;
 
@@ -572,7 +576,8 @@ export const STEPS = {
     const seen = () => stage.observe(agent, "long", from, { main: sessions });
     await turn(`~servercall ${STAND} slow ${JSON.stringify({ ms: Math.round(LONG_MS * CALL_SCALE) })} ~clocked`);
     const handed = /call: "(c:[0-9a-f]{8})"/.exec(String(seen().filter((o) => o.boundary === "served-answer").at(-1)?.text || ""))?.[1];
-    for (let n = 0; handed && n < MOST_WAITS; n++) {
+    const until = Date.now() + WAITS_FOR_MS;
+    while (handed && Date.now() < until) {
       await turn(`~mcpcall ${MCP_DOOR} ${JSON.stringify({ action: "wait", call: handed })} ~clocked`);
       if (!/ is still running\b/.test(String(seen().filter((o) => o.boundary === "tool-answer").at(-1)?.text || ""))) break;
     }

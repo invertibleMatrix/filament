@@ -11,17 +11,19 @@
 // names, a long description, a schema of every keyword, long and binary results, a slow call), and PROBE_MCP_BULK more
 // of PROBE_MCP_BULK_CHARS characters each (3,000 unless set), their schema PROBE_MCP_BULK_PROPS properties more than
 // its one (those alone where PROBE_MCP_BULK_ONLY is 1); where PROBE_MCP_ALWAYS_LOAD is 1 too, each marked to load
-// up front (Claude Code's `anthropic/alwaysLoad`). Where PROBE_MCP_HTTP is 1, it speaks streamable HTTP on a port of
+// up front (Claude Code's `anthropic/alwaysLoad`); where PROBE_MCP_NAME_TAILS is 1, its long names end with a tail that
+// says their length (`tailName`). Where PROBE_MCP_HTTP is 1, it speaks streamable HTTP on a port of
 // this machine's instead of stdio, as Filament's MCP door does (the slow probe); PROBE_MCP_EVENTS names a file of what
 // befell each slow call.
 import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
-import { BINARY_KINDS, BINARY_RESULT, LONG_RESULT_CHARS, NAME_LENGTHS, ODD_NAMES, RESULT_MARKS, bulkTools, limitTools, longName, marked, resultMark } from "./parity-probe-limits.mjs";
+import { BINARY_KINDS, BINARY_RESULT, LONG_RESULT_CHARS, NAME_LENGTHS, ODD_NAMES, RESULT_MARKS, bulkTools, limitTools, longName, marked, resultMark, tailName } from "./parity-probe-limits.mjs";
 
 const LIMITS = process.env.PROBE_MCP_LIMITS === "1";
+const TAILS = process.env.PROBE_MCP_NAME_TAILS === "1";
 const DIRECT = [{ name: "probe_direct", description: "Parity probe tool whose server's config asks it loaded up front. Returns PROBE-DIRECT-RESULT.", inputSchema: { type: "object", properties: {} } }];
-const TOOLS = LIMITS ? (process.env.PROBE_MCP_BULK_ONLY === "1" ? [] : limitTools()) : process.env.PROBE_MCP_DIRECT === "1" ? DIRECT : [
+const TOOLS = LIMITS ? (process.env.PROBE_MCP_BULK_ONLY === "1" ? [] : limitTools({ tails: TAILS })) : process.env.PROBE_MCP_DIRECT === "1" ? DIRECT : [
   { name: "probe_upfront", description: "Parity probe tool marked to load up front. Returns PROBE-UPFRONT-RESULT.", inputSchema: { type: "object", properties: {} }, _meta: { "anthropic/alwaysLoad": true } },
   { name: "probe_plain", description: "Parity probe tool with no loading mark. Returns PROBE-PLAIN-RESULT.", inputSchema: { type: "object", properties: {} } },
   {
@@ -55,7 +57,7 @@ const note = (event, more = {}) => process.env.PROBE_MCP_EVENTS && appendFileSyn
  */
 function limitCall(msg, out) {
   const name = String(msg.params?.name || "");
-  const n = NAME_LENGTHS.find((len) => longName(len) === name);
+  const n = NAME_LENGTHS.find((len) => (TAILS ? tailName(len) : longName(len)) === name);
   if (n) return out({ id: msg.id, result: said(`PROBE-NAME-${n}`) }), true;
   if (ODD_NAMES.includes(name)) return out({ id: msg.id, result: said("PROBE-ODD-NAME") }), true;
   if (name === "probe_long_description") return out({ id: msg.id, result: said("PROBE-LONG-DESCRIPTION-RESULT") }), true;

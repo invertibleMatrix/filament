@@ -65,7 +65,13 @@ test("each agent's program reads a boundary as its traits say, and an unprobed o
   assert.equal(readingOf("permission", { native: false, record: null }).why, "ACP carries no words of the client's on a refusal to the model");
   // (fails before: yes — a record no refusal probe filled was read as one that saw its program give its model its own
   // words: Cursor's CLI, whose probe the machine's own hooks spoiled)
-  assert.equal(readingOf("permission", { native: false, record: traitsOf("cursor") }).why, "no probe saw cursor@2026.09.10-fd3934a give its model Filament's words for a refusal");
+  // Cursor's record as a probe left it, its refusal probe's traits taken out, and with one that saw its own words.
+  const cursorRec = /** @type {any} */ (traitsOf("cursor"));
+  const cursorAt = `${cursorRec.agent}@${cursorRec.version}`;
+  const noRefusal = { ...cursorRec, traits: Object.fromEntries(Object.entries(cursorRec.traits).filter(([k]) => !k.startsWith("refusal."))) };
+  assert.equal(readingOf("permission", { native: false, record: noRefusal }).why, `no probe saw ${cursorAt} give its model Filament's words for a refusal`);
+  const ownWords = { ...noRefusal, traits: { ...noRefusal.traits, "refusal.metaReachesModel": { value: false, probe: "refusal" } } };
+  assert.equal(readingOf("permission", { native: false, record: ownWords }).why, `${cursorAt} gives its model its own words for a refusal, not Filament's`);
   assert.equal(readingOf("hook", { native: false, record: null, event: "Stop" }).why, "ACP has no hooks");
   assert.throws(() => readingOf("hook", { native: false, record: claude }), /names its hook/);
 });
@@ -327,9 +333,12 @@ test("the chat's server's tools: each reachable (TL-06) and whole under its own 
   // measured them: Cursor's CLI and any other ACP agent, served the door, were judged as never offered it)
   // A program no probe measured, served the door: its load and call as seen, and what its program hands its model of the
   // load's long answer measured by no probe, as TL-22 holds an answer.
-  const cursor = traitsOf("cursor");
+  // Cursor's record as a probe left it, the traits of its limits taken out.
+  const probed = /** @type {any} */ (traitsOf("cursor"));
+  const limitsTrait = /^(tools\.(names|description|schema|schemaWholeUpTo|searchWhole|budget)|results\.|calls\.)/;
+  const cursor = { ...probed, traits: Object.fromEntries(Object.entries(probed.traits).filter(([k]) => !limitsTrait.test(k))) };
   const unmeasured = (/** @type {string} */ of) => ({ met: false, why: `no probe measured what ${of}'s program hands its model of its load's ${String(load.text).length} characters` });
-  assert.deepEqual(p["TL-21"].test?.([...door, find, load, call], { agent: "cursor", record: cursor }), unmeasured("cursor@2026.09.10-fd3934a"));
+  assert.deepEqual(p["TL-21"].test?.([...door, find, load, call], { agent: "cursor", record: cursor }), unmeasured(`${probed.agent}@${probed.version}`));
   assert.deepEqual(p["TL-21"].test?.([...door, find, load, call], { agent: "acp", record: null }), unmeasured("acp"));
   assert.equal(p["TL-21"].test?.(bulk(), { agent: "cursor", record: cursor })?.why, "Filament never served its program its door: a tool its program leaves out or cuts has no other way to its model");
   // A program a probe measured hands its model the load whole within its cap, or the head that keeps Filament's pointer.
