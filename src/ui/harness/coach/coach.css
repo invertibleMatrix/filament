@@ -54,10 +54,14 @@
   pointer-events: none;
   border-radius: 10px;
   box-shadow: 0 0 0 2px var(--color-sys-blue, #0a84ff);
-  animation: coach-pulse 1.8s ease-out infinite;
+  animation: coach-pulse 1.8s steps(13) infinite;
 }
+/* The ring eases out, its curve in the stops, at most 30 changes a second (harness.css says why, by its spin keyframes). */
 @keyframes coach-pulse {
   0% { box-shadow: 0 0 0 2px var(--color-sys-blue, #0a84ff), 0 0 0 2px color-mix(in oklab, var(--color-sys-blue, #0a84ff) 45%, transparent); }
+  25% { box-shadow: 0 0 0 2px var(--color-sys-blue, #0a84ff), 0 0 0 5.8px color-mix(in oklab, var(--color-sys-blue, #0a84ff) 28%, transparent); }
+  50% { box-shadow: 0 0 0 2px var(--color-sys-blue, #0a84ff), 0 0 0 8.8px color-mix(in oklab, var(--color-sys-blue, #0a84ff) 14.2%, transparent); }
+  75% { box-shadow: 0 0 0 2px var(--color-sys-blue, #0a84ff), 0 0 0 11.1px color-mix(in oklab, var(--color-sys-blue, #0a84ff) 4.2%, transparent); }
   100% { box-shadow: 0 0 0 2px var(--color-sys-blue, #0a84ff), 0 0 0 12px transparent; }
 }
 /* The page behind a tip (the owner's of 11-09: "dim the background only keep the bubble tip and the target in focus"):

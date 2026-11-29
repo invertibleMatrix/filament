@@ -406,7 +406,7 @@
    re-rasters the text: run smooth, that is every frame of the sweep, 120 a second on a 120 Hz screen. The shimmers
    step it instead, steps(60) on their 4 s cycle: a timing function spans one keyframe to the next, so the 2 s sweep
    moves in 60 steps, 30 a second, and the still half, its value never changing, paints nothing. A loading image's
-   placeholder, there a moment, runs it smooth. */
+   placeholder steps it 30 a second too: nothing on the page changes faster forever (said by the spin keyframes). */
 @keyframes gradient-flow {
   0% { background-position: 100% 0; }
   50%, 100% { background-position: 0% 0; }
@@ -610,7 +610,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .pbtn .pbtn-dot { margin-left: -2px; }
 /* Work goes on in its pane out of sight — the plan's tasks, the agent in the browser (the owner's of 11-10): a blue dot
    breathing after its name, as the Chat tab's while the agent works; the button out of ⋯ for it gives its name first. */
-.pbtn-works { flex: none; width: 7px; height: 7px; margin-left: -2px; border-radius: 50%; background: var(--color-sys-blue); animation: view-dot-breathe 1.6s ease-in-out infinite; }
+.pbtn-works { flex: none; width: 7px; height: 7px; margin-left: -2px; border-radius: 50%; background: var(--color-sys-blue); animation: view-dot-breathe 1.6s steps(6) infinite; }
 [data-motion="off"] .pbtn-works { animation: none; }
 [data-motion="reduced"] .pbtn-works { animation: none; }
 @media (prefers-reduced-motion: reduce) { .pbtn-works { animation: none; } }
@@ -821,7 +821,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 @media (prefers-reduced-motion: reduce) { .sess-title.is-named, .now-title.is-named, .c-title.is-named { animation: none; } }
 .sess-age { color: var(--color-foreground-subtle); font-size: var(--text-ui-sm); white-space: nowrap; flex: none; }
 .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-border); flex: none; }
-.live-spin { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--color-foreground-subtle); animation: spin 1s linear infinite; }
+.live-spin { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--color-foreground-subtle); animation: spin 1s steps(30) infinite; }
 .live-spin svg { width: 16px; height: 16px; }
 @media (prefers-reduced-motion: reduce) { .live-spin { animation: none; } }
 .sess-row .pin {
@@ -854,7 +854,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .now-gdot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .now-gdot.needs { background: var(--color-sys-orange); }
 .now-gdot.done { background: var(--color-sys-green); }
-.now-gspin { display: flex; flex: none; color: var(--color-foreground-subtle); animation: spin 1s linear infinite; }
+.now-gspin { display: flex; flex: none; color: var(--color-foreground-subtle); animation: spin 1s steps(30) infinite; }
 .now-gspin svg { width: 10px; height: 10px; }
 .now-clear { margin-left: auto; padding: 0 4px; border: 0; background: none; font: inherit; font-weight: 500; color: var(--color-foreground-subtle); cursor: pointer; border-radius: 4px; }
 .now-clear:hover { color: var(--color-foreground); }
@@ -911,7 +911,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .now-under { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px 0 37px; border-radius: 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); cursor: pointer; }
 .now-under:hover { background: var(--color-surface-hover); }
 .now-under:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: -2px; }
-.now-under-spin { display: flex; flex: none; color: var(--color-sys-purple-text); animation: spin 1s linear infinite; }
+.now-under-spin { display: flex; flex: none; color: var(--color-sys-purple-text); animation: spin 1s steps(30) infinite; }
 .now-under-spin svg { width: 10px; height: 10px; }
 .now-under-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* An agent you started, among the lines under its chat: the Projects list's "side" tag, in its word. */
@@ -1185,7 +1185,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    agent; orange while it waits for you. */
 .turn-live { display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; min-width: 0; padding: 2px 0 6px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums; }
 .turn-live.hidden { display: none; }
-.turn-live-spin { display: grid; place-items: center; flex: none; width: 14px; height: 14px; margin-right: 4px; color: var(--color-sys-blue-text); animation: spin 1s linear infinite; }
+.turn-live-spin { display: grid; place-items: center; flex: none; width: 14px; height: 14px; margin-right: 4px; color: var(--color-sys-blue-text); animation: spin 1s steps(30) infinite; }
 .turn-live-spin svg { width: 14px; height: 14px; }
 @media (prefers-reduced-motion: reduce) { .turn-live-spin { animation: none; } }
 .turn-live-lead { font-weight: 600; color: var(--color-foreground); }
@@ -1206,8 +1206,8 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .compacting-row.has-bar { flex-wrap: wrap; }
 .compacting-bar { position: relative; flex-basis: 100%; height: 4px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--color-sys-teal) 18%, transparent); }
 .compacting-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 2px; background: var(--color-sys-teal); transition: width 400ms ease; }
-.compacting-bar.is-busy .compacting-fill { width: 30%; animation: compacting-busy 1.4s ease-in-out infinite; }
-@keyframes compacting-busy { from { left: -30%; } to { left: 100%; } }
+.compacting-bar.is-busy .compacting-fill { width: 30%; animation: compacting-busy 1.4s steps(10) infinite; }
+@keyframes compacting-busy { 0% { left: -30%; } 25% { left: -13.2%; } 50% { left: 35%; } 75% { left: 83.2%; } 100% { left: 100%; } }
 
 /* How earlier turns are kept (proposal_ux §4.12 step 4): the sheet's head, its level control, the level's line, then the
    section; the Context pane's row that opens it. */
@@ -1529,7 +1529,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 }
 :is(.a-md, .skl-md) .md-img-load:hover { background: var(--color-surface-hover); }
 :is(.a-md, .skl-md) .md-img-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
-.a-md .md-img:not(.loaded) { background: linear-gradient(90deg, var(--color-surface) 25%, var(--color-surface-hover) 50%, var(--color-surface) 75%); background-size: 200% 100%; animation: gradient-flow 1.6s linear infinite; }
+.a-md .md-img:not(.loaded) { background: linear-gradient(90deg, var(--color-surface) 25%, var(--color-surface-hover) 50%, var(--color-surface) 75%); background-size: 200% 100%; animation: gradient-flow 1.6s steps(24) infinite; }
 .shim-note { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); margin: 4px 0; }
 .shim-note.is-warn { color: var(--color-sys-orange-text); }
 .shim-mark { font-weight: 600; margin-right: 6px; }
@@ -1917,7 +1917,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .sp-plan-ic { display: inline-flex; }
 .sp-plan-ic svg { width: 14px; height: 14px; }
 .sp-plan-ic.doing { color: var(--color-sys-blue-text); }
-.sp-plan-ic.is-live { animation: spin 1s linear infinite; }
+.sp-plan-ic.is-live { animation: spin 1s steps(30) infinite; }
 [data-motion="reduced"] .sp-plan-ic.is-live { animation: none; }
 @media (prefers-reduced-motion: reduce) { .sp-plan-ic.is-live { animation: none; } }
 .sp-agent { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px; }
@@ -1960,7 +1960,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .sc-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--sc-tone); }
 .status-capsule.is-working .sc-dot, .status-capsule.is-room .sc-dot {
   width: 11px; height: 11px; background: none; border: 2px solid color-mix(in oklab, var(--sc-tone) 28%, transparent); border-top-color: var(--sc-tone);
-  animation: spin 1s linear infinite;
+  animation: spin 1s steps(30) infinite;
 }
 @media (prefers-reduced-motion: reduce) { .status-capsule .sc-dot { animation: none; } }
 .sc-lead { flex: none; font-weight: 600; }
@@ -2262,9 +2262,16 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 /* The row a past turn's fold ends on while its work is not all read: what is shown, and the way to more. */
 .work-held { display: flex; align-items: baseline; gap: 8px; }
 .work-held .tool-note.link { padding-left: 0; }
-/* A spinner turns the HTML box its icon fills, never the <svg> itself: Chromium cannot hand a transform animation on an
-   svg element to the compositor, so it restyles the page every frame (perf-drive's busy blame: one turning icon cost
-   10.9% of the page's CPU on its own; the same turn on a box 0.6%). test/spin-on-box.test.js holds every stylesheet to it. */
+/* What moves forever on the page — a spinner, a breathing dot, a shimmer — changes at most 30 times a second, and never
+   moves an <svg> itself; test/forever-motion.test.js holds every stylesheet of the page's own to both.
+   - A smooth loop has the window draw every frame its screen shows, 120 a second on a 120 Hz screen, however few pixels
+     change: one 14 px spinner cost the GPU process 7% of a core so, and 3% stepped to 30 (a bare Electron page, 11-29).
+     Every loop on screen shares those frames, so one smooth loop costs what all of them do: none may be.
+   - A spinner turns the HTML box its icon fills: Chromium cannot hand a transform animation on an svg element to the
+     compositor, so the page itself restyles and paints it each frame (perf-drive's busy blame: 18.4% of the page's CPU
+     for one turning icon, 1.3% for the same turn on a box).
+   - A linear loop steps: `steps(n)` spans one keyframe to the next, n at most 30 a second of that span. An eased one keeps
+     its curve in its keyframes, stopped at each quarter of a span as its easing has it, and steps between them. */
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .steers { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
@@ -2329,8 +2336,8 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .agent-notice.is-err { color: var(--color-destructive); }
 /* The live view's loss (F3 item 16): the watchdog heard nothing while the run log grew, and is following it again. */
 .live-lost { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin: 4px 0; padding: 5px 12px; border-radius: 999px; font-size: var(--text-ui-sm); color: var(--color-foreground); background: color-mix(in oklab, var(--color-sys-orange) 14%, transparent); }
-.live-lost-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--color-sys-orange); animation: live-lost-pulse 1.2s ease-in-out infinite; }
-@keyframes live-lost-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.live-lost-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--color-sys-orange); animation: live-lost-pulse 1.2s steps(4) infinite; }
+@keyframes live-lost-pulse { 0%, 100% { opacity: 1; } 12.5%, 87.5% { opacity: 0.92; } 25%, 75% { opacity: 0.68; } 37.5%, 62.5% { opacity: 0.43; } 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .live-lost-dot { animation: none; } }
 .a-flag.err { color: var(--color-destructive); }
 .a-meta { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; min-width: 0; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); white-space: nowrap; overflow: hidden; user-select: none; }
@@ -2579,7 +2586,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .plan-ic.doing { color: var(--color-sys-blue-text); }
 /* The step in progress spins while its turn runs (the owner's of 11-10), still where Animations are Reduced, as the
    Plan's own marks (views.css). */
-.plan-ic.doing.is-live { animation: spin 1s linear infinite; }
+.plan-ic.doing.is-live { animation: spin 1s steps(30) infinite; }
 [data-motion="reduced"] .plan-ic.doing.is-live { animation: none; }
 @media (prefers-reduced-motion: reduce) { .plan-ic.doing.is-live { animation: none; } }
 .plan-ic.done { color: var(--color-success); }
@@ -2636,14 +2643,14 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .run-station { position: relative; padding-left: 16px; }
 .run-rail { position: absolute; left: 4px; top: 0; bottom: -8px; width: 1px; background: var(--color-workflow-trace, var(--color-border)); }
 .run-rail.passed { background: var(--color-workflow-trace-strong, var(--color-foreground-subtle)); }
-.run-rail.live { background: repeating-linear-gradient(to bottom, var(--color-warning) 0 4px, transparent 4px 8px); animation: wf-march 1s linear infinite; }
+.run-rail.live { background: repeating-linear-gradient(to bottom, var(--color-warning) 0 4px, transparent 4px 8px); animation: wf-march 1s steps(8) infinite; }
 .run-station:last-child .run-rail { bottom: 0; }
 .run-station-head { display: flex; align-items: center; gap: 8px; height: 32px; }
 .run-lamp { width: 10px; height: 10px; border-radius: 50%; flex: none; border: 1.5px solid var(--color-foreground-subtlest); }
-.run-lamp.running { background: var(--color-warning); border-color: var(--color-warning); animation: wf-beat 1.6s ease-in-out infinite; }
+.run-lamp.running { background: var(--color-warning); border-color: var(--color-warning); animation: wf-beat 1.6s steps(6) infinite; }
 .run-lamp.done { background: var(--color-success); border-color: var(--color-success); }
 .run-lamp.failed { background: var(--color-destructive); border-color: var(--color-destructive); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-destructive) 30%, transparent); }
-@keyframes wf-beat { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+@keyframes wf-beat { 0%, 100% { opacity: 1; } 12.5%, 87.5% { opacity: 0.92; } 25%, 75% { opacity: 0.7; } 37.5%, 62.5% { opacity: 0.48; } 50% { opacity: 0.4; } }
 .run-station-title { font-size: var(--text-ui-base); font-weight: 500; }
 .run-thought { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); padding: 0 0 4px 18px; }
 .run-body { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); padding: 0 0 4px 18px; white-space: pre-wrap; }
@@ -3414,7 +3421,13 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
   border: 1px solid var(--color-glass-border);
   box-shadow: inset 0 1px 0 var(--color-glass-edge), var(--shadow-glass);
 }
-@keyframes glass-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-sys-blue) 55%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
+@keyframes glass-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-sys-blue) 55%, transparent); }
+  12.5%, 87.5% { box-shadow: 0 0 0 0.5px color-mix(in oklab, var(--color-sys-blue) 48%, transparent); }
+  25%, 75% { box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-sys-blue) 27.5%, transparent); }
+  37.5%, 62.5% { box-shadow: 0 0 0 3.5px color-mix(in oklab, var(--color-sys-blue) 7%, transparent); }
+  50% { box-shadow: 0 0 0 4px transparent; }
+}
 @keyframes glass-sheet-in { from { transform: translateX(28px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes glass-pop-in { from { opacity: 0; transform: translateY(-6px) scale(0.97); } to { opacity: 1; transform: none; } }
 .sav-working .gradient, .sav-loading.gradient {
@@ -3426,7 +3439,7 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 
 /* A status dot: blue and breathing while it runs, green done, orange stopped short, red failed. */
 .sav-dot, .sp-sub-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--color-foreground-subtlest); }
-.tone-running > .sav-dot, .tone-running > .sp-sub-dot { background: var(--color-sys-blue); animation: glass-pulse 1.8s ease-in-out infinite; }
+.tone-running > .sav-dot, .tone-running > .sp-sub-dot { background: var(--color-sys-blue); animation: glass-pulse 1.8s steps(6) infinite; }
 .tone-ok > .sav-dot, .tone-ok > .sp-sub-dot { background: var(--color-sys-green); }
 .tone-warn > .sav-dot, .tone-warn > .sp-sub-dot { background: var(--color-sys-orange); }
 .tone-error > .sav-dot, .tone-error > .sp-sub-dot { background: var(--color-sys-red); }
@@ -3556,7 +3569,7 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .tk-copy svg { width: 14px; height: 14px; }
 .si-page { display: flex; flex-wrap: wrap; gap: 8px; }
 .tk-wait { display: flex; align-items: center; gap: 8px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
-.tk-spin { display: inline-flex; color: var(--aq-accent); animation: spin 1s linear infinite; }
+.tk-spin { display: inline-flex; color: var(--aq-accent); animation: spin 1s steps(30) infinite; }
 .tk-spin svg { width: 14px; height: 14px; }
 .tk-alt { font-size: var(--text-ui-sm); color: var(--aq-label-2); }
 .tk-alt summary { width: fit-content; cursor: pointer; }
@@ -3588,7 +3601,7 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .ssh-step.is-done .ssh-mark { color: var(--color-sys-green-text); }
 .ssh-step.is-failed .ssh-mark { color: var(--color-sys-red-text); }
 .ssh-step.is-running .ssh-mark { color: var(--aq-accent); }
-.ssh-step.is-running .ssh-mark { animation: spin 1s linear infinite; }
+.ssh-step.is-running .ssh-mark { animation: spin 1s steps(30) infinite; }
 .ssh-step-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); }
 .ssh-step-text b { font-size: var(--text-ui-base); font-weight: 600; color: var(--aq-label); }
 .ssh-step.is-pending .ssh-step-text b { color: var(--aq-label-2); }
@@ -3694,14 +3707,14 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
    Browser on top of the chat (views/host.js `view-browser`): the page it would open is the one shown. */
 .browser-line { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .conv-frame.view-browser > .dock .browser-line { display: none; }
-.browser-line-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-sys-blue); animation: browser-line-breathe 1.6s ease-in-out infinite; }
+.browser-line-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-sys-blue); animation: browser-line-breathe 1.6s steps(6) infinite; }
 .browser-line-words { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-line-who { color: var(--color-foreground); }
 .browser-line-go { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border: 1px solid var(--color-glass-sep); border-radius: 999px; background: transparent; color: var(--color-foreground); font: inherit; cursor: pointer; }
 .browser-line-go:hover { background: var(--color-glass-hover, var(--color-glass-sep)); }
 .browser-line-icon { display: inline-flex; }
 .browser-line-icon svg { width: 13px; height: 13px; }
-@keyframes browser-line-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes browser-line-breathe { 0%, 100% { opacity: 1; } 12.5%, 87.5% { opacity: 0.92; } 25%, 75% { opacity: 0.68; } 37.5%, 62.5% { opacity: 0.43; } 50% { opacity: 0.35; } }
 /* The envelopes' line (conversation/envelope-line.js): how many results wait sealed for the chat's agent, whose the
    oldest; each one's sender and subject on hover. */
 .envelope-line { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
@@ -3868,7 +3881,7 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .ask-card-line { display: flex; align-items: center; gap: 10px; padding: 8px 12px 9px; min-height: 24px; }
 .ask-card-lead { flex: none; display: inline-flex; color: var(--color-sys-purple-text); }
 .ask-card-lead svg { width: 14px; height: 14px; }
-.ask-card-lead.is-dot { width: 7px; height: 7px; margin: 0 3.5px; border-radius: 50%; background: var(--color-sys-blue); animation: glass-pulse 1.8s ease-in-out infinite; }
+.ask-card-lead.is-dot { width: 7px; height: 7px; margin: 0 3.5px; border-radius: 50%; background: var(--color-sys-blue); animation: glass-pulse 1.8s steps(6) infinite; }
 .ask-card-name { flex: none; font-weight: 600; }
 .ask-card-first { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask-card.is-running .ask-card-first { color: var(--color-foreground-subtle); font-style: italic; }

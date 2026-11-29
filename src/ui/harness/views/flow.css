@@ -349,7 +349,7 @@ html.app-frame .zc-dialog.sr-dialog { max-height: calc(100dvh - var(--bar-h) - 4
 .fl-status.is-new-now { --inst-rise: 4px; animation: inst-in 240ms var(--aq-ease) both; }
 .fl-status.is-running::after { content: ""; position: absolute; inset: 0; pointer-events: none; transform: translateX(-100%);
   background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--color-sys-cyan) 26%, transparent) 50%, transparent);
-  animation: card-sweep 2.4s ease-in-out infinite; }
+  animation: card-sweep 2.4s steps(18) infinite; }
 .fl-status-w.is-said { display: inline-block; animation: fl-said 180ms var(--aq-ease) both; }
 @keyframes fl-said { from { opacity: 0; transform: translateY(3px); } }
 

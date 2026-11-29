@@ -216,7 +216,7 @@
 .composer-shell .stop::before {
   content: ""; position: absolute; inset: -4px; border-radius: 50%;
   border: 2px solid transparent; border-top-color: var(--aq-accent); border-right-color: color-mix(in oklab, var(--aq-accent) 40%, transparent);
-  animation: aq-spin 1.1s linear infinite;
+  animation: aq-spin 1.1s steps(33) infinite;
 }
 .composer-shell .stop.hidden::before { animation: none; }
 /* A stop on its way (BUG-09): the ring rests and the button stands down until the turn ends. */
@@ -1528,9 +1528,13 @@ textarea.zc-input { height: auto; padding: 8px 10px; }
 .ask-card.is-running > .ask-card-line::after {
   content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(90deg, transparent 0%, color-mix(in oklab, var(--card-tone, var(--color-sys-blue)) 26%, transparent) 50%, transparent 100%);
-  transform: translateX(-100%); animation: card-sweep 2.4s ease-in-out infinite;
+  transform: translateX(-100%); animation: card-sweep 2.4s steps(18) infinite;
 }
-@keyframes card-sweep { to { transform: translateX(100%); } }
+/* The band eases across, its curve in the stops, at most 30 changes a second (harness.css says why, by its spin keyframes). */
+@keyframes card-sweep {
+  0% { transform: translateX(-100%); } 25% { transform: translateX(-74.2%); } 50% { transform: translateX(0); }
+  75% { transform: translateX(74.2%); } 100% { transform: translateX(100%); }
+}
 [data-motion="off"] .ask-card.is-running > .ask-card-line::after { animation: none; display: none; }
 /* Reduced stops every loop (the Designer's of 10-28): the band stands still, as under Off. */
 [data-motion="reduced"] .ask-card.is-running > .ask-card-line::after { animation: none; display: none; }

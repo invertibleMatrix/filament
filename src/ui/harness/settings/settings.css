@@ -464,7 +464,7 @@
 .cag-dot { flex: none; align-self: flex-start; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--color-sys-gray); }
 .cag-row.is-in .cag-dot { background: var(--color-sys-green); }
 .cag-row.is-out .cag-dot { background: var(--color-sys-red); }
-.cag-row.is-signing .cag-dot { background: var(--color-sys-blue); animation: glass-pulse 1.6s ease-in-out infinite; }
+.cag-row.is-signing .cag-dot { background: var(--color-sys-blue); animation: glass-pulse 1.6s steps(6) infinite; }
 /* An account turned off by itself: the dot hollow, its name quiet; Turn on stands where its acts were. */
 .cag-row.is-off .cag-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--color-sys-gray); }
 .cag-row.is-off .cag-label { color: var(--aq-label-2); }
@@ -503,7 +503,7 @@
 .cag-icon:disabled { opacity: 0.45; cursor: default; }
 .cag-glyph { display: inline-flex; }
 .cag-icon svg { width: 14px; height: 14px; }
-.cag-icon.is-busy .cag-glyph { animation: spin 1s linear infinite; }
+.cag-icon.is-busy .cag-glyph { animation: spin 1s steps(30) infinite; }
 .cag-empty { margin: 0; padding: 16px; border: 1px dashed var(--aq-hairline); border-radius: 12px; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label-2); }
 .cag-ask { display: flex; flex-direction: column; gap: 6px; }
 .cag-name-input { width: 100%; }
@@ -910,7 +910,7 @@
 .mcps-dot { flex: none; align-self: flex-start; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--color-sys-gray); }
 .mcps-dot.is-ok { background: var(--color-sys-green); }
 .mcps-dot.is-bad { background: var(--color-sys-red); }
-.mcps-dot.is-wait { background: var(--color-sys-blue); animation: glass-pulse 1.6s ease-in-out infinite; }
+.mcps-dot.is-wait { background: var(--color-sys-blue); animation: glass-pulse 1.6s steps(6) infinite; }
 .mcps-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .mcps-label { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .mcps-name { font-size: var(--text-ui-base); font-weight: 600; color: var(--aq-label); }
@@ -1056,7 +1056,7 @@
 .prov-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-sys-gray); }
 .prov-dot.is-ok { background: var(--color-sys-green); }
 .prov-dot.is-bad { background: var(--color-sys-red); }
-.prov-dot.is-wait { background: var(--color-sys-blue); animation: glass-pulse 1.6s ease-in-out infinite; }
+.prov-dot.is-wait { background: var(--color-sys-blue); animation: glass-pulse 1.6s steps(6) infinite; }
 .prov-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .prov-row-name { display: flex; align-items: center; gap: 7px; font-size: var(--text-ui-base); font-weight: 600; color: var(--aq-label); }
 .prov-off { height: 17px; padding: 0 6px; border-radius: 999px; background: var(--aq-control); font-size: var(--text-ui-xs); font-weight: 500; line-height: 17px; color: var(--aq-label-2); }

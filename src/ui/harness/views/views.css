@@ -21,9 +21,10 @@
 .view-badge { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-ui-xs); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--inst-label-2); }
 .view-badge:empty { display: none; }
 /* The Chat tab's dot: blue while the agent works, breathing; orange, still, while it waits for an answer. */
-.view-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-sys-blue); animation: view-dot-breathe 1.6s ease-in-out infinite; }
+.view-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-sys-blue); animation: view-dot-breathe 1.6s steps(6) infinite; }
 .view-badge.is-asks .view-dot { background: var(--color-sys-orange); animation: none; }
-@keyframes view-dot-breathe { 50% { opacity: 0.35; } }
+/* Its breath eases, its curve in the stops, at most 30 changes a second (harness.css says why, by its spin keyframes). */
+@keyframes view-dot-breathe { 12.5%, 87.5% { opacity: 0.92; } 25%, 75% { opacity: 0.68; } 37.5%, 62.5% { opacity: 0.43; } 50% { opacity: 0.35; } }
 /* A pane popped out on top (UX10): its tab after the views', its × beside its word putting it back. Their box lays
    them out with the others. */
 .view-tabs-top { display: contents; }
@@ -253,8 +254,8 @@
 .tg-m-ring { fill: none; stroke: currentColor; stroke-width: 1.5; }
 .tg-m-track { fill: none; stroke: color-mix(in oklab, currentColor 25%, transparent); stroke-width: 2.2; }
 .tg-m-arc { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
-/* The arc turns with the box it fills, never the svg itself (harness.css, by `@keyframes spin`). */
-.tg-mark:is(.is-running, .is-checking, .is-review, .is-merging, .is-starting) { animation: tg-turn 1s linear infinite; }
+/* The arc turns with the box it fills, never the svg itself, 30 steps a second (harness.css says why, by its spin keyframes). */
+.tg-mark:is(.is-running, .is-checking, .is-review, .is-merging, .is-starting) { animation: tg-turn 1s steps(30) infinite; }
 @keyframes tg-turn { to { transform: rotate(360deg); } }
 
 /* The graph on the Plan tab (HarnessV4_TaskGraphPlus_Design D1–D5, E41 P4; the Product agent's redesign of 11-05, the
@@ -556,8 +557,11 @@ button.tg-fold:hover { background: var(--inst-track); }
 .tg-kept-graph:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 70%, transparent); outline-offset: 1px; }
 .tg-badge { margin-left: auto; padding: 1px 7px; border-radius: 999px; font-size: var(--text-ui-xs); font-weight: 600; white-space: nowrap; color: var(--st-text); background: color-mix(in oklab, var(--st) 16%, transparent); }
 .tg-node-bar { display: block; flex: none; height: 3px; margin: 3px 0 0 22px; border-radius: 2px; overflow: hidden; background: var(--inst-track); }
-.tg-node-bar-fill { display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--st); animation: tg-slide 1.6s ease-in-out infinite; }
-@keyframes tg-slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.tg-node-bar-fill { display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--st); animation: tg-slide 1.6s steps(12) infinite; }
+@keyframes tg-slide {
+  0% { transform: translateX(-100%); } 25% { transform: translateX(-53.5%); } 50% { transform: translateX(80%); }
+  75% { transform: translateX(213.5%); } 100% { transform: translateX(260%); }
+}
 @keyframes tg-pop { from { transform: scale(0.96); } to { transform: scale(1); } }
 /* The detail's needs and what needs it: a chip each, with its task's mark. */
 .tg-chips { display: flex; flex-wrap: wrap; gap: 4px; }

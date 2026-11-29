@@ -445,8 +445,14 @@ label.inst-set-row { cursor: pointer; }
 .inst-warmth { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--inst-label-2); }
 .inst-warmth-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--inst-label-3); flex: none; }
 .inst-warmth.is-warm { color: var(--inst-label); }
-.inst-warmth.is-warm .inst-warmth-dot { background: var(--color-sys-green); box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-sys-green) 60%, transparent); animation: inst-breathe 2.2s ease-in-out infinite; }
-@keyframes inst-breathe { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-sys-green) 55%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
+.inst-warmth.is-warm .inst-warmth-dot { background: var(--color-sys-green); box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-sys-green) 60%, transparent); animation: inst-breathe 2.2s steps(8) infinite; }
+@keyframes inst-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-sys-green) 55%, transparent); }
+  12.5%, 87.5% { box-shadow: 0 0 0 0.5px color-mix(in oklab, var(--color-sys-green) 48%, transparent); }
+  25%, 75% { box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-sys-green) 27.5%, transparent); }
+  37.5%, 62.5% { box-shadow: 0 0 0 3.5px color-mix(in oklab, var(--color-sys-green) 7%, transparent); }
+  50% { box-shadow: 0 0 0 4px transparent; }
+}
 .inst-cache-warmth { display: flex; flex-direction: column; gap: 6px; }
 .inst-drain { height: 4px; border-radius: 2px; background: var(--inst-track); overflow: hidden; }
 .inst-drain > span { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--color-sys-green), var(--color-sys-mint)); transition: width 1s linear; }
@@ -599,7 +605,7 @@ label.inst-set-row { cursor: pointer; }
 .inst .inst-undo { flex: none; font-size: 12px; }
 
 /* Loading: a shimmer where a figure is on its way. */
-.inst-skel { height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--inst-track) 0%, var(--inst-card-hover) 50%, var(--inst-track) 100%); background-size: 200% 100%; animation: inst-shimmer 1.4s linear infinite; }
+.inst-skel { height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--inst-track) 0%, var(--inst-card-hover) 50%, var(--inst-track) 100%); background-size: 200% 100%; animation: inst-shimmer 1.4s steps(42) infinite; }
 @keyframes inst-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
 [data-motion="reduced"] .inst-draw, [data-motion="reduced"] .inst-bars.is-draw .inst-bar, [data-motion="reduced"] .inst-stack.is-draw { animation-duration: 1ms !important; animation-delay: 0ms !important; }

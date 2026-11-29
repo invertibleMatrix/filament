@@ -448,8 +448,8 @@ describe("a saved agent's card in the chat", () => {
     const aqua = readFileSync(new URL("../src/ui/harness/aqua.css", import.meta.url), "utf8");
     assert.match(aqua, /\.ask-card:not\(\.is-open\) \{ padding: 0; background: color-mix\(in oklab, var\(--card-tone, var\(--color-sys-blue\)\) 8%, var\(--aq-card\)\); \}/);
     assert.match(aqua, /\.ask-card:not\(\.is-open\) > :is\(\.ask-card-passed, \.ask-card-drew, \.ask-card-drawn, \.ask-card-made\) \{ display: none; \}/);
-    assert.match(aqua, /\.ask-card\.is-running > \.ask-card-line::after \{[^}]*transform: translateX\(-100%\); animation: card-sweep 2\.4s ease-in-out infinite;/);
-    assert.match(aqua, /@keyframes card-sweep \{ to \{ transform: translateX\(100%\); \} \}/);
+    assert.match(aqua, /\.ask-card\.is-running > \.ask-card-line::after \{[^}]*transform: translateX\(-100%\); animation: card-sweep 2\.4s steps\(18\) infinite;/);
+    assert.match(aqua, /@keyframes card-sweep \{\s*0% \{ transform: translateX\(-100%\); \}[^@]*100% \{ transform: translateX\(100%\); \}\s*\}/);
     assert.match(aqua, /\[data-motion="off"\] \.ask-card\.is-running > \.ask-card-line::after \{ animation: none; display: none; \}/);
     assert.match(aqua, /@media \(prefers-reduced-motion: reduce\) \{ \.ask-card\.is-running > \.ask-card-line::after \{ animation: none; display: none; \} \}/);
   });

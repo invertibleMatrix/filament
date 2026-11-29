@@ -93,7 +93,7 @@
 .sd-row-fact.is-error { color: var(--color-sys-red-text); }
 .sd-row-right { margin-left: auto; flex: none; }
 .sd-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-sys-gray); }
-.sd-dot.is-works { background: var(--color-sys-blue); animation: view-dot-breathe 1.6s ease-in-out infinite; }
+.sd-dot.is-works { background: var(--color-sys-blue); animation: view-dot-breathe 1.6s steps(6) infinite; }
 .sd-dot.is-asks { background: var(--color-sys-orange); }
 .sd-dot:is(.is-ok, .is-apply) { background: var(--color-sys-green); }
 .sd-dot.is-error { background: var(--color-sys-red); }
@@ -268,7 +268,7 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 .sd-enhance.busy:disabled { opacity: 1; }
 .sd-enhance-ic { display: inline-flex; }
 .sd-enhance-ic svg { width: 13px; height: 13px; }
-.sd-enhance.busy .sd-enhance-ic { animation: spin 1.4s linear infinite; }
+.sd-enhance.busy .sd-enhance-ic { animation: spin 1.4s steps(42) infinite; }
 .sd-send { display: inline-grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--aq-accent); color: #fff; cursor: pointer; transition: transform 140ms var(--ease-spring), opacity var(--t-fast) var(--ease); }
 .sd-send:active:not(:disabled) { transform: scale(0.94); }
 .sd-send:disabled { opacity: 0.35; cursor: default; }
@@ -342,7 +342,7 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 .sw-sp { flex: 1; }
 .sw-state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-ui-xs); color: var(--inst-label-2); white-space: nowrap; }
 .sw-state.is-asks { font-weight: 600; color: var(--color-sys-orange-text); }
-.sw-spin { display: inline-flex; color: var(--color-sys-blue-text); animation: spin 1.4s linear infinite; }
+.sw-spin { display: inline-flex; color: var(--color-sys-blue-text); animation: spin 1.4s steps(42) infinite; }
 .sw-spin svg { width: 12px; height: 12px; }
 .sw-stop { flex: none; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--inst-btn); cursor: pointer; font: inherit; font-size: var(--text-ui-xs); font-weight: 600; color: var(--inst-label); }
 .sw-stop:hover { background: var(--inst-btn-hover); }

@@ -347,10 +347,11 @@ button.primary.disabled { opacity: .45; cursor: default; }
 .live-row .tps { text-align: right; } .live-row .tps .now { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.02em; white-space: nowrap; } .live-row .tps .now small { font-size: 11px; font-weight: 500; color: var(--text-3); margin-left: 4px; letter-spacing: 0; }
 .live-row .tps .now.wait { color: var(--text-2); font-weight: 550; } .live-row .spark { display: block; width: 96px; height: 22px; margin: 4px 0 0 auto; color: var(--accent); }
 .live-row.pending .pulse { background: var(--text-3); animation: none; box-shadow: none; } .live-row.stalled .pulse { background: var(--warn); box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 50%, transparent); }
-.pill.live { color: var(--accent-text); background: var(--accent-soft); border-color: transparent; } .pill.live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 1.4s ease-out infinite; }
+.pill.live { color: var(--accent-text); background: var(--accent-soft); border-color: transparent; } .pill.live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 1.4s steps(10) infinite; }
 .warn-text { color: var(--warn); } table.requests td.c-tps { white-space: nowrap; }
-.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 50%, transparent); animation: pulse 1.4s ease-out infinite; }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 50%, transparent); animation: pulse 1.4s steps(10) infinite; }
+/* What moves forever changes at most 30 times a second, an eased loop's curve in its stops (harness.css says why, by its spin keyframes). */
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); } 25% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 28%, transparent); } 50% { box-shadow: 0 0 0 5.5px color-mix(in srgb, var(--ok) 14.2%, transparent); } 75% { box-shadow: 0 0 0 7.3px color-mix(in srgb, var(--ok) 4.2%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
 .spark { width: 100%; height: 72px; display: block; } .spark .bar { fill: var(--accent); opacity: .75; } .spark .bar.err { fill: var(--err); } .spark .line { fill: none; stroke: var(--warn); stroke-width: 1.5; } .spark .axis { stroke: var(--line-2); stroke-width: 1; }
 .spark-wrap { position: relative; } .spark-legend { display: flex; gap: 14px; font-size: 11.5px; color: var(--text-3); margin-top: 4px; } .spark-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .health-bar { height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; min-width: 80px; } .health-bar > i { display: block; height: 100%; background: var(--ok); } .health-bar > i.warn { background: var(--warn); } .health-bar > i.bad { background: var(--err); }
@@ -448,8 +449,8 @@ table.requests td.c-status .pill.fo { margin-left: 4px; font-size: 11px; padding
 .chip-btn.hidden-model { opacity: .5; border-style: dotted; } .chip-btn.hidden-model:hover { opacity: 1; }
 .hidden-models { margin: 8px 0 0; } .hidden-models summary { cursor: pointer; }
 .bubble.working { display: flex; align-items: center; gap: 10px; background: var(--surface-2); border: 1px dashed var(--line-2); }
-.dots { display: inline-flex; gap: 4px; } .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: bounce 1.2s infinite ease-in-out; } .dots i:nth-child(2) { animation-delay: .2s; } .dots i:nth-child(3) { animation-delay: .4s; }
-@keyframes bounce { 0%, 80%, 100% { transform: translateY(0); opacity: .4; } 40% { transform: translateY(-5px); opacity: 1; } }
+.dots { display: inline-flex; gap: 4px; } .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: bounce 1.2s infinite steps(3); } .dots i:nth-child(2) { animation-delay: .2s; } .dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes bounce { 0%, 80%, 100% { transform: translateY(0); opacity: .4; } 10%, 70% { transform: translateY(-0.65px); opacity: .48; } 20%, 60% { transform: translateY(-2.5px); opacity: .7; } 30%, 50% { transform: translateY(-4.35px); opacity: .92; } 40% { transform: translateY(-5px); opacity: 1; } }
 .working { display: inline-flex; align-items: center; gap: 8px; color: var(--accent-text); font-weight: 500; }
 .chat-btns { display: flex; flex-direction: column; gap: 6px; } textarea:disabled { opacity: .6; }
 
