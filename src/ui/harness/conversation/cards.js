@@ -93,6 +93,11 @@ function show(v) {
   return typeof v === "string" ? v : JSON.stringify(v);
 }
 
+/** The memory notes' words read already, each once (`memoryNoteEl`). @type {WeakSet<object>} */
+const toldRead = new WeakSet();
+/** Each memory note's words, by the note: what its toggle reads into, the note it was heard on. @type {WeakMap<object, any>} */
+const toldWords = new WeakMap();
+
 /**
  * The memory note above a finished reply (D5): one quiet line saying what memory told the agent — "Memory briefed the
  * agent: your 3 latest chats here, 9 memories" — closed, that opens to what those are: each chat's title, date and
@@ -122,15 +127,21 @@ export function memoryNoteEl(related, cb = {}, io = {}) {
   const chats = recent ? (recent === 1 ? "your latest chat here" : `your ${recent} latest chats here`) : "";
   const kept = told ? `${told} ${told === 1 ? "memory" : "memories"}` : "";
   const line = `Memory briefed the agent: ${[before, chats, kept].filter(Boolean).join(", ")}`;
-  const words = told && cb.told ? mk("div", { class: "memory-note-told" }) : null;
-  let asked = false;
-  const readTold = () => {
-    if (asked || !words || !cb.told) return;
-    asked = true;
-    words.replaceChildren(mk("div", { class: "card-row memory-note-row memory-note-summary" }, "Reading what it was told…"));
+  // Its words are read into it as it first opens, and a note drawn again over it keeps them (`data-placed`).
+  const words = told && cb.told ? mk("div", { class: "memory-note-told", "data-placed": "" }) : null;
+  /** Into the words of the note that opened, once — a note drawn again over the one on the page spent the one made here,
+   *  and the toggle holds none of what it made; words that could not be read are read again as it opens next.
+   *  @param {any} into */
+  const readTold = (into) => {
+    if (!into || !cb.told || toldRead.has(into)) return;
+    toldRead.add(into);
+    into.replaceChildren(mk("div", { class: "card-row memory-note-row memory-note-summary" }, "Reading what it was told…"));
     cb.told().then(
-      (said) => words.replaceChildren(...(said.length ? said : ["Memory holds none of them now."]).map((t) => mk("div", { class: "card-row memory-note-row memory-note-summary" }, String(t)))),
-      () => words.replaceChildren(mk("div", { class: "card-row memory-note-row memory-note-summary" }, "Memory could not be read just now.")),
+      (said) => into.replaceChildren(...(said.length ? said : ["Memory holds none of them now."]).map((t) => mk("div", { class: "card-row memory-note-row memory-note-summary" }, String(t)))),
+      () => {
+        toldRead.delete(into);
+        into.replaceChildren(mk("div", { class: "card-row memory-note-row memory-note-summary" }, "Memory could not be read just now."));
+      },
     );
   };
   const rows = sessions.map((/** @type {any} */ s) => {
@@ -146,6 +157,8 @@ export function memoryNoteEl(related, cb = {}, io = {}) {
       mk("button", { class: "ghost sm", type: "button", title: `Puts @mem load ${s.id} at the top of your message: Send pastes this chat's turns in`, onclick: () => cb.addLine?.(`@mem load ${s.id}`) }, "Add to next message"));
   });
   if (!rows.length && !words) return mk("div", { class: "memory-note" }, mk("div", { class: "card-title" }, line));
-  return mk("details", { class: "memory-note", ontoggle: (/** @type {any} */ e) => { if (e?.target?.open) readTold(); } },
+  const note = mk("details", { class: "memory-note", ontoggle: (/** @type {any} */ e) => { if (e?.currentTarget?.open) readTold(toldWords.get(e.currentTarget)); } },
     mk("summary", { class: "card-title" }, line), ...rows, words);
+  if (words) toldWords.set(note, words);
+  return note;
 }

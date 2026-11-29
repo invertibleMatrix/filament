@@ -178,7 +178,7 @@ describe("a thread's brief in its chat", () => {
     assert.match(app, /else if \(holder && !brief\) \{/, "nor left waiting on a row, which sends words");
     assert.match(readFileSync(new URL("../src/ui/harness/lib/api.js", import.meta.url), "utf8"), /\.\.\.\(thread \? \{ by: "thread" \} : \{\}\),/);
     // A brief that was answered has no Retry: the reply's row offers none.
-    assert.match(readFileSync(new URL("../src/ui/harness/conversation/turn.js", import.meta.url), "utf8"), /turn\.own \|\| turn\.brief \|\| waiting \? null : act\("Retry /);
+    assert.match(readFileSync(new URL("../src/ui/harness/conversation/turn.js", import.meta.url), "utf8"), /turn\.own \|\| turn\.brief \|\| waiting \? null : act\("retry", "Retry /);
   });
 
   // (fails before: yes — a title's brackets stood in the head as written; they are written as others, so the head's

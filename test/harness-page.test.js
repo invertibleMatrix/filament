@@ -1813,9 +1813,11 @@ test("the memory note is one quiet line saying what memory told the agent, openi
   for (const w of ["Refactor auth", " · 2026-10-25", "Moved the token check into the gateway.", "Fix CI"]) assert.ok(text.includes(w), `${w} in ${text}`);
   assert.ok(!/found|Load\b/.test(text), "no search's words, no bare Load: " + text);
   assert.equal(reads, 0, "the memories' words are read when it opens, not before");
-  note.attrs.ontoggle({ target: { open: true } });
+  // Heard on the note, as the page's toggle is (`currentTarget`).
+  note.open = true;
+  note.attrs.ontoggle({ target: note, currentTarget: note });
   await new Promise((r) => setImmediate(r));
-  note.attrs.ontoggle({ target: { open: true } });
+  note.attrs.ontoggle({ target: note, currentTarget: note });
   assert.equal(reads, 1, "once");
   for (const w of ["Tests run with node --test.", "Never push.", "Answer from the code."]) assert.ok(textOfEl(note).includes(w), `${w} once opened`);
   assert.equal(textOfEl(memoryNoteEl({ sessions: [{ id: "s1", title: "Auth" }] }, {}, { h: fakeH }).kids[0]), "Memory briefed the agent: your latest chat here");

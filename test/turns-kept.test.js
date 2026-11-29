@@ -291,3 +291,111 @@ test("the shelf is heard for as the transcript is, and what comes back from it i
   const ui = readFileSync(new URL("../src/ui/harness/lib/ui.js", import.meta.url), "utf8");
   assert.match(ui, /o\.anchor\?\.isConnected === false \|\| isAside\(o\.anchor\)/, "a menu anchored to a row set aside closes");
 });
+
+// (fails before: yes — the measures of 11-30 at 52b38818d: a kept turn had its footer, memory note and tree card made
+// anew at each turn's end, every part under every reply put in the page again — the page's style work rose — and a
+// pointer resting on one lost its hover and its press, a card the person had opened closing)
+test("a kept turn's footer, memory note and tree card are drawn over the ones that stand; one the person opened stays open", () => {
+  const related = { told: 2, sessions: [{ id: "s1", title: "An earlier chat" }] };
+  const [r1, r2, r3] = [said(1, { turnId: "parts-1", facts: { memory: { related } } }), said(2, { turnId: "parts-2" }), said(3, { turnId: "parts-3" })];
+  const chat = { id: "parts", turns: history.transcriptTurns({ turns: [r1, r2] }), live: null };
+  // Its tree card, and the answer to a command it ran: a settings card whose rows fold under its words.
+  Object.assign(chat.turns[0], {
+    tree: { totals: { files: 1, added: 3, removed: 1 }, files: [{ path: "a.js", status: "modified", added: 3, removed: 1 }] },
+    command: true,
+    commandText: "/effort max",
+    card: { kind: "settings-change", lead: "Effort: Max", changes: [{ path: "effort", from: "high", to: "max" }] },
+  });
+  tl.render(chat);
+  const parts = () => ["a-foot", "memory-note", "tree-card", "shim-answer", "card-detail"].map((k) => rows().get("1").querySelector(`.${k}`));
+  const was = parts();
+  assert.deepEqual(was.map(Boolean), [true, true, true, true, true], "turn 1 has its footer, memory note, tree card and command's answer");
+  const row = rows().get("1");
+  was[2].open = true;
+  was[4].open = true;
+  chat.turns = history.transcriptTurns({ turns: [r1, r2, r3] }, chat.turns);
+  tl.render(chat);
+  assert.equal(rows().get("1"), row, "turn 1's row stands");
+  assert.deepEqual(parts().map((el, i) => el === was[i]), [true, true, true, true, true], "each the element that stood");
+  assert.deepEqual([was[2].open, was[4].open], [true, true], "the folds the person opened stay open: a part's own, and one inside a part");
+  assert.equal(was[1].open, false, "one they left closed stays closed");
+});
+
+// (fails before: yes — the review of pf-parts, 11-30: the footer's status line and its action row were matched by their
+// tag, so a line that came in above a kept row drew the row as the line and made the row anew, its buttons under the
+// pointer with it)
+test("a status line that comes into a kept footer leaves its action row and buttons as they stand", () => {
+  const [r1, r2] = [said(1, { turnId: "foot-1" }), said(2, { turnId: "foot-2" })];
+  const chat = { id: "foot", turns: history.transcriptTurns({ turns: [r1, r2] }), live: null };
+  tl.render(chat);
+  const foot = rows().get("1").querySelector(".a-foot");
+  const row = foot.querySelector(".a-row");
+  const buttons = row.querySelectorAll("button");
+  assert.ok(buttons.length > 0 && !foot.querySelector(".a-status"), "its row of actions, no status line");
+  chat.turns[0].unanswered = { by: "Codex" };
+  tl.drawFoot(chat.turns[0]);
+  assert.equal(rows().get("1").querySelector(".a-foot"), foot, "the footer that stood");
+  assert.ok(foot.querySelector(".a-status")?.textContent.includes("question left unanswered"), "its line came in");
+  assert.equal(foot.querySelector(".a-row"), row, "the row as it stood");
+  assert.deepEqual(row.querySelectorAll("button").map((/** @type {any} */ b, /** @type {number} */ i) => b === buttons[i]), buttons.map(() => true), "each button as it stood");
+});
+
+// (fails before: yes — the review of pf-parts, 11-30: a note that could not read its words kept them so, kept on the page
+// as it now is, and never read them again)
+test("a memory note whose words could not be read reads them again as it opens next, drawn over or not", async () => {
+  const { memoryNoteEl } = await import("../src/ui/harness/conversation/cards.js");
+  const { morph } = await import("../src/ui/lib/dom.js");
+  let fail = true;
+  const cb = { told: async () => { if (fail) throw new Error("offline"); return ["Prefer small commits."]; } };
+  const related = { told: 1, sessions: [{ id: "s1", title: "An earlier chat" }] };
+  const live = memoryNoteEl(related, cb);
+  const open = async () => {
+    live.open = true;
+    live.dispatch("toggle");
+    await new Promise((r) => setImmediate(r));
+    return live.querySelector(".memory-note-told").textContent;
+  };
+  assert.equal(await open(), "Memory could not be read just now.");
+  fail = false;
+  morph(live, memoryNoteEl(related, cb));
+  assert.equal(await open(), "Prefer small commits.", "read again");
+});
+
+// (fails before: yes — the note read its words into the one it made, which a note drawn over the one on the page spent:
+// the note on the page stayed empty, and what it had read was drawn away)
+test("a memory note drawn over the one that stands reads into it, once, and keeps what it read", async () => {
+  const { memoryNoteEl } = await import("../src/ui/harness/conversation/cards.js");
+  const { morph } = await import("../src/ui/lib/dom.js");
+  let reads = 0;
+  const cb = { told: async () => (reads++, ["Prefer small commits."]) };
+  const related = { told: 1, sessions: [{ id: "s1", title: "An earlier chat" }] };
+  const live = memoryNoteEl(related, cb);
+  assert.equal(morph(live, memoryNoteEl(related, cb)), live, "drawn over in place");
+  live.open = true;
+  live.dispatch("toggle");
+  await new Promise((r) => setImmediate(r));
+  const told = live.querySelector(".memory-note-told");
+  assert.deepEqual([told.textContent, reads], ["Prefer small commits.", 1], "read into the note on the page");
+  morph(live, memoryNoteEl(related, cb));
+  live.open = true;
+  live.dispatch("toggle");
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([live.querySelector(".memory-note-told"), told.textContent, reads], [told, "Prefer small commits.", 1], "kept, and read once");
+});
+
+// (fails before: yes — the review of pf-parts, 11-30: a press that named the element its draw made acted on one a draw
+// over the page had spent, and kept it; a card that holds its own state was drawn into)
+test("what a part under a reply does acts on the element that stands, and a card with its own state stands as itself", () => {
+  const read = (/** @type {string} */ f) => readFileSync(new URL(`../src/ui/harness/conversation/${f}`, import.meta.url), "utf8");
+  const turn = read("turn.js");
+  assert.match(turn, /menu\(items, \{ anchor: e\.currentTarget,/, "Details opens on the button pressed, the one that stands");
+  assert.match(turn, /onclick: \(\/\*\* @type \{any\} \*\/ e\) => \{ if \(e\.currentTarget\.classList\.contains\("is-guided"\)\) onPress\?\.\(\); \}/, "a Reviewed chip reads the chip pressed");
+  assert.match(turn, /class: "turn-offer turn-plan-offer", "data-self": ""/, "the plan offer paints its depth itself");
+  assert.match(turn, /class: "shim-answer" \}/, "a command's answer holds nothing of its own: drawn over in place");
+  const ix = read("interaction.js");
+  for (const cls of ["ix-error ix-resume ix-ask", "ix-error ix-resume ix-ask ix-switch", "ix-error ix-limit"]) assert.ok(ix.includes(`class: "${cls}", "data-self": ""`), cls);
+  assert.match(ix, /card\.setAttribute\("data-self", ""\);\s+return card;/, "the error banner, whose resend is spent once");
+  const tl2 = read("timeline.js");
+  assert.match(tl2, /if \(was\) \{\s+v\.shim = over\(was\.shim, v\.shim\);\s+v\.offer = over\(was\.offer, v\.offer\);\s+v\.memoryNote = over\(was\.memoryNote, v\.memoryNote\);\s+v\.unused = over\(was\.unused, v\.unused\);\s+v\.foot = over\(was\.foot, v\.foot\);\s+v\.tree = over\(was\.tree, v\.tree\);\s+\}\s+layout\(turn, v\);/);
+  assert.match(tl2, /v\.foot = over\(v\.foot, footerEl\(turn, footActs\(chat, turn, replyTextOf\(turn\.blocks \|\| \[\]\)\)\)\);/, "a waiting message's footer said again in place");
+});

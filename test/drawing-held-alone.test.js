@@ -142,6 +142,33 @@ test("a call's row with its prompt drawn again keeps nothing of the row it built
   assert.equal(loose(), 0, "every element the drawing built and left off the page is let go of");
 });
 
+// (fails before: yes — the review of pf-parts, 11-30: a footer's Details press named the button its draw made, and a
+// memory note's toggle the words it made: drawn over the one on the page, each part kept its spent twin, whole)
+test("a footer or a memory note drawn over the one that stands keeps nothing of the one it was drawn from", async () => {
+  const { footerEl } = await import("../src/ui/harness/conversation/turn.js");
+  const { memoryNoteEl } = await import("../src/ui/harness/conversation/cards.js");
+  const { morph } = await import("../src/ui/lib/dom.js");
+  const turn = { n: 1, status: "done", runId: "run-1", endedAt: Date.now(), blocks: [], reviews: [{ guided: true, words: "read it" }] };
+  const acts = { onCopy() {}, onFork() {}, onRetry() {}, onWatchRun() {} };
+  const related = { told: 1, sessions: [{ id: "s1", title: "An earlier chat" }] };
+  const told = { told: async () => ["A rule."] };
+  for (const [what, make] of /** @type {[string, () => any][]} */ ([["footer", () => footerEl(turn, acts)], ["memory note", () => memoryNoteEl(related, told)]])) {
+    const live = make();
+    /** @type {WeakRef<object>} */
+    let spent = new WeakRef({});
+    (() => {
+      const made = make();
+      assert.equal(morph(live, made), live, `${what}: drawn over in place`);
+      spent = new WeakRef(made);
+    })();
+    for (let i = 0; i < 6 && spent.deref(); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      gc();
+    }
+    assert.equal(spent.deref(), undefined, `${what}: the one it was drawn from is let go of`);
+  }
+});
+
 test("a fold's toggle asks the view that drew it last, and holds none itself", () => {
   const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
   const body = timeline.slice(timeline.indexOf("function showCopies(v) {"), timeline.indexOf("/** A text block's DOM"));

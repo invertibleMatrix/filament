@@ -304,7 +304,8 @@ export function planOfferEl(turn, stands, on) {
     chips.push({ key: d.key, el });
   }
   paint();
-  return h("div", { class: "turn-offer turn-plan-offer" },
+  // Its depth is its own part, painted on its chips: drawn again, another offer takes its place whole.
+  return h("div", { class: "turn-offer turn-plan-offer", "data-self": "" },
     h("div", { class: "tpo-head" },
       h("span", { class: "zc-btn-ic", html: ICONS.listTodo }),
       h("span", { class: "tpo-title" }, "Your agent offers to plan this first")),
@@ -1069,11 +1070,12 @@ export function footerEl(turn, cb, asked = false) {
   // The shape this turn takes in later requests (HarnessV2 §6.6): the one a compaction left it in, or the fork it came with.
   // A turn a fold kept (`rounds`) went on with its newest rounds whole and the earlier folded.
   const shape = turn.history && turn.shape && turn.shape !== "raw" ? { text: `${turn.shape === "fold" ? "folded" : turn.shape === "rounds" ? "earlier rounds folded" : turn.shape} by a compaction` } : null;
-  const act = (title, iconName, onclick, disabled = false, kind = "") =>
-    h("button", { class: kind ? `a-act ${kind}` : "a-act", type: "button", title, "aria-label": title, html: ICONS[iconName], onclick, ...(disabled ? { disabled: "" } : {}) });
+  // Each kept by its key: a footer drawn again over the one on the page keeps each button that stands (timeline.js `over`).
+  const act = (key, title, iconName, onclick, disabled = false, kind = "") =>
+    h("button", { class: kind ? `a-act ${kind}` : "a-act", type: "button", "data-key": key, title, "aria-label": title, html: ICONS[iconName], onclick, ...(disabled ? { disabled: "" } : {}) });
 
   const details = segments.length || changes.length || shape || explain || turn.runId
-    ? act("Details — the turn's numbers and what Filament did", "info", () => {
+    ? act("details", "Details — the turn's numbers and what Filament did", "info", (/** @type {any} */ e) => {
         const items = [
           { type: "node", node: detailsCard(segments, shape) },
           ...(changes.length ? [
@@ -1085,7 +1087,9 @@ export function footerEl(turn, cb, asked = false) {
           ...(explain ? [{ label: "Explain this request", icon: "scrollText", desc: "How it was composed: shapes, memory, the settings in force", onClick: explain }] : []),
           ...(turn.runId ? [{ label: "Watch the run", icon: "eye", onClick: cb.onWatchRun }] : []),
         ];
-        menu(items, { anchor: details, side: "top", align: "start", width: 320 });
+        // On the button pressed, the one that stands: a footer drawn again over the one on the page spent the one made
+        // here, and the press holds none of what it made.
+        menu(items, { anchor: e.currentTarget, side: "top", align: "start", width: 320 });
       })
     : null;
 
@@ -1095,14 +1099,14 @@ export function footerEl(turn, cb, asked = false) {
   // running is forked once it ends.
   const waiting = turn.status === "waiting";
   const actions = h("div", { class: "a-actions" },
-    unsent(turn) ? null : act("Copy", "copy", cb.onCopy),
+    unsent(turn) ? null : act("copy", "Copy", "copy", cb.onCopy),
     // Fork and Retry each write: a view-only device's page hides them (harness.css `.view-only`).
-    unsent(turn) || !(running || forkable(turn)) ? null : act(running ? "Fork after the turn finishes" : "Fork from here", "trending", cb.onFork, running, "a-fork"),
+    unsent(turn) || !(running || forkable(turn)) ? null : act("fork", running ? "Fork after the turn finishes" : "Fork from here", "trending", cb.onFork, running, "a-fork"),
     // A turn its agent began by itself (HarnessV3-ACP AC3-9) has no text of the developer's to send again; nor has a
     // thread's brief, its starter's agent's words: one whose turn failed goes again from the failure's own Retry. Nor
     // has a watcher's wake, which goes again so too, nor the first message of a chat Filament made for it, which
     // never does (r-doors, 11-12: this Retry sent each as the person's message).
-    turn.watched || turn.opening || turn.own || turn.brief || waiting ? null : act("Retry — sends the same text as a new turn; the earlier reply stays", "rotateCcw", cb.onRetry, false, "a-retry"),
+    turn.watched || turn.opening || turn.own || turn.brief || waiting ? null : act("retry", "Retry — sends the same text as a new turn; the earlier reply stays", "rotateCcw", cb.onRetry, false, "a-retry"),
     details,
     when || meta.length
       ? h("span", { class: "a-meta" }, ...[when ? h("span", {}, when) : null, engineTag(turn.engine), ...meta.map((s) => h("span", { title: s.title }, s.text))].filter(Boolean))
@@ -1127,10 +1131,11 @@ export function footerEl(turn, cb, asked = false) {
     // The harness queue (Step 3 D14): a send that waits for a running turn, its Cancel, and — where the turn is a coding
     // agent's own (app.js `armWaiting`) — Stop it and go first.
     turn.status === "waiting" ? h("span", { class: "a-flag warn a-waiting" }, turn.waitingText || "Waiting — the chat is busy") : null,
-    turn.status === "waiting" && turn.cancelWait ? h("button", { class: "ghost sm", type: "button", onclick: turn.cancelWait }, "Cancel") : null,
-    turn.status === "waiting" && turn.stopIt ? h("button", { class: "ghost sm", type: "button", title: "Stop the agent's own turn; this message sends itself when it ends", onclick: turn.stopIt }, "Stop it and go first") : null,
+    turn.status === "waiting" && turn.cancelWait ? h("button", { class: "ghost sm", type: "button", "data-key": "cancel", onclick: turn.cancelWait }, "Cancel") : null,
+    turn.status === "waiting" && turn.stopIt ? h("button", { class: "ghost sm", type: "button", "data-key": "go-first", title: "Stop the agent's own turn; this message sends itself when it ends", onclick: turn.stopIt }, "Stop it and go first") : null,
   ].filter(Boolean);
-  return h("div", { class: "a-foot" }, status.length ? h("div", { class: "a-status" }, ...status) : null, h("div", { class: "a-row" }, actions, reviewedChip(turn, cb.onReviewed)));
+  // The status line and the action row by their keys: a line that comes in above the row leaves the row as it stands.
+  return h("div", { class: "a-foot" }, status.length ? h("div", { class: "a-status", "data-key": "status" }, ...status) : null, h("div", { class: "a-row", "data-key": "row" }, actions, reviewedChip(turn, cb.onReviewed)));
 }
 
 /**
@@ -1148,7 +1153,8 @@ export function reviewedChip(turn, onPress, had = null) {
   const reviews = Array.isArray(turn?.reviews) ? turn.reviews : [];
   if (!reviews.length) return null;
   const w = reviewedWords(reviews);
-  const chip = had || h("button", { class: "a-reviewed", type: "button", onclick: () => { if (chip.classList.contains("is-guided")) onPress?.(); } },
+  // The press reads the chip it was heard on, the one that stands, and holds none it made.
+  const chip = had || h("button", { class: "a-reviewed", type: "button", onclick: (/** @type {any} */ e) => { if (e.currentTarget.classList.contains("is-guided")) onPress?.(); } },
     h("span", { class: "a-reviewed-ic", html: ICONS.eye, "aria-hidden": "true" }), h("span", { class: "a-reviewed-words" }));
   chip.classList.toggle("is-guided", w.guided);
   chip.setAttribute("title", w.tip);

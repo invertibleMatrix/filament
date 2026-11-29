@@ -263,10 +263,13 @@ export function errorBanner(message, cb = {}) {
   const signIn = cb.onSignIn ? h("button", { class: "primary sm f-sign-in", type: "button", title: "Sign the agent in, then send the turn again", onclick: () => cb.onSignIn?.(once(cb.onRetry)) }, "Sign in") : null;
   for (const b of [retry, signIn]) if (b) senders.push(/** @type {HTMLButtonElement} */ (b));
   // The words with their icon, then the buttons as one group: under a long message the group wraps whole.
-  return failureCard(h, failureWords({ error: message, failure: cb.failure, detail: cb.detail }), {
+  const card = failureCard(h, failureWords({ error: message, failure: cb.failure, detail: cb.detail }), {
     acts: [signIn, retry, cb.onDismiss ? h("button", { class: "ghost sm", type: "button", onclick: cb.onDismiss }, "Dismiss") : null].filter(Boolean),
     onCopy: copy,
   });
+  // Its resend's state and its details' fold are its own parts: drawn again, another banner takes its place whole.
+  card.setAttribute("data-self", "");
+  return card;
 }
 
 /**
@@ -857,7 +860,7 @@ export function askCard(message, ask, cb = {}) {
       paint();
     }).catch(() => {});
   }
-  const el = h("div", { class: "ix-error ix-resume ix-ask" },
+  const el = h("div", { class: "ix-error ix-resume ix-ask", "data-self": "" },
     h("div", { class: "ix-ask-top" },
       h("span", { class: "ix-ask-tile", html: ICONS.foldVertical }),
       h("span", { class: "ix-ask-title" }, askTitle(ask)),
@@ -1117,7 +1120,7 @@ export function switchCard(message, ask, cb = {}) {
     paint();
   }).catch(() => {}).finally(ready);
   const facts = askFacts(ask);
-  return h("div", { class: "ix-error ix-resume ix-ask ix-switch" },
+  return h("div", { class: "ix-error ix-resume ix-ask ix-switch", "data-self": "" },
     h("span", { class: "ix-error-main" }, h("span", { class: "ix-error-ic", html: ICONS.repeat }), h("span", { class: "ix-error-msg" }, message)),
     note,
     facts.length ? h("div", { class: "ix-ask-facts" }, ...facts.map((f) => h("span", { class: "ix-ask-fact" }, f))) : null,
@@ -1319,7 +1322,7 @@ export function limitCard(limit, cb) {
     if (lineEl) lineEl.textContent = [limitWords(limit, Math.max(now(), freeAt ?? 0)).free, words.why].filter(Boolean).join(" ");
     paintResume();
   };
-  const el = h("div", { class: "ix-error ix-limit" },
+  const el = h("div", { class: "ix-error ix-limit", "data-self": "" },
     h("span", { class: "ix-error-ic", html: ICONS.gauge }),
     h("span", { class: "ix-limit-text" }, h("b", { class: "ix-limit-title" }, words.title), lineEl),
     h("div", { class: "ix-limit-ways" },

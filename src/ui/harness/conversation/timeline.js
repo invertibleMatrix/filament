@@ -4,7 +4,7 @@
 // Streaming updates only the open block (md-stream's cache); the follow rule re-arms inside 40px of the bottom and
 // never fights an upward read; a finished turn's fold stays open until the chat's next turn starts, unless the
 // developer opened or closed it by hand.
-import { h, setHtml, placeChildren, isAside, moveIn } from "../../lib/dom.js";
+import { h, setHtml, placeChildren, isAside, moveIn, morph } from "../../lib/dom.js";
 import { catchUp, whenBack } from "../lib/follow-drawn.js";
 import { fmt } from "../../lib/format.js";
 import { mdChat } from "../lib/md-stream.js";
@@ -92,6 +92,29 @@ const foldMadeOf = (turn) => [turn.status, turn.stopped, turn.startedAt, turn.en
 const sameParts = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 /** Whether a turn's row stands: its turn still what it was made from. @param {any} v  its view @param {any} turn */
 const rowStands = (v, turn) => sameParts(v.madeRow, rowMadeOf(turn)) && sameParts(v.madeFold, foldMadeOf(turn));
+/**
+ * A part under a kept turn's reply — its footer, its note, its card — drawn again over the one that stands (`morph`): a
+ * turn's end in the chat touches only what changed in each turn, and a pointer resting on one keeps its hover and its
+ * press. A card that paints its own parts (`data-self`) takes its place whole; one the person opened stays open. → the
+ * part that stands, or null where none is drawn now.
+ * @param {any} had  the part on the page, or null @param {any} made  the one drawn now, or null
+ */
+const over = (had, made) => {
+  if (!had || !made || had === made) return made;
+  keepOpen(had, made);
+  return morph(had, made);
+};
+/** A part's folds (`<details>`), itself first, in their order. @param {any} el @returns {any[]} */
+const foldsIn = (el) => [...(el.tagName === "DETAILS" ? [el] : []), ...Array.from(/** @type {any[]} */ (el.querySelectorAll?.("details") || []))];
+/** The folds the person opened in a part, open in its draw again: each paired with the one in its place, where the part
+ *  has the same folds as it had. @param {any} had @param {any} made */
+const keepOpen = (had, made) => {
+  const was = foldsIn(had);
+  if (!was.some((d) => d.open)) return;
+  const now = foldsIn(made);
+  if (now.length !== was.length || now.some((d, i) => d.className !== was[i].className)) return;
+  for (const [i, d] of was.entries()) if (d.open) now[i].open = true;
+};
 
 /** A turn's banner dismissed: off the page and no longer the turn's, so neither the turn's next lay-out, the chat drawn
  *  again nor a read of it brings it back (the page's own turn keeps the word, and a read's copy of it takes it — app.js
@@ -1957,12 +1980,13 @@ export function createTimeline(host, cb) {
     if (!turn.past || turn.history || turn.status === "streaming") turn.segments = [];
     const had = view.get(turn);
     const v = ensureView(turn);
+    /** What a kept row says under the reply, as it stands: said again from the turn as it is now, over it (`over`). */
+    const was = had ? { shim: v.shim, offer: v.offer, memoryNote: v.memoryNote, unused: v.unused, foot: v.foot, tree: v.tree } : null;
     if (had) {
       // Its loads still waiting are asked again below, once each.
       loadsOf.delete(v.root);
       // Drawn with the chat, a kept row's boundary rows are drawn again from the turn's: a reading places them anew.
       if (rows) api_.drawBoundaries(turn);
-      // What its row says under the reply is said again from the turn as it is now.
       v.shim = v.offer = v.memoryNote = v.unused = null;
     }
     rows?.push(v.root);
@@ -2039,6 +2063,14 @@ export function createTimeline(host, cb) {
       // A message that waits for the chat (app.js `armWaiting`): its footer is its line, Cancel and Stop it and go first,
       // drawn with the chat as the turn holds them.
       v.foot = footerEl(turn, footActs(c, turn, replyTextOf(turn.blocks || [])));
+    }
+    if (was) {
+      v.shim = over(was.shim, v.shim);
+      v.offer = over(was.offer, v.offer);
+      v.memoryNote = over(was.memoryNote, v.memoryNote);
+      v.unused = over(was.unused, v.unused);
+      v.foot = over(was.foot, v.foot);
+      v.tree = over(was.tree, v.tree);
     }
     layout(turn, v);
     if (outputs) keepOutputs(outputs, v.root);
@@ -2623,7 +2655,7 @@ export function createTimeline(host, cb) {
       const v = view.get(turn);
       if (v) dropRewind(turn, v);
       if (!v || !owned(turn) || turn.status === "error" || !(v.foot || turn.status === "waiting")) return;
-      v.foot = footerEl(turn, footActs(chat, turn, replyTextOf(turn.blocks || [])));
+      v.foot = over(v.foot, footerEl(turn, footActs(chat, turn, replyTextOf(turn.blocks || []))));
       layout(turn, v);
     },
 
