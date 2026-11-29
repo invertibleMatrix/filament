@@ -706,7 +706,7 @@ describe("the page's wiring", () => {
 
   test("a send for a chat not shown is that chat's own: its model and folder, none of the box's, the read-only rule the shown chat's alone; the transcript, the composer and the title left to the chat shown", () => {
     const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
-    assert.match(send, /queued = false, overrules = \[\], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null \} = \{\}\)/);
+    assert.match(send, /queued = false, overrules = \[\], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null \} = \{\}\)/);
     assert.match(send, /let chat = away \|\| chatOf\(state\.currentId\);/);
     assert.match(send, /if \(!away && followsStill\(\)\) return refuse\(readOnlyWords\(\)\);/);
     assert.match(send, /const ready = away \? readyAway\(chat\) : await readySession\(chat, \{ opens: fresh \}\);/);
