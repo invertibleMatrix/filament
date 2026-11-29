@@ -21,6 +21,7 @@ import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 import { ADDED_WORDS } from "../src/core/added-folders.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
+import { agentContext } from "../src/app/agent-context.js";
 import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -642,8 +643,10 @@ describe("Codex and Cursor's SDK, each given the chat's servers and folders its 
     const bridge = new CodexBridge({ log: () => {}, stateFile: join(dir, "codex-sessions.json") });
     const up = { id: "cx", name: "cx", type: "codex", acp: { command: process.execPath, args: [join(HERE, "fixtures", "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: calls }, cwdDefault: dir, permissions: "allow-all", mcpServers: [{ name: "git", command: "git-mcp" }] } };
     const heard = (/** @type {string} */ method) => lines(calls).filter((m) => m.method === method);
-    /** @param {string} text @param {any} toolsAt */
-    const run = (text, toolsAt) => bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body: body(text), conversationId: "chat", onEvent: () => {}, toolsAt: { chain: "c1", turn: "t1", ...toolsAt } });
+    /** A harness chat's turn, its context lifted as the agent path lifts it (app/acp-turn.js). @param {string} text @param {any} toolsAt */
+    const run = (text, toolsAt) => bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body: body(text), context: agentContext({ format: "anthropic", body: body(text), graph: false }), conversationId: "chat", onEvent: () => {}, toolsAt: { chain: "c1", turn: "t1", ...toolsAt } });
+    /** The words a turn/start carried. @param {any} m */
+    const words = (m) => String(m?.params?.input?.[0]?.text || "");
     try {
       const first = await run("hello", { mcp: CHAT, dirs: [added] });
       const [start] = heard("thread/start");
@@ -664,9 +667,20 @@ describe("Codex and Cursor's SDK, each given the chat's servers and folders its 
       assert.equal(resumed.params.config["mcp_servers.web"], undefined);
       assert.ok(resumed.params.config["mcp_servers.files"]);
       assert.ok(fewer.notes.some((/** @type {string} */ n) => /opened again: the chat's own MCP servers changed the tools it takes$/.test(n)), fewer.notes.join("\n"));
+      // (fails before: yes — the thread went on with a server's tools gone, its history naming them, and Codex was told
+      // nothing: TS-04)
+      const NOTE = "[Filament: the MCP servers changed since your last turn. Go by the tools you have now, not by earlier turns:\n- web was switched off or removed: its tools are gone.]";
+      const toldFewer = words(heard("turn/start").at(-1));
+      assert.ok(toldFewer.includes("fewer") && toldFewer.indexOf(NOTE) > toldFewer.indexOf("fewer"), `the loop's note, after the person's words: ${toldFewer}`);
+      assert.ok(fewer.notes.includes("codex: told cx the chat's MCP servers changed since its last turn (gone: web)"), fewer.notes.join("\n"));
+      assert.equal(words(heard("turn/start")[0]).includes("the MCP servers changed"), false, "a thread the chat never held goes by what it opened with");
+      await run("still fewer", { mcp: [CHAT[0]], dirs: [added] });
+      assert.equal(words(heard("turn/start").at(-1)).includes("the MCP servers changed"), false, "said once");
       const file = join(dir, "codex-sessions.json");
-      const kept = await until(() => (existsSync(file) && readFileSync(file, "utf8").includes('"toolsMcp"') ? JSON.parse(readFileSync(file, "utf8")) : null), "the threads' record on disk");
+      const kept = await until(() => (existsSync(file) && /"mcpHeard":\s*\[\s*"files"\s*\]/.test(readFileSync(file, "utf8")) ? JSON.parse(readFileSync(file, "utf8")) : null), "the threads' record on disk, the servers it went by by name alone");
       assert.deepEqual(secretsIn(kept), [], "the thread's record on disk holds the list's hash");
+      await run("both", { mcp: CHAT, dirs: [added] });
+      assert.ok(words(heard("turn/start").at(-1)).includes("- web was added: its tools are offered from this turn.]"), words(heard("turn/start").at(-1)));
     } finally {
       bridge.shutdown();
     }

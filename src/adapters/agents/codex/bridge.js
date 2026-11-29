@@ -34,6 +34,7 @@ import { modelLabels, typedName } from "../acp/negotiate.js";
 import { countTaken, doorBlocks, missedTurns, modeBlocks, recounted, seenWithin, told } from "../acp/prompt.js";
 import { addedBlocks } from "../../../core/added-folders.js";
 import { toolsOffBlocks } from "../../../core/tools-off.js";
+import { MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
 import { COMPACTED_WORDS, EARLIER_WORDS, compactionOf, earlierTriesOf, lineOf, moveFor, seenOf } from "../compactions.js";
 import { idleDropOp, idleStep } from "../idle.js";
 import { CodexProcess, codexProfile } from "./app-server.js";
@@ -51,7 +52,7 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  *   given?: import("../context.js").ContextState, toolsGraph?: boolean, toolsMemory?: boolean, toolsReport?: boolean, toolsAsksLead?: string, toolsTeam?: boolean, toolsReads?: boolean, toolsLaunch?: string, toolsVisuals?: boolean, toolsArtifacts?: boolean, toolsBeside?: boolean, toolsThread?: boolean, toolsFlow?: boolean, toolsBrowser?: boolean, toolsSkills?: boolean, toolsSpace?: boolean, toolsOffNamed?: string[], toolsMcp?: string, toolsShape?: string | null, toolsDoor?: import("../../../core/ports.js").McpDoor | null,
  *   mcpToken?: string | null, basedOn?: number, before?: any, made?: boolean, fresh?: boolean, harness?: boolean,
  *   opened?: any, chatServers?: string[], fenced?: boolean, ownAtDoor?: boolean, said?: { model: string, asked: string | null } | null,
- *   readOnlySaid?: boolean }} CodexConv
+ *   readOnlySaid?: boolean, mcpHeard?: string[] }} CodexConv
  *   `said`: the model the thread said it is on as it last opened, with the one it was asked for then.
  *   `readOnlySaid`: the chat was told that Codex works read-only in it (`#sandboxNote`).
  *   `given`: what the thread has of Filament's context. `toolsGraph`: whether it was given the task graph's tool as it
@@ -70,7 +71,8 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  *   record outlives idleness (`idleStep`). `chatServers`: which of the servers it was opened with are the chat's own,
  *   which its record on disk leaves out (`keptThread`). `fenced`: another machine's agents' chat's (`theirsOff`).
  *   `ownAtDoor`: its last turn gave its upstream's own servers at Filament's door with the chat's (s6 g-agy), so a
- *   resume outside a turn gives none of them (`#openAgain`).
+ *   resume outside a turn gives none of them (`#openAgain`). `mcpHeard`: the chat's own servers, by name, its
+ *   conversation last went by (TS-04): its record on disk keeps them, which hold no secret.
  */
 /** Filament's own server among the servers a thread is opened with, by its key in Codex's config. */
 const OWN_SERVER = `mcp_servers.${FILAMENT_SERVER}`;
@@ -2343,6 +2345,8 @@ export class CodexBridge extends TurnBridge {
     // A thread standing on a compaction other than the chat's newest gives way (AC5-1): to the thread from before,
     // where an undo brought the chat back to it, else to a fresh one. Once a turn runs on the compacted thread, those
     // from before can no longer come back.
+    /** The chat's servers, by name, the conversation of a thread let go last went by: a fresh one goes on from them (TS-04). @type {string[] | null} */
+    let heardWas = null;
     if (conv && !resumed) {
       const step = moveFor(conv, base);
       if (step.move === "back") {
@@ -2352,6 +2356,7 @@ export class CodexBridge extends TurnBridge {
       } else if (step.move === "fresh") {
         notes.push(`codex: the chat was compacted since thread ${short(conv.sessionId)} started: it is let go, and a fresh thread starts from the compaction`);
         this.convs.delete(convKey);
+        heardWas = conv.mcpHeard ?? null;
         conv = null;
       } else if (step.gone.length) conv.before = null;
       for (const c of step.gone) this.#unload(c);
@@ -2415,6 +2420,7 @@ export class CodexBridge extends TurnBridge {
         if (signal?.aborted) throw e;
         notes.push(`codex: could not resume thread ${short(conv.sessionId)} (${String(e.message).slice(0, 120)}); starting a new one`);
         this.convs.delete(convKey);
+        heardWas = conv?.mcpHeard ?? null;
         conv = null;
         resumed = false;
       }
@@ -2462,6 +2468,10 @@ export class CodexBridge extends TurnBridge {
       conv.opened = proc.opened.get(conv.sessionId) || null;
       conv.chatServers = (turn.toolsAt?.mcp || []).map((m) => m.name).filter((n) => !!conv.opened?.config?.[`mcp_servers.${n}`]);
       conv.ownAtDoor = (turn.toolsAt?.mcp || []).some((m) => m.own === true && conv.chatServers?.includes(m.name));
+      // The chat's servers its conversation last went by (TS-04): a thread opened again with others — Codex keeps its
+      // history —, or one that begins from the chat after the one let go (`heardWas`), is told at its prompt
+      // (`mcpChangeNote` below). One the chat never held goes by what it opened with, as one resumed by its id does.
+      conv.mcpHeard ??= heardWas ?? [...(conv.chatServers || [])];
       conv.toolsGraph = wantMcp && graphWanted;
       conv.toolsShape = wantMcp ? shape : null;
       conv.toolsDoor = door;
@@ -2563,7 +2573,11 @@ export class CodexBridge extends TurnBridge {
     }
     // The prompt's blocks, as a thread that begins from the chat's history takes them where it does (`promptFor`). What
     // the history handed over says already goes with the prompt once: there (`notHeldIn`).
-    const recall = promptFor(context, has, seeded);
+    // The chat's MCP servers changed since the conversation last went by them (TS-04): the loop's note, after the
+    // person's words as the loop puts it, until a prompt that carries it goes out. Only a harness chat's thread is given
+    // Filament's context; Codex connects to the servers itself, so none is said as not answering.
+    const mcpNote = context && conv.mcpHeard ? mcpChangeNote(conv.mcpHeard, conv.chatServers || [], [], () => "its tools") : null;
+    const recall = [...promptFor(context, has, seeded), ...(mcpNote ? [{ id: MCP_CHANGE_BLOCK, text: mcpNote.text }] : [])];
     const kept = notHeldIn(recall, carry.flatMap((/** @type {any} */ it) => (Array.isArray(it?.content) ? it.content : []).map((/** @type {any} */ p) => String(p?.text ?? ""))).join("\n\n"));
     for (const id of kept.held) notes.push(`codex: what the ${id} block says came with the thread's ${seeded ? "seed" : "catch-up"} — not said again with its prompt`);
     let promptText = withPromptBlocks(String(last.text || "Continue."), kept.blocks);
@@ -2718,6 +2732,10 @@ export class CodexBridge extends TurnBridge {
       }
       // The thread has the message once it goes out (the bug report's L21).
       told(conv, { userTurns, command: false });
+      if (mcpNote) {
+        conv.mcpHeard = [...(conv.chatServers || [])];
+        notes.push(`codex: told ${agentTitle(upstream)} the chat's MCP servers changed since its last turn (${[mcpNote.gone.length ? `gone: ${mcpNote.gone.join(", ")}` : "", mcpNote.added.length ? `new: ${mcpNote.added.join(", ")}` : ""].filter(Boolean).join("; ")})`);
+      }
       // No signal: a stop while the turn is being started waits for its id, to interrupt it.
       const starting = proc.request("turn/start", { threadId, input, ...(sel.model ? { model: sel.model } : {}), ...(sel.effort ? { effort: sel.effort } : {}), ...override }).catch((/** @type {any} */ e) => {
         started("");
