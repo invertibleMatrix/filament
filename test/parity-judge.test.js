@@ -63,6 +63,9 @@ test("each agent's program reads a boundary as its traits say, and an unprobed o
   // No record: ACP's guarantees.
   assert.equal(readingOf("queued", { native: false, record: null }).framing, "person");
   assert.equal(readingOf("permission", { native: false, record: null }).why, "ACP carries no words of the client's on a refusal to the model");
+  // (fails before: yes — a record no refusal probe filled was read as one that saw its program give its model its own
+  // words: Cursor's CLI, whose probe the machine's own hooks spoiled)
+  assert.equal(readingOf("permission", { native: false, record: traitsOf("cursor") }).why, "no probe saw cursor@2026.09.10-fd3934a give its model Filament's words for a refusal");
   assert.equal(readingOf("hook", { native: false, record: null, event: "Stop" }).why, "ACP has no hooks");
   assert.throws(() => readingOf("hook", { native: false, record: claude }), /names its hook/);
 });
@@ -285,9 +288,22 @@ test("the chat's server's tools: each reachable (TL-06) and whole under its own 
   // A cut the door makes as it serves a chat server's tool is a cut, whatever the agent's program does after.
   const shortened = { ...planted(), tools: planted().tools.map((t) => (t.name === "long_words" ? { ...t, description: t.description.slice(0, 1000) } : t)) };
   assert.match(String(p["TL-20"].test?.(served([ownServer(mine, upfront), shortened], mine, "bulk"), { agent: "codex", record: codex })?.why), /planted's long_words: Filament served its description cut, 1000 of 19998 characters/);
-  assert.deepEqual(p["TL-21"].test?.(bulk(), { agent: "codex", record: codex }), { met: false, why: "Filament's door is not offered: a tool its program leaves out or cuts has no other way to its model" });
+  assert.deepEqual(p["TL-21"].test?.(bulk(), { agent: "codex", record: codex }), { met: false, why: "Filament never served its program its door: a tool its program leaves out or cuts has no other way to its model" });
+  // (fails before: yes — TL-21 read the door from what a probe's limits played of the list, none where no probe
+  // measured them: Cursor's CLI and any other ACP agent, served the door, were judged as never offered it)
+  // A program no probe measured, served the door: its load and call as seen, and what its program hands its model of the
+  // load's long answer measured by no probe, as TL-22 holds an answer.
+  const cursor = traitsOf("cursor");
+  const unmeasured = (/** @type {string} */ of) => ({ met: false, why: `no probe measured what ${of}'s program hands its model of its load's ${String(load.text).length} characters` });
+  assert.deepEqual(p["TL-21"].test?.([...door, find, load, call], { agent: "cursor", record: cursor }), unmeasured("cursor@2026.09.10-fd3934a"));
+  assert.deepEqual(p["TL-21"].test?.([...door, find, load, call], { agent: "acp", record: null }), unmeasured("acp"));
+  assert.equal(p["TL-21"].test?.(bulk(), { agent: "cursor", record: cursor })?.why, "Filament never served its program its door: a tool its program leaves out or cuts has no other way to its model");
+  // A program a probe measured hands its model the load whole within its cap, or the head that keeps Filament's pointer.
+  const answerCap = /** @type {any} */ (codex?.traits["results.wholeUpTo"]);
+  const capped = /** @type {any} */ ({ ...codex, traits: { ...codex?.traits, "results.wholeUpTo": { ...answerCap, value: { ...answerCap.value, chars: 5000, past: "middle cut" } } } });
+  assert.match(String(p["TL-21"].test?.([...door, find, load, call], { agent: "codex", record: capped })?.why), new RegExp(`^its program hands its model \\d+ of its load's ${String(load.text).length} characters \\(middle cut past 5000\\)$`));
   const cutDoor = String(p["TL-21"].test?.([...door, find, { ...load, text: load.text.slice(0, 5000) }, { ...call, facts: { name: "mcp__filament__mcp" } }], { agent: "codex", record: codex })?.why);
-  assert.match(cutDoor, /hands its \d+ characters cut; .*judged as mcp__filament__mcp, not mcp__planted__big_answer/);
+  assert.match(cutDoor, /hands its \d+ characters cut; .*its call of big_answer was not recorded as mcp__planted__big_answer: the turn's calls were recorded as mcp__filament__mcp$/);
   // (fails before: yes — s6 g-agy: a load past what Antigravity's program hands whole comes as its head and Filament's
   // pointer, and TL-21 sought its words whole in one answer)
   // A load handed as its head and Filament's pointer: whole where the parts read back join to the text the pointer names.

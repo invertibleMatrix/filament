@@ -299,11 +299,12 @@ export async function openStage() {
       overrides: { idleWakeMinuteMs: (/** @type {string} */ chat) => (checkingIn.has(chat) ? 400 : 60_000), stillOpenNow: () => Date.now() + ahead, today, callClock: stageClock },
       configure: (cfg) => {
         const at = { cwdDefault: projDir, permissions: "allow-all", hints: false };
-        // Claude runs its hook before each call and its Stop hook as every turn would end, as Claude Code does.
+        // Claude runs its hook before each call and its Stop hook as every turn would end, as Claude Code does; Cursor
+        // announces a call of an MCP server's tool by its input, as Cursor's CLI does (FAKE_ACP_CURSOR).
         cfg.upstreams = [
           { id: "claude", name: "Claude", type: "acp", acp: { command: claudeProgram, args: [], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_STOP_HOOK: "1", FAKE_ACP_COMPACT_HOOK: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code"), ...capsOf("claude-code"), ...clockOf("claude-code") }), ...at } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex"), FAKE_CODEX_SERVED: "1", ...clockOf("codex") }, cwdDefault: projDir, permissions: "allow-all" } },
-          { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step"), FAKE_ACP_MCP_GATE: join(gateOf("cursor"), "mcp"), ...capsOf("cursor") }), ...at } },
+          { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_CURSOR: "1", FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step"), FAKE_ACP_MCP_GATE: join(gateOf("cursor"), "mcp"), ...capsOf("cursor") }), ...at } },
           { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity"), ...capsOf("antigravity-acp"), ...agyHooksOf(), ...clockOf("antigravity-acp") }), ...at } },
           { id: "acp", name: "Some agent", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("acp", { FAKE_ACP_TICK_DIR: gateOf("acp"), FAKE_ACP_MCP_GATE: join(gateOf("acp"), "mcp") }), ...at } },
           // `brain-plain` takes no tools, as some models a person runs the loop on: a turn on it is offered none.

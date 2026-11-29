@@ -231,9 +231,12 @@ export function readingOf(boundary, { native, record, event, words }) {
     case "tool-tail":
     case "tool-answer":
       return as("tool-answer", !native && words && inRelay(words.text, words.at) ? "person" : "filament");
-    case "permission":
-      if (native || trait(record, "refusal.metaReachesModel", false) === true) return as("refusal");
-      return dropped("refusal", record ? `${record.agent}@${record.version} gives its model its own words for a refusal, not Filament's` : "ACP carries no words of the client's on a refusal to the model");
+    case "permission": {
+      const reaches = trait(record, "refusal.metaReachesModel");
+      if (native || reaches === true) return as("refusal");
+      if (reaches === false) return dropped("refusal", `${record?.agent}@${record?.version} gives its model its own words for a refusal, not Filament's`);
+      return dropped("refusal", record ? `no probe saw ${record.agent}@${record.version} give its model Filament's words for a refusal` : "ACP carries no words of the client's on a refusal to the model");
+    }
     case "hook": {
       const hook = HOOKS[event || ""];
       if (!hook) throw new Error(`a hook boundary names its hook: ${event}`);

@@ -30,6 +30,8 @@ import { READ_ONLY_TEXT } from "../src/core/mode-words.js";
 
 const quiet = () => {};
 const MCP_BASE = "http://127.0.0.1:9";
+/** Filament's door, which a session of a program no probe measured lists beside its tools (http/mcp.js): the fake's. */
+const DOOR = 1;
 /** A block as memory places it. @param {string} kind @param {string} text */
 const block = (kind, text) => `<filament-memory kind="${kind}">\n${text}\n</filament-memory>`;
 const RECALL = block("recall", "R");
@@ -309,7 +311,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
       return b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "memout", onEvent: () => {}, mcpBase, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: true, team: false, leftOut } });
     };
     /** How many of Filament's tools such a session lists. @param {boolean} leftOut */
-    const listing = (leftOut) => withMemory.list({ cwd: "", upstream: "", chain: "ch_1", turn: null, graph: true, leftOut }).length;
+    const listing = (leftOut) => withMemory.list({ cwd: "", upstream: "", chain: "ch_1", turn: null, graph: true, leftOut }).length + DOOR;
     try {
       const first = await say("hello", false);
       const out = await say("left out", true);
@@ -350,7 +352,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
       await b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "subish", onEvent: () => {}, mcpBase, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: false, team: false, by, space: false } });
       const names = withMemory.list({ cwd: "", upstream: "", chain: "ch_1", turn: null, graph: false, by, space: false }).map((t) => t.name);
       assert.ok(names.includes("envelope") && !withMemory.list({ cwd: "", upstream: "", chain: "ch_1", turn: null, graph: false }).some((t) => t.name === "envelope"), names.join(", "));
-      assert.deepEqual(lines(join(dir, "subish-prompts.jsonl")).map((p) => p.mcpTools), [names.length], "what it listed as its session opened");
+      assert.deepEqual(lines(join(dir, "subish-prompts.jsonl")).map((p) => p.mcpTools), [names.length + DOOR], "what it listed as its session opened");
     } finally {
       b.shutdown();
       await new Promise((r) => server.close(() => r(undefined)));
@@ -425,7 +427,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
       const reopened = calls().filter((c) => c.method === "session/resume").at(-1);
       assert.deepEqual([reopened?.sessionId, reopened?.mcpUrl, reopened?.pid === open.pid], [open.sessionId, open.mcpUrl, false], "the same session at the same address, in another process");
       const listed = lines(join(dir, "relead-prompts.jsonl")).map((p) => p.mcpTools);
-      assert.deepEqual(listed, [2, 6], "the graph's tool and the checklist; then the lead's tasks, the checklist, agent, worker, wait and envelope");
+      assert.deepEqual(listed, [2 + DOOR, 6 + DOOR], "the graph's tool and the checklist; then the lead's tasks, the checklist, agent, worker, wait and envelope; each beside the door");
     } finally {
       await new Promise((r) => server.close(() => r(undefined)));
     }
@@ -475,7 +477,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
       assert.deepEqual([second.sessionId, reopened?.sessionId, reopened?.pid === open.pid], [first.sessionId, open.sessionId, false], "the same session, in another process");
       assert.notEqual(token(reopened), token(open), "at a new address: no token was kept on disk");
       assert.deepEqual([two.contextForMcpToken(token(reopened))?.conv?.sessionId, two.contextForMcpToken(token(open))], [open.sessionId, null], "the new token stands for the chat's session, the old for nothing");
-      assert.deepEqual(lines(join(dir, "restarted-prompts.jsonl")).map((p) => p.mcpTools), [2, 2], "the graph's tool and the checklist, as it opened and as it opened again");
+      assert.deepEqual(lines(join(dir, "restarted-prompts.jsonl")).map((p) => p.mcpTools), [2 + DOOR, 2 + DOOR], "the graph's tool and the checklist beside the door, as it opened and as it opened again");
     } finally {
       one.shutdown();
       two?.shutdown();

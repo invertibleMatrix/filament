@@ -350,6 +350,10 @@ const agy = !!process.env.FAKE_ACP_AGY;
 // answered`). FAKE_ACP_AGY_VERSION: the version it names itself instead (an agy before 1.5.15, which runs no folder's
 // hooks).
 const agySteers = !!process.env.FAKE_ACP_AGY_STEER;
+// FAKE_ACP_CURSOR: it announces a call of an MCP server's tool as Cursor's CLI 2026.09.10 does (AC4's drive D2, as
+// `~cursormcp` plays its question): titled "<server>: <tool>", of no kind of its own, its input `{ providerIdentifier,
+// toolName, args }` and nothing else.
+const cursorCalls = !!process.env.FAKE_ACP_CURSOR;
 /** What agy 1.5 says a prompt spent: its input beside what it read from its cache, and their total. @param {number} input @param {number} output */
 const agySpent = (input, output) => ({ inputTokens: input, outputTokens: output, cachedReadTokens: 0, cachedWriteTokens: 0, thoughtTokens: 0, totalTokens: input + output });
 /** One of agy's words. @param {string} sessionId @param {string} words */
@@ -1256,7 +1260,9 @@ async function handle(m) {
     const mcpAnnounced = (server, tool, input) =>
       agySteers
         ? { name: `mcp_${server}_${tool}`, title: `Run mcp_${server}_${tool}`, kind: "other", rawInput: { ...input, toolSummary: `Use ${tool}` } }
-        : { title: `mcp__${server}__${tool}`, kind: "other", rawInput: input, ...named(`mcp__${server}__${tool}`) };
+        : cursorCalls
+          ? { title: `${server}: ${tool}`, kind: "other", rawInput: { providerIdentifier: server, toolName: tool, args: input } }
+          : { title: `mcp__${server}__${tool}`, kind: "other", rawInput: input, ...named(`mcp__${server}__${tool}`) };
     const asst = (msg, content, parent = null, usage = null) => raw({ type: "assistant", parent_tool_use_id: parent, message: { id: msg, role: "assistant", content, ...(usage ? { usage } : {}) } });
     const res = (id, content, parent = null) => raw({ type: "user", parent_tool_use_id: parent, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] } });
     // A call's start as Claude's adapter streams one (`~work`): announced bare as its model begins to write it, its input —

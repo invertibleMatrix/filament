@@ -1594,11 +1594,11 @@ test("native toolset: the agent gets Filament's MCP tools instead of its built-i
   const A = fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: HS, body: JSON.stringify({ model: "native/fake-a", tools: ZTOOLS, messages: [{ role: "system", content: sys }, { role: "user", content: "hang here" }] }) });
   await new Promise((r) => setTimeout(r, 500));
   const p = prompts().at(-1); assert.equal(p.mcp, 1, "Filament's MCP server was passed to the agent"); assert.equal(p.disableBuiltIn, true); assert.ok(String(p.mcpUrl).includes("/mcp/"), p.mcpUrl);
-  assert.equal(p.mcpInit, 200, "the toolset answers while session/new is still open (Claude Code connects then)"); assert.equal(p.mcpTools, 7, "the six file tools and the chat's own recall (11-06); no Space, its project has none made (10-29)");
+  assert.equal(p.mcpInit, 200, "the toolset answers while session/new is still open (Claude Code connects then)"); assert.equal(p.mcpTools, 8, "the six file tools, the chat's own recall (11-06) and Filament's door, as no probe measured its program; no Space, its project has none made (10-29)");
   const rpc = (m) => fetch(p.mcpUrl, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(m) }).then((r) => r.json());
   const init = await rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } });
   assert.equal(init.result.serverInfo.name, "filament"); assert.equal(init.result.protocolVersion, "2025-06-18");
-  const list = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }); assert.deepEqual(list.result.tools.map((t) => t.name), ["Read", "Write", "Edit", "Bash", "Glob", "Grep", "filament_recall"], "and the chat's own recall (11-06)");
+  const list = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }); assert.deepEqual(list.result.tools.map((t) => t.name), ["Read", "Write", "Edit", "Bash", "Glob", "Grep", "filament_recall", "mcp"], "and the chat's own recall (11-06), and Filament's door");
   const glob = await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "Glob", arguments: { pattern: "*.txt", path: projDir } } }); assert.match(glob.result.content[0].text, /notes\.txt/);
   const grep = await rpc({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "Grep", arguments: { pattern: "beta", path: projDir, output_mode: "content" } } }); assert.match(grep.result.content[0].text, /notes\.txt:2:beta gamma/);
   // Read goes through the client's own Read tool: the pending chat reply ends with that tool call, the client answers, the MCP call resolves
@@ -1713,7 +1713,7 @@ test("P9.2: an agent that declares no HTTP MCP support is handed Filament's MCP 
   assert.equal(p.mcp, 1, "Filament's server reached session/new");
   assert.equal(p.mcpVia, "stdio", "as a server the agent starts");
   assert.equal(p.mcpInit, 200, "whose handshake went through to Filament");
-  assert.equal(p.mcpTools, 7, "with the six file tools and the chat's own recall listed, as over HTTP");
+  assert.equal(p.mcpTools, 8, "with the six file tools, the chat's own recall and Filament's door listed, as over HTTP");
   assert.equal(p.disableBuiltIn, true, "and the built-ins are off: native is genuinely in force");
   const rec = app.usage.list(1)[0];
   assert.equal(rec.acp.bridge, "native");
@@ -1730,7 +1730,7 @@ test("P9.2: an agent that declares HTTP MCP support is offered the server exactl
   assert.equal(r.status, 200, await r.text().catch(() => ""));
   const p = prompts().at(-1);
   assert.equal(p.mcp, 1, "Filament's MCP server was passed"); assert.equal(p.disableBuiltIn, true, "and the built-ins are off: native is genuinely in force");
-  assert.equal(p.mcpTools, 7, "with the six file tools and the chat's own recall listed (11-06); no Space, its project has none made (10-29)");
+  assert.equal(p.mcpTools, 8, "with the six file tools, the chat's own recall (11-06) and Filament's door listed; no Space, its project has none made (10-29)");
   const rec = app.usage.list(1)[0];
   assert.equal(rec.acp.bridge, "native");
   assert.ok(![...(rec.priorChanges || []), ...(rec.changes || [])].some((c) => /declares no HTTP MCP support/.test(c)), "and no capability note is written when nothing was lost");

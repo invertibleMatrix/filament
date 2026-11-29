@@ -5338,8 +5338,9 @@ agent's model never reads (Codex drops `format`, `pattern`, `minimum`, `maximum`
 schema's `$defs`) is said in words beside it, the reference written out where it stood. Nothing of what the server
 said is taken away.
 
-**Filament's door.** A coding agent whose chat has servers at Filament's address also has Filament's `mcp` tool,
-which reaches every tool of the session's servers, and Filament's own, under its own name, `mcp__<server>__<tool>`:
+**Filament's door.** A coding agent whose chat has servers at Filament's address also has Filament's `mcp` tool, and
+so does one whose program no probe has measured, as Filament cannot know what of a tool's words that program hands its
+model. It reaches every tool of the session's servers, and Filament's own, under its own name, `mcp__<server>__<tool>`:
 `find` searches them, `load` hands one's description and input schema word for word, and `call` runs one. Where an
 agent's program has a cut Filament can lift, Filament lifts it as it opens the agent's session: Claude Code's cap on a
 description (4,096 characters of one it declares up front, 16,384 behind its tool search), from its adapter 0.93 on,

@@ -41,6 +41,7 @@ import { createAgentTools } from "../src/app/agent-tools.js";
 import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { TASK_CALLS, applyTasks } from "../src/core/task-graph.js";
 import { McpToolServer, serverInstructions } from "../src/http/mcp.js";
+import { limitsKey, toolLimitsAt } from "../src/core/tool-limits.js";
 import { WRITING_REFUSAL } from "../src/adapters/agents/turn-bridge.js";
 
 /** A block as memory places it. @param {string} kind @param {string} text */
@@ -447,8 +448,11 @@ describe("Filament's MCP server for a session given only Filament's own tools", 
     has: (/** @type {string} */ n) => n === "tasks",
     call: async () => ({ text: "ok" }),
   };
+  // A program a probe measured, which cuts none of these: Filament's door is no tool of its session (mcp-door-served
+  // holds the door to one no probe measured).
+  const shape = limitsKey(/** @type {any} */ (toolLimitsAt("claude-code", "0.93.0")));
   const mcpFor = (/** @type {boolean} */ native) =>
-    new McpToolServer({ bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "C:/p", upstream: { id: "codex", acp: {} }, native, chain: "ch_1", graph: true }), hands: { readTextFile: async () => ({ content: "secret" }) } }, tools: own });
+    new McpToolServer({ bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "C:/p", upstream: { id: "codex", acp: {} }, native, chain: "ch_1", graph: true, shape }), hands: { readTextFile: async () => ({ content: "secret" }) } }, tools: own });
 
   test("its tools are Filament's own, and its words say so", async () => {
     const list = await ask(mcpFor(false), { method: "tools/list" });
@@ -512,7 +516,7 @@ describe("Filament's MCP server for a session given only Filament's own tools", 
   test("while the agent writes Filament's summary, no tool runs for it, the hands nor Filament's own; the list stays as the agent's cache holds it (HarnessV3-ACP AC5-4)", async () => {
     let ran = 0;
     const mcp = new McpToolServer({
-      bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "C:/p", upstream: { id: "claude", acp: {} }, native: true, chain: "ch_1", graph: true, writing: true }), hands: { readTextFile: async () => (ran++, { content: "secret" }) } },
+      bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "C:/p", upstream: { id: "claude", acp: {} }, native: true, chain: "ch_1", graph: true, writing: true, shape }), hands: { readTextFile: async () => (ran++, { content: "secret" }) } },
       tools: { ...own, call: async () => (ran++, { text: "ok" }) },
     });
     const listed = (await ask(mcp, { method: "tools/list" })).result.tools.map((/** @type {any} */ t) => t.name);

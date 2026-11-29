@@ -469,10 +469,11 @@ export class McpToolServer {
     const ownShaped = limits ? shapeServer(limits, "filament", own, { core }) : null;
     // The door is the session's where the chat's servers reach it through Filament's (`ctx.door`), its split leaves some
     // of its tools to it, or Filament's own need it: a tool its program could be given no name of, or words it reads only
-    // in part. Once its list held it, it stays the session's: Filament's own words change as the person saves agents, and
-    // the agent holds its list. An agent with a budget always has it: it is how the rest is reached (`splitFor`).
+    // in part — or may, where no probe measured its program, which could leave any of them out or cut them unseen. Once
+    // its list held it, it stays the session's: Filament's own words change as the person saves agents, and the agent
+    // holds its list. An agent with a budget always has it: it is how the rest is reached (`splitFor`).
     const budgeted = !!limits?.budget;
-    const door = budgeted || !!ctx.door?.servers?.length || (!!ownShaped && (ownShaped.door.length > 0 || ownShaped.cut.length > 0)) || (!!token && this.#doors.get(token)?.listed === true);
+    const door = budgeted || !limits || !!ctx.door?.servers?.length || (!!ownShaped && (ownShaped.door.length > 0 || ownShaped.cut.length > 0)) || (!!token && this.#doors.get(token)?.listed === true);
     const whole = door ? [...own, loadsWhole(DOOR_SERVED)] : own;
     const shaped = door && limits ? shapeServer(limits, "filament", whole, { core }) : ownShaped;
     const ownOf = (/** @type {string} */ n) => (shaped && Object.hasOwn(shaped.own, n) ? shaped.own[n] : n);

@@ -235,6 +235,24 @@ function missedOf(wanted, r, seen, { words = false, upfront = false, door = fals
 /** A tool neither declared nor named by Filament's door under its own name. */
 const notNamed = "not declared, and Filament's door names it otherwise or not at all";
 
+/**
+ * How Filament's door fails to reach the person's own chat's model, as seen: not served — the native loop's request,
+ * or what a coding agent's program was served —, or served and left out by its program where a probe measured it.
+ * Null where it reaches it, or was served to a program no probe measured, whose answers TL-21 holds to what it hands
+ * its model.
+ * @param {ReturnType<typeof reachedOf>} r
+ * @returns {string | null}
+ */
+function doorMissed(r) {
+  if (r.door) return null;
+  const none = "a tool its program leaves out or cuts has no other way to its model";
+  if (!r.servers) return r.model ? `Filament's door is not offered: ${none}` : r.why;
+  if (!r.servers.find((s) => s.name === "filament")?.tools?.some((t) => t.name === MCP_DOOR)) return `Filament never served its program its door: ${none}`;
+  if (!r.model) return null;
+  const got = r.model.find((t) => t.server === "filament" && t.tool === MCP_DOOR);
+  return got?.reach === "dropped" ? `its program drops Filament's door: ${got.why}` : "its program leaves Filament's door out";
+}
+
 /** A tool that did not reach the model as it should: its name, and how not. @typedef {{ name: string, how: string }} Missed */
 
 /**
@@ -599,12 +617,15 @@ export const probes = (_stage) => ({
       return verdict(missedOf(wanted, r, seen, { door: true }), wanted.length, `all ${wanted.length} whole under their own names${r.door ? ", some through Filament's door" : ""}`);
     },
   },
-  // Filament's door hands a tool's words whole, under its own name, and a call through it is judged as the tool's own.
+  // Filament's door hands a tool's words whole, under its own name, and a call through it is judged as the tool's own:
+  // the door as Filament served it, and kept by its program where a probe measured it (`doorMissed`); its load's answer
+  // as that program hands it to its model.
   "TL-21": {
     step: "bulk",
     test: (seen, ctx) => {
       const r = reachedOf(seen, ctx);
-      if (!r.door) return { met: false, why: "Filament's door is not offered: a tool its program leaves out or cuts has no other way to its model" };
+      const missed = doorMissed(r);
+      if (missed) return { met: false, why: missed };
       const answers = seen.filter((o) => o.boundary === "tool-answer").map((o) => String(o.text || ""));
       // The load's answer, where Filament handed its model a head and a pointer past what its program hands whole: the
       // parts it read back joined to the text the pointer names, by its hash, as its model read them.
@@ -615,9 +636,17 @@ export const probes = (_stage) => ({
       const wrong = [];
       if (!loaded.some((a) => a.includes(LONG_WORDS_TEXT))) wrong.push(`its load of ${LONG_WORDS} hands its ${LONG_WORDS_TEXT.length} characters cut${!back.ref ? "" : !back.reads ? ", its pointer never read back" : `, its pointer's ${back.reads} read${back.reads === 1 ? "" : "s"} back joining to ${back.joined.length} characters${resultRef(back.joined) === back.ref ? "" : ", not the whole it names"}`}`);
       if (!loaded.some((a) => a.includes(`__${DOTTED}\n`) || a.includes(`## ${DOTTED}`))) wrong.push(`its load names ${DOTTED} otherwise`);
+      // What a coding agent's program hands its model of the load's answer, as its probed limits play it (TL-22's): the
+      // whole, or a head that keeps Filament's pointer. The native loop is its own program.
+      if (ctx.agent !== "native" && load) {
+        const limits = ctx.record ? toolLimitsOf(ctx.record) : null;
+        const read = modelReads(limits, load);
+        if (!read) wrong.push(`no probe measured what ${of(ctx)}'s program hands its model of its load's ${load.length} characters`);
+        else if (!read.whole && !POINTER.test(read.read)) wrong.push(`its program hands its model ${read.read.length} of its load's ${load.length} characters (${read.past} past ${limits?.results.wholeUpTo})`);
+      }
       const calls = seen.filter((o) => o.boundary === "call").map((o) => String(/** @type {any} */ (o.facts)?.name || ""));
       const own = `mcp__${PLANTED_SERVER}__${BIG_ANSWER}`;
-      if (!calls.includes(own)) wrong.push(`its call of ${BIG_ANSWER} was judged as ${calls.filter((n) => n.includes(MCP_DOOR)).join(", ") || "nothing"}, not ${own}`);
+      if (!calls.includes(own)) wrong.push(`its call of ${BIG_ANSWER} was not recorded as ${own}: the turn's calls were recorded as ${calls.join(", ") || "none"}`);
       return { met: !wrong.length, why: wrong.length ? wrong.join("; ") : `whole words under the tool's own name${back.reads ? `, read back from a head and a pointer in ${back.reads} part${back.reads === 1 ? "" : "s"}` : ""}, and its call judged as the tool's` };
     },
   },

@@ -20,6 +20,8 @@ import { SETTINGS_UNREAD } from "../src/core/redact.js";
 const ECHO = { name: "echo", description: "Echo the text back.\n\nIt says nothing else.", inputSchema: { type: "object", required: ["text"], properties: { text: { type: "string", format: "email" } } }, annotations: { readOnlyHint: true } };
 const WRITE = { name: "write_note", description: "Write a note.", inputSchema: { type: "object", properties: { name: { type: "string" } } } };
 const HIDDEN = { name: "hidden", description: "A tool its program was never given. More words here.", inputSchema: { type: "object" } };
+/** Claude Code's probed limits, by name: a program Filament knows. */
+const CLAUDE = limitsKey(/** @type {any} */ (toolLimitsAt("claude-code", "0.93.0")));
 
 /**
  * A fake of the connector: one chat's server, `files`, which the session's agent holds as `held` says — `listed` by its
@@ -98,9 +100,25 @@ describe("Filament's door for a coding agent (s6 g-door)", () => {
     assert.ok(d && d.inputSchema?.properties?.action, "in MCP's shape");
     assert.equal(d._meta?.["anthropic/alwaysLoad"], true, "loaded up front, as the core set is");
     assert.match((await ask(srv, { method: "initialize", params: {} })).result.instructions, / Its `mcp` reaches every tool of this session's MCP servers under its own name/);
-    const none = serverOf(sessionOf({ door: null }).ctx, connectorOf());
+    // A program a probe measured, which cuts none of Filament's own here.
+    const probed = sessionOf({ door: null }).ctx;
+    /** @type {any} */ (probed).shape = CLAUDE;
+    const none = serverOf(probed, connectorOf());
     assert.equal((await ask(none, { method: "tools/list" })).result.tools.some((/** @type {any} */ t) => t.name === MCP_DOOR), false);
     assert.equal((await ask(none, { method: "tools/call", params: { name: MCP_DOOR, arguments: { action: "find", query: "echo" } } })).error?.code, -32601, "unknown where it was never listed");
+  });
+
+  // (fails before: yes — an agent no probe measured had the door only where its chat had servers: a tool of Filament's
+  // its program left out or cut had no other way to its model)
+  test("an agent whose program no probe measured has the door with no chat servers, Filament's own tools whole through it", async () => {
+    const VISUAL = { name: "show_visual", description: "Draw a picture.\n\nEvery word of it.", inputSchema: { type: "object", properties: { code: { type: "string" } } } };
+    const tools = { memoryOn: () => false, list: () => [VISUAL], has: (/** @type {string} */ n) => n === "show_visual", call: async () => ({ text: "drawn" }) };
+    const srv = serverOf(sessionOf({ door: null }).ctx, connectorOf(), { tools });
+    const names = (await ask(srv, { method: "tools/list" })).result.tools.map((/** @type {any} */ t) => t.name);
+    assert.ok(names.includes("show_visual") && names.includes(MCP_DOOR), names.join(", "));
+    assert.match((await ask(srv, { method: "initialize", params: {} })).result.instructions, / Its `mcp` reaches every tool of this session's MCP servers under its own name/);
+    assert.ok((await door(srv, { action: "load", tools: ["mcp__filament__show_visual"] })).text.includes(VISUAL.description), "its words whole");
+    assert.deepEqual(await door(srv, { action: "call", tool: "mcp__filament__show_visual", args: {} }), { text: "drawn", failed: false });
   });
 
   // (fails before: yes — nothing of Filament's reached a chat server's tools for an agent)
@@ -219,6 +237,7 @@ describe("Filament's door for a coding agent (s6 g-door)", () => {
   // that held it)
   test("a session whose list held the door keeps it, whatever made it its", async () => {
     const { ctx } = sessionOf();
+    /** @type {any} */ (ctx).shape = CLAUDE;
     const srv = serverOf(ctx, connectorOf());
     assert.equal((await ask(srv, { method: "tools/list" })).result.tools.some((/** @type {any} */ t) => t.name === MCP_DOOR), true);
     /** @type {any} */ (ctx).door = null;
