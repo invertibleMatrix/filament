@@ -39,7 +39,7 @@ after(async () => {
 });
 
 /** Cursor's own tools a chat stricter than Auto keeps: the ones that read and plan, and the MCP family Filament's ride in. */
-const KEPT = ["grep", "glob", "ls", "semSearch", "readLints", "webSearch", "webFetch", "updateTodos", "readTodos", "createPlan", "askQuestion", "mcp"];
+const KEPT = ["grep", "glob", "ls", "semSearch", "readLints", "webSearch", "webFetch", "updateTodos", "readTodos", "createPlan", "mcp"];
 const HANDS = ["shell", "read", "edit", "delete"];
 
 /**
@@ -81,7 +81,7 @@ test("a chat stricter than Auto opens its agent on names the SDK takes, and come
       first.set(mode);
       const r = await first.run("hello", `open-${mode}`);
       assert.match(r.text, /^echo\(1\): hello/, `${mode}: the turn ran`);
-      assert.deepEqual(first.opened(r.sessionId)?.disallowedTools, [...HANDS, "task"], `${mode}: Cursor's own hands and sub-agents off, by the SDK's names`);
+      assert.deepEqual(first.opened(r.sessionId)?.disallowedTools, [...HANDS, "task", "askQuestion"], `${mode}: Cursor's own hands and sub-agents off, by the SDK's names`);
     }
     first.set("read-only");
     agentId = (await first.run("one", "kept")).sessionId;
@@ -97,7 +97,7 @@ test("a chat stricter than Auto opens its agent on names the SDK takes, and come
     assert.match(r.text, /^echo\(2\): two/);
     assert.ok(!r.notes.some((/** @type {string} */ n) => n.includes("could not resume")), r.notes.join("\n"));
     const resumed = lines().filter((e) => e.event === "resume" && e.agentId === agentId).at(-1);
-    assert.deepEqual([resumed?.disallowedTools, resumed?.tools], [[...HANDS, "task"], KEPT]);
+    assert.deepEqual([resumed?.disallowedTools, resumed?.tools], [[...HANDS, "task", "askQuestion"], KEPT]);
   } finally {
     second.bridge.shutdown();
   }
@@ -113,7 +113,7 @@ test("a name the loaded SDK does not know is left out, said on the turn's record
     const r = await c.run("hello", "one");
     assert.match(r.text, /^echo\(1\): hello/);
     const o = c.opened(r.sessionId);
-    assert.deepEqual([o.tools, o.disallowedTools], [KEPT.filter((n) => n !== "semSearch"), ["shell", "read", "edit", "task"]]);
+    assert.deepEqual([o.tools, o.disallowedTools], [KEPT.filter((n) => n !== "semSearch"), ["shell", "read", "edit", "task", "askQuestion"]]);
     assert.equal(lines().filter((e) => e.event === "refused").length - before, 1, "one refusal, then the open that held");
     assert.ok(
       r.notes.includes("sdk: this @cursor/sdk (fake-1.0) knows no tool named semSearch, delete: Cursor is neither given nor kept from a tool by a name it does not know, and the agent was opened once more without them"),
@@ -143,7 +143,7 @@ test("a chat stricter than Auto keeps Cursor to its tools that read and plan, no
       const r = await c.run("hello", `tools-${mode}`, { toolsAt: { mcp: board } });
       const o = c.opened(r.sessionId);
       assert.deepEqual(o.tools, KEPT, `${mode}: only what reads and plans, and the MCP family Filament's own tools ride in`);
-      assert.deepEqual(o.disallowedTools, [...HANDS, "task"], `${mode}: its sub-agents keep tools of their own, so it starts none`);
+      assert.deepEqual(o.disallowedTools, [...HANDS, "task", "askQuestion"], `${mode}: its sub-agents keep tools of their own, so it starts none`);
       assert.equal(o.mcpServers, undefined, `${mode}: none of the person's MCP servers`);
       assert.ok(
         r.notes.includes(`sdk: the MCP servers notes, board are not given to Cursor while the chat's permission is ${mode}: its SDK calls a server's tools unasked, and nothing of theirs could be judged. In Auto it is given them`),
@@ -161,7 +161,7 @@ test("a chat stricter than Auto keeps Cursor to its tools that read and plan, no
     c.set("auto");
     const auto = await c.run("hello", "tools-auto", { toolsAt: { mcp: board } });
     const o = c.opened(auto.sessionId);
-    assert.deepEqual([o.tools, o.disallowedTools, o.mcpServers], [null, HANDS, ["notes", "board"]], "Auto: its sub-agents, its other tools and the person's servers");
+    assert.deepEqual([o.tools, o.disallowedTools, o.mcpServers], [null, [...HANDS, "askQuestion"], ["notes", "board"]], "Auto: its sub-agents, its other tools and the person's servers");
     assert.ok(auto.notes.includes("mcp: the chat's MCP server given to Cursor: board (http)"), auto.notes.join("\n"));
     // The switch moved between two turns of one chat: the agent is opened again with what the new mode takes.
     c.set("read-only");
@@ -187,7 +187,7 @@ test("a turn with a switch runs on Filament's hands whatever the switch says as 
     turn = c.run("~late then say so", "switch", { onEvent: (/** @type {any} */ ev) => void (ev.type === "step" && ev.step === "sent" && (sent = true)) });
     await until(() => sent, "the message to go out");
     const agentId = lines().filter((e) => e.event === "send").at(-1).agentId;
-    assert.deepEqual([c.opened(agentId).disallowedTools, c.opened(agentId).tools], [HANDS, null], "Cursor's own shell, read, edit and delete off under Auto too");
+    assert.deepEqual([c.opened(agentId).disallowedTools, c.opened(agentId).tools], [[...HANDS, "askQuestion"], null], "Cursor's own shell, read, edit and delete off under Auto too");
     assert.deepEqual(lines().filter((e) => e.event === "send").at(-1).customTools.slice(0, 5), ["Read", "Write", "Edit", "Bash", "Delete"]);
     // The person moves the switch while the agent works; its next write is judged by the switch as it stands now.
     c.set("read-only");

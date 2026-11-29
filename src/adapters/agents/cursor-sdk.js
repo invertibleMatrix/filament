@@ -22,7 +22,7 @@ import { MODE_ALIASES } from "./acp/configure.js";
 import { flattenMessages } from "../../core/wire/flatten.js";
 import { SETTINGS_UNREAD } from "../../core/redact.js";
 import { composePrompt, countTaken, told } from "./acp/prompt.js";
-import { ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SKILLS_TOOL, agentCompacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, promptFor, said, standingFor, stateOf } from "./context.js";
+import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, agentCompacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, promptFor, said, standingFor, stateOf } from "./context.js";
 import { compactionOf, earlierTriesOf, moveFor, seenOf } from "./compactions.js";
 import { idleDropOp, idleStep } from "./idle.js";
 import { conversationKey } from "../../core/conversation.js";
@@ -38,6 +38,13 @@ export const SDK_KEY_URL = "https://cursor.com/dashboard?tab=integrations";
 /** Cursor's own sub-agent tool, by the name the SDK's `disallowedTools` takes (`@cursor/sdk` options' `ToolName`). */
 export const CURSOR_OWN_AGENTS = Object.freeze(["task"]);
 /**
+ * Cursor's own question to the person, by the SDK's name: the SDK refuses every one in a local run itself, asking
+ * nobody ("Interactive questions are not supported in local SDK runs", read in 1.0.31: its interaction queries' fixed
+ * answers, which no option replaces). It goes off for every agent, and a chat's main agent is served Filament's ask in
+ * its place (catalogues.js `agentServedAsk`), whose card reaches the person.
+ */
+export const CURSOR_OWN_ASK = Object.freeze(["askQuestion"]);
+/**
  * Cursor's own shell and file tools, which Filament's hands stand in for (`native`), by the SDK's names (read in 1.0.31:
  * its proto's tool calls). `edit` makes a file too: the SDK's stream says a `write`, and its tool lists know none — the
  * name was refused as every agent of a strict chat opened (the review of 11-11).
@@ -49,7 +56,7 @@ export const CURSOR_OWN_HANDS = Object.freeze(["shell", "read", "edit", "delete"
  * agent in (its options: "omitting `mcp` disables MCP entirely"). A list of what goes left on every tool it did not
  * name — its image maker, its diffs, whatever a later SDK adds (the re-read of 11-11).
  */
-export const CURSOR_KEPT = Object.freeze(["grep", "glob", "ls", "semSearch", "readLints", "webSearch", "webFetch", "updateTodos", "readTodos", "createPlan", "askQuestion", "mcp"]);
+export const CURSOR_KEPT = Object.freeze(["grep", "glob", "ls", "semSearch", "readLints", "webSearch", "webFetch", "updateTodos", "readTodos", "createPlan", "mcp"]);
 /**
  * What the SDK's refusal of a tool name says, as an agent is created or resumed (its ConfigurationError, "Unknown tool
  * name(s) in `disallowedTools`: write. Valid tool names: adopt, …."): the names it does not know, and the ones it
@@ -1200,7 +1207,7 @@ export class CursorSdkBridge extends TurnBridge {
     // A chat stricter than Auto starts none either: a sub-agent of Cursor's keeps tools of its own, which neither list
     // reaches and nothing judges (the re-read of 11-11).
     /** Cursor's own tools the turn runs off, by the SDK's names. */
-    const wantedOff = [...(native ? CURSOR_OWN_HANDS : []), ...(ownHeld || stricter ? CURSOR_OWN_AGENTS : [])];
+    const wantedOff = [...(native ? CURSOR_OWN_HANDS : []), ...(ownHeld || stricter ? CURSOR_OWN_AGENTS : []), ...CURSOR_OWN_ASK];
     /** The ones a chat stricter than Auto keeps, and no other; both lists go, since an SDK from before `tools` reads only the one of what goes. */
     const wantedKept = stricter ? CURSOR_KEPT : null;
     /** A list as the loaded SDK takes it: a name it said it does not know (`unknownTools`) is in none. @param {readonly string[]} names */
@@ -1398,8 +1405,9 @@ export class CursorSdkBridge extends TurnBridge {
     // Filament's context (AC4-1) — composed as the ACP agents' are. Cursor has no system channel: the standing context
     // goes ahead of the first prompt, and what changes ahead of the next.
     conv.given = stateOf(conv.given);
-    // A lead's envelope tool goes with its team's (HarnessV4_Envelopes_Plan EN3).
-    const has = givenTools({ graph: graphGiven, launch: launchGiven, team: !!turn.toolsAt?.team && !!own[ENVELOPES_TOOL], skills: !!own[SKILLS_TOOL] });
+    // A lead's envelope tool goes with its team's (HarnessV4_Envelopes_Plan EN3); Filament's ask, where it is served the
+    // agent in place of Cursor's own (`CURSOR_OWN_ASK`), with its rule.
+    const has = givenTools({ graph: graphGiven, launch: launchGiven, team: !!turn.toolsAt?.team && !!own[ENVELOPES_TOOL], skills: !!own[SKILLS_TOOL], ask: !!own[SERVED_ASK_TOOL], artifact: !!own[ARTIFACT_TOOL_NAME] });
     const standing = standingFor(context, has, ownHeld);
     const recall = promptFor(context, has, seeded);
     const update = context ? contextUpdate(conv.given, standing) : null;
@@ -1965,7 +1973,7 @@ export class CursorSdkBridge extends TurnBridge {
       const held = this.turns.get(turn.sessionId);
       const now = held || turn;
       const live = now.done ? null : now;
-      return { cwd, upstream: upstream.id, chain: now.toolsAt?.chain ?? null, turn: live?.toolsAt?.turn ?? null, graph: !!now.toolsAt?.graph, report: !!now.toolsAt?.report, asksLead: now.toolsAt?.asksLead || null, team: !!now.toolsAt?.team, launch: !!now.toolsAt?.launch && !now.toolsAt?.team, held: !!now.toolsAt?.launch && !now.toolsAt?.team, reads: !!now.toolsAt?.team && !!now.toolsAt?.reads, ...(!held || now.toolsAt?.confined ? { confined: true } : {}), ...(now.toolsAt?.leftOut ? { leftOut: true } : {}), ...(now.toolsAt?.rowless ? { rowless: true } : {}), visuals: !!now.toolsAt?.visuals, artifacts: !!now.toolsAt?.artifacts, beside: !!now.toolsAt?.beside, thread: !!now.toolsAt?.thread, flow: !!now.toolsAt?.flow, browser: !!now.toolsAt?.browser, skills: !!now.toolsAt?.skills, ...(now.toolsAt?.space === false ? { space: false } : {}), model: String(now.toolsAt?.model || ""), dirs: now.toolsAt?.dirs || [], by: now.toolsAt?.by ?? null, callOf: live?.toolsAt?.callOf ?? null, callIsOwn: live?.toolsAt?.callIsOwn ?? null, emit: live ? live.sayer() : null, permit: (calls, what) => this.permitCalls(live, upstream, calls, what), judgeNow: (calls) => this.judgeNow(live, calls), modeNow: () => this.modeNow(live), askPerson: (form, o) => this.askPerson(live, form, o), rulesAsk: (calls) => this.rulesAsk(live, calls), signal: live?.over.signal ?? null, ...(live?.toolsAt?.agentsChat === true ? { fenced: true } : {}) };
+      return { cwd, upstream: upstream.id, chain: now.toolsAt?.chain ?? null, turn: live?.toolsAt?.turn ?? null, graph: !!now.toolsAt?.graph, report: !!now.toolsAt?.report, asksLead: now.toolsAt?.asksLead || null, team: !!now.toolsAt?.team, launch: !!now.toolsAt?.launch && !now.toolsAt?.team, held: !!now.toolsAt?.launch && !now.toolsAt?.team, reads: !!now.toolsAt?.team && !!now.toolsAt?.reads, ...(!held || now.toolsAt?.confined ? { confined: true } : {}), ...(now.toolsAt?.leftOut ? { leftOut: true } : {}), ...(now.toolsAt?.rowless ? { rowless: true } : {}), visuals: !!now.toolsAt?.visuals, artifacts: !!now.toolsAt?.artifacts, beside: !!now.toolsAt?.beside, thread: !!now.toolsAt?.thread, flow: !!now.toolsAt?.flow, browser: !!now.toolsAt?.browser, skills: !!now.toolsAt?.skills, ...(now.toolsAt?.ask ? { ask: true } : {}), tell: live?.toolsAt?.tell ?? null, ...(now.toolsAt?.space === false ? { space: false } : {}), model: String(now.toolsAt?.model || ""), dirs: now.toolsAt?.dirs || [], by: now.toolsAt?.by ?? null, callOf: live?.toolsAt?.callOf ?? null, callIsOwn: live?.toolsAt?.callIsOwn ?? null, emit: live ? live.sayer() : null, permit: (calls, what) => this.permitCalls(live, upstream, calls, what), judgeNow: (calls) => this.judgeNow(live, calls), modeNow: () => this.modeNow(live), askPerson: (form, o) => this.askPerson(live, form, o), rulesAsk: (calls) => this.rulesAsk(live, calls), signal: live?.over.signal ?? null, ...(live?.toolsAt?.agentsChat === true ? { fenced: true } : {}) };
     };
     /** @param {string} text */
     const failed = (text) => ({ content: [{ type: "text", text }], isError: true });

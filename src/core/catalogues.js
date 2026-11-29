@@ -740,12 +740,14 @@ export function ownArtifactIn(own, paths) {
   return null;
 }
 /**
- * Whether Filament's server serves an upstream's main agent Filament's ask (`servedAsk`): its program has no question
- * tool of its own where Filament runs it, as the parity probe saw. Never Cursor's SDK route, which is not its CLI.
+ * Whether Filament serves an upstream's main agent Filament's ask (`servedAsk`): its program has no question tool of
+ * its own that reaches the person where Filament runs it, as the parity probe saw. Cursor's SDK route is served it too:
+ * the SDK answers every question of Cursor's own in a local run itself, refused ("Interactive questions are not
+ * supported in local SDK runs", read in @cursor/sdk 1.0.31), so its own goes off there (cursor-sdk.js `CURSOR_OWN_ASK`).
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
  */
 export function agentServedAsk(u) {
-  if (u?.type === "cursor-sdk") return false;
+  if (u?.type === "cursor-sdk") return true;
   const known = currentAgent(u);
   return known?.servedAsk === true && !known.ownAsk;
 }

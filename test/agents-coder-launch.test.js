@@ -1139,7 +1139,7 @@ describe("the tool through Codex and through Cursor's SDK", () => {
       assert.equal(sent().prompt, `${CONTEXT_HEAD}\n\n${PARALLEL_OFF}\n\n${launchWords({ asks: [], held: true })}\n\n---\nhello`);
       // (fails before: yes — the owner's of 11-10: Cursor's own sub-agents (its `task` tool) stood beside Filament's)
       const loaded = () => lines(join(dir, "sdk.jsonl")).filter((e) => e.event === "create" || e.event === "resume").at(-1);
-      assert.deepEqual(loaded().disallowedTools, ["task"], "Cursor's own sub-agents off beside Filament's");
+      assert.deepEqual(loaded().disallowedTools, ["task", "askQuestion"], "Cursor's own sub-agents off beside Filament's");
       assert.deepEqual(["agent", "wait", "envelope", "worker"].filter((n) => sent().customTools.includes(n)), ["agent", "wait", "envelope"], JSON.stringify(sent().customTools));
       // (fails before: yes — HarnessV4_Envelopes_Plan EN3: no bridge said whether its agent could open an envelope)
       assert.equal(/** @type {any} */ (first).opensEnvelopes, true);
@@ -1151,7 +1151,7 @@ describe("the tool through Codex and through Cursor's SDK", () => {
       const alone = await run("on my own");
       assert.equal(sent().prompt, `${UPDATE_HEAD}\n\n${PARALLEL_OFF_GONE}\n\n${LAUNCH_GONE}\n\n---\non my own`);
       assert.deepEqual(["agent", "wait", "envelope"].filter((n) => sent().customTools.includes(n)), [], JSON.stringify(sent().customTools));
-      assert.equal(loaded().disallowedTools, null, "and its own back, loaded again");
+      assert.deepEqual(loaded().disallowedTools, ["askQuestion"], "and its own back, loaded again: its question stays off, which its SDK refuses");
       assert.equal(/** @type {any} */ (alone).opensEnvelopes, false, "a result would come whole (EN-D10)");
     } finally {
       bridge.shutdown();

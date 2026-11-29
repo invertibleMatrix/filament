@@ -1598,7 +1598,8 @@ Two things differ between the two while a turn runs:
 Cursor's CLI has no question of its own outside its plan mode, so a chat's agent on it is served Filament's `ask`: its
 question comes to the chat as a card and its turn waits for your answer. Where you take longer than a call of
 Cursor's may last (a minute), the call hands back and Cursor calls again to go on waiting; an answer given between
-two calls reaches it as a note. Its canvases (`.canvas.tsx` files under `~/.cursor/projects/…/canvases/`) open only
+two calls reaches it as a note. On the SDK route Cursor's own question goes off, as its SDK refuses every one in a run
+on your machine, and Filament's `ask` stands in for it the same way. Its canvases (`.canvas.tsx` files under `~/.cursor/projects/…/canvases/`) open only
 in Cursor's IDE. A canvas it makes is said on the turn, with where the file lies. Where the chat gives it Filament's
 artifact tool, its words ask it for an artifact in a canvas's place, and a turn that made one anyway goes on, as it
 would end, to make what the canvas shows an artifact.

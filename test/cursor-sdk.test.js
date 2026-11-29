@@ -88,7 +88,7 @@ test("a turn through the SDK: streams thinking and text, resumes the same agent,
   const r1 = await chat("csdk/grok-4.6-xhigh-fast", [{ role: "system", content: sys() }, { role: "user", content: "hello there" }], { stream: true }, { "x-session-id": sess });
   assert.equal(r1.status, 200); const s1 = await r1.text();
   assert.ok(s1.includes("pondering") && s1.includes("echo(1): ") && s1.includes("hello there") && s1.includes("[DONE]"), s1.slice(-400));
-  const created = events().filter((e) => e.event === "create"); assert.equal(created.length, 1); assert.deepEqual(created[0].model, { id: "grok-4.6", params: [{ id: "effort", value: "xhigh" }, { id: "fast", value: "true" }] }); assert.equal(created[0].cwd, projDir); assert.equal(created[0].disallowedTools, null);
+  const created = events().filter((e) => e.event === "create"); assert.equal(created.length, 1); assert.deepEqual(created[0].model, { id: "grok-4.6", params: [{ id: "effort", value: "xhigh" }, { id: "fast", value: "true" }] }); assert.equal(created[0].cwd, projDir); assert.deepEqual(created[0].disallowedTools, ["askQuestion"], "its own question off, which its SDK refuses");
   const r2 = await chat("csdk/grok-4.6-xhigh-fast", [{ role: "system", content: sys() }, { role: "user", content: "hello there" }, { role: "assistant", content: "echo(1): hello there" }, { role: "user", content: "second" }], {}, { "x-session-id": sess });
   const j2 = await r2.json(); assert.match(j2.choices[0].message.content, /echo\(2\): second/); assert.equal(j2.usage.prompt_tokens, 4060, "context meter: base prompt (calibrated on turn 1, floor 4000) + 30 appended per turn"); assert.equal(j2.usage.prompt_tokens_details.cached_tokens, 0); assert.equal(j2.usage.completion_tokens, 30);
   const rec2 = app.usage.list(1)[0]; assert.equal(rec2.tokens.input, 120, "billed input stays the SDK's uncached figure"); assert.equal(rec2.tokens.cacheRead, 100); assert.equal(rec2.contextUsed, 4060);
@@ -248,7 +248,7 @@ test("plans become the client's TodoWrite; with clientBridge=full Cursor's read 
   writeFileSync(join(projDir, "README.md"), "hello readme\n");
   const f = await toolLoop("full/grok-4.6", "~custom read please", async (name, input) => { assert.equal(name, "Read"); assert.ok(String(input.file_path).endsWith("README.md")); return "     1\thello readme\n"; }, "s-sdk-full");
   assert.deepEqual(f.calls.map((c) => c.name), ["Read"]); assert.ok(f.text.includes("custom-read:hello readme"), f.text);
-  const created = events().filter((e) => e.event === "create").at(-1); assert.deepEqual(created.disallowedTools, ["shell", "read", "edit", "delete"]); assert.deepEqual(created.customTools.slice(0, 5), ["Read", "Write", "Edit", "Bash", "Delete"]); assert.ok(created.customTools.slice(5).every((n) => n.startsWith("filament_") || n === "space"), `then Filament's own (AC4-2), the project's Space among them (team_v2_plan TV2-D7): ${created.customTools}`);
+  const created = events().filter((e) => e.event === "create").at(-1); assert.deepEqual(created.disallowedTools, ["shell", "read", "edit", "delete", "askQuestion"]); assert.deepEqual(created.customTools.slice(0, 5), ["Read", "Write", "Edit", "Bash", "Delete"]); assert.ok(created.customTools.slice(5).every((n) => n.startsWith("filament_") || n === "space"), `then Filament's own (AC4-2), the project's Space among them (team_v2_plan TV2-D7): ${created.customTools}`);
   // without client tools the custom Read uses Filament's own hands
   const n = await chat("full/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "~custom again" }], {}, { "x-session-id": "s-sdk-full-2" });
   assert.match((await n.json()).choices[0].message.content, /custom-read:hello readme/);
@@ -575,7 +575,7 @@ test("a warm Cursor agent is loaded again when its tool ban changes", async () =
     await chat("csdk/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "ban first" }, { role: "assistant", content: "echo" }, { role: "user", content: "ban second" }], {}, { "x-session-id": sess });
     const resumes = () => events().filter((e) => e.event === "resume" && e.agentId === opened.agentId);
     assert.equal(resumes().length, 1);
-    assert.deepEqual(resumes()[0].disallowedTools, ["shell", "read", "edit", "delete"]);
+    assert.deepEqual(resumes()[0].disallowedTools, ["shell", "read", "edit", "delete", "askQuestion"]);
     assert.ok(events().some((e) => e.event === "close" && e.agentId === opened.agentId));
     const rec = app.usage.list(1)[0];
     assert.ok(rec.changes.some((c) => /opened with changed \(its tool ban/.test(c)), rec.changes.join(" | "));

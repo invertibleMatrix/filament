@@ -49,14 +49,14 @@ test("a chat with a switch runs Cursor's own tools off, Filament's hands in thei
   try {
     for (const mode of ["read-only", "edit", "ask"]) {
       const r = await run("hello", mode, `strict-${mode}`);
-      assert.deepEqual(opened()?.disallowedTools, ["shell", "read", "edit", "delete", "task"], `${mode}: Cursor's own tools off`);
+      assert.deepEqual(opened()?.disallowedTools, ["shell", "read", "edit", "delete", "task", "askQuestion"], `${mode}: Cursor's own tools off`);
       assert.ok(
         r.notes.includes(`sdk: Cursor's own shell, read, edit and delete are off in a chat with a permission switch: Filament's hands do that work, each call judged by the switch as it stands then (${mode} as the turn began)`),
         r.notes.join("\n"),
       );
     }
     const auto = await run("hello", "auto", "free");
-    assert.deepEqual(opened()?.disallowedTools, ["shell", "read", "edit", "delete"], "Auto: Cursor's own hands off too, its sub-agents kept");
+    assert.deepEqual(opened()?.disallowedTools, ["shell", "read", "edit", "delete", "askQuestion"], "Auto: Cursor's own hands off too, its sub-agents kept");
     assert.ok(auto.notes.includes("sdk: Cursor's own shell, read, edit and delete are off in a chat with a permission switch: Filament's hands do that work, each call judged by the switch as it stands then (auto as the turn began)"), auto.notes.join("\n"));
     assert.ok(!auto.notes.some((/** @type {string} */ n) => n.includes("the chat's permission is")), `nothing else kept from it in Auto: ${auto.notes.join("\n")}`);
   } finally {

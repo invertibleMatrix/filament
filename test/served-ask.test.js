@@ -34,7 +34,7 @@ describe("Filament's ask, served where the agent's program has none (SS-08)", ()
   test("the catalogue serves it to Cursor's CLI alone: never an agent with its own, nor Cursor's SDK, nor one unprobed", () => {
     assert.equal(agentServedAsk({ type: "acp", acp: { command: "agent" } }), true, "Cursor's CLI");
     assert.equal(agentServedAsk({ type: "acp", acp: { command: "C:\\Users\\x\\AppData\\Local\\cursor-agent\\agent.cmd" } }), true, "by its program's name");
-    assert.equal(agentServedAsk({ type: "cursor-sdk" }), false, "Cursor's SDK route");
+    assert.equal(agentServedAsk({ type: "cursor-sdk" }), true, "Cursor's SDK route, whose SDK refuses its own");
     for (const command of ["agy", "claude-code-acp", "some-acp-agent"]) assert.equal(agentServedAsk({ type: "acp", acp: { command } }), false, command);
     assert.equal(agentServedAsk({ type: "codex" }), false, "Codex has its own");
     assert.ok(agentOwnAsk({ type: "acp", acp: { command: "agy" } }), "agy's own is named instead");
