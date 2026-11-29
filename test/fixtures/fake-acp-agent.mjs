@@ -442,11 +442,12 @@ const askFilament = (su, name, args, signal) =>
 const connectMcp = async (su) => { if (su?.mcpStdio) { const got = await viaStdio(su.mcpStdio); su.mcpVia = "stdio"; su.mcpInit = got.find((m) => m.id === 1)?.result ? 200 : 0; su.mcpSaid = got.find((m) => m.id === 1)?.result?.instructions ?? null; su.mcpList = got.find((m) => m.id === 2)?.result?.tools || []; su.mcpTools = su.mcpList.length; return; } if (!su?.mcpUrl) return; try { const r = await postJson(su.mcpUrl, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "1" } } })); su.mcpInit = r.status; try { su.mcpSaid = JSON.parse(r.text).result?.instructions ?? null; } catch {} const l = await postJson(su.mcpUrl, JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })); su.mcpList = JSON.parse(l.text).result?.tools || []; su.mcpTools = su.mcpList.length; } catch { su.mcpInit = 0; } };
 // `FAKE_ACP_SEEN`: a JSONL file of what the agent's program was handed, for the parity harness (src/core/parity/
 // harness.js): what a session opened with (`open`: its system-prompt append, Claude's options, the tools Filament's
-// server listed), each prompt (`prompt`, `running` where one came while a turn ran, `resumes` where it carries a
-// cancelled `~steps` turn on), each permission answer (`permission`), each answer to a question it put to the person
-// (`question`: `~elicit`'s form, `~cursorask`'s questions) and each answer of Filament's tools (`answer`); under
-// FAKE_ACP_SERVED, every server a session opened with, whole (`served`), and each answer of a chat server's tool
-// (`served-answer`, `~servercall`).
+// server listed), each prompt (`prompt`, `running` where one came while a turn ran), each permission answer
+// (`permission`), each answer to a question it put to the person (`question`: `~elicit`'s form, `~cursorask`'s
+// questions) and each answer of Filament's tools (`answer`); under FAKE_ACP_SERVED, every server a session opened
+// with, whole (`served`), and each answer of a chat server's tool (`served-answer`, `~servercall`).
+/** A head of the prompt Filament carries a cancelled turn on with (core/relay-words.js `carryOnPrompt`). */
+const CARRY_ON_HEAD = /\n\n--- [0-9a-f]{8}(?: \d+ of \d+: [^\n]*)? ---\n/;
 const seen = (what, sessionId, extra = {}) => process.env.FAKE_ACP_SEEN && appendFileSync(process.env.FAKE_ACP_SEEN, JSON.stringify({ what, sessionId, ...extra }) + "\n");
 /** A tool's parameters' descriptions by their path (`tasks[].goal` for a property of an array's items). */
 const paramsOf = (schema, at = "", out = {}) => { for (const [k, v] of Object.entries(schema?.properties || {})) { const p = at ? `${at}.${k}` : k; if (typeof v?.description === "string") out[p] = v.description; paramsOf(v, p, out); if (v?.items) paramsOf(v.items, `${p}[]`, out); } return out; };
@@ -1028,7 +1029,7 @@ async function handle(m) {
   if (m.method === "session/cancel") { const s = sessions.get(m.params?.sessionId); if (s?.onSteer) { s.queueing = null; s.onQueued = null; s.onSteer = null; const gate = process.env.FAKE_ACP_CANCEL_GATE; const end = () => (gate && !existsSync(gate) ? setTimeout(end, 20) : write({ jsonrpc: "2.0", id: s.steerable, result: { stopReason: "cancelled" } })); end(); return; } if (s && s.hung != null) { write(s.hungFails ? { jsonrpc: "2.0", id: s.hung, error: { code: -32603, message: "Internal error", data: { errorKind: "overloaded", details: "Overloaded" } } } : { jsonrpc: "2.0", id: s.hung, result: { stopReason: "cancelled" } }); s.hung = null; s.hungFails = false; } return; }
   if (m.method === "session/prompt") {
     const { sessionId, prompt } = m.params; const s = sessions.get(sessionId); if (!s) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "Session not found" } } });
-    if (!m.dequeued) seen("prompt", sessionId, { text: prompt.map((p) => p.text || "").join(""), running: s.agyAt != null || !!s.queueing || !!(process.env.FAKE_ACP_CLAUDE && s.open?.size), resumes: !!s.kept });
+    if (!m.dequeued) seen("prompt", sessionId, { text: prompt.map((p) => p.text || "").join(""), running: s.agyAt != null || !!s.queueing || !!(process.env.FAKE_ACP_CLAUDE && s.open?.size) });
     // A prompt sent while a turn that takes them runs (`~steerable`, `~queue`): queued, for that turn to fold in.
     // Its pictures are counted (`images`), and its echo carries them as Claude's raw user message does. Once
     // <gate>/refusequeue exists, the next one is refused at once, unechoed and unrecorded, and the file goes.
@@ -1125,9 +1126,12 @@ async function handle(m) {
     const cleared = /~cleared\b/i.test(text) ? s.claudeId || sessionId : null;
     if (cleared) Object.assign(s, { costSpent: 0, modelsSpent: {}, results: 0, loaded: false, claudeId: `cleared_${Math.random().toString(36).slice(2, 10)}` });
     if (process.env.FAKE_ACP_LOG) appendFileSync(process.env.FAKE_ACP_LOG, JSON.stringify({ sessionId, cwd: s.cwd, config: s.config || null, model: s.model || (process.argv.includes("--model") ? process.argv[process.argv.indexOf("--model") + 1] : null), text, prompt: sent, images: prompt.filter((p) => p.type === "image").length, resources: prompt.filter((p) => p.type === "resource").length, mcp: s.mcp || 0, mcpUrl: s.mcpUrl || null, mcpInit: s.mcpInit ?? null, mcpTools: s.mcpTools ?? null, mcpVia: s.mcpVia || (s.mcpUrl ? "http" : null), disableBuiltIn: !!s.disableBuiltIn, loaded: !!s.loaded, raw: s.raw || false }) + "\n");
-    // The prompt that carries a cancelled `~steps` turn on: what the session kept of it, and the words it heard — or,
-    // where the words say `~failkept`, its failure, overloaded, as an adapter fails a prompt.
-    if (s.kept) { const kept = s.kept; s.kept = null; const words = text.split("\n---\n").pop(); if (/~failkept\b/.test(words)) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "overloaded", details: "Overloaded" } } }); notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `kept:${kept.join(",")} heard:${words}` } }); return reply({ stopReason: "end_turn", usage: STEP_USAGE }); }
+    // The prompt that carries a cancelled `~steps` turn on, known by its heads (core/relay-words.js `carryOnPrompt`):
+    // what the session kept of it, and the words it heard last — or, where they say `~failkept`, its failure,
+    // overloaded, as an adapter fails a prompt. Any other prompt after a cancel is a turn of its own.
+    const carried = s.kept && CARRY_ON_HEAD.test(text) ? s.kept : null;
+    s.kept = null;
+    if (carried) { const kept = carried; const words = text.split(CARRY_ON_HEAD).pop(); if (/~failkept\b/.test(words)) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "overloaded", details: "Overloaded" } } }); notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `kept:${kept.join(",")} heard:${words}` } }); return reply({ stopReason: "end_turn", usage: STEP_USAGE }); }
     // `~failsecond`: the session's next prompt fails, overloaded, as an adapter fails one; this one goes on as it says.
     if (s.failNext) { s.failNext = false; return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "overloaded", details: "Overloaded" } } }); }
     if (/~failsecond\b/i.test(text)) s.failNext = true;

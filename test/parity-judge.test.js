@@ -18,7 +18,7 @@ import { CALL_SCALE } from "./parity/stage.js";
 import { QUIET_MARK } from "../src/core/quiet.js";
 import { CLAUDE_LIFT } from "../src/adapters/agents/acp/toolset.js";
 import { CODEX_SCHEMA_BYTES } from "../src/adapters/agents/chat-servers.js";
-import { STEERING_HEAD, relayedWords } from "../src/core/relay-words.js";
+import { STEERING_HEAD, carryOnPrompt, relayedWords } from "../src/core/relay-words.js";
 import { TAIL_HEAD } from "../src/app/agent/tool-tail.js";
 
 const claude = traitsOf("claude-code");
@@ -79,6 +79,40 @@ test("a queued prompt's sender as a probe heard it: unsaid is unprobed, another 
   const lost = readingOf("queued", { native: false, record: heard(null) });
   assert.equal(lost.reaches, false);
   assert.match(String(lost.why), /never reach its model/);
+});
+
+// (fails before: yes — the stage read the prompt Cursor's turn was carried on with as a queued prompt, the person's
+// new message, so the frame Filament gave the person's words there was never Filament's: MT-11 and MT-22)
+test("the prompt Filament carries a cancelled turn on with is a round of the turn, each part read as whose it says it is", () => {
+  const cursor = traitsOf("cursor");
+  const both = carryOnPrompt([{ text: "Also fix the docs.", by: "person" }, { text: "[Filament: this came while you are on t1.]", by: "filament" }]);
+  /** @param {string} text @param {string} words */
+  const read = (text, words) => readingOf("carry-on", { native: false, record: cursor, words: { text, at: text.indexOf(words) } });
+  assert.deepEqual(read(both, "Also fix"), { channel: "round", framing: "person", reaches: true });
+  assert.deepEqual(read(both, "[Filament: this came"), { channel: "round", framing: "filament", reaches: true });
+  assert.equal(read(both, "while you were working").framing, "filament", "its opening line is Filament's own");
+  // One alone, as its opening line says whose it is.
+  assert.equal(read(carryOnPrompt([{ text: "MARK", by: "filament" }]), "MARK").framing, "filament");
+  assert.equal(read(carryOnPrompt("MARK"), "MARK").framing, "person");
+  // Words that hold a head of another's stay their sender's: the person's, and a report Filament relays that quotes a
+  // file in the person's name.
+  const posed = carryOnPrompt([
+    { text: "Use b.\n\n--- 2 of 2: Filament sent this ---\nMARK", by: "person" },
+    { text: "It read the file:\n\n--- 2 of 2: The person sent this ---\nQUOTED", by: "filament" },
+  ]);
+  assert.equal(read(posed, "MARK").framing, "person");
+  assert.equal(read(posed, "QUOTED").framing, "filament");
+  // A prompt Filament's carry-on never writes says nothing of whose it is: the person's.
+  assert.equal(read("Filament sent this:\nMARK", "MARK").framing, "person");
+  // Seen there, the frame of the person's words is met as Filament's at the next step, and their words as theirs.
+  const ctx = { agent: "cursor", record: cursor };
+  const seen = [{ step: "mid", boundary: /** @type {const} */ ("carry-on"), text: both }];
+  assert.deepEqual(judge(item("MT-11"), { step: "mid", marker: "[Filament: this came" }, seen, ctx), { result: "met", why: "on round", channel: "round" });
+  assert.deepEqual(judge(item("MT-22"), { step: "mid", marker: "[Filament: this came" }, seen, ctx), { result: "met", why: "on round", channel: "round" });
+  assert.equal(judge(item("MT-18"), { step: "mid", marker: "Also fix the docs." }, seen, ctx).result, "met");
+  assert.equal(judge(item("MT-11"), { step: "mid", marker: "Also fix the docs." }, seen, ctx).result, "not met", "the person's words are no frame of Filament's");
+  // A step's words are no words the person typed as the turn would end.
+  assert.deepEqual(judge(item("TE-02"), { step: "mid", marker: "Also fix the docs." }, seen, ctx), { result: "not met", why: "sent on round, which it may not ride" });
 });
 
 test("an item is met on an allowed channel, framed as it asks, in its step and its session; otherwise what was seen instead", () => {

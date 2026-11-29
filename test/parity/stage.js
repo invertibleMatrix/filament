@@ -13,6 +13,7 @@ import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
 import { FORK_SUMMARY_INSTRUCTION } from "../../src/app/sessions/compactor.js";
 import { trait } from "../../src/core/parity/traits.js";
 import { callClock } from "../../src/core/call-clock.js";
+import { carryOnParts } from "../../src/core/relay-words.js";
 import { toolLimitsOf } from "../../src/core/tool-limits.js";
 import { traitsOf } from "./records.js";
 import { projectIdOf } from "../../src/core/project-id.js";
@@ -624,7 +625,10 @@ export async function openStage() {
       for (let i = 0; i < all.length; i++) {
         const l = all[i];
         const begun = starts.filter((s) => s <= i).at(-1) ?? -1;
-        const keeps = l.what === "prompt" && !l.running && !l.resumes && prompted.has(`${begun}|${l.sessionId}`);
+        // The prompt Filament carries a turn on with once it cancelled it at a step, known as the module that writes it
+        // reads it back: whatever ended the turn before it, a prompt of another's is none.
+        const carried = l.what === "prompt" && !l.running && carryOnParts(String(l.text)) !== null;
+        const keeps = l.what === "prompt" && !l.running && !carried && prompted.has(`${begun}|${l.sessionId}`);
         if (l.what === "prompt" && !l.running) prompted.add(`${begun}|${l.sessionId}`);
         if (i < from.seen) continue;
         /** @type {SessionKind} */
@@ -638,7 +642,8 @@ export async function openStage() {
           const wake = how.wakeFrom;
           const woke = !!wake && i >= wake.seen && !sent.some((s) => s >= wake.seen && s <= i);
           if (l.running) out.push({ step, boundary: agent === "codex" ? "steer" : "queued", text: String(l.text), session });
-          else if (l.resumes) out.push({ step, boundary: "queued", text: String(l.text), session });
+          // Filament's own prompt between the turn's steps.
+          else if (carried) out.push({ step, boundary: "carry-on", text: String(l.text), session });
           else if (String(l.text).includes(FORK_SUMMARY_INSTRUCTION.slice(0, 60))) out.push({ step, boundary: "summary-ask", text: String(l.text), session });
           else for (const p of promptParts(String(l.text))) out.push({ step, boundary: p.boundary !== "prompt" ? p.boundary : keeps ? "turn-end" : woke && session === "main" ? "own-turn" : "prompt", text: p.text, session });
         }

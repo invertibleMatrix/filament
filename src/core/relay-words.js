@@ -4,7 +4,9 @@
 // One text for Filament's own loop, which carries them with a round's results (agent/loop.js), its workers' and leads'
 // turns (app/agent-worker.js `workerNote`, app/agent-lead.js), and a coding agent with no way into its running turn,
 // whose tail of Filament's next tool answer carries the developer's (app/acp-turn.js `deliver`) — so the parity judge
-// reads the developer's words there as theirs (core/parity/harness.js `readingOf`).
+// reads the developer's words there as theirs (core/parity/harness.js `readingOf`). And the prompt that carries a
+// coding agent's turn on once Filament cancelled it at a step, written and read back here alone.
+import { shortHash } from "./hash.js";
 
 export const STEERING_HEAD = "Message from the developer, relayed by Filament";
 /** A team's worker hears its lead's messages apart from the developer's, in their own block (HarnessV3-AtHome P2). */
@@ -19,6 +21,101 @@ export const AGENT_HEAD = "Message from the main agent, relayed by Filament";
  * (HarnessV3-TaskGraph-v2 TG2-D59), why a call of a coding agent's was refused: neither the developer's nor its lead's.
  */
 export const FILAMENT_HEAD = "Word from Filament, which runs this session and answers your permission requests";
+
+/**
+ * Who sent words that wait for a coding agent's next step: the person, or Filament — its own words, or another's it
+ * relays (a sub-agent's lead's, the agent that planned its task), which say whose inside them.
+ * @typedef {"person" | "filament"} SentBy
+ */
+/** Whose words a part of a carry-on prompt is, said ahead of them. @param {SentBy} by */
+const carriedFrom = (by) => (by === "filament" ? "Filament sent this" : "The person sent this");
+/**
+ * Why the turn stopped and that its work goes on, said after whose the words are: its last step finished, so nothing
+ * is redone (AC3's drive, run 3: told only that its turn was stopped, Cursor ran its finished command again).
+ */
+const PAUSED =
+  "Your turn was paused after your last step finished — no step was cut short — so it could reach you. Take it into account, then carry on with your task from where you left off, without redoing finished steps.";
+/** The same, where several came: each is said under whose it is. */
+const PAUSED_MANY =
+  "Your turn was paused after your last step finished — no step was cut short — so they could reach you. Take them into account, then carry on with your task from where you left off, without redoing finished steps.";
+/**
+ * The mark of a carry-on prompt's heads: drawn from its parts, and held by none of their words, so no line of theirs
+ * opens a part — not one the person typed, nor one a relayed report quotes from a file in the person's name. The
+ * model is told no other line opens one; the parity judge reads the heads by it exactly.
+ * @param {readonly { text: string, by: SentBy }[]} list
+ */
+const tagFor = (list) => {
+  const drawn = JSON.stringify(list.map((x) => [x.by === "filament" ? "filament" : "person", x.text]));
+  for (let n = 0; ; n++) {
+    const tag = shortHash(`${n}\n${drawn}`, 8);
+    if (!list.some((x) => x.text.includes(tag))) return tag;
+  }
+};
+/** @param {SentBy} by */
+const oneOpening = (by) => `${carriedFrom(by)} while you were working. ${PAUSED} Its words are all below the line marked `;
+const MANY_OPENING = /^(?:The person and Filament|Filament|The person) sent (\d+) messages while you were working, in the order below\. /;
+const manyMarked = `${PAUSED_MANY} Each opens with a line marked `;
+/** @param {string} tag */
+const manyMarks = (tag) => `${tag} that says whose it is; no other line opens one.`;
+/** @param {string} tag @param {number} i @param {number} n @param {SentBy} by */
+const headOf = (tag, i, n, by) => `\n\n--- ${tag} ${i} of ${n}: ${carriedFrom(by)} ---\n`;
+
+/**
+ * The prompt that carries a coding agent's turn on once Filament cancelled it at a step (adapters/agents/acp/
+ * next-step.js, Cursor's CLI): the words as sent, after the line that says whose they are and why they come now —
+ * several in the order they were sent, each under a head that says whose it is. `carryOnParts` reads it back.
+ * @param {string | readonly { text: string, by: SentBy }[]} sent  words alone are the person's
+ */
+export const carryOnPrompt = (sent) => {
+  const list = typeof sent === "string" ? [{ text: sent, by: /** @type {SentBy} */ ("person") }] : sent;
+  const tag = tagFor(list);
+  if (list.length === 1) return `${oneOpening(list[0].by)}${tag}.\n\n--- ${tag} ---\n${list[0].text}`;
+  const bys = new Set(list.map((x) => (x.by === "filament" ? "filament" : "person")));
+  const who = bys.size > 1 ? "The person and Filament" : bys.has("filament") ? "Filament" : "The person";
+  return `${who} sent ${list.length} messages while you were working, in the order below. ${manyMarked}${manyMarks(tag)}${list.map((x, i) => `${headOf(tag, i + 1, list.length, x.by)}${x.text}`).join("")}`;
+};
+
+/**
+ * A carry-on prompt read back: each part's words, whose they are and where they begin in it — its opening line and the
+ * parts' heads are Filament's own. Null where `text` is no prompt `carryOnPrompt` writes, so nothing else reads as one.
+ * @param {string} text @returns {{ text: string, by: SentBy, at: number }[] | null}
+ */
+export function carryOnParts(text) {
+  const parts = splitCarryOn(text);
+  return parts && carryOnPrompt(parts) === text ? parts : null;
+}
+
+const BYS = /** @type {readonly SentBy[]} */ (["person", "filament"]);
+
+/** @param {string} text @returns {{ text: string, by: SentBy, at: number }[] | null} */
+function splitCarryOn(text) {
+  for (const by of BYS) {
+    if (!text.startsWith(oneOpening(by))) continue;
+    const marked = /^([0-9a-f]{8})\.\n\n--- \1 ---\n/.exec(text.slice(oneOpening(by).length))?.[0];
+    if (!marked) return null;
+    const at = oneOpening(by).length + marked.length;
+    return [{ text: text.slice(at), by, at }];
+  }
+  const opening = MANY_OPENING.exec(text);
+  if (!opening || !text.startsWith(manyMarked, opening[0].length)) return null;
+  let at = opening[0].length + manyMarked.length;
+  const tag = /^[0-9a-f]{8}/.exec(text.slice(at))?.[0];
+  if (!tag || !text.startsWith(manyMarks(tag), at)) return null;
+  at += manyMarks(tag).length;
+  const n = Number(opening[1]);
+  /** @type {{ text: string, by: SentBy, at: number }[]} */
+  const parts = [];
+  for (let i = 1; i <= n; i++) {
+    const by = BYS.find((b) => text.startsWith(headOf(tag, i, n, b), at));
+    if (!by) return null;
+    at += headOf(tag, i, n, by).length;
+    const next = text.indexOf(`\n\n--- ${tag} `, at);
+    const end = next < 0 ? text.length : next;
+    parts.push({ text: text.slice(at, end), by, at });
+    at = end;
+  }
+  return at === text.length ? parts : null;
+}
 
 /**
  * The messages relayed under `head`, a line each, as one block: how many came, and that the agent acknowledges what it

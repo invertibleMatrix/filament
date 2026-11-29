@@ -42,7 +42,8 @@ import { handsOffOf, toolsOffBlocks } from "../../../core/tools-off.js";
 import { addedBlocks } from "../../../core/added-folders.js";
 import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR_ANSWERS, isProgressFrame, ledgerSpend, readingOf, growth, serverNames } from "./updates.js";
 import { declinedWords, refusedPrompt } from "../../../core/refusal-words.js";
-import { createNextStep, nextStepPrompt } from "./next-step.js";
+import { createNextStep } from "./next-step.js";
+import { carryOnPrompt } from "../../../core/relay-words.js";
 import { createQueued } from "./queued.js";
 import { createOpenEnd } from "./open-end.js";
 import { LIST_WAIT_MS, leftRunning, leftRunningWords, startedSince } from "../left-running.js";
@@ -5815,7 +5816,7 @@ export class AcpBridge extends TurnBridge {
       while (next && results.at(-1)?.stopReason === "cancelled" && !signal?.aborted) {
         const words = next.take();
         if (words == null) break;
-        const carried = await ask([{ type: "text", text: nextStepPrompt(words) }]);
+        const carried = await ask([{ type: "text", text: carryOnPrompt(words) }]);
         results.push(carried);
         resultsAt = heardAt(carried);
       }

@@ -19,7 +19,7 @@ export const CHANNELS = Object.freeze({
   system: "the system prompt, or the standing context an agent is opened with",
   "context-update": "Filament's context update ahead of a prompt: what changed in the standing context since the agent last heard it",
   message: "a block on the person's message at a turn's start, ahead of or after their words",
-  round: "a block between the agent's steps in a running turn (the native loop's round block)",
+  round: "a block between the agent's steps in a running turn (the native loop's round block, or the prompt Filament carries a coding agent's turn on with once it cancelled it at a step)",
   "tool-answer": "inside a tool's own answer, Filament's tools or the agent's",
   "hook-context": "context an agent's own hook adds after a tool call or at a prompt, framed by the agent as a hook's",
   "queued-prompt": "a prompt queued while the agent works, which the agent frames as the person's new message",

@@ -6,7 +6,7 @@
 // read as the person's, a permission answer's words dropped, a hook's context said as a hook's. Nothing here assumes
 // what an agent does; an agent nobody probed is read by what its protocol alone guarantees, and the result says so.
 import { budgetFill, modelTools } from "../model-tools.js";
-import { STEERING_HEAD } from "../relay-words.js";
+import { STEERING_HEAD, carryOnParts } from "../relay-words.js";
 import { toolLimitsOf, withLifts } from "../tool-limits.js";
 import { CONTRACT } from "./contract.js";
 import { SENDER_NOT_SAID, trait } from "./traits.js";
@@ -41,6 +41,7 @@ export const BOUNDARIES = Object.freeze({
   update: "what changed in the standing context, ahead of the next prompt",
   prompt: "Filament's blocks on the person's message as a turn starts",
   queued: "a prompt queued at the agent while it works",
+  "carry-on": "the prompt Filament carries a coding agent's turn on with once it cancelled the turn at a step (Cursor's CLI): each part under whose it says it is",
   steer: "words steered into the agent's running turn (Codex's turn/steer)",
   "tool-tail": "words at the end of Filament's next tool answer to the agent",
   "tool-answer": "a tool's own answer",
@@ -187,6 +188,18 @@ function inFilamentBlock(text, at) {
 }
 
 /**
+ * Whose words stand at `at` of the prompt that carried a coding agent's turn on (`carry-on`), read back by the module
+ * that writes it (core/relay-words.js `carryOnParts`): a part's whose its head says, the lines around them Filament's
+ * own; the person's where the prompt is none it writes, as a prompt is read with nothing to say otherwise.
+ * @param {string} text @param {number} at @returns {"person" | "filament"}
+ */
+function carriedBy(text, at) {
+  const parts = carryOnParts(text);
+  if (!parts) return "person";
+  return parts.find((p) => at >= p.at && at < p.at + p.text.length)?.by ?? "filament";
+}
+
+/**
  * Whether the words at `at` of what rode a tool's answer stand in a message of the developer's that Filament relayed
  * there, under the head the loop's own results carry one with (core/relay-words.js `STEERING_HEAD`): a paragraph of its
  * own, which the agent's model reads as theirs. @param {string} text @param {number} at
@@ -228,6 +241,11 @@ export function readingOf(boundary, { native, record, event, words }) {
       const unsaid = typeof sentBy !== "string" || sentBy === SENDER_NOT_SAID;
       return as("queued-prompt", unsaid || /\buser\b/i.test(sentBy) ? "person" : "filament");
     }
+    // Filament's own prompt between the turn's steps, once it cancelled the turn at one: no prompt queued into a running
+    // turn, which the agent would frame as the person's, but the round of an agent that takes no words while it works,
+    // each part read as whose it says it is — as a prompt that keeps a turn going is read by Filament's blocks.
+    case "carry-on":
+      return as("round", words ? carriedBy(words.text, words.at) : "person");
     case "tool-tail":
     case "tool-answer":
       return as("tool-answer", !native && words && inRelay(words.text, words.at) ? "person" : "filament");

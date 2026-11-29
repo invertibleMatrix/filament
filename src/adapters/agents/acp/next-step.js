@@ -5,38 +5,10 @@
 // running; the turn is cancelled there, and they go as the prompt that carries it on — the same turn, one run, one
 // reply. Never mid-call, never mid-sentence: a turn that ends first, or is stopped, hands them back, and they go as
 // the next message. Filament's own words — another agent's report, its envelope's line — go the same way, said as
-// Filament's (the nudge map of 11-10: they went in as "The person sent this").
+// Filament's (the nudge map of 11-10: they went in as "The person sent this"), in the prompt core/relay-words.js
+// `carryOnPrompt` writes, which the parity judge reads back by the same module.
 
-/**
- * Why the turn stopped and that its work goes on, said after whose the words are: its last step finished, so nothing
- * is redone (AC3's drive, run 3: told only that its turn was stopped, Cursor ran its finished command again).
- */
-const PAUSED =
-  "Your turn was paused after your last step finished — no step was cut short — so it could reach you. Take it into account, then carry on with your task from where you left off, without redoing finished steps.";
-/** The same, where several came: each is said under whose it is. */
-const PAUSED_MANY =
-  "Your turn was paused after your last step finished — no step was cut short — so they could reach you. Take them into account, then carry on with your task from where you left off, without redoing finished steps.";
-
-/**
- * Who sent words that wait for the next step: the person, or Filament — its own words, or another's it relays (a
- * sub-agent's lead's, the agent that planned its task), which say whose inside them.
- * @typedef {"person" | "filament"} SentBy
- */
-/** @param {SentBy} by */
-const whoSent = (by) => (by === "filament" ? "Filament sent this" : "The person sent this");
-
-/**
- * The prompt that carries the turn on: the words as sent, after the line that says whose they are and why they come
- * now — several in the order they were sent, each under whose it is.
- * @param {string | readonly { text: string, by: SentBy }[]} sent  words alone are the person's
- */
-export const nextStepPrompt = (sent) => {
-  const list = typeof sent === "string" ? [{ text: sent, by: /** @type {SentBy} */ ("person") }] : sent;
-  if (list.length === 1) return `${whoSent(list[0].by)} while you were working. ${PAUSED}\n\n---\n${list[0].text}`;
-  const bys = new Set(list.map((x) => x.by));
-  const who = bys.size > 1 ? "The person and Filament" : bys.has("filament") ? "Filament" : "The person";
-  return `${who} sent ${list.length} messages while you were working, in the order below. ${PAUSED_MANY}${list.map((x) => `\n\n---\n${whoSent(x.by)}:\n${x.text}`).join("")}`;
-};
+/** @typedef {import("../../../core/relay-words.js").SentBy} SentBy */
 
 /**
  * @param {{ cancel: () => void, running: () => boolean }} o  `cancel`: the turn's cancel, sent to the agent;
@@ -79,7 +51,7 @@ export function createNextStep({ cancel, running }) {
     },
     /**
      * The words the turn was cancelled for, every one sent by now in its order, as they go in as its next prompt
-     * (`nextStepPrompt`); null where it was cancelled for none.
+     * (core/relay-words.js `carryOnPrompt`); null where it was cancelled for none.
      * @returns {{ text: string, by: SentBy }[] | null}
      */
     take() {
