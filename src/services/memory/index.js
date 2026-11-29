@@ -396,6 +396,18 @@ export class MemoryService {
       this.log("warn", `memory: the sessions-deleted hook failed (${e?.message || e})`);
     }
   }
+  // The sessions list moved by something other than a turn or a chat's settings, which say so themselves: its kept
+  // answers go, and `memory.onListMoved`, injected by the server, hears the chats it moved — deleted, moved, forked —,
+  // or null where any may have (a project's change, an import), so each page's list reads again what moved.
+  /** @param {string[] | null} chains */
+  #listMoved(chains) {
+    this.sessionLists?.clear?.();
+    try {
+      this.onListMoved?.(chains);
+    } catch (/** @type {any} */ e) {
+      this.log("warn", `memory: the list-moved hook failed (${e?.message || e})`);
+    }
+  }
   // Memory's model, through Filament's own front door: visible in Usage, never captured. Unnamed, the model is memory's
   // for the chat the call is for (`modelFor`); memory's own calls go at its effort (`memory.models.effort`, low unset).
   /**
@@ -2244,7 +2256,7 @@ export class MemoryService {
       return { error: String(e?.message || e) };
     }
     if (r?.error) return r;
-    this.sessionLists?.clear?.();
+    this.#listMoved([String(r.id)]);
     this.#archiveOp(`session ${r.forkedFrom}: rewound line ${line} opened as ${r.id} (${r.copied.turns} turn(s))`, {
       sub: "fork",
       detail: { chainId: r.forkedFrom, forkId: r.id, atTurn: r.atTurn, line: String(line), ...r.copied },
@@ -2353,7 +2365,7 @@ export class MemoryService {
     }
     // One an import made is remembered as removed: a Sync does not bring it back.
     noteRemoved(this.archive, [r.key]);
-    this.sessionLists?.clear?.();
+    this.#listMoved(gone);
     this.#sessionsDeleted(gone);
     const forgotten = await this.#forgetAll(r.memoryIds);
     // Deleting a session is destructive and irreversible, so it gets a durable line: which session, and how much of it
@@ -2377,7 +2389,7 @@ export class MemoryService {
     const r = this.archive.deleteProject(projectId);
     if (!r) throw new Error("no such project");
     noteRemoved(this.archive, r.keys);
-    this.sessionLists?.clear?.();
+    this.#listMoved(null);
     this.#sessionsDeleted((r.chainIds || []).map(String));
     const forgotten = await this.#forgetAll(r.memoryIds);
     // Deleting a project deletes every session under it — the most destructive archive operation there is.
@@ -2406,7 +2418,7 @@ export class MemoryService {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
     const r = this.archive.moveChain(chainId, String(projectId));
     if (r?.error) throw new Error(r.error);
-    this.sessionLists?.clear?.();
+    this.#listMoved([String(chainId)]);
     return r;
   }
   // Fork a session at a turn: a new chain that is the source through `atTurn` (the archive shares the message bodies;
@@ -2416,7 +2428,7 @@ export class MemoryService {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
     const r = this.archive.forkChain(String(chainId), { atTurn, key: `n:fork-${randomBytes(9).toString("base64url")}` });
     if (r?.error) throw new Error(r.error);
-    this.sessionLists?.clear?.();
+    this.#listMoved([String(r.id)]);
     // A fork is a new session that was never lived: worth a durable line. Ids and counts only.
     this.#archiveOp(`session ${r.forkedFrom} forked at turn ${r.atTurn} → ${r.id} (${r.copied.turns} turn(s))`, {
       sub: "fork",
@@ -3265,14 +3277,14 @@ export class MemoryService {
   renameProject(projectId, name) {
     if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);
     if (!this.archive.setProjectName(String(projectId), String(name))) return { error: "no such project" };
-    this.sessionLists?.clear?.();
+    this.#listMoved(null);
     return { id: String(projectId), name: String(name).trim() };
   }
   /** @param {string} projectId @param {boolean} on */
   archiveProject(projectId, on) {
     if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);
     if (!this.archive.setProjectArchived(String(projectId), !!on)) return { error: "no such project" };
-    this.sessionLists?.clear?.();
+    this.#listMoved(null);
     return { id: String(projectId), archived: !!on };
   }
   /** What memory did for one turn of a session (HarnessV3-Memory M6-1), or null. @param {string} chainId @param {number} n */
@@ -3784,7 +3796,7 @@ export class MemoryService {
       sources: Object.fromEntries(Object.entries(results).map(([id, r]) => [id, { chats: r.chains, newChats: r.newChains, newTurns: r.newTurns, errors: (r.errors || []).length }])),
     };
     noteImportRun(this.archive, out);
-    this.sessionLists?.clear?.();
+    this.#listMoved(null);
     if (learn && out.newTurns && !this.#reading()) this.backfill({ imported: true });
     return out;
   }
@@ -3797,7 +3809,7 @@ export class MemoryService {
     if (source === "claude-code")
       return this.#startImport(`import-${source}`, async (onProgress, signal) => {
         const r = await importClaudeCode({ archive: this.archive, root: root || undefined, onProgress, signal });
-        this.sessionLists?.clear?.();
+        this.#listMoved(null);
         if (learn && !this.#reading()) this.backfill();
         return r;
       });

@@ -20,7 +20,7 @@
 // that has no archive row yet — its first turn is streaming — is drawn as a local row under its project from what the
 // developer typed, so a chat is visible from its first message; the archive's row replaces it when the record lands.
 // Live marks come from the /api/events fan-out (a run's chain is mapped once through its request record).
-import { h, morph, morphChildren, placeChildren, setHtml } from "../lib/dom.js";
+import { h, morph, morphChildren, placeChildren, same, setHtml, standing } from "../lib/dom.js";
 import { api } from "./lib/api.js";
 import { onBus } from "./lib/bus.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
@@ -218,6 +218,24 @@ export function createSidebar(host, cb, rail = null) {
   let sideChats = [];
   /** The list of the person's chats as last read whole — no search, not the Archived view —, by id: Now names a chat by it. @type {Map<string, any>} */
   let listedWhole = new Map();
+  /** The reads of the list asked, whole or of a few chats (`loadEnded`), numbered in the order they were asked. */
+  let asks = 0;
+  /** The newest read of the whole list's number: a read of a few chats asked before it is older. */
+  let wholeAsk = 0;
+  /** The list holds the whole list's chats, not a search's or the Archived view's: a chat read alone may go into it. */
+  let listIsWhole = false;
+  /** @typedef {{ ask: number, row: any, side: boolean }} Merged  a chat read alone: its read's number, and the row it
+   *  put in the list (a team's on a chat's side), null where it put none */
+  /** The chats read alone and put in the list (`loadEnded`), or held for the whole read on its way. @type {Map<string, Merged>} */
+  const mergedAt = new Map();
+  /** A list with each chat read put in its place, those new to it in theirs, newest first as the whole list orders them.
+   * @param {any[]} list @param {Map<string, any>} fresh */
+  const putRead = (list, fresh) => {
+    if (!fresh.size) return list;
+    const held = new Set(list.map((s) => String(s.id)));
+    return [...list.map((s) => fresh.get(String(s.id)) || s), ...[...fresh].filter(([c]) => !held.has(c)).map(([, s]) => s)]
+      .sort((a, b) => (Number(b.lastAt) || 0) - (Number(a.lastAt) || 0));
+  };
   /** Each chat's teams on its side, as the last draw read them. @type {ReturnType<typeof sideChatsUnder>} */
   let under = new Map();
   /** Each chat's threads drawn under its row (labels.js `threadsNested`), as the last draw placed them. @type {Map<string, any[]>} */
@@ -882,6 +900,10 @@ export function createSidebar(host, cb, rail = null) {
     const kinds = showInternal ? "interactive,fork,tick,subagent" : "interactive,fork";
     const base = `/memory/sessions?limit=200&kind=${kinds}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
     const askedAt = Date.now();
+    const ask = ++asks;
+    wholeAsk = ask;
+    /** The chats read alone since this read was asked (`loadEnded`): their rows here may be older than the ones drawn. */
+    let late = /** @type {[string, Merged][]} */ ([]);
     try {
       const [r, p, sides] = await Promise.all([
         api(`${base}${showArchived ? "&archived=only" : ""}`),
@@ -897,8 +919,17 @@ export function createSidebar(host, cb, rail = null) {
         const n = justNamed.get(String(s.id));
         if (n && n.at >= askedAt) s.title = n.title;
       }
-      if (!q && !showArchived) listedWhole = new Map(state.sessions.map((s) => [String(s.id), s]));
+      listIsWhole = !q && !showArchived;
+      if (listIsWhole) late = [...mergedAt].filter(([, m]) => m.ask > ask);
+      mergedAt.clear();
+      notShown.clear();
       sideChats = sides?.sessions || [];
+      // Those stand as they were read, not taken back for a moment (a row flown out and in again), and are read once more
+      // below: which of the two reads the server answered first, nobody here knows.
+      const rowsOf = (/** @type {boolean} */ side) => new Map(late.filter(([, m]) => m.row && m.side === side).map(([c, m]) => [c, m.row]));
+      state.sessions = putRead(state.sessions, rowsOf(false));
+      sideChats = putRead(sideChats, rowsOf(true));
+      if (listIsWhole) listedWhole = new Map(state.sessions.map((s) => [String(s.id), s]));
       state.sessionsLoadedAt = Date.now();
       if (p) {
         const all = /** @type {any[]} */ (p.projects || []);
@@ -922,6 +953,7 @@ export function createSidebar(host, cb, rail = null) {
     readWhere();
     now.refresh();
     void readLibrary();
+    for (const [c] of late) loadSoon(c);
   }
 
   // --- where each chat works (HarnessV4_Git_Plan GWC-36, GWC-62) ---
@@ -1132,14 +1164,136 @@ export function createSidebar(host, cb, rail = null) {
     if (runsTimer) return;
     runsTimer = setTimeout(() => { runsTimer = null; loadRuns(); }, 750);
   };
-  // A turn let go anywhere asks for the list once, a moment later: a chat another tab started, or ran a turn in beside
-  // this page, shows without a reload (HarnessV3-FixRound decision 29).
+  // A turn let go anywhere reads its chat again a moment later, with the others let go meanwhile: a chat another tab
+  // started, or ran a turn in beside this page, shows without a reload (HarnessV3-FixRound decision 29). So does a chat
+  // whose settings moved — renamed, pinned, archived, marked read — and one the list moved otherwise (`sessions-moved`:
+  // deleted, moved, forked); a change that names no chat — a project's, an import —, or the feed come back after a gap
+  // it said nothing of, reads the whole list.
   /** @type {any} */
   let listTimer = null;
-  const loadSoon = () => {
+  /** The chats moved since the read that waits was set. @type {Set<string>} */
+  const ended = new Set();
+  /** The read that waits is of the whole list. */
+  let wholeOwed = false;
+  /** @param {string} chain */
+  const loadSoon = (chain) => {
+    ended.add(chain);
     if (listTimer) return;
-    listTimer = setTimeout(() => { listTimer = null; load(query); }, 750);
+    listTimer = setTimeout(readEnded, 750);
   };
+  const loadWholeSoon = () => {
+    wholeOwed = true;
+    if (listTimer) return;
+    listTimer = setTimeout(readEnded, 750);
+  };
+  /** The server reads a hundred chats at most at once (http/admin/memory.js). */
+  const READ_ALONE_MOST = 100;
+  /** The chats waiting to be read, read now: whole where a read of the whole list is owed, which holds them. */
+  const readEnded = () => {
+    clearTimeout(listTimer);
+    listTimer = null;
+    const chains = [...ended];
+    ended.clear();
+    if (wholeOwed) {
+      wholeOwed = false;
+      void load(query);
+      return;
+    }
+    for (let i = 0; i < chains.length; i += READ_ALONE_MOST) void loadEnded(chains.slice(i, i + READ_ALONE_MOST));
+  };
+  /**
+   * A turn of this page's ended: its chat read now, with the others waiting, its row where it stands as the reply does.
+   * A chat not on record yet is read with the whole list.
+   * @param {(string | null | undefined)[]} chains
+   */
+  const chatsMoved = (chains) => {
+    const named = chains.filter(Boolean).map(String);
+    if (!named.length) wholeOwed = true;
+    for (const c of named) ended.add(c);
+    readEnded();
+  };
+  /** The chats a read alone found nothing of the bar's to show (a kind it does not show, archived, not on record yet):
+   * a turn's start there reads nothing; its end still reads. A whole read starts it anew. @type {Set<string>} */
+  const notShown = new Set();
+  /** A turn began in a chat the bar holds no row of — one another page or an agent started —: read, its row comes now,
+   * not at its turn's end. @param {string} chain */
+  const turnBegan = (chain) => {
+    if (query || showArchived || notShown.has(chain) || listedWhole.has(chain) || sideChats.some((s) => String(s.id) === chain)) return;
+    for (const c of state.chats.values()) if (c.chainId === chain) return;
+    loadSoon(chain);
+  };
+  /** The number of each chat's newest read alone (`loadEnded`): an answer to an older read is let go. @type {Map<string, number>} */
+  const askedAlone = new Map();
+  /**
+   * The chats whose turns began or ended, read again alone — every kind the bar shows, the teams on a chat's side, the
+   * archived too — and each put where it stands: a row the list holds takes its newest name, words, places and time, a
+   * chat new to it in a project it knows comes in, a team's goes under its chat; one of a kind the bar does not show is
+   * nothing to it. The bar is drawn once (the performance pass of 11-30: each turn's end anywhere read every chat,
+   * every project and every team's chat again). The list is read whole where a read of them cannot say it all: a search
+   * or the Archived view shows, the last read failed, the list was never read, the page is out of sight (its read waits
+   * for it), or one of them is gone or archived from the bar's rows, or of a project it does not know. A whole read
+   * asked meanwhile holds them newer; a read of a chat asked again meanwhile is the newer one's to put.
+   * @param {string[]} chains
+   */
+  async function loadEnded(chains) {
+    if (loadFailed || query || showArchived || !listRead || !pageShown()) return load(query);
+    const kinds = showInternal ? "interactive,fork,tick,subagent,team" : "interactive,fork,team";
+    const askedAt = Date.now();
+    const ask = ++asks;
+    for (const c of chains) askedAlone.set(c, ask);
+    /** @type {any[] | null} */
+    let got = null;
+    try {
+      got = (await api(`/memory/sessions?kind=${kinds}&archived=all&ids=${chains.map(encodeURIComponent).join(",")}`))?.sessions || null;
+    } catch {}
+    const mine = chains.filter((c) => askedAlone.get(c) === ask);
+    for (const c of mine) askedAlone.delete(c);
+    if (wholeAsk > ask || !mine.length) return;
+    if (loadFailed || query || showArchived) return load(query);
+    // A search's chats or the Archived view's stand while the whole list is on its way, asked before these: they are
+    // read again as it lands (`late`).
+    if (!listIsWhole) {
+      for (const c of mine) mergedAt.set(c, { ask, row: null, side: false });
+      return;
+    }
+    if (!got) return load(query);
+    const read = new Map(got.map((s) => [String(s.id), s]));
+    const sides = new Set(sideChats.map((s) => String(s.id)));
+    const known = (/** @type {any} */ p) => !p || projectIds().has(String(p)) || archivedProjects.has(String(p));
+    /** @type {Map<string, any>} */
+    const rows = new Map();
+    /** @type {Map<string, any>} */
+    const teams = new Map();
+    for (const c of mine) {
+      const s = read.get(c);
+      if (!s || s.archived) {
+        if (listedWhole.has(c) || sides.has(c)) return load(query);
+        notShown.add(c);
+        continue;
+      }
+      if (s.kind === "team") teams.set(c, s);
+      else if (known(s.project)) rows.set(c, s);
+      else return load(query);
+    }
+    if (!rows.size && !teams.size) return;
+    for (const [c, s] of rows) {
+      const n = justNamed.get(c);
+      if (n && n.at >= askedAt) s.title = n.title;
+    }
+    state.sessions = putRead(state.sessions || [], rows);
+    listedWhole = new Map(state.sessions.map((s) => [String(s.id), s]));
+    sideChats = putRead(sideChats, teams);
+    for (const [c, s] of rows) mergedAt.set(c, { ask, row: s, side: false });
+    for (const [c, s] of teams) mergedAt.set(c, { ask, row: s, side: true });
+    state.sessionsLoadedAt = Date.now();
+    draw();
+    cb.onChanged();
+    readWhere();
+    now.refresh();
+    void readLibrary();
+  }
+  /** The projects the list holds, by id. */
+  const projectIds = () => new Set((state.projects || []).map((/** @type {any} */ p) => String(p.id)));
   /** Each project's open tasks on its Space's board (`GET /api/spaces`), which its Space row counts: a project it names
    *  has a Space (10-29: one the person made), the others none, and no row. @type {Record<string, number>} */
   let spaceOpen = {};
@@ -1215,6 +1369,8 @@ export function createSidebar(host, cb, rail = null) {
   const stretchHeard = new Map();
   /** @type {number[]} */
   const holdersAsked = [];
+  /** The events feed's first hello is the page's start, whose read the list has; each after it, a gap it said nothing of. */
+  let feedHeard = false;
   onBus((msg) => {
     // A chat named by the side model: its row's title written in where it stands, nothing else drawn. The page's chat
     // takes it here too, whichever of the page's handlers hears it first: in its first turn it is in no list yet.
@@ -1235,7 +1391,17 @@ export function createSidebar(host, cb, rail = null) {
       else state.holders.delete(msg.chainId);
       patchChats([msg.chainId]);
       cb.onAtWork?.();
-      if (!msg.holder) loadSoon();
+      if (msg.chainId && !msg.holder) loadSoon(String(msg.chainId));
+      else if (msg.chainId) turnBegan(String(msg.chainId));
+    }
+    if (msg?.type === "settings" && msg.chainId) loadSoon(String(msg.chainId));
+    if (msg?.type === "sessions-moved") {
+      if (Array.isArray(msg.chainIds)) for (const c of msg.chainIds) loadSoon(String(c));
+      else loadWholeSoon();
+    }
+    if (msg?.type === "hello") {
+      if (feedHeard) loadWholeSoon();
+      feedHeard = true;
     }
     // A flow moved — started, a step on, asking, ended (the owner's of 10-28): the flows at work read again, once a burst.
     if (msg?.type === "flow") flowsSoon();
@@ -1453,10 +1619,56 @@ export function createSidebar(host, cb, rail = null) {
     if (moved.length) patchChats(moved);
   }
 
-  /** @param {any} s
-   * @param {{ timeline?: boolean }} [o]
+  /**
+   * Each chat's row as the bar last drew it, by chat: what it was drawn from (`rowFacts`, as said) and the element that
+   * stands for it. A row whose facts are as they were stands as it is at the bar's next draw, never made again (dom.js
+   * `same`; the performance pass of 11-30: each whole draw — every chat switch, every read of the list — made every row
+   * anew, 15-25 elements and their icons each). @type {Map<string, { said: string, el: HTMLElement }>}
+   */
+  const rowsDrawn = new Map();
+  /** The rows the draw going on made anew, kept as drawn once they stand (`keepRows`). @type {{ id: string, said: string, el: HTMLElement }[]} */
+  let rowsMade = [];
+  /** The chats a whole draw of the bar drew rows of, while it draws; null between draws. @type {Set<string> | null} */
+  let rowsSeen = null;
+  /** Each chat as its row's newest draw had it: the row's handlers act on the chat as it is when pressed. @type {Map<string, any>} */
+  const rowSessions = new Map();
+
+  /**
+   * A chat's row: the one that stands where what it is drawn from is as it was, else drawn anew from that.
+   * @param {any} s @param {{ timeline?: boolean }} [o]
    */
   function sessionRow(s, o = {}) {
+    const id = String(s.id);
+    rowSessions.set(id, s);
+    rowsSeen?.add(id);
+    const f = rowFacts(s, o);
+    const said = JSON.stringify(f);
+    const had = rowsDrawn.get(id);
+    if (had && had.said === said && list.contains(had.el)) return same(had.el);
+    const el = rowFrom(f);
+    rowsMade.push({ id, said, el });
+    return el;
+  }
+
+  /**
+   * The rows the draw made anew kept, each as the element that stands for it now the draw is done (dom.js `standing`);
+   * after a whole draw of the bar, those of chats it no longer draws let go.
+   */
+  function keepRows() {
+    for (const r of rowsMade) rowsDrawn.set(r.id, { said: r.said, el: standing(r.el) });
+    rowsMade = [];
+    if (!rowsSeen) return;
+    for (const id of [...rowsDrawn.keys()]) if (!rowsSeen.has(id)) rowsDrawn.delete(id);
+    for (const id of [...rowSessions.keys()]) if (!rowsSeen.has(id)) rowSessions.delete(id);
+    rowsSeen = null;
+  }
+
+  /**
+   * Everything a chat's row is drawn from, as words and marks — `rowFrom` reads nothing else: the chat as the list and the
+   * page know it, where it works, who is at work in it, whether it is the one shown.
+   * @param {any} s @param {{ timeline?: boolean }} o
+   */
+  function rowFacts(s, o) {
     const chat = s.local || [...state.chats.values()].find((c) => c.chainId === s.id) || null;
     // Not while a Space is on screen, nor another machine's chat shown in place: their row is the mark (`atSpace`, `showingThere`).
     const current = !spaceAt && !guestAt && !!chat && chat.id === state.currentId;
@@ -1471,28 +1683,76 @@ export function createSidebar(host, cb, rail = null) {
     const failed = state.erroredChains?.has(s.id);
     if (paused) factsSaid.set(String(s.id), now.factOf(s.id) || "");
     else factsSaid.delete(String(s.id));
-
     // A chat that waits for you wears Now's orange dot (proposal_ux §4.1), what it waits on in its hover.
     const lead = paused && !current
-      ? h("span", { class: "row-dot needs", title: now.factOf(s.id) || "waits for you" })
+      ? { dot: "needs", title: now.factOf(s.id) || "waits for you" }
       : holder && !current
-        ? h("span", { class: "live-spin", html: ICONS.loader, title: workingWords(holder) })
+        ? { spin: true, title: workingWords(holder) }
         : running
-          ? h("span", { class: "live-spin", html: ICONS.loader })
+          ? { spin: true }
           : failed
-            ? h("span", { class: "row-dot err", title: "the last run failed" })
+            ? { dot: "err", title: "the last run failed" }
             : unread
-              ? h("span", { class: "row-dot unread" })
+              ? { dot: "unread" }
               : o.timeline && !s.pinned
-                ? h("span", { class: "row-dot" })
+                ? { dot: "" }
                 : null;
+    // The archive's label (title, else the first message) names an opened session; only a chat that started here
+    // and has no row yet is labelled by what was typed into it.
+    const label = s.title || (chat && chat.kind !== "open" ? typedTitle(chat) : "") || s.preview || (chat ? typedTitle(chat) : "") || "untitled";
+    // A thread (core/threads.js) under the chat that started it stands a step in for each (`nestThreads`), its glyph
+    // before its name; apart from that chat, its byline names it.
+    const depth = threadDepth.get(String(s.id)) || 0;
+    // Where it works, and the mark of what its place holds not on main yet (`placeMarks`), beside it in either width of
+    // the bar — beside the title it cut the title short.
+    const { where, apart } = placeMarks(s);
+    return {
+      id: String(s.id),
+      current,
+      paused,
+      lead,
+      pinned: !!s.pinned,
+      // No Pin on a view-only device's page: it writes the chat's settings.
+      pin: !cb.viewOnly?.(),
+      label,
+      depth,
+      threadOf: depth ? "" : threadOfWords(s, state.sessions || []),
+      // Named by the side model a moment ago: the name writes itself in. A draw meanwhile keeps the row, its writing going
+      // on; no delay is set on it, which would set the writing ahead.
+      named: namedSince(String(s.id), label) != null,
+      fork: !!(s.fork || s.kind === "fork"),
+      kind: KIND_LABEL[s.kind] || "",
+      archived: !!s.archived,
+      // A chat another machine's agents started here (the remote-agents plan's s-ui): whose, on a line under its name —
+      // beside it, the words cut a narrow bar's title to its first letters, as the place's mark once did.
+      from: fromAgentsWords(s) || "",
+      where,
+      apart,
+      two: twoLine(s, { busy, paused, failed: !!failed, unread: !!unread }, where),
+      timeline: !!o.timeline,
+      proj: s.projectName || s.cwd || "",
+      when: s.when ?? null,
+    };
+  }
+
+  /** A chat's row, drawn from what `rowFacts` says of it alone. @param {ReturnType<typeof rowFacts>} f */
+  function rowFrom(f) {
+    /** The chat as the bar has it now: a row kept from an earlier draw acts on the newest (`rowSessions`). */
+    const sOf = () => rowSessions.get(f.id) || null;
+    const lead = !f.lead
+      ? null
+      : f.lead.spin
+        ? h("span", { class: "live-spin", html: ICONS.loader, title: f.lead.title })
+        : h("span", { class: `row-dot${f.lead.dot ? ` ${f.lead.dot}` : ""}`, title: f.lead.title });
     const pin = h("button", {
-      class: `ghost icon row-act pin ${s.pinned ? "on" : ""}`,
+      class: `ghost icon row-act pin ${f.pinned ? "on" : ""}`,
       type: "button",
-      title: s.pinned ? "Unpin chat" : "Pin chat",
+      title: f.pinned ? "Unpin chat" : "Pin chat",
       html: ICONS.pin,
-      onclick: async (e) => {
+      onclick: async (/** @type {Event} */ e) => {
         e.stopPropagation();
+        const s = sOf();
+        if (!s) return;
         try {
           await api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { pinned: !s.pinned } } } });
           s.pinned = !s.pinned;
@@ -1502,78 +1762,68 @@ export function createSidebar(host, cb, rail = null) {
         }
       },
     });
-    // No Pin on a view-only device's page: it writes the chat's settings.
-    const leadSlot = h("span", { class: "row-lead" }, lead, cb.viewOnly?.() ? null : pin);
-
-    // The archive's label (title, else the first message) names an opened session; only a chat that started here
-    // and has no row yet is labelled by what was typed into it.
-    const label = s.title || (chat && chat.kind !== "open" ? typedTitle(chat) : "") || s.preview || (chat ? typedTitle(chat) : "") || "untitled";
-    // A thread (core/threads.js) under the chat that started it stands a step in for each (`nestThreads`), its glyph
-    // before its name; apart from that chat, its byline names it.
-    const depth = threadDepth.get(String(s.id)) || 0;
-    const threadOf = depth ? "" : threadOfWords(s, state.sessions || []);
-    // Named by the side model a moment ago: the name writes itself in. A draw meanwhile patches the row in place, its
-    // writing going on; no delay is set on it, which would set the writing ahead.
-    const since = namedSince(String(s.id), label);
-    const title = h("span", { class: `sess-title${since != null ? " is-named" : ""}` },
-      depth ? h("span", { class: "row-thread-ic", role: "img", "aria-label": "Thread", html: ICONS.messagesSquare, title: "A thread: the chat above's agent started it" }) : null,
-      s.fork || s.kind === "fork" ? "⑂ " : "", label);
-    // Where it works, and the mark of what its place holds not on main yet (`placeMarks`), beside it in either width of
-    // the bar — beside the title it cut the title short.
-    const { where, apart } = placeMarks(s);
+    const leadSlot = h("span", { class: "row-lead" }, lead, f.pin ? pin : null);
+    const title = h("span", { class: `sess-title${f.named ? " is-named" : ""}` },
+      f.depth ? h("span", { class: "row-thread-ic", role: "img", "aria-label": "Thread", html: ICONS.messagesSquare, title: "A thread: the chat above's agent started it" }) : null,
+      f.fork ? "⑂ " : "", f.label);
+    const { where, apart, two } = f;
     const mark = () => (apart ? h("span", { class: "row-apart", title: apart.title }, apart.text) : null);
-    const two = twoLine(s, { busy, paused, failed: !!failed, unread: !!unread }, where);
     const twoText = [two.place, two.rest].filter(Boolean).join(" · ");
-    // A chat another machine's agents started here (the remote-agents plan's s-ui): whose, on a line under its name —
-    // beside it, the words cut a narrow bar's title to its first letters, as the place's mark once did.
-    const from = fromAgentsWords(s);
     const body = h("span", { class: "sess-main" },
       h("span", { class: "row-title-line" }, title,
-        KIND_LABEL[s.kind] ? h("span", { class: "row-archived", title: `a ${KIND_LABEL[s.kind]}'s transcript, not one of your chats` }, KIND_LABEL[s.kind]) : null,
-        s.archived ? h("span", { class: "row-archived" }, "archived") : null),
-      from
+        f.kind ? h("span", { class: "row-archived", title: `a ${f.kind}'s transcript, not one of your chats` }, f.kind) : null,
+        f.archived ? h("span", { class: "row-archived" }, "archived") : null),
+      f.from
         ? h("span", { class: "row-from", title: "Another machine's agents started this chat here" },
-          h("span", { class: "row-where-ic", html: icon("bot") }), h("span", { class: "row-where-text" }, from))
+          h("span", { class: "row-where-ic", html: icon("bot") }), h("span", { class: "row-where-text" }, f.from))
         : null,
-      threadOf
+      f.threadOf
         ? h("span", { class: "row-from row-thread", title: "Another chat's agent started this chat as its thread" },
-          h("span", { class: "row-where-ic", html: ICONS.messagesSquare }), h("span", { class: "row-where-text" }, threadOf))
+          h("span", { class: "row-where-ic", html: ICONS.messagesSquare }), h("span", { class: "row-where-text" }, f.threadOf))
         : null,
       where
         ? h("span", { class: "row-where", title: where.title },
           h("span", { class: "row-where-ic", html: icon("gitBranch") }), h("span", { class: "row-where-text" }, where.text), mark())
         : null,
       // Wide (§3.2): every row's second line, where it works and what it does; the bar's width shows or hides it.
-      twoText && !o.timeline
-        ? h("span", { class: `row-two${paused ? " needs" : ""}`, title: [where?.title, apart?.title].filter(Boolean).join("\n") || twoText },
+      twoText && !f.timeline
+        ? h("span", { class: `row-two${f.paused ? " needs" : ""}`, title: [where?.title, apart?.title].filter(Boolean).join("\n") || twoText },
           two.place, mark(), two.place && two.rest ? ` · ${two.rest}` : two.rest)
         : null,
-      o.timeline
-        ? h("span", { class: "row-sub" }, h("span", { class: "row-proj" }, s.projectName || s.cwd || ""), ageEl(s.when))
+      f.timeline
+        ? h("span", { class: "row-sub" }, h("span", { class: "row-proj" }, f.proj), ageEl(f.when))
         : null);
-    const age = o.timeline ? null : ageEl(s.when);
+    const age = f.timeline ? null : ageEl(f.when);
 
     return h("div", {
-      class: `sess-row ${s.pinned ? "pinned" : ""} ${current ? "current" : ""} ${o.timeline ? "tl" : ""} ${where ? "where" : ""} ${from || threadOf ? "from" : ""} ${twoText && !o.timeline ? "has-two" : ""}${depth ? " is-thread" : ""}`,
-      ...(depth ? { style: `--thread-depth: ${depth}` } : {}),
+      class: `sess-row ${f.pinned ? "pinned" : ""} ${f.current ? "current" : ""} ${f.timeline ? "tl" : ""} ${where ? "where" : ""} ${f.from || f.threadOf ? "from" : ""} ${twoText && !f.timeline ? "has-two" : ""}${f.depth ? " is-thread" : ""}`,
+      ...(f.depth ? { style: `--thread-depth: ${f.depth}` } : {}),
       role: "button",
       tabindex: "0",
       // Its key in either place, so a move between Now and here is drawn as one (bar-flight.js), and a draw keeps it.
-      "data-key": `chat:${s.id}`,
-      "data-flip": `chat:${s.id}`,
-      "data-chain": String(s.id),
+      "data-key": `chat:${f.id}`,
+      "data-flip": `chat:${f.id}`,
+      "data-chain": f.id,
       onclick: () => {
-        markSeen(s.id);
-        if (chat) cb.onSelectChat(chat.id); else cb.onOpen(s);
+        markSeen(f.id);
+        const s = sOf();
+        const chat = s ? chatFor(s) : null;
+        if (chat) cb.onSelectChat(chat.id);
+        else if (s) cb.onOpen(s);
       },
       onkeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); /** @type {HTMLElement} */ (e.currentTarget).click(); }
-        else if (e.key === "Delete" && !cb.viewOnly?.()) { e.preventDefault(); deleteChat(s); }
+        else if (e.key === "Delete" && !cb.viewOnly?.()) {
+          e.preventDefault();
+          const s = sOf();
+          if (s) void deleteChat(s);
+        }
       },
       // Its menu on the row that stands.
       oncontextmenu: (/** @type {MouseEvent} */ e) => {
         e.preventDefault();
-        chatMenu(s, /** @type {HTMLElement} */ (e.currentTarget));
+        const s = sOf();
+        if (s) chatMenu(s, /** @type {HTMLElement} */ (e.currentTarget));
       },
     }, leadSlot, body, age);
   }
@@ -1893,6 +2143,7 @@ export function createSidebar(host, cb, rail = null) {
       for (const row of list.querySelectorAll(".sess-row")) if (row.getAttribute("data-chain") === chain) morph(row, sessionRow(s, { timeline: row.classList.contains("tl") }));
       for (const paint of atWorkParts.get(String(s.project || "none")) || []) paint();
     }
+    keepRows();
     refocus(key);
   }
 
@@ -1954,7 +2205,13 @@ export function createSidebar(host, cb, rail = null) {
 
   function drawLists() {
     atWorkParts.clear();
-    morphChildren(list, listNodes());
+    // Each row that stands as it was drawn stays as it is (`sessionRow`); those of chats no longer drawn are let go.
+    rowsSeen = new Set();
+    try {
+      morphChildren(list, listNodes());
+    } finally {
+      keepRows();
+    }
     // Each project's group as it stands: the parts a turn draws again, and expand or collapse all, act on it.
     projectEls.clear();
     for (const det of list.querySelectorAll("details.sess-group")) projectEls.set(String(det.getAttribute("data-project")), /** @type {HTMLDetailsElement} */ (det));
@@ -2415,6 +2672,7 @@ export function createSidebar(host, cb, rail = null) {
 
   return {
     load, draw, drawOpen: draw, loadRuns, loadHolders, cycleTask: cycleChat, placesMoved, openNext, atLibrary, atSpace, atYourSpace, paintAges,
+    chatsMoved,
     /**
      * Settings › Experimental's Teams switch moved: the agents' row named as it has it, and its count read again where
      * the Library's were read, your teams in it while teams are on.

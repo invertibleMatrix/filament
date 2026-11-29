@@ -16,7 +16,8 @@
 //   node scripts/perf-drive.mjs --from <dir>            measure a folder --keep seeded (a copy of it: it stays as seeded)
 //   node scripts/perf-drive.mjs --app <checkout>        the app of another checkout (a worktree at the commit before a fix)
 //   node scripts/perf-drive.mjs --out <file.json>       the readings as JSON too
-//   node scripts/perf-drive.mjs --only open,type        some measures alone: boot open switch type graph idle busy working plan soak
+//   node scripts/perf-drive.mjs --only open,type        some measures alone: boot open switch elsewhere type graph idle busy working plan soak
+//   node scripts/perf-drive.mjs --profile               where each measure's script time went, by file and function
 import { spawn, execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -46,7 +47,8 @@ const KEEP = opt("--keep") ? resolve(opt("--keep")) : "";
 const FROM = opt("--from") ? resolve(opt("--from")) : "";
 const APP = opt("--app") ? resolve(opt("--app")) : HERE;
 const OUT = opt("--out") ? resolve(opt("--out")) : "";
-const ONLY = new Set((opt("--only") || "boot,open,switch,type,graph,idle,busy,working,plan,soak").split(",").map((s) => s.trim()).filter(Boolean));
+const ONLY = new Set((opt("--only") || "boot,open,switch,elsewhere,type,graph,idle,busy,working,plan,soak").split(",").map((s) => s.trim()).filter(Boolean));
+const PROFILE = process.argv.includes("--profile");
 if (process.platform !== "win32") {
   console.log("the perf drive reads Windows' process list; on this platform it does not run yet");
   process.exit(0);
@@ -225,6 +227,61 @@ function bytesWatch(t) {
         biggest: all.slice(0, 5).map(([u, n]) => `${u} ${Math.round(n / 1024)} KB`),
         byAddress: Object.fromEntries(often),
       };
+    },
+  };
+}
+/**
+ * Where the page's script time went while a measure ran, sampled by V8's profiler: its own time by file and by function,
+ * the most first, in ms. The profiler slows what it watches: its readings say where the time goes, the measures without
+ * it how long things take.
+ * @param {Tools} t
+ */
+function profileWatch(t) {
+  return {
+    async start() {
+      await t.send("Profiler.enable");
+      await t.send("Profiler.setSamplingInterval", { interval: 250 });
+      await t.send("Profiler.start");
+    },
+    async stop() {
+      const { profile } = await t.send("Profiler.stop");
+      /** @type {Map<number, any>} */
+      const nodes = new Map((profile.nodes || []).map((/** @type {any} */ n) => [n.id, n]));
+      /** @type {Map<number, number>} */
+      const self = new Map();
+      (profile.samples || []).forEach((/** @type {number} */ id, /** @type {number} */ i) => self.set(id, (self.get(id) || 0) + Number(profile.timeDeltas?.[i] || 0)));
+      /** @type {Map<string, number>} */
+      const byFile = new Map();
+      /** @type {Map<string, number>} */
+      const byFunction = new Map();
+      for (const [id, us] of self) {
+        const f = nodes.get(id)?.callFrame;
+        if (!f) continue;
+        const file = f.url ? new URL(f.url, "http://x").pathname.replace(/^.*\/(src|ui|desktop)\//, "$1/") : `(${f.functionName || "program"})`;
+        byFile.set(file, (byFile.get(file) || 0) + us);
+        if (f.url) {
+          const fn = `${file}:${f.lineNumber + 1} ${f.functionName || "(anonymous)"}`;
+          byFunction.set(fn, (byFunction.get(fn) || 0) + us);
+        }
+      }
+      // A function's whole time, what it called counted in: each sample counts once for every function on its stack.
+      /** @type {Map<number, number>} */
+      const parent = new Map();
+      for (const n of profile.nodes || []) for (const c of n.children || []) parent.set(c, n.id);
+      /** @type {Map<string, number>} */
+      const whole = new Map();
+      for (const [id, us] of self) {
+        const on = new Set();
+        for (let at = /** @type {number | undefined} */ (id); at !== undefined; at = parent.get(at)) {
+          const f = nodes.get(at)?.callFrame;
+          if (!f?.url) continue;
+          const file = new URL(f.url, "http://x").pathname.replace(/^.*\/(src|ui|desktop)\//, "$1/");
+          on.add(`${file}:${f.lineNumber + 1} ${f.functionName || "(anonymous)"}`);
+        }
+        for (const k of on) whole.set(k, (whole.get(k) || 0) + us);
+      }
+      const top = (/** @type {Map<string, number>} */ m, /** @type {number} */ n) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, us]) => `${Math.round(us / 100) / 10} ms ${k}`);
+      return { byFile: top(byFile, 14), byFunction: top(byFunction, 24), whole: top(whole, 30) };
     },
   };
 }
@@ -569,16 +626,23 @@ async function measure(data, seeded) {
   await t.send("Network.enable");
   const bytes = bytesWatch(t);
   await sleep(3000);
-  /** One measure: its readings kept under `name`, or what stopped it — the others go on. @param {string} name @param {() => Promise<any>} fn */
+  const profiler = PROFILE ? profileWatch(t) : null;
+  /**
+   * One measure: its readings kept under `name`, or what stopped it — the others go on. With --profile, where its script
+   * time went too (`profileWatch`).
+   * @param {string} name @param {() => Promise<any>} fn
+   */
   const step = async (name, fn) => {
     if (!ONLY.has(name)) return;
     console.log(`  ${name}…`);
+    await profiler?.start();
     try {
       r[name] = { ...(r[name] || {}), ...(await fn()) };
     } catch (/** @type {any} */ e) {
       r[name] = { ...(r[name] || {}), error: String(e?.message || e) };
       console.log(`  ${name}: ${r[name].error}`);
     }
+    if (profiler) r[name].profile = await profiler.stop().catch((e) => ({ error: String(e?.message || e) }));
   };
   await step("boot", async () => ({ kept: await keptOf(t), processes: Object.fromEntries(Object.entries(partsOf(app.pid, port)).map(([k, p]) => [k, memOf(p)])) }));
 
@@ -598,7 +662,8 @@ async function measure(data, seeded) {
       await open(seeded.small);
       again.push(await open(seeded.long));
     }
-    return { first, again: again.map((a) => a.settledMs), againWork: again[again.length - 1] };
+    const slowest = again.reduce((a, b) => ((b.settledMs ?? 0) > (a.settledMs ?? 0) ? b : a));
+    return { first, again: again.map((a) => a.settledMs), againWork: again[again.length - 1], slowest };
   });
   await step("switch", async () => {
     const k0 = await keptOf(t);
@@ -608,6 +673,25 @@ async function measure(data, seeded) {
     }
     const k1 = await keptOf(t);
     return { before: k0, after20: k1, heapGrowthMB: Math.round((k1.heapMB - k0.heapMB) * 10) / 10, nodeGrowth: k1.nodes - k0.nodes, listenerGrowth: k1.listeners - k0.listeners };
+  });
+  await step("elsewhere", async () => {
+    // Turns ending in a chat not on screen, the long one shown: each end the page hears reads the left bar's lists again
+    // and draws it (sidebar.js `loadSoon`). The page's work from a turn's start until a while after its end, and what it
+    // asked the server.
+    await open(seeded.long);
+    await sleep(1500);
+    const ends = [];
+    const before = await metricsOf(t);
+    bytes.start();
+    for (let i = 1; i <= 8; i++) {
+      const m0 = await metricsOf(t);
+      await call(data, port, `/api/sessions/${encodeURIComponent(seeded.small)}/turns`, { content: `SMALL ${900 + i}: answer again.`, stream: false });
+      await sleep(2500);
+      ends.push(workOf(m0, await metricsOf(t)));
+    }
+    const read = bytes.stop();
+    const after = await metricsOf(t);
+    return { turns: ends.length, taskMs: spread(ends.map((e) => e.taskMs)), scriptMs: spread(ends.map((e) => e.scriptMs)), layouts: spread(ends.map((e) => e.layouts)), work: workOf(before, after), read };
   });
   await step("type", async () => {
     await open(seeded.long);

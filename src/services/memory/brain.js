@@ -5281,8 +5281,9 @@ export class MemoryBrain {
   // `kinds`: which chain kinds to list — by default every conversation that was somebody's (SEARCH_KINDS: the
   // harness's list narrows to LISTED_KINDS itself); `internal: "all"` (the older switch the inspectors use) widens
   // to every kind. `client` narrows to one client name. `offset` skips the rows a list read a page at a time has had
-  // already. One statement for the rows (archive.listChains), one for the item counts; the search path resolves hits
-  // to chain ids first and lists those. `others`: the list goes to another chat or call — a model, an agent, the person
+  // already. `ids`, with no query: those chats alone, of the kinds and the archived state asked — the rows a page
+  // holds whose turns ended, read again without the rest. One statement for the rows (archive.listChains), one for the
+  // item counts; the search path resolves hits to chain ids first and lists those. `others`: the list goes to another chat or call — a model, an agent, the person
   // in another chat, the console's assistant — and names no chat Memory settings leave out (`keptToItself`), nor its
   // words, nor the words of a turn kept apart (archive `apartToo`, `titleFor`); the person's own lists (the sidebar)
   // name every chat. `agentsOf`: the person's list names whose agents started a chat another machine's agents' device
@@ -5291,7 +5292,7 @@ export class MemoryBrain {
     query,
     {
       limit = 10, offset = 0, project = null, archived = "exclude", internal = "exclude", kinds = null, client = null, others = false,
-      agentsOf = /** @type {((device: string) => string | null) | null} */ (null),
+      agentsOf = /** @type {((device: string) => string | null) | null} */ (null), ids = /** @type {string[] | null} */ (null),
     } = {},
   ) {
     const wantKinds = kinds && kinds.length ? kinds : internal === "all" ? null : SEARCH_KINDS;
@@ -5309,12 +5310,12 @@ export class MemoryBrain {
     // whose turns hold them.
     const named = query ? this.archive.chainsNamed(query, { limit: offset + limit, project, kinds: wantKinds, apartToo: !others }) : [];
     const rows = this.archive.listChains({
-      ids: query ? [...new Set([...named, ...hitsByChain.keys()])] : null,
+      ids: query ? [...new Set([...named, ...hitsByChain.keys()])] : ids,
       project,
       kinds: wantKinds,
       client,
       archived,
-      limit,
+      limit: !query && ids ? Math.max(limit, ids.length) : limit,
       offset,
     }).filter((/** @type {any} */ c) => !aside(c.id));
     const itemCounts = this.archive.items.countsByChain

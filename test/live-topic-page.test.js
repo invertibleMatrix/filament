@@ -2088,7 +2088,8 @@ describe("a message that waits for a running turn", () => {
       toast: () => {},
       forkModal: () => {},
       hydrate: async (/** @type {any} */ c) => void reads.push(`read ${c.id}`),
-      sidebar: standIn({ load: () => void reads.push("list") }),
+      // Its row in the bar read alone (the performance pass of 11-30: the whole list was).
+      sidebar: standIn({ chatsMoved: (/** @type {string[]} */ chains) => void reads.push(`row ${chains.join(",")}`) }),
     };
     const send = sendLift(scope, async () => {
       // The client's turn ended on the feed while this send waited (`clientTurnEnded`): its end owes the read.
@@ -2096,7 +2097,7 @@ describe("a message that waits for a running turn", () => {
       return { reply: { httpStatus: 409, errorBody: { error: "this session is OpenCode's: the harness goes on in a fork of it", client: true } } };
     });
     assert.equal(await send("hello", []), false);
-    assert.deepEqual([reads, chat.hydrateAfterSend], [["read c1", "list"], false]);
+    assert.deepEqual([reads, chat.hydrateAfterSend], [["read c1", "row s-c1"], false]);
   });
 
   // (fails before: yes — a send into an outside client's chat drew an error row of the server's words and left the

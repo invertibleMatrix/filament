@@ -170,6 +170,8 @@ test("a goal's round is refused in an archived chat and stays owed; brought back
 
 /** Whether the list the sidebar reads holds the chat (its `GET /api/memory/sessions`, the archived left out). @param {string} id */
 const listed = async (id) => ((await (await shim.api("/api/memory/sessions?limit=200&kind=interactive,fork")).json()).sessions || []).some((/** @type {any} */ s) => s.id === id);
+/** The chats the list holds of those named, read alone as the sidebar reads those whose turns let go (`loadEnded`). @param {string[]} ids */
+const listedAlone = async (ids) => ((await (await shim.api(`/api/memory/sessions?kind=interactive,fork&ids=${ids.map(encodeURIComponent).join(",")}`)).json()).sessions || []).map((/** @type {any} */ s) => s.id);
 /** Whether the chat lies archived: its settings' own word, and the mark the rule reads. @param {string} id */
 const archivedNow = async (id) => [(await (await shim.api(`/api/sessions/${encodeURIComponent(id)}`)).json()).inForce?.archived === true, shim.app.sessions.notByItself(id)];
 
@@ -180,6 +182,9 @@ test("the person writes in a chat they archived: it comes back out of the archiv
   await send(id, "hello");
   await archive(id, true);
   assert.deepEqual([await archivedNow(id), await listed(id)], [[true, "the person archived it"], false], "archived, and out of the list");
+  // (fails before: yes — the performance pass of 11-30: `ids` named no chats outside a search) Read alone, none: the page
+  // that holds no row of it reads the whole list.
+  assert.deepEqual(await listedAlone([id, "nochat01"]), [], "archived, and never one that is not");
   /** What the feed said of the chat's turns and its settings, in order. @type {string[]} */
   const fed = [];
   const unhear = [
@@ -193,6 +198,7 @@ test("the person writes in a chat they archived: it comes back out of the archiv
     await until(() => (fed.includes("let go") ? true : null), "the feed's word that the turn let go");
     assert.ok(fed.indexOf("settings") >= 0 && fed.indexOf("settings") < fed.indexOf("let go"), `its settings moved before its turn let go: ${fed.join(", ")}`);
     assert.equal(await listed(id), true, "in the list again");
+    assert.deepEqual(await listedAlone([id]), [id], "and read alone");
     // Its agent ended its turn on a command still running: the command's end wakes it, as in any chat.
     writeFileSync(join(root, "gate-w"), "");
     const t = await turnsDone(id, 3);

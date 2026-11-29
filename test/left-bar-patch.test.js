@@ -44,16 +44,41 @@ test("a turn that begins or ends in a chat that stays home draws its row and its
     { id: "c1", title: "First chat", when: at, project: "p1", cwd: "/x" },
     { id: "c2", title: "Second chat", when: at, project: "p1", cwd: "/x" },
   ];
+  /** The teams' chats on a chat's side, as `kind=team` lists them. @type {any[]} */
+  const teams = [];
   let listReads = 0;
+  let failWhole = false;
+  /** The chats read alone (`ids=`), each read's, and the reads' addresses. @type {string[]} */
+  const alone = [];
+  /** @type {string[]} */
+  const aloneAsked = [];
+  /** A read alone waits on it while it is set. @type {Promise<void> | null} */
+  let aloneHeld = null;
   g.fetch = async (/** @type {string} */ url) => {
-    if (String(url).includes("/memory/sessions?limit=200")) listReads++;
-    return { ok: true, status: 200, json: async () => ({ sessions, projects: [{ id: "p1", name: "/x" }], runs: [] }) };
+    const u = String(url);
+    const ids = /[?&]ids=([^&]*)/.exec(u);
+    if (!ids && u.includes("/memory/sessions?limit=200")) {
+      listReads++;
+      if (failWhole) throw new Error("the server is away");
+    }
+    const named = ids ? decodeURIComponent(ids[1]).split(",") : null;
+    // A list of its own each read, as a read of the server's is.
+    const listed = named ? [...sessions, ...teams].filter((s) => named.includes(s.id)) : u.includes("kind=team") ? [...teams] : [...sessions];
+    if (named) {
+      alone.push(named.join(","));
+      aloneAsked.push(u);
+      const held = aloneHeld;
+      if (held) await held;
+    }
+    return { ok: true, status: 200, json: async () => ({ sessions: listed, projects: [{ id: "p1", name: "/x" }], runs: [] }) };
   };
   try {
     const { createSidebar } = await import("../src/ui/harness/sidebar.js");
     const host = document.createElement("div");
     let atWork = 0;
-    const sb = createSidebar(/** @type {any} */ (host), { onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {}, onAtWork: () => void atWork++ });
+    /** The chats a row's press opened, as it handed them. @type {any[]} */
+    const opened = [];
+    const sb = createSidebar(/** @type {any} */ (host), { onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen: (/** @type {any} */ s) => void opened.push(s), onChanged() {}, onAtWork: () => void atWork++ });
     await sb.load();
     const first = rowOf(host, "c1");
     const second = rowOf(host, "c2");
@@ -77,11 +102,52 @@ test("a turn that begins or ends in a chat that stays home draws its row and its
     assert.equal(rowOf(host, "c2"), second);
     assert.equal(all(rowOf(host, "c1"), "live-spin").length, 0);
     assert.equal(all(head, "proj-live").length, 0);
-    // A turn let go reads the list again a moment later (its title may have moved), and that draws the bar once.
+    // A turn let go reads its chat again a moment later (its title may have moved), alone, and that draws the bar once.
+    // (fails before: yes — the performance pass of 11-30: each turn's end anywhere read every chat, project and team's
+    // chat again)
     sessions[0] = { ...sessions[0], title: "First chat, retitled" };
-    await until(() => listReads > reads, "the list read again once the turn was let go");
+    await until(() => alone.length > 0, "the chat read again once the turn was let go");
     await until(() => /First chat, retitled/.test(String(rowOf(host, "c1")?.textContent)), "the read drawn");
+    assert.deepEqual(alone, ["c1"], "that chat alone");
+    assert.match(aloneAsked[0], /kind=interactive,fork,team&archived=all&ids=c1$/, "of every kind the bar shows, the teams and the archived with them");
+    assert.equal(listReads, reads, "never the whole list");
     assert.equal(rowOf(host, "c1"), first, "in the row that stood");
+    // This page's own turn ends: its chat read at once. A read asked again meanwhile is the newer one's to put: the older
+    // answer, landing after it, is let go (fails before: yes — the review of 11-30: it drew the older name over the newer).
+    /** @type {() => void} */
+    let letGo = () => {};
+    aloneHeld = new Promise((r) => { letGo = r; });
+    sessions[1] = { ...sessions[1], title: "Second chat, as first read" };
+    sb.chatsMoved(["c2"]);
+    await until(() => alone.length === 2, "the first read asked");
+    aloneHeld = null;
+    sessions[1] = { ...sessions[1], title: "Second chat, as read again" };
+    sb.chatsMoved(["c2"]);
+    await until(() => /as read again/.test(String(rowOf(host, "c2")?.textContent)), "the newer read drawn");
+    letGo();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.match(String(rowOf(host, "c2")?.textContent), /as read again/, "the older answer let go");
+    assert.equal(rowOf(host, "c2"), second, "in the row that stood");
+    // A chat the list does not hold, in a project it knows — one another window started — comes in as its first turn
+    // begins, read alone (fails before: yes — it came at its turn's end alone, with a read of the whole list).
+    sessions.push({ id: "c3", title: "Third chat", when: at, project: "p1", cwd: "/x" });
+    feed.onmessage({ data: JSON.stringify({ type: "turn", chainId: "c3", holder: { window: "w2", client: "opencode", label: "OpenCode" } }) });
+    await until(() => rowOf(host, "c3"), "its row drawn");
+    assert.deepEqual(alone.slice(3), ["c3"], "read alone");
+    assert.equal(listReads, reads, "never the whole list");
+    assert.equal(rowOf(host, "c1"), first);
+    // A team's chat beside a chat comes under its row the same way (fails before: yes — a team's turn read every chat).
+    teams.push({ id: "t1", kind: "team", title: "Reviewers", when: new Date().toISOString(), beside: { main: "c1", name: "Reviewers" } });
+    feed.onmessage({ data: JSON.stringify({ type: "turn", chainId: "t1", holder: { window: "w2", client: "opencode", label: "OpenCode" } }) });
+    await until(() => all(host, "sess-side").some((r) => r.getAttribute("data-key") === "side:t1"), "the team's row under its chat");
+    assert.deepEqual(alone.slice(4), ["t1"]);
+    assert.equal(listReads, reads, "never the whole list");
+    // A chat of a project the bar does not know is read with the whole list, which brings the projects.
+    sessions.push({ id: "c4", title: "Fourth chat", when: at, project: "p9", cwd: "/y" });
+    feed.onmessage({ data: JSON.stringify({ type: "turn", chainId: "c4", holder: null }) });
+    await until(() => listReads > reads, "the whole list read");
+    assert.deepEqual(alone.slice(5), ["c4"], "read alone first, which could not place it");
+    assert.equal(rowOf(host, "c1"), first);
     // The tick: each age said again where it stands, no row made anew.
     const rows = [rowOf(host, "c1"), rowOf(host, "c2")];
     const age = all(rows[1], "sess-age")[0];
@@ -89,6 +155,30 @@ test("a turn that begins or ends in a chat that stays home draws its row and its
     sb.paintAges();
     assert.equal(age.textContent, "5m");
     assert.deepEqual([rowOf(host, "c1"), rowOf(host, "c2")], rows);
+    // A whole draw of the bar — a chat chosen, a read of the list — keeps each row whose draw would be the same as it
+    // stands, untouched, and draws the others over theirs (fails before: yes — the performance pass of 11-30: every row
+    // was made anew and drawn over the one that stood). A row kept acts on its chat as the newest read has it.
+    rows[1].setAttribute("data-page", "kept");
+    sessions[0] = { ...sessions[0], title: "First chat, once more" };
+    sessions[1] = { ...sessions[1], seen: "newest" };
+    await sb.load();
+    assert.equal(rowOf(host, "c2"), rows[1]);
+    assert.equal(rows[1].getAttribute("data-page"), "kept", "the row whose draw is the same, untouched");
+    assert.equal(rowOf(host, "c1"), rows[0], "the other drawn over the row that stood");
+    assert.match(String(rows[0].textContent), /once more/);
+    rows[1].dispatch("click");
+    assert.equal(opened.at(-1)?.seen, "newest", "its press opens the chat as the newest read has it");
+    // A read of the list that failed says so in its place; the next turn's end anywhere reads the list whole again, which
+    // heals it (fails before: yes — the review of 11-30: the chat was read alone, the failure's words left standing).
+    failWhole = true;
+    await sb.load();
+    assert.match(String(host.textContent), /the sessions list failed/);
+    failWhole = false;
+    const asked = alone.length;
+    feed.onmessage({ data: JSON.stringify({ type: "turn", chainId: "c1", holder: null }) });
+    await until(() => !/the sessions list failed/.test(String(host.textContent)), "the list read again");
+    assert.equal(alone.length, asked, "whole, not the chat alone");
+    assert.ok(rowOf(host, "c1"));
   } finally {
     for (const [k, v] of Object.entries(had)) {
       if (v === undefined) delete g[k];
@@ -108,6 +198,17 @@ test("the page's tick and a read of the list draw the bar no more than they must
   const tick = app.slice(app.indexOf("  window.setInterval(() => {\n    sidebar."), app.indexOf("}, 5000);"));
   assert.match(tick, /sidebar\.paintAges\(\);/);
   assert.doesNotMatch(tick, /sidebar\.draw/);
+});
+
+// (fails before: yes — the performance pass of 11-30: a new chat drew the bar whole twice, once as it was shown and once
+// after)
+test("a new chat draws the bar once, as it is shown", () => {
+  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const made = app.slice(app.indexOf("function newChat("), app.indexOf("let chooserSets = 0;"));
+  assert.ok(made.includes("selectChat(chat.id);"), "newChat found");
+  assert.doesNotMatch(made, /sidebar\.drawOpen\(\)/);
+  const shown = app.slice(app.indexOf("function selectChat("), app.indexOf("function setTitle("));
+  assert.equal(shown.match(/sidebar\.drawOpen\(\);/g)?.length, 1, "selectChat draws it");
 });
 
 // (fails before: yes — every poll read each followed turn's log again, and each working chat's threads, whether or not

@@ -511,7 +511,11 @@ export function memoryRoutes(a) {
         // included. `client=` narrows to one client name (`harness`, `claude-code`, …).
         const named = (q.get("kind") || "").split(",").map((s) => s.trim()).filter(Boolean);
         const internal = q.get("internal") === "all" ? "all" : "exclude";
+        // `ids=a,b`: those chats alone (a hundred at most), of the kinds asked — the left bar reads again the rows whose
+        // turns ended, never the whole list for each.
+        const ids = q.has("ids") ? String(q.get("ids")).split(",").map((s) => s.trim()).filter((s) => s && s.length <= 128).slice(0, 100) : null;
         const sessions = memory.sessions(q.get("q") || "", {
+          ids,
           limit: Number(q.get("limit")) || 20,
           // `offset`: the rows a list read a page at a time has had already (Settings' auto-archive sweep and its
           // Archived chats read every page).

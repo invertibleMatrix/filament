@@ -321,6 +321,10 @@ test("sessions(): every conversation that was somebody's by default (search), th
     assert.deepEqual(ids(brain.sessions("", { limit: 20, internal: "all" })), new Set([task.id, fork.id, tick.id, sub.id]));
     assert.deepEqual(ids(brain.sessions("", { limit: 20, kinds: ["subagent"] })), new Set([sub.id]));
     assert.deepEqual(ids(brain.sessions("", { limit: 20, internal: "all", client: "opencode" })), new Set([tick.id, sub.id]));
+    // (fails before: yes — the performance pass of 11-30: `ids` was a search's alone, and the left bar read every chat again
+    // at each turn's end) Those chats alone, of the kinds asked: a tick named among them is none of the harness's list.
+    assert.deepEqual(ids(brain.sessions("", { limit: 1, kinds: [...LISTED_KINDS], ids: [fork.id, tick.id, task.id] })), new Set([fork.id, task.id]), "the chats named, past the limit, of the kinds asked");
+    assert.deepEqual(brain.sessions("", { limit: 20, ids: [] }), [], "none named, none");
     const row = brain.sessions("", { limit: 20 }).find((r) => r.id === task.id);
     assert.equal(row.kind, "interactive");
     assert.equal(row.preview, "fix the sidebar");

@@ -43,10 +43,15 @@ test("by time, a project's Space row under Spaces says a turn that begins or end
     { id: "c2", title: "Second chat", when: at, project: "p1", cwd: "/x" },
   ];
   let listReads = 0;
+  /** The chats read alone (`ids=`), each read's. @type {string[]} */
+  const alone = [];
   g.fetch = async (/** @type {string} */ url) => {
-    if (String(url).includes("/memory/sessions?limit=200")) listReads++;
+    const ids = /[?&]ids=([^&]*)/.exec(String(url));
+    if (!ids && String(url).includes("/memory/sessions?limit=200")) listReads++;
+    if (ids) alone.push(decodeURIComponent(ids[1]));
+    const listed = ids ? sessions.filter((s) => decodeURIComponent(ids[1]).split(",").includes(s.id)) : sessions;
     // The project made its Space: `/spaces` names it, with no task open.
-    const body = String(url).endsWith("/spaces") ? { open: { p1: 0 } } : { sessions, projects: [{ id: "p1", name: "/x" }], runs: [] };
+    const body = String(url).endsWith("/spaces") ? { open: { p1: 0 } } : { sessions: listed, projects: [{ id: "p1", name: "/x" }], runs: [] };
     return { ok: true, status: 200, json: async () => body };
   };
   try {
@@ -57,20 +62,26 @@ test("by time, a project's Space row under Spaces says a turn that begins or end
     const spaceRow = () => all(host, "space-row").find((r) => r.getAttribute("data-space") === "p1") || null;
     await until(() => spaceRow() && rowOf(host, "c1"), "the chats and the project's Space drawn by time");
     assert.equal(String(spaceRow().textContent).trim(), "x", "named for its project; nobody works in it yet");
+    const first = rowOf(host, "c1");
     const second = rowOf(host, "c2");
     // Another window's turn begins in the first chat.
     feed.onmessage({ data: JSON.stringify({ type: "turn", chainId: "c1", holder: { window: "w2", client: "opencode", label: "OpenCode" } }) });
     assert.equal(rowOf(host, "c2"), second, "the bar is not drawn again");
     assert.match(String(spaceRow().textContent), /1 working/, "its Space row says the chat that works");
-    // It ends: the row says so, and the list is read again a moment later (its title may have moved).
+    // It ends: the row says so, and the chat is read again alone a moment later (its title may have moved; the
+    // performance pass of 11-30: the whole list was read).
     const reads = listReads;
     feed.onmessage({ data: JSON.stringify({ type: "turn", chainId: "c1", holder: null }) });
     assert.doesNotMatch(String(spaceRow().textContent), /working/);
-    sessions[1] = { ...sessions[1], title: "Second chat, retitled" };
-    await until(() => listReads > reads, "the list read again once the turn was let go");
-    await until(() => /Second chat, retitled/.test(String(rowOf(host, "c2")?.textContent)), "the read drawn");
+    sessions[0] = { ...sessions[0], title: "First chat, retitled" };
+    await until(() => alone.length > 0, "the chat read again once the turn was let go");
+    await until(() => /First chat, retitled/.test(String(rowOf(host, "c1")?.textContent)), "the read drawn");
+    assert.deepEqual(alone, ["c1"]);
+    assert.equal(listReads, reads, "never the whole list");
     // In place (the owner's of 11-01: a row made anew under a resting pointer blinked, and lost its press).
-    assert.equal(rowOf(host, "c2"), second, "in the row that stood");
+    assert.equal(rowOf(host, "c1"), first, "in the row that stood");
+    assert.equal(rowOf(host, "c2"), second);
+    assert.doesNotMatch(String(spaceRow().textContent), /working/);
   } finally {
     for (const [k, v] of Object.entries(had)) {
       if (v === undefined) delete g[k];

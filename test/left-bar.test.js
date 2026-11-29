@@ -598,7 +598,7 @@ describe("Now: one chat, one place in the left bar", () => {
     assert.match(bar, /const rest = sessions\.filter\(\(s\) => !s\.pinned && home\(s\)\)\.sort\(byTime\);/);
     assert.match(bar, /const before = moving\(\) && pageShown\(\) && layout === laidOut \? notePlaces\(host\) : new Map\(\);/, "still while the page first places what already works, and while it is hidden");
     assert.match(bar, /playMoves\(host, fly, before, \{ homeOf \}\);/);
-    assert.match(bar, /"data-flip": `chat:\$\{s\.id\}`,/, "a chat's row keyed the same in either place");
+    assert.match(bar, /"data-flip": `chat:\$\{f\.id\}`,/, "a chat's row keyed the same in either place");
     // A Space's button running (10-29) is no chat's: keyed as a thread is. Another machine's row by its machine (s1b).
     assert.match(src("now-list.js"), /const flip = there \? there\.key : r\.thread \|\| r\.space \? `now:\$\{r\.key\}` : `chat:\$\{r\.chain\}`;\n[\s\S]{0,500}"data-key": flip,\n\s+"data-flip": flip,/);
     assert.match(src("bar-flight.js"), /if \(!before\.size \|\| mo === "off" \|\| typeof root\.animate !== "function"\) return;/, "Motion Off draws still");
@@ -728,6 +728,65 @@ describe("Now: one chat, one place in the left bar", () => {
       playMoves(host, fly, before);
       const flights = flown.filter((f) => String(f.el.className) === "lb-ghost" && "transform" in (f.frames[0] || {})).map((f) => f.frames.map((k) => k.transform));
       assert.deepEqual(flights, [["translate(0px, -210px)", "none"]], "one copy, in from the list's top edge (100, from 10 above it) to its row at 300 — none lifted from a row out of sight");
+    } finally {
+      proto.getBoundingClientRect = rect;
+      delete proto.animate;
+      for (const [k, v] of Object.entries(had)) {
+        if (v === undefined) delete g[k];
+        else g[k] = v;
+      }
+      doc.restore();
+    }
+  });
+
+  // (fails before: yes — the performance pass of 11-30: each part's place was read after the part before it was set
+  // moving, and a read after a move lays the page out again — 250 layouts at each turn's end in any chat; and every row
+  // that moved slid, those out of the list's view where they stood and where they stand too)
+  test("a draw's moves read every place first and then set them going; a row out of view where it stood and where it stands does not slide", async () => {
+    const { notePlaces, playMoves } = await import(`../src/ui/harness/bar-flight.js?bar=${++bars}`);
+    const doc = stubDocument();
+    const g = /** @type {any} */ (globalThis);
+    const had = { CSS: g.CSS, requestAnimationFrame: g.requestAnimationFrame };
+    g.CSS = { escape: (/** @type {string} */ s) => s };
+    g.requestAnimationFrame = () => 0;
+    const proto = Object.getPrototypeOf(document.createElement("div"));
+    const rect = proto.getBoundingClientRect;
+    /** @type {string[]} */
+    const log = [];
+    /** @type {string[]} */
+    const moved = [];
+    proto.animate = function () {
+      log.push("move");
+      moved.push(String(this.getAttribute("data-flip")));
+      return { finished: new Promise(() => {}) };
+    };
+    const box = (/** @type {number} */ top, /** @type {number} */ height) => ({ top, left: 0, right: 240, bottom: top + height, width: 240, height });
+    try {
+      const rows = [1, 2, 3, 4, 5].map((i) => h("div", { class: "sess-row", "data-flip": `chat:c${i}` }, `c${i}`));
+      const nowBody = h("div", { class: "now-body" });
+      const scroll = h("div", { class: "sess-scroll" }, h("div", { class: "now-slot" }, h("section", { class: "now" }, nowBody)), h("div", { class: "sess-list" }, ...rows));
+      const fly = h("div", { class: "lb-fly" });
+      const host = h("aside", { class: "side-frame" }, scroll, fly);
+      // The region shows 0 to 100 of the bar, a row every 28.
+      /** @type {Map<any, any>} */
+      const boxes = new Map([[scroll, box(0, 100)], [fly, box(0, 800)], ...rows.map((r, i) => /** @type {[any, any]} */ ([r, box(i * 28, 28)]))]);
+      proto.getBoundingClientRect = function () {
+        log.push("read");
+        return boxes.get(this) || box(0, 0);
+      };
+      const before = notePlaces(host);
+      // A chat came to Now over them: each row one down, c4 out of view now, c5 out of view before and after.
+      const came = h("div", { class: "now-row", "data-flip": "chat:c0" }, "c0");
+      nowBody.replaceChildren(came);
+      boxes.set(came, box(0, 28));
+      rows.forEach((r, i) => boxes.set(r, box((i + 1) * 28, 28)));
+      log.length = 0;
+      playMoves(host, fly, before);
+      const first = log.indexOf("move");
+      assert.ok(first > 0, "parts were set moving");
+      assert.equal(log.slice(first).includes("read"), false, "no place read after a part was set moving");
+      assert.equal(log.filter((x) => x === "read").length, 8, "each part once, their list once, the flight layer once");
+      assert.deepEqual(moved, ["chat:c0", "chat:c1", "chat:c2", "chat:c3", "chat:c4"], "the chat that came fades in, the rows in sight slide; c5, unseen at both ends, stands");
     } finally {
       proto.getBoundingClientRect = rect;
       delete proto.animate;

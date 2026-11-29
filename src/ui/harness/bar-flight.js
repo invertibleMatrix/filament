@@ -47,24 +47,46 @@ function paintLanding(layer) {
 /** Whether a box is drawn at all: a part in a closed fold measures nothing. @param {Box} r */
 const drawn = (r) => r.width > 0 || r.height > 0;
 
+/** Whether a box lies wholly outside its list's view: scrolled past, above or below. @param {Box} r @param {Box | null} box */
+const unseen = (r, box) => !!box && (r.top + r.height <= box.top || r.top >= box.top + box.height);
+
+/**
+ * Where each marked part under `root` stands, read in one pass — each list's box once —, and nothing written meanwhile:
+ * a read after a part was set moving lays the page out again, so a draw that read as it moved its parts laid the bar out
+ * once for each of them (the performance pass of 11-30: 250 layouts at every turn's end in any chat).
+ * @param {Element} root @returns {{ places: Map<string, Place>, boxOf: (el: Element) => DOMRect | null }}
+ */
+function placesUnder(root) {
+  /** @type {Map<Element, DOMRect>} */
+  const lists = new Map();
+  /** The box of the list that scrolls `el`, read once per list. @param {Element} el */
+  const boxOf = (el) => {
+    const list = el.closest(LISTS);
+    if (!list) return null;
+    let b = lists.get(list);
+    if (!b) lists.set(list, (b = list.getBoundingClientRect()));
+    return b;
+  };
+  /** @type {Map<string, Place>} */
+  const places = new Map();
+  for (const el of Array.from(root.querySelectorAll("[data-flip]"))) {
+    const r = el.getBoundingClientRect();
+    if (drawn(r)) places.set(String(el.getAttribute("data-flip")), { r, el, box: boxOf(el), inNow: !!el.closest(".now-slot") });
+  }
+  return { places, boxOf };
+}
+
 /**
  * Where each of the bar's marked parts stands now; nothing where the page cannot move them, or Motion is off.
  * @param {HTMLElement} root @returns {Map<string, Place>}
  */
 export function notePlaces(root) {
-  /** @type {Map<string, Place>} */
-  const out = new Map();
-  if (typeof root.animate !== "function" || motion() === "off") return out;
-  for (const el of Array.from(root.querySelectorAll("[data-flip]"))) {
-    const r = el.getBoundingClientRect();
-    if (!drawn(r)) continue;
-    out.set(String(el.getAttribute("data-flip")), { r, el, box: el.closest(LISTS)?.getBoundingClientRect() || null, inNow: !!el.closest(".now-slot") });
-  }
-  return out;
+  if (typeof root.animate !== "function" || motion() === "off") return new Map();
+  return placesUnder(root).places;
 }
 
 /**
- * Each marked part from where it stood to where it stands.
+ * Each marked part from where it stood to where it stands: every place read first, then every move set going.
  * @param {HTMLElement} root @param {HTMLElement} layer  the bar's flight layer, over both lists
  * @param {Map<string, Place>} before  `notePlaces` before the draw
  * @param {{ homeOf?: (chain: string) => Element | null }} [o]  `homeOf`: the folded project's head a chat with no row of
@@ -73,43 +95,41 @@ export function notePlaces(root) {
 export function playMoves(root, layer, before, o = {}) {
   const mo = motion();
   if (!before.size || mo === "off" || typeof root.animate !== "function") return;
-  /** @type {Map<string, Element>} */
-  const after = new Map();
-  for (const el of Array.from(root.querySelectorAll("[data-flip]"))) if (drawn(el.getBoundingClientRect())) after.set(String(el.getAttribute("data-flip")), el);
+  const { places: after, boxOf } = placesUnder(root);
   const came = [...after.keys()].filter((k) => !before.has(k));
   const went = [...before.keys()].filter((k) => !after.has(k));
   if (came.length + went.length > MOST) return;
   const base = layer.getBoundingClientRect();
-  /** The place a chat's folded project's head stands, before the draw where it stood then. @param {string} key */
+  /**
+   * A chat's folded project's head: where it stood before the draw (`from`), read now where the draw had not noted it,
+   * and where it stands (`now`). @param {string} key
+   */
   const headOf = (key) => {
     const head = key.startsWith("chat:") ? o.homeOf?.(key.slice(5)) || null : null;
     if (!head) return null;
-    const had = before.get(String(head.getAttribute("data-flip")));
-    return { head, place: had || { r: head.getBoundingClientRect(), el: head, box: head.closest(LISTS)?.getBoundingClientRect() || null, inNow: false } };
+    /** @type {Place} */
+    const now = { r: head.getBoundingClientRect(), el: head, box: boxOf(head), inNow: false };
+    return { head, from: before.get(String(head.getAttribute("data-flip"))) || now, now };
   };
-  for (const [k, el] of after) {
-    const r = el.getBoundingClientRect();
+  // New in Now: a chat out of its folded project rises from the folder's head. Gone from Now: one going home drops into it.
+  const rises = new Map(came.filter((k) => after.get(k)?.inNow).map((k) => [k, headOf(k)]));
+  const sinks = mo === "full" ? went.filter((k) => before.get(k)?.inNow).map((k) => ({ b: /** @type {Place} */ (before.get(k)), to: headOf(k) })) : [];
+  for (const [k, a] of after) {
     const b = before.get(k);
     if (b) {
-      if (b.inNow !== !!el.closest(".now-slot")) carry(layer, base, mo, { r: b.r, box: b.box, el: b.el }, /** @type {HTMLElement} */ (el), r, false);
-      else slide(el, b.r, r, mo);
+      if (b.inNow !== a.inNow) carry(layer, base, mo, b, a, false);
+      else slide(b, a, mo);
       continue;
     }
-    // New here: a chat out of its folded project rises from the folder's head; anything else fades in.
-    const from = el.closest(".now-slot") ? headOf(k) : null;
+    const from = rises.get(k);
     if (from) {
-      carry(layer, base, mo, { r: from.place.r, box: from.place.box, el: null }, /** @type {HTMLElement} */ (el), r, true);
+      carry(layer, base, mo, { ...from.from, el: null }, a, true);
       bump(from.head);
-    } else el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: mo === "full" ? 200 : 120, easing: "ease-out" });
+    } else a.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: mo === "full" ? 200 : 120, easing: "ease-out" });
   }
-  // Gone from here: a chat going home into its folded project drops into the folder's head.
-  if (mo !== "full") return;
-  for (const k of went) {
-    const b = /** @type {Place} */ (before.get(k));
-    const to = b.inNow ? headOf(k) : null;
+  for (const { b, to } of sinks) {
     if (!to) continue;
-    const at = to.head.getBoundingClientRect();
-    const z = edge(at, to.head.closest(LISTS)?.getBoundingClientRect() || null) || at;
+    const z = edge(to.now.r, to.now.box) || to.now.r;
     const g = lifted(layer, base, b.el, b.r);
     g.animate([{ transform: "none" }, { transform: `translate(${z.left - b.r.left}px, ${z.top - b.r.top}px) scale(0.6)` }], { duration: FLIGHT_MS, easing: EASE });
     g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FLIGHT_MS, easing: "ease-in", fill: "forwards" }).finished.then(() => g.remove(), () => g.remove());
@@ -117,12 +137,15 @@ export function playMoves(root, layer, before, o = {}) {
   }
 }
 
-/** A part that moved within its list, from where it stood. @param {Element} el @param {Box} a @param {Box} r @param {string} mo */
-function slide(el, a, r, mo) {
-  const dx = a.left - r.left;
-  const dy = a.top - r.top;
-  if (mo !== "full" || (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5)) return;
-  el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: SLIDE_MS, easing: EASE });
+/**
+ * A part that moved within its list, from where it stood: none out of its list's view where it stood and where it
+ * stands, where nobody sees it slide. @param {Place} b @param {Place} a @param {string} mo
+ */
+function slide(b, a, mo) {
+  const dx = b.r.left - a.r.left;
+  const dy = b.r.top - a.r.top;
+  if (mo !== "full" || (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) || (unseen(b.r, b.box) && unseen(a.r, a.box))) return;
+  a.el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: SLIDE_MS, easing: EASE });
 }
 
 /**
@@ -159,17 +182,20 @@ function lifted(layer, base, src, r) {
 
 /**
  * A chat carried between Now and its project: picked up where it stood (`from.el`, none when it rises out of a folded
- * head), set down where it lands. Where either end is scrolled out of view the flight meets its list's edge.
+ * head), set down where it lands (`to`, as read before anything moved). Where either end is scrolled out of view the
+ * flight meets its list's edge.
  * @param {HTMLElement} layer @param {Box} base @param {string} mo
- * @param {{ r: Box, box: Box | null, el: Element | null }} from @param {HTMLElement} el @param {Box} r @param {boolean} fromHead
+ * @param {{ r: Box, box: Box | null, el: Element | null }} from @param {Place} to @param {boolean} fromHead
  */
-function carry(layer, base, mo, from, el, r, fromHead) {
+function carry(layer, base, mo, from, to, fromHead) {
+  const el = /** @type {HTMLElement} */ (to.el);
+  const r = to.r;
   if (mo !== "full") {
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" });
     return;
   }
   const src = edge(from.r, from.box);
-  const dst = edge(r, el.closest(LISTS)?.getBoundingClientRect() || null);
+  const dst = edge(r, to.box);
   if (src && dst) return; // out of view at both ends: nothing to see
   const a = src || from.r;
   const z = dst || r;

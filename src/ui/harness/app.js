@@ -6477,7 +6477,7 @@ function followLiveTurn(chat, liveInfo, mine = false) {
     if (turn.own && document.hidden && !(writing.chainId === chat.chainId && !writing.you)) {
       sayEnded(chat, turnNumbered(chat.turns, turn.n)?.status === "error" ? "error" : "done");
     }
-    sidebar.load();
+    sidebar.chatsMoved([chat.chainId]);
   };
   /** @param {string} runId */
   const followTheRun = (runId) => {
@@ -7082,7 +7082,6 @@ function newChat({ cwd = null, model = null, worksIn = null, held = null, fresh 
   const parked = fresh || model || worksIn || held ? null : parkedNewChat(state.chats.values(), (cwd ?? folderIn.value).trim());
   if (parked) {
     selectChat(parked.id);
-    sidebar.drawOpen();
     return parked;
   }
   const chat = putChat({
@@ -7095,7 +7094,6 @@ function newChat({ cwd = null, model = null, worksIn = null, held = null, fresh 
     ...(held ? { held, heldPerm: typeof held["loop.permissions"] === "string" ? held["loop.permissions"] : null } : {}),
   });
   selectChat(chat.id);
-  sidebar.drawOpen();
   // A carried folder the page cannot place yet — the list not read, as the page opens — is asked of the server, and
   // the chat moves once it says. The project's folder may be on no disk: a worktree's subfolder stands in the same
   // subfolder of the main folder (brain.js `projectOf`), which may be on the worktree's branch alone; the chat then
@@ -8423,7 +8421,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, modeSwit
     if (chat.hydrateAfterSend) {
       chat.hydrateAfterSend = false;
       hydrate(chat).catch(() => {});
-      sidebar.load();
+      sidebar.chatsMoved([chat.chainId]);
     }
     return false;
   }
@@ -8503,11 +8501,10 @@ async function sendMessage(text, attachments, modifier, { allow = null, modeSwit
   }
   for (const b of turn.copies || []) placeCopy(chat, b);
   // The read this send's end owes (`hydrateAfterSend`): its turn is drawn from the transcript's copy — a silent reply
-  // given up, a connection that dropped — or the events feed came back while it ran.
+  // given up, a connection that dropped — or the events feed came back while it ran. Its row is read below.
   if (chat.hydrateAfterSend) {
     chat.hydrateAfterSend = false;
     hydrate(chat).catch(() => {});
-    sidebar.load();
   }
   // The view follows the turn (D7): the newest finished turn's facts, and the settings document, refetched — a
   // command may have turned knobs, and every model turn moved the ledger (`usage`, Step 6 §2.3) that Spend and
@@ -8546,7 +8543,8 @@ async function sendMessage(text, attachments, modifier, { allow = null, modeSwit
     const home = placeBoundary(chat.turns, placed);
     if (home) transcript.drawBoundaries(home);
   }
-  sidebar.load();
+  // Its row where it stands now, its chat alone read (the performance pass of 11-30: the whole list was).
+  sidebar.chatsMoved([chat.chainId]);
   nowIn(chat);
   // The turn may have written in a new place or moved a branch (HarnessV4_Git_Plan GWC-59), and its branch's count with
   // them: the strip's `+N −N` is the place's.

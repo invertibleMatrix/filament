@@ -153,6 +153,51 @@ function carryHandlers(live, next) {
 /** The markup `h`'s `html` or `setHtml` gave an element, as given: `morph` sets it again only where it differs. @type {WeakMap<object, string>} */
 const markupOf = new WeakMap();
 
+/** The element of the page each stub a draw made stands for (`same`). @type {WeakMap<object, any>} */
+const sameAs = new WeakMap();
+/** The stubs a draw met already, each counted once. @type {WeakSet<object>} */
+const metStubs = new WeakSet();
+/**
+ * How many stubs were made and no draw has met yet: while none is out, a part made anew holds none, and the draws of
+ * every other view look for none in what they put in the page (`real`).
+ */
+let stubsOut = 0;
+/** The element a stub stands for, the stub counted met; undefined for anything else. @param {any} n */
+const metAs = (n) => {
+  const el = sameAs.get(n);
+  if (el && !metStubs.has(n)) {
+    metStubs.add(n);
+    stubsOut--;
+  }
+  return el;
+};
+
+/**
+ * A draw's word that `el`, an HTML element of the page, stands as it is: a stub of its tag and key, put in a draw where
+ * `el` would be, which every draw meets as `el` itself — its attributes, words, handlers and children untouched, moved
+ * only where it stood elsewhere. A part whose draw would be the same need not be made again to be drawn over itself (the
+ * left bar's rows, the performance pass of 11-30: every whole draw made each row anew). `el` carries its `data-key`.
+ * @param {any} el @returns {any}
+ */
+export function same(el) {
+  const stub = document.createElement(String(el.tagName).toLowerCase());
+  stub.setAttribute("data-key", String(el.getAttribute("data-key")));
+  stub.setAttribute("data-same", "");
+  sameAs.set(stub, el);
+  stubsOut++;
+  return stub;
+}
+
+/** What a draw puts in the page for `n`: the element a stub stands for, else `n`, the stubs under it made the elements. @param {any} n */
+function real(n) {
+  const kept = metAs(n);
+  if (kept) return kept;
+  if (stubsOut > 0 && n.nodeType === 1 && n.querySelector?.("[data-same]")) {
+    for (const s of Array.from(/** @type {any[]} */ (n.querySelectorAll("[data-same]")))) s.replaceWith(metAs(s) ?? s);
+  }
+  return n;
+}
+
 /** An element's key among its siblings (`data-key`): a row kept by it as the list moves. @param {any} n @returns {string | null} */
 const keyOf = (n) => (n.nodeType === 1 ? n.getAttribute("data-key") : null);
 
@@ -247,15 +292,17 @@ function patch(live, next) {
  * @returns {any}
  */
 export function morph(live, next) {
-  if (live === next) return live;
+  const el = metAs(next) ?? next;
+  if (live === el) return live;
   /** @type {any} */
   let out = live;
   return drawing(() => out, () => {
-    if (sameKind(live, next)) patch(live, next);
+    if (el === next && sameKind(live, next)) patch(live, next);
     else {
-      live.replaceWith(next);
-      if (onClock(next)) timed = true;
-      out = next;
+      const put = real(el);
+      live.replaceWith(put);
+      if (onClock(put)) timed = true;
+      out = put;
     }
     return out;
   });
@@ -277,10 +324,11 @@ export function morphChildren(parent, wanted) {
 
 /** `morphChildren` within a draw. @param {any} parent @param {any[]} wanted */
 function drawChildren(parent, wanted) {
+  // A stub (`same`) is the element it stands for: itself where it stands, moved here where it stood elsewhere.
   const nodes = wanted
     .flat()
     .filter((n) => n !== null && n !== undefined && n !== false)
-    .map((n) => (n.nodeType ? n : document.createTextNode(String(n))));
+    .map((n) => (n.nodeType ? metAs(n) ?? n : document.createTextNode(String(n))));
   const itself = new Set(nodes.filter((n) => n.parentNode === parent || n.isConnected));
   /** @type {Map<string, any>} */
   const keyed = new Map();
@@ -311,7 +359,7 @@ function drawChildren(parent, wanted) {
         break;
       }
     }
-    if (!match) return n;
+    if (!match) return real(n);
     patch(match, n);
     return match;
   });
@@ -327,7 +375,7 @@ function drawChildren(parent, wanted) {
  * @param {Node[]} wanted
  */
 export function placeChildren(parent, wanted) {
-  drawing(() => parent, () => place(parent, wanted));
+  drawing(() => parent, () => place(parent, wanted.map((n) => metAs(n) ?? n)));
 }
 
 /** `placeChildren` within a draw. @param {any} parent @param {any[]} wanted */

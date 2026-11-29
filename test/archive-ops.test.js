@@ -95,6 +95,33 @@ test("a deleted session with the team beside it, and a deleted project's session
   await s.shutdown();
 });
 
+// (fails before: yes — the performance pass of 11-30: each page's left bar reads only the chats a change names, and a
+// chat deleted, moved or forked, a project's change, said nothing to the pages)
+test("each move of the sessions list that is no turn nor a chat's settings is named to onListMoved; a hook that throws breaks none", async () => {
+  const { s } = svc();
+  /** @type {(string[] | null)[]} */
+  const heard = [];
+  s.onListMoved = (chains) => heard.push(chains);
+  const ch = seedChain(s);
+  const elsewhere = s.archive.chainForKey("k-elsewhere", { cwd: "C:\\proj\\elsewhere", client: "claude-code", model: "m" });
+  const there = s.archive.getChain(elsewhere.id)?.project_id;
+  s.moveSession(ch.id, there);
+  assert.deepEqual(heard, [[ch.id]], "a chat moved: that chat");
+  const fork = s.forkSession(ch.id, { atTurn: 1 });
+  assert.deepEqual(heard[1], [fork.chainId], "a fork: the new chat");
+  s.renameProject(there, "renamed");
+  s.archiveProject(there, true);
+  assert.deepEqual(heard.slice(2), [null, null], "a project renamed or archived: any of its chats");
+  s.archiveProject(there, false);
+  heard.length = 0;
+  await s.deleteSession(ch.id);
+  assert.deepEqual(heard, [[ch.id]], "a chat deleted: that chat");
+  s.onListMoved = () => { throw new Error("disk on fire"); };
+  const four = seedChain(s);
+  assert.ok(s.moveSession(four.id, there), "the move completed though the hook threw");
+  await s.shutdown();
+});
+
 test("a backup and a restore are both durable, with counts and durations", async () => {
   const { s, seen } = svc();
   seedChain(s);

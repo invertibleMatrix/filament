@@ -66,7 +66,7 @@ test("the sidebar keeps a failed load's words in place of the tree until a load 
   const src = readFileSync("src/ui/harness/sidebar.js", "utf8");
   // The list is drawn in place (the owner's of 11-01: buttons blinking under a resting pointer, clicks lost): what a
   // draw puts in it is `listNodes`'s, the failure first of all it holds.
-  assert.match(src, /function drawLists\(\) \{\s*atWorkParts\.clear\(\);\s*morphChildren\(list, listNodes\(\)\);/, "a draw is the list's nodes, drawn in place");
+  assert.match(src, /function drawLists\(\) \{\s*atWorkParts\.clear\(\);[^]{0,240}?try \{\s*morphChildren\(list, listNodes\(\)\);\s*\} finally \{\s*keepRows\(\);\s*\}/, "a draw is the list's nodes, drawn in place");
   const nodes = src.slice(src.indexOf("  function listNodes() {"));
   assert.match(nodes, /^  function listNodes\(\) \{[^]*?if \(loadFailed\) return \[h\("div", \{ class: "muted pad" \}, loadFailed\)\];\s*const sessions = shownSessions\(\);/, "a draw says the failure before anything of the list");
   assert.match(src, /loadFailed = `the sessions list failed: \$\{/, "a failed load is kept");

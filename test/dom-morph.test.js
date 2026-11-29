@@ -7,7 +7,7 @@
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { clocked, h, morph, morphChildren, on, placeChildren, setHtml, standing } from "../src/ui/lib/dom.js";
+import { clocked, h, morph, morphChildren, on, placeChildren, same, setHtml, standing } from "../src/ui/lib/dom.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
 let doc;
@@ -303,5 +303,39 @@ describe("morph: a part drawn again keeps its elements", () => {
     morphChildren(list, ["a", "b"].map((k) => h("div", { "data-key": k, class: "row" }, h("span", {}, k))));
     assert.deepEqual(moves, []);
     assert.deepEqual(list.childNodes, before);
+  });
+
+  // (fails before: yes — the performance pass of 11-30: a part whose draw is the same was made anew to be drawn over
+  // itself; `same` did not exist)
+  test("same: a stub a draw puts where an element of the page would be is that element, untouched — where it stands, moved, under a part made anew, drawn over", () => {
+    const row = (/** @type {string} */ k, /** @type {string} */ words) => h("div", { "data-key": k, class: "row" }, h("span", {}, words));
+    const a = row("a", "a");
+    const one = h("div", { class: "group" }, a, row("b", "b"));
+    const two = h("div", { class: "group" });
+    const list = h("div", {}, one, two);
+    // What the page set on it since its draw — a class a flight rings it with, words said in place — stays.
+    a.classList.add("lb-landed");
+    a.childNodes[0].childNodes[0].data = "a, said in place";
+    morphChildren(list, [h("div", { class: "group" }, same(a), row("b", "b again")), h("div", { class: "group" })]);
+    assert.equal(one.childNodes[0], a);
+    assert.equal(a.className, "row lb-landed", "untouched: never drawn over");
+    assert.equal(text(a), "a, said in place");
+    assert.equal(text(one.childNodes[1]), "b again", "the rest drawn as ever");
+    // Moved: under the other group, where it was not.
+    morphChildren(list, [h("div", { class: "group" }, row("b", "b")), h("div", { class: "group" }, same(a))]);
+    assert.deepEqual([one.childNodes.length, two.childNodes[0]], [1, a], "moved, itself");
+    // Under a part made anew: the element in the page, never the stub.
+    morphChildren(list, [h("div", { class: "group" }, row("b", "b")), h("section", { class: "new" }, same(a))]);
+    const section = list.childNodes[1];
+    assert.equal(section.tagName, "SECTION");
+    assert.equal(section.childNodes[0], a, "the element itself under the part that came in");
+    assert.equal(list.querySelector("[data-same]"), null, "no stub in the page");
+    // Drawn over itself it stands; over another, it takes its place.
+    assert.equal(morph(a, same(a)), a);
+    const c = row("c", "c");
+    list.append(c);
+    assert.equal(morph(c, same(a)), a);
+    assert.equal(list.childNodes[list.childNodes.length - 1], a, "in c's place");
+    assert.equal(c.parentNode, null);
   });
 });

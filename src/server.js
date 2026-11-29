@@ -1506,6 +1506,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     events.publish("settings", { type: "settings", chainId, hash: resolveChainSettings(memory.archive, config.get(), chainId)?.hash || null });
     if (payload.unarchived) unarchived(chainId);
   };
+  // The sessions list moved by no turn nor a chat's settings — a chat deleted, moved or forked, a project's change, an
+  // import —: each page's left bar reads again the chats it names, or the whole list where it names none.
+  memory.onListMoved = (/** @type {string[] | null} */ chains) => events.publish("turns", { type: "sessions-moved", chainIds: chains });
   // Sub-agents (HarnessV3 §15 item 86): one registry for the process — agent turns launch from it, the harness and
   // /subagent launch into it, and a sub-agent's own request is served against it. It reads the sessions it serves
   // through a context bound below, once the sessions service exists.

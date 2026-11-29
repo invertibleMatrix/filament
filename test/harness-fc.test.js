@@ -438,9 +438,13 @@ test("a sidebar row names no client a chat is shared with: no session is shared 
 // feed's release is pinned in fc-pipeline.test.js, the row appearing in the hand test)
 test("a turn let go anywhere reloads the sidebar's list once, a moment later", () => {
   const src = read("src/ui/harness/sidebar.js");
-  assert.match(src, /listTimer = setTimeout\(\(\) => \{ listTimer = null; load\(query\); \}, 750\);/, "once per burst, with the search the list shows");
+  // The chats let go in a burst read once, alone (the performance pass of 11-30; test/left-bar-patch.test.js), the whole
+  // list with the search it shows where they cannot be placed alone.
+  assert.match(src, /ended\.add\(chain\);\s+if \(listTimer\) return;\s+listTimer = setTimeout\(readEnded, 750\);/, "once per burst");
+  assert.match(src, /const readEnded = \(\) => \{\s+clearTimeout\(listTimer\);\s+listTimer = null;\s+const chains = \[\.\.\.ended\];\s+ended\.clear\(\);[\s\S]{0,120}?for \(let i = 0; i < chains\.length; i \+= READ_ALONE_MOST\) void loadEnded\(chains\.slice\(i, i \+ READ_ALONE_MOST\)\);/, "the burst's chats, read together");
+  assert.match(src, /async function loadEnded\(chains\) \{\s+if \(loadFailed \|\| query \|\| showArchived \|\| !listRead \|\| !pageShown\(\)\) return load\(query\);/, "with the search the list shows");
   // The views paint again between the two (the Plan tab draws the agent's own task paused once no turn is at work).
-  assert.match(src, /if \(msg\?\.type === "turn"\) \{[^}]*patchChats\(\[msg\.chainId\]\);\s*cb\.onAtWork\?\.\(\);\s*if \(!msg\.holder\) loadSoon\(\);\s*\}/,"on a release: the turn's title and time are in the archive by then");
+  assert.match(src, /if \(msg\?\.type === "turn"\) \{[^}]*patchChats\(\[msg\.chainId\]\);\s*cb\.onAtWork\?\.\(\);\s*if \(msg\.chainId && !msg\.holder\) loadSoon\(String\(msg\.chainId\)\);\s*else if \(msg\.chainId\) turnBegan\(String\(msg\.chainId\)\);\s*\}/,"on a release: the turn's title and time are in the archive by then");
 });
 
 // --- FC 15: the new chat ---

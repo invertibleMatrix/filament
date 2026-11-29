@@ -5,10 +5,12 @@
 // did nothing and had to be made again. A press on the list now holds the redraw until it ends, just after its click.
 // (fails before: yes — the row pressed was replaced by the redraw under the press)
 // The list is drawn in place since (the owner's of 11-01: buttons blinking under a resting pointer): a redraw keeps the
-// row, its look made the newest; a mark the test puts on the row says whether a draw has run over it.
+// row, its look made the newest; a mark the test puts on the row says whether a draw has run over it. A row whose draw
+// would be the same stands untouched (the performance pass of 11-30): each draw here follows a new name for the chat.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { state } from "../src/ui/harness/state.js";
 
 test("a press on the list holds its redraw until the release, whose click reaches the row pressed", async () => {
   const doc = stubDocument();
@@ -37,7 +39,10 @@ test("a press on the list holds its redraw until the release, whose click reache
     const list = listOf(host);
     const first = rowIn(host);
     assert.ok(list && first, "the list and the chat's row are drawn");
+    /** The chat named anew, as a read of the list may bring it: its row is drawn again. @param {number} n */
+    const renamed = (n) => { state.sessions[0] = { ...state.sessions[0], title: `First chat (${n})` }; };
     first.setAttribute("data-probe", "1");
+    renamed(2);
     sb.draw();
     const drawn = rowIn(host);
     assert.equal(drawn, first, "a redraw with no press keeps the row");
@@ -45,6 +50,7 @@ test("a press on the list holds its redraw until the release, whose click reache
     // Pressed: the tick's redraw waits.
     drawn.setAttribute("data-probe", "1");
     list.dispatch("pointerdown", { target: drawn });
+    renamed(3);
     sb.draw();
     assert.equal(rowIn(host), drawn, "held: the row pressed is the one on screen");
     assert.equal(drawn.getAttribute("data-probe"), "1", "held: nothing drawn over it");

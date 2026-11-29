@@ -298,7 +298,9 @@ describe("the page: the name written in", () => {
     assert.match(sidebar, /if \(msg\?\.type === "named" && msg\.chainId && msg\.title\) \{[\s\S]*?if \(s\) s\.title = String\(msg\.title\);\n\s*justNamed\.set\(chain, \{ title: String\(msg\.title\), at: Date\.now\(\) \}\);\n\s*patchChats\(\[chain\]\);/);
     // (fails before: yes — a draw within the writing set a later delay on the row it patched in place, which set the
     // writing ahead, and a list read asked before the name came put the old name back; found by the review of 7b4899baa)
-    assert.match(sidebar, /const since = namedSince\(String\(s\.id\), label\);\n\s*const title = h\("span", \{ class: `sess-title\$\{since != null \? " is-named" : ""\}` \}/, "a draw patches the row as it writes");
+    // What a row is drawn from says it writes (`rowFacts`): a draw meanwhile keeps the row as it stands, its writing on.
+    assert.match(sidebar, /named: namedSince\(String\(s\.id\), label\) != null,/, "a draw keeps the row as it writes");
+    assert.match(sidebar, /const title = h\("span", \{ class: `sess-title\$\{f\.named \? " is-named" : ""\}` \}/);
     assert.doesNotMatch(read("harness/now-list.js") + sidebar, /animation-delay/);
     assert.match(sidebar, /const askedAt = Date\.now\(\);[\s\S]*?state\.sessions = r\.sessions \|\| \[\];\n[^\n]*\n\s*for \(const s of state\.sessions\) \{\n\s*const n = justNamed\.get\(String\(s\.id\)\);\n\s*if \(n && n\.at >= askedAt\) s\.title = n\.title;/, "a read asked before the name keeps it");
     assert.match(sidebar, /named: namedSince,\n\s*\}\);/, "Now's rows, where a chat just finished stands, too");
