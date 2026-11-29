@@ -6015,7 +6015,9 @@ none of them, as Filament's own sub-agents have no ask: nobody answers it mid-ta
 What an agent's own program leaves out as its session starts, Filament says beside its working rules, as its own agent's
 prompt has it: care with actions (what is hard to undo, git's safe ways, never a force-push) to Codex and Antigravity,
 and the environment Filament captured as the chat began (the date and time, the system, the tools on PATH, the folder's
-git state and project files) to Codex, Antigravity and Cursor's CLI. Claude Code's own program says both. The environment
+git state and project files) to Codex, Antigravity, Cursor's CLI and GLM Agent. Claude Code's own program says both.
+GLM Agent, which has no question tool of its own, is served Filament's `ask` as Cursor's CLI is, and is given the
+chat's instruction files but its working folder's AGENTS.md, which it reads itself. The environment
 is captured once a chat and kept with it, so it reads the same at every turn and after a restart: ask the agent to check
 git or the clock for what holds now. A Read-only chat's Codex hears so as its thread opens, and again after it compacts.
 The folders you add for reading (Settings › Permissions, **Folders it may also read**) reach Claude Code and Antigravity

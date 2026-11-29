@@ -1,10 +1,11 @@
 // @ts-check
 // What a coding agent's own program leaves out of its session's start, Filament gives in its standing context
 // (s4-standing): the loop's care with actions (SS-14) and the environment Filament captured as the chat began (SS-16),
-// where the catalogue says its program gives neither (catalogues.js `agentOwnContext`) — Codex and Antigravity — and
-// nothing of either where its own program says them (Claude Code). The environment is captured once a chat and kept on
-// its chain: its bytes hold across turns and a restart. Codex: fixtures/fake-codex-app-server.mjs; Antigravity and
-// Claude Code: fixtures/fake-acp-agent.mjs through a program of each one's name, as the catalogue knows them by it.
+// where the catalogue says its program gives neither (catalogues.js `agentOwnContext`) — Codex and Antigravity —,
+// nothing of either where its own program says them (Claude Code), and the environment alone where it says care alone
+// (GLM Agent, a registry agent probed: `PROBED_AGENTS`). The environment is captured once a chat and kept on its chain:
+// its bytes hold across turns and a restart. Codex: fixtures/fake-codex-app-server.mjs; the others:
+// fixtures/fake-acp-agent.mjs through a program of each one's name, as the catalogue knows them by it.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -13,17 +14,19 @@ import { join } from "node:path";
 import { FIXTURES, TEST_ENVIRONMENT, startApp, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
+import { agentOwnContext, agentOwnInstructions, agentServedAsk } from "../src/core/catalogues.js";
 
 const FAKE_ACP = join(FIXTURES, "fake-acp-agent.mjs");
 const FAKE_CODEX = join(FIXTURES, "fake-codex-app-server.mjs");
 
-describe("care with actions and the environment for an agent whose own program gives neither (s4-standing)", () => {
+describe("care with actions and the environment for an agent whose own program leaves them out (s4-standing)", () => {
   /** @type {Awaited<ReturnType<typeof startApp>>} */
   let shim;
   const root = mkdtempSync(join(tmpdir(), "filament-coder-standing-"));
   const projDir = join(root, "project");
   const dataDir = join(root, "data");
-  const logs = { codex: join(root, "codex-calls.jsonl"), agy: join(root, "agy-seen.jsonl"), claude: join(root, "claude-seen.jsonl") };
+  const glmDir = join(root, "glm-project");
+  const logs = { codex: join(root, "codex-calls.jsonl"), agy: join(root, "agy-seen.jsonl"), claude: join(root, "claude-seen.jsonl"), glm: join(root, "glm-seen.jsonl") };
   /** The captures made, by folder, in order: each one's clock says which it was. @type {string[]} */
   const captures = [];
   /** A capture that says which it was in its time: one taken again would read another. @param {string} folder */
@@ -57,7 +60,7 @@ describe("care with actions and the environment for an agent whose own program g
       environment: capture,
       configure: (cfg) => {
         cfg.upstreams = upstreams;
-        cfg.routes = ["cx", "agycli", "claude"].map((u) => ({ match: `${u}/*`, upstream: u, upstreamModel: "{1}", enabled: true }));
+        cfg.routes = ["cx", "agycli", "claude", "glm"].map((u) => ({ match: `${u}/*`, upstream: u, upstreamModel: "{1}", enabled: true }));
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
         cfg.memory.engine = { ...(cfg.memory.engine || {}), autoInstall: false };
       },
@@ -65,10 +68,14 @@ describe("care with actions and the environment for an agent whose own program g
   before(async () => {
     mkdirSync(projDir);
     mkdirSync(dataDir);
+    mkdirSync(glmDir);
+    writeFileSync(join(glmDir, "AGENTS.md"), "agents rules\n");
+    writeFileSync(join(glmDir, "CLAUDE.md"), "claude rules\n");
     upstreams = [
       { id: "cx", name: "Codex", type: "codex", acp: { command: process.execPath, args: [FAKE_CODEX], env: { FAKE_CODEX_CALLS: logs.codex, FAKE_CODEX_HOOKS: "0" }, cwdDefault: projDir, permissions: "allow-all" } },
       { id: "agycli", name: "Antigravity", type: "acp", acp: { command: programNamed("agy"), args: [], env: { FAKE_ACP_AGY: "1", FAKE_ACP_SEEN: logs.agy }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
       { id: "claude", name: "Claude", type: "acp", acp: { command: programNamed("claude-agent-acp"), args: [], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SEEN: logs.claude }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+      { id: "glm", name: "GLM Agent", type: "acp", acp: { command: programNamed("glm-acp-agent"), args: [], env: { FAKE_ACP_SEEN: logs.glm }, cwdDefault: glmDir, permissions: "allow-all", hints: false } },
     ];
     shim = await start();
   });
@@ -77,9 +84,9 @@ describe("care with actions and the environment for an agent whose own program g
     await removeDirs(root);
   });
 
-  /** A harness session on a model. @param {string} model */
-  const session = async (model) => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model, preset: "plain" } });
+  /** A harness session on a model. @param {string} model @param {string} [cwd] */
+  const session = async (model, cwd = projDir) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model, preset: "plain" } });
     assert.equal(r.status, 200, await r.clone().text());
     return String((await r.json()).id);
   };
@@ -141,5 +148,28 @@ describe("care with actions and the environment for an agent whose own program g
     assert.ok(told.includes('<filament-context kind="work">'), "the working rules stand: the fake saw Filament's context");
     assert.equal(blockOf(told, "care"), null);
     assert.equal(blockOf(told, "environment"), null);
+  });
+
+  // (fails before: yes — GLM Agent's probed traits acted nowhere: it was told care and AGENTS.md its own program says,
+  // and served no ask though it has none)
+  test("GLM Agent, by its program's name, is given the environment and CLAUDE.md, never care or AGENTS.md, and is served Filament's ask", async () => {
+    const u = { type: "acp", acp: { command: "C:\\Users\\x\\AppData\\Roaming\\filament\\agents\\installed\\glm-acp-agent\\glm-acp-agent.cmd" } };
+    assert.equal(agentServedAsk(u), true);
+    assert.deepEqual(agentOwnContext(u), { care: true, environment: false, dateChange: false });
+    assert.deepEqual(agentOwnInstructions(u)?.own, { files: ["AGENTS.md"] });
+    assert.equal(agentServedAsk({ type: "openai", acp: { command: "glm-acp-agent" } }), false, "over ACP alone");
+    assert.equal(agentOwnInstructions({ type: "acp", acp: { command: "glm" } }), null, "by its whole name: another program is unprobed");
+
+    const glm = await session("glm/glm-test", glmDir);
+    await turn(glm, "hello");
+    const heard = lines(logs.glm);
+    const prompts = acpSeen(logs.glm).join("\n");
+    assert.ok(blockOf(prompts, "environment")?.includes("Captured when this session started"), prompts.slice(0, 2000));
+    assert.equal(blockOf(prompts, "care"), null, "its own program says care");
+    assert.ok(prompts.includes("# Project instructions: CLAUDE.md\nclaude rules"), prompts.slice(0, 2000));
+    assert.ok(!prompts.includes("agents rules"), "its own program reads AGENTS.md");
+    const opened = heard.find((c) => c.what === "open");
+    assert.ok(opened?.tools?.some((/** @type {any} */ t) => t.name === "ask"), `its session lists Filament's ask: ${JSON.stringify(opened?.tools?.map((/** @type {any} */ t) => t.name))}`);
+    assert.match(prompts, /- Use Filament's ask when the decision is genuinely the developer's/, "its standing rules name it");
   });
 });

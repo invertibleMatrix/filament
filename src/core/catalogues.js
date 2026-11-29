@@ -405,6 +405,32 @@ export const KNOWN_AGENTS = [
 ];
 
 /**
+ * An agent ACP's registry offers, which Filament ships no entry of, as the parity probe saw its program
+ * (scripts/parity-probe.mjs `--upstream`, kept in test/fixtures/agent-traits): `program` its name as `agentKey` reads
+ * it, and only those of a known agent's traits the probe shows.
+ * @typedef {Pick<KnownAgent, "ownInstructions" | "ownContext" | "servedAsk" | "ownAsk" | "ownArtifacts" | "ownWakes"> &
+ *   { id: string, program: string }} ProbedAgent
+ */
+/**
+ * The registry's agents probed (`ProbedAgent`), whose traits act as a known agent's do (`currentAgent`). Settings →
+ * Coding agents installs and connects each from the registry: nothing seeds or detects them.
+ * @type {readonly ProbedAgent[]}
+ */
+export const PROBED_AGENTS = Object.freeze([
+  {
+    // GLM Agent (Z.AI's), probed on 1.17.1.
+    id: "glm-acp-agent",
+    program: "glm-acp-agent",
+    // AGENTS.md alone of the instruction files, with others or alone.
+    ownInstructions: { files: ["AGENTS.md"] },
+    // Care with actions; of the environment its folder, date and system, not git's state.
+    ownContext: { care: true, environment: false },
+    // No question tool of its own, so Filament's ask is served it.
+    servedAsk: true,
+  },
+]);
+
+/**
  * Cursor through its official SDK, inside Filament's process (HarnessV3-ACP AC3-8): an entry of Settings → Coding agents
  * beside Cursor's CLI, and the way Cursor keeps more than one account — each is a key Cursor makes. Not a known agent:
  * nothing detects it or seeds it on a fresh install. Experimental since the owner's of 11-10 (`cursorSdkOn`): its agent
@@ -630,14 +656,16 @@ function programName(u) {
 }
 /**
  * The agent of the catalogue an upstream runs, as its program is now (`formerPrograms`): null for one that still runs
- * the program the agent ran until an update, which reads its folder as it did then — and for any other.
+ * the program the agent ran until an update, which reads its folder as it did then. Else a registry agent probed
+ * (`PROBED_AGENTS`), by its program's name over ACP; null for any other.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {KnownAgent | null}
+ * @returns {(Partial<KnownAgent> & { id: string }) | null}
  */
 function currentAgent(u) {
   const known = KNOWN_AGENTS.find((a) => a.id === agentKey(u)) || null;
   const cmd = programName(u);
-  return known && !(known.formerPrograms || []).some((n) => n.toLowerCase() === cmd) ? known : null;
+  if (known) return !(known.formerPrograms || []).some((n) => n.toLowerCase() === cmd) ? known : null;
+  return (u?.type || "acp") === "acp" ? PROBED_AGENTS.find((p) => p.program === cmd) || null : null;
 }
 /**
  * Why Filament runs an upstream's agent on its Default account alone (`oneAccount`), or null where it takes accounts
