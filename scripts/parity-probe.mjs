@@ -19,6 +19,8 @@
 //   node scripts/parity-probe.mjs claude-code --only hooks    one probe (several: --only a,b)
 //   node scripts/parity-probe.mjs claude-code --write         keep them in test/fixtures/agent-traits/
 //   --home <folder>   the account's folder the agent signs in from (Filament's account folder for that upstream)
+//   node scripts/parity-probe.mjs --upstream glm-acp-agent    the agent Filament's configuration starts for that upstream,
+//                                 as it starts it (`agentOfUpstream`; --data <folder>: another data folder than the app's)
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { copyFileSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, rmSync, existsSync, statSync } from "node:fs";
@@ -40,6 +42,8 @@ import { KNOWN_AGENTS } from "../src/core/catalogues.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { QUIET_STEPS } from "../src/core/quiet.js";
 import { scratchDir } from "../test/helpers/scratch.js";
+import { loadKey, openConfig } from "../src/services/config/secrets.js";
+import { appDataDir } from "../src/services/config/store.js";
 import { TABLE_FILE, writeToolLimits } from "./tool-limits.mjs";
 import { BINARY_KINDS, DESCRIPTION_MARKS, LONG_RESULT_CHARS, dataOf, NAME_LENGTHS, ODD_NAMES, RESULT_MARKS, SCHEMA_KEYWORDS, SCHEMA_TOOL_INPUT, bulkTools, descriptionMark, keywordsIn, keywordsInType, limitTools, longName, marksIn, resultMark, tailName } from "./parity-probe-limits.mjs";
 
@@ -111,6 +115,30 @@ const AGENTS = {
   cursor: { command: "agent", args: ["acp"], model: /^(auto|composer[^ ]*|.*mini.*)$/i, mode: "agent", ownHome: true },
   "antigravity-acp": { command: agyProgram(), args: ["acp", "--app-data-dir", "antigravity-acp"], model: /flash/i, env: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" }, acpOnly: true },
 };
+
+/** The pattern of an agent's cheapest model where no spec here names the agent: its fast or small one, else its default. */
+const CHEAP_MODEL = /flash|mini|lite|haiku|fast/i;
+
+/**
+ * How Filament starts an upstream's agent (`--upstream <id>`), from the configuration of a data folder (the installed
+ * app's, or `--data`): its command, args and environment, the sealed values among them opened in this process with that
+ * folder's key — read and never written, printed or put on a command line. An agent a spec here names keeps the rest of
+ * its spec (its model, mode, home); one from the ACP registry (GLM Agent) runs the generic probes on its cheapest model.
+ * @param {string} id @param {string} dataDir @returns {AgentSpec}
+ */
+function agentOfUpstream(id, dataDir) {
+  const file = join(dataDir, "config.json");
+  if (!existsSync(file)) throw new Error(`no configuration in ${dataDir}`);
+  const { config, unreadable } = openConfig(JSON.parse(readFileSync(file, "utf8")), loadKey(dataDir, { create: false }));
+  const u = (Array.isArray(config.upstreams) ? config.upstreams : []).find((/** @type {any} */ x) => x?.id === id);
+  if (!u) throw new Error(`no upstream ${id} in ${file}`);
+  if (u.type !== "acp" || typeof u.acp?.command !== "string" || !u.acp.command) throw new Error(`upstream ${id} is no agent Filament starts over ACP (its type: ${u.type})`);
+  // By its place alone: a value that could not be opened is never said.
+  const lost = unreadable.filter((where) => where.startsWith(`upstreams.${id}.`));
+  if (lost.length) throw new Error(`upstream ${id}'s sealed values cannot be opened with ${dataDir}'s key: ${lost.join(", ")}`);
+  const env = u.acp.env && typeof u.acp.env === "object" ? Object.fromEntries(Object.entries(u.acp.env).map(([k, v]) => [k, String(v ?? "")])) : {};
+  return { ...(AGENTS[id] || { model: CHEAP_MODEL }), command: u.acp.command, args: (Array.isArray(u.acp.args) ? u.acp.args : []).map(String), env };
+}
 
 /** The instruction files the files probe lays out, each with the marker the model is asked to find. */
 const FILE_MARKERS = Object.freeze({
@@ -5162,11 +5190,17 @@ async function filesProbe(agent) {
 const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, cursor: { ...GENERIC, ...CURSOR }, "antigravity-acp": { ...GENERIC, ...AGY } };
 
 async function main() {
-  const [id, ...rest] = process.argv.slice(2);
-  const agent = id ? AGENTS[id] : undefined;
-  const probes = id ? PROBES[id] : undefined;
-  if (!agent || !probes) {
-    say(`usage: node scripts/parity-probe.mjs <${Object.keys(AGENTS).join("|")}> [--only a,b] [--write]`);
+  const rest = process.argv.slice(2);
+  /** An option's value, or null. @param {string} name */
+  const option = (name) => (rest.includes(name) ? String(rest[rest.indexOf(name) + 1] || "") || null : null);
+  // `--upstream <id>`: the agent Filament's configuration starts for that upstream, as it starts it, the record kept by
+  // the upstream's id; an agent no probes here are written for takes the generic ones.
+  const upstream = option("--upstream");
+  const id = upstream || rest[0];
+  const agent = upstream ? agentOfUpstream(upstream, option("--data") || appDataDir()) : id ? AGENTS[id] : undefined;
+  const probes = upstream ? PROBES[upstream] || GENERIC : id ? PROBES[id] : undefined;
+  if (!id || !agent || !probes) {
+    say(`usage: node scripts/parity-probe.mjs <${Object.keys(AGENTS).join("|")}> [--only a,b] [--write], or --upstream <id> [--data <folder>] [--only a,b] [--write]`);
     process.exit(2);
   }
   if (rest.includes("--home")) accountHome = String(rest[rest.indexOf("--home") + 1] || "") || null;

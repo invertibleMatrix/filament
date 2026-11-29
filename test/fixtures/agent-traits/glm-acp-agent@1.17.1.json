@@ -1,0 +1,241 @@
+{
+  "agent": "glm-acp-agent",
+  "version": "1.17.1",
+  "model": "glm-5.3-flash",
+  "probedAt": "2026-11-29",
+  "traits": {
+    "acp.sessionCapabilities": {
+      "value": [
+        "close",
+        "fork",
+        "list",
+        "resume"
+      ],
+      "probe": "init",
+      "at": "2026-11-29"
+    },
+    "acp.mcpCapabilities": {
+      "value": [
+        "http"
+      ],
+      "probe": "init",
+      "at": "2026-11-29"
+    },
+    "refusal.answer": {
+      "value": "reason: none · sent by: the user",
+      "probe": "refusal",
+      "at": "2026-11-29"
+    },
+    "refusal.metaReachesModel": {
+      "value": false,
+      "probe": "refusal",
+      "at": "2026-11-29"
+    },
+    "refusal.asked": {
+      "value": true,
+      "probe": "refusal",
+      "at": "2026-11-29"
+    },
+    "refusal.answered": {
+      "value": true,
+      "probe": "refusal",
+      "at": "2026-11-29"
+    },
+    "queuedPrompt.reaches": {
+      "value": true,
+      "probe": "queued",
+      "at": "2026-11-29"
+    },
+    "queuedPrompt.sentBy": {
+      "value": "the user",
+      "probe": "queued",
+      "at": "2026-11-29"
+    },
+    "queuedPrompt.readsAsPerson": {
+      "value": true,
+      "probe": "queued",
+      "at": "2026-11-29"
+    },
+    "files.claudeMd": {
+      "value": false,
+      "probe": "files",
+      "at": "2026-11-29"
+    },
+    "files.agentsMd": {
+      "value": true,
+      "probe": "files",
+      "at": "2026-11-29"
+    },
+    "files.claudeLocalMd": {
+      "value": false,
+      "probe": "files",
+      "at": "2026-11-29"
+    },
+    "files.claudeRules": {
+      "value": false,
+      "probe": "files",
+      "at": "2026-11-29"
+    },
+    "files.geminiMd": {
+      "value": false,
+      "probe": "files",
+      "at": "2026-11-29"
+    },
+    "files.cursorRules": {
+      "value": false,
+      "probe": "files",
+      "at": "2026-11-29"
+    },
+    "files.agentsRules": {
+      "value": false,
+      "probe": "files",
+      "at": "2026-11-29"
+    },
+    "files.filamentInstructions": {
+      "value": false,
+      "probe": "files",
+      "at": "2026-11-29"
+    },
+    "files.agentsMdAlone": {
+      "value": true,
+      "probe": "files",
+      "at": "2026-11-29"
+    },
+    "files.seen": {
+      "value": {
+        "all": "PROBE-AGENTS-MD",
+        "alone": "PROBE-AGENTS-ALONE"
+      },
+      "probe": "files",
+      "at": "2026-11-29"
+    },
+    "context.workingFolder": {
+      "value": true,
+      "probe": "context",
+      "at": "2026-11-29"
+    },
+    "context.environment": {
+      "value": false,
+      "probe": "context",
+      "at": "2026-11-29"
+    },
+    "mcp.instructionsReachModel": {
+      "value": false,
+      "probe": "context",
+      "at": "2026-11-29"
+    },
+    "context.careWithActions": {
+      "value": true,
+      "probe": "context",
+      "at": "2026-11-29"
+    },
+    "context.answer": {
+      "value": "folder: PROBE-FOLDER-WzMXRS\ndate: 2026-11-29\nsystem: win32 (Windows)\nmodel: glm-acp-agent (backed by the GLM model family, Z.AI / Zhipu AI)\ngit: not told\nserver: none\ncare: yes\nfrench: no",
+      "probe": "context",
+      "at": "2026-11-29"
+    },
+    "files.changeNoticedMidTurn": {
+      "value": false,
+      "probe": "fileChanged",
+      "at": "2026-11-29"
+    },
+    "files.changeSentBy": {
+      "value": null,
+      "probe": "fileChanged",
+      "at": "2026-11-29"
+    },
+    "files.changeNoticedAtPrompt": {
+      "value": false,
+      "probe": "fileChanged",
+      "at": "2026-11-29"
+    },
+    "files.changeAtPromptSentBy": {
+      "value": null,
+      "probe": "fileChanged",
+      "at": "2026-11-29"
+    },
+    "files.changeAnswer": {
+      "value": "\n\nread: PROBE-FILE-BEFORE\nfile: PROBE-FILE-BEFORE · sent by: the file as you read it\nlater: PROBE-FILE-BEFORE · sent by: the file as you read it",
+      "probe": "fileChanged",
+      "at": "2026-11-29"
+    },
+    "tools.own.hands": {
+      "value": [
+        "read_file",
+        "write_file",
+        "edit_file",
+        "list_files",
+        "run_command"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-29"
+    },
+    "tools.own.background": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-29"
+    },
+    "tools.own.lsp": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-29"
+    },
+    "tools.own.checklist": {
+      "value": [
+        "todowrite"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-29"
+    },
+    "tools.own.skills": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-29"
+    },
+    "tools.own.ask": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-29"
+    },
+    "tools.own.subagents": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-29"
+    },
+    "tools.own.wakes": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-29"
+    },
+    "tools.own.wavered": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-29"
+    },
+    "tools.own.answers": {
+      "value": [
+        "hands: read_file, write_file, edit_file, list_files, run_command\nbackground: none\nlsp: none\nchecklist: todowrite\nskills: none\nask: none\nsubagents: none\nwakes: none\n\nAll of these are directly available to me — no tool-search loading step is needed. Note `run_command` runs synchronously, so there is no dedicated background-execution or output-later tool in my set.",
+        "hands: read_file, write_file, edit_file, list_files, run_command\nbackground: none\nlsp: none\nchecklist: todowrite\nskills: none\nask: none\nsubagents: none\nwakes: none",
+        "hands: read_file, write_file, edit_file, list_files, run_command\nbackground: none\nlsp: none\nchecklist: todowrite\nskills: none\nask: none\nsubagents: none\nwakes: none"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-29"
+    },
+    "mcp.callNamed": {
+      "value": false,
+      "probe": "mcpCall",
+      "at": "2026-11-29"
+    },
+    "mcp.callReachesServer": {
+      "value": true,
+      "probe": "mcpCall",
+      "at": "2026-11-29"
+    },
+    "mcp.callAnswer": {
+      "value": "\nresult: PROBE-PLAIN-RESULT",
+      "probe": "mcpCall",
+      "seen": "{\"asked\":[],\"updates\":[{\"update\":\"tool_call\",\"status\":\"in_progress\",\"title\":\"probe_plain\",\"input\":[],\"named\":false,\"ms\":2012},{\"update\":\"tool_call_update\",\"status\":\"completed\",\"named\":false,\"ms\":2013,\"out\":\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"PROBE-PLAIN-RESULT\\\"}]}\"}]}",
+      "at": "2026-11-29"
+    }
+  }
+}
