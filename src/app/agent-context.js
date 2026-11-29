@@ -179,6 +179,21 @@ const ENVIRONMENT_GONE = "The environment Filament captured no longer stands for
  */
 export const environmentBlock = (text) => ({ id: ENVIRONMENT_BLOCK, text: `<filament-context kind="${ENVIRONMENT_BLOCK}">\n${text}\n</filament-context>`, gone: ENVIRONMENT_GONE });
 
+/** The standing block that says the day changed since the environment's capture (TS-13). */
+export const DATE_BLOCK = "date";
+/** What an agent is told when it leaves its session: the environment's capture states today again. */
+const DATE_GONE = "The day the environment above states is today's again.";
+
+/**
+ * Today, for a coding agent whose own program never tells its model the day changed (catalogues.js `agentOwnContext`,
+ * TS-13), where it is another day than the environment's capture states (core/date-words.js `dateToSay`): one standing
+ * block after the environment, in the words the loop's note has — so its session hears it once each day, whole in a
+ * session that opens, and again after its own compaction, as any standing block (context.js `compacted`).
+ * @param {string} text  the note (`dateWords`)
+ * @returns {ContextBlock}
+ */
+export const dateBlock = (text) => ({ id: DATE_BLOCK, text, gone: DATE_GONE });
+
 /** The standing blocks of the chat's instructions (the parity plan's k5), one a file and one the session's text. */
 export const INSTRUCTIONS_BLOCK = "instructions";
 
@@ -275,7 +290,8 @@ function goneOf(kind) {
  * `ask`, the agent's own question tool, which a main agent's name, and `wakes`, its own timer that stays, which they put
  * come_back for. `care`: its own program gives no care with actions,
  * so the loop's stands after the rules, for the same seat (`careBlock`, SS-14). `environment`: the environment its own
- * program does not say, as captured when its chat began (`environmentBlock`, SS-16), ahead of the instructions.
+ * program does not say, as captured when its chat began (`environmentBlock`, SS-16), ahead of the instructions; `date`,
+ * today, where that capture states another day and its own program never says the new one (`dateBlock`, TS-13).
  * `instructions`: the chat's instruction files and session text, less what the agent's own program reads, a block a
  * part (`instructionsBlocks`), ahead of the skills as the loop's system prompt has them. `own`: what that program
  * reads, where the catalogue says, which a bridge writes them against as the session's agent read them (context.js
@@ -290,12 +306,12 @@ function goneOf(kind) {
  *   launch?: import("./agent/tools.js").LaunchOffer | null, parallel?: boolean, moved?: string | null, servers?: readonly Record<string, any>[] | null,
  *   skills?: { skills: readonly import("./agent/skills.js").Skill[], plugins: readonly import("./agent/skills.js").PluginSet[] } | null,
  *   instructions?: import("./agent/instructions.js").InstructionsBlock | null, work?: "main" | "part" | "lead" | null, ask?: string | null, wakes?: string | null,
- *   care?: boolean, environment?: string | null,
+ *   care?: boolean, environment?: string | null, date?: string | null,
  *   own?: Omit<import("../adapters/agents/context.js").OwnReading, "at" | "count"> | null,
  *   briefing?: string | null, goal?: string | null, hooksSaid?: string }} o
  * @returns {AgentContext}
  */
-export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, wakes = null, care = false, environment = null, briefing = null, goal = null, hooksSaid = "" }) {
+export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, wakes = null, care = false, environment = null, date = null, briefing = null, goal = null, hooksSaid = "" }) {
   const lifted = liftMemoryBlocks(format, body);
   /** @type {[string, string][]} */
   const inForce = [];
@@ -320,6 +336,7 @@ export function agentContext({ format, body, graph, trailer = false, role = null
   const uses = usesBlock(servers);
   if (uses) standing.push(uses);
   if (environment) standing.push(environmentBlock(environment));
+  if (environment && date) standing.push(dateBlock(date));
   const ownAt = standing.length;
   const told = instructionsBlocks(instructions);
   standing.push(...told);

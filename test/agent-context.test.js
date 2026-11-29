@@ -153,11 +153,11 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
   // (fails before: yes — s4-standing, SS-14 and SS-16: Codex and Antigravity, whose own programs give neither, never heard
   // the loop's care with actions nor the environment Filament captured)
   test("care with actions and the environment stand where the agent's own program gives neither, as its catalogue says the probe saw it", () => {
-    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "claude-agent-acp" } }), { care: true, environment: true }, "Claude Code's own program says both");
-    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "agent" } }), { care: true, environment: false }, "Cursor's CLI says care alone");
-    assert.deepEqual(agentOwnContext({ type: "codex", acp: { command: "codex" } }), { care: false, environment: false });
-    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "agy" } }), { care: false, environment: false });
-    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "some-agent" } }), { care: false, environment: false }, "an agent no probe saw is given both");
+    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "claude-agent-acp" } }), { care: true, environment: true, dateChange: true }, "Claude Code's own program says both");
+    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "agent" } }), { care: true, environment: false, dateChange: false }, "Cursor's CLI says care alone");
+    assert.deepEqual(agentOwnContext({ type: "codex", acp: { command: "codex" } }), { care: false, environment: false, dateChange: true });
+    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "agy" } }), { care: false, environment: false, dateChange: true });
+    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "some-agent" } }), { care: false, environment: false, dateChange: false }, "an agent no probe saw is given both");
     const body = { system: "Be brief.", messages: [{ role: "user", content: "hi" }] };
     const env = "# Environment\nCaptured when this session started: Friday 2026-11-27, 10:00 (UTC, +00:00).";
     const main = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main", trailer: true, care: true, environment: env, instructions: /** @type {any} */ ({ sections: [{ kind: "project", file: "AGENTS.md", text: "Rules." }] }) });

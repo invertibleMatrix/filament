@@ -5,14 +5,18 @@
 // only, never in the system prompt, as Claude Code tells its own model.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DATE_MARK, dateHeardIn, dateToSay, dateWords } from "../src/core/date-words.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
-import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
+import { UPDATE_HEAD } from "../src/adapters/agents/context.js";
+import { agentOwnContext } from "../src/core/catalogues.js";
+import { startApp, fakeUpstream, anthropicReply, FIXTURES } from "./helpers/app.js";
+
+const FAKE_ACP = join(FIXTURES, "fake-acp-agent.mjs");
 
 const MONDAY = { weekday: "Monday", date: "2026-01-05" };
 const TUESDAY = { weekday: "Tuesday", date: "2026-01-06" };
@@ -229,6 +233,76 @@ describe("the date changed, end to end on a native session", () => {
     assert.equal(notes(next.messages), 1, "the next turn's history holds it");
     assert.equal(notes(next.messages.at(-1)), 0, "not said again at its start");
     assert.ok(!after.changes.some((/** @type {string} */ c) => /the date changed/.test(c)), after.changes.join("\n"));
+  });
+});
+
+// (fails before: yes — s4r-ts13: a coding agent whose own program never tells its model the day changed heard the day its
+// chat's environment was captured, turn after turn, past midnight)
+describe("the date changed, on a coding agent whose own program never says it", () => {
+  /** @type {Awaited<ReturnType<typeof startApp>>} */
+  let shim;
+  /** @type {string} */
+  let root;
+  /** The prompts the plain agent was sent, each its text. */
+  let log = "";
+  let day = MONDAY;
+  before(async () => {
+    root = mkdtempSync(join(tmpdir(), "filament-date-coder-"));
+    log = join(root, "prompts.jsonl");
+    shim = await startApp({
+      memory: true,
+      overrides: { today: () => day },
+      configure: (cfg) => {
+        cfg.upstreams = [{ id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP], env: { FAKE_ACP_LOG: log }, cwdDefault: root, permissions: "allow-all", hints: false } }];
+        cfg.routes = [{ match: "plainacp/*", upstream: "plainacp", upstreamModel: "{1}", enabled: true }];
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+        cfg.memory.engine = { ...(cfg.memory.engine || {}), autoInstall: false };
+      },
+    });
+  });
+  after(async () => {
+    await shim.stop();
+    try { rmSync(root, { recursive: true, force: true }); } catch {}
+  });
+  /** The prompt the agent was sent with the person's `words`, whole. @param {string} words */
+  const sentWith = (words) => {
+    const all = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+    const hit = all.filter((p) => p.text === words);
+    assert.equal(hit.length, 1, all.map((p) => p.prompt).join("\n----\n"));
+    return String(hit[0].prompt);
+  };
+  /** @param {string} id @param {string} content */
+  const turn = async (id, content) => {
+    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: false } });
+    if (r.status !== 200) assert.fail(`HTTP ${r.status}: ${await r.text()}`);
+    return shim.record(r.headers.get("x-filament-request-id"));
+  };
+
+  test("the first turn on a later day says it ahead of the prompt, after the environment its capture states; the next turn not again; another day again", async () => {
+    day = MONDAY;
+    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "plainacp/fake", preset: "plain" } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const id = String((await made.json()).id);
+    await turn(id, "one");
+    const one = sentWith("one");
+    assert.match(one, /# Environment\n[^]*2026-01-05/, "the environment as captured");
+    assert.equal(notes(one), 0, "its day is the capture's");
+    day = TUESDAY;
+    const rec = await turn(id, "two");
+    const two = sentWith("two");
+    assert.ok(two.startsWith(`${UPDATE_HEAD}\n\n${dateWords(TUESDAY)}\n\n`), two);
+    assert.equal(notes(two), 1);
+    assert.ok(rec.changes.some((/** @type {string} */ c) => /Filament's context — ahead of the prompt: date new or changed/.test(c)), rec.changes.join("\n"));
+    await turn(id, "three");
+    assert.equal(notes(sentWith("three")), 0, "said once");
+    day = WEDNESDAY;
+    await turn(id, "four");
+    assert.ok(sentWith("four").startsWith(`${UPDATE_HEAD}\n\n${dateWords(WEDNESDAY)}\n\n`), "another day: said again");
+  });
+
+  test("the catalogue: Claude Code, Codex and Antigravity tell their own models the day; Cursor's CLI, its SDK and any other agent are told it by Filament", () => {
+    const of = (/** @type {string} */ command, type = "acp") => agentOwnContext({ type, acp: { command } }).dateChange;
+    assert.deepEqual([of("claude-agent-acp"), of("codex", "codex"), of("agy"), of("agent"), of("agent", "cursor-sdk"), of("my-agent")], [true, true, true, false, false, false]);
   });
 });
 

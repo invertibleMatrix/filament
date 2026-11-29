@@ -5936,7 +5936,10 @@ No hostname, user name, environment values or e-mail are sent. The section is ca
 so every later turn, even after Filament restarts, sends the same bytes and the provider's cache holds. For the time
 now or the folder's current state, the agent runs a command. A session that runs past midnight is told the new date
 once, in a short note at the next turn's start or on the next step's results, never in the prompt itself; it is told
-again only on another day, or after a compaction took the note. **Settings → Prompts** shows the whole prompt as sent,
+again only on another day, or after a compaction took the note. A coding agent Filament gives this section is told
+the new date the same way where its own program never says it (Cursor's CLI, any other ACP agent): with the context
+Filament gives its session, ahead of its next prompt — again on another day, in a session that opens afresh, and after
+it compacts its own context. Claude Code, Codex and Antigravity tell their own models the date themselves. **Settings → Prompts** shows the whole prompt as sent,
 with the Environment of your first agent root.
 
 ### A coding agent in the harness

@@ -111,6 +111,8 @@
  * @typedef {object} OwnContext
  * @property {boolean} [care]  care with actions: what is hard to undo, git's safe ways (the probe's `careWithActions`)
  * @property {boolean} [environment]  the environment whole: date, system, model and the folder's git state
+ * @property {boolean} [dateChange]  the day, once it changed since its session began (the probe's
+ *   `context.dateChangeReminder`, TS-13)
  */
 /**
  * @typedef {object} OwnInstructions
@@ -282,8 +284,9 @@ export const KNOWN_AGENTS = [
     // Probed on 1.5.15 (heldBack, offline): its schedule, which none of the switches tried holds back but a custom main
     // agent in place of its own.
     ownWakes: "schedule",
-    // Probed on 1.5.15: no care with actions; of the environment its system, date and model, never git.
-    ownContext: { care: false, environment: false },
+    // Probed on 1.5.15: no care with actions; of the environment its system, date and model, never git; the time now on
+    // each of the person's messages, so a day that changed too.
+    ownContext: { care: false, environment: false, dateChange: true },
     account: "Your Google account (or a Gemini API key)",
     guide: {
       context: "Fixed per model, as Antigravity says it.",
@@ -322,8 +325,8 @@ export const KNOWN_AGENTS = [
     ownInstructions: { files: ["CLAUDE.md", "CLAUDE.local.md", ".claude/rules"], up: ["CLAUDE.md", "CLAUDE.local.md"], below: ["CLAUDE.md"], home: { folder: "~/.claude", files: ["CLAUDE.md"] }, imports: true, again: ["load", "compact"] },
     // Probed on 0.93.0: its AskUserQuestion, which its adapter sends as an elicitation form, Filament's ask on the page.
     ownAsk: "AskUserQuestion",
-    // Probed on 0.93.0: care with actions, and the environment whole.
-    ownContext: { care: true, environment: true },
+    // Probed on 0.93.0: care with actions, the environment whole, and the day once it changed.
+    ownContext: { care: true, environment: true, dateChange: true },
     status: { cmd: "claude", args: ["auth", "status"], parse: "claude" },
     account: "Your Claude Pro/Max subscription (Claude Code login) or an ANTHROPIC_API_KEY",
     guide: {
@@ -362,8 +365,8 @@ export const KNOWN_AGENTS = [
     // on the page.
     ownAsk: "request_user_input",
     // Probed on 0.163.0: what is destructive said, never force-pushing; of the environment its date and system, not its
-    // model or git.
-    ownContext: { care: false, environment: false },
+    // model or git; the day at each step (read from its source: its world state is built anew for each).
+    ownContext: { care: false, environment: false, dateChange: true },
     status: { cmd: "codex", args: ["login", "status"], parse: "codex" },
     account: "Your ChatGPT Plus/Pro/Team plan (codex login) or an OpenAI API key",
     guide: {
@@ -709,11 +712,11 @@ export function agentOwnWakes(u) {
  * What an upstream's agent's own prompt tells its model of the session (`ownContext`), each false where the catalogue
  * says none: no probe saw it, and Cursor's SDK route is not its CLI.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ care: boolean, environment: boolean }}
+ * @returns {{ care: boolean, environment: boolean, dateChange: boolean }}
  */
 export function agentOwnContext(u) {
   const own = u?.type === "cursor-sdk" ? null : currentAgent(u)?.ownContext;
-  return { care: own?.care === true, environment: own?.environment === true };
+  return { care: own?.care === true, environment: own?.environment === true, dateChange: own?.dateChange === true };
 }
 /**
  * The environment an upstream's agent starts with: its own variables, and its account's folder as the variable its CLI

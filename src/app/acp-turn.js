@@ -54,6 +54,7 @@ import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js
 import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
 import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes } from "../core/catalogues.js";
 import { coderEnvironmentText, createEnvironmentKeeper } from "./agent/environment.js";
+import { dateToSay } from "../core/date-words.js";
 import { agentEnv, serverEnvOf } from "../adapters/agents/agent-process.js";
 import { sessionIdleMs } from "../adapters/agents/idle.js";
 import { agentOwnPlugins, leftWords, ownPluginsOf, readsOwnPlugins, samePlugins, withoutPlugins } from "./agent-plugins.js";
@@ -684,6 +685,9 @@ export function createAcpTurn(deps) {
             store: envChain ? (facts) => memory.archive?.mergeMeta?.(envChain, { environment: facts }) : null,
           })
         : null;
+    // Today, where that capture states another day and the agent's own program never tells its model the day changed
+    // (TS-13, n3's words): a standing block after the environment's (agent-context.js `dateBlock`).
+    const dateNote = envFacts && !ownSays.dateChange && deps.today ? dateToSay([], envFacts.clock?.date || "", deps.today()) : "";
     // The loop's working rules, in its words for the seat it holds (k6): Filament's own call and an outside client's go without.
     const seat = mem?.sit?.composed && !ownCall ? (host ? "part" : leadTeam ? "lead" : "main") : null;
     const context = agentContext({
@@ -698,6 +702,7 @@ export function createAcpTurn(deps) {
       wakes: wakesNamed(agentOwnWakes(upstream), { seat, launch: !!launchOffer, theirs }),
       care: !ownSays.care,
       environment: envFacts ? coderEnvironmentText(envFacts) : null,
+      date: dateNote || null,
       instructions: agentInstructions,
       own: ownReading,
       // Its lines name the models its members run on, each as its launch resolves it (HarnessV3-TaskGraph-v2 TG2-D47).
