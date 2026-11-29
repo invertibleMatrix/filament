@@ -203,14 +203,14 @@
  * session while it runs.
  * @typedef {{ cwd: string, upstream: string, chain: string | null, turn: string | null, graph: boolean,
  *   report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, rowless?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, space?: boolean, checklist?: boolean, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } } | null,
- *   artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, model?: string, dirs?: readonly string[],
+ *   artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, model?: string, dirs?: readonly string[],
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean, by?: "lead" }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null,
  *   modeNow?: (() => string | null) | null,
  *   askPerson?: ((form: any, o: { signal?: AbortSignal | null, again?: (() => any) | null }) => Promise<any>) | null,
  *   rulesAsk?: ((calls: { name: string, input: any }[]) => string | null) | null,
  *   callOf?: ((name: string) => Promise<{ id: string, round: number } | null>) | null, callIsOwn?: ((name: string) => Promise<boolean | null>) | null,
- *   patienceMs?: number, emit?: ((ev: any) => void) | null, redact?: ((text: string) => string) | null, weighs?: boolean,
+ *   tell?: ((text: string) => void) | null, patienceMs?: number, emit?: ((ev: any) => void) | null, redact?: ((text: string) => string) | null, weighs?: boolean,
  *   signal?: AbortSignal | null, fenced?: boolean, results?: string | null, resultBytes?: number | null }} AgentToolCtx  `signal`: aborted once the call should stop — its turn ended or was stopped, or the agent let go of it;
  *   `results`: the conversation's key, the one Filament keeps its tools' answers whole under (app/result-store.js, s6
  *   g-results), which the recall tool reads a pointer back by, with or without a chat; `resultBytes`: the bytes of an
@@ -227,7 +227,10 @@
  *   `askPerson`: a form put to the person on the running turn's card, answered as its answer (turn-bridge.js
  *   `askPerson`, asks.js's shapes) — a command's ask on another machine (the remote-agents plan's c-tools); `rulesAsk`:
  *   the chat's ask or review rule that speaks for calls whatever its mode, which asks first for one there; `modeNow`:
- *   the chat's mode now, which a command there is judged in (null where no turn runs)
+ *   the chat's mode now, which a command there is judged in (null where no turn runs) — and a served ask's question
+ *   (`ask`: Filament's ask, served where the agent's program has none of its own, catalogues.js `agentServedAsk`, SS-08),
+ *   whose answer that lands while no call waits on it reaches the agent by `tell`: words of Filament's into the running
+ *   turn, at its agent's next step
  */
 /**
  * A coding agent's session's door to its chat's MCP servers (http/mcp.js, s6 g-door): the chat at Filament's MCP door
@@ -305,7 +308,7 @@
  * `results`: the conversation's key at Filament's MCP door (its turn's `toolsAt.door`), the one Filament keeps the
  * session's answers whole under (app/result-store.js, s6 g-results); none where no door holds the chat's servers.
  * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, ownHooks?: boolean, handsOff?: string[], results?: string | null,
- *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, split?: ToolSplit | null, reserve?: number, shape?: string | null, door?: McpDoor | null,
+ *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, split?: ToolSplit | null, reserve?: number, shape?: string | null, door?: McpDoor | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],
  *   askPerson?: AgentToolCtx["askPerson"], rulesAsk?: AgentToolCtx["rulesAsk"],

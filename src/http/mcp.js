@@ -27,6 +27,7 @@ import { FLOW_NAME } from "../app/agent/flow-tool.js";
 import { THREAD } from "../app/agent/thread-tool.js";
 import { BACKGROUND_COMMAND } from "../app/agent/commands.js";
 import { COME_BACK } from "../app/agent/come-back.js";
+import { ASK_OWN_TOOL } from "../app/agent/tools.js";
 import { CORE_TOOLS, SETTINGS_UNREAD, loadsWhole, weighingRefusal } from "../app/agent-tools.js";
 import { redactedResult } from "../core/redact.js";
 import { handOffWords, handsOffOf } from "../core/tools-off.js";
@@ -156,7 +157,7 @@ const patienceOf = (ctx, sink) => {
  * unless the bridge says the caller reaches every session (`confined: false`): a call no turn places is kept to them.
  * @param {any} ctx @param {AbortSignal | null} [signal] @returns {import("../core/ports.js").AgentToolCtx}
  */
-const toolCtxOf = (ctx, signal = null) => ({ cwd: ctx.cwd || "", upstream: ctx.upstream?.id || "", chain: ctx.chain ?? null, turn: ctx.turnId ?? null, graph: ctx.graph === true, report: ctx.report === true, ...(ctx.asksLead ? { asksLead: String(ctx.asksLead) } : {}), team: ctx.team === true, launch: ctx.launch === true, ...(ctx.held === true ? { held: true } : {}), reads: ctx.reads === true, ...(ctx.confined !== false ? { confined: true } : {}), ...(ctx.leftOut === true ? { leftOut: true } : {}), ...(ctx.turn?.toolsAt?.rowless === true ? { rowless: true } : {}), visuals: ctx.visuals === true, artifacts: ctx.artifacts === true, beside: ctx.beside === true, thread: ctx.thread === true, flow: ctx.flow === true, browser: ctx.browser === true, skills: ctx.skills === true, ...((ctx.turn?.toolsAt?.space ?? ctx.space) === false ? { space: false } : {}), ...(ctx.checklist === false ? { checklist: false } : {}), permit: ctx.permit ?? null, judgeNow: ctx.judgeNow ?? null, modeNow: ctx.modeNow ?? null, askPerson: ctx.askPerson ?? null, rulesAsk: ctx.rulesAsk ?? null, model: String(ctx.turn?.toolsAt?.model || ""), dirs: Array.isArray(ctx.turn?.toolsAt?.dirs) ? ctx.turn.toolsAt.dirs : [], by: ctx.turn?.toolsAt?.by ?? ctx.by ?? null, results: ctx.results ?? null, resultBytes: resultBudget(limitsNamed(ctx.shape)), callOf: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callOf ?? null) : null, callIsOwn: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callIsOwn ?? null) : null, ...(ctx.patienceMs ? { patienceMs: ctx.patienceMs } : {}), ...(ctx.weighs === true ? { weighs: true } : {}), ...(ctx.turn && !ctx.turn.done && ctx.turn.toolsAt?.agentsChat === true ? { fenced: true } : {}), emit: ctx.emit || null, signal });
+const toolCtxOf = (ctx, signal = null) => ({ cwd: ctx.cwd || "", upstream: ctx.upstream?.id || "", chain: ctx.chain ?? null, turn: ctx.turnId ?? null, graph: ctx.graph === true, report: ctx.report === true, ...(ctx.asksLead ? { asksLead: String(ctx.asksLead) } : {}), team: ctx.team === true, launch: ctx.launch === true, ...(ctx.held === true ? { held: true } : {}), reads: ctx.reads === true, ...(ctx.confined !== false ? { confined: true } : {}), ...(ctx.leftOut === true ? { leftOut: true } : {}), ...(ctx.turn?.toolsAt?.rowless === true ? { rowless: true } : {}), visuals: ctx.visuals === true, artifacts: ctx.artifacts === true, beside: ctx.beside === true, thread: ctx.thread === true, flow: ctx.flow === true, browser: ctx.browser === true, skills: ctx.skills === true, ...(ctx.ask === true ? { ask: true } : {}), ...((ctx.turn?.toolsAt?.space ?? ctx.space) === false ? { space: false } : {}), ...(ctx.checklist === false ? { checklist: false } : {}), permit: ctx.permit ?? null, judgeNow: ctx.judgeNow ?? null, modeNow: ctx.modeNow ?? null, askPerson: ctx.askPerson ?? null, rulesAsk: ctx.rulesAsk ?? null, model: String(ctx.turn?.toolsAt?.model || ""), dirs: Array.isArray(ctx.turn?.toolsAt?.dirs) ? ctx.turn.toolsAt.dirs : [], by: ctx.turn?.toolsAt?.by ?? ctx.by ?? null, results: ctx.results ?? null, resultBytes: resultBudget(limitsNamed(ctx.shape)), callOf: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callOf ?? null) : null, callIsOwn: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callIsOwn ?? null) : null, tell: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.tell ?? null) : null, ...(ctx.patienceMs ? { patienceMs: ctx.patienceMs } : {}), ...(ctx.weighs === true ? { weighs: true } : {}), ...(ctx.turn && !ctx.turn.done && ctx.turn.toolsAt?.agentsChat === true ? { fenced: true } : {}), emit: ctx.emit || null, signal });
 
 /**
  * What the agent is told of Filament's server as it connects (MCP's `instructions`, which Claude Code adds to its system
@@ -186,6 +187,8 @@ export const serverInstructions = (ctx) => {
   const background = ctx.launch === true || ctx.team === true || ctx.background === true ? " Its `background_command` runs any command that can take more than a minute, a test suite or a build, while you keep working; its result comes back to you whole, beside your next tool call or as a message from Filament." : "";
   // Coming back later (x50): named wherever the list has it, as the agent's own timers are off beside it.
   const comeBack = ctx.comeBack === true ? " Its `come_back` comes back to this chat by itself at a time you set, with your note: Filament keeps it across a restart, which a timer of your own would not outlive." : "";
+  // A question to the person, served where the agent's program has none of its own (SS-08): named wherever the list has it.
+  const asks = ctx.asks === true ? " Its `ask` puts a question to the person on their page, with your choices, and waits for their answer." : "";
   // A harness chat shows the agent's visuals (HarnessV4_Visuals_Plan E16): named, so an agent that holds the server's
   // tools by name knows the picture is there to draw.
   const visuals = ctx.visuals === true ? " Its `show_visual` draws a picture in the person's chat (a diagram, a chart, a screen, a small thing to try) after `visual_guide` gives Filament's rules for it." : "";
@@ -208,7 +211,7 @@ export const serverInstructions = (ctx) => {
   const cli = ctx.cli ? ` Its command line: \`${ctx.cli} --help\` (status, models, keys, coding agents, memory, settings).` : "";
   // The door to every tool of the session's MCP servers (s6 g-door), named where the list has it.
   const door = ctx.door === true ? " Its `mcp` reaches every tool of this session's MCP servers under its own name: it finds them, reads one's words whole, and calls it." : "";
-  return `${own}${hands}${launch}${envelope}${background}${comeBack}${visuals}${artifacts}${team}${thread}${flow}${space}${browser}${skills}${door}${cli} The project folder is ${ctx.cwd || "unknown"}.`;
+  return `${own}${hands}${launch}${envelope}${background}${comeBack}${asks}${visuals}${artifacts}${team}${thread}${flow}${space}${browser}${skills}${door}${cli} The project folder is ${ctx.cwd || "unknown"}.`;
 };
 
 
@@ -448,7 +451,7 @@ export class McpToolServer {
   // has it, a sub-agent's list too (h1).
   #instructions(ctx, token = "") {
     const names = new Set((this.tools?.list(toolCtxOf(ctx)) || []).map((t) => t.name));
-    return serverInstructions({ ...ctx, cli: this.cli, space: names.has(SPACE), beside: ctx.beside === true && names.has(BESIDE_TEAM), thread: ctx.thread === true && names.has(THREAD), flow: ctx.flow === true && names.has(FLOW_NAME), teams: this.tools?.teamsOn?.() !== false, background: names.has(BACKGROUND_COMMAND), comeBack: names.has(COME_BACK), door: this.#fitted(ctx, token).door });
+    return serverInstructions({ ...ctx, cli: this.cli, space: names.has(SPACE), beside: ctx.beside === true && names.has(BESIDE_TEAM), thread: ctx.thread === true && names.has(THREAD), flow: ctx.flow === true && names.has(FLOW_NAME), teams: this.tools?.teamsOn?.() !== false, background: names.has(BACKGROUND_COMMAND), comeBack: names.has(COME_BACK), asks: names.has(ASK_OWN_TOOL.name), door: this.#fitted(ctx, token).door });
   }
 
   // The session's list: Filament's own tools, and the hands where it takes them. An agent that keeps only so much of its

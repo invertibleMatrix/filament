@@ -99,6 +99,9 @@
  * @property {string} [ownAsk]  its own tool for a question to the person, which Filament puts on the page as its ask, as
  *   the parity probe saw its program have it (scripts/parity-probe.mjs `ownTools`): the loop's line on when to ask names
  *   it in its standing context (`agentOwnAsk`). An agent with none here is told no such line
+ * @property {true} [servedAsk]  no question tool of its own in the mode Filament runs it in, as the parity probe saw its
+ *   program (scripts/parity-probe.mjs `ownTools`, its `tools.own.ask` none): Filament's server serves its main agent
+ *   Filament's ask, which the loop's line on when to ask names (`agentServedAsk`). Unprobed, an agent is served none
  * @property {string} [ownWakes]  its own timer tool, where no switch the parity probe tried holds that back beside
  *   Filament's come_back (scripts/parity-probe.mjs `heldBack`, `tools.held.wakes` false): where come_back stands in, a
  *   main agent's rules ask it to come back with come_back in its place, a sub-agent's to set none (`agentOwnWakes`). An
@@ -166,6 +169,9 @@ export const KNOWN_AGENTS = [
     ownInstructions: { files: ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"] },
     // Probed on 2026.09.10-fd3934a: care with actions; of the environment its folder, date and system, not its model or git.
     ownContext: { care: true, environment: false },
+    // Probed on 2026.09.10-fd3934a: no question tool in its agent mode (its AskQuestion is its plan mode's), so Filament's
+    // ask is served it.
+    servedAsk: true,
     account: "Your Cursor subscription (Cursor login)",
     guide: {
       context:
@@ -697,6 +703,16 @@ export function agentOwnInstructions(u, env = {}) {
 export function agentOwnAsk(u) {
   if (u?.type === "cursor-sdk") return null;
   return currentAgent(u)?.ownAsk || null;
+}
+/**
+ * Whether Filament's server serves an upstream's main agent Filament's ask (`servedAsk`): its program has no question
+ * tool of its own where Filament runs it, as the parity probe saw. Never Cursor's SDK route, which is not its CLI.
+ * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
+ */
+export function agentServedAsk(u) {
+  if (u?.type === "cursor-sdk") return false;
+  const known = currentAgent(u);
+  return known?.servedAsk === true && !known.ownAsk;
 }
 /**
  * An upstream's agent's own timer tool that stays beside Filament's come_back (`ownWakes`), or null where the catalogue

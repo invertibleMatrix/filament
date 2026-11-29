@@ -714,6 +714,7 @@ export function planToolset({
   flowWanted = false,
   browserWanted = false,
   skillsWanted = false,
+  askWanted = false,
   spaceWanted = false,
   existingToken,
   notes,
@@ -754,7 +755,7 @@ export function planToolset({
   // project has its Space (the owner's of 11-08, h3), and the background command for a sub-agent (h1, the owner's of
   // 11-08), whatever else it goes without.
   const subWanted = !!turn.toolsAt?.by;
-  const wantMcp = mcpOk && (toolsetOffered || memoryWanted || graphWanted || reportWanted || !!asksLeadWanted || teamWanted || launchWanted || visualsWanted || artifactsWanted || besideWanted || threadWanted || flowWanted || browserWanted || skillsWanted || spaceWanted || subWanted);
+  const wantMcp = mcpOk && (toolsetOffered || memoryWanted || graphWanted || reportWanted || !!asksLeadWanted || teamWanted || launchWanted || visualsWanted || artifactsWanted || besideWanted || threadWanted || flowWanted || browserWanted || skillsWanted || askWanted || spaceWanted || subWanted);
   // What the session's tools are shaped for: its program's probed limits, less the cuts the variables it is opened with
   // lift where it takes variables of its own (`CLAUDE_LIFT`, laid in its `env` below), so the shapes and the session
   // say one thing. A cut whose variable the person's own settings set is theirs (`ownLifts`): Claude Code lays it over
@@ -791,7 +792,7 @@ export function planToolset({
   // One note for everything the missing capability cost this turn, so the record explains a `full` where `native`
   // was configured, a steering setting with nothing to measure, and memory tools that never arrived — and does not
   // claim any of them. Written only when something was actually wanted; an agent nobody asked for MCP loses nothing.
-  if (!mcpOk && (turn.bridge === "native" || acp.steering === true || memoryWanted || graphWanted || reportWanted || !!asksLeadWanted || teamWanted || launchWanted || visualsWanted || artifactsWanted || besideWanted || threadWanted || flowWanted || browserWanted || skillsWanted || spaceWanted || subWanted)) {
+  if (!mcpOk && (turn.bridge === "native" || acp.steering === true || memoryWanted || graphWanted || reportWanted || !!asksLeadWanted || teamWanted || launchWanted || visualsWanted || artifactsWanted || besideWanted || threadWanted || flowWanted || browserWanted || skillsWanted || askWanted || spaceWanted || subWanted)) {
     const lost = [
       turn.bridge === "native" && nativeCapable
         ? "the native toolset (built-in tools left on; behaving as full)"
@@ -810,6 +811,7 @@ export function planToolset({
       flowWanted ? "the flow tool (flows beside the chat)" : null,
       browserWanted ? "the browser (the chat's Browser pane)" : null,
       skillsWanted ? "the skill tool (the chat's skills)" : null,
+      askWanted ? "Filament's ask (its questions to the person)" : null,
       spaceWanted ? "the space tool (the project's Space)" : null,
       subWanted ? "background_command (its long commands, run by Filament)" : null,
     ].filter(Boolean);
@@ -862,6 +864,7 @@ export function planToolset({
       flow: flowWanted,
       browser: browserWanted,
       skills: skillsWanted,
+      ask: askWanted,
       chain: turn.toolsAt?.chain ?? null,
       // The conversation's key at Filament's MCP door, the one its answers are kept whole under (s6 g-results).
       results: turn.toolsAt?.door ? String(turn.toolsAt.door) : null,

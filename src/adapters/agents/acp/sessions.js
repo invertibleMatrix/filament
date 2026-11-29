@@ -148,6 +148,7 @@ function kept(c) {
     toolsThread: c.toolsThread === true,
     toolsFlow: c.toolsFlow === true,
     toolsBrowser: c.toolsBrowser === true,
+    toolsAsk: c.toolsAsk === true,
     toolsSkills: c.toolsSkills === true,
     // Its split of its agent's budget for its servers' tools (s6 g-agy) — tools' names alone —, and what of that budget
     // its program spent besides: a session reopened after a restart lists Filament's own as it opened.

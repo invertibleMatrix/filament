@@ -3916,7 +3916,7 @@ export class AcpBridge extends TurnBridge {
     // The session opening: what its turn plans, its split of its agent's budget among it once the bridge made it — the
     // list its agent takes as it opens is its share (s6 g-agy: the offline check of 11-28 found it the core set alone).
     const p = this.pendingMcp.get(token);
-    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, results: p.results ?? null, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, split: p.split ?? null, reserve: Number(p.reserve) || 0, shape: p.shape ?? null, door: p.door ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), ...(p.checklist === false ? { checklist: false } : {}), handsOff: p.handsOff ?? [], emit: null, listed };
+    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, results: p.results ?? null, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, ask: p.ask === true, split: p.split ?? null, reserve: Number(p.reserve) || 0, shape: p.shape ?? null, door: p.door ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), ...(p.checklist === false ? { checklist: false } : {}), handsOff: p.handsOff ?? [], emit: null, listed };
     return null;
   }
   /**
@@ -3964,6 +3964,7 @@ export class AcpBridge extends TurnBridge {
       flow: c.toolsFlow === true || this.pendingMcp.get(token)?.flow === true,
       browser: c.toolsBrowser === true || this.pendingMcp.get(token)?.browser === true,
       skills: c.toolsSkills === true || this.pendingMcp.get(token)?.skills === true,
+      ask: c.toolsAsk === true || this.pendingMcp.get(token)?.ask === true,
       // Its split of its agent's budget for its servers' tools (s6 g-agy), and what of that budget its program spends
       // besides: as the turn opening it plans, which may split it otherwise than the open before, else as it opened.
       split: this.pendingMcp.has(token) ? (this.pendingMcp.get(token)?.split ?? null) : (c.toolsSplit ?? null),
@@ -5088,6 +5089,8 @@ export class AcpBridge extends TurnBridge {
     const browserWanted = !!turn.toolsAt?.browser;
     // And one whose chat offers skills (HarnessV4_Skills_Plan S1-1): which ones is read at each call.
     const skillsWanted = !!turn.toolsAt?.skills;
+    // And one whose agent's program has no question tool of its own, served Filament's ask (SS-08).
+    const askWanted = !!turn.toolsAt?.ask;
     // And one whose chat's project has its Space, made and switched on (the owner's of 11-08, h3): a Space made partway
     // through reaches the session at its next message, and one switched off or deleted goes from it the same way.
     const spaceWanted = !!turn.toolsAt?.spaceOn;
@@ -5149,6 +5152,7 @@ export class AcpBridge extends TurnBridge {
           [prior.toolsFlow === true, flowWanted, "the flow tool"],
           [prior.toolsBrowser === true, browserWanted, "the browser"],
           [prior.toolsSkills === true, skillsWanted, "the skill tool"],
+          [prior.toolsAsk === true, askWanted, "Filament's ask"],
           [prior.toolsSpace === true, spaceWanted, "the project's Space"],
           [prior.toolsChecklist !== false, !checklistOff, "Filament's checklist"],
           [String(prior.toolsLaunch || ""), launchWanted, "Filament's agent tool"],
@@ -5198,6 +5202,7 @@ export class AcpBridge extends TurnBridge {
       flowWanted,
       browserWanted,
       skillsWanted,
+      askWanted,
       spaceWanted,
       existingToken: toolsFlip || chatReopen ? null : prior?.mcpToken,
       notes,
@@ -5314,7 +5319,7 @@ export class AcpBridge extends TurnBridge {
     // otherwise holds is said ahead of its prompt (context.js `ownRead`), as the session's open may be a new one.
     // The chat's added folders, named where the agent takes none of its own (SS-02, core/added-folders.js).
     const addedNamed = () => (context ? addedBlocks(can.sessions.additionalDirectories ? [] : turn.toolsAt?.dirs || []) : []);
-    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(plan.offNamed) : []), ...addedNamed(), ...(wantMcp ? await doored(plan.door, mcpToken) : [])];
+    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted, ask: wantMcp && askWanted }), ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(plan.offNamed) : []), ...addedNamed(), ...(wantMcp ? await doored(plan.door, mcpToken) : [])];
     // Filament's hooks before Antigravity's tool calls (t-agy-own-edits, agy-hooks.js): a folder of Filament's for the
     // conversation, among the folders its session opens with, whose hook carries each call to the session's hook door.
     const hooksAt = this.#agyHooksFor({ can, turn, plan, mcpBase, convKey, title: agentTitle(upstream), notes });
@@ -5422,6 +5427,7 @@ export class AcpBridge extends TurnBridge {
       conv.toolsFlow = wantMcp && flowWanted;
       conv.toolsBrowser = wantMcp && browserWanted;
       conv.toolsSkills = wantMcp && skillsWanted;
+      conv.toolsAsk = wantMcp && askWanted;
       // Its split of its agent's budget for its servers' tools, as it opened with it (s6 g-agy): its list holds its share.
       conv.toolsSplit = wantMcp ? (plan.split ?? null) : null;
       // What its agent's own skills took of that budget as it opened (agent-skills.js): its split was weighed within the rest.
@@ -5454,7 +5460,7 @@ export class AcpBridge extends TurnBridge {
     // what the open gave its system prompt, which a change it reads again in the files leaves unsaid.
     ownRead(conv.given, context, offeredNow ? (reused ? "load" : "new") : null);
     readingFor(conv, context);
-    const has = givenTools({ graph: conv.toolsGraph === true, launch: !!conv.toolsLaunch, team: conv.toolsTeam === true, skills: conv.toolsSkills === true });
+    const has = givenTools({ graph: conv.toolsGraph === true, launch: !!conv.toolsLaunch, team: conv.toolsTeam === true, skills: conv.toolsSkills === true, ask: conv.toolsAsk === true });
     const standing = [...standingFor(context, has, ownHeld, conv.given), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(conv.toolsOffNamed || []) : []), ...addedNamed(), ...(conv.mcpToken ? await doored(conv.toolsDoor, conv.mcpToken, this.#mcpAt(conv, conv.mcpToken, turn)) : [])];
     // The chat's MCP servers changed since the conversation last went by them (TS-04): the loop's note, after the
     // person's words as the loop puts it, until a prompt that carries it goes out. Only a harness chat's session holds

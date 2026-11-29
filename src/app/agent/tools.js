@@ -78,6 +78,39 @@ export const ASK_TOOL = Object.freeze({
   },
 });
 
+/**
+ * The loop's ask as Filament's server serves it to a coding agent whose program has none of its own (catalogues.js
+ * `agentServedAsk`, SS-08): its question and choices, or `ask` alone, the number of the question it waits on again —
+ * a call holds only within its client's patience.
+ */
+export const ASK_OWN_TOOL = Object.freeze({
+  name: ASK_TOOL.name,
+  description: TOOL_TEXT.askOwn,
+  input_schema: {
+    type: "object",
+    properties: {
+      ...ASK_TOOL.input_schema.properties,
+      ask: { type: "integer", minimum: 1, description: "Alone: the number of a question you already asked, to go on waiting for its answer. Not the question's words." },
+    },
+  },
+});
+
+/**
+ * A served ask's call read (`ASK_OWN_TOOL`): a new question, as the loop reads one (`askOf`), or `ask` alone, the number
+ * of the question it waits on again. What does not read is refused in the call's words.
+ * @param {any} input
+ * @returns {{ ok: true, q: ReturnType<typeof askOf>, n: null } | { ok: true, q: null, n: number } | { ok: false, error: string }}
+ */
+export function askOwnOf(input) {
+  const question = typeof input?.question === "string" ? input.question.trim() : "";
+  if (input?.ask != null) {
+    if (question || input?.options != null) return { ok: false, error: "ask goes alone, to go on waiting for a question you asked — a new question takes question" };
+    return { ok: true, q: null, n: Math.floor(Number(input.ask)) || 0 };
+  }
+  if (!question) return { ok: false, error: "question is required: the decision, with your recommendation — or ask alone, the number of a question you asked, to go on waiting for its answer" };
+  return { ok: true, q: askOf(input), n: null };
+}
+
 /** The most choices a question offers (TL-D11); fewer than two is no choice. */
 const ASK_OPTIONS_MAX = 4;
 

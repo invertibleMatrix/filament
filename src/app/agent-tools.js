@@ -24,11 +24,12 @@
 // the turn, its tasks are the session's graph, and a launch goes through the door
 // its turn holds in the registry.
 import { WEIGH_REFUSAL } from "../adapters/agents/turn-bridge.js";
-import { ASK_LEAD_OWN_TOOL, CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_WAIT_TOOL, ENVELOPE_MAIN_TOOL, ENVELOPE_SUB_TOOL, ENVELOPE_TOOL, FORK_REFUSALS, REPORT_TOOL, WEIGH_REFUSALS, TEAM_AGENT_TOOL, TEAM_WAIT_OWN_TOOL, TEAM_WAIT_TOOL, WORKER_TOOL, checklistOf, coderAgentToolFor, keepsAgentsMachine, leadAnswerWords, leadQuestionOf, leadToolsOf, teamAgentToolFor } from "./agent/tools.js";
+import { ASK_LEAD_OWN_TOOL, ASK_OWN_TOOL, CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_WAIT_TOOL, ENVELOPE_MAIN_TOOL, ENVELOPE_SUB_TOOL, ENVELOPE_TOOL, FORK_REFUSALS, REPORT_TOOL, WEIGH_REFUSALS, TEAM_AGENT_TOOL, TEAM_WAIT_OWN_TOOL, TEAM_WAIT_TOOL, WORKER_TOOL, checklistOf, coderAgentToolFor, keepsAgentsMachine, leadAnswerWords, leadQuestionOf, leadToolsOf, teamAgentToolFor } from "./agent/tools.js";
 import { agentMemoryMcpTools, callAgentMemoryTool, isMemoryTool, isRecallTool, memoryToolDefs, recallToolDef } from "./memory-tools.js";
 import { recall } from "./sessions/recall.js";
 import { REPORT_IN, readReport, stepsRefused } from "../core/task-graph.js";
 import { MCP_PATIENCE_MS, heldFor } from "./agent-inbox.js";
+import { createHeldAsks } from "./agent/held-asks.js";
 import { SHOW_VISUAL_TOOL, VISUALS_OFF, VISUAL_GUIDE_TOOL, showVisual, visualEvent, visualGuide, visualHome } from "./agent/visuals.js";
 import { ARTIFACTS_OFF, ARTIFACT_TOOL, artifactCall, pinnedFor } from "./agent/artifacts.js";
 import { SPACE_TOOL, spaceOffFor, spaceProjectOf, spaceRun } from "./agent/space.js";
@@ -87,6 +88,8 @@ const RECALL_DEF = defOf(/** @type {any} */ (recallToolDef("anthropic")));
 const REPORT_DEF = defOf(REPORT_TOOL);
 /** A team's worker's question to its lead, whose call holds within the agent's patience; its words name it. */
 const ASK_LEAD_DEF = defOf(ASK_LEAD_OWN_TOOL);
+/** Filament's ask, served to the main agent of a program with no question tool of its own (SS-08). */
+const ASK_OWN_DEF = defOf(ASK_OWN_TOOL);
 /**
  * A team's lead's wait, as the loop's lead is offered it — and the wait of a lead that reads along with its workers
  * (`engine.supervise`), which answers with a look. Its agent, worker and tasks tools name its team's members, so
@@ -210,13 +213,14 @@ export const buildAgentTools = () => [
 /**
  * Filament's core set (s6 g-shape): the tools its working rules ask of an agent before it knows it needs them — the
  * graph and the checklist, the chat's recall, its sub-agents and a lead's workers, the waits and the mailbox, a command
- * in the background, a skill, memory's search, a sub-agent's report, its question to its lead and its task's check, the
+ * in the background, a skill, memory's search, a sub-agent's report, its question to its lead and its task's check, a
+ * served question to the person, the
  * crafter's own tool — and the door to every other (core/mcp-door.js). Declared whole as a session opens for every
  * agent (core/tool-shape.js), each marked to load up front (`loadsWhole`); the rest of Filament's — a come-back and
  * memory's keeping among them, which a turn reaches for at its end — may go behind the door where an agent's budget
  * holds no more. Within `CORE_SHARE` of every probed budget, with a dozen saved agents and a team of six, which a test holds.
  */
-export const CORE_TOOLS = Object.freeze([TASKS_DEF.name, CHECKLIST_DEF.name, RECALL_DEF.name, TEAM_AGENT_TOOL.name, WORKER_TOOL.name, CODER_WAIT_DEF.name, ENVELOPE_DEF.name, BACKGROUND_DEF.name, RUN_CHECK_DEF.name, SKILL_DEF.name, "filament_memory_search", REPORT_DEF.name, ASK_LEAD_DEF.name, CRAFT_DEF.name, MCP_DOOR]);
+export const CORE_TOOLS = Object.freeze([TASKS_DEF.name, CHECKLIST_DEF.name, RECALL_DEF.name, TEAM_AGENT_TOOL.name, WORKER_TOOL.name, CODER_WAIT_DEF.name, ENVELOPE_DEF.name, BACKGROUND_DEF.name, RUN_CHECK_DEF.name, SKILL_DEF.name, "filament_memory_search", REPORT_DEF.name, ASK_LEAD_DEF.name, ASK_OWN_DEF.name, CRAFT_DEF.name, MCP_DOOR]);
 /** A call to the skill tool where the chat offers none now. */
 const SKILLS_OFF = "Not run: this chat offers no skills now (Settings › Instructions, or a plugin turned on).";
 /** A call to memory's tools in a chat Memory settings leave out (D4 of 11-01). */
@@ -372,6 +376,14 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
   const asksLsp = (ctx) => !!lsp && !!ctx.chain && !!ctx.cwd && (!!ctx.launch || !!ctx.team || !!ctx.by);
   /** The chat's skills for the agent a call comes from, or null where the session was given none. @param {AgentToolCtx} ctx */
   const skillsAt = (ctx) => (ctx.skills && ctx.chain && skills ? skills(ctx.chain, ctx.upstream, ctx.cwd) : null);
+  /**
+   * Whether a call's agent is served Filament's ask (SS-08): a harness chat's own agent whose program has no question
+   * tool of its own (`ask`, catalogues.js `agentServedAsk`), as the loop's main agent asks — never a sub-agent, a team's
+   * lead or worker, whose questions go to the agent that launched them. @param {AgentToolCtx} ctx
+   */
+  const servesAsk = (ctx) => ctx.ask === true && !!ctx.chain && !ctx.by && !ctx.report && !ctx.asksLead && !ctx.team;
+  /** The questions served asks put to the person, each chat's waited on again by its number. */
+  const heldAsks = createHeldAsks();
   /** @type {import("../core/ports.js").AgentTools} */
   const tools = {
     memoryOn,
@@ -401,6 +413,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         ...(memoryOn() && !ctx.leftOut ? memoryOrdered(agentMemoryMcpTools(memory)) : []),
         ...(ctx.report ? [REPORT_DEF] : []),
         ...(ctx.asksLead ? [ASK_LEAD_DEF] : []),
+        ...(servesAsk(ctx) ? [ASK_OWN_DEF] : []),
         ...(ctx.visuals ? [VISUAL_GUIDE_DEF, SHOW_VISUAL_DEF] : []),
         ...(ctx.artifacts && artifacts ? [ARTIFACT_DEF] : []),
         ...(spaceAt(ctx)?.on?.() ? [SPACE_DEF] : []),
@@ -412,7 +425,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       ];
     },
     has: (name) =>
-      isMemoryTool(name) || name === TASKS_DEF.name || name === CHECKLIST_DEF.name || name === REPORT_DEF.name || name === ASK_LEAD_DEF.name || name === VISUAL_GUIDE_DEF.name || name === SHOW_VISUAL_DEF.name || name === ARTIFACT_DEF.name || name === SPACE_DEF.name || name === BESIDE_DEF.name || name === THREAD_DEF.name || name === FLOW_DEF.name || name === BROWSER_DEF.name || name === BACKGROUND_DEF.name || name === RUN_CHECK_DEF.name || name === COME_BACK_DEF.name || name === SKILL_DEF.name || name === CRAFT_DEF.name || name === LSP_DEF.name || TURN_NAMES.has(name),
+      isMemoryTool(name) || name === TASKS_DEF.name || name === CHECKLIST_DEF.name || name === REPORT_DEF.name || name === ASK_LEAD_DEF.name || name === ASK_OWN_DEF.name || name === VISUAL_GUIDE_DEF.name || name === SHOW_VISUAL_DEF.name || name === ARTIFACT_DEF.name || name === SPACE_DEF.name || name === BESIDE_DEF.name || name === THREAD_DEF.name || name === FLOW_DEF.name || name === BROWSER_DEF.name || name === BACKGROUND_DEF.name || name === RUN_CHECK_DEF.name || name === COME_BACK_DEF.name || name === SKILL_DEF.name || name === CRAFT_DEF.name || name === LSP_DEF.name || TURN_NAMES.has(name),
     async call(name, args, ctx) {
       if (isRecallTool(name)) {
         // A pointer reads back what Filament kept whole for the session (s6 g-results) before the chat's record, a part at
@@ -472,6 +485,13 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         if (!v.ok) return { text: v.error, isError: true };
         const r = await ask(ctx.asksLead, v.q, { n: v.n, withinMs: heldFor(ctx.patienceMs ?? MCP_PATIENCE_MS), emit: ctx.emit ?? null });
         return r.ok ? { text: leadAnswerWords(r) } : { text: r.error, isError: true };
+      }
+      // A question to the person from an agent whose program has none of its own (SS-08): on the turn's card, as its own
+      // would be, the call holding within the agent's patience as ask_lead's does — the next call names the question to
+      // go on waiting.
+      if (name === ASK_OWN_DEF.name) {
+        if (!servesAsk(ctx)) return { text: "Not run: Filament's ask is not served in this session; ask in your answer, or as your own client's tools let you.", isError: true };
+        return heldAsks.call(args, { chain: ctx.chain ?? null, withinMs: heldFor(ctx.patienceMs ?? MCP_PATIENCE_MS), signal: ctx.signal ?? null, askPerson: ctx.askPerson ?? null, callOf: ctx.callOf ?? null, tell: ctx.tell ?? null });
       }
       // A visual (HarnessV4_Visuals_Plan E16): kept on the turn the call is filed on — a helper no turn launched keeps
       // it on its session (VS-D48), and so does the chat's own agent in a turn memory keeps no row of (`rowless`: one it

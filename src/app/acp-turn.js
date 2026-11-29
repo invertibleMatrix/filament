@@ -52,7 +52,7 @@ import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
 import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
-import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes } from "../core/catalogues.js";
+import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, agentServedAsk } from "../core/catalogues.js";
 import { coderEnvironmentText, createEnvironmentKeeper } from "./agent/environment.js";
 import { dateToSay } from "../core/date-words.js";
 import { agentEnv, serverEnvOf } from "../adapters/agents/agent-process.js";
@@ -690,14 +690,19 @@ export function createAcpTurn(deps) {
     const dateNote = envFacts && !ownSays.dateChange && deps.today ? dateToSay([], envFacts.clock?.date || "", deps.today()) : "";
     // The loop's working rules, in its words for the seat it holds (k6): Filament's own call and an outside client's go without.
     const seat = mem?.sit?.composed && !ownCall ? (host ? "part" : leadTeam ? "lead" : "main") : null;
+    // Filament's ask, served the chat's own agent where its program has no question tool of its own (SS-08), as the
+    // loop's main agent asks: named in its rules as the agent's own would be.
+    const askServed = seat === "main" && !!memChain && agentServedAsk(upstream);
     const context = agentContext({
       format,
       body,
       graph: graphOn,
       trailer: commitTrailer,
       work: seat,
-      // The agent's own question tool, which the main agent's rules name as the loop's say when to ask (k4, SS-08).
+      // The agent's own question tool, which the main agent's rules name as the loop's say when to ask (k4, SS-08) — or
+      // Filament's served in its place, whose rule stands where the session lists it.
       ask: agentOwnAsk(upstream),
+      asks: askServed,
       // Its own timer, which nothing Filament gives it holds back (TL-09), named where come_back stands in for it.
       wakes: wakesNamed(agentOwnWakes(upstream), { seat, launch: !!launchOffer, theirs }),
       care: !ownSays.care,
@@ -1655,6 +1660,7 @@ export function createAcpTurn(deps) {
       flow,
       browser,
       skills: !!agentSkills && agentSkills.skills.length + agentSkills.library.length > 0,
+      ...(askServed ? { ask: true } : {}),
       ...(cardOff.has("space") || fenced ? { space: false } : {}),
       spaceOn,
       // Their chat's coding agent opens with none of this machine's MCP servers (chat-servers.js `serversFor`, Codex's
@@ -1676,6 +1682,9 @@ export function createAcpTurn(deps) {
       callOf: (/** @type {string} */ name) => (run.agent ? run.agent.callFor(name) : Promise.resolve(null)),
       callIsOwn: (/** @type {string} */ name) => (run.agent ? run.agent.callIsOwn(name) : Promise.resolve(null)),
       served: (/** @type {string} */ name, /** @type {unknown} */ input) => run.agent?.served(name, input),
+      // Words of Filament's for the agent at its next step, as the run's mailbox carries its notes: a served ask's answer
+      // that landed while no call of its waited on it (agent/held-asks.js).
+      ...(runs ? { tell: (/** @type {string} */ text) => void runs.steer(rec.id, { kind: "note", text, from: FILAMENT }) } : {}),
       // Each hook counted by its event on the turn's record (`hooksHeard`); the one before a call answered as the turn
       // judges it (`preToolOwn`), the one after a call — or before the next model call, where that one stands for it —
       // and the one as the turn would end with what the turn owes its agent (`hookSaid`), the rest carried on (`{}`).

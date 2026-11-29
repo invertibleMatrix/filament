@@ -33,7 +33,7 @@ import { headChars } from "../../core/text.js";
  *   the card on (`cardHandedOver`)
  * @typedef {{
  *   kind: "question" | "plan" | "link" | "permission",
- *   from: "elicitation" | "cursor-question" | "cursor-plan" | "codex-question" | "agent-plan" | "switch",
+ *   from: "elicitation" | "cursor-question" | "cursor-plan" | "codex-question" | "agent-plan" | "switch" | "filament-ask",
  *   agent: string, title: string, detail: string, call: string | null, questions: AskQuestion[],
  *   plan: { name: string, overview: string, text: string, todos: { text: string, status: string }[] } | null,
  *   link: { url: string, id: string } | null, judged: JudgedAsk | null,
@@ -288,6 +288,34 @@ export function fromCodexQuestion(params, { agent = "" } = {}) {
     });
   if (!questions.length) return "it asks nothing";
   return form("question", "codex-question", { agent, call: params?.itemId ? String(params.itemId) : null, questions });
+}
+
+/**
+ * Filament's ask as its server serves it to a coding agent with none of its own (SS-08), read as the loop reads one
+ * (app/agent/tools.js `askOf`): one question, its choices by their labels, and — as the loop's — the person's own words
+ * instead.
+ * @param {{ question: string, options: { label: string, description: string }[] }} q
+ * @param {{ agent?: string, call?: string | null }} [o] @returns {AskForm}
+ */
+export function fromFilamentAsk(q, { agent = "", call = null } = {}) {
+  const choices = q.options.map((o) => ({ id: o.label, label: keep(o.label), description: keep(o.description) }));
+  return form("question", "filament-ask", { agent, call, questions: [question(FILAMENT_ASK, { prompt: keep(q.question), choices, words: "text" })] });
+}
+/** The id of a served ask's one question, which its answer names. */
+const FILAMENT_ASK = "answer";
+
+/**
+ * What the person answered a served ask (`fromFilamentAsk`), in words the asking agent reads: the choice they picked
+ * and the words they wrote, else null where they gave neither.
+ * @param {AskForm} f @param {AskAnswer} a @returns {string | null}
+ */
+export function filamentAskSaid(f, a) {
+  if (a.outcome !== "answered") return null;
+  const q = f.questions[0];
+  const r = a.answers?.[FILAMENT_ASK];
+  const labels = (r?.chosen || []).map((id) => q?.choices.find((c) => c.id === id)?.label || id);
+  const said = [...labels, ...(r?.words?.trim() ? [r.words.trim()] : [])];
+  return said.length ? said.join(" — ") : null;
 }
 
 /**

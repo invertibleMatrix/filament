@@ -74,6 +74,8 @@ function sessionsListed() {
     lead: registry(false).list(/** @type {any} */ ({ ...all, team: true })),
     sub: registry(false).list(/** @type {any} */ ({ cwd: "/w", chain: "c1", upstream: "u", graph: true, skills: true, by: { id: "s1", name: "helper" }, report: true, asksLead: "lead" })),
     crafter: registry(true).list(/** @type {any} */ ({ ...all, launch: true })),
+    // A chat whose agent's program has no question tool of its own, served Filament's ask (SS-08).
+    asks: registry(false).list(/** @type {any} */ ({ ...all, launch: true, ask: true })),
   };
 }
 
