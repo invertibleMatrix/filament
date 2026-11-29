@@ -69,6 +69,50 @@ test("Load earlier draws the turns above and leaves the reader where they were",
   assert.equal(chat.following, false, "and the chat does not follow its latest turn");
 });
 
+/** `count` finished turns, numbered from 1. @param {number} count @returns {any[]} */
+const turnsOf = (count) => Array.from({ length: count }, (_, i) => ({ n: i + 1, status: "done", past: false, blocks: [{ type: "text", text: `turn ${i + 1}` }], steers: [], segments: [], startedAt: Date.now() }));
+/** The turn numbers drawn now, oldest first. */
+const drawn = () => [...host.querySelectorAll("section.turn")].map((el) => Number(el.getAttribute("data-turn")));
+
+// (fails before: yes — the page counted the turns it hid once, at the chat's first long render, and never again: a chat
+// kept open drew every turn added since, 90 here, and a chat open for days drew hundreds at each of its turns' ends)
+test("a chat followed at its latest turn draws its newest page however many turns are added while it is open", () => {
+  const chat = /** @type {any} */ ({ turns: turnsOf(70), live: null });
+  tl.render(chat);
+  assert.equal(drawn().length, 60);
+  chat.turns = turnsOf(100);
+  chat.following = true;
+  tl.render(chat);
+  assert.deepEqual([drawn().length, drawn()[0], drawn().at(-1)], [60, 41, 100], "the newest 60 of 100");
+  assert.match(host.querySelector(".load-earlier").textContent, /Load earlier messages \(40\)/);
+});
+
+// (fails before: no — a reader who read back kept their turns before too; this holds it as the page now trims)
+test("a reader reading back keeps the turns they asked for as turns end, until they follow the latest again", () => {
+  const chat = /** @type {any} */ ({ turns: turnsOf(130), live: null });
+  tl.render(chat);
+  const scroller = host.querySelector(".transcript");
+  scroller.scrollTop = 7100;
+  chat.following = false;
+  host.querySelector(".load-earlier").onclick();
+  assert.deepEqual([drawn().length, drawn()[0]], [120, 11], "Load earlier draws the 60 above");
+  chat.turns = turnsOf(131);
+  tl.render(chat);
+  assert.deepEqual([drawn().length, drawn()[0]], [121, 11], "a turn's end while they read back: what they asked for stays");
+  chat.following = true;
+  tl.render(chat);
+  assert.deepEqual([drawn().length, drawn()[0]], [60, 72], "back at the latest turn: its newest page again");
+});
+
+// (fails before: no — a jump drew the turns from it before too; this holds it as a followed chat's render now trims)
+test("a jump to a turn the page hid draws from it, and the chat stops following its latest turn", () => {
+  const chat = /** @type {any} */ ({ turns: turnsOf(100), live: null });
+  tl.render(chat);
+  assert.equal(chat.following, true);
+  assert.equal(tl.scrollToTurn(5), true);
+  assert.deepEqual([drawn()[0], drawn().length, chat.following], [5, 96, false]);
+});
+
 // (fails before: yes — every full render of the chat on the screen threw the reader to the bottom, following again: a
 // followed turn's end, and the catch-up that reads another window's turn every two seconds)
 test("the chat on the screen drawn again keeps its reader's place; one who follows the latest turn stays with it", () => {

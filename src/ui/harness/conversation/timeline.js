@@ -1021,13 +1021,9 @@ export function createTimeline(host, cb) {
   let chat = null;
   /** how many of the oldest turns are hidden behind "load earlier" — kept per chat, never across chats */
   const hiddenOf = new WeakMap();
-  /** The chats whose reader asked for every turn (Load earlier to the first, a jump to it): their none hidden stands. */
-  const allAsked = new WeakSet();
-  /** The oldest `n` turns of `c` hidden, as its reader asked. @param {any} c @param {number} n */
-  const showFrom = (c, n) => {
-    hiddenOf.set(c, n);
-    if (n === 0) allAsked.add(c);
-  };
+  /** The oldest `n` turns of `c` hidden, as its reader asked (Load earlier, a jump): it stands while they read back,
+   *  until they follow the latest turn again. @param {any} c @param {number} n */
+  const showFrom = (c, n) => void hiddenOf.set(c, n);
   /** @type {Map<any, any>} turn → its DOM handles */
   const view = new Map();
   /** @type {WeakMap<any, { paint: () => void, back: () => void }>} turn → its limit card's Resume, said again
@@ -2325,14 +2321,12 @@ export function createTimeline(host, cb) {
       inner.replaceChildren(loadEarlier);
       letStripsGo();
       const turns = c.turns || [];
-      // A long session starts at its latest page. Without this the first render built every turn, and a 200-turn
-      // archive blew the render budget the page size exists to protect.
-      // A chat rendered once while empty (boot creates it before its turns load) must still page when the turns
-      // arrive, so the offset is recomputed whenever it would hide nothing of a long session — unless its reader asked
-      // for every turn.
-      let hidden = hiddenOf.get(c) || 0;
-      if (!hidden && turns.length > PAGE && !allAsked.has(c)) hidden = turns.length - PAGE;
-      if (hidden > turns.length) hidden = Math.max(0, turns.length - PAGE);
+      // A chat followed at its latest turn draws its newest page: a chat kept open for days draws a page at each of its
+      // turns' ends, never every turn added since it opened. One whose reader reads back draws from where they asked
+      // or stood, so the turn they read stays drawn.
+      const newest = Math.max(0, turns.length - PAGE);
+      const readFrom = hiddenOf.get(c);
+      const hidden = followed || readFrom === undefined || readFrom > turns.length ? newest : readFrom;
       hiddenOf.set(c, hidden);
       loadEarlier.classList.toggle("hidden", hidden === 0);
       loadEarlier.textContent = hidden ? `Load earlier messages (${hidden})` : "Load earlier messages";
@@ -2547,10 +2541,16 @@ export function createTimeline(host, cb) {
       const turns = chat?.turns || [];
       const i = turns.findIndex((/** @type {any} */ t) => !unsent(t) && Number(t.n) === Number(n) && (!t.past || t.history));
       if (i < 0) return false;
-      if (i < (hiddenOf.get(chat) || 0)) { showFrom(chat, i); api_.render(chat); }
+      // The reader reads back from here on: the render that draws the turn draws from it.
+      const hiddenNow = hiddenOf.get(chat) || 0;
+      const was = chat.following;
+      chat.following = false;
+      if (i < hiddenNow) { showFrom(chat, i); api_.render(chat); }
       const v = view.get(turns[i]);
-      if (!v) return false;
-      if (chat) chat.following = false;
+      if (!v) {
+        chat.following = was;
+        return false;
+      }
       v.root.scrollIntoView({ block: "start", behavior: "smooth" });
       v.root.classList.add("turn-hl");
       setTimeout(() => v.root.classList.remove("turn-hl"), 1200);
