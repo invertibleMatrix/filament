@@ -6,6 +6,9 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 
+/** The transcript the timeline draws in `host`: the chat drawn just before stands hidden beside it, on its shelf. @param {any} host */
+const shownIn = (host) => host.querySelector(".transcript");
+
 /** @type {ReturnType<typeof stubDocument>} */
 let dom;
 /** @type {any} */
@@ -49,7 +52,7 @@ const sending = () => {
   return { turn, live };
 };
 /** The rows' Rewind buttons, oldest first. */
-const rewinds = () => host.querySelectorAll(".u-rewind").length;
+const rewinds = () => shownIn(host).querySelectorAll(".u-rewind").length;
 
 // (fails before: yes — the review of 7884b1c14: the row kept its Rewind, which said "This message never went")
 test("a send that waits for the chat: its row's Rewind goes as the waiting row's foot is drawn", () => {

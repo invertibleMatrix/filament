@@ -569,7 +569,7 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
       doc.restore();
     }
     const app = readFileSync("src/ui/harness/app.js", "utf8");
-    assert.match(app, /chipActions\.subagentRow = \(id\) => subagentStore\.row\(id\);/);
+    assert.match(app, /chipActions\.subagentRow = \(id\) => \(holdsShown\(subagentStore\) \? subagentStore\.row\(id\) : null\);/);
     assert.match(app, /transcript\.paintOrders\(\);\n\s*transcript\.paintAgentEnds\(\);/, "each change of the session's list");
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
     assert.match(timeline, /const key = listEndsKey\(turn\.aligned, \(id\) => byId\.get\(id\) \|\| null, known, cb\.agentLogged \|\| null, cb\.agentCard \|\| null\);\n\s*if \(key === \(v\.agentEnds \|\| ""\)\) continue;\n\s*v\.agentEnds = key;\n\s*this\.placeCards\(turn\);/, "only a turn whose cards would change is drawn again");
@@ -642,7 +642,7 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
       doc.restore();
     }
     const app = readFileSync("src/ui/harness/app.js", "utf8");
-    assert.match(app, /chipActions\.subagentsKnown = \(\) => subagentStore\.known\(\);/);
+    assert.match(app, /chipActions\.subagentsKnown = \(\) => holdsShown\(subagentStore\) && subagentStore\.known\(\);/);
     assert.match(app, /agentRows: \(\) => subagentStore\.rows\(\),\n\s*agentRowsKnown: \(\) => subagentStore\.known\(\),/);
     const store = readFileSync("src/ui/harness/lib/subagents.js", "utf8");
     assert.match(store, /rows = Array\.isArray\(r\?\.subagents\) \? r\.subagents : \[\];\n\s*own = Array\.isArray\(r\?\.own\) \? r\.own : \[\];\n\s*known = true;/, "known once the list was answered");

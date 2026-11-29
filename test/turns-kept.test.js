@@ -1,0 +1,293 @@
+// @ts-check
+// A turn's end in the open chat draws what changed (the performance pass of 11-30). The page reads the chat again at
+// each turn's end, and the reading made every turn anew, and the timeline drew each of them anew — every answer's
+// markdown, its cards and its rows, sixty turns of a long chat for the one that ended. An ended turn the reading holds
+// unchanged is now the page's own turn, and the timeline keeps the rows it drew of a turn that stands: in the chat drawn
+// again, and in the chat drawn just before it, for a switch there and back. The real timeline draws here, on the stub
+// document.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stubDocument } from "./helpers/dom-stub.js";
+import * as history from "../src/ui/harness/conversation/history.js";
+
+/** A turn as the transcript lists it. @param {number} n @param {Record<string, any>} [more] */
+const said = (n, more = {}) => ({ n, turnId: `t${n}`, requestIds: [`req-${n}`], user: { role: "user", content: [{ type: "text", text: `turn ${n}` }] }, final: { role: "assistant", content: [{ type: "text", text: `Turn ${n} done.` }] }, ...more });
+/** A compaction's row, made after turn `after`. @param {number} id @param {number} after */
+const row = (id, after) => ({ type: "compaction", id, afterTurn: after, fromTurn: 1, toTurn: after, kind: "plain", method: "fold", chars: 0, at: id, detail: { before: 2, after: 1 }, undoable: false });
+/** Where each compaction's row is: per turn, the ids before it and after it. @param {any[]} turns */
+const where = (turns) => turns.map((t) => [t.n, ...[t.boundaries, t.boundariesAfter].map((l) => (l || []).map((/** @type {any} */ b) => b.id))]);
+
+// (fails before: yes — every reading made every turn anew)
+test("a reading keeps each ended turn it holds unchanged: the same turn, its boundary rows placed again", () => {
+  const [r1, r2, r3] = [said(1), said(2), said(3)];
+  const first = history.transcriptTurns({ turns: [r1, r2], boundaries: [row(5, 1)] });
+  const second = history.transcriptTurns({ turns: [r1, r2, r3], boundaries: [row(5, 1), row(6, 2)] }, first);
+  assert.equal(second[0], first[0], "turn 1 is the page's own");
+  assert.notEqual(second[1], first[1], "turn 2 is made anew: the turn after it, whose ask its reply may say, is new");
+  assert.deepEqual(where(second), [[1, [], []], [2, [5], []], [3, [6], []]], "each row once, where a reading places it");
+  const third = history.transcriptTurns({ turns: [r1, r2, r3], boundaries: [row(5, 1), row(6, 2)] }, second);
+  assert.ok(third.every((t, i) => t === second[i]), "the same turns");
+  assert.deepEqual(where(third), where(second), "no row placed twice");
+  // What the turn is made of moved: the server's turn written again, its reviews, a turn still open.
+  assert.notEqual(history.transcriptTurns({ turns: [said(1), r2, r3] }, third)[0], third[0], "a turn written since");
+  assert.notEqual(history.transcriptTurns({ turns: [r1, r2, r3], reviews: { 1: [{ by: "w" }] } }, third)[0], third[0], "its reviews moved");
+  const open = said(4, { open: true, final: null });
+  const live = history.transcriptTurns({ turns: [r1, r2, r3, open] }, third);
+  assert.notEqual(history.transcriptTurns({ turns: [r1, r2, r3, open] }, live)[3], live[3], "a turn still open is read anew");
+});
+
+// (fails before: yes — the reading made the turn anew; and kept, its blocks were made again from its own work)
+test("a kept turn's work read before stays as read: its blocks are not made again from it", () => {
+  const raw = said(1, { workCount: 1 });
+  const [turn] = history.transcriptTurns({ turns: [raw] });
+  assert.ok(history.takeWork(turn, { from: 0, total: 1, next: null, work: [{ role: "assistant", content: [{ type: "text", text: "Looking." }] }] }));
+  const blocks = turn.blocks;
+  const [kept] = history.withReadWork(history.transcriptTurns({ turns: [raw] }, [turn]), [turn]);
+  assert.equal(kept, turn);
+  assert.equal(kept.blocks, blocks);
+  assert.deepEqual(kept.blocks.map((/** @type {any} */ b) => b.text), ["Looking.", "Turn 1 done."]);
+});
+
+/** @type {ReturnType<typeof stubDocument>} */
+let dom;
+/** @type {any} */
+let tl;
+/** @type {any} */
+let host;
+const g = /** @type {any} */ (globalThis);
+const ADDED = ["requestAnimationFrame", "cancelAnimationFrame", "IntersectionObserver", "ResizeObserver", "getComputedStyle", "localStorage", "sessionStorage"].filter((k) => !(k in g));
+const fetchWas = g.fetch;
+let near = false;
+
+before(async () => {
+  dom = stubDocument();
+  g.requestAnimationFrame ||= () => 0;
+  g.cancelAnimationFrame ||= () => {};
+  // A row is near the screen as it is watched while `near` is on: its loads run at once.
+  g.IntersectionObserver ||= class {
+    /** @param {(entries: any[]) => void} cb */
+    constructor(cb) { this.cb = cb; }
+    /** @param {any} el */
+    observe(el) { if (near) this.cb([{ isIntersecting: true, target: el }]); }
+    unobserve() {}
+    disconnect() {}
+  };
+  g.ResizeObserver ||= class { observe() {} unobserve() {} disconnect() {} };
+  g.getComputedStyle ||= () => ({});
+  g.localStorage ||= { getItem: () => null, setItem() {}, removeItem() {} };
+  g.sessionStorage ||= g.localStorage;
+  Object.assign(g.window, { setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {}, getSelection: () => ({ toString: () => "", removeAllRanges() {}, rangeCount: 0 }) });
+  const d = /** @type {any} */ (dom.document);
+  d.addEventListener ||= () => {};
+  d.removeEventListener ||= () => {};
+  g.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  const { createTimeline } = await import("../src/ui/harness/conversation/timeline.js");
+  host = document.createElement("div");
+  document.body.append(host);
+  tl = createTimeline(host, /** @type {any} */ ({}));
+});
+after(() => {
+  g.fetch = fetchWas;
+  for (const k of ADDED) delete g[k];
+  dom.restore();
+});
+
+/** The turns' rows in the transcript, by their numbers. @returns {Map<string, any>} */
+const rows = () => new Map(host.querySelectorAll(".transcript-inner section.turn").map((/** @type {any} */ s) => [s.getAttribute("data-turn"), s]));
+/** The element under `el` that holds `text` as markup: a block's drawn markdown. @param {any} el @param {string} text @returns {any} */
+const markupOf = (el, text) => {
+  if (String(el.html ?? "").includes(text)) return el;
+  for (const k of el.children || []) {
+    const found = markupOf(k, text);
+    if (found) return found;
+  }
+  return null;
+};
+/** A chat of `n` ended turns, read as the page reads one. @param {string} key @param {number} n */
+const chatOf = (key, n) => ({ id: key, turns: history.transcriptTurns({ turns: Array.from({ length: n }, (_, i) => said(i + 1, { turnId: `${key}-${i + 1}` })) }), live: null });
+
+// (fails before: yes — the render cleared every row and drew each turn anew, its markdown read again)
+test("a turn's end draws the turn that changed: the rows that stand keep their elements and their answer's markdown", () => {
+  const [r1, r2, r3] = [said(1), said(2), said(3)];
+  const chat = { id: "c", turns: history.transcriptTurns({ turns: [r1, r2] }), live: null };
+  tl.render(chat);
+  const was = rows();
+  const answer = markupOf(was.get("1"), "Turn 1 done.");
+  assert.ok(answer, "turn 1's answer drawn");
+  chat.turns = history.transcriptTurns({ turns: [r1, r2, r3] }, chat.turns);
+  tl.render(chat);
+  const now = rows();
+  assert.deepEqual([...now.keys()], ["1", "2", "3"], "in their order");
+  assert.equal(now.get("1"), was.get("1"), "turn 1's row stands");
+  assert.equal(markupOf(now.get("1"), "Turn 1 done."), answer, "its answer is the element drawn before");
+  assert.notEqual(now.get("2"), was.get("2"), "turn 2, read anew, is drawn anew");
+  assert.equal(was.get("2").isConnected, false, "its old row is gone from the page");
+  // A turn drawn live is its stream's to draw: it starts over at each render.
+  const running = { ...chat.turns[2], status: "streaming", past: false, history: false };
+  chat.turns = [chat.turns[0], chat.turns[1], running];
+  tl.render(chat);
+  const drawnLive = rows().get("3");
+  tl.render(chat);
+  assert.notEqual(rows().get("3"), drawnLive, "a live turn is drawn anew");
+  assert.equal(rows().get("1"), was.get("1"), "beside the rows that stand");
+});
+
+// (fails before: no — every render drew every row anew; this holds it as rows are kept)
+test("a turn of the page's own that moved on what its row was made from is drawn anew: numbered as it ends, its times", () => {
+  const mine = /** @type {any} */ ({ n: 1, status: "done", past: false, blocks: [{ type: "text", text: "Mine done." }], steers: [], segments: [], startedAt: 1_000, endedAt: 61_000, userText: "go" });
+  const chat = { id: "p", turns: [mine], live: null };
+  tl.render(chat);
+  const drawn = rows().get("1");
+  tl.render(chat);
+  assert.equal(rows().get("1"), drawn, "standing: kept");
+  mine.n = 2;
+  tl.render(chat);
+  assert.deepEqual([...rows().keys()], ["2"], "its row says its number");
+  const numbered = rows().get("2");
+  assert.notEqual(numbered, drawn);
+  mine.endedAt = 121_000;
+  tl.render(chat);
+  assert.notEqual(rows().get("2"), numbered, "its fold's time moved");
+  assert.match(rows().get("2").querySelector(".work-label")?.textContent ?? "Worked for 2m", /Worked for 2m/);
+});
+
+// (fails before: yes — a switch back drew the chat anew)
+test("a switch to another chat and back keeps the first chat's rows; a third chat lets them go", () => {
+  const a = chatOf("a", 2);
+  const b = chatOf("b", 1);
+  const c = chatOf("c", 1);
+  tl.render(a);
+  const drawn = rows();
+  tl.render(b);
+  assert.notEqual(rows().get("1"), drawn.get("1"), "out of the transcript while another chat shows");
+  assert.ok(host.querySelector(".transcript-shelf.hidden").contains(drawn.get("1")), "on the shelf, hidden");
+  tl.render(a);
+  assert.equal(rows().get("1"), drawn.get("1"), "back where it stood");
+  assert.equal(rows().get("2"), drawn.get("2"));
+  tl.render(b);
+  tl.render(c);
+  tl.render(a);
+  assert.notEqual(rows().get("1"), drawn.get("1"), "drawn anew after a third chat");
+  assert.notEqual(markupOf(rows().get("1"), "Turn 1 done."), markupOf(drawn.get("1"), "Turn 1 done."), "its markdown with it");
+  assert.equal(drawn.get("1").isConnected, false, "the old drawing out of the document");
+});
+
+// (fails before: no — each render drew anew; this holds a turn to one row as rows are kept: the chat drawn before kept its
+// row of a turn the chat shown holds too, and the two rows followed the turn's cards)
+test("a turn has one row: the chat shown under another object takes its turns' rows back from the shelf", () => {
+  const [turn] = history.transcriptTurns({ turns: [said(1, { turnId: "one-1" })] });
+  tl.render({ id: "one", turns: [turn], live: null });
+  const drawn = rows().get("1");
+  tl.render({ id: "one", turns: [turn], live: null });
+  assert.equal(rows().get("1"), drawn, "the same row, in the transcript");
+  assert.equal(host.querySelectorAll("section.turn").filter((/** @type {any} */ s) => s.getAttribute("data-turn") === "1").length, 1, "and none left on the shelf");
+});
+
+// (fails before: yes — the review of 11-30: a kept turn kept its read's end, and a read that failed stood failed for the
+// page's life; each reading had made the turn anew, and read it again)
+test("a kept turn's run read that failed is read again at its next draw; a run the log no longer holds is asked no more", async () => {
+  /** @type {Record<string, number>} the status each run's read answers */
+  const answers = { "req-1": 500, "req-2": 404 };
+  /** @type {string[]} */
+  const asked = [];
+  g.fetch = async (/** @type {string} */ url) => {
+    const run = /\/runs\/([^/]+)\/events/.exec(url)?.[1];
+    if (run) asked.push(run);
+    const status = run ? answers[run] ?? 200 : 200;
+    return { ok: status === 200, status, statusText: String(status), json: async () => (status === 200 ? { events: [], totals: {} } : { error: "no" }) };
+  };
+  near = true;
+  try {
+    const raw = [said(1, { turnId: "rr-1", run: true }), said(2, { turnId: "rr-2", run: true })];
+    const chat = { id: "rr", turns: history.transcriptTurns({ turns: raw }), live: null };
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+    tl.render(chat);
+    await settle();
+    assert.deepEqual(asked.sort(), ["req-1", "req-2"], "each read once");
+    asked.length = 0;
+    chat.turns = history.transcriptTurns({ turns: raw }, chat.turns);
+    tl.render(chat);
+    await settle();
+    assert.deepEqual(asked, ["req-1"], "the one that failed on the way, again; the swept one, not");
+  } finally {
+    near = false;
+    g.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  }
+});
+
+// (fails before: yes — the rail read the rows in the order their views were made: after Load earlier, the turns drawn
+// first came first)
+test("the rail's turn on screen is read in the chat's order however its rows were kept", () => {
+  const src = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
+  assert.match(src, /const tops = \(turnTops \|\|= shownTurns\(\)\.map\(\(t\) => view\.get\(t\)\?\.root\.offsetTop \?\? -1\)\);/);
+  assert.match(src, /dropTurn\(turn\) \{\s+const v = view\.get\(turn\);\s+if \(!v\) return;\s+dropView\(turn, v\);/, "a row taken out alone is let go as any other");
+  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  assert.match(app, /const turns = withReadRuns\([^\n]+\n\s+\/\/ [^\n]+\n\s+for \(const t of turns\) if \(t\.paused\) t\.paused = null;/, "a question a kept turn held is the read's to say again");
+});
+
+// (fails before: yes — the reviews of 11-30: the chat drawn before stood off the document, and a row of it that follows a
+// store (lib/follow-drawn.js: a held card, a sub-agent's mark) let the store go there, and came back on the switch back
+// deaf to it; then, on a shelf in the document, it painted from the stores of the chat on screen — a sub-agent's "files
+// wait · Review" went, for good)
+test("a row of the chat drawn just before follows its store on the shelf, deaf, hears what it missed once back, and lets it go once a third chat is drawn", async () => {
+  const { followWhileDrawn, whenBack } = await import("../src/ui/harness/lib/follow-drawn.js");
+  const { isAside } = await import("../src/ui/lib/dom.js");
+  const [a, b, c] = [chatOf("fa", 1), chatOf("fb", 1), chatOf("fc", 1)];
+  tl.render(a);
+  const row = document.createElement("div");
+  rows().get("1").append(row);
+  /** @type {Set<() => void>} */
+  const heard = new Set();
+  const speak = () => { for (const fn of [...heard]) fn(); };
+  let painted = 0;
+  let gone = false;
+  followWhileDrawn(/** @type {any} */ (row), (fn) => (heard.add(fn), () => void heard.delete(fn)), () => void painted++, () => void (gone = true));
+  await Promise.resolve();
+  assert.equal(isAside(/** @type {any} */ (row)), false);
+  tl.render(b);
+  await Promise.resolve();
+  assert.deepEqual([row.isConnected, isAside(/** @type {any} */ (row))], [true, true], "on the shelf: in the document, set aside");
+  speak();
+  speak();
+  let back = 0;
+  whenBack(/** @type {any} */ (row), () => void back++);
+  assert.deepEqual([painted, gone, back], [0, false, 0], "followed, and deaf: the store speaks for the chat on screen");
+  tl.render(a);
+  assert.deepEqual([painted, gone, back], [1, false, 1], "back: it hears what it missed, once, and what waited for it runs");
+  speak();
+  assert.equal(painted, 2, "and follows on");
+  tl.render(b);
+  tl.render(c);
+  await Promise.resolve();
+  speak();
+  assert.deepEqual([painted, gone, row.isConnected], [2, true, false], "let go with its chat's drawing");
+});
+
+// (fails before: yes — the review of 11-30: a switch draws the chat before its stores move to it, and a row drawn then, or
+// back from the shelf, read the chat it came from: its list said this chat's sub-agent was gone, and the row let go of the
+// files it had waiting, for good)
+test("what a store that follows one chat says of the chat on screen is not known until it holds that chat", () => {
+  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  assert.match(app, /const holdsShown = \(store\) => \{\s+const chat = chatOf\(state\.currentId\);\s+return !!chat\?\.chainId && String\(store\.chainId\(\) \?\? ""\) === String\(chat\.chainId\);\s+\};/);
+  for (const said of [
+    /chipActions\.subagentDelivery = \(id, exchange\) => \{\s+const row = holdsShown\(subagentStore\) \? subagentStore\.row\(id\) : null;/,
+    /chipActions\.subagentsKnown = \(\) => holdsShown\(subagentStore\) && subagentStore\.known\(\);/,
+    /const w = holdsShown\(subagentStore\) \? subagentStore\.row\(id\)\?\.work : null;/,
+    /sealed: holdsShown\(subagentStore\) \? subagentStore\.sealed\(n\) : null/,
+    /besideActions\.row = \(id\) => \(holdsShown\(besideStore\) \? besideStore\.row\(id\) : null\);/,
+  ])
+    assert.match(app, said);
+});
+
+// (fails before: yes — the review of 11-30: what the shelf holds was offered, scrolled and heard for as if on screen)
+test("the shelf is heard for as the transcript is, and what comes back from it is laid out as drawn anew", () => {
+  const src = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
+  assert.match(src, /const shelf = h\("div", \{ class: "transcript-shelf hidden", "data-aside": "" \}\);/);
+  assert.match(src, /host\.addEventListener\("load", [^]{0,200}?host\.addEventListener\("error", /, "an image that loads on the shelf stops its shimmer");
+  assert.match(src, /for \(const v of coming\) if \(v\.shots\) shotsToNewest\(v\.shots\);/, "a strip moved back at its newest");
+  assert.match(src, /placeChildren\(inner, rows\);\s+turnTops = null;\s+\/\/ [^\n]+\n\s+catchUp\(\);/);
+  assert.match(src, /if \(isAside\(card\)\) whenBack\(card, offer\);\s+else offer\(\);/, "a card's Outputs offered once it is back");
+  const ui = readFileSync(new URL("../src/ui/harness/lib/ui.js", import.meta.url), "utf8");
+  assert.match(ui, /o\.anchor\?\.isConnected === false \|\| isAside\(o\.anchor\)/, "a menu anchored to a row set aside closes");
+});

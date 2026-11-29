@@ -64,15 +64,15 @@ test("Load earlier draws the turns above and leaves the reader where they were",
   scroller.scrollTop = 1150;
   chat.following = false;
   button.onclick();
-  assert.equal(host.querySelectorAll("section.turn").length, 70, "the earlier turns are drawn");
+  assert.equal(host.querySelectorAll(".transcript-inner section.turn").length, 70, "the earlier turns are drawn");
   assert.equal(scroller.scrollTop, 1150, "the turn that was first on the screen is where it was");
   assert.equal(chat.following, false, "and the chat does not follow its latest turn");
 });
 
 /** `count` finished turns, numbered from 1. @param {number} count @returns {any[]} */
 const turnsOf = (count) => Array.from({ length: count }, (_, i) => ({ n: i + 1, status: "done", past: false, blocks: [{ type: "text", text: `turn ${i + 1}` }], steers: [], segments: [], startedAt: Date.now() }));
-/** The turn numbers drawn now, oldest first. */
-const drawn = () => [...host.querySelectorAll("section.turn")].map((el) => Number(el.getAttribute("data-turn")));
+/** The turn numbers drawn now, oldest first: in the transcript, not the shelf of the chat drawn before. */
+const drawn = () => [...host.querySelectorAll(".transcript-inner section.turn")].map((el) => Number(el.getAttribute("data-turn")));
 
 // (fails before: yes — the page counted the turns it hid once, at the chat's first long render, and never again: a chat
 // kept open drew every turn added since, 90 here, and a chat open for days drew hundreds at each of its turns' ends)
@@ -105,15 +105,18 @@ test("a reader reading back keeps the turns they asked for as turns end, until t
 });
 
 // (fails before: yes — each turn read from its session kept the elements it was last drawn with, each holding its
-// parent: a chat the page kept, switched away from, held its whole last drawing, sixty turns of it)
-test("a chat drawn over by another lets its drawing go, and draws its turns whole when shown again", () => {
+// parent: a chat the page kept, switched away from, held its whole last drawing, sixty turns of it. The chat drawn just
+// before the one shown keeps its drawing, for the switch back (the performance pass of 11-30), and that one alone.)
+test("a chat drawn over by two others lets its drawing go, and draws its turns whole when shown again", () => {
   const read = (/** @type {number} */ count) => turnsOf(count).map((t) => ({ ...t, past: true, history: true }));
   const away = /** @type {any} */ ({ turns: read(5), live: null });
   tl.render(away);
   assert.ok(away.turns.every((/** @type {any} */ t) => t.segments.length > 0), "drawn: each turn's parts in its segments");
   const first = away.turns.map((/** @type {any} */ t) => t.segments[0].el);
   tl.render(/** @type {any} */ ({ turns: read(2), live: null }));
-  assert.ok(away.turns.every((/** @type {any} */ t) => t.segments.length === 0), "drawn over: none of its elements held");
+  assert.ok(away.turns.every((/** @type {any} */ t, /** @type {number} */ i) => t.segments[0]?.el === first[i]), "the chat drawn just before: kept");
+  tl.render(/** @type {any} */ ({ turns: read(3), live: null }));
+  assert.ok(away.turns.every((/** @type {any} */ t) => t.segments.length === 0), "drawn over twice: none of its elements held");
   tl.render(away);
   assert.deepEqual(drawn(), [1, 2, 3, 4, 5]);
   assert.ok(away.turns.every((/** @type {any} */ t, /** @type {number} */ i) => t.segments.length > 0 && t.segments[0].el !== first[i]), "shown again: drawn whole, anew");

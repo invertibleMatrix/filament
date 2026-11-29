@@ -608,6 +608,9 @@ async function measure(data, seeded) {
   const cfg = JSON.parse(readFileSync(join(data, "config.json"), "utf8"));
   cfg.server.port = port;
   cfg.upstreams[0].baseUrl = up.url;
+  // The long chat stands near its window's compaction line: the turns a measure adds make room as they cross it (the
+  // fake answers a compaction's call), never stop to ask.
+  cfg.sessions = { ...cfg.sessions, defaults: { ...cfg.sessions?.defaults, context: { ...cfg.sessions?.defaults?.context, compaction: { ...cfg.sessions?.defaults?.context?.compaction, mode: "auto" } } } };
   writeFileSync(join(data, "config.json"), JSON.stringify(cfg));
   /** @type {Record<string, any>} */
   const r = { app: APP, commit: execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: APP, encoding: "utf8" }).trim(), turns: seeded.turns, chats: seeded.chats };
@@ -963,14 +966,28 @@ async function measure(data, seeded) {
     await open(seeded.long);
     const k0 = await keptOf(t);
     const ends = [];
+    bytes.start();
     for (let i = 1; i <= 30; i++) {
       const m0 = await metricsOf(t);
       await call(data, port, `/api/sessions/${encodeURIComponent(seeded.long)}/turns`, { content: `SOAK ${i}: say where the work stands.`, stream: false });
       await sleep(1500);
-      ends.push(workOf(m0, await metricsOf(t)).taskMs);
+      ends.push(workOf(m0, await metricsOf(t)));
     }
+    const read = bytes.stop();
     const k1 = await keptOf(t);
-    return { turns: 30, before: k0, after: k1, heapPerTurnKB: Math.round(((k1.heapMB - k0.heapMB) * 1024) / 30), nodesPerTurn: Math.round((k1.nodes - k0.nodes) / 30), pageMsPerTurn: spread(ends), processes: Object.fromEntries(Object.entries(partsOf(app.pid, port)).map(([k, p]) => [k, memOf(p)])) };
+    return {
+      turns: 30,
+      before: k0,
+      after: k1,
+      heapPerTurnKB: Math.round(((k1.heapMB - k0.heapMB) * 1024) / 30),
+      nodesPerTurn: Math.round((k1.nodes - k0.nodes) / 30),
+      pageMsPerTurn: spread(ends.map((e) => e.taskMs)),
+      scriptMsPerTurn: spread(ends.map((e) => e.scriptMs)),
+      layoutsPerTurn: spread(ends.map((e) => e.layouts)),
+      styleMsPerTurn: spread(ends.map((e) => e.styleMs)),
+      read,
+      processes: Object.fromEntries(Object.entries(partsOf(app.pid, port)).map(([k, p]) => [k, memOf(p)])),
+    };
   });
   t.close();
   await quit(data, app);

@@ -4,7 +4,8 @@
 // Streaming updates only the open block (md-stream's cache); the follow rule re-arms inside 40px of the bottom and
 // never fights an upward read; a finished turn's fold stays open until the chat's next turn starts, unless the
 // developer opened or closed it by hand.
-import { h, setHtml, placeChildren } from "../../lib/dom.js";
+import { h, setHtml, placeChildren, isAside } from "../../lib/dom.js";
+import { catchUp, whenBack } from "../lib/follow-drawn.js";
 import { fmt } from "../../lib/format.js";
 import { mdChat } from "../lib/md-stream.js";
 import { tailOpen } from "../lib/stream.js";
@@ -73,6 +74,24 @@ function arriveOnce(el) {
   el.addEventListener("animationend", done);
   el.addEventListener("animationcancel", done);
 }
+
+/** A turn drawn live: its drawing is its run's (`startLive`), started over at each render. */
+const LIVE = new Set(["streaming", "paused"]);
+
+/**
+ * What a turn's row is made from once, as its view is made (`ensureView`), and drawn again from in place only while
+ * they stand: its number, who answered (the signature), whether it is on record (its Rewind), and what began it (the
+ * row above the reply); and its fold's words, from its state and times (`foldMadeOf`), which a turn's end makes again
+ * (`finish`). A turn of the page's own moves on them after it is drawn — numbered as it ends, sent from its waiting
+ * row — and its row is then drawn anew. Each is compared as it is. @param {any} turn
+ */
+const rowMadeOf = (turn) => [turn.n, turn.engine, unsent(turn), turn.past, turn.history, turn.userText, turn.userContent, turn.own, turn.resumed, turn.goalRound, turn.woke, turn.synced, turn.teamResult, turn.flowSaid, turn.brief, turn.watched, turn.guided];
+/** @param {any} turn */
+const foldMadeOf = (turn) => [turn.status, turn.stopped, turn.startedAt, turn.endedAt];
+/** @param {any[]} a @param {any[]} b */
+const sameParts = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+/** Whether a turn's row stands: its turn still what it was made from. @param {any} v  its view @param {any} turn */
+const rowStands = (v, turn) => sameParts(v.madeRow, rowMadeOf(turn)) && sameParts(v.madeFold, foldMadeOf(turn));
 
 /** A turn's banner dismissed: off the page and no longer the turn's, so neither the turn's next lay-out, the chat drawn
  *  again nor a read of it brings it back (the page's own turn keeps the word, and a read's copy of it takes it — app.js
@@ -747,10 +766,16 @@ export function fileChangeCard(files, { onUndo, onChanges, runId, onOutputs, onO
     st.whole = count <= rows.length;
     card.hidden = !count && !outside;
     if (card.hidden) return;
-    // Offered to the chat on screen alone, once: a card of a chat switched away from offers its panes nothing.
+    // Offered to the chat on screen alone, once: a card of a chat switched away from offers its panes nothing — off the
+    // page, never; on its shelf, once it is back.
     if (outside && card.isConnected && !seen) {
-      seen = true;
-      onOutsideSeen?.();
+      const offer = () => {
+        if (seen) return;
+        seen = true;
+        onOutsideSeen?.();
+      };
+      if (isAside(card)) whenBack(card, offer);
+      else offer();
     }
     paint(rows, r.folder || null, during, outside, count);
     total.replaceChildren(...diffCounts(Number(w.totals?.added) || 0, Number(w.totals?.removed) || 0));
@@ -990,7 +1015,12 @@ export function createTimeline(host, cb) {
   const pill = h("button", { class: "to-bottom hidden", type: "button" }, "↓ latest");
   // Selection → Add to chat (quote-button.js).
   const quoteBtn = quoteButton({ host, scroller, limit: SELECTION_LIMITS.chars, onQuote: (text, kind) => cb.onQuote?.(text, kind) });
-  host.append(scroller, empty.el, nav.el, pill, quoteBtn);
+  // The rows of the chat drawn just before the one on screen (`shelved`), kept for a switch back: hidden, and in the
+  // document still, so all that follows a row while it stands on the page (lib/follow-drawn.js, a card's clock, a strip's
+  // watch) follows on — a row out of the document has gone for good —, set aside (dom.js `isAside`): what paints for the
+  // chat on screen leaves them be until they are back. Out of the transcript: Find and a selection never reach it.
+  const shelf = h("div", { class: "transcript-shelf hidden", "data-aside": "" });
+  host.append(scroller, empty.el, nav.el, pill, quoteBtn, shelf);
   // The pill stands just above where the transcript ends (`--tail-gap`, how far that is above the frame's foot): under it
   // the dock grows with a long draft, the steer line, a card that asks, and the pill had stood a fixed 148px up the
   // frame, on the composer once the dock was taller (the owner's of 10-31). Read again whenever the transcript's box
@@ -1007,12 +1037,13 @@ export function createTimeline(host, cb) {
     nav.place(gaps.head, gaps.tail);
   };
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(placeOver).observe(scroller);
-  // A markdown image shimmers until it loads (the class is the CSS's signal).
-  scroller.addEventListener("load", (e) => {
+  // A markdown image shimmers until it loads (the class is the CSS's signal): heard over the shelf too, where one that
+  // loads while its chat is set aside lands.
+  host.addEventListener("load", (e) => {
     const img = /** @type {HTMLElement} */ (e.target);
     img.closest?.(".md-img")?.classList.add("loaded");
   }, true);
-  scroller.addEventListener("error", (e) => {
+  host.addEventListener("error", (e) => {
     const img = /** @type {HTMLElement} */ (e.target);
     img.closest?.(".md-img")?.classList.add("loaded");
   }, true);
@@ -1025,7 +1056,12 @@ export function createTimeline(host, cb) {
    *  until they follow the latest turn again. @param {any} c @param {number} n */
   const showFrom = (c, n) => void hiddenOf.set(c, n);
   /** @type {Map<any, any>} turn → its DOM handles */
-  const view = new Map();
+  let view = new Map();
+  /** The chat drawn just before the one on screen, with its turns' rows: a switch back draws none of them anew (`render`).
+   *  @type {{ chat: any, view: Map<any, any> } | null} */
+  let shelved = null;
+  /** The conversation's engine dividers while a render draws every turn (`drawBoundaries`), worked out once for all. @type {Map<any, any> | null} */
+  let dividersNow = null;
   /** @type {WeakMap<any, { paint: () => void, back: () => void }>} turn → its limit card's Resume, said again
    *  (`paintResume`), and the card given back (`limitBack`) */
   const limitCards = new WeakMap();
@@ -1251,7 +1287,9 @@ export function createTimeline(host, cb) {
     lastTop = scroller.scrollTop;
     chat.following = shouldFollow(dist, chat.following, movedUp);
     if (chat.following) pill.classList.add("hidden");
-    const tops = (turnTops ||= [...view.values()].map((v) => v.root.offsetTop));
+    // In the rail's order, the turns shown (`shownTurns`): a row kept stands where its turn is in the chat. One with no
+    // row (a rewound turn hidden) is never the one on screen.
+    const tops = (turnTops ||= shownTurns().map((t) => view.get(t)?.root.offsetTop ?? -1));
     const at = tops.findIndex((t) => t > scroller.scrollTop + 48);
     nav.setActive(at < 0 ? tops.length - 1 : Math.max(0, at - 1));
   });
@@ -1697,7 +1735,7 @@ export function createTimeline(host, cb) {
       // `data-turn` names the turn on its element; a bare past card has no number of its own.
       // `pictures`: the turn's visuals by their call's id, each one card made once, so its frame is never made twice;
       // `made`: its artifacts' cards, by the call that published each.
-      const v = { root: h("section", { class: "turn", ...(turn.n != null ? { "data-turn": String(turn.n) } : {}) }, before, userEl, group, after), userEl, a, final, fold, group, sig, steerBox, pointer: null, orders: null, ordersKey: "", foot: null, shim: null, tree: null, memoryNote: null, notices: null, noticesKey: "", blocks: new Map(), pictures: new Map(), made: new Map(), before, after };
+      const v = { root: h("section", { class: "turn", ...(turn.n != null ? { "data-turn": String(turn.n) } : {}) }, before, userEl, group, after), userEl, a, final, fold, group, sig, steerBox, pointer: null, orders: null, ordersKey: "", foot: null, shim: null, tree: null, memoryNote: null, notices: null, noticesKey: "", blocks: new Map(), pictures: new Map(), made: new Map(), before, after, madeRow: rowMadeOf(turn), madeFold: foldMadeOf(turn) };
       if (fold) fold.body.append(a);
       view.set(turn, v);
       turnTops = null;
@@ -1710,6 +1748,37 @@ export function createTimeline(host, cb) {
       turn.segments ||= [];
     }
     return view.get(turn);
+  }
+
+  /**
+   * A turn's rows let go: out of the transcript, no longer watched, and what its segments held of them with them — a
+   * turn read from its session makes them anew at its next draw (`drawTurn`); the elements they held, each holding its
+   * parent, held a whole drawing off the page for as long as the page kept the chat. @param {any} turn @param {any} v
+   */
+  function dropView(turn, v) {
+    v.root.remove();
+    nearScreen?.unobserve(v.root);
+    loadsOf.delete(v.root);
+    const bubble = v.userEl.querySelector?.(".u-bubble, .brief-text");
+    if (bubble) clampSeen?.unobserve(bubble);
+    view.delete(turn);
+    turnTops = null;
+    if (turn.history && !LIVE.has(turn.status)) turn.segments = [];
+  }
+
+  /** The drawing of a chat no longer shown nor shelved let go (`dropView`): out of the document, what follows its rows
+   *  while they stand lets them go. @param {any} c @param {Map<any, any>} drawn */
+  function letDrawingGo(c, drawn) {
+    for (const [t, v] of drawn) {
+      v.root.remove();
+      nearScreen?.unobserve(v.root);
+      loadsOf.delete(v.root);
+      const bubble = v.userEl.querySelector?.(".u-bubble, .brief-text");
+      if (bubble) clampSeen?.unobserve(bubble);
+      if (t.history && !LIVE.has(t.status)) t.segments = [];
+    }
+    drawn.clear();
+    for (const t of c?.turns || []) if (t.history && !LIVE.has(t.status)) t.segments = [];
   }
 
   /** @param {number} i the visible turn index */
@@ -1785,17 +1854,24 @@ export function createTimeline(host, cb) {
   function historyCards(turn) {
     if (!turn.runId) return Promise.resolve();
     // A log read while its turn still ran is not the whole of it: let go of only once the turn has ended. Nor is one
-    // with a hole: a later reading reads it again.
+    // with a hole: the turn's next draw reads it again, as one that failed on the way. A run the log no longer holds
+    // (swept, 404) is asked no more: the turn shows its text and its numbers, no cards.
     const ended = turn.status === "done" || turn.status === "error" || turn.status === "stopped";
-    turn.runRead ||= (turn.alignCache?.whole ? Promise.resolve(null) : runEventsOf(turn.runId))
+    if (turn.runRead) return turn.runRead;
+    const again = () => {
+      if (turn.runRead === reading) turn.runRead = null;
+    };
+    const reading = (turn.alignCache?.whole ? Promise.resolve(null) : runEventsOf(turn.runId))
       .then((read) => {
         api_.applyEvents(turn, read?.events ?? null, view.has(turn));
         if (ended && read && !read.holed) letGoOfLog(turn.alignCache, read.events);
+        if (read?.holed) again();
       })
-      .catch(() => {
-        // the run is gone from the log (swept) — the turn shows its text and its numbers, no cards
+      .catch((/** @type {any} */ e) => {
+        if (Number(e?.status) !== 404) again();
       });
-    return turn.runRead;
+    turn.runRead = reading;
+    return reading;
   }
 
   function refreshNav() {
@@ -1826,7 +1902,10 @@ export function createTimeline(host, cb) {
           layout(turn, v);
         }
       })
-      .catch(() => {});
+      // One that failed on the way is asked again at the turn's next draw.
+      .catch(() => {
+        if (turn.tree === null) turn.tree = undefined;
+      });
   }
 
   loadEarlier.onclick = () => {
@@ -1848,29 +1927,45 @@ export function createTimeline(host, cb) {
   }
 
   /** One turn of the chat drawn onto its row: its blocks, its cards, the rows around its reply. A full render draws
-   *  every shown turn so; a past turn whose work has come is drawn again where it stands (`redrawPast`).
-   *  @param {any} c @param {any} turn */
-  function drawTurn(c, turn) {
+   *  every shown turn so, each row it draws named in the transcript's order (`rows`), a kept row's as a new one's; a past
+   *  turn whose work has come is drawn again where it stands (`redrawPast`).
+   *  @param {any} c @param {any} turn @param {Node[] | null} [rows] */
+  function drawTurn(c, turn, rows = null) {
     // A rewound line (Step 3 D11; rewind in place, 10-27): one line instead of its turns — the range, who rewound it,
     // Show them, Undo while the rewind can be taken back, the fork. The line belongs to its FIRST turn only (every turn
     // of the line carries the same mark); shown, its turns follow it greyed and read-only.
     if (turn.history && turn.rewound) {
       const line = String(turn.rewound.line || "");
       const shown = !!c.rewoundShown?.has(line);
-      if (turn.rewound.from == null || Number(turn.rewound.from) === Number(turn.n))
-        inner.append(rewoundRow(turn, c, {
+      // Drawn with the chat (`rows`); a turn drawn again where it stands leaves its line where it stands.
+      if (rows && (turn.rewound.from == null || Number(turn.rewound.from) === Number(turn.n)))
+        rows.push(rewoundRow(turn, c, {
           h,
           open: (row) => cb.onOpenFork?.(c, row),
           shown,
           show: () => cb.onShowRewound?.(c, line),
           undo: c.rewind?.line && c.rewind.line === line ? () => cb.onUndoRewind?.(c) : null,
         }));
-      if (!shown) return;
+      if (!shown) {
+        const had = view.get(turn);
+        if (had) dropView(turn, had);
+        return;
+      }
     }
     // A streaming turn re-derives its segments every render (startLive resets the block handles, drawBlocks
     // re-pushes them); not resetting them here duplicated every block on each switch back to a running chat.
     if (!turn.past || turn.history || turn.status === "streaming") turn.segments = [];
+    const had = view.get(turn);
     const v = ensureView(turn);
+    if (had) {
+      // Its loads still waiting are asked again below, once each.
+      loadsOf.delete(v.root);
+      // Drawn with the chat, a kept row's boundary rows are drawn again from the turn's: a reading places them anew.
+      if (rows) api_.drawBoundaries(turn);
+      // What its row says under the reply is said again from the turn as it is now.
+      v.shim = v.offer = v.memoryNote = v.unused = null;
+    }
+    rows?.push(v.root);
     v.root.classList.toggle("is-rewound", !!(turn.history && turn.rewound));
     // A turn drawn again where it stands may be counted now (its work read whole).
     v.fold?.recount();
@@ -1897,7 +1992,8 @@ export function createTimeline(host, cb) {
     // What the fold says of work not all read: that it is being read, or how much is shown, with the way to more.
     const more = heldRow(c, turn);
     if (more) turn.segments.push({ kind: "held", el: more });
-    api_.placeCards(turn);
+    // Laid out once, below, with everything the turn shows: each command's output put back where it stood after.
+    const outputs = api_.placeCards(turn, null, { lay: false });
     // The tree card, rebuilt from the turn's cached data, on the view (`v.tree`) — `layout()` owns v.final's children
     // and would drop anything merely appended to it: a re-render (switching chats and back, loading earlier turns)
     // clears the view, and the once-per-turn fetch must not be the only writer.
@@ -1945,6 +2041,7 @@ export function createTimeline(host, cb) {
       v.foot = footerEl(turn, footActs(c, turn, replyTextOf(turn.blocks || [])));
     }
     layout(turn, v);
+    if (outputs) keepOutputs(outputs, v.root);
   }
 
   /** A past turn's work, which the transcript holds back (a long session's is hundreds of megabytes): its next
@@ -2313,18 +2410,37 @@ export function createTimeline(host, cb) {
       const followed = !again || c.following !== false;
       const kept = followed ? null : topOnScreen();
       const before = chat;
+      // The rows of the turns that stand are kept and drawn again where they stand (`drawTurn`: their blocks, boxes and
+      // rows are made once; the performance pass of 11-30: a turn's end in a long chat made sixty turns anew, every
+      // answer's markdown read again): the chat's own drawn again, and the chat drawn just before it, shown again from
+      // the shelf — a switch to another chat and back draws neither anew. The one shelved before that lets its drawing go.
+      if (!again) {
+        const off = shelved;
+        const back = off && off.chat === c ? off.view : null;
+        if (off && off.chat !== c) letDrawingGo(off.chat, off.view);
+        const onShelf = (shelved = before ? { chat: before, view } : null);
+        view = back || new Map();
+        // A turn has one row: one the chat shown now holds too (its turns under another chat's object) is taken back.
+        for (const t of onShelf ? c.turns || [] : []) {
+          const v = onShelf?.view.get(t);
+          if (!v) continue;
+          onShelf?.view.delete(t);
+          view.set(t, v);
+        }
+        // Each moved where it goes, out of the document at no point between: the rows shown again into the transcript
+        // first (placed in their order below), then those of the chat that was on screen to the shelf. A pictures strip
+        // moved starts at its first picture: brought to its newest again, as a strip drawn anew is.
+        const coming = [...view.values()].filter((v) => v.root.parentNode !== inner);
+        inner.append(...coming.map((v) => v.root));
+        for (const v of coming) if (v.shots) shotsToNewest(v.shots);
+        placeChildren(shelf, onShelf ? [...onShelf.view.values()].map((v) => v.root) : []);
+      }
       chat = c;
-      view.clear();
       turnTops = null;
       cardWork = null;
-      nearScreen?.disconnect(); // the old rows' waiting loads go with them
-      clampSeen?.disconnect();
-      inner.replaceChildren(loadEarlier);
-      letStripsGo();
-      // The chat drawn before lets its drawing go: a turn read from its session makes its segments anew at its next
-      // draw (`drawTurn`), and the elements they held, each holding its parent, held the whole drawing off the page for
-      // as long as the page kept the chat.
-      if (!again) for (const t of before?.turns || []) if (t.history && t.status !== "streaming") t.segments = [];
+      // The transcript's rows in their order, placed once they are drawn: a row that stands where it stood is not moved.
+      /** @type {Node[]} */
+      const rows = [loadEarlier];
       const turns = c.turns || [];
       // A chat followed at its latest turn draws its newest page: a chat kept open for days draws a page at each of its
       // turns' ends, never every turn added since it opened. One whose reader reads back draws from where they asked
@@ -2337,16 +2453,31 @@ export function createTimeline(host, cb) {
       loadEarlier.textContent = hidden ? `Load earlier messages (${hidden})` : "Load earlier messages";
       // The session's head note: a fork says where it came from; a task that loads a session as material says so.
       if (c.forkNote || (c.load && c.loadTitle && !turns.length)) {
-        inner.append(h("div", { class: "history-note" },
+        rows.push(h("div", { class: "history-note" },
           c.forkNote ? h("span", { class: "fork-head" }, c.forkNote) : null,
           c.load && !turns.length ? h("span", { class: "history-title" }, `“${c.loadTitle}” loads into this chat's first turn as memory material`) : null));
       }
-      inner.append(askedBox);
+      rows.push(askedBox);
       const asked = paintAsked(c);
-      for (const turn of turns.slice(hidden)) drawTurn(c, turn);
+      const shown = turns.slice(hidden);
+      // A turn drawn live starts its drawing over from its run (`startLive`), as one no longer shown lets its rows go, and
+      // one that moved on what its row was made from is drawn anew (`rowMadeOf`).
+      const stands = new Set(shown.filter((t) => !LIVE.has(t.status)));
+      for (const [t, v] of view) if (!stands.has(t) || !rowStands(v, t)) dropView(t, v);
+      dividersNow = engineDividers(turns);
+      try {
+        for (const turn of shown) drawTurn(c, turn, rows);
+      } finally {
+        dividersNow = null;
+      }
       // A rewind of the files alone, while its Undo stands: its line after the newest turn (the Designer's §5).
       if (c.rewind?.what === "files" && Number(c.rewind.files) > 0)
-        inner.append(filesRewoundRow({ turn: Number(c.rewind.turn), files: Number(c.rewind.files) }, { h, undo: () => cb.onUndoRewind?.(c), changes: cb.onRewindFiles ? () => cb.onRewindFiles?.(c) : null }));
+        rows.push(filesRewoundRow({ turn: Number(c.rewind.turn), files: Number(c.rewind.files) }, { h, undo: () => cb.onUndoRewind?.(c), changes: cb.onRewindFiles ? () => cb.onRewindFiles?.(c) : null }));
+      placeChildren(inner, rows);
+      turnTops = null;
+      // Back from the shelf, what its rows follow says what they missed there.
+      catchUp();
+      letStripsGo();
       if (c.live) api_.startLive(c.live);
       paintLive();
       const draft = turns.length === 0 && !asked;
@@ -2408,9 +2539,7 @@ export function createTimeline(host, cb) {
     dropTurn(turn) {
       const v = view.get(turn);
       if (!v) return;
-      v.root.remove();
-      view.delete(turn);
-      turnTops = null;
+      dropView(turn, v);
       refreshNav();
     },
 
@@ -2456,7 +2585,7 @@ export function createTimeline(host, cb) {
       const v = view.get(turn);
       if (!v?.before) return;
       // Where the conversation's engine changed (HarnessV3-Views VW-D8): the divider stands nearest the turn.
-      const engine = engineDividers(chat?.turns || []).get(turn);
+      const engine = (dividersNow ?? engineDividers(chat?.turns || [])).get(turn);
       // Each row kept while what it is drawn from holds, and placed, never put in again (`keptBoundaries`).
       const divider = engine ? JSON.stringify([engine, turn.startedAt]) : "";
       if (v.divider?.sig !== divider) v.divider = engine ? { sig: divider, row: engineDivider(engine, turn.startedAt) } : null;
@@ -2642,12 +2771,17 @@ export function createTimeline(host, cb) {
 
     /** The run's events, aligned: cards before the next text block. A turn with no run of its own (an outside
      *  client's, a chat read from a coding agent's files) draws the cards of its archived work instead (D8,
-     *  `archiveCards`): each after the words that led to it. @param {any} turn @param {any} [aligned] */
-    placeCards(turn, aligned = null) {
-      if (!owned(turn)) return;
+     *  `archiveCards`): each after the words that led to it. `lay: false`: the caller lays the turn out after
+     *  (`drawTurn`), with the outputs' places this returns. @param {any} turn @param {any} [aligned]
+     *  @param {{ lay?: boolean }} [o] */
+    placeCards(turn, aligned = null, { lay = true } = {}) {
+      if (!owned(turn)) return null;
       const v = ensureView(turn);
       const al = aligned || turn.aligned;
-      if (!al) return void archiveCards(turn);
+      if (!al) {
+        archiveCards(turn);
+        return null;
+      }
       turn.aligned = al;
       const live = turn.status === "streaming" || turn.status === "paused";
       // The rows and boxes drawn last stay while what each is drawn from holds (`keptBox`, render.js `DrawnRows`), and
@@ -2756,8 +2890,10 @@ export function createTimeline(host, cb) {
         turn.segments.push({ kind: "files", round: Infinity, el: box });
       }
       paintOrders(turn, v);
+      if (!lay) return outputs;
       layout(turn, v);
       keepOutputs(outputs, v.root);
+      return null;
     },
 
     /** The session's sub-agents moved: the order rows on screen take their workers' states now (VW-D8). */
@@ -3028,6 +3164,7 @@ export function createTimeline(host, cb) {
         v.fold.el.replaceWith(next.el);
         v.fold = next;
       }
+      v.madeFold = foldMadeOf(turn);
       // The settled turn's cards (BUG-13/16): the files-changed summary appears at the end, and the messages drawn in
       // the flow while it ran join the box between the work and the reply.
       api_.placeCards(turn);

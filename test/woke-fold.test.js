@@ -134,7 +134,7 @@ describe("the lines under a turn's capsule fold to one row (woke-fold)", () => {
     // A hydrate makes every turn anew (app.js `hydrate`, lib/turn-reads.js `withReadRuns`): what the page keeps of a turn
     // goes onto its fresh copy — an ended one's here.
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-    assert.match(app, /const turns = withReadRuns\(withReadWork\(transcriptTurns\(tr\), chat\.turns\), chat\.turns, keptOfTurn\);/);
+    assert.match(app, /const turns = withReadRuns\(withReadWork\(transcriptTurns\(tr, chat\.turns\), chat\.turns\), chat\.turns, keptOfTurn\);/);
     const ended = { agent: "Claude Code", tasks: [{ status: "failed", summary: "a\nb" }] };
     const drawn = transcriptTurns(ownTranscript(ended, false));
     linesOf(ownRow(drawn[0]))[0].dispatch("click");

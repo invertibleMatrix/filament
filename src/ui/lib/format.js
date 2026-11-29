@@ -2,9 +2,37 @@
 // Display formatting shared by the admin dashboard and, later, the harness page. En-dash is the empty
 // sentinel so a missing number never renders as "0" or "undefined".
 
+// The formatters made once: a number's or a date's `toLocale…String` makes one anew at each call, and a chat's footers
+// call them for every turn drawn (the performance pass of 11-30: a fifth of a turn's end in a long chat).
+const NUMBER_HERE = new Intl.NumberFormat();
+const NUMBER_EN = new Intl.NumberFormat("en-US");
+/** A date's formatter holds the time zone it was made in: made again once the computer's has changed, looked at once a
+ *  minute at most (a page stays open for days, and its computer travels). */
+const dates = { zone: "", at: 0, hourMinute: /** @type {Intl.DateTimeFormat | null} */ (null), monthDay: /** @type {Intl.DateTimeFormat | null} */ (null) };
+const datesNow = () => {
+  const now = Date.now();
+  if (dates.hourMinute && now - dates.at < 60_000) return dates;
+  dates.at = now;
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (dates.hourMinute && zone === dates.zone) return dates;
+  return Object.assign(dates, {
+    zone,
+    hourMinute: new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", hour12: false }),
+    monthDay: new Intl.DateTimeFormat([], { month: "short", day: "numeric" }),
+  });
+};
+/** A number as this page's language groups it: `Number(v).toLocaleString()`. @param {number} v */
+export const numberHere = (v) => NUMBER_HERE.format(v);
+/** A number grouped as English does, `1,234`: `Number(v).toLocaleString("en-US")`. @param {number} v */
+export const numberEn = (v) => NUMBER_EN.format(v);
+/** `HH:mm`, as this page's language says it. @param {Date} d */
+export const hourMinute = (d) => /** @type {Intl.DateTimeFormat} */ (datesNow().hourMinute).format(d);
+/** `Nov 30`, as this page's language says it. @param {Date} d */
+export const monthDay = (d) => /** @type {Intl.DateTimeFormat} */ (datesNow().monthDay).format(d);
+
 export const fmt = {
   /** @param {any} v */
-  n: (v) => (v == null ? "–" : Number(v).toLocaleString()),
+  n: (v) => (v == null ? "–" : numberHere(Number(v))),
   /** @param {any} v */
   ms: (v) => (v == null ? "–" : v < 1000 ? `${v} ms` : `${(v / 1000).toFixed(1)} s`),
   /** @param {any} v */

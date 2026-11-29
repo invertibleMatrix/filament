@@ -255,6 +255,17 @@ export function standing(el) {
 }
 
 /**
+ * Whether `node` stands aside: in a container marked `data-aside` — in the document, hidden, kept to be shown again (the
+ * transcript's shelf: the chat drawn just before the one on screen). What follows a node while it stands on the page
+ * holds it on; what paints or offers for the page on screen leaves it be until it is back.
+ * @param {Node | null | undefined} node
+ */
+export function isAside(node) {
+  const el = /** @type {any} */ (node?.nodeType === 1 ? node : node?.parentElement);
+  return !!el?.closest?.("[data-aside]");
+}
+
+/**
  * `live` made to look and act as `next`, of the same kind (`sameKind`), every element of it that stands kept. An
  * element whose draw says `data-placed` keeps its children: its owner places them, or a read that lands after the draw
  * fills them (`standing`).

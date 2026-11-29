@@ -2,7 +2,7 @@
 // The transcript's vocabulary for tool activity, steering and the follow-scroll: pure helpers, tested in
 // test/harness-page.test.js. The verb grammar is tense-per-status: a running call is present
 // tense, a finished one past, and a failure or refusal says so in words.
-import { fmt, presetWords } from "../../lib/format.js";
+import { fmt, hourMinute, monthDay, numberEn, presetWords } from "../../lib/format.js";
 import { costWords, listDiffers } from "../../lib/cost.js";
 import { cacheSaid } from "../../lib/cache-facts.js";
 import { methodOf, wayName, nameIn, SUBAGENT_VIEW_WORDS, FORK_TRANSCRIPT_WORDS, CARRY_WORDS } from "../../lib/context-words.js";
@@ -1593,9 +1593,16 @@ export function splitNote(blocks, note) {
   if (!words || i < 0) return list;
   const text = String(list[i].text ?? "");
   if (text === words || !text.endsWith(words)) return list;
+  // The same two blocks for the same block and note: the timeline keeps a block's drawing by the block (`drawTurn`).
+  const had = notesSplit.get(list[i]);
+  if (had?.text === text && had.words === words) return [...list.slice(0, i), ...had.made, ...list.slice(i + 1)];
   const head = text.slice(0, text.length - words.length).replace(/\s+$/, "");
-  return [...list.slice(0, i), ...(head ? [{ type: "text", text: head }] : []), { type: "text", text: words }, ...list.slice(i + 1)];
+  const made = [...(head ? [{ type: "text", text: head }] : []), { type: "text", text: words }];
+  notesSplit.set(list[i], { text, words, made });
+  return [...list.slice(0, i), ...made, ...list.slice(i + 1)];
 }
+/** Each block `splitNote` split, with the words it split it at and the blocks it made. @type {WeakMap<object, { text: string, words: string, made: any[] }>} */
+const notesSplit = new WeakMap();
 
 /**
  * Whether a live drawing starts over: its block handles were drawn into a view a render has since rebuilt (Load
@@ -1630,12 +1637,12 @@ export function messageTimeLabel(at, now = new Date()) {
   if (!at) return "";
   const then = new Date(at);
   if (!Number.isFinite(then.getTime())) return "";
-  const hhmm = then.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const hhmm = hourMinute(then);
   const day = (/** @type {Date} */ d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(now) - day(then)) / 86400000);
   if (days <= 0) return hhmm;
   if (days === 1) return `Yesterday ${hhmm}`;
-  return then.toLocaleDateString([], { month: "short", day: "numeric" });
+  return monthDay(then);
 }
 
 /**
@@ -2658,7 +2665,7 @@ export function factsLine(facts) {
   if (!facts || typeof facts !== "object") return [];
   /** @type {{ id: string, text: string, title: string, tone?: string }[]} */
   const out = [];
-  const n = (x) => (Number(x) || 0).toLocaleString("en-US");
+  const n = (x) => numberEn(Number(x) || 0);
   // The models the turn's tokens were counted on, where its coding agent said them (HarnessV4_Tasks C13): `model` is
   // the one the turn asked for. More than one is said beside it, and each is named in a row of the details card.
   const counted = Array.isArray(facts.models) ? facts.models.filter((/** @type {any} */ m) => m?.model) : [];
@@ -2812,7 +2819,7 @@ const FIT_WORDS = Object.freeze(/** @type {Record<string, string>} */ ({ fits: "
  * @param {string} verdict @param {number | null} [usable]
  */
 export function verdictWords(verdict, usable = null) {
-  const edge = Number(usable) > 0 ? ` (compacts at ${Number(usable).toLocaleString("en-US")})` : "";
+  const edge = Number(usable) > 0 ? ` (compacts at ${numberEn(Number(usable))})` : "";
   if (verdict === "fits") return `fits${edge}`;
   if (verdict === "tight") return `fits, near the compaction line${edge}`;
   if (verdict === "edge") return `past the compaction line${edge}`;
@@ -2841,7 +2848,7 @@ const DEVELOPERS_WAIT = /^the developer's\b/;
 export function turnStateWords(e, team = false) {
   const why = String(e?.why || "");
   if (e?.to === "sent") return why;
-  if (e?.to === "planning") return e.tokens ? `thinking · about ${e.tokens.toLocaleString("en-US")} tokens` : "thinking";
+  if (e?.to === "planning") return e.tokens ? `thinking · about ${numberEn(Number(e.tokens))} tokens` : "thinking";
   if (e?.to === "observing") return "reading results";
   if (e?.to === "waiting" && (e.retry || e.queue)) return why;
   if (e?.to === "waiting") return DEVELOPERS_WAIT.test(why) ? "waiting for your agent" : team ? "waiting for its workers" : "waiting for its agents";

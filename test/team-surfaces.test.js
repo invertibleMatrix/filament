@@ -1069,7 +1069,7 @@ describe("the page's wiring (source contract: the page boots a DOM at import)", 
   // (fails before: yes — the conversation drew no divider where a team took over, no order rows and no tag)
   test("the timeline: the divider before its turn, the order rows under the reply, repainted as the list moves; the footer's tag", () => {
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-    assert.match(timeline, /const engine = engineDividers\(chat\?\.turns \|\| \[\]\)\.get\(turn\);[\s\S]{0,400}v\.divider = engine \? \{ sig: divider, row: engineDivider\(engine, turn\.startedAt\) \} : null;\n\s*placeChildren\(v\.before, \[\.\.\.keptBoundaries\(\(v\.keptBefore \|\|= new Map\(\)\), turn\.boundaries \|\| \[\], !!engine\), \.\.\.\(v\.divider \? \[v\.divider\.row\] : \[\]\)\]\);/);
+    assert.match(timeline, /const engine = \(dividersNow \?\? engineDividers\(chat\?\.turns \|\| \[\]\)\)\.get\(turn\);[\s\S]{0,400}v\.divider = engine \? \{ sig: divider, row: engineDivider\(engine, turn\.startedAt\) \} : null;\n\s*placeChildren\(v\.before, \[\.\.\.keptBoundaries\(\(v\.keptBefore \|\|= new Map\(\)\), turn\.boundaries \|\| \[\], !!engine\), \.\.\.\(v\.divider \? \[v\.divider\.row\] : \[\]\)\]\);/);
     // The agent's notices (HarnessV4_Tasks C21) stand between the reply's words and the order rows.
     assert.match(timeline, /\.\.\.after\.map\(\(s\) => s\.el\), v\.notices, v\.orders, live \? steers : null,/);
     assert.match(timeline, /for \(const \[turn, v\] of view\) if \(turn\.aligned && paintOrders\(turn, v\)\) layout\(turn, v\);/);

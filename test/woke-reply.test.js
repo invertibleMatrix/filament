@@ -11,6 +11,9 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { alignEvents, foldParts, wokeReplies, partSpans, partWords } from "../src/ui/harness/lib/labels.js";
 import { createAgentRun } from "../src/app/agent-run.js";
 
+/** The transcript the timeline draws in `host`: the chat drawn just before stands hidden beside it, on its shelf. @param {any} host */
+const shownIn = (host) => host.querySelector(".transcript");
+
 const T0 = 1_800_000_000_000;
 const tool = (/** @type {number} */ round, /** @type {string} */ id) => [
   { type: "tool-start", round, name: "bash", args: "npm test", id, input: { command: "npm test" } },
@@ -193,7 +196,7 @@ describe("the timeline", () => {
     turn.blocks = blocks;
     chat.live = null;
     tl.render(chat);
-    const turnEl = host.querySelectorAll(".assistant-turn").at(-1);
+    const turnEl = shownIn(host).querySelectorAll(".assistant-turn").at(-1);
     return turnEl.querySelectorAll("details.work-fold").map((/** @type {any} */ f) => [f.querySelector(".work-label").textContent, f.querySelector(".work-label").title || ""]);
   };
   const compaction = [
@@ -232,7 +235,7 @@ describe("the timeline", () => {
     turn.blocks = blocks;
     chat.live = null;
     tl.render(chat);
-    const turnEl = host.querySelectorAll(".assistant-turn").at(-1);
+    const turnEl = shownIn(host).querySelectorAll(".assistant-turn").at(-1);
     const folds = turnEl.querySelectorAll("details.work-fold");
     assert.equal(folds.length, 2, "the work before the reply, and the work after it");
     const [own, afterIt] = folds;

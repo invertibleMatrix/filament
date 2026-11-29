@@ -9,6 +9,9 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 
+/** The transcript the timeline draws in `host`: the chat drawn just before stands hidden beside it, on its shelf. @param {any} host */
+const shownIn = (host) => host.querySelector(".transcript");
+
 /** @type {ReturnType<typeof stubDocument>} */
 let dom;
 /** @type {any} */
@@ -42,8 +45,8 @@ after(() => {
 
 /** The words of the row's buttons that have any, and its waiting line. */
 const footOf = () => ({
-  buttons: host.querySelectorAll("button").map((/** @type {any} */ b) => String(b.textContent || "")).filter((t) => /^(Cancel|Stop it and go first)$/.test(t)),
-  line: host.querySelectorAll(".a-flag").map((/** @type {any} */ f) => String(f.textContent || "")).filter((t) => t.startsWith("Waiting")),
+  buttons: shownIn(host).querySelectorAll("button").map((/** @type {any} */ b) => String(b.textContent || "")).filter((t) => /^(Cancel|Stop it and go first)$/.test(t)),
+  line: shownIn(host).querySelectorAll(".a-flag").map((/** @type {any} */ f) => String(f.textContent || "")).filter((t) => t.startsWith("Waiting")),
 });
 
 // (fails before: yes — on e7f453755 the footer was drawn once, as the send that met the running turn ended: the Stop it
@@ -92,7 +95,7 @@ test("a waiting row keeps its line, Cancel and Stop: drawn again with its chat, 
 // map of 11-01 (P8): its Copy, which copied nothing — the message has no reply)
 test("a waiting row offers no Retry, no Fork and no Copy: its message sends itself, or is cancelled", () => {
   tl.render({ turns: [waitingTurn()], live: null });
-  const titles = host.querySelectorAll(".a-foot button").map((/** @type {any} */ b) => String(b.getAttribute?.("title") || ""));
+  const titles = shownIn(host).querySelectorAll(".a-foot button").map((/** @type {any} */ b) => String(b.getAttribute?.("title") || ""));
   assert.ok(footOf().buttons.includes("Cancel"), titles.join(" | "));
   assert.deepEqual(titles.filter((t) => /^(Retry|Fork|Copy)/.test(t)), []);
 });
@@ -102,7 +105,7 @@ test("a waiting row offers no Retry, no Fork and no Copy: its message sends itse
 test("a waiting row's line says its words anew in place: its footer and Cancel stand as drawn", () => {
   const turn = waitingTurn();
   tl.render({ turns: [turn], live: null });
-  const cancelOf = () => host.querySelectorAll("button").find((/** @type {any} */ b) => b.textContent === "Cancel");
+  const cancelOf = () => shownIn(host).querySelectorAll("button").find((/** @type {any} */ b) => b.textContent === "Cancel");
   const cancel = cancelOf();
   turn.waitingText = "Waiting — Claude Code is working on its own · 1 min · idle 2 s";
   tl.waitingLine(turn);
@@ -114,7 +117,7 @@ test("a waiting row's line says its words anew in place: its footer and Cancel s
 // have)
 test("a waiting row withdrawn offers no Fork; its Retry sends the message after all", () => {
   tl.render({ turns: [waitingTurn({ status: "stopped", withdrawn: true, cancelWait: null, stopIt: null, waitingText: null })], live: null });
-  const titles = host.querySelectorAll("button").map((/** @type {any} */ b) => String(b.getAttribute?.("title") || ""));
+  const titles = shownIn(host).querySelectorAll("button").map((/** @type {any} */ b) => String(b.getAttribute?.("title") || ""));
   assert.deepEqual(titles.filter((t) => /^Fork/.test(t)), [], titles.join(" | "));
   assert.ok(titles.some((t) => /^Retry/.test(t)), titles.join(" | "));
 });
@@ -126,7 +129,7 @@ test("a scroll to a turn's number goes to the turn on record, not a withdrawn ro
   const sent = waitingTurn({ n: 2, status: "done", cancelWait: null, stopIt: null, waitingText: null, userText: "the words sent", userContent: [{ type: "text", text: "the words sent" }] });
   tl.render({ turns: [withdrawn, sent], live: null });
   assert.equal(tl.scrollToTurn(2), true);
-  const lit = host.querySelectorAll(".turn-hl").map((/** @type {any} */ el) => String(el.textContent || ""));
+  const lit = shownIn(host).querySelectorAll(".turn-hl").map((/** @type {any} */ el) => String(el.textContent || ""));
   assert.deepEqual([lit.some((t) => t.includes("the words sent")), lit.some((t) => t.includes("the words withdrawn"))], [true, false], lit.join(" | "));
 });
 

@@ -11,6 +11,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 
+/** The transcript the timeline draws in `host`: the chat drawn just before stands hidden beside it, on its shelf. @param {any} host */
+const shownIn = (host) => host.querySelector(".transcript");
+
 /** @type {ReturnType<typeof stubDocument>} */
 let dom;
 /** @type {any} */
@@ -109,14 +112,14 @@ test("a message read while the turn ran keeps its place in the work once the tur
   await tl.finish(live, "done");
   chat.live = null;
   tl.render(chat);
-  const fold = host.querySelector("details.work-fold");
+  const fold = shownIn(host).querySelector("details.work-fold");
   const inFold = fold.querySelectorAll(".steer");
   assert.equal(inFold.length, 1, "the message stands in the work, where it joined");
   const order = walk(fold);
   const tool = order.findIndex((n) => n.classList?.contains("tool-row"));
   assert.ok(tool >= 0 && order.indexOf(inFold[0]) > tool, "after the round's command that it came in beside");
-  assert.equal(host.querySelectorAll(".a-final .steers .steer").length, 0, "none in the box above the reply");
-  const copies = host.querySelectorAll(".steers.is-heard .steer");
+  assert.equal(shownIn(host).querySelectorAll(".a-final .steers .steer").length, 0, "none in the box above the reply");
+  const copies = shownIn(host).querySelectorAll(".steers.is-heard .steer");
   assert.equal(copies.length, 1, "a copy where the work splits at it, for when the work is folded away");
   assert.equal(copies[0].classList.contains("is-inline"), true, "marked as drawn in the work too, so the page shows it only while the work is folded");
   const kids = [...fold.parentNode.children];
@@ -138,7 +141,7 @@ test("each message stands between the folds where the agent read it, shown while
   turn.endedAt = T0 + 400_000;
   chat.live = null;
   tl.render(chat);
-  const turnEl = host.querySelectorAll(".assistant-turn").at(-1);
+  const turnEl = shownIn(host).querySelectorAll(".assistant-turn").at(-1);
   const folds = turnEl.querySelectorAll("details.work-fold");
   assert.equal(folds.length, 3, "the work up to the first message, the work after it, and the work after the compaction");
   const [own, afterIt, afterCompaction] = folds;
@@ -224,7 +227,7 @@ test("a message typed on the page stands where the run read it, its round the ru
   turn.endedAt = T0 + 400_000;
   chat.live = null;
   tl.render(chat);
-  const turnEl = host.querySelectorAll(".assistant-turn").at(-1);
+  const turnEl = shownIn(host).querySelectorAll(".assistant-turn").at(-1);
   assert.equal(turnEl.querySelectorAll(".a-final .steers .steer").length, 0, "none over the answer");
   const boxes = turnEl.querySelectorAll(".steers.is-heard");
   assert.deepEqual(boxes.map((/** @type {any} */ b) => b.querySelector(".steer-text")?.textContent), ["and fix the docs too", "and the changelog"], "each in its split");

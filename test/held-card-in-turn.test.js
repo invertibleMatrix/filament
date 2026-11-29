@@ -11,6 +11,9 @@ import { alignEvents, cardBoxes } from "../src/ui/harness/lib/labels.js";
 import { createTimeline } from "../src/ui/harness/conversation/timeline.js";
 import { heldActions } from "../src/ui/harness/conversation/held-launch.js";
 
+/** The transcript the timeline draws in `host`: the chat drawn just before stands hidden beside it, on its shelf. @param {any} host */
+const shownIn = (host) => host.querySelector(".transcript");
+
 /** The globals a drawn timeline reads that node lacks, put in for one test and taken out after. @returns {() => void} */
 function pageGlobals() {
   const g = /** @type {any} */ (globalThis);
@@ -67,10 +70,10 @@ test("an answered card stands after the round its agent asked in; one waiting st
     const turn = { n: 1, status: "done", past: false, runId: "r1", blocks: [{ type: "text", text: "Done." }], steers: [], segments: [], boundaries: [], boundariesAfter: [asked, later], aligned, startedAt: T0 };
     tl.render(/** @type {any} */ ({ chainId: "c1", turns: [turn], live: null }));
     await new Promise((r) => queueMicrotask(() => r(null)));
-    const after = () => [...host.querySelectorAll(".boundaries .is-held")].map((/** @type {any} */ r) => r.querySelector(".hl-card")?.getAttribute("data-held"));
+    const after = () => [...shownIn(host).querySelectorAll(".boundaries .is-held")].map((/** @type {any} */ r) => r.querySelector(".hl-card")?.getAttribute("data-held"));
     const inTurn = () => turn.segments.filter((/** @type {any} */ s) => s.kind === "hold").map((/** @type {any} */ s) => [s.round, s.el.querySelector(".hl-card")?.getAttribute("data-held")]);
     assert.deepEqual(inTurn(), [], "waiting: none in the turn");
-    assert.equal(host.querySelectorAll(".is-held").length, 2, "both under the turn while they wait");
+    assert.equal(shownIn(host).querySelectorAll(".is-held").length, 2, "both under the turn while they wait");
     // The first is answered: it moves up, after round 0's box and before round 1's.
     heard.set("a", { hold: { ...asked, state: "accepted", by: "person", answeredAt: T0 + 3_000, started: ["sa_1"], launches: [{ ...asked.launches[0], agent: "sa_1" }] }, heard: Date.now() });
     for (const fn of [...watchers]) fn();

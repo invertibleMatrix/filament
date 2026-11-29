@@ -12,6 +12,9 @@ import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { lift } from "./helpers/app-lift.js";
 import { createDecisions } from "../src/ui/harness/conversation/decisions.js";
 
+/** The transcript the timeline draws in `host`: the chat drawn just before stands hidden beside it, on its shelf. @param {any} host */
+const shownIn = (host) => host.querySelector(".transcript");
+
 /** @type {ReturnType<typeof stubDocument>} */
 let dom;
 /** @type {any} */
@@ -64,7 +67,7 @@ const chatWith = (waits) => {
   return { chat: { chainId: "c1", turns: [turn] }, turn };
 };
 /** The lines on screen pointing to the dock. */
-const pointers = () => [...host.querySelectorAll(".pp-pointer")].map((/** @type {any} */ p) => p.textContent);
+const pointers = () => [...shownIn(host).querySelectorAll(".pp-pointer")].map((/** @type {any} */ p) => p.textContent);
 /** @param {any} p @param {any[]} k */
 const place = (p, k) => p.replaceChildren(...k);
 const io = { answer() {}, always() {}, workerAnswer: async () => true, workerAlways: async () => true, reveal() {}, agentAnswer: async () => "", agentPlan: async () => "", agentPermission() {}, open() {} };
@@ -101,16 +104,16 @@ test("the chat's model changes while the loop's question waits: its line is draw
   const { chat } = chatWith({ paused: PAUSES[0] });
   tl.render(chat);
   assert.deepEqual(pointers(), ["Waiting for your answer, below"]);
-  const first = host.querySelector(".pp-pointer");
+  const first = shownIn(host).querySelector(".pp-pointer");
   tl.paintPointers();
-  assert.equal(host.querySelector(".pp-pointer"), first, "nothing changed: the same line");
+  assert.equal(shownIn(host).querySelector(".pp-pointer"), first, "nothing changed: the same line");
   coder = "Codex";
   tl.paintPointers();
   assert.deepEqual(pointers(), ["Its question waits for Filament's agent, below"], "to a coding agent");
-  const second = host.querySelector(".pp-pointer");
+  const second = shownIn(host).querySelector(".pp-pointer");
   coder = "Claude Code";
   tl.paintPointers();
-  assert.equal(host.querySelector(".pp-pointer"), second, "another coding agent: the same words, the same line");
+  assert.equal(shownIn(host).querySelector(".pp-pointer"), second, "another coding agent: the same words, the same line");
   coder = "";
   tl.paintPointers();
   assert.deepEqual(pointers(), ["Waiting for your answer, below"], "back to Filament's agent");

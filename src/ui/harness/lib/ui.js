@@ -2,7 +2,7 @@
 // The harness's primitives: button, menu, popover, sheet, dialog, confirm, tooltip, toast, pills,
 // collapsible, resizeHandle, fileChip, diffCount. Each returns elements built with h(); trusted markup (icons)
 // goes through { html } only. Geometry lives in zc.css classes and the .zc-* component rules in harness.css.
-import { h, morphChildren, on, standing } from "../../lib/dom.js";
+import { h, isAside, morphChildren, on, standing } from "../../lib/dom.js";
 import { ICONS, icon } from "./icons.js";
 import { toastSaid } from "./page-said.js";
 import { onRedrawn } from "./keep-focus.js";
@@ -74,13 +74,14 @@ export function closeOverlaysFor(anchor) {
 }
 /**
  * Close the menus and popovers whose trigger was drawn again: their anchor was on the page as they opened and is gone
- * now. One left open points at nothing, and the new trigger in its place, another element, would open a second beside
- * it. Asked as a menu or a popover opens, and after each redraw that keeps the focus (keep-focus.js).
+ * now, or set aside with its chat (dom.js `isAside`). One left open points at nothing, and the new trigger in its place,
+ * another element, would open a second beside it. Asked as a menu or a popover opens, and after each redraw that keeps
+ * the focus (keep-focus.js).
  */
 function closeOrphans() {
   for (let i = overlayStack.length - 1; i >= 0; i--) {
     const o = overlayStack[i];
-    if (o?.anchorWasOn && o.anchor?.isConnected === false) o.close();
+    if (o?.anchorWasOn && (o.anchor?.isConnected === false || isAside(o.anchor))) o.close();
   }
 }
 onRedrawn(closeOrphans);

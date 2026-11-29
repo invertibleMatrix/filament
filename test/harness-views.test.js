@@ -577,9 +577,9 @@ describe("Views V2: the views, per chat", () => {
     // Read once; a log aligned whole, whose alignment came with the turn from the reading before, is not read again
     // (history-cards-carried); an ended turn's log is let go of once aligned (the owner's of 11-15), unless a page said a
     // gap in it (the review of 11-16).
-    assert.match(src, /turn\.runRead \|\|= \(turn\.alignCache\?\.whole \? Promise\.resolve\(null\) : runEventsOf\(turn\.runId\)\)/);
+    assert.match(src, /if \(turn\.runRead\) return turn\.runRead;[\s\S]{0,200}?const reading = \(turn\.alignCache\?\.whole \? Promise\.resolve\(null\) : runEventsOf\(turn\.runId\)\)/);
     assert.match(src, /\/runs\/\$\{encodeURIComponent\(runId\)\}\/events\?since=\$\{since\}&limit=\$\{RUN_PAGE\}/, "read a page at a time, to its end");
-    assert.match(src, /\.then\(\(read\) => \{\n\s+api_\.applyEvents\(turn, read\?\.events \?\? null, view\.has\(turn\)\);\n\s+if \(ended && read && !read\.holed\) letGoOfLog\(turn\.alignCache, read\.events\);\n\s+\}\)/, "drawn only onto a drawn turn");
+    assert.match(src, /\.then\(\(read\) => \{\n\s+api_\.applyEvents\(turn, read\?\.events \?\? null, view\.has\(turn\)\);\n\s+if \(ended && read && !read\.holed\) letGoOfLog\(turn\.alignCache, read\.events\);\n\s+if \(read\?\.holed\) again\(\);\n\s+\}\)/, "drawn only onto a drawn turn");
     assert.match(src, /applyEvents\(turn, events, mine = owned\(turn\)\) \{/);
     assert.match(src, /loadRun\(turn\) \{\n\s*return turn\.runRead \|\| cardQueue\.run\(\(\) => historyCards\(turn\)\);/);
     assert.match(readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8"), /loadRun: \(turn\) => transcript\.loadRun\(turn\),/);

@@ -633,6 +633,13 @@ export function reviewsMoved(turns, byTurn) {
 }
 
 /**
+ * What each turn a reading made was made of (`transcriptTurns`): the server's turn it came from, the one after it (its
+ * reply's ask may open that one, `askedIn`), and the rest of the reading it read, said as words.
+ * @type {WeakMap<any, { raw: any, next: any, read: string }>}
+ */
+const madeOf = new WeakMap();
+
+/**
  * The transcript's turns as the timeline renders them. Each turn reads its numbers, notes and card from the
  * transcript's own fields (`facts`, `card`, `clientLabel` — Facade D2/D4/D13); the request records are not read
  * here. Boundaries land on the turn they precede (`boundaries`), or after the last turn
@@ -645,13 +652,39 @@ export function reviewsMoved(turns, byTurn) {
  * it (the facts' `errorDetail`: a coding agent's own error) and the words its failing round had said (`failed.text`),
  * as the turn's last, where they streamed (HarnessV4_Tasks U1).
  * A thread's brief names its starter as the transcript's `threads` does now.
+ * A turn that ended is the page's own turn of that id (`was`) where it is made of the same as then (`madeOf`): the
+ * server's turn the reading kept unchanged (lib/transcript-since.js), the turn after it, and what else of the reading it
+ * reads. Nothing of it is made anew — what the page read and drew of it stands — but its boundary rows, placed again,
+ * and a read of its work that failed, asked again.
  * @param {{ turns?: any[], boundaries?: any[], paused?: { requestId?: string | null, reply?: any } | null, threads?: { from?: { id?: string, title?: string } | null, started?: any[] } | null, reviews?: Record<string, any[]> | null }} transcript
+ * @param {any[] | null} [was]  the chat's turns as the page holds them
  */
-export function transcriptTurns(transcript) {
+export function transcriptTurns(transcript, was = null) {
   const waiting = transcript?.paused?.reply && transcript.paused.requestId ? transcript.paused : null;
   const list = transcript?.turns || [];
+  const had = new Map((was || []).filter((t) => t?.turnId != null && madeOf.has(t)).map((t) => [t.turnId, t]));
   const turns = list.map((t, i) => {
     const ids = Array.isArray(t.requestIds) ? t.requestIds : [];
+    const next = list[i + 1] ?? null;
+    const read = `${waiting && ids.includes(waiting.requestId) ? JSON.stringify(waiting.reply) : ""}|${t.brief ? JSON.stringify(transcript?.threads?.from ?? null) : ""}|${JSON.stringify(transcript?.reviews?.[t.n] ?? null)}`;
+    const old = t.open ? null : had.get(t.turnId);
+    const of = old && madeOf.get(old);
+    if (of && of.raw === t && of.next === next && of.read === read && old.history && old.status === "done") {
+      old.boundaries = [];
+      old.boundariesAfter = [];
+      // A read of its work that failed is asked again, as the turn made anew would ask it.
+      if (old.held?.failed) old.held.failed = "";
+      return old;
+    }
+    const made = madeTurn(t, i, ids);
+    madeOf.set(made, { raw: t, next, read });
+    return made;
+  });
+  placeBoundaries(turns, transcript?.boundaries || []);
+  return turns;
+
+  /** One turn of the reading, made anew. @param {any} t @param {number} i @param {any[]} ids */
+  function madeTurn(t, i, ids) {
     // Sub-agents' messages and background shells' exits Filament put ahead of what was typed are the turn's context,
     // not the developer's words.
     const deliveries = Number(t.deliveries) || 0;
@@ -827,9 +860,7 @@ export function transcriptTurns(transcript) {
       /** @type {any[]} */
       boundariesAfter: [],
     };
-  });
-  placeBoundaries(turns, transcript?.boundaries || []);
-  return turns;
+  }
 }
 
 /** The turn's blocks from what was read of its work, and its counts once all of it is read. @param {any} turn */
@@ -875,7 +906,8 @@ export function withReadWork(turns, was) {
   const had = new Map((was || []).filter((t) => t?.held && t.held.next !== 0 && t.turnId != null).map((t) => [t.turnId, t.held]));
   for (const t of turns) {
     const old = t.held ? had.get(t.turnId) : null;
-    if (!old || old.total !== t.held.total) continue;
+    // A turn the reading kept (`transcriptTurns`) holds its own work already.
+    if (!old || old === t.held || old.total !== t.held.total) continue;
     Object.assign(t.held, { parts: old.parts, calls: old.calls, legs: old.legs, next: old.next });
     workOnto(t);
   }

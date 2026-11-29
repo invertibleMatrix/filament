@@ -227,7 +227,7 @@ describe("the page's wiring", () => {
     assert.match(src("http/admin/sessions.js"), /envelopes: reg\.envelopes \? reg\.envelopes\(r\.params\.id\) : \[\],/);
     assert.match(src("app/agent/subagents.js"), /const envelopesMoved = \(chainId\) => events\.publish\("subagents", \{ type: "subagent-envelopes", chainId \}\);/);
     const app = src("ui/harness/app.js");
-    assert.match(app, /chipActions\.envelopeState = \(n\) => \{[\s\S]{0,200}t\.aligned\?\.opened\?\.get\?\.\(n\)[\s\S]{0,200}return \{ sealed: subagentStore\.sealed\(n\), later: null \};/);
+    assert.match(app, /chipActions\.envelopeState = \(n\) => \{[\s\S]{0,200}t\.aligned\?\.opened\?\.get\?\.\(n\)[\s\S]{0,200}return \{ sealed: holdsShown\(subagentStore\) \? subagentStore\.sealed\(n\) : null, later: null \};/);
     assert.match(app, /chipActions\.openTeam = \(id\) => \{ void openBesideChat\(id\); \};/);
     assert.match(app, /chipActions\.openFlow = \(id\) => openFlowRow\(id\);/);
     assert.match(src("ui/harness/subagent-viewer.js"), /cardsEl\(cell, \{[^}]*asksApart: false, steers: false, ownChat: false \}\)/, "an agent's thread: its cards know only its run");

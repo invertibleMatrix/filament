@@ -518,7 +518,7 @@ describe("the card that asks before a message is sent", () => {
     assert.match(timeline, /watch: watchCompacting,\s+pending: workOf\.get\(turn\) \|\| null,\s+onWorking: \(w\) => \{\s+workOf\.set\(turn, w\);/);
     // The Compacting row gives way to the card that shows the compaction.
     assert.match(timeline, /compactingSaid = progress \? \{ p: progress, o \} : null;\s+\/\/ [^\n]+\n\s+if \(cardWork\) \{\s+cardWork\(progress, o\);\s+progress = null;\s+\}/);
-    assert.match(timeline, /view\.clear\(\);\s+turnTops = null;\s+cardWork = null;/);
+    assert.match(timeline, /chat = c;\s+turnTops = null;\s+cardWork = null;/);
     const app = readFileSync("src/ui/harness/app.js", "utf8");
     assert.match(app, /async function compactAndSend\(chat, turn, choice, once, carry\) \{\n {2}if \(turnRunsIn\(chat\) \|\| !chat\.chainId\) return false;\n {2}const c = choiceCompaction\(choice, once\?\.model \?\? null\);[\s\S]{0,300}?made = await compactSession\(chat, c\.method, c\.way, c\.once, \{ sending: true \}\);[\s\S]{0,200}?if \(made !== true\) return made \|\| false;/);
     assert.match(app, /ways: askChoices\(\{ plan, agent: !!plan\.agent, agentName, now: Date\.now\(\), chosen: sessionKind\(chat\.view\), changed: ask\.kind === "changed" \|\| !!ask\.changes\?\.length \}\),/, "the kind the session chose is chosen first");
@@ -567,7 +567,7 @@ describe("the card that asks before a message is sent", () => {
     assert.match(send, /const unasked = withoutAsked\(chat\.turns, replaces\);\s+if \(unasked\) \{\s+chat\.turns = unasked;\s+transcript\.dropTurn\(replaces\);\s+\}/);
     assert.ok(send.indexOf("const unasked = withoutAsked(") < send.indexOf("n: nextNumber(chat.turns),"));
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-    assert.match(timeline, /dropTurn\(turn\) \{\s+const v = view\.get\(turn\);\s+if \(!v\) return;\s+v\.root\.remove\(\);\s+view\.delete\(turn\);\s+turnTops = null;\s+refreshNav\(\);\s+\},/);
+    assert.match(timeline, /dropTurn\(turn\) \{\s+const v = view\.get\(turn\);\s+if \(!v\) return;\s+dropView\(turn, v\);\s+refreshNav\(\);\s+\},/);
     // Retry asks it too since the review of c2ee8d232 (a message waiting on its row); Continue on asks again once the
     // session's model is written (the review of bbe9eab53), in words that say the model is written (that of 134f74bd5).
     assert.equal((app.match(/if \(turnRunsIn\(chat\)/g) || []).length, 7, "Compact and send, Send as it is, the way to stop being asked, the card you brought up between turns, Switch and send, a switch's handoff, and Retry");

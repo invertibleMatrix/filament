@@ -204,14 +204,14 @@ describe("the page: a turn whose work is held back", () => {
     // (What was read of an ended turn's run comes with it too, `withReadRuns`: chat-open-path.)
     // (Its turns put together whole first where it read those written since its last read, `transcriptWhole`:
     // transcript-since.)
-    assert.match(app, /const sent = await api\(`\/sessions\/\$\{encodeURIComponent\(chainId\)\}\/transcript\?work=held\$\{writtenSince\(held, chainId\)\}`\);\n[\s\S]{0,800}?const tr = read\.tr;\n[\s\S]{0,400}?const turns = withReadRuns\(withReadWork\(transcriptTurns\(tr\), chat\.turns\), chat\.turns, /);
+    assert.match(app, /const sent = await api\(`\/sessions\/\$\{encodeURIComponent\(chainId\)\}\/transcript\?work=held\$\{writtenSince\(held, chainId\)\}`\);\n[\s\S]{0,800}?const tr = read\.tr;\n[\s\S]{0,600}?const turns = withReadRuns\(withReadWork\(transcriptTurns\(tr, chat\.turns\), chat\.turns\), chat\.turns, /);
     const timeline = src("conversation/timeline.js");
     assert.match(timeline, /if \(turn\.history && unread\(turn\.held\)\) whenNear\(v\.root, \(\) => \(unread\(turn\.held\) \? heldWork\(c, turn\) : undefined\)\);/, "through the queue a run's cards are read through, once the row is near");
     assert.match(timeline, /return !!held && held\.next === 0 && !held\.failed && !held\.reading;/, "a failed read is not tried again by itself");
     assert.match(timeline, /held\.reading = api\(`\/sessions\/\$\{encodeURIComponent\(String\(c\.chainId\)\)\}\/turns\/\$\{Number\(turn\.n\)\}\/work\?from=\$\{held\.next\}`\)\s+\.then\(\(page\) => void takeWork\(turn, page\), \(e\) => \{ held\.failed = String\(e\?\.message \|\| e\); \}\)/, "a failure is kept with its cause, for the row to say");
     assert.match(timeline, /const more = heldRow\(c, turn\);\s+if \(more\) turn\.segments\.push\(\{ kind: "held", el: more \}\);/, "the row is a segment of the fold: its header stands while the work is read");
     assert.match(timeline, /w\.action \? h\("button", \{ class: "tool-note link", type: "button", onclick: \(\) => void heldWork\(c, turn\) \}, w\.action\) : null/);
-    assert.match(timeline, /if \(!al\) return void archiveCards\(turn\);/, "a turn with no run of its own");
+    assert.match(timeline, /if \(!al\) \{\s+archiveCards\(turn\);\s+return null;\s+\}/, "a turn with no run of its own");
     assert.match(timeline, /const hnd = drawn\.get\(b\) \|\| \(b\.type === "thinking" \? thinkEl\(b, \{ isFirst: firstThink \}\) : blockEl\(b\)\);/, "a block drawn once is not drawn again when more work joins");
     assert.match(timeline, /if \(p\.drawn !== p\.tools\.length\)\s+Object\.assign\(p, \{ drawn: p\.tools\.length, el: h\("div", \{ class: "cards" \}, \.\.\.archivedRows\(p\.tools, \{ key: `\$\{turn\.turnId \?\? turn\.n\}-\$\{i\}`, turnAt: turnAtOf\(turn\) \}\)\) \}\);/, "a box is drawn once, and again only when calls joined it");
     assert.match(src("conversation/turn.js"), /return \{ el: det, body, setState, setSkip, recount, part \};/);

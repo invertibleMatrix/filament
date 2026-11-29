@@ -209,7 +209,8 @@ describe("where it sits", () => {
     // (fails before: yes — the review of 3b0b53c4c: a card read after its chat was switched away from offered Outputs to
     // the chat shown, its panes each chat's own now)
     const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
-    assert.match(timeline, /if \(outside && card\.isConnected && !seen\) \{\n\s*seen = true;\n\s*onOutsideSeen\?\.\(\);/, "a turn's card: offered while it is on screen, once");
+    // On its chat's shelf (the chat drawn just before), once it is back (turns-kept).
+    assert.match(timeline, /if \(outside && card\.isConnected && !seen\) \{\n\s*const offer = \(\) => \{\n\s*if \(seen\) return;\n\s*seen = true;\n\s*onOutsideSeen\?\.\(\);\n\s*\};\n\s*if \(isAside\(card\)\) whenBack\(card, offer\);\n\s*else offer\(\);/, "a turn's card: offered while it is on screen, once");
     assert.match(timeline, /const v = view\.get\(turn\);\n {8}if \(out\.outside\?\.length && v\?\.root\.isConnected\) cb\.onOutsideSeen\?\.\(\);/, "a turn's tree: the same");
   });
 

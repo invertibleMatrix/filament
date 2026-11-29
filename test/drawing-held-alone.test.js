@@ -160,5 +160,5 @@ test("a pictures strip off the page has its size's watch ended: as a strip is re
   assert.match(timeline, /const w = \{ strip, watch \};\s+stripWatches\.add\(w\);\s+watch\.observe\(strip\);/, "every watch is counted");
   assert.match(timeline, /watch\.disconnect\(\);\s+stripWatches\.delete\(w\);\s+\}\);/, "and uncounted as it ends");
   assert.match(timeline, /v\.shots\?\.remove\(\);\s+v\.shots = pics\.length \? pictureStrip\(pics\) : null;\s+letStripsGo\(\);/, "a strip replaced");
-  assert.match(timeline, /render\(c\) \{[^]{0,900}?inner\.replaceChildren\(loadEarlier\);\s+letStripsGo\(\);/, "a chat drawn anew, its old turns off the page");
+  assert.match(timeline, /render\(c\) \{[^]{0,6000}?for \(const turn of shown\) drawTurn\(c, turn, rows\);\s+\} finally \{\s+dividersNow = null;\s+\}[^]{0,600}?placeChildren\(inner, rows\);\s+turnTops = null;\s+(?:\/\/ [^\n]+\n\s+)?catchUp\(\);\s+letStripsGo\(\);/, "a chat drawn, the turns it no longer shows off the page");
 });

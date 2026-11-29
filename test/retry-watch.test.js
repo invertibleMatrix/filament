@@ -16,6 +16,9 @@ import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { againOf, sentOnce, wordsAgain } from "../src/ui/harness/lib/labels.js";
 import { footerEl } from "../src/ui/harness/conversation/turn.js";
 
+/** The transcript the timeline draws in `host`: the chat drawn just before stands hidden beside it, on its shelf. @param {any} host */
+const shownIn = (host) => host.querySelector(".transcript");
+
 /** @type {ReturnType<typeof stubDocument>} */
 let dom;
 /** @type {any} */
@@ -96,7 +99,7 @@ test("on a failure: a wake's Retry is handed on with its turn — which names th
   const drawn = (turn) => {
     const chat = { turns: [turn], live: null };
     tl.render(chat);
-    const of = (/** @type {string} */ words) => host.querySelectorAll("button").filter((/** @type {any} */ b) => b.textContent === words);
+    const of = (/** @type {string} */ words) => shownIn(host).querySelectorAll("button").filter((/** @type {any} */ b) => b.textContent === words);
     return { chat, retry: of("Retry"), dismiss: of("Dismiss") };
   };
   for (const turn of [t.bare, t.opening]) {

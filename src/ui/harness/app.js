@@ -1141,8 +1141,19 @@ function noteOverruled(chat, list, words) {
 // A report the developer kept aside: its transcript row reads the exchange's delivery from the store, sends it on and
 // follows the store until it is sent. A sub-agent the registry forgot (a restart) is known only by the session's
 // record of the reports sent on (the transcript's `subagentSent`) and of the ones it still keeps (`subagentHeld`).
+/**
+ * Whether a store that follows one chat at a time holds the chat on screen. A switch draws the chat before its stores
+ * move to it (`refreshStatus` → `setChain`), and a row drawn then, or back from the transcript's shelf, read the chat it
+ * came from: that one's list, answered without this chat's sub-agent, said it was gone, and its row let go of the files
+ * it still had waiting, for good (the review of 11-30). Until the store holds the chat, what it says of it is not known.
+ * @param {{ chainId: () => string | null | undefined }} store
+ */
+const holdsShown = (store) => {
+  const chat = chatOf(state.currentId);
+  return !!chat?.chainId && String(store.chainId() ?? "") === String(chat.chainId);
+};
 chipActions.subagentDelivery = (id, exchange) => {
-  const row = subagentStore.row(id);
+  const row = holdsShown(subagentStore) ? subagentStore.row(id) : null;
   if (row) return row.exchanges[exchange]?.delivery ?? null;
   const chat = chatOf(state.currentId);
   const key = `${id}:${exchange}`;
@@ -1167,7 +1178,7 @@ chipActions.sendSubagent = async (id, exchange) => {
 };
 chipActions.watchSubagents = (fn) => subagentStore.onChange(fn);
 // A sub-agent's row, for the card of a call whose run stopped hearing of it: its end is the list's.
-chipActions.subagentRow = (id) => subagentStore.row(id);
+chipActions.subagentRow = (id) => (holdsShown(subagentStore) ? subagentStore.row(id) : null);
 // What a helper drew in one exchange, for its card's "Drew" line (HarnessV4_Visuals_Plan VS-D50): the page's list says
 // it while Filament holds the agent; else the session's record of where each is kept — on the turn that launched it,
 // or on the session itself.
@@ -1190,7 +1201,7 @@ chipActions.envelopeState = (n) => {
     const at = t.aligned?.opened?.get?.(n);
     if (at) return { sealed: false, later: { turn: Number(t.n) || 0, round: at.round, by: at.by } };
   }
-  return { sealed: subagentStore.sealed(n), later: null };
+  return { sealed: holdsShown(subagentStore) ? subagentStore.sealed(n) : null, later: null };
 };
 chipActions.openTeam = (id) => { void openBesideChat(id); };
 chipActions.openFlow = (id) => openFlowRow(id);
@@ -1200,7 +1211,7 @@ chipActions.openChat = (chain) => openChain(chain);
 // where it can, else on that machine's whole page (s2e).
 chipActions.openOnMachine = typeof (/** @type {any} */ (globalThis).filamentApp?.openOn) === "function" ? (m, chat) => sidebar.openOnMachine(m, deskRoute({ chain: chat, thread: null })) : null;
 // …and whether that list was answered: only then is a sub-agent it has no row of one Filament holds no longer.
-chipActions.subagentsKnown = () => subagentStore.known();
+chipActions.subagentsKnown = () => holdsShown(subagentStore) && subagentStore.known();
 // …and how such a one ended, as its own run's log says.
 chipActions.subagentLogged = (sub) => subagentStore.logged(sub);
 // …and an answer the list carries as a head, in its agent's cards' form.
@@ -1208,7 +1219,7 @@ chipActions.subagentCard = (id, exchange) => subagentStore.card(id, exchange);
 // A sub-agent's own worktree: what the store says waits to be applied (null when the registry forgot it — the
 // repository still holds the work, so Apply goes on working). Its Apply is in Changes' agents band and its thread.
 chipActions.subagentWork = (id) => {
-  const w = subagentStore.row(id)?.work;
+  const w = holdsShown(subagentStore) ? subagentStore.row(id)?.work : null;
   return w ? { pending: w.pending, applied: w.applied, hand: !!w.lastApplied?.hand, found: !!w.lastApplied?.hand && w.lastApplied.by === "found", undo: !!w.lastApplied?.undo } : null;
 };
 // A card's or a mark's "Review ›": the agent's row in Changes, open on its Apply (the Designer's of 10-27).
@@ -1395,7 +1406,7 @@ async function answerInTeam(tid, id, a) {
     return false;
   }
 }
-besideActions.row = (id) => besideStore.row(id);
+besideActions.row = (id) => (holdsShown(besideStore) ? besideStore.row(id) : null);
 besideActions.watch = (fn) => besideStore.onChange(fn);
 besideActions.set = besideIO.set;
 besideActions.notify = besideIO.notify;
@@ -5398,9 +5409,12 @@ async function hydrate(chat, { whole = false } = {}) {
   chat.served = read.served;
   const tr = read.tr;
   opening.delete(chat);
-  // …and what it had read of an ended turn's run, its changes and the meter's record (lib/turn-reads.js): a reading
-  // makes every turn anew, and each would read them all again. The way a limit card took goes with them (`keptOfTurn`).
-  const turns = withReadRuns(withReadWork(transcriptTurns(tr), chat.turns), chat.turns, keptOfTurn);
+  // An ended turn the reading holds unchanged is the page's own, as read and drawn (`transcriptTurns`); one it makes
+  // anew takes what the page had read of its run, its changes and the meter's record (lib/turn-reads.js), which it would
+  // read all again. The way a limit card took goes with them (`keptOfTurn`).
+  const turns = withReadRuns(withReadWork(transcriptTurns(tr, chat.turns), chat.turns), chat.turns, keptOfTurn);
+  // A question the session holds is put on its newest turn from this read (below): one a kept turn held is over.
+  for (const t of turns) if (t.paused) t.paused = null;
   // The compaction running for it now (HarnessV4_Tasks U3-5): a page opened while one runs draws it at once. The
   // feed's word, where it came after this read was asked, is the newer one.
   if ((state.compactingHeard.get(String(chat.chainId)) || 0) < asked) noteCompacting(String(chat.chainId), tr.compacting || null);

@@ -17,6 +17,9 @@ import { askCard, askOf, switchCard, withoutAsked } from "../src/ui/harness/conv
 import { againOf } from "../src/ui/harness/lib/labels.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";
 
+/** The transcript the timeline draws in `host`: the chat drawn just before stands hidden beside it, on its shelf. @param {any} host */
+const shownIn = (host) => host.querySelector(".transcript");
+
 const g = /** @type {any} */ (globalThis);
 /** The server's refusal of a message whose cache went cold: it asks first, nothing sent. */
 const COLD_BODY = Object.freeze({ resumeQuestion: { why: "cold", held: 9 } });
@@ -92,7 +95,7 @@ describe("the card on the page", () => {
     for (const k of ADDED) delete g[k];
     dom.restore();
   });
-  const rows = () => host.querySelectorAll("section.turn").length;
+  const rows = () => shownIn(host).querySelectorAll("section.turn").length;
 
   // (fails before: yes — Not now and the × closed the card alone, and the message stood in the chat)
   test("Not now, the × and a switch's Dismiss hand the stopped message to the page, which takes its row", () => {
@@ -102,7 +105,7 @@ describe("the card on the page", () => {
       const chat = { turns: [turnOf(), stopped], live: null };
       tl.render(chat);
       assert.equal(rows(), 2);
-      const btn = press === "×" ? host.querySelector(".ix-ask-x") : buttonOf(host, press);
+      const btn = press === "×" ? shownIn(host).querySelector(".ix-ask-x") : buttonOf(shownIn(host), press);
       assert.ok(btn, `the card is drawn, with its ${press}`);
       btn.dispatch("click");
       assert.deepEqual(asked, [stopped], press);
@@ -118,10 +121,10 @@ describe("the card on the page", () => {
     const seed = seedOf();
     const chat = { turns: [turnOf(), seed], live: null };
     tl.render(chat);
-    buttonOf(host, "Not now").dispatch("click");
+    buttonOf(shownIn(host), "Not now").dispatch("click");
     assert.deepEqual(asked, [seed], "asked, and it said no");
     assert.equal(rows(), 2, "the row stays");
-    assert.equal(buttonOf(host, "Not now"), undefined, "the card is closed");
+    assert.equal(buttonOf(shownIn(host), "Not now"), undefined, "the card is closed");
     assert.equal(/** @type {any} */ (seed).shimDismissed, true, "and stays closed when the turn is drawn again");
   });
 });
