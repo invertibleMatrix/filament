@@ -543,7 +543,7 @@ describe("the page names its tab and follows read-only (source contract: the pag
   test("a write made as the person acts in the page names the chat on screen: its writes, never its reads nor a chat's mark, and its turn as it goes", () => {
     const api = readFileSync("src/ui/harness/lib/api.js", "utf8");
     assert.match(api, /const \{ take, \.\.\.rest \} = init;\n  const chain = take === false \|\| String\(rest\.method \|\| "GET"\)\.toUpperCase\(\) === "GET" \? "" : takeNow\(\);\n  return chain \? \{ \.\.\.rest, headers: \{ [^\n]*"x-filament-take": chain \} \} : rest;/);
-    assert.match(api, /thread = false, via = null, take = !!chainId && takeNow\(\) === chainId, signal,/, "a turn reads it as it goes: a queued send of a chat not shown takes nothing");
+    assert.match(api, /thread = false, continues = null, via = null, take = !!chainId && takeNow\(\) === chainId, signal,/, "a turn reads it as it goes: a queued send of a chat not shown takes nothing");
     const tab = readFileSync("src/ui/harness/lib/tab.js", "utf8");
     assert.match(tab, /for \(const type of \["pointerdown", "keydown", "paste", "drop"\]\) \{\n[^\n]*addEventListener\?\.\(type, \(\/\*\* @type \{Event\} \*\/ e\) => e\.isTrusted && acted\(\), \{ capture: true, passive: true \}\);/, "the person's own events, before the page's handlers");
     assert.match(tab, /export const takeNow = \(now = Date\.now\(\)\) => \(acting\(now\) \? shown\(\) \|\| "" : ""\);/);
