@@ -45,7 +45,7 @@ import { drawGraph, huntBusyWords, huntWhat } from "../src/ui/harness/views/task
 import { renderPlan, chooseTask } from "../src/ui/harness/views/plan.js";
 import { teamStore } from "./helpers/team.js";
 import { poolChips } from "./helpers/team-view.js";
-import { fakeH, textOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf, fakeDrawIn } from "./helpers/fake-dom.js";
 import { all, every, btn, openAgents } from "./helpers/agents-page.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -372,7 +372,7 @@ describe("the Plan's hunt names what runs", () => {
     });
     const chat = { id: "plan", chainId: "chain-plan", title: "Hunt", turns: [], live: null, view: { settings: {} } };
     chooseTask(chat, "t1");
-    const v = renderPlan(fakeH("div"), { chat, hunt: { start: async () => null, models: () => [], hunters: () => [] }, openAgent: () => {} }, { h: fakeH, api: async () => ({ inForce: { graph: graphNow(), goal: null } }), now: () => NOW, modelSelect });
+    const v = renderPlan(fakeH("div"), { chat, hunt: { start: async () => null, models: () => [], hunters: () => [] }, openAgent: () => {} }, { h: fakeH, drawIn: fakeDrawIn, api: async () => ({ inForce: { graph: graphNow(), goal: null } }), now: () => NOW, modelSelect });
     await new Promise((r) => setImmediate(r));
     v.paint();
     const chip = chips[0];

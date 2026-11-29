@@ -11,7 +11,7 @@ import { applyTasks, graphView } from "../src/core/task-graph.js";
 import { BOX, boxesOf, groupsOf, stepsOf } from "../src/ui/harness/lib/graph-boxes.js";
 import { drawGraph, planText, stateChanges, stepBoxOf } from "../src/ui/harness/views/task-graph.js";
 import { renderPlan } from "../src/ui/harness/views/plan.js";
-import { fakeH, textOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf, fakeDrawIn } from "./helpers/fake-dom.js";
 
 const T0 = Date.UTC(2026, 10, 6, 9, 0);
 const NOW = T0 + 30 * 60_000;
@@ -245,7 +245,7 @@ describe("the Plan view keeps the person's fold", () => {
   test("a step folded by its strip stays folded as the view draws again, and a sub-task chosen in it lets go", async () => {
     const chat = { id: "steps", chainId: "chain-steps", title: "Steps", turns: [], live: null, view: { settings: {} } };
     const body = fakeH("div");
-    const v = renderPlan(body, { chat }, { h: fakeH, api: async () => ({ inForce: { graph: working(), goal: null } }), now: () => NOW });
+    const v = renderPlan(body, { chat }, { h: fakeH, drawIn: fakeDrawIn, api: async () => ({ inForce: { graph: working(), goal: null } }), now: () => NOW });
     await new Promise((r) => setImmediate(r));
     v.paint();
     const box = () => byClass(body, "tg-step-box")[0];

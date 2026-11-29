@@ -13,7 +13,7 @@ import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { createTaskNotes } from "../src/services/task-notes.js";
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { renderPlan } from "../src/ui/harness/views/plan.js";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf, buttonsOf, fakeDrawIn } from "./helpers/fake-dom.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -115,7 +115,7 @@ describe("the page", () => {
     const asked = [];
     const chat = { id: "a", chainId: "chain-a", title: "a", turns: [], live: null, view: { settings: {} }, graphLive: tg.graphView(g) };
     const body = fakeH("div");
-    renderPlan(body, { chat, carry: (n) => asked.push(n) }, { h: fakeH, api: async () => null, now: () => T0 }).paint();
+    renderPlan(body, { chat, carry: (n) => asked.push(n) }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => T0 }).paint();
     await new Promise((r) => setImmediate(r));
     const btn = buttonsOf(body).find((b) => textOf(b) === "Continue in a new chat");
     assert.ok(btn, textOf(body).slice(0, 300));
@@ -124,7 +124,7 @@ describe("the page", () => {
     // (fails before: yes — the review of 58cfe9b31: offered while a sub-agent worked on a task, which the session refuses)
     const atWork = { ...chat, graphLive: tg.graphView(tg.launched(g, "docs", "sa-1", T0, "sub-agent")) };
     const busy = fakeH("div");
-    renderPlan(busy, { chat: atWork, carry: () => {} }, { h: fakeH, api: async () => null, now: () => T0 }).paint();
+    renderPlan(busy, { chat: atWork, carry: () => {} }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => T0 }).paint();
     await new Promise((r) => setImmediate(r));
     assert.equal(buttonsOf(busy).some((b) => textOf(b) === "Continue in a new chat"), false);
     /** @type {string[]} */

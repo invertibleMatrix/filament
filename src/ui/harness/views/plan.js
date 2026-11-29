@@ -8,7 +8,7 @@
 // with no switch (the owner's words of 10-29). With no plan yet the view says what a plan is. *Beside the chat* puts
 // the page in the right bar, next to the conversation (views/host.js, app.js's `plan` pane). The Plan tab's badge
 // counts what is open (`planCount`). A waiting card of the Team view opens its task here.
-import { h, takeApart } from "../../lib/dom.js";
+import { h, morphChildren, on, takeApart } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { popover, toast } from "../lib/ui.js";
 import { statusWord } from "../lib/subagents.js";
@@ -535,13 +535,15 @@ function keepScroll(e) {
  * @param {{ h?: typeof h, api?: (path: string, init?: any) => Promise<any>, now?: () => number, modelSelect?: typeof createModelSelect,
  *   sideSheet?: typeof openSideRunSheet, popover?: typeof popover, later?: (fn: () => void, ms: number) => void,
  *   sheet?: (o: any) => { el: any, scroller: any, close: () => void }, win?: { addEventListener: Function, removeEventListener: Function },
- *   openPlaces?: (project: string) => void, cleanUp?: typeof openCleanUp }} [o]
- *   `sheet`: where a kept note is read whole
+ *   openPlaces?: (project: string) => void, cleanUp?: typeof openCleanUp, drawIn?: (host: any, nodes: any[]) => void }} [o]
+ *   `sheet`: where a kept note is read whole; `drawIn`: how a drawing goes onto the page — in place (dom.js
+ *   `morphChildren`, the page's), or a test's fake DOM's
  * @returns {{ paint: () => void, celebrate: (ids: string[]) => void, handOver: () => void }}  `handOver`: the peek's pick
  *   becomes the chat's, as its Keep open puts the Plan beside the chat
  */
 export function renderPlan(body, ctx, o = {}) {
   const mk = o.h || h;
+  const drawIn = o.drawIn || morphChildren;
   const ask = o.api || apiShared;
   const clock = o.now || Date.now;
   const later = o.later || ((fn, ms) => { setTimeout(fn, ms); });
@@ -690,9 +692,9 @@ export function renderPlan(body, ctx, o = {}) {
     inCanvas: (t) => !!viewport && t?.closest?.(".tg-canvas-view") === viewport,
     zoom: () => drawnAt.zoom,
     setZoom: zoomTo,
-    hold: (on) => {
-      holding = on;
-      if (on || !due) return;
+    hold: (held) => {
+      holding = held;
+      if (held || !due) return;
       due = false;
       paint();
     },
@@ -758,6 +760,7 @@ export function renderPlan(body, ctx, o = {}) {
     mk("button", {
       class: "tg-ib",
       type: "button",
+      "data-key": "copy",
       title: "Copy plan: the tasks, their needs and states, as text",
       "aria-label": "Copy plan",
       html: ICONS.copy,
@@ -770,7 +773,7 @@ export function renderPlan(body, ctx, o = {}) {
   /** Beside the chat (D11, D12): the page into the right bar, next to the conversation; none beside the chat itself. */
   const besideBtn = () =>
     ctx.toSide && !ctx.pane
-      ? mk("button", { class: "tg-act tg-beside", type: "button", title: "Beside the chat: the plan goes into the right bar, next to the conversation, and stays there while you chat", onclick: () => ctx.toSide?.() },
+      ? mk("button", { class: "tg-act tg-beside", type: "button", "data-key": "beside", title: "Beside the chat: the plan goes into the right bar, next to the conversation, and stays there while you chat", onclick: () => ctx.toSide?.() },
           mk("span", { class: "tg-act-ic", "aria-hidden": "true", html: ICONS.panelRight }), "Beside the chat")
       : null;
   /**
@@ -784,7 +787,7 @@ export function renderPlan(body, ctx, o = {}) {
    */
   const carryBtn = (g) =>
     ctx.carry && !ctx.pane && g && !g.closed && g.counts.total - g.counts.dropped - g.counts.done - g.counts.checking > 0 && !d.atWork && !subAgentsAtWork(g)
-      ? mk("button", { class: "tg-act tg-carry", type: "button", title: "Continue in a new chat: a fork of this chat at its newest turn takes the plan — its tasks, and the notes and files kept behind them — and it closes here", onclick: () => ctx.carry?.(g.counts.total - g.counts.dropped) },
+      ? mk("button", { class: "tg-act tg-carry", type: "button", "data-key": "carry", title: "Continue in a new chat: a fork of this chat at its newest turn takes the plan — its tasks, and the notes and files kept behind them — and it closes here", onclick: () => ctx.carry?.(g.counts.total - g.counts.dropped) },
           mk("span", { class: "tg-act-ic", "aria-hidden": "true", html: ICONS.gitFork }), "Continue in a new chat")
       : null;
   /** The checklist as text. */
@@ -869,6 +872,9 @@ export function renderPlan(body, ctx, o = {}) {
       blank: "The Reviewer's model",
     });
     pick.el.setAttribute("aria-label", "The hunting Reviewer runs on");
+    // Made once and moved into each drawing, it paints its own parts: a drawing in place puts it in as itself, never
+    // draws another into it (dom.js `sameKind`).
+    pick.el.setAttribute("data-self", "");
     return pick;
   };
   /** @param {any} pick @param {PlanHunt} io */
@@ -1121,6 +1127,10 @@ export function renderPlan(body, ctx, o = {}) {
   let pressedId = null;
   /** The newest draw's canvas scroller, none on the rail. @type {any} */
   let viewport = null;
+  /** Whether the view's scroll was put back where it was left, on a scroller with a box (`paintNow`). */
+  let scrollPlaced = false;
+  /** The card beside the canvas the newest drawing placed: one that stands still keeps its scroll. @type {any} */
+  let cardPlaced = null;
   /**
    * A task brought into sight: in the canvas first, both ways, kept where it was panned to; then down the page's own
    * scroller where the canvas stands past it — the rail beside the chat in the page's alone. @param {any} el
@@ -1494,21 +1504,33 @@ export function renderPlan(body, ctx, o = {}) {
     if (!gone()) keepingFocus(body, paintNow);
   };
   /**
-   * The page's drawing made of `kids`, the one it replaces taken apart (dom.js `takeApart`): the page draws itself anew
-   * at each change, and while the window got no frames each drawing it threw away stayed whole, a task's mark turning in
-   * it (the owner's of 11-17). The model chips the page makes once and moves into each drawing come out of it first,
-   * whole: taken apart with it, the chip a drawing between two of a done task's left behind came back an empty button
-   * (Fable 5.2's review of 11-17). @param {...any} kids
+   * The page's drawing made of `kids`, drawn over the one on the page (`drawIn`, dom.js `morphChildren`): each box, line
+   * and mark that stands for the same thing stays, taking the new drawing's words and handlers — a scroll, a hover, a
+   * mark's turn go on (the drive of 11-29: the whole graph made anew at a drag's end and at each change of the work, a
+   * frame of 25 to 42 ms while six chats worked). What it dropped from the page is taken apart (dom.js `takeApart`):
+   * while the window got no frames, each drawing thrown away stayed whole, a task's mark turning in it (the owner's of
+   * 11-17). The model chips the page makes once and moves into each drawing come out of it first, whole: taken apart
+   * with it, the chip a drawing between two of a done task's left behind came back an empty button (Fable 5.2's review
+   * of 11-17). @param {...any} kids
    */
   const drawAs = (...kids) => {
-    const was = Array.from(/** @type {any[]} */ (inner.children || []));
-    inner.replaceChildren(...kids);
+    const was = Array.from(/** @type {any[]} */ (inner.querySelectorAll?.("*") || []));
+    drawIn(inner, kids);
     const kept = [huntPick?.el, popPick?.el].filter(Boolean);
     for (const el of was) {
-      if (el.parentNode === inner) continue;
+      // Off the page and the top of what went with it.
+      if (el.isConnected || el.parentNode) continue;
       for (const k of kept) if (k !== el && el.contains?.(k)) k.remove();
-      takeApart(el);
+      if (!kept.includes(el)) takeApart(el);
     }
+  };
+  /**
+   * A part of the page by its key — Still open, the way back to the checklist, the graph, the goal, the checklist —, so
+   * the next drawing draws over the one of its key, never over a neighbour come or gone. @param {string} key @param {any} el
+   */
+  const keyed = (key, el) => {
+    el?.setAttribute("data-key", key);
+    return el;
   };
   function paintNow() {
     d = read();
@@ -1582,26 +1604,31 @@ export function renderPlan(body, ctx, o = {}) {
       drawnGraph = g;
       // The drawing just made says how it places itself: the next draw compares with that.
       drawnKey = shows + layout();
-      // The canvas sideways as it was left at this zoom, else at its start; then the task the view follows
-      // into sight, down the page and across the canvas.
+      const before = { view: viewport, zoom: drawnAt.zoom };
+      // The session's goal under the graph: the tab of the checklist that held it went (E41 P4).
+      const goal = goalEl();
+      drawAs(...[keyed("open", openEl("graph"))].filter(Boolean), ...(page.other ? [keyed("back", backEl())] : []), keyed("graph", g.el), ...(goal ? [keyed("goal", goal)] : []));
+      // The canvas's scroller as it stands on the page: the one there, where the drawing went in over it.
       viewport = g.viewport;
       watchCanvas();
       drawnAt = { zoom: g.zoom };
       place = () => {
-        g.restore();
-        // The card beside the canvas scrolls itself, drawn anew at each draw: it stays where the person scrolled the
-        // chosen task's card to (the review of 67038d835); another task's opens at its top.
+        // The canvas sideways as it was left at this zoom, else at its start — a scroller that stayed, at the zoom it
+        // had, is where the person has it, and a scroll of theirs still going on (a trackpad's) goes on; then the task
+        // the view follows into sight, down the page and across the canvas.
+        if (viewport !== before.view || g.zoom !== before.zoom || !mem.pan) g.restore();
+        // The card beside the canvas scrolls itself: it stays where the person scrolled the chosen task's card to (the
+        // review of 67038d835); another task's opens at its top. A card that stood keeps its own place — put back, a
+        // scroll of theirs still going on would stop — and is heard once, as the newest drawing says (dom.js `on`).
         const card = g.inspector;
         const id = g.shown?.id || "";
         if (card) {
-          card.scrollTop = mem.inspector?.id === id ? mem.inspector.y : 0;
-          card.addEventListener("scroll", () => { mem.inspector = { id, y: Number(card.scrollTop) || 0 }; }, hear);
+          if (card !== cardPlaced) card.scrollTop = mem.inspector?.id === id ? mem.inspector.y : 0;
+          on(card, "scroll", () => { mem.inspector = { id, y: Number(card.scrollTop) || 0 }; });
         }
+        cardPlaced = card;
         follow(g.shown || g.current, g.at, chosenNow());
       };
-      // The session's goal under the graph: the tab of the checklist that held it went (E41 P4).
-      const goal = goalEl();
-      drawAs(...[openEl("graph")].filter(Boolean), ...(page.other ? [backEl()] : []), g.el, ...(goal ? [goal] : []));
       // The canvas on the page says its height at last (its first draw, or one that moved it): where that changes Fit's
       // zoom, the drawing that fits it comes now, once, before anything is placed — the reveal of a task chosen
       // elsewhere and the pan kept are the drawing's that stays (the review of d5aa58d31: placed first, a reveal was
@@ -1619,17 +1646,22 @@ export function renderPlan(body, ctx, o = {}) {
       drawnGraph = null;
       viewport = null;
       watchCanvas();
-      drawAs(...[openEl("checklist")].filter(Boolean), checklistEl());
+      drawAs(...[keyed("open", openEl("checklist"))].filter(Boolean), keyed("checklist", checklistEl()));
     } else {
       drawnGraph = null;
       viewport = null;
       watchCanvas();
-      drawAs(...(d.early ? [] : [openEl("empty"), emptyEl()].filter(Boolean)));
+      drawAs(...(d.early ? [] : [keyed("open", openEl("empty")), keyed("empty", emptyEl())].filter(Boolean)));
       scroll.scrollTop = 0;
       return;
     }
-    // The view's scroll first, as it was left; then the canvas's and the task the view follows.
-    scroll.scrollTop = mem.scroll;
+    // The view's scroll first, as it was left — once it has a box to scroll: from then on it keeps its own place, which
+    // a drawing in place moves nothing of; put back, a scroll of the person's still going on would stop. Then the
+    // canvas's and the task the view follows.
+    if (!scrollPlaced) {
+      scroll.scrollTop = mem.scroll;
+      scrollPlaced = Number(scroll.clientHeight) > 0;
+    }
     place();
   }
 

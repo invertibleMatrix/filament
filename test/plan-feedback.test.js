@@ -142,7 +142,7 @@ describe("the Plan view: it follows the work, and marks a task just done", () =>
     const tick = timers();
     const clock = { t: T0 };
     const body = fakeH("div");
-    const view = renderPlan(body, { chat, pane: true }, { h: page.h, api: async () => null, now: () => clock.t, later: tick.later });
+    const view = renderPlan(body, { chat, pane: true }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => clock.t, later: tick.later });
     return { page, tick, clock, body, view, scroller: page.scroller(), seen: (/** @type {string} */ id) => page.inSight(boxOf(body, id)) };
   };
   /** The view's top shown, as a scroll of the page's own leaves it. @param {any} scroller */
@@ -245,7 +245,7 @@ describe("the Plan view: it follows the work, and marks a task just done", () =>
     const page = laidOut({ height: 0 });
     const clock = { t: T0 };
     const body = fakeH("div");
-    const view = renderPlan(body, { chat, pane: true }, { h: page.h, api: async () => null, now: () => clock.t, later: () => {} });
+    const view = renderPlan(body, { chat, pane: true }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => clock.t, later: () => {} });
     chat.turns = [graphTurn(graphOf(["t1"], ["t2"]))];
     view.celebrate(["t1"]);
     assert.equal(marked(boxOf(body, "t1")), true);
@@ -282,7 +282,7 @@ describe("the Plan shown anew: no task chosen, the running task that started las
   /** The Plan shown: a view made anew on the laid-out page — beside the chat, or on its tab (`ctx`: {}). @param {any} page @param {any} chat @param {Record<string, any>} [ctx] */
   const shown = (page, chat, ctx = { pane: true }) => {
     const body = fakeH("div");
-    const view = renderPlan(body, { chat, ...ctx }, { h: page.h, api: async () => null, now: () => T0 + 600_000, later: () => {} });
+    const view = renderPlan(body, { chat, ...ctx }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => T0 + 600_000, later: () => {} });
     return { body, view, scroller: page.scroller() };
   };
   /** The tasks pressed, by their ids. @param {any} body */
@@ -432,7 +432,7 @@ describe("the Plan's tab: no task chosen until the person chooses one", () => {
   /** The Plan's tab drawn on the laid-out page. @param {any} page @param {any} chat */
   const tabOf = (page, chat) => {
     const body = fakeH("div");
-    const view = renderPlan(body, { chat }, { h: page.h, api: async () => null, now: () => T0 + 600_000, later: () => {} });
+    const view = renderPlan(body, { chat }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => T0 + 600_000, later: () => {} });
     return { body, view };
   };
   /** The tasks pressed, by their ids. @param {any} body */

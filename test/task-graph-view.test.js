@@ -18,7 +18,7 @@ import { renderPlan, planOf } from "../src/ui/harness/views/plan.js";
 import * as tgv from "../src/ui/harness/views/task-graph.js";
 import * as planView from "../src/ui/harness/views/plan.js";
 import * as teamLib from "../src/ui/harness/lib/team.js";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf, buttonsOf, fakeDrawIn } from "./helpers/fake-dom.js";
 import { laidOut } from "./helpers/plan-layout.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { MEMBERS as LED } from "./helpers/roster.js";
@@ -242,7 +242,7 @@ describe("TaskGraph G1: the Plan view", () => {
   test("the checklist's page: its head and Copy plan, no tabs, no bar and no switch, and the page stays on the agent's newest plan", async () => {
     const chat = chatOf("sw", { turns: [turnWith([{ n: 1, type: "plan", round: 1, items: [{ text: "Plan the parser", status: "doing" }] }])] });
     const body = fakeH("div");
-    renderPlan(body, { chat }, { h: fakeH, api: async () => null, now: () => NOW });
+    renderPlan(body, { chat }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     await settle();
     assert.deepEqual([segLabels(body), byClass(body, "pv-bar").length, byClass(body, "plan-raw").length], [[], 0, 0], "one page (E41 P4): no tabs, no bar, no Raw");
     assert.equal(textOf(one(body, "pv-column")), "Checklist|0 of 1 done|Plan the parser|between turns|The agent keeps a checklist for work this short. When work has pieces that wait on each other, or could run in parallel, it keeps a task graph — and the graph shows here instead.");
@@ -252,7 +252,7 @@ describe("TaskGraph G1: the Plan view", () => {
     assert.deepEqual([switches(body), one(body, "plan-switch")], [[], undefined], "no switch");
     // The session's answer drawn again: still the agent's checklist until its next turn plans on the graph.
     const again = fakeH("div");
-    renderPlan(again, { chat }, { h: fakeH, api: async () => null, now: () => NOW });
+    renderPlan(again, { chat }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     assert.match(textOf(one(again, "pv-column")), /^Checklist\|0 of 1 done\|Plan the parser\|between turns\|/);
   });
 
@@ -264,7 +264,7 @@ describe("TaskGraph G1: the Plan view", () => {
     // The clock at the start of a half minute, so the steps below fall each side of the next.
     const base = Math.ceil(NOW / 30_000) * 30_000;
     let t = base;
-    const view = renderPlan(body, { chat }, { h: fakeH, api: async () => null, now: () => t });
+    const view = renderPlan(body, { chat }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => t });
     await settle();
     const first = one(body, "pv-list");
     assert.ok(first);
@@ -288,7 +288,7 @@ describe("TaskGraph G1: the Plan view", () => {
   test("no plan yet: nothing said until the session's answer lands, then what a plan is, in the words of whoever plans", async () => {
     const chat = chatOf("empty");
     const body = fakeH("div");
-    renderPlan(body, { chat }, { h: fakeH, api: async () => null, now: () => NOW });
+    renderPlan(body, { chat }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     assert.equal(textOf(one(body, "pv-inner")), "", "the session's first answer is on its way");
     await settle();
     // (fails before: no — a guard the mutation pass asked for: the bar, empty, drew its rule over "No plan yet"; since
@@ -300,12 +300,12 @@ describe("TaskGraph G1: the Plan view", () => {
     const led = /** @type {any} */ (chatOf("empty-lead"));
     led.view.settings.engine = { mode: "team", team: "architect", teams: [] };
     const lead = fakeH("div");
-    renderPlan(lead, { chat: led }, { h: fakeH, api: async () => null, now: () => NOW });
+    renderPlan(lead, { chat: led }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     await settle();
     assert.equal(textOf(one(lead, "pv-empty")), NO_PLAN.replace("the agent writes", "the lead writes"));
     // A chat with no session yet says the same.
     const draft = fakeH("div");
-    renderPlan(draft, { chat: { ...chatOf("draft"), chainId: null } }, { h: fakeH, api: async () => null, now: () => NOW });
+    renderPlan(draft, { chat: { ...chatOf("draft"), chainId: null } }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     assert.equal(textOf(one(draft, "pv-empty")), NO_PLAN);
   });
 
@@ -315,12 +315,12 @@ describe("TaskGraph G1: the Plan view", () => {
     const chat = chatOf("loading");
     const answer = async () => ({ identity: { turns: 2 }, inForce: { graph: null, goal: null } });
     const body = fakeH("div");
-    renderPlan(body, { chat }, { h: fakeH, api: answer, now: () => NOW });
+    renderPlan(body, { chat }, { h: fakeH, drawIn: fakeDrawIn, api: answer, now: () => NOW });
     await settle();
     assert.equal(textOf(one(body, "pv-inner")), "", "its answer says it has turns: they are on their way");
     chat.turns.push({ n: 1, history: true, status: "done" }, { n: 2, history: true, status: "done" });
     const again = fakeH("div");
-    renderPlan(again, { chat }, { h: fakeH, api: answer, now: () => NOW });
+    renderPlan(again, { chat }, { h: fakeH, drawIn: fakeDrawIn, api: answer, now: () => NOW });
     await settle();
     assert.equal(textOf(one(again, "pv-empty")).split("|")[0], "No plan yet", "they came, with no plan");
   });
@@ -334,7 +334,7 @@ describe("TaskGraph G1: the Plan view", () => {
     const turn = { n: 1, status: "streaming", aligned: alignEvents(events) };
     const chat = chatOf("live", { turns: [turn], live: { turn } });
     const body = fakeH("div");
-    renderPlan(body, { chat }, { h: fakeH, api: async () => ({ inForce: { graph: null, goal: null } }), now: () => NOW });
+    renderPlan(body, { chat }, { h: fakeH, drawIn: fakeDrawIn, api: async () => ({ inForce: { graph: null, goal: null } }), now: () => NOW });
     await settle();
     assert.equal(byClass(body, "pv-column").length, 0, "the graph, not the checklist before it");
     assert.equal(textOf(one(body, "tg-figs")), "1 of 4 done · 1 running · 5 min", "the running turn's own event, over the session's answer from before it");
@@ -358,7 +358,7 @@ describe("TaskGraph G1: the Plan view", () => {
   test("after a reload the session's answer draws the graph, with the session's goal under it", async () => {
     const chat = chatOf("reload");
     const body = fakeH("div");
-    renderPlan(body, { chat }, { h: fakeH, api: async () => ({ inForce: { graph: viewAfter(RUN), goal: { status: "active", slice: "Ship it" } } }), now: () => NOW });
+    renderPlan(body, { chat }, { h: fakeH, drawIn: fakeDrawIn, api: async () => ({ inForce: { graph: viewAfter(RUN), goal: { status: "active", slice: "Ship it" } } }), now: () => NOW });
     // (fails before: yes — the pane said "No run in this chat yet." over its tabs until the answer landed)
     assert.deepEqual([segLabels(body), textOf(one(body, "pv-inner"))], [[], ""], "before the answer lands: nothing is said about a plan");
     await settle();
@@ -384,13 +384,13 @@ describe("TaskGraph G1: the Plan view", () => {
       return { inForce: { graph: null, goal: { status: "active", slice: "Ship it, then rest" } } };
     };
     const body = fakeH("div");
-    renderPlan(body, { chat }, { h: fakeH, api, now: () => NOW });
+    renderPlan(body, { chat }, { h: fakeH, drawIn: fakeDrawIn, api, now: () => NOW });
     await settle();
     assert.equal(textOf(one(body, "plan-goal")), "Goal|active|Ship it");
     // A turn starts: the answer is asked for again, and the view draws meanwhile.
     chat.turns = [{ n: 1, status: "streaming" }];
     const next = fakeH("div");
-    renderPlan(next, { chat }, { h: fakeH, api, now: () => NOW });
+    renderPlan(next, { chat }, { h: fakeH, drawIn: fakeDrawIn, api, now: () => NOW });
     assert.equal(asked, 2, "asked again");
     assert.equal(textOf(one(next, "plan-goal")), "Goal|active|Ship it", "the goal as last heard, until the new answer lands");
     land();
@@ -399,7 +399,7 @@ describe("TaskGraph G1: the Plan view", () => {
     assert.equal(textOf(one(next, "plan-goal")), "Goal|active|Ship it, then rest");
     // Another session's goal is never shown for this one.
     const other = fakeH("div");
-    renderPlan(other, { chat: chatOf("goal-other") }, { h: fakeH, api: () => new Promise(() => {}), now: () => NOW });
+    renderPlan(other, { chat: chatOf("goal-other") }, { h: fakeH, drawIn: fakeDrawIn, api: () => new Promise(() => {}), now: () => NOW });
     assert.equal(byClass(other, "plan-goal").length, 0);
   });
 
@@ -415,7 +415,7 @@ describe("TaskGraph G1: the Plan view", () => {
     let view;
     const draw = () => {
       const body = fakeH("div");
-      view = renderPlan(body, { chat }, { h: page.h, api: async () => null, now: () => now });
+      view = renderPlan(body, { chat }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => now });
       return body;
     };
     // Hidden, the view has no height to show anything in: it waits.
@@ -476,7 +476,7 @@ describe("TaskGraph G1: the Plan view", () => {
     try {
       const chat = chatOf("refit-watch", { turns: [turnWith([{ n: 1, type: "graph", round: 1, graph: viewAfter(RUN) }])] });
       const body = fakeH("div");
-      renderPlan(body, { chat }, { h: page.h, api: async () => null, now: () => NOW });
+      renderPlan(body, { chat }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
       assert.doesNotMatch(String(one(body, "tg-canvas").attrs.style), /scale/, "whole at 100%");
       // Watched from the next frame, out of any pass of the observer's own.
       assert.ok(!watchers.some((w) => w.on.has(page.canvas())), "not in the pass that drew it");
@@ -522,12 +522,11 @@ describe("TaskGraph G1: the Plan view", () => {
       const drawn = scroll.querySelector(".tg-node");
       assert.ok(drawn && watchers[0].on.has(scroll), "drawn, its room watched");
       assert.ok((drawn.listeners.click || []).length, "its boxes heard");
-      // The work moves: the page draws itself anew, and the drawing it threw away is taken apart, its handlers taken back.
+      // The work moves: the page draws over the drawing on the page, its boxes standing, still heard.
       chat.turns = [turnWith([{ n: 1, type: "graph", round: 1, graph: viewAfter([...RUN, [{ action: "start", id: "t3" }, T0 + 210_000]]) }])];
       first.paint();
       const box = scroll.querySelector(".tg-node");
-      assert.ok(box && box !== drawn, "drawn anew");
-      assert.deepEqual([drawn.parentNode, drawn.children.length, (drawn.listeners.click || []).length], [null, 0, 0], "the drawing thrown away, each node on its own, hearing nothing");
+      assert.ok(box === drawn && (box.listeners.click || []).length, "drawn in place, still heard");
       // Its host draws a page anew (its chat shown again): the one that went is let go of, though no frame told it.
       host.replaceChildren();
       renderPlan(host, { chat }, { api: async () => null, now: () => NOW });
@@ -572,6 +571,151 @@ describe("TaskGraph G1: the Plan view", () => {
     }
   });
 
+  // (fails before: yes — the drive of 11-29: each change of the work drew the whole graph anew, and a drag's end drew the
+  // change it had held, a frame of 25 to 42 ms while six chats worked; a canvas made anew cut short a scroll still going)
+  test("a change of the work is drawn over the graph on the page: its canvas, its boxes and their marks stay where the person left them; the zoom bar and a press act on them; a box gone is taken apart", async () => {
+    const doc = stubDocument();
+    try {
+      const host = /** @type {any} */ (doc.document.createElement("div"));
+      doc.document.body.append(host);
+      const graphAt = (/** @type {any} */ graph) => [turnWith([{ n: 1, type: "graph", round: 1, graph }])];
+      const chat = chatOf("in-place", { turns: graphAt(viewAfter(RUN)) });
+      const view = renderPlan(host, { chat }, { api: async () => null, now: () => NOW });
+      view.paint();
+      const canvas = host.querySelector(".tg-canvas-view");
+      const box = (/** @type {string} */ id) => host.querySelector(`.tg-node[data-id='${id}']`);
+      const [t2, t3, t4] = ["t2", "t3", "t4"].map(box);
+      const mark = t2.querySelector(".tg-mark");
+      assert.ok(canvas && t2 && t3 && t4 && mark, "drawn");
+      // The person scrolls the canvas; then t3 starts.
+      canvas.scrollLeft = 40;
+      canvas.dispatch("scroll");
+      chat.turns = graphAt(viewAfter([...RUN, [{ action: "start", id: "t3" }, T0 + 210_000]]));
+      view.paint();
+      assert.equal(host.querySelector(".tg-canvas-view"), canvas, "the same canvas");
+      assert.equal(canvas.scrollLeft, 40, "where the person left it");
+      assert.deepEqual(["t2", "t3", "t4"].map(box), [t2, t3, t4], "the same boxes");
+      assert.equal(t2.querySelector(".tg-mark"), mark, "the same mark, turning on");
+      assert.match(t3.querySelector(".tg-mark").className, /\bis-running\b/, "t3's mark says it runs");
+      // The zoom bar on the page zooms the canvas on the page.
+      const said = () => host.querySelector(".tg-zoom-v").textContent;
+      const was = said();
+      host.querySelector("button[aria-label='Zoom in']").dispatch("click");
+      assert.notEqual(said(), was, `${was} → ${said()}`);
+      assert.match(host.querySelector(".tg-canvas").getAttribute("style"), new RegExp(`scale\\(${Number.parseInt(said(), 10) / 100}\\)`));
+      // A press on a box is heard by the newest drawing's hands: its card opens.
+      t3.dispatch("click");
+      assert.equal(box("t3"), t3);
+      assert.equal(t3.getAttribute("aria-pressed"), "true", "t3 chosen");
+      assert.match(host.querySelector(".tg-card").textContent, /Docs/);
+      // A box gone with the work: off the page, on its own, hearing nothing.
+      const add = /** @type {any} */ (RUN[0][0]);
+      chat.turns = graphAt(viewAfter([[{ ...add, tasks: add.tasks.filter((/** @type {any} */ t) => t.id !== "t4") }, T0], ...RUN.slice(1)]));
+      view.paint();
+      assert.equal(box("t4"), null);
+      assert.deepEqual([t4.parentNode, t4.children.length, (t4.listeners.click || []).length], [null, 0, 0]);
+      assert.equal(box("t2"), t2, "the rest stand");
+      // The page's canvas is watched from its next frame (`watchCanvas`): heard before the page's document goes.
+      await new Promise((r) => setTimeout(r, 60));
+    } finally {
+      doc.restore();
+    }
+  });
+
+  // (fails before: yes — the review of the drawing in place, 11-29: a part come or gone — Held's sentence — drew its
+  // neighbours into each other, the canvas made anew; a bar kept took the draw's delay and jumped, and a ring just done ran
+  // on from when it was first drawn; the card kept and the page were scrolled back a frame at each draw)
+  test("drawn over the page, a part come or gone moves nothing of the rest; what runs on a clock runs on it; what scrolls keeps its own place", async (t) => {
+    const doc = stubDocument();
+    let now = NOW;
+    t.mock.method(Date, "now", () => now);
+    const timeline = { currentTime: 5000 };
+    /** @type {any} */ (doc.document).timeline = timeline;
+    try {
+      const host = /** @type {any} */ (doc.document.createElement("div"));
+      doc.document.body.append(host);
+      // The agent at work on its turn, the graph its newest: its own task running has its bar.
+      const atWorkOn = (/** @type {any} */ graph) => {
+        const turn = { n: 1, status: "streaming", aligned: alignEvents([{ n: 1, type: "graph", round: 1, graph }]) };
+        return { turns: [turn], live: { turn } };
+      };
+      /** The graph after these calls, as the core keeps it. @param {[any, number][]} calls */
+      const kept = (calls) => calls.reduce((/** @type {any} */ g, [input, at]) => /** @type {any} */ (applyTasks(g, input, { at })).graph, null);
+      const chat = chatOf("in-place-parts", atWorkOn(viewAfter(RUN)));
+      const view = renderPlan(host, { chat }, { api: async () => null, now: () => now, later: () => {} });
+      const scroll = host.querySelector(".pv-scroll");
+      Object.assign(scroll, { clientWidth: 1400, clientHeight: 800 });
+      planView.chooseTask(chat, "t2");
+      view.paint();
+      const box = (/** @type {string} */ id) => host.querySelector(`.tg-node[data-id='${id}']`);
+      const canvas = host.querySelector(".tg-canvas-view");
+      const [t1, t2] = [box("t1"), box("t2")];
+      const card = host.querySelector(".tg-body.is-beside .tg-card");
+      assert.ok(canvas && t1 && t2 && card, "drawn, t2's card beside the canvas");
+      const fill = t2.querySelector(".tg-node-bar-fill");
+      assert.equal(fill.getAttribute("data-clock"), "0 tg-slide", "t2's bar slides on the wall's clock");
+      /** An animation of the page's, its delay read from its element's style as the page's is. @param {any} el @param {string} name @param {RegExp} delay */
+      const anim = (el, name, delay) => ({ animationName: name, startTime: /** @type {number | null} */ (null), effect: { getTiming: () => ({ delay: -Number(delay.exec(el.getAttribute("style") || "")?.[1] || 0) }) } });
+      /** How far in an animation is, by the page's timeline. @param {any} a */
+      const inTo = (a) => timeline.currentTime - a.startTime - a.effect.getTiming().delay;
+      const slide = anim(fill, "tg-slide", /animation-delay:-(\d+)ms/);
+      fill.getAnimations = () => [slide];
+      // The person scrolls the card and the page; each scroll still going on as the work moves.
+      card.scrollTop = 90;
+      card.dispatch("scroll");
+      card.scrollTop = 130;
+      scroll.scrollTop = 120;
+      scroll.dispatch("scroll");
+      scroll.scrollTop = 160;
+      // Held, since the developer's stop: its sentence comes over the body, a moment on.
+      now += 700;
+      timeline.currentTime += 700;
+      Object.assign(chat, atWorkOn(graphView(hold(kept(RUN), NOW + 700))));
+      view.paint();
+      assert.ok(host.querySelector(".tg-callout"), "Held is said");
+      assert.equal(host.querySelector(".tg-canvas-view"), canvas, "the same canvas");
+      assert.deepEqual([box("t1"), box("t2"), host.querySelector(".tg-card")], [t1, t2, card], "the same boxes and card");
+      assert.equal(t2.querySelector(".tg-node-bar-fill"), fill, "the same bar");
+      assert.equal(inTo(slide), now, "its slide where the wall's clock has it, whatever delay the draw gave it");
+      assert.deepEqual([card.scrollTop, scroll.scrollTop], [130, 160], "the card and the page where the person's scrolls have them");
+      assert.equal((card.listeners.scroll || []).length, 1, "the card heard once");
+      // t1 just done: its ring runs from that moment, its pop on its own.
+      const ring = anim(t1, "tg-just-done", /--jd:-(\d+)ms/);
+      const pop = { ...anim(t1, "tg-pop", /$^/), startTime: 7 };
+      t1.getAnimations = () => [ring, pop];
+      const doneAt = now;
+      view.celebrate(["t1"]);
+      assert.equal(box("t1"), t1, "the same box");
+      assert.equal(t1.getAttribute("data-clock"), `${doneAt} tg-just-done tg-just-done-in tg-tick-in`);
+      assert.equal(inTo(ring), 0);
+      // Held lifted and t3 started: Held's sentence goes, and nothing else moves with it.
+      now += 400;
+      timeline.currentTime += 400;
+      Object.assign(chat, atWorkOn(viewAfter([...RUN, [{ action: "start", id: "t3" }, NOW + 1100]])));
+      view.paint();
+      assert.equal(host.querySelector(".tg-callout"), null, "Held is no longer said");
+      assert.equal(host.querySelector(".tg-canvas-view"), canvas, "the same canvas");
+      assert.equal(box("t1"), t1);
+      assert.equal(inTo(ring), 400, "400 ms after it was done, however often it was drawn since");
+      assert.equal(pop.startTime, 7, "an animation not on the clock is left as it runs");
+      // The card's scroll the page keeps is the newest: the page drawn anew for the chat puts it back there.
+      card.dispatch("scroll");
+      host.replaceChildren();
+      const again = renderPlan(host, { chat }, { api: async () => null, now: () => now, later: () => {} });
+      Object.assign(host.querySelector(".pv-scroll"), { clientWidth: 1400, clientHeight: 800 });
+      planView.chooseTask(chat, "t2");
+      again.paint();
+      const card2 = host.querySelector(".tg-body.is-beside .tg-card");
+      assert.ok(card2 && card2 !== card, "a card of the new page's");
+      assert.equal(card2.scrollTop, 130, "where the person's scroll left it");
+      // The page's canvas is watched from its next frame (`watchCanvas`): heard before the page's document goes.
+      await new Promise((r) => setTimeout(r, 60));
+    } finally {
+      delete (/** @type {any} */ (doc.document)).timeline;
+      doc.restore();
+    }
+  });
+
   // (fails before: yes — the review of d5aa58d31: a wheel over the inspector bubbled to the page's scroller and held the
   // view, where it had moved neither the page nor the canvas)
   test("a wheel over the inspector beside the canvas scrolls the card alone: the view still follows the work", () => {
@@ -581,7 +725,7 @@ describe("TaskGraph G1: the Plan view", () => {
     const chat = chatOf("follow-inspector", { turns: [turnWith([{ n: 1, type: "graph", round: 1, graph: viewAfter(RUN) }])] });
     const draw = () => {
       const body = fakeH("div");
-      renderPlan(body, { chat }, { h: page.h, api: async () => null, now: () => now });
+      renderPlan(body, { chat }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => now });
       return body;
     };
     draw();
@@ -604,7 +748,7 @@ describe("TaskGraph G1: the Plan view", () => {
     for (const [type, e, held] of /** @type {[string, any, boolean][]} */ ([["keydown", { key: "PageDown", target: inspector }, false], ["wheel", { target: inspector }, false], ["keydown", { key: "PageDown", target: {} }, true]])) {
       const chat = chatOf(`follow-inspector-${type}-${held}`, { turns: [turnWith([{ n: 1, type: "graph", round: 1, graph: viewAfter(RUN) }])] });
       const body = fakeH("div");
-      const view = renderPlan(body, { chat, pane: true }, { h: page.h, api: async () => null, now: () => now });
+      const view = renderPlan(body, { chat, pane: true }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => now });
       assert.equal(page.scroller().scrollTop, 88, "t2, started last, in sight");
       page.scroller().dispatch(type, e);
       now += 2_001;
@@ -633,7 +777,7 @@ describe("TaskGraph G1: the Plan view", () => {
     for (const [top, held] of /** @type {[number, boolean][]} */ ([[600, true], [200, false]])) {
       const chat = chatOf(`inspector-end-${top}`, { turns: [turnWith([{ n: 1, type: "graph", round: 1, graph: viewAfter(RUN) }])] });
       const body = fakeH("div");
-      const view = renderPlan(body, { chat, pane: true }, { h: page.h, api: async () => null, now: () => now });
+      const view = renderPlan(body, { chat, pane: true }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => now });
       page.scroller().dispatch("wheel", { deltaY: 100, target: card(top) });
       now += 2_001;
       chat.turns = [turnWith([{ n: 1, type: "graph", round: 1, graph: viewAfter(dropped) }])];
@@ -649,7 +793,7 @@ describe("TaskGraph G1: the Plan view", () => {
     const chat = chatOf("follow-canvas", { turns: [turnWith([{ n: 1, type: "graph", round: 1, graph: viewAfter(RUN) }])] });
     const draw = () => {
       const body = fakeH("div");
-      renderPlan(body, { chat }, { h: page.h, api: async () => null, now: () => NOW });
+      renderPlan(body, { chat }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
       return body;
     };
     // t2's box at 116–168 px of the drawing, fitted to the canvas's 100 px at 80%: 92.8–134.4 px, the canvas showing
@@ -669,7 +813,7 @@ describe("TaskGraph G1: the Plan view", () => {
     const chat = chatOf("follow-refit", { turns: [turnWith([{ n: 1, type: "graph", round: 1, graph: viewAfter(RUN) }])] });
     planView.chooseTask(chat, "t4");
     const body = fakeH("div");
-    renderPlan(body, { chat }, { h: page.h, api: async () => null, now: () => NOW });
+    renderPlan(body, { chat }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     assert.match(String(one(body, "tg-canvas").attrs.style), /transform:scale\(0\.8\)/, "re-fitted to the canvas's height");
     assert.deepEqual([page.inSight(nodeOf(body, "t4")), page.scroller().scrollTop], [true, 0], "t4 in the canvas, the page left where it is");
   });
@@ -680,7 +824,7 @@ describe("TaskGraph G1: the Plan view", () => {
     const page = laidOut({ height: 600, canvas: 100 });
     const chat = chatOf("refit-back", { turns: [turnWith([{ n: 1, type: "graph", round: 1, graph: viewAfter(RUN) }])] });
     const body = fakeH("div");
-    const view = renderPlan(body, { chat }, { h: page.h, api: async () => null, now: () => NOW });
+    const view = renderPlan(body, { chat }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     assert.match(String(one(body, "tg-canvas").attrs.style), /transform:scale\(0\.8\)/);
     // The agent keeps a checklist now; the person shows the graph from before.
     chat.turns.push({ ...turnWith([{ n: 2, type: "plan", round: 2, items: [{ text: "Tidy up", status: "doing" }] }]), n: 2 });
@@ -960,7 +1104,7 @@ describe("TaskGraph G2: the sub-agents' tasks, drawn", () => {
   test("the Plan view draws a running task's newest step as each lands", () => {
     const chat = /** @type {any} */ (chatOf("progress", { turns: [turnWith([{ n: 1, type: "graph", round: 1, graph: graphView(AT_WORK) }])] }));
     const body = fakeH("div");
-    const view = renderPlan(body, { chat }, { h: fakeH, api: async () => null, now: () => NOW });
+    const view = renderPlan(body, { chat }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     assert.equal(textOf(nodeOf(body, "t2")), "t2|Fix the parser|sa-2 · started 4 min ago");
     chat.taskProgress = new Map([["t2", { agent: "sa-2", round: 3, tool: { name: "bash", args: "npm test" }, asking: null }]]);
     view.paint();
@@ -1172,7 +1316,7 @@ describe("TaskGraph G3: a team's graph, drawn", () => {
     let shown;
     const draw = () => {
       const body = fakeH("div");
-      shown = renderPlan(body, { chat }, { h: page.h, api: async () => null, now: () => NOW });
+      shown = renderPlan(body, { chat }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
       return body;
     };
     let body = draw();
@@ -1285,7 +1429,7 @@ describe("TaskGraph G3: a review to its end, and the Plan view under a lead", ()
     let shown;
     const draw = (/** @type {any} */ c) => {
       const body = fakeH("div");
-      shown = renderPlan(body, { chat: c }, { h: page.h, api: async () => null, now: () => NOW });
+      shown = renderPlan(body, { chat: c }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
       return body;
     };
     const chat = leadChat("lead-plan", [{ n: 1, type: "graph", round: 1, graph: view }, { n: 2, type: "plan", round: 2, items: [{ text: "Write the release notes", status: "doing" }] }]);
@@ -1390,7 +1534,7 @@ describe("TaskGraph: the agent's own task between its turns", () => {
   test("the Plan view: between turns while no turn is at work; at work while this page's turn is live, the runs say one goes on, or another window holds it", async () => {
     const chat = chatOf("between");
     const body = fakeH("div");
-    const view = renderPlan(body, { chat }, { h: fakeH, api: async () => ({ inForce: { graph: viewAfter(RUN), goal: null } }), now: () => NOW });
+    const view = renderPlan(body, { chat }, { h: fakeH, drawIn: fakeDrawIn, api: async () => ({ inForce: { graph: viewAfter(RUN), goal: null } }), now: () => NOW });
     await settle();
     const says = () => [textOf(one(body, "tg-figs")), lineOf(body, "t2")];
     assert.deepEqual(says(), ["1 of 4 done · 5 min", BETWEEN]);

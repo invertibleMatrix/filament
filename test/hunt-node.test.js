@@ -14,7 +14,7 @@ import { drawGraph, huntBrief } from "../src/ui/harness/views/task-graph.js";
 import { renderPlan, chooseTask } from "../src/ui/harness/views/plan.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
-import { fakeH, textOf, buttonsOf, recordingPopover } from "./helpers/fake-dom.js";
+import { fakeH, textOf, buttonsOf, recordingPopover, fakeDrawIn } from "./helpers/fake-dom.js";
 
 const T0 = 1_000_000;
 const NOW = T0 + 320_700;
@@ -226,7 +226,7 @@ describe("the Plan view", () => {
     });
     const rec = recordingPopover();
     const body = fakeH("div");
-    const v = renderPlan(body, { chat, hunt, openAgent: () => {} }, { h: fakeH, api: async () => ({ inForce: { graph: view(), goal: null } }), now: () => NOW, modelSelect, popover: rec.popover });
+    const v = renderPlan(body, { chat, hunt, openAgent: () => {} }, { h: fakeH, drawIn: fakeDrawIn, api: async () => ({ inForce: { graph: view(), goal: null } }), now: () => NOW, modelSelect, popover: rec.popover });
     await settle();
     v.paint();
     return { body, chips, pops: rec.pops, view: v };

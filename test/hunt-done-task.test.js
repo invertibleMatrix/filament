@@ -12,7 +12,7 @@ import { drawGraph, huntBrief } from "../src/ui/harness/views/task-graph.js";
 import { renderPlan, chooseTask } from "../src/ui/harness/views/plan.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf, buttonsOf, fakeDrawIn } from "./helpers/fake-dom.js";
 
 const T0 = 1_000_000;
 const NOW = T0 + 320_700;
@@ -168,7 +168,7 @@ describe("the Plan view", () => {
     };
     chooseTask(chat, "t1");
     const body = fakeH("div");
-    const view = renderPlan(body, { chat, hunt }, { h: fakeH, api: async () => ({ inForce: { graph: viewAfter(RUN), goal: null } }), now: () => NOW, modelSelect });
+    const view = renderPlan(body, { chat, hunt }, { h: fakeH, drawIn: fakeDrawIn, api: async () => ({ inForce: { graph: viewAfter(RUN), goal: null } }), now: () => NOW, modelSelect });
     await settle();
     view.paint();
     assert.equal(cb.blank, "The Reviewer's model", "the chip says whose model until one is picked");

@@ -12,7 +12,8 @@ import * as tg from "../src/core/task-graph.js";
 import { alignEvents } from "../src/ui/harness/lib/labels.js";
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { renderPlan } from "../src/ui/harness/views/plan.js";
-import { fakeH, textOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf, fakeDrawIn } from "./helpers/fake-dom.js";
+import { stubDocument } from "./helpers/dom-stub.js";
 import { MEMBERS as LED } from "./helpers/roster.js";
 
 const T0 = 1_000_000;
@@ -124,13 +125,13 @@ test("the Plan view: a step alone makes no element and draws as the page made af
   const c = counting();
   const chat = chatOf("patched", AT_WORK);
   const body = fakeH("div");
-  const view = renderPlan(body, { chat }, { h: c.h, api: async () => null, now: () => NOW });
+  const view = renderPlan(body, { chat }, { h: c.h, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
   /** The page made afresh for a chat as this one stands, the same task pressed. @param {string | null} pick */
   const fresh = (pick) => {
     const twin = chatOf(`fresh-${Math.random()}`, AT_WORK);
     Object.assign(twin, { turns: chat.turns, taskProgress: chat.taskProgress });
     const b = fakeH("div");
-    renderPlan(b, { chat: twin }, { h: fakeH, api: async () => null, now: () => NOW });
+    renderPlan(b, { chat: twin }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     if (pick) nodeOf(b, pick).dispatch("click");
     return tree(b);
   };
@@ -172,4 +173,41 @@ test("the Plan view: a step alone makes no element and draws as the page made af
   assert.equal(paint(), 0);
   assert.doesNotMatch(String(nodeOf(body, "t3").attrs.class), /is-new/);
   assert.deepEqual(tree(body), fresh("t2"));
+});
+
+// (fails before: no — it guards the drawing in place: a drawing drawn over the page spends the lines it made, and a step
+// patches the ones that stand there)
+test("drawn over the page, then a step: its words land on the line the page shows, its pop let go there", async () => {
+  const doc = stubDocument();
+  try {
+    const host = /** @type {any} */ (doc.document.createElement("div"));
+    doc.document.body.append(host);
+    const chat = chatOf("patched-in-place", AT_WORK);
+    chat.taskProgress = steps({ t2: at("sa-2", 1, "bash npm test") });
+    const view = renderPlan(host, { chat }, { api: async () => null, now: () => NOW, later: () => {} });
+    const line = (/** @type {string} */ id) => host.querySelector(`.tg-node[data-id='${id}']`);
+    const t2 = line("t2");
+    // The person's pick: drawn over the page, t2's line standing.
+    line("t3").dispatch("click");
+    assert.equal(line("t3").getAttribute("aria-pressed"), "true");
+    assert.equal(line("t2"), t2);
+    chat.taskProgress = steps({ t2: at("sa-2", 2, "edit src/parse.js") });
+    view.paint();
+    assert.equal(line("t2"), t2);
+    assert.match(String(t2.textContent), /round 2 · edit src\/parse\.js/);
+    // t3's end pops it; the next step lets the pop go on the line that stands.
+    chat.turns = chatOf("y", stepped(AT_WORK, ended("t3", END("sa-3"), T0 + 300_000))).turns;
+    view.paint();
+    const t3 = line("t3");
+    assert.match(String(t3.className), /is-new/);
+    chat.taskProgress = steps({ t2: at("sa-2", 3, "bash npm test") });
+    view.paint();
+    assert.equal(line("t3"), t3);
+    assert.doesNotMatch(String(t3.className), /is-new/);
+    assert.match(String(t2.textContent), /round 3 · bash npm test/);
+    // The page's canvas is watched from its next frame (`watchCanvas`): heard before the page's document goes.
+    await new Promise((r) => setTimeout(r, 60));
+  } finally {
+    doc.restore();
+  }
 });

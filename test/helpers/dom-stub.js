@@ -1,7 +1,7 @@
 // @ts-check
 // A small document for the page's own `h` (src/ui/lib/dom.js), so a card, a row or a pane can be built in node and read
 // back: each element keeps its tag, its classes, its attributes, its listeners and its children, and answers the few
-// selectors the page uses (`.class`, `tag`, `tag.class`, `[attr]`, a list of them). Markup set as HTML is kept as
+// selectors the page uses (`*`, `.class`, `tag`, `tag.class`, `[attr]`, a list of them). Markup set as HTML is kept as
 // given, not parsed: a test reads it as text; markup added at an element's end is a node of its own. A popover opens on it too: a field keeps its value, every box measures
 // nothing, and a window stands while the document does, sized as a laptop's; a selector may name an attribute's value
 // and an ancestor (`.tp-meter [aria-checked='true']`), as its focus does.
@@ -23,6 +23,8 @@ class StubText {
 
 /** One compound selector: a tag, classes and an attribute (the value it holds, when it names one), any of them. @param {string} sel */
 const parseOne = (sel) => {
+  // `*`: any element, as a page gathers all it drew.
+  if (sel.trim() === "*") return { tag: null, classes: [], attr: null, value: null };
   const m = /^([a-zA-Z][\w-]*)?((?:\.[\w-]+)*)(?:\[([\w-]+)(?:=(['"])(.*)\4)?\])?$/.exec(sel.trim());
   if (!m) throw new Error(`the stub document reads no selector like ${sel}`);
   return { tag: m[1] ? m[1].toUpperCase() : null, classes: m[2] ? m[2].slice(1).split(".") : [], attr: m[3] || null, value: m[5] ?? null };

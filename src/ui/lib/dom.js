@@ -24,10 +24,66 @@ export function h(tag, attrs = {}, ...children) {
       if (v) on(el, k.slice(2), v);
     } else if (v !== null && v !== undefined) el.setAttribute(k, v);
   }
+  let more = false;
   for (const c of children.flat()) {
-    if (c !== null && c !== undefined) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+    if (c === null || c === undefined) continue;
+    el.append(c.nodeType ? c : document.createTextNode(String(c)));
+    more = true;
   }
+  // Markup with more after it is no longer the element's whole: `morph` draws its children one by one.
+  if (more) markupOf.delete(el);
   return el;
+}
+
+/**
+ * An element whose animations run on a clock: those named, on it and under it, run from `since` (ms since the epoch)
+ * wherever it stands — drawn anew, kept by `morph`, moved, or given another delay — as if it were never drawn again.
+ * A drawing that only ever comes in new needs no more than a negative delay; one drawn in place keeps elements whose
+ * animations began draws ago, and a CSS animation starts over as its element moves. Spread into `h`'s attributes; the
+ * draw's end sets them on their clocks (`keepTime`).
+ * @param {number} since @param {...string} names  the CSS animations' names
+ */
+export const clocked = (since, ...names) => ({ "data-clock": [Math.round(since), ...names].join(" ") });
+
+/**
+ * Each animation under `root` (it too) that a draw put on a clock (`clocked`) set running from its time, its delay
+ * whatever the draw gave it. Nothing where the page has no animations to read (a test's document).
+ * @param {any} root
+ */
+export function keepTime(root) {
+  const now = globalThis.document?.timeline?.currentTime;
+  if (typeof now !== "number" || root?.nodeType !== 1) return;
+  const wall = Date.now();
+  for (const el of [...(root.hasAttribute("data-clock") ? [root] : []), ...Array.from(/** @type {any[]} */ (root.querySelectorAll("[data-clock]")))]) {
+    const [since, ...names] = String(el.getAttribute("data-clock")).split(" ");
+    for (const a of el.getAnimations?.({ subtree: true }) || []) {
+      if (!names.includes(a.animationName)) continue;
+      const start = now - (wall - Number(since)) - (Number(a.effect?.getTiming?.().delay) || 0);
+      if (a.startTime === null || Math.abs(Number(a.startTime) - start) > 1) a.startTime = start;
+    }
+  }
+}
+
+/** Whether the draw under way met an element on a clock (`clocked`): drawn into, come in, or moved. */
+let timed = false;
+/** A node that is on a clock, or holds one. @param {any} n */
+const onClock = (n) => n.nodeType === 1 && (n.hasAttribute("data-clock") || !!n.querySelector?.("[data-clock]"));
+
+/**
+ * A draw asked from outside (`morph`, `morphChildren`, `placeChildren`): where it met an element on a clock, what is
+ * under `root` is set on its clocks once it ends (`keepTime`). @template T @param {() => any} root @param {() => T} draw
+ * @returns {T}
+ */
+function drawing(root, draw) {
+  const outer = timed;
+  timed = false;
+  try {
+    return draw();
+  } finally {
+    const met = timed;
+    timed = outer;
+    if (met) keepTime(root());
+  }
 }
 
 /**
@@ -159,13 +215,17 @@ function patch(live, next) {
     if (live.data !== next.data) live.data = next.data;
     return;
   }
+  if (next.hasAttribute("data-clock")) timed = true;
   patchAttributes(live, next);
   carryHandlers(live, next);
   if (!next.hasAttribute("data-placed")) {
+    // Markup given whole is set again where it differs; the same, what it made stands as the page has it since — a
+    // part the pointer lit keeps its light.
     const markup = markupOf.get(next);
-    if (markup === undefined) markupOf.delete(live);
-    else if (markupOf.get(live) !== markup) setHtml(live, markup);
-    morphChildren(live, Array.from(next.childNodes));
+    if (markup === undefined) {
+      markupOf.delete(live);
+      drawChildren(live, Array.from(next.childNodes));
+    } else if (markupOf.get(live) !== markup) setHtml(live, markup);
   }
   patchField(live, next);
 }
@@ -182,12 +242,17 @@ function patch(live, next) {
  */
 export function morph(live, next) {
   if (live === next) return live;
-  if (!sameKind(live, next)) {
-    live.replaceWith(next);
-    return next;
-  }
-  patch(live, next);
-  return live;
+  /** @type {any} */
+  let out = live;
+  return drawing(() => out, () => {
+    if (sameKind(live, next)) patch(live, next);
+    else {
+      live.replaceWith(next);
+      if (onClock(next)) timed = true;
+      out = next;
+    }
+    return out;
+  });
 }
 
 /**
@@ -201,6 +266,11 @@ export function morph(live, next) {
  * @param {any[]} wanted
  */
 export function morphChildren(parent, wanted) {
+  drawing(() => parent, () => drawChildren(parent, wanted));
+}
+
+/** `morphChildren` within a draw. @param {any} parent @param {any[]} wanted */
+function drawChildren(parent, wanted) {
   const nodes = wanted
     .flat()
     .filter((n) => n !== null && n !== undefined && n !== false)
@@ -239,23 +309,64 @@ export function morphChildren(parent, wanted) {
     patch(match, n);
     return match;
   });
-  placeChildren(parent, out);
+  place(parent, out);
 }
 
 /**
- * Make `parent`'s children exactly `wanted`, in order, moving only the nodes that are out of place. A node that is
- * detached and inserted again restarts its CSS animations, so a child already where it belongs is never touched —
- * `replaceChildren` detaches every child, even the ones it puts back.
+ * Make `parent`'s children exactly `wanted`, in order, moving only the nodes that are out of place: the longest run of
+ * them already in order stays, the rest move. A node that is detached and inserted again restarts its CSS animations,
+ * so a child already where it belongs is never touched — `replaceChildren` detaches every child, even the ones it puts
+ * back —, and one on a clock that moves is set on it again (`clocked`).
  * @param {Node} parent
  * @param {Node[]} wanted
  */
 export function placeChildren(parent, wanted) {
+  drawing(() => parent, () => place(parent, wanted));
+}
+
+/** `placeChildren` within a draw. @param {any} parent @param {any[]} wanted */
+function place(parent, wanted) {
   const keep = new Set(wanted);
-  for (const n of Array.from(parent.childNodes)) if (!keep.has(n)) parent.removeChild(n);
-  for (let i = 0; i < wanted.length; i++) {
-    const at = parent.childNodes[i] || null;
-    if (at !== wanted[i]) parent.insertBefore(wanted[i], at);
+  for (const n of Array.from(/** @type {any[]} */ (parent.childNodes))) if (!keep.has(n)) parent.removeChild(n);
+  const now = Array.from(/** @type {any[]} */ (parent.childNodes));
+  if (now.length === wanted.length && wanted.every((n, i) => now[i] === n)) return;
+  const at = new Map(now.map((n, i) => [n, i]));
+  const stay = rising(wanted.map((n) => at.get(n) ?? -1));
+  // From the end, each node that moves or comes in goes before the one after it, which stands where it belongs.
+  for (let i = wanted.length - 1; i >= 0; i--) {
+    if (stay.has(i)) continue;
+    const n = wanted[i];
+    const ref = wanted[i + 1] ?? null;
+    if (n.parentNode === parent && n.nextSibling === ref) continue;
+    parent.insertBefore(n, ref);
+    if (!timed && onClock(n)) timed = true;
   }
+}
+
+/**
+ * The longest run of `pos` that rises, as the indices of its items — none at -1 (a node not there yet) in it.
+ * @param {number[]} pos @returns {Set<number>}
+ */
+function rising(pos) {
+  /** @type {number[]} */
+  const tails = [];
+  const prev = new Array(pos.length).fill(-1);
+  for (let i = 0; i < pos.length; i++) {
+    const p = pos[i];
+    if (p < 0) continue;
+    let lo = 0;
+    let hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pos[tails[mid]] < p) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0) prev[i] = tails[lo - 1];
+    tails[lo] = i;
+  }
+  const out = new Set();
+  for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) out.add(i);
+  return out;
 }
 
 /**

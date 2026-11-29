@@ -26,7 +26,7 @@
 // and the session's answer carry, in the words of whoever plans it (`crew`). Every builder takes the host's `h`, so the
 // tests draw it on the fake DOM; every place is the layout's, so the lines are drawn with the boxes, in one pass; a
 // mark and a line are SVG strings of shapes and class names only, and a task's words reach the page as text.
-import { h } from "../../lib/dom.js";
+import { clocked, h, standing } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { curvePath, lineLook, straightLine } from "../lib/graph-lanes.js";
 import { BOX, boxesOf, groupsOf, stepsOf } from "../lib/graph-boxes.js";
@@ -647,6 +647,8 @@ const sizesFor = (font) => {
  * than `read`, where a task's words still read.
  */
 export const ZOOM = Object.freeze({ min: 0.25, max: 1.5, step: 0.1, read: 0.8 });
+/** What of a task just done runs from the moment it was done (views.css): its ring, round its line or in it, and its tick. */
+const JUST_DONE_RUNS = ["tg-just-done", "tg-just-done-in", "tg-tick-in"];
 /** @typedef {number | "fit" | null} Zoom  the person's zoom, Fit, or none chosen: the canvas as it opens */
 /** @typedef {{ w: number, h?: number | null }} Extent  a width and a height, px; a height unknown or none: no bound */
 /**
@@ -924,10 +926,13 @@ export function drawGraph(view, o = {}) {
   const workOn = chosenTask({ ...view, tasks: pickFrom }, null, o.progress) || null;
   /** How long ago each task just done was done, ms: none for the rest. */
   const doneAgo = o.justDone || new Map();
-  /** The mark of tasks just done, for a line or a row that folds some: its class and its delay, in phase. @param {readonly string[]} ids */
+  /**
+   * The mark of tasks just done, for a line or a row that folds some: its class, its delay and its clock — the ring and
+   * the tick run from the moment it was done, however often the view draws again. @param {readonly string[]} ids
+   */
   const justDoneOf = (ids) => {
     const ago = Math.min(...ids.map((id) => doneAgo.get(id) ?? Infinity));
-    return Number.isFinite(ago) ? { cls: " is-just-done", style: `--jd:-${Math.round(ago)}ms` } : null;
+    return Number.isFinite(ago) ? { cls: " is-just-done", style: `--jd:-${Math.round(ago)}ms`, clock: clocked(now - ago, ...JUST_DONE_RUNS) } : null;
   };
   /**
    * The room the canvas has at a width: beside a card, what the card leaves it, less the canvas's frame; 0 not measured
@@ -981,24 +986,28 @@ export function drawGraph(view, o = {}) {
   const ownKept = view.kept && o.kept ? /** @type {KeptPane} */ (o.kept) : null;
   // A plan that is one straight line is drawn as one, and the head says why it looks like a list (D18).
   const straight = straightLine(tasks);
-  const headEl = mk("div", { class: "tg-head" },
+  // The head's buttons by their keys (the page's tools give theirs): one come or gone moves no other under the pointer.
+  const runLog = o.onRunLog ? link(mk, "Run log", o.onRunLog) : null;
+  runLog?.setAttribute("data-key", "run-log");
+  const headEl = mk("div", { class: "tg-head", "data-key": "head" },
     o.pane ? null : mk("span", { class: "tg-tile", "aria-hidden": "true", html: ICONS.network }),
     mk("div", { class: "tg-ht" },
       mk("div", { class: "tg-title" }, mk("span", { class: "tg-title-name" }, "Task graph"), mk("span", { class: "tg-figs" }, ...figKids)),
       mk("div", { class: "tg-goal" }, view.goal || "The agent's checklist"),
       straight ? mk("div", { class: "tg-fact" }, mk("span", { class: "tg-fact-ic", "aria-hidden": "true", html: ICONS.info }), "One straight line: each task waits for the one before it, so none can run in parallel.") : null,
       ownKept ? mk("button", { class: `tg-kept-graph${ownKept.graphShown ? " is-open" : ""}`, type: "button", "aria-expanded": ownKept.graphShown ? "true" : "false", onclick: () => ownKept.onGraph() }, `Kept behind the graph: ${keptWords(view.kept)}`) : null),
-    ...(o.tools?.length || o.onRunLog ? [mk("div", { class: "tg-head-acts" }, ...(o.tools || []), o.onRunLog ? link(mk, "Run log", o.onRunLog) : null)] : []));
+    ...(o.tools?.length || o.onRunLog ? [mk("div", { class: "tg-head-acts" }, ...(o.tools || []), runLog)] : []));
   const graphKept = ownKept?.graphShown ? keptCard(mk, null, view.kept, ownKept, now) : null;
+  graphKept?.setAttribute("data-key", "kept");
 
   // A closed graph says how it ended, in a sentence under the head: there is nothing in it to carry on with. A plan
   // that waits for the person's Approve (11-06) says so, with the Approve its card under the reply has — a woken turn
   // may stand between. Held since the developer's stop, nothing of the workers' starts until the next tasks call of
   // whoever plans.
   const callout = view.closed
-    ? mk("p", { class: "tg-closed" }, mk("span", { class: "tg-mark is-done", "aria-hidden": "true", html: MARKS.done }), mk("span", {}, mk("strong", {}, "Closed"), ` — ${view.closed.reason}`, view.closed.to && o.onOpenChain ? [" ", link(mk, "Open that chat", () => o.onOpenChain?.(view.closed.to))] : null))
+    ? mk("p", { class: "tg-closed", "data-key": "callout" }, mk("span", { class: "tg-mark is-done", "aria-hidden": "true", html: MARKS.done }), mk("span", {}, mk("strong", {}, "Closed"), ` — ${view.closed.reason}`, view.closed.to && o.onOpenChain ? [" ", link(mk, "Open that chat", () => o.onOpenChain?.(view.closed.to))] : null))
     : view.planning
-      ? mk("div", { class: "tg-callout tg-plan-wait" },
+      ? mk("div", { class: "tg-callout tg-plan-wait", "data-key": "callout" },
           mk("span", {}, mk("strong", {}, "Waits for your approval"), ` — Filament starts no ${w.worker}'s task until you approve the plan. To change it, send /plan with what to change.`),
           o.onApprove
             ? mk("button", { class: "tg-act", type: "button", title: "Sends your go: the plan's tasks start as their needs are done.", onclick: () => o.onApprove?.() }, "Approve")
@@ -1006,7 +1015,7 @@ export function drawGraph(view, o = {}) {
               ? mk("span", { class: "tg-plan-later" }, "Approve once your agent's turn ends")
               : null)
     : view.held
-      ? mk("div", { class: "tg-callout" }, mk("strong", {}, "Held"), ` — since your stop: Filament starts no ${w.worker}'s task until ${w.planner}'s next tasks call.`)
+      ? mk("div", { class: "tg-callout", "data-key": "callout" }, mk("strong", {}, "Held"), ` — since your stop: Filament starts no ${w.worker}'s task until ${w.planner}'s next tasks call.`)
       : null;
 
   // The ready tasks the agent suggested to run in parallel, while its card stands (the owner's of 11-10: the agent puts
@@ -1017,7 +1026,7 @@ export function drawGraph(view, o = {}) {
   const asked = side && o.sideAsked && o.sideAsked.ids.length && o.sideAsked.ids.every((id) => side.includes(id)) ? o.sideAsked : null;
   const askedSome = !!asked && asked.ids.length < /** @type {string[]} */ (side).length;
   const sideEl = side
-    ? mk("div", { class: `tg-sbs${o.pane ? " is-narrow" : ""}` },
+    ? mk("div", { class: `tg-sbs${o.pane ? " is-narrow" : ""}`, "data-key": "side" },
         mk("span", { class: "tg-sbs-ic", "aria-hidden": "true", html: ICONS.columns2 }),
         mk("span", { class: "tg-sbs-t" }, "Your agent suggests ", ...side.flatMap((id, i) => [i ? (i === side.length - 1 ? " and " : ", ") : null, chipOf(mk, id, byId, o.progress || null)]), " ", mk("b", {}, "run in parallel"), " — none needs another's work."),
         asked
@@ -1145,13 +1154,15 @@ export function drawGraph(view, o = {}) {
     const f = faceOf(t);
     const jd = justDoneOf([t.id]);
     const rest = `${more}${jd ? jd.cls : ""}`;
-    const light = (/** @type {string | null} */ id) => () => lightLines(edges, id);
-    const factEl = f.fact ? mk("span", { class: "tg-node-fact" }, typeof f.fact === "string" ? f.fact : mk("span", { class: `tg-pill is-${f.st}` }, f.fact.call)) : null;
+    const light = (/** @type {string | null} */ id) => () => lightLines(edges && standing(edges), id);
+    const factEl = f.fact ? mk("span", { class: "tg-node-fact", "data-key": "fact" }, typeof f.fact === "string" ? f.fact : mk("span", { class: `tg-pill is-${f.st}` }, f.fact.call)) : null;
     const el = mk("button", {
       class: `tg-node ${f.cls}${rest}`,
       type: "button",
       "data-id": t.id,
+      "data-key": `task:${t.id}`,
       style: [b ? placeOf(b) : "", jd ? jd.style : ""].filter(Boolean).join(";") || null,
+      ...jd?.clock,
       "aria-pressed": chosen?.id === t.id ? "true" : "false",
       "aria-label": f.label,
       title: f.tip,
@@ -1160,16 +1171,16 @@ export function drawGraph(view, o = {}) {
       onpointerleave: light(null),
       onfocus: light(t.id),
       onblur: light(null),
-      ...f.onMenu(() => el),
+      ...f.onMenu(() => standing(el)),
     },
       markEl(t, f.st),
       mk("span", { class: "tg-node-id" }, t.id),
       mk("span", { class: "tg-node-name" }, t.name),
       factEl,
-      f.share ? mk("span", { class: `tg-pill tg-node-share is-${f.st}` }, f.share) : null,
+      f.share ? mk("span", { class: `tg-pill tg-node-share is-${f.st}`, "data-key": "share" }, f.share) : null,
       // The bar slides as if it had never been redrawn: the view draws again every moment of a run. Between turns,
       // nothing works on it: no bar.
-      !t.between && goingOn(t, f.st) ? mk("span", { class: "tg-node-bar" }, mk("span", { class: "tg-node-bar-fill", style: `animation-delay:-${now % 1600}ms` })) : null);
+      !t.between && goingOn(t, f.st) ? mk("span", { class: "tg-node-bar", "data-key": "bar" }, mk("span", { class: "tg-node-bar-fill", style: `animation-delay:-${now % 1600}ms`, ...clocked(0, "tg-slide") })) : null);
     if (chosen?.id === t.id) shown = { id: t.id, el };
     if (workOn?.id === t.id) current = { id: t.id, el };
     places.set(t.id, el);
@@ -1214,6 +1225,7 @@ export function drawGraph(view, o = {}) {
         class: `tg-hunt-strip is-folded${jd ? jd.cls : ""}`,
         title: huntersWords(t.id, fired),
         style: jd ? jd.style : null,
+        ...jd?.clock,
         ...(toggle ? { type: "button", "aria-expanded": "false", onclick: toggle } : {}),
       },
         bug(),
@@ -1223,16 +1235,17 @@ export function drawGraph(view, o = {}) {
       for (const f of hb.fixes) places.set(f.id, strip);
       body = [strip];
     } else {
+      // Each Reviewer's strip and its fixes by the order it was sent in: one's fixes come, no strip moves into them.
       body = hb.hunters.flatMap(({ s, fixes }, i) => [
-        mk("div", { class: `tg-hunt-strip${hunting(s) ? " is-running" : ""}` },
+        mk("div", { class: `tg-hunt-strip${hunting(s) ? " is-running" : ""}`, "data-key": `strip:${i}` },
           bug(),
           mk("span", { class: "tg-hunt-strip-t" }, stripWords(s, fixes)),
           o.onOpenAgent ? link(mk, "Open", () => o.onOpenAgent?.(s.agent)) : null,
           i === 0 && toggle ? mk("button", { class: "tg-hunt-fold", type: "button", "aria-expanded": "true", title: "Fold the hunt into one line", onclick: toggle }, chev(true)) : null),
-        fixes.length ? mk("div", { class: "tg-hunt-fixes" }, ...fixes.flatMap(lineOf)) : null,
+        fixes.length ? mk("div", { class: "tg-hunt-fixes", "data-key": `fixes:${i}` }, ...fixes.flatMap(lineOf)) : null,
       ]);
     }
-    return mk("div", { class: `tg-hunt-box${hb.folded ? " is-folded" : ""}`, style: b ? placeOf(b) : null }, ...lineOf(t), ...body);
+    return mk("div", { class: `tg-hunt-box${hb.folded ? " is-folded" : ""}`, "data-key": `hunt:${t.id}`, style: b ? placeOf(b) : null }, ...lineOf(t), ...body);
   };
   /**
    * A plan step's box (the owner's plan mode of 11-06): its own line, then a strip that says how many of its sub-tasks
@@ -1248,6 +1261,7 @@ export function drawGraph(view, o = {}) {
     const strip = mk(toggle ? "button" : "div", {
       class: `tg-step-strip${sb.folded ? " is-folded" : ""}${jd ? jd.cls : ""}`,
       style: jd ? jd.style : null,
+      ...jd?.clock,
       ...(toggle ? { type: "button", "aria-expanded": sb.folded ? "false" : "true", title: `${sb.folded ? "Show" : "Fold"} the sub-tasks of ${t.id}`, onclick: toggle } : {}),
     },
       toggle ? mk("span", { class: `tg-hunt-chev${sb.folded ? "" : " is-up"}`, "aria-hidden": "true", html: ICONS.chevronDown }) : null,
@@ -1259,7 +1273,7 @@ export function drawGraph(view, o = {}) {
       const hb = hunted.get(k.id);
       return hb ? [huntEl(k, hb, null, lineOf)] : lineOf(k);
     };
-    return mk("div", { class: `tg-step-box${sb.folded ? " is-folded" : ""}`, style: b ? placeOf(b) : null }, ...lineOf(t), strip, sb.folded ? null : mk("div", { class: "tg-step-kids" }, ...sb.kids.flatMap(kidEl)));
+    return mk("div", { class: `tg-step-box${sb.folded ? " is-folded" : ""}`, "data-key": `step:${t.id}`, style: b ? placeOf(b) : null }, ...lineOf(t), strip, sb.folded ? null : mk("div", { class: "tg-step-kids" }, ...sb.kids.flatMap(kidEl)));
   };
 
   const words = lay.foldLayers ? foldWords(view, lay.foldLayers, lay.folds.map((id) => byId.get(id))) : "";
@@ -1269,7 +1283,9 @@ export function drawGraph(view, o = {}) {
     const jd = justDoneOf(lay.hidden);
     const el = mk(o.fold ? "button" : "div", {
       class: `tg-fold${jd ? jd.cls : ""}`,
+      "data-key": "fold",
       style: [b ? placeOf(b) : "", jd ? jd.style : ""].filter(Boolean).join(";") || null,
+      ...jd?.clock,
       ...(o.fold ? { type: "button", "aria-expanded": "false", onclick: o.fold.onToggle } : {}),
     },
       mk("span", { class: "tg-fold-stack", "aria-hidden": "true" }, ...[0, 1, 2].map(() => mk("span", { class: "tg-mark is-done", html: MARKS.done }))),
@@ -1280,7 +1296,7 @@ export function drawGraph(view, o = {}) {
   };
   // The finished steps shown on the person's word: said over the graph — in the canvas's band, over the rail — with the
   // way to fold them again.
-  const foldOpen = lay.foldLayers && o.fold?.open ? mk("div", { class: "tg-fold-open" }, `${words} — shown`, " · ", link(mk, "Fold them", o.fold.onToggle)) : null;
+  const foldOpen = lay.foldLayers && o.fold?.open ? mk("div", { class: "tg-fold-open", "data-key": "fold-open" }, `${words} — shown`, " · ", link(mk, "Fold them", o.fold.onToggle)) : null;
   const cardEl = chosen ? cardOf(chosen) : null;
 
   /**
@@ -1293,7 +1309,7 @@ export function drawGraph(view, o = {}) {
       .map((l) => ({ l, look: lineLook(l, byId, chosen?.id || null) }))
       .sort((p, q) => p.look.p - q.look.p)
       .map(({ l, look }) => ({ cls: look.cls, d: curvePath(l.a, l.b, l.via, lay.dir), ids: [...new Set([...l.froms, ...l.tos])] }));
-    edges = paths.length ? mk("div", { class: "tg-edges", "aria-hidden": "true", html: linesSvg(paths, lay.w, lay.h) }) : null;
+    edges = paths.length ? mk("div", { class: "tg-edges", "data-key": "edges", "aria-hidden": "true", html: linesSvg(paths, lay.w, lay.h) }) : null;
     const across = lay.dir === "right";
     // In reading order: row by row, or drawn left to right column by column.
     const items = [...lay.boxes].sort(([, a], [, b]) => (across ? a.x - b.x || a.y - b.y : a.y - b.y || a.x - b.x)).map(([id, b]) => {
@@ -1309,7 +1325,11 @@ export function drawGraph(view, o = {}) {
     /** @type {any} */
     const scroller = mk("div", {
       class: "tg-canvas-view",
-      onscroll: () => o.pan?.set({ x: Number(scroller.scrollLeft) || 0, y: Number(scroller.scrollTop) || 0, z }),
+      "data-key": "view",
+      onscroll: () => {
+        const v = standing(scroller);
+        o.pan?.set({ x: Number(v.scrollLeft) || 0, y: Number(v.scrollTop) || 0, z });
+      },
     }, size);
     const zoom = o.zoom;
     // Fit is on where the canvas draws the whole graph by itself: as it opens, where the whole of it reads.
@@ -1318,16 +1338,16 @@ export function drawGraph(view, o = {}) {
     const pct = zoom ? mk("span", { class: "tg-zoom-v" }, `${Math.round(z * 100)}%`) : null;
     const into = zoom ? mk("button", { class: "tg-zoom-b", type: "button", title: "Zoom in", "aria-label": "Zoom in", disabled: z >= ZOOM.max ? "" : null, onclick: () => zoom.set(zoomStep(z, 1)), html: ICONS.plus }) : null;
     const whole = zoom ? mk("button", { class: "tg-zoom-fit", type: "button", "aria-pressed": fits() ? "true" : "false", title: "The whole graph in view, never past 100%", onclick: () => zoom.set("fit") }, "Fit") : null;
-    const bar = zoom ? mk("div", { class: "tg-zoom", role: "group", "aria-label": "Zoom" }, out, pct, into, whole) : null;
+    const bar = zoom ? mk("div", { class: "tg-zoom", "data-key": "zoom", role: "group", "aria-label": "Zoom" }, out, pct, into, whole) : null;
     /** The zoom `z` drawn as it stands now: the canvas's box and scale, and the bar's words and buttons. */
     const zoomed = () => {
-      size.setAttribute("style", sized());
-      canvas.setAttribute("style", scaled());
+      standing(size).setAttribute("style", sized());
+      standing(canvas).setAttribute("style", scaled());
       if (!zoom) return;
-      out.toggleAttribute("disabled", z <= ZOOM.min);
-      pct.replaceChildren(`${Math.round(z * 100)}%`);
-      into.toggleAttribute("disabled", z >= ZOOM.max);
-      whole.setAttribute("aria-pressed", fits() ? "true" : "false");
+      standing(out).toggleAttribute("disabled", z <= ZOOM.min);
+      standing(pct).replaceChildren(`${Math.round(z * 100)}%`);
+      standing(into).toggleAttribute("disabled", z >= ZOOM.max);
+      standing(whole).setAttribute("aria-pressed", fits() ? "true" : "false");
     };
     // The layout's buttons (the owner's of 11-14): Rearrange, which looks harder for an order where fewer lines cross
     // and keeps it, and the way it is drawn — top to bottom, as it always opens, or left to right.
@@ -1335,7 +1355,7 @@ export function drawGraph(view, o = {}) {
     const dirBtn = (/** @type {import("../lib/graph-lanes.js").Dir} */ dir, /** @type {string} */ words, /** @type {string} */ icon) =>
       mk("button", { class: "tg-arrange-dir", type: "button", "data-dir": dir, title: words, "aria-label": words, "aria-pressed": lay.dir === dir ? "true" : "false", onclick: () => { if (lay.dir !== dir) arr?.onDir(dir); }, html: icon });
     const arrangeBar = arr
-      ? mk("div", { class: "tg-arrange", role: "group", "aria-label": "Layout" },
+      ? mk("div", { class: "tg-arrange", "data-key": "arrange", role: "group", "aria-label": "Layout" },
           mk("button", { class: "tg-arrange-go", type: "button", title: "Lay the tasks out again with as few lines crossing as can be found, and keep that order as tasks come", onclick: () => {
             const next = boxesOf(tasks, { ...layOpts, keep: lay.order, thorough: true });
             arr.onRearrange(next.order, rearrangeWords(lay, next));
@@ -1346,10 +1366,10 @@ export function drawGraph(view, o = {}) {
       : null;
     // What a Rearrange found, said a moment: its place in the bar always there, empty while nothing is said, so the
     // focus the page puts back after a draw goes to the same button (lib/keep-focus.js finds it by its place).
-    const said = arr ? mk("span", { class: "tg-arrange-said", role: "status" }, arr.said || null) : null;
+    const said = arr ? mk("span", { class: "tg-arrange-said", "data-key": "said", role: "status" }, arr.said || null) : null;
     // The zoom bar in a band of its own over the ground, the finished steps shown said at its start (the owner's of
     // 11-10): it covers no task, and the canvas under it is all canvas, scrolling alone.
-    return { el: mk("div", { class: "tg-canvas-box" }, bar || foldOpen || arrangeBar ? mk("div", { class: "tg-canvas-bar" }, ...kids([foldOpen, said, arrangeBar, bar])) : null, scroller), scroller, zoomed };
+    return { el: mk("div", { class: "tg-canvas-box" }, bar || foldOpen || arrangeBar ? mk("div", { class: "tg-canvas-bar", "data-key": "bar" }, ...kids([foldOpen, said, arrangeBar, bar])) : null, scroller), scroller, zoomed };
   };
 
   /**
@@ -1388,7 +1408,7 @@ export function drawGraph(view, o = {}) {
             ...calls.flatMap((c) => [" · ", mk("span", { class: `tg-fig-call is-${c}` }, WORDS[c])]),
             state === "paused" || state === "waiting" || state === "later" ? side : "",
           ];
-      return mk("li", { class: `tg-st is-${state}` },
+      return mk("li", { class: `tg-st is-${state}`, "data-key": `step:${first + k + 1}` },
         // A step that calls for you because a task of it failed: its dot in red, by a class of its own (no :has()
         // reading its words further up the rule: css-has.test.js).
         dot(state === "calls" && calls.some((c) => c === "failed") ? "calls is-failed" : state),
@@ -1401,7 +1421,7 @@ export function drawGraph(view, o = {}) {
           }))));
     });
     const fold = foldRowOf(null);
-    return mk("ol", { class: "tg-rail" }, ...kids([fold ? mk("li", { class: "tg-st is-done" }, dot("done"), mk("div", { class: "tg-st-b" }, fold)) : null, ...steps]));
+    return mk("ol", { class: "tg-rail" }, ...kids([fold ? mk("li", { class: "tg-st is-done", "data-key": "fold" }, dot("done"), mk("div", { class: "tg-st-b" }, fold)) : null, ...steps]));
   };
 
   /** @type {any} */
@@ -1414,7 +1434,7 @@ export function drawGraph(view, o = {}) {
   else ({ el: graphEl, scroller, zoomed } = canvasOf());
   const beside = mode === "beside" && !!cardEl;
   // On the canvas the finished steps shown are said in its band; on the rail, over it.
-  const bodyEl = mk("div", { class: `tg-body is-${beside ? "beside" : "under"}` }, ...kids([mk("div", { class: "tg-graph" }, ...kids([o.pane ? foldOpen : null, graphEl])), o.pane ? null : cardEl]));
+  const bodyEl = mk("div", { class: `tg-body is-${beside ? "beside" : "under"}`, "data-key": "body" }, ...kids([mk("div", { class: "tg-graph", "data-key": "graph" }, ...kids([o.pane ? foldOpen : null, graphEl])), o.pane ? null : cardEl]));
   /**
    * What of the drawing the running tasks' newest steps decide beyond a line's words: each task's drawn state — its
    * mark, its step's and the head's words, its card, the task chosen and the one followed are made of it — and what one
@@ -1442,30 +1462,44 @@ export function drawGraph(view, o = {}) {
       if (lines.some((l, i) => next[i].st !== l.f.st || next[i].label !== l.f.label || next[i].share !== l.f.share || next[i].cls !== l.f.cls.replace(" is-new", "") || !sameKind(next[i].fact, l.f.fact))) return false;
       lines.forEach((l, i) => {
         const f = next[i];
-        if (typeof f.fact === "string" && f.fact !== l.f.fact) l.factEl.replaceChildren(f.fact);
-        if (f.tip !== l.f.tip) l.el.setAttribute("title", f.tip);
-        if (f.cls !== l.f.cls) l.el.setAttribute("class", `tg-node ${f.cls}${l.rest}`);
+        if (typeof f.fact === "string" && f.fact !== l.f.fact) standing(l.factEl).replaceChildren(f.fact);
+        if (f.tip !== l.f.tip) standing(l.el).setAttribute("title", f.tip);
+        if (f.cls !== l.f.cls) standing(l.el).setAttribute("class", `tg-node ${f.cls}${l.rest}`);
         l.f = f;
       });
       return true;
     },
+    // What the page finds of the drawing, as it stands on the page: drawn in place (dom.js `morph`), an element made for
+    // it may have given way to the one that was there (`standing`).
     el: mk("div", { class: `tg-view${o.pane ? " is-pane" : ""}` }, ...kids([headEl, callout, graphKept, sideEl, bodyEl])),
     flow: graphEl,
-    shown,
-    current,
-    at: (id) => places.get(id) || null,
+    get shown() {
+      return shown && { id: shown.id, el: standing(shown.el) };
+    },
+    get current() {
+      return current && { id: current.id, el: standing(current.el) };
+    },
+    at: (id) => {
+      const el = places.get(id);
+      return el ? standing(el) : null;
+    },
     mode,
-    inspector: beside ? cardEl : null,
+    get inspector() {
+      return beside ? standing(cardEl) : null;
+    },
     // Panned at this zoom, the canvas stays so, across and down; at another it opens at its start.
     restore: () => {
       if (!scroller) return;
+      const v = standing(scroller);
       const at = o.pan?.at;
       const same = !!at && at.z === z;
-      scroller.scrollLeft = same ? at.x : 0;
-      scroller.scrollTop = same ? at.y || 0 : 0;
+      v.scrollLeft = same ? at.x : 0;
+      v.scrollTop = same ? at.y || 0 : 0;
     },
     fit,
-    viewport: scroller,
+    get viewport() {
+      return scroller && standing(scroller);
+    },
     get zoom() {
       return z;
     },
@@ -1675,10 +1709,17 @@ function card(mk, t, view, byId, now, o) {
     mk("div", { class: "tg-card-sub" }, glyph ? mk("span", { class: role?.worker ? "tg-card-by role-tile is-xs" : "tg-card-by", "aria-hidden": "true", html: glyph }) : null, `${who} · ${whenWords(t, now, w)}${step ? ` · part of ${step.id}` : ""}`),
     rel.length ? mk("div", { class: "tg-nb tg-card-rel" }, ...kids([...rel, o.more && allChips && capped ? chipsMore("Fewer") : null])) : null);
 
-  /** Each part the card may hold, by its key: its name for the More line, and the part. @type {Map<string, { name: string, el: any }>} */
+  /**
+   * Each part the card may hold, by its key: its name for the More line, and the part, which keeps it as the card is
+   * drawn again — a part come or gone moves no other's elements into it. @type {Map<string, { name: string, el: any }>}
+   */
   const parts = new Map();
   /** @param {string} key @param {string} name @param {any} el */
-  const put = (key, name, el) => { if (el) parts.set(key, { name, el }); };
+  const put = (key, name, el) => {
+    if (!el) return;
+    el.setAttribute("data-key", key);
+    parts.set(key, { name, el });
+  };
 
   // What it asks you (D9): the call its worker waits on, and the one blue button that answers it.
   const asking = st === "asking" ? askingOf(t, o.progress) : null;
@@ -1822,12 +1863,12 @@ function card(mk, t, view, byId, now, o) {
   const folded = o.more && keep < drawn.length ? drawn.slice(keep) : [];
   const shownParts = folded.length && !o.more?.open(t.id) ? drawn.filter((p) => !folded.includes(p)) : drawn;
   const moreEl = folded.length
-    ? mk("button", { class: `tg-sec tg-more${o.more?.open(t.id) ? " is-open" : ""}`, type: "button", "aria-expanded": o.more?.open(t.id) ? "true" : "false", onclick: () => o.more?.toggle(t.id) },
+    ? mk("button", { class: `tg-sec tg-more${o.more?.open(t.id) ? " is-open" : ""}`, "data-key": "more", type: "button", "aria-expanded": o.more?.open(t.id) ? "true" : "false", onclick: () => o.more?.toggle(t.id) },
         mk("span", { class: "tg-more-ic", "aria-hidden": "true", html: ICONS.chevronRight }),
         o.more?.open(t.id) ? "Less" : mk("span", {}, "More: ", ...folded.flatMap((p, i) => [i ? " · " : null, mk("b", {}, p.name)])))
     : null;
-  // Named for its task: beside the canvas it is a scroller of its own.
-  return mk("section", { class: "tg-card", "aria-label": `${t.id} ${t.name}` }, head, ...shownParts.map((p) => p.el), moreEl, hunt ? mk("div", { class: "tg-card-foot" }, hunt) : null);
+  // Named for its task: beside the canvas it is a scroller of its own, another task's card one of its own.
+  return mk("section", { class: "tg-card", "data-key": `card:${t.id}`, "aria-label": `${t.id} ${t.name}` }, head, ...shownParts.map((p) => p.el), moreEl, hunt ? mk("div", { class: "tg-card-foot", "data-key": "foot" }, hunt) : null);
 }
 
 /**

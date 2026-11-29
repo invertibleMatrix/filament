@@ -147,6 +147,8 @@ export function chatBadge(chat) {
 export function createViews(o) {
   const mk = o.mk || h;
   const later = o.later || ((fn, ms) => { setTimeout(fn, ms); });
+  /** What every Plan page here is drawn with: the page's `h`, how a drawing goes in, its picker and its clock. */
+  const planWith = { h: mk, api: o.api, later, ...(o.modelSelect ? { modelSelect: o.modelSelect } : {}), ...(o.drawIn ? { drawIn: o.drawIn } : {}) };
   /** @type {any} the chat on screen */
   let chat = null;
   /** Whether the tabs are in the header: they are while the chat has a session, or a pane on top. */
@@ -401,7 +403,7 @@ export function createViews(o) {
     }
     if (planView && planView.chat === chat) return planView.paint();
     planEl.replaceChildren();
-    planView = { chat, ...renderPlan(planEl, planCtx(chat, false), { h: mk, api: o.api, later, ...(o.modelSelect ? { modelSelect: o.modelSelect } : {}) }) };
+    planView = { chat, ...renderPlan(planEl, planCtx(chat, false), planWith) };
   };
   /**
    * What the Plan page is handed, on its tab or beside the chat (`pane`): Beside the chat puts it in the right bar and
@@ -437,7 +439,7 @@ export function createViews(o) {
         frame: o.frame,
         mk,
         later,
-        draw: (body, c) => renderPlan(body, { ...planCtx(c, true), toSide: null, stay: true }, { h: mk, api: o.api, later, ...(o.modelSelect ? { modelSelect: o.modelSelect } : {}) }),
+        draw: (body, c) => renderPlan(body, { ...planCtx(c, true), toSide: null, stay: true }, planWith),
         keep: () => o.besidePlan?.open(),
       })
     : null;
@@ -551,7 +553,7 @@ export function createViews(o) {
       // Opened beside the chat while its tab shows it (the ⋯ menu, the command center): the tab gives way, once the
       // right bar has drawn — one place at a time (D12).
       Promise.resolve().then(() => { if (c === chat && viewOf(chat) === "plan") show("chat"); });
-      const view = renderPlan(body, planCtx(c, true), { h: mk, api: o.api, later, ...(o.modelSelect ? { modelSelect: o.modelSelect } : {}) });
+      const view = renderPlan(body, planCtx(c, true), planWith);
       // The newest drawn is the one in sight: a task done is marked there (`watchPlan`).
       paneView = { chat: c, ...view };
       return view;

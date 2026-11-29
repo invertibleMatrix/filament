@@ -21,7 +21,7 @@
 // A flow moves while it runs (the Designer's of 10-28): a box at work says what it does now — its round, its tool, how
 // long — over a sliding bar, kept in place as its agent moves and the clock ticks (`live`), and what changed since the
 // list's last read is played once on the card drawn after it (flow-moves.js); the header's line shimmers while it runs.
-import { h, morphChildren, placeChildren } from "../../lib/dom.js";
+import { clocked, h, morphChildren, placeChildren } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { toggle } from "../lib/fields.js";
 import { kids } from "../widgets/kit.js";
@@ -495,7 +495,7 @@ export function createFlowCards(io, o = {}) {
       working ? liveOf(b, s, where) : mk("span", { class: "fl-box-line" }, boxLine(b, step, f, t)),
       ...needsEl(b, step),
       // At work, a bar slides along its foot as if it had never been drawn again: its place set from the clock.
-      ...kids([working ? mk("span", { class: "tg-node-bar ag-bar", "aria-hidden": "true" }, mk("span", { class: "tg-node-bar-fill", style: `animation-delay:-${t % 1600}ms` })) : null]),
+      ...kids([working ? mk("span", { class: "tg-node-bar ag-bar", "aria-hidden": "true" }, mk("span", { class: "tg-node-bar-fill", style: `animation-delay:-${t % 1600}ms`, ...clocked(0, "tg-slide") })) : null]),
     ];
     const cls = `fl-box st-${b.state}${asks ? " is-asks" : ""}${s.sel === b.id && where === "pane" ? " is-sel" : ""}${edits ? " is-edit" : ""}${(b.broken || []).length ? " is-broken" : ""}`;
     if (draft)

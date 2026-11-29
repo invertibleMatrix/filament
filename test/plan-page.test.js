@@ -18,7 +18,7 @@ import { FOLD } from "../src/ui/harness/lib/graph-lanes.js";
 import { BOX, boxesOf } from "../src/ui/harness/lib/graph-boxes.js";
 import { drawGraph, layoutOf, lightLines, linesSvg, planText, rearrangeWords, zoomOf, zoomStep } from "../src/ui/harness/views/task-graph.js";
 import { renderPlan } from "../src/ui/harness/views/plan.js";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf, buttonsOf, fakeDrawIn } from "./helpers/fake-dom.js";
 
 const T0 = 1_000_000;
 const NOW = T0 + 320_700;
@@ -106,7 +106,7 @@ const sizedH = (width) => (/** @type {string} */ tag, /** @type {any} */ attrs, 
 /** Draw the page for a chat. @param {any} chat @param {Record<string, any>} [ctx] @param {Record<string, any>} [o] */
 const page = (chat, ctx = {}, o = {}) => {
   const body = fakeH("div");
-  const view = renderPlan(body, { chat, ...ctx }, { h: fakeH, api: async () => null, now: () => NOW, ...o });
+  const view = renderPlan(body, { chat, ...ctx }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW, ...o });
   return { body, view };
 };
 
@@ -145,7 +145,7 @@ describe("the Plan page: one page", () => {
     const width = { px: 1640 };
     const chat = chatOf("wide", [turnWith(events(fork(5)))]);
     const body = fakeH("div");
-    const view = renderPlan(body, { chat }, { h: sizedH(width), api: async () => null, now: () => NOW });
+    const view = renderPlan(body, { chat }, { h: sizedH(width), drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     // A step five boxes wide, 1384 px drawn. No card opens by itself (the owner's of 11-11): the canvas has the
     // scroller's 1600, less its frame — 1598: all of it at 100%.
     assert.deepEqual([one(body, "tg-body").attrs.class, one(body, "tg-body").kids.map((/** @type {any} */ k) => k.attrs.class), textOf(one(body, "tg-zoom-v"))], ["tg-body is-under", ["tg-graph"], "100%"]);
@@ -254,7 +254,7 @@ describe("the Plan page: one page", () => {
     const width = { px: 740 };
     const chat = chatOf("zoom", [turnWith(events(fork(5)))]);
     const body = fakeH("div");
-    renderPlan(body, { chat }, { h: sizedH(width), api: async () => null, now: () => NOW });
+    renderPlan(body, { chat }, { h: sizedH(width), drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     const zoomed = (/** @type {any} */ b) => [textOf(one(b, "tg-zoom-v")), one(b, "tg-zoom-fit").attrs["aria-pressed"], one(b, "tg-canvas").attrs.style, one(b, "tg-canvas-size").attrs.style];
     // 698 px of room, the card under: the 1384 px graph whole would be 50%; it opens at 80%, wider than its room.
     assert.deepEqual(zoomed(body), ["80%", "false", "width:1384px;height:192px;--tg-h:52px;--tg-strip:30px;transform:scale(0.8)", "width:1108px;height:154px"]);
@@ -307,7 +307,7 @@ describe("the Plan page: one page", () => {
     };
     const chat = chatOf("fit-down", [turnWith(events(fork(5)))]);
     const body = fakeH("div");
-    const view = renderPlan(body, { chat }, { h: laidH, api: async () => null, now: () => NOW });
+    const view = renderPlan(body, { chat }, { h: laidH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     // 1384 × 192 drawn, 1598 px of room across — no card open — and 100 down: as it opens, no smaller than its words read
     // (80%, where the width alone said 100%); Fit the whole of it, 52%.
     assert.equal(textOf(one(body, "tg-zoom-v")), "80%");
@@ -315,7 +315,7 @@ describe("the Plan page: one page", () => {
     assert.equal(textOf(one(body, "tg-zoom-v")), "52%");
     // Kept for the chat: the page opened again draws to the height at once.
     const again = fakeH("div");
-    renderPlan(again, { chat }, { h: laidH, api: async () => null, now: () => NOW });
+    renderPlan(again, { chat }, { h: laidH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     assert.equal(textOf(one(again, "tg-zoom-v")), "52%");
     // A task pressed, its card beside the canvas: 1196 px across, the height the tighter still. The canvas taller (Still
     // open folded, the window grown): asked again, Fit follows — the width the tighter now.
@@ -369,7 +369,7 @@ describe("the Plan page: one page", () => {
     const width = { px: 400 };
     const chat = chatOf("slid", [turnWith(events(fork(3)))]);
     const body = fakeH("div");
-    const view = renderPlan(body, { chat }, { h: sizedH(width), api: async () => null, now: () => clock });
+    const view = renderPlan(body, { chat }, { h: sizedH(width), drawIn: fakeDrawIn, api: async () => null, now: () => clock });
     const zoomIn = () => buttonsOf(body).find((b) => b.attrs["aria-label"] === "Zoom in")?.dispatch("click");
     zoomIn();
     const scroller = one(body, "tg-canvas-view");
@@ -411,7 +411,7 @@ describe("the Plan page: one page", () => {
     const fire = (/** @type {string} */ t, /** @type {any} */ e) => [...(heard[t] || [])].forEach((f) => f(e));
     const chat = chatOf("by-hand", [turnWith(events(fork(12)))]);
     const body = fakeH("div");
-    const view = renderPlan(body, { chat }, { h: laidH, api: async () => null, now: () => clock, win });
+    const view = renderPlan(body, { chat }, { h: laidH, drawIn: fakeDrawIn, api: async () => null, now: () => clock, win });
     const scroll = one(body, "pv-scroll");
     const canvas = () => one(body, "tg-canvas-view");
     const first = canvas();
@@ -455,11 +455,11 @@ describe("the Plan page: one page", () => {
       return n;
     };
     const chat = chatOf("beside", [turnWith(events(fork(3)))]);
-    renderPlan(fakeH("div"), { chat, pane: true }, { h: heardH, api: async () => null, now: () => NOW });
+    renderPlan(fakeH("div"), { chat, pane: true }, { h: heardH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     assert.ok(listened.some((l) => l.type === "wheel"), "its own: the wheel is a hand's move");
     assert.deepEqual(listened.filter((l) => l.type === "wheel" && !l.opts?.passive), []);
     listened.length = 0;
-    renderPlan(fakeH("div"), { chat }, { h: heardH, api: async () => null, now: () => NOW });
+    renderPlan(fakeH("div"), { chat }, { h: heardH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     assert.equal(listened.filter((l) => l.type === "wheel" && l.opts?.passive === false).length, 1, "the Plan tab's canvas: one");
   });
 
@@ -506,7 +506,7 @@ describe("the Plan page: one page", () => {
     // On the page, however narrow: the same boxes, no card until one is chosen (the owner's of 11-11); a box chosen, its
     // card under the canvas.
     const narrow = fakeH("div");
-    renderPlan(narrow, { chat: chatOf("narrow", [turnWith(events(viewAfter(RUN)))]) }, { h: sizedH({ px: 300 }), api: async () => null, now: () => NOW });
+    renderPlan(narrow, { chat: chatOf("narrow", [turnWith(events(viewAfter(RUN)))]) }, { h: sizedH({ px: 300 }), drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     assert.deepEqual([byClass(narrow, "tg-rail").length, byClass(narrow, "tg-node").length], [0, 4]);
     assert.deepEqual(one(narrow, "tg-body").kids.map((/** @type {any} */ k) => k.attrs.class), ["tg-graph"]);
     boxOf(narrow, "t3").dispatch("click");
@@ -943,7 +943,7 @@ describe("the review of 67038d835", () => {
   /** The page on its tab, as wide as `px` says. @param {any} chat @param {number} px */
   const wide = (chat, px = 1640) => {
     const body = fakeH("div");
-    const view = renderPlan(body, { chat }, { h: sizedH({ px }), api: async () => null, now: () => NOW });
+    const view = renderPlan(body, { chat }, { h: sizedH({ px }), drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     return { body, view };
   };
 
@@ -1042,7 +1042,7 @@ describe("the review of 67038d835", () => {
     };
     const chat = chatOf("zoom-mid", [turnWith(events(fork(12)))]);
     const body = fakeH("div");
-    renderPlan(body, { chat }, { h: laidH, api: async () => null, now: () => NOW });
+    renderPlan(body, { chat }, { h: laidH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     const zoomBy = (/** @type {string} */ label) => buttonsOf(body).find((b) => b.attrs["aria-label"] === label)?.dispatch("click");
     const at = () => [textOf(one(body, "tg-zoom-v")), Math.round(one(body, "tg-canvas-view").scrollLeft * 1000) / 1000];
     // Panned to 500 px at 80%: the middle, 179 px across, is the drawing's 848.75 px.
@@ -1063,7 +1063,7 @@ describe("the review of 67038d835", () => {
     const width = { px: 400 };
     const chat = chatOf("zoom-kept", [turnWith(events(fork(5)))]);
     const body = fakeH("div");
-    const view = renderPlan(body, { chat }, { h: sizedH(width), api: async () => null, now: () => clock });
+    const view = renderPlan(body, { chat }, { h: sizedH(width), drawIn: fakeDrawIn, api: async () => null, now: () => clock });
     const zoomBy = (/** @type {string} */ label) => buttonsOf(body).find((b) => b.attrs["aria-label"] === label)?.dispatch("click");
     const canvas = one(body, "tg-canvas");
     const boxes = byClass(body, "tg-node");
@@ -1256,7 +1256,7 @@ describe("the canvas's layout: Rearrange, and top to bottom or left to right (th
         };
       return n;
     };
-    renderPlan(body, { chat: chatOf("turn-sight", [turnWith(events(fork(12)))]) }, { h: laidH, api: async () => null, now: () => NOW });
+    renderPlan(body, { chat: chatOf("turn-sight", [turnWith(events(fork(12)))]) }, { h: laidH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
     boxOf(body, "a12").dispatch("click");
     turn(body, "right");
     const r = boxOf(body, "a12").getBoundingClientRect();

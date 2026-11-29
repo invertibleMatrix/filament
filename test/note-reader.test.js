@@ -10,7 +10,7 @@ import { mdDoc } from "../src/ui/lib/md.js";
 import { OUTLINE_MOST, isDoc, openReader, outlineOf, readerBody } from "../src/ui/harness/views/note-reader.js";
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { chooseTask, renderPlan } from "../src/ui/harness/views/plan.js";
-import { fakeH, textOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf, fakeDrawIn } from "./helpers/fake-dom.js";
 
 const PLAN = [
   "# Plan mode",
@@ -137,7 +137,7 @@ describe("the Plan view reads a kept note in the reader", () => {
     const chat = { id: "rd", chainId: "chain-rd", title: "Reader", turns: [], live: null, view: { settings: {} } };
     chooseTask(chat, "t1");
     const body = fakeH("div");
-    const v = renderPlan(body, { chat }, { h: fakeH, api, now: () => NOW, sheet });
+    const v = renderPlan(body, { chat }, { h: fakeH, drawIn: fakeDrawIn, api, now: () => NOW, sheet });
     for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
     v.paint();
     const row = all(body, (x) => x.tag === "button" && x.attrs?.title === "Read Plan")[0];

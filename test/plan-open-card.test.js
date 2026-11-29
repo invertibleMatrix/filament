@@ -10,7 +10,7 @@ import { alignEvents } from "../src/ui/harness/lib/labels.js";
 import { OPEN_AGAIN_MOST, OPEN_AGAIN_MS, OPEN_INFO, askOpenAgain, renderPlan } from "../src/ui/harness/views/plan.js";
 import { createStillOpen } from "../src/app/agent/still-open.js";
 import { state } from "../src/ui/harness/state.js";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf, buttonsOf, fakeDrawIn } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
 const g = /** @type {any} */ (globalThis);
@@ -97,7 +97,7 @@ const page = (chat, s) => {
   const threads = [];
   /** @type {string[]} */
   const reviews = [];
-  const view = renderPlan(body, { chat, openAgent: (id) => threads.push(id), reviewAgent: (id) => reviews.push(id) }, { h: fakeH, api: s.api, now: () => NOW, openPlaces: (/** @type {string} */ p) => opened.push(p), cleanUp: async (/** @type {string} */ cwd, /** @type {any} */ o) => { cleans.push({ cwd, o }); } });
+  const view = renderPlan(body, { chat, openAgent: (id) => threads.push(id), reviewAgent: (id) => reviews.push(id) }, { h: fakeH, drawIn: fakeDrawIn, api: s.api, now: () => NOW, openPlaces: (/** @type {string} */ p) => opened.push(p), cleanUp: async (/** @type {string} */ cwd, /** @type {any} */ o) => { cleans.push({ cwd, o }); } });
   return { body, view, opened, cleans, threads, reviews };
 };
 /** Draw it once its answer landed. @param {any} chat @param {ReturnType<typeof server>} s */
