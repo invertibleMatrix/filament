@@ -14,6 +14,7 @@ import { removeDirs, until } from "./helpers/wait.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
 import { COMPACTION_HEADER } from "../src/adapters/agents/compactions.js";
+import { CODEX_SCHEMA_BYTES } from "../src/adapters/agents/chat-servers.js";
 import { askChoices, NOT_OFFERED } from "../src/ui/harness/widgets/compaction.js";
 
 const quiet = () => {};
@@ -338,7 +339,33 @@ describe("Codex", () => {
     const second = new CodexBridge({ log: quiet, stateFile: file });
     try {
       await second.compactOwn({ ...at, keep: "", fork: true, record: () => 5 });
-      assert.deepEqual(config("thread/resume")["mcp_servers.keys"], { command: process.execPath, args: ["-e", "0"], env: { API_TOKEN: "s3cret-api-token-5678" }, startup_timeout_sec: 20, tool_timeout_sec: 86405 }, "resumed with it again, from the configuration, Filament's clock for its start with it");
+      assert.deepEqual(config("thread/resume")["mcp_servers.keys"], { command: process.execPath, args: ["-e", "0"], env: { API_TOKEN: "s3cret-api-token-5678" }, startup_timeout_sec: 20, tool_timeout_sec: 86405, tool_input_schema_max_bytes: CODEX_SCHEMA_BYTES }, "resumed with it again, from the configuration, Filament's clock for its start with it");
+    } finally {
+      await second.shutdown();
+    }
+  });
+
+  // (fails before: yes — s6 g-agy carried to Codex: a thread whose turns gave its upstream's own servers at Filament's door
+  // was resumed after a restart with their stdio entries, past the door, their tools never shaped for its program)
+  test("a thread whose turns gave its upstream's own servers at Filament's door is resumed after a restart with none of them", async () => {
+    const file = join(dir, "codex-own-door.json");
+    const keys = { name: "keys", command: process.execPath, args: ["-e", "0"], env: { API_TOKEN: "s3cret-api-token-9012" } };
+    const own = { ...up, id: "cx-door", name: "cx-door", acp: { ...up.acp, mcpServers: [keys] } };
+    const at = { upstream: own, conversationId: "door", base: 0 };
+    const atDoor = { name: "keys", url: "http://127.0.0.1:9/mcp/c/chat/keys/sig", own: true };
+    /** The newest open's config: the servers it was given. @param {string} method */
+    const config = (method) => heard(method).at(-1)?.params?.config || {};
+    const first = new CodexBridge({ log: quiet, stateFile: file });
+    try {
+      await first.run({ upstream: own, modelId: "gpt-6-astra", conversationId: "door", ...asked("one", 0), toolsAt: { chain: "c1", turn: "t1", mcp: [atDoor] } });
+      assert.equal(config("thread/start")["mcp_servers.keys"]?.url, atDoor.url, "its turn gave it at the door, not as its stdio entry");
+    } finally {
+      await first.shutdown();
+    }
+    const second = new CodexBridge({ log: quiet, stateFile: file });
+    try {
+      await second.compactOwn({ ...at, keep: "", fork: true, record: () => 5 });
+      assert.equal(config("thread/resume")["mcp_servers.keys"], undefined, "none of them outside a turn: its next turn gives them at the door again");
     } finally {
       await second.shutdown();
     }

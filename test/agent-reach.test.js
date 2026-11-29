@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { mcpServerProblem, mergeFolders, reachOf, resolveSettings, scopeOf, validateLayer, valueProblems } from "../src/services/session-settings.js";
-import { acpServers, chatKeyOf, codexServers, cursorServers, serversFor, upstreamServersOf } from "../src/adapters/agents/chat-servers.js";
+import { CODEX_SCHEMA_BYTES, acpServers, chatKeyOf, codexServers, cursorServers, serversFor, upstreamServersOf } from "../src/adapters/agents/chat-servers.js";
 import { givenAgain } from "../src/adapters/agents/acp/sessions.js";
 import { resolveInside } from "../src/adapters/tools/fs-fence.js";
 import { connectMcp } from "../src/adapters/tools/mcp-client.js";
@@ -137,14 +137,16 @@ describe("one list for every engine (OV-D15, OV-D16)", () => {
       { name: "files", command: "node", args: ["files.mjs"], env: [{ name: "TOKEN", value: "s3cret-env" }] },
       { type: "http", name: "web", url: "http://127.0.0.1:9/mcp", headers: [{ name: "Authorization", value: "Bearer s3cret-header" }] },
     ]);
+    // (fails before: yes — s6 g-codex: Codex declared a tool past its 45,691-byte schema cap untyped, nothing lifting it)
+    const schema = { tool_input_schema_max_bytes: CODEX_SCHEMA_BYTES };
     assert.deepEqual(codexServers(servers), {
-      "mcp_servers.git": { command: "git-mcp", args: [], env: { G: "2" }, startup_timeout_sec: 20, tool_timeout_sec: 86405 },
-      "mcp_servers.files": { command: "node", args: ["files.mjs"], env: { TOKEN: "s3cret-env" }, cwd: "/srv/files", startup_timeout_sec: 20, tool_timeout_sec: 86405 },
-      "mcp_servers.web": { url: "http://127.0.0.1:9/mcp", http_headers: { Authorization: "Bearer s3cret-header" }, startup_timeout_sec: 20, tool_timeout_sec: 86405 },
+      "mcp_servers.git": { command: "git-mcp", args: [], env: { G: "2" }, startup_timeout_sec: 20, tool_timeout_sec: 86405, ...schema },
+      "mcp_servers.files": { command: "node", args: ["files.mjs"], env: { TOKEN: "s3cret-env" }, cwd: "/srv/files", startup_timeout_sec: 20, tool_timeout_sec: 86405, ...schema },
+      "mcp_servers.web": { url: "http://127.0.0.1:9/mcp", http_headers: { Authorization: "Bearer s3cret-header" }, startup_timeout_sec: 20, tool_timeout_sec: 86405, ...schema },
     });
     // (fails before: yes — Codex was given none of the person's clocks, and its own 10 s start was shorter than the door's)
     const timed = serversFor({}, [{ name: "slow", url: "http://127.0.0.1:1/mcp/c/chat/slow/sig", startupTimeoutSec: 60, toolTimeoutSec: 600 }], { title: "Codex", http: true, cwd: true });
-    assert.deepEqual(codexServers(timed.servers), { "mcp_servers.slow": { url: "http://127.0.0.1:1/mcp/c/chat/slow/sig", startup_timeout_sec: 65, tool_timeout_sec: 605 } }, "the person's, and room for the door between");
+    assert.deepEqual(codexServers(timed.servers), { "mcp_servers.slow": { url: "http://127.0.0.1:1/mcp/c/chat/slow/sig", startup_timeout_sec: 65, tool_timeout_sec: 605, ...schema } }, "the person's, and room for the door between");
     // (fails before: yes — a clock edit opened every agent's session again, Claude Code's and Antigravity's too, which
     // are never told the clocks; review of 11-28)
     const slow = [{ name: "slow", url: "http://127.0.0.1:1/mcp/c/chat/slow/sig", toolTimeoutSec: 600 }];
@@ -645,9 +647,10 @@ describe("Codex and Cursor's SDK, each given the chat's servers and folders its 
     try {
       const first = await run("hello", { mcp: CHAT, dirs: [added] });
       const [start] = heard("thread/start");
-      assert.deepEqual(start.params.config["mcp_servers.git"], { command: "git-mcp", args: [], startup_timeout_sec: 20, tool_timeout_sec: 86405 });
-      assert.deepEqual(start.params.config["mcp_servers.files"], { command: "node", args: ["files.mjs"], env: { TOKEN: "s3cret-env" }, cwd: "/srv/files", startup_timeout_sec: 20, tool_timeout_sec: 86405 });
-      assert.deepEqual(start.params.config["mcp_servers.web"], { url: "http://127.0.0.1:9/mcp", http_headers: { Authorization: "Bearer s3cret-header" }, startup_timeout_sec: 20, tool_timeout_sec: 86405 });
+      const schema = { tool_input_schema_max_bytes: CODEX_SCHEMA_BYTES };
+      assert.deepEqual(start.params.config["mcp_servers.git"], { command: "git-mcp", args: [], startup_timeout_sec: 20, tool_timeout_sec: 86405, ...schema });
+      assert.deepEqual(start.params.config["mcp_servers.files"], { command: "node", args: ["files.mjs"], env: { TOKEN: "s3cret-env" }, cwd: "/srv/files", startup_timeout_sec: 20, tool_timeout_sec: 86405, ...schema });
+      assert.deepEqual(start.params.config["mcp_servers.web"], { url: "http://127.0.0.1:9/mcp", http_headers: { Authorization: "Bearer s3cret-header" }, startup_timeout_sec: 20, tool_timeout_sec: 86405, ...schema });
       assert.ok(first.notes.includes("mcp: the chat's MCP servers given to cx: files (stdio), web (http)"), first.notes.join("\n"));
       assert.ok(first.notes.includes(`codex: the chat's added folders are readable to Codex as they stand: its sandbox reads anywhere, and Filament's judge of its commands takes ${added} as readable`), first.notes.join("\n"));
       assert.deepEqual(secretsIn(first.notes), []);

@@ -17,7 +17,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { pushNote, appendNotes } from "../../../core/notes.js";
-import { limitsKey } from "../../../core/tool-limits.js";
+import { limitsKey, withLifts } from "../../../core/tool-limits.js";
 import { readToml } from "../../../core/toml.js";
 import { estimateTokens } from "../../../core/tokens.js";
 import { flattenMessages, isUserTurn } from "../../../core/wire/flatten.js";
@@ -37,7 +37,7 @@ import { toolsOffBlocks } from "../../../core/tools-off.js";
 import { COMPACTED_WORDS, EARLIER_WORDS, compactionOf, earlierTriesOf, lineOf, moveFor, seenOf } from "../compactions.js";
 import { idleDropOp, idleStep } from "../idle.js";
 import { CodexProcess, codexProfile } from "./app-server.js";
-import { codexServers, serversFor } from "../chat-servers.js";
+import { CODEX_LIFTS, CODEX_SCHEMA_BYTES, codexServers, serversFor } from "../chat-servers.js";
 import { PROBE_WAIT_MS, agentEnv } from "../agent-process.js";
 import { createCodexReader, powershellCommand, readsOnly } from "./items.js";
 import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "./hooks.js";
@@ -50,7 +50,7 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  *   effort?: string | null, context?: { used: number, size?: number } | null,
  *   given?: import("../context.js").ContextState, toolsGraph?: boolean, toolsMemory?: boolean, toolsReport?: boolean, toolsAsksLead?: string, toolsTeam?: boolean, toolsReads?: boolean, toolsLaunch?: string, toolsVisuals?: boolean, toolsArtifacts?: boolean, toolsBeside?: boolean, toolsThread?: boolean, toolsFlow?: boolean, toolsBrowser?: boolean, toolsSkills?: boolean, toolsSpace?: boolean, toolsOffNamed?: string[], toolsMcp?: string, toolsShape?: string | null, toolsDoor?: import("../../../core/ports.js").McpDoor | null,
  *   mcpToken?: string | null, basedOn?: number, before?: any, made?: boolean, fresh?: boolean, harness?: boolean,
- *   opened?: any, chatServers?: string[], fenced?: boolean, said?: { model: string, asked: string | null } | null,
+ *   opened?: any, chatServers?: string[], fenced?: boolean, ownAtDoor?: boolean, said?: { model: string, asked: string | null } | null,
  *   readOnlySaid?: boolean }} CodexConv
  *   `said`: the model the thread said it is on as it last opened, with the one it was asked for then.
  *   `readOnlySaid`: the chat was told that Codex works read-only in it (`#sandboxNote`).
@@ -69,6 +69,8 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  *   not had the chat yet, which the next turn hands it (the bug report's L21). `harness`: a harness chat's, whose
  *   record outlives idleness (`idleStep`). `chatServers`: which of the servers it was opened with are the chat's own,
  *   which its record on disk leaves out (`keptThread`). `fenced`: another machine's agents' chat's (`theirsOff`).
+ *   `ownAtDoor`: its last turn gave its upstream's own servers at Filament's door with the chat's (s6 g-agy), so a
+ *   resume outside a turn gives none of them (`#openAgain`).
  */
 /** Filament's own server among the servers a thread is opened with, by its key in Codex's config. */
 const OWN_SERVER = `mcp_servers.${FILAMENT_SERVER}`;
@@ -1633,8 +1635,16 @@ export class CodexBridge extends TurnBridge {
   }
   /** Codex's probed limits on the version its app-server runs, by name (core/tool-limits.js `limitsKey`). @param {string} upstreamId */
   #shapeOf(upstreamId) {
-    const limits = codexProfile(this.#versionAt({ id: upstreamId })).toolLimits;
+    const limits = this.#limitsAt({ id: upstreamId });
     return limits ? limitsKey(limits) : null;
+  }
+  /**
+   * Codex's probed limits on the version its app-server runs, with the cuts its server entries lift (`CODEX_LIFTS`):
+   * what its tools are shaped for. Null where none were probed. @param {any} upstream
+   */
+  #limitsAt(upstream) {
+    const limits = codexProfile(this.#versionAt(upstream)).toolLimits;
+    return limits ? withLifts(limits, CODEX_LIFTS) : null;
   }
   /**
    * Where the chat's thread stands for a way of Codex's own: "open" in the app-server, "closed" where none holds it
@@ -1669,9 +1679,13 @@ export class CodexBridge extends TurnBridge {
       const held = Object.fromEntries(Object.entries(conv.opened?.config || {}).filter(([k]) => !askKey(k) && k !== HOOKS_STATE));
       const trust = held[OWN_SERVER] ? await this.#hookTrust(proc, signal) : null;
       if (trust && !("why" in trust)) held[HOOKS_STATE] = trust.state;
+      // A thread whose turns gave its upstream's own servers at Filament's door with the chat's (`ownAtDoor`, s6 g-agy) is
+      // given none of them here: its next turn gives them again as it gives the chat's.
       const upstreamServers = conv.fenced
         ? theirsOff(upstream, !!held[OWN_SERVER])
-        : codexServers(serversFor(upstream.acp || {}, [], { title: agentTitle(upstream), http: true, cwd: true }).servers);
+        : conv.ownAtDoor
+          ? {}
+          : codexServers(serversFor(upstream.acp || {}, [], { title: agentTitle(upstream), http: true, cwd: true }).servers);
       const own = held[OWN_SERVER];
       const again = typeof own?.url === "string" ? addressGiven(own.url) : null;
       if (again) conv.mcpToken = again.token;
@@ -2267,7 +2281,7 @@ export class CodexBridge extends TurnBridge {
     const fenced = turn.toolsAt?.agentsChat === true;
     // Each at an address that names Codex's probed limits, so Filament's MCP door shapes their tools for its program
     // (core/tool-shape.js, s6 g-shape) — and, given Filament's own server, that the thread has its door (s6 g-door).
-    const limits = codexProfile(this.#versionAt(upstream)).toolLimits;
+    const limits = this.#limitsAt(upstream);
     const shape = limits ? limitsKey(limits) : null;
     const chat = serversFor(acp, turn.toolsAt?.mcp, { title: agentTitle(upstream), http: true, cwd: true, fenced, clocks: true, shape: { limits, base: String(mcpBase || ""), door: wantMcp } });
     // The thread's door to the chat's servers (http/mcp.js, s6 g-door): Filament's server lists it, its index reaches
@@ -2296,7 +2310,7 @@ export class CodexBridge extends TurnBridge {
       // Filament's hooks, which call its server (codex/hooks.js), trusted in the thread that has it: the turn's words
       // mid-turn go with them (`hooked` below).
       const trusted = "why" in hookTrust ? {} : { [HOOKS_STATE]: hookTrust.state };
-      return { ...settings, config: { ...own, [OWN_SERVER]: { url: mcpAddress(String(mcpBase), mcpToken), default_tools_approval_mode: "approve", tool_timeout_sec: TOOL_TIMEOUT_SEC, omit_tools_from: [...CODEX_UPFRONT.omit_tools_from] }, ...trusted } };
+      return { ...settings, config: { ...own, [OWN_SERVER]: { url: mcpAddress(String(mcpBase), mcpToken), default_tools_approval_mode: "approve", tool_timeout_sec: TOOL_TIMEOUT_SEC, tool_input_schema_max_bytes: CODEX_SCHEMA_BYTES, omit_tools_from: [...CODEX_UPFRONT.omit_tools_from] }, ...trusted } };
     };
 
     // The compaction this agent's session of the chat stands on, as a harness turn names it (AC5-1, HarnessV4_Tasks
@@ -2447,6 +2461,7 @@ export class CodexBridge extends TurnBridge {
       // resumes the thread with the same where no app-server holds it (a restart, an idle one let go).
       conv.opened = proc.opened.get(conv.sessionId) || null;
       conv.chatServers = (turn.toolsAt?.mcp || []).map((m) => m.name).filter((n) => !!conv.opened?.config?.[`mcp_servers.${n}`]);
+      conv.ownAtDoor = (turn.toolsAt?.mcp || []).some((m) => m.own === true && conv.chatServers?.includes(m.name));
       conv.toolsGraph = wantMcp && graphWanted;
       conv.toolsShape = wantMcp ? shape : null;
       conv.toolsDoor = door;

@@ -7,6 +7,7 @@
 // the session's split of a budget its own skills share (g-agy). Pure.
 import { listedLine } from "./skill-file.js";
 import { toolWeight } from "./tool-budget.js";
+import { schemaCapOf } from "./tool-limits.js";
 
 /** @typedef {import("./tool-limits.js").ToolLimits} ToolLimits */
 
@@ -132,6 +133,8 @@ export function budgetFill(limits, servers, { skills = [] } = {}) {
 function play(limits, servers, skills) {
   const { names, description, schema, deferral, budget } = limits;
   const drops = new Set(schema.drops);
+  // Its cap on a schema, where the way it was given its servers lifts none.
+  const schemaCap = schemaCapOf(limits);
   /** @type {(ModelTool & { weight: number })[]} */
   const out = [];
   for (const server of servers) {
@@ -164,12 +167,12 @@ function play(limits, servers, skills) {
       let shown = drops.size ? withoutKeywords(served, drops) : served;
       if (held.length) cut.push(`its schema's ${held.join(", ")}`);
       const bytes = new TextEncoder().encode(JSON.stringify(served)).length;
-      if (schema.wholeUpTo !== null && bytes > schema.wholeUpTo) {
+      if (schemaCap !== null && bytes > schemaCap) {
         if (schema.past === "left out") {
-          why.push(`its schema, ${bytes} bytes, passes the ${schema.wholeUpTo} its program declares`);
+          why.push(`its schema, ${bytes} bytes, passes the ${schemaCap} its program declares`);
           name = null;
         } else {
-          cut.push(`its schema, ${bytes} bytes, past the ${schema.wholeUpTo} its program declares (${schema.past})`);
+          cut.push(`its schema, ${bytes} bytes, past the ${schemaCap} its program declares (${schema.past})`);
           shown = null;
         }
       }

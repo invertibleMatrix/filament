@@ -80,8 +80,8 @@ describe("Filament's door for a coding agent, end to end (s6 g-door)", () => {
     const events = /** @type {any[]} */ ((await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events);
     return { answer, events };
   };
-  /** The card of the run's call of Filament's door. @param {any[]} events */
-  const doorCard = (events) => events.find((e) => e.type === "tool-start" && e.name === "mcp")?.card;
+  /** The card of the run's call recorded by `name`: Filament's door's own (find, load), or the tool a call through it runs. @param {any[]} events @param {string} [name] */
+  const doorCard = (events, name = "mcp") => events.find((e) => e.type === "tool-start" && e.name === name)?.card;
 
   // (fails before: yes — no door was on Filament's server for a coding agent, and a call of a chat server's tool went
   // past the person's hooks and the session's switch, which saw only Filament's own tool)
@@ -111,14 +111,19 @@ describe("Filament's door for a coding agent, end to end (s6 g-door)", () => {
   });
 
   // (fails before: yes — the run drew a door call as Filament's own tool, whatever it ran)
-  test("the run's card of a call through the door names the tool it runs, the server's own card", { timeout: 90_000 }, async () => {
+  // (fails before: yes — TL-21: the run recorded a call through the door by the door's name, `mcp`, and its input the
+  // door's, where the loop records the tool it runs)
+  test("the run records a call through the door as the tool it runs: its name, its input, the server's own card", { timeout: 90_000 }, async () => {
     const id = await session({ plugins: { mcp: [FILES] } }, "cc/fake-a");
     const loaded = await turn(id, '~mcpcall mcp {"action":"load","tools":["mcp__files__echo"]}');
-    assert.equal(doorCard(loaded.events)?.title, "Load tools");
+    assert.equal(doorCard(loaded.events)?.title, "Load tools", "a load is the door's own");
     const called = await turn(id, '~mcpcall mcp {"action":"call","tool":"mcp__files__echo","args":{"text":"hi"}}');
     assert.match(called.answer.text, /^echo: hi/);
-    const card = doorCard(called.events);
+    const start = called.events.find((e) => e.type === "tool-start" && e.card?.kind === "mcp");
+    assert.deepEqual([start?.name, start?.args], ["mcp__files__echo", '{"text":"hi"}'], "by the tool's own name, its own input its line");
+    const card = doorCard(called.events, "mcp__files__echo");
     assert.ok(card && /echo/.test(JSON.stringify(card)) && /files/.test(JSON.stringify(card)), `the card names the real tool: ${JSON.stringify(card)}`);
+    assert.equal(called.events.find((e) => e.type === "tool-end" && e.id === start?.id)?.name, "mcp__files__echo", "and its end");
   });
 
   // (fails before: yes — the session's switch never saw a call through the door, and permit's refusal lost its words)
@@ -127,8 +132,8 @@ describe("Filament's door for a coding agent, end to end (s6 g-door)", () => {
     const r = await turn(id, '~mcpcall mcp {"action":"call","server":"files","tool":"write_note","args":{"name":"x","text":"y"}}');
     assert.equal(r.answer.text, readOnlyRefusal("mcp__files__write_note"));
     assert.equal(existsSync(join(folder, "x.txt")), false, "nothing written");
-    const card = doorCard(r.events);
-    assert.ok(card && /write_note/.test(JSON.stringify(card)), `the card names the real tool: ${JSON.stringify(card)}`);
+    const card = doorCard(r.events, "mcp__files__write_note");
+    assert.ok(card && /write_note/.test(JSON.stringify(card)), `the card names the real tool, named with its server: ${JSON.stringify(card)}`);
   });
 });
 
@@ -193,14 +198,14 @@ describe("Antigravity at Filament's door, end to end: its door calls, and its ow
   // its answer as the door's wait handed it over, under the wait's call)
   // (fails before: yes — the fake announced Antigravity's calls of Filament's tools by Claude's name, which agy never
   // says, so its door call was drawn as a call of nothing; agy 1.5 names it `mcp_filament_mcp`)
-  test("its door call is drawn as Claude Code's and Codex's are: Filament's door, on the card of the tool it runs", { timeout: 120_000 }, async () => {
+  test("its door call is drawn as Claude Code's and Codex's are: as the tool it runs, on that tool's card", { timeout: 120_000 }, async () => {
     const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "agycli/gemini-3.8-flash-high", preset: "plain", settings: { plugins: { mcp: [FILES] } } } });
     assert.equal(r.status, 200, await r.clone().text());
     const id = String((await r.json()).id);
     const called = await turn(id, '~mcpcall mcp {"action":"call","tool":"mcp__files__echo","args":{"text":"hi"}}', "answer");
     assert.match(String(called.text), /^echo: hi/);
     const start = called.events.find((e) => e.type === "tool-start" && e.id === "mcp_1");
-    assert.deepEqual([start?.name, start?.card], ["mcp", { kind: "mcp", title: "mcp__files__echo", subject: "mcp__files__echo" }]);
+    assert.deepEqual([start?.name, start?.card], ["mcp__files__echo", { kind: "mcp", title: "mcp__files__echo", subject: "mcp__files__echo" }]);
   });
 
   test("the person's post-tool hooks read its real answer once, as the door's wait hands it over, and nothing at the call's end", { timeout: 120_000 }, async () => {

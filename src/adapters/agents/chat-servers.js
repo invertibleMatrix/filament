@@ -38,6 +38,15 @@ const CODEX_START_MARGIN_S = 5;
 const CODEX_CALL_CLOCK_S = 86_400;
 /** The clock Codex is told to keep on a server's calls, s: the person's, or a day's, with the door's margin. @param {{ toolTimeoutSec?: number }} s */
 const codexCallClockS = (s) => (Number(s.toolTimeoutSec) > 0 ? Number(s.toolTimeoutSec) : CODEX_CALL_CLOCK_S) + CODEX_START_MARGIN_S;
+/**
+ * The largest tool schema Codex is told to declare typed, bytes, on every server entry Filament gives it
+ * (`tool_input_schema_max_bytes`): past its own (45,691 bytes on 0.163, `tools.schemaWholeUpTo`) it declares a tool
+ * untyped, its model left to guess its input. As the probe lifted it (`tools.schemaLifted`): past any schema a server
+ * serves, so a tool's own size is what the agent's budget weighs.
+ */
+export const CODEX_SCHEMA_BYTES = 100_000_000;
+/** The ways of lifting a cut of Codex's that its server entries set (core/tool-limits.js `withLifts`): the schema's cap. */
+export const CODEX_LIFTS = Object.freeze({ schema: Object.freeze(["server"]) });
 
 /** A map of strings from an upstream's env, which may be written as ACP's own list. @param {any} env */
 const mapOf = (env) =>
@@ -159,7 +168,8 @@ export const acpServers = (servers) =>
  * Codex's config, one dotted key per server (`mcp_servers.<name>`) so the person's own Codex servers stay: stdio as
  * `{ command, args, env, cwd }`, streamable HTTP as `{ url, http_headers }`. Codex's own clocks around each: its time
  * to start, the person's or the door's own (`CODEX_START_MARGIN_S`), and its calls', the person's or a day's
- * (`CODEX_CALL_CLOCK_S`), each with the margin for the door between.
+ * (`CODEX_CALL_CLOCK_S`), each with the margin for the door between; and the size of a schema it declares typed
+ * (`CODEX_SCHEMA_BYTES`).
  * @param {readonly Given[]} servers
  * @returns {Record<string, any>}
  */
@@ -173,6 +183,7 @@ export const codexServers = (servers) =>
           : { command: s.command, args: s.args, ...(Object.keys(s.env).length ? { env: s.env } : {}), ...(s.cwd ? { cwd: s.cwd } : {}) }),
         startup_timeout_sec: (s.startupTimeoutSec || MCP_CONNECT_TIMEOUT_MS / 1000) + CODEX_START_MARGIN_S,
         tool_timeout_sec: codexCallClockS(s),
+        tool_input_schema_max_bytes: CODEX_SCHEMA_BYTES,
       },
     ]),
   );

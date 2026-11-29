@@ -37,6 +37,7 @@ import { recordAt } from "./parity/traits.js";
  * Each cut's `liftedBy`: the ways of setting it, as its probe names them, that the probe found lift it (`config`: the
  * agent's own config as Filament opens it; `server`, `tool`: a server's entry, or one tool's in it; `pragma`: words
  * its model would have to write; joined by `And` where only together), none where none did, null where none was tried.
+ * `lifts`: the ways of those Filament sets for the agent, by cut (`withLifts`), none where it sets none.
  * @typedef {{
  *   names: { max: number | null, prefix: string | null, past: "left out" | "cut" | "whole", chars: Record<string, string> },
  *   description: { max: number | null, deferredMax: number | null, past: string | null },
@@ -46,6 +47,7 @@ import { recordAt } from "./parity/traits.js";
  *   results: { wholeUpTo: number | null, past: string | null, liftedBy: string[] | null },
  *   binary: Record<string, "inline" | "file" | "text" | "dropped"> | null,
  *   calls: { silentMs: number | null, progressMs: number | null, asksProgress: boolean, progressHolds: boolean, over: string, liftedBy: string[] | null } | null,
+ *   lifts?: { schema: string[] },
  * }} ToolLimits
  */
 /** An agent's limits at a version it was probed on. @typedef {{ version: string, limits: ToolLimits }} ProbedLimits */
@@ -127,8 +129,28 @@ export function toolLimitsAt(agent, version, table = PROBED_TOOL_LIMITS) {
   return { ...at.limits, agent, probedOn: at.version };
 }
 
-/** Probed limits by name, as `toolLimitsAt` gave them: `<agent>@<version>`. @param {{ agent: string, probedOn: string }} limits */
-export const limitsKey = (limits) => `${limits.agent}@${limits.probedOn}`;
+/**
+ * Probed limits by name, as `toolLimitsAt` gave them: `<agent>@<version>`, and `!schema:<way>,…` after it where
+ * Filament lifts the schema's cap so (`withLifts`).
+ * @param {{ agent: string, probedOn: string, lifts?: { schema: readonly string[] } }} limits
+ */
+export const limitsKey = (limits) => `${limits.agent}@${limits.probedOn}${limits.lifts?.schema.length ? `!schema:${limits.lifts.schema.join(",")}` : ""}`;
+
+/**
+ * Limits with the ways Filament sets to lift a cut of them (`lifts.schema`: of the schema's cap, `schema.liftedBy` —
+ * Codex's `tool_input_schema_max_bytes` on each server entry its bridge gives it): the shapes its tools are given hold
+ * that cut no more (core/tool-shape.js `lifted`). A way its probe never found to lift the cut is none.
+ * @template {ToolLimits} L @param {L} limits @param {{ schema?: readonly string[] }} ways
+ * @returns {L & { lifts: { schema: string[] } }}
+ */
+export const withLifts = (limits, { schema = [] }) => ({ ...limits, lifts: { schema: schema.filter((w) => (limits.schema.liftedBy || []).includes(w)) } });
+
+/**
+ * The bytes of the largest schema the agent's program declares whole as it is given its servers: its probed cap, none
+ * where a way of lifting it is set (`lifted`, the limits' own `lifts.schema` where none is named), null where it cuts
+ * none. @param {ToolLimits} limits @param {readonly string[]} [lifted]
+ */
+export const schemaCapOf = (limits, lifted = limits.lifts?.schema ?? []) => (limits.schema.wholeUpTo !== null && !(limits.schema.liftedBy || []).some((w) => lifted.includes(w)) ? limits.schema.wholeUpTo : null);
 
 /**
  * The limits a name of `limitsKey`'s stands for, or null where it names none probed (a name made up, or a release of
@@ -136,8 +158,10 @@ export const limitsKey = (limits) => `${limits.agent}@${limits.probedOn}`;
  * @param {Readonly<Record<string, readonly ProbedLimits[]>>} [table]
  */
 export function limitsNamed(key, table = PROBED_TOOL_LIMITS) {
-  const m = /^([\w.-]+)@([\w.+-]+)$/.exec(String(key ?? ""));
+  const m = /^([\w.-]+)@([\w.+-]+?)(?:!schema:([\w,]+))?$/.exec(String(key ?? ""));
   if (!m || !Object.hasOwn(table, m[1])) return null;
   const at = table[m[1]].find((r) => r.version === m[2]);
-  return at ? { ...at.limits, agent: m[1], probedOn: at.version } : null;
+  if (!at) return null;
+  const named = { ...at.limits, agent: m[1], probedOn: at.version };
+  return m[3] ? withLifts(named, { schema: m[3].split(",") }) : named;
 }

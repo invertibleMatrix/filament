@@ -8,6 +8,7 @@
 import { statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { cardOf } from "../core/tool-vocab.js";
+import { MCP_DOOR, doorCall } from "../core/mcp-door.js";
 import { driveSpelled, editsSaid } from "../core/call-place.js";
 import { redactSecrets } from "../core/redact.js";
 import { cut, clip, squash } from "../core/text.js";
@@ -147,6 +148,8 @@ const unfenced = (s) => {
  * @property {number} at
  * @property {{ kind: string, title: string, subject: string } | null} card
  * @property {string} name
+ * @property {{ name: string, input: any } | null} reaches  a call of Filament's door: the tool it reaches, as its words
+ *   name it, and that tool's input — what the run records it as (`throughDoor`)
  * @property {Sub | null} sub  the sub-agent whose call it is, or null for the agent's own
  * @property {boolean} nested  an event of it named a sub-agent or a call it nests under, the run knowing that one or not
  * @property {string} outPending
@@ -516,6 +519,20 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
 
   /** What the agent asked for: Claude's own message's input, else the call's. @param {Call} c */
   const inputOf = (c) => rawCalls.get(c.id)?.input ?? c.input;
+  /**
+   * A call of Filament's door (s6 g-door) as the call it stands for: the tool its words name, whole or with its server, as
+   * its card reads it (`doorCall`), and that tool's input. The door judges it as that tool's own — its rules, its hooks,
+   * the switch (http/mcp.js `#door`) —, and the run records it so (TL-21), as the loop's does (`unwrapDoor`): Filament's
+   * own by its own name, as its direct calls are. Null for any other call, and for one whose words name no tool whole.
+   * @param {Call} c
+   */
+  const throughDoor = (c) => {
+    if (!filaments(c) || nameOf(c) !== MCP_DOOR) return null;
+    const d = doorCall(MCP_DOOR, inputOf(c));
+    return d && "call" in d ? { name: d.call.name.replace(/^mcp__filament__/, ""), input: d.call.input ?? {} } : null;
+  };
+  /** The name the run records a call by: the tool a call through the door reaches, else its own. @param {Call} c */
+  const recorded = (c) => c.reaches?.name ?? c.name;
 
   /**
    * A call's card: the loop's, from its name and input; where the input names no target, its location or its title
@@ -611,12 +628,15 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     c.at = now();
     c.card = cardFor(c);
     c.name = nameOf(c);
+    c.reaches = throughDoor(c);
     // A command's card reads it without its shell (AC1-6); the call's own line rides as its args, as the loop's does,
-    // and an MCP call's input as its JSON, which its card shows (nothing, when it took none). Filament's envelope tool
-    // rides as the loop's line of it: a letter, an answer, a picture or the envelopes it opens, which its row reads.
+    // and an MCP call's input as its JSON, which its card shows (nothing, when it took none) — a call through the door
+    // the input of the tool it reaches. Filament's envelope tool rides as the loop's line of it: a letter, an answer, a
+    // picture or the envelopes it opens, which its row reads.
     const input = inputOf(c);
+    const reached = c.reaches ? c.reaches.input : input;
     const command = c.card.kind === "shell" ? input?.command : null;
-    const mcp = c.card.kind === "mcp" ? (input && typeof input === "object" && Object.keys(input).length ? JSON.stringify(input) : "") : null;
+    const mcp = c.card.kind === "mcp" ? (reached && typeof reached === "object" && Object.keys(reached).length ? JSON.stringify(reached) : "") : null;
     const envelope = filaments(c) && c.name === "envelope" ? envelopeSummary(input && typeof input === "object" ? input : {}) : null;
     const args = redactSecrets(cut(typeof command === "string" ? command : (envelope ?? mcp ?? c.card.subject), 160));
     const writes = edits(c, c.card);
@@ -626,15 +646,15 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       top.calls++;
       // What it wrote before the call is on the run before the call.
       flushWords(top);
-      publish({ type: "subagent-tool-start", round: top.round, parent: top.stub, id: c.id, name: c.name, args, card: c.card, ...(commands(c, c.card) ? { command: true } : {}), ...(writes ? { edits: writes } : {}) });
+      publish({ type: "subagent-tool-start", round: top.round, parent: top.stub, id: c.id, name: recorded(c), args, card: c.card, ...(commands(c, c.card) ? { command: true } : {}), ...(writes ? { edits: writes } : {}) });
       return;
     }
     roundFor(rawCalls.get(c.id)?.msg || null, false);
     c.round = round;
     roundCalls.push(c.id);
     callStarts();
-    publish({ type: "tool-start", round, name: c.name, args, card: c.card, id: c.id, ...(commands(c, c.card) ? { command: true } : {}), ...(writes ? { edits: writes } : {}) });
-    void nowIn?.saw(round, { id: c.id, name: c.name, input, locations: c.locations });
+    publish({ type: "tool-start", round, name: recorded(c), args, card: c.card, id: c.id, ...(commands(c, c.card) ? { command: true } : {}), ...(writes ? { edits: writes } : {}) });
+    void nowIn?.saw(round, { id: c.id, name: recorded(c), input: reached, locations: c.locations });
     go("acting", c.card.title);
     // Another agent's sub-agent is a call others nest under (`parentToolCallId`): its card is a sub-agent's.
     if (c.card.kind === "subagent" && !filaments(c)) {
@@ -693,7 +713,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     const writes = !how.notRun && (WRITING_CARDS.has(String(c.card?.kind)) || WRITING_KINDS.has(c.kind));
     /** @type {Record<string, any>} */
     const fields = {
-      name: c.name,
+      name: recorded(c),
       ok: c.ok,
       ms: now() - c.at,
       id: c.id,
@@ -830,7 +850,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
   const newSub = (o) => ({ ...o, lastMsg: null, words: "", ...NO_WORDS_YET(), calls: 0, ended: false, background: false, closed: false, raw: false, model: "", held: 0, plan: "" });
 
   /** A call first heard of. @param {string} id @param {Sub | null} owner  the sub-agent whose call it is @returns {Call} */
-  const newCall = (id, owner) => ({ id, toolName: "", kind: "", title: "", status: "pending", input: null, locations: [], started: false, ended: false, ok: false, round: 0, at: now(), card: null, name: "", sub: owner, nested: !!owner, outPending: "", outTimer: null, output: "", exitCode: null, result: "", cut: false, file: "", pictures: [], model: "", asked: false });
+  const newCall = (id, owner) => ({ id, toolName: "", kind: "", title: "", status: "pending", input: null, locations: [], started: false, ended: false, ok: false, round: 0, at: now(), card: null, name: "", reaches: null, sub: owner, nested: !!owner, outPending: "", outTimer: null, output: "", exitCode: null, result: "", cut: false, file: "", pictures: [], model: "", asked: false });
 
   /** @param {any} ev */
   const onTool = (ev) => {

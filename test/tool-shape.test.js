@@ -9,7 +9,8 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { CORE_SHARE, keywordsSaid, refsWritten, servedNames, shapeServer, shapeTools, wordsWithin } from "../src/core/tool-shape.js";
 import { modelTools } from "../src/core/model-tools.js";
-import { toolLimitsAt } from "../src/core/tool-limits.js";
+import { limitsKey, limitsNamed, schemaCapOf, toolLimitsAt, withLifts } from "../src/core/tool-limits.js";
+import { CODEX_LIFTS } from "../src/adapters/agents/chat-servers.js";
 import { PROBED_TOOL_LIMITS } from "../src/core/tool-limits-probed.js";
 import { toolWeight } from "../src/core/tool-budget.js";
 import { DOOR_SERVED, MCP_DOOR } from "../src/core/mcp-door.js";
@@ -259,6 +260,21 @@ describe("a tool's words and schema, as each program reads them", () => {
     assert.equal(s.tools[0].inputSchema, schema, "its references left as listed");
     assert.match(String(s.shaped.t), /references left as listed: written out, it would pass the 45,691 bytes/);
     assert.notEqual(modelTools(codex, [{ name: "s", tools: s.tools.map((t) => ({ ...t, upfront: true })) }])?.[0].schema, null, "still typed");
+  });
+  // (fails before: yes — s6 g-codex: nothing lifted Codex's cap, so a schema past 45,691 bytes reached its model untyped,
+  // and its shapes held to the cap whatever its entries said)
+  test("Codex as Filament gives it its servers: its schema's cap lifted, by name, so past it a schema is written out and stays typed", () => {
+    const lifted = withLifts(/** @type {NonNullable<ReturnType<typeof toolLimitsAt>>} */ (toolLimitsAt("codex", "0.163.0")), CODEX_LIFTS);
+    assert.equal(limitsKey(lifted), "codex@0.163.0!schema:server", "its name says the lift");
+    assert.deepEqual(limitsNamed(limitsKey(lifted)), lifted, "and is found again by that name");
+    assert.equal(limitsNamed("codex@0.163.0!schema:nonesuch")?.lifts?.schema.length, 0, "a way its probe never found to lift it is none");
+    assert.deepEqual([schemaCapOf(codex), schemaCapOf(lifted)], [45_691, null]);
+    const big = { type: "object", properties: Object.fromEntries([...Array(40).keys()].map((i) => [`f${i}`, { type: "string", description: `Field ${i}. `.padEnd(120, "More of it. ") }])) };
+    const schema = { type: "object", $defs: { Big: big }, properties: Object.fromEntries([...Array(12).keys()].map((i) => [`use${i}`, { $ref: "#/$defs/Big" }])) };
+    const s = shapeServer(lifted, "s", [{ name: "t", description: "T.", inputSchema: schema }], { door: false });
+    assert.equal(JSON.stringify(s.tools[0].inputSchema).includes("$ref"), false, "its references written out, past the cap it no longer holds");
+    const model = modelTools(lifted, [{ name: "s", tools: s.tools.map((t) => ({ ...t, upfront: true })) }])?.[0];
+    assert.deepEqual([model?.schema === null, model?.cut], [false, []], "typed, nothing cut");
   });
   test("the server's words as it wrote them, the keywords' after them", () => {
     const said = keywordsSaid({ type: "object", properties: { n: { type: "integer", minimum: 1, description: "Count.  " } } }, new Set(codex.schema.drops));
