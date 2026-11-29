@@ -163,6 +163,7 @@ describe("Antigravity at Filament's door, end to end: its door calls, and its ow
     mkdirSync(folder);
     shim = await startApp({
       memory: true,
+      window: true,
       // Its clock on a call, short: past 1.5 s a call is handed back, whatever the agent.
       overrides: { callClock: () => ({ beatMs: null, patienceMs: 4_000, handBackMs: 1_500 }) },
       configure: (cfg) => {

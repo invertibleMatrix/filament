@@ -10,9 +10,10 @@
 //   - none of what Filament declared is left out by agy's budget for its servers' tools and its skills;
 //   - Filament's door declared, the skill listed whole, the door's load handing the tool's words whole;
 //   - a second turn, and neither says Filament's context changed.
-// No model is called and nothing of the person's is read or written: agy runs in a --gemini-dir of the check's own,
-// signed in with a key that is none, the keyring's Google sign-in kept out as an added account's is (catalogues.js
-// `folderEnv`). Run it on each version of agy Filament takes:
+// No model is called, no Google account is used and nothing of the person's is read or written: agy runs in a
+// --gemini-dir of the check's own, signed in with a key that is none, the keyring's Google sign-in kept out and what it
+// tries to reach beyond this machine refused at a fence (agy-stand-in.mjs), which the check says. Run it on each version
+// of agy Filament takes:
 //   node scripts/agy-tools-check.mjs [--version 1.5.15]   the newest Filament installed, unless named
 // Exits 1 where one is not met, saying which. (`--serve-sixty`: the stdio server it gives the chat.)
 import { spawn } from "node:child_process";
@@ -92,8 +93,8 @@ async function check() {
   const { startApp } = await import("../test/helpers/app.js");
   const { scratchDir } = await import("../test/helpers/scratch.js");
   const { AcpProcess } = await import("../src/adapters/agents/acp/process.js");
-  const { KNOWN_AGENTS } = await import("../src/core/catalogues.js");
   const { connectMcp } = await import("../src/adapters/tools/mcp-client.js");
+  const { agyStandInEnv, googleHost } = await import("./agy-stand-in.mjs");
   const at = process.argv.indexOf("--version");
   const exe = agyProgram(at >= 0 ? process.argv[at + 1] || null : null);
   const say = (/** @type {string} */ s) => process.stdout.write(`${s}\n`);
@@ -150,7 +151,8 @@ async function check() {
     });
   });
   await new Promise((r) => stand.listen(0, "127.0.0.1", () => r(null)));
-  const env = { ...(KNOWN_AGENTS.find((/** @type {any} */ a) => a.id === "antigravity-acp")?.folderEnv || {}), GEMINI_API_KEY: "agy-tools-check-no-key", GOOGLE_API_KEY: "agy-tools-check-no-key", GOOGLE_GEMINI_BASE_URL: `http://127.0.0.1:${/** @type {any} */ (stand.address()).port}` };
+  const fence = await agyStandInEnv();
+  const env = { ...fence.env, GEMINI_API_KEY: "agy-tools-check-no-key", GOOGLE_API_KEY: "agy-tools-check-no-key", GOOGLE_GEMINI_BASE_URL: `http://127.0.0.1:${/** @type {any} */ (stand.address()).port}` };
   const args = ["acp", "--app-data-dir", "antigravity-acp", "--gemini-dir", home, "--disable-telemetry"];
   const remote = spawn(process.execPath, [join(ROOT, "test", "fixtures", "mcp-reference-server.mjs"), "--http", "0"], { stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
   /** @type {any} */
@@ -185,8 +187,10 @@ async function check() {
     }
     requests.length = 0;
 
+    // As the app's window calls it: Antigravity answers a person at work alone (core/catalogues.js `agentAttendedOnly`).
     shim = await startApp({
       memory: true,
+      window: true,
       configure: (/** @type {any} */ cfg) => {
         cfg.upstreams = [{ id: "agy", name: "Antigravity", type: "acp", acp: { command: exe, args, env, cwdDefault: project, permissions: "allow-all", hints: false } }];
         cfg.routes = [{ match: "agy/*", upstream: "agy", upstreamModel: "{1}", enabled: true }];
@@ -255,6 +259,11 @@ async function check() {
     else say("(no tool of sixty's left to the door: no load asked)");
     const changed = main.filter((b) => JSON.stringify(b.contents ?? []).includes("context for this session changed")).length;
     met(!changed, `two turns, and neither said Filament's context changed${changed ? ` (${changed} did)` : ""}`);
+    const tried = fence.fenced();
+    say(tried.length ? `agy tried to reach ${tried.join(", ")}: refused at the fence` : "agy tried to reach nothing beyond this machine");
+    // A Google service tried is agy no longer kept off the person's sign-in: what changed must be found before it runs again.
+    const google = tried.filter(googleHost);
+    met(!google.length, `agy reached for none of Google's services${google.length ? `: it tried ${google.join(", ")} (refused at the fence) — find what put it on a Google sign-in before running this again` : ""}`);
   } catch (/** @type {any} */ e) {
     failed++;
     say(`NOT  the check ran: ${e?.stack || e}`);
@@ -262,6 +271,7 @@ async function check() {
     await shim?.stop().catch(() => {});
     remote.kill();
     stand.close();
+    fence.close();
     // agy's process lets go of its folder a moment after it ends.
     await new Promise((r) => setTimeout(r, 1500));
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });

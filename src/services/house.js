@@ -35,6 +35,34 @@ export function isHouseCall(headers) {
 }
 
 /**
+ * The header a turn Filament posts to a chat of its own accord carries the house key in (server.js `postOwnTurn`: a
+ * wake, a goal's round, a sync, a team's result, …): the chat's turns route tells it from a program's, which may hold
+ * the owner key but never this. Apart from `x-api-key`, so the turn is no house call of the model door's.
+ */
+export const OWN_TURN_HEADER = "x-filament-own-turn";
+
+/** The header a turn of Filament's own accord sends (`OWN_TURN_HEADER`). */
+export const ownTurnAuth = () => ({ [OWN_TURN_HEADER]: KEY });
+
+/** The requests that carried the house key in `OWN_TURN_HEADER` (`ownTurnPosted`). @type {WeakSet<object>} */
+const ownTurns = new WeakSet();
+/**
+ * Whether a chat's turn is one Filament posted of its own accord (`OWN_TURN_HEADER`): its header is taken out as it is
+ * first read, so no route, record or log holds the key, and the answer kept for the request.
+ * @param {import("node:http").IncomingMessage} req
+ */
+export function ownTurnPosted(req) {
+  if (ownTurns.has(req)) return true;
+  const sent = req.headers?.[OWN_TURN_HEADER];
+  if (sent === undefined) return false;
+  delete req.headers[OWN_TURN_HEADER];
+  const got = Buffer.from(String(sent));
+  const own = got.length === KEY_BYTES.length && timingSafeEqual(got, KEY_BYTES);
+  if (own) ownTurns.add(req);
+  return own;
+}
+
+/**
  * The lineage of Filament's own machinery at work: a loop's tick, a sub-agent (its launching request, or `owner` when
  * the developer launched it).
  */

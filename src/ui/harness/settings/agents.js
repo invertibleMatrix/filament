@@ -334,7 +334,9 @@ export function renderAgents(body, cb, io = {}) {
     const canSignIn = r.ways.length > 0 && !gone;
     const state = r.off ? "off" : r.signingIn ? "signing" : id || unnamed ? "in" : nobody(r) ? "out" : "unknown";
     const email = id?.email || "";
-    const who = r.off
+    const who = r.refused
+      ? m("span", { class: "cag-who is-out" }, r.refused)
+      : r.off
       ? m("span", { class: "cag-who is-quiet" }, "Turned off: Filament doesn't use it. Its sign-in is kept.")
       : r.signingIn
       ? m("span", { class: "cag-who is-signing" }, `Signing in · ${r.signingIn.name}`)
@@ -388,7 +390,10 @@ export function renderAgents(body, cb, io = {}) {
       : null;
     // Sign out where someone is signed in and the agent signs out itself — and wherever Filament keeps a key for it.
     const signOutBtn = (state === "in" ? r.signsOut || r.keyKept : !!r.keyKept) && !gone && !fixed ? btn("secondary", "Sign out", () => void signOut(r), { disabled: held }) : null;
-    const acts = state === "off"
+    // One Filament starts nothing for (an Antigravity account an older Filament added): Remove, on its menu, alone.
+    const acts = r.refused
+      ? []
+      : state === "off"
       ? [btn("secondary", held ? "Turning on…" : "Turn on", () => void word(r, "/on", `Couldn't turn ${accountName(r)} on`), { disabled: held })]
       : r.signingIn
       ? [btn("default", "Show", () => cb.signIn(r.upstream), { disabled: held }), btn("secondary", "Cancel", () => void word(r, "/sign-in/cancel", "Couldn't cancel the sign-in"), { disabled: held })]

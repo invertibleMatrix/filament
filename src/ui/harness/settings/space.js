@@ -71,6 +71,8 @@ export function renderSpaceSettings(body, cb = {}, io = {}) {
     named: "The model every Space's agents run on",
     catalogue,
     modelSelect: io.modelSelect || createModelSelect,
+    // Its routines and an app's asks run on it, with nobody at their chats.
+    alone: true,
     blank: "None",
     defaultDesc: "None: each routine runs on its own model, and an app's ask asks for one",
     onPick: (name) => void save({ model: name, effort: fitEffort(catalogue, name, runs.effort() || st?.settings.effort || "") }),

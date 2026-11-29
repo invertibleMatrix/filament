@@ -19,9 +19,13 @@ import { fitLevel, levelsIn, locate } from "../lib/families.js";
  *   the composer's: the models, their families, the coding agents' accounts
  */
 
-/** Why a model cannot run an agent now, or null where nothing says so. @param {string} model @returns {Promise<string | null>} */
-export const problemOf = (model) =>
-  api(`/subagents/model-problem?model=${encodeURIComponent(model)}`).then(
+/**
+ * Why a model cannot run an agent now, or null where nothing says so. `alone`: for what runs by itself (a routine),
+ * which a model that answers only a person at work cannot run. @param {string} model @param {boolean} [alone]
+ * @returns {Promise<string | null>}
+ */
+export const problemOf = (model, alone = false) =>
+  api(`/subagents/model-problem?model=${encodeURIComponent(model)}${alone ? "&alone=1" : ""}`).then(
     (r) => (r?.problem ? String(r.problem) : null),
     () => null,
   );
@@ -61,12 +65,12 @@ export const fitEffort = (catalogue, model, want) => {
  * @param {{ lead?: string, named: string, cls?: string, catalogue?: Catalogue, modelSelect?: typeof createModelSelect,
  *   blank?: string, defaultDesc?: string, onPick: (model: string) => void, onDefault?: () => void,
  *   effort?: { onPick: (level: string) => void, named?: string, tuning?: boolean } | null,
- *   changed?: (ready: boolean) => void, alive?: () => boolean }} o  `lead`: the row's words before the picker; `named`: the
- *   picker's, for a screen reader; `cls`: its line's class; `blank`: the chip's words while no model is shown;
- *   `changed`: told whenever it may have changed; `alive`: whether what holds it is still open — a check answered after
- *   is dropped
+ *   changed?: (ready: boolean) => void, alive?: () => boolean, alone?: boolean }} o  `lead`: the row's words before the
+ *   picker; `named`: the picker's, for a screen reader; `cls`: its line's class; `blank`: the chip's words while no model
+ *   is shown; `changed`: told whenever it may have changed; `alive`: whether what holds it is still open — a check
+ *   answered after is dropped; `alone`: the model of what runs by itself (a routine), checked as such (`problemOf`)
  */
-export function modelRow({ lead = "", named, cls = "", catalogue, modelSelect = createModelSelect, blank = "Choose a model", defaultDesc, onPick, onDefault, effort = null, changed = () => {}, alive = () => true }) {
+export function modelRow({ lead = "", named, cls = "", catalogue, modelSelect = createModelSelect, blank = "Choose a model", defaultDesc, onPick, onDefault, effort = null, changed = () => {}, alive = () => true, alone = false }) {
   let model = "";
   let level = "";
   /** @type {string | null} */
@@ -152,7 +156,7 @@ export function modelRow({ lead = "", named, cls = "", catalogue, modelSelect = 
       line.textContent = words;
       changed(ready());
       if (!model) return;
-      void problemOf(model).then((cannot) => {
+      void problemOf(model, alone).then((cannot) => {
         if (n !== asking || !alive()) return;
         pending = false;
         problem = cannot;

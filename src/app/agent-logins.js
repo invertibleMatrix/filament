@@ -21,7 +21,7 @@ import { mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
-import { CURSOR_SDK_OFF, KNOWN_AGENTS, accountId, accountStyle, agentKey, agentName, agentTitle, commandLine, cursorSdkHeld, lineVars, signInLine } from "../core/catalogues.js";
+import { CURSOR_SDK_OFF, KNOWN_AGENTS, accountId, accountStyle, agentKey, agentName, agentOneAccount, agentTitle, commandLine, cursorSdkHeld, launchRefused, lineVars, signInLine } from "../core/catalogues.js";
 import { CANNOT_TELL, notSignedIn } from "../core/agent-limits.js";
 import { placeAgentRoute, withoutUpstreams } from "../core/routing.js";
 import { accountIsOff, isAgentUpstream } from "../core/schema.js";
@@ -209,11 +209,14 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
   }
 
   /**
-   * Why an agent keeps one account, where it does: neither a folder its CLI reads nor a key of its own. An agent
+   * Why an agent keeps one account, where it does: the catalogue's word (`agentOneAccount`: Antigravity's, whose second
+   * account would need it told it runs over SSH), or neither a folder its CLI reads nor a key of its own. An agent
    * Filament doesn't know (one of ACP's registry, one made by hand) may keep more, but Filament knows no way to.
    * @param {any} u @returns {string | null}  null where it can add more
    */
   function oneAccount(u) {
+    const only = agentOneAccount(u);
+    if (only) return only;
     if (accountStyle(u)) return null;
     return KNOWN_AGENTS.some((a) => a.id === agentKey(u))
       ? `${agentTitle(u)} keeps one login on a computer: its CLI reads it from one place, with no setting for a folder of its own`
@@ -336,6 +339,8 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
       if (t.enabled === false) throw failure(409, `${agentTitle(u)} is off with its agent: Connect turns them on`);
       return;
     }
+    const refused = off ? null : launchRefused(t);
+    if (refused) throw failure(409, refused);
     t.enabled = !off;
     if (off) t.acp = { ...(t.acp || {}), accountOff: true };
     else if (t.acp) {
@@ -877,12 +882,15 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    * removed here) and its folder, how its agent keeps more than one account or why it keeps one, the ways it signs in
    * (as known without starting its agent), whether its agent signs out, whether Filament keeps a pasted key for it —
    * which Sign out forgets, whether or not its agent signs out —, the sign-in under way and how the last one ended.
+   * An account Filament starts no program for (`launchRefused`) says why, and offers no way to sign in.
    * @param {any} u
    */
   async function state(u) {
     const p = pending.get(u.id);
-    const ways = await waysOf(u, false);
+    const refused = launchRefused(u);
+    const ways = refused ? [] : await waysOf(u, false);
     return {
+      refused,
       says: saysWho(u),
       agentName: agentName(u),
       label: u.acp?.account ? String(u.acp.account) : "Default",

@@ -37,7 +37,6 @@ export function codexProfile(version) {
     },
     steering: has("turn/steer"),
     promptSteers: false,
-    googleQuota: false,
     // What its program does to a server's tools and their calls, as probed on its version (core/tool-limits.js).
     toolLimits: toolLimitsAt("codex", version || CODEX_SCHEMA.codex),
     // A declined approval goes back to its model ("Rejected by user"), and its turn goes on.

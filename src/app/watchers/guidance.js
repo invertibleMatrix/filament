@@ -192,6 +192,10 @@ export function createGuidance({ spaces, sessions, letters, reach, runOf, projec
    */
   async function attempt(project, r, g) {
     const to = g.to;
+    // A chat that takes none (`unwakeable`: its model moved to an agent that answers only a person at work since the
+    // guidance was kept, say) takes it neither as a turn nor as a note into the person's turn: dropped, saying why.
+    const never = unwakeable(to);
+    if (never) return { state: "dropped", why: `its chat takes no guidance: ${never}` };
     const counted = !!g.sentAt || g.pressed === true;
     if (!counted && !letters.guideSent(to, GUIDES_PER_MESSAGE)) return { state: "held" };
     const sentAt = g.sentAt || now();

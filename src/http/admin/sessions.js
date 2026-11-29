@@ -13,11 +13,11 @@ import { sendJson as send } from "../../app/pipeline/respond.js";
 import { maskAnswer } from "../../services/mcp-servers.js";
 import { guard as guardWith } from "./guard.js";
 import { lowerHeaders } from "../../core/headers.js";
-import { isHouseCall } from "../../services/house.js";
-import { agentsDevice, deviceCaller, markSessionTurn, pressRefused } from "../guards.js";
+import { isHouseCall, ownTurnPosted } from "../../services/house.js";
+import { agentsDevice, deviceCaller, markSessionTurn, pressRefused, programCaller, programKind } from "../guards.js";
 import { resolveModelDisplay } from "../../core/routing.js";
 import { estimateTokens } from "../../core/tokens.js";
-import { TURN_BY, turnBy } from "../../core/turn-by.js";
+import { TURN_BY, programRefused, turnBy } from "../../core/turn-by.js";
 import { SUBAGENT_VIEWS } from "../../services/session-settings.js";
 import { SUBAGENT_STARTS, startFields } from "../../services/subagent-starts.js";
 import { tabOf, takeOf } from "../../services/session-writers.js";
@@ -200,8 +200,9 @@ export function sessionRoutes(a) {
    * (`copy`), else the project's list; the chat's first turn waits for it (FO-D36).
    * @param {any} args  `create`'s
    * @param {any} worktree  the body's `{ name, made?, copy? }`: `made`, a name the page made from the message (GW-D44)
+   * @param {(chat: any) => Promise<void>} [vet]  what refuses the chat as made, by throwing, the chat let go by then
    */
-  const createInWorktree = async (args, worktree) => {
+  const createInWorktree = async (args, worktree, vet = async () => {}) => {
     const f = await allowedFolderSoon(config.get(), args.cwd);
     if (!f.ok) throw Object.assign(new Error(f.error), { status: f.status });
     native().check(args);
@@ -212,6 +213,8 @@ export function sessionRoutes(a) {
     let chat;
     try {
       chat = native().create({ ...args, cwd: made.cwd });
+      // What its caller refuses of the chat as made (its model's agent, say), the chat let go: the worktree goes too.
+      await vet(chat);
     } catch (/** @type {any} */ e) {
       const stays = await takeBack(made);
       log(stays ? "warn" : "info", `git: the worktree ${made.folder} taken back, its chat not made${stays ? `; ${stays}` : ""}`);
@@ -578,8 +581,21 @@ export function sessionRoutes(a) {
         // it came from, never "1" (copies.js `projectName`); it goes with the copy (onCleared, above).
         const inCopy = own || taken;
         if (inCopy && a.remoteCopies?.projectName) Object.assign(args, { projectName: a.remoteCopies.projectName(inCopy) });
+        // A program's chat (guards.js `programKind`: `filament chat`, a script), or another machine's agents', on an agent
+        // that answers only a person at work would take none of its messages (sessions/service.js `turn`): refused as it
+        // is made, before anything is bound to it — the chat let go, and a worktree made for it taken back.
+        const theirs = agentsDevice(r.who);
+        const kind = theirs ? null : programKind(r.req, r.who, a.devices || null);
+        const vet = async (/** @type {any} */ chat) => {
+          const alone = theirs || kind ? a.chatAloneProblem?.(String(chat.id)) || null : null;
+          if (!alone) return;
+          await memory.deleteSession(String(chat.id)).catch(() => null);
+          const who = kind ? programRefused(kind, "start a chat on this model") : "Another machine's agents can't start a chat on this model";
+          throw Object.assign(new Error(`${who}: ${alone}`), { status: 403, extra: { alone: true } });
+        };
         // `worktree: { name }`: the chat works in a new worktree of its folder's repository, made here (GW-D45).
-        const made = b.worktree != null ? await createInWorktree(args, b.worktree) : native().create(args);
+        const made = b.worktree != null ? await createInWorktree(args, b.worktree, vet) : native().create(args);
+        if (b.worktree == null) await vet(made);
         if (own) {
           if (!a.remoteCopies.bind(own.id, String(made.id))) {
             // Two starts in it at once, and the other's chat ran a turn first: this one is let go, as the 409 would say.
@@ -799,6 +815,8 @@ export function sessionRoutes(a) {
           origin: "owner",
           chainId: r.params.id,
           prompt,
+          // A program's launch (guards.js `programCaller`: the command line, a script) has nobody at its run.
+          ...(programCaller(r.req, r.who, a.devices || null) ? { nobodyAt: "a program's launch" } : {}),
           ...(typeof b.description === "string" ? { description: b.description } : row?.task && asked === row.task ? { description: row.name } : {}),
           ...(started.start && !row?.asks ? { start: started.start } : {}),
           // One that asks its card (Catch me up) asks whoever holds that place in the session: its copy, where it names one.
@@ -1053,6 +1071,11 @@ export function sessionRoutes(a) {
         if (!b || typeof b.text !== "string" || !b.text.trim()) return sendJson(r.res, 400, { error: "a JSON object is required: { text } — your words for it" });
         const sa = subagentsOn().get(r.params.sid);
         if (!sa || sa.chainId !== r.params.id) return sendJson(r.res, 404, { error: "no such sub-agent in this session" });
+        // A program's words (guards.js `programKind`) into a run whose agent answers only a person at work would drive it
+        // with nobody there, as the person's.
+        const kind = programKind(r.req, r.who, a.devices || null);
+        const lone = kind && sa.upstream ? a.upstreamAloneProblem?.(String(sa.upstream)) || null : null;
+        if (kind && lone) return sendJson(r.res, 403, { error: `${programRefused(kind, "write to this sub-agent")}: ${lone}`, alone: true });
         const out = subagentsOn().developerMessage(sa.id, { chainId: r.params.id, text: b.text });
         return out.ok ? sendJson(r.res, 200, { ok: true, told: out.told, asking: out.asking ?? null }) : sendJson(r.res, 409, { error: out.error });
       })),
@@ -1141,12 +1164,18 @@ export function sessionRoutes(a) {
           markSessionTurn(r.req, { reads: turnReads(r.params.id, r.who) });
           a.browsers?.drive?.(chainId, driverOf(deviceCaller(r.req, a.devices || null) ?? r.who));
           const turn = { content, ...(ask.kind === "permission" ? { allow } : {}), stream: b.stream === true, ...(b.runEvents === true ? { runEvents: true } : {}) };
-          await native().turn(chainId, turn, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: null }, { commands: !agents });
+          await native().turn(chainId, turn, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: null }, { commands: !agents, program: programKind(r.req, r.who, a.devices || null) });
           return;
         }
         const done = () => sendJson(r.res, 200, { ok: true, id: ask.id, from: ask.from });
         const dot = ask.id.lastIndexOf(".");
         const [head, tail] = [ask.id.slice(0, dot), ask.id.slice(dot + 1)];
+        // A program's answer (guards.js `programKind`) to a coding agent's form or a sub-agent's question, whose agent
+        // answers only a person at work, would put its words or its press into that agent's turn with nobody at it.
+        const kind = programKind(r.req, r.who, a.devices || null);
+        const asker = kind ? (ask.form ? runs.getRun(head)?.meta?.upstream : subagentsOn().get(head)?.upstream) : null;
+        const lone = asker ? a.upstreamAloneProblem?.(String(asker)) || null : null;
+        if (kind && lone) return sendJson(r.res, 403, { error: `${programRefused(kind, "answer this question")}: ${lone}`, alone: true });
         // A form's — a coding agent's question, or the card the chat's own turn waits on for a command on another machine:
         // its answer, checked against its question where the run waits on it.
         if (ask.form) {
@@ -1202,7 +1231,7 @@ export function sessionRoutes(a) {
         const b = await r.json();
         if (!b || typeof b.prompt !== "string") return sendJson(r.res, 400, { error: "a JSON object is required: { prompt, changes?, again? }" });
         // `again`: Retry on a thread that failed — its question asked again in the same thread (the owner's word of 10-24).
-        const out = subagentsOn().followUp(r.params.sid, { prompt: b.prompt, chainId: r.params.id, by: "owner", ...(typeof b.changes === "string" ? { changes: b.changes } : {}), ...(b.again === true ? { again: true } : {}) });
+        const out = subagentsOn().followUp(r.params.sid, { prompt: b.prompt, chainId: r.params.id, by: "owner", ...(typeof b.changes === "string" ? { changes: b.changes } : {}), ...(b.again === true ? { again: true } : {}), ...(programCaller(r.req, r.who, a.devices || null) ? { nobodyAt: "a program's message" } : {}) });
         if (!out.ok) return sendJson(r.res, 400, { error: out.error });
         return sendJson(r.res, 200, { subagent: subagentsOn().get(out.id) });
       })),
@@ -1653,7 +1682,9 @@ export function sessionRoutes(a) {
         if (unpressed && questionWaits(String(r.params.id))) return sendJson(r.res, 403, { error: unpressed, press: true });
         const input = unpressed ? { ...b, allow: false } : b;
         // The reply itself goes to the socket in `/v1/messages` shape; nothing is sent here after the pipeline ran.
-        await native().turn(r.params.id, input, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: sentAt > 0 ? sentAt : null }, { commands: !agents, unpressed });
+        // A program's turn (guards.js `programKind`: the command line, a script), whatever kind it names, is no page's
+        // nor Filament's own, which carries the house key (house.js `ownTurnPosted`).
+        await native().turn(r.params.id, input, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: sentAt > 0 ? sentAt : null }, { commands: !agents, unpressed, program: ownTurnPosted(r.req) ? null : programKind(r.req, r.who, a.devices || null) });
       })),
     ],
     [
@@ -1692,6 +1723,9 @@ export function sessionRoutes(a) {
       // the wait.
       guard(writes(async (r) => {
         const b = (await r.json()) || {};
+        // A program's (guards.js `programKind`): refused where the agent that would write it answers only a person at
+        // work (sessions/service.js `compact`).
+        const program = programKind(r.req, r.who, a.devices || null);
         const hangUp = new AbortController();
         r.res.on("close", () => {
           if (!r.res.writableEnded) hangUp.abort();
@@ -1702,7 +1736,7 @@ export function sessionRoutes(a) {
         // `by: "last"`: the model that answered the chat's last turn writes it, where another has been picked since (a
         // switch's handoff while its cache is warm).
         // `sending`: the person's message goes once room is made (Compact and send): no wake runs ahead of it.
-        return sendJson(r.res, 200, await native().compact(r.params.id, { method: b.method ?? null, way: b.way ?? null, once, onceTurnEnds: b.onceTurnEnds === true, signal: hangUp.signal, by: b.by === "last" ? "last" : null, sending: b.sending === true }));
+        return sendJson(r.res, 200, await native().compact(r.params.id, { method: b.method ?? null, way: b.way ?? null, once, onceTurnEnds: b.onceTurnEnds === true, signal: hangUp.signal, by: b.by === "last" ? "last" : null, sending: b.sending === true, program }));
       })),
     ],
     [

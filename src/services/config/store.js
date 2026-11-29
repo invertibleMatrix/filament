@@ -16,7 +16,7 @@ import {
 } from "../../core/schema.js";
 import { keepUnreadable, loadKey, sealConfig, openConfig, secretSlots, stillUnreadable } from "./secrets.js";
 import { BILLINGS } from "../../core/pricing.js";
-import { RETIRED_SEEDS, agentHomeVar, agentKey, agentRoute, agentUpstream } from "../../core/catalogues.js";
+import { RETIRED_SEEDS, agentHomeVar, agentKey, agentRoute, agentUpstream, launchRefused } from "../../core/catalogues.js";
 import { withoutUpstreams } from "../../core/routing.js";
 import { LAN_PORT_MAX, lanPortOf } from "../lan-tls.js";
 import { TAILNET_PORT_MAX, tailnetPortOf } from "../tailscale.js";
@@ -209,6 +209,19 @@ export function retiredLeaves(cfg, u) {
 export function withoutRetiredAgents(cfg) {
   const retired = new Set((cfg.upstreams || []).filter((u) => u.enabled === false && retiredLeaves(cfg, u)).map((u) => u.id));
   return retired.size ? withoutUpstreams(cfg, retired) : cfg;
+}
+/**
+ * Accounts Filament starts no program for (core/catalogues.js `launchRefused`: an Antigravity account an older
+ * Filament added beside the Default one, which ran by telling agy it runs over SSH) are turned off as the settings are
+ * read, as by their own Turn off (`acp.accountOff`): their models leave the pickers and nothing runs on them, their
+ * card saying why, until they are removed. Kept, never removed here: their folder and name are the person's to let go.
+ * @param {any} cfg  a normalized config @returns {any} the same config where nothing changes, else a new one
+ */
+export function withRefusedAccountsOff(cfg) {
+  const on = (cfg.upstreams || []).filter((/** @type {any} */ u) => u.enabled !== false && isAgentUpstream(u) && launchRefused(u));
+  if (!on.length) return cfg;
+  const ids = new Set(on.map((/** @type {any} */ u) => u.id));
+  return { ...cfg, upstreams: cfg.upstreams.map((/** @type {any} */ u) => (ids.has(u.id) ? { ...u, enabled: false, acp: { ...u.acp, accountOff: true } } : u)) };
 }
 /**
  * What of `value` differs from `schema`'s defaults: a leaf where it differs, a group where anything under it does.
@@ -486,7 +499,7 @@ export function loadConfig(dataDir, { agents = [] } = {}) {
   const key = loadKey(dataDir, { create: encrypt });
   const opened = openConfig(raw, key);
   const read = normalizeConfig(opened.config);
-  const config = withoutRetiredAgents(read);
+  const config = withRefusedAccountsOff(withoutRetiredAgents(read));
   let mustSave = config !== read;
   // Cursor's SDK went behind Settings › Experimental's switch on 11-10, off by default: a config whose person runs an
   // account on it and never set the switch — one from before it — reads as on, or the account goes from the pickers on

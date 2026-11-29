@@ -142,8 +142,11 @@ sent with), and a host or port change takes effect at the next restart.
 
 - **Antigravity** (`antigravity/<model>`): **Install** on its card (Google's agy CLI from Google's release feed,
   checked by SHA-512); **Update** then **Refresh** for a new model. Sign in with Google, Gemini Enterprise, a Gemini API
-  key or Agent Platform; an added account signs in in a terminal (`agy acp --login`). Its plan quota shows per model
-  group (Claude and GPT share a weekly window, Gemini has its own), read again with **Check now**. Modes: Default,
+  key or Agent Platform, on its one account (its Default: Antigravity keeps one Google sign-in on a computer, so no
+  account is added beside it). Filament reads nothing of its plan's quota: when an allowance runs out, Antigravity's
+  own words say until when, and only that model group stops (Claude and GPT share one, Gemini has its own). It answers
+  in the person's chats alone — never a routine, a watcher, an app's ask, a goal's rounds, the command line or another
+  program: Google suspends accounts it finds used for automation, so offer another model for those. Modes: Default,
   Accept edits, Plan, Auto where the account offers it.
 - **Cursor through its SDK** (`cursor-sdk/<model>`): Settings › Experimental › **Cursor through its SDK**
   (`experimental.cursorSdk`), then `npm install -g @cursor/sdk` (or the card's Install), the console's Settings ›

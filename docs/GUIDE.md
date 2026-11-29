@@ -1280,7 +1280,7 @@ key. Its SDK is the second way, behind **Settings › Experimental › Cursor th
 | Claude Code | `claude-agent-acp` | `npm i -g @agentclientprotocol/claude-agent-acp` (needs Claude Code) | `claude auth login` | `claude-code/<model>` (the default route; you may have renamed it, for example to `cc/**`): `sonnet`, `opus`, `opus[1m]`, `haiku`, `claude-fable-5-2[1m]` |
 | Codex | `codex app-server` | `npm i -g @openai/codex` | `codex login` | `codex/<model>` and `codex/<model>-<effort>` from Codex's own list, e.g. `codex/gpt-5.3-codex-high` |
 | Qoder CLI | `qodercli --acp` | `npm i -g @qoder-ai/qodercli` | `qodercli login` | `qoder/<model>` |
-| Antigravity | `agy acp`, Google's agy CLI from Google's own release feed | **Install** on its card in Settings → Coding agents, into Filament's own folder | its card's sign-in: Google, Gemini Enterprise, a Gemini API key or Agent Platform; an added account in a terminal (`agy acp --login`) | `antigravity/<model>`, from the ones it lists once signed in |
+| Antigravity | `agy acp`, Google's agy CLI from Google's own release feed | **Install** on its card in Settings → Coding agents, into Filament's own folder | its card's sign-in: Google, Gemini Enterprise, a Gemini API key or Agent Platform; one account, its Default | `antigravity/<model>`, from the ones it lists once signed in |
 
 Antigravity is Google's coding agent here: Google retired Gemini CLI for it in June 2026. Filament installs Google's
 agy CLI from the release feed Google's own updater reads, checks its SHA-512, and finds a newer release on Refresh
@@ -1293,23 +1293,46 @@ hand from Filament's folder updates itself over it), its card says so, and the v
 another, with its Update, or **Put back** where Google's feed still names the version Filament installed: that version
 is downloaded again beside the copy there, which runs on until it is in, so one that fails or is stopped leaves it as
 it was. Moving from the
-older server, Antigravity asks you to sign in once more. An account of its own is a folder of its own (`--gemini-dir`),
-which keeps its Google sign-in in that folder; such an account signs in with Google in a terminal, where agy shows
-Google's page's address and takes the code it gives, or with a Gemini API key or Agent Platform. Its modes are Default, where it asks, Accept edits, Plan and, where your
+older server, Antigravity asks you to sign in once more. Antigravity keeps one Google sign-in on a computer, so it has
+one account here, its Default: sign in there to the Google account you want. A second account of its own would need
+agy told it runs over SSH, which Google treats as working around its terms; an account an older Filament added beside
+the Default is switched off and never started, and its card says why and offers **Remove**, which deletes its folder
+and the sign-in kept there. Its modes are Default, where it asks, Accept edits, Plan and, where your
 account offers it, Auto. Filament's own tools reach it over HTTP, and what you type while it works goes in at once
 (Steering, under A coding agent in the harness). Filament's context reaches
 it through its own system prompt channel. On Windows it runs its commands in Windows PowerShell, and Filament judges
 them as PowerShell, in the folder it names.
 
-Antigravity's plan quota shows as other agents' plan windows do (the Account chip, Settings → Coding agents, Home →
-Health), with the plan's tier agy names. agy tells Filament none of it, so Filament reads it from Google's quota
-service as agy's own `/usage` does, with the Google sign-in agy keeps for the account: an added account's in its
-folder, the Default account's in the system's keyring (Windows' Credential Manager, the macOS keychain, the Secret
-Service on Linux). Filament only reads that sign-in and sends it to Google alone; one that has expired is renewed by
-agy as it next runs. The quota is read again at a turn's end and while a long one runs, about every ten minutes, and
-at once with **Check now**. Each group of
-models has a weekly window of its own (Claude and GPT share one, Gemini has its own): a spent group stops its own
-models, and the other group's still have room. A Gemini API key or Agent Platform has no plan's quota to show.
+Antigravity tells other programs nothing of its plan's quota, and Filament never asks Google for it: it never reads
+Antigravity's sign-in, nor calls Google's services with it. When an allowance runs out, Antigravity's own words say
+until when, and that is what Filament shows. Each group of models has an allowance of its own (Claude and GPT share
+one, Gemini has its own): a spent group stops its own models, and the other group's still answer.
+
+**What Filament does with Antigravity, and never does.** Google permits Antigravity for a person's own interactive
+work, and suspends accounts it finds used for automation or through tools that work around its terms. So Filament
+runs Google's own agy, unchanged, as its ACP agent and nothing else, signed in its own way, and tells it its own name
+(Filament) and nothing it isn't. It answers what you send in your chats from Filament's window, a browser you paired
+or your phone, and what that work brings back to it there: the sub-agents, teams and threads it starts (a thread's
+reply too, where someone was at the thread), a command's end, another agent's report, the come-back it sets. It takes
+no turn nobody is at, as the chat's own agent, a route's backup, a sub-agent, a team's lead or worker, a thread or a
+flow's box alike: what Filament runs by itself — a routine's or a watcher's run, a watcher's wake or guidance (a
+watcher that would wake its chat is refused as you switch it on, and one already on pauses, saying why; guidance that
+waited for a chat since moved to Antigravity is dropped, saying so), an app's ask, a goal's rounds (the goal says so,
+and your messages carry it on), an idle check-in, the resume of a turn a restart cut off, a letter from another chat
+that wakes it, and anything once Filament restarts (an Antigravity chat goes on with your next message) —, what a
+program sends or does (the command line, `filament chat`, which makes no chat on it either; a script; anything that
+holds Filament's owner key or admin token; its compaction of a chat, its note or answer into a running turn, its sync
+from a Space; its answer to a question, its words to a sub-agent), another machine's agents' message, a call of
+Filament's own (memory's), and whatever such a turn or a program starts, or writes to while it works: a sub-agent, a
+team's lead, a thread, a flow, what its commands and reports bring back, and the turns of a chat made for it until
+you write in that chat yourself. A browser or app that no pairing of the app made is told to
+pair it once from Settings › Remote access. Such a request goes to its route's next model, or fails saying why, and
+the sheets that pick a model for what runs by itself (a routine's, an app's ask's, a Space's) say so as you pick it.
+Filament never reads or
+copies Antigravity's sign-in, never calls Google's services with it, and never runs agy as a one-shot command
+(`agy -p`). Filament's own checks of Antigravity (scripts/agy-tools-check.mjs, the parity probe) run agy against a
+stand-in for Gemini's API on your machine, with no Google account; what agy tries to reach through a proxy is refused
+at a fence there, and a Google service among it fails the check.
 
 A Gemini CLI connection
 you turned on keeps running as it is set up; its card says Google retired it, and what turning it off does. One that is
@@ -2553,8 +2576,8 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   is not loaded: a chip names the host, and **Show image** loads it when you say so. An image on Filament's own address — a path, or the page's own origin written whole — shows as its words and is never loaded, and so does a link to Filament's own API (`/api/…`): a reply cannot make the page call Filament's API. Links to Filament's pages stay links. A skill's file in the Library and the Docs draw pictures by the same rule; an artifact's Doc and Slides draw theirs at once, their page's own policy keeping them to its library hosts. The pictures on a call's card are files Filament keeps: PNG, JPEG, GIF or WebP by their bytes, never an
   SVG (which can carry a script), each served as its own type under a name made from its content.
 - **What Filament contacts.** The upstreams you configured, whose redirects it never follows, so a key goes to no
-  other address; the agents' own services through their CLIs, and Google's Code Assist service with Antigravity's own
-  sign-in, to read its plan's quota; the feeds it installs and updates coding agents from; GitHub, for a newer release
+  other address; the agents' own services through their CLIs alone (Filament never calls Google with Antigravity's
+  sign-in); the feeds it installs and updates coding agents from; GitHub, for a newer release
   (the desktop app, a server's `filament update`) and a plugin marketplace you add; the MCP servers and connectors you
   set up; the pages your agent's web hands and browser reach while they are on; the machines you pair or reach by SSH;
   and, while they are on, Filament's anonymous usage statistics (below).
@@ -8205,7 +8228,7 @@ The composer holds small **instruments**, each a live figure that opens a popove
   Filament's copy, and the agent starts a fresh session from it). **How earlier turns are kept** opens the sheet with
   the rest.
 - **Account** (first in the typing row, in a coding agent's chat) — the account the chat runs on and its plan's
-  windows (Antigravity's are its model groups', from Google), and the agent's other accounts with theirs. **Check now** reads them all again at once: the one shown and
+  windows (Antigravity shows none: it tells other programs nothing of its quota), and the agent's other accounts with theirs. **Check now** reads them all again at once: the one shown and
   each other account of that agent, so your work and your personal sign-ins are both current. An account's **Check
   now** (its ↻ under Settings → Coding agents too) also asks the agent for its models again: a model released since
   shows in the picker, and the open chat's Context popover reads its window again, at once.

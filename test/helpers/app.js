@@ -10,6 +10,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "../../src/server.js";
 import { houseAuth } from "../../src/services/house.js";
+import { OWNER_HEADER, OWNER_SESSION_HEADER, ownerAt } from "../../src/services/owner.js";
 import { scratchDir } from "./scratch.js";
 import { removeDirs } from "./wait.js";
 import { defaultConfig } from "../../src/config.js";
@@ -427,15 +428,16 @@ export const TEST_ENVIRONMENT = async (root) => ({
  * earlier instance left behind (a restart test); `keep` makes `stop()` leave the dir for that next instance.
  * `environment` is the capture the loop and the New Task board use: the fixed TEST_ENVIRONMENT by default, null for
  * the machine's real one. `overrides`: more of the app's own (a fake SDK's loader, say); an agent's sign-in is read by
- * a stand-in that can't tell (`signInOf`) unless a test hands in its own, so no agent's real CLI runs; Antigravity's
- * Google sign-in by one that finds none (`agyQuota`), so neither the machine's sign-in nor Google is reached; no Chrome is found
+ * a stand-in that can't tell (`signInOf`) unless a test hands in its own, so no agent's real CLI runs; no Chrome is found
  * on the machine (`findChrome`), so the agent's browser is the app's a test links in, or none. `onShutdown`
  * replaces the process exit a stop asked for over the API ends with (`POST /api/shutdown`): the app has stopped itself
  * by then.
  * `supervisor`: what starts Filament again after a stop, as the tray tells the CLI ("tray"); none by default.
+ * `window`: `api` calls as the app's window does, the person at work (`windowApi`), rather than as a script with no key:
+ * for an agent that answers only a person at work (core/catalogues.js `agentAttendedOnly`).
  * @param {{ configure?: (cfg: any, ctx: { dataDir: string }) => void, memory?: boolean, summarizer?: string, key?: string,
  *   dataDir?: string, keep?: boolean, environment?: ((root: string) => Promise<any>) | null,
- *   overrides?: Record<string, unknown>, onShutdown?: () => void, supervisor?: string | null }} [opts]
+ *   overrides?: Record<string, unknown>, onShutdown?: () => void, supervisor?: string | null, window?: boolean }} [opts]
  */
 export async function startApp({
   configure = () => {},
@@ -448,6 +450,7 @@ export async function startApp({
   overrides = {},
   onShutdown = undefined,
   supervisor = null,
+  window = false,
 } = {}) {
   // In the test process's own scratch folder: one killed before its stop leaves it to the next run's sweep (t-test-scratch).
   const dataDir = reuse || scratchDir("filament-e2e-");
@@ -489,22 +492,33 @@ export async function startApp({
   writeFileSync(join(dataDir, "config.json"), JSON.stringify(cfg));
   // A sub-agent that changes files starts at its launch, as before the card that holds it while Parallelize tasks is off
   // (the owner's of 11-14): a test of the card passes `overrides: { holdWriters: true }`.
-  const app = createApp(/** @type {any} */ ({ dataDir, overrides: { port: 0, signInOf: async () => ({ signedIn: null, identity: null }), findChrome: () => "", holdWriters: false, ...(environment ? { environment } : {}), ...overrides, agyQuota: { signIn: async () => null, .../** @type {any} */ (overrides.agyQuota) } }, ...(onShutdown ? { onShutdown } : {}), supervisor }));
+  const app = createApp(/** @type {any} */ ({ dataDir, overrides: { port: 0, signInOf: async () => ({ signedIn: null, identity: null }), findChrome: () => "", holdWriters: false, ...(environment ? { environment } : {}), ...overrides }, ...(onShutdown ? { onShutdown } : {}), supervisor }));
   const started = await app.start();
   const { port } = started;
   const url = `http://127.0.0.1:${port}`;
   const H = { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}` };
   /**
-   * A request with the inbound key: a string body goes as it is (malformed on purpose, say), anything else as JSON.
+   * A request with the inbound key and no owner key, as a script here sends it: a string body goes as it is (malformed on
+   * purpose, say), anything else as JSON.
    * @param {string} path
    * @param {{ method?: string, body?: unknown, headers?: Record<string, string> }} [opts]
    */
-  const api = (path, { method = "GET", body = undefined, headers = {} } = {}) =>
+  const keyless = (path, { method = "GET", body = undefined, headers = {} } = {}) =>
     fetch(url + path, {
       method,
       headers: { ...H, ...headers },
       body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
     });
+  /** The session the app's window holds, minted as its page asks (http/admin/owner.js). @type {string} */
+  let session = "";
+  /** A request as the app's window sends it, by its session: the person at work, never a program (http/guards.js `programCaller`). @type {typeof keyless} */
+  const windowApi = (path, opts = {}) => {
+    session ||= String(ownerAt(port)?.session() || "");
+    return keyless(path, { ...opts, headers: { [OWNER_SESSION_HEADER]: session, ...(opts.headers || {}) } });
+  };
+  /** A request as a program that read owner.key sends it: the command line, a script (http/guards.js `ownerKeySent`). @type {typeof keyless} */
+  const scriptApi = (path, opts = {}) => keyless(path, { ...opts, headers: { [OWNER_HEADER]: String(ownerAt(port)?.key() || ""), ...(opts.headers || {}) } });
+  const api = window ? windowApi : keyless;
   return {
     app,
     /** What `app.start()` resolved: the address, the config file, and how many models can answer. */
@@ -515,6 +529,9 @@ export async function startApp({
     key,
     headers: H,
     api,
+    keyless,
+    windowApi,
+    scriptApi,
     /** POST a JSON body to a model path (`/v1/messages`, `/v1/chat/completions`, …). */
     post: (path, body, headers = {}) => api(path, { method: "POST", body, headers }),
     /**

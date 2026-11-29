@@ -185,6 +185,8 @@ export const worksIn = (p) =>
  * @property {BoxPlace | null} [place]  where its boxes work from its first team box that writes on (OA5)
  * @property {boolean} [bring]  Bring my uncommitted edits: its worktree, once made, is given a copy of the folder's
  *   uncommitted files, uncommitted (`BoxPlace.brought`); off unless the person switched it on
+ * @property {string | null} [nobodyAt]  nobody is at what started it, in words (a program's press): its boxes' chats and
+ *   the turns it sends are none a person is at (sessions/service.js `nobodyAt`)
  */
 /**
  * The person's agents and teams as a flow is checked against them: every agent of theirs that may be a box — not a

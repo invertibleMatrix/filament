@@ -22,7 +22,7 @@ import { httpDestination } from "./adapters/providers/http.js";
 import { filamentDestination, forgetOffline } from "./adapters/providers/filament.js";
 import { fetchLimitsLifted } from "./adapters/providers/fetch.js";
 import { UsageStore, redactSecrets } from "./services/records.js";
-import { houseAuth } from "./services/house.js";
+import { houseAuth, ownTurnAuth } from "./services/house.js";
 import { loopbackPost } from "./services/loopback.js";
 import { OpLog, wireMemoryOps, wireHealthOps } from "./services/oplog.js";
 import { watchLoopStalls } from "./services/loop-stall.js";
@@ -40,6 +40,7 @@ import { createAgentAccounts } from "./services/agent-accounts.js";
 import { createMachine } from "./services/machine.js";
 import { UNREAD_DEVICE, createDevices, fullControl, heldGrant } from "./services/devices.js";
 import { createOwner } from "./services/owner.js";
+import { chatNobodyAt } from "./core/turn-by.js";
 import { copiesRootOf, createCopies } from "./services/copies.js";
 import { createTransfers } from "./services/transfers.js";
 import { bundleKept, captureCopy, checkoutCopy, dropKept, importBundle, keepCapture, mirrorHas, mirrorHaves } from "./adapters/git/send.js";
@@ -74,7 +75,7 @@ import { ruleFor, rulesFrom } from "./app/agent/rules.js";
 import { Assistant } from "./app/assistant.js";
 import { addedFoldersOf, createAgentLoopTurn, exposedWords, folderVerdict, newFolderRefusal, outsideRootsWords, parseAgentModel, plainModelProblem, shareKeptOut } from "./app/agent/turn.js";
 import { createLspPool } from "./adapters/lsp/pool.js";
-import { agentKey, agentTitle } from "./core/catalogues.js";
+import { agentAttendedOnly, agentKey, agentTitle } from "./core/catalogues.js";
 import { leadingTeams, teamsOn } from "./core/teams-on.js";
 import { forksOf, forkHeldBack, heldBack, leftBehind, ownWorktree, readWorktree, takeBack, worktreesOf } from "./adapters/git/places.js";
 import { bringUncommitted } from "./adapters/git/carry.js";
@@ -384,7 +385,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     profilesFile: join(dataDir, "acp-profiles.json"),
     // Filament's hooks before Antigravity's tool calls, a folder a conversation (acp/agy-hooks.js).
     hooksDir: join(dataDir, "agent-hooks"),
-    ...(overrides.agyQuota ? { agyQuota: overrides.agyQuota } : {}),
   });
   // What an agent declared goes with it (HarnessV3-ACP AC0-1): one no longer configured is let go of at start and on
   // every save.
@@ -544,6 +544,17 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       return null;
     }
   };
+  /**
+   * A chat nobody is at, in words, or null (core/turn-by.js `chatNobodyAt`), where an agent that answers only a person
+   * at work answers no turn. @param {string} chainId @returns {string | null}
+   */
+  const nobodyAtChat = (chainId) => chatNobodyAt(chainRow(chainId)?.meta);
+  /**
+   * Whether nobody is at what a chat's agent launches now, in words (a sub-agent, a team, a thread, a flow): its turn
+   * that runs now has nobody at it (sessions/service.js `nobodyAtNow`), or the chat is one nobody is at.
+   * @param {string} chainId @returns {string | null}
+   */
+  const nobodyAtLaunch = (chainId) => sessions.nobodyAtNow(chainId) || nobodyAtChat(chainId);
   /** A chain's head (its project, its kind), without its meta parsed or its settings opened. @param {string} chainId */
   const chainHeadOf = (chainId) => {
     try {
@@ -1753,6 +1764,31 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // launch asks this, a pool of each of its rows, and the Agents page of a card's own model.
   // Nor does one whose provider said it cannot serve this account, while that holds (HarnessV3-TaskGraph-v2 TG2-D54): a
   // coding agent's too.
+  /**
+   * Why a name runs nothing that runs by itself (a routine, a watcher): the coding agent it reaches first answers only a
+   * person at work (core/catalogues.js `agentAttendedOnly`: Antigravity's). Null where it may.
+   * @param {string} name @returns {string | null}
+   */
+  const unattendedProblem = (name) => upstreamAloneProblem(agentSessionOf(config.get(), name));
+  /**
+   * Why an upstream's agent takes nothing nobody is at (core/catalogues.js `agentAttendedOnly`), in the words
+   * `unattendedProblem` says it: a run's of it, steered (http/admin/runs.js). Null where it takes it.
+   * @param {string | null | undefined} id @returns {string | null}
+   */
+  const upstreamAloneProblem = (id) => {
+    const u = id ? findUpstream(config.get(), String(id)) : null;
+    const why = u ? agentAttendedOnly(u) : null;
+    return why ? `${agentTitle(u)} answers only in a chat a person works in, never what runs by itself: choose another model for it. ${why}` : null;
+  };
+  /**
+   * Why a chat takes no turn nobody is at, nor a program's message (sessions/service.js `nobodyAt`): the coding agent its
+   * model reaches first answers only a person at work (`unattendedProblem`); null where it takes them.
+   * @param {string} chainId @returns {string | null}
+   */
+  const chatAloneProblem = (chainId) => {
+    const name = String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.getChain(String(chainId))?.model || "").trim();
+    return name ? unattendedProblem(parseAgentModel(name)?.model || name) : null;
+  };
   /** @param {string} name @returns {string | null} */
   const subagentModelProblem = (name) => {
     const cfg = config.get();
@@ -1965,6 +2001,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     modelsConfig: cfgForModels,
     noteAgentWindow,
     noteOutputCeiling,
+    // A routine's or a watcher's run, an app's ask, which nobody is at: an agent that answers only a person at work
+    // answers none of it.
+    nobodyAtChat,
     // A coding agent's account as its store reads it now, for what its failure says of it (TG2-D54).
     agentAccount: (id) => accounts.view(id),
     agentProfile: (id) => bridge.profiles.all()[id] || null,
@@ -2187,6 +2226,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     withPlugins: (doc, where) => skillStore.into(plugins.into(doc, where)),
     // A turn that wakes a chat's agent on its way keeps its work stretch going (sessions/stretch.js).
     wakeComing: (chainId) => wakeComing(chainId),
+    // Why a chat takes no turn nobody is at (sessions/service.js `nobodyAt`): the coding agent its model reaches first
+    // answers only a person at work.
+    aloneProblem: (chainId) => chatAloneProblem(chainId),
+    upstreamAloneProblem: (id) => upstreamAloneProblem(id),
     // A turn Filament started by itself that failed before its model did any work gave back what it carried (the owner's
     // of 11-11): the waker wakes the chat for it again, a few times.
     wakeEnded: (chainId, kept) => wakeEnded(chainId, kept),
@@ -2307,6 +2350,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     windowView: (chainId, o) => (memory?.archive?.hasChain(chainId) ? sessions.windowView(chainId, o) : Promise.resolve(null)),
     sinceMessage: (chainId) => (memory?.archive?.hasChain(chainId) ? sessions.sinceMessage(chainId) : 0),
     asking: (chainId) => !!memory?.archive?.hasChain(chainId) && sessions.asking(chainId),
+    // Nobody is at the chat's turn now, or at the chat (a routine's, an ask's): what its agent launches carries it.
+    nobodyAt: nobodyAtLaunch,
     // A sub-agent's brief (HarnessV3-Memory M7-1), in its session and on the turn that launched it.
     brief: ({ chainId, projectId, launchedBy, task, tools, model }) =>
       memory.scope({ role: "agent", project: projectId, chain: chainId, turn: memory.archive?.turnOfRequest(chainId, launchedBy) ?? null }).brief({ purpose: "subagent", task, tools, model }),
@@ -2549,8 +2594,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    */
   const postOwnTurn = async (chainId, body) => {
     const key = (config.get().server?.inboundKeys || [])[0] || "";
+    // Said Filament's own by the house key (house.js `OWN_TURN_HEADER`), which no program holds: one a program sends,
+    // owner key and all, has nobody at it (guards.js `programCaller`).
     const r = await loopbackPost(`${selfBase()}/api/sessions/${encodeURIComponent(chainId)}/turns`, {
-      headers: { "content-type": "application/json", "x-filament-ui": "1", "x-api-key": key },
+      headers: { "content-type": "application/json", "x-filament-ui": "1", "x-api-key": key, ...ownTurnAuth() },
       body: JSON.stringify({ ...body, stream: true }),
     });
     if (!r.ok) return { status: r.status, body: await r.json().catch(() => null) };
@@ -2681,8 +2728,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * Why the start does not go on with a chat it gave something back to (sessions/owed-wakes.js), or null — the rules of
    * the start alone, which weigh what a restart gives back and nothing that comes later: a team beside a chat and a
    * flow's team box go on only on the person's word (resume-cut.js `resumePlan`), the person turned off going on after
-   * a restart, or left the chat over a day ago. What they hold of a chat is what the start gave back to it
-   * (`heldAtStart`).
+   * a restart, its agent answers only a person at work (`chatAloneProblem`), or the person left the chat over a day
+   * ago. What they hold of a chat is what the start gave back to it (`heldAtStart`).
    * @param {string} chainId
    */
   const startSkip = (chainId) => {
@@ -2692,6 +2739,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     if (chain?.kind === "team") return chain.meta?.beside?.flow ? FLOW_WAITS : TEAM_WAITS;
     // The person turned off going on after a restart: nothing starts by itself then (FabeleHelper's of 11-10).
     if (config.get().sessions?.resumeAfterRestart === false) return "Go on after a restart is off";
+    // Antigravity's chat goes on after a restart on the person's next message alone: a restart (an update, at night)
+    // that set it going again would be Filament running it with nobody there.
+    const alone = chatAloneProblem(chainId);
+    if (alone) return alone;
     // A chat the person left over a day ago (owed-wakes.js `staleWords`): measured from their own message — where the
     // chat kept none, from its newest turn that Filament did not start by itself, and where it holds none of theirs (a
     // routine's run, an ask's), from when it began (`personLast`) —, and from a come-back it set.
@@ -2869,6 +2920,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     remove: (chainId) => memory.deleteSession(chainId),
     folderOk: (folder) => folderVerdict(config.get(), folder),
     modeOf: (model) => agentModeOf(config.get(), model),
+    nobodyAt: nobodyAtLaunch,
     log,
   });
   // Teams beside a chat (team_v2_plan §5.3, §5.4): each a chat of its own whose lead starts from the main chat's record;
@@ -2882,7 +2934,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     teams,
     registry: () => subagents,
     postTurn: postOwnTurn,
-    reach: { busy: chatBusy, post: (chainId, text) => postOwnTurn(chainId, { content: [{ type: "text", text }], by: "beside" }), steer: chatSteer },
+    reach: { busy: chatBusy, post: (chainId, text, nobodyAt) => postOwnTurn(chainId, { content: [{ type: "text", text }], by: "beside", ...(nobodyAt ? { nobodyAt } : {}) }), steer: chatSteer },
     remove: (chainId) => memory.deleteSession(chainId),
     events,
     log,
@@ -2900,6 +2952,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       here: (folder) => !!folder && existsSync(folder),
     },
     teamsOn: () => teamsOn(config.get()),
+    nobodyAt: nobodyAtLaunch,
+    aloneProblem: (chainId) => chatAloneProblem(chainId),
   });
   /**
    * A project the archive no longer knows (HarnessV4_SpacesPlugins_Plan A5): its Space's routines and watches are paused,
@@ -2958,11 +3012,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   };
   /**
    * Why a chat never takes a turn of a watcher's — its wake, its guidance —, or null: archived, the person put it away;
-   * a client's own session, whose client owns its turns, so Filament starts none there. @param {string} chain
+   * a client's own session, whose client owns its turns, so Filament starts none there; its agent answers only a person
+   * at work (`chatAloneProblem`), whose model changes by nobody but the person. @param {string} chain
    */
   const unwakeable = (chain) => {
     const meta = chainRow(chain)?.meta;
-    return meta?.archived ? "it is archived" : meta && !meta.native ? "it is another client's own session, where Filament starts no turn" : null;
+    return meta?.archived ? "it is archived" : meta && !meta.native ? "it is another client's own session, where Filament starts no turn" : chatAloneProblem(chain);
   };
   routines = createRoutines({
     spaces: spaceStore,
@@ -2994,8 +3049,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     chatName: (chain) => space.nameOf(chain),
     apart: (chain) => space.apart(chain),
     // What it runs on (the owner's of 11-04): a model that cannot run now gives way to its Space's, and an effort is kept
-    // as a chat keeps one.
-    problemOf: (model) => subagentModelProblem(poolName(model)),
+    // as a chat keeps one. An agent that answers only a person at work runs no routine (`agentAttendedOnly`).
+    problemOf: (model) => unattendedProblem(poolName(model)) || subagentModelProblem(poolName(model)),
     chatModel: (model, effort) => chatEffortOf(model, effort, { cfg: config.get(), families: modelBook.now()?.families || [] }),
     // The watchers that ask by themselves follow each change of the routines (the plan of 11-11), and a guidance that
     // waited for its watcher's Resume, or for Pause all to go off, is looked at again.
@@ -3190,7 +3245,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         return project;
       }
     },
-    problemOf: (model) => subagentModelProblem(poolName(model)),
+    // An ask runs with nobody at its chat: a model whose agent answers only a person at work is refused it, as a routine is.
+    problemOf: (model) => unattendedProblem(poolName(model)) || subagentModelProblem(poolName(model)),
     chatModel: (model, effort) => chatEffortOf(model, effort, { cfg: config.get(), families: modelBook.now()?.families || [] }),
     remove: (chainId) => memory.deleteSession(chainId),
     log,
@@ -3527,6 +3583,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     crafterChats,
     connectorCatalogue,
     subagentModelProblem,
+    unattendedProblem,
+    chatAloneProblem,
+    upstreamAloneProblem,
     subagentModelFacts,
     subagents,
     graphs,

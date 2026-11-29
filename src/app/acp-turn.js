@@ -52,7 +52,7 @@ import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
 import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
-import { agentLaunchEnv, agentOwnArtifacts, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, agentServedAsk, ownArtifactIn } from "../core/catalogues.js";
+import { agentAttendedOnly, agentLaunchEnv, agentMeteredGroup, agentOwnArtifacts, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, agentServedAsk, ownArtifactIn } from "../core/catalogues.js";
 import { coderEnvironmentText, createEnvironmentKeeper } from "./agent/environment.js";
 import { dateToSay } from "../core/date-words.js";
 import { agentEnv, serverEnvOf } from "../adapters/agents/agent-process.js";
@@ -138,6 +138,8 @@ import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
  *   and is the agent's words and thoughts alone — the run's cards draw the rest
  * @property {boolean} [unattended]  a harness session's turn nobody is at the page for (Filament's replay of it in a
  *   copy): a request its mode asks about is refused at once (HarnessV4_Overnight_Plan OV-D34)
+ * @property {string | null} [nobodyAt]  a harness session's turn nobody is at, in words (sessions/service.js `turn`),
+ *   which an agent that answers only a person at work does not answer (`attendedOnlyRefusal`)
  * @property {{ from: string, text: string, after?: number } | null} [handover]  what the agent the session moved to is
  *   handed with its first prompt, from the model that answered last (sessions/reattach.js `handoverFor`); `after`, the
  *   newest turn its session held already, whose own went unhanded
@@ -201,6 +203,24 @@ export function asOneMessage(format, body) {
 
 /** The switch a call of Filament's own is judged under: read-only, no rule and nothing learned. */
 const READS_ONLY = () => createAgentPermits({ rules: [], modeNow: () => /** @type {const} */ ("read-only"), learned: null });
+
+/**
+ * Why an agent that answers only where a person works (catalogues.js `agentAttendedOnly`) answers no turn of this
+ * request, or null where it answers: `chat`, a turn of a chat Filament composes — its own agent's, a sub-agent's, a
+ * backup's —; `ownCall`, a call of Filament's own (memory's); `theirs`, another machine's agents' chat, their software
+ * driving it on this machine's sign-in; `nobodyAt`, the turn nobody is at, in words (sessions/service.js `turn`:
+ * Filament's own with nobody at the chat, a program's message, a routine's run, what such a turn launched).
+ * `words` follow the agent's name in the reply; `note`, the log's.
+ * @param {{ chat: boolean, ownCall: boolean, theirs?: boolean, nobodyAt?: string | null }} o
+ * @returns {{ words: string, note: string } | null}
+ */
+export function attendedOnlyRefusal({ chat, ownCall, theirs = false, nobodyAt = null }) {
+  if (ownCall) return { words: "doesn't answer Filament's own calls (memory's): choose another model for them.", note: "a call of Filament's own" };
+  if (theirs) return { words: "doesn't run for another machine's agents, whose software would drive it on this machine's sign-in.", note: "another machine's agents' chat" };
+  if (!chat) return { words: "answers only in Filament's chats, never a request another program sends through Filament's API.", note: "a request through Filament's API, no chat of Filament's" };
+  if (nobodyAt) return { words: `doesn't answer ${nobodyAt}, which nobody is at: choose another model for it.`, note: nobodyAt };
+  return null;
+}
 
 /**
  * Why a request the chat's mode asks about is refused on a turn sent unattended (HarnessV4_Overnight_Plan OV-D34), in
@@ -381,10 +401,11 @@ export function createAcpTurn(deps) {
 
   /**
    * @param {AcpTurnArgs} args
-   * @returns {Promise<{ failedEarly: true, error: string, reason?: string, detail?: string | null, spent?: any, where?: import("./agent/still-open.js").FailedWhere[] } | void>}  `failedEarly`
+   * @returns {Promise<{ failedEarly: true, error: string, refused?: number, reason?: string, detail?: string | null, spent?: any, where?: import("./agent/still-open.js").FailedWhere[] } | void>}  `failedEarly`
    *   hands the request to the next candidate, with the failure's headline and what the agent wrote as it ended — and
    *   what it spent, where it reported any (`spent`: its upstream and model, the failure, its tokens priced, its `acp`),
-   *   and where the turn failed (`where`: before, and here on its provider's word), for the next to carry on
+   *   and where the turn failed (`where`: before, and here on its provider's word), for the next to carry on; `refused`:
+   *   the agent was never asked, and the reply's status where no candidate after it answers (pipeline/stages/dispatch.js)
    */
   async function turn({
     res,
@@ -405,6 +426,7 @@ export function createAcpTurn(deps) {
     confined = false,
     runEvents = false,
     unattended = false,
+    nobodyAt = null,
     handover = null,
     session = false,
     ownCycle = null,
@@ -528,6 +550,19 @@ export function createAcpTurn(deps) {
     const bridge = dest.agent; // an ACP process, Codex's app-server, or Cursor's SDK in-process
     if (ownCycle && !bridge.listen) return { failedEarly: true, error: `${upstream.id} shows no turns its agent begins by itself` };
     const agentName = (upstream.name || upstream.id).replace(" (agent via ACP)", "");
+    // An agent that answers only where a person works (`agentAttendedOnly`: Antigravity's, which Google permits for a
+    // person's own interactive work, and suspends accounts it takes for automation) answers alone the turns of a Filament
+    // chat a person is at. A call of Filament's own (memory's), a request another program sends through Filament's API,
+    // another machine's agents' chat, or a turn nobody is at — the session turn's word (`nobodyAt`), its launch's for a
+    // sub-agent's run (`host`), a replay's, a routine's or an ask's chat (`nobodyAtChat`) — would make it a model behind
+    // other software: it fails before the agent starts, and the route's next candidate takes it.
+    const attendedOnly = agentAttendedOnly(upstream);
+    const nobodyHere = attendedOnly ? nobodyAt || host?.nobodyAt || (unattended ? "Filament's replay of the chat" : null) || (mem?.chain ? deps.nobodyAtChat?.(String(mem.chain)) || null : null) : null;
+    const notChat = attendedOnly ? attendedOnlyRefusal({ chat: !!mem?.sit?.composed && !ownCall, ownCall, theirs, nobodyAt: nobodyHere }) : null;
+    if (notChat) {
+      log("info", `${rec.id} acp: refused — ${notChat.note}, and ${agentName} answers only in a chat a person works in; ${agentName} was not called`);
+      return { failedEarly: true, refused: 403, error: `${agentName} ${notChat.words} ${attendedOnly}` };
+    }
     /**
      * The agent compacted its own context during the harness's turn (HarnessV4_Tasks C28): Filament's copy of the chat
      * starts from the summary it handed over, written once the turn's work is archived. Where it handed none, or its
@@ -5606,10 +5641,13 @@ export function createAcpTurn(deps) {
         // windows say now: a sub-agent's run carries it to its lead, and a wall holds the agent as one that cannot serve.
         const account = aborted || ownCycle ? null : deps.agentAccount?.(upstream.id) ?? null;
         const cause = aborted || ownCycle ? null : agentCause(e, account, modelId);
-        // Where the turn failed, on the agent's word: its account, or — where its plan meters the model apart, as
-        // Antigravity's groups are — the models that stop with it (still-open.js `FailedWhere`), after those of the
-        // route's agents that failed before it.
-        const apart = cause?.kind === "out" ? meteredWith(account, modelId) : [];
+        // Where the turn failed, on the agent's word: its account, or — where its plan meters the model apart, as its
+        // windows say, or as the catalogue knows its plan's groups (Antigravity's, which tells other programs nothing of
+        // its quota) — the models that stop with it (still-open.js `FailedWhere`), after those of the route's agents
+        // that failed before it.
+        const group = cause?.kind === "out" ? agentMeteredGroup(upstream, modelId) : null;
+        const windowed = cause?.kind === "out" ? meteredWith(account, modelId) : [];
+        const apart = windowed.length ? windowed : group || [];
         /** @type {import("./agent/still-open.js").FailedWhere[]} */
         const failedWhere = [...failedBefore, ...(cause ? [{ kind: cause.kind, provider: upstream.id, model: String(body.model || "") || null, sent: windowName || null, ...(apart.length ? { models: apart } : {}), ...(cause.kind === "out" && saysBalanceGone(String(failed)) ? { gone: /** @type {const} */ (true) } : {}) }] : [])];
         // A sign-in the agent asks for says nobody is signed in there (app/agent-logins.js `turnSaid`); an allowance used
@@ -5652,9 +5690,9 @@ export function createAcpTurn(deps) {
         }
         // An agent whose account cannot serve is held as such (TG2-D54): the pool skips it until its window resets, a
         // turn there succeeds, or it is fixed. Held with whom it said it runs as: only another sign-in is a fix. An
-        // allowance used up on a model its plan meters apart (Antigravity's groups) is that group's: the agent still
-        // serves its other models, and is not held.
-        if (cause?.kind === "out" && meteredApart(account, modelId)) said.push(`health: ${upstream.id} not held: its plan meters ${modelId} apart, and its other models may still have room`);
+        // allowance used up on a model its plan meters apart (its windows' word, or the catalogue's groups) is that
+        // group's: the agent still serves its other models, and is not held.
+        if (cause?.kind === "out" && (group || meteredApart(account, modelId))) said.push(`health: ${upstream.id} not held: its plan meters ${modelId} apart, and its other models may still have room`);
         else if (cause && isWall(cause)) {
           const w = health.noteWall(upstream.id, { kind: cause.kind === "out" ? "out" : "account", said: String(failed), status: null, resets: cause.resets, as: account?.identity ?? null });
           said.push(`health: ${wallWords(w, upstream.id)}`);

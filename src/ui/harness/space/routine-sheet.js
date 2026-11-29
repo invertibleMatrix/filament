@@ -392,7 +392,7 @@ export function routineView({ r: first, place, readOnly: firstReadOnly = false, 
       : "No model yet: choose one, or set one for every Space in Settings › Space";
     /** The model's row, where it runs on one of its own. @type {ReturnType<typeof modelRow> | null} */
     const runsOn = !ownChat ? null : modelRow({
-      named: `The model “${r.title}” runs on`, cls: "srt-model-why", catalogue, modelSelect,
+      named: `The model “${r.title}” runs on`, cls: "srt-model-why", catalogue, modelSelect, alone: true,
       blank: "Choose a model",
       defaultDesc: space.model ? `This Space's model: ${nameOf(space.model)}${space.effort ? ` · ${space.effort}` : ""}` : `The model ${place}'s agents run on, once one is set in Settings › Space`,
       alive,

@@ -24,8 +24,10 @@ const DRIVE_TIME = `${DRIVE_MS / 3_600_000} hours`;
  * `/goal go` began it again, which its time counts from — none on a drive begun before the time cap, which has none;
  * `halted`, why it waits for the person — the agent's done or blocked, their Stop, the cap of rounds or of time, their
  * words, their hold.
- * @typedef {{ kind: "done" | "blocked" | "stopped" | "cap" | "time" | "typed" | "held" | "leftout", why?: string, at: number, told?: boolean, comeBack?: boolean }} Halt
+ * @typedef {{ kind: "done" | "blocked" | "stopped" | "cap" | "time" | "typed" | "held" | "leftout" | "attended", why?: string, at: number, told?: boolean, comeBack?: boolean }} Halt
  *   `leftout`: Memory settings left the chat out, so the goal rides none of its requests — `why` in their words;
+ *   `attended`: the chat's agent answers only a person at work (core/catalogues.js `agentAttendedOnly`), so no round
+ *   Filament sends by itself runs on it — `why` in its words;
  *   `typed`: the person wrote to the agent while it drove; `told`: the agent's turn carried its line (`haltLine`);
  *   `comeBack`: its time's halt dropped a come-back the agent had set (the session service's), which its line says
  * @typedef {{ on: boolean, round: number, cap: number, since?: number, halted: Halt | null }} Drive
@@ -144,6 +146,7 @@ export function driveWords(drive) {
   if (h.kind === "time") return `halted after ${DRIVE_TIME} of driving (round ${drive.round}), for you to look: /goal go drives on, ${DRIVE_ROUNDS} rounds or ${DRIVE_TIME} more`;
   if (h.kind === "typed") return `halted as you wrote to the agent at round ${drive.round}: /goal go drives on`;
   if (h.kind === "leftout") return `memory leaves this chat out (${h.why || "a Memory setting"}): the goal rides none of its requests now — /goal done or /goal abandon closes it`;
+  if (h.kind === "attended") return `no round goes on by itself here: ${h.why || "this chat's agent answers only a person at work"} — your messages carry the goal on, or another model and /goal go drive it`;
   return `held at round ${drive.round}: /goal go drives on`;
 }
 
@@ -161,5 +164,6 @@ export function driveShort(drive) {
   if (h.kind === "time") return `Halted after ${DRIVE_TIME}`;
   if (h.kind === "typed") return `Halted as you wrote · round ${drive.round}`;
   if (h.kind === "leftout") return "Halted: memory leaves this chat out";
+  if (h.kind === "attended") return "Halted: its agent answers only you";
   return `Held at round ${drive.round}`;
 }

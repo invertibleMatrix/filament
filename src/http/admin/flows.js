@@ -5,6 +5,7 @@
 // flows (F6). app/flow-runner.js does each; a refusal is answered in its words.
 import { sendJson } from "../../app/pipeline/respond.js";
 import { guard as guardWith } from "./guard.js";
+import { programCaller } from "../guards.js";
 
 /**
  * The runner's refusals name their status and are answered with their words; anything else is the shared guard's 500.
@@ -89,7 +90,9 @@ export function flowRoutes(a) {
         const b = (await objectBody(r)) || {};
         const id = String(r.params.id);
         const fid = String(r.params.fid);
-        return sendJson(r.res, 200, { ok: true, flow: b.inPlace === true ? await flows().startInPlace(id, fid) : flows().start(id, fid) });
+        // A program's press (guards.js `programCaller`: the command line, a script) has nobody at what the flow sends.
+        const o = programCaller(r.req, r.who, a.devices || null) ? { nobodyAt: "a flow a program started" } : {};
+        return sendJson(r.res, 200, { ok: true, flow: b.inPlace === true ? await flows().startInPlace(id, fid, o) : flows().start(id, fid, o) });
       }),
     ],
     [

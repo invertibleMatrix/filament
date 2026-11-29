@@ -64,12 +64,14 @@ const PAST_LIMIT = `this chat's agent started ${THREAD_LIMITS.perMessage} thread
  *   remove: (chainId: string) => Promise<unknown>,
  *   folderOk: (folder: string) => { ok: boolean, why: string | null },
  *   modeOf?: (model: string) => string | null,
+ *   nobodyAt?: (chainId: string) => string | null,
  *   log?: (level: string, msg: string) => void,
  *   wait?: (ms: number) => Promise<void>,
  * }} deps
  *   `folderOk`: whether a folder is one chats may work in (agent/turn.js `folderVerdict`): `why` "missing" for one not
  *   there. `modeOf`: the mode a turn on a model sets its coding agent to, its route's own included (engine.js
- *   `agentModeOf`), null for none
+ *   `agentModeOf`), null for none. `nobodyAt`: whether nobody is at the starter's turn now, in words
+ *   (sessions/service.js `nobodyAtNow`), which its thread's chat is marked with
  */
 export function createThreads(deps) {
   const log = deps.log || (() => {});
@@ -355,6 +357,10 @@ export function createThreads(deps) {
         const loop = ctx.mode?.() === "read-only" ? { ...asking.loop, permissions: "read-only" } : asking.loop;
         const settings = { ...asking, loop, ...(lead.effort ? { model: { effort: lead.effort } } : {}) };
         const chat = deps.sessions.create({ cwd: folder, model: lead.name, title, settings, thread: starter.id });
+        // A thread started from a turn nobody is at is a chat nobody is at until the person writes in it
+        // (sessions/service.js `meta.nobodyAt`): an agent that answers only a person at work takes none of its turns.
+        const nobody = deps.nobodyAt?.(starter.id) || null;
+        if (nobody) deps.archive().mergeMeta(chat.id, { nobodyAt: `a thread started from ${nobody}` });
         const notify = input.notify === true;
         // Kept before the brief is posted, the reply owed before its turn can end: a turn that ends within the post's
         // wait, and a restart, find both.

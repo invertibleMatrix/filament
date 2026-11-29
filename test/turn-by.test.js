@@ -563,8 +563,9 @@ describe("core/turn-by.js", () => {
     assert.deepEqual(kinds.filter((k) => !TURN_BY[k].input), ["agent"]);
     assert.deepEqual(kinds.filter((k) => TURN_BY[k].opens).sort(), ["ask", "routine", "team"]);
     assert.deepEqual(kinds.filter((k) => TURN_BY[k].line).sort(), ["goal", "resume", "wake"]);
-    // A watcher's guidance: Filament's own, its message the content posted, in a chat that has turns; no older boolean.
-    assert.deepEqual({ ...TURN_BY.guide }, { person: false, woken: false, line: false, opens: false, input: true, flag: null, what: "the watcher's guidance" });
+    // A watcher's guidance: Filament's own, its message the content posted, in a chat that has turns, with nobody at it
+    // (Filament begins it, no person's message); no older boolean.
+    assert.deepEqual({ ...TURN_BY.guide }, { person: false, woken: false, attended: false, line: false, opens: false, input: true, flag: null, what: "the watcher's guidance" });
   });
 
   test("turnBy reads `by`, or an older caller's boolean as its kind; one kind at most, and only one Filament knows", async () => {

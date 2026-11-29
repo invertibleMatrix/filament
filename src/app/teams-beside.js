@@ -47,8 +47,9 @@ const effortIn = (v, who) => {
 
 /**
  * How the runner reaches the main chat (app/space-sync.js's `SyncReach`): whether a turn holds it, a turn of Filament's
- * own with a team's result, and the result into its running turn.
- * @typedef {{ busy: (chain: string) => boolean, post: (chain: string, text: string) => Promise<{ status: number, body: any }>,
+ * own with a team's result — nobody at it where `nobodyAt` says so, in words (sessions/service.js `nobodyAt`) —, and
+ * the result into its running turn.
+ * @typedef {{ busy: (chain: string) => boolean, post: (chain: string, text: string, nobodyAt?: string | null) => Promise<{ status: number, body: any }>,
  *   steer: (chain: string, text: string) => { ok: boolean, error?: string } }} BesideReach
  */
 
@@ -86,9 +87,10 @@ const effortIn = (v, who) => {
  *   HarnessV4_Envelopes_Plan EN4)
  * @typedef {{ description: string, sender: string, subject: string, via?: "team" | "flow" }} EnvelopeWords  how a result's
  *   envelope names it, and whose it is: a team's or a flow's, which the page's card opens (EN5)
- * @typedef {{ id: string, n: number, text: string, envelope?: EnvelopeWords, sent?: (how: "sent" | null, why?: string) => void, auto?: boolean }} Result  one
+ * @typedef {{ id: string, n: number, text: string, envelope?: EnvelopeWords, sent?: (how: "sent" | null, why?: string) => void, auto?: boolean, nobodyAt?: string }} Result  one
  *   result for a main chat: `sent`, whoever keeps it hears where it went once it does — a flow's end message (`deliverOwn`) — in the
- *   place of its team's card; `auto`, the team's switch sends it, not a press: no turn of its own in an archived chat (`send`)
+ *   place of its team's card; `auto`, the team's switch sends it, not a press: no turn of its own in an archived chat (`send`);
+ *   `nobodyAt`: nobody is at what sent it, in words, nor at the turn it goes as (sessions/service.js `nobodyAt`)
  * @typedef {{ lead: string | null, leadEffort?: string, leadFrom?: "here", workers: string[] | null, from: "picked" | "here" | "chat" | "project" | "team" | "seats",
  *   fell: { name: string, why: string, as: "lead" | "workers", next?: string, picked?: boolean }[] }} BesideOn  what it runs on: its lead's model — how hard it thinks on it where its row says (`leadEffort`) —, and its workers' models in
  *   order — `from` the fire card's pick, the main chat's own rows for the team (`here`), the main chat's own Seats for
@@ -104,7 +106,11 @@ const effortIn = (v, who) => {
  *   remove: (chain: string) => Promise<unknown>, events: { publish: (topic: string, msg: any) => void, subscribe?: (topic: string, fn: (msg: any) => void) => () => void },
  *   log?: (level: string, msg: string) => void, now?: () => number, settleMs?: number,
  *   chatEffortOf?: (model: string, wanted: string, asked: boolean) => { name: string, effort: string | null }, places?: BesidePlaces | null,
- *   modeOf?: ((model: string) => string | null) | null, teamsOn?: () => boolean }} o
+ *   modeOf?: ((model: string) => string | null) | null, teamsOn?: () => boolean, nobodyAt?: ((chain: string) => string | null) | null,
+ *   aloneProblem?: ((chain: string) => string | null) | null }} o
+ *   `nobodyAt`: whether nobody is at the main chat's turn now, in words (sessions/service.js `nobodyAtNow`), which a team
+ *   its agent sends is marked with (`meta.nobodyAt`); `aloneProblem`: why a chat's agent takes nothing nobody is at
+ *   (server.js `chatAloneProblem`), which a lead's note from such a turn is refused by;
  *   `registry`: the sub-agents' registry (its `list`, `stop`, `modelNamed` and `mainEffort`); `postTurn`: a turn through
  *   the route a message takes; `remove`: a chat deleted, as the archive's Delete does; `chatEffortOf`: a chat's model and
  *   effort as it is made at a level — the highest it takes at or below it — kept as a chat keeps one; `asked` false, a
@@ -113,7 +119,7 @@ const effortIn = (v, who) => {
  *   `teamsOn`: Settings › Experimental's Teams switch (core/teams-on.js) — off, no team is sent and a message names
  *   none, while a team at work finishes
  */
-export function createTeamsBeside({ archive, sessions, teams, registry, postTurn, reach, remove, events, log = () => {}, now = Date.now, settleMs = BESIDE_SETTLE_MS, chatEffortOf = undefined, places = null, modeOf = null, teamsOn = () => true }) {
+export function createTeamsBeside({ archive, sessions, teams, registry, postTurn, reach, remove, events, log = () => {}, now = Date.now, settleMs = BESIDE_SETTLE_MS, chatEffortOf = undefined, places = null, modeOf = null, teamsOn = () => true, nobodyAt = null, aloneProblem = null }) {
   /** The results waiting for their main chat's turn to end, by main chat, oldest first. @type {Map<string, Result[]>} */
   const waiting = new Map();
   /** The main chats a waiting result is being sent to now. @type {Set<string>} */
@@ -392,7 +398,9 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
    * chat's record. Refused in words — the team, the words, the main chat — and where its lead's first turn could not
    * start, its chat is taken back.
    * @param {string} mainId
-   * @param {{ team?: unknown, ask?: unknown, model?: unknown, provider?: unknown, workers?: unknown, workersProvider?: unknown, range?: unknown, effort?: unknown, workersEffort?: unknown, verify?: unknown, notify?: unknown, by?: unknown, of?: unknown, auto?: unknown, reads?: unknown, images?: readonly { mediaType: string, data: string }[], flow?: unknown, handoff?: unknown, readOnly?: unknown, own?: unknown }} input
+   * @param {{ team?: unknown, ask?: unknown, model?: unknown, provider?: unknown, workers?: unknown, workersProvider?: unknown, range?: unknown, effort?: unknown, workersEffort?: unknown, verify?: unknown, notify?: unknown, by?: unknown, of?: unknown, auto?: unknown, reads?: unknown, images?: readonly { mediaType: string, data: string }[], flow?: unknown, handoff?: unknown, readOnly?: unknown, own?: unknown, nobodyAt?: unknown }} input
+   *   `nobodyAt`: nobody is at what sends it, in words — a flow nobody is at, a program's send —, which its chat is marked
+   *   with (`meta.nobodyAt`); the main agent's send reads its chat's turn's itself;
    *   `range`: what a hunt hunts in (the plan's p6, core/hunt-range.js) — a diff, a commit range or files, in words;
    *   none, what is uncommitted and the files the main chat changed — read from git into its lead's opening, its files
    *   with their lines and how to read each diff, none named as its lead's first turn starts, which waits for it; one
@@ -562,6 +570,10 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
       throw e;
     }
     if (made) places?.template?.(chat.id, made);
+    // Sent with nobody at what sent it — the main agent's in a turn nobody is at, a flow's or a program's that says so
+    // (`input.nobodyAt`) —, its chat is one nobody is at until the person writes in it (sessions/service.js
+    // `meta.nobodyAt`): an agent that answers only a person at work takes none of its turns.
+    const nobody = typeof input.nobodyAt === "string" && input.nobodyAt.trim() ? input.nobodyAt.trim().slice(0, 200) : by === "agent" ? nobodyAt?.(main.id) || null : null;
     // A flow's box is the person's (they pressed Start): its card says "you" fired it, and its flow is kept beside.
     a.mergeMeta(chat.id, {
       beside: {
@@ -569,6 +581,7 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
         ...(range ? { range: rangeKept(range) } : {}),
         ...(fresh ? { fresh: true } : {}), ...(flow ? { flow } : {}), ...(place ? { place } : {}),
       },
+      ...(nobody ? { nobodyAt: `a team sent from ${nobody}` } : {}),
     });
     // None named: read from git as its lead's first turn holds the chat, which sets it in once read.
     const later =
@@ -614,10 +627,12 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
    * A team's result to its main agent: into its running turn — sealed while its agent works, where that turn reads
    * Filament's inbox (EN4) — else a turn of Filament's own; held while a turn or a question holds the chat, and sent when
    * it ends. Its envelope says the team and its lead's subject line, else Filament's (EN-D3).
-   * @param {string} id @param {{ auto?: boolean }} [o]  `auto`: the team's switch sent it, not a press
+   * Nobody is at its turn where nobody is at what pressed it (`nobodyAt`: a program's press), or at the team's chat
+   * (`meta.nobodyAt`).
+   * @param {string} id @param {{ auto?: boolean, nobodyAt?: string | null }} [o]  `auto`: the team's switch sent it, not a press
    * @returns {Promise<{ how: Delivered }>}
    */
-  async function notify(id, { auto = false } = {}) {
+  async function notify(id, { auto = false, nobodyAt: pressed = null } = {}) {
     const a = archive();
     const chain = a.getChain(String(id || ""));
     const b = besideOf(chain);
@@ -634,11 +649,13 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
     const of = checked ? { name: String(checked.name || checked.team) } : null;
     const text = resultMessage({ name, ask: String(b.ask || ""), firedBy: b.firedBy === "agent" ? "agent" : "you", result: f.last.text, checked: of, auto, pictures: picturesLine(main, f.last.drew) });
     const envelope = { description: `the ${name} team`, sender: resultSender({ name, checked: of }), subject: subjectOf(f.last.text) || resultSubject({ ask: String(b.ask || ""), result: f.last.text }), via: /** @type {const} */ ("team") };
+    const madeAlone = typeof chain.meta?.nobodyAt === "string" && chain.meta.nobodyAt ? `the result of ${chain.meta.nobodyAt}` : null;
+    const nobody = pressed || madeAlone;
     notifying.set(main, (notifying.get(main) || 0) + 1);
     /** @type {Delivered} */
     let how;
     try {
-      how = await deliver(main, { id: chain.id, n, text, envelope, auto });
+      how = await deliver(main, { id: chain.id, n, text, envelope, auto, ...(nobody ? { nobodyAt: nobody } : {}) });
     } finally {
       const left = (notifying.get(main) || 1) - 1;
       if (left > 0) notifying.set(main, left);
@@ -685,12 +702,12 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
    * (s-itself, 11-12: the chats' one rule, sessions/service.js `notByItself`): refused in the words a wake is, so the
    * result stands on its card as one that reached nobody, with why (`missedOn`, `flush`) — nothing of it lost, and the
    * person's Send to your agent… sends it still. One that came while a turn of the chat ran rode that turn (`deliver`).
-   * @param {string} main @param {{ id: string, n: number, text: string, auto?: boolean }} d @returns {Promise<"done" | "wait">}
+   * @param {string} main @param {{ id: string, n: number, text: string, auto?: boolean, nobodyAt?: string }} d @returns {Promise<"done" | "wait">}
    */
   async function send(main, d) {
     const alone = d.auto ? sessions.notByItself?.(main) : null;
     if (alone) throw refused(409, `the result could not reach the main agent: ${archivedSaid(alone)}, and Filament starts no turn in it by itself`);
-    const r = await reach.post(main, d.text);
+    const r = await reach.post(main, d.text, d.nobodyAt || null);
     if (r.status >= 200 && r.status < 300) return "done";
     if (r.status === 409 && (r.body?.beside === "asking" || r.body?.holder)) return "wait";
     throw refused(r.status >= 400 && r.status < 500 ? r.status : 502, `the result could not reach the main agent: ${String(r.body?.error || `HTTP ${r.status}`)}`);
@@ -811,7 +828,9 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
     if (!f.last?.final) throw refused(409, "the team has no result to check yet");
     if (resultChecked(b.team)) throw refused(409, checkedByNone(String(b.name || b.team)));
     const words = ask == null ? verifyAsk({ name: String(b.name || b.team), ask: String(b.ask || ""), result: f.last.text }) : ask;
-    return fire(main, { team: BUGHUNTERS, ask: words, model, by: b.firedBy, verify: false, notify: auto ? b.notify === true : false, of: chain.id, ...(auto ? { auto: true } : {}) });
+    // Then verify's check of a team nobody is at (`meta.nobodyAt`) has nobody at it either, its chat marked so in turn.
+    const nobody = auto && typeof chain.meta?.nobodyAt === "string" && chain.meta.nobodyAt ? chain.meta.nobodyAt : null;
+    return fire(main, { team: BUGHUNTERS, ask: words, model, by: b.firedBy, verify: false, notify: auto ? b.notify === true : false, of: chain.id, ...(auto ? { auto: true } : {}), ...(nobody ? { nobodyAt: nobody } : {}) });
   }
 
   /**
@@ -892,7 +911,9 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
    * A note of the main agent's for the lead of a team at work (the owner's of 10-30): one line into its running turn,
    * read at its next step, as a steer goes — never a turn of its own. The newest of team `key` beside the main chat
    * whose lead's turn runs (`noteFor`, by `besideFacts`' `busy`: not one at work only as its workers finish, nor one whose
-   * lead asks the person — their turns have ended); refused in words where none does, nothing sent.
+   * lead asks the person — their turns have ended); refused in words where none does, nothing sent. Refused too from a
+   * main turn nobody is at (`nobodyAt`: a goal's round, say) to a lead whose agent answers only a person at work
+   * (`aloneProblem`), which its words would drive with nobody there.
    * @param {string} mainId @param {unknown} key @param {unknown} text @returns {BesideRow}
    */
   function noteLead(mainId, key, text) {
@@ -906,6 +927,9 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
     const mine = /** @type {BesideRow[]} */ (archive().besideOf(main.id).map(rowOf).filter(Boolean)).filter((r) => r.team.key === team.key).sort((a, b) => b.at - a.at);
     const to = noteFor(mine, team.name, words, (r) => !!sessions.besideFacts(r.id).busy);
     if (!to.ok) throw refused(409, to.error);
+    const nobody = nobodyAt?.(main.id) || null;
+    const lone = nobody ? aloneProblem?.(to.row.id) || null : null;
+    if (lone) throw refused(403, `a note from ${nobody} has nobody at it: ${lone}`);
     const r = reach.steer(to.row.id, to.text);
     if (!r.ok) throw refused(409, r.error || "its lead's turn takes no note now");
     return to.row;
@@ -935,10 +959,10 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
      * One message of Filament's own to a main chat's agent, as a team's result goes (HarnessV4_Flow_Plan F2: a flow's
      * end): into its running turn — sealed while its agent works, where `envelope` names it (EN4) — else a turn of its
      * own; held while a turn or a question holds the chat and sent once it ends — `sent` hears then where it went. A
-     * refusal for good is thrown.
-     * @param {string} main @param {{ id: string, text: string, envelope?: EnvelopeWords, sent: (how: "sent" | null, why?: string) => void }} d
+     * refusal for good is thrown. `nobodyAt`: nobody is at what sent it, in words, nor at the turn it goes as.
+     * @param {string} main @param {{ id: string, text: string, envelope?: EnvelopeWords, sent: (how: "sent" | null, why?: string) => void, nobodyAt?: string | null }} d
      */
-    deliverOwn: (main, d) => deliver(String(main || ""), { id: String(d.id), n: 0, text: String(d.text), ...(d.envelope ? { envelope: d.envelope } : {}), sent: d.sent }),
+    deliverOwn: (main, d) => deliver(String(main || ""), { id: String(d.id), n: 0, text: String(d.text), ...(d.envelope ? { envelope: d.envelope } : {}), ...(d.nobodyAt ? { nobodyAt: d.nobodyAt } : {}), sent: d.sent }),
     /**
      * A team's result whole (team_v2_plan §10 O3): for Open beside — its text and its findings — and for Send to your
      * agent…, which puts `message` (the words Notify sends) in the main chat's box, where the person's Send sends it.

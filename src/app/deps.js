@@ -136,6 +136,10 @@
  * @property {(upstreamId: string, sent: string, tokens: number) => void} [noteOutputCeiling]
  *   keeps the most a model may write at an upstream, as the upstream said refusing more (models-cache.json): every
  *   output question after reads it
+ * @property {(chainId: string) => string | null} [nobodyAtChat]
+ *   whether a chat is one nobody is at, in words, or null: a routine's or a watcher's run, an app's ask (its chain's
+ *   `routine` or `ask` mark), where an agent that answers only a person at work (core/catalogues.js `agentAttendedOnly`)
+ *   answers no turn
  * @property {(upstreamId: string) => { spent?: boolean, freeAt?: number | null, identity?: import("../core/agent-limits.js").Identity | null,
  *   windows?: { state?: string, models?: string[], resetsAt?: number | null }[] } | null} [agentAccount]
  *   a coding agent's account as its store reads it now: whether its plan has a spent window, when it is free again,

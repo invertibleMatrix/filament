@@ -474,6 +474,9 @@ export function createRoutines({ spaces, sessions, mark, markTurn = () => {}, po
       // nobody but the person: the watcher's failure once, and it is paused with the reason.
       if (res.status === 409 && res.body?.watch === "unheld")
         return never(`cannot be held to reading: its agent asks Filament nothing before it acts${res.body?.mode ? `, in the mode its model's name sets (${String(res.body.mode)})` : ""}`);
+      // That chat's agent answers only a person at work (the service's `alone`: Antigravity's), and its model changes by
+      // nobody but the person: the watcher's failure once, and it is paused with the reason — never a failure each event.
+      if (res.status === 403 && res.body?.alone === true) return never(`takes no watcher's turn: ${String(res.body?.why || res.body?.error || "its agent answers only a person at work")}`);
       // Any other no of that chat's does not end by itself — it must make room first, say —: the watcher's failure,
       // said once. What it heard waits for that chat's next letting go, which no timer stands in for.
       if (res.status === 409) {

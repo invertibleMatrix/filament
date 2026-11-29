@@ -332,6 +332,22 @@ describe("how a guidance reaches its chat", () => {
     assert.deepEqual([t.posted.length, t.steered.length, t.kept()[0][1]], [0, 1, "read"]);
   });
 
+  // (fails before: yes — what waited went as a note into the chat's next turn, the person's on Antigravity too)
+  test("a guidance that waits for a chat that takes none since — its model moved to an agent that answers only a person at work — is dropped as its next turn begins, saying why", async () => {
+    const t = rig();
+    t.on();
+    t.chats.set("c2", facts({ busy: true }));
+    t.state.takes = false;
+    assert.equal((await t.send({ text: DRIFT })).how, "waits");
+    const why = "Antigravity answers only in a chat a person works in, never what runs by itself: choose another model for it.";
+    t.state.unwakeable = why;
+    t.state.takes = true;
+    t.begin("c2");
+    await t.rest();
+    assert.deepEqual(t.kept(), [[DRIFT, "dropped", null, `its chat takes no guidance: ${why}`]]);
+    assert.deepEqual([t.steered.length, t.posted.length, t.counts.get("c2") || 0], [1, 0, 0], "its first try alone, and nothing counted");
+  });
+
   test("a note its turn ended before reading waits, and goes as a turn of its own once the chat let go — counted once", async () => {
     const t = rig();
     t.on();

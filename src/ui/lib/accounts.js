@@ -68,10 +68,12 @@
  * one, its ways to sign in as known without starting it, whether its agent signs out, whether Filament keeps a pasted
  * key for it (`keyKept`: Sign out forgets it), the sign-in under way and how the
  * last one ended. `off`: turned off by itself in Settings › Coding agents — listed there to turn on again, its sign-in
- * kept; nothing runs on it, and no other place offers it. `keyModels`: on an account that runs on an Anthropic API key,
- * the models the key offers beyond its agent's own list, and why they could not be asked for.
+ * kept; nothing runs on it, and no other place offers it. `refused`: why Filament starts nothing for it at all (an
+ * Antigravity account an older Filament added beside the Default one), for its card to say beside Remove.
+ * `keyModels`: on an account that runs on an Anthropic API key, the models the key offers beyond its agent's own list,
+ * and why they could not be asked for.
  * @typedef {{ upstream: string, name: string, type: string, agent: string, agentName: string, here: boolean, off?: boolean,
- *   keyModels?: { names: string[], note: string | null },
+ *   refused?: string | null, keyModels?: { names: string[], note: string | null },
  *   says: boolean | null, login: string | null, account: AccountView | null, label: string, added: boolean,
  *   home: string | null, style: "folder" | "key" | null, oneAccount: string | null, ways: Way[], signsOut: boolean,
  *   keyKept?: boolean, signingIn: SignIn | null, lastSignIn: SignInEnd | null }} AgentRow
@@ -340,16 +342,16 @@ export const checkWords = (r) =>
       : r.agent === "claude-code"
         ? "Ask Claude who it runs as, how much of its plan is used and its models now"
         : r.agent === "antigravity-acp"
-          ? "Ask Google how much of Antigravity's plan is left, with Antigravity's own sign-in, now"
+          ? "Ask Antigravity for its models now — it starts if it isn't running; it tells other programs nothing of its plan's quota"
           : "Ask the agent who it runs as, and for its models, now — it starts if it isn't running; its plan's windows come with its turns";
 
 /**
- * Why no window shows yet: Codex is asked; Antigravity's are Google's, read after its turns; any other agent reports
- * them as it works. @param {AgentRow} r
+ * Why no window shows yet: Codex is asked; Antigravity tells other programs nothing of its quota, and Filament never
+ * asks Google for it in its place; any other agent reports them as it works. @param {AgentRow} r
  */
 export const notYetWords = (r) =>
   r.type === "codex" ? "Codex hasn't reported its plan's windows yet: Check now asks it."
-  : r.agent === "antigravity-acp" ? "Antigravity's plan's quota is read from Google after its turns: Check now reads it."
+  : r.agent === "antigravity-acp" ? "Antigravity tells other programs nothing of its plan's quota, and Filament never asks Google for it with Antigravity's sign-in: when an allowance runs out, Antigravity's own words say until when."
   : "The agent reports its plan's windows as it works: they show after its next turn.";
 
 /**

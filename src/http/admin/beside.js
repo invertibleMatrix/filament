@@ -5,6 +5,7 @@
 import { sendJson } from "../../app/pipeline/respond.js";
 import { guard as guardWith } from "./guard.js";
 import { BUGHUNTERS, checkedByNone, verifyAsk } from "../../core/beside.js";
+import { programCaller } from "../guards.js";
 
 /** What a fire's body is. */
 const FIRE_BODY = "a JSON object is required: { team, ask, model?, workers?, most?, total? (how many workers its lead launches in all this run), range? (what a bug hunt hunts in: uncommitted, since <ref>, a..b, or files), verify?, notify?, of? }";
@@ -96,7 +97,9 @@ export function besideRoutes(a) {
       guard(async (r) => {
         const b = await objectBody(r);
         if (!b) return sendJson(r.res, 400, { error: FIRE_BODY });
-        const row = await besides().fire(r.params.id, { team: b.team, ask: b.ask, model: b.model, workers: b.workers, range: b.range, effort: b.effort, workersEffort: b.workersEffort, verify: b.verify, notify: b.notify, of: b.of, reads: b.reads, by: "you" });
+        // A program's send (guards.js `programCaller`: the command line, a script) has nobody at it, nor its team's chat.
+        const program = programCaller(r.req, r.who, a.devices || null);
+        const row = await besides().fire(r.params.id, { team: b.team, ask: b.ask, model: b.model, workers: b.workers, range: b.range, effort: b.effort, workersEffort: b.workersEffort, verify: b.verify, notify: b.notify, of: b.of, reads: b.reads, by: "you", ...(program ? { nobodyAt: "a program's send" } : {}) });
         return sendJson(r.res, 200, { ok: true, team: row, teams: besides().list(r.params.id) });
       }),
     ],
@@ -116,7 +119,8 @@ export function besideRoutes(a) {
       "/sessions/:id/beside/:tid/notify",
       guard(async (r) => {
         teamOf(r);
-        const out = await besides().notify(r.params.tid);
+        // A program's press (guards.js `programCaller`) has nobody at the turn it sends.
+        const out = await besides().notify(r.params.tid, programCaller(r.req, r.who, a.devices || null) ? { nobodyAt: "a program's press" } : {});
         return sendJson(r.res, 200, { ok: true, how: out.how, team: besides().row(r.params.tid) });
       }),
     ],

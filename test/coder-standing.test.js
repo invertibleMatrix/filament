@@ -51,6 +51,7 @@ describe("care with actions and the environment for an agent whose own program g
   const start = () =>
     startApp({
       memory: true,
+      window: true,
       dataDir,
       keep: true,
       environment: capture,
