@@ -146,7 +146,7 @@ export function armCanvas(host, { view, inCanvas, zoom, setZoom, hold, moved = (
     },
     { capture: true },
   );
-  /** The wheel's travel since the last frame, as one zoom: a trackpad's turns come many a frame, and each draws the graph whole. */
+  /** The wheel's travel since the last frame, as one zoom: a trackpad's turns come many a frame, the page's zoom one a frame. */
   const zoomNow = () => {
     const t = turned;
     turned = null;

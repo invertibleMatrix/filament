@@ -16,7 +16,7 @@
 //   node scripts/perf-drive.mjs --from <dir>            measure a folder --keep seeded (a copy of it: it stays as seeded)
 //   node scripts/perf-drive.mjs --app <checkout>        the app of another checkout (a worktree at the commit before a fix)
 //   node scripts/perf-drive.mjs --out <file.json>       the readings as JSON too
-//   node scripts/perf-drive.mjs --only open,type        some measures alone: boot open switch type graph idle busy working soak
+//   node scripts/perf-drive.mjs --only open,type        some measures alone: boot open switch type graph idle busy working plan soak
 import { spawn, execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -46,7 +46,7 @@ const KEEP = opt("--keep") ? resolve(opt("--keep")) : "";
 const FROM = opt("--from") ? resolve(opt("--from")) : "";
 const APP = opt("--app") ? resolve(opt("--app")) : HERE;
 const OUT = opt("--out") ? resolve(opt("--out")) : "";
-const ONLY = new Set((opt("--only") || "boot,open,switch,type,graph,idle,busy,working,soak").split(",").map((s) => s.trim()).filter(Boolean));
+const ONLY = new Set((opt("--only") || "boot,open,switch,type,graph,idle,busy,working,plan,soak").split(",").map((s) => s.trim()).filter(Boolean));
 if (process.platform !== "win32") {
   console.log("the perf drive reads Windows' process list; on this platform it does not run yet");
   process.exit(0);
@@ -331,7 +331,52 @@ function tasksPart(part) {
   }
   return { action: "add", tasks };
 }
-/** How many rounds a turn at work on the graph (`WORK`) moves it, a second apart. */
+/**
+ * A plan grown as a long session's grows (the owner's of 11-29: "when task graph grows, it becomes super super laggy to
+ * pan it around"), shaped as the one that session had then: 60 tasks of its own in waves of ten, each needing one or two
+ * of the wave before, and 8 steps whose sub-tasks — 5, 5, 21, 56, 10, 22, 21 and 16 of them — each need the one a wave of
+ * 14 back. Most are done, the three small steps wholly (folded), the big ones open, a few tasks at work.
+ */
+const PLAN = { top: 60, topDone: 50, steps: [5, 5, 21, 56, 10, 22, 21, 16], stepsDone: [5, 5, 21, 55, 9, 12, 17, 6], wave: 14 };
+/** What `PLAN` leaves at work: three tasks of its own and one sub-task of each step still open that its waves reach. */
+const PLAN_RUNNING = ["p51", "p52", "p53", "s6-13", "s7-18", "s8-7"];
+const PLAN_WORDS = ["the parser keeps its tokens in one buffer so a long file is read once", "the printer lays each line out at the width it is given", "the checker says each type error with where it began", "the lexer reads the file in one pass and keeps its places"];
+/**
+ * `PLAN`'s calls in order: its add, then each wave's start and done — the next wave's needs are the last wave's.
+ * @returns {any[]}
+ */
+function planCalls() {
+  /** @param {number} i 0-based */
+  const top = (i) => ({
+    id: `p${i + 1}`,
+    name: `Widget ${i + 1}: ${PLAN_WORDS[i % 4]}`,
+    ...(i >= 10 ? { needs: [`p${i - 9}`, ...(i % 3 === 0 ? [`p${i - 10 - ((i - 10) % 10) + (((i - 10) % 10) + 3) % 10 + 1}`] : [])] } : {}),
+    writes: [`src/w${i + 1}.js`],
+  });
+  /** @type {any[]} */
+  const tasks = Array.from({ length: PLAN.top }, (_, i) => top(i));
+  /** @type {{ id: string, wave: number, done: boolean, runs: boolean }[]} */
+  const each = tasks.map((t, i) => ({ id: t.id, wave: Math.floor(i / 10), done: i < PLAN.topDone, runs: PLAN_RUNNING.includes(t.id) }));
+  PLAN.steps.forEach((n, k) => {
+    const s = k + 1;
+    tasks.push({ id: `s${s}`, name: `Step ${s}: release ${s} of the widgets, built, checked and said`, needs: [`p${s}`] });
+    for (let j = 0; j < n; j++) {
+      const id = `s${s}-${j + 1}`;
+      tasks.push({ id, name: `Part ${j + 1} of release ${s}: ${PLAN_WORDS[(j + s) % 4]}`, under: `s${s}`, ...(j >= PLAN.wave ? { needs: [`s${s}-${j + 1 - PLAN.wave}`] } : {}) });
+      each.push({ id, wave: 1 + Math.floor(j / PLAN.wave), done: j < PLAN.stepsDone[k], runs: PLAN_RUNNING.includes(id) });
+    }
+  });
+  /** @type {any[]} */
+  const calls = [{ action: "add", goal: "Make the widgets build fast and correct, release by release", tasks }];
+  for (let w = 0; w <= Math.max(...each.map((e) => e.wave)); w++) {
+    const starts = each.filter((e) => e.wave === w && (e.done || e.runs)).map((e) => e.id);
+    const dones = each.filter((e) => e.wave === w && e.done).map((e) => ({ id: e.id, summary: `Done in wave ${w + 1}.` }));
+    if (starts.length) calls.push({ action: "start", ids: starts });
+    if (dones.length) calls.push({ action: "done", tasks: dones });
+  }
+  return calls;
+}
+/** How many rounds a turn at work on the graph (`WORK`, `BUSY`) moves it, a second apart. */
 const WORK_ROUNDS = 24;
 /** The tasks the seed moves on as its turns go: started on one turn, done on the next, in order. */
 const ORDER = Array.from({ length: 180 }, (_, i) => `t${i + 1}`);
@@ -351,7 +396,7 @@ function brain(c) {
   let hit = null;
   for (let i = msgs.length - 1; i >= 0 && at < 0; i--) {
     if (msgs[i]?.role !== "user" || hasResults(msgs[i])) continue;
-    hit = /\b(SEED|SMALL|HOLD|SOAK|WORK) (\d+)\b/.exec(textOf(msgs[i]));
+    hit = /\b(SEED|SMALL|HOLD|SOAK|WORK|PLAN|BUSY|TICK) (\d+)\b/.exec(textOf(msgs[i]));
     if (hit) at = i;
   }
   if (!hit) return undefined;
@@ -369,6 +414,17 @@ function brain(c) {
     return round < WORK_ROUNDS
       ? say([tool("tasks", { action: "change", tasks: [{ id: `s${1 + (round % 4)}-5`, goal: `Round ${round + 1}: what this part must make true, said again as the work moves.` }] }), tool("bash", { command: "sleep 1" })], "tool_use")
       : text("The graph's parts are said as they stand.");
+  // `PLAN` laid out a call a round; `BUSY` moves it as agents at work move theirs, each running task said anew in turn.
+  if (kind === "PLAN") {
+    const calls = planCalls();
+    return round < calls.length ? say([tool("tasks", calls[round])], "tool_use") : text("The plan is laid out as it stands.");
+  }
+  // `TICK`: another chat at work, a command a second, as the chats beside the one a person looks at run.
+  if (kind === "TICK") return round < WORK_ROUNDS ? say([tool("bash", { command: "sleep 1" })], "tool_use") : text("The ticks are done.");
+  if (kind === "BUSY")
+    return round < WORK_ROUNDS
+      ? say([tool("tasks", { action: "change", tasks: [{ id: PLAN_RUNNING[round % PLAN_RUNNING.length], goal: `Round ${round + 1}: what this task must make true, said again as the work moves.` }] }), tool("bash", { command: "sleep 1" })], "tool_use")
+      : text("The plan's tasks are said as they stand.");
   if (k <= 4) return round === 0 ? say([tool("tasks", tasksPart(k - 1))], "tool_use") : text(answerOf(k));
   const moved = ORDER[Math.floor((k - 5) / 2)];
   if (round === 0) {
@@ -574,22 +630,54 @@ async function measure(data, seeded) {
     await t.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
     return read;
   });
-  /** The Plan's graph: dragged three times and zoomed, each frame's gap kept. */
+  /** Where the canvas's scroller stands, and how far it can scroll each way. */
+  const VIEW = `(() => { const v = document.querySelector(".tg-canvas-view"); return v ? { left: v.scrollLeft, top: v.scrollTop, w: v.scrollWidth - v.clientWidth, h: v.scrollHeight - v.clientHeight } : null })()`;
+  /** The Plan's graph drawn whole anew since it was last read, counted as the page's drawings replace one another (views/plan.js `drawAs`). */
+  const DRAWS = `(() => {
+    const inner = document.querySelector(".pv-inner");
+    if (!inner) return null;
+    if (window.__perfDraws?.inner !== inner) {
+      window.__perfDraws?.watch.disconnect();
+      const d = { inner, n: 0, watch: new MutationObserver((ms) => { for (const m of ms) for (const k of m.addedNodes) if (k.classList?.contains("tg-view")) d.n++; }) };
+      d.watch.observe(inner, { childList: true });
+      window.__perfDraws = d;
+    }
+    const n = window.__perfDraws.n;
+    window.__perfDraws.n = 0;
+    return n;
+  })()`;
+  /**
+   * The Plan's graph zoomed in until it overflows its canvas, as a person reads a grown one, then dragged three times and
+   * zoomed, each frame's gap kept, and put back at Fit. A graph that fits its canvas pans nowhere: `room` says the canvas
+   * could move, `moved` how far the drags moved it.
+   */
   const pan = async () => {
     const at = await t.evaluate(`(() => { const v = document.querySelector(".tg-canvas-view") || document.querySelector(".pv-scroll"); if (!v) return null; const b = v.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height } })()`);
     if (!at) return { error: "no graph drawn" };
+    for (let i = 0; i < 4; i++) {
+      await t.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX: 0, deltaY: -120 });
+      await sleep(60);
+    }
+    await sleep(1500);
+    const room = await t.evaluate(VIEW);
+    let moved = 0;
+    await t.evaluate(DRAWS);
     const before = await metricsOf(t);
     const t0 = await t.evaluate(`(window.__perf.startFrames(), performance.now())`);
     for (let d = 0; d < 3; d++) {
+      const from = await t.evaluate(VIEW);
       await t.send("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", buttons: 1, clickCount: 1 });
       for (let i = 1; i <= 40; i++) {
         await t.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x - i * 9 * (d % 2 ? -1 : 1), y: at.y - i * 5, button: "left", buttons: 1 });
         await sleep(16);
       }
+      const to = await t.evaluate(VIEW);
       await t.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", buttons: 0, clickCount: 1 });
+      if (from && to) moved += Math.abs(to.left - from.left) + Math.abs(to.top - from.top);
       await sleep(300);
     }
     const dragGaps = await t.evaluate(`window.__perf.stopFrames()`);
+    const dragDraws = await t.evaluate(DRAWS);
     await t.evaluate(`(window.__perf.startFrames(), true)`);
     for (let i = 0; i < 16; i++) {
       await t.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX: 0, deltaY: i < 8 ? -120 : 120 });
@@ -597,8 +685,12 @@ async function measure(data, seeded) {
     }
     await sleep(500);
     const zoomGaps = await t.evaluate(`window.__perf.stopFrames()`);
+    const zoomDraws = await t.evaluate(DRAWS);
     const after = await metricsOf(t);
-    return { drag: spread(dragGaps), dragOver50: dragGaps.filter((/** @type {number} */ g) => g > 50).length, zoom: spread(zoomGaps), zoomOver50: zoomGaps.filter((/** @type {number} */ g) => g > 50).length, long: await t.evaluate(`window.__perf.longSince(${t0})`), work: workOf(before, after) };
+    const long = await t.evaluate(`window.__perf.longSince(${t0})`);
+    await t.evaluate(`(() => { const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Fit"); b?.click(); return !!b })()`);
+    await sleep(800);
+    return { room, moved, drag: spread(dragGaps), dragOver50: dragGaps.filter((/** @type {number} */ g) => g > 50).length, zoom: spread(zoomGaps), zoomOver50: zoomGaps.filter((/** @type {number} */ g) => g > 50).length, draws: { drag: dragDraws, zoom: zoomDraws }, long, work: workOf(before, after) };
   };
   /** The graph's boxes once their count has stood a second: the Plan draws in steps, finished steps folded. */
   const settledNodes = async () => {
@@ -611,8 +703,8 @@ async function measure(data, seeded) {
     }
     return n;
   };
-  const toPlan = async () => {
-    await t.evaluate(`(location.hash = "#/task/${seeded.long}/plan", true)`);
+  const toPlan = async (id = seeded.long) => {
+    await t.evaluate(`(location.hash = "#/task/${id}/plan", true)`);
     const n = await settledNodes();
     if (n < 20) {
       const seen = await t.evaluate(`({ nodes: document.querySelectorAll(".tg-node").length, hash: location.hash, said: (document.querySelector(".pv-scroll, .plan-view, .views-body") || document.body).textContent.trim().slice(0, 300) })`).catch(() => null);
@@ -622,7 +714,8 @@ async function measure(data, seeded) {
   };
   /** The finished steps shown too (the Plan's Show them), as a person reading back the whole graph has it. */
   const unfold = async () => {
-    await t.evaluate(`(() => { const b = [...document.querySelectorAll("button")].find((x) => /^Show them$/.test(x.textContent.trim())); b?.click(); return !!b })()`);
+    // The fold's row is its button, "Show them" after its words (task-graph.js `foldRowOf`).
+    await t.evaluate(`(() => { const b = document.querySelector("button.tg-fold[aria-expanded='false']"); b?.click(); return !!b })()`);
     return settledNodes();
   };
   /** The page's running animations by kind — its name, what it moves, the element it moves —, in the page as `__perfKinds()`. */
@@ -748,6 +841,38 @@ async function measure(data, seeded) {
     const moving = await animations();
     await going;
     return { nodes, graph, plan, animations: moving };
+  });
+  await step("plan", async () => {
+    // A plan grown as a long session's grows (`PLAN`), in a chat of its own: dragged and zoomed at rest, then while an
+    // agent says a running task anew each second.
+    const id = String((await call(data, port, "/api/sessions", { cwd: seeded.widgets, model: MODEL, title: "The plan chat" })).id);
+    await call(data, port, `/api/sessions/${encodeURIComponent(id)}/turns`, { content: "PLAN 1: lay the whole plan out.", stream: false });
+    const nodes = await toPlan(id);
+    const head = await t.evaluate(`(document.querySelector(".pv-scroll, .plan-view") || document.body).textContent.replace(/\\s+/g, " ").trim().slice(0, 200)`);
+    const idle = await pan();
+    const going = call(data, port, `/api/sessions/${encodeURIComponent(id)}/turns`, { content: "BUSY 1: move the plan on.", stream: false }).catch((e) => ({ error: String(e?.message || e) }));
+    await sleep(3000);
+    const working = await pan();
+    const plan = await rest(8000);
+    await going;
+    // The whole of it, its finished steps shown as a person reading it back has them, an agent at work on it again.
+    const wholeNodes = await unfold();
+    const wholeIdle = await pan();
+    const again = call(data, port, `/api/sessions/${encodeURIComponent(id)}/turns`, { content: "BUSY 2: move the plan on.", stream: false }).catch((e) => ({ error: String(e?.message || e) }));
+    await sleep(3000);
+    const wholeWorking = await pan();
+    const wholePlan = await rest(8000);
+    await again;
+    // Six other chats at work beside it, a command a second each, as a person's other chats run while they pan; the
+    // plan's own agent at work too.
+    const crowd = await Promise.all(Array.from({ length: 6 }, async (_, i) => String((await call(data, port, "/api/sessions", { cwd: seeded.widgets, model: MODEL, title: `Beside ${i + 1}` })).id)));
+    const ticking = crowd.map((c, i) => call(data, port, `/api/sessions/${encodeURIComponent(c)}/turns`, { content: `TICK ${i + 1}: run the checks.`, stream: false }).catch((e) => ({ error: String(e?.message || e) })));
+    const third = call(data, port, `/api/sessions/${encodeURIComponent(id)}/turns`, { content: "BUSY 3: move the plan on.", stream: false }).catch((e) => ({ error: String(e?.message || e) }));
+    await sleep(4000);
+    const crowdWorking = await pan();
+    const crowdPlan = await rest(8000);
+    await Promise.all([third, ...ticking]);
+    return { nodes, head, idle, working, plan, wholeNodes, wholeIdle, wholeWorking, wholePlan, crowd: ticking.length, crowdWorking, crowdPlan };
   });
   await step("soak", async () => {
     // Turns added to the chat kept open: what the page keeps per turn, and a turn's end as it grows.

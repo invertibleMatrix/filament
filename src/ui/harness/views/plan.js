@@ -607,6 +607,8 @@ export function renderPlan(body, ctx, o = {}) {
    *  alone moved; none while the page shows no graph. @type {ReturnType<typeof drawGraph> | null} */
   let drawnGraph = null;
   let drawnSteps = "";
+  /** The person's zoom the drawing draws, which it takes in place (`paintNow`). @type {import("./task-graph.js").Zoom} */
+  let drawnZoom = null;
   /** What a room would change of the newest drawing (task-graph.js `drawGraph`'s `fit`): another answer draws it again. */
   let fit = (/** @type {number} */ _width, /** @type {number | null | undefined} */ _height) => "";
   /** What the newest draw shows (`pageOf`). @type {ReturnType<typeof pageOf>} */
@@ -1092,7 +1094,8 @@ export function renderPlan(body, ctx, o = {}) {
           unsay(said);
         },
       },
-      pan: { at: mem.pan, set: (at) => { mem.pan = at; } },
+      // Read as the drawing puts it back, which a zoom drawn in it does too.
+      pan: { get at() { return mem.pan; }, set: (at) => { mem.pan = at; } },
       more: { open: (id) => mem.more.has(id), toggle: (id) => { if (!mem.more.delete(id)) mem.more.add(id); paint(); } },
       tools: ctx.pane ? [] : [copyBtn(() => {
         const fired = ctx.hunt ? firedByTask() : new Map();
@@ -1529,23 +1532,40 @@ export function renderPlan(body, ctx, o = {}) {
     // What the room and the type would change of the drawing, as the newest drawing would place itself in them.
     const layout = () => (page.shows === "graph" ? JSON.stringify([fit(room(), mem.canvasH || null), fontSize()]) : "");
     const justDone = freshDone();
-    const shows = JSON.stringify([d.plan, d.graph, d.goal, d.open, d.early, d.crew, d.atWork, page, chosenNow(), mem.foldOpen, [...mem.opened], [...mem.steps], mem.zoom, mem.dir, mem.order, mem.said?.words || null, [...mem.more], mem.keptRev || 0, mem.huntModel, [...mem.hunts], [...mem.hunting], listedHunters(), mem.sideAsked || null, [...justDone.keys()], [...undoing], mem.openGone || false, cleanDoing, d.open?.items?.some((/** @type {any} */ i) => i.view?.group === "left") ? projectOf(c) : null, Math.floor(clock() / CLOCK_MS)]);
+    const shows = JSON.stringify([d.plan, d.graph, d.goal, d.open, d.early, d.crew, d.atWork, page, chosenNow(), mem.foldOpen, [...mem.opened], [...mem.steps], mem.dir, mem.order, mem.said?.words || null, [...mem.more], mem.keptRev || 0, mem.huntModel, [...mem.hunts], [...mem.hunting], listedHunters(), mem.sideAsked || null, [...justDone.keys()], [...undoing], mem.openGone || false, cleanDoing, d.open?.items?.some((/** @type {any} */ i) => i.view?.group === "left") ? projectOf(c) : null, Math.floor(clock() / CLOCK_MS)]);
     // The running tasks' newest steps, from the feed, apart: where they alone moved, the drawing as it stands says them.
     const steps = JSON.stringify(c?.taskProgress ? [...c.taskProgress] : null);
     if (shows + layout() === drawnKey) {
-      if (steps === drawnSteps) return;
-      // A round, a tool: each line's words and tooltip set where they stand (task-graph.js `patch`), and the view follows
-      // the work as a drawing made anew would (the owner's of 11-17: the page drew its whole graph again at each step of
-      // each agent, some 33,000 elements a minute while six ran). What else they move — a task's drawn state, what one
-      // asks you — draws it anew.
-      if (drawnGraph?.patch(c?.taskProgress || null)) {
-        drawnSteps = steps;
-        follow(drawnGraph.shown || drawnGraph.current, drawnGraph.at, chosenNow());
-        return;
+      // The person's zoom, the wheel's at each notch: the drawing as it stands draws it (task-graph.js `rezoom`), its
+      // canvas where they put it (the drive of 11-29: the page drew its whole graph again at each notch, some 30 ms a
+      // frame while six chats worked).
+      const rezoomed = mem.zoom !== drawnZoom && !!drawnGraph;
+      if (rezoomed && drawnGraph) {
+        drawnGraph.rezoom(mem.zoom, room(), mem.canvasH || null);
+        drawnZoom = mem.zoom;
+        drawnKey = shows + layout();
+        drawnAt = { zoom: drawnGraph.zoom };
+        drawnGraph.restore();
+      }
+      // The canvas's height as the zoom left it — its scrollbar come or gone —: where that moves Fit's zoom, the drawing
+      // that fits it comes now, as after a drawing made anew.
+      const refit = rezoomed && measured() && shows + layout() !== drawnKey;
+      if (mem.zoom === drawnZoom && !refit) {
+        if (steps === drawnSteps && !rezoomed) return;
+        // A round, a tool: each line's words and tooltip set where they stand (task-graph.js `patch`), and the view
+        // follows the work as a drawing made anew would (the owner's of 11-17: the page drew its whole graph again at
+        // each step of each agent, some 33,000 elements a minute while six ran). What else they move — a task's drawn
+        // state, what one asks you — draws it anew.
+        if (drawnGraph && (steps === drawnSteps || drawnGraph.patch(c?.taskProgress || null))) {
+          drawnSteps = steps;
+          follow(drawnGraph.shown || drawnGraph.current, drawnGraph.at, chosenNow());
+          return;
+        }
       }
     }
     drawnKey = shows + layout();
     drawnSteps = steps;
+    drawnZoom = mem.zoom;
     // The graph's states as this draw shows them: a task whose state changed since the last draw pops, once — in a
     // drawing made again for the canvas's height, the pops of the one it replaces.
     if (!refitting) {

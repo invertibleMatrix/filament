@@ -1056,6 +1056,56 @@ describe("the review of 67038d835", () => {
     assert.equal(one(body, "tg-canvas-view").scrollLeft, 0);
   });
 
+  // (fails before: yes — the drive of 11-29: each notch of the wheel and each press of − or + drew the whole graph anew,
+  // some 30 ms a frame while six chats worked; and with the room the drawing was made in kept, Fit fitted that room)
+  test("a zoom is drawn in the canvas as it stands: its scale, its box and the bar move, nothing else is made anew; the next drawing draws at it", () => {
+    let clock = NOW;
+    const width = { px: 400 };
+    const chat = chatOf("zoom-kept", [turnWith(events(fork(5)))]);
+    const body = fakeH("div");
+    const view = renderPlan(body, { chat }, { h: sizedH(width), api: async () => null, now: () => clock });
+    const zoomBy = (/** @type {string} */ label) => buttonsOf(body).find((b) => b.attrs["aria-label"] === label)?.dispatch("click");
+    const canvas = one(body, "tg-canvas");
+    const boxes = byClass(body, "tg-node");
+    const [w, h] = (/^width:(\d+)px;height:(\d+)px;/.exec(canvas.attrs.style) || []).slice(1).map(Number);
+    /** The zoom as the page says it: the bar's words, its buttons, Fit's press, the canvas's scale and its box. */
+    const said = () => {
+      const [out, into] = buttonsOf(one(body, "tg-zoom")).filter((b) => b.attrs.class === "tg-zoom-b");
+      return [textOf(one(body, "tg-zoom-v")), out.attrs.disabled != null, into.attrs.disabled != null, one(body, "tg-zoom-fit").attrs["aria-pressed"], (/scale\(([\d.]+)\)/.exec(one(body, "tg-canvas").attrs.style) || [])[1] || "1", one(body, "tg-canvas-size").attrs.style];
+    };
+    const box = (/** @type {number} */ z) => `width:${Math.ceil(w * z)}px;height:${Math.ceil(h * z)}px`;
+    assert.deepEqual(said(), ["80%", false, false, "false", "0.8", box(0.8)]);
+    zoomBy("Zoom in");
+    assert.deepEqual(said(), ["90%", false, false, "false", "0.9", box(0.9)]);
+    assert.equal(one(body, "tg-canvas"), canvas, "the same canvas");
+    const now = byClass(body, "tg-node");
+    assert.ok(now.length === boxes.length && now.every((b, i) => b === boxes[i]), "the same boxes");
+    for (let i = 0; i < 6; i++) zoomBy("Zoom in");
+    assert.deepEqual(said().slice(0, 5), ["150%", false, true, "false", "1.5"], "+ off at the most");
+    press(body, "Fit")?.dispatch("click");
+    const fitted = said();
+    assert.deepEqual([fitted[3], fitted[2]], ["true", false], "Fit pressed, + on again");
+    for (let i = 0; i < 12; i++) zoomBy("Zoom out");
+    assert.deepEqual(said().slice(0, 5), ["25%", true, false, "false", "0.25"], "− off at the least");
+    assert.equal(one(body, "tg-canvas"), canvas, "still the same canvas");
+    // A minute on, the time words move: the page draws anew, at the zoom the person left.
+    clock += 60_000;
+    view.paint();
+    assert.notEqual(one(body, "tg-canvas"), canvas, "drawn anew");
+    assert.deepEqual(said(), ["25%", true, false, "false", "0.25", box(0.25)]);
+    // The room grows, the card still under the canvas, at a zoom of the person's: nothing of the drawing moves with it,
+    // so none is drawn. Fit then fits the room as it is now, as a page drawn now does — never the one it was drawn in.
+    zoomBy("Zoom in");
+    width.px = 700;
+    view.paint();
+    const drawn = one(body, "tg-canvas");
+    press(body, "Fit")?.dispatch("click");
+    assert.equal(one(body, "tg-canvas"), drawn, "Fit drawn in it too");
+    const wide = textOf(one(page(chat, {}, { h: sizedH(width) }).body, "tg-zoom-v"));
+    assert.notEqual(wide, fitted[0], "a wider room fits it larger");
+    assert.deepEqual(said().slice(0, 4), [wide, false, false, "true"]);
+  });
+
   // (fails before: yes — its 10: the Plan's marks drawn elsewhere breathed and turned on where the app's Animations
   // were Reduced, which the Plan's own marks hold still for; only the system's setting stilled them)
   test("the Plan's marks elsewhere — the pane button's dot, the status panel's spinner, the plan card's — hold still where Animations are Reduced", () => {

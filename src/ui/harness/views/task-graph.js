@@ -860,12 +860,13 @@ const subsWords = (sb) => (sb.live ? `${sb.done} of ${sb.live} done${sb.dropped 
  *   the agent's turn runs or its question waits, where `approveLater` says when it comes
  * @returns {{ el: any, flow: any, shown: { id: string, el: any } | null, current: { id: string, el: any } | null,
  *   at: (id: string) => any, mode: "beside" | "under", inspector: any, restore: () => void, fit: (width: number | null | undefined, height?: number | null) => string,
- *   viewport: any, zoom: number, patch: (progress: Map<string, TaskProgress> | null | undefined) => boolean }}
+ *   viewport: any, readonly zoom: number, rezoom: (next: Zoom, width: number | null | undefined, height: number | null | undefined) => void, patch: (progress: Map<string, TaskProgress> | null | undefined) => boolean }}
  *   `shown`: the card's task; `current`: the task the page would pick with none chosen (`chosenTask`), which the view
  *   beside the chat follows; `at`: where a task stands — its line, else the row or strip that folds it; `inspector`:
  *   the card beside the canvas, which scrolls itself (views.css), none under it; `viewport`: the
- *   canvas's scroller, both ways, none on the rail; `zoom` the one it draws at; `patch`: the running tasks' newest
- *   steps said in the drawing as it stands, false where they would change more than its lines' words
+ *   canvas's scroller, both ways, none on the rail; `zoom` the one it draws at; `rezoom`: another zoom of the
+ *   person's drawn in it as it stands, for the room as it is now; `patch`: the running tasks' newest steps said in the drawing as it stands,
+ *   false where they would change more than its lines' words
  */
 export function drawGraph(view, o = {}) {
   // The agent's own task between its turns: running, its arc still (a team's lead plans apart from the chat's turn,
@@ -934,12 +935,15 @@ export function drawGraph(view, o = {}) {
    * @param {number | null | undefined} width @param {number | null | undefined} height @returns {Extent}
    */
   const roomFor = (width, height) => ({ w: Math.max(0, (layoutOf(width) === "beside" && chosen ? Number(width) - CARD_BESIDE : Number(width) || 0) - CANVAS_FRAME), h: Number(height) > 0 ? Number(height) : null });
+  /** The person's zoom as this drawing draws it, and the room it is drawn for: as it was made, others since (`rezoom`). @type {Zoom} */
+  let want = o.zoom?.z ?? null;
+  let inRoom = { width: o.width, height: o.height };
   /** The zoom the canvas draws at in a room: the person's, else Fit's for it. @param {number | null | undefined} width @param {number | null | undefined} height */
-  const zoomAt = (width, height) => zoomOf(o.zoom?.z ?? null, { w: lay.w, h: lay.h }, roomFor(width, height));
+  const zoomAt = (width, height) => zoomOf(want, { w: lay.w, h: lay.h }, roomFor(width, height));
   const mode = o.pane ? "under" : layoutOf(o.width);
-  const z = zoomAt(o.width, o.height);
+  let z = zoomAt(inRoom.width, inRoom.height);
   // The rail is the same in any room.
-  const fit = (/** @type {number | null | undefined} */ width, /** @type {number | null | undefined} */ height = o.height) => (o.pane ? "rail" : `${layoutOf(width)}/${zoomAt(width, height)}`);
+  const fit = (/** @type {number | null | undefined} */ width, /** @type {number | null | undefined} */ height = inRoom.height) => (o.pane ? "rail" : `${layoutOf(width)}/${zoomAt(width, height)}`);
   const real = c.total - c.dropped;
   // The figures count the work: a step with sub-tasks is counted in them (graphView's counts likewise).
   const work = tasks.filter(own);
@@ -1297,24 +1301,34 @@ export function drawGraph(view, o = {}) {
       const sb = stepped.get(id);
       return sb ? stepEl(byId.get(id), sb, b, (x) => [node(x, null)]) : hb ? huntEl(byId.get(id), hb, b, (x) => [node(x, null)]) : node(byId.get(id), b);
     });
+    // What of the canvas the zoom draws: the box its scroller scrolls, the scale the drawing is drawn at.
+    const sized = () => `width:${Math.ceil(lay.w * z)}px;height:${Math.ceil(lay.h * z)}px`;
+    const scaled = () => `width:${lay.w}px;height:${lay.h}px;--tg-h:${unit.h}px;--tg-strip:${unit.strip}px${z === 1 ? "" : `;transform:scale(${z})`}`;
+    const canvas = mk("div", { class: `tg-canvas${across ? " is-across" : ""}`, style: scaled() }, edges, foldRowOf(lay.fold), ...items);
+    const size = mk("div", { class: "tg-canvas-size", style: sized() }, canvas);
     /** @type {any} */
     const scroller = mk("div", {
       class: "tg-canvas-view",
       onscroll: () => o.pan?.set({ x: Number(scroller.scrollLeft) || 0, y: Number(scroller.scrollTop) || 0, z }),
-    },
-      mk("div", { class: "tg-canvas-size", style: `width:${Math.ceil(lay.w * z)}px;height:${Math.ceil(lay.h * z)}px` },
-        mk("div", { class: `tg-canvas${across ? " is-across" : ""}`, style: `width:${lay.w}px;height:${lay.h}px;--tg-h:${unit.h}px;--tg-strip:${unit.strip}px${z === 1 ? "" : `;transform:scale(${z})`}` },
-          edges, foldRowOf(lay.fold), ...items)));
+    }, size);
     const zoom = o.zoom;
     // Fit is on where the canvas draws the whole graph by itself: as it opens, where the whole of it reads.
-    const fits = zoom?.z === "fit" || (zoom?.z == null && z === zoomOf("fit", { w: lay.w, h: lay.h }, roomFor(o.width, o.height)));
-    const bar = zoom
-      ? mk("div", { class: "tg-zoom", role: "group", "aria-label": "Zoom" },
-          mk("button", { class: "tg-zoom-b", type: "button", title: "Zoom out", "aria-label": "Zoom out", disabled: z <= ZOOM.min ? "" : null, onclick: () => zoom.set(zoomStep(z, -1)), html: ICONS.minus }),
-          mk("span", { class: "tg-zoom-v" }, `${Math.round(z * 100)}%`),
-          mk("button", { class: "tg-zoom-b", type: "button", title: "Zoom in", "aria-label": "Zoom in", disabled: z >= ZOOM.max ? "" : null, onclick: () => zoom.set(zoomStep(z, 1)), html: ICONS.plus }),
-          mk("button", { class: "tg-zoom-fit", type: "button", "aria-pressed": fits ? "true" : "false", title: "The whole graph in view, never past 100%", onclick: () => zoom.set("fit") }, "Fit"))
-      : null;
+    const fits = () => want === "fit" || (want == null && z === zoomOf("fit", { w: lay.w, h: lay.h }, roomFor(inRoom.width, inRoom.height)));
+    const out = zoom ? mk("button", { class: "tg-zoom-b", type: "button", title: "Zoom out", "aria-label": "Zoom out", disabled: z <= ZOOM.min ? "" : null, onclick: () => zoom.set(zoomStep(z, -1)), html: ICONS.minus }) : null;
+    const pct = zoom ? mk("span", { class: "tg-zoom-v" }, `${Math.round(z * 100)}%`) : null;
+    const into = zoom ? mk("button", { class: "tg-zoom-b", type: "button", title: "Zoom in", "aria-label": "Zoom in", disabled: z >= ZOOM.max ? "" : null, onclick: () => zoom.set(zoomStep(z, 1)), html: ICONS.plus }) : null;
+    const whole = zoom ? mk("button", { class: "tg-zoom-fit", type: "button", "aria-pressed": fits() ? "true" : "false", title: "The whole graph in view, never past 100%", onclick: () => zoom.set("fit") }, "Fit") : null;
+    const bar = zoom ? mk("div", { class: "tg-zoom", role: "group", "aria-label": "Zoom" }, out, pct, into, whole) : null;
+    /** The zoom `z` drawn as it stands now: the canvas's box and scale, and the bar's words and buttons. */
+    const zoomed = () => {
+      size.setAttribute("style", sized());
+      canvas.setAttribute("style", scaled());
+      if (!zoom) return;
+      out.toggleAttribute("disabled", z <= ZOOM.min);
+      pct.replaceChildren(`${Math.round(z * 100)}%`);
+      into.toggleAttribute("disabled", z >= ZOOM.max);
+      whole.setAttribute("aria-pressed", fits() ? "true" : "false");
+    };
     // The layout's buttons (the owner's of 11-14): Rearrange, which looks harder for an order where fewer lines cross
     // and keeps it, and the way it is drawn — top to bottom, as it always opens, or left to right.
     const arr = o.arrange;
@@ -1335,7 +1349,7 @@ export function drawGraph(view, o = {}) {
     const said = arr ? mk("span", { class: "tg-arrange-said", role: "status" }, arr.said || null) : null;
     // The zoom bar in a band of its own over the ground, the finished steps shown said at its start (the owner's of
     // 11-10): it covers no task, and the canvas under it is all canvas, scrolling alone.
-    return { el: mk("div", { class: "tg-canvas-box" }, bar || foldOpen || arrangeBar ? mk("div", { class: "tg-canvas-bar" }, ...kids([foldOpen, said, arrangeBar, bar])) : null, scroller), scroller };
+    return { el: mk("div", { class: "tg-canvas-box" }, bar || foldOpen || arrangeBar ? mk("div", { class: "tg-canvas-bar" }, ...kids([foldOpen, said, arrangeBar, bar])) : null, scroller), scroller, zoomed };
   };
 
   /**
@@ -1394,8 +1408,10 @@ export function drawGraph(view, o = {}) {
   let scroller = null;
   /** @type {any} */
   let graphEl;
+  /** @type {(() => void) | null} */
+  let zoomed = null;
   if (o.pane) graphEl = railOf();
-  else ({ el: graphEl, scroller } = canvasOf());
+  else ({ el: graphEl, scroller, zoomed } = canvasOf());
   const beside = mode === "beside" && !!cardEl;
   // On the canvas the finished steps shown are said in its band; on the rail, over it.
   const bodyEl = mk("div", { class: `tg-body is-${beside ? "beside" : "under"}` }, ...kids([mk("div", { class: "tg-graph" }, ...kids([o.pane ? foldOpen : null, graphEl])), o.pane ? null : cardEl]));
@@ -1450,7 +1466,23 @@ export function drawGraph(view, o = {}) {
     },
     fit,
     viewport: scroller,
-    zoom: z,
+    get zoom() {
+      return z;
+    },
+    /**
+     * Another zoom of the person's drawn in the drawing as it stands (plan.js `paintNow`; the drive of 11-29: the page
+     * drew its whole graph again at each notch of the wheel), for the room as it is now — one where the card stands as it
+     * was drawn (`layoutOf`), which the page's key holds to —, so Fit's is that room's, never the one the drawing was made
+     * in: the canvas's box and scale and the zoom bar — nothing else of it changes with the zoom, and nothing of the rail,
+     * which has none; `fit` and `zoom` say the new one from now.
+     * @param {Zoom} next @param {number | null | undefined} width @param {number | null | undefined} height
+     */
+    rezoom: (next, width, height) => {
+      want = next;
+      inRoom = { width, height };
+      z = zoomAt(width, height);
+      zoomed?.();
+    },
   };
 }
 
