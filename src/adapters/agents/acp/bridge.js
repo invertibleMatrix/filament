@@ -1944,6 +1944,8 @@ export class AcpBridge extends TurnBridge {
        * it has them.
        */
       let refusedText = "";
+      /** Whether the turn tells its agent that refusal's words itself, by a note of its own (the judgement's `told`). */
+      let toldByTurn = false;
       /** The refusal of the turn's own rules at the ask, where they made one (`#askRuled`). @type {{ text: string, why: string, how?: "vetoed" | "refused" } | null} */
       let ruled = null;
       /** Told whether that refusal's words reached the agent's model: the rules' `sent`. @type {((ok: boolean) => void) | null} */
@@ -2002,6 +2004,7 @@ export class AcpBridge extends TurnBridge {
         if (j.outcome === "refused" && j.text) refusedText = j.text;
         // A no that says why, in the words Filament's own loop gives its model for it (as `#preToolAnswer` does).
         if (j.outcome === "declined" && j.words) refusedText = declinedWords(j.words, j.by);
+        toldByTurn = !!j.told;
         const option = j.outcome === "cancelled" ? null : optionFor(options, j.outcome === "run") || (j.outcome === "run" && onlyAlways && j.asked ? alwaysOf(options) : null);
         d = pick(option);
         how = `the session's switch (${j.mode}): ${j.outcome}`;
@@ -2079,11 +2082,12 @@ export class AcpBridge extends TurnBridge {
       // as the user's denial alone, whatever the answer carries (the trait `refusal.metaReachesModel`), where no hook of
       // Filament's before the call said them already (`#ruledAtHook`): its words carry the turn on once its prompt ends
       // — at once where its own program ends its turn there (`refusalEndsTurn`) — as the loop's model reads them in the
-      // call's result (`refusedPrompt`). A request that fails says them itself (`failing`). A bare no needs none: the
-      // agent's own words for it say the user denied it. A refusal of the turn's own rules whose words go no other way
-      // never reached its model: an objection among them stays the person's (`ruledHeard`).
+      // call's result (`refusedPrompt`). A request that fails says them itself (`failing`), and a turn that tells them by
+      // a note of its own (`toldByTurn`: a worker's fence, its held plan, its lead's no) says them with that note. A bare
+      // no needs none: the agent's own words for it say the user denied it. A refusal of the turn's own rules whose words
+      // go no other way never reached its model: an objection among them stays the person's (`ruledHeard`).
       const hookSaid = !!callId && !!turn && !!this.#ruledAtHook.get(turn)?.has(String(callId));
-      if (words && turn?.permits && !turn.done && (readProfile(p.initResult, confirmedOf(upstream)).refusalEndsTurn || (!hookSaid && !failing)))
+      if (words && turn?.permits && !turn.done && (readProfile(p.initResult, confirmedOf(upstream)).refusalEndsTurn || (!hookSaid && !failing && !toldByTurn)))
         turn.untold.push({ what: Array.isArray(calls) ? askedWhat(calls, tc) : describeToolCall(tc), text: words, ...(ruledHeard ? { heard: ruledHeard } : {}) });
       else ruledHeard?.(false);
       if (failing && end) throw Object.assign(new Error(words ?? "Not run: the person declined it."), { code: -32000 });

@@ -109,8 +109,9 @@ test("a worker's asker: a permission the switch asks about waits for the develop
   const telling = workerAsker(registry, worker, (words, from) => told.push([words, from]));
   answer = { text: "No — clean it with the script instead." };
   await telling(judged, "q2b", null);
+  // (fails before: yes — t-ask-told: nothing said the words were told, so the turn's end carried them again)
   answer = { text: "no — keep the build folder", by: "lead" };
-  assert.deepEqual(await telling(judged, "q2c", null), { outcome: "answered", answers: { permission: { chosen: ["deny"], words: "no — keep the build folder" } }, by: "lead" });
+  assert.deepEqual(await telling(judged, "q2c", null), { outcome: "answered", answers: { permission: { chosen: ["deny"], words: "no — keep the build folder" } }, by: "lead", told: true });
   answer = { text: "yes", allow: true, by: "lead" };
   assert.deepEqual(await telling(judged, "q2d", null), { outcome: "answered", answers: { permission: { chosen: ["allow"] } }, by: "lead" });
   assert.deepEqual(told, [
@@ -497,6 +498,8 @@ const runOf = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComp
 const runEvents = async (runId) => /** @type {any[]} */ ((await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0`)).json()).events || []);
 /** The fake agent's prompts whose words carry `marker`. @param {string} marker */
 const promptsWith = (marker) => lines(join(logs, "prompts.jsonl")).filter((p) => String(p.text).includes(marker));
+/** The head of the prompt that carries an agent's turn on past a call kept from running (refusal-words.js `refusedPrompt`). */
+const CARRIED = "[Filament: a call of yours was not run.";
 
 test("a Scout whose model is a coding agent runs as that agent: in an agent session of its own, in the session's folder, told its part through the agent's system channel; its run hangs off its lead's turn, and its report reaches the lead", async () => {
   const id = await newSession();
@@ -808,11 +811,14 @@ test("a sub-agent on a coding agent billed by use whose turn fails after it spen
 
 test("a plain session's sub-agent on a coding agent: nobody can approve its command mid-task, so the switch's question is refused in the loop's words", async () => {
   const id = await newSession({ subagents: { pool: [{ model: "coder-1", seats: 4 }] } });
+  const carriedBefore = promptsWith(CARRIED).length;
   const t = await turn(id, "clean it with a sub-agent");
   assert.equal(t.text, "AGENT HEARD THE SUB-AGENT");
   const [sa] = await subagentsOf(id);
-  // The reject says why in its `_meta`, which the fixture repeats.
-  assert.deepEqual([sa.engine, sa.team, sa.status, sa.exchanges[0].report], ["acp", null, "done", "permbash: reject (edit mode, where a sub-agent has nobody to ask)"]);
+  assert.deepEqual([sa.engine, sa.team, sa.status], ["acp", null, "done"]);
+  // Its agent hears the reject alone (the fixture repeats its `_meta`, which a model never reads): nobody else tells it
+  // the loop's words for it, so its turn goes on with them (s4r-ask), as the loop's model reads them in the call's result.
+  assert.ok(promptsWith(CARRIED).slice(carriedBefore).some((p) => String(p.text).includes(unattendedAsk("bash", null, "subagent"))), "the loop's words carried its turn on");
   const run = await runOf(String(sa.runId));
   assert.deepEqual([run.kind, run.parentId], ["subagent", t.id]);
   // (fails before: yes — the record said "the person declined" of a question nobody was put; found by E15 step 1's
@@ -821,17 +827,20 @@ test("a plain session's sub-agent on a coding agent: nobody can approve its comm
   const notes = [...(rec.priorChanges || []), ...(rec.changes || [])].map(String);
   assert.ok(notes.some((n) => /^permission: .*'s request to .* — refused: a sub-agent has nobody to ask \(edit mode\)$/.test(n)), notes.join("\n"));
   assert.ok(!notes.some((n) => /the person declined/.test(n)), "nobody was asked");
+  assert.ok(notes.some((n) => /^acp: .+'s turn ended past a call kept from running, its model told none of Filament's words for it: the turn went on with them$/.test(n)), notes.join("\n"));
 });
 
 // (fails before: yes — the re-read's finding 17: nothing drove an agent that offers only to always allow its call where
 // nobody can be asked, so the words that say why it was refused — its offer, not the mode — were never read)
 test("a plain session's sub-agent on a coding agent that offers only to always allow its call: refused with nobody asked, in words that say it offered only an always", async () => {
   const id = await newSession({ subagents: { pool: [{ model: "coder-1", seats: 4 }] } });
+  const carriedBefore = promptsWith(CARRIED).length;
   const t = await turn(id, "build it with a sub-agent");
   assert.equal(t.text, "AGENT HEARD THE BUILDER");
   const [sa] = await subagentsOf(id);
   assert.deepEqual([sa.engine, sa.status], ["acp", "done"]);
-  assert.match(sa.exchanges[0].report, /^permalways: reject/);
+  // Nobody else tells its agent why: its turn goes on with the loop's words for it (s4r-ask).
+  assert.ok(promptsWith(CARRIED).slice(carriedBefore).some((p) => String(p.text).includes("a sub-agent cannot ask for it")), "the loop's words carried its turn on");
   const end = (await runEvents(String(sa.runId))).find((e) => e.type === "tool-end" && e.id === "ca1");
   assert.equal(end?.refused, true, JSON.stringify(end));
   assert.match(String(end?.reason), /^Filament, as the agent offered only an always-allow and a sub-agent has nobody to ask/);

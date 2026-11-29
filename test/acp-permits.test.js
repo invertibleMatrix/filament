@@ -802,6 +802,8 @@ describe("the switch's parts, one at a time (HarnessV3-ACP AC3-2)", () => {
       notes: [],
       how: `refused: its command reaches the developer's folder (${folder}), outside the worktree it works in (${worktree}): its commands run on its worktree's files`,
       why: "Filament, as its command reaches the developer's folder outside the worktree it works in",
+      // The turn tells its agent why (`onStray`), so nothing else carries the words (t-ask-told).
+      told: true,
     };
     const write = `echo x > "${fwd(folder)}/amounts.js"`;
     assert.deepEqual(held("edit").judge([{ name: "bash", input: { command: write } }], worktree), refusal);
@@ -1224,6 +1226,7 @@ describe("the switch's parts, one at a time (HarnessV3-ACP AC3-2)", () => {
       notes: [],
       how: `refused: ${file} is the developer's folder, outside the worktree it works in (${worktree}), which holds the same files with its own changes`,
       why: `Filament, as ${file} is the developer's folder outside the worktree it works in`,
+      told: true,
     });
     assert.deepEqual(told, [{ path: file, read: "file" }]);
     for (const mode of ["auto", "ask", "read-only"]) assert.equal(held(mode).judge([{ name: "read", input: { path: file } }], worktree).verdict, "refuse", mode);
@@ -1370,6 +1373,7 @@ describe("the switch's parts, one at a time (HarnessV3-ACP AC3-2)", () => {
       notes: [],
       how: `refused: ${file} is the developer's folder, outside the worktree it works in (${worktree}), which holds the same files with its own changes`,
       why: `Filament, as ${file} is the developer's folder outside the worktree it works in`,
+      told: true,
     });
     assert.deepEqual(told, [{ path: file, tool: "mcp__fs__write_file" }]);
     for (const mode of ["edit", "ask", "read-only"]) assert.equal(held(mode).judge(write, worktree).verdict, "refuse", mode);

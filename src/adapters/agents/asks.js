@@ -43,11 +43,13 @@ import { headChars } from "../../core/text.js";
  * @typedef {{ chosen: string[], words?: string }} AskReply  one question's answer: the choices' ids, the person's words
  * @typedef {{
  *   outcome: "answered" | "skipped" | "accepted" | "rejected" | "declined" | "cancelled" | "switched",
- *   answers?: Record<string, AskReply>, reason?: string,
+ *   answers?: Record<string, AskReply>, reason?: string, told?: true,
  * }} AskAnswer  answered or skipped: a question; accepted or rejected (with its reason): a plan; accepted or
  *   declined: a link; answered: a permission, or a plan with its agent's own ways on, its option the one question's
  *   choice; cancelled: a stop, a hang-up, the run's end; switched: the session's switch moved while a permission it
- *   asks about waited, which is judged again (its `reason`, once the switch settles it, says how)
+ *   asks about waited, which is judged again (its `reason`, once the switch settles it, says how). `told`: the asker
+ *   tells the agent a no's words itself, by a note into its turn (agent-worker.js `workerAsker`), so nothing else need
+ *   carry them
  */
 
 /** Claude's adapter marks the field that takes the person's own words beside a question's choices with this key. */

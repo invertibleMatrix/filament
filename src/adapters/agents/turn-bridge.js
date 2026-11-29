@@ -317,8 +317,10 @@ const ASK_IDS = new WeakMap();
  * always-allows a yes brought to its threshold; `review`: a review rule asks, with a second look first and no
  * always-allow (HarnessV4_Space_Plan SG-D13), as `describeRule` says it; `always`: the agent offers only to always
  * allow it, so what would run asks, and its card says the grant stays with the agent. `text`: a refusal in the words
- * Filament's own loop gives its model for it ("Not run: …"), where the loop says one.
- * @typedef {{ verdict: "run" | "refuse" | "ask", mode: string, how: string, notes: string[], why?: string, text?: string, tool?: string,
+ * Filament's own loop gives its model for it ("Not run: …"), where the loop says one. `told`: the turn tells its agent
+ * a refusal's words itself, by a note of Filament's (a worker's fence, `onStray`; its plan held, `onHeld`), so nothing
+ * else need carry them.
+ * @typedef {{ verdict: "run" | "refuse" | "ask", mode: string, how: string, notes: string[], why?: string, text?: string, told?: true, tool?: string,
  *   question?: string, command?: string, reason?: string, changes?: import("../../core/types.js").FileChange[],
  *   changesLeft?: number, offer?: { itemId: number, tool: string, shape: string }, review?: string, always?: true,
  *   keeps?: { hand: "bash" | "powershell", folder: string, commands: string[] },
@@ -1363,11 +1365,12 @@ export class TurnBridge {
    *   `onAsk`: told as the card goes up, with it; `hears`: the agent hears the answer's words itself (a pre-tool hook
    *   holds the ask, k2), so nobody need tell it them after (agent-worker.js `workerAsker`) — till the hook hands the
    *   card on (asks.js `cardHandedOver`)
-   * @returns {Promise<{ outcome: "run" | "refused" | "declined" | "cancelled", mode: string, why?: string, text?: string, words?: string, asked?: boolean, by?: "lead" }>}
+   * @returns {Promise<{ outcome: "run" | "refused" | "declined" | "cancelled", mode: string, why?: string, text?: string, words?: string, asked?: boolean, by?: "lead", told?: true }>}
    *   `asked`: it ran on the person's yes — or, `by: "lead"`, on a worker's lead's, as `declined` is its lead's no with
    *   `by: "lead"`; `text`: a refusal in the words Filament's own loop gives its model for it, where there are any — the
    *   switch's (`Judgement`'s), or what a no of nobody's said instead (a sub-agent's: `unattendedAsk`); `words`: what
-   *   the person, or the lead, said with their no
+   *   the person, or the lead, said with their no; `told`: the turn tells its agent why itself, by a note of its own
+   *   (the switch's `Judgement`, or its asker's answer)
    */
   async judged(turn, calls, { agent, what, call, signal = null, always = false, onAsk = null, hears = false }) {
     const permits = /** @type {Permits} */ (turn.permits);
@@ -1381,7 +1384,7 @@ export class TurnBridge {
     };
     const judge = () => permits.judge(calls, root, always ? { always } : undefined);
     /** A refusal of the switch's, with its words where it has them. @param {Judgement} j */
-    const refused = (j) => ({ outcome: /** @type {const} */ ("refused"), mode: j.mode, why: j.why, ...(j.text ? { text: j.text } : {}) });
+    const refused = (j) => ({ outcome: /** @type {const} */ ("refused"), mode: j.mode, why: j.why, ...(j.text ? { text: j.text } : {}), ...(j.told ? { told: /** @type {const} */ (true) } : {}) });
     const first = judge();
     record(first);
     if (first.verdict === "run") return { outcome: "run", mode: first.mode };
@@ -1413,17 +1416,19 @@ export class TurnBridge {
     }
     // A worker's lead answers as the person does, in its own name (HarnessV3-TaskGraph-v2 TG2-D41).
     const byLead = /** @type {any} */ (answer).by === "lead";
-    // What was said with a no: the person's or its lead's words, or what a no of nobody's says instead.
+    // What was said with a no: the person's or its lead's words, or what a no of nobody's says instead — and whether
+    // its asker told the agent them itself (`told`).
     const words = String(answer.answers?.permission?.words ?? "").trim();
+    const told = answer.told ? { told: /** @type {const} */ (true) } : {};
     if (chosen !== "allow") {
       // A no that names its reason is nobody's: the mode asks, and the turn has no one to ask (a sub-agent's).
       if (answer.reason) {
         say({ type: "note", text: `permission: ${agent}'s request to ${what} — refused: ${answer.reason} (${first.mode} mode)` });
         const why = first.always ? `Filament, as the agent offered only an always-allow and ${answer.reason},` : `${first.mode} mode, where ${answer.reason},`;
-        return { outcome: "refused", mode: first.mode, why, ...(words ? { text: words } : {}) };
+        return { outcome: "refused", mode: first.mode, why, ...(words ? { text: words } : {}), ...told };
       }
       say({ type: "note", text: `permission: ${agent}'s request to ${what} — ${byLead ? "its lead declined" : "the person declined"}` });
-      return { outcome: "declined", mode: first.mode, ...(words ? { words } : {}), ...(byLead ? { by: /** @type {const} */ ("lead") } : {}) };
+      return { outcome: "declined", mode: first.mode, ...(words ? { words } : {}), ...(byLead ? { by: /** @type {const} */ ("lead") } : {}), ...told };
     }
     const yes = permits.allowed(calls, root, { ...(byLead ? { by: /** @type {const} */ ("lead") } : {}), ...(first.always ? { always: true } : {}) });
     record(yes, `${agent}'s request to ${what}`);

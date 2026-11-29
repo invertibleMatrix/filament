@@ -80,10 +80,11 @@ export const workerNote = (m) => m.from === WATCHER ? guideBlock(m.title, [m.tex
 
 /**
  * A permission's answer: Allow, or Deny with words the agent reads — and, where nobody was asked, why (`reason`),
- * which the record and the call's row say in the person's place.
+ * which the record and the call's row say in the person's place; `told`, where the asker told the agent its words.
  * @param {string} [words] @param {string} [reason] @param {string} [by]  who answered, where it was a worker's lead
+ * @param {boolean} [told]
  */
-const permission = (words, reason, by) => ({ outcome: /** @type {const} */ ("answered"), answers: { permission: words == null ? { chosen: ["allow"] } : { chosen: ["deny"], words } }, ...(reason ? { reason } : {}), ...(by ? { by } : {}) });
+const permission = (words, reason, by, told = false) => ({ outcome: /** @type {const} */ ("answered"), answers: { permission: words == null ? { chosen: ["allow"] } : { chosen: ["deny"], words } }, ...(reason ? { reason } : {}), ...(by ? { by } : {}), ...(told ? { told: /** @type {const} */ (true) } : {}) });
 /**
  * Why a permission the mode asks about is refused with nobody asked: a team's worker in a session no page answers, a
  * sub-agent somebody launched, one that started by itself.
@@ -128,15 +129,17 @@ export function workerAsker(registry, host, tell = null) {
     if (!a) return null;
     /** Its agent hears no more than a reject: no hook held the card, or the hook handed it on as it waited. */
     const deaf = !j.hears || cardHandedOver(form);
+    /** The no's words go into its turn as a note (`tell`), so the answer says they are told. */
+    const told = deaf && !!tell;
     // Its question to its lead waits (HarnessV3-TaskGraph-v2 TG2-D49): Filament says not now, nobody asked.
     if (a.by === "filament") {
-      if (deaf) tell?.(a.text, SHIM);
-      return permission(a.text, LEAD_ASK_WAITS);
+      if (told) tell?.(a.text, SHIM);
+      return permission(a.text, LEAD_ASK_WAITS, undefined, told);
     }
     if (a.modeSwitch) return { outcome: "switched" };
     if (a.allow === true) return permission(undefined, undefined, a.by);
-    if (deaf) tell?.(deniedWords(j.tool, what, a.text, a.by), a.by === "lead" ? "lead" : "developer");
-    return permission(a.text, undefined, a.by);
+    if (told) tell?.(deniedWords(j.tool, what, a.text, a.by), a.by === "lead" ? "lead" : "developer");
+    return permission(a.text, undefined, a.by, told);
   };
 }
 

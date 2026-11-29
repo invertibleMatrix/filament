@@ -1680,7 +1680,9 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   the calls it asks to run: your objection refuses the next one, your pre-tool hooks run on it, and a plain sleep while
   one of its background sub-agents runs is refused. A call it runs without asking meets none of them. Its model reads
   only that the user denied the call, so once its prompt ends its turn goes on with a message of Filament's saying
-  which call was refused and why, in Filament's own loop's words. Your objection is offered in the mode in which it
+  which call was refused and why, in Filament's own loop's words — but where Filament tells it why already, as it
+  tells a worker that strayed outside its worktree, whose plan waits for its lead's review, or whose lead said no:
+  that note is the one it hears. Your objection is offered in the mode in which it
   asks before it changes anything (Cursor's `agent`), or in any where the agent offers no modes; in one in which it
   asks nobody (Cursor's `ask`) it is not. One no ask of its took — sent as it wrote its last reply, or past calls it ran
   unasked — goes in the prompt that keeps its turn going as it would end, marked as having come after that reply, once

@@ -984,10 +984,11 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   `rules`: the session's (`rulesFrom`); `modeNow`: the mode in force at each request (`sessionMode`); `learned`: the
  *   project's learned permissions, or null; `confine`: the worktree a worker's changes stay in — null for the
  *   session's own agent, and for a worker that shares the folder; `folder`: the developer's folder that worktree
- *   copies, which a worker's command may not reach nor its reads; `onStray`: told each request the fence refused;
- *   `grants`: what a worker's brief lets it run without anyone's answer, held to `confine` — with
- *   none, nothing is granted; `held`: its changes and commands wait for its lead's review of its plan now (TG2-D50),
- *   asked at each request; `onHeld`: told each request refused for that; `reads`: the folders the chat adds to the
+ *   copies, which a worker's command may not reach nor its reads; `onStray`: told each request the fence refused,
+ *   which tells its agent why (the verdict's `told`); `grants`: what a worker's brief lets it run without anyone's
+ *   answer, held to `confine` — with none, nothing is granted; `held`: its changes and commands wait for its lead's
+ *   review of its plan now (TG2-D50), asked at each request; `onHeld`: told each request refused for that, as
+ *   `onStray` is; `reads`: the folders the chat adds to the
  *   working folder (`loop.addedFolders`), where a command that only reads may read too (HarnessV4_Overnight_Plan
  *   OV-D23); `browserAllowed`: the sites the developer let the chat's agents act on in its browser, which a call of
  *   Filament's `browser` tool is judged by (HarnessV4_AgentTools_Plan AT-D7): looking runs, acting asks once per site in
@@ -1024,10 +1025,11 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
   const strayed = (out, mode, notes) => {
     onStray?.(out);
     const how = `refused: ${strayWhy(out, String(confine), folder)}`;
-    if (out.path && (out.read || out.tool)) return { verdict: "refuse", mode, notes, how, why: `Filament, as ${out.path} is the developer's folder outside the worktree it works in` };
+    const told = onStray ? { told: /** @type {const} */ (true) } : {};
+    if (out.path && (out.read || out.tool)) return { verdict: "refuse", mode, notes, how, why: `Filament, as ${out.path} is the developer's folder outside the worktree it works in`, ...told };
     return out.path
-      ? { verdict: "refuse", mode, notes, how, why: `Filament, as ${out.path} is outside the worktree it works in` }
-      : { verdict: "refuse", mode, notes, how, why: "Filament, as its command reaches the developer's folder outside the worktree it works in" };
+      ? { verdict: "refuse", mode, notes, how, why: `Filament, as ${out.path} is outside the worktree it works in`, ...told }
+      : { verdict: "refuse", mode, notes, how, why: "Filament, as its command reaches the developer's folder outside the worktree it works in", ...told };
   };
   /**
    * Where a coding agent's read or search in another machine's agents' chat without Full control lands past what that
@@ -1159,7 +1161,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       }
       if (held?.() && calls.some((c) => changesOrRuns(c.name, kindOf(c), c.input) || c.input?.press)) {
         onHeld?.();
-        return { verdict: "refuse", mode, notes, how: "refused: its plan waits for its lead's review (plan_review)", why: "Filament, as its plan waits for its lead's review" };
+        return { verdict: "refuse", mode, notes, how: "refused: its plan waits for its lead's review (plan_review)", why: "Filament, as its plan waits for its lead's review", ...(onHeld ? { told: /** @type {const} */ (true) } : {}) };
       }
       const here = { root, shell: SHELL.kind };
       const all = calls.map((c) => {
