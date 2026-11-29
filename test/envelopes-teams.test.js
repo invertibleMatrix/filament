@@ -187,8 +187,8 @@ function world({ busy = true, steers = true, hand = null, post = null } = {}) {
     postTurn: async () => ({ status: 200, body: null }),
     reach: {
       busy: () => w.busy,
-      post: async (chain, text, nobodyAt) => {
-        w.sent.push({ chain, text, ...(nobodyAt ? { nobodyAt } : {}) });
+      post: async (chain, text) => {
+        w.sent.push({ chain, text });
         return post ? post(chain, text) : { status: 200, body: null };
       },
       steer: (chain, text) => {
@@ -221,13 +221,6 @@ describe("teams beside hand a result to the registry first (EN4)", () => {
     const unnamed = world({ hand: () => ({ ok: true, sealed: true }) });
     assert.equal(await unnamed.beside.deliverOwn("c1", { id: "f2", text: "no words", sent: () => {} }), "steered", "a message with no envelope's words is no result");
     assert.equal(unnamed.handed.length, 0);
-  });
-
-  // (fails before: yes — the end of a flow a program started went to its chat as a turn somebody was at)
-  test("a result nobody is at goes to a chat at rest as a turn that says so, in words (sessions/service.js `nobodyAt`)", async () => {
-    const free = world({ busy: false });
-    assert.equal(await free.beside.deliverOwn("c1", { ...END, nobodyAt: "a flow a program started", sent: () => {} }), "sent");
-    assert.deepEqual(free.sent, [{ chain: "c1", text: "the end", nobodyAt: "a flow a program started" }]);
   });
 
   test("a chat at rest gets it as a turn of Filament's own, whole; one its turn handed back goes so once the chat is free, and whoever sent it hears so", async () => {

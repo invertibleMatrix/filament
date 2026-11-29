@@ -10,7 +10,7 @@ import { detectedAgentSeed } from "../adapters/agents/acp/detect.js";
 import { AcpProcess, clientCapabilitiesFor } from "../adapters/agents/acp/process.js";
 import { readProfile } from "../adapters/agents/acp/profile.js";
 import { resolveAgentCommand, commandExists } from "../adapters/agents/agent-process.js";
-import { CURSOR_SDK_OFF, KNOWN_AGENTS, agentArgs, agentAttendedOnly, agentLaunchEnv, cursorSdkOn, installCommand, launchRefused, signInAdvice, viaRegistry } from "../core/catalogues.js";
+import { CURSOR_SDK_OFF, KNOWN_AGENTS, agentArgs, agentLaunchEnv, cursorSdkOn, installCommand, signInAdvice, viaRegistry } from "../core/catalogues.js";
 import { claudeIdentity } from "../core/agent-limits.js";
 import { detectHousekeeping } from "../app/housekeeping.js";
 import { loadCursorSdk, findSdkDir, SDK_INSTALL_HINT, SDK_KEY_URL } from "../adapters/agents/cursor-sdk.js";
@@ -78,8 +78,6 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
     const spec = resolveAgentCommand(acp.command || "agent", agentArgs(acp));
     if (!commandExists(acp.command || "agent") && !existsSync(spec.file)) { s.items.push(fail(`command not found: ${acp.command}`, "", known ? (viaRegistry(known) ? "install it again on its card in Settings → Coding agents" : `install it: ${installCommand(known, process.platform)?.line}`) : "install the agent's CLI and make sure it is on PATH")); continue; }
     s.items.push(ok(`command found`, spec.resolved));
-    const refused = launchRefused(u);
-    if (refused) { s.items.push(warn("not started", refused)); continue; }
     const full = acp.clientBridge === "full" || acp.clientBridge === "native";
     const p = new AcpProcess({ command: acp.command || "agent", args: [...agentArgs(acp)], env: agentLaunchEnv(u), log, clientCapabilities: clientCapabilitiesFor({ full }) }).start();
     const t0 = Date.now();
@@ -158,10 +156,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
   if (turn && running) {
     const t = section("Live turns (one word each, real cost)"); const key = config.server.inboundKeys?.[0] || "";
     for (const u of [...acps, ...codexes]) {
-      const route = routesFor(u.id)[0]; if (!route) continue;
-      // A one-shot prompt through the front door is what such an agent never takes (catalogues.js `agentAttendedOnly`).
-      const alone = agentAttendedOnly(u); if (alone) { t.items.push(ok(`${u.id}: not asked`, `it answers only in a chat a person works in. ${alone}`)); continue; }
-      const prefix = route.match.replace(/\*.*$/, ""); const model = `${prefix}${u.id === "claude-code" ? "haiku" : u.id === "cursor" ? "composer-2.5" : "auto"}`;
+      const route = routesFor(u.id)[0]; if (!route) continue; const prefix = route.match.replace(/\*.*$/, ""); const model = `${prefix}${u.id === "claude-code" ? "haiku" : u.id === "cursor" ? "composer-2.5" : "auto"}`;
       const t0 = Date.now();
       try { const r = await fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}`, "x-session-id": `doctor-${Date.now()}` }, body: JSON.stringify({ model, messages: [{ role: "system", content: `Working directory: ${process.cwd()}` }, { role: "user", content: "Reply with the single word pong and nothing else." }] }), signal: AbortSignal.timeout(180000) }); const j = await r.json(); const text = j.choices?.[0]?.message?.content || JSON.stringify(j).slice(0, 200); t.items.push(r.ok && /pong/i.test(text) ? ok(`${u.id}: answered in ${Math.round((Date.now() - t0) / 1000)} s`, text.replace(/\s+/g, " ").slice(0, 80)) : warn(`${u.id}: unexpected answer (HTTP ${r.status})`, text.replace(/\s+/g, " ").slice(0, 160), "open Traffic in the console for the record")); }
       catch (e) { t.items.push(fail(`${u.id}: turn failed`, e.message.slice(0, 160))); }

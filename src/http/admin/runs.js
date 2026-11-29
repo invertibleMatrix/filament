@@ -15,8 +15,6 @@ import { tabOf, takeOf } from "../../services/session-writers.js";
 import { useLine } from "../../core/messages.js";
 import { cancelComeBack } from "../../adapters/tools/hands.js";
 import { keptAnswers } from "../../core/kept-answers.js";
-import { programRefused } from "../../core/turn-by.js";
-import { programKind } from "../guards.js";
 
 const HEARTBEAT_MS = 15_000;
 const PAGE = 5000;
@@ -81,16 +79,6 @@ export function firstOf(answer, n) {
 export function runRoutes(a) {
   const { runs, sseClients, sessionWriters = null, liveWords = null, bridge = null, config = null, subagents = null, memory = null, besides = null, sessions = null, letters = null } = a;
   /**
-   * Why a program (guards.js `programKind`: the command line, a script) may not `what` a run whose agent answers only a
-   * person at work (server.js `upstreamAloneProblem`): it would drive that agent with nobody at it. Null where it may.
-   * @param {any} r @param {string} id  the run's @param {string} what
-   */
-  const programAlone = (r, id, what) => {
-    const kind = programKind(r.req, r.who, a.devices || null);
-    const lone = kind ? a.upstreamAloneProblem?.(runs.getRun(id)?.meta?.upstream) || null : null;
-    return kind && lone ? `${programRefused(kind, what)}: ${lone}` : null;
-  };
-  /**
    * The developer's waiting message changed or taken back (HarnessV4_Tasks C34). @param {any} r @param {boolean} edit
    */
   const waitingSteer = async (r, edit) => {
@@ -98,9 +86,6 @@ export function runRoutes(a) {
     const chain = runs.getRun(id)?.meta?.chain;
     const why = chain ? sessionWriters?.refusal(String(chain), tabOf(r.req), { take: takeOf(r.req) }) || null : null;
     if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
-    // A program's change of the words would put its own into the turn as the person's; taking one back is anyone's.
-    const lone = edit ? programAlone(r, id, "change a message waiting for this turn") : null;
-    if (lone) return sendJson(r.res, 403, { error: lone, alone: true });
     const sid = decodeURIComponent(r.params.sid);
     const out = edit ? runs.editSteer(id, sid, { text: String((await r.json())?.text ?? "") }) : runs.dropSteer(id, sid);
     if (out.ok) return sendJson(r.res, 200, { ok: true, ...(out.message ? { message: out.message } : {}) });
@@ -318,9 +303,6 @@ export function runRoutes(a) {
           const chain = runs.getRun(id)?.meta?.chain;
           const why = chain ? sessionWriters?.refusal(String(chain), tabOf(r.req), { take: takeOf(r.req) }) || null : null;
           if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
-          // A program's note, veto or interrupt: refused where its agent answers only a person at work. A stop is anyone's.
-          const lone = programAlone(r, id, "steer this turn");
-          if (lone) return sendJson(r.res, 403, { error: lone, alone: true });
         }
         // A note that overrules what saved agents answered the agent (`overrules`, HarnessV4_Tasks E15 step 3): Filament
         // says whose answers; the turn reads that where it reads the note, at its next step. The note's own record
@@ -390,8 +372,6 @@ export function runRoutes(a) {
         const chain = runs.getRun(id)?.meta?.chain;
         const why = chain ? sessionWriters?.refusal(String(chain), tabOf(r.req), { take: takeOf(r.req) }) || null : null;
         if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
-        const lone = programAlone(r, id, "answer this turn's question");
-        if (lone) return sendJson(r.res, 403, { error: lone, alone: true });
         const out = runs.answer(id, String(b?.ask || ""), { outcome: b?.outcome, answers: b?.answers, reason: b?.reason });
         if (out.ok) return sendJson(r.res, 200, { ok: true });
         return sendJson(r.res, out.gone ? 409 : 400, { error: out.error });

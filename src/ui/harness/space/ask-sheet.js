@@ -47,7 +47,6 @@ export function askSheet({ app, words, space, runsOn, run, openChat, keep, ran, 
     cls: "sak-why",
     catalogue,
     modelSelect,
-    alone: true,
     blank: "Choose a model",
     onPick: (model) => {
       picked = true;

@@ -40,9 +40,8 @@ import { causeWords, holdWords, isFinal, saysBalanceGone } from "./provider-caus
 /**
  * Where a call or a turn failed on its provider's word: the cause, the upstream's id, the model as the session or the
  * call names it and as the upstream received it (`sent`, where it is known), and — where the provider's plan meters
- * that model apart from its others (core/agent-limits.js `meteredWith`, or core/catalogues.js `agentMeteredGroup` where
- * the catalogue knows its plan's groups, as Antigravity's) — the models that stop with it, each an id or the start of
- * ids ending `*` (`bounds`): only those stop with it. `gone`: an out
+ * that model apart from its others, as Antigravity's groups are (core/agent-limits.js `meteredWith`) — the models its
+ * spent window bounds, each an id or the start of ids ending `*` (`bounds`): only those stop with it. `gone`: an out
  * whose words said the account's balance or plan is gone (provider-cause.js `saysBalanceGone`), which no wait brings back.
  * @typedef {{ kind: import("./provider-cause.js").CauseKind, provider: string, model: string | null, sent?: string | null, models?: string[], gone?: true }} FailedOn
  */

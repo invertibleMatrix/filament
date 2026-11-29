@@ -84,19 +84,6 @@ const extraCovers = (x, spent) =>
 const blank = (at) => ({ identity: null, identityAt: null, identitySource: null, windows: [], extra: null, credits: null, resetCredits: null, reached: null, noWindows: null, at });
 
 /**
- * Sources of an Antigravity account read outside agy, which an older Filament kept: the Google sign-in agy keeps, and
- * Google's quota service. Filament reaches neither (Google suspends accounts whose sign-in another program uses), and
- * what they said is no agent's own word: an account kept from them comes back without it, read again as agy says.
- */
-const RETIRED_SOURCES = new Set(["agy's Google sign-in", "Google's quota service"]);
-/** A kept account with what its retired sources said left out. @param {KeptAccount} a @returns {KeptAccount} */
-const withoutRetired = (a) => {
-  const windows = (a.windows || []).filter((w) => !RETIRED_SOURCES.has(w.source));
-  const who = a.identitySource != null && RETIRED_SOURCES.has(a.identitySource);
-  return { ...a, windows, ...(who ? { identity: null, identityAt: null, identitySource: null } : {}) };
-};
-
-/**
  * @param {{ file?: string | null, log?: (level: string, msg: string) => void, now?: () => number }} [o]
  */
 export function createAgentAccounts({ file = null, log = () => {}, now = () => Date.now() } = {}) {
@@ -105,7 +92,7 @@ export function createAgentAccounts({ file = null, log = () => {}, now = () => D
   if (file)
     try {
       const j = JSON.parse(readFileSync(file, "utf8"));
-      for (const [id, a] of Object.entries(j.accounts || {})) byUpstream.set(id, withoutRetired({ ...blank(0), .../** @type {KeptAccount} */ (a) }));
+      for (const [id, a] of Object.entries(j.accounts || {})) byUpstream.set(id, { ...blank(0), .../** @type {KeptAccount} */ (a) });
     } catch (/** @type {any} */ e) {
       if (e?.code !== "ENOENT") log("warn", `[accounts] could not read ${file} (${e.message}); each agent's account is read again as it reports`);
     }
@@ -153,7 +140,8 @@ export function createAgentAccounts({ file = null, log = () => {}, now = () => D
     if (r.noWindows !== undefined) a.noWindows = r.noWindows;
     if (r.windows?.length) {
       const heard = new Set(r.windows.map((w) => w.id));
-      a.windows = mergeWindows(a.windows, r.windows).map((w) => {
+      // A whole reading's windows are the plan's: one it no longer names is gone.
+      a.windows = mergeWindows(r.whole ? a.windows.filter((w) => heard.has(w.id)) : a.windows, r.windows).map((w) => {
         const kept = /** @type {KeptWindow | undefined} */ (a.windows.find((k) => k.id === w.id));
         if (!heard.has(w.id)) return /** @type {KeptWindow} */ (w);
         const readings = [...(kept?.readings || [])];
@@ -216,7 +204,7 @@ export function createAgentAccounts({ file = null, log = () => {}, now = () => D
    * pace, the fullest window's id, whether the plan is spent (a spent window extra usage does not cover,
    * or the agent's word) and when it is free again (every spent window reset; null where one has no reset, or the agent
    * said it stopped without a window to show it), whether extra usage covers its spent windows, the extra usage, the
-   * credits, why there are no windows, and the ages. A window that bounds only some models (`models`, a plan's
+   * credits, why there are no windows, and the ages. A window that bounds only some models (`models`, Antigravity's
    * groups) spends none of the account: it shows spent, and the others' models still have room.
    * @param {string} upstreamId
    */

@@ -57,6 +57,8 @@
  * @property {string} [promptSteersFrom]  the version from which a prompt sent while its turn runs takes the turn over
  *   (`promptSteers`): its running prompt is answered at once and the work goes on under the new one, which it answers
  *   once done, as read live on agy 1.5.14
+ * @property {string} [googleQuotaFrom]  the version from which its plan's quota is read from Google's quota service with
+ *   its own Google sign-in (`googleQuota`, adapters/agents/agy-quota.js), as read live on agy 1.5.14
  * @property {string} [refusalEndsTurnFrom]  the version from which a call refused at its ask ends its turn there, its
  *   model handed nothing of it until its next prompt, and then in its own words as the user's denial, whatever the
  *   answer carried (`refusalEndsTurn`): as probed offline on agy 1.5.15 (scripts/parity-probe.mjs `refusalOutcome`),
@@ -74,10 +76,18 @@
  * @property {string[]} [programs]  the other names its program goes by on another system (`agentKey`): Antigravity's
  *   `antigravity` off Windows
  * @property {string[]} [formerPrograms]  the names of the program it ran until an update (`agentKey`), which took
- *   its account's folder from `home` alone and none of `homeArg`: Antigravity's `agy_acp_server`, until its card's
- *   Update
+ *   its account's folder from `home` alone and none of `homeArg`, `folderEnv` and `folderSignIn`: Antigravity's
+ *   `agy_acp_server`, until its card's Update
  * @property {string} [homeArg]  the option its program takes its account's folder from, where it reads no variable
  *   (`agentArgs`): Antigravity's `--gemini-dir`
+ * @property {Record<string, string>} [folderEnv]  what an account with a folder of its own also starts with
+ *   (`agentLaunchEnv`): Antigravity keeps such an account's sign-in in its folder only as it does over SSH
+ * @property {string[]} [folderSignIn]  the command that signs an account with a folder of its own in, in a terminal,
+ *   where the agent's own ways can't (`catalogueSignIn`): Antigravity's page can't hand such an account its sign-in, so
+ *   `agy acp --login` shows Google's page's address and takes the code it gives
+ * @property {string[]} [folderPages]  its own ways to sign in that open a page on this computer, which an account with
+ *   a folder of its own can't take (`pagesRefused`): Antigravity's Google and Gemini Enterprise pages, which agy
+ *   refuses where it keeps the sign-in in the folder; its key and Agent Platform ways stay
  * @property {Record<string, string>} [ownEnv]  what Filament starts the program it installs with, whatever the account,
  *   which a line to copy sets too (`lineVars`): Antigravity's updater off, as Filament updates it and a program that
  *   replaced itself would no longer be the one its receipt names (adapters/agents/agy-feed.js `AGY_ENV`)
@@ -103,12 +113,6 @@
  * @property {OwnContext} [ownContext]  what its own program's prompt tells its model of the session, as the parity probe
  *   saw it (scripts/parity-probe.mjs `context`, kept in test/fixtures/agent-traits): Filament's standing context gives
  *   it the rest (`agentOwnContext`). An agent with none here is given it all
- * @property {string[][]} [meteredGroups]  the groups of models its plan meters apart, each a model's id or the start of
- *   their ids ending `*`: an allowance its own words say is used up on one stops that group alone, the agent still
- *   serving the others' (`agentMeteredGroup`)
- * @property {string} [oneAccount]  why Filament runs it on one account alone, the Default one (`agentOneAccount`)
- * @property {string} [attendedOnly]  why it answers only in a chat a person works in, never a routine's or a watcher's
- *   run that nobody is at (`agentAttendedOnly`)
  */
 /**
  * @typedef {object} OwnContext
@@ -260,10 +264,8 @@ export const KNOWN_AGENTS = [
     // run on Antigravity here, `RETIRED_AGENTS`): Google's agy CLI as an ACP server (`agy acp`, the owner's of 11-22), a
     // program Filament downloads into its own folder from Google's release feed (agy-feed.js), laid over the registry's
     // entry (`install.registry`, its id the registry's: app/coding-agents.js installs, updates and removes it as the
-    // registry's). It names its sign-in ways itself (Google, Gemini Enterprise, a Gemini API key, Agent Platform), and
-    // signs in by them alone: Filament never reads its sign-in nor calls Google's services with it. One account, the
-    // Default one (`oneAccount`); an account's folder, where one was added before, is its `--gemini-dir`: it reads no
-    // GEMINI_HOME, which accounts keep as the folder's name.
+    // registry's). It names its sign-in ways itself (Google, Gemini Enterprise, a Gemini API key, Agent Platform). An
+    // account's folder is its `--gemini-dir`: it reads no GEMINI_HOME, which accounts keep as the folder's name.
     id: "antigravity-acp",
     name: "Antigravity (agent via ACP)",
     prefix: "antigravity",
@@ -278,26 +280,21 @@ export const KNOWN_AGENTS = [
     registry: "antigravity-acp",
     docs: "https://antigravity.google/docs/ide/extensions",
     notes:
-      "Google's Antigravity CLI as an ACP server (agy acp), downloaded from Google's release feed into Filament's own folder (Install on its card; Update when Google ships a newer one). Signs in with Google, Gemini Enterprise, a Gemini API key or Gemini Enterprise Agent Platform: its card offers its own ways, and Filament never reads the sign-in or calls Google with it. One account: Antigravity keeps one Google sign-in on a computer. Its models are the ones your plan lists once signed in, each at a thinking level. On Windows it runs its commands in Windows PowerShell. It has sub-agent tools and a timer of its own, which none of its settings turns off: in your chats Filament asks it to use Filament's agent tool and come_back instead. Its harness keeps a program in ~/.gemini/antigravity/bin, whatever its folder.",
+      "Google's Antigravity CLI as an ACP server (agy acp), downloaded from Google's release feed into Filament's own folder (Install on its card; Update when Google ships a newer one). Signs in with Google, Gemini Enterprise, a Gemini API key or Gemini Enterprise Agent Platform: its card offers its own ways; an account added beside the first signs in with Google in a terminal (agy acp --login), its sign-in kept in its own folder. Its models are the ones your plan lists once signed in, each at a thinking level. On Windows it runs its commands in Windows PowerShell. It has sub-agent tools and a timer of its own, which none of its settings turns off: in your chats Filament asks it to use Filament's agent tool and come_back instead. Its harness keeps a program in ~/.gemini/antigravity/bin, whatever its folder.",
     home: "GEMINI_HOME",
     homeArg: "--gemini-dir",
-    // agy 1.5 keeps every folder's Google sign-in in one entry of the system's keyring, unless it is told it runs over
-    // SSH: a second account of its own would need it told so, which Google takes as working around its terms.
-    oneAccount:
-      "Antigravity keeps one Google sign-in on a computer. A second account of its own would need Antigravity told it runs over SSH, which Google treats as working around its terms and suspends accounts for: sign in to the Google account you want on Antigravity's Default account.",
-    // Google permits a program like Filament to run agy for one person's own interactive development, and names
-    // automation as what it suspends accounts for: it answers a person's chats alone, no routine's or watcher's run,
-    // no call of Filament's own and no other program's request through Filament's API (app/acp-turn.js).
-    attendedOnly: "Google permits Antigravity for a person's own interactive work, and suspends accounts it takes for automation.",
-    // Its plan's groups, as Google's quota service named them for agy 1.5.14 (11-22): Gemini's models apart from
-    // Claude's and GPT's, each group's allowance its own.
-    meteredGroups: [["gemini-*"], ["claude-*", "gpt-*"]],
+    // agy 1.5 keeps every folder's Google sign-in in one entry of the system's keyring, unless it takes itself to run
+    // over SSH: then in the folder, where an added account's must be to be its own.
+    folderEnv: { SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0" },
+    folderSignIn: ["agy", "acp", "--app-data-dir", "antigravity-acp", "--login"],
+    folderPages: ["oauth-personal", "oauth-business"],
     ownEnv: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" },
     minVersion: { version: "1.5.1", why: "before 1.5.1 it shows Filament only some of your plan's models, and none Google released since" },
     // The older server's counting, where an answer's total doesn't say (agy 1.5 counts its cache beside its input, and
     // its total says so: updates.js `readUsage`).
     cachedInInput: true,
     promptSteersFrom: "1.5.0",
+    googleQuotaFrom: "1.5.0",
     refusalEndsTurnFrom: "1.5.15",
     toolHooksFrom: "1.5.15",
     // Probed on 1.5.15: AGENTS.md and GEMINI.md, not CLAUDE.md.
@@ -668,33 +665,12 @@ function currentAgent(u) {
   return (u?.type || "acp") === "acp" ? PROBED_AGENTS.find((p) => p.program === cmd) || null : null;
 }
 /**
- * Why Filament runs an upstream's agent on its Default account alone (`oneAccount`), or null where it takes accounts
- * added beside it.
- * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {string | null}
+ * What an account with a folder of its own starts with beside the folder's variable (`folderEnv`); none for any other.
+ * @param {{ type?: string, acp?: { command?: string, home?: string } } | null | undefined} u
+ * @returns {Record<string, string>}
  */
-export function agentOneAccount(u) {
-  return u?.type === "cursor-sdk" ? null : currentAgent(u)?.oneAccount || null;
-}
-/**
- * Why an upstream's agent answers only in a chat a person works in (`attendedOnly`), never a routine's or a watcher's
- * run, or null where it runs in any.
- * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {string | null}
- */
-export function agentAttendedOnly(u) {
-  return u?.type === "cursor-sdk" ? null : currentAgent(u)?.attendedOnly || null;
-}
-/**
- * Why Filament starts no program for an upstream, or null where it may: an account added beside an agent that runs on
- * its Default account alone (`agentOneAccount`), which an older Filament added — its program, run in its folder, would
- * take the Default account's sign-in as its own.
- * @param {{ id?: string, type?: string, acp?: { command?: string, home?: string, account?: string } } | null | undefined} u
- * @returns {string | null}
- */
-export function launchRefused(u) {
-  const why = String(u?.acp?.home || "").trim() ? agentOneAccount(u) : null;
-  return why ? `Filament no longer runs ${agentName(u)}'s account ${u?.acp?.account || u?.id || ""} added beside its Default one. ${why} Remove this account in Settings › Coding agents.` : null;
+function folderVars(u) {
+  return String(u?.acp?.home || "").trim() ? { ...(currentAgent(u)?.folderEnv || {}) } : {};
 }
 /**
  * What drives saw of an upstream's agent beyond what it declares (HarnessV3-ACP AC-D5): whether a turn it cancels
@@ -702,13 +678,14 @@ export function launchRefused(u) {
  * it shows its thinking (`thinkingDisplayFrom`, AC-R2), and the one from which its Claude Code tells its model of a
  * quiet stretch by itself (`ownQuietFrom`, MT-23), whether the input it reports holds what it read from its
  * cache (`cachedInInput`), and the version from which a prompt sent while its turn runs takes the turn over
- * (`promptSteersFrom`, the program it runs now's: never the one it ran until an update), and the agent whose
+ * (`promptSteersFrom`, the program it runs now's: never the one it ran until an update), and the version from which
+ * its plan's quota is Google's to read with its sign-in (`googleQuotaFrom`, the same program's), and the agent whose
  * probed tool limits hold for it (`toolLimitsOf`, its catalogue id: core/tool-limits.js reads them by its program's
  * version), and the version from which a refusal at its ask ends its turn (`refusalEndsTurnFrom`, the same
  * program's), and the version from which its session runs an added folder's hooks before its tool calls
  * (`toolHooksFrom`, the same program's) — an agent over ACP that the catalogue knows, by its command.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, toolHooksFrom: string | null }}
+ * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, toolHooksFrom: string | null }}
  */
 export function confirmedOf(u) {
   const known = (u?.type || "acp") === "acp" ? KNOWN_AGENTS.find((a) => a.id === agentKey(u)) : null;
@@ -719,6 +696,7 @@ export function confirmedOf(u) {
     ownQuietFrom: known?.ownQuietFrom || null,
     cachedInInput: known?.cachedInInput === true,
     promptSteersFrom: (now && now.promptSteersFrom) || null,
+    googleQuotaFrom: (now && now.googleQuotaFrom) || null,
     // Only the program its probes ran: a former program's versions are another program's numbers.
     toolLimitsOf: now ? now.id : null,
     refusalEndsTurnFrom: (now && now.refusalEndsTurnFrom) || null,
@@ -822,29 +800,16 @@ export function agentOwnContext(u) {
   return { care: own?.care === true, environment: own?.environment === true, dateChange: own?.dateChange === true };
 }
 /**
- * The group of models an upstream's agent's plan meters `model` with (`meteredGroups`), or null where the catalogue
- * names none for it. The model as a route names it may carry its agent's prefix: its id is what follows the last `/`.
- * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u @param {string | null | undefined} model
- * @returns {string[] | null}
- */
-export function agentMeteredGroup(u, model) {
-  const id = String(model || "").split("/").pop()?.toLowerCase() || "";
-  if (!id || u?.type === "cursor-sdk") return null;
-  const named = (/** @type {string} */ p) => (p.endsWith("*") ? id.startsWith(p.slice(0, -1).toLowerCase()) : id === p.toLowerCase());
-  const group = (currentAgent(u)?.meteredGroups || []).find((g) => g.some(named));
-  return group ? [...group] : null;
-}
-/**
  * The environment an upstream's agent starts with: its own variables, and its account's folder as the variable its CLI
- * reads (HarnessV3-ACP AC3-7) — the folder wins over a variable of the same name. Nothing that tells the agent it runs
- * somewhere it doesn't.
+ * reads (HarnessV3-ACP AC3-7) — the folder wins over a variable of the same name — with what such an account also
+ * starts with (`folderEnv`).
  * @param {{ type?: string, acp?: { command?: string, env?: Record<string, unknown>, home?: string } } | null | undefined} u
  * @returns {Record<string, unknown>}
  */
 export function agentLaunchEnv(u) {
   const home = String(u?.acp?.home || "").trim();
   const name = home ? agentHomeVar(u) : null;
-  return { ...(u?.acp?.env || {}), ...(name ? { [name]: home } : {}) };
+  return { ...(u?.acp?.env || {}), ...folderVars(u), ...(name ? { [name]: home } : {}) };
 }
 /**
  * How an agent keeps its accounts (HarnessV3-ACP AC3-7): `folder` — an added account has a folder of its own, read
@@ -875,7 +840,9 @@ export function accountId(u, slug) {
  */
 export function catalogueSignIn(u) {
   const known = KNOWN_AGENTS.find((a) => a.id === agentKey(u));
-  const cmd = known?.signIn;
+  // An account with a folder of its own signs in its own way where the agent has one (`folderSignIn`: Antigravity's).
+  const folder = String(u?.acp?.home || "").trim() ? currentAgent(u)?.folderSignIn : null;
+  const cmd = folder || known?.signIn;
   if (!known || !cmd) return null;
   if (u?.type === "codex") {
     const args = Array.isArray(u.acp?.args) ? u.acp.args : [];
@@ -884,6 +851,14 @@ export function catalogueSignIn(u) {
   }
   return { name: agentName(u), command: cmd[0] === known.command ? u?.acp?.command || cmd[0] : cmd[0], args: [...cmd.slice(1), ...homeArgs(u)], env: agentLaunchEnv(u) };
 }
+/**
+ * The agent's own ways to sign in that an account can't take (`folderPages`): for one with a folder of its own, those
+ * that open a page on this computer — Antigravity's refuse, saying it runs over SSH, while its key and Agent Platform
+ * ways work. None for any other account.
+ * @param {{ type?: string, acp?: { command?: string, home?: string } } | null | undefined} u
+ * @returns {string[]}
+ */
+export const pagesRefused = (u) => (String(u?.acp?.home || "").trim() ? [...(currentAgent(u)?.folderPages || [])] : []);
 /**
  * The account's folder as its program takes it on its command line (`homeArg`), where it reads no variable for it;
  * none for an account with no folder, and for any other agent.
@@ -933,14 +908,15 @@ export function signInLine(u, platform) {
 /**
  * What a line to copy sets, so it runs as the account's terminal does: what Filament starts the agent's program with
  * whatever the account (`ownEnv`: agy's updater off), and for an account with a folder of its own, its folder as the
- * variable its CLI reads — the catalogue's alone, never the person's own variables.
+ * variable its CLI reads and what such an account also starts with (`folderEnv`: agy keeps the sign-in in that folder
+ * only so) — the catalogue's alone, never the person's own variables.
  * @param {{ type?: string, acp?: { command?: string, home?: string } } | null | undefined} u
  * @returns {Record<string, string>}
  */
 export function lineVars(u) {
   const home = String(u?.acp?.home || "").trim();
   const name = home ? agentHomeVar(u) : null;
-  return { ...(currentAgent(u)?.ownEnv || {}), ...(name ? { [name]: home } : {}) };
+  return { ...(currentAgent(u)?.ownEnv || {}), ...folderVars(u), ...(name ? { [name]: home } : {}) };
 }
 /**
  * Whether an agent can switch its built-in tools off and work with Filament's hands (`acp.clientBridge` native): its

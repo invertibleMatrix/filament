@@ -50,7 +50,6 @@ describe("Antigravity's turn goes on past a call Filament refused, with Filament
     mkdirSync(ticks);
     shim = await startApp({
       memory: true,
-      window: true,
       configure: (cfg) => {
         const agy = programNamed("agy");
         const env = { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_LOG: logs.prompts, FAKE_ACP_SEEN: logs.seen, FAKE_ACP_TICK_DIR: ticks };
@@ -199,15 +198,14 @@ describe("Antigravity's turn goes on past a call Filament refused, with Filament
     assert.deepEqual(answers(asked).map((a) => a.outcome?.optionId), ["deny"]);
   });
 
-  // (fails before: yes — an outside client's request through Filament's API ran agy, Antigravity made a model behind
-  // another program, which Google suspends accounts for)
-  test("an outside client's request never reaches Antigravity: refused before agy is asked, in words that say why, not to be sent again", async () => {
+  // (fails before: no — a guard the reviewer asked for: an outside client's turn has no switch of a chat's, and what its
+  // policy refuses is the client's to say, which a carried prompt would say past it)
+  test("an outside client's policy refusal is not carried on", async () => {
     const from = lines(logs.prompts).length;
     const r = await shim.post("/v1/messages", { model: "agyref/gemini-3.8-flash-high", max_tokens: 100, messages: [{ role: "user", content: "~agyrun" }] }, { "x-session-id": "agy-outside" });
-    const body = await r.text();
-    assert.deepEqual([r.status, r.headers.get("x-should-retry")], [403, "false"], body);
-    assert.match(JSON.parse(body).error.message, /answers only in Filament's chats, never a request another program sends through Filament's API\. Google permits Antigravity for a person's own interactive work/);
-    assert.equal(prompts(from).length, 0, "agy was asked nothing");
+    assert.equal(r.status, 200, await r.clone().text());
+    await r.text();
+    assert.equal(prompts(from).length, 1);
   });
 
   // (fails before: yes — the reviewer's: the request failed in words of its own, "Not run: read-only mode refused it.")

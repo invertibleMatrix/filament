@@ -8,9 +8,8 @@
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
-// Some probes call no model: Antigravity's call none, nor use the person's Google account, which Google suspends for
-// automation (`standInOnly`) — its `kept` reads what agy kept of the sessions it already ran, the rest send agy's
-// requests to a stand-in for Gemini's API on this machine behind a fence that lets nothing leave it (`AGY`); Codex's
+// Some probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
+// `heldBack`, `refusalOutcome` and `agyHooks` send agy's requests to a stand-in for Gemini's API on this machine (`AGY`); Codex's
 // `ownPrompt`, `hooks`, `hookItems`, `approvals`, `hookRewrite`, `lateSteer`, `forkMidTurn` and `heldBack` send Codex's requests
 // to a stand-in for the model and read the trait from them (`CODEX`); Claude Code's `reminders` and `heldLong` send its
 // model calls to a stand-in for Anthropic's API (`claudeStandIn`).
@@ -39,14 +38,13 @@ import { CODEX_HELD_FOR, CODEX_HOLDS, CODEX_UPFRONT } from "../src/adapters/agen
 import { FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "../src/adapters/agents/codex/hooks.js";
 import { HOOK_ASK_S, HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
 import { statusReading } from "../src/core/agent-limits.js";
-import { KNOWN_AGENTS, agentAttendedOnly, launchRefused } from "../src/core/catalogues.js";
+import { KNOWN_AGENTS } from "../src/core/catalogues.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { QUIET_STEPS } from "../src/core/quiet.js";
 import { scratchDir } from "../test/helpers/scratch.js";
 import { loadKey, openConfig } from "../src/services/config/secrets.js";
 import { appDataDir } from "../src/services/config/store.js";
 import { TABLE_FILE, writeToolLimits } from "./tool-limits.mjs";
-import { agyStandInEnv, googleHost } from "./agy-stand-in.mjs";
 import { BINARY_KINDS, DESCRIPTION_MARKS, LONG_RESULT_CHARS, dataOf, NAME_LENGTHS, ODD_NAMES, RESULT_MARKS, SCHEMA_KEYWORDS, SCHEMA_TOOL_INPUT, bulkTools, descriptionMark, keywordsIn, keywordsInType, limitTools, longName, marksIn, resultMark, tailName } from "./parity-probe-limits.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -69,13 +67,11 @@ const say = (line) => process.stderr.write(`parity-probe: ${line}\n`);
 /**
  * @typedef {{ value: unknown, probe: string, seen?: string, at?: string }} Trait
  * @typedef {{ kind?: "acp" | "codex", command: string, args: string[], model: RegExp, mode?: string, homeVar?: string, env?: Record<string, string>,
- *   acpOnly?: boolean, ownHome?: boolean, standInOnly?: string }} AgentSpec
+ *   acpOnly?: boolean, ownHome?: boolean }} AgentSpec
  * `ownHome`: its program reads the person's own settings from their home folder by no variable of its own (Cursor's CLI
  * its hooks from ~/.cursor/hooks.json and Claude Code's ~/.claude/settings.json, its servers, rules and permissions from
  * ~/.cursor), so its probes run with the home folder (USERPROFILE, HOME) at one of the probe's own, where its sign-in
- * carries there: a probe measures the agent, not this machine's settings. `standInOnly`: why it never runs on the
- * person's sign-in (the catalogue's `attendedOnly`: Google suspends accounts it takes for automation, and a probe is
- * that), so each of its sessions opens on a stand-in for its model's API (`agyOnStandIn`) and `open` refuses any other.
+ * carries there: a probe measures the agent, not this machine's settings.
  */
 
 /** Filament's own copy of Antigravity's program (it is never on PATH: Filament downloads it), its newest version. */
@@ -117,7 +113,7 @@ const AGENTS = {
   // `agent`, as Filament names it: on Windows its installer's own node runs it (agent-process.js `resolveAgentCommand`),
   // never its .cmd, whose wrappers outlive the kill of a probe's session.
   cursor: { command: "agent", args: ["acp"], model: /^(auto|composer[^ ]*|.*mini.*)$/i, mode: "agent", ownHome: true },
-  "antigravity-acp": { command: agyProgram(), args: ["acp", "--app-data-dir", "antigravity-acp"], model: /flash/i, env: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" }, acpOnly: true, standInOnly: String(KNOWN_AGENTS.find((a) => a.id === "antigravity-acp")?.attendedOnly || "") },
+  "antigravity-acp": { command: agyProgram(), args: ["acp", "--app-data-dir", "antigravity-acp"], model: /flash/i, env: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" }, acpOnly: true },
 };
 
 /** The pattern of an agent's cheapest model where no spec here names the agent: its fast or small one, else its default. */
@@ -137,14 +133,11 @@ function agentOfUpstream(id, dataDir) {
   const u = (Array.isArray(config.upstreams) ? config.upstreams : []).find((/** @type {any} */ x) => x?.id === id);
   if (!u) throw new Error(`no upstream ${id} in ${file}`);
   if (u.type !== "acp" || typeof u.acp?.command !== "string" || !u.acp.command) throw new Error(`upstream ${id} is no agent Filament starts over ACP (its type: ${u.type})`);
-  const refused = launchRefused(u);
-  if (refused) throw new Error(refused);
   // By its place alone: a value that could not be opened is never said.
   const lost = unreadable.filter((where) => where.startsWith(`upstreams.${id}.`));
   if (lost.length) throw new Error(`upstream ${id}'s sealed values cannot be opened with ${dataDir}'s key: ${lost.join(", ")}`);
   const env = u.acp.env && typeof u.acp.env === "object" ? Object.fromEntries(Object.entries(u.acp.env).map(([k, v]) => [k, String(v ?? "")])) : {};
-  const standInOnly = agentAttendedOnly(u);
-  return { ...(AGENTS[id] || { model: CHEAP_MODEL }), command: u.acp.command, args: (Array.isArray(u.acp.args) ? u.acp.args : []).map(String), env, ...(standInOnly ? { standInOnly } : {}) };
+  return { ...(AGENTS[id] || { model: CHEAP_MODEL }), command: u.acp.command, args: (Array.isArray(u.acp.args) ? u.acp.args : []).map(String), env };
 }
 
 /** The instruction files the files probe lays out, each with the marker the model is asked to find. */
@@ -259,11 +252,10 @@ const probeServer = (called) => ({ name: "probe", command: process.execPath, arg
  * kept as the session's `hookTrust`. For an ACP agent: `args` after its own, `env` over its environment, `unset` the
  * variables of the probe's own it starts without (the person's sign-in, where it runs on a stand-in), `auth` the
  * sign-in method it authenticates with before its session, `params` more of its `session/new`'s. `promptMs`: how long a
- * turn may run, PROMPT_MS unless a probe's turns run longer (`slow`). `standIn`: the session runs on a stand-in for the
- * agent's model API, no sign-in of the person's (`agyOnStandIn`), which an agent with `standInOnly` needs.
+ * turn may run, PROMPT_MS unless a probe's turns run longer (`slow`).
  * @typedef {{ cwd: string, meta?: any, mcpServers?: any[], onPermission?: (p: any) => Answer | Promise<Answer>, onUpdate?: (u: any) => void,
  *   home?: string, thread?: Record<string, unknown>, hooked?: boolean, args?: string[], env?: Record<string, string>, unset?: string[], auth?: string,
- *   params?: Record<string, unknown>, promptMs?: number, standIn?: boolean }} OpenOptions
+ *   params?: Record<string, unknown>, promptMs?: number }} OpenOptions
  * @typedef {{ init: any, model: string, offered?: string[], asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown>,
  *   proc?: AcpProcess | CodexProcess, sessionId?: string, threadId?: string, hookTrust?: import("../src/adapters/agents/codex/hooks.js").HookTrust | { why: string },
  *   modes?: { opened: string | null, now: string | null } }} Session  `modes`: an ACP session's, the mode it opened in and the one it runs in
@@ -315,16 +307,12 @@ const ended = (proc) =>
 /**
  * One session on the agent, through the protocol Filament speaks to it: the agent's cheapest model, the person's
  * answers from `onPermission`, its words collected. A prompt sent while a turn runs goes as that protocol sends words
- * mid-turn (ACP: a queued prompt; Codex: a steer). An agent with `standInOnly` opens on a stand-in alone, never on the
- * person's sign-in.
+ * mid-turn (ACP: a queued prompt; Codex: a steer).
  * @param {AgentSpec} agent
  * @param {OpenOptions} o
  * @returns {Promise<Session>}
  */
-const open = (agent, o) => {
-  if (agent.standInOnly && !o.standIn) return Promise.reject(new Error(`its probes run it on a stand-in for its model's API alone, never on the person's sign-in: ${agent.standInOnly}`));
-  return agent.kind === "codex" ? openCodex(agent, o) : openAcp(agent, o);
-};
+const open = (agent, o) => (agent.kind === "codex" ? openCodex(agent, o) : openAcp(agent, o));
 
 /**
  * Codex's app-server (src/adapters/agents/codex): a thread that asks before it writes, approvals answered from
@@ -2609,34 +2597,26 @@ function argsFor(decl, values) {
 const sectionsOf = (text) => [...text.matchAll(/<([a-z_]+)>\n/g)].map((m) => m[1]).filter((n, i, all) => all.indexOf(n) === i && text.includes(`</${n}>`));
 
 /**
- * The fence every session of agy's runs behind (agy-stand-in.mjs), made with the run's first: what agy tried to reach
- * beyond this machine is said as the run ends. @type {Awaited<ReturnType<typeof agyStandInEnv>> | null}
- */
-let agyFence = null;
-
-/**
  * A session of agy's whose model is the stand-in for Gemini's API at `base` (`geminiStandIn`): agy signed in with a key
- * that is none, in a throwaway --gemini-dir whose settings name Gemini its model's provider, no Google account of the
- * person's and nothing leaving the machine (agy-stand-in.mjs). Its folder is added to `homes`, for the probe to drop;
+ * that is none, in a throwaway --gemini-dir whose settings name Gemini its model's provider, the keyring's Google sign-in
+ * kept out as an added account's is (catalogues.js `folderEnv`). Its folder is added to `homes`, for the probe to drop;
  * `files` more of it, `args` more of agy's, `params` more of its session/new's, `env` more of its variables.
  * @param {AgentSpec} agent @param {string} base @param {string[]} homes
  * @param {{ cwd: string, settings?: Record<string, unknown>, files?: Record<string, string>, args?: string[], params?: Record<string, unknown>, env?: Record<string, string> } & Pick<OpenOptions, "onPermission" | "onUpdate" | "promptMs">} o
  */
 async function agyOnStandIn(agent, base, homes, o) {
-  agyFence ??= await agyStandInEnv();
+  const folderEnv = KNOWN_AGENTS.find((a) => a.id === "antigravity-acp")?.folderEnv || {};
   const home = scratch({ [`${agyAppDir(agent)}/settings.json`]: JSON.stringify({ modelProvider: "gemini", ...o.settings }), ...o.files }, "filament-parity-agy-home-");
   homes.push(home);
   return open(agent, {
     cwd: o.cwd,
     args: ["--gemini-dir", home, "--disable-telemetry", ...(o.args || [])],
-    // The fence's last: no probe's variables put agy back on the person's sign-in or past the fence.
-    env: { GEMINI_API_KEY: "parity-probe-no-key", GOOGLE_API_KEY: "parity-probe-no-key", GOOGLE_GEMINI_BASE_URL: base, ...o.env, ...agyFence.env },
+    env: { ...folderEnv, GEMINI_API_KEY: "parity-probe-no-key", GOOGLE_API_KEY: "parity-probe-no-key", GOOGLE_GEMINI_BASE_URL: base, ...o.env },
     auth: "gemini-api-key",
     params: o.params,
     onPermission: o.onPermission,
     onUpdate: o.onUpdate,
     promptMs: o.promptMs,
-    standIn: true,
   });
 }
 /** The app-data folder agy is started with, under its --gemini-dir. @param {AgentSpec} agent */
@@ -2776,8 +2756,8 @@ const AGY = {
 
   // Whether a switch agy takes holds back its own tools of the kinds Filament's stand in for, with no model called: its
   // sessions' requests go to a stand-in for Gemini's API on this machine (`geminiStandIn`), agy signed in with a key that
-  // is none, in a throwaway --gemini-dir, no Google account of the person's (`agyOnStandIn`). A plain session, then one
-  // under each switch tried: session/new's disableBuiltInTools, deny rules in its
+  // is none, in a throwaway --gemini-dir, the keyring's Google sign-in kept out as an added account's is (catalogues.js
+  // `folderEnv`). A plain session, then one under each switch tried: session/new's disableBuiltInTools, deny rules in its
   // settings, and a custom main agent whose `tools` list leaves those kinds' tools out (agents/ in its app-data folder,
   // found by `--agent`; by no path). A switch holds a kind where none of the kind's tools is offered under it while some
   // are without it, its artifacts where its <artifacts> section goes, and keeps agy's own agent where its system prompt
@@ -5206,12 +5186,8 @@ async function filesProbe(agent) {
   };
 }
 
-/**
- * Each agent's probes. Antigravity's are its own alone: the generic ones ask its model live, on the person's sign-in,
- * which it never runs on (`standInOnly`).
- * @type {Record<string, Record<string, Probe>>}
- */
-const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, cursor: { ...GENERIC, ...CURSOR }, "antigravity-acp": AGY };
+/** @type {Record<string, Record<string, Probe>>} */
+const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, cursor: { ...GENERIC, ...CURSOR }, "antigravity-acp": { ...GENERIC, ...AGY } };
 
 async function main() {
   const rest = process.argv.slice(2);
@@ -5222,7 +5198,7 @@ async function main() {
   const upstream = option("--upstream");
   const id = upstream || rest[0];
   const agent = upstream ? agentOfUpstream(upstream, option("--data") || appDataDir()) : id ? AGENTS[id] : undefined;
-  const probes = upstream ? (agent?.standInOnly ? AGY : PROBES[upstream] || GENERIC) : id ? PROBES[id] : undefined;
+  const probes = upstream ? PROBES[upstream] || GENERIC : id ? PROBES[id] : undefined;
   if (!id || !agent || !probes) {
     say(`usage: node scripts/parity-probe.mjs <${Object.keys(AGENTS).join("|")}> [--only a,b] [--write], or --upstream <id> [--data <folder>] [--only a,b] [--write]`);
     process.exit(2);
@@ -5244,13 +5220,9 @@ async function main() {
   // The version and model the probes run on, from a session of their own that asks nothing, read first: an offline
   // probe reads the records of that version (`probedVersion`). And for an ACP agent, the session methods its
   // initialize declares, which the conformance harness's stage declares as it plays the agent.
-  // An agent that runs on a stand-in alone opens it there too.
-  const initStand = agent.standInOnly ? await geminiStandIn("PROBE-OK") : null;
-  /** @type {string[]} */
-  const initHomes = [];
   try {
     const cwd = scratch();
-    const s = initStand ? await agyOnStandIn(agent, initStand.base, initHomes, { cwd }) : await open(agent, { cwd });
+    const s = await open(agent, { cwd });
     version = String(s.init?.agentInfo?.version || programVersion(agent));
     probedVersion = version;
     model = s.model;
@@ -5264,8 +5236,6 @@ async function main() {
     await s.close();
     drop(cwd);
   } catch {}
-  initStand?.close();
-  for (const h of initHomes) drop(h);
   for (const [i, name] of names.entries()) {
     say(`${i + 1}/${names.length} ${name}…`);
     const at = Date.now();
@@ -5278,17 +5248,6 @@ async function main() {
     }
   }
   if (probeHome) drop(probeHome);
-  if (agyFence) {
-    const tried = agyFence.fenced();
-    say(tried.length ? `agy tried to reach ${tried.join(", ")}: refused at the fence` : "agy tried to reach nothing beyond this machine");
-    // A Google service tried: agy reached for an account, which its stand-in should keep it from (agy-stand-in.mjs).
-    const google = tried.filter(googleHost);
-    if (google.length) {
-      traits["standIn.failed"] = { value: `agy tried ${google.join(", ")}: find what put it on a Google sign-in before probing it again`, probe: "standIn" };
-      process.exitCode = 1;
-    }
-    agyFence.close();
-  }
   // The day as the person's calendar has it (en-CA writes it YYYY-MM-DD); each trait probed now says it.
   const today = new Date().toLocaleDateString("en-CA");
   for (const t of Object.values(traits)) t.at = today;
@@ -5308,7 +5267,7 @@ async function main() {
 }
 
 main().then(
-  () => process.exit(Number(process.exitCode) || 0),
+  () => process.exit(0),
   (e) => {
     say(String(e?.stack || e));
     process.exit(1);

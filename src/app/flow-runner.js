@@ -317,12 +317,6 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
   };
 
   /**
-   * Nobody is at what started the flow, in words (`Flow.nobodyAt`: a program's press): what it sends — a box's team or
-   * agent, its line, its end — carries it, so none is a turn a person is at (sessions/service.js `nobodyAt`).
-   * @param {Flow} flow @returns {{ nobodyAt?: string }}
-   */
-  const nobodyOf = (flow) => (flow.nobodyAt ? { nobodyAt: flow.nobodyAt } : {});
-  /**
    * What an agent box is launched with: at its card's level, or reading only where drawn so (OA3, OA1-B8), its report
    * the flow's, waiting for a seat where none is free.
    * @param {Flow} flow @param {FlowBox} box @param {string} prompt
@@ -330,7 +324,6 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
   const launchSpec = (flow, box, prompt) => ({
     origin: /** @type {const} */ ("flow"),
     chainId: flow.chainId,
-    ...nobodyOf(flow),
     as: box.agent,
     ...(box.readOnly ? { may: "read" } : {}),
     prompt,
@@ -417,7 +410,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
           const place = cur.flow.place;
           // The worktree it makes is given the folder's uncommitted files where the person asked (Bring my uncommitted edits).
           const own = { name: ownName(cur.flow), ...(cur.flow.bring ? { bring: true } : {}) };
-          return besides().fire(flow.chainId, { team: box.agent, ask: a.ask, handoff: extra ? `${a.handoff}\n\n${extra}` : a.handoff, by: "flow", flow: { id: flow.id, box: box.id }, ...nobodyOf(flow), readOnly: box.readOnly, verify: false, notify: false, ...(box.model ? { model: box.model } : {}), ...(box.effort ? { effort: box.effort } : {}), ...(box.sees === "words" ? { reads: "words" } : {}), ...(place?.kind === "worktree" ? { own: { use: place } } : !place && writes(cur.box, roster()) ? { own } : {}) });
+          return besides().fire(flow.chainId, { team: box.agent, ask: a.ask, handoff: extra ? `${a.handoff}\n\n${extra}` : a.handoff, by: "flow", flow: { id: flow.id, box: box.id }, readOnly: box.readOnly, verify: false, notify: false, ...(box.model ? { model: box.model } : {}), ...(box.effort ? { effort: box.effort } : {}), ...(box.sees === "words" ? { reads: "words" } : {}), ...(place?.kind === "worktree" ? { own: { use: place } } : !place && writes(cur.box, roster()) ? { own } : {}) });
         })
         .then((row) => {
           if (!row) return;
@@ -677,7 +670,6 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
         id: flow.id,
         text: flow.end.text,
         envelope: endEnvelope(flow),
-        ...nobodyOf(flow),
         sent: (/** @type {string | null} */ how, /** @type {string | undefined} */ why) => {
           endWaits.delete(ref.fid);
           mark((f) => {
@@ -720,7 +712,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
       return;
     }
     const sub = box.run?.sub;
-    let r = sub ? registry().followUp(sub, { prompt: text, chainId: flow.chainId, by: "flow", deliver: false, description: `${box.name}: sent back`, ...nobodyOf(flow) }) : { ok: false, error: "" };
+    let r = sub ? registry().followUp(sub, { prompt: text, chainId: flow.chainId, by: "flow", deliver: false, description: `${box.name}: sent back` }) : { ok: false, error: "" };
     // Let go, or with no seat for its follow-up: a fresh start, which waits for one.
     if (!r.ok) r = registry().launch(launchSpec(flow, box, `${boxAsk(flow, box, at).prompt}\n\n${text}`));
     if (!r.ok) {
@@ -1160,17 +1152,16 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     /**
      * Start a drawn flow beside its chat (FL-D2): its first step's boxes start, and its main agent is told the flow as
      * it stands — with its next message, or into its running turn (OA-D8). Refused in words where the draft does not
-     * hold. `nobodyAt`: nobody is at what pressed Start, in words (a program's press), which it carries.
-     * @param {string} chainId @param {string} id @param {{ nobodyAt?: string | null }} [o]
+     * hold.
+     * @param {string} chainId @param {string} id
      */
-    start(chainId, id, { nobodyAt = null } = {}) {
+    start(chainId, id) {
       const flow = flowIn(chainId, id);
       if (flow.state !== "draft") throw refused(409, "the flow has started already");
       const problem = checkFlow(flow, roster(), { teamChat: teamChatOf(chainId), teams: teamsOn() });
       if (problem) throw refused(400, problem);
       flow.state = "running";
       flow.startedAt = now();
-      flow.nobodyAt = nobodyAt;
       save(flow);
       askAnswered(chainId, flow.id);
       log("info", `flows: ${flow.id} started beside ${chainId}: ${flow.steps.length} steps, ${boxesOf(flow).length} boxes`);
@@ -1185,11 +1176,10 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     /**
      * Start a drawn flow In place (OA4 case 1): a turn of the main agent opens to drive it — its message Filament's, the
      * flow as it stands and what the agent may do to it — and the first step's boxes start. Refused while a turn of the
-     * chat runs or a question waits for the person; a turn that does not start leaves the draft as it was. `nobodyAt`:
-     * nobody is at what pressed Start, in words (a program's press), which it carries.
-     * @param {string} chainId @param {string} id @param {{ nobodyAt?: string | null }} [o]
+     * chat runs or a question waits for the person; a turn that does not start leaves the draft as it was.
+     * @param {string} chainId @param {string} id
      */
-    async startInPlace(chainId, id, { nobodyAt = null } = {}) {
+    async startInPlace(chainId, id) {
       const flow = flowIn(chainId, id);
       if (flow.state !== "draft") throw refused(409, "the flow has started already");
       const problem = checkFlow(flow, roster(), { teamChat: teamChatOf(chainId), teams: teamsOn() });
@@ -1201,18 +1191,18 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
       } catch {}
       if (f?.busy) throw refused(409, "a turn runs in your chat: start the flow in place once it ends, or beside your chat now");
       if (f?.asking) throw refused(409, "a question waits for your answer in your chat: answer it first, or start the flow beside your chat");
-      Object.assign(flow, { state: "running", startedAt: now(), inPlace: true, drives: true, lost: null, nobodyAt });
+      Object.assign(flow, { state: "running", startedAt: now(), inPlace: true, drives: true, lost: null });
       told.set(flow.id, newsMark(flow));
       save(flow);
       /** @type {{ status: number, body: any }} */
       let r;
       try {
-        r = await postTurn(chainId, { content: [{ type: "text", text: driveNotice(flow, roster()) }], by: "beside", ...nobodyOf(flow) });
+        r = await postTurn(chainId, { content: [{ type: "text", text: driveNotice(flow, roster()) }], by: "beside" });
       } catch (/** @type {any} */ e) {
         r = { status: 500, body: { error: String(e?.message || e) } };
       }
       if (r.status < 200 || r.status >= 300) {
-        Object.assign(flow, { state: "draft", startedAt: null, inPlace: false, drives: false, nobodyAt: null });
+        Object.assign(flow, { state: "draft", startedAt: null, inPlace: false, drives: false });
         told.delete(flow.id);
         save(flow);
         letGo(chainId);

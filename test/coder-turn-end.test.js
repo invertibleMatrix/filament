@@ -47,7 +47,6 @@ describe("a turn that would end keeps going for an agent with no Stop hook (s4-t
     mkdirSync(ticks);
     shim = await startApp({
       memory: true,
-      window: true,
       configure: (cfg) => {
         cfg.upstreams = [
           { id: "agycli", name: "Antigravity", type: "acp", acp: { command: programNamed("agy"), args: [], env: { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: ticks, FAKE_ACP_LOG: logs.agy }, cwdDefault: projDir, permissions: "allow-all", hints: false } },

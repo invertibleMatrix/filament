@@ -20,14 +20,12 @@ import { FEED_LIMITS, SPACE_FILES, entryText, goneWords, machineFeed, needsShown
 import { fileKindOf } from "../../services/space-files.js";
 import { readFileSync } from "node:fs";
 import { ARCHIVED_ROW, atWords, headWords, listenWords, routineRunsOn, rowWords } from "../../core/routines.js";
-import { triggerChat } from "../../core/watchers.js";
 import { SPACE_ASKS, SPACE_EFFORTS } from "../../core/space-settings.js";
 import { asProcedure } from "../../services/memory/procedures.js";
 import { sendJson } from "../../app/pipeline/respond.js";
 import { branchOf, remoteKey, remoteKeys } from "../../adapters/git/inspect.js";
 import { agentFolderRefusal } from "./remote.js";
-import { pressRefused, programKind } from "../guards.js";
-import { programRefused } from "../../core/turn-by.js";
+import { pressRefused } from "../guards.js";
 import { pullAsksLess, pullFault } from "../../core/space-pulls.js";
 import { LANES_MAX, placeFiles } from "../../app/space-lanes.js";
 import { guard as guardWith } from "./guard.js";
@@ -239,9 +237,8 @@ export function spaceRoutes(a) {
    * is named. @param {string | undefined} model @returns {{ problem?: string }}
    */
   const modelProblemOf = (model) => {
-    // A Space's model runs its routines and an app's asks, with nobody at their chats (`unattendedProblem`).
     /** @type {string | null} */
-    const cannot = model ? a.unattendedProblem?.(poolName(model)) || (a.subagentModelProblem ? a.subagentModelProblem(poolName(model)) : null) : null;
+    const cannot = model && a.subagentModelProblem ? a.subagentModelProblem(poolName(model)) : null;
     return cannot ? { problem: cannot } : {};
   };
   /** A body that is a JSON object, else the refusal that says what it is. @param {any} r @param {string} shape */
@@ -914,12 +911,6 @@ export function spaceRoutes(a) {
         const { id } = projectOf(r);
         if (!sync) throw refused(503, "syncs are not wired in this Filament");
         const b = await objectBody(r, '{ lanes: [{ chain, when: "now" | "after" }], also?, asks? }');
-        // A program's sync (guards.js `programKind`) would start a turn in each lane's chat at rest: refused where one's
-        // agent answers only a person at work, naming why.
-        const kind = programKind(r.req, r.who, a.devices || null);
-        const lanes = kind && Array.isArray(b.lanes) ? b.lanes : [];
-        const lone = lanes.map((/** @type {any} */ l) => (typeof l?.chain === "string" ? a.chatAloneProblem?.(l.chain) || null : null)).find(Boolean) || null;
-        if (kind && lone) throw refused(403, `${programRefused(kind, "sync a chat on this model")}: ${lone}`);
         const need = byNeed(id);
         let made = {};
         const out = sync.run(id, b, { ready: () => void (made = need()) });
@@ -1272,12 +1263,6 @@ export function spaceRoutes(a) {
         const b = await objectBody(r, "{ at?, seal? }");
         if (b.at != null && !Number.isFinite(b.at)) throw refused(400, "at is the routine's `at`, a number, as the Space gave it");
         if (b.seal != null && typeof b.seal !== "string") throw refused(400, "seal is the seal its sheet read, as GET …/script gave it");
-        // A watcher whose wake or guidance goes to a chat whose agent answers only a person at work runs nothing there
-        // (`chatAloneProblem`): refused in words, as each of its wakes would be.
-        const w = runsOf(id).routines.find((x) => x.id === String(r.params.id));
-        const to = w?.trigger ? [...(w.wakes === "chat" ? [String(w.madeIn || "")] : []), ...(w.guides ? [triggerChat(w.trigger)] : [])].filter(Boolean) : [];
-        const lone = to.map((chat) => a.chatAloneProblem?.(chat) || null).find(Boolean) || null;
-        if (lone) throw refused(409, `“${w?.title}” wakes a chat that takes no turn nobody is at: ${lone}`);
         try {
           // Compared and pinned in one step, inside the Switch on: the bytes kept are the bytes whose seal was asked.
           store().routineOn(id, String(r.params.id), b.at ?? null, { nameOf, pins: (w) => scripts?.approve(id, w, b.seal ?? null) ?? null });
@@ -1314,8 +1299,7 @@ export function spaceRoutes(a) {
         if (b.effort != null && typeof b.effort !== "string") throw refused(400, "effort is a level, or \"\" for the model's own");
         const model = b.model.trim();
         /** @type {string | null} */
-        // A routine runs with nobody at its chat (`unattendedProblem`).
-        const cannot = model ? a.unattendedProblem?.(poolName(model)) || (a.subagentModelProblem ? a.subagentModelProblem(poolName(model)) : null) : null;
+        const cannot = model && a.subagentModelProblem ? a.subagentModelProblem(poolName(model)) : null;
         if (cannot) throw refused(409, `“${model}” cannot run: ${cannot}`);
         store().routineModel(id, String(r.params.id), model, typeof b.effort === "string" ? b.effort.trim() : "");
         return sendJson(r.res, 200, { ok: true, space: shown(id) });

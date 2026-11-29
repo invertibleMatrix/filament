@@ -266,7 +266,6 @@ describe("Antigravity's own file tools and commands are judged by the chat's swi
     mkdirSync(ticks);
     shim = await startApp({
       memory: true,
-      window: true,
       configure: (cfg) => {
         const agy = programNamed(root, "agy");
         // Its session's capabilities as agy 1.5.15 declares them (the parity probe's `init`): added folders among them.
@@ -519,7 +518,6 @@ describe("Antigravity's hooks folder as its session opens again", () => {
     const shim = await startApp({
       dataDir,
       keep: true,
-      window: true,
       configure: (cfg) => {
         const all = { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_AGY_HOOKS: "1", FAKE_ACP_SESSION_CAPS: "additionalDirectories,close,list,resume", FAKE_ACP_CALLS: calls, ...env };
         cfg.upstreams = [{ id: "agycli", name: "Antigravity", type: "acp", acp: { command: agy, args: [], env: all, cwdDefault: projDir, permissions: "allow-all", hints: false } }];
@@ -668,7 +666,6 @@ describe("Antigravity's hooks before its model calls and as its turn would end c
     mkdirSync(ticks);
     writeFileSync(join(projDir, "readme.txt"), "the readme");
     shim = await startApp({
-      window: true,
       configure: (cfg) => {
         const agy = programNamed(root, "agy");
         const env = { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_AGY_HOOKS: "1", FAKE_ACP_SESSION_CAPS: "additionalDirectories,close,list,resume", FAKE_ACP_TICK_DIR: ticks, FAKE_ACP_LOG: logs.prompts, FAKE_ACP_SEEN: logs.seen, FAKE_ACP_CALLS: logs.calls };

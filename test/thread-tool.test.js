@@ -74,11 +74,9 @@ function archiveOn(starter) {
  * are projects already; `turn`: how a brief's turn answers; `facts`: how each chat's turn stands, as the sessions
  * service reads it (`besideFacts`), changed by the test; `meta`: the starter's; `threadOf`: the chat that started it;
  * `effective`: its settings; `archive`: one kept from an earlier runner, as a restart finds it.
- * `modeOf`: the mode a turn on a model sets its coding agent to (engine.js `agentModeOf`). `nobodyAt`: who, in words,
- * is not at the starter's turn (server.js `nobodyAtLaunch`).
+ * `modeOf`: the mode a turn on a model sets its coding agent to (engine.js `agentModeOf`).
  * @param {{ starter?: any, known?: string[], turn?: () => Promise<{ status: number, body: any }>, models?: Record<string, string | null>, facts?: Map<string, any>,
- *   meta?: any, threadOf?: string, effective?: any, archive?: ReturnType<typeof archiveOn>, slow?: boolean, modeOf?: (model: string) => string | null,
- *   nobodyAt?: (chainId: string) => string | null }} [o]
+ *   meta?: any, threadOf?: string, effective?: any, archive?: ReturnType<typeof archiveOn>, slow?: boolean, modeOf?: (model: string) => string | null }} [o]
  */
 function rig(o = {}) {
   /** @type {any[]} */
@@ -146,7 +144,6 @@ function rig(o = {}) {
     },
     folderOk: (f) => (existsSync(f) ? { ok: true, why: null } : { ok: false, why: f.startsWith(root) ? "missing" : "outside" }),
     ...(o.modeOf ? { modeOf: o.modeOf } : {}),
-    ...(o.nobodyAt ? { nobodyAt: o.nobodyAt } : {}),
     wait: () => Promise.resolve(),
   });
   /** @type {any[]} */
@@ -197,16 +194,6 @@ describe("the thread tool", () => {
     assert.equal(r.starts(), 1, "counted until the person writes");
     const plain = await rig().threads.start("s1", { brief: "Own the API.\nMore lines." });
     assert.deepEqual([plain.model, plain.effort, plain.title], ["claude-code/sonnet", null, "Own the API."], "this chat's model; its title the brief's first line");
-  });
-
-  // (fails before: yes — a thread a routine's run started ran its chat's agent as the person's, nobody at it)
-  test("a thread started from a turn nobody is at: its chat is marked so (sessions/service.js reads the mark); one started from the person's is not", async () => {
-    const lone = rig({ nobodyAt: (id) => (id === "s1" ? "a routine's run" : null) });
-    const t = await lone.threads.start("s1", { brief: "Look into it." });
-    assert.equal(lone.archive.meta.get(t.id)?.nobodyAt, "a thread started from a routine's run");
-    const theirs = rig({ nobodyAt: () => null });
-    const p = await theirs.threads.start("s1", { brief: "Look into it." });
-    assert.equal(theirs.archive.meta.get(p.id)?.nobodyAt, undefined);
   });
 
   // (fails before: yes — threads are new)

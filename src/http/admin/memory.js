@@ -932,9 +932,6 @@ export function memoryRoutes(a) {
           if (v && v !== "auto" && v !== "off") {
             const d = a.dryRun({ body: { model: v, messages: [{ role: "user", content: "." }] } });
             if (!d.ok) return sendJson(r.res, 400, { error: `summarizer: ${d.error}` });
-            // Memory's calls run with nobody at them: a coding agent that answers only a person at work takes none.
-            const alone = a.unattendedProblem?.(v.replace(/^agent\//, "")) || null;
-            if (alone) return sendJson(r.res, 400, { error: `summarizer: ${alone}` });
           }
           models.summarizer = v === "auto" ? "" : v;
         }

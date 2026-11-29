@@ -75,8 +75,6 @@ export function agentCardRoutes(a) {
   const cards = a.agentCards;
   /** Why a model cannot run a sub-agent now, or null (the launch's own rule). @type {(name: string) => string | null} */
   const modelProblem = a.subagentModelProblem;
-  /** Why a model runs nothing that runs by itself, a routine's run, or null. @type {(name: string) => string | null} */
-  const aloneProblem = a.unattendedProblem || (() => null);
   /**
    * Who uses each card, by tag (cards nobody uses are left out): the teams it leads or is a member of — `words` says
    * the team adds a line of its own for that member — and the starts that launch it.
@@ -163,14 +161,12 @@ export function agentCardRoutes(a) {
     ],
     [
       // The editor's check of a model as it is picked: why a card on it could not run now, or null. Its own path, as
-      // the list's below: under /agents it would be the address of an agent. `alone=1`: for what runs by itself (a
-      // routine's sheet), whose model may also be one that answers only a person at work.
+      // the list's below: under /agents it would be the address of an agent.
       "GET",
       "/subagents/model-problem",
       guard((r) => {
         const model = String(r.url.searchParams.get("model") || "").trim().replace(/^agent\//, "");
-        const alone = r.url.searchParams.get("alone") === "1";
-        return sendJson(r.res, 200, { model, problem: model ? (alone ? aloneProblem(model) : null) || modelProblem(model) : null });
+        return sendJson(r.res, 200, { model, problem: model ? modelProblem(model) : null });
       }),
     ],
     [

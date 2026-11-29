@@ -4,9 +4,9 @@
 // one's ParentProcessId —, which a busy machine slows past their time: under eight test files at a time taskkill
 // overran its 10 s some 38 times a run, and where WMI was saturated (HRESULT 0x80041032) every stop failed at once.
 // The system's own table holds the same — each process's id, its parent's, when it was made — in one call
-// (NtQuerySystemInformation), read through a type Windows PowerShell compiles for the call: measured 11-28, 0.3 s
-// idle and 0.6 s with WMI held by 16 loops, where a 7-process tree's taskkill /T took 2.3 s and 6.6 s, and
-// Get-CimInstance's table 2.7 s and 6.2 s.
+// (NtQuerySystemInformation), read through a type Windows PowerShell compiles for the call (as agents/agy-quota.js
+// reads the keyring): measured 11-28, 0.3 s idle and 0.6 s with WMI held by 16 loops, where a 7-process tree's
+// taskkill /T took 2.3 s and 6.6 s, and Get-CimInstance's table 2.7 s and 6.2 s.
 import { execFile } from "node:child_process";
 import { win32 } from "node:path";
 import { durationWords } from "../../core/text.js";

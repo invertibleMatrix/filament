@@ -25,8 +25,6 @@ const BY_ERROR_KIND = {
   billing_error: "auth",
   // Cursor's SDK on a plan its Cloud Agent is not in (TinyQuest's of 11-18): never tried again, until the plan changes.
   plan_required: "auth",
-  // An account Filament starts no program for (core/catalogues.js `launchRefused`): never tried again, until it goes.
-  account_refused: "auth",
   rate_limit: "limit",
   overloaded: "limit",
   invalid_request: "refusal",
@@ -202,7 +200,7 @@ export function saysPlanRefused(e) {
 /**
  * What a coding agent's failure says of its account (TG2-D54), or null where it is not the account's: a prompt it
  * refused, or one too long for its context. A limit while the account's plan has a spent window is an out until that
- * window resets — one that bounds only some models (a plan's groups) where it bounds the turn's; else the agent's
+ * window resets — one that bounds only some models (Antigravity's groups) where it bounds the turn's; else the agent's
  * error kind and words are read as a provider's are (core/provider-cause.js); what they leave unsaid goes by the
  * failure's kind — a sign-in an account, a limit a rate, a process or pipe that broke a busy. Its error kind as
  * `errorKindOf` reads it, the first a provider's cause knows.

@@ -53,9 +53,7 @@ function keepAttempt(ctx, { usage, finish }, spent) {
 }
 
 /**
- * A turn that failed early with a `refused` status is one its agent was never asked for: the reply, where no
- * candidate after it answers, has that status, and tells the client not to send it again.
- * @param {{ turn: (args: AcpTurnArgs) => Promise<{ failedEarly: true, error: string, refused?: number, reason?: string, detail?: string | null, spent?: any, where?: NonNullable<AcpTurnArgs["failedBefore"]> } | void> }} agentTurn
+ * @param {{ turn: (args: AcpTurnArgs) => Promise<{ failedEarly: true, error: string, reason?: string, detail?: string | null, spent?: any, where?: NonNullable<AcpTurnArgs["failedBefore"]> } | void> }} agentTurn
  * @returns {import("../context.js").Stage}
  */
 export const dispatch = (agentTurn) => async (ctx, deps) => {
@@ -189,8 +187,6 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         // Only a harness session's own turn, asked for by its page (R3): a front-door reply stays byte for byte.
         runEvents: ctx.pre?.api === "session" && ctx.pre?.runEvents === true,
         unattended: ctx.pre?.api === "session" && ctx.pre?.unattended === true,
-        // Nobody is at the session turn, in words: every candidate reads it, a backup as the first.
-        nobodyAt: ctx.pre?.api === "session" ? ctx.pre.nobodyAt || null : null,
         // What the agent the session moved to is handed with its first prompt (sessions/reattach.js `handoverFor`).
         handover: ctx.pre?.api === "session" ? ctx.pre.handover ?? null : null,
         session: ctx.pre?.api === "session",
@@ -201,9 +197,7 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         reseed: reseedAt(candUp.id),
       });
       if (r?.failedEarly) {
-        // A refusal never stands over what an earlier candidate failed on: that failure is the reply's to say.
-        if (!r.refused) trail.lastError = { status: 502, message: r.error };
-        else if (!trail.lastError) trail.lastError = { status: r.refused, message: r.error, upstream: candUp.id, retryable: false };
+        trail.lastError = { status: 502, message: r.error };
         // An agent's failure is the trail's as a provider's is: its headline, and under it what the agent wrote as
         // it ended (HarnessV4_Tasks B10).
         trail.note(candUp.id, null, r.reason || r.error, r.detail);

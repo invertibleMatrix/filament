@@ -58,7 +58,6 @@ import { cutReportOfRun } from "../../core/run-work.js";
 import { isArtifactName } from "../../core/artifacts.js";
 import { parseModelSuffix } from "../../core/shaping.js";
 import { callRoom, findUpstream, outputCeiling } from "../../core/routing.js";
-import { agentAttendedOnly } from "../../core/catalogues.js";
 import { imageBlock } from "../../core/media.js";
 import { attachments, fileBlocks } from "./attach.js";
 import { estimateBodyTokens, estimateTokens, fittedMaxTokens } from "../../core/tokens.js";
@@ -115,9 +114,9 @@ const envelopeOf = (d) => ({
 });
 /**
  * What a waiting message's chat still owes it, kept across a restart: a wake (`wakes`) and the words it says (`about`),
- * who was not at what it brings back (`nobodyAt`), the telling of a letter (`fresh`). @param {Partial<Delivery>} d
+ * the telling of a letter (`fresh`). @param {Partial<Delivery>} d
  */
-const owedOf = (d) => ({ ...(d.wakes ? { wakes: true } : {}), ...(d.about === "check" || d.about === "command" || d.about === "merge" || d.about === "card" ? { about: d.about } : {}), ...(typeof d.nobodyAt === "string" && d.nobodyAt ? { nobodyAt: d.nobodyAt } : {}), ...(d.fresh ? { fresh: true } : {}) });
+const owedOf = (d) => ({ ...(d.wakes ? { wakes: true } : {}), ...(d.about === "check" || d.about === "command" || d.about === "merge" || d.about === "card" ? { about: d.about } : {}), ...(d.fresh ? { fresh: true } : {}) });
 // An envelope's words (HarnessV4_Envelopes_Plan): kept in envelopes.js, which the loop reads too.
 export { SUBJECT_CHARS, envelopeLine, sealedListText, subjectOf } from "./envelopes.js";
 /** Characters of a task and of a report the page's cards and the registry's views carry (models get them whole). */
@@ -394,8 +393,6 @@ const sinceBlock = (v, r, w) =>
  *   after (app/sessions/service.js `sinceMessage`); 0: from the session's start
  * @property {(chainId: string) => boolean} [asking]  whether a question the session's turn paused on waits for the
  *   person's answer (app/sessions/service.js `asking`): a pause is no end of the turn
- * @property {(chainId: string) => string | null} [nobodyAt]  whether nobody is at the session's turn that runs now, or at
- *   the chat (a routine's, an ask's), in words (app/sessions/service.js `nobodyAtNow`): what its agent launches carries it
  * @property {(o: { chainId: string, projectId: string | null, launchedBy: string | null, task: string, tools: string[], model: string }) => Promise<{ text: string, count: number } | null>} brief
  *   memory's brief for the task (HarnessV3-Memory M7-1): its words and how many memory lines they hold; `launchedBy`, the
  *   run of the turn that launched it (none for the developer's own launch); `model`, the one its calls go out on
@@ -765,7 +762,6 @@ const stillMarked = (repo, path) => {
  * @property {number} [envelope]
  * @property {boolean} [wakes]
  * @property {"check" | "command" | "merge" | "card"} [about]
- * @property {string} [nobodyAt]
  * @property {boolean} [fresh]
  */
 /**
@@ -1036,8 +1032,6 @@ const actedBy = (sa, e) => {
  * @property {SubagentOrigin} origin
  * @property {string} chainId  the launching session
  * @property {string} prompt  the task
- * @property {string | null} [nobodyAt]  nobody is at what launches it, in words (a flow a program started, a program's
- *   launch): its run carries it (`Exchange.nobodyAt`)
  * @property {string} [description]  three to five words for the cards; the task's first line when missing
  * @property {string} [worker]  the worker card a launch runs as, by its tag (services/agent-cards.js): missing,
  *   Builder — `builder` and `reviewer` are whoever holds those places in the session (AG-80). A team's worker is its role's
@@ -1332,8 +1326,6 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {string} description  what it was asked, in a line (`lineOf`): a row names a sub-agent by its newest
  *   exchange's, so a follow-up's task shows (HarnessV3-Launch RD-D5)
  * @property {SubagentOrigin} by  who started it (a follow-up may come from someone other than the launcher)
- * @property {string} [nobodyAt]  nobody is at what sent it, in words (sessions/service.js `nobodyAt`): the main agent's
- *   call in a turn nobody is at, or Filament's own start of it after one — its run carries it (`hostOf`)
  * @property {string | null} runId  the host request's id (its run in the run log)
  * @property {string} [mirror]  one on another machine: the run here that shows its turn there (`mirrorRun`) — never
  *   `runId`, which a stop or a message steers into
@@ -1605,8 +1597,6 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   it wakes nothing — no wait of a running turn, no chat — and rides the wake their last end brings (`wake`)
  * @property {boolean} [fresh]  a letter sealed while no turn of its chat read it (`letter`, a turn's close): the agent is
  *   told of it once — the next turn's start lists it and draws its card (`fresh`), else its next step says it (`take`)
- * @property {string} [nobodyAt]  nobody was at what it brings back, in words: the exchange it reports or writes from
- *   (`Exchange.nobodyAt`: a program's launch, a turn nobody was at) — a wake for it has nobody at it either (`markedDue`)
  */
 /**
  * @typedef {object} Launched  what one exchange spent, and the run of the turn that launched it
@@ -4458,9 +4448,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const ends = [.../** @type {Outcome[]} */ (sa.exchanges.slice(Math.max(0, exchange - back), exchange).map((x) => x.outcome).filter(Boolean)), o, ...others];
     const wrote = ends.some((x) => x.wrote);
     const writes = wrote ? writesOf(sa, ends) : undefined;
-    // Who was not at what sent the exchange goes with its report: a wake for it has nobody at it either.
-    const nobodyAt = sa.exchanges[exchange]?.nobodyAt;
-    enqueue(sa.chainId, { text, from: sa.id, description: sa.description, kind: "report", exchange, ...(late ? { sent: true } : {}), ...sealing, spends: launchedBy ? ends.map((x) => ({ launchedBy, spentUsd: x.spentUsd, toolCalls: x.toolCalls, roundIds: x.roundIds })) : [], wrote, ...withWrites(writes), ...(nobodyAt ? { nobodyAt } : {}) }, { wait });
+    enqueue(sa.chainId, { text, from: sa.id, description: sa.description, kind: "report", exchange, ...(late ? { sent: true } : {}), ...sealing, spends: launchedBy ? ends.map((x) => ({ launchedBy, spentUsd: x.spentUsd, toolCalls: x.toolCalls, roundIds: x.roundIds })) : [], wrote, ...withWrites(writes) }, { wait });
   };
   /** Whether a loop at work in this session takes others' results sealed (`subagents.envelopes`, EN-D8). @param {string} chainId */
   const sealsOn = (chainId) => String(settingsOf(chainId).sub?.envelopes || "sealed") !== "whole";
@@ -5591,19 +5579,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * `fresh`: a fresh agent takes the thread up with it, and why (BW-10). `why`: why it started by itself, and `look`:
    * it watches — no mark in the chat, and its answer is read for a verdict (`LaunchSpec`). `bounce`: Filament sends the
    * worker back with it, its check having failed on that command, the first time or the second (TG2-D45); `folder`: the
-   * same for the folder's check after its lead applied its change (TG2-D55). `nobodyAt`: nobody is at what sends it, in
-   * its sender's words (`Exchange.nobodyAt`).
+   * same for the folder's check after its lead applied its change (TG2-D55).
    * @param {Subagent} sa @param {(signal: AbortSignal) => Promise<any[]>} compose  given the exchange's stop
-   * @param {{ prompt: string, description: string, by: SubagentOrigin, parent: LaunchParent | null, pictures?: string[], files?: string[], handed?: string | null, fresh?: "restart" | "let-go" | null, why?: string | null, bounce?: { command: string, n: number } | null, folder?: { command: string, n: number } | null, nobodyAt?: string | null }} o
+   * @param {{ prompt: string, description: string, by: SubagentOrigin, parent: LaunchParent | null, pictures?: string[], files?: string[], handed?: string | null, fresh?: "restart" | "let-go" | null, why?: string | null, bounce?: { command: string, n: number } | null, folder?: { command: string, n: number } | null }} o
    */
-  const exchange = (sa, compose, { prompt, description, by, parent, pictures = [], files = [], handed = null, fresh = null, why = null, bounce = null, folder = null, nobodyAt: said = null }) => {
+  const exchange = (sa, compose, { prompt, description, by, parent, pictures = [], files = [], handed = null, fresh = null, why = null, bounce = null, folder = null }) => {
     const sentIn = sentInBy(parent);
-    // Nobody is at it where nobody was at what sent it: what its sender says (`said`: a flow a program started, a
-    // program's launch), the main agent's call or a `/subagent` typed in a turn nobody is at (the session's word,
-    // `nobodyAt`), or Filament's own start of it after such an exchange, or in such a turn or chat.
-    const nobodyAt = said || (by === "agent" || by === "command" ? ctx?.nobodyAt?.(sa.chainId) || null : by === "self" ? sa.exchanges.at(-1)?.nobodyAt || ctx?.nobodyAt?.(sa.chainId) || null : null);
     /** @type {Exchange} */
-    const ex = { prompt, description, by, runId: null, status: "running", startedAt: now(), endedAt: null, outcome: null, delivery: null, ...(nobodyAt ? { nobodyAt } : {}), ...(sentIn ? { sentIn } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files } : {}), ...(handed ? { handed: { source: handed, files: null } } : {}), ...(fresh ? { fresh } : {}), ...(why ? { why } : {}), ...(bounce ? { bounce: bounce.n } : {}), ...(folder ? { folder: folder.n } : {}) };
+    const ex = { prompt, description, by, runId: null, status: "running", startedAt: now(), endedAt: null, outcome: null, delivery: null, ...(sentIn ? { sentIn } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files } : {}), ...(handed ? { handed: { source: handed, files: null } } : {}), ...(fresh ? { fresh } : {}), ...(why ? { why } : {}), ...(bounce ? { bounce: bounce.n } : {}), ...(folder ? { folder: folder.n } : {}) };
     sa.exchanges.push(ex);
     sa.status = "running";
     // A mark before it can be undone no more (`markUndoable`): what it held goes now, whatever this exchange comes to.
@@ -6968,7 +6951,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const pictures = Array.isArray(spec.images) ? spec.images : [];
     const files = Array.isArray(spec.attachedFiles) ? spec.attachedFiles : [];
     const why = spec.origin === "self" ? String(spec.why || "").trim() || null : null;
-    const done = exchange(sa, async () => withPictures(withFiles(await compose(), files), pictures), { prompt, description: sa.description, by: spec.origin, parent, pictures: pictures.map((p) => p.name), files: files.map((f) => f.name), handed: changes, why, nobodyAt: spec.nobodyAt || null });
+    const done = exchange(sa, async () => withPictures(withFiles(await compose(), files), pictures), { prompt, description: sa.description, by: spec.origin, parent, pictures: pictures.map((p) => p.name), files: files.map((f) => f.name), handed: changes, why });
     // Its first message is made at once; an exchange that ends without it knowing had none (a launch never waits on it).
     void done.then(() => treeKnown(false));
     wait?.endsWith(done);
@@ -7213,13 +7196,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * that thread where `prompt` is empty, from where its conversation stands. `synced`: Filament's note of the folder
    * brought into its worktree first (`syncWork`), ahead of the message. `moved`: the follow-up of the move of its work
    * onto the folder, which holds it meanwhile. `dry`: only whether it would go — its refusal, or ok with no exchange.
-   * `attached`: what the main agent attached (`attach`, attach.js), after the message's words. `nobodyAt`: nobody is at
-   * what sends it, in its sender's words (a flow a program started, a program's message: `Exchange.nobodyAt`).
+   * `attached`: what the main agent attached (`attach`, attach.js), after the message's words.
    * @param {string} id
-   * @param {{ prompt: string, chainId: string, by?: SubagentOrigin, parent?: LaunchParent | null, lead?: LeadCall | null, background?: boolean, deliver?: boolean, description?: string, correction?: boolean, changes?: string | null, why?: string | null, folder?: { command: string, n: number } | null, again?: boolean, synced?: string | null, moved?: boolean, dry?: boolean, attached?: import("./attach.js").Attached | null, nobodyAt?: string | null }} o
+   * @param {{ prompt: string, chainId: string, by?: SubagentOrigin, parent?: LaunchParent | null, lead?: LeadCall | null, background?: boolean, deliver?: boolean, description?: string, correction?: boolean, changes?: string | null, why?: string | null, folder?: { command: string, n: number } | null, again?: boolean, synced?: string | null, moved?: boolean, dry?: boolean, attached?: import("./attach.js").Attached | null }} o
    * @returns {{ ok: true, id: string, done: Promise<Outcome>, marked: number } | { ok: false, error: string }}
    */
-  function followUp(id, { prompt, chainId, by = "owner", parent: given = null, lead = null, background, deliver: deliverIt, description, correction = false, changes = null, why: started = null, folder = null, again: retry = false, synced = null, moved = false, dry = false, attached = null, nobodyAt: nobodySaid = null }) {
+  function followUp(id, { prompt, chainId, by = "owner", parent: given = null, lead = null, background, deliver: deliverIt, description, correction = false, changes = null, why: started = null, folder = null, again: retry = false, synced = null, moved = false, dry = false, attached = null }) {
     const parent = lead ? leadParent(String(chainId || ""), lead) : given;
     if (lead && !parent) return { ok: false, error: `the lead's turn ${lead.runId} is not running in this session` };
     recall(String(chainId || ""));
@@ -7318,7 +7300,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         const before = [...(copy ? [copy] : []), ...(synced ? [synced] : []), ...(since ? [since] : []), ...(patch ? [patch] : [])];
         return withUserText(before.reduce(withUserText, convo), text);
       }, attached),
-      { prompt: text, description: lineOf(description, text), by: asker, parent, pictures: attached?.images.map((i) => i.name) || [], files: attached?.files.map((f) => f.name) || [], handed: handed.source, fresh: why, why: asker === "self" ? started : null, folder, nobodyAt: nobodySaid },
+      { prompt: text, description: lineOf(description, text), by: asker, parent, pictures: attached?.images.map((i) => i.name) || [], files: attached?.files.map((f) => f.name) || [], handed: handed.source, fresh: why, why: asker === "self" ? started : null, folder },
     );
     if (asker === "owner" || asker === "self")
       mark(sa, "dispatch", { model: sa.model, view: sa.view, may: sa.may, memory: sa.memory, deliver: sa.deliver, followUp: true, ...(handed.source ? { handed: handed.source } : {}), ...askedOf(sa, text, asker === "self" ? started : null) });
@@ -9246,13 +9228,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const body = String(text || "").trim();
     if (!body) return { ok: false, error: "a message needs words" };
     const runId = sa.exchanges.at(-1)?.runId;
-    // Words of its lead's, the chat's agent's or its graph's from a turn nobody is at (`ctx.nobodyAt`: a goal's round,
-    // say) would drive an agent that answers only a person at work with nobody there (core/catalogues.js
-    // `agentAttendedOnly`); the developer's own are theirs.
-    const nobody = from !== "harness" ? ctx?.nobodyAt?.(sa.chainId) || null : null;
-    const upId = nobody ? sa.callsOn?.provider || ctx?.modelFacts?.(sa.model)?.at?.upstream || null : null;
-    const up = upId ? findUpstream(config(), String(upId)) : null;
-    if (nobody && up && agentAttendedOnly(up)) return { ok: false, error: `${sa.team ? sa.team.role : "sub-agent"} ${sa.id} runs on ${up.name || up.id}, which answers only in a chat a person works in, and ${nobody} has nobody at it: tell the developer instead` };
     if (!runId) {
       run.held.push({ text: body, from });
       return { ok: true };
@@ -9961,10 +9936,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const chain = String(chainId || "");
       if (stopping || !chain) return { ok: false, at: null };
       const c = chainState(chain);
-      // A sub-agent's letter goes as what sent its running exchange went (`Exchange.nobodyAt`): a program's launch, say.
-      const nobodyAt = via === "agent" ? subs.get(String(from))?.exchanges.at(-1)?.nobodyAt : undefined;
       /** @type {Delivery} */
-      const d = { text: String(text), from: String(from), description: String(description), kind: "result", seal: true, subject: String(subject), sender: String(sender), via: via === "steer" || via === "agent" ? via : "chat", spends: [], wrote: false, ...(nobodyAt ? { nobodyAt } : {}) };
+      const d = { text: String(text), from: String(from), description: String(description), kind: "result", seal: true, subject: String(subject), sender: String(sender), via: via === "steer" || via === "agent" ? via : "chat", spends: [], wrote: false };
       if (liveTurnOf(chain)) {
         enqueue(chain, d);
         return { ok: true, at: "turn" };
@@ -10106,33 +10079,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * chat goes on by itself to read it (the waker's, sessions/wake.js; the owner's of 10-28). @param {string} chainId
      */
     reportsDue: (chainId) => chainState(chainId).queue.some((d) => d.wakes === true),
-    /**
-     * Whether any of what waits to wake the session, in its queue (`reportsDue`) or sealed (`lettersDue`), is its own
-     * work's — a report or a result of what it launched, a letter of its sub-agent's or of the fork that weighed the
-     * person's message aside —, never another chat's letter (`via` "chat"), which nobody at this chat sent, nor what
-     * an exchange nobody was at brings back (`nobodyAt`: `markedDue`).
-     * @param {string} chainId
-     */
-    ownWorkDue: (chainId) => {
-      const c = chainState(chainId);
-      return [...c.queue, ...c.sealed].some((d) => d.wakes === true && d.via !== "chat" && !d.nobodyAt);
-    },
-    /**
-     * Who was not at what the first of the session's waking messages that says so brings back (`Delivery.nobodyAt`: a
-     * sub-agent's report of a program's launch), or null. @param {string} chainId @returns {string | null}
-     */
-    markedDue: (chainId) => {
-      const c = chainState(chainId);
-      return [...c.queue, ...c.sealed].find((d) => d.wakes === true && !!d.nobodyAt)?.nobodyAt || null;
-    },
-    /**
-     * The chats whose letters wait to wake the session (`lettersDue`, and those whole in its queue): each sender once.
-     * @param {string} chainId @returns {string[]}
-     */
-    lettersFrom: (chainId) => {
-      const c = chainState(chainId);
-      return [...new Set([...c.sealed, ...c.queue].filter((d) => d.wakes === true && d.via === "chat").map((d) => String(d.from)))];
-    },
     /**
      * What the messages that wake the chat are about, each kind once, in the order they came (the nudge map of 11-10):
      * "report" for another agent's report or result, else a graph's word's `about` — the wake says which. A graph task's
@@ -11203,9 +11149,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           }
         : null;
       // `readsAs`: the mode its launching turn fixed, which one that may only read reads under (turn.js `sessionMode`);
-      // null: the session's as it stands, as for a launch of the person's. `nobodyAt`: nobody is at what sent this
-      // exchange, in words (`exchange`), which an agent that answers only a person at work does not answer (acp-turn.js).
-      return { id: sa.id, ...(ex?.nobodyAt ? { nobodyAt: ex.nobodyAt } : {}), ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) }, may: sa.may, readsAs: sa.mode || null, readOnly, team: sa.team, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, supervise: !!sa.run.look, askLead: !!sa.team, grants: workdir ? sa.grants : null, planHeld: !!sa.run.planHeld, held, notes: standingNotes(sa), ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
+      // null: the session's as it stands, as for a launch of the person's.
+      return { id: sa.id, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) }, may: sa.may, readsAs: sa.mode || null, readOnly, team: sa.team, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, supervise: !!sa.run.look, askLead: !!sa.team, grants: workdir ? sa.grants : null, planHeld: !!sa.run.planHeld, held, notes: standingNotes(sa), ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
     },
     /**
      * The check a sub-agent that only reads may run (x20): the commands the graph task it looks at names now, for which

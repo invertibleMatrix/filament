@@ -292,7 +292,6 @@ export async function openStage() {
   const startFilament = (dataDir) =>
     startApp({
       memory: true,
-      window: true,
       summarizer: "",
       keep: true,
       ...(dataDir ? { dataDir } : {}),

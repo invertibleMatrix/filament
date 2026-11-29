@@ -125,7 +125,7 @@ export function recordFinishMs(rec) {
 /**
  * What stopped a coding agent's turn on its plan (HarnessV3-ACP AC3-6), from its record: a failure the agent called a
  * limit while its account had a window spent — one that bounds the turn's model, where a window bounds only some
- * (a plan's groups) —, or Codex said why it stopped. The windows that ran out, when the plan is free again (every
+ * (Antigravity's groups) —, or Codex said why it stopped. The windows that ran out, when the plan is free again (every
  * one of them reset; null where one names no reset), Codex's reason, and whose plan it was. Null for any other
  * failure: an overloaded service, or a moment's rate limit with room left in every window, is no plan's end.
  * @param {any} rec

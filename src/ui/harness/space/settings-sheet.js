@@ -38,8 +38,6 @@ export function spaceSettingsSheet({ name, own, now, nameOf, save, openDefaults,
     cls: "sps-why",
     catalogue,
     modelSelect,
-    // Its routines and an app's asks run on it, with nobody at their chats.
-    alone: true,
     blank: "Choose a model",
     defaultDesc: at.runsOn.from === "default" || (!at.settings.model && at.runsOn.model) ? "Settings › Space's model, as every Space without its own" : "Settings › Space's model — none is set there now",
     onPick: (model) => void change({ model, effort: fitEffort(catalogue, model, runs.effort()) }),

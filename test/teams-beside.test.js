@@ -876,9 +876,7 @@ describe("the main agent's team tool (P5): its words", () => {
     const runner = readFileSync(new URL("../src/app/teams-beside.js", import.meta.url), "utf8");
     assert.match(runner, /const crew = crewOf\(\/\*\* @type \{any\[\]\} \*\/ \(registry\(\)\?\.list\(chain\.id\) \|\| \[\]\)\);/);
     assert.match(runner, /\n {6}workers: crew,\n/);
-    // (fails before: yes — a note from a turn nobody was at, a goal's round, went into a lead on Antigravity) A note from
-    // a main turn nobody is at reaches no lead whose agent answers only a person at work.
-    assert.match(runner, /const to = noteFor\(mine, team\.name, words, \(r\) => !!sessions\.besideFacts\(r\.id\)\.busy\);\s+if \(!to\.ok\) throw refused\(409, to\.error\);\s+const nobody = nobodyAt\?\.\(main\.id\) \|\| null;\s+const lone = nobody \? aloneProblem\?\.\(to\.row\.id\) \|\| null : null;\s+if \(lone\) throw refused\(403, `a note from \$\{nobody\} has nobody at it: \$\{lone\}`\);\s+const r = reach\.steer\(to\.row\.id, to\.text\);/);
+    assert.match(runner, /const to = noteFor\(mine, team\.name, words, \(r\) => !!sessions\.besideFacts\(r\.id\)\.busy\);\s+if \(!to\.ok\) throw refused\(409, to\.error\);\s+const r = reach\.steer\(to\.row\.id, to\.text\);/);
   });
 
   test("status: each team beside, who sent it, how far it is and where its result went — never the result — and the teams there are", async () => {

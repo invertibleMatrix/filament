@@ -487,29 +487,6 @@ describe("who a watcher wakes", () => {
     t.routines.stop();
   });
 
-  // (fails before: yes — a chat whose agent answers only a person at work (Antigravity's) refused each wake, said each
-  // time as "could not take its turn: …", the watcher never paused)
-  test("a chat whose agent takes no turn nobody is at: the watcher's failure once, in that agent's words, and Filament pauses it", async () => {
-    const t = rig();
-    await t.routines.start();
-    t.on({ wakes: "chat" });
-    const why = "Antigravity answers only in a chat a person works in, never what runs by itself: choose another model for it. Google permits Antigravity for a person's own interactive work, and suspends accounts it takes for automation.";
-    t.answers.push({ status: 403, body: { error: `The watcher's turn has nobody at it: ${why}`, wake: "told", alone: true, why } });
-    const t0 = at(9, 10);
-    t.clock.at = t0;
-    await t.routines.heard("p1", "r1", [ev(1, t0)]);
-    assert.equal(t.posted.length, 1);
-    const said = `the chat it wakes (Lead) takes no watcher's turn: ${why}`;
-    assert.deepEqual([t.w().last?.state, t.w().last?.why, t.w().paused, t.w().pausedWhy], ["failed", said, true, said]);
-    assert.equal(t.w().pending?.events.length, 1, "what it heard is kept, as a paused watcher's is");
-    for (const ms of [PARK_MS, 2 * PARK_MS, 60 * PARK_MS]) {
-      t.clock.at = t0 + ms;
-      await t.routines.tick();
-    }
-    assert.equal(t.posted.length, 1, "not sent again by itself");
-    t.routines.stop();
-  });
-
   // (fails before: yes — the review of w5's fixes: a lock that let go while the watcher's own post was on its way ended
   // a wait before it was made, so each wait was the first: a minute, for good, never twice as long)
   test("the chat letting go while the watcher's own post is on its way ends no wait: refused, it waits twice as long as the last time", async () => {

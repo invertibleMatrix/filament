@@ -604,33 +604,6 @@ export function pressRefusal(req, who, devices = null) {
 /** Why the request's caller was refused a press (`pressRefusal`), or null where it was not. @param {import("node:http").IncomingMessage} req */
 export const pressRefused = (req) => unpressed.get(req) ?? null;
 /**
- * Whether the caller is a program rather than a page the person works in (an agent that answers only a person at work
- * takes no message of a program's: core/catalogues.js `agentAttendedOnly`). A page: the app's window by its session, a
- * browser here, a paired device no program paired (`pressless`) — the person's phone, a page of their other machine, by
- * its token over a tailnet login too —, and the app's main process, which sends the owner key with the app's press key
- * (`pressedWithKey`). A program: one that sent the owner key alone (`ownerKeySent`: the command line, a script that read
- * owner.key), the admin token's holder, a tailnet login with no device's token, and a caller with no key at all that
- * `server.loopbackTrust` "legacy" lets in. Read once the gate has read the press (`pressRefusal`).
- * → which program, as what makes it a page says (`programKind`): "unpaired", a tailnet login with no device's token or
- * a device a program paired — any program on that machine could say the login, and a pairing from the app's Settings ›
- * Remote access makes the person's browser or app a page, as for a press (`TAILNET_PRESS_REFUSED`) —; "script", any
- * other; null for a page.
- * @param {import("node:http").IncomingMessage} req @param {Caller | null} who
- * @param {import("../services/devices.js").DeviceStore | null} [devices]
- * @returns {"unpaired" | "script" | null}
- */
-export function programKind(req, who, devices = null) {
-  if (who?.kind === "device") return who.device.pressless ? "unpaired" : null;
-  if (who?.kind === "local" && who.owner) return ownerKeySent(req) && !pressedWithKey(req) ? "script" : null;
-  if (who?.kind === "tailnet") {
-    const device = deviceOfToken(req, devices);
-    return device && !device.pressless ? null : "unpaired";
-  }
-  return "script";
-}
-/** Whether the caller is a program rather than a page (`programKind`). @param {import("node:http").IncomingMessage} req @param {Caller | null} who @param {import("../services/devices.js").DeviceStore | null} [devices] */
-export const programCaller = (req, who, devices = null) => programKind(req, who, devices) !== null;
-/**
  * Why the request's caller may not pair a device here, nor set another machine's agents' grants (`pressRefusal`): while
  * the app holds a key, its window does both — a grant lets those agents run commands here as the person. Null where it may.
  * @param {import("node:http").IncomingMessage} req

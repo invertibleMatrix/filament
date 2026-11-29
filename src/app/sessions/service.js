@@ -85,7 +85,7 @@ import { cancelComeBack, comeBackOf, dropIdleNotes, peekShellExits, runningShell
 import { commandsOf } from "../agent/commands.js";
 import { IDLE_BESIDE_WAKE_LINE, LETTER_WAKE_LINE, WAKE_HELD, WAKE_ROOM, isWakeMessage, wakeLineFor } from "./wake.js";
 import { DRIVE_MS, afterTurn, driveOf, goalRoundLine, goalRoundOf, haltLine, wordsOf } from "../../core/goal-drive.js";
-import { TURN_BY, byOfTurn, chatNobodyAt, programRefused, turnBy } from "../../core/turn-by.js";
+import { TURN_BY, byOfTurn, turnBy } from "../../core/turn-by.js";
 import { createStretches } from "./stretch.js";
 import { isSyncMessage } from "../../core/space.js";
 import { isRecordBlock, isTeamResult, recordBlock } from "../../core/beside.js";
@@ -168,10 +168,6 @@ const NEXT_LOOKED = 20;
 const PAGE_KINDS = Object.freeze(["note", "error", "status"]);
 /** A send's own name, as the page makes it (`sendId`): letters, digits, `-` and `_`. */
 const SEND_ID = /^[A-Za-z0-9_-]{8,64}$/;
-/** The characters kept of what a turn's sender says of what sent it with nobody at it (`input.nobodyAt`). */
-const NOBODY_AT_MAX = 200;
-/** Words with their first letter a capital, to open a refusal. @param {string} s */
-const upFirst = (s) => `${s.slice(0, 1).toUpperCase()}${s.slice(1)}`;
 /** The row of the send menu a turn's message went by, as the page's `x-filament-via` head says it (api.js `viaHeader`). */
 const VIA = /^row=([a-z][a-z-]{0,39}); by=(key|click|auto)$/;
 /**
@@ -434,21 +430,20 @@ export function settingsChangeOfLine(line) {
  * `ended` settles once the turn has given the session back: a message sent the moment its reply lands waits for it.
  * @typedef {{ startedAt: number, requestId: string | null, res: import("node:http").ServerResponse, cancel: AbortController, skip?: AbortController | null,
  *   ended?: Promise<void>, use?: { tag?: string, key?: string, name: string }[], plain?: boolean, worded?: boolean, flowing?: boolean, flowOffer?: boolean, planning?: boolean, planOffer?: import("../../core/task-graph.js").PlanOffer,
- *   planOfferRow?: string, since?: number, nobodyAt?: string | null }} LiveTurn  `use`: the
+ *   planOfferRow?: string, since?: number }} LiveTurn  `use`: the
  *   agents and teams its message and its notes named with an `@` (HarnessV4_OneAgent_Plan OA2) — at its end, those the
  *   main agent did not use are said on it; `plain`: its message is the person's own, `worded` with words of theirs, not
  *   pictures alone; `flowing` a /flow; `flowOffer`: its main agent offered Run as a flow under its reply (OA6);
  *   `planning` a /plan's or its
  *   answer's, read-only, its graph's changes held for the person's Approve; `planOffer`: its main agent offered to plan
  *   the work first, on a card under its reply (the owner's plan mode of 11-06), written to the row `planOfferRow` as it
- *   was made; `since`: the chat's newest turn number before this turn's rows; `nobodyAt`: nobody is at it, in words
- *   (`turn`), which what it launches carries (`nobodyAtNow`)
+ *   was made; `since`: the chat's newest turn number before this turn's rows
  * @typedef {{ memory: any, config: { get: () => any, set?: (cfg: any) => void, save?: () => void, version?: () => number }, pipeline: { handle: (req: any, res: any, format: any, pre: any) => Promise<void> },
  *   ops: { record: (kind: string, title: string, o?: any) => any, list?: (q: any) => any[] }, log: (level: string, msg: string) => void,
  *   forkSession: (chainId: string, args: any) => Promise<any>, sessionTurns?: import("../../services/session-turns.js").SessionTurns | null,
  *   subagents?: { peekQueued: (chainId: string) => readonly { text: string, from: string, kind: string, exchange?: number }[], ackQueued: (chainId: string, sent: readonly any[]) => void,
  *     lettersOwed?: (chainId: string) => { n: number, wakes: boolean, fresh: boolean }[], backQueued?: (chainId: string, sent: readonly any[], letters?: readonly { n: number, wakes: boolean, fresh: boolean }[]) => void,
- *     reportsDue?: (chainId: string) => boolean, ownWorkDue?: (chainId: string) => boolean, markedDue?: (chainId: string) => string | null, lettersFrom?: (chainId: string) => string[], dueKinds?: (chainId: string) => string[], lettersDue?: (chainId: string) => boolean, pauseLetGo?: (chainId: string) => void,
+ *     reportsDue?: (chainId: string) => boolean, dueKinds?: (chainId: string) => string[], lettersDue?: (chainId: string) => boolean, pauseLetGo?: (chainId: string) => void,
  *     wakingWork?: (chainId: string) => number,
  *     held?: (chainId: string) => import("../agent/held-launch.js").HoldView[],
  *     askables?: (tags: unknown) => import("../agent/tools.js").Askable[], asks?: (chainId: string) => import("../agent/tools.js").Askable[],
@@ -494,9 +489,7 @@ export function settingsChangeOfLine(line) {
  *     carry?: (from: string, to: string, o: { title?: string, toTitle?: string }) => { ok: true, tasks: number, files: number } | { ok: false, error: string } } | null,
  *   withPlugins?: ((doc: any, where: { project?: string | null, chat?: string | null, cwd?: string }) => any) | null,
  *   wakeComing?: ((chainId: string) => boolean) | null,
- *   aloneProblem?: ((chainId: string) => string | null) | null,
- *   upstreamAloneProblem?: ((upstream: string) => string | null) | null,
- *   wakeEnded?:((chainId: string, kept: boolean) => void) | null,
+ *   wakeEnded?: ((chainId: string, kept: boolean) => void) | null,
  *   graphChecks?: ((chainId: string) => number) | null,
  *   goalRound?: ((chainId: string) => void) | null,
  *   roomMade?: ((chainId: string) => void) | null,
@@ -518,10 +511,6 @@ export function settingsChangeOfLine(line) {
  *   11-11): its number, whether it failed or the person stopped it, and its start. Absent, nothing hears it.
  *   `goalRound` sends a chat its driving goal's next round, once the turn whose end owed it lets go (core/goal-drive.js; the
  *   server's waker). Absent, no goal is driven past its turn.
- *   `aloneProblem`: why a chat's agent takes no turn Filament begins by itself with nobody at the chat (core/turn-by.js
- *   `attended`), nor an idle check-in, nor a turn the command line sends — its model's coding agent answers only a person
- *   at work (core/catalogues.js `agentAttendedOnly`) —; null where it takes them. Absent, every chat takes them.
- *   `upstreamAloneProblem`: the same of an upstream's agent by its id, for the agent that writes a program's compaction.
  *   `wakeComing`: whether a turn that wakes a chat's agent is on its way — the waker's (wake.js), or its coding agent's
  *   own (AC3-9) —, which keeps its work stretch going (stretch.js). Absent, none is. `graphChecks`: how many of a
  *   chat's task graph's checks Filament runs now, whose verdict wakes its agent — they keep its stretch going too.
@@ -574,7 +563,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, aloneProblem = null, upstreamAloneProblem = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -792,49 +781,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!archive().hasChain(chainId)) throw new Error("no such session");
     return chainId;
   };
-  /**
-   * The person wrote from a page in a chat Filament made for work nobody was at (core/turn-by.js `chatNobodyAt`: a
-   * routine's run, an app's ask, a team or a thread sent from such a turn): they are at it from now on, and its turns are
-   * no longer held from an agent that answers only a person at work. Logged where it fails, and the mark then holds on.
-   * @param {string} chainId
-   */
-  const adoptChat = (chainId) => {
-    try {
-      archive().mergeMeta(chainId, { nobodyAt: undefined, adopted: true });
-    } catch (/** @type {any} */ e) {
-      log("warn", `sessions: session ${chainId}: that the person is at it now could not be kept (${e?.message || e})`);
-    }
-  };
-  /**
-   * Whether a letter that waits to wake the chat is its thread's — from a thread its agent started, or from the chat that
-   * started it (archive `threadsOf`: a thread's first reply its starter asked for, the two agents' words) — and
-   * somebody was at that chat's newest turn (core/turn-by.js `chatNobodyAt`, `nobodyAtLast`): the person's work's.
-   * @param {string} chainId
-   */
-  const threadWord = (chainId) => {
-    const from = subagents?.lettersFrom?.(chainId) || [];
-    if (!from.length) return false;
-    const t = archive().threadsOf(chainId);
-    const linked = new Set([...t.started, ...(t.from ? [t.from] : [])]);
-    return from.some((f) => {
-      if (!linked.has(f)) return false;
-      const meta = archive().getChain(f)?.meta;
-      return !chatNobodyAt(meta) && !meta?.nobodyAtLast;
-    });
-  };
-  /**
-   * Who was not at the chat's newest turn, in words (`nobodyAt`), kept on the chat as the turn begins (`nobodyAtLast`;
-   * none where somebody was): a wake for what it began goes on as it went (`turn`), across a restart too. Bookkeeping,
-   * logged where it fails. @param {any} chain @param {string | null} nobodyAt
-   */
-  const keepNobodyAtLast = (chain, nobodyAt) => {
-    if ((chain.meta?.nobodyAtLast || null) === (nobodyAt || null)) return;
-    try {
-      archive().mergeMeta(chain.id, { nobodyAtLast: nobodyAt || undefined });
-    } catch (/** @type {any} */ e) {
-      log("warn", `sessions: session ${chain.id}: who was at its turn could not be kept (${e?.message || e})`);
-    }
-  };
   /** When the person last wrote in the chat (`personAt` in its meta), for a start's sweep: bookkeeping, logged where it fails. @param {string} chainId */
   const keepPersonAt = (chainId) => {
     try {
@@ -950,8 +896,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (!idleWake) return;
       const chain = archive().getChain(chainId);
       if (!chain || live.cancel.signal.aborted || mine.at(-1)?.meta?.stopped || pausedNow(chain) || stoppedSince(chain)) return void idleWake.cancel(chainId);
-      // A check-in is Filament's own, with nobody at the chat: none for an agent that answers only a person at work.
-      if (aloneProblem?.(chainId)) return void idleWake.cancel(chainId);
       idleWake.ended(chainId);
     });
   /**
@@ -2515,11 +2459,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * traffic addressed to this chain, then stamp the turn with the settings hash and the composition. The reply goes
    * to `res` in the Anthropic wire shape (SSE when `stream`), exactly as a `/v1/messages` client would get it.
    * @param {string} id
-   * @param {{ content: any, stream?: boolean, permissions?: string | null, allow?: boolean, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, runEvents?: boolean, sendAsIs?: boolean, unattended?: boolean, overrules?: unknown, use?: unknown, useTeams?: unknown, flow?: boolean, parallel?: boolean, plan?: boolean, carry?: string, resume?: boolean, wake?: boolean, goal?: boolean, sync?: boolean, beside?: boolean, byFilament?: boolean, thread?: boolean, watch?: boolean, works?: boolean, by?: unknown, sendId?: unknown, continues?: unknown, nobodyAt?: unknown }} input
+   * @param {{ content: any, stream?: boolean, permissions?: string | null, allow?: boolean, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, runEvents?: boolean, sendAsIs?: boolean, unattended?: boolean, overrules?: unknown, use?: unknown, useTeams?: unknown, flow?: boolean, parallel?: boolean, plan?: boolean, carry?: string, resume?: boolean, wake?: boolean, goal?: boolean, sync?: boolean, beside?: boolean, byFilament?: boolean, thread?: boolean, watch?: boolean, works?: boolean, by?: unknown, sendId?: unknown, continues?: unknown }} input
    *   `by`: who begins the turn (core/turn-by.js `turnBy`), the person's message where it names none; each boolean below
    *   names its kind as an older caller did, read as that kind — two kinds at once, or a `by` no kind is, refused 400.
-   *   `nobodyAt`: nobody is at what sent it, in words (a team's result a program pressed for, a flow's line of one a
-   *   program started) — any caller may say it, as it only holds more back
    *   `routine`, `ask` and `team`: a routine's run, a Space ask's run, a team's opening, each its chat's first message,
    *   taken only in the chat Filament made for it (`meta.routine`, `meta.ask`, a team's own chat beside)
    *   `sendId`: the page's own name for this send, which the turn keeps (`sends`): a page whose reply's head never came
@@ -2570,17 +2512,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   The `x-filament-via` head (api.js `viaHeader`): the send menu's row the message went by, kept on the turn's row
    * @param {import("node:http").IncomingMessage} req @param {import("node:http").ServerResponse} res
    * @param {{ receivedAt?: number, bodyAt?: number, sentAt?: number | null } | null} [arrival] the route's stamps (turnClock)
-   * @param {{ commands?: boolean, unpressed?: string | null, program?: "unpaired" | "script" | null }} [o]  `commands: false`: a message that is one of Filament's chat commands — `/set`,
+   * @param {{ commands?: boolean, unpressed?: string | null }} [o]  `commands: false`: a message that is one of Filament's chat commands — `/set`,
    *   `@mem`, `/compact`, a coding agent's `/sessions` — is refused, not answered: another machine's agents' turn
    *   (the remote-agents plan's f-fence), whose commands would change the chat's settings or read this machine's memory.
    *   Its message with no `allow` answers a waiting permission as Deny does, and the chats it tags are not its agent's to
    *   write letters to. `unpressed`: why its caller presses nothing (guards.js `pressRefused`), whose `/set` that lets the
-   *   agent do more unasked, and whose `@mem` that makes an Always allow, is refused in those words. `program`: a
-   *   program sent it, no page and no turn of Filament's own accord (guards.js `programKind`: "script", the command
-   *   line or a script; "unpaired", a tailnet login or a device no pairing of the app's made), whatever kind it names,
-   *   and nobody is at its turn
+   *   agent do more unasked, and whose `@mem` that makes an Always allow, is refused in those words
    */
-  async function turn(id, input, req, res, arrival = null, { commands = true, unpressed = null, program = null } = {}) {
+  async function turn(id, input, req, res, arrival = null, { commands = true, unpressed = null } = {}) {
     const clock = turnClock(arrival);
     const chain = chainOf(id);
     if (!chain.meta?.native) throw clientSessionRefusal(chain, "the harness goes on in a fork of it");
@@ -2593,27 +2532,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // Another machine's agents send a chat words (the remote-agents plan's f-fence): the turns Filament starts by itself
     // are none of theirs to start.
     if (!commands && !who.person) throw refusal(403, `another machine's agents send a chat words: ${who.what} is Filament's own to start`);
-    // Nobody is at the turn (`nobodyAt`, what it is in words): one Filament begins by itself with nobody at the chat (a
-    // kind not `attended`), a message another machine's agents or a program sends (`program`: the command line, a
-    // script), Filament's replay in a copy (`unattended`), one whose sender says so of what sent it (`input.nobodyAt`),
-    // or any but the person's own from a page in a chat made for work nobody was at (core/turn-by.js `chatNobodyAt`: a
-    // routine's run, an app's ask, a team or a thread sent from such a turn — their message adopts the chat). It rides
-    // the turn's request to whichever agent answers it, a backup on its route too, and what the turn launches
-    // (`nobodyAtNow`): an agent that answers only a person at work takes none of them (app/acp-turn.js).
-    const pageMessage = who.person && commands && !program && input?.unattended !== true;
-    const madeAlone = chatNobodyAt(chain.meta);
-    const said = typeof input?.nobodyAt === "string" && input.nobodyAt.trim() ? input.nobodyAt.trim().slice(0, NOBODY_AT_MAX) : null;
-    /** @type {string | null} */
-    let nobodyAt = said || (!pageMessage && madeAlone) || (program ? "a program's message" : !who.attended ? who.what : !commands ? "another machine's agents' message" : input?.unattended === true ? "Filament's replay of the chat" : null);
-    // Such an agent is the chat's (`aloneProblem`: Antigravity's, which Google permits for a person's own interactive work
-    // and suspends accounts it takes for automation): refused here, in words. Final for whoever sent it; a goal's drive
-    // halts, saying why.
-    const lone = nobodyAt ? aloneProblem?.(chain.id) || null : null;
-    if (lone) {
-      if (by === "goal") haltGoal(chain.id, { kind: "attended", why: lone });
-      const sent = !commands ? "Another machine's agents can't send this chat a message" : program ? programRefused(program, "send this chat a message") : `${upFirst(/** @type {string} */ (nobodyAt))} has nobody at it`;
-      throw refusal(403, `${sent}: ${lone}`, { wake: "told", alone: true, why: lone });
-    }
     // One turn at a time (D12): the harness's own second send keeps today's rule (409 and the steer mailbox); the
     // chat's move answers 409 with the holder, which the harness page turns into its waiting queue (D14) — it sends by
     // itself when the move is done. So does a turn a coding agent began by itself (AC3-9). A turn whose reply has
@@ -2677,24 +2595,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // A check-in's line says that nothing came since only where its turn carries the check-in alone: no letter waits,
     // whose line follows it, and no word is queued for the agent, which rides ahead of it though it woke nothing.
     const idleBeside = cameKind === "idle" && (lettersWait || !!subagents?.peekQueued(chain.id)?.length);
-    // A wake for the chat's own work goes on as its newest turn went (`meta.nobodyAtLast`, kept as each turn begins):
-    // what a turn nobody was at began has nobody at it either. Its own work: a command's end, its come-back, a report of
-    // what it launched, a letter of its sub-agent's or its fork's (`ownWorkDue`), a letter of its thread's
-    // (`threadWord`). What an exchange nobody was at brings back — a sub-agent a program launched, say, whose report
-    // says so (`markedDue`) — goes on as that exchange went. Anything else that wakes it has nobody at it: Filament's
-    // own check-in (one armed before a restart, `restore`: such a chat never arms one, `idleTurnEnded`), another chat's
-    // letter, sealed or whole in the queue. Final for the waker: what came waits for the chat's next turn.
-    if (waking && !nobodyAt) {
-      const due = reportsWait || lettersWait;
-      const ownWork = (!!shellsCame && shellsCame !== "idle") || (due && (subagents?.ownWorkDue?.(chain.id) ?? reportsWait)) || (due && threadWord(chain.id));
-      const last = typeof chain.meta?.nobodyAtLast === "string" && chain.meta.nobodyAtLast ? chain.meta.nobodyAtLast : null;
-      const marked = !ownWork && due ? subagents?.markedDue?.(chain.id) || null : null;
-      const began = ownWork ? last : marked;
-      const woke = ownWork || marked ? began : shellsCame === "idle" ? "Filament's check-in" : "a letter's wake";
-      const late = woke ? aloneProblem?.(chain.id) || null : null;
-      if (woke && late) throw refusal(409, `${began ? `A wake for what ${began} began` : upFirst(woke)} has nobody at it: ${late}`, { wake: "told" });
-      nobodyAt = woke;
-    }
     /** The wake's words: what came ahead of it, then a letter's line where one waits. */
     const wakeWords = [...(!lettersWait || reportsWait || wakeDue(chain.id) ? [idleBeside ? IDLE_BESIDE_WAKE_LINE : wakeLineFor(cameKind)] : []), ...(lettersWait ? [LETTER_WAKE_LINE] : [])];
     // A sync's message (proposal_ux §4.14) is Filament's: never one the person typed, nor an answer to their question.
@@ -2850,13 +2750,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // …and a chat they archived is in use again (`backFromArchive`). No turn of Filament's own brings one back; nor
     // does their message bring back a project they archived, whose flag is the left bar's to set.
     if (personWrote && chain.meta?.archived) backFromArchive(chain);
-    // …and a chat made for work nobody was at (`chatNobodyAt`) is theirs from their message on, written from a page.
-    if (pageMessage && madeAlone) adoptChat(chain.id);
     // `cancel` is the turn's own stop (cancelTurn): it reaches the turn from here to the end — while it composes and
     // while it waits for the model's first byte, when no request id exists yet to cancel by.
     const { live, gaveBack } = liveTurnFor(res);
-    live.nobodyAt = nobodyAt;
-    keepNobodyAtLast(chain, nobodyAt);
     liveTurns.set(chain.id, live);
     watchHead(res, chain.key, live, lock);
     /** Its copy held again while the turn runs, however long. @type {ReturnType<typeof setInterval> | null} */
@@ -3839,8 +3735,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // Nobody is at the page for it: a coding agent's request its mode asks about is refused at once
         // (HarnessV4_Overnight_Plan OV-D34).
         ...(unattended ? { unattended: true } : {}),
-        // Nobody is at the turn, in words: whichever agent its route reaches reads it (app/acp-turn.js).
-        ...(nobodyAt ? { nobodyAt } : {}),
         // What the model the chat moved to is handed, with its first prompt or request (`handoverFor`), and the turn its
         // session held already (`after`), which what is owed past an agent's own command keeps.
         ...(handover?.text && movedFrom ? { handover: { from: movedFrom, text: handover.text, ...(after ? { after } : {}) } } : {}),
@@ -4089,12 +3983,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         haltGoal(chain.id, { kind: "leftout", why: out });
         return;
       }
-      // …and so does an agent that answers only a person at work: a round is Filament's own, with nobody at the chat.
-      const alone = next.post ? aloneProblem?.(chain.id) || null : null;
-      if (alone) {
-        haltGoal(chain.id, { kind: "attended", why: alone });
-        return;
-      }
       // Its time ran out: a come-back its agent set goes with it, as with the person's Stop — a drive whose turns only
       // wait would else go on past its time by them, one come-back after another (the review of 11-11) —, and the line
       // on why it halted says so, as the tool's answer had said it would come.
@@ -4150,8 +4038,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
-   * A driving goal halted now, for the person or by Filament (`leftout`: Memory settings left its chat out; `attended`:
-   * its agent answers only a person at work), its owed round owed no more. → the drive halted, or null where none drove.
+   * A driving goal halted now, for the person or by Filament (`leftout`: Memory settings left its chat out), its owed
+   * round owed no more. → the drive halted, or null where none drove.
    * @param {string} chainId @param {{ kind: import("../../core/goal-drive.js").Halt["kind"], why?: string }} h
    */
   function haltGoal(chainId, { kind, why }) {
@@ -4472,7 +4360,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     ...(QUEUE_VIA.includes(d.via) ? { via: d.via } : {}),
     ...(Number.isInteger(d.envelope) && d.envelope > 0 ? { envelope: d.envelope } : {}),
     ...(d.wakes ? { wakes: true } : {}),
-    ...(typeof d.nobodyAt === "string" && d.nobodyAt ? { nobodyAt: d.nobodyAt.slice(0, NOBODY_AT_MAX) } : {}),
     ...(d.fresh ? { fresh: true } : {}),
   });
 
@@ -5348,14 +5235,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * own session (way own) or writes the summary in it (way self). A chat whose last turn names no model is refused.
    * `sending`: the person's message goes once the room is made (the page's Compact and send): no wake or goal round runs
    * before it (`roomFor`, the owner's of 11-09).
-   * `program`: a program asks it (http/guards.js `programKind`): refused where the agent that would write it — the
-   * session's, the last turn's (`by`), the one named for this once — answers only a person at work, whom it would
-   * prompt with nobody there (`upstreamAloneProblem`).
    * @param {string} id
    * @param {{ method?: string | null, within?: any, way?: string | null, words?: string, onEvent?: ((ev: any) => void) | null, onceTurnEnds?: boolean, signal?: AbortSignal | null,
-   *   once?: { model?: string | null, writer?: string | null } | null, by?: "last" | null, sending?: boolean, program?: "unpaired" | "script" | null }} [o]
+   *   once?: { model?: string | null, writer?: string | null } | null, by?: "last" | null, sending?: boolean }} [o]
    */
-  async function compact(id, { method = null, within = null, way = null, words = "", onEvent = null, onceTurnEnds = false, signal = null, once = null, by = null, sending = false, program = null } = {}) {
+  async function compact(id, { method = null, within = null, way = null, words = "", onEvent = null, onceTurnEnds = false, signal = null, once = null, by = null, sending = false } = {}) {
     const chain = chainOf(id);
     if (!chain.meta?.native) throw clientSessionRefusal(chain, "its client owns the history and compacts it", { fork: false });
     if (once && (once.model != null || once.writer != null) && method !== "summary") throw refusal(400, "once (a writer) is a summary's that Filament writes: name the method summary with it");
@@ -5384,9 +5268,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const eff = onceDoc(asLast, once);
     const modelName = String(eff.model?.name || chain.model || "").trim();
     const inner = parseAgentModel(modelName)?.model || modelName;
-    const writerUp = program ? agentSessionOf(cfg, inner) : null;
-    const lone = program && writerUp ? upstreamAloneProblem?.(writerUp) || null : null;
-    if (program && lone) throw refusal(403, `${programRefused(program, "compact this chat")}: ${lone}`, { alone: true });
     const compactions = compactionsOf(chain.id);
     const head = compactionHead(compactions);
     // Under the head already: Filament's summary, or the one the agent handed over as it compacted its own context —
@@ -7211,11 +7092,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return turnAt ? { personAt: 0, turnAt } : { personAt: 0, turnAt: 0, beganAt: Number(archive().getTurns(id, { from: 1, to: 1 })[0]?.started_at) || 0 };
     },
     idleHeld,
-    /**
-     * Whether nobody is at the turn the chat runs now, in words (`turn`'s `nobodyAt`), or null — none runs, or somebody is
-     * at it: what it launches (a sub-agent, a team, a thread, a flow) carries it. @param {string} chainId
-     */
-    nobodyAtNow: (chainId) => liveTurns.get(String(chainId))?.nobodyAt || null,
     /** Every chat's check-in that is due (idle-wake.js): the holders read's, for the page. */
     idleWakesNow: () => idleWake?.list() ?? [],
     /**

@@ -88,7 +88,6 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     const acp = (env) => ({ command: process.execPath, args: [FAKE_ACP], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_TICK_DIR: ticks, ...env }, cwdDefault: projDir, permissions: "allow-all", hints: false });
     shim = await startApp({
       memory: true,
-      window: true,
       configure: (cfg) => {
         cfg.upstreams = [
           { id: "steers", name: "steers", type: "acp", acp: acp({ FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.steers, FAKE_ACP_LATE_MS: "1500", FAKE_ACP_LOG: logs.steerPrompts }) },
