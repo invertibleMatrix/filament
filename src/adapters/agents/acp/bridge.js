@@ -13,7 +13,7 @@ import { ClientToolset } from "../client-bridge.js";
 import { terminalLine } from "../../tools/shell.js";
 import { fromAgentPlan, fromCursorPlan, fromCursorQuestion, fromElicitation, handOverCard, toCursorPlan, toCursorQuestion, toElicitation, toPermission } from "../asks.js";
 import { claudeCall } from "../../../core/plugin-hooks.js";
-import { CLAUDE_READS, LiveTurn, TurnBridge, WEIGH_READ_REFUSED, WEIGH_REFUSAL, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, isPolicy, loopCalls, mcpAddress, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
+import { CLAUDE_HOOK_EVENTS, CLAUDE_READS, LiveTurn, TurnBridge, WEIGH_READ_REFUSED, WEIGH_REFUSAL, WRITING_REFUSAL, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, hookAddress, isPolicy, loopCalls, mcpAddress, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
 import { agyFileOf, agyHookCall, agyHooksFolder, agyOwnArtifact, insideOf, pruneAgyHooks, writeAgyHooks } from "./agy-hooks.js";
 import { AGY_ALLOW, agyDeny } from "./agy-hook-relay.js";
 import { pushNote, appendNotes, cwdSourceText } from "../../../core/notes.js";
@@ -150,6 +150,12 @@ const MODE_BACK_MS = 30_000;
  * cancel holds it, and the agent's process with it, no longer — it is let go of unanswered.
  */
 const FORK_STOP_MS = 15_000;
+/** What a session says only once its model has answered (`#mustHear`): its words, its thinking, its plan, a call. */
+const MODEL_SAID = new Set(["agent_message_chunk", "agent_thought_chunk", "plan", "tool_call", "tool_call_update"]);
+/** What the session settings' notes say of its mode (configure.js), for a fork not in the one it was to be put in. @param {string[]} notes */
+const modeSaid = (notes) => notes.findLast((n) => n.startsWith("acp: mode ")) || "its mode was not set";
+/** Why a fork that only reads was stopped (`#mustHear`). @param {any} upstream */
+const unheardFork = (upstream) => `${agentTitle(upstream)}'s fork was stopped as it answered: none of the hooks that keep it to reading had reached Filament`;
 /** What a `/usage` session asks of Claude's adapter: the raw message that carries the report, and no transcript kept. */
 const USAGE_SESSION = { claudeCode: { emitRawSDKMessages: [{ type: "assistant" }], options: { persistSession: false } } };
 /**
@@ -198,8 +204,9 @@ const usageKey = (a) => JSON.stringify([a?.windows ?? [], a?.extra ?? null]);
  */
 const SESSION_LOST = /^(?:Internal error:\s*)?(?:session not found|no such session|the claude agent (?:process exited unexpectedly|session has ended))/i;
 /**
- * The modes a session writes Filament's summary in (HarnessV3-ACP AC5-4), the first the agent offers: one that changes
- * nothing — Cursor's ask, Claude's plan — else the one in which it asks before it acts, where Filament refuses it all.
+ * The modes a session writes Filament's summary in (HarnessV3-ACP AC5-4), the first the agent offers, where no hook of
+ * Filament's keeps it to reading (a fork with one writes in the mode in which its agent asks, `#summarize`): one that
+ * changes nothing — Cursor's ask, Claude's plan — else the one in which it asks before it acts, where Filament refuses it all.
  */
 const READ_ONLY_MODES = ["ask", "plan", "default"];
 /** @param {{ availableModes?: string[] }} c */
@@ -2222,11 +2229,21 @@ export class AcpBridge extends TurnBridge {
    */
   #writing = new Map();
   /**
-   * The forks weighing the person's note beside a running turn (k16), by the token of the address each was given
-   * (sessions.js `forkGiven`): the conversation forked, the turn it was forked under, and that token.
-   * @type {Map<string, { conv: any, parent: LiveTurn, token: string }>}
+   * The forks that only read, by the token of the address each was given (sessions.js `forkGiven`): one weighing the
+   * person's note beside a running turn (k16, `weigh`), the turn it was forked under its `parent`; one writing Filament's
+   * summary (AC5-4, `summary`), under no turn. Each its conversation, that token, whether a hook of its has reached
+   * Filament (`heard`), and whether it was stopped at its first output for want of one (`hookless`, `#mustHear`).
+   * @type {Map<string, { kind: "weigh", conv: any, parent: LiveTurn, token: string, heard: boolean, hookless: boolean } | { kind: "summary", conv: any, token: string, heard: boolean, hookless: boolean }>}
    */
-  #weighing = new Map();
+  #forksAt = new Map();
+  /**
+   * What is done at the first output of a fork that only reads, by its session (`#onUpdate`): one none of whose hooks
+   * has reached Filament by then is stopped. Claude asks its hooks as its prompt starts (`UserPromptSubmit`), before its
+   * model's first call, and waits for their answer: output with none heard is a fork whose hooks reach nobody, where its
+   * hook before a call refuses nothing and a call the person's own rules run unasked would run.
+   * @type {Map<string, () => void>}
+   */
+  #mustHear = new Map();
   /**
    * The calls Claude Code's pre-tool hook had the session's switch judge (`#preToolAnswer`), by the turn and the call's
    * id: the agent's own ask for one of them, which follows where its own rules still ask, or where the hook handed over
@@ -2445,6 +2462,11 @@ export class AcpBridge extends TurnBridge {
       this.#childOf.set(child, sid);
       if (this.#childOf.size > MAX_SUBAGENT_SESSIONS) this.#childOf.delete(this.#childOf.keys().next().value);
       if (u.sessionUpdate === "subagent_update") this.#heardChild(child, u);
+    }
+    const first = MODEL_SAID.has(u.sessionUpdate) ? this.#mustHear.get(sid) : null;
+    if (first) {
+      this.#mustHear.delete(sid);
+      first();
     }
     if (u.sessionUpdate === "tool_call" && u.toolCallId) {
       this.#callSession.set(String(u.toolCallId), sid);
@@ -3496,9 +3518,18 @@ export class AcpBridge extends TurnBridge {
     // The agent is not let go of while it writes (the bug report's P3).
     const free = this.working(proc, upstream.id);
     conv.writing = true;
+    /** The address of its own the fork opens at, where its own hook keeps it to reading (`#readingFork`). @type {ReturnType<typeof forkGiven>} */
+    let own = null;
+    /** The fork at that address (`#forksAt`). @type {{ kind: "summary", conv: any, token: string, heard: boolean, hookless: boolean } | null} */
+    let at = null;
     try {
       if (fork) {
-        const made = await proc.request("session/fork", { sessionId: conv.sessionId, cwd: conv.cwd, mcpServers: conv.opened.mcpServers, ...dirsOf(conv.opened) }, 0, signal, this.#lateFork(proc, upstream.id));
+        own = this.#readingFork(conv, upstream, proc);
+        if (own) this.#forksAt.set(own.token, (at = { kind: "summary", conv, token: own.token, heard: false, hookless: false }));
+        // Opened as the session was — its servers and options in the fork's own request, as the agent opens a fork with
+        // what that carries —, at an address of its own where its hook keeps it to reading, else at the session's.
+        const opening = own ? { mcpServers: own.mcpServers, ...own.sessionMeta } : { mcpServers: conv.opened.mcpServers, ...(conv.opened.sessionMeta || {}) };
+        const made = await proc.request("session/fork", { sessionId: conv.sessionId, cwd: conv.cwd, ...opening }, 0, signal, this.#lateFork(proc, upstream.id));
         sid = String(made?.sessionId || "");
         if (!sid) throw new Error(`${agentTitle(upstream)} forked no session (its session/fork answered without one)`);
         this.#writing.set(sid, "summary");
@@ -3507,11 +3538,18 @@ export class AcpBridge extends TurnBridge {
           detail: { upstream: upstream.id, method: "session/fork", sessionId: sid, from: conv.sessionId },
           ref: { upstreamId: upstream.id, sessionId: sid },
         });
-        const { res } = await this.#reattach(proc, { sessionId: sid, cwd: conv.cwd, mcpServers: conv.opened.mcpServers, ...conv.opened.sessionMeta }, 0, signal);
+        const { res } = await this.#reattach(proc, { sessionId: sid, cwd: conv.cwd, ...opening }, 0, signal);
         const offer = readSessionOffer(res || {});
         const f = { ...resumedConversation({ found: { sessionId: sid }, proc, upstream, acp, cwd: conv.cwd, offer }), paramOptions: offer.params };
-        // The session's model and effort, so the fork reads the session's cache, in a mode that changes nothing.
-        await applySessionSettings({ proc, conv: f, acp, modelId: conv.modelId, effort: conv.effort, mode: readOnlyMode(f), modeOverride: readOnlyMode(f), notes, structured: [], signal });
+        // The session's model and effort, so the fork reads the session's cache. Where its own hook keeps it to reading,
+        // in the session's own mode where that is its plan, else the one in which its agent asks before it acts: the
+        // prompt the session's cache holds, which Claude's plan mode is not for a session out of it (read live on 11-29:
+        // 0 of 43,954 tokens read from it in plan mode, 40,818 of 42,044 in its default). Else in a mode that changes
+        // nothing. Never in another: a fork whose mode was not set is not prompted.
+        const mode = own ? (conv.mode === "plan" && f.availableModes?.includes("plan") ? "plan" : askingMode(f) || readOnlyMode(f)) : readOnlyMode(f);
+        if (!mode) throw new Error(`${agentTitle(upstream)} offers no mode that changes nothing, nor one in which it asks before it acts, to write the summary in`);
+        await applySessionSettings({ proc, conv: f, acp, modelId: conv.modelId, effort: conv.effort, mode, modeOverride: mode, notes, structured: [], signal });
+        if (f.mode !== mode) throw new Error(`${agentTitle(upstream)}'s fork is not in its ${mode} mode to write the summary in (${modeSaid(notes)})`);
       } else {
         // Another chat's turn on the session (each resumed it) ends first; a stop while it waits ends it there,
         // nothing asked: that turn still holds the session (the bug report's X5).
@@ -3531,7 +3569,9 @@ export class AcpBridge extends TurnBridge {
       // A stop cancels the summary's own prompt, never what ran on the session before it: another chat's turn.
       signal?.addEventListener("abort", onAbort, { once: true });
       this.#listeners.set(sid, reader);
+      if (at) this.#hearFirst(sid, at, onAbort);
       const res = await proc.request("session/prompt", { sessionId: sid, prompt: [{ type: "text", text: instruction }] }, 0);
+      if (at?.hookless) throw new Error(unheardFork(upstream));
       if (signal?.aborted || res?.stopReason === "cancelled") throw new Error("stopped while the agent wrote the summary");
       if (reader.apiError()) notes.push(`acp: Claude met an API error while it wrote the summary: ${reader.apiError()}`);
       // What the summary cost is its own, booked with it: the session's next turn counts its own from the figure it left.
@@ -3555,6 +3595,11 @@ export class AcpBridge extends TurnBridge {
         );
       if (notes.length) this.log("debug", `[acp] ${String(sid).slice(0, 8)} summary: ${notes.join("; ")}`);
       conv.writing = false;
+      if (own) {
+        this.#forksAt.delete(own.token);
+        this.ownListed.delete(own.token);
+      }
+      this.#mustHear.delete(sid);
       this.#writing.delete(sid);
       this.#unlisten(sid, reader);
       release?.();
@@ -3632,8 +3677,8 @@ export class AcpBridge extends TurnBridge {
     const given = forkGiven(conv.opened);
     if (!given) throw new Error("the session holds no address of Filament's to give a fork its own");
     const acp = upstream.acp || {};
-    const w = { conv, parent: turn, token: given.token };
-    this.#weighing.set(given.token, w);
+    const w = { kind: /** @type {const} */ ("weigh"), conv, parent: turn, token: given.token, heard: false, hookless: false };
+    this.#forksAt.set(given.token, w);
     /** @type {string[]} */
     const notes = [];
     const reader = createTextReader();
@@ -3670,12 +3715,16 @@ export class AcpBridge extends TurnBridge {
       if (!asking) throw new Error(`${agentTitle(upstream)} offers no mode in which it asks before it acts, which a fork that only reads needs`);
       await applySessionSettings({ proc, conv: f, acp, modelId: conv.modelId, effort: conv.effort, mode: asking, modeOverride: asking, notes, structured: [], signal });
       if (signal.aborted) throw new Error("stopped before the fork was asked");
+      // Never in another mode: one in which it asks nobody would run what its hook, unheard, did not refuse.
+      if (f.mode !== asking) throw new Error(`${agentTitle(upstream)}'s fork is not in its ${asking} mode to weigh the message in (${modeSaid(notes)})`);
       signal.addEventListener("abort", onAbort, { once: true });
       this.#listeners.set(sid, reader);
+      this.#hearFirst(sid, w, onAbort);
       const asked = proc.request("session/prompt", { sessionId: sid, prompt: [{ type: "text", text: prompt }] }, 0);
       // Given up on, its answer is no one's: the fork is let go of below.
       asked.catch(() => {});
       const res = await Promise.race([asked, gaveUp]);
+      if (w.hookless) throw new Error(unheardFork(upstream));
       if (signal.aborted || res?.stopReason === "cancelled") throw new Error("stopped while the fork weighed the message");
       const met = reader.apiError();
       if (met) throw new Error(`${agentTitle(upstream)} met an API error as the fork weighed the message: ${met}`);
@@ -3683,9 +3732,10 @@ export class AcpBridge extends TurnBridge {
     } finally {
       if (late) clearTimeout(late);
       if (notes.length) this.log("debug", `[acp] ${String(sid || conv.sessionId).slice(0, 8)} weighing fork: ${notes.join("; ")}`);
-      this.#weighing.delete(given.token);
+      this.#forksAt.delete(given.token);
       this.ownListed.delete(given.token);
       if (sid) {
+        this.#mustHear.delete(sid);
         this.#writing.delete(sid);
         this.#unlisten(sid, reader);
       }
@@ -3830,9 +3880,10 @@ export class AcpBridge extends TurnBridge {
    */
   contextForMcpToken(token) {
     if (!token) return null;
-    // A fork that weighs the person's note beside a running turn (k16), at an address of its own.
-    const w = this.#weighing.get(token);
-    if (w) return this.#weighAt(w);
+    // A fork that only reads, at an address of its own: one that weighs the person's note beside a running turn (k16),
+    // or writes Filament's summary (AC5-4).
+    const w = this.#forksAt.get(token);
+    if (w) return w.kind === "weigh" ? this.#weighAt(w) : this.#summaryAt(w);
     // What the server lists at this address, kept by it: a permission request of the session's is Filament's own hand
     // only for one of these (`loopCalls`).
     const listed = (/** @type {string[]} */ names) => void this.ownListed.set(token, new Set(names));
@@ -3949,8 +4000,8 @@ export class AcpBridge extends TurnBridge {
    * session it was forked from, under the turn it was forked under — its chat, its flags, its redaction —, so the server
    * lists it the same tools and words, which the provider's cache holds; but bound to no turn: none of its calls is the
    * turn's, nothing it says reaches the turn's events, it asks nobody, and its calls are refused but reading
-   * (http/mcp.js `weighs`). Its hooks are its own handle's (`#weighHook`).
-   * @param {{ conv: any, parent: LiveTurn, token: string }} w @returns {import("../../../core/ports.js").McpContext}
+   * (http/mcp.js `weighs`). Its hooks are its own handle's (`#weighHook`), each one heard (`#mustHear`).
+   * @param {{ conv: any, parent: LiveTurn, token: string, heard: boolean }} w @returns {import("../../../core/ports.js").McpContext}
    */
   #weighAt(w) {
     const base = this.#mcpAt(w.conv, String(w.conv.mcpToken || ""), w.parent);
@@ -3966,9 +4017,80 @@ export class AcpBridge extends TurnBridge {
       rulesAsk: null,
       hookFault: null,
       weighs: true,
+      ownHooks: true,
       listed: (/** @type {string[]} */ names) => void this.ownListed.set(w.token, new Set(names)),
-      hookAnswer: async (/** @type {string} */ event, /** @type {any} */ payload) => this.#weighHook(w, event, payload),
+      hookAnswer: async (/** @type {string} */ event, /** @type {any} */ payload) => {
+        w.heard = true;
+        return this.#weighHook(w, event, payload);
+      },
     };
+  }
+  /**
+   * Where Filament's tools stand for a fork that writes Filament's summary (AC5-4) at an address of its own: as for the
+   * session it was forked from between its turns — under its newest turn, whose chat names the tools its server lists
+   * (`contextForMcpToken`) —, so the server lists it the same tools and words, which the provider's cache holds; bound
+   * to no turn, asking nobody, its calls refused (http/mcp.js `writing`), its hooks its own handle's (`#summaryHook`),
+   * each one heard (`#mustHear`).
+   * @param {{ conv: any, token: string, heard: boolean }} w @returns {import("../../../core/ports.js").McpContext}
+   */
+  #summaryAt(w) {
+    const base = this.#mcpAt(w.conv, String(w.conv.mcpToken || ""), this.turns.get(w.conv.sessionId) || null);
+    return {
+      ...base,
+      turn: null,
+      turnId: null,
+      emit: null,
+      permit: null,
+      judgeNow: null,
+      modeNow: null,
+      askPerson: null,
+      rulesAsk: null,
+      hookFault: null,
+      writing: true,
+      ownHooks: true,
+      listed: (/** @type {string[]} */ names) => void this.ownListed.set(w.token, new Set(names)),
+      hookAnswer: async (/** @type {string} */ event, /** @type {any} */ payload) => {
+        w.heard = true;
+        return this.#summaryHook(event, payload);
+      },
+    };
+  }
+  /**
+   * A hook of a fork that writes Filament's summary (AC5-4), answered by the fork alone: before a call, a tool of its
+   * agent's own that only reads (`CLAUDE_READS`) goes on to its agent's own ask, as its reads did in the mode that changes
+   * nothing — one it asks for Filament refuses (`#writing`) —; anything else is refused in the words Filament's own tools
+   * answer it meanwhile, which its model reads, the person's own rules that would run it unasked among what this refuses.
+   * Every other event carries on.
+   * @param {string} event @param {any} payload @returns {object}
+   */
+  #summaryHook(event, payload) {
+    if (event !== "PreToolUse") return {};
+    return CLAUDE_READS.has(String(payload?.tool_name || "")) ? {} : preToolDecision("deny", WRITING_REFUSAL);
+  }
+  /**
+   * The address of its own a fork that only reads opens at (sessions.js `forkGiven`), where Filament's hook before a call
+   * keeps it to reading: the session was given Filament's hooks, its agent takes them, and nothing the person's own
+   * settings say keeps them from it (`claudeHooksRefused`, read now, as the fork's own process reads them as it opens).
+   * Null where any of that fails.
+   * @param {any} conv @param {any} upstream @param {any} proc
+   */
+  #readingFork(conv, upstream, proc) {
+    const given = forkGiven(conv.opened);
+    if (!given?.hooked || !readProfile(proc.initResult, confirmedOf(upstream)).hooks) return null;
+    const env = agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env;
+    return claudeHooksRefused({ cwd: conv.cwd, env })(hookAddress(given.url, CLAUDE_HOOK_EVENTS[0])) ? null : given;
+  }
+  /**
+   * Stops a fork that only reads at its first output (`stop`, its prompt's cancel) where none of its hooks has reached
+   * Filament by then (`#mustHear`), on the record as `hookless`.
+   * @param {string} sid @param {{ heard: boolean, hookless: boolean }} w @param {() => void} stop
+   */
+  #hearFirst(sid, w, stop) {
+    this.#mustHear.set(sid, () => {
+      if (w.heard) return;
+      w.hookless = true;
+      stop();
+    });
   }
   /**
    * A hook of a fork that weighs the person's note (k16), answered by the fork alone: before a call, a tool of its
@@ -6293,7 +6415,7 @@ export class AcpBridge extends TurnBridge {
     const { dropped, resting } = this.convs.sweep(now, (k) => this.inUse(k));
     // An address no session holds any more lists nothing to anyone; a fork that weighs holds its own while it does.
     const held = new Set([...this.convs.values()].map((c) => c.mcpToken));
-    for (const tok of this.ownListed.keys()) if (!held.has(tok) && !this.pendingMcp.has(tok) && !this.#weighing.has(tok)) this.ownListed.delete(tok);
+    for (const tok of this.ownListed.keys()) if (!held.has(tok) && !this.pendingMcp.has(tok) && !this.#forksAt.has(tok)) this.ownListed.delete(tok);
     // Chats that shared one agent session (`#id`, `/resume`) let go of it once.
     const sessions = new Map(dropped.map((c) => [`${c.procKey}\n${c.sessionId}`, c]));
     for (const c of sessions.values()) {

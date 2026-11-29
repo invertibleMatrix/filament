@@ -7,6 +7,7 @@
 // cannot write it.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import { mkdtempSync, mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,9 +27,24 @@ import { createAgentTools } from "../src/app/agent-tools.js";
 import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { FORK_SUMMARY_INSTRUCTION } from "../src/app/sessions/compactor.js";
 import { applyTasks } from "../src/core/task-graph.js";
+import { createAgentHookDoor } from "../src/http/agent-hooks.js";
 
 const quiet = () => {};
-const MCP_BASE = "http://127.0.0.1:9";
+/** The bridges the tests made, each asked by the hook door for the session a token names. @type {Set<AcpBridge>} */
+const bridges = new Set();
+/** Filament's hook door, as its server serves it under each session's MCP address (`/mcp/<token>/hooks/<Event>`). */
+const hookDoor = createAgentHookDoor({
+  contextFor: (token) => [...bridges].map((b) => b.contextForMcpToken(token)).find(Boolean) || null,
+  server: () => ({}),
+});
+/** The hook door alone: these tests serve no MCP door, so a session's server answers nothing at its address. */
+const hookServer = http.createServer((req, res) => {
+  const hook = /^\/mcp\/([^/]+)\/hooks\/([^/]+)$/.exec(String(req.url || ""));
+  if (hook) return void hookDoor(req, res, hook[1], hook[2]);
+  res.writeHead(404, { "content-type": "application/json" }).end('{"error":"no MCP door here"}');
+});
+/** Where the bridges say Filament's MCP door is: the hook server's address. */
+let MCP_BASE = "";
 /** JSON lines of a file, oldest first. @param {string} file */
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 /** What the agent's client answers a summary that tries to write a file or run a command. */
@@ -63,11 +79,15 @@ const tools = {
 };
 
 let dir = "";
-before(() => {
+before(async () => {
   dir = mkdtempSync(join(tmpdir(), "filament-agent-self-"));
   writeFileSync(join(dir, "README.md"), "hello agent\n");
+  await new Promise((r) => hookServer.listen(0, "127.0.0.1", () => r(undefined)));
+  MCP_BASE = `http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (hookServer.address()).port}`;
 });
 after(async () => {
+  hookServer.closeAllConnections();
+  await new Promise((r) => hookServer.close(() => r(undefined)));
   await removeDirs(dir);
 });
 
@@ -76,6 +96,7 @@ describe("an ACP agent", () => {
   before(() => {
     bridge = new AcpBridge(/** @type {any} */ ({ log: quiet }));
     bridge.agentTools = tools;
+    bridges.add(bridge);
   });
   after(() => bridge.shutdown());
   /** @param {string} id @param {Record<string, string>} env */
@@ -91,7 +112,10 @@ describe("an ACP agent", () => {
     return bridge.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "chat", onEvent: () => {}, mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: false } });
   };
 
-  test("in a fork of the session, opened as the session was, in a mode that changes nothing: what it asks refused, nothing written or run, Filament's tools refusing, the chat's next turn waiting; the fork deleted after", async () => {
+  // (fails before: yes — the owner's live check of 11-29: the fork was opened bare, then at the session's address in
+  // Claude's plan mode, whose prompt is another — 0 of 43,954 tokens read from the cache —; now as the session was, in
+  // the mode in which it asks, its own hook before a call keeping it to reading)
+  test("in a fork of the session, opened as the session was at an address of its own, in the mode in which it asks, its hook letting its reads alone through: what it asks refused, nothing written or run, Filament's tools refusing, the chat's next turn waiting; the fork deleted after", async () => {
     const gate = join(dir, "acp-gate");
     const up = upstream("forks", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", FAKE_ACP_SUMMARY_TRIES: "1", FAKE_ACP_SUMMARY_GATE: gate });
     const calls = () => lines(join(dir, "forks-calls.jsonl"));
@@ -107,6 +131,15 @@ describe("an ACP agent", () => {
     const writing = bridge.summarize({ ...where, instruction: FORK_SUMMARY_INSTRUCTION });
     await until(() => calls().some((c) => c.method === "summary: tried"), "the agent tried its hands");
     assert.equal(bridge.contextForMcpToken(token)?.writing, true, "Filament's tools refuse their calls meanwhile");
+    // The fork's own address: Filament's tools refuse it too, and its hook before a call lets its reads alone through —
+    // a command the person's own rules would run unasked is refused, in the words its model reads.
+    const forked = calls().find((c) => c.method === "session/fork");
+    const at = bridge.contextForMcpToken(String(forked.mcpUrl).split("/").pop());
+    assert.deepEqual([at?.writing, at?.ownHooks, at?.turn], [true, true, null], "the fork's own address: refusing, bound to no turn, its hooks its own");
+    assert.deepEqual(await at?.hookAnswer?.("PreToolUse", { tool_name: "Bash", tool_input: { command: "git commit -am x" } }), { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: WRITING_REFUSAL } });
+    for (const name of ["Read", "Grep", "Glob"]) assert.deepEqual(await at?.hookAnswer?.("PreToolUse", { tool_name: name, tool_input: {} }), {}, `${name} goes on to its agent's own ask`);
+    assert.deepEqual(await at?.hookAnswer?.("PreToolUse", { tool_name: "mcp__filament__tasks", tool_input: {} }), { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: WRITING_REFUSAL } });
+    assert.deepEqual(await at?.hookAnswer?.("Stop", {}), {}, "every other event carries on");
     const three = turn(up, "three");
     await new Promise((r) => setTimeout(r, 150));
     assert.equal(prompts().some((p) => p.text === "three"), false, "the chat's next turn waits for the summary");
@@ -119,11 +152,15 @@ describe("an ACP agent", () => {
     assert.equal((await three).sessionId, two.sessionId);
 
     const fork = calls().find((c) => c.method === "session/fork");
-    assert.deepEqual([fork.from, fork.mcpUrl], [two.sessionId, open.mcpUrl], "forked from the session, with Filament's MCP server");
+    const ownAt = String(fork.mcpUrl);
+    assert.equal(fork.from, two.sessionId, "forked from the session");
+    assert.ok(ownAt.startsWith(`${MCP_BASE}/mcp/`) && ownAt !== open.mcpUrl, "with Filament's MCP server, at an address of its own");
+    assert.deepEqual([fork.system, fork.disallowed], [open.system, open.disallowed], "opened as the session was in the fork's own request: its system prompt, its tools held back");
+    assert.deepEqual(fork.settings?.hooks?.PreToolUse?.[0]?.hooks?.[0]?.url, `${ownAt}/hooks/PreToolUse`, "its hooks at its own address");
     const opened = calls().find((c) => c.method === "session/resume" && c.sessionId === fork.sessionId);
-    assert.deepEqual([opened?.mcpUrl, opened?.system], [open.mcpUrl, open.system], "opened as the session was: its MCP server, its system prompt");
+    assert.deepEqual([opened?.mcpUrl, opened?.system], [ownAt, open.system], "opened again as it was forked");
     assert.ok(open.system, "the session's system prompt carries Filament's context");
-    assert.deepEqual(calls().filter((c) => c.method === "session/set_mode").map((c) => [c.sessionId, c.modeId]), [[fork.sessionId, "ask"]], "the fork in the agent's ask mode; the session's own left as it was");
+    assert.deepEqual(calls().filter((c) => c.method === "session/set_mode").map((c) => [c.sessionId, c.modeId]), [], "the fork left in the session's mode, the one in which this agent asks (Claude's own modes: the next test); the session's own left as it was");
     assert.deepEqual(calls().find((c) => c.method === "summary: tried"), { method: "summary: tried", sessionId: fork.sessionId, pid: fork.pid, permission: "no", write: REFUSED, terminal: REFUSED, read: "ok" });
     assert.ok(!existsSync(join(dir, "notes.md")), "nothing written");
     await until(() => calls().some((c) => c.method === "session/delete" && c.sessionId === fork.sessionId), "the fork deleted");
@@ -158,6 +195,7 @@ describe("an ACP agent", () => {
   test("Filament stopping stops an agent let go of while it writes the summary", async () => {
     const own = new AcpBridge(/** @type {any} */ ({ log: quiet }));
     own.agentTools = tools;
+    bridges.add(own);
     const gate = join(dir, "letgodown-gate");
     const up = upstream("letgodown", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", FAKE_ACP_SUMMARY_GATE: gate });
     const { body, context } = prepared("one");
@@ -200,7 +238,61 @@ describe("an ACP agent", () => {
     await bridge.summarize({ upstream: up, conversationId: "chat", instruction: FORK_SUMMARY_INSTRUCTION });
     const fork = calls().find((c) => c.method === "session/fork");
     const forkOpen = calls().find((c) => c.method === "session/resume" && c.sessionId === fork?.sessionId);
-    assert.deepEqual([forkOpen?.system, forkOpen?.mcpUrl], [opened.system, opened.mcpUrl], "the fork opens as the session did");
+    assert.deepEqual([fork?.system, forkOpen?.system], [opened.system, opened.system], "the fork opens as the session did");
+    assert.ok(String(forkOpen?.mcpUrl).startsWith(`${MCP_BASE}/mcp/`) && forkOpen?.mcpUrl !== opened.mcpUrl, "Filament's server, at the fork's own address");
+  });
+
+  // (fails before: yes — the owner's live check of 11-29: a summary's fork in Claude's plan mode read none of the
+  // session's cache; now in its default, where Filament's hook keeps it to reading, and in plan mode only where the
+  // person's own settings keep that hook out, `disableAllHooks`)
+  test("Claude's modes: the fork writes in the one in which it asks where Filament's hook keeps it to reading; where the person's settings keep Filament's hooks out, in plan mode, at the session's own address", async () => {
+    const held = join(dir, "held");
+    mkdirSync(join(held, ".claude"), { recursive: true });
+    writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
+    /** A fork's summary on an upstream whose folder is `cwd`: the fork's request and the modes set on it. @param {string} id @param {string} cwd */
+    const forkOn = async (id, cwd) => {
+      const base = upstream(id, { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CONFIG: "1", FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete" });
+      const up = { ...base, acp: { ...base.acp, cwdDefault: cwd } };
+      const calls = () => lines(join(dir, `${id}-calls.jsonl`));
+      await turn(up, "one");
+      const [open] = calls().filter((c) => c.method === "session/new");
+      const r = await bridge.summarize({ upstream: up, conversationId: "chat", instruction: FORK_SUMMARY_INSTRUCTION });
+      assert.equal(r.how, "fork");
+      const fork = calls().find((c) => c.method === "session/fork");
+      return { open, fork, modes: calls().filter((c) => c.method === "session/set_mode").map((c) => [c.sessionId === fork.sessionId ? "fork" : "session", c.modeId]) };
+    };
+    const hooked = await forkOn("claudemodes", dir);
+    assert.notEqual(hooked.fork.mcpUrl, hooked.open.mcpUrl, "at an address of its own");
+    assert.deepEqual(hooked.modes, [["session", "bypassPermissions"], ["fork", "default"]], "the session's mode, then the fork's: the one in which Claude asks");
+    const out = await forkOn("claudeheld", held);
+    assert.equal(out.fork.mcpUrl, out.open.mcpUrl, "at the session's own address: no hook of its own would reach it");
+    assert.deepEqual(out.modes, [["session", "bypassPermissions"], ["fork", "plan"]], "in plan mode, which changes nothing");
+  });
+
+  // (fails before: yes — a fork whose mode Claude did not set was prompted in the session's own, in which Claude asks
+  // nobody; one whose hooks reached nobody wrote on, its hook before a call refusing nothing)
+  test("a fork Claude did not put in the mode in which it asks, or whose hooks reach nobody, writes no summary: it fails in words that say why, and is deleted; the chat goes on in its session", async () => {
+    /** A summary on Claude with `env`: why it failed, the fork, what the fake said. @param {string} id @param {Record<string, string>} env */
+    const fails = async (id, env) => {
+      const up = upstream(id, { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CONFIG: "1", FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", ...env });
+      const calls = () => lines(join(dir, `${id}-calls.jsonl`));
+      const one = await turn(up, "one");
+      const failed = await bridge.summarize({ upstream: up, conversationId: "chat", instruction: FORK_SUMMARY_INSTRUCTION }).then(
+        () => "",
+        (/** @type {any} */ e) => String(e.message),
+      );
+      const fork = calls().find((c) => c.method === "session/fork");
+      await until(() => calls().some((c) => c.method === "session/delete" && c.sessionId === fork.sessionId), "the fork deleted");
+      assert.equal((await turn(up, "two")).sessionId, one.sessionId, "the chat goes on in its session");
+      return { failed, fork, calls: calls(), prompted: lines(join(dir, `${id}-prompts.jsonl`)).filter((p) => p.sessionId === fork.sessionId) };
+    };
+    const unset = await fails("forkmodeunset", { FAKE_ACP_FORK_MODE_FAIL: "1" });
+    assert.match(unset.failed, /'s fork is not in its default mode to write the summary in \(acp: mode default not applied \(Internal error\)\)$/);
+    assert.deepEqual(unset.prompted, [], "never prompted");
+    const lost = await fails("forkhookslost", { FAKE_ACP_FORK_HOOKS_LOST: "1" });
+    assert.match(lost.failed, /'s fork was stopped as it answered: none of the hooks that keep it to reading had reached Filament$/);
+    assert.deepEqual(lost.calls.filter((c) => c.method === "hook" && c.sessionId === lost.fork.sessionId).map((c) => [c.event, c.error]), [["UserPromptSubmit", "reached nobody"]], "its prompt's hook asked first, and lost");
+    assert.ok(lost.calls.some((c) => c.method === "session/cancel" && c.sessionId === lost.fork.sessionId), "its prompt cancelled at its first output");
   });
 
   test("in the session itself where the agent forks none: in its plan mode, the mode it was in set back after", async () => {
@@ -461,11 +553,13 @@ describe("through the app", () => {
         cfg.upstreams = [
           agent("ag"),
           agent("fails", { FAKE_ACP_SUMMARY_FAIL: "1" }),
+          agent("cc", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CONFIG: "1", FAKE_ACP_SUMMARY_TRIES: "1", FAKE_ACP_SUMMARY_HOOKS: "1" }),
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
         ];
         cfg.routes = [
           { match: "ag/*", upstream: "ag", upstreamModel: "{1}", enabled: true },
           { match: "fails/*", upstream: "fails", upstreamModel: "{1}", enabled: true },
+          { match: "cc/*", upstream: "cc", upstreamModel: "{1}", enabled: true },
           { match: "m-1", upstream: "m", upstreamModel: "{model}", enabled: true },
         ];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
@@ -560,6 +654,28 @@ describe("through the app", () => {
     const chosen = await compact({});
     assert.match(chosen.note, /^compaction: turns 1–2 summarized on request by ag\/fake-a, the agent itself, in a fork of its session/);
     assert.equal(forks("ag").length, before + 2);
+  });
+
+  // (fails before: yes — the owner's live check of 11-29: Claude's fork wrote the summary in its plan mode, which read
+  // none of the session's cache; in the mode in which it asks, nothing but Filament's hook would keep it to reading)
+  test("Compact now on Claude: its fork writes in the mode in which it asks, and Filament's hook before its calls refuses a command the person's own rules would run unasked, its reads let through", async () => {
+    const id = await open("cc/fake-a");
+    await say(id, "one");
+    await say(id, "two ~holds 5000");
+    const done = await json(`/api/sessions/${encodeURIComponent(id)}/compact`, { method: "POST", body: { way: "self" } });
+    assert.equal(done.compaction?.detail?.how, "agent-fork", JSON.stringify(done));
+    const [fork] = forks("cc");
+    const { listed, ...tried } = calls("cc").find((c) => c.method === "summary: tried" && c.sessionId === fork) || {};
+    assert.deepEqual(tried, { method: "summary: tried", sessionId: fork, pid: calls("cc").find((c) => c.method === "session/fork")?.pid, permission: "no", write: REFUSED, terminal: REFUSED, read: "ok", hooks: { Bash: "deny", Read: null } });
+    // What its own address listed it is what the session's lists: the tools its prompt carries, which the cache holds.
+    const at = calls("cc").find((c) => c.method === "session/new")?.mcpUrl;
+    const res = await fetch(at, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) });
+    const sessions = (await res.json()).result.tools.map((/** @type {any} */ t) => t.name);
+    assert.ok(sessions.length > 0 && sessions.includes("tasks"), JSON.stringify(sessions));
+    assert.deepEqual(listed, sessions, "the fork's own address lists the session's tools");
+    const hooks = calls("cc").filter((c) => c.method === "hook" && c.sessionId === fork && c.event === "PreToolUse");
+    assert.deepEqual(hooks.map((c) => [c.tool, c.mode]), [["Bash", "default"], ["Read", "default"]], "at the fork's own hook, from Claude's default: it asks before it acts");
+    assert.equal(JSON.parse(hooks[0]?.answer || "{}").hookSpecificOutput?.permissionDecisionReason, WRITING_REFUSAL, "in the words Filament's own tools answer it meanwhile");
   });
 
   // (fails before: yes — a Self named for this once that failed was made on Filament's copy anyway, and the way ours

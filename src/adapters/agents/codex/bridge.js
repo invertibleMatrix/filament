@@ -2115,12 +2115,13 @@ export class CodexBridge extends TurnBridge {
    * as for the thread it was forked from, under the turn it was forked under — its chat, its flags —, so the server
    * lists it the same tools and words, which the provider's cache holds; but bound to no turn: none of its calls is the
    * turn's, nothing it says reaches the turn's events, it asks nobody, its calls are refused but reading (http/mcp.js
-   * `weighs`), and no hook of Filament's runs in it.
+   * `weighs`), and no hook of Filament's runs in it: its hooks are its own (`ownHooks`), with no handle to answer them,
+   * so one that came would be said as a fault (http/agent-hooks.js).
    * @param {{ conv: CodexConv, parent: LiveTurn }} w @returns {import("../../../core/ports.js").McpContext}
    */
   #weighAt(w) {
     const { hookTool: _tool, hookAnswer: _answer, hookFault: _fault, ...base } = /** @type {any} */ (this.#mcpAt(w.conv));
-    return { ...base, turn: null, turnId: null, emit: null, permit: null, judgeNow: null, modeNow: null, askPerson: null, rulesAsk: null, writing: false, weighs: true };
+    return { ...base, turn: null, turnId: null, emit: null, permit: null, judgeNow: null, modeNow: null, askPerson: null, rulesAsk: null, writing: false, weighs: true, ownHooks: true };
   }
 
   /**

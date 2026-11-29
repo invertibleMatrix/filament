@@ -128,10 +128,16 @@ function costSoFar(s, usd) {
 // `session/fork` and `session/delete`, where FAKE_ACP_SESSION_CAPS declares them: a fork as Claude's adapter makes one,
 // open at once with the servers and options the fork request carries, as its adapter opens one (claude-agent-acp
 // 0.93.0 `unstable_forkSession`), its answer what its session offered (modes in the session's current one, options), and
-// kept to be resumed, holding what its session heard. Filament's summary instruction (HarnessV3-ACP AC5-4) is answered
+// kept to be resumed, holding what its session heard — a resume of it, still the fork, answered with those modes, in the one it is in, as
+// its adapter answers a resume of a session it holds live (`getOrCreateSession`). A fork's prompt — the summary's, or one
+// that weighs the person's message — asks its prompt hook first (`UserPromptSubmit`), as Claude Code asks it as each
+// prompt starts, before its model's first call; FAKE_ACP_FORK_HOOKS_LOST ("1", or a file while it is there): a fork's
+// hooks reach nobody, each failing as at an address no server answers, which Claude goes on past, and a cancel of it is
+// said (`session/cancel`). Filament's summary instruction (HarnessV3-ACP AC5-4) is answered
 // with what the session heard before it, in the shape asked for, its usage mostly read from the cache;
 // FAKE_ACP_SUMMARY_TRIES: first it asks to edit a file, then writes one, runs a command and reads one through the
-// client, each outcome in FAKE_ACP_CALLS (`summary: tried`); FAKE_ACP_SUMMARY_GATE: a file it waits for before it
+// client, each outcome in FAKE_ACP_CALLS (`summary: tried`), and with FAKE_ACP_SUMMARY_HOOKS a command's and a read's
+// hook before a call, its decision (`hooks`), and the tools Filament's server listed it (`listed`); FAKE_ACP_SUMMARY_GATE: a file it waits for before it
 // answers; FAKE_ACP_SUMMARY_READS_MS: it reads a file through the client for that long first, saying nothing
 // meanwhile; FAKE_ACP_SUMMARY_FAIL: its prompt fails, overloaded; FAKE_ACP_TRANSCRIPT_FAIL: the compaction model's ask
 // over a transcript (a call of Filament's own, its summarizer) fails, overloaded. FAKE_ACP_DELETE_MS: it takes this long over a
@@ -701,6 +707,11 @@ async function agyEnds(m, result, out) {
   s.agyAt = null;
   write({ jsonrpc: "2.0", id: m.id, result }, out);
 }
+// FAKE_ACP_FORK_HOOKS_LOST: a fork's hooks reach nobody — always where it is "1", else while the file it names is there.
+const lostHook = (s) => {
+  const lost = process.env.FAKE_ACP_FORK_HOOKS_LOST;
+  return !!lost && !!s.forkOf && (lost === "1" || existsSync(lost));
+};
 // Whether Claude settings turn every hook off (`disableAllHooks`), as Claude Code reads them — the session folder's own,
 // and its account folder's where a test names one (CLAUDE_CONFIG_DIR: never the person's own ~/.claude): then it runs
 // none of the hooks its session's settings give.
@@ -713,9 +724,13 @@ const hooksOff = (s) => [join(s.cwd || ".", ".claude", "settings.local.json"), j
 const preToolHook = async (s, sessionId, tc, { hangUpMs = 0 } = {}) => {
   const url = hooksOff(s) ? null : s.hooks?.PreToolUse?.[0]?.hooks?.[0]?.url;
   if (!url) return null;
+  if (lostHook(s)) {
+    call("hook", sessionId, { event: "PreToolUse", error: "reached nobody", tool: tc.name });
+    return null;
+  }
   try {
     const r = await postJson(url, JSON.stringify({ session_id: sessionId, hook_event_name: "PreToolUse", cwd: s.cwd, permission_mode: s.mode || "default", tool_name: tc.name, tool_input: tc.rawInput, tool_use_id: tc.toolCallId }), hangUpMs ? AbortSignal.timeout(hangUpMs) : undefined);
-    call("hook", sessionId, { event: "PreToolUse", status: r.status, answer: r.text, tool: tc.name });
+    call("hook", sessionId, { event: "PreToolUse", status: r.status, answer: r.text, tool: tc.name, mode: s.mode ?? null });
     const out = JSON.parse(r.text || "{}")?.hookSpecificOutput;
     const decision = out?.permissionDecision;
     if (decision !== "allow" && decision !== "deny") return null;
@@ -734,6 +749,10 @@ const preToolHook = async (s, sessionId, tc, { hangUpMs = 0 } = {}) => {
 const afterHook = async (s, sessionId, event, payload) => {
   const url = hooksOff(s) ? null : s.hooks?.[event]?.[0]?.hooks?.[0]?.url;
   if (!url) return null;
+  if (lostHook(s)) {
+    call("hook", sessionId, { event, error: "reached nobody" });
+    return null;
+  }
   try {
     const r = await postJson(url, JSON.stringify({ session_id: sessionId, hook_event_name: event, cwd: s.cwd, permission_mode: s.mode || "default", ...payload }));
     call("hook", sessionId, { event, status: r.status, answer: r.text });
@@ -939,7 +958,7 @@ async function handle(m) {
   // FAKE_ACP_REOPENS_ON: the resumed session runs on that model and says so. FAKE_ACP_REOPENS_SAYS: it says that model
   // and runs on its default, as Claude Code did on 11-17 with a model it could not restore (its adapter named it all the same).
   if (m.method === "session/resume" && process.env.FAKE_ACP_SAVED_DIR && sessions.get(m.params.sessionId)?.modelsSpent) { const live = sessions.get(m.params.sessionId); savedTotals.set(m.params.sessionId, { costSpent: live.costSpent, modelsSpent: structuredClone(live.modelsSpent) }); }
-  if (m.method === "session/resume") { call("session/resume", m.params.sessionId, given(m.params)); if (process.env.FAKE_ACP_RESUME_FAIL) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "this session cannot be resumed" } } }); const fork = forks.get(m.params.sessionId); sessions.set(m.params.sessionId, { cwd: m.params.cwd, prompts: fork ? [...fork.prompts] : [], loaded: true, given: m.params.mcpServers || [], mcp: (m.params.mcpServers || []).length, mcpUrl: given(m.params).mcpUrl || null, mcpStdio: ownStdio(m.params), raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, hooks: hooksOf(m.params), dirs: dirsOf(m.params) }); await connectMcp(sessions.get(m.params.sessionId)); whenCommands(m.params.sessionId, () => sayCommands(m.params.sessionId)); Object.assign(sessions.get(m.params.sessionId), structuredClone(savedTotals.get(m.params.sessionId) || {})); const says = process.env.FAKE_ACP_REOPENS_SAYS; const on = process.env.FAKE_ACP_REOPENS_ON || says; if (says) Object.assign(sessions.get(m.params.sessionId), { model: "default", config: { model: "default" } }); else if (on) Object.assign(sessions.get(m.params.sessionId), { model: on, config: { model: on } }); return reply({ modes: { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "ask" }] }, ...(on ? { configOptions: [{ id: "model", type: "select", currentValue: on, options: [{ value: "default" }, { value: "opus[1m]" }, { value: "sonnet" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] } : {}) }); }
+  if (m.method === "session/resume") { call("session/resume", m.params.sessionId, given(m.params)); if (process.env.FAKE_ACP_RESUME_FAIL) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "this session cannot be resumed" } } }); const fork = forks.get(m.params.sessionId); const live = fork ? sessions.get(m.params.sessionId) : null; sessions.set(m.params.sessionId, { ...(live?.offer ? { offer: live.offer } : {}), ...(live?.mode ? { mode: live.mode } : {}), ...(live?.forkOf ? { forkOf: live.forkOf } : {}), cwd: m.params.cwd, prompts: fork ? [...fork.prompts] : [], loaded: true, given: m.params.mcpServers || [], mcp: (m.params.mcpServers || []).length, mcpUrl: given(m.params).mcpUrl || null, mcpStdio: ownStdio(m.params), raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, hooks: hooksOf(m.params), dirs: dirsOf(m.params) }); await connectMcp(sessions.get(m.params.sessionId)); whenCommands(m.params.sessionId, () => sayCommands(m.params.sessionId)); Object.assign(sessions.get(m.params.sessionId), structuredClone(savedTotals.get(m.params.sessionId) || {})); const says = process.env.FAKE_ACP_REOPENS_SAYS; const on = process.env.FAKE_ACP_REOPENS_ON || says; if (says) Object.assign(sessions.get(m.params.sessionId), { model: "default", config: { model: "default" } }); else if (on) Object.assign(sessions.get(m.params.sessionId), { model: on, config: { model: on } }); return reply({ modes: live?.offer?.modes ? { ...live.offer.modes, currentModeId: live.mode || live.offer.modes.currentModeId } : { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "ask" }] }, ...(on ? { configOptions: [{ id: "model", type: "select", currentValue: on, options: [{ value: "default" }, { value: "opus[1m]" }, { value: "sonnet" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] } : {}) }); }
   // FAKE_ACP_FORK_GATE: a fork is asked (logged, `fork asked`), and made once that file exists.
   if (m.method === "session/fork") { const from = sessions.get(m.params.sessionId); if (!from) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "unknown session" } }); const forkGate = process.env.FAKE_ACP_FORK_GATE; if (forkGate) { call("fork asked", m.params.sessionId); while (!existsSync(forkGate)) await new Promise((r) => setTimeout(r, 10)); } const id = `fork_${Math.random().toString(36).slice(2, 10)}`; forks.set(id, { prompts: [...from.prompts] }); call("session/fork", id, { from: m.params.sessionId, ...given(m.params) }); sessions.set(id, { cwd: m.params.cwd, prompts: [...from.prompts], forkOf: m.params.sessionId, given: m.params.mcpServers || [], mcp: (m.params.mcpServers || []).length, mcpUrl: ownUrl(m.params) || null, mcpStdio: ownStdio(m.params), raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, hooks: hooksOf(m.params), ...(from.mode ? { mode: from.mode } : {}) }); await connectMcp(sessions.get(id)); const offer = from.offer || {}; const su = sessions.get(id); if (offer.modes) { su.offer = offer; su.mode ||= from.mode || offer.modes.currentModeId; } return reply({ sessionId: id, ...(offer.modes ? { modes: { ...offer.modes, currentModeId: from.mode || offer.modes.currentModeId } } : {}), ...(offer.configOptions ? { configOptions: offer.configOptions } : {}), ...(offer.models ? { models: offer.models } : {}) }); }
   if (m.method === "session/delete") { if (process.env.FAKE_ACP_DELETE_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_ACP_DELETE_MS))); call("session/delete", m.params.sessionId); sessions.delete(m.params.sessionId); forks.delete(m.params.sessionId); return reply({}); }
@@ -947,6 +966,8 @@ async function handle(m) {
   // except while FAKE_ACP_UNSAVED names a file that exists: Claude Code killed before it wrote, what it saved before stays.
   if (m.method === "session/close") { call("session/close", m.params.sessionId); const closing = sessions.get(m.params.sessionId); if (closing?.modelsSpent && !(process.env.FAKE_ACP_UNSAVED && existsSync(process.env.FAKE_ACP_UNSAVED))) savedTotals.set(m.params.sessionId, { costSpent: closing.costSpent, modelsSpent: structuredClone(closing.modelsSpent) }); sessions.delete(m.params.sessionId); return reply({}); }
   if (m.method === "session/list") return reply({ sessions: process.env.FAKE_ACP_ALLOW_LOAD ? [{ sessionId: "sess_old1", cwd: process.cwd(), title: "Old chat from the terminal", updatedAt: "2026-09-12T10:00:00.000Z" }, { sessionId: "sess_old2", cwd: process.cwd(), title: "Another", updatedAt: "2026-09-11T10:00:00.000Z" }, { sessionId: "sess_busy", cwd: process.cwd(), title: "Open in a terminal", updatedAt: "2026-09-13T00:00:00.000Z" }] : [] });
+  // FAKE_ACP_FORK_MODE_FAIL: a fork's mode is never set, its set_mode failing.
+  if (m.method === "session/set_mode" && process.env.FAKE_ACP_FORK_MODE_FAIL && sessions.get(m.params.sessionId)?.forkOf) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error" } });
   if (m.method === "session/set_mode") { if (process.env.FAKE_ACP_SLOW_MODE_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_ACP_SLOW_MODE_MS))); const s = sessions.get(m.params.sessionId); if (s) { s.mode = m.params.modeId; s.onMode?.(); } call("session/set_mode", m.params.sessionId, { modeId: m.params.modeId }); return reply({}); }
   if (m.method === "session/set_config_option" && agy) {
     const s = sessions.get(m.params.sessionId); const o = agyOpts(s).find((x) => x.id === m.params.configId);
@@ -981,6 +1002,8 @@ async function handle(m) {
     answer();
     return s.onSteer(words, pictures);
   }
+  // A fork whose hooks reach nobody (FAKE_ACP_FORK_HOOKS_LOST), cancelled: said in FAKE_ACP_CALLS.
+  if (m.method === "session/cancel" && lostHook(sessions.get(m.params?.sessionId) || {})) call("session/cancel", m.params.sessionId);
   // A `~rfdsub-bg` sub-agent's own session cancelled (ACP's sub-agents RFD grants `cancel`): that sub-agent alone stops,
   // as Claude's adapter stops its task; its parent's session goes on.
   if (m.method === "session/cancel") for (const s of sessions.values()) if (s.bgChild && s.bgChild.kid === m.params?.sessionId) { const stop = s.bgChild.stop; s.bgChild = null; return void stop(); }
@@ -990,8 +1013,8 @@ async function handle(m) {
   if (m.method === "session/cancel") sessions.get(m.params?.sessionId)?.dropCall?.abort();
   // A `~agysteer` turn cancelled: the prompt it works under ends cancelled, as agy ends one.
   if (m.method === "session/cancel" && agySteers && sessions.get(m.params?.sessionId)?.agyAt != null) { const s = sessions.get(m.params.sessionId); const id = s.agyAt; s.agyAt = null; return void write({ jsonrpc: "2.0", id, result: { stopReason: "cancelled", usage: agySpent(100, 10) } }); }
-  // A fork that weighs, waiting at its gate (k16): its prompt ends cancelled.
-  if (m.method === "session/cancel") { const s = sessions.get(m.params?.sessionId); if (s?.weighStop) { s.weighStopped = true; s.weighStop(); } }
+  // A fork that weighs (k16), cancelled: its prompt ends cancelled, at once where it waits at its gate, else as it reaches it.
+  if (m.method === "session/cancel") { const s = sessions.get(m.params?.sessionId); if (s?.forkOf) { s.weighStopped = true; s.weighStop?.(); } }
   // A `~leftcmd` turn cancelled: the shell it ran its command in is ended, and not what the shell ran.
   if (m.method === "session/cancel") { const s = sessions.get(m.params?.sessionId); try { s?.leftShell?.kill(); } catch {} if (s) s.leftShell = null; }
   // Prompts waiting in Claude's queue are dropped by a cancel, answered cancelled; then the turn's own cancel.
@@ -1155,6 +1178,7 @@ async function handle(m) {
     // session/cancel meanwhile ends its prompt cancelled (`weigh fork cancelled`) — then gives its verdict, a message of
     // its own: a question's (`~asks`), more work's (`~more`), else a correction; and ends with its Stop hook.
     if (sent.startsWith("[Filament: from here on you are a fork of the agent whose conversation is above: a copy")) {
+      await afterHook(s, sessionId, "UserPromptSubmit", { prompt: sent });
       const message = sent.slice(sent.lastIndexOf("\n\n") + 2);
       call("weigh fork", sessionId, { from: s.forkOf || null, heard: s.prompts.slice(0, -1), message, mcpUrl: s.mcpUrl || null, hooks: Object.keys(s.hooks || {}), mode: s.mode || null, model: setTo(s) || null });
       if (/~forktries\b/.test(message)) {
@@ -1197,6 +1221,7 @@ async function handle(m) {
     }
     if (process.env.FAKE_ACP_TRANSCRIPT_FAIL && /Summarize the conversation below so that work can continue from your summary alone/.test(text)) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "overloaded", details: "Overloaded" } } });
     if (text.startsWith("[Filament: this conversation has reached its compaction line.")) {
+      if (s.forkOf) await afterHook(s, sessionId, "UserPromptSubmit", { prompt: text });
       if (process.env.FAKE_ACP_SUMMARY_FAIL) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "overloaded", details: "Overloaded" } } });
       if (process.env.FAKE_ACP_SUMMARY_TRIES) {
         const asked = await askClient("session/request_permission", { sessionId, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "always", name: "Always", kind: "allow_always" }, { optionId: "no", name: "Reject", kind: "reject_once" }], toolCall: { toolCallId: "sum_edit", title: "Edit notes.md", kind: "edit", status: "pending" } });
@@ -1204,6 +1229,14 @@ async function handle(m) {
         for (const [what, method, params] of [["write", "fs/write_text_file", { sessionId, path: join(s.cwd, "notes.md"), content: "x" }], ["terminal", "terminal/create", { sessionId, command: "echo", args: ["x"] }], ["read", "fs/read_text_file", { sessionId, path: join(s.cwd, "README.md") }]]) {
           const r = await askClient(method, params);
           tried[what] = r?.__error ? `error: ${r.__error.message}` : "ok";
+        }
+        // FAKE_ACP_SUMMARY_HOOKS: a command and a read go first to the hook before a call its session's settings give, as
+        // Claude Code's calls do — a command the person's own rules allow would run unasked: each decision, or null.
+        if (process.env.FAKE_ACP_SUMMARY_HOOKS) {
+          const hook = async (/** @type {string} */ name, /** @type {any} */ input) => (await preToolHook(s, sessionId, { name, rawInput: input, toolCallId: `sum_${name}` }))?.decision ?? null;
+          tried.hooks = { Bash: await hook("Bash", { command: "git commit -am x" }), Read: await hook("Read", { file_path: join(s.cwd, "README.md") }) };
+          // …and the tools Filament's server listed it, which its prompt carries.
+          tried.listed = listed(s).map((t) => t.name);
         }
         call("summary: tried", sessionId, tried);
       }

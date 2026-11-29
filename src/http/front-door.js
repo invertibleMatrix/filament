@@ -389,8 +389,12 @@ export function createFrontDoor({
       req.headers["x-filament-memory-purpose"] = "engine";
     }
     try {
+      // A restart refuses new work while what runs ends. A coding agent's hook (`/mcp/<token>/hooks/<Event>`) is none: it
+      // asks Filament about a call of work already running, and one refused lets its agent go on as if it had no hook —
+      // the call it would refuse, a fork's that only reads among them, then runs.
       if (
         isDraining() &&
+        !/^\/mcp\/(?!c\/)[^/]+\/hooks\/[^/]+$/.test(p) &&
         (p.startsWith("/v1/") ||
           p.startsWith("/mcp/") ||
           p.startsWith("/hook/") ||

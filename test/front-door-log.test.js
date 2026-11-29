@@ -5,6 +5,7 @@
 // there could wake itself.
 // (fails before: yes — `unhandled error in POST /hook/Deploys/<token>` and `blocked POST /watch/<token> from an
 // artifact's page` stood in the log, token and all; `pathShown` was not there)
+// While a restart drains, the door refuses new work, and a coding agent's hook, which is none, still reaches its door.
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -18,8 +19,8 @@ after(async () => {
   for (const close of closing) await close();
 });
 
-/** A front door whose token doors all throw, with what it logged. */
-async function door() {
+/** A front door whose token doors all throw, an agent's hook door answering 200 alone, with what it logged. @param {{ draining?: boolean }} [o] */
+async function door({ draining = false } = {}) {
   /** @type {string[]} */
   const logs = [];
   const cfg = defaultConfig();
@@ -40,7 +41,8 @@ async function door() {
       artifacts: async () => {},
       hooks: boom,
       watchHooks: boom,
-      isDraining: () => false,
+      agentHooks: async (/** @type {any} */ _req, /** @type {any} */ res) => res.writeHead(200).end("{}"),
+      isDraining: () => draining,
       VERSION: "test",
       startedAt: 0,
     }),
@@ -103,5 +105,22 @@ describe("the front door's log", () => {
     assert.equal(d.logs.length, 3, d.logs.join("\n"));
     for (const line of d.logs) assert.ok(!line.includes(TOKEN), line.slice(0, 200));
     assert.equal(d.logs[0], "warn blocked POST /watch/… from an artifact's page (http://notes.art.localhost:4010)");
+  });
+});
+
+describe("a restart's drain", () => {
+  // (fails before: yes — a coding agent's hook was refused 503 with new work, and Claude went on as if it had no hook:
+  // the call a fork's hook would refuse ran)
+  test("refuses new work; a coding agent's hook still reaches its door", async () => {
+    const d = await door({ draining: true });
+    /** @param {string} path */
+    const status = async (path) => {
+      const r = await d.post(path);
+      await r.text();
+      return r.status;
+    };
+    assert.equal(await status(`/mcp/${TOKEN}/hooks/PreToolUse`), 200, "a hook, of work already running");
+    assert.equal(await status(`/mcp/${TOKEN}/hooks/UserPromptSubmit`), 200);
+    for (const path of [`/mcp/${TOKEN}`, `/mcp/${TOKEN}/hooks`, `/mcp/${TOKEN}/hooks/PreToolUse/more`, `/mcp/c/sig.${TOKEN}/hooks/PreToolUse`, "/v1/messages", `/hook/Deploys/${TOKEN}`, `/watch/${TOKEN}`]) assert.equal(await status(path), 503, path);
   });
 });

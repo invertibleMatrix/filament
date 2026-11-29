@@ -299,11 +299,12 @@
  * `redact`, the running turn's redaction as it read the chat's settings at its start: what Filament answers the session
  * goes through the chat's redaction (k15), read as its settings stand, else the turn's. `weighs`: the address is a
  * fork's that weighs the person's note beside the running turn (k16): bound to no turn, its calls refused but reading,
- * its hooks answered by its own handle. `handsOff`: Filament's hands the person switched off (k18, core/tools-off.js
+ * its hooks answered by its own handle. `ownHooks`: a fork that only reads, bound to no turn — that one, or one writing
+ * Filament's summary (AC5-4) —, whose hooks its own handle answers (a fault where it has none). `handsOff`: Filament's hands the person switched off (k18, core/tools-off.js
  * `FILAMENT_HANDS`), kept from the session's list as it opened (or as the turn opening it plans) and refused when called.
  * `results`: the conversation's key at Filament's MCP door (its turn's `toolsAt.door`), the one Filament keeps the
  * session's answers whole under (app/result-store.js, s6 g-results); none where no door holds the chat's servers.
- * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, handsOff?: string[], results?: string | null,
+ * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, ownHooks?: boolean, handsOff?: string[], results?: string | null,
  *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, split?: ToolSplit | null, reserve?: number, shape?: string | null, door?: McpDoor | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],

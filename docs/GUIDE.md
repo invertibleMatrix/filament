@@ -8323,6 +8323,13 @@ Then and Back after a break; under How it makes room, its way; and under Advance
 - **The way.** With nothing set, the agent compacts its own way where it has one (Claude Code, Codex), and the chat
   goes on in the same session. Else it writes Filament's summary while its cache is warm. Else Filament compacts its own
   copy and the agent starts a fresh session from it. The row lets you choose one of the three.
+- **Where Claude Code writes Filament's summary.** In a fork of its session, opened as the session was, so it reads the
+  session's cache: in its default mode, where Filament's hook before each of its calls lets its reads through and
+  refuses everything else, the commands your own Claude rules would run unasked among them. Where your Claude settings
+  keep Filament's hooks out, it writes in its plan mode instead, which changes nothing but reads none of the cache: the
+  whole conversation is read again at full price. A fork that Claude Code did not put in that mode, or that answers
+  before any of Filament's hooks has reached it, is stopped before it can act, and Filament says why: where the way was
+  left to Filament, its model writes the summary from its own copy of the conversation instead.
 - **What its own summary keeps.** Claude Code's own summary is asked what every summary of Filament's is: every rule,
   constraint, preference and correction you gave on how to work, word for word, and your newest request quoted where
   it calls for a next step. Filament says it when Claude Code is about to compact (its PreCompact hook), after any words

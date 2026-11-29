@@ -114,6 +114,8 @@ describe("a fork of Claude's session weighs the person's note while it works (k1
   const calls = join(root, "calls.jsonl");
   const gates = join(root, "gates");
   const weighGate = join(root, "weigh-gate");
+  /** While this file is there, a fork's hooks reach nobody (FAKE_ACP_FORK_HOOKS_LOST). */
+  const hooksLost = join(root, "hooks-lost");
   before(async () => {
     mkdirSync(folder);
     mkdirSync(gates);
@@ -122,7 +124,7 @@ describe("a fork of Claude's session weighs the person's note while it works (k1
     writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
     shim = await startApp({
       configure: (cfg) => {
-        const env = { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_QUEUE_GATE: gates, FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_WEIGH_GATE: weighGate };
+        const env = { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_QUEUE_GATE: gates, FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_WEIGH_GATE: weighGate, FAKE_ACP_FORK_HOOKS_LOST: hooksLost };
         cfg.upstreams = [{ id: "cc", name: "cc", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env, cwdDefault: folder, permissions: "allow-all", hints: false } }];
         cfg.routes = [{ match: "cc/*", upstream: "cc", upstreamModel: "{1}", enabled: true }];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
@@ -267,6 +269,29 @@ describe("a fork of Claude's session weighs the person's note while it works (k1
     // Unread, so the page sends it as the next message (app.js `agentUnheard`): never lost with its fork.
     await said(t.runId, (e) => e.type === "steer-unread" && (e.ids || []).includes(note), "the note said unread");
     assert.equal((await runEvents(t.runId)).some((e) => e.type === "steer-aside" && e.id === note && /^(correction|question|work)$/.test(e.as)), false, "no verdict of a stopped fork's");
+  });
+
+  // (fails before: yes — a fork whose hooks reached nobody weighed on, its hook before a call refusing nothing)
+  test("a fork whose hooks reach nobody is stopped at its first output, and the note goes straight in, saying why", async () => {
+    fresh();
+    writeFileSync(hooksLost, "");
+    try {
+      const id = await session();
+      const from = callsIn(calls).length;
+      const t = await turn(id, "~cached ~queue");
+      await said(t.runId, (e) => e.type === "round-cache", "Claude's call, read from its cache");
+      const note = await weighed(t.runId, "look at lib/ too ~forktries");
+      const straight = await said(t.runId, (e) => e.type === "steer-aside" && e.id === note && e.as === "straight", "the note sent straight in");
+      assert.equal(straight.why, "its fork failed: cc's fork was stopped as it answered: none of the hooks that keep it to reading had reached Filament");
+      const [forked] = since(from, "session/fork");
+      assert.deepEqual(since(from, "hook").filter((c) => c.sessionId === forked.sessionId)[0], { method: "hook", sessionId: forked.sessionId, pid: forked.pid, event: "UserPromptSubmit", error: "reached nobody" }, "its prompt's hook asked first, and lost");
+      assert.ok(since(from, "session/cancel").some((c) => c.sessionId === forked.sessionId), "its prompt cancelled at its first output");
+      await until(() => since(from, "session/delete").some((c) => c.sessionId === forked.sessionId) || null, "the fork let go of");
+      for (const g of ["q1", "q2", "end"]) open(g);
+      assert.match(await words(t.res), /heard:look at lib\/ too/);
+    } finally {
+      rmSync(hooksLost, { force: true });
+    }
   });
 
   // (fails before: yes — the same)

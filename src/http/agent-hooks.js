@@ -209,8 +209,9 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
     const none = { answer: {}, own: false };
     /** A fault, said with what the agent was answered in its place. @param {string} why */
     const faulted = (why) => fault(ctx, event, why, rewritten ? "with its call's result redacted alone" : undefined);
-    // A fork that weighs the person's note beside the running turn (k16) binds no turn: its own handle answers it.
-    if (!ctx?.weighs && (!ctx?.turn || ctx.turn.done)) return none;
+    // A fork that only reads binds no turn — one that weighs the person's note beside the running turn (k16), one that
+    // writes Filament's summary (AC5-4) —: its own handle answers it.
+    if (!ctx?.ownHooks && (!ctx?.turn || ctx.turn.done)) return none;
     const handle = ctx.hookAnswer;
     if (typeof handle !== "function") {
       faulted("its turn takes no hooks");
