@@ -18,6 +18,7 @@ import { modelReads } from "../../src/core/model-tools.js";
 import { toolLimitsOf } from "../../src/core/tool-limits.js";
 import { resultRef } from "../../src/app/sessions/shapes.js";
 import { toolNameFor } from "../../src/adapters/tools/mcp-client.js";
+import { CLAUDE_LIFT } from "../../src/adapters/agents/acp/toolset.js";
 import { refsWritten } from "../../src/core/tool-shape.js";
 import { partText } from "../../src/core/result-fit.js";
 import { FIXTURES } from "../helpers/app.js";
@@ -68,21 +69,40 @@ const of = (ctx) => (ctx.record ? `${ctx.record.agent}@${ctx.record.version}` : 
 /**
  * What the person's own chat's model has of the tools its session was served, newest: the native loop's as its request
  * declares them (`model`, its door beside them), a coding agent's played from its probed limits on what its program was
- * served (`modelToolsOf`), with what Filament holds of its own tools (`held`). `model` null where no probe measured the
- * agent's limits; `why` says what was not seen.
+ * served (`modelToolsOf`), its cuts the session was opened lifting held no more (`liftsOf`), with what Filament holds
+ * of its own tools (`held`). `model` null where no probe measured the agent's limits; `why` says what was not seen.
  * @param {Observation[]} seen @param {JudgeContext} ctx
- * @returns {{ model: ModelTool[] | null, servers: import("../../src/core/parity/harness.js").ServedTo[] | null, held: any[] | null, door: boolean, skills: import("../../src/core/model-tools.js").AgentSkill[], why: string }}
+ * @returns {{ model: ModelTool[] | null, servers: import("../../src/core/parity/harness.js").ServedTo[] | null, held: any[] | null, door: boolean, skills: import("../../src/core/model-tools.js").AgentSkill[], lifts: Lifted, why: string }}
  */
 export function reachedOf(seen, ctx) {
   const f = /** @type {any} */ (seen.filter((o) => o.boundary === "model-tools" && (o.session || "main") === "main").at(-1)?.facts);
-  if (!f) return { model: null, servers: null, held: null, door: false, skills: [], why: "what its program was served was not seen" };
-  if (f.model) return { model: f.model, servers: null, held: null, door: !!f.door, skills: [], why: "" };
+  if (!f) return { model: null, servers: null, held: null, door: false, skills: [], lifts: {}, why: "what its program was served was not seen" };
+  if (f.model) return { model: f.model, servers: null, held: null, door: !!f.door, skills: [], lifts: {}, why: "" };
   // The skills its program read by itself fill a budget they share with its tools (Antigravity's).
   const skills = Array.isArray(f.skills) ? f.skills : [];
-  const model = modelToolsOf(ctx.record, f.servers || [], skills);
+  const servers = f.servers || [];
+  const lifts = liftsOf(seen, servers);
+  const model = modelToolsOf(ctx.record, servers, skills, lifts);
   const door = !!model?.some((t) => t.server === "filament" && t.tool === MCP_DOOR && t.reach !== "dropped");
-  return { model, servers: f.servers || [], held: f.held ?? null, door, skills, why: model ? "" : `no probe measured what ${of(ctx)}'s program does with the tools it is served` };
+  return { model, servers, held: f.held ?? null, door, skills, lifts, why: model ? "" : `no probe measured what ${of(ctx)}'s program does with the tools it is served` };
 }
+
+/** @typedef {{ schema?: readonly string[], description?: readonly string[] }} Lifted */
+/**
+ * The ways of lifting its program's cuts the person's own chat's session was opened with, as its program was given
+ * them (core/tool-limits.js `withLifts`, which holds each to what its probe found lifts it): its session's variables
+ * where they carry Claude Code's for a description's cap (acp/toolset.js `CLAUDE_LIFT`), its server entries where every
+ * one carries Codex's for a schema's (chat-servers.js `CODEX_SCHEMA_BYTES`).
+ * @param {Observation[]} seen @param {readonly import("../../src/core/parity/harness.js").ServedTo[]} servers
+ * @returns {Lifted}
+ */
+const liftsOf = (seen, servers) => {
+  const env = optionsOf(seen).at(-1)?.claude?.env || {};
+  return {
+    description: Object.hasOwn(env, CLAUDE_LIFT.description[0]) ? ["env"] : [],
+    schema: servers.length && servers.every((s) => s.entry?.tool_input_schema_max_bytes != null) ? ["server"] : [],
+  };
+};
 
 /** Filament's core set as its server declares it first: CORE_TOOLS, its door among them, and its hands where a session takes them (http/mcp.js `#fitted`). */
 const CORE = new Set([...CORE_TOOLS, ...MCP_TOOLS.map((t) => t.name)]);
@@ -111,13 +131,13 @@ const doorWordsOf = (seen) =>
 function leftToDoor(r, seen, ctx) {
   /** @type {Map<string, string | null>} */
   const out = new Map();
-  const fill = r.servers ? budgetFillOf(ctx.record, r.servers, r.skills) : null;
+  const fill = r.servers ? budgetFillOf(ctx.record, r.servers, r.skills, r.lifts) : null;
   if (!fill || !r.servers) return out;
   const served = new Set((r.servers.find((s) => s.name === "filament")?.tools || []).map((t) => t.name));
   const words = doorWordsOf(seen) ?? "";
   for (const { whole } of filamentHeld(r)) {
     if (served.has(whole.name) || whole.name === MCP_DOOR) continue;
-    const weight = budgetFillOf(ctx.record, [{ name: "filament", transport: "", entry: {}, tools: [{ name: whole.name, description: String(whole.description ?? ""), inputSchema: whole.inputSchema ?? { type: "object" }, alwaysLoad: false }] }])?.weights[`filament/${whole.name}`] ?? 0;
+    const weight = budgetFillOf(ctx.record, [{ name: "filament", transport: "", entry: {}, tools: [{ name: whole.name, description: String(whole.description ?? ""), inputSchema: whole.inputSchema ?? { type: "object" }, alwaysLoad: false }] }], [], r.lifts)?.weights[`filament/${whole.name}`] ?? 0;
     out.set(
       whole.name,
       !r.door ? "left out of its list, and Filament's door is not offered"

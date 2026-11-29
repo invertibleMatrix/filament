@@ -7,7 +7,7 @@
 // the session's split of a budget its own skills share (g-agy). Pure.
 import { listedLine } from "./skill-file.js";
 import { toolWeight } from "./tool-budget.js";
-import { schemaCapOf } from "./tool-limits.js";
+import { descriptionCapOf, schemaCapOf } from "./tool-limits.js";
 
 /** @typedef {import("./tool-limits.js").ToolLimits} ToolLimits */
 
@@ -131,7 +131,7 @@ export function budgetFill(limits, servers, { skills = [] } = {}) {
  * @returns {{ tools: (ModelTool & { weight: number })[], left: number }}
  */
 function play(limits, servers, skills) {
-  const { names, description, schema, deferral, budget } = limits;
+  const { names, schema, deferral, budget } = limits;
   const drops = new Set(schema.drops);
   // Its cap on a schema, where the way it was given its servers lifts none.
   const schemaCap = schemaCapOf(limits);
@@ -157,9 +157,10 @@ function play(limits, servers, skills) {
         } else if (names.past === "cut") name = `${name.slice(0, names.max - 13)}_${hashOf(name)}`;
       }
       // Its words, up front, or once its search loads it: what its search cuts is its cap there (`deferredMax`, which a
-      // search a probe saw hand a description cut keeps), so words within it reach whole either way.
+      // search a probe saw hand a description cut keeps), so words within it reach whole either way — none where the way
+      // it was given its servers lifts it.
       const deferred = !!deferral && !t.upfront;
-      const cap = deferred ? description.deferredMax : description.max;
+      const cap = descriptionCapOf(limits, deferred);
       const read = cap !== null && words.length > cap ? words.slice(0, cap) : words;
       if (read !== words) cut.push(`its description, ${words.length} characters, to ${cap}`);
       // Its schema: the keywords its model never reads and no words of it say, then its size against the cap.

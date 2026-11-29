@@ -693,7 +693,7 @@ const overStdio = (entry, method, params) =>
 const askServer = (entry, method, params) =>
   entry?.url ? overHttp(String(entry.url)).then((ask) => ask(method, params)).catch((e) => ({ error: { message: e.message } })) : entry?.command ? overStdio(entry, method, params) : Promise.resolve({ error: { message: "no such server" } });
 /** The keys of a server's entry that say how Codex treats it, none that carries an address, a secret or its program. */
-const ENTRY_KEYS = ["omit_tools_from", "tool_timeout_sec", "startup_timeout_sec", "default_tools_approval_mode", "enabled_tools", "disabled_tools", "required"];
+const ENTRY_KEYS = ["omit_tools_from", "tool_timeout_sec", "startup_timeout_sec", "default_tools_approval_mode", "enabled_tools", "disabled_tools", "required", "tool_input_schema_max_bytes"];
 /**
  * `FAKE_CODEX_SERVED`: each MCP server of a thread's config (`mcp_servers.<name>`), listed as Codex's client lists it —
  * Filament's own, and each of the chat's at Filament's door — and logged whole (`served`: each tool's name, words, schema

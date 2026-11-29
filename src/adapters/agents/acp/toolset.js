@@ -15,7 +15,7 @@ import { filamentsOwn } from "../../../core/browser.js";
 import { acpServers, serversFor } from "../chat-servers.js";
 import { CLAUDE_HOOK_EVENTS, atDoor, hookAddress, hookTimeoutS, mcpAddress, withSplit } from "../turn-bridge.js";
 import { RELAY_ADDRESS_VAR } from "./mcp-relay.js";
-import { limitsKey } from "../../../core/tool-limits.js";
+import { limitsKey, withLifts } from "../../../core/tool-limits.js";
 import { HOOKS_FROM } from "./profile.js";
 import { FILAMENT_HANDS, handsOffOf } from "../../../core/tools-off.js";
 
@@ -214,6 +214,16 @@ export const CLAUDE_OFF = Object.freeze({
   artifact: Object.freeze(["CLAUDE_CODE_DISABLE_ARTIFACT", "1"]),
   quiet: Object.freeze(["CLAUDE_CODE_SILENT_TURN_REMINDER", "0"]),
 });
+/**
+ * The variables that lift a cut Claude Code makes of its MCP servers' tools, by the cut (core/tool-limits.js
+ * `ToolLimits`): its cap on a tool's description — 4,096 characters declared up front, 16,384 once ToolSearch loads it
+ * (claude.exe of claude-agent-sdk 0.3.300 reads the variable before either) —, set wherever a session takes variables of
+ * its own (`sessionEnv`), so a long description reaches its model whole under the tool's own name instead of at
+ * Filament's door. Probed offline on 0.93.0 (scripts/parity-probe.mjs `limits`, the trait `tools.descriptionLifted`).
+ */
+export const CLAUDE_LIFT = Object.freeze({ description: Object.freeze(["CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH", "1000000"]) });
+/** The ways of `CLAUDE_LIFT` by the cut each lifts, as tool-limits.js `withLifts` takes them: its session's variables. */
+export const CLAUDE_LIFTS = Object.freeze({ description: Object.freeze(["env"]) });
 /** Claude Code's commit and pull request attribution, hidden: its `attribution` setting, where an empty text hides it. */
 export const CLAUDE_NO_ATTRIBUTION = Object.freeze({ commit: "", pr: "" });
 /**
@@ -377,6 +387,34 @@ export function claudeSettingsVar(name, { cwd = null, env = process.env, read = 
  * @returns {string | null}
  */
 export const claudeSettingsHeaders = (o = {}) => claudeSettingsVar(CLAUDE_HEADERS_VAR, o);
+/**
+ * The variables of `CLAUDE_LIFT` the person's own Claude Code settings set, by name, from the files Claude Code reads
+ * them in: the `env` of the session folder's local and project settings, their own (CLAUDE_CONFIG_DIR, else ~/.claude)
+ * — none where `user` is false, a session opened without them (`settingSources` project and local) — and their
+ * organization's managed file (`claudeManagedSettings`). Claude Code lays them over a session's own, so where one is
+ * set, its value stands, not Filament's lift (`planToolset`'s `ownLifts`). A value of any kind counts: what Claude Code
+ * makes of one that is no string is not Filament's to guess. Read, never written; a file that cannot be read or parsed
+ * sets nothing.
+ * @param {{ cwd?: string | null, env?: Record<string, string | undefined>, read?: (file: string) => string, platform?: string, user?: boolean }} [o]
+ * @returns {Record<string, string>}
+ */
+export function claudeLiftsSet({ cwd = null, env = process.env, read = (file) => readFileSync(file, "utf8"), platform = process.platform, user = true } = {}) {
+  const home = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+  const files = [...(cwd ? [join(cwd, ".claude", "settings.local.json"), join(cwd, ".claude", "settings.json")] : []), ...(user ? [join(home, "settings.json")] : []), claudeManagedSettings(platform)];
+  /** @type {Record<string, string>} */
+  const set = {};
+  for (const file of files) {
+    let vars;
+    try {
+      vars = JSON.parse(read(file))?.env;
+    } catch {
+      continue;
+    }
+    if (!vars || typeof vars !== "object") continue;
+    for (const [name] of Object.values(CLAUDE_LIFT)) if (!Object.hasOwn(set, name) && vars[name] != null) set[name] = String(vars[name]);
+  }
+  return set;
+}
 /**
  * What one answer of Filament's hook after a call, and of the one as its turn would end, carries whole to Claude's
  * model (turn-bridge.js `HookMost`): Claude Code keeps a hook's added context whole to 10,000 characters, and past them
@@ -650,6 +688,7 @@ export function toolsetMode({ acp, upstream, bridge, mcpHttpOk, mcpBase = true, 
  * Filament's door, so Filament's ask rides after them (`claudeSessionHeaders`). `hooksRefused`: why the person's own
  * settings may keep Filament's hooks from Claude Code, by a hook's address (`claudeHooksRefused`); none, nothing read.
  * → `hooksOut`: what `hooksRefused` said of the hooks this session is given, null where it said nothing or none are.
+ * `ownLifts`: the variables of `CLAUDE_LIFT` the person's own settings set (`claudeLiftsSet`), whose cut is then theirs.
  */
 export function planToolset({
   acp,
@@ -686,6 +725,7 @@ export function planToolset({
   ownHeaders = null,
   atDoor = false,
   hooksRefused = /** @type {((url: string) => string | null) | null} */ (null),
+  ownLifts = /** @type {Record<string, string>} */ ({}),
 }) {
   let pending = null;
   const mcpHttpOk = httpMcpOf(proc.initResult);
@@ -715,9 +755,23 @@ export function planToolset({
   // 11-08), whatever else it goes without.
   const subWanted = !!turn.toolsAt?.by;
   const wantMcp = mcpOk && (toolsetOffered || memoryWanted || graphWanted || reportWanted || !!asksLeadWanted || teamWanted || launchWanted || visualsWanted || artifactsWanted || besideWanted || threadWanted || flowWanted || browserWanted || skillsWanted || spaceWanted || subWanted);
+  // What the session's tools are shaped for: its program's probed limits, less the cuts the variables it is opened with
+  // lift where it takes variables of its own (`CLAUDE_LIFT`, laid in its `env` below), so the shapes and the session
+  // say one thing. A cut whose variable the person's own settings set is theirs (`ownLifts`): Claude Code lays it over
+  // the session's, so its tools are shaped to the cut its program makes without Filament's lift.
+  const ownCuts = /** @type {(keyof typeof CLAUDE_LIFT)[]} */ (Object.keys(CLAUDE_LIFT)).filter((cut) => Object.hasOwn(ownLifts, CLAUDE_LIFT[cut][0]));
+  const lifts = Object.fromEntries(Object.entries(CLAUDE_LIFTS).map(([cut, ways]) => [cut, ownCuts.includes(/** @type {keyof typeof CLAUDE_LIFT} */ (cut)) ? [] : ways]));
+  const limits = profile?.toolLimits && profile.sessionEnv ? withLifts(profile.toolLimits, lifts) : (profile?.toolLimits ?? null);
+  const lifting = Object.fromEntries(Object.entries(CLAUDE_LIFT).filter(([cut]) => limits?.lifts?.[/** @type {keyof typeof CLAUDE_LIFT} */ (cut)].length).map(([, set]) => set));
+  if (profile?.toolLimits && profile.sessionEnv)
+    for (const cut of ownCuts) {
+      const [name] = CLAUDE_LIFT[cut];
+      if (withLifts(profile.toolLimits, CLAUDE_LIFTS).lifts[cut].length)
+        notes.push(`acp: ${title}'s own settings set ${name}, which Claude Code lays over the variables Filament opens its session with: its tools are shaped to the cut its program makes without Filament's lift, the rest of a long ${cut} at Filament's door`);
+    }
   // Each at an address that names the agent's probed limits, so Filament's MCP door shapes their tools for its program
   // (core/tool-shape.js, s6 g-shape) — and, given Filament's own server, that the session has its door (s6 g-door).
-  const chat = serversFor(acp, turn.toolsAt?.mcp, { title, http: mcpHttpOk, cwd: false, fenced, relay: relayed ? relayGiven : null, shape: { limits: profile?.toolLimits, base: String(mcpBase || ""), door: wantMcp } });
+  const chat = serversFor(acp, turn.toolsAt?.mcp, { title, http: mcpHttpOk, cwd: false, fenced, relay: relayed ? relayGiven : null, shape: { limits, base: String(mcpBase || ""), door: wantMcp } });
   const mcpServers = acpServers(chat.servers);
   const chatWords = [...chat.words];
   // The folders the chat adds for reading (OV-D23), to an agent that takes them: Claude Code's added directories.
@@ -776,7 +830,7 @@ export function planToolset({
   // What its own skills take of that budget, where they share it (Antigravity's, its own built-in ones among them): each
   // read where its program reads them and weighed as it weighs them (agent-skills.js), so they stay whole beside the
   // tools Filament declares, which are weighed within the rest.
-  const ownSkills = budget ? agentSkills(profile?.toolLimits, { cwd, added: dirs, ...skillPlaces(upstream, acp) }) : null;
+  const ownSkills = budget ? agentSkills(limits, { cwd, added: dirs, ...skillPlaces(upstream, acp) }) : null;
   const reserve = ownSkills?.bytes ?? 0;
   if (budget) {
     chatWords.push(`acp: ${title} keeps about ${Math.round(budget / 1000)} KB of its MCP servers' tools and its own skills and leaves the rest out of its prompt unseen: Filament declares within it its core tools first, then the lightest of every server's, and the rest are reached through its mcp tool`);
@@ -786,7 +840,7 @@ export function planToolset({
   // has servers at Filament's MCP door, the chat there, their names, and how the agent is served them — so Filament's
   // server lists the door, its index reaches them, and its words name what the agent's program was not given. Its
   // split's key once the bridge made it.
-  const door = wantMcp && chat.door.length && turn.toolsAt?.door ? { chat: String(turn.toolsAt.door), servers: chat.door, shape: profile?.toolLimits ? limitsKey(profile.toolLimits) : null, split: null } : null;
+  const door = wantMcp && chat.door.length && turn.toolsAt?.door ? { chat: String(turn.toolsAt.door), servers: chat.door, shape: limits ? limitsKey(limits) : null, split: null } : null;
   if (wantMcp) {
     mcpServers.push(mcpHttpOk ? { type: "http", name: "filament", url: mcpAddress(mcpBase, mcpToken), headers: [] } : relayServer(mcpAddress(mcpBase, mcpToken)));
     if (relayed) notes.push(`acp: ${title} takes no MCP server over HTTP (mcpCapabilities.http): Filament's tools reach it over stdio, through Filament's relay`);
@@ -825,7 +879,7 @@ export function planToolset({
       // split leaves it (s6 g-agy); the split itself the bridge adds as it makes it.
       ...(budget ? { reserve } : {}),
       // What Filament's own tools are shaped for: the agent's program's probed limits, by name (core/tool-shape.js, s6 g-shape).
-      ...(profile?.toolLimits ? { shape: limitsKey(profile.toolLimits) } : {}),
+      ...(limits ? { shape: limitsKey(limits) } : {}),
       // Its door to the chat's servers (s6 g-door).
       ...(door ? { door } : {}),
     };
@@ -955,7 +1009,8 @@ export function planToolset({
   // sub-agent's run, which the loop's never tells, is told by neither. It moves with no turn's input, so it opens no
   // session again but once, as the update changes what one opens with.
   const quietOff = profile.ownQuiet && profile.sessionEnv;
-  const env = { ...offs, ...(quietOff ? { [CLAUDE_OFF.quiet[0]]: CLAUDE_OFF.quiet[1] } : {}) };
+  // And the cuts of its servers' tools its variables lift (`lifting`), as the session's limits say for the shapes.
+  const env = { ...offs, ...(quietOff ? { [CLAUDE_OFF.quiet[0]]: CLAUDE_OFF.quiet[1] } : {}), ...lifting };
   const options = { ...thinking, ...ownAgents, ...kept, ...theirs, ...(Object.keys(env).length ? { env } : {}), ...(settings ? { settings } : {}) };
   const meta = {
     ...(native ? { disableBuiltInTools: true } : {}),
@@ -978,7 +1033,7 @@ export function planToolset({
     /** @type {import("../../../core/ports.js").ToolSplit | null} */
     split: null,
     reserve,
-    shape: wantMcp && profile?.toolLimits ? limitsKey(profile.toolLimits) : null,
+    shape: wantMcp && limits ? limitsKey(limits) : null,
     door,
     sessionMeta,
     dirs,

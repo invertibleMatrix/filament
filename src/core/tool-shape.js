@@ -15,7 +15,7 @@
 import { shortHash } from "./hash.js";
 import { MCP_DOOR } from "./mcp-door.js";
 import { toolWeight } from "./tool-budget.js";
-import { schemaCapOf } from "./tool-limits.js";
+import { descriptionCapOf, schemaCapOf } from "./tool-limits.js";
 
 /** @typedef {import("./tool-limits.js").ToolLimits} ToolLimits */
 /** A tool as its server lists it. @typedef {{ name: string, description?: string, inputSchema?: any, _meta?: any, [k: string]: any }} ServerTool */
@@ -211,14 +211,13 @@ export function refsWritten(schema) {
 /**
  * One server's tools shaped for the agent's program, its budget aside (`shapeTools`): each tool's name, its words and
  * its schema. `door`: whether the session has Filament's door — without it, words past the program's cap are served
- * whole (nothing else would reach its model), and a tool no name can hold is listed as it is. `lifted`: the ways of
- * lifting the schema's cap (`liftedBy`, its probe's) that the caller sets, so the cut holds no more — the limits' own
- * (`lifts.schema`, core/tool-limits.js `withLifts`) where it names none.
+ * whole (nothing else would reach its model), and a tool no name can hold is listed as it is. A cut Filament lifts for
+ * the program (the limits' `lifts`, core/tool-limits.js `withLifts`) holds no more.
  * @param {ToolLimits} limits @param {string} server @param {readonly ServerTool[]} tools
- * @param {{ core?: readonly string[], door?: boolean, lifted?: readonly string[] }} [o]
+ * @param {{ core?: readonly string[], door?: boolean }} [o]
  * @returns {ShapedServer}
  */
-export function shapeServer(limits, server, tools, { core = [], door = true, lifted = limits.lifts?.schema ?? [] } = {}) {
+export function shapeServer(limits, server, tools, { core = [], door = true } = {}) {
   const drops = new Set(limits.schema.drops);
   const up = new Set(core);
   const names = servedNames(limits, server, tools.map((t) => t.name));
@@ -243,7 +242,7 @@ export function shapeServer(limits, server, tools, { core = [], door = true, lif
     // only where the schema stays within what the program declares whole, as the server's own was: what Filament adds
     // never makes a tool its program declared typed an untyped one.
     const listed = t.inputSchema ?? { type: "object" };
-    const schemaCap = schemaCapOf(limits, lifted);
+    const schemaCap = schemaCapOf(limits);
     const sizeOf = (/** @type {any} */ x) => new TextEncoder().encode(JSON.stringify(x)).length;
     const within = (/** @type {any} */ x) => schemaCap === null || sizeOf(x) <= schemaCap || sizeOf(listed) > schemaCap;
     const sayOf = (/** @type {any} */ x) => (drops.size ? keywordsSaid(x, drops) : { schema: x, root: /** @type {string[]} */ ([]), said: new Set() });
@@ -277,7 +276,7 @@ export function shapeServer(limits, server, tools, { core = [], door = true, lif
     }
     // Its words: whole within the cap where the program reads them — up front, or once its search loads the tool.
     const upfront = up.has(t.name) || t._meta?.["anthropic/alwaysLoad"] === true;
-    const cap = limits.deferral && !upfront ? limits.description.deferredMax : limits.description.max;
+    const cap = descriptionCapOf(limits, !!limits.deferral && !upfront);
     if (door) {
       const within = wordsWithin(words, cap, doorLoad(server, t.name));
       if (within !== words) {
@@ -300,12 +299,12 @@ export function shapeServer(limits, server, tools, { core = [], door = true, lif
  * under its own name. A program past its budget leaves its heaviest tools out without a word: none goes so. Null limits
  * (no probe measured the program) give null: served as they are.
  * @param {ToolLimits | null} limits @param {readonly ShapeServer[]} servers
- * @param {{ reserve?: number, lifted?: readonly string[] }} [o]
+ * @param {{ reserve?: number }} [o]
  * @returns {Shape | null}
  */
-export function shapeTools(limits, servers, { reserve = 0, lifted = limits?.lifts?.schema ?? [] } = {}) {
+export function shapeTools(limits, servers, { reserve = 0 } = {}) {
   if (!limits) return null;
-  const shaped = servers.map((s) => shapeServer(limits, s.name, s.tools, { core: s.core, lifted }));
+  const shaped = servers.map((s) => shapeServer(limits, s.name, s.tools, { core: s.core }));
   const declaredOf = () => Object.fromEntries(shaped.map((s) => [s.name, s.tools.map((t) => s.own[t.name] ?? t.name)]));
   if (!limits.budget) return { servers: shaped, bytes: null, room: null, over: false, declared: declaredOf() };
   const room = Math.max(0, limits.budget.bytes - reserve);

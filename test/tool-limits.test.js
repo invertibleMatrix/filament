@@ -29,6 +29,7 @@ const record = (more = {}) => ({
       "calls.clocks": { silent: { ms: 330000, after: 180 }, progress: { ms: 330000, after: 300 }, asksProgress: true, progressHolds: false, over: "streamable HTTP" },
       "tools.schemaWholeUpTo": { bytes: 45691, cutFrom: 46090, past: "untyped" },
       "tools.schemaLifted": { server: true, config: false },
+      "tools.descriptionLifted": { env: true },
       "results.limitLifted": { config: false, pragma: false, pragmaAndConfig: true },
       "calls.clockLifted": { server: true },
       ...more,
@@ -42,7 +43,7 @@ describe("an agent's tool limits, read from its probe's record", () => {
   test("each limit in one shape: names, what it keeps of a description up front and loaded, schema, deferral, budget, results, binary, clocks, and what lifts each cut", () => {
     assert.deepEqual(toolLimitsOf(/** @type {any} */ (record())), {
       names: { max: 64, prefix: "mcp_<server>_", past: "left out", chars: { ".": "left out", "-": "kept" } },
-      description: { max: 4096, deferredMax: 16384, past: "tail cut" },
+      description: { max: 4096, deferredMax: 16384, past: "tail cut", liftedBy: ["env"] },
       schema: { drops: ["format", "pattern"], wholeUpTo: 45691, past: "untyped", liftedBy: ["server"] },
       deferral: { via: "its search", whole: false },
       budget: { bytes: 56150, overhead: -16, sharedWithSkills: true, prefixCounted: true, skills: { folders: ["<workspace>/.agents/skills", "<gemini-dir>/<app-data-dir>/builtin/skills"], line: "- <name> (<path>): <description>", perLine: 7 } },
@@ -61,21 +62,22 @@ describe("an agent's tool limits, read from its probe's record", () => {
           "calls.clocks": { silent: { ms: 630000, after: null }, progress: null, asksProgress: false, progressHolds: false, over: "stdio" },
           "tools.schemaWholeUpTo": { bytes: null, upTo: 900000, past: null },
           "results.limitLifted": { config: false },
+          "tools.descriptionLifted": { env: false },
         })
       ),
     );
-    assert.deepEqual([l?.description, l?.deferral, l?.budget, l?.calls?.silentMs, l?.calls?.progressMs], [{ max: null, deferredMax: null, past: null }, null, null, null, null]);
+    assert.deepEqual([l?.description, l?.deferral, l?.budget, l?.calls?.silentMs, l?.calls?.progressMs], [{ max: null, deferredMax: null, past: null, liftedBy: [] }, null, null, null, null]);
     assert.deepEqual([l?.schema.wholeUpTo, l?.results.liftedBy], [null, []], "tried, and nothing lifted it");
-    const { "tools.schemaLifted": _s, "calls.clockLifted": _c, ...rest } = record().traits;
+    const { "tools.schemaLifted": _s, "calls.clockLifted": _c, "tools.descriptionLifted": _d, ...rest } = record().traits;
     const untried = toolLimitsOf(/** @type {any} */ ({ ...record(), traits: rest }));
-    assert.deepEqual([untried?.schema.liftedBy, untried?.calls?.liftedBy], [null, null]);
+    assert.deepEqual([untried?.schema.liftedBy, untried?.calls?.liftedBy, untried?.description.liftedBy], [null, null, null]);
   });
   test("a record no limits probe ran on holds none, nor one that kept them in an older shape; a description whose tool was left out says so", () => {
     assert.equal(toolLimitsOf(/** @type {any} */ ({ agent: "a", version: "1", traits: { "prompt.system": { value: true, probe: "start" } } })), null);
     // (fails before: yes — the review of 11-28: Codex's record of 11-25, its names without what happens past their
     // cap, read as names kept whole)
     assert.equal(toolLimitsOf(/** @type {any} */ (record({ "tools.names": { lengths: { 200: 128 }, cut: { 200: "cut" } } }))), null);
-    assert.deepEqual(toolLimitsOf(/** @type {any} */ (record({ "tools.description": { cut: "left out", kept: null } })))?.description, { max: null, deferredMax: 16384, past: "left out" });
+    assert.deepEqual(toolLimitsOf(/** @type {any} */ (record({ "tools.description": { cut: "left out", kept: null } })))?.description, { max: null, deferredMax: 16384, past: "left out", liftedBy: ["env"] });
   });
 });
 

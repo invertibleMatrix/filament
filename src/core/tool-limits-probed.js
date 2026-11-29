@@ -21,7 +21,8 @@ export const PROBED_TOOL_LIMITS = Object.freeze({
         "description": {
           "max": null,
           "deferredMax": null,
-          "past": null
+          "past": null,
+          "liftedBy": null
         },
         "schema": {
           "drops": [],
@@ -89,7 +90,10 @@ export const PROBED_TOOL_LIMITS = Object.freeze({
         "description": {
           "max": 4096,
           "deferredMax": 16384,
-          "past": "tail cut"
+          "past": "tail cut",
+          "liftedBy": [
+            "env"
+          ]
         },
         "schema": {
           "drops": [],
@@ -141,7 +145,8 @@ export const PROBED_TOOL_LIMITS = Object.freeze({
         "description": {
           "max": null,
           "deferredMax": null,
-          "past": null
+          "past": null,
+          "liftedBy": null
         },
         "schema": {
           "drops": [

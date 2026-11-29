@@ -32,7 +32,7 @@ import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabe
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
 import { SessionMap, forkGiven, givenAgain, ownAddress, resumedConversation, newConversation } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
-import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, planToolset, noteToolset, splitGiven, toolsetMode, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
+import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeLiftsSet, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, planToolset, noteToolset, splitGiven, toolsetMode, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
@@ -5184,6 +5184,8 @@ export class AcpBridge extends TurnBridge {
       // wherever the hooks are given, which its adapter's own word decides (`profile.hooks`), not its program's name: an
       // adapter run by node or npx takes them too, and its objection is offered only where they reach it.
       hooksRefused: claudeHooksRefused({ cwd, env: launchEnv }),
+      // The variables of Filament's lifts the person's own settings set, read where its process reads them: theirs stand.
+      ...(agentKey(upstream) === "claude-code" ? { ownLifts: claudeLiftsSet({ cwd, env: launchEnv, user: turn.toolsAt?.agentsChat !== true }) } : {}),
     });
     // One that cannot be opened again keeps what it opened with until a new session — Filament's own tools as the
     // chat's servers and folders; said once for each change, and again for a change made again. Filament's tools never

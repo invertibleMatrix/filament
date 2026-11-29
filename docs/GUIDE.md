@@ -5328,9 +5328,11 @@ said is taken away.
 **Filament's door.** A coding agent whose chat has servers at Filament's address also has Filament's `mcp` tool,
 which reaches every tool of the session's servers, and Filament's own, under its own name, `mcp__<server>__<tool>`:
 `find` searches them, `load` hands one's description and input schema word for word, and `call` runs one. Where an
-agent's program cuts a description (Claude Code keeps 4,096 characters of one it declares up front, 16,384 behind its
-tool search), the tool is listed with the head of its words and where the rest is. A tool the program could be given
-under no name, or one past Antigravity's share, is reached through `mcp` alone, and Filament's context for the session
+agent's program has a cut Filament can lift, Filament lifts it as it opens the agent's session: Claude Code's cap on a
+description (4,096 characters of one it declares up front, 16,384 behind its tool search), from its adapter 0.93 on,
+and Codex's on a schema (past 45,691 bytes it declares a tool untyped), on every server entry Filament gives it. Where
+the program still cuts a description, the tool is listed with the head of its words and where the rest is. A tool
+the program could be given under no name, or one past Antigravity's share, is reached through `mcp` alone, and Filament's context for the session
 names each such tool with its first line. A call through `mcp` of a tool whose words the agent has not read yet — with
 `load`, or whole among its own tools — hands them back instead of running it, and its next call runs. A call through
 it is judged as the tool's own: your pre-tool and post-tool hooks for `mcp__<server>__<tool>` run on it, whatever the

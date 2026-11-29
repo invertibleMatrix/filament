@@ -26,7 +26,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
-import { CLAUDE_HEADERS_VAR, CLAUDE_OFF, claudeHooks, httpMcpOf, relayServer } from "../src/adapters/agents/acp/toolset.js";
+import { CLAUDE_HEADERS_VAR, CLAUDE_LIFT, CLAUDE_OFF, claudeHooks, httpMcpOf, relayServer } from "../src/adapters/agents/acp/toolset.js";
 import { AGY_HOOK_RELAY, writeAgyHooks } from "../src/adapters/agents/acp/agy-hooks.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
@@ -1310,8 +1310,9 @@ const CLAUDE = {
   // of its first request; then the calls of `limitsCalls`, what came back of each read from the request after it
   // (`results.text`, `results.binary`, `results.wholeUpTo`). One more, its tools left to its tool search as a server's
   // are by default, 300 more of 2,000 characters each: how many it named to its model and declared (`tools.budget`), and
-  // the long description as its model reads it once ToolSearch loads it (`tools.searchWhole`). Then the largest schema
-  // it declares whole (`tools.schemaWholeUpTo`).
+  // the long description as its model reads it once ToolSearch loads it (`tools.searchWhole`). Then whether the
+  // variable Filament sets lifts its cut of the long description both ways (`tools.descriptionLifted`), and the largest
+  // schema it declares whole (`tools.schemaWholeUpTo`).
   /** @returns {Promise<Record<string, Trait>>} */
   async limits(agent) {
     const probe = "limits";
@@ -1343,14 +1344,17 @@ const CLAUDE = {
     const outcomeOf = claudeOutcomeOf;
     /**
      * A session on the stand-in, its MCP server `mcp`, the stand-in answering its n-th request with `reply`'s blocks,
-     * "Done." where it gives none. @param {any} mcp @param {(body: any, n: number) => any[] | null} reply
+     * "Done." where it gives none; `env`: variables of the session's own, as Filament opens one with them
+     * (`_meta.claudeCode.options.env`, acp/toolset.js). @param {any} mcp
+     * @param {(body: any, n: number) => any[] | null} reply @param {Record<string, string>} [env]
      */
-    const session = async (mcp, reply) => {
+    const session = async (mcp, reply, env = {}) => {
       const stand = await claudeStandIn((body, n) => reply(body, n) || [{ type: "text", text: "Done." }]);
       const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
       cwds.push(cwd);
       try {
-        const s = await open(agent, { cwd, mcpServers: [mcp], ...onClaudeStandIn(stand.base, home, { ENABLE_TOOL_SEARCH: "true" }) });
+        const meta = Object.keys(env).length ? { meta: { claudeCode: { options: { env } } } } : {};
+        const s = await open(agent, { cwd, mcpServers: [mcp], ...meta, ...onClaudeStandIn(stand.base, home, { ENABLE_TOOL_SEARCH: "true" }) });
         try {
           await s.prompt("PROBE-LIMITS");
         } finally {
@@ -1417,6 +1421,40 @@ const CLAUDE = {
         value: { bytes: null, declared: search.declared, named: search.named, served: served.length, upfront, past: "no budget: each tool named to its model, declared once ToolSearch loads it", leftOutByName: served.length - search.named },
         probe,
         seen: `left to its tool search, ${served.length} served (${BULK} of 2,000 characters): ${search.named} named to its model, ${search.declared} declared in its first request (${search.deferred} marked defer_loading); marked to load up front: ${upfront} declared; its words: ${JSON.stringify(search.said.slice(0, 200))}`,
+      };
+      // What lifts its cut of a long description (`tools.descriptionLifted`): the variable Filament opens its sessions
+      // with, in the session's own variables as Filament gives them (toolset.js `CLAUDE_LIFT`), the long description read
+      // as its first request declares it up front, and once ToolSearch loads it where it is left to its search.
+      const [liftName, liftValue] = CLAUDE_LIFT.description;
+      const lift = { [liftName]: liftValue };
+      /** @type {{ upfront: string | null, searched: string | null }} */
+      const liftedDesc = { upfront: null, searched: null };
+      await session(
+        server(true),
+        (body, n) => {
+          if (n === 1) liftedDesc.upfront = probeDecls(body).find((d) => d.name === "mcp__probe__probe_long_description")?.description ?? null;
+          return null;
+        },
+        lift,
+      );
+      await session(
+        server(false),
+        (body, n) => {
+          if (n === 1) return [{ type: "tool_use", name: "ToolSearch", input: { query: "select:mcp__probe__probe_long_description", max_results: 1 } }];
+          if (n === 2) liftedDesc.searched = probeDecls(body).find((d) => d.name === "mcp__probe__probe_long_description")?.description ?? null;
+          return null;
+        },
+        lift,
+      );
+      /** Whether a description read is the long one whole. @param {string | null} d */
+      const wholeDesc = (d) => d !== null && marksIn(d, DESCRIPTION_MARKS, descriptionMark).length === DESCRIPTION_MARKS.length;
+      /** What a description read was, said. @param {string | null} d */
+      const saidDesc = (d) => (d === null ? "not declared" : `${d.length} characters, its marks ${marksIn(d, DESCRIPTION_MARKS, descriptionMark).join(",")}`);
+      out["tools.descriptionLifted"] = {
+        // By the way it was set (tool-limits.js `liftedBy`): its environment as Filament starts its session.
+        value: { env: wholeDesc(liftedDesc.upfront) && wholeDesc(liftedDesc.searched) },
+        probe,
+        seen: `the long description (${LONG_DESCRIPTION.length} characters), ${liftName}=${liftValue} in the session's options.env: up front ${saidDesc(liftedDesc.upfront)}; once ToolSearch loads it ${saidDesc(liftedDesc.searched)}`,
       };
       // Its cap on a tool's schema (`schemaSweep`): the bulk tool alone, marked to load up front, as its first request declares it.
       const { trait: schemaTrait } = await schemaSweep(async (props) => {

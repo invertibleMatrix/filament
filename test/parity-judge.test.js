@@ -16,6 +16,8 @@ import { probes as startProbes } from "./parity/start.js";
 import { probes as midturnProbes } from "./parity/midturn.js";
 import { CALL_SCALE } from "./parity/stage.js";
 import { QUIET_MARK } from "../src/core/quiet.js";
+import { CLAUDE_LIFT } from "../src/adapters/agents/acp/toolset.js";
+import { CODEX_SCHEMA_BYTES } from "../src/adapters/agents/chat-servers.js";
 
 const claude = traitsOf("claude-code");
 const codex = traitsOf("codex");
@@ -147,6 +149,17 @@ test("TL-02 and TL-03 hold Filament's tools to what Filament holds of them, by w
   assert.deepEqual(TOOL_PROBES["TL-02"].test?.(served([ownServer(long)], long), { agent: "claude-code", record: claude }), { met: false, why: "1 of 4: skill: its program cuts its description, 5000 characters, to 4096" });
   const fitted = tools.map((t, i) => (i ? t : { ...t, description: "tasks." }));
   assert.deepEqual(TOOL_PROBES["TL-02"].test?.(served([ownServer(fitted)], tools), { agent: "claude-code", record: claude }), { met: false, why: "1 of 3: tasks: Filament served its description cut, 6 of 22 characters" });
+  // (fails before: yes — s6 g-claude: the judge played each program's probed limits as they stand, not as Filament opened
+  // its session lifting them, so a description Claude Code was given whole read as cut at 4,096)
+  // Where its session was opened with the variable that lifts the cap, its words go whole; opened without it, cut.
+  const [lift, liftValue] = CLAUDE_LIFT.description;
+  const opened = (/** @type {Record<string, string>} */ env) => /** @type {const} */ ({ step: "open", boundary: "options", facts: { offered: [], claude: { disallowedTools: [], tools: null, env, settings: null } } });
+  assert.deepEqual(TOOL_PROBES["TL-02"].test?.([opened({ [lift]: liftValue }), ...served([ownServer(long)], long)], { agent: "claude-code", record: claude }), { met: true, why: "all 4 of Filament's tools described whole" });
+  assert.equal(TOOL_PROBES["TL-02"].test?.([opened({}), ...served([ownServer(long)], long)], { agent: "claude-code", record: claude })?.met, false);
+  // Codex: past 45,691 bytes its schema goes untyped, unless every entry it was given lifts the cap.
+  const wide = [...tools.slice(1), own("tasks", { inputSchema: { type: "object", properties: Object.fromEntries([...Array(400).keys()].map((i) => [`f${i}`, { type: "string", description: "x".repeat(100) }])) } })];
+  assert.match(String(TOOL_PROBES["TL-03"].test?.(served([ownServer(wide, upfront)], wide), { agent: "codex", record: codex })?.why), /^1 of 3: tasks: its program cuts its schema, \d+ bytes, past the 45691 its program declares \(untyped\)$/);
+  assert.equal(TOOL_PROBES["TL-03"].test?.(served([ownServer(wide, { ...upfront, tool_input_schema_max_bytes: CODEX_SCHEMA_BYTES })], wide), { agent: "codex", record: codex })?.met, true);
   // Antigravity: its servers' tools share its budget; past it, the heaviest are left out — of the core set too.
   const many = [...[...Array(140).keys()].map((i) => own(`tool_${i}`, { description: "y".repeat(400 + i) })), own("tasks", { description: "z".repeat(3000) })];
   const r = TOOL_PROBES["TL-03"].test?.(served([ownServer(many)], many), { agent: "antigravity", record: agy });

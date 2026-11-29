@@ -9,8 +9,9 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { CORE_SHARE, keywordsSaid, refsWritten, servedNames, shapeServer, shapeTools, wordsWithin } from "../src/core/tool-shape.js";
 import { modelTools } from "../src/core/model-tools.js";
-import { limitsKey, limitsNamed, schemaCapOf, toolLimitsAt, withLifts } from "../src/core/tool-limits.js";
+import { descriptionCapOf, limitsKey, limitsNamed, schemaCapOf, toolLimitsAt, withLifts } from "../src/core/tool-limits.js";
 import { CODEX_LIFTS } from "../src/adapters/agents/chat-servers.js";
+import { CLAUDE_LIFTS } from "../src/adapters/agents/acp/toolset.js";
 import { PROBED_TOOL_LIMITS } from "../src/core/tool-limits-probed.js";
 import { toolWeight } from "../src/core/tool-budget.js";
 import { DOOR_SERVED, MCP_DOOR } from "../src/core/mcp-door.js";
@@ -275,6 +276,26 @@ describe("a tool's words and schema, as each program reads them", () => {
     assert.equal(JSON.stringify(s.tools[0].inputSchema).includes("$ref"), false, "its references written out, past the cap it no longer holds");
     const model = modelTools(lifted, [{ name: "s", tools: s.tools.map((t) => ({ ...t, upfront: true })) }])?.[0];
     assert.deepEqual([model?.schema === null, model?.cut], [false, []], "typed, nothing cut");
+  });
+  // (fails before: yes — s6 g-claude: nothing lifted Claude Code's cap on a description, so one past 4,096 characters
+  // (16,384 once ToolSearch loaded it) reached its model as a head and Filament's door, though its variable lifts both)
+  test("Claude Code as Filament opens its session: its description's caps lifted, by name, so a long description is declared whole under the tool's own name", () => {
+    const lifted = withLifts(/** @type {NonNullable<ReturnType<typeof toolLimitsAt>>} */ (toolLimitsAt("claude-code", "0.93.0")), CLAUDE_LIFTS);
+    assert.equal(limitsKey(lifted), "claude-code@0.93.0!description:env", "its name says the lift");
+    assert.deepEqual(limitsNamed(limitsKey(lifted)), lifted, "and is found again by that name");
+    assert.deepEqual([descriptionCapOf(claude, false), descriptionCapOf(claude, true), descriptionCapOf(lifted, false), descriptionCapOf(lifted, true)], [4096, 16_384, null, null]);
+    const tool = PLANTED_TOOLS.filter((t) => t.name === LONG_WORDS);
+    for (const core of [[], [LONG_WORDS]]) {
+      const s = shapeServer(lifted, "planted", tool, { core });
+      assert.deepEqual([s.tools[0].name, s.tools[0].description, s.door, s.cut], [LONG_WORDS, LONG_WORDS_TEXT, [], []], core.length ? "up front" : "left to ToolSearch");
+      const model = modelTools(lifted, [{ name: "planted", tools: s.tools.map((t) => ({ ...t, upfront: core.length > 0 })) }])?.[0];
+      assert.deepEqual([model?.description, model?.cut], [LONG_WORDS_TEXT, []], "its model reads it whole");
+    }
+    // Each lift found again where both are named; a way an agent's probe never found to lift a cut is none.
+    const both = limitsNamed("codex@0.163.0!schema:server!description:env");
+    assert.deepEqual([both?.lifts?.schema, both?.lifts?.description], [["server"], []]);
+    assert.equal(limitsNamed("claude-code@0.93.0!description:nonesuch")?.lifts?.description.length, 0);
+    assert.equal(limitsNamed("claude-code@0.93.0!nonesuch:env")?.lifts?.description.length, 0, "a cut no lift names, none");
   });
   test("the server's words as it wrote them, the keywords' after them", () => {
     const said = keywordsSaid({ type: "object", properties: { n: { type: "integer", minimum: 1, description: "Count.  " } } }, new Set(codex.schema.drops));

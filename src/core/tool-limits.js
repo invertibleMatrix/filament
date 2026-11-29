@@ -35,21 +35,25 @@ import { recordAt } from "./parity/traits.js";
  * progress from the server (`silentMs`) and with it (`progressMs`), null where no call the probe made was ended;
  * whether its calls ask for progress, and whether progress holds its clock off; how the probe reached it (`over`).
  * Each cut's `liftedBy`: the ways of setting it, as its probe names them, that the probe found lift it (`config`: the
- * agent's own config as Filament opens it; `server`, `tool`: a server's entry, or one tool's in it; `pragma`: words
- * its model would have to write; joined by `And` where only together), none where none did, null where none was tried.
- * `lifts`: the ways of those Filament sets for the agent, by cut (`withLifts`), none where it sets none.
+ * agent's own config as Filament opens it; `server`, `tool`: a server's entry, or one tool's in it; `env`: the
+ * variables its session is started with; `pragma`: words its model would have to write; joined by `And` where only
+ * together), none where none did, null where none was tried. `lifts`: the ways of those Filament sets for the agent,
+ * by cut (`withLifts`), none where it sets none.
  * @typedef {{
  *   names: { max: number | null, prefix: string | null, past: "left out" | "cut" | "whole", chars: Record<string, string> },
- *   description: { max: number | null, deferredMax: number | null, past: string | null },
+ *   description: { max: number | null, deferredMax: number | null, past: string | null, liftedBy: string[] | null },
  *   schema: { drops: string[], wholeUpTo: number | null, past: string | null, liftedBy: string[] | null },
  *   deferral: { via: string, whole: boolean } | null,
  *   budget: { bytes: number, overhead: number, sharedWithSkills: boolean, prefixCounted: boolean | null, skills: { folders: string[], line: string, perLine: number } | null } | null,
  *   results: { wholeUpTo: number | null, past: string | null, liftedBy: string[] | null },
  *   binary: Record<string, "inline" | "file" | "text" | "dropped"> | null,
  *   calls: { silentMs: number | null, progressMs: number | null, asksProgress: boolean, progressHolds: boolean, over: string, liftedBy: string[] | null } | null,
- *   lifts?: { schema: string[] },
+ *   lifts?: Lifts,
  * }} ToolLimits
  */
+/** The ways Filament sets to lift a cut, by the cut. @typedef {{ schema: string[], description: string[] }} Lifts */
+/** The cuts a way of Filament's can lift, in the order `limitsKey` names them. */
+const LIFTABLE = /** @type {const} */ (["schema", "description"]);
 /** An agent's limits at a version it was probed on. @typedef {{ version: string, limits: ToolLimits }} ProbedLimits */
 
 /** @param {unknown} v @returns {any} */
@@ -90,6 +94,7 @@ export function toolLimitsOf(record) {
       max: / cut$/.test(String(desc?.cut)) ? (desc.kept ?? null) : null,
       deferredMax: !search || search.whole ? null : (search.kept ?? null),
       past: desc && desc.cut !== "whole" ? String(desc.cut) : null,
+      liftedBy: liftedBy("tools.descriptionLifted"),
     },
     schema: { drops: [...(valueOf(t["tools.schema"])?.dropped || [])], wholeUpTo: schema?.bytes ?? null, past: schema?.past ?? null, liftedBy: liftedBy("tools.schemaLifted") },
     deferral: search?.deferred ? { via: String(search.via || ""), whole: search.whole === true } : null,
@@ -130,27 +135,37 @@ export function toolLimitsAt(agent, version, table = PROBED_TOOL_LIMITS) {
 }
 
 /**
- * Probed limits by name, as `toolLimitsAt` gave them: `<agent>@<version>`, and `!schema:<way>,…` after it where
- * Filament lifts the schema's cap so (`withLifts`).
- * @param {{ agent: string, probedOn: string, lifts?: { schema: readonly string[] } }} limits
+ * Probed limits by name, as `toolLimitsAt` gave them: `<agent>@<version>`, and `!<cut>:<way>,…` after it for each cut
+ * Filament lifts (`withLifts`), in `LIFTABLE`'s order.
+ * @param {{ agent: string, probedOn: string, lifts?: { readonly [cut in (typeof LIFTABLE)[number]]: readonly string[] } }} limits
  */
-export const limitsKey = (limits) => `${limits.agent}@${limits.probedOn}${limits.lifts?.schema.length ? `!schema:${limits.lifts.schema.join(",")}` : ""}`;
+export const limitsKey = (limits) => `${limits.agent}@${limits.probedOn}${LIFTABLE.map((cut) => (limits.lifts?.[cut].length ? `!${cut}:${limits.lifts[cut].join(",")}` : "")).join("")}`;
 
 /**
- * Limits with the ways Filament sets to lift a cut of them (`lifts.schema`: of the schema's cap, `schema.liftedBy` —
- * Codex's `tool_input_schema_max_bytes` on each server entry its bridge gives it): the shapes its tools are given hold
- * that cut no more (core/tool-shape.js `lifted`). A way its probe never found to lift the cut is none.
- * @template {ToolLimits} L @param {L} limits @param {{ schema?: readonly string[] }} ways
- * @returns {L & { lifts: { schema: string[] } }}
+ * Limits with the ways Filament sets to lift a cut of them, by the cut — the schema's cap (`schema.liftedBy`: Codex's
+ * `tool_input_schema_max_bytes` on each server entry its bridge gives it), a description's (`description.liftedBy`:
+ * Claude Code's variable in its session's, acp/toolset.js `CLAUDE_LIFT`): the shapes its tools are given hold that cut
+ * no more (`schemaCapOf`, `descriptionCapOf`). A way its probe never found to lift the cut is none.
+ * @template {ToolLimits} L @param {L} limits @param {{ schema?: readonly string[], description?: readonly string[] }} ways
+ * @returns {L & { lifts: Lifts }}
  */
-export const withLifts = (limits, { schema = [] }) => ({ ...limits, lifts: { schema: schema.filter((w) => (limits.schema.liftedBy || []).includes(w)) } });
+export const withLifts = (limits, { schema = [], description = [] }) => ({
+  ...limits,
+  lifts: { schema: schema.filter((w) => (limits.schema.liftedBy || []).includes(w)), description: description.filter((w) => (limits.description.liftedBy || []).includes(w)) },
+});
 
 /**
  * The bytes of the largest schema the agent's program declares whole as it is given its servers: its probed cap, none
- * where a way of lifting it is set (`lifted`, the limits' own `lifts.schema` where none is named), null where it cuts
- * none. @param {ToolLimits} limits @param {readonly string[]} [lifted]
+ * where Filament sets a way of lifting it (`lifts.schema`), null where it cuts none. @param {ToolLimits} limits
  */
-export const schemaCapOf = (limits, lifted = limits.lifts?.schema ?? []) => (limits.schema.wholeUpTo !== null && !(limits.schema.liftedBy || []).some((w) => lifted.includes(w)) ? limits.schema.wholeUpTo : null);
+export const schemaCapOf = (limits) => (limits.schema.wholeUpTo !== null && !limits.lifts?.schema.length ? limits.schema.wholeUpTo : null);
+
+/**
+ * The characters of a tool's description the agent's program keeps as it is given its servers, declared up front or
+ * once its search loads the tool (`deferred`): its probed cap there, none where Filament sets a way of lifting it
+ * (`lifts.description`), null where it keeps them whole. @param {ToolLimits} limits @param {boolean} deferred
+ */
+export const descriptionCapOf = (limits, deferred) => (limits.lifts?.description.length ? null : deferred ? limits.description.deferredMax : limits.description.max);
 
 /**
  * The limits a name of `limitsKey`'s stands for, or null where it names none probed (a name made up, or a release of
@@ -158,10 +173,12 @@ export const schemaCapOf = (limits, lifted = limits.lifts?.schema ?? []) => (lim
  * @param {Readonly<Record<string, readonly ProbedLimits[]>>} [table]
  */
 export function limitsNamed(key, table = PROBED_TOOL_LIMITS) {
-  const m = /^([\w.-]+)@([\w.+-]+?)(?:!schema:([\w,]+))?$/.exec(String(key ?? ""));
+  const m = /^([\w.-]+)@([\w.+-]+?)((?:!\w+:[\w,]+)*)$/.exec(String(key ?? ""));
   if (!m || !Object.hasOwn(table, m[1])) return null;
   const at = table[m[1]].find((r) => r.version === m[2]);
   if (!at) return null;
   const named = { ...at.limits, agent: m[1], probedOn: at.version };
-  return m[3] ? withLifts(named, { schema: m[3].split(",") }) : named;
+  if (!m[3]) return named;
+  const ways = Object.fromEntries([...m[3].matchAll(/!(\w+):([\w,]+)/g)].filter(([, cut]) => /** @type {readonly string[]} */ (LIFTABLE).includes(cut)).map(([, cut, w]) => [cut, w.split(",")]));
+  return withLifts(named, ways);
 }

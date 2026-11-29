@@ -19,11 +19,11 @@ import { objectionPictures } from "../src/core/refusal-words.js";
 import { createAgentHookDoor, HOOK_ANSWER_MS, PRE_COMPACT_ANSWER } from "../src/http/agent-hooks.js";
 import { SUMMARY_KEEPS, SUMMARY_SHAPE } from "../src/app/sessions/compaction.js";
 import { pathShown } from "../src/http/front-door.js";
-import { CLAUDE_HOOK_EVENTS, HOOK_EVENTS, HOOK_TIMEOUT_S, HOOK_WORK_S, LiveTurn, hookAddress, hookTimeoutS } from "../src/adapters/agents/turn-bridge.js";
+import { CLAUDE_HOOK_EVENTS, CONNECTOR_PATH, HOOK_EVENTS, HOOK_TIMEOUT_S, HOOK_WORK_S, LiveTurn, hookAddress, hookTimeoutS } from "../src/adapters/agents/turn-bridge.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { SessionMap } from "../src/adapters/agents/acp/sessions.js";
 import { HOOKS_FROM, readProfile } from "../src/adapters/agents/acp/profile.js";
-import { CLAUDE_HEADERS_VAR, CLAUDE_OFF, claudeHookCall, claudeHooks, claudeHooksRefused, claudeManagedSettings, planToolset, withSettingsHeaders, withSettingsHooks } from "../src/adapters/agents/acp/toolset.js";
+import { CLAUDE_HEADERS_VAR, CLAUDE_LIFT, CLAUDE_OFF, claudeHookCall, claudeLiftsSet, claudeHooks, claudeHooksRefused, claudeManagedSettings, planToolset, withSettingsHeaders, withSettingsHooks } from "../src/adapters/agents/acp/toolset.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 
 /** @type {(() => Promise<void>)[]} */
@@ -202,13 +202,13 @@ describe("the token's live turn", () => {
 describe("the session's options", () => {
   /**
    * One turn's plan for a Claude session at `version`. @param {string} version
-   * @param {{ memoryWanted?: boolean, token?: string | null, mcpBase?: string | null, hooksRefused?: (url: string) => string | null }} [o]
+   * @param {{ memoryWanted?: boolean, token?: string | null, mcpBase?: string | null, hooksRefused?: (url: string) => string | null, ownLifts?: Record<string, string>, toolsAt?: Record<string, any> }} [o]
    */
-  const plan = (version, { memoryWanted = true, token = "tok", mcpBase = "http://127.0.0.1:20399", hooksRefused } = {}) => {
+  const plan = (version, { memoryWanted = true, token = "tok", mcpBase = "http://127.0.0.1:20399", hooksRefused, ownLifts, toolsAt = {} } = {}) => {
     const init = claudeInit(version);
     /** @type {string[]} */
     const notes = [];
-    const p = planToolset({ acp: CLAUDE.acp, upstream: CLAUDE, proc: { initResult: init }, profile: readProfile(init, confirmedOf(CLAUDE)), turn: { bridge: "prompts", toolsAt: {} }, fullBridge: false, cwd: "/w", mcpBase, memoryWanted, existingToken: token, notes, ...(hooksRefused ? { hooksRefused } : {}) });
+    const p = planToolset({ acp: CLAUDE.acp, upstream: CLAUDE, proc: { initResult: init }, profile: readProfile(init, confirmedOf(CLAUDE)), turn: { bridge: "prompts", toolsAt }, fullBridge: false, cwd: "/w", mcpBase, memoryWanted, existingToken: token, notes, ...(hooksRefused ? { hooksRefused } : {}), ...(ownLifts ? { ownLifts } : {}) });
     return { p, notes, settings: /** @type {any} */ (p.sessionMeta)._meta?.claudeCode?.options?.settings };
   };
 
@@ -245,6 +245,43 @@ describe("the session's options", () => {
     assert.equal(env(plan("0.92.0").p)[name], undefined, "an adapter before the one probed");
     assert.deepEqual([readProfile(claudeInit("0.92.0"), confirmedOf(CLAUDE)).ownQuiet, readProfile(claudeInit("0.93.0"), confirmedOf(CLAUDE)).ownQuiet], [false, true]);
     assert.equal(readProfile(claudeInit("0.93.0"), confirmedOf({ type: "acp", acp: { command: "some-agent" } })).ownQuiet, false, "an agent the catalogue does not know: nothing was probed of it");
+  });
+
+  // (fails before: yes — s6 g-claude: no Claude session was opened with the variable that lifts its cap on a tool's
+  // description, and its tools were shaped to that cap)
+  test("a Claude session opens with its description's caps lifted, the shape it is served by naming the lift; on an adapter before the one that takes a session's variables, neither", () => {
+    const [name, value] = CLAUDE_LIFT.description;
+    const env = (/** @type {any} */ p) => p.sessionMeta._meta?.claudeCode?.options?.env || {};
+    const now = plan(HOOKS_FROM).p;
+    assert.equal(env(now)[name], value);
+    assert.deepEqual([now.shape, /** @type {any} */ (now.pending).shape], ["claude-code@0.93.0!description:env", "claude-code@0.93.0!description:env"], "the door shapes its tools as its session is opened");
+    // The chat's servers at Filament's MCP door, each reached at an address naming the same shape, and the door's own.
+    const chat = plan(HOOKS_FROM, { toolsAt: { mcp: [{ name: "notes", type: "http", url: `http://127.0.0.1:20399${CONNECTOR_PATH}notes` }], door: "c1" } }).p;
+    const url = new URL(String(/** @type {any} */ (chat.mcpServers.find((/** @type {any} */ s) => s.name === "notes"))?.url));
+    assert.deepEqual([url.searchParams.get("shape"), chat.door?.shape], ["claude-code@0.93.0!description:env", "claude-code@0.93.0!description:env"]);
+    assert.equal(env(plan(HOOKS_FROM, { memoryWanted: false }).p)[name], value, "no server of Filament's offered: its own servers' tools are lifted too");
+    const older = plan("0.92.0").p;
+    assert.deepEqual([env(older)[name], older.shape], [undefined, "claude-code@0.93.0"], "an adapter whose session takes no variables: its tools held to the cap");
+    // (fails before: yes — the review of g-claude: Claude Code lays its own settings' variables over a session's, so one
+    // the person set stood over Filament's lift while its tools were shaped as lifted)
+    const theirs = plan(HOOKS_FROM, { ownLifts: { [name]: "8000" } });
+    assert.deepEqual([env(theirs.p)[name], theirs.p.shape], [undefined, "claude-code@0.93.0"], "the person's own value stands: its tools shaped to the cut its program makes without the lift");
+    assert.ok(theirs.notes.includes(`acp: Claude Code's own settings set ${name}, which Claude Code lays over the variables Filament opens its session with: its tools are shaped to the cut its program makes without Filament's lift, the rest of a long description at Filament's door`), theirs.notes.join("\n"));
+    assert.ok(!plan(HOOKS_FROM).notes.some((n) => n.includes(name)), "none set: nothing said");
+    /** @param {Record<string, any>} files */
+    const at = (files) => (/** @type {string} */ f) => {
+      const k = f.replace(/\\/g, "/");
+      if (!(k in files)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      return JSON.stringify(files[k]);
+    };
+    const home = { CLAUDE_CONFIG_DIR: "/home/me/.claude" };
+    const read = at({ "/p/.claude/settings.local.json": { env: { [name]: "8000" } }, "/home/me/.claude/settings.json": { env: { OTHER: "1" } } });
+    assert.deepEqual(claudeLiftsSet({ cwd: "/p", env: home, read, platform: "linux" }), { [name]: "8000" }, "read where Claude Code reads its settings");
+    assert.deepEqual(claudeLiftsSet({ cwd: "/q", env: home, read, platform: "linux" }), {});
+    const own = at({ "/home/me/.claude/settings.json": { env: { [name]: 8000 } } });
+    assert.deepEqual(claudeLiftsSet({ cwd: "/q", env: home, read: own, platform: "linux" }), { [name]: "8000" }, "a value that is no string counts");
+    assert.deepEqual(claudeLiftsSet({ cwd: "/q", env: home, read: own, platform: "linux", user: false }), {}, "a session opened without the person's own settings reads none of theirs");
+    assert.deepEqual(claudeLiftsSet({ cwd: "/q", env: home, read: at({ "/etc/claude-code/managed-settings.json": { env: { [name]: "2000" } } }), platform: "linux", user: false }), { [name]: "2000" }, "their organization's managed file");
   });
 
   test("its options, the session's fingerprint, stay the same across turns at the same token, and move with a new one", () => {
