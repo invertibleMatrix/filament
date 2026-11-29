@@ -52,7 +52,7 @@ import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
 import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
-import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, agentServedAsk } from "../core/catalogues.js";
+import { agentLaunchEnv, agentOwnArtifacts, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, agentServedAsk, ownArtifactIn } from "../core/catalogues.js";
 import { coderEnvironmentText, createEnvironmentKeeper } from "./agent/environment.js";
 import { dateToSay } from "../core/date-words.js";
 import { agentEnv, serverEnvOf } from "../adapters/agents/agent-process.js";
@@ -60,6 +60,7 @@ import { sessionIdleMs } from "../adapters/agents/idle.js";
 import { agentOwnPlugins, leftWords, ownPluginsOf, readsOwnPlugins, samePlugins, withoutPlugins } from "./agent-plugins.js";
 import { watchParts } from "./agent/team-tools.js";
 import { FILAMENT, lookOf, whoseStop } from "./agent/looks.js";
+import { ownArtifactsMadeLine } from "./agent/prompt.js";
 import { SHIM, workerAsker, workerNote, workerStatus, workerWords } from "./agent-worker.js";
 import { callsOf, countCalls, endedOf } from "../services/memory/outcomes.js";
 import { followedBody, joinTurns } from "./agent-followon.js";
@@ -95,6 +96,7 @@ import { staleNames } from "./agent/stale.js";
 import { changedSecond, driftChanged, failedAgain, failingLine, listMoved, listStale, newDriftState, outsideLine, staleListLine } from "../core/drift.js";
 import { createQuiet, createSteps, QUIET_STEPS } from "../core/quiet.js";
 import { isAbsolute, relative, resolve } from "node:path";
+import { statSync } from "node:fs";
 import { redactedValue, redactorOf } from "../core/redact.js";
 import { ERRORS_WAIT_MS, LSP, errorsCarded, errorsLedger, errorsOfDiagnostics, runLsp } from "./agent/lsp-tool.js";
 import { languageServers, serverFor } from "../adapters/lsp/servers.js";
@@ -240,6 +242,23 @@ const CLAUDE_FILE_TOOLS = new Set(["Read", "Edit", "Write", "MultiEdit", "Notebo
  * @type {ReadonlyMap<string, "write" | "edit">}
  */
 const AGENT_WRITES = new Map([["Write", "write"], ["Edit", "edit"], ["MultiEdit", "edit"], ["write", "write"], ["edit", "edit"]]);
+/**
+ * How far a file's written time may fall before the call that wrote it was first seen: a file system keeps the time to
+ * its own step (FAT's is two seconds), and a call announced and ended in one event is first seen after its write.
+ */
+const WRITTEN_SLACK_MS = 2_000;
+/**
+ * Whether a file is there and was written since `at` (`WRITTEN_SLACK_MS`): what a call that named it did to it, as
+ * the file says. One that cannot be read says nothing was written. @param {string} file @param {number} at
+ */
+const writtenSince = (file, at) => {
+  try {
+    const st = statSync(file, { throwIfNoEntry: false });
+    return !!st?.isFile() && st.mtimeMs >= at - WRITTEN_SLACK_MS;
+  } catch {
+    return false;
+  }
+};
 /** A call's input as JSON with its objects' keys in order: two inputs that say the same are the same words. @param {unknown} v */
 const canonical = (v) =>
   JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
@@ -703,6 +722,9 @@ export function createAcpTurn(deps) {
       // Filament's served in its place, whose rule stands where the session lists it.
       ask: agentOwnAsk(upstream),
       asks: askServed,
+      // Its own kind of lasting output that only its own app shows (TL-11), whose rule names Filament's artifact in its
+      // place where the session lists that tool.
+      ownArtifacts: seat ? agentOwnArtifacts(upstream) : null,
       // Its own timer, which nothing Filament gives it holds back (TL-09), named where come_back stands in for it.
       wakes: wakesNamed(agentOwnWakes(upstream), { seat, launch: !!launchOffer, theirs }),
       care: !ownSays.care,
@@ -1398,7 +1420,7 @@ export function createAcpTurn(deps) {
           () => (reportAsked = false),
         );
       }
-      const said = idleStill("hook") || (callHooksOn() ? await endHooksSay("hook", o.holding) : null);
+      const said = madeStill("hook") || idleStill("hook") || (callHooksOn() ? await endHooksSay("hook", o.holding) : null);
       return said ? block(said.text, said.heard, said.missed) : null;
     };
     /**
@@ -3234,11 +3256,77 @@ export function createAcpTurn(deps) {
       return own === BACKGROUND_COMMAND && typeof input?.command === "string" && input.command.trim() ? "bash_background" : own;
     };
     /**
+     * The agent's own kind of lasting output that only its own app shows (catalogues.js `ownArtifacts`, TL-11); none in
+     * Filament's own call, whose answer carries nothing of Filament's.
+     */
+    const ownArtifacts = ownCall ? null : agentOwnArtifacts(upstream);
+    /** Its files said on the chat's page this turn, each once: where each lies, by its key (`fileKey`). @type {Map<string, string>} */
+    const ownArtifactsSaid = new Map();
+    /** Those of them the agent was told of as its turn would end (`madeStill`), by key. @type {Set<string>} */
+    const ownArtifactsTold = new Set();
+    /**
+     * When each call of its own — or of a sub-agent of its own — was first seen, and the paths it named as it went, by
+     * the call's id, until it ends: an ACP call's end may name none. @type {Map<string, { at: number, paths: unknown[] }>}
+     */
+    const artifactCalls = new Map();
+    /**
+     * The file of that kind a call of the agent's — or of a sub-agent of its own — made: one the call named as it went,
+     * there once it completed and written since it began. The file says what the call did, whatever kind the agent calls
+     * it: a read of one, or a write whose end says completed though nothing changed, makes none. Each is said once a turn.
+     * Nothing over ACP keeps its program from making one; its rules ask for Filament's artifact in its place where the
+     * session lists that tool (agent-context.js `ownArtifactsBlock`).
+     * @param {any} ev @returns {string | null}
+     */
+    const ownArtifactMade = (ev) => {
+      if (!ownArtifacts || ev?.type !== "tool" || !ev.id) return null;
+      const id = String(ev.id);
+      const ri = ev.rawInput && typeof ev.rawInput === "object" ? ev.rawInput : {};
+      const named = [...(Array.isArray(ev.locations) ? ev.locations.map((/** @type {any} */ l) => l?.path) : []), ri.file_path, ri.filePath, ri.target_file, ri.path, ...(Array.isArray(ev.content) ? ev.content.map((/** @type {any} */ c) => c?.path) : [])].filter((p) => typeof p === "string" && p);
+      const was = artifactCalls.get(id);
+      const call = { at: was?.at ?? Date.now(), paths: [...(was?.paths || []), ...named] };
+      if (ev.status !== "completed" && ev.status !== "failed") {
+        artifactCalls.set(id, call);
+        return null;
+      }
+      artifactCalls.delete(id);
+      if (ev.status !== "completed" || ev.notRun) return null;
+      const path = ownArtifactIn(ownArtifacts, call.paths);
+      if (!path) return null;
+      const root = String(workCwd || cwdHint || "");
+      const key = fileKey(root, path);
+      if (ownArtifactsSaid.has(key)) return null;
+      const file = resolve(root, path);
+      if (!writtenSince(file, call.at)) return null;
+      ownArtifactsSaid.set(key, file);
+      return file;
+    };
+    /**
+     * Files of that kind it made this turn and was not yet told of, where the chat gives it Filament's artifact tool: told
+     * as its turn would end, so what they show reaches the developer's page as an artifact — each once a turn, told so
+     * once the words reached it.
+     * @param {"hook" | "prompt"} how @returns {EndSaid | null}
+     */
+    const madeStill = (how) => {
+      if (!ownArtifacts || !artifacts || handedBack) return null;
+      const keys = [...ownArtifactsSaid.keys()].filter((k) => !ownArtifactsTold.has(k));
+      if (!keys.length) return null;
+      for (const k of keys) ownArtifactsTold.add(k);
+      const files = keys.map((k) => String(ownArtifactsSaid.get(k)));
+      return {
+        text: ownArtifactsMadeLine(ownArtifacts, files),
+        heard: () => (rec.priorChanges ||= []).push(`acp: ${agentName} made ${files.length} ${ownArtifacts.tool}${files.length === 1 ? "" : "s"} only ${ownArtifacts.shownIn} opens (${files.join(", ")}) — told ${endWith(how)} to make what ${files.length === 1 ? "it shows" : "they show"} an artifact, once`),
+        missed: () => {
+          for (const k of keys) ownArtifactsTold.delete(k);
+        },
+      };
+    };
+    /**
      * What the agent's own tool events say of its plan and its work: a checklist kept, a call's input and paths, an edit
      * that completed, a command that failed again. A sub-agent's are its own — but for the agent's failed runs (d-fails).
      * @param {any} ev
      */
-    const sawWork = (ev) => {      if (ev?.subagent || ev?.parentToolCallId) {
+    const sawWork = (ev) => {
+      if (ev?.subagent || ev?.parentToolCallId) {
         // A sub-agent's edit, or a command it ran to its end, in the folder the agent's commands run in (Claude's Task
         // works in it) may change what failed there: the count of the agent's failed runs starts again, as at its own.
         const k = String(ev?.kind || "").toLowerCase();
@@ -4050,6 +4138,14 @@ export function createAcpTurn(deps) {
       // Its text, or the reply's head, went with this event: the turn goes on to no backup now.
       keptIfSure();
       sawWork(ev);
+      // A file of the agent's own kind of lasting output that it made: said on the chat's page, with where it lies (the
+      // agent hears of it as its turn would end, `madeStill`).
+      const made = ownArtifactMade(ev);
+      if (made && ownArtifacts) {
+        const notice = { type: "agent-notice", severity: "info", title: `${agentName} made a ${ownArtifacts.tool}, which only ${ownArtifacts.shownIn} opens`, description: made };
+        run.agent?.take(notice);
+        onEvent(notice);
+      }
       // The agent's own call starts — a sub-agent's is not its step: what the developer typed meanwhile goes now
       // (HarnessV4_Tasks C34).
       if (callStarts) callCame(ev);
@@ -4616,9 +4712,9 @@ export function createAcpTurn(deps) {
         }
       }
       if (!prompted) return null;
-      // Then its tasks left running with nothing at work on them, and the person's turn-end hooks, as its Stop hook's
-      // block would say them once its sub-agents owed nothing more.
-      const said = idleStill("prompt") || (await endHooksSay("prompt"));
+      // Then what it made that only its own app opens, its tasks left running with nothing at work on them, and the
+      // person's turn-end hooks, as its Stop hook's block would say them once its sub-agents owed nothing more.
+      const said = madeStill("prompt") || idleStill("prompt") || (await endHooksSay("prompt"));
       return said && !forced && !stopCtl.signal.aborted && !clientAbort.signal.aborted ? endPrompt(said) : null;
     };
     /**

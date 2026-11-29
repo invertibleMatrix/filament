@@ -2209,6 +2209,26 @@ async function handle(m) {
       // `hooks.stopAfterAskRefused`).
       return write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn", usage: agySpent(100, 10) } });
     }
+    // `~cursorfile <write|read|touch> <path> [as <kind>]` (FAKE_ACP_CURSOR), on a line each, called in their order: one
+    // of its own file tools, which Cursor's own allow list lets through asking nobody, its path named only as the call is
+    // announced (its locations and its input's `path`) and its end naming none: `write` writes the file, `read` reads it,
+    // `touch` names it as a write and leaves it as it was (a write whose end says completed though nothing changed).
+    // Announced of the kind `edit` (`read` for a read), or the one `as` names.
+    const cursorFiles = cursorCalls ? [...text.matchAll(/~cursorfile[ \t]+(write|read|touch)[ \t]+(\S+)(?:[ \t]+as[ \t]+(\w+))?/gi)] : [];
+    if (cursorFiles.length) {
+      for (const [, how, path, kind = how === "read" ? "read" : "edit"] of cursorFiles) {
+        const id = `cursorfile_${(s.cursorFiles = (s.cursorFiles || 0) + 1)}`;
+        notify(sessionId, { sessionUpdate: "tool_call", toolCallId: id, status: "pending", kind, title: `${how === "read" ? "Read" : "Write"} ${path.split(/[\\/]/).pop()}`, rawInput: { path }, locations: [{ path }] });
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "in_progress" });
+        if (how === "write") {
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, "export default function Canvas() { return null; }\n");
+        } else if (how === "read") readFileSync(path, "utf8");
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
+      }
+      notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `cursorfile: ${cursorFiles.length} done` } });
+      return reply({ stopReason: "end_turn" });
+    }
     // `~agyfile <write|append|edit|read> <path> [words]`: agy's model calls one of its own file tools as agy 1.5.15 runs
     // them, asking nobody in any mode (the traits `permission.asksEdit`, `permission.asksReadFile`): write_file the
     // words whole (`append`: added to the file), edit_file replacing the file's `TODO` with them, read_file; a path

@@ -8,14 +8,14 @@
 // (HarnessV4_Git_Plan GW-D72); what of its services the chat's project uses, where a connector says (the owner's word
 // of 10-26); the chat's skills, where its session has Filament's skill tool (HarnessV4_Skills_Plan S1-2). The bridges hand them over, each through the agent's own channel
 // (adapters/agents/context.js).
-import { ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL } from "../adapters/agents/context.js";
+import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL } from "../adapters/agents/context.js";
 import { pluginLine, skillLines } from "./agent/skills.js";
 import { sealedListText } from "./agent/envelopes.js";
 import { liftMemoryBlocks, memoryBlock } from "../services/memory/brain.js";
 import { GOAL_BLOCK_KIND } from "../services/memory/goal.js";
 import { LAUNCH_BLOCK, LAUNCH_GONE, launchWords } from "./agent-launch.js";
 import { ROLE_BLOCK } from "./agent-worker.js";
-import { PROMPT, SERVED_ASK_RULE, coderCare, coderRules } from "./agent/prompt.js";
+import { PROMPT, SERVED_ASK_RULE, coderCare, coderRules, ownArtifactsRule } from "./agent/prompt.js";
 import { INSTRUCTIONS_HEADS } from "./agent/instructions.js";
 import { noteOf } from "../services/mcp-servers.js";
 import { FILAMENT_TRAILER } from "../core/schema.js";
@@ -150,6 +150,17 @@ const ASK_GONE = "Filament's ask is no longer served in this session: put a ques
 export const askBlock = () => ({ id: ASK_BLOCK, text: `<filament-context kind="${ASK_BLOCK}">
 ${SERVED_ASK_RULE}
 </filament-context>`, gone: ASK_GONE, tool: SERVED_ASK_TOOL });
+
+const OWN_ARTIFACTS_BLOCK = "own-artifacts";
+const OWN_ARTIFACTS_GONE = "Filament's artifact tool is no longer given in this session.";
+/**
+ * Where the agent's own program makes lasting output that only its own app shows (catalogues.js `ownArtifacts`, TL-11):
+ * its rule to make it with Filament's artifact, standing where the session lists that tool (context.js `standingFor`).
+ * @param {{ tool: string, shownIn: string }} own @returns {ContextBlock}
+ */
+export const ownArtifactsBlock = (own) => ({ id: OWN_ARTIFACTS_BLOCK, text: `<filament-context kind="${OWN_ARTIFACTS_BLOCK}">
+${ownArtifactsRule(own)}
+</filament-context>`, gone: OWN_ARTIFACTS_GONE, tool: ARTIFACT_TOOL_NAME });
 
 /**
  * The agent's own timer its working rules name (TL-09), for its seat: where Filament's come_back stands in for it — a
@@ -299,7 +310,9 @@ function goneOf(kind) {
  * `servers`: the chat's MCP servers, whose notes — what of each the place uses — stand as one block (`usesBlock`).
  * `work`: the loop's working rules stand for a harness chat's agent (`workBlock`), after its part, worded for its seat;
  * `ask`, the agent's own question tool, which a main agent's name, and `wakes`, its own timer that stays, which they put
- * come_back for; `asks`: Filament's ask is served the main agent in place of its own, its rule a block of its own (`askBlock`). `care`: its own program gives no care with actions,
+ * come_back for; `asks`: Filament's ask is served the main agent in place of its own, its rule a block of its own (`askBlock`);
+ * `ownArtifacts`: the agent's own kind of lasting output that only its own app shows, whose rule names Filament's artifact
+ * in its place (`ownArtifactsBlock`). `care`: its own program gives no care with actions,
  * so the loop's stands after the rules, for the same seat (`careBlock`, SS-14). `environment`: the environment its own
  * program does not say, as captured when its chat began (`environmentBlock`, SS-16), ahead of the instructions; `date`,
  * today, where that capture states another day and its own program never says the new one (`dateBlock`, TS-13).
@@ -317,12 +330,13 @@ function goneOf(kind) {
  *   launch?: import("./agent/tools.js").LaunchOffer | null, parallel?: boolean, moved?: string | null, servers?: readonly Record<string, any>[] | null,
  *   skills?: { skills: readonly import("./agent/skills.js").Skill[], plugins: readonly import("./agent/skills.js").PluginSet[] } | null,
  *   instructions?: import("./agent/instructions.js").InstructionsBlock | null, work?: "main" | "part" | "lead" | null, ask?: string | null, asks?: boolean, wakes?: string | null,
+ *   ownArtifacts?: { tool: string, shownIn: string } | null,
  *   care?: boolean, environment?: string | null, date?: string | null,
  *   own?: Omit<import("../adapters/agents/context.js").OwnReading, "at" | "count"> | null,
  *   briefing?: string | null, goal?: string | null, hooksSaid?: string }} o
  * @returns {AgentContext}
  */
-export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, asks = false, wakes = null, care = false, environment = null, date = null, briefing = null, goal = null, hooksSaid = "" }) {
+export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, asks = false, wakes = null, ownArtifacts = null, care = false, environment = null, date = null, briefing = null, goal = null, hooksSaid = "" }) {
   const lifted = liftMemoryBlocks(format, body);
   /** @type {[string, string][]} */
   const inForce = [];
@@ -337,6 +351,7 @@ export function agentContext({ format, body, graph, trailer = false, role = null
     ...(role ? [{ id: ROLE_BLOCK, text: role, ...(roleGone ? { gone: roleGone } : {}) }] : []),
     ...(work ? [workBlock(work, ask, wakes)] : []),
     ...(work === "main" && asks && !ask ? [askBlock()] : []),
+    ...(work && ownArtifacts ? [ownArtifactsBlock(ownArtifacts)] : []),
     ...(work && care ? [careBlock(work)] : []),
     ...system.map((b) => ({ id: b.kind, text: memoryBlock(b.kind, b.text), gone: goneOf(b.kind) })),
   ];

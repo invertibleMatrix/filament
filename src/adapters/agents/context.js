@@ -88,6 +88,8 @@ export const ENVELOPES_TOOL = "envelope";
 export const SKILLS_TOOL = "skill";
 /** Filament's ask, served where the agent's program has none of its own (SS-08): its rule stands where the session was given it. */
 export const SERVED_ASK_TOOL = "ask";
+/** Filament's artifact tool: what an agent's own kind of lasting output gives way to stands where the session was given it (TL-11). */
+export const ARTIFACT_TOOL_NAME = "artifact";
 
 /**
  * The words ahead of the standing context: whose it is, how to read its blocks, and that the person's messages are the
@@ -181,13 +183,13 @@ export function readAgain(conv, moment) {
 
 /**
  * Whether a session was given the Filament tool a block is about: the task graph's, a plain chat's agent tool, the
- * envelope tool — a plain chat's or a team's lead's (`team`) —, the skill tool, or Filament's ask served in place of the
- * agent's own.
- * @param {{ graph: boolean, launch: boolean, team?: boolean, skills?: boolean, ask?: boolean }} has
+ * envelope tool — a plain chat's or a team's lead's (`team`) —, the skill tool, Filament's ask served in place of the
+ * agent's own, or the artifact tool.
+ * @param {{ graph: boolean, launch: boolean, team?: boolean, skills?: boolean, ask?: boolean, artifact?: boolean }} has
  * @returns {(tool: string) => boolean}
  */
 export const givenTools = (has) => (tool) =>
-  tool === GRAPH_TOOL ? has.graph : tool === LAUNCH_TOOL ? has.launch : tool === ENVELOPES_TOOL ? has.launch || has.team === true : tool === SKILLS_TOOL ? has.skills === true : tool === SERVED_ASK_TOOL ? has.ask === true : false;
+  tool === GRAPH_TOOL ? has.graph : tool === LAUNCH_TOOL ? has.launch : tool === ENVELOPES_TOOL ? has.launch || has.team === true : tool === SKILLS_TOOL ? has.skills === true : tool === SERVED_ASK_TOOL ? has.ask === true : tool === ARTIFACT_TOOL_NAME ? has.artifact === true : false;
 
 /**
  * The standing blocks a session takes: one about a Filament tool stands only where the session was given the tool, in

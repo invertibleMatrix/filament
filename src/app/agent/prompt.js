@@ -1108,6 +1108,24 @@ export function coderRules({ part = false, lead = false, ask = null, wakes = nul
 export const SERVED_ASK_RULE = `- Use Filament's ask ${ASK_WHEN} Filament puts the question on the developer's page, and the turn waits for their answer, which comes back as its result; where a call returns before they answer, call ask again with only ask, the question's number, to go on waiting.`;
 
 /**
+ * Where a coding agent's own program makes lasting output that only its own app shows (catalogues.js `ownArtifacts`,
+ * TL-11): its rule to make it with Filament's artifact instead, a block of its own that stands only where its session
+ * lists the tool (agent-context.js `ownArtifactsBlock`).
+ * @param {{ tool: string, shownIn: string }} own
+ */
+export const ownArtifactsRule = (own) =>
+  `- For lasting output the developer keeps apart from the chat — a report, a tracker, a small tool —, use Filament's artifact, never your own ${own.tool}: an artifact reaches their page and their Artifacts list, and a ${own.tool} opens only in ${own.shownIn}, which they may not have open.`;
+/**
+ * Filament's words as an agent's turn would end with files of its own kind of lasting output it made in it, where the
+ * chat gives it Filament's artifact tool (acp-turn.js `madeStill`, TL-11): what they show reaches the developer as an
+ * artifact. @param {{ tool: string, shownIn: string }} own @param {readonly string[]} files
+ */
+export const ownArtifactsMadeLine = (own, files) => {
+  const one = files.length === 1;
+  return `[Filament: your turn would end with ${one ? `your ${own.tool} ${files[0]}` : `your ${own.tool}s ${files.join(", ")}`}, which ${one ? "opens" : "open"} only in ${own.shownIn}, which the developer may not have open. Make what ${one ? "it shows" : "they show"} with Filament's artifact, which reaches their page and their Artifacts list; then end your turn.]`;
+};
+
+/**
  * The loop's care with actions for a coding agent whose own program gives none (SS-14, catalogues.js `agentOwnContext`),
  * in the lines its own prompt reads for the same seat: a sub-agent's or a worker's part does nothing hard to undo unless
  * its task says to, and a lead answers for its workers besides. Its git line asks a commit in the repository's own

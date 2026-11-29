@@ -102,6 +102,10 @@
  * @property {true} [servedAsk]  no question tool of its own in the mode Filament runs it in, as the parity probe saw its
  *   program (scripts/parity-probe.mjs `ownTools`, its `tools.own.ask` none): Filament's server serves its main agent
  *   Filament's ask, which the loop's line on when to ask names (`agentServedAsk`). Unprobed, an agent is served none
+ * @property {OwnArtifacts} [ownArtifacts]  its own kind of lasting output that only its own app shows, as the parity
+ *   probe saw its program make one (scripts/parity-probe.mjs `artifacts`, `tools.own.artifacts`), which nothing Filament
+ *   gives it holds back (TL-11): where Filament's artifact tool is given, its standing context names that tool in its
+ *   place, and one it writes anyway is said on the chat's page (`agentOwnArtifacts`, `ownArtifactIn`)
  * @property {string} [ownWakes]  its own timer tool, where no switch the parity probe tried holds that back beside
  *   Filament's come_back (scripts/parity-probe.mjs `heldBack`, `tools.held.wakes` false): where come_back stands in, a
  *   main agent's rules ask it to come back with come_back in its place, a sub-agent's to set none (`agentOwnWakes`). An
@@ -116,6 +120,13 @@
  * @property {boolean} [environment]  the environment whole: date, system, model and the folder's git state
  * @property {boolean} [dateChange]  the day, once it changed since its session began (the probe's
  *   `context.dateChangeReminder`, TS-13)
+ */
+/**
+ * @typedef {object} OwnArtifacts
+ * @property {string} tool  what its program calls one (its skill's name)
+ * @property {string} shownIn  the one app that opens one
+ * @property {string} files  where its program writes one, a path's end (`*` any one name): `ownArtifactIn` finds a
+ *   written file by it
  */
 /**
  * @typedef {object} OwnInstructions
@@ -172,6 +183,9 @@ export const KNOWN_AGENTS = [
     // Probed on 2026.09.10-fd3934a: no question tool in its agent mode (its AskQuestion is its plan mode's), so Filament's
     // ask is served it.
     servedAsk: true,
+    // Probed on 2026.09.10-fd3934a: its built-in canvas skill writes a .canvas.tsx under its own folder for lasting
+    // output (1 of 4 live sessions made one), which only Cursor's IDE opens; nothing over ACP turns the skill off.
+    ownArtifacts: { tool: "canvas", shownIn: "Cursor's IDE", files: ".cursor/projects/*/canvases/*.canvas.tsx" },
     account: "Your Cursor subscription (Cursor login)",
     guide: {
       context:
@@ -703,6 +717,27 @@ export function agentOwnInstructions(u, env = {}) {
 export function agentOwnAsk(u) {
   if (u?.type === "cursor-sdk") return null;
   return currentAgent(u)?.ownAsk || null;
+}
+/**
+ * An upstream's agent's own kind of lasting output that only its own app shows (`ownArtifacts`), or null where the
+ * catalogue names none. Never Cursor's SDK route, which is not its CLI.
+ * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
+ * @returns {OwnArtifacts | null}
+ */
+export function agentOwnArtifacts(u) {
+  if (u?.type === "cursor-sdk") return null;
+  return currentAgent(u)?.ownArtifacts ?? null;
+}
+/**
+ * The file of an agent's own lasting output among a call's paths (`ownArtifacts.files`, matched at a path's end, on
+ * either slash), or null where none is one.
+ * @param {OwnArtifacts} own @param {readonly unknown[]} paths @returns {string | null}
+ */
+export function ownArtifactIn(own, paths) {
+  const tail = own.files.split("/").map((part) => part.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]+")).join("/");
+  const at = new RegExp(`(^|/)${tail}$`, "i");
+  for (const p of paths) if (typeof p === "string" && p && at.test(p.replace(/\\/g, "/"))) return p;
+  return null;
 }
 /**
  * Whether Filament's server serves an upstream's main agent Filament's ask (`servedAsk`): its program has no question

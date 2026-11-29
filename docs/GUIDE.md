@@ -1595,6 +1595,14 @@ Two things differ between the two while a turn runs:
   just ended, the message goes as your next one. The CLI takes none into a running turn (a second prompt would
   cancel it), so Filament waits for the running call to end, cancels there, and Cursor goes on with your words.
 
+Cursor's CLI has no question of its own outside its plan mode, so a chat's agent on it is served Filament's `ask`: its
+question comes to the chat as a card and its turn waits for your answer. Where you take longer than a call of
+Cursor's may last (a minute), the call hands back and Cursor calls again to go on waiting; an answer given between
+two calls reaches it as a note. Its canvases (`.canvas.tsx` files under `~/.cursor/projects/…/canvases/`) open only
+in Cursor's IDE. A canvas it makes is said on the turn, with where the file lies. Where the chat gives it Filament's
+artifact tool, its words ask it for an artifact in a canvas's place, and a turn that made one anyway goes on, as it
+would end, to make what the canvas shows an artifact.
+
 With its switch on, the SDK is optional: Filament never depends on it, loads it only when a `cursor-sdk` upstream is
 used, and answers in words when it is missing or when the key is wrong. Apply the template **Cursor through the
 official SDK** under
