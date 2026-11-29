@@ -491,7 +491,7 @@ describe("the panels", () => {
     // (fails before: yes — the mark was is-still, but no rule stopped the spinner's animation it shares)
     const { b } = mountBoard([task({ id: "t1", title: "Docs", column: "doing" })]);
     assert.equal(b.el.querySelector(".sb-col.is-doing .sb-mark").getAttribute("class"), "sb-mark sp-spin is-still");
-    assert.match(readFileSync(new URL("../src/ui/harness/space/space.css", import.meta.url), "utf8"), /\.sb-mark\.sp-spin\.is-still svg \{ animation: none; \}/);
+    assert.match(readFileSync(new URL("../src/ui/harness/space/space.css", import.meta.url), "utf8"), /\.sb-mark\.sp-spin\.is-still \{ animation: none; \}/);
   });
 
   test("a refused save keeps the card open; Done shows the week's newest three, + N more the rest", async () => {

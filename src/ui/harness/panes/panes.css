@@ -330,11 +330,11 @@ html.app-frame .app-shell.pane-window .tile-head :is(button, a, input, select, t
 .mv-said.is-err { color: var(--color-sys-red-text); }
 /* A read or the move on its way: the line says what it waits on, its spinner turning, as Move's does; the last read's words dim. */
 .mv-said.is-waiting { display: flex; align-items: center; gap: 8px; }
-.mv-wait-spin, .zc-btn .mv-spin { display: inline-flex; flex: none; }
-.mv-wait-spin svg, .zc-btn .mv-spin svg { width: 14px; height: 14px; animation: spin 1s linear infinite; }
+.mv-wait-spin, .zc-btn .mv-spin { display: inline-flex; flex: none; animation: spin 1s linear infinite; }
+.mv-wait-spin svg, .zc-btn .mv-spin svg { width: 14px; height: 14px; }
 .zc-btn:not([aria-busy="true"]) .mv-spin { display: none; }
 .mv-where.is-stale, .mv-list.is-stale { opacity: 0.5; transition: opacity 150ms; }
-@media (prefers-reduced-motion: reduce) { .mv-wait-spin svg, .zc-btn .mv-spin svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .mv-wait-spin, .zc-btn .mv-spin { animation: none; } }
 /* The worktree template's picker (HarnessV4_Four_Plan FO-D35): a filter, what git leaves out biggest first, a path
    typed in. A path copied with a folder above it on the list is dimmed. */
 .wt-pick-filter { width: 100%; margin-bottom: 8px; }

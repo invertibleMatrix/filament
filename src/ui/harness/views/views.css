@@ -253,7 +253,8 @@
 .tg-m-ring { fill: none; stroke: currentColor; stroke-width: 1.5; }
 .tg-m-track { fill: none; stroke: color-mix(in oklab, currentColor 25%, transparent); stroke-width: 2.2; }
 .tg-m-arc { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
-.tg-mark:is(.is-running, .is-checking, .is-review, .is-merging, .is-starting) svg { animation: tg-turn 1s linear infinite; }
+/* The arc turns with the box it fills, never the svg itself (harness.css, by `@keyframes spin`). */
+.tg-mark:is(.is-running, .is-checking, .is-review, .is-merging, .is-starting) { animation: tg-turn 1s linear infinite; }
 @keyframes tg-turn { to { transform: rotate(360deg); } }
 
 /* The graph on the Plan tab (HarnessV4_TaskGraphPlus_Design D1–D5, E41 P4; the Product agent's redesign of 11-05, the
@@ -358,7 +359,7 @@
 .tg-node.is-done .tg-node-name { color: var(--inst-label-2); font-weight: 550; }
 .tg-node.is-still { border-color: var(--inst-border); }
 .tg-node.is-still .tg-node-fact { color: var(--inst-label-2); }
-.tg-mark.is-still svg { animation: none; }
+.tg-mark.is-still { animation: none; }
 .tg-node:is(.is-waiting, .is-ready) { opacity: 0.72; }
 .tg-node.is-dropped { opacity: 0.45; }
 .tg-node.is-dropped .tg-node-name { text-decoration: line-through; }
@@ -704,8 +705,8 @@ button.tg-fold:hover { background: var(--inst-track); }
 [data-motion="reduced"] .plan-peek.is-open { transform: none; opacity: 1; transition: transform 140ms var(--ease-out), opacity 140ms var(--ease-out); }
 
 /* Less motion: nothing breathes, slides, turns or pops; a task just done keeps its ring's fade, its tick drawn at once. */
-[data-motion="reduced"] :is(.view-dot, .tg-node-bar-fill, .tg-node.is-new, .tg-mark svg) { animation: none; }
-[data-motion="off"] :is(.tg-node-bar-fill, .tg-node.is-new, .tg-mark svg) { animation: none; }
+[data-motion="reduced"] :is(.view-dot, .tg-node-bar-fill, .tg-node.is-new, .tg-mark svg, .tg-mark:is(.is-running, .is-checking, .is-review, .is-merging, .is-starting)) { animation: none; }
+[data-motion="off"] :is(.tg-node-bar-fill, .tg-node.is-new, .tg-mark svg, .tg-mark:is(.is-running, .is-checking, .is-review, .is-merging, .is-starting)) { animation: none; }
 [data-motion="reduced"] .is-just-done .tg-mark.is-done svg { animation: none; }
 /* The ring's fade stays, the pop of a task that changed this draw gone: after the rule above that stills `.is-new`. */
 [data-motion="reduced"] :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done 2400ms var(--ease-out) var(--jd, 0ms); }
@@ -714,7 +715,7 @@ button.tg-fold:hover { background: var(--inst-track); }
 [data-motion="off"] :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-sys-green) 45%, transparent); }
 [data-motion="off"] :is(.tg-blk, .tg-step-box, .tg-hunt-box) :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { box-shadow: inset 0 0 0 3px color-mix(in oklab, var(--color-sys-green) 45%, transparent); background-color: color-mix(in oklab, var(--color-sys-green) 9%, transparent); }
 @media (prefers-reduced-motion: reduce) {
-  .view-dot, .tg-node-bar-fill, .tg-node.is-new, .tg-mark svg, .is-just-done .tg-mark.is-done svg { animation: none; }
+  .view-dot, .tg-node-bar-fill, .tg-node.is-new, .tg-mark svg, .tg-mark:is(.is-running, .is-checking, .is-review, .is-merging, .is-starting), .is-just-done .tg-mark.is-done svg { animation: none; }
   :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done 2400ms var(--ease-out) var(--jd, 0ms); }
   :is(.tg-blk, .tg-step-box, .tg-hunt-box) :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done-in 2400ms var(--ease-out) var(--jd, 0ms); }
   .tg-node, .tg-edges path { transition: none; }

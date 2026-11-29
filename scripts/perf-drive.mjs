@@ -194,8 +194,15 @@ function bytesWatch(t) {
   const urls = new Map();
   /** @type {Map<string, number>} */
   const by = new Map();
+  /** @type {Map<string, number>} */
+  const asked = new Map();
   let on = false;
-  t.on("Network.responseReceived", (p) => on && urls.set(p.requestId, new URL(p.response.url).pathname.replace(/\/[0-9a-z]{8}(?=\/|$)/g, "/:id")));
+  t.on("Network.responseReceived", (p) => {
+    if (!on) return;
+    const u = new URL(p.response.url).pathname.replace(/\/[0-9a-z]{8}(?=\/|$)/g, "/:id");
+    urls.set(p.requestId, u);
+    asked.set(u, (asked.get(u) || 0) + 1);
+  });
   t.on("Network.loadingFinished", (p) => {
     if (!on) return;
     const u = urls.get(p.requestId) || "?";
@@ -205,12 +212,19 @@ function bytesWatch(t) {
     start() {
       urls.clear();
       by.clear();
+      asked.clear();
       on = true;
     },
     stop() {
       on = false;
       const all = [...by.entries()].sort((a, b) => b[1] - a[1]);
-      return { kb: Math.round(all.reduce((s, [, n]) => s + n, 0) / 1024), requests: urls.size, biggest: all.slice(0, 5).map(([u, n]) => `${u} ${Math.round(n / 1024)} KB`) };
+      const often = [...asked.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      return {
+        kb: Math.round(all.reduce((s, [, n]) => s + n, 0) / 1024),
+        requests: urls.size,
+        biggest: all.slice(0, 5).map(([u, n]) => `${u} ${Math.round(n / 1024)} KB`),
+        byAddress: Object.fromEntries(often),
+      };
     },
   };
 }
@@ -632,6 +646,27 @@ async function measure(data, seeded) {
   /** The page's animations running now, by kind: those that move no composited property cost a style and a paint each frame. */
   const animations = () => t.evaluate(`(${KINDS}, window.__perfKinds().map(({ all, ...k }) => k))`);
   /**
+   * How far each turning box's centre lies from its icon's, in px, read at the turn's start: a box its icon fills turns
+   * it in place, as the icon turned itself. The worst of each kind.
+   */
+  const centres = () => t.evaluate(`(${KINDS}, window.__perfKinds().filter((k) => k.props.includes("transform")).map((k) => {
+      let worst = null;
+      for (const a of k.all) {
+        const el = a.effect?.target;
+        const icon = !a.effect?.pseudoElement && el?.querySelector?.("svg");
+        if (!icon) continue;
+        const at = a.currentTime;
+        a.pause();
+        a.currentTime = 0;
+        const b = el.getBoundingClientRect(), i = icon.getBoundingClientRect();
+        const off = Math.max(Math.abs(b.left + b.width / 2 - (i.left + i.width / 2)), Math.abs(b.top + b.height / 2 - (i.top + i.height / 2)));
+        worst = Math.max(worst ?? 0, Math.round(off * 10) / 10);
+        a.currentTime = at;
+        a.play();
+      }
+      return { kind: k.key, offPx: worst };
+    }))`);
+  /**
    * What each kind of running animation costs the page: the style recalcs a second with all running, then with each
    * kind paused in turn for `ms`, played again after.
    * @param {number} ms
@@ -692,13 +727,15 @@ async function measure(data, seeded) {
     await open(seeded.long);
     const chat = await rest(12000);
     const moving = await animations();
+    const turning = await centres();
     const costs = await blame();
     await toPlan().catch(() => null);
     const graph = await pan();
     const plan = await rest(10000);
     const planMoving = await animations();
+    const planTurning = await centres();
     await held;
-    return { chat, animations: moving, blame: costs, graph, plan, planAnimations: planMoving };
+    return { chat, animations: moving, centres: turning, blame: costs, graph, plan, planAnimations: planMoving, planCentres: planTurning };
   });
   await step("working", async () => {
     // An agent at work on the graph: a task said anew each second while the person pans the Plan (the owner's of 11-29:

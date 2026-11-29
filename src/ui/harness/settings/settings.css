@@ -501,8 +501,9 @@
 }
 .cag-icon:hover:not(:disabled) { background: var(--aq-control-hover); color: var(--aq-label); }
 .cag-icon:disabled { opacity: 0.45; cursor: default; }
+.cag-glyph { display: inline-flex; }
 .cag-icon svg { width: 14px; height: 14px; }
-.cag-icon.is-busy svg { animation: spin 1s linear infinite; }
+.cag-icon.is-busy .cag-glyph { animation: spin 1s linear infinite; }
 .cag-empty { margin: 0; padding: 16px; border: 1px dashed var(--aq-hairline); border-radius: 12px; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label-2); }
 .cag-ask { display: flex; flex-direction: column; gap: 6px; }
 .cag-name-input { width: 100%; }
@@ -965,7 +966,7 @@
 .cpick-progress .tk-spin svg, .cpick-checking .tk-spin svg { width: 12px; height: 12px; }
 .cpick-checking { display: inline-flex; align-items: center; gap: 6px; }
 .cpick-row.is-failed .mcps-name { color: var(--aq-label-2); }
-@media (prefers-reduced-motion: reduce) { .cpick-progress .tk-spin svg, .cpick-checking .tk-spin svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cpick-progress .tk-spin, .cpick-checking .tk-spin { animation: none; } }
 .cpick-list { display: flex; flex-direction: column; gap: 8px; min-height: 120px; max-height: min(56vh, 520px); overflow-y: auto; }
 /* The list scrolls: its groups keep their height, never squeezed to fit it (rows drawn over each other). */
 .cpick-list > * { flex-shrink: 0; }

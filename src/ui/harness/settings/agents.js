@@ -143,9 +143,8 @@ export function renderAgents(body, cb, io = {}) {
       title: label,
       "aria-label": label,
       ...(x.disabled ? { disabled: "" } : {}),
-      html: ICONS[/** @type {keyof typeof ICONS} */ (name)] || "",
       onclick: onClick,
-    });
+    }, m("span", { class: "cag-glyph", "aria-hidden": "true", html: ICONS[/** @type {keyof typeof ICONS} */ (name)] || "" }));
   /** A page elsewhere, opened in a new tab, as a capsule with its arrow. @param {string} label @param {string} href @param {string} title */
   const linkBtn = (label, href, title) =>
     m("a", { class: "zc-btn zc-btn-v-secondary zc-btn-s-sm cag-link", href, target: "_blank", rel: "noopener noreferrer", title },

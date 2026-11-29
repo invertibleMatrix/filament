@@ -1060,7 +1060,7 @@ describe("the review of 67038d835", () => {
   // were Reduced, which the Plan's own marks hold still for; only the system's setting stilled them)
   test("the Plan's marks elsewhere — the pane button's dot, the status panel's spinner, the plan card's — hold still where Animations are Reduced", () => {
     const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
-    for (const sel of [".pbtn-works", ".sp-plan-ic.is-live svg", ".plan-ic.doing.is-live svg"]) assert.ok(css.includes(`\n[data-motion="reduced"] ${sel} { animation: none; }`), sel);
+    for (const sel of [".pbtn-works", ".sp-plan-ic.is-live", ".plan-ic.doing.is-live"]) assert.ok(css.includes(`\n[data-motion="reduced"] ${sel} { animation: none; }`), sel);
   });
 
   // (fails before: yes — its 13: the card's More line said a padding and a rule over it that a card's parts' own rule
