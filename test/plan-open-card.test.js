@@ -292,6 +292,38 @@ describe("the Still open card", () => {
     assert.ok(one(cardOf(r.body), "pv-open-reading"));
   });
 
+  // (fails before: yes — the review of b2689d1dc: drawn over the page, Waiting come above Running was drawn into
+  // Running's section, every running row and its button made anew; a chip come or gone drew the ⓘ into the spacer)
+  test("drawn over the page, a group or a chip come or gone moves no other's: Running's rows, their buttons and the ⓘ stand", async () => {
+    let items = [CMD, WORKS];
+    const s = server({ session: () => answerOf(items) });
+    const host = /** @type {any} */ (doc.document.createElement("div"));
+    doc.document.body.append(host);
+    const view = renderPlan(host, { chat: chatOf("in-place-open"), openAgent: () => {}, reviewAgent: () => {} }, { api: s.api, now: () => NOW, later: () => {} });
+    await settle();
+    view.paint();
+    const rowOf = (/** @type {string} */ key) => host.querySelector(`.pv-open-row[data-key='${key}']`);
+    const [cmd, works] = [rowOf(CMD.key), rowOf(WORKS.key)];
+    const open = works?.querySelector("button");
+    const info = host.querySelector(".pv-open-info");
+    assert.ok(cmd && works && open && info, "drawn");
+    const standing = () => [rowOf(CMD.key), rowOf(WORKS.key), rowOf(WORKS.key)?.querySelector("button"), host.querySelector(".pv-open-info")];
+    /** The session's Still open as `next`, read again and drawn. @param {any[]} next */
+    const turnTo = async (next) => {
+      items = next;
+      askOpenAgain();
+      view.paint();
+      await settle();
+      view.paint();
+    };
+    await turnTo([ASKS, CMD, WORKS]);
+    assert.ok(rowOf(ASKS.key), "Waiting is drawn, above");
+    assert.deepEqual(standing(), [cmd, works, open, info], "Running's rows, its button and the ⓘ stand");
+    await turnTo([CMD, WORKS]);
+    assert.equal(rowOf(ASKS.key), null, "Waiting gone");
+    assert.deepEqual(standing(), [cmd, works, open, info], "and they stand still");
+  });
+
   // (fails before: yes — the reviewer's of 11-10: back from the Space's Tidy up within the half minute, the card said the
   // worktrees removed there)
   test("a worktree removed or put back in the Space has every chat's Plan read its session again at its next draw", async () => {

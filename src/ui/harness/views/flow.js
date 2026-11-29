@@ -494,8 +494,8 @@ export function createFlowCards(io, o = {}) {
         draft ? null : b.state === "done" && !b.gate ? doneMark(mk) : mk("span", { class: `tg-badge ${badge.cls}` }, badge.words)),
       working ? liveOf(b, s, where) : mk("span", { class: "fl-box-line" }, boxLine(b, step, f, t)),
       ...needsEl(b, step),
-      // At work, a bar slides along its foot as if it had never been drawn again: its place set from the clock.
-      ...kids([working ? mk("span", { class: "tg-node-bar ag-bar", "aria-hidden": "true" }, mk("span", { class: "tg-node-bar-fill", style: `animation-delay:-${t % 1600}ms`, ...clocked(0, "tg-slide") })) : null]),
+      // At work, a bar slides along its foot as if it had never been drawn again: on the wall's clock.
+      ...kids([working ? mk("span", { class: "tg-node-bar ag-bar", "aria-hidden": "true" }, mk("span", { class: "tg-node-bar-fill", ...clocked(0, "tg-slide") })) : null]),
     ];
     const cls = `fl-box st-${b.state}${asks ? " is-asks" : ""}${s.sel === b.id && where === "pane" ? " is-sel" : ""}${edits ? " is-edit" : ""}${(b.broken || []).length ? " is-broken" : ""}`;
     if (draft)

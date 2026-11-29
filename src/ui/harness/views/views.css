@@ -455,11 +455,11 @@ button.tg-step-strip:hover { background: var(--inst-track); }
 .tg-icard { padding: 0 8px 8px; background: color-mix(in oklab, var(--color-sys-blue) 9%, transparent); box-shadow: inset 3px 0 0 var(--color-sys-blue); }
 .tg-st .tg-fold { width: 100%; height: 34px; }
 /* A task just done (plan.js `celebrate`, the owner's of 11-04): a green ring round its line — or round the row or strip
-   it folded into — that holds a moment and fades, its tick drawn in. In phase however often the view draws again: the
-   delay is how long ago it was done (`--jd`). */
-:is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done 2400ms var(--ease-out) var(--jd, 0ms); }
-.tg-node.is-new.is-just-done { animation: tg-pop 450ms var(--ease-spring), tg-just-done 2400ms var(--ease-out) var(--jd, 0ms); }
-.is-just-done .tg-mark.is-done svg { animation: tg-tick-in 520ms var(--ease-spring) var(--jd, 0ms) both; }
+   it folded into — that holds a moment and fades, its tick drawn in. In phase however often the view draws again: they run
+   on a clock from the moment it was done (task-graph.js `justDoneOf`, dom.js `clocked`). */
+:is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done 2400ms var(--ease-out); }
+.tg-node.is-new.is-just-done { animation: tg-pop 450ms var(--ease-spring), tg-just-done 2400ms var(--ease-out); }
+.is-just-done .tg-mark.is-done svg { animation: tg-tick-in 520ms var(--ease-spring) both; }
 @keyframes tg-just-done {
   0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-sys-green) 60%, transparent); }
   14% { box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-sys-green) 50%, transparent); }
@@ -469,8 +469,8 @@ button.tg-step-strip:hover { background: var(--inst-track); }
 @keyframes tg-tick-in { from { transform: scale(0.3); opacity: 0; } 60% { transform: scale(1.18); opacity: 1; } to { transform: scale(1); opacity: 1; } }
 /* In the rail — beside the chat and in the peek — a task's line sits in a box that clips what lies outside it (a step's,
    a hunt's): there the ring is drawn inside the line, over a green wash, so the task done is seen whole. */
-:is(.tg-blk, .tg-step-box, .tg-hunt-box) :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done-in 2400ms var(--ease-out) var(--jd, 0ms); }
-:is(.tg-blk, .tg-step-box, .tg-hunt-box) .tg-node.is-new.is-just-done { animation: tg-pop 450ms var(--ease-spring), tg-just-done-in 2400ms var(--ease-out) var(--jd, 0ms); }
+:is(.tg-blk, .tg-step-box, .tg-hunt-box) :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done-in 2400ms var(--ease-out); }
+:is(.tg-blk, .tg-step-box, .tg-hunt-box) .tg-node.is-new.is-just-done { animation: tg-pop 450ms var(--ease-spring), tg-just-done-in 2400ms var(--ease-out); }
 @keyframes tg-just-done-in {
   0% { box-shadow: inset 0 0 0 0 color-mix(in oklab, var(--color-sys-green) 60%, transparent); background-color: transparent; }
   14% { box-shadow: inset 0 0 0 3px color-mix(in oklab, var(--color-sys-green) 55%, transparent); background-color: color-mix(in oklab, var(--color-sys-green) 12%, transparent); }
@@ -713,15 +713,15 @@ button.tg-fold:hover { background: var(--inst-track); }
 [data-motion="off"] :is(.tg-node-bar-fill, .tg-node.is-new, .tg-mark svg, .tg-mark:is(.is-running, .is-checking, .is-review, .is-merging, .is-starting)) { animation: none; }
 [data-motion="reduced"] .is-just-done .tg-mark.is-done svg { animation: none; }
 /* The ring's fade stays, the pop of a task that changed this draw gone: after the rule above that stills `.is-new`. */
-[data-motion="reduced"] :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done 2400ms var(--ease-out) var(--jd, 0ms); }
-[data-motion="reduced"] :is(.tg-blk, .tg-step-box, .tg-hunt-box) :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done-in 2400ms var(--ease-out) var(--jd, 0ms); }
+[data-motion="reduced"] :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done 2400ms var(--ease-out); }
+[data-motion="reduced"] :is(.tg-blk, .tg-step-box, .tg-hunt-box) :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done-in 2400ms var(--ease-out); }
 /* Off: the ring still, while the task is marked. */
 [data-motion="off"] :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-sys-green) 45%, transparent); }
 [data-motion="off"] :is(.tg-blk, .tg-step-box, .tg-hunt-box) :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { box-shadow: inset 0 0 0 3px color-mix(in oklab, var(--color-sys-green) 45%, transparent); background-color: color-mix(in oklab, var(--color-sys-green) 9%, transparent); }
 @media (prefers-reduced-motion: reduce) {
   .view-dot, .tg-node-bar-fill, .tg-node.is-new, .tg-mark svg, .tg-mark:is(.is-running, .is-checking, .is-review, .is-merging, .is-starting), .is-just-done .tg-mark.is-done svg { animation: none; }
-  :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done 2400ms var(--ease-out) var(--jd, 0ms); }
-  :is(.tg-blk, .tg-step-box, .tg-hunt-box) :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done-in 2400ms var(--ease-out) var(--jd, 0ms); }
+  :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done 2400ms var(--ease-out); }
+  :is(.tg-blk, .tg-step-box, .tg-hunt-box) :is(.tg-node, .tg-fold, .tg-hunt-strip, .tg-step-strip).is-just-done { animation: tg-just-done-in 2400ms var(--ease-out); }
   .tg-node, .tg-edges path { transition: none; }
   .plan-peek { transform: none; opacity: 0; transition: opacity 140ms var(--ease-out), visibility 0s 140ms; }
   .plan-peek.is-open { opacity: 1; transition: opacity 140ms var(--ease-out); }

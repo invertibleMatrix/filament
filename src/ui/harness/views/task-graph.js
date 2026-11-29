@@ -927,12 +927,12 @@ export function drawGraph(view, o = {}) {
   /** How long ago each task just done was done, ms: none for the rest. */
   const doneAgo = o.justDone || new Map();
   /**
-   * The mark of tasks just done, for a line or a row that folds some: its class, its delay and its clock — the ring and
-   * the tick run from the moment it was done, however often the view draws again. @param {readonly string[]} ids
+   * The mark of tasks just done, for a line or a row that folds some: its class and its clock — the ring and the tick
+   * run from the moment the newest was done, however often the view draws again. @param {readonly string[]} ids
    */
   const justDoneOf = (ids) => {
     const ago = Math.min(...ids.map((id) => doneAgo.get(id) ?? Infinity));
-    return Number.isFinite(ago) ? { cls: " is-just-done", style: `--jd:-${Math.round(ago)}ms`, clock: clocked(now - ago, ...JUST_DONE_RUNS) } : null;
+    return Number.isFinite(ago) ? { cls: " is-just-done", clock: clocked(now - ago, ...JUST_DONE_RUNS) } : null;
   };
   /**
    * The room the canvas has at a width: beside a card, what the card leaves it, less the canvas's frame; 0 not measured
@@ -1161,7 +1161,7 @@ export function drawGraph(view, o = {}) {
       type: "button",
       "data-id": t.id,
       "data-key": `task:${t.id}`,
-      style: [b ? placeOf(b) : "", jd ? jd.style : ""].filter(Boolean).join(";") || null,
+      style: b ? placeOf(b) : null,
       ...jd?.clock,
       "aria-pressed": chosen?.id === t.id ? "true" : "false",
       "aria-label": f.label,
@@ -1178,9 +1178,9 @@ export function drawGraph(view, o = {}) {
       mk("span", { class: "tg-node-name" }, t.name),
       factEl,
       f.share ? mk("span", { class: `tg-pill tg-node-share is-${f.st}`, "data-key": "share" }, f.share) : null,
-      // The bar slides as if it had never been redrawn: the view draws again every moment of a run. Between turns,
+      // The bar slides as if it had never been redrawn, on the wall's clock: every running bar in step. Between turns,
       // nothing works on it: no bar.
-      !t.between && goingOn(t, f.st) ? mk("span", { class: "tg-node-bar", "data-key": "bar" }, mk("span", { class: "tg-node-bar-fill", style: `animation-delay:-${now % 1600}ms`, ...clocked(0, "tg-slide") })) : null);
+      !t.between && goingOn(t, f.st) ? mk("span", { class: "tg-node-bar", "data-key": "bar" }, mk("span", { class: "tg-node-bar-fill", ...clocked(0, "tg-slide") })) : null);
     if (chosen?.id === t.id) shown = { id: t.id, el };
     if (workOn?.id === t.id) current = { id: t.id, el };
     places.set(t.id, el);
@@ -1224,7 +1224,6 @@ export function drawGraph(view, o = {}) {
       const strip = mk(toggle ? "button" : "div", {
         class: `tg-hunt-strip is-folded${jd ? jd.cls : ""}`,
         title: huntersWords(t.id, fired),
-        style: jd ? jd.style : null,
         ...jd?.clock,
         ...(toggle ? { type: "button", "aria-expanded": "false", onclick: toggle } : {}),
       },
@@ -1260,7 +1259,6 @@ export function drawGraph(view, o = {}) {
     const jd = sb.folded ? justDoneOf(sb.kids.map((k) => k.id)) : null;
     const strip = mk(toggle ? "button" : "div", {
       class: `tg-step-strip${sb.folded ? " is-folded" : ""}${jd ? jd.cls : ""}`,
-      style: jd ? jd.style : null,
       ...jd?.clock,
       ...(toggle ? { type: "button", "aria-expanded": sb.folded ? "false" : "true", title: `${sb.folded ? "Show" : "Fold"} the sub-tasks of ${t.id}`, onclick: toggle } : {}),
     },
@@ -1284,7 +1282,7 @@ export function drawGraph(view, o = {}) {
     const el = mk(o.fold ? "button" : "div", {
       class: `tg-fold${jd ? jd.cls : ""}`,
       "data-key": "fold",
-      style: [b ? placeOf(b) : "", jd ? jd.style : ""].filter(Boolean).join(";") || null,
+      style: b ? placeOf(b) : null,
       ...jd?.clock,
       ...(o.fold ? { type: "button", "aria-expanded": "false", onclick: o.fold.onToggle } : {}),
     },

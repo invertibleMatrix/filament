@@ -4,7 +4,9 @@
 // control that had the focus was gone, and the focus fell back to the page. So a redraw remembers where the focused
 // control sat under the view's root — the child indexes down to it — and what it was (its tag, its label), and puts
 // the focus on the control that sits there after the redraw when it is the same one. A control that is gone, or
-// another one now, is let go: the focus never lands somewhere the person did not put it.
+// another one now, is let go: the focus never lands somewhere the person did not put it. A redraw in place (dom.js
+// `morph`) keeps the control itself: the focus stays its own, wherever it moved — never the one now at its old place,
+// which may look the same (each row's Review).
 
 /**
  * What a control is, for telling the same one after a redraw: its tag, its kind and its label — never its state.
@@ -62,6 +64,11 @@ export function keepingFocus(root, redraw, doc = typeof document === "undefined"
   redraw();
   for (const fn of afterRedraw) fn();
   if (!path || !doc) return;
+  // Kept, moved or not: its own focus again where a move let it go.
+  if (root.contains?.(had)) {
+    if (had !== doc.activeElement) had.focus?.({ preventScroll: true });
+    return;
+  }
   const now = nodeAt(root, path);
   if (!now || now === doc.activeElement || controlSign(now) !== sign) return;
   now.focus?.({ preventScroll: true });

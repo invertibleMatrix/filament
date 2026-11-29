@@ -173,8 +173,10 @@ describe("the Plan view: it follows the work, and marks a task just done", () =>
     // The agent's task done is told (lib/plan-watch.js), the view at its top again: brought into sight, marked; a moment
     // on, the work it moved on to.
     toTop(v.scroller);
+    const doneAt = v.clock.t;
+    const ring = `${doneAt} tg-just-done tg-just-done-in tg-tick-in`;
     v.view.celebrate(["t3"]);
-    assert.deepEqual([v.seen("t3"), marked(boxOf(v.body, "t3")), /(^|;)--jd:-0ms$/.test(boxOf(v.body, "t3").attrs.style), v.seen("t4")], [true, true, true, false], "it stays on the task done a moment");
+    assert.deepEqual([v.seen("t3"), marked(boxOf(v.body, "t3")), boxOf(v.body, "t3").attrs["data-clock"], v.seen("t4")], [true, true, ring, false], "it stays on the task done a moment, its ring on the clock from then");
     assert.equal(v.tick.run(1600), 1);
     assert.deepEqual([v.seen("t4"), v.scroller.scrollTop], [true, 160], "then the work it moved on to: the hold went with the done");
     // A step a second on: said in the drawing as it stands, the mark running on in it (task-graph.js `patch`). Drawn
@@ -187,7 +189,7 @@ describe("the Plan view: it follows the work, and marks a task just done", () =>
     chat.turns = [run([...t3Runs, { action: "done", id: "t3", summary: "t3" }, { action: "start", id: "t4" }, { action: "change", goal: "Ship the parser today" }])];
     v.view.paint();
     assert.notEqual(boxOf(v.body, "t3"), marking, "drawn anew");
-    assert.match(boxOf(v.body, "t3").attrs.style, /(^|;)--jd:-1000ms$/);
+    assert.equal(boxOf(v.body, "t3").attrs["data-clock"], ring, "a second on, on the same clock");
     v.clock.t += JUST_DONE_MS;
     assert.equal(v.tick.run(JUST_DONE_MS), 1);
     assert.equal(marked(boxOf(v.body, "t3")), false, "its time up: drawn unmarked");

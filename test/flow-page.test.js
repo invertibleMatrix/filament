@@ -976,7 +976,7 @@ describe("a flow that moves (the Designer's of 10-28)", () => {
     const el = cards.card(running, "pane");
     const b2 = boxAt(el, "b2");
     assert.deepEqual([textOf(one(b2, "fl-live")), textOf(one(b2, "fl-tool")), one(b2, "fl-tool").classList.contains("hidden")], ["at work · round 4 · 1m 12s", "edit| src/lib/now.js", false]);
-    assert.equal(one(b2, "tg-node-bar-fill").attrs.style, `animation-delay:-${NOW % 1600}ms`, "its bar slides as if never drawn again");
+    assert.deepEqual([one(b2, "tg-node-bar-fill").attrs["data-clock"], one(b2, "tg-node-bar-fill").attrs.style], ["0 tg-slide", undefined], "its bar slides as if never drawn again: on the wall's clock, no delay of the draw's");
     const b3 = boxAt(el, "b3");
     assert.deepEqual([textOf(one(b3, "fl-live")), one(b3, "fl-tool").classList.contains("hidden")], ["its lead · 2 at work · 1 waits for a slot · 3m 10s", true]);
     assert.equal(one(boxAt(el, "b1"), "tg-node-bar"), undefined, "a box done has no bar");

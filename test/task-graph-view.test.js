@@ -148,8 +148,8 @@ describe("TaskGraph G1: the view", () => {
     assert.deepEqual(byClass(el, "tg-mark").slice(0, 4).map((m) => [m.attrs.class, m.attrs.title]), [["tg-mark is-done", "done"], ["tg-mark is-running", "running"], ["tg-mark is-ready", "ready"], ["tg-mark is-waiting", "waiting"]]);
     assert.equal(byClass(el, "tg-pill").length, 0, "nothing here calls for you: no box carries a word");
     assert.deepEqual(shown && [shown.id, shown.el], ["t2", nodeOf(el, "t2")]);
-    // The running box's bar slides on as if never redrawn: its phase is the clock's.
-    assert.equal(one(nodeOf(el, "t2"), "tg-node-bar-fill").attrs.style, "animation-delay:-700ms");
+    // The running box's bar slides on as if never redrawn: on the wall's clock (dom.js `clocked`), no delay of the draw's.
+    assert.deepEqual([one(nodeOf(el, "t2"), "tg-node-bar-fill").attrs["data-clock"], one(nodeOf(el, "t2"), "tg-node-bar-fill").attrs.style], ["0 tg-slide", undefined]);
     // The card (D9): the first running task, until one is chosen — who and when under its name, each part only where it
     // says something, what it needs and what needs it on one line.
     assert.equal(textOf(one(el, "tg-card")), "t2|Parser|running|the agent · started 2 min ago|Needs|t1|Needed by|t4|Writes|src/parse.js, src/ast.js");
@@ -629,8 +629,9 @@ describe("TaskGraph G1: the Plan view", () => {
     const doc = stubDocument();
     let now = NOW;
     t.mock.method(Date, "now", () => now);
+    // The page's timeline, its own time `performance.now`'s.
     const timeline = { currentTime: 5000 };
-    /** @type {any} */ (doc.document).timeline = timeline;
+    t.mock.method(performance, "now", () => timeline.currentTime);
     try {
       const host = /** @type {any} */ (doc.document.createElement("div"));
       doc.document.body.append(host);
@@ -654,11 +655,12 @@ describe("TaskGraph G1: the Plan view", () => {
       assert.ok(canvas && t1 && t2 && card, "drawn, t2's card beside the canvas");
       const fill = t2.querySelector(".tg-node-bar-fill");
       assert.equal(fill.getAttribute("data-clock"), "0 tg-slide", "t2's bar slides on the wall's clock");
-      /** An animation of the page's, its delay read from its element's style as the page's is. @param {any} el @param {string} name @param {RegExp} delay */
-      const anim = (el, name, delay) => ({ animationName: name, startTime: /** @type {number | null} */ (null), effect: { getTiming: () => ({ delay: -Number(delay.exec(el.getAttribute("style") || "")?.[1] || 0) }) } });
+      assert.equal(fill.getAttribute("style"), null, "no delay of the draw's");
+      /** An animation of the page's, started where it came in. @param {string} name */
+      const anim = (name) => ({ animationName: name, startTime: /** @type {number | null} */ (null), effect: { getTiming: () => ({ delay: 0 }) } });
       /** How far in an animation is, by the page's timeline. @param {any} a */
       const inTo = (a) => timeline.currentTime - a.startTime - a.effect.getTiming().delay;
-      const slide = anim(fill, "tg-slide", /animation-delay:-(\d+)ms/);
+      const slide = anim("tg-slide");
       fill.getAnimations = () => [slide];
       // The person scrolls the card and the page; each scroll still going on as the work moves.
       card.scrollTop = 90;
@@ -676,12 +678,12 @@ describe("TaskGraph G1: the Plan view", () => {
       assert.equal(host.querySelector(".tg-canvas-view"), canvas, "the same canvas");
       assert.deepEqual([box("t1"), box("t2"), host.querySelector(".tg-card")], [t1, t2, card], "the same boxes and card");
       assert.equal(t2.querySelector(".tg-node-bar-fill"), fill, "the same bar");
-      assert.equal(inTo(slide), now, "its slide where the wall's clock has it, whatever delay the draw gave it");
+      assert.equal(inTo(slide), now, "its slide where the wall's clock has it");
       assert.deepEqual([card.scrollTop, scroll.scrollTop], [130, 160], "the card and the page where the person's scrolls have them");
       assert.equal((card.listeners.scroll || []).length, 1, "the card heard once");
       // t1 just done: its ring runs from that moment, its pop on its own.
-      const ring = anim(t1, "tg-just-done", /--jd:-(\d+)ms/);
-      const pop = { ...anim(t1, "tg-pop", /$^/), startTime: 7 };
+      const ring = anim("tg-just-done");
+      const pop = { ...anim("tg-pop"), startTime: 7 };
       t1.getAnimations = () => [ring, pop];
       const doneAt = now;
       view.celebrate(["t1"]);
@@ -711,7 +713,6 @@ describe("TaskGraph G1: the Plan view", () => {
       // The page's canvas is watched from its next frame (`watchCanvas`): heard before the page's document goes.
       await new Promise((r) => setTimeout(r, 60));
     } finally {
-      delete (/** @type {any} */ (doc.document)).timeline;
       doc.restore();
     }
   });

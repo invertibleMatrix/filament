@@ -7,7 +7,7 @@
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { clocked, h, morph, morphChildren, on, setHtml, standing } from "../src/ui/lib/dom.js";
+import { clocked, h, morph, morphChildren, on, placeChildren, setHtml, standing } from "../src/ui/lib/dom.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
 let doc;
@@ -144,11 +144,11 @@ describe("morph: a part drawn again keeps its elements", () => {
     assert.deepEqual(live.childNodes, [lit], "the lit part stands");
     morph(live, h("div", { class: "tg-edges", html: "<svg><path d='M0'/></svg>" }));
     assert.deepEqual([live.childNodes.length, live.innerHTML], [0, "<svg><path d='M0'/></svg>"], "another drawing, set whole");
-    // Markup with children after it is drawn child by child.
+    // Markup with children after it is drawn child by child: the child after it comes in.
     const both = h("div", {}, h("b", {}, "x"));
     setHtml(both, "<i>y</i>");
     morph(both, h("div", { html: "<i>y</i>" }, h("b", {}, "z")));
-    assert.equal(text(both), "z");
+    assert.equal(both.querySelector("b")?.textContent, "z");
   });
 
   // (fails before: yes — a row moved from the list's head to its foot moved every other row instead, each one's
@@ -170,47 +170,55 @@ describe("morph: a part drawn again keeps its elements", () => {
 
   // (fails before: yes — the review of the Plan's drawing in place, 11-29: a bar kept took each draw's delay and jumped,
   // a ring just done ran on from its first draw, and a row moved started its animations over)
-  test("an animation on a clock runs from its time wherever its element stands: kept, moved, given another delay", (t) => {
+  test("an animation on a clock runs from its time wherever its element stands: come in, kept, moved alone, a delay of its own", (t) => {
     let wall = 50_000;
     t.mock.method(Date, "now", () => wall);
-    /** @type {any} */ (doc.document).timeline = { currentTime: 2_000 };
-    const timeline = /** @type {any} */ (doc.document).timeline;
-    try {
-      const row = (/** @type {string} */ key, /** @type {number} */ delay) => h("div", { "data-key": key }, h("span", { class: "fill", style: `animation-delay:-${delay}ms`, ...clocked(0, "slide") }));
-      const list = h("div", {}, row("a", 300), row("b", 300), row("c", 300));
-      const fill = list.childNodes[0].childNodes[0];
-      /** @type {any[]} */
-      const asked = [];
-      const slide = { animationName: "slide", startTime: /** @type {number | null} */ (null), effect: { getTiming: () => ({ delay: -Number(/-(\d+)/.exec(fill.getAttribute("style"))?.[1]) }) } };
-      const spin = { animationName: "spin", startTime: 3, effect: { getTiming: () => ({ delay: 0 }) } };
-      fill.getAnimations = (/** @type {any} */ o) => (asked.push(o), [slide, spin]);
-      const inTo = () => timeline.currentTime - Number(slide.startTime) - slide.effect.getTiming().delay;
-      assert.deepEqual(clocked(12.4, "slide", "pop"), { "data-clock": "12 slide pop" });
-      // Kept, with the draw's new delay: on the wall's clock still.
-      wall += 450;
-      timeline.currentTime += 450;
-      morphChildren(list, [row("a", 750), row("b", 750), row("c", 750)]);
-      assert.equal(list.childNodes[0].childNodes[0], fill, "kept");
-      assert.equal(inTo(), wall, "as far in as the wall's clock");
-      assert.equal(spin.startTime, 3, "one not on the clock left as it runs");
-      assert.deepEqual(asked, [{ subtree: true }]);
-      // Its row moved, its animation started over: set on its clock again.
-      slide.startTime = null;
-      wall += 100;
-      timeline.currentTime += 100;
-      morphChildren(list, [row("b", 850), row("c", 850), row("a", 850)]);
-      assert.equal(list.childNodes[2].childNodes[0], fill);
-      assert.equal(inTo(), wall);
-      // A draw that meets no clock reads no animation; nor does one where the page has none to read.
-      const before = asked.length;
-      const plain = h("div", {}, h("p", {}, "x"));
-      morphChildren(plain, [h("p", {}, "y")]);
-      delete (/** @type {any} */ (doc.document)).timeline;
-      morphChildren(list, [row("c", 900), row("b", 900), row("a", 900)]);
-      assert.equal(asked.length, before);
-    } finally {
-      delete (/** @type {any} */ (doc.document)).timeline;
-    }
+    // The page's timeline, its own time `performance.now`'s.
+    const timeline = { currentTime: 2_000 };
+    t.mock.method(performance, "now", () => timeline.currentTime);
+    const row = (/** @type {string} */ key) => h("div", { "data-key": key }, h("span", { class: "fill", ...clocked(0, "slide") }));
+    const later = (/** @type {number} */ ms) => {
+      wall += ms;
+      timeline.currentTime += ms;
+    };
+    const rows = ["a", "b", "c"].map(row);
+    const fill = rows[0].childNodes[0];
+    /** @type {any[]} */
+    const asked = [];
+    let delay = 0;
+    const slide = { animationName: "slide", startTime: /** @type {number | null} */ (null), effect: { getTiming: () => ({ delay }) } };
+    const spin = { animationName: "spin", startTime: 3, effect: { getTiming: () => ({ delay: 0 }) } };
+    fill.getAnimations = (/** @type {any} */ o) => (asked.push(o), [slide, spin]);
+    const inTo = () => timeline.currentTime - Number(slide.startTime) - slide.effect.getTiming().delay;
+    assert.deepEqual(clocked(12.4, "slide", "pop"), { "data-clock": "12 slide pop" });
+    // Come in: on the wall's clock from its first frame.
+    const list = h("div", {});
+    morphChildren(list, rows);
+    assert.equal(inTo(), wall, "as far in as the wall's clock");
+    assert.equal(spin.startTime, 3, "one not on the clock left as it runs");
+    assert.deepEqual(asked, [{ subtree: true }]);
+    // Kept as it runs: it stands on its clock, and is left alone.
+    later(450);
+    const set = slide.startTime;
+    morphChildren(list, ["a", "b", "c"].map(row));
+    assert.deepEqual([list.childNodes[0].childNodes[0], slide.startTime, inTo()], [fill, set, wall], "kept, its start as it was");
+    // Its row moved by itself — nothing drawn into it —, its animation starting over: set on its clock again.
+    later(100);
+    slide.startTime = timeline.currentTime;
+    const [a, b, c] = list.childNodes;
+    placeChildren(list, [b, c, a]);
+    assert.equal(inTo(), wall);
+    // A delay the page's own rules give it is weighed too.
+    later(100);
+    delay = -300;
+    slide.startTime = null;
+    morphChildren(list, ["b", "c", "a"].map(row));
+    assert.equal(inTo(), wall);
+    // A draw that meets no clock reads no animation.
+    const before = asked.length;
+    const plain = h("div", {}, h("p", {}, "x"));
+    morphChildren(plain, [h("p", {}, "y")]);
+    assert.equal(asked.length, before);
   });
 
   test("a field being typed in keeps what is typed; one that is not takes the draw's value", () => {

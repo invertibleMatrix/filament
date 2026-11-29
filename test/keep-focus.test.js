@@ -97,6 +97,24 @@ describe("a view that draws itself again whole keeps the keyboard's place", () =
     assert.equal(pathUnder(root, outside), null);
   });
 
+  // (fails before: yes — the review of the Plan's drawing in place, 11-29: the row above the focused Review left, and the
+  // focus went to the next row's Review, which now sat where it had: Enter would have opened another change)
+  test("a redraw in place keeps the control itself: the focus stays its own, moved or let go by its move — never the one that looks the same at its old place", () => {
+    const root = el("div", { class: "pv-open" });
+    const rows = ["a", "b", "c"].map((k) => el("div", { class: "pv-open-row", key: k }, el("button", { title: "Opens its change in Changes" }, "Review")));
+    root.replaceChildren(...rows);
+    const [, b, c] = rows;
+    const review = b.children[0];
+    review.focus();
+    // Row a leaves; b and c stand, each one up.
+    keepingFocus(root, () => root.replaceChildren(b, c), doc);
+    assert.equal(doc.activeElement, review, "b's Review, still focused");
+    assert.equal(c.children[0].focused, undefined, "c's never took it");
+    // A move that lets the focus go (a browser's, of an element taken out and put back): its own again.
+    keepingFocus(root, () => { root.replaceChildren(c, b); doc.activeElement = null; }, doc);
+    assert.equal(doc.activeElement, review);
+  });
+
   // (fails before: yes — the host cleared the view and drew it again on each pulse, bare)
   test("the Plan view's redraws keep it: the host's on each pulse, and the view's own when the session's answer lands", () => {
     const host = readFileSync("src/ui/harness/views/host.js", "utf8");

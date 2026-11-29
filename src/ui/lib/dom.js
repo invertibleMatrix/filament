@@ -37,21 +37,27 @@ export function h(tag, attrs = {}, ...children) {
 
 /**
  * An element whose animations run on a clock: those named, on it and under it, run from `since` (ms since the epoch)
- * wherever it stands — drawn anew, kept by `morph`, moved, or given another delay — as if it were never drawn again.
- * A drawing that only ever comes in new needs no more than a negative delay; one drawn in place keeps elements whose
- * animations began draws ago, and a CSS animation starts over as its element moves. Spread into `h`'s attributes; the
- * draw's end sets them on their clocks (`keepTime`).
+ * wherever it stands — drawn anew, kept by `morph`, moved — as if it were never drawn again. The clock alone times
+ * them: a delay the draw gave would change at each draw of an element kept, and a CSS animation starts over as its
+ * element comes in or moves. Spread into `h`'s attributes; the end of a draw that met it sets them on it (`keepTime`).
  * @param {number} since @param {...string} names  the CSS animations' names
  */
 export const clocked = (since, ...names) => ({ "data-clock": [Math.round(since), ...names].join(" ") });
 
 /**
- * Each animation under `root` (it too) that a draw put on a clock (`clocked`) set running from its time, its delay
- * whatever the draw gave it. Nothing where the page has no animations to read (a test's document).
+ * How far an animation on a clock may stand from it before it is set again, ms: the wall's clock and the page's are
+ * read a moment apart and drift, and a start set again is handed to the compositor anew. A quarter of a frame.
+ */
+const CLOCK_SLACK = 4;
+
+/**
+ * Each animation under `root` (it too) that a draw put on a clock (`clocked`) set running from its time: its start on
+ * the page's timeline, the wall's clock read beside the page's (`performance.now`, the timeline's own time). One that
+ * stands on it already is left alone. Nothing where the page has no animations to read (a test's document).
  * @param {any} root
  */
 export function keepTime(root) {
-  const now = globalThis.document?.timeline?.currentTime;
+  const now = globalThis.performance?.now?.();
   if (typeof now !== "number" || root?.nodeType !== 1) return;
   const wall = Date.now();
   for (const el of [...(root.hasAttribute("data-clock") ? [root] : []), ...Array.from(/** @type {any[]} */ (root.querySelectorAll("[data-clock]")))]) {
@@ -59,7 +65,7 @@ export function keepTime(root) {
     for (const a of el.getAnimations?.({ subtree: true }) || []) {
       if (!names.includes(a.animationName)) continue;
       const start = now - (wall - Number(since)) - (Number(a.effect?.getTiming?.().delay) || 0);
-      if (a.startTime === null || Math.abs(Number(a.startTime) - start) > 1) a.startTime = start;
+      if (a.startTime === null || Math.abs(Number(a.startTime) - start) > CLOCK_SLACK) a.startTime = start;
     }
   }
 }

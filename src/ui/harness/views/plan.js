@@ -1017,9 +1017,9 @@ export function renderPlan(body, ctx, o = {}) {
   /**
    * The graph drawn with what the view keeps: the chosen task, the folds, the hunt boxes opened, the canvas's zoom and
    * where it was panned, the cards' folded parts, the tasks just done.
-   * @param {Map<string, number>} justDone
+   * @param {Map<string, number>} justDone @param {number} now  the moment `justDone` was read at
    */
-  const graphEl = (justDone) => {
+  const graphEl = (justDone, now) => {
     const g = drawGraph(d.graph, {
       h: mk,
       chosen: chosenNow(),
@@ -1034,7 +1034,7 @@ export function renderPlan(body, ctx, o = {}) {
         paint();
       },
       popped,
-      now: clock(),
+      now,
       onRunLog: ctx.openRunLog || null,
       progress: c?.taskProgress || null,
       onOpenAgent: ctx.openAgent || null,
@@ -1230,9 +1230,8 @@ export function renderPlan(body, ctx, o = {}) {
     bring(current.el);
     mem.scroll = scroll.scrollTop;
   };
-  /** The tasks just done, each with how long ago, ms: marked until JUST_DONE_MS has passed. */
-  const freshDone = () => {
-    const now = clock();
+  /** The tasks just done, each with how long ago at `now`, ms: marked until JUST_DONE_MS has passed. @param {number} now */
+  const freshDone = (now) => {
     for (const [k, at] of mem.justDone) if (now - at >= JUST_DONE_MS) mem.justDone.delete(k);
     return new Map([...mem.justDone].map(([k, at]) => [k, now - at]));
   };
@@ -1336,10 +1335,10 @@ export function renderPlan(body, ctx, o = {}) {
           mk("div", { class: "pv-open-t", title: it.view.title }, it.view.title),
           it.view.detail ? mk("div", { class: "pv-open-d" }, it.view.detail) : null),
         end);
-    /** @param {string} name @param {OpenItem[]} list */
+    /** A group by its name: one come or gone draws no other's rows into it. @param {string} name @param {OpenItem[]} list */
     const group = (name, list) =>
       list.length
-        ? mk("section", { class: "pv-open-group" },
+        ? mk("section", { class: "pv-open-group", "data-key": `group:${name}` },
             mk("h5", { class: "pv-open-gh" }, name, mk("span", { class: "pv-open-gn" }, String(list.length))),
             mk("ul", { class: "pv-open-list" }, ...list.map((i) => row(i, actOf(i)))))
         : null;
@@ -1355,33 +1354,34 @@ export function renderPlan(body, ctx, o = {}) {
       // Opened or folded, it gives the canvas under it less room or more: Fit's zoom is asked again (`measured`).
       paint();
     } },
+      // Its head's chips and its body's lines by their keys: one come or gone moves no other, the focusable ⓘ kept.
       mk("summary", { class: "pv-open-head" },
-        mk("span", { class: "pv-open-title" }, "Still open"),
-        waiting.length ? mk("span", { class: "pv-open-chip is-wait" }, `${waiting.length} waiting`) : null,
-        running.length ? mk("span", { class: "pv-open-chip is-run" }, `${running.length} running`) : null,
+        mk("span", { class: "pv-open-title", "data-key": "title" }, "Still open"),
+        waiting.length ? mk("span", { class: "pv-open-chip is-wait", "data-key": "wait" }, `${waiting.length} waiting`) : null,
+        running.length ? mk("span", { class: "pv-open-chip is-run", "data-key": "run" }, `${running.length} running`) : null,
         // Its rows are not its things (one row says 4 copies): the line under the groups counts them.
-        left.length ? mk("span", { class: "pv-open-chip is-left" }, "left behind") : null,
+        left.length ? mk("span", { class: "pv-open-chip is-left", "data-key": "left" }, "left behind") : null,
         // What the agent dismissed is still there, its change in Changes (the owner's of 11-10: the card said nothing
         // waits while 35 files did): counted in the head too.
-        gone.length ? mk("span", { class: "pv-open-chip is-gone" }, `${gone.length} dismissed`) : null,
+        gone.length ? mk("span", { class: "pv-open-chip is-gone", "data-key": "gone" }, `${gone.length} dismissed`) : null,
         // Nothing, only once the chat's folder was read: before, the card cannot know it (the re-read of 11-11).
-        live || left.length || gone.length ? null : mk("span", { class: "pv-open-none" }, d.open.reading ? "reading…" : "nothing"),
-        mk("span", { class: "pv-open-grow" }),
+        live || left.length || gone.length ? null : mk("span", { class: "pv-open-none", "data-key": "none" }, d.open.reading ? "reading…" : "nothing"),
+        mk("span", { class: "pv-open-grow", "data-key": "grow" }),
         // In the head, a press on it is its tooltip's, never the card's open and close (the reviewer's of 11-10).
-        mk("span", { class: "pv-open-info", role: "img", tabindex: "0", "aria-label": OPEN_INFO, title: OPEN_INFO, html: ICONS.info, onclick: (/** @type {Event} */ e) => {
+        mk("span", { class: "pv-open-info", "data-key": "info", role: "img", tabindex: "0", "aria-label": OPEN_INFO, title: OPEN_INFO, html: ICONS.info, onclick: (/** @type {Event} */ e) => {
           e.preventDefault();
           e.stopPropagation();
         } })),
       mk("div", { class: "pv-open-body" },
         // Whose compaction it was, as it was: the agent's own, or Filament's fold of the chat (the re-read of 11-11: a
         // fold of Filament's was said as the agent's).
-        d.open.told || !heard ? null : mk("p", { class: "pv-open-due" }, d.open.folded ? "Filament compacted this chat's context since the agent last heard this list: Filament tells it again with your next message." : "The agent compacted its context since it last heard this list: Filament tells it again with your next message."),
+        d.open.told || !heard ? null : mk("p", { class: "pv-open-due", "data-key": "due" }, d.open.folded ? "Filament compacted this chat's context since the agent last heard this list: Filament tells it again with your next message." : "The agent compacted its context since it last heard this list: Filament tells it again with your next message."),
         group("Waiting", waiting),
         group("Running", running),
-        live ? null : mk("p", { class: "pv-open-empty" }, gone.length ? `Nothing is waiting or running that the agent still hears of. It dismissed ${gone.length === 1 ? "one line" : `${gone.length} lines`}, below.` : "Nothing is waiting or running."),
+        live ? null : mk("p", { class: "pv-open-empty", "data-key": "empty" }, gone.length ? `Nothing is waiting or running that the agent still hears of. It dismissed ${gone.length === 1 ? "one line" : `${gone.length} lines`}, below.` : "Nothing is waiting or running."),
         // Before what was left behind: a change it dismissed still waits for the person's Apply.
         gone.length
-          ? mk("details", { class: "pv-open-gone", ...(mem.openGone ? { open: "" } : {}), ontoggle: (/** @type {any} */ e) => { mem.openGone = !!e.currentTarget?.open; } },
+          ? mk("details", { class: "pv-open-gone", "data-key": "gone", ...(mem.openGone ? { open: "" } : {}), ontoggle: (/** @type {any} */ e) => { mem.openGone = !!e.currentTarget?.open; } },
               mk("summary", {}, `Dismissed by the agent · ${gone.length}`),
               // A row it dismissed keeps its button beside Undo: a change it dismissed still waits in Changes.
               mk("ul", { class: "pv-open-list" }, ...gone.map((i) => {
@@ -1390,7 +1390,7 @@ export function renderPlan(body, ctx, o = {}) {
               })))
           : null,
         leftEl(left),
-        d.open.reading ? mk("p", { class: "pv-open-empty pv-open-reading" }, "Filament is reading what this chat's folder holds: what was left behind may change in a moment.") : null));
+        d.open.reading ? mk("p", { class: "pv-open-empty pv-open-reading", "data-key": "reading" }, "Filament is reading what this chat's folder holds: what was left behind may change in a moment.") : null));
   };
   /**
    * What was left behind that the card has a place to tidy from: in a project, all of it — its Folders and worktrees;
@@ -1425,7 +1425,7 @@ export function renderPlan(body, ctx, o = {}) {
       : mk("button", { class: "pv-open-act", type: "button", title: "Filament's footprint in this repository: what goes and what stays, said before anything goes", ...(cleanDoing ? { disabled: "" } : {}),
           onclick: () => void (o.cleanUp || openCleanUp)(cwd, { busy: (now) => { cleanDoing = now; paint(); }, onCleaned: () => { cleanDoing = ""; askAgain(String(c?.chainId || "")); paint(); } }) },
           cleanDoing === "reading" ? "Reading…" : cleanDoing === "cleaning" ? "Cleaning up…" : "Clean up…");
-    return mk("div", { class: "pv-open-left" },
+    return mk("div", { class: "pv-open-left", "data-key": "left" },
       mk("span", { class: "pv-open-left-ic", "aria-hidden": "true", html: ICONS.archive }),
       mk("div", { class: "pv-open-text", title: left.map((i) => `${i.view.title} — ${i.view.detail}`).join("\n") },
         mk("div", { class: "pv-open-t" }, "Left behind"),
@@ -1446,23 +1446,30 @@ export function renderPlan(body, ctx, o = {}) {
     // task (task-graph.js `betweenTurns`; the review of 67038d835). A team's lead keeps it apart from the chat's turn.
     const still = !d.atWork && d.crew === "agent";
     const goal = d.goal?.slice || d.goal?.text || "";
+    const runLog = ctx.openRunLog ? link(mk, "Run log", ctx.openRunLog) : null;
+    runLog?.setAttribute("data-key", "run-log");
+    // Each item by its words — the same words again counted —: one added or ticked off above moves no other's mark.
+    /** @type {Map<string, number>} */
+    const seen = new Map();
     return mk("div", { class: `pv-column tg-view${ctx.pane ? " is-pane" : ""}` },
-      mk("div", { class: "tg-head" },
+      mk("div", { class: "tg-head", "data-key": "head" },
         ctx.pane ? null : mk("span", { class: "tg-tile is-gray", "aria-hidden": "true", html: ICONS.listTodo }),
         mk("div", { class: "tg-ht" },
           mk("div", { class: "tg-title" }, mk("span", { class: "tg-title-name" }, "Checklist"), mk("span", { class: "tg-figs" }, `${done} of ${d.plan.length} done`)),
           goal ? mk("div", { class: "tg-goal" }, goal) : null),
-        ctx.pane && !ctx.openRunLog ? null : mk("div", { class: "tg-head-acts" }, ...(ctx.pane ? [] : [copyBtn(checklistText), besideBtn()]), ctx.openRunLog ? link(mk, "Run log", ctx.openRunLog) : null)),
-      mk("div", { class: "pv-list" }, ...d.plan.map((/** @type {any} */ p) => {
+        ctx.pane && !ctx.openRunLog ? null : mk("div", { class: "tg-head-acts" }, ...(ctx.pane ? [] : [copyBtn(checklistText), besideBtn()]), runLog)),
+      mk("div", { class: "pv-list", "data-key": "list" }, ...d.plan.map((/** @type {any} */ p) => {
         const st = /** @type {keyof typeof ITEM} */ (Object.hasOwn(ITEM, p.status) ? p.status : "pending");
-        return mk("div", { class: `pv-item is-${st}` },
+        const n = (seen.get(p.text) || 0) + 1;
+        seen.set(p.text, n);
+        return mk("div", { class: `pv-item is-${st}`, "data-key": `item:${n}:${p.text}` },
           mk("span", { class: `tg-mark is-${ITEM[st]}${st === "doing" && still ? " is-still" : ""}`, "aria-hidden": "true", html: MARKS[ITEM[st]] }),
           mk("span", { class: "pv-item-text" }, p.text),
           st === "doing" ? mk("span", { class: `pv-item-w${still ? " is-still" : ""}` }, still ? "between turns" : "now") : st === "blocked" ? mk("span", { class: "pv-item-w is-blocked" }, "blocked") : null);
       })),
-      mk("p", { class: "pv-quiet" }, `${keeps()} a checklist for work this short. When work has pieces that wait on each other, or could run in parallel, it keeps a task graph — and the graph shows here instead.`),
-      page.other ? olderEl() : null,
-      goal ? null : goalEl());
+      mk("p", { class: "pv-quiet", "data-key": "quiet" }, `${keeps()} a checklist for work this short. When work has pieces that wait on each other, or could run in parallel, it keeps a task graph — and the graph shows here instead.`),
+      page.other ? keyed("older", olderEl()) : null,
+      goal ? null : keyed("goal", goalEl()));
   };
   const keeps = () => (d.crew === "team" ? "The lead keeps" : "The agent keeps");
   /** Where the agent keeps a checklist now and the session's graph is from before: a press shows the graph (`pageOf`). */
@@ -1553,7 +1560,9 @@ export function renderPlan(body, ctx, o = {}) {
     inner.setAttribute("class", page.shows === "graph" && !ctx.pane ? "pv-inner is-workspace" : "pv-inner");
     // What the room and the type would change of the drawing, as the newest drawing would place itself in them.
     const layout = () => (page.shows === "graph" ? JSON.stringify([fit(room(), mem.canvasH || null), fontSize()]) : "");
-    const justDone = freshDone();
+    // One moment for the drawing: a task's just done mark runs from when it was done (task-graph.js `justDoneOf`).
+    const drawnNow = clock();
+    const justDone = freshDone(drawnNow);
     const shows = JSON.stringify([d.plan, d.graph, d.goal, d.open, d.early, d.crew, d.atWork, page, chosenNow(), mem.foldOpen, [...mem.opened], [...mem.steps], mem.dir, mem.order, mem.said?.words || null, [...mem.more], mem.keptRev || 0, mem.huntModel, [...mem.hunts], [...mem.hunting], listedHunters(), mem.sideAsked || null, [...justDone.keys()], [...undoing], mem.openGone || false, cleanDoing, d.open?.items?.some((/** @type {any} */ i) => i.view?.group === "left") ? projectOf(c) : null, Math.floor(clock() / CLOCK_MS)]);
     // The running tasks' newest steps, from the feed, apart: where they alone moved, the drawing as it stands says them.
     const steps = JSON.stringify(c?.taskProgress ? [...c.taskProgress] : null);
@@ -1600,7 +1609,7 @@ export function renderPlan(body, ctx, o = {}) {
     }
     let place = () => {};
     if (page.shows === "graph") {
-      const g = graphEl(justDone);
+      const g = graphEl(justDone, drawnNow);
       drawnGraph = g;
       // The drawing just made says how it places itself: the next draw compares with that.
       drawnKey = shows + layout();
