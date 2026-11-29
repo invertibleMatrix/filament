@@ -1493,6 +1493,10 @@ export function createAcpTurn(deps) {
      */
     const endHooksSay = async (how, holding = null) => {
       if (!personHooks || turnEndBlocked) return null;
+      // After the post-tool hooks still running at its calls' ends (`postAtEnd`), as the loop's run after its last call's:
+      // the hook door holds the agent's hook meanwhile.
+      if (endRuns.size) holding?.();
+      await Promise.all([...endRuns]);
       const round = run.agent?.round() ?? 0;
       const hooked = host ? hooksFor(mem?.sit?.settings, "subagent-end").length : hooksFor(mem?.sit?.settings, "turn-end", { wroteFiles: wroteNow }).length;
       if (hooked) holding?.();
@@ -2269,9 +2273,11 @@ export function createAcpTurn(deps) {
       if (unhooked.length && patchSaid.has(/** @type {string} */ (whole))) return;
       if (unhooked.length) patchSaid.add(/** @type {string} */ (whole));
       const said = post.text;
-      // Where its words wait: its next hook, or Filament's next tool answer to it (`waitingOf`).
+      if (!said || runStatus) return;
+      // Where its words wait: its next hook, or Filament's next tool answer to it (`waitingOf`). Its prompt ended while
+      // they ran: nothing carries them now.
       const wait = steerNow ? waitingOf(steerNow) : null;
-      if (!said || runStatus || !wait) return;
+      if (!wait) return void (rec.priorChanges ||= []).push(`acp: what the post-tool hooks said of ${agentName}'s ${called} call never reached it — its prompt ended before they finished`);
       if (wait.took === "hook") postOwed.add(id);
       wait.owe({
         text: said,
@@ -4255,26 +4261,41 @@ export function createAcpTurn(deps) {
       const n = run.mailbox.list((m) => m.kind === "note" && typedByDeveloper(m) && !handed.has(m.id) && heldNotes.get(m.id) !== m.text).length;
       if (n) (rec.priorChanges ||= []).push(`acp: ${n === 1 ? "a message" : `${n} messages`} sent while ${agentName} worked waited for its next tool call, and its turn ended first: ${n === 1 ? "it goes" : "they go"} as the next message`);
     };
+    /** What the turn's end settles, once (`settleEnd`). @type {Promise<void> | null} */
+    let settling = null;
     /**
-     * The run's end, once, before the reply's (the loop's order: the reply carries it): its translator closes the calls
-     * still open and takes the last snapshot, then the run log and the live words let it go.
+     * What the turn's end settles, once, before its record is put together, which says how each went. The post-tool hooks
+     * that still run at the end of a call with no hook after it (`postAtEnd`) are the turn's, as the loop's turn ends
+     * after its last call's. Then the notes queued at the agent, once its turn has drained them: each read where the
+     * agent took it, or left for the next message — those owed to a hook of its or to Filament's next tool answer, which
+     * none will now take, at once. What the language server would still say of a file comes after the turn's last step,
+     * as the loop's; a sub-agent's own worktree lets go of the servers it or its agent's lsp tool started there (k14),
+     * before its copy is given back (turn.js `lspLetGo`). A Force stop waits for none of it.
+     */
+    const settleEnd = () => {
+      if (!run.agent || runStatus) return Promise.resolve();
+      return (settling ??= (async () => {
+        /** @param {Promise<unknown>} p */
+        const unlessForced = (p) => (forced ? null : Promise.race([p, forcedStop]));
+        await unlessForced(Promise.all([...endRuns]));
+        hookWords.drop(HOOKED);
+        tailWords?.drop();
+        errorsOver.abort();
+        errorsDue.clear();
+        const lspGone = host?.workdir ? deps.lspPool?.close(workCwd).catch(() => {}) : null;
+        await unlessForced(Promise.all([...atAgent.values(), lspGone]));
+      })());
+    };
+    /**
+     * The run's end, once, before the reply's (the loop's order: the reply carries it): what the turn's end settles first
+     * (`settleEnd`), then its translator closes the calls still open and takes the last snapshot, then the run log and
+     * the live words let it go.
      * @param {"done" | "stopped" | "aborted" | "failed" | "paused"} status @param {Record<string, any>} [summary]
      */
     const endRun = async (status, summary = {}) => {
       const agent = run.agent;
       if (!agent || runStatus) return;
-      // The notes queued at the agent settle first, once its turn has drained them: each read where the agent took it,
-      // or left for the next message — those owed to a hook of its, which none will now take, at once. A Force stop
-      // ends the run now.
-      hookWords.drop(HOOKED);
-      tailWords?.drop();
-      // What the language server would still say of a file comes after the turn's last step, as the loop's; a sub-agent's
-      // own worktree lets go of the servers it or its agent's lsp tool started there (k14), before its copy is given back
-      // (turn.js `lspLetGo`).
-      errorsOver.abort();
-      errorsDue.clear();
-      const lspGone = host?.workdir ? deps.lspPool?.close(workCwd).catch(() => {}) : null;
-      if (!forced) await Promise.all([...atAgent.values(), lspGone]);
+      await settleEnd();
       if (runStatus) return;
       sayWaited();
       runStatus = status;
@@ -5722,6 +5743,8 @@ export function createAcpTurn(deps) {
     // The developer's Stop of a lead holds the task graph its team runs and stops the workers at its tasks, as the loop's
     // does (G2-8); a hang-up is no stop, and the work goes on.
     if (ledGraph && stoppedBy && !action) graphs?.stop(ledGraph);
+    // How what the turn's end settles went is the record's.
+    await settleEnd();
     sayWaited();
     rec.changes = [...(rec.priorChanges || []), ...result.notes];
     const structured = [...(rec._priorNotes || []), ...(result.structured || []).map((s) => s.note)];

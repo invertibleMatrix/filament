@@ -36,6 +36,8 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
   let shim;
   const root = mkdtempSync(join(tmpdir(), "filament-acp-own-"));
   const projDir = join(root, "project");
+  /** A folder whose Claude settings keep every hook from Claude, Filament's among them (`disableAllHooks`). */
+  const hooksOutDir = join(root, "hooks-out");
   const log = join(root, "prompts.jsonl");
   /** The session methods the agent was sent (FAKE_ACP_CALLS), the prompts queued at it among them. */
   const calls = join(root, "calls.jsonl");
@@ -74,6 +76,8 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
     mkdirSync(gates);
     mkdirSync(ticks);
     writeFileSync(join(projDir, "README.md"), "hello agent\n");
+    mkdirSync(join(hooksOutDir, ".claude"), { recursive: true });
+    writeFileSync(join(hooksOutDir, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
     shim = await startApp({
       memory: true,
       configure: (cfg) => {
@@ -108,9 +112,9 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
     await shim.stop();
     await removeDirs(root);
   });
-  /** A harness session on Claude, or on the agent `model`'s route names, its switch at `mode`. @param {string} [mode] @param {string} [model] */
-  const session = async (mode = "auto", model = "claude/haiku") => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model, preset: "plain", settings: { loop: { permissions: mode } } } });
+  /** A harness session on Claude, or on the agent `model`'s route names, its switch at `mode`, in `cwd`. @param {string} [mode] @param {string} [model] @param {string} [cwd] */
+  const session = async (mode = "auto", model = "claude/haiku", cwd = projDir) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model, preset: "plain", settings: { loop: { permissions: mode } } } });
     assert.equal(r.status, 200, await r.clone().text());
     return String((await r.json()).id);
   };
@@ -473,42 +477,49 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
 
   // (fails before: yes — the review of 11-02 on 67db5cbf8: words queued once the session held the next cycle's start
   // made the own turn read on, so the rest of that cycle was read into it, its start left held, and the turn asked for
-  // that start alone ended without its result)
-  test("words sent to an own turn once the session holds the next cycle are handed back: that cycle stays held whole, for a turn of its own", async () => {
-    const id = await session();
-    await turn(id, "~wake-foldlate please");
-    await running(id);
-    const sid = convOf(id).sessionId;
-    const runId = String((await transcript(id)).turns[1]?.requestIds?.at(-1) || "");
-    await until(async () => (await runEvents(runId)).some((e) => e.type === "tool-start"), "the cycle to read its file");
-    /** @param {string} text @param {string} from */
-    const steer = async (text, from) => {
-      const r = await shim.api(`/api/runs/${encodeURIComponent(runId)}/steer`, { method: "POST", body: { kind: "note", text, from } });
-      assert.equal(r.status, 200, await r.clone().text());
-      return String((await r.json()).message.id);
-    };
-    /** @param {string} type @param {string} note */
-    const seen = async (type, note) => (await runEvents(runId)).some((e) => e.type === type && (e.ids || [e.id]).includes(note)) || null;
-    const folded = await steer("and check the docs", "harness");
-    await tick();
-    // Claude took them into its cycle, which ended in the read that began the next: the turn waits for their answer.
-    await until(() => seen("steer-read", folded), "the words read where Claude took them");
-    // Words Filament sends, never the developer's to take back, go without waiting for the agent's next call (C34).
-    const late = await steer("then list the tests", "filament");
-    await until(() => seen("steer-sent", late), "the later words handed over");
-    open(sid);
-    const tr = await settled(id, 3);
-    assert.deepEqual(tr.turns.map((/** @type {any} */ t) => [t.own?.tasks?.map((/** @type {any} */ x) => x.id) ?? null, said(t)]), [
-      [null, "I will say when they end."],
-      [["t1"], "heard:and check the docs"],
-      [["t2"], "The build is done too."],
-    ]);
-    assert.equal(await seen("steer-read", late), null, "the later words never went in");
-    const queuedAt = readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((c) => c.method === "queued prompt" && c.sessionId === sid);
-    assert.deepEqual(queuedAt.map((c) => c.words), ["and check the docs"], "the agent was never sent the later words");
-    const rec = await recordOf(runId);
-    assert.ok(rec.changes.includes("acp: Claude Code never took a message queued while it worked — its turn ended or stopped first, or it refused the message; it goes as the next message"), rec.changes.join("\n"));
-  });
+  // that start alone ended without its result. With Filament's hooks, t-own-cycle-hooks: the cycle's steer held none,
+  // so Filament's words were queued at it, its model reading them as the person's; then, their note was settled after
+  // the record was put together, which never said it)
+  for (const { hooks, wording } of [
+    { hooks: false, wording: "acp: Claude Code never took a message queued while it worked — its turn ended or stopped first, or it refused the message; it goes as the next message" },
+    { hooks: true, wording: "acp: Claude Code's turn ended before a hook of its took a note of Filament's; it goes as the next message" },
+  ])
+    test(`words sent to an own turn once the session holds the next cycle are handed back: that cycle stays held whole, for a turn of its own (${hooks ? "with" : "its settings keeping out"} Filament's hooks)`, async () => {
+      const id = await session("auto", "claude/haiku", hooks ? projDir : hooksOutDir);
+      await turn(id, "~wake-foldlate please");
+      await running(id);
+      const sid = convOf(id).sessionId;
+      const runId = String((await transcript(id)).turns[1]?.requestIds?.at(-1) || "");
+      await until(async () => (await runEvents(runId)).some((e) => e.type === "tool-start"), "the cycle to read its file");
+      /** @param {string} text @param {string} from */
+      const steer = async (text, from) => {
+        const r = await shim.api(`/api/runs/${encodeURIComponent(runId)}/steer`, { method: "POST", body: { kind: "note", text, from } });
+        assert.equal(r.status, 200, await r.clone().text());
+        return String((await r.json()).message.id);
+      };
+      /** @param {string} type @param {string} note */
+      const seen = async (type, note) => (await runEvents(runId)).some((e) => e.type === type && (e.ids || [e.id]).includes(note)) || null;
+      const folded = await steer("and check the docs", "harness");
+      await tick();
+      // Claude took them into its cycle, which ended in the read that began the next: the turn waits for their answer.
+      await until(() => seen("steer-read", folded), "the words read where Claude took them");
+      // Words Filament sends, never the developer's to take back, go without waiting for the agent's next call (C34):
+      // queued at it, or owed to its next hook where its session holds Filament's (k3).
+      const late = await steer("then list the tests", "filament");
+      await until(() => seen("steer-sent", late), "the later words handed over");
+      open(sid);
+      const tr = await settled(id, 3);
+      assert.deepEqual(tr.turns.map((/** @type {any} */ t) => [t.own?.tasks?.map((/** @type {any} */ x) => x.id) ?? null, said(t)]), [
+        [null, "I will say when they end."],
+        [["t1"], "heard:and check the docs"],
+        [["t2"], "The build is done too."],
+      ]);
+      assert.equal(await seen("steer-read", late), null, "the later words never went in");
+      const queuedAt = readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((c) => c.method === "queued prompt" && c.sessionId === sid);
+      assert.deepEqual(queuedAt.map((c) => c.words), ["and check the docs"], "the agent was never sent the later words");
+      const rec = await recordOf(runId);
+      assert.ok(rec.changes.includes(wording), rec.changes.join("\n"));
+    });
 
   // (fails before: no — a guard the mutation pass asked for: no message sent during Claude's own turn ran as its next
   // prompt, so the turn's wait for it, its end and its spend went unseen)

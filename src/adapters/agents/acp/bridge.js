@@ -5729,37 +5729,16 @@ export class AcpBridge extends TurnBridge {
           }))
         : null;
       const pictures = proc.initResult?.agentCapabilities?.promptCapabilities?.image === true ? { images: true } : {};
-      // The person's objection reaches the agent where its session was given Filament's hook before a call, which its
-      // turn answers (k2): the calls its model proposed are refused with their words (app/acp-turn.js `preToolOwn`). Where
-      // the person's own settings may keep that hook from it (`hooksOut`), it waits for the agent's ask, as below.
-      const given = conv.opened?.sessionMeta?._meta?.claudeCode?.options?.settings?.hooks;
-      const answered = !plan.hooksOut && typeof turn.toolsAt?.hookAnswer === "function";
-      // Filament's own words mid-turn go with its hook after a call and the one as its turn would end, where it was given
-      // both (k3): queued as a prompt, its model reads them as the person's.
+      const held = this.#hooksHeldBy(conv, turn, { hooksOut: !!plan.hooksOut, hooksAt });
+      turn.turnHooks = held.agy;
       // A fork of the session weighs the person's note while the agent works on (k16), where its agent forks a session and
       // lets go of one (a delete or a close: no fork stays open in it), the session reads with the agent's own tools —
       // Filament's hands answer its running turn alone, and the client's tools are the turn's —, and Filament's hooks reach
       // it: the one before a call keeps the fork to reading, the one as its turn would end holds it for the verdict.
       const ways = readProfile(proc.initResult).sessions;
-      const forks = !!given?.PreToolUse && !!given?.Stop && answered && !!ways.fork && !!(ways.delete || ways.close) && conv.mcpNative !== true && conv.steering !== true && turn.bridge !== "full" && turn.bridge !== "native";
-      // Antigravity given Filament's hooks folder (`#agyHookAnswer`): their objection refuses the next call it makes, in
-      // any mode, its own file tools among them, and its model reads their words as that call's result. Filament's own
-      // words go with its hook before its next model call, and with its Stop, whole (`#agyTurnHook`), its folder's hooks
-      // read again as each turn writes them (the probe's `hooks.rereadAfterOpen`), a session opened before them too; and
-      // the person's words that came as its last reply went out go in as a prompt while its Stop runs, which it takes once
-      // that hook lets the turn end (`hooks.lateAtStop`, TE-02).
-      const agyVetoes = hooksHeld(conv.opened, hooksAt) && typeof turn.toolsAt?.hookAnswer === "function";
-      turn.turnHooks = agyVetoes;
-      const preHooked = (!!given?.PreToolUse && answered) || agyVetoes;
-      // Where none of its hooks before a call reaches it, at its ask (`#askRuled`) — in the mode in which it asks, never
-      // one a turn named in which it asks nobody (`@yolo`, `vetoesAtAsk`): their objection refuses the next call it asks
-      // to run, and their words reach its model as its turn goes on (`untold`). Calls it runs unasked (Antigravity's own
-      // file tools, t-agy-own-edits) pass: the objection waits for its next ask, or its turn's end (acp-turn.js `owed`).
-      const askVetoes = !preHooked && vetoesAtAsk(conv) && typeof turn.toolsAt?.askAnswer === "function" && !!turn.permits;
+      const forks = held.claude.pre && held.claude.stop && !!ways.fork && !!(ways.delete || ways.close) && conv.mcpNative !== true && conv.steering !== true && turn.bridge !== "full" && turn.bridge !== "native";
       const hooked = {
-        ...(preHooked || askVetoes ? { vetoes: /** @type {const} */ (true) } : {}),
-        ...(given?.PostToolUse && given?.Stop && answered ? { hooks: /** @type {const} */ (true), hookMost: CLAUDE_HOOK_MOST } : {}),
-        ...(agyVetoes ? { hooks: /** @type {const} */ (true), hookMost: AGY_HOOK_MOST, beforeModel: /** @type {const} */ (true), atStop: /** @type {const} */ (true), endsUnhooked: /** @type {const} */ (true) } : {}),
+        ...held.steer,
         ...(forks ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ signal) => this.#weighFork(turn, upstream, prompt, signal) } } : {}),
       };
       // Words that take the turn over go as a prompt of their own, which agy's model reads as the person's: Filament's
@@ -6031,6 +6010,56 @@ export class AcpBridge extends TurnBridge {
   }
 
   /**
+   * What a turn of the session holds of Filament's hooks, as the session was opened with them and the turn answers them
+   * (`toolsAt.hookAnswer`): a prompt's turn and a cycle the agent begins by itself alike, its calls the chat's either way.
+   * `steer`: what its steer says of them — `vetoes`, the person's objection refusing its calls; `hooks`, Filament's words
+   * and the person's hooks at its hooks (acp-turn.js `wordsWait`, `callHooksOn`). `claude`: which of Claude's it holds;
+   * `agy`: Antigravity's hooks folder. `hooksOut`: the person's own settings may keep Filament's hooks from it (toolset.js),
+   * so its objection waits for its ask instead. `hooksAt`: Antigravity's hooks folder for the turn.
+   * @param {any} conv @param {LiveTurn} turn @param {{ hooksOut: boolean, hooksAt: string | null }} o
+   */
+  #hooksHeldBy(conv, turn, { hooksOut, hooksAt }) {
+    const answers = typeof turn.toolsAt?.hookAnswer === "function";
+    // The person's objection reaches the agent where its session was given Filament's hook before a call, which its turn
+    // answers (k2): the calls its model proposed are refused with their words (app/acp-turn.js `preToolOwn`). Filament's
+    // own words mid-turn go with its hook after a call and the one as its turn would end, where it was given both (k3):
+    // queued as a prompt, its model reads them as the person's.
+    const given = conv.opened?.sessionMeta?._meta?.claudeCode?.options?.settings?.hooks;
+    const answered = !hooksOut && answers;
+    const claude = { pre: !!given?.PreToolUse && answered, post: !!given?.PostToolUse && answered, stop: !!given?.Stop && answered };
+    // Antigravity given Filament's hooks folder (`#agyHookAnswer`): their objection refuses the next call it makes, in any
+    // mode, its own file tools among them, and its model reads their words as that call's result. Filament's own words go
+    // with its hook before its next model call, and with its Stop, whole (`#agyTurnHook`), its folder's hooks read again
+    // as each turn writes them (the probe's `hooks.rereadAfterOpen`), a session opened before them too; and the person's
+    // words that came as its last reply went out go in as a prompt while its Stop runs, which it takes once that hook lets
+    // the turn end (`hooks.lateAtStop`, TE-02).
+    const agy = hooksHeld(conv.opened, hooksAt) && answers;
+    const preHooked = claude.pre || agy;
+    // Where none of its hooks before a call reaches it, at its ask (`#askRuled`) — in the mode in which it asks, never one
+    // a turn named in which it asks nobody (`@yolo`, `vetoesAtAsk`): their objection refuses the next call it asks to run,
+    // and their words reach its model as its turn goes on (`untold`). Calls it runs unasked (Antigravity's own file tools,
+    // t-agy-own-edits) pass: the objection waits for its next ask, or its turn's end (acp-turn.js `owed`).
+    const askVetoes = !preHooked && vetoesAtAsk(conv) && typeof turn.toolsAt?.askAnswer === "function" && !!turn.permits;
+    const steer = {
+      ...(preHooked || askVetoes ? { vetoes: /** @type {const} */ (true) } : {}),
+      ...(claude.post && claude.stop ? { hooks: /** @type {const} */ (true), hookMost: CLAUDE_HOOK_MOST } : {}),
+      ...(agy ? { hooks: /** @type {const} */ (true), hookMost: AGY_HOOK_MOST, beforeModel: /** @type {const} */ (true), atStop: /** @type {const} */ (true), endsUnhooked: /** @type {const} */ (true) } : {}),
+    };
+    return { steer, claude, agy };
+  }
+
+  /**
+   * Whether the person's own Claude Code settings may keep from it the hooks its session was opened with, read as they
+   * stand now where its process reads them — as a prompt's turn reads them each turn (toolset.js `hooksOut`), by the
+   * address of its hook before a call.
+   * @param {any} conv @param {any} upstream
+   */
+  #hooksOutOf(conv, upstream) {
+    const url = conv.opened?.sessionMeta?._meta?.claudeCode?.options?.settings?.hooks?.PreToolUse?.[0]?.hooks?.[0]?.url;
+    return typeof url === "string" && !!claudeHooksRefused({ cwd: conv.cwd, env: agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env })(url);
+  }
+
+  /**
    * The agent's own turn, once its conversation's queue lets it run (AC3-9): the session's lock is taken as a prompt's
    * is, the turn opens, and its reader reads what the session held, then what it says, until the cycle's result
    * (`ownEnd`) or a stop. A turn stopped before it opened lets what the session held go with it, as the stop cancels the
@@ -6109,8 +6138,12 @@ export class AcpBridge extends TurnBridge {
       // sent once the session holds what came past the cycle (`#pastOwn`) are no longer the turn's: handed back, they
       // go as the next message.
       const takes = (/** @type {string} */ text, /** @type {import("./prompt.js").SteerImage[]} */ images = []) => (queued && !this.#pastOwn(conv.sessionId) ? queued.send(text, images) : Promise.resolve(/** @type {const} */ (false)));
+      // Its calls meet Filament's hooks as a prompt's turn's do, the person's hooks among them: the session holds them as
+      // it was opened, and this turn answers them.
+      const held = this.#hooksHeldBy(conv, turn, { hooksOut: this.#hooksOutOf(conv, upstream), hooksAt: hooksFolderOf(conv.opened, this.hooksDir) });
+      turn.turnHooks = held.agy;
       /** @type {import("../turn-bridge.js").Steer} */
-      const steer = queued ? { at: "queued", send: countTaken(conv, (conv.seenUserTurns ?? 0) + 1, takes) } : { at: "none", send: noWayIn };
+      const steer = queued ? { at: "queued", send: countTaken(conv, (conv.seenUserTurns ?? 0) + 1, takes), ...held.steer } : { at: "none", send: noWayIn, ...held.steer };
       onEvent({ type: "session", sessionId: conv.sessionId, cwd: conv.cwd, rawMessages: true, facts: out, steer, ownCommands: ownCommands(conv) });
       // From here the turn reads the session, what it held first: nothing the agent says comes in between.
       this.turns.set(conv.sessionId, turn);

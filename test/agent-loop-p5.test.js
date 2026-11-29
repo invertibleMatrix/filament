@@ -5,7 +5,7 @@
 // system prompt, skills offered by trigger. Pure pieces first, then the loop end to end against a scripted upstream.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -585,6 +585,13 @@ describe("hooks, pure (HarnessV2 §5.6)", () => {
     assert.equal(stopped.verdict, "block", "a hook stopped with the turn never said allow");
     assert.match(stopped.note, /stopped with the turn/);
     assert.equal(stopped.timedOut, false);
+    // (fails before: yes — the review of t-own-cycle-hooks, sa_2fe0617e: a hook begun once its turn had stopped never
+    // heard the stop, and ran its full time — its record written too)
+    const late = join(cwd, "late.jsonl");
+    const after = await runHook({ on: "post-tool", command: `${HOOK} record "${late}" sleep 5000` }, { ...base, event: "post-tool" }, { signal: ac.signal });
+    assert.deepEqual([after.verdict, after.note, after.timedOut], ["block", "the hook was stopped with the turn before it started", false]);
+    assert.ok(after.ms < 1000, `${after.ms} ms`);
+    assert.ok(!existsSync(late), "it never started");
     assert.match(describeHook(failed), /^turn-end .* → block \(exit 2, \d+ ms\) — tests failed: 1 of 3$/);
     rmSync(cwd, { recursive: true, force: true });
   });

@@ -132,6 +132,8 @@ export function runHook(hook, payload, { timeoutMs = DEFAULT_HOOK_TIMEOUT_MS, si
   // A plugin's hook that could not start or did not finish blocks nothing, as in Claude: it is said in its note.
   const failed = claude ? "allow" : "block";
   return new Promise((resolveP) => {
+    // A hook of a turn already stopped never starts, and says so as one stopped while it ran does: no stop ends it after.
+    if (signal?.aborted) return resolveP(done({ verdict: "block", note: "the hook was stopped with the turn before it started" }));
     // A plugin's hook runs where Claude Code's do: in bash — the bash hand's, Git Bash on Windows — where there is one.
     // cmd.exe gets its line as every cmd.exe of Filament's does (shell.js `cmdLine`; r-hands, 11-12): with `/c` alone a
     // command that starts with a quoted program and quotes an argument too ran the program's path up to its first space.

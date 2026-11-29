@@ -29,9 +29,12 @@ describe("the person's hooks and the language server's errors reach Claude (k8)"
   const calls = join(root, "calls.jsonl");
   const prompts = join(root, "prompts.jsonl");
   const gates = join(root, "gates");
+  /** Where a cycle of Claude's own waits for its turn (`~hookopen`, the fake's FAKE_ACP_WAKE_GATE). */
+  const wakeGates = join(root, "wake-gates");
   before(async () => {
     mkdirSync(folder);
     mkdirSync(gates);
+    mkdirSync(wakeGates);
     shim = await startApp({
       configure: (cfg) => {
         const env = { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_LOG: prompts, FAKE_ACP_QUEUE_GATE: gates };
@@ -40,10 +43,13 @@ describe("the person's hooks and the language server's errors reach Claude (k8)"
           { id: "cc", name: "cc", type: "acp", acp: acp({}) },
           // A Claude whose calls go first to its hook before them, as Claude Code's do where its session gives one.
           { id: "cp", name: "cp", type: "acp", acp: acp({ FAKE_ACP_PRE_HOOK: "1" }) },
+          // So, its cycles of its own waiting where the test says.
+          { id: "cw", name: "cw", type: "acp", acp: acp({ FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_WAKE_GATE: wakeGates }) },
         ];
         cfg.routes = [
           { match: "cc/*", upstream: "cc", upstreamModel: "{1}", enabled: true },
           { match: "cp/*", upstream: "cp", upstreamModel: "{1}", enabled: true },
+          { match: "cw/*", upstream: "cw", upstreamModel: "{1}", enabled: true },
         ];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
       },
@@ -191,6 +197,61 @@ describe("the person's hooks and the language server's errors reach Claude (k8)"
       { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: refusal },
       { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: refusal },
     ]);
+  });
+
+  /** The chat's turns as the page reads them. @param {string} id */
+  const transcript = async (id) => (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript`)).json();
+  /**
+   * A cycle of Claude's own after the chat's `~wake-perm ~hookopen` turn, its call held until its turn runs: `live`, that
+   * turn running; `open`, its call let come; `ended`, the chat once that turn is over. @param {string} id
+   */
+  const cycle = (id) => ({
+    live: () => until(async () => (await transcript(id)).live?.own ? (await transcript(id)).live : null, "the cycle's own turn running"),
+    open: () => {
+      const conv = [.../** @type {any} */ (shim.app).acp.convs.values()].find((/** @type {any} */ c) => c.chain === id);
+      writeFileSync(join(wakeGates, String(conv.sessionId)), "");
+    },
+    ended: () =>
+      until(async () => {
+        const x = await transcript(id);
+        return x.turns.length >= 2 && x.turns.every((/** @type {any} */ u) => u.final) && !x.live ? x : null;
+      }, "the cycle's turn ended", { timeoutMs: 30_000 }),
+  });
+
+  // (fails before: yes — a cycle of Claude's own steered with no hooks of the person's: its turn ran none on its call)
+  test("a cycle of Claude's own runs the person's hooks on its call once, as a turn of theirs does", async () => {
+    const seen = join(root, "cycle-seen.jsonl");
+    const cmd = hook(`record "${seen}" note`);
+    const id = await session({ hooks: [{ on: "pre-tool", tool: "bash", command: cmd }, { on: "post-tool", tool: "bash", command: cmd }] }, "cw/fake-a");
+    await words((await turn(id, "~wake-perm ~hookopen please")).res);
+    const own = cycle(id);
+    await own.live();
+    own.open();
+    const tr = await own.ended();
+    const ran = readFileSync(seen, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    assert.deepEqual(ran.map((e) => [e.event, e.tool, e.input?.command]), [["pre-tool", "bash", "npm test"], ["post-tool", "bash", "npm test"]]);
+    // (fails before: yes — the post-tool hooks run at the end of a call with no hook after it ran on past the turn's end,
+    // their event after the run's end)
+    const evs = (await runEvents(String(tr.turns[1].requestIds.at(-1)))).map((e) => (e.type === "hook" ? `hook ${e.on}` : e.type)).filter((t) => t.startsWith("hook") || t === "run-end");
+    assert.deepEqual(evs, ["hook pre-tool", "hook post-tool", "run-end"], "drawn on the cycle's run, before its end");
+  });
+
+  // (fails before: yes — a cycle of Claude's own steered with no veto: the objection was refused at the mailbox, and its
+  // call ran)
+  test("the person's objection refuses a call of a cycle of Claude's own in their words, as in a turn of theirs", async () => {
+    const id = await session({}, "cw/fake-a");
+    await words((await turn(id, "~wake-perm ~hookopen please")).res);
+    const own = cycle(id);
+    const live = await own.live();
+    const from = mark();
+    const r = await shim.api(`/api/runs/${encodeURIComponent(live.requestId)}/steer`, { method: "POST", body: { kind: "veto", text: "not the tests now", from: "chat" } });
+    assert.equal(r.status, 200, await r.clone().text());
+    own.open();
+    const tr = await own.ended();
+    const pre = hooksRan(from.c).filter((c) => c.event === "PreToolUse").map((c) => JSON.parse(c.answer).hookSpecificOutput);
+    assert.deepEqual(pre, [{ hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: 'Not run: the developer objected before it ran — "not the tests now". Weigh that before proposing it again.' }]);
+    const said = (tr.turns[1].final?.content || []).map((/** @type {any} */ b) => b.text || "").join("");
+    assert.equal(said, "The tests pass. Told: hook-deny.");
   });
 
   // (fails before: yes — the review of k8, sa_34d56a19: a call the pre-tool hook refused ended failed with no hook after
