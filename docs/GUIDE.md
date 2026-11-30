@@ -5657,6 +5657,18 @@ but its screenshots are files in the temp folder, outside the project, which the
   card**, where that model is set. **Always allow** is not
   offered for them and no allow rule or brief lifts them; a command Filament can tell only
   reads is not asked about, and an agent nobody can answer is refused. A coding agent's request asks the same way.
+  A permission card waits for your answer as long as **Cards wait for your answer** in Settings › Permissions says
+  (`loop.cardWait`, in minutes: 10 until you change it, six hours at most; *Until I answer* waits for good), and a
+  card already waiting waits by the wait you set. Nobody having answered by then, Filament says no for you, once —
+  in every mode, *auto* too, where only a card that asks in every mode can wait: the call is not run, the agent hears
+  that nobody answered and goes on with the rest of its work, saying in its answer what it would have run, and the
+  card reads *Not answered in 10 min*. A turn of Filament's own loop that paused on the card goes on in a turn of
+  Filament's under it (*Nobody answered the card above in time*), also where Filament was stopped while the wait went
+  by, but never in a chat you stopped; a coding agent's, a worker's and a command's on another machine go on where
+  they wait, and a card of a chat on another machine waits by that chat's wait there. Now's row says the turn *went
+  on past a card you didn't answer*. Your press answers the card you pressed it on or nothing: one queued while
+  Filament's no went never answers the card that waits after it. A question an agent asks you waits until you answer
+  it, whatever the setting says.
 - **How hard it thinks** (the effort chip beside the model): a new chat shows your defaults' effort (`model.effort`,
   set by the welcome tour's *How hard it thinks* or `filament set model.effort high --defaults`), and until you pick
   one its tip says so ("from your defaults until you change it"; where this model takes another level, the one it

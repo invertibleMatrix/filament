@@ -39,6 +39,8 @@ import { join } from "node:path";
  * @property {number} firstAvailable  the lowest `n` the ring still holds (0 when nothing was dropped, and once an
  *   ended run keeps no ring: its file holds every event)
  * @property {boolean} persisted  whether a jsonl file exists for this run
+ * @property {number} [unanswered]  its permission cards nobody answered in their wait, which Filament said no to for
+ *   the person (core/card-wait.js), counted as it runs; its end's summary says them too
  */
 
 /**
@@ -195,7 +197,7 @@ import { join } from "node:path";
  *   the developer's message taken back while it waits (HarnessV4_Tasks C34)
  * @property {(runId: string, opts?: { from?: string }) => { ok: true, queued: boolean } | { ok: false, error: string }} force
  *   a Force stop: the stop made to land now (HarnessV3-FixRound F2 item 13) — queued when none is, then the turn ends
- * @property {(runId: string, id: string, o?: { check?: (answer: any) => string, signal?: AbortSignal | null }) => Promise<any>} awaitAnswer
+ * @property {(runId: string, id: string, o?: { check?: (answer: any) => string, signal?: AbortSignal | null, within?: number | null }) => Promise<any>} awaitAnswer
  *   a question the run waits on the person to answer (HarnessV3-ACP AC2-4): the answer, or null on the signal or
  *   the run's end
  * @property {(runId: string, id: string, answer: any) => { ok: true } | { ok: false, error: string, gone?: boolean }} answer
@@ -244,8 +246,8 @@ export const RUN_EVENT_FIELDS = Object.freeze({
   "round-thinking": "round, thinking — agent",
   "round-writing": "round, chars — agent: the input of the calls one model call is writing (a file's whole text, an edit's), in characters so far, said as it grows at most every 500 ms; the speed gauge counts it with the words and thinking the reply streams (the owner's word of 10-27). Its round-written ends it",
   "round-written": "round, output, ms — agent: what one model call wrote, as its provider counted it (its thinking and its calls' input included, which the stream may show little or nothing of), and the time it was writing (services/daily-usage.js writingMs; null where too short to rate). The loop's every round that wrote; the speed gauge's figure round by round",
-  ask: "round, kind (question|permission|lead), tool?, question, options?, waits?, offer?, ask?, plan? — agent. waits: a team's worker's call that waits in place for the developer's answer, which its session's route gives (HarnessV3-AtHome P2) — no pause, and no answer in a next request; the route's modeSwitch answer has the call judged again under the mode now in force (AH-F1). lead: a team's worker's question to its lead, with ask_lead (HarnessV3-TaskGraph-v2 TG2-D49), on its own run — a coding agent's too, in the round its call was made in: its lead answers it, in its own call — whether it reads along or not (TG2-D58) — and it waits until that answer, its stop, or its lead's turn's end; options: its choices, its pick first; ask: its number among the worker's questions (TG2-D42); plan: it is the worker's plan, sent while its lead reviews it (TG2-D50) — a go lets its changes and commands run. offer { itemId, tool, shape }: a permission's always-allow waiting for the call's shape — the inferred permission item the page's Always allow confirms (HarnessV3-Views V3). A coding agent's question (HarnessV3-ACP AC2-4) waits in its run: `waits`, its `id`, `call` (the agent's tool call it belongs to, when it names one) and `form` (adapters/agents/asks.js: its questions with their choices, or the plan a `proposal` carries, or the address a `link` (a kind of its own) asks to open, or a permission's choices — one the session's switch asks about, `form.judged` (HarnessV3-ACP AC3-2), is the loop's card, answered allow or deny, and the page's `switched` once the switch moved has it judged again under the mode now in force); POST /api/runs/:id/answer settles it. One that belongs to no call draws on a card of its own, the round's call `ask:<id>` (its tool-start and tool-end, the answer's words as its preview)",
-  "ask-end": "round, id, call?, outcome (answered|skipped|accepted|rejected|declined|cancelled), words — a coding agent's question settled (HarnessV3-ACP AC2-4): words, the answers a line each as the person gave them, a secret never said; cancelled: a stop, a hang-up or the run's end — the run's end says one for an ask the chat lists that it left waiting (its turn Force-stopped, which says nothing more); `nobody`: nobody could be asked, and the agent heard at once what `outcome` says",
+  ask: "round, kind (question|permission|lead), tool?, call?, question, options?, waits?, offer?, ask?, plan? — agent. call: the call a permission the loop's turn pauses on waits on, which a press on its card names (sessions/service.js `card`). waits: a team's worker's call that waits in place for the developer's answer, which its session's route gives (HarnessV3-AtHome P2) — no pause, and no answer in a next request; the route's modeSwitch answer has the call judged again under the mode now in force (AH-F1). lead: a team's worker's question to its lead, with ask_lead (HarnessV3-TaskGraph-v2 TG2-D49), on its own run — a coding agent's too, in the round its call was made in: its lead answers it, in its own call — whether it reads along or not (TG2-D58) — and it waits until that answer, its stop, or its lead's turn's end; options: its choices, its pick first; ask: its number among the worker's questions (TG2-D42); plan: it is the worker's plan, sent while its lead reviews it (TG2-D50) — a go lets its changes and commands run. offer { itemId, tool, shape }: a permission's always-allow waiting for the call's shape — the inferred permission item the page's Always allow confirms (HarnessV3-Views V3). A coding agent's question (HarnessV3-ACP AC2-4) waits in its run: `waits`, its `id`, `call` (the agent's tool call it belongs to, when it names one) and `form` (adapters/agents/asks.js: its questions with their choices, or the plan a `proposal` carries, or the address a `link` (a kind of its own) asks to open, or a permission's choices — one the session's switch asks about, `form.judged` (HarnessV3-ACP AC3-2), is the loop's card, answered allow or deny, and the page's `switched` once the switch moved has it judged again under the mode now in force); POST /api/runs/:id/answer settles it. One that belongs to no call draws on a card of its own, the round's call `ask:<id>` (its tool-start and tool-end, the answer's words as its preview)",
+  "ask-end": "round, id, call?, outcome (answered|skipped|accepted|rejected|declined|cancelled), words — a coding agent's question settled (HarnessV3-ACP AC2-4): words, the answers a line each as the person gave them, a secret never said; cancelled: a stop, a hang-up or the run's end — the run's end says one for an ask the chat lists that it left waiting (its turn Force-stopped, which says nothing more); `nobody`: nobody could be asked, and the agent heard at once what `outcome` says; `lapsed`: a permission card nobody answered, and the ms it waited for the person until Filament said no for them (core/card-wait.js)",
   "ask-handed": "round, id, call?, why (hung up|ran out) — a permission card a coding agent's pre-tool hook held (Claude Code's, k2), handed to the agent's own ask as the hook let it go — it hung up, or its time ran out: the same card still waits under the same id, the person's answer decides the agent's own ask, and its ask-end settles it as ever",
   "tool-start": "round, name, args (the target, clipped; never content), card { kind, title, subject } (Step 3 D8: the same card the transcript's archived tools carry, computed from the call's input in whatever vocabulary it speaks), id, movable?, command?, edits? — agent (command: true where the call is a command that could have made a commit, from here to its tool-end — a shell's command its engine's gate does not read as only reading, an MCP tool nobody vouches for as reading, a Space's button pressed; app/watchers/commits.js takes a commit made meanwhile for its chat's own; edits: on a call that writes a file, a command aside, the files it says it writes from here to its tool-end — absolute paths as its tool resolves them, never content, 50 at most and none past 400 characters — or true where they are not known as it starts or pass either bound; app/watchers/own-times.js keeps them as its chat's writes; movable: a foreground command the developer may send to the background while it runs, POST /api/runs/:id/calls/:call/background — HarnessV4_Four_Plan E21)",
   "tool-output": "round, id, text — agent: a bash command's output as it runs, flushed at most every 250 ms (a rolling 4k tail); tool-end's preview is the whole result's head",
@@ -275,7 +277,7 @@ export const RUN_EVENT_FIELDS = Object.freeze({
   "subagent-arrival": "round, agentId, exchange, description, status, ms, rounds, toolCalls, delivery (auto|held), error?, machine? — agent: the developer's sub-agent reported while this turn ran; auto: the report went to the main agent (read by the next round's call, a subagent-report), held: it waits for the developer to send it on (the session records a send, which the arrival row reads)",
   "subagent-detached": "round, agentId, report — agent: the developer sent a foreground sub-agent to the background, freeing the call waiting on it (Run in background, BUG-12's Detach); it runs on there. report: its report reaches the main agent when it finishes; false: it is kept for the developer",
   "subagent-ask": "round, parent, agentId, tool, args?, question, ask, to?, options?, plan? — agent: a team's worker's call waits for the developer's answer (HarnessV3-AtHome P2), given through POST /api/sessions/:id/subagents/:sid/answer — or, to lead, its question to its lead (ask_lead, HarnessV3-TaskGraph-v2 TG2-D49; no args), with its options, its pick first, or its plan (plan, TG2-D50); round is the launching call's; ask: the question's number among the worker's, which an answer names (TG2-D42) — never `n`, which numbers the run's events",
-  "subagent-ask-end": "round, parent, agentId, answered, to?, by?, allowed?, words?, plan? — agent: the worker's question is settled; answered false: its wait ended with no answer (its stop; to lead: its lead's turn's end — a plan's, its 3 minutes — or its run's end, TG2-D58). by and words: who answered and what it said — its lead's answer to a call, with allowed: whether it lets the call run (TG2-D41); to lead: the lead's or the developer's answer to its question, or to its plan (plan, TG2-D50)",
+  "subagent-ask-end": "round, parent, agentId, answered, to?, by?, allowed?, words?, plan?, lapsed? — agent: the worker's question is settled; answered false: its wait ended with no answer (its stop; to lead: its lead's turn's end — a plan's, its 3 minutes — or its run's end, TG2-D58). by and words: who answered and what it said — its lead's answer to a call, with allowed: whether it lets the call run (TG2-D41); to lead: the lead's or the developer's answer to its question, or to its plan (plan, TG2-D50); lapsed: its permission card nobody answered, and the ms it waited until Filament said no for the developer (core/card-wait.js)",
   look: "round, workers [{ id, run, fromEvent, toEvent, fromRound, toRound, signs }], tokens — agent: a team's lead that reads along (HarnessV3-TaskGraph-v2 §12, engine.supervise) was shown a look at its running workers after this round, so the next round's call reads it: for each worker its sub-agent id, its own run, the events of that run's log the look runs from (exclusive) and to, the rounds those are, and the signs that made it due (plan|change|outside|failure|asks|one-way|compacted); tokens: the look's size, estimated. The lead's conversation keeps only the newest look, so a page reads one again from the workers' runs between these marks (TG2-D22)",
   "envelope-sealed": "round, envelope, agentId, description, sender, subject — agent: another agent's result landed while the loop or a coding agent worked and reached it sealed (HarnessV4_Envelopes_Plan EN2, EN3): the agent read one line — its number (envelope; the log's own n numbers the event), who sent it, its subject — and its report waits with the session until the agent opens it",
   "envelope-opened": "round, envelope, agentId, description, by (tool|wait), id? — agent: a sealed result was opened, whole, oldest first: by the agent's envelope tool (id: its call), or as the agent waited — its wait, the developer's paused launch, its turn's end for its own agents, a coding agent's wake; a subagent-report at the same round says it reached the conversation",
@@ -952,6 +954,9 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     }
     // Where a chat's turn stands moved: said on the feed in a moment, with whatever moves it meanwhile.
     if (isTurnKind(entry.meta.kind) && entry.meta.endedAt == null && STANDING_SET.has(evt.type)) standingMoved(entry);
+    // A card nobody answered in its wait (core/card-wait.js), its own or a worker's it heard of: its run's end counts it
+    // (`endRun`).
+    if ((evt.type === "ask-end" || evt.type === "subagent-ask-end") && Number(/** @type {any} */ (evt).lapsed) > 0) entry.meta.unanswered = (entry.meta.unanswered || 0) + 1;
     // A coding agent's question that waits for the person, opened or settled (the remote desk of 11-22), and the card the
     // chat's own agent waits on for a command on another machine (agent/loop.js `askThere`): said on the events feed by
     // its chat and its id as the chat's asks name it (http/admin/sessions.js `agentAsks`) — its words stay in the run —,
@@ -1512,6 +1517,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         events.publish(`run:${runId}`, { type: "steer-unread", ids: unread.map((m) => m.id), kinds: unread.map((m) => m.kind) });
         summary = { ...(summary && typeof summary === "object" ? summary : {}), unreadSteer: unread.length };
       }
+      // So are the cards nobody answered in their wait: the person reads that the turn went on without their yes (Now).
+      if (entry.meta.unanswered) summary = { ...(summary && typeof summary === "object" ? summary : {}), unanswered: entry.meta.unanswered };
       // An ask the chat lists that the run leaves waiting ends with it, unanswered: a turn Force-stopped says nothing
       // more (agent/loop.js `emit`), so the card it waited on would be listed open on the feed and in the run for good.
       for (const [id, a] of [...entry.waitingAsks]) events.publish(`run:${runId}`, { type: "ask-end", round: /** @type {any} */ (a).round ?? 0, id, ...(/** @type {any} */ (a).call != null ? { call: /** @type {any} */ (a).call } : {}), outcome: "cancelled", words: [] });
@@ -1911,25 +1918,35 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     /**
      * A question the run waits on the person to answer (HarnessV3-ACP AC2-4), settled by `answer` with what the page
      * sent once `check` finds it fits, or with null when `signal` aborts or the run ends. The question itself is the
-     * producer's `ask` event and its end the producer's `ask-end`: the run log only holds the wait.
+     * producer's `ask` event and its end the producer's `ask-end`: the run log only holds the wait. `within` (ms): a
+     * card nobody answered by then settles as such, `{ lapsed }` the ms it waited (core/card-wait.js), for its asker to
+     * say no for the person.
      * @param {string} runId @param {string} id
-     * @param {{ check?: (answer: any) => string, signal?: AbortSignal | null }} [o]
+     * @param {{ check?: (answer: any) => string, signal?: AbortSignal | null, within?: number | null }} [o]
      * @returns {Promise<any>}
      */
-    awaitAnswer(runId, id, { check = () => "", signal = null } = {}) {
+    awaitAnswer(runId, id, { check = () => "", signal = null, within = null } = {}) {
       const entry = runs.get(runId);
       if (!entry || entry.meta.endedAt != null || signal?.aborted) return Promise.resolve(null);
       return new Promise((resolve) => {
+        /** @type {ReturnType<typeof setTimeout> | null} */
+        let lapse = null;
         /** @param {any} answer */
         const settle = (answer) => {
           if (entry.asks.get(id)?.settle !== settle) return;
           entry.asks.delete(id);
+          if (lapse) clearTimeout(lapse);
           signal?.removeEventListener("abort", onAbort);
           resolve(answer);
         };
         const onAbort = () => settle(null);
         signal?.addEventListener("abort", onAbort, { once: true });
         entry.asks.set(id, { check, settle });
+        const ms = Number(within) || 0;
+        if (ms > 0) {
+          lapse = setTimeout(() => settle({ lapsed: ms }), ms);
+          lapse.unref?.();
+        }
       });
     },
     /**

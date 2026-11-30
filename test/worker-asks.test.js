@@ -215,7 +215,8 @@ test("a question carries the always-allow waiting for its call's shape: a worker
   assert.deepEqual(worker.events.find((e) => e.type === "ask"), { type: "ask", round: 1, kind: "permission", tool: "bash", question: QUESTION, ...SHOWN, waits: true, offer });
   assert.deepEqual(asked, [{ tool: "bash", args: "npm test", question: QUESTION, ...SHOWN, offer }]);
   const own = await workerTurn({ unattended: false, permissions: permissions(offer) });
-  assert.deepEqual(own.events.find((e) => e.type === "ask"), { type: "ask", round: 1, kind: "permission", tool: "bash", question: QUESTION, ...SHOWN, offer });
+  // The session's own names the call it pauses on, which a press on its card names (sessions/service.js `card`).
+  assert.deepEqual(own.events.find((e) => e.type === "ask"), { type: "ask", round: 1, kind: "permission", tool: "bash", call: "b1", question: QUESTION, ...SHOWN, offer });
   assert.deepEqual([own.out.pause?.kind, own.out.pause?.offer], ["permission", offer], "the pause keeps it, for a page that loads while it waits");
   const none = await workerTurn({ unattended: false, permissions: permissions(null) });
   assert.deepEqual([Object.hasOwn(none.events.find((e) => e.type === "ask"), "offer"), none.out.pause ? Object.hasOwn(none.out.pause, "offer") : null], [false, false]);

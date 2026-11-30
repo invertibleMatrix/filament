@@ -6,6 +6,7 @@
 // In a harness session the switch answers every other permission, and one it asks about is the loop's own question
 // (HarnessV3-ACP AC3-2). Pure: no I/O.
 import { headChars } from "../../core/text.js";
+import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait.js";
 
 /**
  * @typedef {{ id: string, label: string, description: string, kind?: string }} AskChoice  `kind`: a permission's choice
@@ -43,13 +44,14 @@ import { headChars } from "../../core/text.js";
  * @typedef {{ chosen: string[], words?: string }} AskReply  one question's answer: the choices' ids, the person's words
  * @typedef {{
  *   outcome: "answered" | "skipped" | "accepted" | "rejected" | "declined" | "cancelled" | "switched",
- *   answers?: Record<string, AskReply>, reason?: string, told?: true,
+ *   answers?: Record<string, AskReply>, reason?: string, told?: true, lapsed?: number,
  * }} AskAnswer  answered or skipped: a question; accepted or rejected (with its reason): a plan; accepted or
  *   declined: a link; answered: a permission, or a plan with its agent's own ways on, its option the one question's
  *   choice; cancelled: a stop, a hang-up, the run's end; switched: the session's switch moved while a permission it
  *   asks about waited, which is judged again (its `reason`, once the switch settles it, says how). `told`: the asker
  *   tells the agent a no's words itself, by a note into its turn (agent-worker.js `workerAsker`), so nothing else need
- *   carry them
+ *   carry them. `lapsed`: nobody answered the card in its wait, these ms, and Filament said no for the person
+ *   (`lapsedAnswer`)
  */
 
 /** Claude's adapter marks the field that takes the person's own words beside a question's choices with this key. */
@@ -463,13 +465,23 @@ export function nobodyAnswer(f) {
 }
 
 /**
+ * What Filament answers for the person on a permission card nobody answered in its wait (core/card-wait.js, the owner's
+ * of 11-30): a no that is nobody's — its `reason` says why, and its words are what the agent's model reads —, with how
+ * long it waited (`lapsed`). Null for any other form: a question waits until the person answers it.
+ * @param {AskForm} f @param {number} ms @returns {AskAnswer | null}
+ */
+export const lapsedAnswer = (f, ms) =>
+  f.judged ? { outcome: "answered", answers: { permission: { chosen: ["deny"], words: unansweredText(ms) } }, reason: unansweredWhy(ms), lapsed: ms } : null;
+
+/**
  * Whether an answer is the person's own word to the agent, as the loop takes one (core/quiet.js: it begins a new stretch
  * of steps with no words to them): a question answered or skipped, a plan's yes or no, a link opened or declined, a
- * permission refused or answered in words of their own — never an Allow alone, a cancel, or the switch settling it.
+ * permission refused or answered in words of their own — never an Allow alone, a cancel, the switch settling it, or
+ * Filament's no to a card nobody answered.
  * @param {AskForm} f @param {AskAnswer | null | undefined} a
  */
 export function answeredByPerson(f, a) {
-  if (!a || a.outcome === "cancelled" || a.outcome === "switched") return false;
+  if (!a || a.outcome === "cancelled" || a.outcome === "switched" || a.lapsed) return false;
   if (f.kind !== "permission") return true;
   const refuses = (/** @type {string} */ id) => id === "deny" || /^reject/.test(String(f.questions.flatMap((q) => q.choices).find((c) => c.id === id)?.kind || ""));
   return Object.values(a.answers || {}).some((r) => !!r?.words?.trim() || (r?.chosen || []).some(refuses));
@@ -482,6 +494,7 @@ export function answeredByPerson(f, a) {
  */
 export function answerWords(f, a) {
   if (!a || a.outcome === "cancelled") return ["Cancelled"];
+  if (a.lapsed) return [`Not answered in ${waitedWords(a.lapsed)}: Filament said no for you, and the agent went on without it`];
   if (f.kind === "plan" && !f.questions.length) return [a.outcome === "accepted" ? "Accepted" : `Rejected${a.reason ? `: ${keep(a.reason, 400)}` : ""}`];
   if (f.kind === "link") return [a.outcome === "accepted" ? "Opened" : "Declined"];
   if (a.outcome === "skipped") return ["Skipped"];

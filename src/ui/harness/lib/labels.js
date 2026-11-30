@@ -1517,7 +1517,8 @@ export function foldHeader(turn, folded) {
  * a reload: its kind and words, the tool that asks, a question's choices (TL-D11), the always-allow waiting for a
  * call's shape (HarnessV3-Views V3) or what the chat's own would keep (d-allow), a command whole with the reason it asks (V6-9), the
  * files a change makes, each as its diff (HarnessV3-ACP, AC3's drive D5), and a review rule with its second look
- * (HarnessV4_Space_Plan SG-D13) — nothing else of either.
+ * (HarnessV4_Space_Plan SG-D13), and the call a permission waits on, which a press on its card names — nothing else of
+ * either.
  * @param {any} p
  */
 export function pauseOf(p) {
@@ -1525,6 +1526,7 @@ export function pauseOf(p) {
     kind: p.kind || "question",
     question: p.question || "",
     tool: p.tool || null,
+    ...(p.kind === "permission" && p.call ? { call: String(p.call) } : {}),
     ...(p.options?.length ? { options: p.options } : {}),
     ...(p.offer ? { offer: p.offer } : {}),
     ...(p.keeps ? { keeps: p.keeps } : {}),
@@ -2097,6 +2099,11 @@ export function openTurnWords(turn) {
 
 /** The turn Filament sent to go on with one a restart cut off (TG2-D83), in its message's place. */
 export const RESUMED_WORDS = "Filament went on by itself — a restart cut off the turn above";
+/**
+ * What began the turn Filament sent where nobody answered the permission card the turn above paused on in its wait
+ * (core/card-wait.js, core/turn-by.js `unanswered`): Filament said no for the person, and the agent went on without it.
+ */
+export const UNANSWERED_WORDS = "Nobody answered the card above in time — Filament said no for you, and the agent went on without it";
 /** The capsule of the turn Filament sends as a driving goal's next round (core/goal-drive.js). @param {number} round @param {number} cap */
 export const goalRoundWords = (round, cap) => `Filament went on by itself — the goal's round ${round} of ${cap}`;
 /** The capsule of the turn Filament sends as a background command ends (E21, FO-D14, FO-D49). */

@@ -14,6 +14,7 @@ import { keepRemoteShell, TIMED_OUT_CEILING_MS } from "../../adapters/tools/hand
 import { unnoticedStream } from "../../core/notices.js";
 import { durationWords } from "../../core/text.js";
 import { JUDGED_COMMAND_CHARS, fromJudged } from "../../adapters/agents/asks.js";
+import { unansweredText } from "../../core/card-wait.js";
 
 /** How long a stop sent there may take: the exec route waits up to 20 s for the command's end before it answers. */
 const STOP_MS = 25_000;
@@ -111,16 +112,23 @@ export const thereForm = ({ machine, cwd, command, mode, rule = null, sent = nul
 /**
  * The person's press on that card: Allow runs it there; Deny, or words with no press, refuses it — words alone never
  * allow. Null where nothing was answered (the wait was cut); `switched` where this chat's mode moved meanwhile, which
- * answers nothing there.
- * @param {any} a @returns {{ allow: boolean, words: string } | "switched" | null}
+ * answers nothing there. A card nobody answered in its wait (asks.js `lapsedAnswer`) refuses it in Filament's words,
+ * not as the person's (`lapsed`, how long it waited).
+ * @param {any} a @returns {ThereReply | "switched" | null}
  */
 export const thereReply = (a) => {
   if (!a) return null;
   if (a.outcome === "switched") return "switched";
   if (a.outcome !== "answered") return null;
+  if (Number(a.lapsed) > 0) return { allow: false, words: "", lapsed: Number(a.lapsed) };
   const r = a.answers?.permission;
   return { allow: Array.isArray(r?.chosen) && r.chosen[0] === "allow", words: typeof r?.words === "string" ? r.words.trim() : "" };
 };
+/**
+ * The press that answers a command's card: `words`, the person's with a Deny; `lapsed`, the ms its card waited where
+ * nobody answered it and Filament said no for them (core/card-wait.js).
+ * @typedef {{ allow: boolean, words: string, lapsed?: number }} ThereReply
+ */
 
 /**
  * What an exec's copy holds past the first `seen` characters of its output, piece by piece: what a dropped stream never
@@ -209,8 +217,9 @@ const endThere = (d) =>
  *   judged in there — or this chat's rule that asks first, here (`rule`, as describeRule says it), before anything is
  *   sent there; `sent`: this chat's mode, where it went with the command, null where that machine's own judges it;
  *   `ruleThere`: that machine's rule that made it ask, as that machine says it
- * @typedef {(q: ThereAsk, gone: AbortSignal) => Promise<{ allow: boolean, words: string } | null>} AskHere  the
- *   person's press here, or null where the wait was cut — `gone`, where the ask there went first: allowed there
+ * @typedef {(q: ThereAsk, gone: AbortSignal) => Promise<ThereReply | null>} AskHere  the person's press here, or
+ *   Filament's no for them past the card's wait, or null where the wait was cut — `gone`, where the ask there went
+ *   first: allowed there
  *   (`ANSWERED_THERE`), ended there (`ENDED_THERE`), or its stream dropped
  */
 
@@ -260,8 +269,9 @@ export function createRemoteCommands({ machines, wait = (ms) => new Promise((r) 
       const own = new AbortController();
       const giveUp = () => own.abort();
       signal?.addEventListener("abort", giveUp, { once: true });
-      /** @param {string} words */
-      const deniedWords = (words) => `Not run on ${name}: the person denied it${words ? ` — "${words}"` : ""}.`;
+      /** The person's no, or Filament's for them where nobody answered its card (`lapsed`). @param {ThereReply} reply */
+      const deniedWords = ({ words, lapsed }) =>
+        lapsed ? `Not run on ${name}: ${unansweredText(lapsed).replace(/^Not run: /, "")}` : `Not run on ${name}: the person denied it${words ? ` — "${words}"` : ""}.`;
       /** The exec there, once its stream names it. */
       let id = "";
       let cwd = wordsThere(p.cwd, CWD_CHARS);
@@ -390,7 +400,7 @@ export function createRemoteCommands({ machines, wait = (ms) => new Promise((r) 
         if (over || running || (settled && !shell) || unasked.signal.aborted) return;
         if (!reply) return fail(`Not run on ${name}: the wait for the person's answer was cut, and its ask there ended with it.`);
         if (reply.allow) allowed = true;
-        else denial = deniedWords(reply.words);
+        else denial = deniedWords(reply);
         try {
           const r = await client.post(`/exec/${encodeURIComponent(id)}/answer`, { allow: reply.allow, ...(reply.words ? { words: reply.words } : {}) }, { timeoutMs: ANSWER_MS * 2 });
           if (!reply.allow) return fail(denial);
@@ -503,7 +513,7 @@ export function createRemoteCommands({ machines, wait = (ms) => new Promise((r) 
         if (early) keep();
         const yes = await ask({ machine: name, cwd: p.cwd, command, mode: "", rule, sent }, own.signal).catch(() => null);
         if (own.signal.aborted || !yes?.allow) {
-          const words = own.signal.aborted ? `Not run on ${name}: the turn's stop cut its start.` : !yes ? `Not run on ${name}: the wait for the person's answer was cut.` : deniedWords(yes.words);
+          const words = own.signal.aborted ? `Not run on ${name}: the turn's stop cut its start.` : !yes ? `Not run on ${name}: the wait for the person's answer was cut.` : deniedWords(yes);
           if (!early) {
             signal?.removeEventListener("abort", giveUp);
             throw new Error(words);

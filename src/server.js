@@ -2038,6 +2038,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   let goalRound = (/** @type {string} */ _chainId) => {};
   /** A chat's wakes and goal round asked again once the room made for it is no message's: set once the wakers stand. */
   let roomMade = (/** @type {string} */ _chainId) => {};
+  /**
+   * Filament's no for the person to a permission card nobody answered in its wait (core/card-wait.js): the chat's own
+   * turn, set once Filament can post one, below.
+   * @type {(chainId: string) => Promise<{ status: number, body: any }>}
+   */
+  let cardUnanswered = async (_chainId) => ({ status: 503, body: { error: "Filament is starting" } });
   // Letters between chats (the owner's of 11-04): a chat's agent writes another chat with its envelope tool, and the
   // registry delivers it sealed — into that chat's running turn, or woken for it.
   const letters = createLetters({ archive: () => memory?.archive ?? null, registry: () => subagents, guides: (from, to) => !!guidance?.mayWrite(from, to), log });
@@ -2222,6 +2228,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       routines?.freed(chainId);
       guidance?.freed(chainId);
     },
+    // A permission card nobody answered in its wait: Filament says no for the person, and the paused turn goes on (the
+    // owner's of 11-30).
+    cardUnanswered: (chainId) => cardUnanswered(chainId),
     idleWake,
     // Each message of the person's tells letters which chats its agent may write to (the owner's of 11-04).
     letters,
@@ -2585,6 +2594,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   };
   /** The turn Filament sends a chat to go on with its cut turn (TG2-D83). */
   const postResume = (/** @type {string} */ chainId) => postOwnTurn(chainId, { by: "resume" });
+  cardUnanswered = (chainId) => postOwnTurn(chainId, { by: "unanswered" });
   /** The turn Filament sends a chat as a background command ends (HarnessV4_Four_Plan E21, FO-D49). */
   const postWake = (/** @type {string} */ chainId) => postOwnTurn(chainId, { by: "wake" });
   // Another agent's report that came for the agent while no turn ran wakes the chat too (the owner's of 10-28). A chat it
@@ -3913,6 +3923,16 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       owedWokenAtStart = Promise.race([resumedAtStart.catch(() => []), new Promise((r) => ((held = setTimeout(r, holdMs)), held.unref?.()))])
         .finally(() => clearTimeout(held))
         .then(() => sweepOwed());
+      // The permission cards the chats' loops paused on are watched for their wait again, once the cut turns went on: one
+      // whose wait went by while Filament was stopped is answered for the person now (core/card-wait.js).
+      void owedWokenAtStart
+        .catch(() => [])
+        .then(() => {
+          if (draining) return;
+          const watched = sessions.watchCardWaits();
+          if (watched) log("info", `sessions: ${watched} permission card${watched === 1 ? "" : "s"} left waiting as Filament last stopped, watched for ${watched === 1 ? "its" : "their"} wait again`);
+        })
+        .catch((/** @type {any} */ e) => log("warn", `sessions: the permission cards left waiting could not be watched again (${e?.message || e})`));
       // The routines begin once the cut turns went on (S6): a run the stop cut and Filament resumed reads as still at
       // work, not failed; the times missed while Filament was off are caught up.
       // A Space whose project is gone was paused as memory opened, before its watches were armed (A5).

@@ -1098,7 +1098,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
   };
   /**
    * A question settled, with the person's answer in words: a card of its own ends with them. One asked before the turn
-   * was continued (an outside client answered it) is settled in the round running now.
+   * was continued (an outside client answered it) is settled in the round running now. A card nobody answered in its
+   * wait says how long it waited (`lapsed`, core/card-wait.js): the run counts it, and Now says so.
    * @param {any} ev
    */
   const onAskEnd = (ev) => {
@@ -1108,7 +1109,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     asks.delete(id);
     const words = Array.isArray(ev.words) ? ev.words.map(String) : [];
     const outcome = String(ev.outcome || "cancelled");
-    publish({ type: "ask-end", round: a ? a.round : round, id, ...(a?.call ? { call: a.call } : {}), outcome, words, ...(ev.nobody ? { nobody: true } : {}) });
+    const lapsed = Number(ev.lapsed) > 0 ? Number(ev.lapsed) : 0;
+    publish({ type: "ask-end", round: a ? a.round : round, id, ...(a?.call ? { call: a.call } : {}), outcome, words, ...(ev.nobody ? { nobody: true } : {}), ...(lapsed ? { lapsed } : {}) });
     if (!a?.own) return;
     const said = words.join("\n");
     publish({ type: "tool-end", round: a.round, name: "ask", ok: outcome !== "cancelled", ms: now() - a.at, id: `ask:${id}`, card: a.own, chars: said.length, ...(said ? { preview: said } : {}), ...(outcome === "cancelled" ? { stopped: true } : {}) });

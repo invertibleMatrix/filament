@@ -13,11 +13,19 @@ import { agentsPage } from "../../lib/teams-on.js";
 import { MODES, ruleWords } from "../composer/mode.js";
 import { mountPlacePage } from "./place-page.js";
 
+/** The waits the row offers, in minutes; 0: until you answer. */
+const CARD_WAITS = Object.freeze([5, 10, 30, 60, 0]);
+/** A card's wait where no layer sets one: the setting's own default (services/session-settings.js `loop.cardWait`). */
+const CARD_WAIT_MINUTES = 10;
+/** A wait in minutes, in words: "10 min", "1 h", "1 h 30 min". @param {number} n */
+const minutesWords = (n) => (n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ""}`);
+
 /** Settings search's words for this page (search.js, HS-D68): each row it draws, checked against its code by a test. */
 export const SEARCH_ROWS = Object.freeze([
   { label: "New chats start in", words: "mode permissions ask edit automatically full access read only plan" },
   { label: "Learn from approvals", words: "always allow" },
   { label: "Offered in Memory after", words: "ask again approvals" },
+  { label: "Cards wait for your answer", words: "permission card unanswered away overnight timeout until I answer" },
   { label: "Folders it may also read", words: "added folders" },
   { label: "What it may and may not do", words: "rules always allow forget" },
   { label: "Second look before risky commands", words: "review skeptic deploy migration push force drop" },
@@ -70,6 +78,7 @@ export function permissionRows(kit, project) {
           return write({ patch: { "loop.learnedPermissions.afterApprovals": n } });
         }, { type: "number", min: "1", step: "1", class: "zc-input nset-num", "aria-label": "Approvals before Memory offers a rule" }),
         { path: "loop.learnedPermissions.afterApprovals" }),
+      cardWaitRow(),
     ]),
     head("Where it may read"),
     foldersRow(),
@@ -93,6 +102,20 @@ export function permissionRows(kit, project) {
     return row("New chats start in", `${mode.desc} Every chat that has not picked its own mode follows this, from its next step.`,
       segment(m, MODES.map((x) => ({ value: x.id, label: x.label, title: x.desc })), now, (v) => { if (v !== now) void write({ patch: { "loop.permissions": v } }); }, "New chats start in"),
       { path: "loop.permissions", wide: true });
+  }
+
+  /**
+   * "Cards wait for your answer" (the owner's of 11-30, core/card-wait.js): how long a permission card holds the agent
+   * before Filament says no for you, or until you answer. A wait set otherwise (`/set cardWait 45`) is a choice of its own.
+   */
+  function cardWaitRow() {
+    const set = Number(place.value("loop.cardWait") ?? CARD_WAIT_MINUTES);
+    const now = Number.isFinite(set) && set >= 0 ? set : CARD_WAIT_MINUTES;
+    const minutes = CARD_WAITS.includes(now) ? CARD_WAITS : [...CARD_WAITS.filter((n) => n > 0), now, 0].sort((a, b) => (a || Infinity) - (b || Infinity));
+    const options = minutes.map((n) => ({ value: String(n), label: n ? minutesWords(n) : "Until I answer" }));
+    return row("Cards wait for your answer", "How long a permission card waits before Filament says no for you, when you are away. The agent hears that nobody answered and goes on with the rest of its work, and Now keeps a line saying so. A question it asks you waits until you answer.",
+      segment(m, options, String(now), (v) => { if (Number(v) !== now) void write({ patch: { "loop.cardWait": Number(v) } }); }, "Cards wait for your answer"),
+      { path: "loop.cardWait", wide: true });
   }
 
   /** "Folders it may also read" (HC-53..55, HC-83, HC-84): this place's own, each with its remove; under a project

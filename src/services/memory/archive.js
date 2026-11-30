@@ -2891,6 +2891,14 @@ export class Archive {
       })
       .filter((r) => r.owed || r.goal || r.queued);
   }
+  // The chains whose loop's turn paused on a permission card (`meta.paused`, kind permission): as Filament starts, each
+  // card is watched for its wait again (sessions/service.js `watchCardWaits`, core/card-wait.js).
+  /** @returns {string[]} */
+  pausedCards() {
+    return this.#q(`SELECT id FROM chains WHERE ${jsonAt("meta_json", "paused.kind")} = 'permission'`)
+      .all()
+      .map((r) => String(r.id));
+  }
   // One entry onto a list in the chain's meta, as it is NOW (like mergeMeta), keeping the newest `max`.
   /** @param {string} chainId @param {string} key @param {any} entry @param {number} max */
   appendMeta(chainId, key, entry, max) {

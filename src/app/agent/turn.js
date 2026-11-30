@@ -93,6 +93,7 @@ import { loadOf, noteOf } from "../../services/mcp-servers.js";
 import { resultRef } from "../sessions/shapes.js";
 import { redactorOf } from "../../core/redact.js";
 import { headChars, possessive } from "../../core/text.js";
+import { cardWaitMs } from "../../core/card-wait.js";
 import { cacheSaid } from "../../core/cache-facts.js";
 import { addSpent, callSpend, callsOf, countCalls, endedOf, pricedSum } from "../../services/memory/outcomes.js";
 import { lookIn } from "../second-look.js";
@@ -779,7 +780,10 @@ export function createAgentLoopTurn(deps) {
     const press = String(inboundHeaders["x-filament-allow"] || "");
     /** @param {string} answer */
     const allowOf = (answer) => press === "1" || (press !== "0" && isAllowCommand(answer));
-    /** @type {{ paused: PausedTurn, answer: string, allow: boolean, modeSwitch: boolean } | null} */
+    // Filament's no for the person to a permission card nobody answered in its wait (core/card-wait.js): how long it
+    // waited, by a house header; its call is refused in Filament's words, never as the person's.
+    const lapsedMs = press === "0" ? Math.max(0, Number(inboundHeaders["x-filament-lapsed"]) || 0) : 0;
+    /** @type {{ paused: PausedTurn, answer: string, allow: boolean, modeSwitch: boolean, lapsed?: number } | null} */
     let resume = null;
     /** The paused turn so far: the resumed turn waits on the background launches it made that still run, as it did
      *  (HarnessV3-Views V6-17), and counts what they spent as its own, with its runs (the bug report's L10). No
@@ -788,7 +792,7 @@ export function createAgentLoopTurn(deps) {
     let soFar = null;
     if (parked) {
       const answer = newestUserText(format, body);
-      resume = { paused: parked.paused, answer, allow: allowOf(answer), modeSwitch };
+      resume = { paused: parked.paused, answer, allow: allowOf(answer), modeSwitch, ...(lapsedMs && parked.paused.kind === "permission" ? { lapsed: lapsedMs } : {}) };
       soFar = parked.soFar;
       // The chat was compacted since the pause — at this message's send, on its card, by Compact now —: what stands
       // ahead of the reply that asked is the compaction's, as the composition sends it, not the conversation the turn
@@ -823,6 +827,7 @@ export function createAgentLoopTurn(deps) {
           answer: newestUserText(format, body),
           allow: allowOf(newestUserText(format, body)),
           modeSwitch,
+          ...(lapsedMs && stored.kind === "permission" ? { lapsed: lapsedMs } : {}),
         };
         (rec.changes ||= []).push("agent: resumed from the archived pause (this process kept no paused turn of it)");
       }
@@ -2634,7 +2639,8 @@ export function createAgentLoopTurn(deps) {
         machines: commandsThere
           ? {
               agentsChat,
-              answer: (id, o) => (runs ? runs.awaitAnswer(rec.id, id, o) : Promise.resolve(null)),
+              // Its card waits the chat's `loop.cardWait` as it stands (core/card-wait.js): nobody answered, Filament says no.
+              answer: (id, o) => (runs ? runs.awaitAnswer(rec.id, id, { ...o, within: cardWaitMs(docNow()) }) : Promise.resolve(null)),
               start: (input, o) => commandsThere.start(input, { folder: o.root, owner: shellOwner, ask: o.ask, rule: o.rule ?? null, signal: o.signal ?? null, mode: o.mode ?? null }),
             }
           : null,

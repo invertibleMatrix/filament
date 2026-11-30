@@ -10,7 +10,7 @@ import { cacheSaid } from "../../lib/cache-facts.js";
 import { mdChat } from "../lib/md-stream.js";
 import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
-import { foldWords, messageTimeLabel, referenceChips, stopReasonText, factsLine, footerFacts, FACT_LABELS, turnPhaseWords, skipWaitWords, liveWords, placeName, RESUMED_WORDS, goalRoundWords, wokeWords, IDLE_TOLD, SYNCED_WORDS, TEAM_RESULT_WORDS, WATCHED_WORDS, GUIDED_WORDS, GUIDE_SUB_WORDS, reviewedWords, steerFromWords, BRIEF_WORDS, BRIEF_TIP, FLOW_END_WORDS, FLOW_DRIVE_WORDS, FLOW_ON_WORDS, FLOW_BACK_WORDS, outsideGitWords } from "../lib/labels.js";
+import { foldWords, messageTimeLabel, referenceChips, stopReasonText, factsLine, footerFacts, FACT_LABELS, turnPhaseWords, skipWaitWords, liveWords, placeName, RESUMED_WORDS, UNANSWERED_WORDS, goalRoundWords, wokeWords, IDLE_TOLD, SYNCED_WORDS, TEAM_RESULT_WORDS, WATCHED_WORDS, GUIDED_WORDS, GUIDE_SUB_WORDS, reviewedWords, steerFromWords, BRIEF_WORDS, BRIEF_TIP, FLOW_END_WORDS, FLOW_DRIVE_WORDS, FLOW_ON_WORDS, FLOW_BACK_WORDS, outsideGitWords } from "../lib/labels.js";
 import { PLAN_DEPTH_CHOICES, planReadyWords } from "../lib/plan-ask.js";
 import { cardEl } from "./cards.js";
 import { engineTag } from "./team-turns.js";
@@ -458,6 +458,19 @@ export function resumedRow() {
   return h("div", { class: "own-turn" },
     h("div", { class: "boundary-row is-own", title: "Filament restarted while the turn above ran; at its start it told the agent so and asked it to go on — no message from you began this turn" },
       h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.rotateCcw }), RESUMED_WORDS)));
+}
+
+/**
+ * What began the turn Filament sent where nobody answered the permission card the turn above paused on in its wait
+ * (core/card-wait.js): its no for the person, in the message's place — no Copy, no Edit. Its words say how long the
+ * card waited (`userText`, Filament's line), on hover.
+ * @param {{ userText?: string }} turn
+ */
+export function unansweredRow(turn) {
+  const said = String(turn?.userText || "").replace(/^\[Filament: /, "").replace(/\]$/, "");
+  return h("div", { class: "own-turn" },
+    h("div", { class: "boundary-row is-own", title: said ? `${said.charAt(0).toUpperCase()}${said.slice(1)}. The call it asked about was not run; Settings › Permissions says how long a card waits` : "The call the card asked about was not run; Settings › Permissions says how long a card waits" },
+      h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.hourglass }), UNANSWERED_WORDS)));
 }
 
 /**

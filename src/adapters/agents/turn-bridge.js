@@ -1322,7 +1322,8 @@ export class TurnBridge {
         : live.clientTools.has("ask") ? "its questions don't fit this chat tool's question tool" : "this chat tool declares no question tool";
       noteUnasked(live, askedOf(form), why, answerWords(form, answer).join("; "));
     }
-    say({ type: "ask-end", id, outcome: answer.outcome, words: answerWords(form, answer), ...(nobody ? { nobody: true } : {}) });
+    // A card nobody answered in its wait says how long it waited (core/card-wait.js): the page's card and the run's end say so.
+    say({ type: "ask-end", id, outcome: answer.outcome, words: answerWords(form, answer), ...(nobody ? { nobody: true } : {}), ...(answer.lapsed ? { lapsed: answer.lapsed } : {}) });
     return answer;
   }
   /**
@@ -1423,10 +1424,11 @@ export class TurnBridge {
     const words = String(answer.answers?.permission?.words ?? "").trim();
     const told = answer.told ? { told: /** @type {const} */ (true) } : {};
     if (chosen !== "allow") {
-      // A no that names its reason is nobody's: the mode asks, and the turn has no one to ask (a sub-agent's).
+      // A no that names its reason is nobody's: the mode asks, and the turn has no one to ask (a sub-agent's), or nobody
+      // answered its card in its wait (`lapsed`, core/card-wait.js).
       if (answer.reason) {
         say({ type: "note", text: `permission: ${agent}'s request to ${what} — refused: ${answer.reason} (${first.mode} mode)` });
-        const why = first.always ? `Filament, as the agent offered only an always-allow and ${answer.reason},` : `${first.mode} mode, where ${answer.reason},`;
+        const why = answer.lapsed ? `Filament, as ${answer.reason},` : first.always ? `Filament, as the agent offered only an always-allow and ${answer.reason},` : `${first.mode} mode, where ${answer.reason},`;
         return { outcome: "refused", mode: first.mode, why, ...(words ? { text: words } : {}), ...told };
       }
       say({ type: "note", text: `permission: ${agent}'s request to ${what} — ${byLead ? "its lead declined" : "the person declined"}` });

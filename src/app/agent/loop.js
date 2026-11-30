@@ -57,7 +57,8 @@ import { declinedWords, objectedWords } from "../../core/refusal-words.js";
 import { AGENT_HEAD, FILAMENT_HEAD, LEAD_HEAD, STEERING_HEAD, relayedWords } from "../../core/relay-words.js";
 import { AGENTS_CHAT_THERE, CWD_HERE, ENDED_THERE, NOT_OFFERED_THERE, READ_ONLY_THERE, onMachine, thereForm, thereReply } from "./remote-commands.js";
 import { ANSWERED_THERE } from "./remote-agents.js";
-import { answerWords, askedOf, checkAnswer } from "../../adapters/agents/asks.js";
+import { answerWords, askedOf, checkAnswer, lapsedAnswer } from "../../adapters/agents/asks.js";
+import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait.js";
 import { grantFor, grantedBy } from "./grants.js";
 import { alwaysWords, keepsFor, keptFor } from "./chat-always.js";
 import { FILAMENT_FOLDER_WORDS, climbsOut, filamentFolderNamed, namesOutside, strayOf, strayWhy, strayWords } from "../agent-permits.js";
@@ -100,10 +101,11 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @typedef {{ itemId: number | null, tool: string, shape: string }} Offer  an always-allow offered to the developer
  *   (WP-L) for a call's shape, from its first ask (HarnessV4_Tasks E3): with the inferred permission item a yes
  *   brought to the threshold, which the page's Always allow confirms (HarnessV3-Views V3), or none yet, which it makes
- * @typedef {{ text: string, allow?: boolean, go?: boolean, modeSwitch?: boolean, by?: "lead" | "filament", choice?: string }} AskAnswer  the developer's answer to a
+ * @typedef {{ text: string, allow?: boolean, go?: boolean, modeSwitch?: boolean, by?: "lead" | "filament", choice?: string, lapsed?: number }} AskAnswer  the developer's answer to a
  *   worker's waiting call: their words, which run it only with their press (`allow`: never read from the words), or their permission switch (`modeSwitch`, HarnessV3-AtHome AH-F1), which has the
  *   call judged again — or its lead's words (`by`, HarnessV3-TaskGraph-v2 TG2-D41), whose yes is never the developer's
- *   learned one — or Filament's not now, nobody asked: the worker's question to its lead waits (TG2-D49). `choice`: the number of
+ *   learned one — or Filament's not now, nobody asked: the worker's question to its lead waits (TG2-D49), or nobody
+ *   answered its card in its wait, `lapsed` ms (core/card-wait.js). `choice`: the number of
  *   the choice, from 1, that answers a question another machine's chat asks (the s-asks hunt's), its words the choice's
  */
 /**
@@ -445,10 +447,11 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   the run log's keeper of the pictures a call handed the model (HarnessV4_Tasks U9): its `tool-end` names what it kept
  * @property {LoopSink} sink
  * @property {AbortSignal | null} signal  the client's hang-up
- * @property {{ paused: PausedTurn, answer: string, allow?: boolean, modeSwitch?: boolean } | null} resume  a paused turn and the
+ * @property {{ paused: PausedTurn, answer: string, allow?: boolean, modeSwitch?: boolean, lapsed?: number } | null} resume  a paused turn and the
  *   developer's answer; `allow`: their press of Allow (or a client's /allow), the one way a waiting permission runs —
  *   any other answer refuses it in their words; `modeSwitch`: the answer is the permission switch itself, so a waiting
- *   permission is judged again under the mode now in force (AH-F1)
+ *   permission is judged again under the mode now in force (AH-F1); `lapsed`: nobody answered the permission's card in
+ *   its wait, these ms, and Filament said no for them — refused in Filament's words (core/card-wait.js)
  * @property {{ work: any[], round: number, kept?: TurnKept | null, moved?: boolean } | null} [goesOn]  the turn goes on
  *   after its failed try (the page's Retry, the owner's of 11-26): `messages` end with that try's message, and `work` is
  *   the try's work, the turn's own from there on — the two together the request that failed, asked again; its rounds
@@ -676,7 +679,7 @@ async function loopTurn(a, ctl) {
   const quiet = createQuiet(Number(a.quietSteps) || 0, heldBefore?.quiet);
   // An answer in the person's own words — a question's, a Deny typed — begins a new stretch; an Allow, or the mode
   // switched under the card, says nothing to the agent of its own.
-  if (a.resume && !a.resume.allow && !a.resume.modeSwitch) quiet.heard();
+  if (a.resume && !a.resume.allow && !a.resume.modeSwitch && !a.resume.lapsed) quiet.heard();
   const SPEAKS = new Set([ASK_TOOL.name, SHOW_VISUAL]);
   /**
    * Today, where it is another day than the one `told` last told the agent — the later of its newest note and the day its
@@ -1280,7 +1283,7 @@ async function loopTurn(a, ctl) {
       const mine = !offer && !review && a.alwaysRun ? a.alwaysRun() : null;
       const keeps = mine ? keepsFor(s, g, hit, { kept: mine, shown: shown.command ?? null, at: here, readsOnly: (part) => reads(part, s.name) }) : null;
       const look = review ? kept || lookAt(u, g) : null;
-      emit({ type: "ask", round, kind: "permission", tool: u.name, question: g.question, ...shown, ...(offer ? { offer } : {}), ...(keeps ? { keeps } : {}), ...(review ? { review } : {}), ...(look ? { look } : {}) });
+      emit({ type: "ask", round, kind: "permission", tool: u.name, call: String(u.id), question: g.question, ...shown, ...(offer ? { offer } : {}), ...(keeps ? { keeps } : {}), ...(review ? { review } : {}), ...(look ? { look } : {}) });
       notes.push(`agent: paused for permission to ${u.name}${review ? `, with a second look (the rule ${review})` : ""}`);
       return { pause: { kind: "permission", question: g.question, ...(shown.reason ? { reason: shown.reason } : {}), ...(offer ? { offer } : {}), ...(keeps ? { keeps } : {}), ...(review ? { review } : {}), ...(look ? { look } : {}) } };
     }
@@ -1471,7 +1474,7 @@ async function loopTurn(a, ctl) {
     const was = state;
     go("waiting", `the developer's answer — may it run ${u.name} \`${args}\`?`);
     const answer = await /** @type {NonNullable<typeof asker>} */ (asker)({ tool: u.name, args, question, ...shown, ...(offer ? { offer } : {}) }, cut || new AbortController().signal);
-    go(was, answer == null ? "no answer: the wait was cut" : answer.modeSwitch ? "the developer switched the mode" : answer.by === "lead" ? "its lead answered" : answer.by === "filament" ? "Filament answered: not now" : "the developer answered");
+    go(was, answer == null ? "no answer: the wait was cut" : answer.modeSwitch ? "the developer switched the mode" : answer.by === "lead" ? "its lead answered" : answer.lapsed ? `Filament said no: ${unansweredWhy(answer.lapsed)}` : answer.by === "filament" ? "Filament answered: not now" : "the developer answered");
     if (!answer?.modeSwitch) endLook(look);
     if (answer == null) return notRun([u])[0];
     if (answer.by === "filament") return refusedCall(u, answer.text, null);
@@ -1537,10 +1540,12 @@ async function loopTurn(a, ctl) {
     const ends = cut ? AbortSignal.any([cut, gone]) : gone;
     /** @type {any} */
     let answer = null;
-    /** @type {{ allow: boolean, words: string } | null} */
+    /** @type {import("./remote-commands.js").ThereReply | null} */
     let reply = null;
     for (;;) {
       answer = await there.answer(id, { check: (x) => checkAnswer(form, x), signal: ends });
+      // Nobody answered it in its wait (core/card-wait.js): Filament says no for the person.
+      if (answer?.lapsed) answer = lapsedAnswer(form, answer.lapsed);
       const r = thereReply(answer);
       if (r !== "switched") {
         reply = r;
@@ -1554,9 +1559,10 @@ async function loopTurn(a, ctl) {
     // Settled on that machine — allowed there by its own person or the device that started it, or its exec ended there:
     // the card leaves this chat, saying so.
     const elsewhere = reply || !gone.aborted ? "" : gone.reason === ANSWERED_THERE ? "answered" : gone.reason === ENDED_THERE ? "ended" : "";
-    emit({ type: "ask-end", round, id, call: String(u.id), outcome: answer?.outcome ?? "cancelled", words: elsewhere ? [`${elsewhere === "answered" ? "Answered" : "Ended"} on ${q.machine}`] : answerWords(form, answer), ...(elsewhere ? { there: q.machine } : {}) });
-    go(was, elsewhere ? `${elsewhere} on ${q.machine}` : !reply ? "no answer: the wait was cut" : reply.allow ? `the developer allowed it on ${q.machine}` : `the developer denied it on ${q.machine}`);
-    notes.push(`agent: ${u.name} asked on ${q.machine} (${q.rule ? `the rule ${q.rule} here` : `${q.mode} mode there`}) — ${elsewhere ? `${elsewhere} on ${q.machine}` : !reply ? "no answer, the wait was cut" : reply.allow ? "the developer allowed it" : "the developer denied it"}`);
+    emit({ type: "ask-end", round, id, call: String(u.id), outcome: answer?.outcome ?? "cancelled", words: elsewhere ? [`${elsewhere === "answered" ? "Answered" : "Ended"} on ${q.machine}`] : answerWords(form, answer), ...(elsewhere ? { there: q.machine } : {}), ...(reply?.lapsed ? { lapsed: reply.lapsed } : {}) });
+    const how = !reply ? "" : reply.allow ? "the developer allowed it" : reply.lapsed ? `Filament said no: ${unansweredWhy(reply.lapsed)}` : "the developer denied it";
+    go(was, elsewhere ? `${elsewhere} on ${q.machine}` : !reply ? "no answer: the wait was cut" : `${how} on ${q.machine}`);
+    notes.push(`agent: ${u.name} asked on ${q.machine} (${q.rule ? `the rule ${q.rule} here` : `${q.mode} mode there`}) — ${elsewhere ? `${elsewhere} on ${q.machine}` : !reply ? "no answer, the wait was cut" : how}`);
     return reply;
   };
   const runTools = async (uses, results, from) => {
@@ -3196,7 +3202,7 @@ async function loopTurn(a, ctl) {
   // Resume: the parked reply's pending tool gets the developer's answer as its result — a question's answer as text,
   // a permission as the tool running (or a refusal in their words) — and the reply's remaining tools run now.
   if (a.resume) {
-    const { paused, answer, allow = false, modeSwitch = false } = a.resume;
+    const { paused, answer, allow = false, modeSwitch = false, lapsed = 0 } = a.resume;
     go("acting", "resumed");
     const results = [...paused.results];
     // What came back before the pause is the round's as much as what runs now: a Force stop keeps it (the bug report's
@@ -3218,6 +3224,13 @@ async function loopTurn(a, ctl) {
       if (!("pause" in v)) endLook(paused.look);
       if ("pause" in v) return pauseWith(parkedFor(v.pause, p, paused.remaining, results), v.pause.question);
       results.push("result" in v ? v.result : "ask" in v ? await askInPlace(p, v.ask) : await runOne(p, v.run));
+    } else if (lapsed) {
+      // Nobody answered its card in its wait (core/card-wait.js, the owner's of 11-30): Filament said no for the person,
+      // in its own words, and the turn goes on past it. Said as the card's end, which the run's end counts.
+      endLook(paused.look);
+      notes.push(`agent: ${paused.pending.name} refused — ${unansweredWhy(lapsed)}, so Filament said no for the developer`);
+      results.push(refusedCall(paused.pending, unansweredText(lapsed), null));
+      emit({ type: "ask-end", round, call: String(paused.pending.id), kind: "permission", tool: paused.pending.name, outcome: "answered", words: [`Not answered in ${waitedWords(lapsed)}: Filament said no for you, and the agent went on without it`], lapsed });
     } else {
       endLook(paused.look);
       results.push(await answered(paused.pending, answer, { allow, offerLine: true, review: !!paused.review, asked: paused.question || "" }));

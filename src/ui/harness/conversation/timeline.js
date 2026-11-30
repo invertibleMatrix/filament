@@ -29,7 +29,7 @@ import { onceAFrame } from "../lib/once-a-frame.js";
 import { nextFrame } from "../lib/weak-frame.js";
 import { createStreamPace } from "../lib/stream-pace.js";
 import { ICONS } from "../lib/icons.js";
-import { userRow, ownRow, resumedRow, goalRoundRow, wokeRow, syncRow, teamResultRow, watchedRow, guidedRow, guideCard, reviewedChip, flowSaidRow, briefRow, deliveredEl, unusedEl, flowOfferEl, planOfferEl, planReadyEl, useEl, flowEl, parallelEl, planEl, markNamed, workFold, afterFold, tallyBetween, footerEl, treeCard, TREE_ROWS, outsideLine, shimNote, commandAnswer } from "./turn.js";
+import { userRow, ownRow, resumedRow, unansweredRow, goalRoundRow, wokeRow, syncRow, teamResultRow, watchedRow, guidedRow, guideCard, reviewedChip, flowSaidRow, briefRow, deliveredEl, unusedEl, flowOfferEl, planOfferEl, planReadyEl, useEl, flowEl, parallelEl, planEl, markNamed, workFold, afterFold, tallyBetween, footerEl, treeCard, TREE_ROWS, outsideLine, shimNote, commandAnswer } from "./turn.js";
 import { takeWork, heldWords, endedCompactions, composedCompactions, isOwnDuring, ownRowOf, unsent, newestOnRecord, turnNumbered, cardStands } from "./history.js";
 import { overruleMark } from "../composer/overrule-line.js";
 import { compactingRow } from "./compacting.js";
@@ -85,7 +85,7 @@ const LIVE = new Set(["streaming", "paused"]);
  * (`finish`). A turn of the page's own moves on them after it is drawn — numbered as it ends, sent from its waiting
  * row — and its row is then drawn anew. Each is compared as it is. @param {any} turn
  */
-const rowMadeOf = (turn) => [turn.n, turn.engine, unsent(turn), turn.past, turn.history, turn.userText, turn.userContent, turn.own, turn.resumed, turn.goalRound, turn.woke, turn.synced, turn.teamResult, turn.flowSaid, turn.brief, turn.watched, turn.guided];
+const rowMadeOf = (turn) => [turn.n, turn.engine, unsent(turn), turn.past, turn.history, turn.userText, turn.userContent, turn.own, turn.resumed, turn.by, turn.goalRound, turn.woke, turn.synced, turn.teamResult, turn.flowSaid, turn.brief, turn.watched, turn.guided];
 /** @param {any} turn */
 const foldMadeOf = (turn) => [turn.status, turn.stopped, turn.startedAt, turn.endedAt];
 /** @param {any[]} a @param {any[]} b */
@@ -1741,7 +1741,7 @@ export function createTimeline(host, cb) {
       const card = turn.past && !turn.history;
       // A turn its coding agent began by itself (HarnessV3-ACP AC3-9) has no message: its row says what began it. So
       // does the one Filament sent to go on with a turn a restart cut off (HarnessV3-TaskGraph-v2 TG2-D83).
-      const userEl = card ? h("div") : turn.own ? ownRow(turn) : turn.resumed ? resumedRow() : turn.goalRound ? goalRoundRow(turn) : turn.woke ? wokeRow(turn) : turn.synced ? syncRow(turn) : turn.teamResult ? teamResultRow(turn) : turn.flowSaid ? flowSaidRow(turn) : turn.brief ? briefRow(turn, { onCopy: () => { const t = turn.brief?.text || ""; if (t && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {}); } }) : turn.watched ? watchedRow(turn) : turn.guided ? guidedRow(turn) : userRow(turn, {
+      const userEl = card ? h("div") : turn.own ? ownRow(turn) : turn.resumed ? resumedRow() : turn.by === "unanswered" ? unansweredRow(turn) : turn.goalRound ? goalRoundRow(turn) : turn.woke ? wokeRow(turn) : turn.synced ? syncRow(turn) : turn.teamResult ? teamResultRow(turn) : turn.flowSaid ? flowSaidRow(turn) : turn.brief ? briefRow(turn, { onCopy: () => { const t = turn.brief?.text || ""; if (t && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {}); } }) : turn.watched ? watchedRow(turn) : turn.guided ? guidedRow(turn) : userRow(turn, {
         onCopy: () => { const t = turn.userText || ""; if (t && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {}); },
         // A message on no record (a waiting row's) has nothing to rewind: it sends itself, or is cancelled.
         onRewind: unsent(turn) ? undefined : () => cb.onRewind?.(chat, turn),

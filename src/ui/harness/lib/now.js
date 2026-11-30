@@ -28,14 +28,15 @@ import { workerCalled } from "./team.js";
 /**
  * The runs list's row (GET /api/runs; services/runs.js RunMeta).
  * @typedef {{ id: string, kind: string, status: string, startedAt: number, endedAt: number | null,
- *   parentId?: string | null, events?: number, meta?: any, summary?: any }} RunRow
+ *   parentId?: string | null, events?: number, meta?: any, summary?: any, unanswered?: number }} RunRow
  */
 
 /**
- * A turn's newest events, folded: its round, the calls still open, its loop's state, and the question it waits on.
- * `n`: the newest event number read, which the next read starts after.
+ * A turn's newest events, folded: its round, the calls still open, its loop's state, the question it waits on, and
+ * how many of its permission cards nobody answered in their wait, which Filament said no to for the person
+ * (`unanswered`, core/card-wait.js). `n`: the newest event number read, which the next read starts after.
  * @typedef {{ n: number, round: number, calls: Map<string, { name: string, card: any }>, state: any,
- *   ask: { kind: string, id: string | null, question: string, at: number } | null }} RunFold
+ *   ask: { kind: string, id: string | null, question: string, at: number } | null, unanswered: number }} RunFold
  */
 
 /**
@@ -97,7 +98,7 @@ export const FOLD_TYPES = Object.freeze(new Set(["round-start", "tool-start", "t
 export const FOLD_TAIL = 240;
 
 /** @returns {RunFold} */
-export const blankFold = () => ({ n: 0, round: 0, calls: new Map(), state: null, ask: null });
+export const blankFold = () => ({ n: 0, round: 0, calls: new Map(), state: null, ask: null, unanswered: 0 });
 
 /**
  * Fold a page of a turn's events into what it does now. A round's start closes the calls of the round before it (the
@@ -133,11 +134,21 @@ export function foldEvents(f, events) {
         break;
       case "ask-end":
         if (!f.ask || f.ask.id == null || f.ask.id === String(e.id)) f.ask = null;
+        if (Number(e.lapsed) > 0) f.unanswered += 1;
         break;
     }
   }
   return f;
 }
+
+/**
+ * A turn's permission cards nobody answered in their wait, which Filament said no to for you (core/card-wait.js, the
+ * owner's of 11-30): what its fold read, what its run counted as it ran, what its end said — the most of them.
+ * @param {RunRow} r @param {RunFold | null | undefined} f
+ */
+const unansweredOf = (r, f) => Math.max(Number(f?.unanswered) || 0, Number(r.unanswered) || 0, Number(r.summary?.unanswered) || 0);
+/** Such cards in a row's words: the turn was asked, nobody answered, and it went on without them. @param {number} n */
+export const unansweredWords = (n) => (n === 1 ? "went on past a card you didn't answer" : `went on past ${n} cards you didn't answer`);
 
 /** Words on one line: a row's CSS cuts what does not fit, and its hover says it whole. @param {unknown} s */
 const oneLine = (s) => String(s || "").replace(/\s+/g, " ").trim();
@@ -418,7 +429,7 @@ export function nowRows(o) {
       const known = !!o.chats(chain);
       works.push(row(chain, {
         ...(lead ? { icon: "users", tile: /** @type {const} */ ("lead"), ...(known ? {} : { title: `${crew?.team} · lead` }) } : {}),
-        fact: [lead && known ? `${crew?.team} leads` : "", foldLine(f), more, commandsCount(o.commands?.get(chain)), flowsFact(flowsGoing(chain))].filter(Boolean).join(" · "),
+        fact: [lead && known ? `${crew?.team} leads` : "", foldLine(f), more, commandsCount(o.commands?.get(chain)), flowsFact(flowsGoing(chain)), unansweredOf(r, f) ? unansweredWords(unansweredOf(r, f)) : ""].filter(Boolean).join(" · "),
         team: lead ? String(crew?.team || "") : "",
         step: foldLine(f),
         model,
@@ -430,7 +441,7 @@ export function nowRows(o) {
       const failed = r.status === "error" || r.status === "failed";
       // A chat's failure in the words an agent's is said in, and kept as it goes on to Done once seen (stayRow).
       if (failed) needs.push(row(chain, { group: "needs", fact: failedWords(r), tone: "error", icon: "circleAlert", model, at: Number(r.endedAt) || r.startedAt }));
-      else done.push(row(chain, { group: "done", fact: r.status === "stopped" || r.status === "aborted" ? "stopped" : "finished", icon: "check", tile: "done", model, at: Number(r.endedAt) || r.startedAt }));
+      else done.push(row(chain, { group: "done", fact: [r.status === "stopped" || r.status === "aborted" ? "stopped" : "finished", unansweredOf(r, f) ? unansweredWords(unansweredOf(r, f)) : ""].filter(Boolean).join(" · "), icon: "check", tile: "done", model, at: Number(r.endedAt) || r.startedAt }));
     }
   }
   // Another tab's turn, or a chat's move, on a session this page runs nothing in. A team on the side's chat is said as a

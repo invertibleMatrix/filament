@@ -173,7 +173,7 @@ export function workerLine(mk, row, o) {
 /**
  * @typedef {{
  *   answer: (chat: any, text: string) => void,
- *   permit: (chat: any, a: import("./interaction.js").PermissionAnswer) => void,
+ *   permit: (chat: any, a: import("./interaction.js").PermissionAnswer & { card?: string }) => void,
  *   always: (chat: any, offer: import("../lib/labels.js").Offer) => void,
  *   alwaysInChat?: (chat: any, keeps: import("../lib/labels.js").Keeps) => void,
  *   workerAnswer: (id: string, a: WorkerAnswer) => Promise<boolean>,
@@ -280,7 +280,7 @@ export function createDecisions(io, o = {}) {
   const pauseBlock = (chat, turn, coder) => {
     const p = turn.paused;
     if (coder) return loopWaits(mk, p, coder);
-    if (p.kind === "permission") return permissionBlock(turn, { onAnswer: (a) => io.permit(chat, a), onAlways: (offer) => io.always(chat, offer), ...keeper(chat) }, { h: mk });
+    if (p.kind === "permission") return permissionBlock(turn, { onAnswer: (a) => io.permit(chat, { ...a, ...(p.call ? { card: p.call } : {}) }), onAlways: (offer) => io.always(chat, offer), ...keeper(chat) }, { h: mk });
     return inputBlock(turn, { onAnswer: (text) => io.answer(chat, text) }, { h: mk });
   };
 

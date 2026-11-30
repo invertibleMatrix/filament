@@ -10,6 +10,7 @@ import { PROMPT, readAlongReport } from "./agent/prompt.js";
 import { unansweredAs, unattendedAsk } from "./agent/tools.js";
 import { ALWAYS_REASON, cardHandedOver, nobodyAnswer } from "../adapters/agents/asks.js";
 import { LATE_OBJECTION } from "../core/refusal-words.js";
+import { unansweredWhy } from "../core/card-wait.js";
 import { clip } from "../core/text.js";
 import { WATCHER, guideBlock } from "../core/watchers.js";
 
@@ -131,10 +132,11 @@ export function workerAsker(registry, host, tell = null) {
     const deaf = !j.hears || cardHandedOver(form);
     /** The no's words go into its turn as a note (`tell`), so the answer says they are told. */
     const told = deaf && !!tell;
-    // Its question to its lead waits (HarnessV3-TaskGraph-v2 TG2-D49): Filament says not now, nobody asked.
+    // Its question to its lead waits (HarnessV3-TaskGraph-v2 TG2-D49): Filament says not now, nobody asked. Or nobody
+    // answered its card in its wait (core/card-wait.js): Filament said no for the person.
     if (a.by === "filament") {
       if (told) tell?.(a.text, SHIM);
-      return permission(a.text, LEAD_ASK_WAITS, undefined, told);
+      return { ...permission(a.text, a.lapsed ? unansweredWhy(a.lapsed) : LEAD_ASK_WAITS, undefined, told), ...(a.lapsed ? { lapsed: a.lapsed } : {}) };
     }
     if (a.modeSwitch) return { outcome: "switched" };
     if (a.allow === true) return permission(undefined, undefined, a.by);

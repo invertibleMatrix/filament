@@ -97,6 +97,7 @@ import { onEndShown, runOwnCommand, runningShells, stopShell, tellLater } from "
 import { SUBJECT_CHARS, envelopeLine, subjectOf } from "./envelopes.js";
 import { ANSWERED_THERE, SEND_COPY, UNREACHABLE_AFTER_MS, UNREACHABLE_AGAIN_MS, createRemoteAgents, fencedThere, sendsKept, unreachableWords, wordsThere } from "./remote-agents.js";
 import { unnoticed } from "../../core/notices.js";
+import { cardWaitMs, unansweredText, unansweredWhy } from "../../core/card-wait.js";
 import { answeredAs } from "../../core/answering-model.js";
 import { countedAs } from "../../services/token-calib.js";
 import { convoChars, registryCensus } from "../../services/memory-log.js";
@@ -2407,6 +2408,10 @@ export const remoteAsked = (machine, a) => {
     ...(options.length ? { options } : {}),
     // A question there that takes its choices alone (its `words` false): no words of the person's are offered for it.
     ...(!permission && a.words === false ? { words: false } : {}),
+    // It waits there, by its chat's own wait there (core/card-wait.js): Filament there says no for the person once nobody
+    // answered it, and its card here ends with it — never a no of this machine's, which would reach that machine as
+    // the person's own words.
+    waitsThere: true,
   };
 };
 
@@ -5568,6 +5573,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const kept = o.left.length ? `; kept here: ${o.left.slice(0, 3).map((l) => l.path).join(", ")}${o.left.length > 3 ? ` and ${o.left.length - 3} more` : ""}` : "";
     const q = { tool: SEND_COPY, verb: "wants to send", args: `a copy of ${o.project} to ${o.machine}: ${o.files} files, ${size}${kept}`, question: `Send a copy of ${o.project} to ${o.machine} for this sub-agent to work in? ${o.files} files, ${size} as a bundle.${loose}${held} Asked once for this project and machine: later launches send what changed.`, machine: o.machine, kind: /** @type {const} */ ("permission") };
     const a = registryApi ? await registryApi.ask(sa.id, q, { signal }) : null;
+    // Nobody answered its card in the chat's wait (core/card-wait.js): Filament's no, said as Filament's.
+    if (a?.lapsed) throw Object.assign(new Error(`no copy of ${o.project} went to ${o.machine}: ${unansweredWhy(a.lapsed)}, so Filament said no for you`), { said: true });
     return a?.allow === true;
   };
   /**
@@ -10887,7 +10894,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * plan's s-asks, `remoteTurn`): `machine` names that machine, `kind` and `options` a question's choices; the person's
      * press alone answers it (`answer`), and a signal let go as answered there (remote-agents.js `ANSWERED_THERE`) says so.
      * `verb`: what its card says it wants, where its tool is no call's (a project's copy sent there: "wants to send").
-     * @param {string} id @param {import("./loop.js").AskedCall & { machine?: string, kind?: "permission" | "question", options?: string[], words?: boolean, verb?: string }} q
+     * `waitsThere`: an ask of its chat on another machine, which waits there by that chat's wait.
+     * @param {string} id @param {import("./loop.js").AskedCall & { machine?: string, kind?: "permission" | "question", options?: string[], words?: boolean, verb?: string, waitsThere?: boolean }} q
      * @param {{ signal?: AbortSignal | null }} [o]
      * @returns {Promise<import("./loop.js").AskAnswer | null>}
      */
@@ -10901,14 +10909,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (open) return Promise.resolve({ text: `Not now: your question to your lead (ask ${open.n}) waits for its answer — run this once it is answered.`, by: /** @type {const} */ ("filament") });
       return new Promise((resolve) => {
         const onAbort = () => settle(null);
+        /** @type {ReturnType<typeof setTimeout> | null} */
+        let lapse = null;
         /** @param {import("./loop.js").AskAnswer | null} answer */
         const settle = (answer) => {
+          if (lapse) clearTimeout(lapse);
           signal?.removeEventListener("abort", onAbort);
           run.asking = null;
           run.progress.asking = null;
           askSaid(sa, n, false);
           const there = answer == null && signal?.reason === ANSWERED_THERE ? { there: q.machine } : {};
-          toParent(sa, { type: "subagent-ask-end", agentId: sa.id, answered: answer != null, ...(answer?.by ? { by: answer.by, allowed: answer.allow === true, words: answer.text } : {}), ...there });
+          toParent(sa, { type: "subagent-ask-end", agentId: sa.id, answered: answer != null, ...(answer?.by ? { by: answer.by, allowed: answer.allow === true, words: answer.text } : {}), ...(answer?.lapsed ? { lapsed: answer.lapsed } : {}), ...there });
           changed(sa);
           progressed(sa);
           resolve(answer);
@@ -10923,6 +10934,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         toParent(sa, { type: "subagent-ask", agentId: sa.id, tool: q.tool, args: q.args, question: q.question, ask: n, ...where });
         changed(sa);
         progressed(sa);
+        // A permission waits its chat's `loop.cardWait` (core/card-wait.js, the owner's of 11-30): nobody answered by then,
+        // Filament says no for the person, in its own words. A question waits until they answer, and an ask that waits on
+        // another machine by that machine's wait (`waitsThere`).
+        const wait = (q.kind || "permission") === "permission" && !q.waitsThere ? cardWaitMs(settingsOf(sa.chainId).doc) : null;
+        if (wait) {
+          lapse = setTimeout(() => settle({ text: unansweredText(wait), by: "filament", lapsed: wait }), wait);
+          lapse.unref?.();
+        }
       });
     },
     /**

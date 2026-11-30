@@ -200,16 +200,16 @@ export const queuedFiles = (it) => (typeof it === "string" ? [] : Array.isArray(
 export const queuedOverrules = (it) => (typeof it === "string" || !Array.isArray(it?.overrules) ? [] : it.overrules);
 /**
  * What a queued message answers, as its send takes it — a card's question (`sendAsIs`, a switch's `carry`), a waiting
- * call's permission switch (`modeSwitch`) or its card's press (`allow`): nothing, for most. Read from a message, a
- * waiting row's options, or what a reload kept.
- * @param {string | Record<string, any>} it @returns {{ sendAsIs?: true, carry?: string, modeSwitch?: true, allow?: boolean }}
+ * call's permission switch (`modeSwitch`) or its card's press (`allow`), with the call that card waits on (`card`):
+ * nothing, for most. Read from a message, a waiting row's options, or what a reload kept.
+ * @param {string | Record<string, any>} it @returns {{ sendAsIs?: true, carry?: string, modeSwitch?: true, allow?: boolean, card?: string }}
  */
 export const queuedAnswer = (it) =>
   typeof it === "string" ? {} : {
     ...(it?.sendAsIs === true ? { sendAsIs: true } : {}),
     ...(typeof it?.carry === "string" && it.carry ? { carry: it.carry } : {}),
     ...(it?.modeSwitch === true ? { modeSwitch: true } : {}),
-    ...(typeof it?.allow === "boolean" ? { allow: it.allow } : {}),
+    ...(typeof it?.allow === "boolean" ? { allow: it.allow, ...(typeof it?.card === "string" && it.card ? { card: it.card } : {}) } : {}),
   };
 /**
  * The row a queued message was sent by, as its send takes it — read from a message, or what a reload kept: none for a

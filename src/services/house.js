@@ -73,6 +73,8 @@ export const HOUSE_ONLY_HEADERS = Object.freeze([
   "x-filament-housekeeping",
   "x-filament-mode-switch",
   "x-filament-allow",
+  // Filament's no for the person to a permission card nobody answered in its wait, the ms it waited (core/card-wait.js).
+  "x-filament-lapsed",
   "x-filament-compaction",
   "x-filament-stands-on",
   "x-filament-compaction-line",

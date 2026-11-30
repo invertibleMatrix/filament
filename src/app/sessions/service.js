@@ -86,6 +86,7 @@ import { commandsOf } from "../agent/commands.js";
 import { IDLE_BESIDE_WAKE_LINE, LETTER_WAKE_LINE, WAKE_HELD, WAKE_ROOM, isWakeMessage, wakeLineFor } from "./wake.js";
 import { DRIVE_MS, afterTurn, driveOf, goalRoundLine, goalRoundOf, haltLine, wordsOf } from "../../core/goal-drive.js";
 import { TURN_BY, byOfTurn, turnBy } from "../../core/turn-by.js";
+import { cardWaitMs, unansweredLine, unansweredWhy } from "../../core/card-wait.js";
 import { createStretches } from "./stretch.js";
 import { isSyncMessage } from "../../core/space.js";
 import { isRecordBlock, isTeamResult, recordBlock } from "../../core/beside.js";
@@ -493,6 +494,7 @@ export function settingsChangeOfLine(line) {
  *   graphChecks?: ((chainId: string) => number) | null,
  *   goalRound?: ((chainId: string) => void) | null,
  *   roomMade?: ((chainId: string) => void) | null,
+ *   cardUnanswered?: ((chainId: string) => Promise<{ status: number, body: any }>) | null,
  *   roomHoldMs?: number,
  *   idleWake?: Pick<import("./idle-wake.js").IdleWaker, "ended" | "began" | "stopped" | "cancel" | "next" | "list"> | null,
  *   letters?: { heard: (chainId: string, typed: unknown) => void } | null,
@@ -511,6 +513,9 @@ export function settingsChangeOfLine(line) {
  *   11-11): its number, whether it failed or the person stopped it, and its start. Absent, nothing hears it.
  *   `goalRound` sends a chat its driving goal's next round, once the turn whose end owed it lets go (core/goal-drive.js; the
  *   server's waker). Absent, no goal is driven past its turn.
+ *   `cardUnanswered` sends a chat Filament's no for the person to the permission card its loop's turn paused on, once
+ *   nobody answered it in its wait (core/card-wait.js, `by: "unanswered"`; the server's own turn). Absent, the card
+ *   waits until the person answers it.
  *   `wakeComing`: whether a turn that wakes a chat's agent is on its way — the waker's (wake.js), or its coding agent's
  *   own (AC3-9) —, which keeps its work stretch going (stretch.js). Absent, none is. `graphChecks`: how many of a
  *   chat's task graph's checks Filament runs now, whose verdict wakes its agent — they keep its stretch going too.
@@ -563,7 +568,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -682,6 +687,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   const questionOver = (chainId, why) => {
     clearTimeout(lapses.get(chainId)?.timer);
     lapses.delete(chainId);
+    clearTimeout(cardWaits.get(chainId)?.timer);
+    cardWaits.delete(chainId);
+    saidNo.delete(chainId);
     subagents?.pauseLetGo?.(chainId);
     parks?.letGo(chainId);
     publish?.(chainId, { type: "question-over", why });
@@ -716,6 +724,78 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       questionOver(chainId, "lapsed");
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chainId}: the lapse of its question was not heard (${e?.message || e})`);
+    }
+  };
+  /**
+   * Each session's permission card watched for its wait (`watchCardWait`): when it was asked, the wait it is watched
+   * for, and the timer at its end.
+   */
+  const cardWaits = /** @type {Map<string, { at: number, wait: number, timer: ReturnType<typeof setTimeout> }>} */ (new Map());
+  /**
+   * The card each session's no was sent for, by when it was asked: Filament says no for the person once a card. A no
+   * the turn refused — the chat's folder out of reach, its model gone — leaves the card to the person, never asked again
+   * at once by that turn's end; Filament's next start tries it once more (`watchCardWaits`).
+   */
+  const saidNo = /** @type {Map<string, number>} */ (new Map());
+  /**
+   * The permission card a turn of the session's loop paused on, watched for its wait (core/card-wait.js, the owner's of
+   * 11-30): nobody answered it in the chat's `loop.cardWait`, Filament sends the chat its no for the person
+   * (`cardUnanswered`), and the paused turn goes on past it. Watched from the end of the turn that asked, as Filament
+   * starts for each card left waiting (`watchCardWaits`), and again as the chat's wait is set anew, which the card
+   * then waits by. A question waits until the person answers it. @param {string} chainId
+   */
+  const watchCardWait = (chainId) => {
+    const p = askingNow(chainId);
+    const at = p?.kind === "permission" ? Number(p.at) || 0 : 0;
+    if (saidNo.has(chainId) && saidNo.get(chainId) !== at) saidNo.delete(chainId);
+    const wait = at && cardUnanswered && !saidNo.has(chainId) ? cardWaitMs(resolveChainSettings(archive(), config.get(), chainId)?.effective ?? null) || 0 : 0;
+    const was = cardWaits.get(chainId);
+    if (was?.at === at && was.wait === wait) return;
+    clearTimeout(was?.timer);
+    cardWaits.delete(chainId);
+    if (!wait) return;
+    const timer = setTimeout(() => void cardWaitOver(chainId, at), Math.max(0, at + wait - now()));
+    timer.unref?.();
+    cardWaits.set(chainId, { at, wait, timer });
+  };
+  /** Whether a settings write set the cards' wait anew. @param {readonly { path: string }[]} changes */
+  const cardWaitSet = (changes) => changes.some((c) => c.path === "loop.cardWait");
+  /**
+   * Each chat's permission card watched for its wait again (`watchCardWait`): as Filament starts, and as the wait is
+   * set anew. → how many chats. @param {readonly string[]} ids
+   */
+  const rewatchCards = (ids) => {
+    for (const id of ids)
+      try {
+        watchCardWait(id);
+      } catch (/** @type {any} */ e) {
+        log("warn", `sessions: session ${id}: its permission card's wait is not watched (${e?.message || e})`);
+      }
+    return ids.length;
+  };
+  /**
+   * A watched card's wait is over: still the one asked then, waiting, past the chat's wait as it stands now, Filament
+   * answers it for the person, once. One answered, let go or asked anew since is nothing to this watch. A refusal of
+   * the turn leaves the card to the person: a turn that holds the chat answers it, and so does the message room is
+   * made for.
+   * @param {string} chainId @param {number} at
+   */
+  const cardWaitOver = async (chainId, at) => {
+    if (cardWaits.get(chainId)?.at !== at) return;
+    cardWaits.delete(chainId);
+    try {
+      if (!archive().hasChain(chainId)) return;
+      const p = askingNow(chainId);
+      if (p?.kind !== "permission" || (Number(p.at) || 0) !== at) return;
+      const wait = cardWaitMs(resolveChainSettings(archive(), config.get(), chainId)?.effective ?? null);
+      if (!wait) return;
+      if (now() < at + wait) return void watchCardWait(chainId);
+      saidNo.set(chainId, at);
+      const r = await /** @type {NonNullable<typeof cardUnanswered>} */ (cardUnanswered)(chainId);
+      if (r.status >= 200 && r.status < 300) log("info", `sessions: session ${chainId}: ${unansweredWhy(wait).replace(/^nobody answered its/, "nobody answered its permission")}; Filament said no for the person, and the turn goes on`);
+      else log("info", `sessions: session ${chainId}: its permission card's wait is over, and Filament's no did not go (${String(r.body?.error || `HTTP ${r.status}`)}): the card waits for the person`);
+    } catch (/** @type {any} */ e) {
+      log("warn", `sessions: session ${chainId}: Filament's no to its unanswered permission card did not go (${e?.message || e}): the card waits for the person`);
     }
   };
   /** Whether the person pressed Stop and no turn has begun since (`meta.lastStop`, FO-D50). @param {any} chain */
@@ -2005,6 +2085,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const chain = chainOf(id);
     const r = memory.patchSessionSettings(chain.id, { patch, unset: Array.isArray(unset) ? unset.map(String) : [] }, { via, audit, title });
     if (r.errors.length) throw refusal(400, r.errors.join("; "), { errors: r.errors });
+    // A permission card waiting in the chat waits by its wait as set now (`watchCardWait`).
+    if (cardWaitSet(r.changes)) rewatchCards([chain.id]);
     return { ok: true, changes: r.changes, ...writeAnswer(settingsOf(chain.id)) };
   }
 
@@ -2421,6 +2503,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (!set || !save) throw refusal(501, "this configuration is read-only here: your defaults cannot be written");
       changeConfig({ set: (c) => set.call(config, c), save: () => save.call(config) }, { ...structuredClone(cfg), sessions: { ...(cfg.sessions || {}), defaults: r.layer } });
       ops.record?.("config", `your session defaults changed (${r.changes.length} setting${r.changes.length === 1 ? "" : "s"})`, { sub: "session-defaults", detail: { changes: r.changes.map((/** @type {any} */ c) => c.path) } });
+      // Each chat's permission card waiting waits by the wait it takes from your defaults now (`watchCardWait`).
+      if (cardWaitSet(r.changes)) rewatchCards(archive().pausedCards?.() || []);
     }
     return { ok: true, changes: r.changes, ...defaultsOf() };
   }
@@ -2475,7 +2559,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * traffic addressed to this chain, then stamp the turn with the settings hash and the composition. The reply goes
    * to `res` in the Anthropic wire shape (SSE when `stream`), exactly as a `/v1/messages` client would get it.
    * @param {string} id
-   * @param {{ content: any, stream?: boolean, permissions?: string | null, allow?: boolean, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, runEvents?: boolean, sendAsIs?: boolean, unattended?: boolean, overrules?: unknown, use?: unknown, useTeams?: unknown, flow?: boolean, parallel?: boolean, plan?: boolean, carry?: string, resume?: boolean, wake?: boolean, goal?: boolean, sync?: boolean, beside?: boolean, byFilament?: boolean, thread?: boolean, watch?: boolean, works?: boolean, by?: unknown, sendId?: unknown, continues?: unknown }} input
+   * @param {{ content: any, stream?: boolean, permissions?: string | null, allow?: boolean, card?: string, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, runEvents?: boolean, sendAsIs?: boolean, unattended?: boolean, overrules?: unknown, use?: unknown, useTeams?: unknown, flow?: boolean, parallel?: boolean, plan?: boolean, carry?: string, resume?: boolean, wake?: boolean, goal?: boolean, sync?: boolean, beside?: boolean, byFilament?: boolean, thread?: boolean, watch?: boolean, works?: boolean, by?: unknown, sendId?: unknown, continues?: unknown }} input
    *   `by`: who begins the turn (core/turn-by.js `turnBy`), the person's message where it names none; each boolean below
    *   names its kind as an older caller did, read as that kind — two kinds at once, or a `by` no kind is, refused 400.
    *   `routine`, `ask` and `team`: a routine's run, a Space ask's run, a team's opening, each its chat's first message,
@@ -2486,7 +2570,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   of Filament's own loop that did work goes on from its last finished round (`goingOn`)
    *   `allow`: the person's press on the card of the call the chat's turn waits on — true for Allow, the one way it
    *   runs; false for Deny, which answers it "Not run" in its words whatever they say; without it a message answers it
-   *   "Not run" too, unless it is /allow alone
+   *   "Not run" too, unless it is /allow alone; `card`: with it, the call the card pressed on waits on — a press for a
+   *   card that waits no more answers nothing
    *   `overrules` ([{ agentId, exchange, name?, question? }]): the saved agents' answers the message overrules
    *   `along` ([tag]): the saved agents the message names past its start (an `@tag` in its words): Filament asks each of
    *   them the message once the turn can no longer be refused, and the turn waits for their answers
@@ -2565,7 +2650,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // Nor in a chat the person archived, or one of a project they archived (`notByItself`), whatever came, and whether
     // or not a turn holds it now: final for the waker, and what came waits for the chat's next turn.
     // Asked once, for the three turns it holds back: a wake here, a goal's round and a resume below.
-    const alone = by === "wake" || by === "goal" || by === "resume" ? notByItself(chain) : null;
+    const alone = by === "wake" || by === "goal" || by === "resume" || by === "unanswered" ? notByItself(chain) : null;
     if (waking && alone) throw refusal(409, `${archivedSaid(alone)}, and Filament starts no turn in it by itself: its next turn carries what came`, { wake: "archived" });
     if (waking && (held || own)) throw refusal(409, WAKE_HELD, { wake: "held" });
     // Nor while room is made for the chat, nor before the person's message it was made for has gone (the owner's of
@@ -2670,6 +2755,17 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (by === "ask" && !chain.meta?.ask) throw refusal(409, "an app's ask runs in the chat Filament made for it, and this is none");
     if (by === "team" && (chain.kind !== "team" || !chain.meta?.beside)) throw refusal(409, "a team's opening goes to the team's own chat beside, and this is none");
     if (who.opens && archive().newestTurnN(chain.id) > 0) throw refusal(409, `${who.what} is its chat's first message, and this chat has turns`);
+    // Filament's no for the person to a permission card the loop's turn paused on, nobody answered in its wait
+    // (core/card-wait.js, the owner's of 11-30): only while that card still waits — its wait over, read below with the
+    // chat's settings —, and as a wake goes: never over a turn, which answers the card itself, in a chat the person
+    // archived or stopped, or while room is made for the chat.
+    const lapsing = by === "unanswered";
+    const lapsedCard = lapsing ? pausedNow(chain) : null;
+    if (lapsing && alone) throw refusal(409, `${archivedSaid(alone)}, and Filament starts no turn in it by itself: its card waits for your answer`, { unanswered: "archived" });
+    if (lapsing && stoppedSince(chain)) throw refusal(409, "the chat was stopped: its card waits for your answer", { unanswered: "stopped" });
+    if (lapsing && (held || own)) throw refusal(409, "a turn holds the chat: it answers the card", { unanswered: "held" });
+    if (lapsing && roomNow(chain.id)) throw refusal(409, WAKE_ROOM, { unanswered: "room" });
+    if (lapsing && lapsedCard?.kind !== "permission") throw refusal(409, "no permission card of Filament's loop waits in this chat", { unanswered: "answered" });
     // Filament's own turn going on with one a restart cut off (TG2-D83): Filament's words, not the client's.
     const resuming = by === "resume";
     // Nor in a chat the person archived (`notByItself`): the start's plan holds its cut turn (resume-cut.js
@@ -2677,8 +2773,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (resuming && alone) throw refusal(409, `${archivedSaid(alone)}, and Filament starts no turn in it by itself: its next turn goes on from what the cut turn had done`);
     // …and any other turn of Filament's own waits out a question for the person, as a team's result does: it would be read
     // as the answer to it (the review of 54f63529f) — the flow keeps its line, and sends it once the answer's turn ends. A
-    // resume goes on in its row, as an answer does.
-    if (!who.person && !resuming && !held && !own && pausedNow(chain)) throw refusal(409, `a question waits for the person's answer: ${who.what} goes once the answer's turn ends`, { byFilament: "asking" });
+    // resume goes on in its row, as an answer does, and Filament's no to a card nobody answered is that card's answer.
+    if (!who.person && !resuming && !lapsing && !held && !own && pausedNow(chain)) throw refusal(409, `a question waits for the person's answer: ${who.what} goes once the answer's turn ends`, { byFilament: "asking" });
+    // A press names the card it was pressed on (`card`: the call that card waits on). One that waits no more — Filament
+    // said no for the person as nobody answered it, or another tab did — answers nothing: never the card that waits
+    // now, which the person has not seen (the review of t-card-waits: an Allow queued behind Filament's no ran the next
+    // card's call).
+    const pressedOn = typeof input?.allow === "boolean" && typeof input?.card === "string" && input.card ? input.card : null;
+    if (pressedOn && String(pausedNow(chain)?.pending?.id ?? "") !== pressedOn) throw refusal(409, "the card you answered waits no more: it was answered meanwhile, so your answer went nowhere", { card: "gone" });
     // What started it came from outside the chat, with nobody there: its turn reads only, whatever the chat's own mode
     // (below, where the turn's mode is said). Decided here from who begins the turn itself, never from the body's
     // `permissions`, which is a press. `works` — its watcher writes — has the turn run in the chat's own mode: no more
@@ -2687,7 +2789,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (held?.own) throw otherTurnRefusal(held);
     if (held?.window === "harness" || own) throw ownTurnRefusal(held?.requestId ?? own?.requestId ?? null, held?.since ?? own?.startedAt);
     if (held) throw otherTurnRefusal(held);
-    let content = resuming ? [{ type: "text", text: RESUME_LINE }] : waking ? wakeWords.map((text) => ({ type: "text", text })) : driving ? [{ type: "text", text: goalRoundLine(driving.round + 1, driving.cap) }] : contentBlocks(input?.content);
+    let content = resuming ? [{ type: "text", text: RESUME_LINE }] : lapsing ? [] : waking ? wakeWords.map((text) => ({ type: "text", text })) : driving ? [{ type: "text", text: goalRoundLine(driving.round + 1, driving.cap) }] : contentBlocks(input?.content);
     if (!content) throw refusal(400, "content is required: a string, or a list of content blocks");
     // A command read as the turn reads one below (`typedCommand`), whichever engine answers: refused before anything moves.
     if (!commands) {
@@ -2715,6 +2817,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!modelName) throw refusal(400, "the session has no model: set model.name (in the turn's settingsPatch, or on the session's settings)");
     const model = turnModelName(cfg, eff, modelName);
     const inner = parseAgentModel(modelName)?.model || modelName;
+    // Filament's no for the person (`lapsing`) goes once the card's wait is over by the chat's settings as they stand, and
+    // while its model is still Filament's loop, whose turn paused on it: a coding agent's turn leaves the card unanswered.
+    // Its message is Filament's line, for the record and the page: the paused call's result carries the no.
+    const cardWait = lapsing ? cardWaitMs(eff) : null;
+    if (lapsing && (!!agentSessionOf(cfg, inner) || !cardWait || now() < (Number(lapsedCard?.at) || 0) + cardWait))
+      throw refusal(409, "the card waits for your answer: its wait is not over, or no turn of Filament's loop goes on from it now", { unanswered: "waiting" });
+    if (lapsing && cardWait) content = [{ type: "text", text: unansweredLine(cardWait) }];
     // A turn held to reading is held by what the chat's agent asks Filament before it acts. A coding agent in the mode
     // its chat's model sets (`…@bypassPermissions`, read off the name its turn sends as acp-turn.js renders it: engine.js
     // `agentModeOf` — a route's own model may set one the name does not show, the second read of 11-12) runs in that
@@ -2869,7 +2978,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // The person's press on the card (`allow`): Allow is the one way the call it waits on runs — their words never are —
       // and Deny's words never run it, /allow among them. Null where the message is no press, and Deny where it is another
       // machine's agents' (`commands: false`), whose press comes through the asks route alone: their words never run it.
-      const press = !!parked && !leaves ? (typeof input?.allow === "boolean" ? input.allow : commands ? null : false) : null;
+      // Filament's no for them to a card nobody answered is a Deny, never theirs (`lapsed`).
+      const press = !!parked && !leaves ? (lapsing ? false : typeof input?.allow === "boolean" ? input.allow : commands ? null : false) : null;
       const answering = (!!parked && !leaves) || modeSwitch;
       // A turn nobody is at the page for (`unattended`: Filament's replay of a session's turns in a copy,
       // replay-compare.js) has no one to answer a question: it asks none, and makes room by the session's method.
@@ -3721,6 +3831,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           ...(permissions ? { "x-filament-permissions": permissions } : {}),
           ...(modeSwitch ? { "x-filament-mode-switch": "1" } : {}),
           ...(press !== null ? { "x-filament-allow": press ? "1" : "0" } : {}),
+          // Filament's no for the person to the card nobody answered: how long it waited (core/card-wait.js).
+          ...(lapsing && cardWait ? { "x-filament-lapsed": String(cardWait) } : {}),
           // The chat's newest compaction, 0 before any (HarnessV3-ACP AC5-1): a coding agent's session follows it, a
           // fresh one from this composition once the chat is compacted, the one from before when an undo takes one
           // back. With it, the newer one each agent's session stands on where one of Filament's copy alone moved it
@@ -3885,9 +3997,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       }
       gaveBack();
       stretchEnded(chain.id);
-      // A question the turn paused on is watched for its lapse from its end.
+      // A question the turn paused on is watched for its lapse from its end, and a permission card for its wait.
       try {
         watchLapse(chain.id);
+        watchCardWait(chain.id);
       } catch (/** @type {any} */ e) {
         log("warn", `sessions: session ${chain.id}: its question's lapse is not watched (${e?.message || e})`);
       }
@@ -5162,7 +5275,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
             expires: chain.meta.paused.expires || null,
             ...(chain.meta.paused.kind === "ask"
               ? askOf(chain.meta.paused.pending?.input)
-              : { question: chain.meta.paused.question || null, tool: chain.meta.paused.pending?.name || null, ...(chain.meta.paused.offer ? { offer: chain.meta.paused.offer } : {}), ...(chain.meta.paused.keeps ? { keeps: chain.meta.paused.keeps } : {}), ...(chain.meta.paused.review ? { review: chain.meta.paused.review } : {}), ...(chain.meta.paused.look ? { look: chain.meta.paused.look } : {}), ...shownPause(chain.meta.paused) }),
+              : { question: chain.meta.paused.question || null, tool: chain.meta.paused.pending?.name || null, ...(chain.meta.paused.pending?.id ? { call: String(chain.meta.paused.pending.id) } : {}), ...(chain.meta.paused.offer ? { offer: chain.meta.paused.offer } : {}), ...(chain.meta.paused.keeps ? { keeps: chain.meta.paused.keeps } : {}), ...(chain.meta.paused.review ? { review: chain.meta.paused.review } : {}), ...(chain.meta.paused.look ? { look: chain.meta.paused.look } : {}), ...shownPause(chain.meta.paused) }),
             ...(work ? pausedReply(chain.meta.paused.dangling) : {}),
           }
         : null,
@@ -7110,6 +7223,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return turnAt ? { personAt: 0, turnAt } : { personAt: 0, turnAt: 0, beganAt: Number(archive().getTurns(id, { from: 1, to: 1 })[0]?.started_at) || 0 };
     },
     idleHeld,
+    /**
+     * As Filament starts: each permission card a chat's loop paused on, still waiting, watched for its wait again
+     * (`watchCardWait`) — one whose wait went by while Filament was stopped is answered at once. → how many.
+     */
+    watchCardWaits: () => rewatchCards(archive().pausedCards?.() || []),
     /** Every chat's check-in that is due (idle-wake.js): the holders read's, for the page. */
     idleWakesNow: () => idleWake?.list() ?? [],
     /**

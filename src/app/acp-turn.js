@@ -19,7 +19,8 @@ import { flattenMessages } from "../core/wire/flatten.js";
 import { ClientToolset, extractToolResults, isActionId } from "../adapters/agents/client-bridge.js";
 import { loopCalls, preToolDecision, preToolRewritten } from "../adapters/agents/turn-bridge.js";
 import { upstreamServersOf } from "../adapters/agents/chat-servers.js";
-import { answeredByPerson, cardHandedOver, checkAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
+import { answeredByPerson, cardHandedOver, checkAnswer, lapsedAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
+import { cardWaitMs, unansweredText } from "../core/card-wait.js";
 import { ActivityRenderer, describeStopReason, mapStopReason } from "./acp-render.js";
 import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
 import { requestWasAborted } from "../services/health.js";
@@ -3905,7 +3906,9 @@ export function createAcpTurn(deps) {
      * How a harness chat's turn asks the person (HarnessV3-ACP AC2-4; HarnessV4_Overnight_Plan OV-D33): its run holds
      * the question until an answer that fits it comes — from the page open on the chat, which follows the run whoever
      * sent the turn, or through the API (`POST /api/runs/:id/answer`) — or the run's stop, the reply's hang-up or the
-     * agent's own signal ends the wait (null).
+     * agent's own signal ends the wait (null). A permission card waits the chat's `loop.cardWait` as it stands when it
+     * goes up (core/card-wait.js, the owner's of 11-30): nobody answered by then, Filament says no for the person, in
+     * words the agent hears as Filament's (`lapsedAnswer`).
      * @type {import("../adapters/agents/turn-bridge.js").Asker}
      */
     const askPage = (form, id, signal) =>
@@ -3914,8 +3917,16 @@ export function createAcpTurn(deps) {
             .awaitAnswer(rec.id, id, {
               check: (a) => checkAnswer(form, a),
               signal: AbortSignal.any([stopCtl.signal, clientAbort.signal, ...(signal ? [signal] : [])]),
+              within: form.judged ? cardWaitMs(sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: memChain || chainRef || null, sit: mem?.sit, header: modeAsked }).docNow()) : null,
             })
             .then((a) => {
+              if (a?.lapsed) {
+                const lapsed = lapsedAnswer(form, a.lapsed);
+                // A card its agent's own ask holds (asks.js `cardHandedOver`) hears a no alone: Filament's words go to it
+                // as Filament's note.
+                if (lapsed && cardHandedOver(form)) runs.steer(rec.id, { kind: "note", text: unansweredText(a.lapsed), from: SHIM });
+                return lapsed;
+              }
               // The person's own answer — a question's, a plan's, a Deny — begins a new stretch of steps with no words to
               // them, as the loop's; an Allow says nothing of their own (`quiet`).
               if (answeredByPerson(form, a)) quiet.heard();
