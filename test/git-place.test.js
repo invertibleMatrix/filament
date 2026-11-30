@@ -616,6 +616,17 @@ describe("Branch: what merging a place would bring (step 3)", { skip: !hasGit &&
     assert.deepEqual([f.ok, f.untracked, f.patch, f.error], [true, true, "", null]);
   });
 
+  // (fails before: yes — an empty untracked file was split into one empty line: Branch counted it +1, and its diff added
+  // that line)
+  test("an empty untracked file adds no line, and its diff is its header alone, as git shows one", async () => {
+    const dir = repoIn(fresh("filament-gb-empty-"));
+    writeFileSync(join(dir, "empty.txt"), "");
+    const p = await branchOf(dir);
+    assert.deepEqual(p.files.uncommitted?.files.map((f) => [f.path, f.status, f.added]), [["empty.txt", "added", 0]]);
+    const f = await branchFileOf(dir, "empty.txt", { part: "uncommitted" });
+    assert.deepEqual([f.ok, f.untracked, f.patch], [true, true, "diff --git a/empty.txt b/empty.txt\nnew file"]);
+  });
+
   // (fails before: yes — the changes since a commit ran the porcelain `git diff`, which refreshed the index: a file
   // whose time alone changed rewrote it, under the index lock (GW-D31))
   test("the changes since a commit never rewrite the index, and a file whose time alone changed is in no list", async () => {

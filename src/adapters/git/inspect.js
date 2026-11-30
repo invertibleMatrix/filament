@@ -4,7 +4,7 @@
 // stage, no discard, no commit, no checkout; those are the developer's, by hand. Every call runs in the repository the
 // folder belongs to through snapshot.js's `git()`, so an inherited GIT_DIR cannot redirect it, and a missing git or a
 // folder outside any repository is answered in words.
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { firstLine, git, repoOf } from "./snapshot.js";
@@ -276,27 +276,32 @@ async function sinceBaseOnto(info, { listed, based }) {
 }
 
 /**
- * The lines untracked files add, as their diffs would: up to `MAX_BRANCH_FILES` of them, each read whole up to
- * `MAX_UNTRACKED_PATCH_BYTES` — a larger one, a binary one, a folder or one gone meanwhile counts none. Each file read
- * apart from the server's thread and its newlines found natively: the header's read runs at every turn's end.
+ * The lines untracked files add, as their diffs would: up to `MAX_BRANCH_FILES` of them (`untrackedCount`).
  * @param {string} place @param {string[]} paths  repository-relative
  */
 async function untrackedLines(place, paths) {
-  const counts = await fewAtOnce(paths.slice(0, MAX_BRANCH_FILES), async (rel) => {
-    try {
-      const abs = join(place, rel);
-      const st = await stat(abs);
-      if (!st.isFile() || st.size > MAX_UNTRACKED_PATCH_BYTES) return 0;
-      const buf = await readFile(abs);
-      if (buf.subarray(0, 8192).includes(0)) return 0;
-      let n = 0;
-      for (let i = buf.indexOf(10); i !== -1; i = buf.indexOf(10, i + 1)) n++;
-      return buf.length && buf[buf.length - 1] !== 10 ? n + 1 : n;
-    } catch {
-      return 0;
-    }
-  });
-  return counts.reduce((a, b) => a + b, 0);
+  const counts = await fewAtOnce(paths.slice(0, MAX_BRANCH_FILES), (rel) => untrackedCount(join(place, rel)));
+  return counts.reduce((a, c) => a + c.added, 0);
+}
+
+/**
+ * The lines a file git does not track adds, as its diff would, read whole up to `MAX_UNTRACKED_PATCH_BYTES` — a larger
+ * one, a folder, one gone meanwhile or an empty one adds none; a binary one none, and says so. Read apart from the
+ * server's thread and its newlines found natively: the header's read runs at every turn's end.
+ * @param {string} abs @returns {Promise<{ added: number, binary: boolean }>}
+ */
+async function untrackedCount(abs) {
+  try {
+    const st = await stat(abs);
+    if (!st.isFile() || st.size > MAX_UNTRACKED_PATCH_BYTES) return { added: 0, binary: false };
+    const buf = await readFile(abs);
+    if (buf.subarray(0, 8192).includes(0)) return { added: 0, binary: true };
+    let n = 0;
+    for (let i = buf.indexOf(10); i !== -1; i = buf.indexOf(10, i + 1)) n++;
+    return { added: buf.length && buf[buf.length - 1] !== 10 ? n + 1 : n, binary: false };
+  } catch {
+    return { added: 0, binary: false };
+  }
 }
 
 /**
@@ -545,11 +550,14 @@ async function uncommittedOf(place, head, listed) {
   const counts = num.code === 0 ? parseNumstat(num.out) : new Map();
   /** @type {FileChange[]} */
   const files = [];
+  /** The untracked files among the first `MAX_BRANCH_FILES`, their lines read after, side by side. @type {FileChange[]} */
+  const untracked = [];
   for (const f of parsePorcelainV2(st.out).files) {
     if (f.kind === "ignored") continue;
     if (f.kind === "untracked") {
-      const t = files.length < MAX_BRANCH_FILES ? untrackedText(join(place, f.path)) : { lines: null, binary: false };
-      files.push({ path: f.path, oldPath: null, status: "added", added: t.lines?.length ?? 0, removed: 0, binary: t.binary });
+      const row = { path: f.path, oldPath: null, status: "added", added: 0, removed: 0, binary: false };
+      if (files.length < MAX_BRANCH_FILES) untracked.push(row);
+      files.push(row);
       continue;
     }
     // A rename, an addition or a copy is the index's word; a change since, the working tree's.
@@ -557,6 +565,7 @@ async function uncommittedOf(place, head, listed) {
     const c = counts.get(f.path) || { added: 0, removed: 0, binary: false };
     files.push({ path: f.path, oldPath: f.oldPath, status: STATUS_WORDS[letter] || letter, ...c });
   }
+  await fewAtOnce(untracked, async (row) => Object.assign(row, await untrackedCount(join(place, row.path))));
   return listOf(files);
 }
 
@@ -666,11 +675,12 @@ export async function diffsOf(folder, files, { maxLines = MAX_DIFF_LINES } = {})
   const together = [];
   /** @type {{ i: number, abs: string, rel: string }[]} */
   const alone = [];
+  /** The files git does not track, read from the working tree at the end, side by side. @type {{ i: number, abs: string, rel: string }[]} */
+  const loose = [];
   files.forEach((f, i) => {
     const at = placed(repo, folder, f.path);
     if ("error" in at) out[i] = noDiff(at.error);
-    else if (f.untracked) out[i] = untrackedDiff(at.abs, at.rel, maxLines);
-    else (f.oldPath || PATHSPEC_MAGIC.test(at.rel) ? alone : together).push({ i, ...at });
+    else (f.untracked ? loose : f.oldPath || PATHSPEC_MAGIC.test(at.rel) ? alone : together).push({ i, ...at });
   });
   const d = together.length ? await diffFiles(repo, base, null, { paths: together.map((t) => t.rel), renames: false }) : null;
   if (d && !d.ok) alone.push(...together);
@@ -683,22 +693,34 @@ export async function diffsOf(folder, files, { maxLines = MAX_DIFF_LINES } = {})
     const unlisted = [];
     /** @type {{ t: { i: number, abs: string, rel: string }, x: FileChange }[]} */
     const changed = [];
+    /** @type {{ i: number, abs: string, rel: string }[]} */
+    const binary = [];
     for (const t of together) {
       const x = listed.get(t.rel);
       if (holders.has(t.rel)) alone.push(t);
-      else if (x?.binary) out[t.i] = { ...noDiff(null, t.rel), binary: true, ...sizeOfWorking(t.abs) };
+      else if (x?.binary) binary.push(t);
       else if (x) changed.push({ t, x });
       else unlisted.push(t);
     }
-    const [patched, tracked] = await Promise.all([withPatches(repo, base, null, changed.map((c) => c.x), maxLines), trackedOf(repo, unlisted.map((t) => t.rel))]);
+    const [patched, tracked, sizes] = await Promise.all([
+      withPatches(repo, base, null, changed.map((c) => c.x), maxLines),
+      trackedOf(repo, unlisted.map((t) => t.rel)),
+      fewAtOnce(binary, (t) => sizeOfWorking(t.abs)),
+    ]);
     changed.forEach(({ t }, k) => (out[t.i] = { ...noDiff(null, t.rel), patch: String(patched[k].patch), truncated: !!patched[k].truncated, lines: Number(patched[k].lines) }));
+    binary.forEach((t, k) => (out[t.i] = { ...noDiff(null, t.rel), binary: true, ...sizes[k] }));
     for (const t of unlisted) {
       if (!tracked) alone.push(t);
-      else out[t.i] = tracked.has(t.rel) ? noDiff(null, t.rel) : untrackedDiff(t.abs, t.rel, maxLines);
+      else if (tracked.has(t.rel)) out[t.i] = noDiff(null, t.rel);
+      else loose.push(t);
     }
   }
-  const read = await fewAtOnce(alone, (t) => diffAlone(repo, base, t, files[t.i].oldPath ?? null, maxLines));
+  const [read, added] = await Promise.all([
+    fewAtOnce(alone, (t) => diffAlone(repo, base, t, files[t.i].oldPath ?? null, maxLines)),
+    fewAtOnce(loose, (t) => untrackedDiff(t.abs, t.rel, maxLines)),
+  ]);
   alone.forEach((t, k) => (out[t.i] = read[k]));
+  loose.forEach((t, k) => (out[t.i] = added[k]));
   return out;
 }
 
@@ -729,7 +751,7 @@ async function diffAlone(repo, base, { abs, rel }, oldPath, maxLines) {
   const d = await diffFiles(repo, base, null, { paths: oldPath ? [String(oldPath), rel] : [rel] });
   if (!d.ok) return noDiff(d.error, rel);
   const f = d.files.find((x) => x.path === rel);
-  if (f?.binary) return { ...noDiff(null, rel), binary: true, ...sizeOfWorking(abs) };
+  if (f?.binary) return { ...noDiff(null, rel), binary: true, ...(await sizeOfWorking(abs)) };
   if (f) return { ...noDiff(null, rel), ...(await diffPatch(repo, base, null, f.oldPath ? [f.oldPath, rel] : rel, { maxLines })) };
   const tracked = await git(["ls-files", "--error-unmatch", "--", rel], { cwd: repo });
   if (tracked.code === 0) return noDiff(null, rel);
@@ -759,59 +781,60 @@ const LS_FILES_PER_CALL = 100;
 
 /**
  * A file git does not track, as its diff: an addition read from the working tree, bounded, clipped at `maxLines`.
- * @param {string} abs @param {string} rel @param {number} maxLines @returns {FileDiff}
+ * @param {string} abs @param {string} rel @param {number} maxLines @returns {Promise<FileDiff>}
  */
-function untrackedDiff(abs, rel, maxLines) {
-  const added = untrackedPatch(abs, rel);
-  if (added.binary) return { ...noDiff(null, rel), untracked: true, binary: true, ...sizeOfWorking(abs) };
+async function untrackedDiff(abs, rel, maxLines) {
+  const added = await untrackedPatch(abs, rel);
+  if (added.binary) return { ...noDiff(null, rel), untracked: true, binary: true, size: added.size };
   const lines = added.patch ? added.patch.split("\n") : [];
   const cut = lines.length > maxLines;
   return { ...noDiff(null, rel), untracked: true, patch: (cut ? lines.slice(0, maxLines) : lines).join("\n"), truncated: cut, lines: lines.length };
 }
 
-/** A file's size in the working tree, or nothing. @param {string} abs @returns {{ size?: number }} */
-function sizeOfWorking(abs) {
+/** A file's size in the working tree, or nothing. @param {string} abs @returns {Promise<{ size?: number }>} */
+async function sizeOfWorking(abs) {
   try {
-    return { size: statSync(abs).size };
+    return { size: (await stat(abs)).size };
   } catch {
     return {};
   }
 }
 
 /**
- * A file git does not track yet, read bounded: its lines, or that it is binary, or too large to read (`lines` null). A
- * folder git names whole — a repository of its own inside this one, which git never looks into — is never read as a
- * file: no lines, `folder`.
- * @param {string} abs @returns {{ lines: string[] | null, binary: boolean, size: number, folder?: boolean }}
+ * A file git does not track yet, read bounded and apart from the server's thread: its lines — none where it is empty —,
+ * or that it is binary, or too large to read (`lines` null). A folder git names whole — a repository of its own inside
+ * this one, which git never looks into — is never read as a file: no lines, `folder`. One gone meanwhile: no lines, `gone`.
+ * @param {string} abs @returns {Promise<{ lines: string[] | null, binary: boolean, size: number, folder?: boolean, gone?: boolean }>}
  */
-function untrackedText(abs) {
-  let size = 0;
+async function untrackedText(abs) {
   try {
-    const st = statSync(abs);
+    const st = await stat(abs);
     if (st.isDirectory()) return { lines: [], binary: false, size: 0, folder: true };
-    size = st.size;
+    if (st.size > MAX_UNTRACKED_PATCH_BYTES) return { lines: null, binary: false, size: st.size };
+    const buf = await readFile(abs);
+    if (buf.subarray(0, 8192).includes(0)) return { lines: null, binary: true, size: buf.length };
+    const body = buf.toString("utf8");
+    const lines = body ? body.split("\n") : [];
+    if (body.endsWith("\n")) lines.pop();
+    return { lines, binary: false, size: buf.length };
   } catch {
-    return { lines: [], binary: false, size: 0 };
+    return { lines: [], binary: false, size: 0, gone: true };
   }
-  if (size > MAX_UNTRACKED_PATCH_BYTES) return { lines: null, binary: false, size };
-  const buf = readFileSync(abs);
-  if (buf.subarray(0, 8192).includes(0)) return { lines: null, binary: true, size };
-  const body = buf.toString("utf8");
-  const lines = body.split("\n");
-  if (body.endsWith("\n")) lines.pop();
-  return { lines, binary: false, size };
 }
 
 /**
- * A unified diff of a file git does not track yet: every line added. A binary file has none, nor has a folder git names
- * whole; an oversized one says so in a line. @param {string} abs @param {string} rel @returns {{ patch: string, binary: boolean }}
+ * A unified diff of a file git does not track yet: every line added; an empty one, its header alone, as git shows it.
+ * A binary file has none — its size instead —, nor has a folder git names whole or a file gone; an oversized one says
+ * so in a line.
+ * @param {string} abs @param {string} rel @returns {Promise<{ patch: string, binary: boolean, size: number }>}
  */
-function untrackedPatch(abs, rel) {
-  const t = untrackedText(abs);
-  if (t.binary || t.folder) return { patch: "", binary: t.binary };
-  if (!t.lines) return { patch: `diff --git a/${rel} b/${rel}\nnew file\n(${Math.round(t.size / 1024)} KB: too large to show as a patch)`, binary: false };
+async function untrackedPatch(abs, rel) {
+  const t = await untrackedText(abs);
+  if (t.binary || t.folder || t.gone) return { patch: "", binary: t.binary, size: t.size };
+  if (!t.lines) return { patch: `diff --git a/${rel} b/${rel}\nnew file\n(${Math.round(t.size / 1024)} KB: too large to show as a patch)`, binary: false, size: t.size };
+  if (!t.lines.length) return { patch: `diff --git a/${rel} b/${rel}\nnew file`, binary: false, size: 0 };
   const head = [`diff --git a/${rel} b/${rel}`, "new file", "--- /dev/null", `+++ b/${rel}`, `@@ -0,0 +1,${t.lines.length} @@`];
-  return { patch: [...head, ...t.lines.map((l) => `+${l}`)].join("\n"), binary: false };
+  return { patch: [...head, ...t.lines.map((l) => `+${l}`)].join("\n"), binary: false, size: t.size };
 }
 
 /**
