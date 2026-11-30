@@ -122,6 +122,10 @@ CREATE INDEX IF NOT EXISTS items_slot ON items (project_id, slot);
 CREATE INDEX IF NOT EXISTS chains_kind_last ON chains (kind, last_at);
 CREATE INDEX IF NOT EXISTS item_events_run ON item_events (run_id, id);
 CREATE INDEX IF NOT EXISTS item_events_acts ON item_events (json_extract(detail_json, '$.chain'), id) WHERE action IN ('fired', 'followed');
+CREATE INDEX IF NOT EXISTS items_chain ON items (chain_id, turn_id);
+CREATE INDEX IF NOT EXISTS items_superseded ON items (superseded_by) WHERE superseded_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS compactions_chain ON compactions (chain_id, id);
+CREATE INDEX IF NOT EXISTS links_dst ON links (dst, type);
 `;
 // The turn rows written through this connection since it opened (`turnsVersion`), kept by SQLite itself: each row begun
 // or changed — by any statement, through any of the archive's writers — takes the next write's number, and a write a
@@ -492,6 +496,10 @@ export class Archive {
     // only a power loss or the OS's own crash can take back the last commits (SQLite's recommended setting for WAL,
     // the owner's choice). FULL made every commit wait on the disk, and a turn commits many times.
     this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;");
+    // The pages a connection keeps read: SQLite's default, 2 MB, holds little of an archive of gigabytes, and each turn
+    // reads the same chain's rows, its compactions and its claims again; 64 MB. A sort or a list the planner builds
+    // (`IN_LIST`, ORDER BY) is kept in memory, not in a file of its own.
+    this.db.exec("PRAGMA cache_size=-65536; PRAGMA temp_store=MEMORY;");
     this.db.exec(SCHEMA);
     this.db.exec(TURN_WRITES);
     const meta = Object.fromEntries(
@@ -903,10 +911,7 @@ export class Archive {
        */
       nearLooked: (ids) => {
         const out = new Set();
-        for (let i = 0; i < ids.length; i += 500) {
-          const part = ids.slice(i, i + 500);
-          for (const r of this.#q(`SELECT item_id FROM item_near WHERE item_id IN (${part.map(() => "?").join(", ")})`).all(...part)) out.add(Number(r.item_id));
-        }
+        if (ids.length) for (const r of this.#q(`SELECT item_id FROM item_near WHERE item_id ${IN_LIST}`).all(listParam(ids))) out.add(Number(r.item_id));
         return out;
       },
       /** These claims looked up by meaning in a pass — those that still stand on file. @param {number[]} ids @param {number | null} runId */
@@ -4916,14 +4921,12 @@ export class Archive {
     const list = [...new Set((refs || []).map(String).filter(Boolean))];
     /** @type {Map<string, { judged: number, used: number }>} */
     const out = new Map();
-    for (let k = 0; k < list.length; k += 400) {
-      const part = list.slice(k, k + 400);
-      for (const r of this.#q(
-        `SELECT ref, COUNT(*) AS judged, SUM(used) AS used FROM (SELECT j.memory_id AS ref, j.used AS used, ROW_NUMBER() OVER (PARTITION BY j.memory_id ORDER BY j.injection_id DESC) AS rn
-           FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE j.memory_id IN (${part.map(() => "?").join(", ")}) AND j.used IS NOT NULL AND i.kind = ?) WHERE rn <= ? GROUP BY ref`,
-      ).all(...part, kind, last))
-        out.set(String(r.ref), { judged: Number(r.judged) || 0, used: Number(r.used) || 0 });
-    }
+    if (!list.length) return out;
+    for (const r of this.#q(
+      `SELECT ref, COUNT(*) AS judged, SUM(used) AS used FROM (SELECT j.memory_id AS ref, j.used AS used, ROW_NUMBER() OVER (PARTITION BY j.memory_id ORDER BY j.injection_id DESC) AS rn
+         FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE j.memory_id ${IN_LIST} AND j.used IS NOT NULL AND i.kind = ?) WHERE rn <= ? GROUP BY ref`,
+    ).all(listParam(list), kind, last))
+      out.set(String(r.ref), { judged: Number(r.judged) || 0, used: Number(r.used) || 0 });
     return out;
   }
   /** @param {string[]} refs @param {number} since */
@@ -4931,13 +4934,11 @@ export class Archive {
     const list = [...new Set((refs || []).map(String).filter(Boolean))];
     /** @type {Map<string, { shown: number, judged: number, used: number }>} */
     const out = new Map();
-    for (let k = 0; k < list.length; k += 400) {
-      const part = list.slice(k, k + 400);
-      for (const r of this.#q(
-        `SELECT j.memory_id AS ref, COUNT(*) AS shown, SUM(j.used IS NOT NULL) AS judged, SUM(j.used = 1) AS used FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE j.memory_id IN (${part.map(() => "?").join(", ")}) AND i.created_at >= ? GROUP BY j.memory_id`,
-      ).all(...part, since))
-        out.set(String(r.ref), { shown: Number(r.shown || 0), judged: Number(r.judged || 0), used: Number(r.used || 0) });
-    }
+    if (!list.length) return out;
+    for (const r of this.#q(
+      `SELECT j.memory_id AS ref, COUNT(*) AS shown, SUM(j.used IS NOT NULL) AS judged, SUM(j.used = 1) AS used FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE j.memory_id ${IN_LIST} AND i.created_at >= ? GROUP BY j.memory_id`,
+    ).all(listParam(list), since))
+      out.set(String(r.ref), { shown: Number(r.shown || 0), judged: Number(r.judged || 0), used: Number(r.used || 0) });
     return out;
   }
   /** @param {string[]} refs */
@@ -4945,22 +4946,20 @@ export class Archive {
     const list = [...new Set((refs || []).map(String).filter(Boolean))];
     /** @type {Map<string, number>} */
     const out = new Map();
-    for (let k = 0; k < list.length; k += 400) {
-      const part = list.slice(k, k + 400);
-      // Each memory's last use found once, materialized (its kept time, or its newest used showing's), then its briefings
-      // after it.
-      for (const r of this.#q(
-        `WITH r(ref) AS (VALUES ${part.map(() => "(?)").join(", ")}),
-         last AS MATERIALIZED (SELECT r.ref AS ref, MAX(COALESCE((SELECT u.at FROM memory_last_used u WHERE u.memory_id = r.ref), 0),
-                    COALESCE((SELECT i.created_at FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE j.memory_id = r.ref AND j.used = 1 ORDER BY j.injection_id DESC LIMIT 1), 0)) AS at FROM r)
-         SELECT l.ref AS ref, COUNT(DISTINCT i.chain_id) AS n FROM last l
-           JOIN injection_ids j ON j.memory_id = l.ref AND j.used = 0
-           JOIN injections i ON i.id = j.injection_id
-          WHERE i.kind = 'briefing' AND i.created_at > l.at
-          GROUP BY l.ref`,
-      ).all(...part))
-        out.set(String(r.ref), Number(r.n) || 0);
-    }
+    if (!list.length) return out;
+    // Each memory's last use found once, materialized (its kept time, or its newest used showing's), then its briefings
+    // after it.
+    for (const r of this.#q(
+      `WITH r(ref) AS (SELECT value FROM json_each(?)),
+       last AS MATERIALIZED (SELECT r.ref AS ref, MAX(COALESCE((SELECT u.at FROM memory_last_used u WHERE u.memory_id = r.ref), 0),
+                  COALESCE((SELECT i.created_at FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE j.memory_id = r.ref AND j.used = 1 ORDER BY j.injection_id DESC LIMIT 1), 0)) AS at FROM r)
+       SELECT l.ref AS ref, COUNT(DISTINCT i.chain_id) AS n FROM last l
+         JOIN injection_ids j ON j.memory_id = l.ref AND j.used = 0
+         JOIN injections i ON i.id = j.injection_id
+        WHERE i.kind = 'briefing' AND i.created_at > l.at
+        GROUP BY l.ref`,
+    ).all(listParam(list)))
+      out.set(String(r.ref), Number(r.n) || 0);
     return out;
   }
   /**
@@ -5017,9 +5016,9 @@ export class Archive {
     const list = [...new Set((refs || []).map(String).filter(Boolean))].slice(0, 8);
     if (!list.length) return [];
     return this.#q(
-      `SELECT i.chain_id AS chainId, MAX(i.created_at) AS at FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE j.memory_id IN (${list.map(() => "?").join(", ")}) AND i.created_at >= ? AND i.chain_id IS NOT NULL GROUP BY i.chain_id ORDER BY at DESC LIMIT 50`,
+      `SELECT i.chain_id AS chainId, MAX(i.created_at) AS at FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE j.memory_id ${IN_LIST} AND i.created_at >= ? AND i.chain_id IS NOT NULL GROUP BY i.chain_id ORDER BY at DESC LIMIT 50`,
     )
-      .all(...list, since)
+      .all(listParam(list), since)
       .map((r) => r.chainId);
   }
   // A memory proved right where it was last shown: that showing counts as a use (it resets the fade).
@@ -5034,13 +5033,11 @@ export class Archive {
     /** @type {Map<string, { judged: number, used: number, sessions: number }>} */
     const out = new Map();
     const list = [...new Set((refs || []).map(String).filter(Boolean))];
-    for (let i = 0; i < list.length; i += 400) {
-      const part = list.slice(i, i + 400);
-      for (const r of this.#q(
-        `SELECT j.memory_id AS ref, SUM(CASE WHEN j.used IS NOT NULL THEN 1 ELSE 0 END) AS judged, SUM(CASE WHEN j.used = 1 THEN 1 ELSE 0 END) AS used, COUNT(DISTINCT CASE WHEN j.used IS NOT NULL THEN i.chain_id END) AS sessions FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE i.kind = 'turn' AND j.memory_id IN (${part.map(() => "?").join(", ")}) GROUP BY j.memory_id`,
-      ).all(...part))
-        out.set(String(r.ref), { judged: Number(r.judged) || 0, used: Number(r.used) || 0, sessions: Number(r.sessions) || 0 });
-    }
+    if (!list.length) return out;
+    for (const r of this.#q(
+      `SELECT j.memory_id AS ref, SUM(CASE WHEN j.used IS NOT NULL THEN 1 ELSE 0 END) AS judged, SUM(CASE WHEN j.used = 1 THEN 1 ELSE 0 END) AS used, COUNT(DISTINCT CASE WHEN j.used IS NOT NULL THEN i.chain_id END) AS sessions FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE i.kind = 'turn' AND j.memory_id ${IN_LIST} GROUP BY j.memory_id`,
+    ).all(listParam(list)))
+      out.set(String(r.ref), { judged: Number(r.judged) || 0, used: Number(r.used) || 0, sessions: Number(r.sessions) || 0 });
     return out;
   }
   #injNeverUsed(memoryId) {

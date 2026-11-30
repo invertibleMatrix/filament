@@ -4008,8 +4008,8 @@ export class MemoryBrain {
   withdrawnWords(chainId, turnId, words, check, env) {
     if (!chainId || turnId == null) return false;
     return this.archive.items
-      .list({ chainId, limit: 50 })
-      .some((it) => it.turn_id === turnId && overlap(it.text, words) >= 0.5 && (isRetired(it.status) || it.kind === "procedure" || this.#standing(it, check, env).hold));
+      .ofTurn(chainId, turnId)
+      .some((/** @type {any} */ it) => overlap(it.text, words) >= 0.5 && (isRetired(it.status) || it.kind === "procedure" || this.#standing(it, check, env).hold));
   }
   /**
    * Whether a ranked claim is held back, and the flags its line carries: its files (`#anchorState`, M3-3), the
