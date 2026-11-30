@@ -242,6 +242,8 @@ export async function bootFilament({ dataDir, upstreams, routes, roots, memory =
       privacy: { ...cfg.memory.privacy, encryptArchive: false },
     };
   } else cfg.memory.enabled = false;
+  // The agents' programs stay the ones the eval measures: none is updated under it (app/agent-updates.js).
+  cfg.codingAgents = { ...cfg.codingAgents, autoUpdate: false };
   configure(cfg);
   // Sealed with the folder's own key before it is written: a provider's key is never on disk in the clear.
   writeFileSync(join(dataDir, "config.json"), JSON.stringify(sealConfig(normalizeConfig(cfg), /** @type {Buffer} */ (loadKey(dataDir)))));

@@ -12,7 +12,7 @@
 // waiting to be moved to, the one moved from (`kept`).
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open, rename, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { commandLine } from "../../core/catalogues.js";
@@ -206,14 +206,15 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
    * download for this computer; null where the registry has no build for it, or names a command outside its download.
    * `again`: the version installed already goes in again (its program gone, or changed under it), into a folder of its
    * own beside the one its receipt names (`<version>+<when>`), as an update does: a download that fails or is stopped
-   * leaves the program there as it was, and its processes run on from it until the install settles.
-   * @param {Installable} agent @param {{ again?: boolean }} [o] @returns {InstallPlan | null}
+   * leaves the program there as it was, and its processes run on from it until the install settles. `scripts: false`:
+   * npm runs none of the packages' own install scripts — an update Filament makes by itself, which no one watches.
+   * @param {Installable} agent @param {{ again?: boolean, scripts?: boolean }} [o] @returns {InstallPlan | null}
    */
-  function plan(agent, { again = false } = {}) {
+  function plan(agent, { again = false, scripts = true } = {}) {
     if (!isAgentId(agent.id)) return null;
     const folder = join(dir, agent.id, again ? `${agent.version}+${now().toString(36)}` : agent.version);
     if (agent.npx) {
-      const argv = ["npm", "install", "--global", "--prefix", folder, `${agent.npx.name}@${agent.npx.version}`];
+      const argv = ["npm", "install", "--global", ...(scripts ? [] : ["--ignore-scripts"]), "--prefix", folder, `${agent.npx.name}@${agent.npx.version}`];
       return { id: agent.id, version: agent.version, way: "npx", package: agent.npx.name, folder, argv, env: {}, line: commandLine(argv, {}, platform), start: { args: agent.npx.args, env: agent.npx.env } };
     }
     if (agent.uvx) {
@@ -430,11 +431,22 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     const program = p.way === "binary" ? statOf(command) : null;
     /** @type {Receipt} */
     const receipt = { id: p.id, version: p.version, way: p.way, package: p.package, command, args: p.start.args, env: p.start.env, at: now(), ...(program ? { program } : {}) };
-    const file = receiptFile(p.id);
-    writeFileSync(`${file}.tmp`, JSON.stringify(receipt, null, 2));
-    renameSync(`${file}.tmp`, file);
+    putReceipt(p.id, receipt);
     log("info", `agents: ${p.id} ${p.version} installed (${command})`);
     return receipt;
+  }
+
+  /**
+   * An agent's receipt written as it is given, or taken away (null): as it stood before a move that could not be made,
+   * or before the version moved to, put back (app/agent-updates.js).
+   * @param {string} id @param {Receipt | null} r
+   */
+  function putReceipt(id, r) {
+    if (!isAgentId(id) || (r && r.id !== id)) throw new Error(`no receipt of ${id} can be written`);
+    const file = receiptFile(id);
+    if (!r) return rmSync(file, { force: true });
+    writeFileSync(`${file}.tmp`, JSON.stringify(r, null, 2));
+    renameSync(`${file}.tmp`, file);
   }
 
   /**
@@ -488,6 +500,9 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     return now && (now.size !== r.program.size || now.mtimeMs !== r.program.mtimeMs) ? { was: r.program, now } : null;
   }
 
+  /** The name of the version's folder a receipt's command is in (`1.5.15`, a version put back `1.5.15+<when>`). @param {Receipt} r */
+  const folderOf = (r) => relative(join(dir, r.id), r.command).split(/[\\/]/)[0];
+
   /** Every agent Filament installed, by its receipt. @returns {Receipt[]} */
   function all() {
     if (!existsSync(dir)) return [];
@@ -531,7 +546,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     if (!isAgentId(id) || !existsSync(join(dir, id))) return [];
     const r = receipt(id);
     const keep = new Set(kept(id));
-    if (r) keep.add(relative(join(dir, id), r.command).split(/[\\/]/)[0]);
+    if (r) keep.add(folderOf(r));
     /** @type {string[]} */
     const stays = [];
     for (const v of readdirSync(join(dir, id), { withFileTypes: true }))
@@ -557,5 +572,5 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     }
   }
 
-  return { plan, download, installQuietly, commandOf, settle, found, receipt, changed, all, remove, dropOthers, sweep };
+  return { plan, download, installQuietly, commandOf, settle, putReceipt, found, receipt, folderOf, changed, all, remove, dropOthers, sweep };
 }

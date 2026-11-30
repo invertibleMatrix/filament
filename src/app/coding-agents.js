@@ -84,12 +84,14 @@ const isOn = (u) => u.enabled !== false;
  *   profileOf: (upstreamId: string) => any,
  *   publish: (id: string) => void,
  *   log: (level: string, msg: string) => void,
+ *   updating?: (id: string) => boolean,
  *   platform?: string,
  *   arch?: string,
  * }} o
- *   `publish`: an entry changed (the bus tells the open pages); `profileOf`: what an upstream's agent declared
+ *   `publish`: an entry changed (the bus tells the open pages); `profileOf`: what an upstream's agent declared;
+ *   `updating`: Filament installs or checks a newer version of the agent now (app/agent-updates.js)
  */
-export function createCodingAgents({ config, destinationFor, terminal, registry, installs, models, logins, profileOf, publish, log, platform = process.platform, arch = process.arch }) {
+export function createCodingAgents({ config, destinationFor, terminal, registry, installs, models, logins, profileOf, publish, log, updating = () => false, platform = process.platform, arch = process.arch }) {
   /** This computer as the registry names systems. */
   const target = platformTarget(platform, arch);
   /** @type {Map<string, Installing & { stop: () => void }>} entry id -> its install under way */
@@ -393,6 +395,9 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     let ups = (next.upstreams || []).filter((/** @type {any} */ u) => e.upstreams.includes(u.id));
     if (!ups.length) {
       const made = a && !viaRegistry(a) ? { upstream: catalogueUpstream(a, { enabled: true }), route: agentRoute(a, { enabled: true }), prefix: a.prefix } : registryUpstream(e, a);
+      // An agent of the catalogue Filament keeps a copy of (app/agent-updates.js) runs that copy, as its other accounts did.
+      const own = a && !viaRegistry(a) ? installs.receipt(id) : null;
+      if (own && existsSync(own.command)) made.upstream.acp = { ...(made.upstream.acp || {}), command: own.command };
       if ((next.upstreams || []).some((/** @type {any} */ u) => u.id === made.upstream.id))
         throw failure(409, `there is already an upstream with the id ${made.upstream.id} that isn't ${e.name}: rename it on the console's Upstreams page first`);
       (next.upstreams ||= []).push(made.upstream);
@@ -496,6 +501,8 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     const e = must(id);
     // Never under a running turn: an install replaces the program the turn runs from, or ends by deleting its folder.
     refuseWhileRunning(e, e.update ? "update it" : "install it");
+    // Nor beside Filament's own update of it, which installs into the same folders and deletes the ones it doesn't keep.
+    if (updating(id)) throw failure(409, `Filament is checking a newer version of ${e.name}: ${e.update ? "update" : "install"} it once that ends`);
     const a = known(id);
     /**
      * The installer to run, or the task (a program's download); and why a task failed, in its own words.
@@ -636,6 +643,15 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     else await installs.dropOthers(e.id);
     log("info", `agents: ${e.name} moved to ${r.version}`);
   }
+  /**
+   * An agent moved to a version an update installed and checked (app/agent-updates.js): its accounts run it, its
+   * processes are let go of, and the open pages hear it.
+   * @param {string} id @param {Receipt} r
+   */
+  async function moveTo(id, r) {
+    await moved(must(id), r);
+    publish(id);
+  }
   /** An entry's processes let go of: a running turn ends on the program it started with, the next starts afresh. @param {Entry} e */
   function letGoOf(e) {
     for (const u of upstreamsOf(e)) destinationFor(u).agent.letGo?.(u.id);
@@ -672,5 +688,5 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     }
   }
 
-  return { list, connect, off, remove, askModels, install, cancelInstall, refreshRegistry, refreshIfStale, iconOf: registry.iconOf, stopAll };
+  return { list, entry: entryById, installing: (/** @type {string} */ id) => pending.has(id), connect, off, remove, askModels, install, cancelInstall, moveTo, refreshRegistry, refreshIfStale, iconOf: registry.iconOf, stopAll };
 }

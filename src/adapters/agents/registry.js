@@ -201,11 +201,12 @@ export function platformTarget(platform, arch) {
 }
 
 /**
- * A text at an https address, at most `max` bytes, read as it comes so a larger one stops early.
- * @param {typeof fetch} get @param {string} url @param {number} max
+ * A text at an https address, at most `max` bytes, read as it comes so a larger one stops early; `headers`: the
+ * request's (npm's short document is asked for by its `accept`).
+ * @param {typeof fetch} get @param {string} url @param {number} max @param {Record<string, string>} [headers]
  */
-export async function fetchText(get, url, max) {
-  const res = await get(url, { signal: AbortSignal.timeout(20_000), redirect: "follow" });
+export async function fetchText(get, url, max, headers = {}) {
+  const res = await get(url, { signal: AbortSignal.timeout(20_000), redirect: "follow", headers });
   if (!res.ok) throw new Error(`it answered ${res.status}`);
   if (res.url && new URL(res.url).protocol !== "https:") throw new Error("it was sent on somewhere that isn't https");
   if (Number(res.headers?.get?.("content-length") || 0) > max) throw new Error(`it is larger than ${max} bytes`);

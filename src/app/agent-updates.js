@@ -1,0 +1,475 @@
+// @ts-check
+// Vetted updates of the coding agents' programs (u3): Filament keeps up to date by itself the programs of the agents it
+// can check offline — Claude Code's ACP adapter and Codex, npm's packages, in Filament's own folder (the install the
+// person made for the whole computer stays theirs), and Antigravity, from Google's feed. Two minutes after the start
+// and every six hours, while Settings › Coding agents' switch is on (`codingAgents.autoUpdate`), it looks for a newer
+// release than the one each agent runs — npm's latest below the catalogue's `updateHold`, the feed's —; one it has
+// known for two days (`SETTLE_MS`: a bad release is mostly found and pulled by then) it installs aside with no terminal
+// and none of npm's install scripts, checks on a stand-in model (adapters/agents/vet/check.js), and moves the agent's
+// accounts to once it passed, no turn runs on the agent and nobody has used it for an hour, so no chat's prompt cache is
+// lost to the move. Asked on the agent's card (`update`), it takes the same way at once and moves as soon as no turn
+// runs. An account that runs a program the person named themselves is left as it is, and so is its agent; an install
+// from the card and an update never run at once. What it found is kept in `<data dir>/agents/updates.json`: when each
+// version was first seen, each version checked — one that failed is tried again only under another Filament, or when
+// asked, unless it failed for want of time or could not be installed (tried again at later looks, `TRIES` times) —,
+// the one waiting to be moved to (checked again under another Filament), and the one moved from with what each account
+// ran, to put back.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { KNOWN_AGENTS } from "../core/catalogues.js";
+import { cut } from "../core/text.js";
+import { newerVersion } from "../core/util.js";
+import { newestRelease } from "../adapters/agents/npm-versions.js";
+import { CHECKED, STEP_WORDS } from "../adapters/agents/vet/check.js";
+
+/** @typedef {import("../adapters/agents/installs.js").Installable} Installable */
+/** @typedef {import("../adapters/agents/installs.js").Receipt} Receipt */
+/** @typedef {import("../adapters/agents/vet/check.js").CheckStep} CheckStep */
+/**
+ * Where a version fell short: a step of the check, its install (`install`), or the move of the accounts to it (`move`).
+ * @typedef {CheckStep | "install" | "move"} UpdateStep
+ */
+/**
+ * A version's check: passed, or the step it did not meet and why — `transient` where that may pass at another try (an
+ * install, a step not met in its time, a move), `tries` the times it failed so under this Filament —; when, and under
+ * which Filament.
+ * @typedef {{ ok: true, at: number, filament: string }
+ *   | { ok: false, step: UpdateStep, why: string, transient: boolean, tries: number, at: number, filament: string }} Checked
+ */
+/**
+ * What an agent's accounts ran before a move, to put back: its version, Filament's receipt of it (null: the program
+ * installed for the whole computer), and each account's command and arguments as they were.
+ * @typedef {{ version: string, receipt: Receipt | null, upstreams: Record<string, { command: string | null, args: string[] | null }> }} Previous
+ */
+/**
+ * An agent as the updater keeps it: when each release was first seen as the newest; its versions checked; the one that
+ * passed, waiting to be moved to (`next`: how it installs, and whether the person asked for it); what the last move
+ * moved from, and the move; the versions put back, never moved to again.
+ * @typedef {{ seen: Record<string, number>, checked: Record<string, Checked>,
+ *   next: { version: string, installable: Installable, asked: boolean } | null,
+ *   previous: Previous | null, moved: { version: string, from: string, at: number } | null, refused: string[] }} AgentState
+ */
+/**
+ * Where an agent's updates stand, as its card says it: the version installed and checked now, the one waiting to be
+ * moved to, the newest that failed and why (`again`: it is tried again at a later look), the last move and the version
+ * it moved from, the versions put back.
+ * @typedef {{ checking: string | null, waiting: { version: string, asked: boolean } | null,
+ *   failed: { version: string, step: UpdateStep, why: string, at: number, again: boolean } | null,
+ *   moved: AgentState["moved"], previous: string | null, refused: string[] }} UpdatesView
+ */
+
+/** The first look after Filament starts, and the time between looks. */
+export const FIRST_LOOK_MS = 2 * 60_000;
+export const LOOK_EVERY_MS = 6 * 3600_000;
+/** How long a release is known before Filament installs it by itself: a bad one is mostly found and pulled by then. */
+export const SETTLE_MS = 2 * 24 * 3600_000;
+/** How long nobody may have used an agent before it is moved to a new version: the longest a prompt cache lasts. */
+export const QUIET_MS = 3600_000;
+/** How often a version waiting is looked at to be moved to. */
+export const MOVE_EVERY_MS = 5 * 60_000;
+/** An install's time at most: npm's or a download's that hangs ends there. */
+export const INSTALL_MS = 15 * 60_000;
+/** The tries of a version whose failure may pass at another (`transient`), under one Filament. */
+export const TRIES = 3;
+/** The checks, and the first sightings, kept for each agent: its newest versions'. */
+const KEPT = 12;
+/** A release: three numbers, nothing after them. */
+const RELEASE = /^\d{1,6}\.\d{1,6}\.\d{1,9}$/;
+/** Newest first. @param {string} x @param {string} y */
+const newestFirst = (x, y) => (newerVersion(x, y) ? -1 : newerVersion(y, x) ? 1 : 0);
+/** @param {unknown} err */
+const words = (err) => cut(String(/** @type {any} */ (err)?.message || err), 300);
+/** The newest `KEPT` of a record by version. @template T @param {Record<string, T>} r */
+const newestKept = (r) => {
+  for (const v of Object.keys(r).sort(newestFirst).slice(KEPT)) delete r[v];
+};
+
+/**
+ * How a version installs as kept, checked against the agent it is of: npm's package the catalogue names, at that
+ * version; or a program to download, for an agent Filament installs from its maker's feed. Null where it isn't so.
+ * @param {import("../core/catalogues.js").KnownAgent} a @param {string} version @param {any} x @returns {Installable | null}
+ */
+function installableOf(a, version, x) {
+  if (x?.id !== a.id || x.version !== version) return null;
+  if (a.install && "npm" in a.install)
+    return x.npx?.name === a.install.npm && x.npx.version === version && !x.uvx && !x.binary ? { id: a.id, version, npx: { name: a.install.npm, version, args: [], env: {} }, uvx: null, binary: null } : null;
+  return !x.npx && !x.uvx && x.binary && typeof x.binary === "object" ? { id: a.id, version, npx: null, uvx: null, binary: x.binary } : null;
+}
+
+/**
+ * An agent's state as `updates.json` keeps it, checked; an empty one where it isn't one. A version waiting that passed
+ * under another Filament waits no more: it is checked again by this one.
+ * @param {import("../core/catalogues.js").KnownAgent} a @param {any} raw @param {string} filament @returns {AgentState}
+ */
+function stateFrom(a, raw, filament) {
+  /** @type {AgentState} */
+  const s = { seen: {}, checked: {}, next: null, previous: null, moved: null, refused: [] };
+  if (!raw || typeof raw !== "object") return s;
+  for (const [v, at] of Object.entries(raw.seen || {})) if (RELEASE.test(v) && Number.isFinite(at)) s.seen[v] = Number(at);
+  for (const [v, c] of Object.entries(raw.checked || {})) {
+    if (!RELEASE.test(v) || typeof c?.filament !== "string") continue;
+    const at = Number(c.at) || 0;
+    if (c.ok === true) s.checked[v] = { ok: true, at, filament: c.filament };
+    else if (c.ok === false && typeof c.step === "string" && typeof c.why === "string")
+      s.checked[v] = { ok: false, step: c.step, why: c.why, transient: c.transient === true, tries: Math.max(1, Number(c.tries) || 1), at, filament: c.filament };
+  }
+  const n = raw.next;
+  const installable = n && RELEASE.test(n.version) ? installableOf(a, n.version, n.installable) : null;
+  const passed = installable ? s.checked[n.version] : null;
+  if (installable && passed?.ok && passed.filament === filament) s.next = { version: n.version, installable, asked: n.asked === true };
+  const p = raw.previous;
+  if (p && RELEASE.test(p.version) && p.upstreams && typeof p.upstreams === "object")
+    s.previous = { version: p.version, receipt: p.receipt?.id === a.id && typeof p.receipt.command === "string" ? p.receipt : null, upstreams: p.upstreams };
+  const m = raw.moved;
+  if (m && RELEASE.test(m.version) && typeof m.from === "string") s.moved = { version: m.version, from: m.from, at: Number(m.at) || 0 };
+  if (Array.isArray(raw.refused)) s.refused = raw.refused.filter((/** @type {unknown} */ v) => typeof v === "string" && RELEASE.test(v));
+  return s;
+}
+
+/**
+ * @param {{
+ *   dir: string,
+ *   config: import("../core/ports.js").ConfigStore,
+ *   destinationFor: (u: any) => any,
+ *   installs: ReturnType<typeof import("../adapters/agents/installs.js").createInstalls>,
+ *   registry: { view: () => { agents: import("../adapters/agents/registry.js").RegistryAgent[] }, refresh: (o?: { staleOnly?: boolean }) => Promise<void> },
+ *   agents: { entry: (id: string) => import("./coding-agents.js").Entry | null, installing: (id: string) => boolean,
+ *     moveTo: (id: string, r: Receipt) => Promise<void> },
+ *   check: typeof import("../adapters/agents/vet/check.js").checkProgram,
+ *   fetch?: typeof fetch,
+ *   filament: string,
+ *   publish: (id: string) => void,
+ *   log: (level: string, msg: string) => void,
+ *   env?: Record<string, string | undefined>,
+ *   now?: () => number,
+ * }} o
+ *   `dir`: `<data dir>/agents`; `agents`: Settings › Coding agents' entries, whether one installs from its card now, and
+ *   the move of an agent's accounts (app/coding-agents.js); `check`: the offline check; `filament`: this Filament's
+ *   version, which a check is kept under; `publish`: an agent's updates changed (its card hears it); `env`: Filament's
+ *   environment, whose `FILAMENT_AGENT_UPDATES=0` keeps the looks off whatever the switch says (the test runner's does)
+ */
+export function createAgentUpdates({ dir, config, destinationFor, installs, registry, agents, check, fetch: get = globalThis.fetch, filament, publish, log, env = process.env, now = Date.now }) {
+  const file = join(dir, "updates.json");
+  /** When this Filament started: a chat used before it may hold a prompt cache still, which its records may not say. */
+  const startedAt = now();
+  /** @type {Record<string, AgentState>} */
+  const states = read();
+  /** An agent's version being installed and checked now, and its stop. @type {Map<string, { version: string, stop: AbortController }>} */
+  const busy = new Map();
+  /** @type {ReturnType<typeof setTimeout>[]} */
+  const timers = [];
+  let stopped = false;
+  /** The work under way, one install and check at a time: what comes next waits for it. */
+  let chain = Promise.resolve();
+  /** The round of looks under way, which another round asked meanwhile joins. @type {Promise<void> | null} */
+  let looking = null;
+
+  /** @returns {Record<string, AgentState>} */
+  function read() {
+    /** @type {any} */
+    let j = null;
+    try {
+      j = JSON.parse(readFileSync(file, "utf8"));
+    } catch {}
+    /** @type {Record<string, AgentState>} */
+    const out = {};
+    for (const id of Object.keys(CHECKED)) {
+      const a = KNOWN_AGENTS.find((x) => x.id === id);
+      if (a) out[id] = stateFrom(a, j?.agents?.[id], filament);
+    }
+    return out;
+  }
+  function save() {
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(`${file}.tmp`, JSON.stringify({ agents: states }, null, 2));
+      renameSync(`${file}.tmp`, file);
+    } catch (err) {
+      log("warn", `agent updates: ${file} could not be written (${words(err)})`);
+    }
+  }
+  /** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+  function inTurn(fn) {
+    const run = chain.then(fn, fn);
+    chain = run.then(() => {}, () => {});
+    return run;
+  }
+  /** Whether Filament looks for updates by itself: Settings › Coding agents' switch, unless its environment says no. */
+  const autoOn = () => env.FILAMENT_AGENT_UPDATES !== "0" && config.get().codingAgents?.autoUpdate !== false;
+
+  /**
+   * The folders of an agent's versions an update keeps (installs' `kept`): the one being installed, the one waiting,
+   * and the one the last move moved from, where Filament installed it.
+   * @param {string} id @returns {string[]}
+   */
+  function kept(id) {
+    const s = states[id];
+    if (!s) return [];
+    const from = s.previous?.receipt ? installs.folderOf(s.previous.receipt) : null;
+    return [busy.get(id)?.version, s.next?.version, from].filter((v) => typeof v === "string");
+  }
+
+  /**
+   * What an agent's accounts run, where Filament may move them: its catalogue entry, its accounts and the version they
+   * run. Null where it has no account, its program isn't here, or an account runs a program the person named
+   * themselves, which Filament leaves as it is.
+   * @param {string} id
+   */
+  function standing(id) {
+    const a = KNOWN_AGENTS.find((x) => x.id === id);
+    const e = a ? agents.entry(id) : null;
+    if (!a || !e || !e.upstreams.length || e.gone || e.state === "missing") return null;
+    const ups = (config.get().upstreams || []).filter((/** @type {any} */ u) => e.upstreams.includes(u.id));
+    const own = installs.receipt(id)?.command || null;
+    const names = [a.command, ...(a.programs || [])];
+    if (!ups.every((/** @type {any} */ u) => !u.acp?.command || names.includes(u.acp.command) || u.acp.command === own)) return null;
+    // Antigravity's: the version it said at its last start, where it changed under Filament's install.
+    const runs = a.install && "npm" in a.install ? e.runs : e.changed?.runs || e.installed?.version || null;
+    return runs ? { a, ups, runs } : null;
+  }
+
+  /**
+   * The newest release Filament may move an agent to, and how it installs; null where none is known. Throws, in words,
+   * where its source can't be read.
+   * @param {import("../core/catalogues.js").KnownAgent} a
+   * @returns {Promise<{ version: string, installable: Installable } | null>}
+   */
+  async function newest(a) {
+    const hold = a.updateHold?.from || null;
+    if (a.install && "npm" in a.install) {
+      const pkg = a.install.npm;
+      const version = await newestRelease(get, pkg, hold);
+      return version ? { version, installable: { id: a.id, version, npx: { name: pkg, version, args: [], env: {} }, uvx: null, binary: null } } : null;
+    }
+    await registry.refresh({ staleOnly: true });
+    const r = registry.view().agents.find((x) => x.id === a.id);
+    if (!r?.binary || !RELEASE.test(r.version) || (hold && !newerVersion(hold, r.version))) return null;
+    return { version: r.version, installable: { id: r.id, version: r.version, npx: null, uvx: null, binary: r.binary } };
+  }
+
+  /**
+   * A version's check kept, and said in the log; a failure that may pass at another try counted under this Filament.
+   * @param {string} id @param {string} version
+   * @param {{ ok: true } | { ok: false, step: UpdateStep, why: string, transient: boolean }} c
+   */
+  function record(id, version, c) {
+    const s = states[id];
+    const was = s.checked[version];
+    const tries = was && !was.ok && was.filament === filament ? was.tries + 1 : 1;
+    s.checked[version] = c.ok ? { ok: true, at: now(), filament } : { ...c, tries, at: now(), filament };
+    newestKept(s.checked);
+    if (c.ok) log("info", `agent updates: ${id} ${version} passed Filament's check`);
+    else {
+      const what = c.step === "install" ? "install" : c.step === "move" ? "take its accounts" : STEP_WORDS[c.step];
+      log("warn", `agent updates: ${id} ${version} did not ${what}: ${c.why}${c.transient && tries < TRIES ? " (tried again at the next look)" : ""}`);
+    }
+  }
+
+  /**
+   * An agent looked at: a newer release than it runs, known for `SETTLE_MS`, never one put back and not one that
+   * failed under this Filament — unless that may pass at another try, or the person asked — is installed aside and
+   * checked; one that passes waits to be moved to. Asked, a release is taken however new.
+   * @param {string} id @param {boolean} asked
+   */
+  async function look(id, asked) {
+    const st = standing(id);
+    if (!st) return;
+    const found = await newest(st.a);
+    const s = states[id];
+    if (stopped || !found || !newerVersion(found.version, st.runs) || s.refused.includes(found.version)) return;
+    // The version Filament's receipt names already: its copy is there, and accounts not on it are their card's.
+    if (installs.receipt(id)?.version === found.version) return;
+    if (!(found.version in s.seen)) {
+      s.seen[found.version] = now();
+      newestKept(s.seen);
+      save();
+    }
+    if (!asked && now() - s.seen[found.version] < SETTLE_MS) return;
+    if (s.next?.version === found.version) {
+      if (asked && !s.next.asked) {
+        s.next.asked = true;
+        save();
+        publish(id);
+      }
+      return;
+    }
+    const was = s.checked[found.version];
+    if (was && !was.ok && was.filament === filament && !asked && (!was.transient || was.tries >= TRIES)) return;
+    // Never beside an install from its card: both write its folders, and each deletes those it doesn't keep.
+    if (agents.installing(id)) return;
+    const stop = new AbortController();
+    busy.set(id, { version: found.version, stop });
+    publish(id);
+    try {
+      const p = installs.plan(found.installable, { scripts: false });
+      if (!p) return record(id, found.version, { ok: false, step: "install", why: "Filament has no way to install it on this computer", transient: false });
+      log("info", `agent updates: ${id} ${found.version} installs beside ${st.runs}, to be checked`);
+      const limit = AbortSignal.timeout(INSTALL_MS);
+      /** @type {string} */
+      let command;
+      try {
+        command = await installs.installQuietly(p, { say: () => {}, signal: AbortSignal.any([stop.signal, limit]) });
+      } catch (err) {
+        if (stop.signal.aborted) return;
+        return record(id, found.version, { ok: false, step: "install", why: limit.aborted ? `the install took longer than ${INSTALL_MS / 60_000} minutes` : words(err), transient: true });
+      }
+      /** @type {import("../adapters/agents/vet/check.js").CheckResult} */
+      let r;
+      try {
+        r = await check({ id, command, args: [...st.a.args], version: found.version, signal: stop.signal, log });
+      } catch (err) {
+        if (stop.signal.aborted) return;
+        throw err;
+      }
+      if (!r.ok) return record(id, found.version, { ok: false, step: r.step, why: r.why, transient: r.slow });
+      record(id, found.version, { ok: true });
+      s.next = { version: found.version, installable: found.installable, asked: asked || !!s.next?.asked };
+    } finally {
+      busy.delete(id);
+      save();
+      // A version that failed goes, and one waiting that a newer one replaced; a stop leaves its folder to the next start.
+      if (!stopped) await installs.dropOthers(id);
+      publish(id);
+    }
+  }
+
+  /**
+   * The version waiting forgotten — a failure kept where there was one — and its folder deleted.
+   * @param {string} id @param {{ step: UpdateStep, why: string, transient: boolean } | null} failed
+   */
+  async function forget(id, failed) {
+    const s = states[id];
+    if (failed && s.next) record(id, s.next.version, { ok: false, ...failed });
+    s.next = null;
+    save();
+    await installs.dropOthers(id);
+    publish(id);
+  }
+
+  /**
+   * An agent moved to the version waiting, where it may be now: no install from its card runs and no turn runs on it,
+   * and — unless the person asked for it — the switch is on and nobody has used it for an hour (`QUIET_MS`), since this
+   * Filament started at the earliest. Its receipt then names the version and its accounts run it (app/coding-agents.js
+   * `moveTo`) — a move that can't be made puts the receipt back as it was —, and what they ran is kept to put back.
+   * Answers whether it moved.
+   * @param {string} id
+   */
+  async function moveIfQuiet(id) {
+    const s = states[id];
+    if (!s?.next || busy.has(id) || agents.installing(id)) return false;
+    // The switch turned off: what waits is forgotten, its folder with it.
+    if (!s.next.asked && !autoOn()) return forget(id, null).then(() => false);
+    const st = standing(id);
+    if (!st || st.ups.some((/** @type {any} */ u) => destinationFor(u).agent.running(u.id))) return false;
+    if (!s.next.asked) {
+      const used = Math.max(startedAt, ...st.ups.map((/** @type {any} */ u) => destinationFor(u).agent.lastUsedOf?.(u.id) || 0));
+      if (now() - used < QUIET_MS) return false;
+    }
+    const next = s.next;
+    // The person updated it some other way meanwhile, to this version or past it: nothing to move to.
+    if (!newerVersion(next.version, st.runs)) return forget(id, null).then(() => false);
+    const p = installs.plan(next.installable);
+    if (!p) return forget(id, { step: "install", why: "Filament has no way to install it on this computer", transient: false }).then(() => false);
+    const before = installs.receipt(id);
+    /** @type {Previous} */
+    const previous = { version: st.runs, receipt: before, upstreams: Object.fromEntries(st.ups.map((/** @type {any} */ u) => [u.id, { command: u.acp?.command ?? null, args: u.acp?.args ? [...u.acp.args] : null }])) };
+    /** @type {Receipt} */
+    let r;
+    try {
+      r = installs.settle(p);
+    } catch (err) {
+      return forget(id, { step: "install", why: words(err), transient: true }).then(() => false);
+    }
+    try {
+      await agents.moveTo(id, r);
+    } catch (err) {
+      installs.putReceipt(id, before);
+      return forget(id, { step: "move", why: words(err), transient: true }).then(() => false);
+    }
+    s.previous = previous;
+    s.moved = { version: r.version, from: st.runs, at: now() };
+    s.next = null;
+    save();
+    log("info", `agent updates: ${id} moved from ${st.runs} to ${r.version}${next.asked ? ", as asked on its card" : ""}`);
+    publish(id);
+    return true;
+  }
+
+  /** Each version waiting moved to, where it may be. */
+  async function moveAll() {
+    for (const id of Object.keys(states)) {
+      if (stopped) return;
+      try {
+        await moveIfQuiet(id);
+      } catch (err) {
+        log("warn", `agent updates: ${id} could not be moved (${words(err)})`);
+      }
+    }
+  }
+
+  /** A round: every agent looked at in turn, then each version waiting moved to where it may be. Nothing while the switch is off. */
+  function lookAll() {
+    if (stopped || !autoOn()) return Promise.resolve();
+    looking ||= inTurn(async () => {
+      for (const id of Object.keys(states)) {
+        if (stopped) return;
+        try {
+          await look(id, false);
+        } catch (err) {
+          log("warn", `agent updates: ${id}'s newer versions could not be looked for (${words(err)})`);
+        }
+      }
+      await moveAll();
+    }).finally(() => (looking = null));
+    return looking;
+  }
+
+  /**
+   * The person's Update on an agent's card: its newest release installed aside and checked now, however new and
+   * whatever the switch says, one that failed before checked again; moved to as soon as no turn runs on it (else at the
+   * next look at what waits, every five minutes). Answers once it is done; throws, in words, where its newer versions
+   * can't be looked for.
+   * @param {string} id
+   */
+  function update(id) {
+    if (!Object.hasOwn(states, id)) return Promise.reject(new Error(`Filament doesn't update ${id} itself`));
+    return inTurn(async () => {
+      if (stopped) return;
+      await look(id, true);
+      await moveIfQuiet(id);
+    });
+  }
+
+  /** @param {string} id @returns {UpdatesView | null} */
+  function of(id) {
+    const s = states[id];
+    if (!s) return null;
+    const failed = Object.entries(s.checked)
+      .filter(([v, c]) => !c.ok && !s.refused.includes(v))
+      .sort(([x], [y]) => newestFirst(x, y))[0];
+    const f = failed && !failed[1].ok ? { version: failed[0], c: failed[1] } : null;
+    return {
+      checking: busy.get(id)?.version ?? null,
+      waiting: s.next ? { version: s.next.version, asked: s.next.asked } : null,
+      failed: f ? { version: f.version, step: f.c.step, why: f.c.why, at: f.c.at, again: f.c.transient && (f.c.filament !== filament || f.c.tries < TRIES) } : null,
+      moved: s.moved,
+      previous: s.previous?.version ?? null,
+      refused: [...s.refused],
+    };
+  }
+
+  /** The looks start: the first two minutes from now, then every six hours; a version waiting is looked at every five minutes. */
+  function start() {
+    if (stopped || timers.length) return;
+    timers.push(setTimeout(() => void lookAll(), FIRST_LOOK_MS), setInterval(() => void lookAll(), LOOK_EVERY_MS), setInterval(() => void inTurn(moveAll), MOVE_EVERY_MS));
+    for (const t of timers) t.unref?.();
+  }
+  /** The server's stop: no look starts, and an install or check under way ends with what it started. */
+  function stop() {
+    stopped = true;
+    for (const t of timers.splice(0)) clearTimeout(t);
+    for (const b of busy.values()) b.stop.abort(new Error("Filament stops"));
+  }
+
+  return { kept, of, update, lookAll, moveWaiting: () => inTurn(moveAll), start, stop };
+}

@@ -54,6 +54,8 @@ import { createCodingAgents } from "./app/coding-agents.js";
 import { createRegistry } from "./adapters/agents/registry.js";
 import { createAgyFeed, withAgyFeed } from "./adapters/agents/agy-feed.js";
 import { createInstalls } from "./adapters/agents/installs.js";
+import { checkProgram } from "./adapters/agents/vet/check.js";
+import { createAgentUpdates } from "./app/agent-updates.js";
 import { createReplayCompare } from "./app/sessions/replay-compare.js";
 import { createTerminalService } from "./services/terminal.js";
 import { SessionTurns } from "./services/session-turns.js";
@@ -1210,7 +1212,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     createRegistry({ dir: agentsDir, fetch: overrides.registryFetch || globalThis.fetch, log }),
     createAgyFeed({ dir: agentsDir, fetch: overrides.registryFetch || globalThis.fetch, log }),
   );
-  const installs = createInstalls({ dir: join(agentsDir, "installed"), fetch: overrides.registryFetch || globalThis.fetch, log });
+  // The programs of the agents Filament checks offline are kept up to date by it (app/agent-updates.js): the folders of
+  // an update's versions are kept through installs' deletes, read from the updater, made below.
+  /** @type {ReturnType<typeof createAgentUpdates> | null} */
+  let agentUpdates = null;
+  const installs = createInstalls({ dir: join(agentsDir, "installed"), fetch: overrides.registryFetch || globalThis.fetch, log, kept: (id) => agentUpdates?.kept(id) ?? [] });
   const codingAgents = createCodingAgents({
     config,
     destinationFor,
@@ -1220,6 +1226,21 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     models: { askAgent, listed, discoveryOf },
     logins,
     profileOf: (id) => bridge.profiles.all()[id] || null,
+    publish: (id) => events.publish("accounts", { type: "coding-agents", id }),
+    log,
+    updating: (id) => !!agentUpdates?.of(id)?.checking,
+  });
+  // A test hands in its own check (`agentCheck`) and npm's stand-in (`registryFetch`); its settings keep the looks off.
+  agentUpdates = createAgentUpdates({
+    dir: agentsDir,
+    config,
+    destinationFor,
+    installs,
+    registry,
+    agents: codingAgents,
+    check: overrides.agentCheck || checkProgram,
+    fetch: overrides.registryFetch || globalThis.fetch,
+    filament: VERSION,
     publish: (id) => events.publish("accounts", { type: "coding-agents", id }),
     log,
   });
@@ -4112,6 +4133,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           makeHelperSoon();
           // The coding agents' folders no install names: an update's old version, an install stopped half way.
           void installs.sweep();
+          // Their newer versions looked for, two minutes from now and every six hours (Settings › Coding agents).
+          agentUpdates?.start();
           // The models a sub-agent's launch reads (HarnessV4_Tasks E23): read now, so the first launch finds its
           // model's efforts.
           void modelBook.fresh();
@@ -4165,6 +4188,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       // Nor does a watcher's program run on through the drain: its tree is stopped at once, and waited for with the watchers below.
       void scripting.stop();
       telemetry.stop();
+      // No agent's update starts from here, and one being installed or checked ends with what it started: its folder
+      // goes at the next start.
+      agentUpdates?.stop();
       // The task graphs start nothing more — a sub-agent launched now could make no call — and their turns stop
       // waiting on them (HarnessV3-TaskGraph G2-9).
       graphs.shutdown();

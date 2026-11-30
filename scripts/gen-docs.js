@@ -47,6 +47,7 @@ const TOP = {
   alerts: "what the console and tray warn about",
   ui: "the harness page's own choices for this data folder: the welcome tour seen",
   telemetry: "anonymous usage statistics: on or off",
+  codingAgents: "the coding agents' programs: kept up to date by Filament, after its checks",
   experimental: "features still being tried, each off until turned on: chats named by the side model",
 };
 const sections = Object.keys(CONFIG_SCHEMA).filter((k) => k !== "_doc");
@@ -64,6 +65,7 @@ if (CONFIG_SCHEMA.sessions) params += section("Sessions", CONFIG_SCHEMA.sessions
 if (CONFIG_SCHEMA.alerts) params += section("Alerts", CONFIG_SCHEMA.alerts, "alerts");
 if (CONFIG_SCHEMA.ui) params += section("The harness page", CONFIG_SCHEMA.ui, "ui");
 if (CONFIG_SCHEMA.telemetry) params += section("Telemetry", CONFIG_SCHEMA.telemetry, "telemetry");
+if (CONFIG_SCHEMA.codingAgents) params += section("Coding agents", CONFIG_SCHEMA.codingAgents, "codingAgents");
 if (CONFIG_SCHEMA.experimental) params += section("Experimental", CONFIG_SCHEMA.experimental, "experimental");
 writeFileSync("docs/PARAMETERS.md", params);
 

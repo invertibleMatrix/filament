@@ -19,6 +19,7 @@ Rules apply in three layers: **global defaults** (Rules page) → **upstream ove
 | `alerts` | what the console and tray warn about |
 | `ui` | the harness page's own choices for this data folder: the welcome tour seen |
 | `telemetry` | anonymous usage statistics: on or off |
+| `codingAgents` | the coding agents' programs: kept up to date by Filament, after its checks |
 | `experimental` | features still being tried, each off until turned on: chats named by the side model |
 
 ## Rules
@@ -541,6 +542,12 @@ The ask for a star on GitHub, at the sidebar's foot (src/http/admin/star.js).
 Anonymous usage statistics (Settings › Data and privacy): what Filament sends, and whether it may.
 
 | `telemetry.enabled` | boolean | `null` | Send anonymous usage statistics. | Not set: official builds from filamentdev.com send anonymous usage counts unless you turn them off; builds you make yourself send nothing unless you turn them on. On: Filament sends Filament's relay (t.filamentdev.com, which drops the address it came from and passes it on to PostHog in the EU) an event as it starts and, once a day, a summary of a day it ran on — tokens, cost and speed by provider kind and model, runs by engine, accounts counted by kind, a few features on or counted, requests per hour, the version, system, language and time zone — under an id of its own made for this alone. Never a prompt, a reply, code, a path, a name, an address, a key or an account. Settings › Data and privacy shows the last thing sent, as it went. Off, or `DO_NOT_TRACK=1` or `FILAMENT_TELEMETRY=0` in its environment: nothing is counted or sent. |
+
+## Coding agents
+
+The coding agents' programs (Settings › Coding agents).
+
+| `codingAgents.autoUpdate` | boolean | `true` | Keep coding agents up to date. | On: Filament keeps the programs of Claude Code (its ACP adapter), Codex and Antigravity up to date by itself. It looks for a newer version two minutes after it starts and every six hours, installs it beside the one in use with no window, and checks it offline on a stand-in model — it starts, opens a session, calls an MCP server's tool, runs a command, answers and stops when told — before anything uses it. A version that passes is moved to once nobody has used that agent for an hour and no turn runs on it, so no chat loses its prompt cache; one that fails is left alone, and why is said on its card. Claude Code and Codex then run Filament's own copy: the one installed for your whole computer stays as it is. Off, or `FILAMENT_AGENT_UPDATES=0` in its environment: nothing is looked for or moved to by itself; an agent's card still offers its update, which takes the same checks. |
 
 ## Experimental
 

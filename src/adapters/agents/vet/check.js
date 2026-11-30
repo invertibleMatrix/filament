@@ -81,12 +81,14 @@ export const STEP_WORDS = Object.freeze({
 });
 /**
  * A check's verdict: met, or the first step not met and why; `version` the one the program said it is (null where it
- * said none).
- * @typedef {{ ok: true, version: string, ms: number } | { ok: false, version: string | null, step: CheckStep, why: string, ms: number }} CheckResult
+ * said none); `slow`: the step was not met in its time, which on a machine under load may be slowness alone.
+ * @typedef {{ ok: true, version: string, ms: number } | { ok: false, version: string | null, step: CheckStep, why: string, slow: boolean, ms: number }} CheckResult
  */
 
 /** A step not met, in words. */
 class Unmet extends Error {}
+/** A step not met in its time: on a machine under load, maybe only slow. */
+class TookLong extends Unmet {}
 
 /** A version as compared: without a leading `v`. @param {unknown} v */
 const bare = (v) => String(v ?? "").trim().replace(/^v/i, "");
@@ -111,7 +113,7 @@ function within(p, ms, what, stop) {
   return new Promise((resolve, reject) => {
     if (stop.aborted) return reject(stop.reason);
     const onStop = () => reject(stop.reason);
-    const timer = setTimeout(() => reject(new Unmet(`${what} took longer than ${ms / 1000} s`)), ms);
+    const timer = setTimeout(() => reject(new TookLong(`${what} took longer than ${ms / 1000} s`)), ms);
     stop.addEventListener("abort", onStop, { once: true });
     p.then(resolve, reject).finally(() => {
       clearTimeout(timer);
@@ -523,7 +525,7 @@ export async function checkProgram({ id, command, args = [], version, signal = n
   const t0 = Date.now();
   sweepRooms();
   const clock = new AbortController();
-  const timer = setTimeout(() => clock.abort(new Unmet(`the check took longer than ${timeoutMs / 1000} s`)), timeoutMs);
+  const timer = setTimeout(() => clock.abort(new TookLong(`the check took longer than ${timeoutMs / 1000} s`)), timeoutMs);
   const stop = signal ? AbortSignal.any([signal, clock.signal]) : clock.signal;
   /** @type {Check} */
   const c = { api, command, args, version: bare(version), stop, room: mkdtempSync(join(tmpdir(), ROOM_PREFIX)), step: "start", said: null, closers: [], log };
@@ -534,7 +536,7 @@ export async function checkProgram({ id, command, args = [], version, signal = n
     if (signal?.aborted) throw signal.reason ?? e;
     const why = clock.signal.aborted ? words(clock.signal.reason) : words(e);
     log("info", `agents: ${id} ${c.version} did not ${STEP_WORDS[c.step]}: ${why}`);
-    return { ok: false, version: c.said, step: c.step, why, ms: Date.now() - t0 };
+    return { ok: false, version: c.said, step: c.step, why, slow: clock.signal.aborted || e instanceof TookLong, ms: Date.now() - t0 };
   } finally {
     clearTimeout(timer);
     for (const close of c.closers.reverse())

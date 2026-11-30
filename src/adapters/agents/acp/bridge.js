@@ -1581,6 +1581,18 @@ export class AcpBridge extends TurnBridge {
     this.#usageAsks.get(upstreamId)?.stop.abort();
     this.#usageAsks.delete(upstreamId);
   }
+  /**
+   * When an upstream's agent was last used (ms; 0 where none is known): the newest of its chats' last use, which their
+   * kept records carry over a restart, and of its processes' last request. An update of its program waits an hour past
+   * it (app/agent-updates.js), so no chat's prompt cache is lost to the move.
+   * @param {string} upstreamId
+   */
+  lastUsedOf(upstreamId) {
+    let at = 0;
+    for (const [key, p] of this.procs) if (key.startsWith(`${upstreamId}|`)) at = Math.max(at, p.lastUsed || 0);
+    for (const c of this.convs.values()) if (c.upstreamId === upstreamId) at = Math.max(at, c.lastUsed || 0);
+    return at;
+  }
   // Claude Code's refusals are verbose JSON-RPC errors; give the person the sentence they need.
   static explainLoadError(msg) {
     const m = String(msg || "");

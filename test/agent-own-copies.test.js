@@ -5,15 +5,14 @@
 // from) surviving every sweep; and the card of an agent whose program is Filament's copy, here though no PATH has it.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { createInstalls } from "../src/adapters/agents/installs.js";
 import { createCodingAgents } from "../src/app/coding-agents.js";
+import { npmOnPath } from "./helpers/npm-on-path.js";
 
 const win = process.platform === "win32";
-const FAKE_NPM = fileURLToPath(new URL("./fixtures/fake-npm.mjs", import.meta.url));
 const CLAUDE_PKG = "@agentclientprotocol/claude-agent-acp";
 
 /** Claude's adapter at a version, as an update installs it. @param {string} version @returns {import("../src/adapters/agents/installs.js").Installable} */
@@ -21,29 +20,15 @@ const claudeAt = (version) => ({ id: "claude-code", version, npx: { name: CLAUDE
 
 /** @type {string} */
 let root;
-/** @type {Record<string, string | undefined>} */
-const was = {};
+/** @type {() => void} */
+let putBack = () => {};
 
 before(() => {
   root = mkdtempSync(join(tmpdir(), "filament-own-copies-"));
-  const bin = join(root, "bin");
-  mkdirSync(bin);
-  // npm on the test's PATH: its stand-in, as npm's shim on Windows (which Filament reads to run its script), a script elsewhere.
-  writeFileSync(join(bin, "npm.mjs"), `import ${JSON.stringify(pathToFileURL(FAKE_NPM).href)};\n`);
-  if (win) writeFileSync(join(bin, "npm.cmd"), `@ECHO off\r\nnode "%dp0%\\npm.mjs" %*\r\n`);
-  else {
-    writeFileSync(join(bin, "npm"), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, "npm.mjs")}" "$@"\n`);
-    chmodSync(join(bin, "npm"), 0o755);
-  }
-  for (const k of ["PATH", "APPDATA", "HOME", "FAKE_NPM_FAIL", "FAKE_NPM_WAIT"]) was[k] = process.env[k];
-  // Nothing of the computer's own in reach: npm is its stand-in, and no agent's program is on the PATH, in npm's own
-  // folder (Windows) or in ~/.local/bin.
-  process.env.PATH = bin;
-  process.env.APPDATA = join(root, "appdata");
-  process.env.HOME = join(root, "home");
+  putBack = npmOnPath(root);
 });
 after(() => {
-  for (const [k, v] of Object.entries(was)) v === undefined ? delete process.env[k] : (process.env[k] = v);
+  putBack();
   rmSync(root, { recursive: true, force: true });
 });
 

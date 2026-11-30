@@ -86,7 +86,8 @@
  * which makes a key; an ACP agent's `authenticate`, whose page it opens itself: no `url`), or a key the person pastes,
  * which `signIn` takes as `key`; a page that can't open names a program instead (its error's `instead`). `signsOut` says whether
  * it has a sign-out of its own; `signOut` may ask for the upstream's key to be forgotten. `letGo` stops an upstream's
- * agent processes, so its next turn starts in its login as it now stands. `listen` shows a cycle the agent began by
+ * agent processes, so its next turn starts in its login as it now stands; `lastUsedOf` says when an upstream's agent was
+ * last used (ms; 0 where it knows of no use), an update of its program waiting an hour past it (app/agent-updates.js). `listen` shows a cycle the agent began by
  * itself as a turn of the harness chat its session belongs to (HarnessV3-ACP AC3-9): no prompt goes out. `holds` says
  * whether the bridge keeps a session for a harness chat, the one its next turn goes on in (HarnessV4_Tasks C26).
  * `summarizes` says how the agent can write Filament's summary of a harness chat from the session it holds open — in a fork of it,
@@ -137,6 +138,7 @@
  *   signsOut?: (upstream: any) => boolean,
  *   signOut?: (upstream: any) => Promise<{ forgetKey?: boolean } | void>,
  *   letGo?: (upstreamId: string) => void,
+ *   lastUsedOf?: (upstreamId: string) => number,
  *   holds?: (where: AgentChat) => boolean,
  *   summarizes?: (where: AgentChat) => "fork" | "session" | null,
  *   summarize?: (o: AgentChat & { instruction: string, signal?: AbortSignal | null }) => Promise<AgentSummary>,

@@ -21,7 +21,9 @@ const options = asked.filter((a) => a.startsWith("-"));
 const named = asked.filter((a) => !a.startsWith("-"));
 const files = named.length ? named : ["test/*.test.js"];
 const args = ["--test", "--test-concurrency=8", `--test-timeout=${TEST_TIMEOUT_MS}`, "--import", pathToFileURL(join(ROOT, "test", "helpers", "stall.js")).href, ...options, ...files];
-const run = spawn(process.execPath, args, { cwd: ROOT, stdio: "inherit" });
+// No Filament a test starts looks for its agents' updates on npm or Google's feed (app/agent-updates.js), whatever its
+// settings: a test that is about them hands in its own.
+const run = spawn(process.execPath, args, { cwd: ROOT, stdio: "inherit", env: { ...process.env, FILAMENT_AGENT_UPDATES: "0" } });
 run.on("error", (e) => {
   process.stderr.write(`test: node --test could not start: ${e.message}\n`);
   process.exit(1);

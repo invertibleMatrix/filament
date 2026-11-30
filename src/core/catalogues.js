@@ -93,6 +93,8 @@
  *   replaced itself would no longer be the one its receipt names (adapters/agents/agy-feed.js `AGY_ENV`)
  * @property {{ version: string, why: string }} [minVersion]  the version below which Filament's install of it is told
  *   to update, and why (app/coding-agents.js `outdated`)
+ * @property {{ from: string, why: string }} [updateHold]  the version from which Filament's updates of its program
+ *   (app/agent-updates.js) take none, and why: a change in it that Filament doesn't handle yet
  * @property {OwnInstructions} [ownInstructions]  the instruction files its own program reads, as the parity probe saw it
  *   read them (scripts/parity-probe.mjs `files`, kept in test/fixtures/agent-traits): Filament gives it the chat's
  *   others in its standing context (`agentOwnInstructions`). An agent with none here is given them all
@@ -329,6 +331,9 @@ export const KNOWN_AGENTS = [
     ownQuietFrom: "0.93.0",
     modeAliases: { agent: ["bypassPermissions", "acceptEdits", "default"], plan: ["plan"], ask: ["default"] },
     install: { npm: "@agentclientprotocol/claude-agent-acp" },
+    // Its adapter's 0.101.0 compacts a session left idle by itself (54 minutes after its last request, on a session of
+    // 200K tokens or more), unasked and behind the chat Filament keeps; from 0.106.0 it honours a client's settings there.
+    updateHold: { from: "0.101.0", why: "from 0.101.0 its adapter compacts an idle chat by itself, which spends your plan unasked and changes the chat behind Filament's back" },
     about: "Anthropic's coding agent, on your Claude Pro or Max plan.",
     registry: "claude-acp",
     docs: "https://github.com/agentclientprotocol/claude-agent-acp",

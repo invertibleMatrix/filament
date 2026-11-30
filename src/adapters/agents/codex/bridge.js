@@ -1376,6 +1376,18 @@ export class CodexBridge extends TurnBridge {
     else p.kill();
   }
 
+  /**
+   * When an upstream's Codex was last used (ms; 0 where none is known): the newest of its threads' last use, which their
+   * kept records carry over a restart, and of its app-server's last request. An update of its program waits an hour past
+   * it (app/agent-updates.js), so no chat's prompt cache is lost to the move.
+   * @param {string} upstreamId
+   */
+  lastUsedOf(upstreamId) {
+    let at = this.procs.get(upstreamId)?.lastUsed || 0;
+    for (const c of this.convs.values()) if (c.upstreamId === upstreamId) at = Math.max(at, c.lastUsed || 0);
+    return at;
+  }
+
   /** What is known about an upstream's Codex: its version, the account it runs on. @param {string} upstreamId */
   processInfo(upstreamId) {
     const p = this.procs.get(upstreamId);
