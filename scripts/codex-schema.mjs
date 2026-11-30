@@ -6,42 +6,14 @@
 // and a turn take — which Codex's profile and the tests read. Nothing is downloaded: it reads the Codex installed here.
 //   npm run codex-schema [-- --from <a folder generate-json-schema wrote>]
 import { execSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { pinOf } from "../src/adapters/agents/vet/codex-schema.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "src", "adapters", "agents", "codex", "schema-pin.js");
-/** The bundle with every definition of the protocol's second version, the one Filament speaks. */
-const BUNDLE = "codex_app_server_protocol.v2.schemas.json";
-
-/** The methods a union of messages carries. @param {any} union @returns {string[]} */
-const methodsOf = (union) => (union?.oneOf || union?.anyOf || []).map((/** @type {any} */ v) => v?.properties?.method?.enum?.[0]).filter(Boolean);
-
-/**
- * The pin from a folder `generate-json-schema` wrote: what each side sends, the items a thread holds, and the fields
- * `thread/start`, `thread/resume`, `thread/fork` and `turn/start` take.
- * @param {string} dir @param {string} version
- */
-export function pinOf(dir, version) {
-  /** @param {string} f */
-  const read = (f) => JSON.parse(readFileSync(join(dir, f), "utf8"));
-  const defs = read(BUNDLE).definitions || {};
-  /** @param {string} name */
-  const fields = (name) => Object.keys(defs[name]?.properties || {}).sort();
-  return {
-    codex: version,
-    requests: methodsOf(read("ClientRequest.json")).sort(),
-    serverRequests: methodsOf(read("ServerRequest.json")).sort(),
-    notifications: methodsOf(read("ServerNotification.json")).sort(),
-    items: /** @type {string[]} */ ((defs.ThreadItem?.oneOf || []).map((/** @type {any} */ v) => v?.properties?.type?.enum?.[0]).filter(Boolean)),
-    threadStart: fields("ThreadStartParams"),
-    threadResume: fields("ThreadResumeParams"),
-    threadFork: fields("ThreadForkParams"),
-    turnStart: fields("TurnStartParams"),
-  };
-}
 
 /** The module text for a pin. @param {ReturnType<typeof pinOf>} pin */
 const moduleOf = (pin) =>

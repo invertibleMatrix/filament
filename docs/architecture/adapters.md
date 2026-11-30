@@ -60,6 +60,14 @@ The [architecture](../ARCHITECTURE.md) explains the layers; each row below says 
 | `adapters/agents/codex/items.js` | Codex's side of a turn, read: `createCodexReader` turns the app-server's notifications (items, their deltas, the plan, token usage, a sub-agent's thread) into the agent events every bridge speaks (`text`, `thought`, `tool`, `plan`, `subagent`), each call's card from `core/codex-items.js`, and calls `onCompacted` when the thread compacts. `changeLines` and `changeDiff` (a file change's lines and diff), `readsOnly`, and `powershellCommand` (the script in Codex's `powershell.exe -Command`). |
 | `adapters/agents/codex/schema-pin.js` | `CODEX_SCHEMA`: Codex's app-server protocol, pinned (HarnessV3-ACP AC2-1): the Codex version, the methods each side sends, the items a thread holds, and the fields `thread/start`, `thread/resume`, `thread/fork` and `turn/start` take. Generated from the installed Codex's stable API by `npm run codex-schema` (`scripts/codex-schema.mjs`); never edited by hand. |
 
+## `adapters/agents/vet/`
+
+| File | What it is |
+| ---- | ---------- |
+| `adapters/agents/vet/check.js` | A version of an agent's program checked offline before Filament moves to it (u3): `checkProgram({ id, command, args, version, signal })` → `CheckResult`, for the agents of `CHECKED` (Claude Code, Codex, Antigravity). A throwaway room, its model a stand-in: handshake and version, Codex's protocol (`pinLacks`), a session with an MCP server over HTTP and an asking mode, a turn that calls the server and an asked command, its words, then a stop. `STEP_WORDS` names a step not met. |
+| `adapters/agents/vet/codex-schema.js` | Codex's app-server protocol as a program writes it out (`generate-json-schema`): `pinOf(dir, version)` makes the pin `scripts/codex-schema.mjs` writes to `codex/schema-pin.js`; `pinLacks(pinned, other)` names what of the pin another Codex no longer has. |
+| `adapters/agents/vet/stand-ins.js` | Stand-ins on this machine for what a checked program calls: `anthropicStandIn`, `responsesStandIn` and `geminiStandIn` (each request kept, answered with a script's parts, streamed as its API streams; `HELD` holds a reply until the program gives it up) with their readers (`…ToolsOf`, `…OutcomesOf`, `argsFor`), and `stubMcpServer`, an MCP server over HTTP. |
+
 ## `adapters/git/`
 
 | File | What it is |
