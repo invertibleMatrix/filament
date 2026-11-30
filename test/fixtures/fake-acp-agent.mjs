@@ -2636,7 +2636,8 @@ async function handle(m) {
       }
     // `~readslashed <file>`: the agent reads a file of its folder, naming it with forward slashes and by way of `./`, as
     // an agent's tool may spell a path its edit spells the folder's own way. `~editnative <file>`: it writes a line at
-    // the file's end and its edit completes, the file named as the folder is.
+    // the file's end and its edit completes, the file named as the folder is — with `~editlate`, begun a moment after
+    // the calls before it ended, as its model writes it once it read their results.
     const slashed = /~readslashed (\S+)/i.exec(text);
     if (slashed) {
       const path = `${s.cwd.replace(/\\/g, "/")}/./${slashed[1]}`;
@@ -2672,6 +2673,7 @@ async function handle(m) {
     const native = /~editnative (\S+)/i.exec(text);
     if (native) {
       const path = join(s.cwd, native[1]);
+      if (/~editlate\b/i.test(text)) await new Promise((r) => setTimeout(r, 200));
       begins("en1", "Edit", "edit", "Edit", `Edit ${native[1]}`, { file_path: path, old_string: "a", new_string: "b" }, { path });
       appendFileSync(path, "a line of the agent's own\n");
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "en1", status: "completed", ...named("Edit") });

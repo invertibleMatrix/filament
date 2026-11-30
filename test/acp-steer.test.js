@@ -817,6 +817,29 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.equal(words.split("a file you read changed since").length, 2, words);
   });
 
+  // (fails before: yes — Cursor's MT-05 "never sent" in the loaded parity runs of 11-30: the news worked out as its edit
+  // began still waited for its read's post-tool hooks when Filament's next answer went, and that answer, finding a pass
+  // at work, went without what it found; the turn ended with the errors told to nobody)
+  test("Cursor: Filament's next tool answer waits for what its calls before it still leave to say — the person's slow hook on its read, the errors in the file it edited — and carries it", async () => {
+    writeFileSync(join(projDir, "slow-read.txt"), "one\n");
+    writeFileSync(join(projDir, "late-bad.js"), "bad(); // ERROR: bad is not defined\n");
+    const hook = (/** @type {string} */ how) => ({ on: "post-tool", tool: "read", command: `node "${join(FIXTURES, "hook.mjs")}" ${how}` });
+    const id = await session("cursorcli/auto", {
+      hooks: [hook("sleep 1500"), hook("note")],
+      lsp: { servers: [{ name: "fake", command: process.execPath, args: [join(FIXTURES, "fake-lsp.mjs")], extensionToLanguage: { ".js": "javascript" } }] },
+    });
+    // Its read's hooks still run as its edit begins, a moment after the read ended, which starts working out the news
+    // for its next answer; that answer's call goes out once its edit ended, while they run.
+    const res = await turn(id, `~readslashed slow-read.txt ~editlate ~editnative late-bad.js ~mcplate ${SHOW_TASKS}`);
+    const words = wordsOf(parseSse(await res.text()));
+    const answer = /mcp:No graph yet[^]*?(?= echo\(\d+\):|$)/.exec(words)?.[0] || "";
+    assert.ok(answer.includes(`\n\n${TAIL_HEAD}\n\n`), words);
+    assert.match(answer, /\[hook [^\n]*: saw post-tool of read\]/, words);
+    assert.match(answer, /The language server found an error in [^\n]*late-bad\.js after your edit's result was written:\nlate-bad\.js:1:\d+: error: bad is not defined/, words);
+    assert.equal(words.split("saw post-tool of read").length, 2, "its hook's words said once");
+    assert.equal(words.split("The language server found").length, 2, "the errors said once");
+  });
+
   // (fails before: yes — read live on agy 1.5.14: a prompt sent while its turn runs takes the turn over, but Filament
   // took agy for an agent that takes no words mid-turn, so what was typed while it worked waited for the turn's end)
   test("Antigravity: each note goes as a prompt of its own, which takes its running turn over; the turn ends with the last one's answer, every prompt's tokens counted", async () => {

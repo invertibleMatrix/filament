@@ -2096,6 +2096,11 @@ export function createAcpTurn(deps) {
     const errorsOver = new AbortController();
     /** The agent's writes whose file the server was asked of, by the call's id: once, by its hook after it or by its end. @type {Set<string>} */
     const errorsAsked = new Set();
+    /**
+     * The newest of those writes of each file, by the file: errors that never reached the agent are owed again only where
+     * they are of its newest write — a later one's errors, owed or on their way, stand for them. @type {Map<string, string>}
+     */
+    const errorsNewest = new Map();
     /** The calls whose hook after them came, by id: what runs after a call ran there, not again at its end. @type {Set<string>} */
     const afterHooked = new Set();
     /**
@@ -2181,6 +2186,7 @@ export function createAcpTurn(deps) {
       const hit = ruleFor(rulesFrom(mem?.sit?.settings || null), LSP, { action: "diagnostics", path });
       if (hit?.verdict === "deny" || asksFirst(hit) || !serverFor(key, lspServers, { root: workCwd }).server) return null;
       errorsAsked.add(id);
+      errorsNewest.set(key, id);
       // What an earlier write of the file was still owed is of a text that is gone.
       errorsDue.delete(key);
       const round = run.agent?.round() ?? 0;
@@ -2237,7 +2243,7 @@ export function createAcpTurn(deps) {
         // be another's, so what never reached it stays on the call's card.
         missed: nested
           ? () => void (lines.length && (rec.priorChanges ||= []).push(`acp: the errors in ${path} never reached ${who} — on its call's card, told to no agent`))
-          : () => void (!errorsDue.has(key) && !errorsOver.signal.aborted && errorsDue.set(key, { path, how, id, round, lines })),
+          : () => void (!errorsDue.has(key) && errorsNewest.get(key) === id && !errorsOver.signal.aborted && errorsDue.set(key, { path, how, id, round, lines })),
       };
     };
     /**
@@ -2288,7 +2294,7 @@ export function createAcpTurn(deps) {
           if (files.length) (rec.priorChanges ||= []).push(`acp: the language server found errors in ${files.join(", ")} after ${agentName}'s call's answer went — told with its next hook`);
         },
         missed: () => {
-          for (const [key, due] of taken) if (!errorsDue.has(key) && !errorsOver.signal.aborted) errorsDue.set(key, due);
+          for (const [key, due] of taken) if (!errorsDue.has(key) && errorsNewest.get(key) === due.id && !errorsOver.signal.aborted) errorsDue.set(key, due);
         },
       };
     };
@@ -2556,7 +2562,8 @@ export function createAcpTurn(deps) {
       if (!steer || steer.at !== "next" || steer !== steerNow || !tailWords || !tailOnly(steer) || !ownRunning.size) return;
       const step = () => void (steer === steerNow && ownRunning.size && tailWords.byStep((text) => steer.send(text, text, [], "filament")));
       step();
-      if (news) void tailReady().then(step);
+      // A pass that failed says nothing, as at Filament's next answer (tool-tail.js `ready`).
+      if (news) void tailReady().then(step, () => {});
     };
     /**
      * Whether Filament's own words for the running prompt's agent ride the tail of Filament's next tool answer to it
@@ -2581,8 +2588,18 @@ export function createAcpTurn(deps) {
       : null;
     /** How the record says words that rode the tail went: `way`, where they went at the agent's next step instead. @param {{ how: string }} waits @param {"next"} [way] */
     const wentHow = (waits, way) => (way === "next" ? "at its next step, as Filament's" : waits.how);
-    /** Whether news for the tail is at work, owed or on its way (`tailReady`). */
-    let newsGoing = false;
+    /**
+     * The news pass at work, else the last one's end (`tailReady`): each begins once the one before it ended. An answer
+     * that comes while one works waits for it, then works out what came since — never goes without what it waits for.
+     * @type {Promise<void>}
+     */
+    let newsWork = Promise.resolve();
+    /**
+     * Whether files the agent read that changed since are owed to the tail and not yet said (`newsOwed`): until they are
+     * said or dropped, no pass looks at them again — their sightings move only once the agent has the words, and another
+     * look would find the same changes, which two answers at once would each tell.
+     */
+    let filesGoing = false;
     /**
      * What the agent's earlier calls left to say, worked out as Filament's next tool answer to it goes — for an agent whose
      * words ride that answer's end (`tailWords`), as its next hook works it out for one that takes Filament's (`hookOwed`):
@@ -2591,43 +2608,39 @@ export function createAcpTurn(deps) {
      * caught, the time it set to come back), the files it read that changed since (c-news, MT-07), then the errors the
      * server found (MT-05), in the order its hook after a call says them — owed to the tail ahead of what the answer
      * takes (tool-tail.js `prepare`). The news is told once that answer took it, else it waits again: for the next
-     * answer, the wake its turn's end makes, or the chat's next turn. One news at a time (`newsGoing`), from its work to
-     * its answer's end: two answers at once tell it once.
+     * answer, the wake its turn's end makes, or the chat's next turn. One pass at a time, in the order asked
+     * (`newsWork`): a pass begun as a call of its own began (`stepIfOwn`) may still wait for an earlier call's hooks as
+     * Filament's next answer goes, and that answer carries what the pass finds.
      */
-    const tailReady = async () => {
-      const steer = steerNow;
-      if (!steer || !tailOnly(steer) || !tailWords || runStatus || newsGoing) return;
-      newsGoing = true;
-      let owed = false;
-      try {
-        owed = await newsOwed(steer, tailWords);
-      } finally {
-        if (!owed) newsGoing = false;
-      }
+    const tailReady = () => {
+      const pass = newsWork.then(() => {
+        const steer = steerNow;
+        return steer && tailOnly(steer) && tailWords && !runStatus ? newsOwed(steer, tailWords) : undefined;
+      });
+      newsWork = pass.catch(() => {});
+      return pass;
     };
-    /**
-     * The news `tailReady` works out, owed to the tail: true where any was, which lets `newsGoing` go as it is said or
-     * dropped. @param {Steer} steer @param {NonNullable<typeof tailWords>} tail
-     */
+    /** The news `tailReady` works out, owed to the tail. @param {Steer} steer @param {NonNullable<typeof tailWords>} tail */
     const newsOwed = async (steer, tail) => {
       // Its prompt that ended meanwhile let go of what its tail owed (`steerTo`), and the turn's end of its news: what
       // this answer would take of them now no answer carries, nor would anything tell it again.
       const gone = () => steerNow !== steer || forced || !!runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted;
       await workedOut();
-      if (gone()) return false;
+      if (gone()) return;
       // What the chat's agent read is the chat's: a sub-agent's next hook says none of it either (`hookOwed`).
-      const seen = memChain && !ownCycle && !host ? agentSightings(memChain) : null;
+      const seen = memChain && !ownCycle && !host && !filesGoing ? agentSightings(memChain) : null;
       const files = seen?.size ? await newsOf(seen, workCwd) : null;
-      if (gone()) return false;
+      if (gone()) return;
       const errors = errorsLater();
       const shells = shellsHere;
       const news = shells ? peekShellExits(shells) : [];
       const told = shells && news.length ? tellShellExits(shells, news.map((x) => x.id)) : null;
-      if (!news.length && !files?.names && !errors.text) return false;
+      if (!news.length && !files?.names && !errors.text) return;
+      if (files?.names) filesGoing = true;
       tail.owe({
         text: [news.map((x) => x.text).join("\n"), files?.names, errors.text].filter(Boolean).join("\n\n"),
         said: (way) => {
-          newsGoing = false;
+          if (files?.names) filesGoing = false;
           const how = wentHow({ how: "with Filament's next tool answer to it" }, way);
           if (told) {
             (rec.priorChanges ||= []).push(`acp: ${newsWords(news)} told to ${agentName} ${how}`);
@@ -2641,12 +2654,11 @@ export function createAcpTurn(deps) {
           errors.heard();
         },
         dropped: () => {
-          newsGoing = false;
+          if (files?.names) filesGoing = false;
           if (shells && told) untellShellExits(shells, told);
           errors.missed();
         },
       });
-      return true;
     };
     if (tailAt) deps.toolTails?.prepare(tailAt, tailReady);
     // The person's pictures this turn, as its agent's `attach` numbers them (attach.js): its message's, then those of the
