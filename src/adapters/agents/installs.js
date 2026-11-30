@@ -6,19 +6,27 @@
 // that starts the agent (its full path), and the registry's arguments and environment for it. The install itself runs
 // in a terminal the person sees (the app's, or one of their own where none opens here; a program's download is the
 // terminal's task, which Filament does itself); here it is planned, a program downloaded, and, once it ended well,
-// found and settled. A folder no receipt names — an older version, an agent removed, an install stopped half way — is
-// deleted when Filament next starts where it can't be now: Windows keeps a running program's files.
+// found and settled; an update Filament makes by itself installs with no terminal (`installQuietly`). A folder no
+// receipt names — an older version, an agent removed, an install stopped half way — is deleted when Filament next
+// starts where it can't be now (Windows keeps a running program's files), but an update's own: a version checked and
+// waiting to be moved to, the one moved from (`kept`).
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { open, rename, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { commandLine } from "../../core/catalogues.js";
-import { commandExists, resolveAgentCommand } from "./agent-process.js";
+import { killTree } from "../tools/kill-tree.js";
+import { agentEnv, commandExists, resolveAgentCommand } from "./agent-process.js";
 import { isAgentId, platformTarget } from "./registry.js";
 
 /** @typedef {import("./registry.js").RegistryAgent} RegistryAgent */
 /** @typedef {import("./registry.js").ProgramWay} ProgramWay */
+/**
+ * A version of an agent as an install is planned from: a registry agent's entry, or an agent of the catalogue's npm
+ * package at a version of it (app/agent-updates.js), which goes into Filament's own folder as a registry agent's does.
+ * @typedef {Pick<RegistryAgent, "id" | "version" | "npx" | "uvx" | "binary">} Installable
+ */
 /**
  * An install as planned: the agent and its version, the way, the folder, the installer with its arguments and the
  * variables it runs with, the line a person would type (a program's: its download's address); how the agent starts
@@ -111,23 +119,35 @@ function statOf(file) {
 }
 
 /**
- * A program run to its end, its output read: what it printed, or why it failed in words. The terminal's stop kills it.
+ * A program run to its end, its output read: what it printed, or why it failed in words. Its stop (the terminal's, or
+ * the server's for an install with none) ends it with what it started. `env` and `cwd`: an installer's.
  * @param {string} file @param {string[]} args @param {AbortSignal} signal @param {string} what  what it does, said in a failure
+ * @param {{ env?: Record<string, string>, cwd?: string }} [o]
  * @returns {Promise<string>}
  */
-function runTool(file, args, signal, what) {
+function runTool(file, args, signal, what, { env, cwd } = {}) {
   return new Promise((done, fail) => {
-    const child = spawn(file, args, { windowsHide: true, signal, stdio: ["ignore", "pipe", "pipe"] });
+    if (signal.aborted) return fail(signal.reason);
+    const child = spawn(file, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(env ? { env } : {}), ...(cwd ? { cwd } : {}) });
+    const stop = () => void killTree(child);
+    signal.addEventListener("abort", stop, { once: true });
     /** @type {Buffer[]} */
     const out = [];
     let err = "";
     child.stdout.on("data", (/** @type {Buffer} */ b) => out.push(b));
     child.stderr.on("data", (/** @type {Buffer} */ b) => void (err = (err + b).slice(-2000)));
-    child.on("error", (e) => fail(signal.aborted ? signal.reason : new Error(`${basename(file)} couldn't ${what} it (${e.message})`)));
+    child.on("error", (e) => {
+      signal.removeEventListener("abort", stop);
+      fail(signal.aborted ? signal.reason : new Error(`${basename(file)} couldn't ${what} it (${e.message})`));
+    });
     child.on("close", (code) => {
+      signal.removeEventListener("abort", stop);
+      if (signal.aborted) return fail(signal.reason);
       if (code === 0) return done(Buffer.concat(out).toString("utf8"));
-      const last = err.trim().split(/\r?\n/).pop() || `it ended with code ${code}`;
-      fail(new Error(`${basename(file)} couldn't ${what} it: ${last.slice(0, 300)}`));
+      // An installer may say its failure on its output alone, and say more after it (npm's log's whereabouts).
+      const lines = (err.trim() || Buffer.concat(out).toString("utf8").trim()).split(/\r?\n/).filter(Boolean);
+      const said = lines.find((l) => /\b(ERR!|error)\b/i.test(l) && !/complete log|ERR! code\b/i.test(l)) || lines.pop() || `it ended with code ${code}`;
+      fail(new Error(`${basename(file)} couldn't ${what} it: ${said.slice(0, 300)}`));
     });
   });
 }
@@ -167,11 +187,12 @@ export function npmCommandName(id, pkg, bin) {
 
 /**
  * The installs kept under `dir` (`<data dir>/agents/installed`); a program's download fetched with `fetch`, at most
- * `maxBytes`.
+ * `maxBytes`. `kept`: the folders of an agent's versions kept beside the one its receipt names, by their names — an
+ * update checked and waiting to be moved to, the version it was moved from (app/agent-updates.js).
  * @param {{ dir: string, platform?: string, arch?: string, fetch?: typeof fetch, maxBytes?: number,
- *   log?: (level: string, msg: string) => void, now?: () => number }} o
+ *   log?: (level: string, msg: string) => void, now?: () => number, kept?: (id: string) => readonly string[] }} o
  */
-export function createInstalls({ dir, platform = process.platform, arch = process.arch, fetch: get = globalThis.fetch, maxBytes = PROGRAM_MAX_BYTES, log = () => {}, now = Date.now }) {
+export function createInstalls({ dir, platform = process.platform, arch = process.arch, fetch: get = globalThis.fetch, maxBytes = PROGRAM_MAX_BYTES, log = () => {}, now = Date.now, kept = () => [] }) {
   const win = platform === "win32";
   /** This computer as the registry names systems. */
   const target = platformTarget(platform, arch);
@@ -186,7 +207,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
    * `again`: the version installed already goes in again (its program gone, or changed under it), into a folder of its
    * own beside the one its receipt names (`<version>+<when>`), as an update does: a download that fails or is stopped
    * leaves the program there as it was, and its processes run on from it until the install settles.
-   * @param {RegistryAgent} agent @param {{ again?: boolean }} [o] @returns {InstallPlan | null}
+   * @param {Installable} agent @param {{ again?: boolean }} [o] @returns {InstallPlan | null}
    */
   function plan(agent, { again = false } = {}) {
     if (!isAgentId(agent.id)) return null;
@@ -378,13 +399,34 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     return command;
   }
 
+  /** An install's command, where its installer puts it. Throws, in words, where it isn't there. @param {InstallPlan} p */
+  const commandOf = (p) => (p.way === "npx" ? npmCommand(p) : p.way === "uvx" ? uvCommand(p) : programFound(p));
+
+  /**
+   * An install run with no terminal, as an update Filament makes by itself (app/agent-updates.js): npm's or uv's
+   * installer with the plan's variables, in its folder, or a program's download (`download`). Its stop (`io.signal`)
+   * ends it and what it started. Answers the install's command; throws, in words, as it failed — the version's folder
+   * goes at the next `dropOthers`.
+   * @param {InstallPlan} p @param {TaskIo} io @returns {Promise<string>}
+   */
+  async function installQuietly(p, io) {
+    if (p.way === "binary") await download(p, io);
+    else {
+      mkdirSync(p.folder, { recursive: true });
+      const run = resolveAgentCommand(p.argv[0], p.argv.slice(1));
+      io.say(`${p.line}\r\n`);
+      await runTool(run.file, run.args, io.signal, "install", { env: agentEnv(p.env).env, cwd: p.folder });
+    }
+    return commandOf(p);
+  }
+
   /**
    * An install that ended well, settled: its command found where its installer puts it, and its receipt written.
    * Throws, in words, where the command isn't there.
    * @param {InstallPlan} p @returns {Receipt}
    */
   function settle(p) {
-    const command = p.way === "npx" ? npmCommand(p) : p.way === "uvx" ? uvCommand(p) : programFound(p);
+    const command = commandOf(p);
     const program = p.way === "binary" ? statOf(command) : null;
     /** @type {Receipt} */
     const receipt = { id: p.id, version: p.version, way: p.way, package: p.package, command, args: p.start.args, env: p.start.env, at: now(), ...(program ? { program } : {}) };
@@ -480,39 +522,40 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
   }
 
   /**
-   * The folders of an agent's versions no receipt names: an update's old one, an install that failed or was stopped.
-   * The one kept is the folder its receipt's command is in (a version put back is in `<version>+<when>`).
+   * The folders of an agent's versions neither its receipt nor `kept` names: an update's old one, an install that failed
+   * or was stopped. Kept: the folder its receipt's command is in (a version put back is in `<version>+<when>`), and an
+   * update's own (`kept`).
    * @param {string} id @returns {Promise<string[]>}  why each that stays does
    */
   async function dropOthers(id) {
     if (!isAgentId(id) || !existsSync(join(dir, id))) return [];
     const r = receipt(id);
-    const keep = r ? relative(join(dir, id), r.command).split(/[\\/]/)[0] : undefined;
+    const keep = new Set(kept(id));
+    if (r) keep.add(relative(join(dir, id), r.command).split(/[\\/]/)[0]);
     /** @type {string[]} */
-    const kept = [];
+    const stays = [];
     for (const v of readdirSync(join(dir, id), { withFileTypes: true }))
-      if (v.isDirectory() && v.name !== keep) {
+      if (v.isDirectory() && !keep.has(v.name)) {
         const why = await drop(join(dir, id, v.name));
-        if (why) kept.push(why);
+        if (why) stays.push(why);
       }
-    return kept;
+    return stays;
   }
 
   /**
-   * At Filament's start: what no receipt names goes — an agent's other versions, an agent with no receipt at all; a
-   * program that changed since it was settled (`changed`) is said in the log.
+   * At Filament's start: what no receipt names goes — an agent's other versions, an agent with no receipt at all — but
+   * an update's own folders (`kept`); a program that changed since it was settled (`changed`) is said in the log.
    */
   async function sweep() {
     if (!existsSync(dir)) return;
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       if (!e.isDirectory() || !isAgentId(e.name)) continue;
-      if (receipt(e.name)) {
-        const moved = changed(e.name);
-        if (moved) log("warn", `agents: ${e.name}'s program changed since Filament installed it (${moved.was.size} bytes then, ${moved.now.size} now): its turns run on what is there`);
-        await dropOthers(e.name);
-      } else await drop(join(dir, e.name));
+      const moved = receipt(e.name) ? changed(e.name) : null;
+      if (moved) log("warn", `agents: ${e.name}'s program changed since Filament installed it (${moved.was.size} bytes then, ${moved.now.size} now): its turns run on what is there`);
+      if (receipt(e.name) || kept(e.name).length) await dropOthers(e.name);
+      else await drop(join(dir, e.name));
     }
   }
 
-  return { plan, download, settle, found, receipt, changed, all, remove, dropOthers, sweep };
+  return { plan, download, installQuietly, commandOf, settle, found, receipt, changed, all, remove, dropOthers, sweep };
 }

@@ -180,7 +180,9 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
       const changed = e.changed || runs ? { runs, at: e.changed?.at ?? null } : null;
       return { ...e, name: agentTitle({ id: a.id, name: a.name }), about: a.about, docs: a.docs, from: "filament", changed, ...(outdated ? { outdated } : {}), ...(waiting ? { waiting, unavailable: false } : {}) };
     }
-    const here = catalogueInstalled(a);
+    // Its program on the PATH, or Filament's own copy of it, which an update of Filament's moved it to (app/agent-updates.js).
+    const own = installs.receipt(a.id);
+    const here = catalogueInstalled(a) || (!!own && existsSync(own.command));
     const way = "npm" in a.install ? "npm" : "script";
     const shared = common(a.id, ups);
     const runs = catalogueVersion(a, ups.find((u) => u.id === shared.primary)?.acp?.command);
@@ -613,15 +615,20 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
 
   /**
    * An updated agent's upstreams moved to its new version: its command, arguments and environment — the install's
-   * variables over the account's own, so a key pasted at its sign-in stays (the review of 11-10); its processes let go
-   * of (a running turn ends on the old one); the old version's folder deleted — at the next start (installs' `sweep`)
-   * where a turn that began while it installed still runs from it, as an install is refused only at its start.
+   * variables over the account's own, so a key pasted at its sign-in stays (the review of 11-10); an agent of the
+   * catalogue's npm package moved to Filament's own copy of it, its command alone (its arguments and variables are its
+   * accounts' own); its processes let go of (a running turn ends on the old one); the old version's folder deleted — at
+   * the next start (installs' `sweep`) where a turn that began while it installed still runs from it, as an install is
+   * refused only at its start — but where an update keeps it to put back (`kept`).
    * @param {Entry} e @param {Receipt} r
    */
   async function moved(e, r) {
+    const a = known(e.id);
+    const commandOnly = !!a && !viaRegistry(a);
     const next = structuredClone(config.get());
     for (const u of next.upstreams || [])
-      if (e.upstreams.includes(u.id)) u.acp = { ...(u.acp || {}), command: r.command, args: r.args, env: { ...(u.acp?.env || {}), ...r.env } };
+      if (e.upstreams.includes(u.id))
+        u.acp = commandOnly ? { ...(u.acp || {}), command: r.command } : { ...(u.acp || {}), command: r.command, args: r.args, env: { ...(u.acp?.env || {}), ...r.env } };
     const busy = upstreamsOf(e).some((u) => destinationFor(u).agent.running(u.id));
     changeConfig(config, next);
     letGoOf(e);
