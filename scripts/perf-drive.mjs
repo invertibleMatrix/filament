@@ -16,7 +16,7 @@
 //   node scripts/perf-drive.mjs --from <dir>            measure a folder --keep seeded (a copy of it: it stays as seeded)
 //   node scripts/perf-drive.mjs --app <checkout>        the app of another checkout (a worktree at the commit before a fix)
 //   node scripts/perf-drive.mjs --out <file.json>       the readings as JSON too
-//   node scripts/perf-drive.mjs --only open,type        some measures alone: boot open switch elsewhere type graph idle busy working plan soak
+//   node scripts/perf-drive.mjs --only open,type        some measures alone: boot open switch elsewhere type graph idle busy working plan agents soak
 //   node scripts/perf-drive.mjs --profile               where each measure's script time went, by file and function
 import { spawn, execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -47,7 +47,7 @@ const KEEP = opt("--keep") ? resolve(opt("--keep")) : "";
 const FROM = opt("--from") ? resolve(opt("--from")) : "";
 const APP = opt("--app") ? resolve(opt("--app")) : HERE;
 const OUT = opt("--out") ? resolve(opt("--out")) : "";
-const ONLY = new Set((opt("--only") || "boot,open,switch,elsewhere,type,graph,idle,busy,working,plan,soak").split(",").map((s) => s.trim()).filter(Boolean));
+const ONLY = new Set((opt("--only") || "boot,open,switch,elsewhere,type,graph,idle,busy,working,plan,agents,soak").split(",").map((s) => s.trim()).filter(Boolean));
 const PROFILE = process.argv.includes("--profile");
 if (process.platform !== "win32") {
   console.log("the perf drive reads Windows' process list; on this platform it does not run yet");
@@ -435,6 +435,10 @@ function planCalls() {
 }
 /** How many rounds a turn at work on the graph (`WORK`, `BUSY`) moves it, a second apart. */
 const WORK_ROUNDS = 24;
+/** How many sub-agents an `AGENTS` turn launches. */
+const AGENTS = 4;
+/** How many rounds each of them (`CHECKS`) runs, a second apart: long enough to outlast the step's measures. */
+const CHECK_ROUNDS = 240;
 /** The tasks the seed moves on as its turns go: started on one turn, done on the next, in order. */
 const ORDER = Array.from({ length: 180 }, (_, i) => `t${i + 1}`);
 /**
@@ -453,7 +457,7 @@ function brain(c) {
   let hit = null;
   for (let i = msgs.length - 1; i >= 0 && at < 0; i--) {
     if (msgs[i]?.role !== "user" || hasResults(msgs[i])) continue;
-    hit = /\b(SEED|SMALL|HOLD|SOAK|WORK|PLAN|BUSY|TICK) (\d+)\b/.exec(textOf(msgs[i]));
+    hit = /\b(SEED|SMALL|HOLD|SOAK|WORK|PLAN|BUSY|TICK|AGENTS|CHECKS) (\d+)\b/.exec(textOf(msgs[i]));
     if (hit) at = i;
   }
   if (!hit) return undefined;
@@ -476,6 +480,12 @@ function brain(c) {
     const calls = planCalls();
     return round < calls.length ? say([tool("tasks", calls[round])], "tool_use") : text("The plan is laid out as it stands.");
   }
+  // `AGENTS`: sub-agents launched to run in the background, each at `CHECKS` of its own, as a person's agents work for them.
+  if (kind === "AGENTS")
+    return round === 0
+      ? say(Array.from({ length: AGENTS }, (_, i) => ({ type: "tool_use", id: `tu_AGENTS${k}_${i}`, name: "agent", input: { description: `Checks ${i + 1}`, prompt: `CHECKS ${i + 1}: run the checks.`, run_in_background: true } })), "tool_use")
+      : text("The agents are at work.");
+  if (kind === "CHECKS") return round < CHECK_ROUNDS ? say([tool("bash", { command: "sleep 1" })], "tool_use") : text("The checks are done.");
   // `TICK`: another chat at work, a command a second, as the chats beside the one a person looks at run.
   if (kind === "TICK") return round < WORK_ROUNDS ? say([tool("bash", { command: "sleep 1" })], "tool_use") : text("The ticks are done.");
   if (kind === "BUSY")
@@ -878,6 +888,50 @@ async function measure(data, seeded) {
     await t.evaluate(`(document.getAnimations().forEach((a) => a.playState === "paused" && a.play()), true)`);
     return { stylesPerSecond: all, noneRunning: none, each };
   };
+  /**
+   * How often the page's own functions ran over `ms`, the most first: V8's counts (precise coverage), each named by its
+   * file, line and name, and how many times a second. Counting slows what it counts, so its window is one of its own,
+   * apart from the measures of time; a page slowed draws fewer frames, so what runs once a frame counts low beside what
+   * runs at each message — its figures say what runs and how much more than another, not how often unwatched.
+   * @param {number} ms @param {number} [n]
+   */
+  const calls = async (ms, n = 40) => {
+    await t.send("Profiler.enable");
+    await t.send("Profiler.startPreciseCoverage", { callCount: true, detailed: false });
+    await t.send("Profiler.takePreciseCoverage");
+    await sleep(ms);
+    const { result } = await t.send("Profiler.takePreciseCoverage");
+    await t.send("Profiler.stopPreciseCoverage");
+    await t.send("Debugger.enable");
+    /** @type {[string, number][]} */
+    const ran = [];
+    try {
+      for (const s of result) {
+        const file = s.url ? new URL(s.url, "http://x").pathname.replace(/^.*\/(src|ui|desktop)\//, "$1/") : "";
+        if (!/^ui\//.test(file)) continue;
+        const fns = s.functions.filter((/** @type {any} */ f) => f.ranges[0]?.count > 0 && f.ranges[0].startOffset > 0);
+        if (!fns.length) continue;
+        const { scriptSource } = await t.send("Debugger.getScriptSource", { scriptId: s.scriptId });
+        const starts = [0];
+        for (let i = scriptSource.indexOf("\n"); i >= 0; i = scriptSource.indexOf("\n", i + 1)) starts.push(i + 1);
+        /** @param {number} at */
+        const lineOf = (at) => {
+          let lo = 0;
+          let hi = starts.length - 1;
+          while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (starts[mid] <= at) lo = mid;
+            else hi = mid - 1;
+          }
+          return lo + 1;
+        };
+        for (const f of fns) ran.push([`${file.replace(/^ui\/b\/[^/]+\//, "")}:${lineOf(f.ranges[0].startOffset)} ${f.functionName || "(anonymous)"}`, f.ranges[0].count]);
+      }
+    } finally {
+      await t.send("Debugger.disable");
+    }
+    return { seconds: ms / 1000, top: ran.sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, c]) => `${Math.round((c / (ms / 1000)) * 10) / 10}/s ${k}`) };
+  };
   /** The page's and the server's work over `ms` at rest, as Windows counts their CPU. @param {number} ms */
   const rest = async (ms) => {
     const a = partsOf(app.pid, port);
@@ -960,6 +1014,56 @@ async function measure(data, seeded) {
     const crowdPlan = await rest(8000);
     await Promise.all([third, ...ticking]);
     return { nodes, head, idle, working, plan, wholeNodes, wholeIdle, wholeWorking, wholePlan, crowd: ticking.length, crowdWorking, crowdPlan };
+  });
+  await step("agents", async () => {
+    // Sub-agents at work in a chat of their own, a command a second each, each round a word of its progress the page
+    // hears (sa_f705b170 A5): a chat with none first, then the agents' chat shown, then another chat open — and what each
+    // function of the page ran how often (`calls`), what each kind of animation costs (`blame`).
+    const id = String((await call(data, port, "/api/sessions", { cwd: seeded.widgets, model: MODEL, title: "The agents chat" })).id);
+    const quiet = String((await call(data, port, "/api/sessions", { cwd: seeded.widgets, model: MODEL, title: "A quiet chat" })).id);
+    // Its sub-agents start without a card's yes: Parallelize tasks on in this chat alone, written from the app's window
+    // through the page's own client, as the person's switch writes it — Filament refuses it from another program. The
+    // other steps measure as before, with the setting off.
+    await t.evaluate(`(async () => {
+      const at = performance.getEntriesByType("resource").map((e) => e.name).find((n) => /\\/harness\\/lib\\/api\\.js$/.test(new URL(n).pathname));
+      const { api } = await import(at);
+      await api(${JSON.stringify(`/sessions/${encodeURIComponent(id)}/settings`)}, { method: "PATCH", body: { patch: { subagents: { parallelize: true } } } });
+      return true;
+    })()`);
+    await call(data, port, `/api/sessions/${encodeURIComponent(quiet)}/turns`, { content: "SMALL 999: a question.", stream: false });
+    await open(quiet);
+    await sleep(2000);
+    const none = await rest(8000);
+    const going = call(data, port, `/api/sessions/${encodeURIComponent(id)}/turns`, { content: "AGENTS 1: run the checks beside me.", stream: false }).catch((e) => ({ error: String(e?.message || e) }));
+    await sleep(4000);
+    /** The chat's sub-agents. */
+    const agents = async () => /** @type {any[]} */ ((await call(data, port, `/api/sessions/${encodeURIComponent(id)}/subagents`))?.subagents || []);
+    const working = async () => (await agents()).filter((s) => s.status === "running").length;
+    await open(id);
+    await sleep(1000);
+    const runningShown = await working();
+    const shown = await rest(8000);
+    const moving = await animations();
+    const shownCalls = await calls(5000, 80);
+    await open(quiet);
+    await sleep(1000);
+    const runningElsewhere = await working();
+    const elsewhere = await rest(6000);
+    const elsewhereMoving = await animations();
+    const elsewhereCalls = await calls(5000, 50);
+    await open(id);
+    await sleep(1000);
+    const costs = await blame(3000);
+    const atEnd = (await agents()).map((s) => s.status);
+    await going;
+    // Stopped, so the steps after measure no agent of this one; one that would not stop is said.
+    /** @type {string[]} */
+    const unstopped = [];
+    for (const s of await agents()) {
+      if (s.status !== "running") continue;
+      await call(data, port, `/api/sessions/${encodeURIComponent(id)}/subagents/${encodeURIComponent(s.id)}/stop`, {}).catch((/** @type {any} */ e) => unstopped.push(`${s.id}: ${String(e?.message || e)}`));
+    }
+    return { agents: AGENTS, runningShown, runningElsewhere, atEnd, none, shown, animations: moving, calls: shownCalls, elsewhere, elsewhereAnimations: elsewhereMoving, elsewhereCalls, blame: costs, ...(unstopped.length ? { unstopped } : {}) };
   });
   await step("soak", async () => {
     // Turns added to the chat kept open: what the page keeps per turn, and a turn's end as it grows.

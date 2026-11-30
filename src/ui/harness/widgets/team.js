@@ -73,6 +73,7 @@ export function teamWidget(ctx, io = {}, o = {}) {
     id: "team",
     label: "Team",
     width: 340,
+    ledger: true,
     visible: () => ctx.hasSession() && !!team(),
     state: () => team()?.name || "",
     tone: () => (team()?.problem ? "warn" : ""),

@@ -85,6 +85,60 @@ test("the listeners hear the list moved once a frame, reading it as it stands th
   runFrames();
 });
 
+// (fails before: yes — the listeners heard nothing of what moved: each progress of each agent repainted the status, the
+// dock, the agents' band, the order rows, the widgets and the lines over the box, none of which draws a live line)
+test("the listeners hear what moved: agents' live lines alone, or where an agent stands — its ask, its changes held", async () => {
+  const store = mod.createSubagentStore();
+  reads.length = 0;
+  frames.length = 0;
+  /** @type {{ list: boolean, progress: string[] }[]} */
+  const heard = [];
+  store.onChange((m) => heard.push({ list: m.list, progress: [...m.progress].sort() }));
+  store.setChain("c4");
+  reads.shift()?.answer({ subagents: [ROW("a1"), ROW("a2")] });
+  await settle();
+  runFrames();
+  assert.deepEqual(heard.at(-1), { list: true, progress: [] }, "the list read");
+  heard.length = 0;
+  const ask = { tool: "bash", args: "rm x", question: "" };
+  /** @param {string} id @param {any} progress */
+  const step = (id, progress) => say({ type: "subagent-progress", chainId: "c4", id, progress });
+  step("a1", { round: 1, tool: { name: "bash", args: "ls" }, asking: null });
+  step("a2", { round: 1, tool: null, asking: null });
+  runFrames();
+  step("a1", { round: 2, tool: null, asking: ask });
+  runFrames();
+  step("a1", { round: 2, tool: null, asking: ask, spent: 0.01 });
+  runFrames();
+  step("a1", { round: 3, tool: null, asking: null });
+  step("a2", { round: 2, tool: null, asking: null, held: true });
+  runFrames();
+  step("a2", { round: 3, tool: null, asking: null, held: true });
+  runFrames();
+  store.touch();
+  runFrames();
+  assert.deepEqual(heard, [
+    { list: false, progress: ["a1", "a2"] },
+    { list: true, progress: [] },
+    { list: false, progress: ["a1"] },
+    { list: true, progress: [] },
+    { list: false, progress: ["a2"] },
+    { list: true, progress: [] },
+  ], "two live lines; an ask; its live line under it; the ask answered (and a2's changes held); a2's live line; a mark touched");
+  frames.length = 0;
+  store.setChain(null);
+  runFrames();
+  // The page's listeners that draw no live line let a hearing of live lines alone go by; the Changes pane, which says a
+  // running agent's round and the file it writes (changes.js `subsSig`), hears each.
+  const app = (await import("node:fs")).readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  assert.match(app, /subagentStore\.onChange\(\(moved\) => \{\n\s+if \(!moved\.list\) return void paintBand\(\);\n\s+paintStatus\(chatOf\(state\.currentId\)\);\n\s+paintAgents\(\);\n\s+widgets\.paint\(\);\n\s+paintDock\(\);\n\s+transcript\.paintOrders\(\);\n\s+transcript\.paintAgentEnds\(\);/);
+  const changes = (await import("node:fs")).readFileSync(new URL("../src/ui/harness/panes/changes.js", import.meta.url), "utf8");
+  assert.match(changes, /const subsSig = \(subs\) => subs\.map\(\(s\) => `\$\{s\.id\}:\$\{s\.status\}:\$\{s\.status === "running" \? Number\(s\.progress\?\.round\) \|\| 0 : ""\}/, "the pane's key holds a running agent's round");
+  assert.match(app, /function paintAgents\(\) \{\n\s+paintBand\(\);/, "the list's moves reach it through paintAgents");
+  assert.match(app, /subagentStore\.onChange\(\(moved\) => \{ if \(moved\.list\) paintBrowserLine\(\); \}\);/);
+  assert.match(app, /subagentStore\.onChange\(\(moved\) => \{ if \(moved\.list\) envelopeLine\.paint\(/);
+});
+
 // (fails before: yes — there was nothing to share: every agent card drawn read the chat's marks and pictures for itself,
 // each looking through every turn of the chat, as often as the list moved)
 test("what the listeners of one hearing read of the chat is read once for all of them; outside a hearing, each time", async () => {

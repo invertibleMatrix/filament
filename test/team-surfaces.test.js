@@ -1020,7 +1020,7 @@ describe("the page's wiring (source contract: the page boots a DOM at import)", 
   // (fails before: yes — nothing waited over the composer: the pause's ask sat under its turn)
   test("the dock: mounted over the composer, painted as the chat, the view, the list or the pause moves", () => {
     assert.match(app, /composer\.asks\.append\(decisions\.el\);/);
-    assert.match(app, /subagentStore\.onChange\(\(\) => \{\n(?: {2}.*\n)*? {2}paintDock\(\);\n {2}transcript\.paintOrders\(\);\n {2}transcript\.paintAgentEnds\(\);\n\}\);/);
+    assert.match(app, /subagentStore\.onChange\(\(moved\) => \{\n(?: {2}.*\n)*? {2}paintDock\(\);\n {2}transcript\.paintOrders\(\);\n {2}transcript\.paintAgentEnds\(\);\n\}\);/);
     assert.match(app, /onPauseChange: \(\) => paintDock\(\),\n {2}onToDecision: \(\) => decisions\.focus\(\),/);
     assert.match(app, /onShow: \(chat\) => \{ syncAddress\(chat\); paintDock\(\); \}/);
     // A coding agent the chat's model: the dock is told it (the decision of 11-02).

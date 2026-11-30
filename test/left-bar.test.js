@@ -593,7 +593,7 @@ describe("Now: one chat, one place in the left bar", () => {
     assert.doesNotMatch(src("../harness.css"), /\.now-slot \{[^}]*(max-height|overflow)/, "no scroll of its own");
     assert.match(src("../harness.css"), /\.now-slot\.is-foot \{ padding: 4px 0 12px;/, "under the projects, the room the list leaves at the region's foot, under its fade");
     assert.match(src("bar-flight.js"), /const LISTS = "\.sess-scroll";/, "a flight meets the one list's edge");
-    assert.match(bar, /place: true,\n\s+held: \(\) => hold\.held\(\),/);
+    assert.match(bar, /place: true,\n(?:\s+\/\/[^\n]*\n)?\s+hearsProgress: true,\n\s+held: \(\) => hold\.held\(\),/);
     assert.match(bar, /const pinned = sessions\.filter\(\(s\) => s\.pinned && home\(s\)\);/);
     assert.match(bar, /const rest = sessions\.filter\(\(s\) => !s\.pinned && home\(s\)\)\.sort\(byTime\);/);
     assert.match(bar, /const before = moving\(\) && pageShown\(\) && layout === laidOut \? notePlaces\(host\) : new Map\(\);/, "still while the page first places what already works, and while it is hidden");

@@ -212,8 +212,8 @@ function viewOf(chat) {
 
 /**
  * The one updater (D7): merge `part` — any of `settings`, `facts`, `windows`, `holder`, `memory` (what memory did for
- * the newest finished turn, HarnessV3-Memory M6-1) — into the chat's session view, then notify each subscriber once.
- * Callers hand whole sections; nothing here computes.
+ * the newest finished turn, HarnessV3-Memory M6-1) — into the chat's session view, then notify each subscriber once,
+ * with the part: what moved. Callers hand whole sections; nothing here computes.
  * @param {any} chat @param {{ settings?: any, facts?: any, windows?: any, holder?: any, memory?: any }} part
  */
 export function applySessionView(chat, part) {
@@ -224,18 +224,25 @@ export function applySessionView(chat, part) {
   if ("windows" in part) view.windows = part.windows ?? null;
   if ("holder" in part) view.holder = part.holder ?? null;
   if ("memory" in part) view.memory = part.memory ?? null;
-  for (const fn of viewSubs.get(chat) || []) fn(view);
+  for (const fn of viewSubs.get(chat) || []) fn(view, part);
 }
 
 /**
- * Subscribe to a chat's session view; the returned function unsubscribes.
- * @param {any} chat @param {(view: any) => void} fn
+ * Whether a part moved the session's ledger alone (`settings.usage`): each model call the chat or its agents book says
+ * it (the `spend` message), a few times a second while agents work, and only what reads the ledger has moved.
+ * @param {{ settings?: any }} part
+ */
+export const ledgerOnly = (part) => Object.keys(part).length === 1 && !!part.settings && Object.keys(part.settings).length === 1 && "usage" in part.settings;
+
+/**
+ * Subscribe to a chat's session view; the returned function unsubscribes. `fn` hears the view and the part that moved it.
+ * @param {any} chat @param {(view: any, part: any) => void} fn
  */
 export function onSessionView(chat, fn) {
   if (!chat) return () => {};
   if (!viewSubs.has(chat)) viewSubs.set(chat, new Set());
-  /** @type {Set<(view: any) => void>} */ (viewSubs.get(chat)).add(fn);
-  return () => /** @type {Set<(view: any) => void>} */ (viewSubs.get(chat))?.delete(fn);
+  /** @type {Set<(view: any, part: any) => void>} */ (viewSubs.get(chat)).add(fn);
+  return () => /** @type {Set<(view: any, part: any) => void>} */ (viewSubs.get(chat))?.delete(fn);
 }
 
 const FOLDERS_KEY = "harness.folders";

@@ -102,5 +102,5 @@ test("the store keeps the session's sealed envelopes whole, oldest first, and sa
 
 test("the page wires it: over the box, painted from the shown chat's list as it moves", () => {
   const app = readFileSync("src/ui/harness/app.js", "utf8");
-  assert.match(app, /const envelopeLine = createEnvelopeLine\(\);\ncomposer\.asks\.append\(envelopeLine\.el\);\nsubagentStore\.onChange\(\(\) => envelopeLine\.paint\(envelopeLineOf\(subagentStore\.envelopes\(\)\)\)\);/);
+  assert.match(app, /const envelopeLine = createEnvelopeLine\(\);\ncomposer\.asks\.append\(envelopeLine\.el\);\nsubagentStore\.onChange\(\(moved\) => \{ if \(moved\.list\) envelopeLine\.paint\(envelopeLineOf\(subagentStore\.envelopes\(\)\)\); \}\);/);
 });

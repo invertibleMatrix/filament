@@ -26,6 +26,7 @@ import { kids } from "./kit.js";
  *   face?: (mk: typeof h) => any,
  *   width?: number,
  *   liveNow?: boolean,
+ *   ledger?: boolean,
  *   now?: () => any,
  *   covers?: WidgetCovers | readonly WidgetCovers[],
  *   actions?: () => any[],
@@ -48,7 +49,8 @@ import { kids } from "./kit.js";
  * cache's cold mark); `face` replaces the value text with a face of the widget's own (the meter's bar), rebuilt on
  * every paint; `width` is the popover's; `liveNow` says the widget reads the composer's live figures — the host
  * repaints it whenever they move, and the open popover's Now section redraws with it (the settings rows are never
- * rebuilt under the cursor); `covers` names the settings the This session section draws — data, so a widget states
+ * rebuilt under the cursor); `ledger` says it reads the session's ledger (`settings.usage`) — the host repaints it at
+ * each model call booked, where nothing else of the session view moved; `covers` names the settings the This session section draws — data, so a widget states
  * what it covers and the host draws every widget's rows the same way. A list of covers draws one section per group,
  * each under its title (Step 5 D8). A widget that is a tool rather than a summary draws its whole popover itself:
  * `panel` builds the body (handed the frame's close, and `relayout` — the popover measured and placed again, for a

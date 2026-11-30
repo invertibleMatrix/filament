@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
 
-import { applySessionView, onSessionView } from "../src/ui/harness/state.js";
+import { applySessionView, onSessionView, ledgerOnly } from "../src/ui/harness/state.js";
 import { holderFromView } from "../src/ui/harness/waiting.js";
 import { sessionStartBody } from "../src/ui/harness/session-start.js";
 import { LEVELS } from "../src/ui/harness/composer/effort.js";
@@ -92,6 +92,25 @@ test("the session view: one updater merges each part, and every subscriber hears
   applySessionView(chat, { holder: { window: "opencode", client: "opencode" } });
   assert.equal(heard.length, 2, "the unsubscribe stops the hearing");
   assert.equal(chat.view.holder.window, "opencode", "the holder reaches the view only through applySessionView (the events feed's `turn`, the holders resync and a refused send call it for the open chat)");
+});
+
+// (fails before: yes — a subscriber heard the view alone: a booking, at each model call of the chat's and of its agents',
+// repainted the composer's controls, every widget and the dock as a change of model would)
+test("a subscriber hears what moved: a booking moves the ledger alone, and the page repaints what reads it", () => {
+  const chat = { id: "c2" };
+  /** @type {any[]} */
+  const parts = [];
+  const off = onSessionView(chat, (_v, part) => parts.push(part));
+  applySessionView(chat, { settings: { usage: { usd: 0.1 } } });
+  applySessionView(chat, { settings: { hash: "h2", usage: { usd: 0.2 } } });
+  applySessionView(chat, { holder: null });
+  off();
+  assert.deepEqual(parts.map(ledgerOnly), [true, false, false], "the ledger alone; the ledger with the settings; another part");
+  assert.equal(ledgerOnly({ settings: {} }), false, "a refused write's empty settings paint the chips back");
+  assert.equal(/** @type {any} */ (chat).view.settings.usage.usd, 0.2);
+  // The page's subscriber: the ledger's readers and the views' pulse on a booking, the whole view on anything else.
+  const app = read("src/ui/harness/app.js");
+  assert.match(app, /onSessionView\(chat, \(_view, part\) => \{\n\s+if \(chatOf\(state\.currentId\) !== chat\) return;\n\s+if \(ledgerOnly\(part\)\) \{\n\s+widgets\.paintLedger\(\);\n\s+views\.pulse\(\);\n\s+return;\n\s+\}\n\s+composer\.setSessionView\(chat\.view, !!chat\.chainId\); widgets\.paint\(\); views\.pulse\(\); paintDock\(\); repaintContextHow\(\); meterFollows\(chat\);/);
 });
 
 // --- FC 2 / FC 11: effort is the setting, never a suffix ---

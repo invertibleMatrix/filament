@@ -460,6 +460,7 @@ export function cacheWidget(ctx, io = {}) {
     icon: "zap",
     width: 348,
     liveNow: true,
+    ledger: true,
     // The pill is the newest request's share: none while no request has said its cache numbers, and none once the
     // newest one gave none — a chat that moved to an agent that counts none.
     visible: () => ctx.hasSession() && (said() || ahead()),

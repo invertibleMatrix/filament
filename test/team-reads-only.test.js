@@ -188,7 +188,7 @@ describe("a team that changes no file, in charge: the page says the chat only re
       assert.equal(lands("edit", "bughunters")[2], "BugHunters changes no file: its own chat only reads, whatever its mode (Edit automatically).");
       // The wiring (a guard): the chat's view lands on the composer's faces and the dock at once, and a chat shown paints both.
       const app = readFileSync("src/ui/harness/app.js", "utf8");
-      assert.match(app, /onSessionView\(chat, \(\) => \{ if \(chatOf\(state\.currentId\) === chat\) \{ composer\.setSessionView\(chat\.view, !!chat\.chainId\);[^\n]*\bpaintDock\(\);/);
+      assert.match(app, /onSessionView\(chat, \(_view, part\) => \{\n\s+if \(chatOf\(state\.currentId\) !== chat\) return;\n(?:.*\n){1,6}?\s+composer\.setSessionView\(chat\.view, !!chat\.chainId\);[^\n]*\bpaintDock\(\);/);
       assert.match(app, /\n {2}composer\.setSessionView\(chat\.view \|\| null, !!chat\.chainId\);\n(?:.*\n){1,6}? {2}paintDock\(\);\n/);
     });
   });

@@ -353,6 +353,8 @@ export function createSidebar(host, cb, rail = null) {
     beside: (chain) => besideOf(chain),
     // This Now decides where the bar's chats stand: here or under their project, never both.
     place: true,
+    // The feed's threads' progress reaches it (`progressHeard`, the bus below): what a thread asks moves its row.
+    hearsProgress: true,
     held: () => hold.held(),
     onMoved: () => { if (!drawing) draw(); },
     paint: (fn) => paintNow(fn),
@@ -1412,6 +1414,8 @@ export function createSidebar(host, cb, rail = null) {
     // A thread's record moved, which the runs list may never show — a check Filament ran ended (the review of 11-01):
     // Now reads that chat's threads at its next poll.
     if (msg?.type === "subagent" && msg.chainId) now.threadsMoved(String(msg.chainId));
+    // A thread's progress that moves what it asks (or what it holds) moves its row too; its round alone moves none.
+    now.progressHeard(msg);
     // A chat's running commands, the whole list (HarnessV4_Background_Plan E38-D4): Now keeps the chat under Working.
     if (msg?.type === "commands" && msg.chainId) {
       if (Array.isArray(msg.commands) && msg.commands.length) state.commands.set(String(msg.chainId), msg.commands);

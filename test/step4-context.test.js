@@ -294,6 +294,49 @@ describe("Step 4: the widget system", () => {
     assert.deepEqual(moved.widgets.strip.map((x) => x.spec.id), ["context", "speed"]);
   });
 
+  // (fails before: yes — no widget said what it reads: each model call booked on the chat, its own and each of its
+  // agents', repainted every widget, the composer's controls and the dock, a few times a second while four agents work)
+  test("a widget that reads the session's ledger says so (`ledger`), and a booking repaints those alone", () => {
+    /** Whether a widget reads the ledger (`settings.usage`) as it draws its pill, its tile, its back and its panel. @param {string} id */
+    const readsLedger = (id) => {
+      let read = false;
+      const usage = { usd: 0.42, listUsd: 0.42, requests: 3, input: 900, output: 120, cacheRead: 600, cacheWrite: 100, last: { at: Date.now(), input: 300, cacheRead: 200 }, teams: { usd: 0, listUsd: 0, runs: 0 }, agents: { usd: 0.1, listUsd: 0.1, requests: 1 } };
+      const settings = new Proxy({ effective: { model: { name: "m" } }, flat: {}, sources: {}, hash: "h", engine: { team: { key: "builders", name: "Builders" } }, usage }, {
+        get: (t, k) => {
+          if (k === "usage") read = true;
+          return /** @type {any} */ (t)[k];
+        },
+      });
+      const w = world({ view: { settings, windows: [] } });
+      const spec = /** @type {any} */ (WIDGETS)[id](w.ctx, { h: fakeH, drawIn: fakeDrawIn, popover: recordingPopover().popover, rows: () => [] });
+      const draws = [spec.visible, spec.state, spec.title, spec.tone, spec.marks, spec.more, spec.now, spec.empty, spec.tileSub, () => spec.face?.(fakeH), () => spec.tile?.(fakeH, "L", { open() {} }), () => spec.tileTrail?.(fakeH), () => spec.panel?.(fakeH, () => {}, () => {})];
+      for (const draw of draws) {
+        try {
+          draw?.();
+        } catch {}
+      }
+      return { read, says: !!spec.ledger };
+    };
+    const each = Object.keys(WIDGETS).map((id) => ({ id, ...readsLedger(id) }));
+    assert.deepEqual(each.filter((x) => x.read).map((x) => x.id).sort(), ["cache", "spend", "team", "tokens"], "the ledger's readers, as they draw");
+    assert.deepEqual(each.filter((x) => x.read !== x.says), [], "each says it reads the ledger where it does, and none where it does not");
+    // The host's paintLedger repaints those mounted, and nothing else.
+    const w = world({ view: { settings: { usage: { usd: 1, requests: 1 } }, windows: [] } });
+    const { host } = mount(w);
+    /** @type {string[]} */
+    const painted = [];
+    for (const list of Object.values(host.widgets))
+      for (const x of list) {
+        const paint = x.paint;
+        x.paint = () => (painted.push(x.spec.id), paint());
+      }
+    host.paintLedger();
+    assert.deepEqual(painted.sort(), ["cache", "spend", "team"], "the meters' Cache and Spend, the bar's Team; the ring and the speed stand");
+    painted.length = 0;
+    host.paint();
+    assert.equal(painted.length, Object.values(host.widgets).flat().length, "a move of anything else repaints them all");
+  });
+
   test("visible() hides a pill: the strip and the meters wait for the session (D8, FC 15)", () => {
     const w = world({ view: { settings: {}, windows: [{ window: "harness" }] }, born: false });
     const { host } = mount(w);

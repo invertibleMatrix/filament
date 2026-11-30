@@ -108,7 +108,7 @@ test("the page wires it: over the box, opening the Browser pane, fed by the even
   const app = readFileSync("src/ui/harness/app.js", "utf8");
   assert.match(app, /\nconst browserLine = createBrowserLine\(\{ onOpen: \(\) => rail\.openTab\("browser"\) \}\);\nconst rail = createPaneHost\(/, "made before the panes, which tell it whether the Browser pane is in sight");
   assert.match(app, /\ncomposer\.asks\.append\(browserLine\.el\);\nconst browserUse = createBrowserUse\(/, "over the box");
-  assert.match(app, /onBus\(\(msg\) => browserUse\.heard\(msg\)\);\nsubagentStore\.onChange\(\(\) => paintBrowserLine\(\)\);/, "fed by the events feed, and painted as an agent of the chat starts or ends");
+  assert.match(app, /onBus\(\(msg\) => browserUse\.heard\(msg\)\);\nsubagentStore\.onChange\(\(moved\) => \{ if \(moved\.list\) paintBrowserLine\(\); \}\);/, "fed by the events feed, and painted as an agent of the chat starts or ends");
   assert.match(app, /paintCrafterLine\(\);\n  paintBrowserLine\(\);/, "with the chat (selectChat)");
   assert.match(app, /onAtWork: \(\) => \{ views\.pulse\(\); paintCrafterLine\(\); paintBrowserLine\(\);/, "as a run begins or ends");
   // (fails before: yes — the drive of 11-02: the runs list moved while the page's own follow still held the turn, and

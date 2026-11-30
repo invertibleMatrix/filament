@@ -322,6 +322,27 @@ describe("the page (views/overview.js)", () => {
     assert.equal(frames.length, 2, "the next move after the frame asks for the next");
   });
 
+  // (fails before: yes — the page had no paint for the ledger: each model call booked, the chat's and its agents', drew
+  // every tile again)
+  test("a booking paints the tiles that read the ledger, once a frame; the others stand until the view moves", () => {
+    const { ov, w, frames } = page();
+    ov.paintLedger();
+    assert.equal(frames.length, 0, "not shown: nothing asked");
+    ov.setShown(true);
+    const tile = (/** @type {string} */ id) => textOf(ov.el.querySelector("ov-bands").kids.flatMap((/** @type {any} */ b) => b.querySelector("ov-grid").kids).find((/** @type {any} */ t) => t.attrs["data-widget"] === id));
+    const before = { tokens: tile("tokens"), activity: tile("activity") };
+    w.ctx.view().settings.usage = { requests: 2, input: 1200, output: 300, cacheRead: 0, cacheWrite: 0, usd: 0.02 };
+    w.chat.turns.push({ n: 1, facts: {}, toolLegs: 2, toolCalls: 3 });
+    ov.paintLedger();
+    ov.paintLedger();
+    assert.equal(frames.length, 1, "two bookings, one frame");
+    frames[0]();
+    assert.notEqual(tile("tokens"), before.tokens, "the tokens tile says the booking");
+    assert.equal(tile("activity"), before.activity, "the activity tile, which reads the turns, stands");
+    ov.paint();
+    assert.notEqual(tile("activity"), before.activity, "drawn whole, it says the turn");
+  });
+
   test("Edit widgets: the grip's arrow keys move a tile in its band, the size menu resizes, × takes off, the gallery adds, Reset restores", () => {
     const { ov, kept, menus } = page();
     /** The menu opened last. */

@@ -621,7 +621,7 @@ test("the page's wiring: Overview's tile opens the sheet, which draws the sectio
   assert.match(app, /openHow: \(\) => openHow\(\),/, "the widgets' door to the sheet");
   assert.match(src("widgets/overview-setup.js"), /sheet: \(\) => ctx\.openHow\?\.\(\),/, "How earlier turns are kept's tile opens it");
   assert.match(app, /openHowSheet\(\{\s*how: c \? widgetContext : null,\s*chainId: c \? String\(c\.chainId\) : null,\s*models:/, "the open chat's section, over the widgets' context");
-  assert.match(app, /onSessionView\(chat, \(\) => \{[^\n]*repaintContextHow\(\);/, "the session view moved");
+  assert.match(app, /onSessionView\(chat, \(_view, part\) => \{\n(?:.*\n){1,8}?\s+composer\.setSessionView\(chat\.view, !!chat\.chainId\);[^\n]*repaintContextHow\(\);/, "the session view moved");
   assert.match(app, /placeCompaction\(chat, r\.boundary\);\s*widgets\.paint\(\);\s*repaintContextHow\(true\);/, "Compact now landed");
   assert.match(app, /afterCompactionUndo[\s\S]{0,200}widgets\.paint\(\);\s*repaintContextHow\(true\);/, "Undo landed");
   const host = src("panes/pane-host.js");

@@ -170,6 +170,7 @@ export function spendWidget(ctx, io = {}) {
     label: "Spend",
     tileIcon: "circleDollar",
     width: 340,
+    ledger: true,
     // The tile on Overview (proposal_ux §4.6, S): the total; on a plan, what it paid beside the list price; and the
     // next turn's cost at this rate, said as the estimate it is.
     tile: (m) => {

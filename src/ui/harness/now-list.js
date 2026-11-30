@@ -24,6 +24,7 @@ import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, ageOf, behindItsRun, blankFold, chains
 import { failureSeen } from "./lib/failures-seen.js";
 import { comeBackInShort } from "./lib/come-back.js";
 import { readAgents } from "./lib/agents-since.js";
+import { standingOf } from "./lib/subagents.js";
 
 const OPEN_KEY = "harness.sidebar.nowOpen";
 /** How often a chat's threads are read again while none of them runs (a waiting Apply, a question). */
@@ -61,7 +62,10 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   onMenu?: (row: NowRow, anchor: HTMLElement) => void, onDelete?: (row: NowRow) => void,
  *   named?: (chain: string, title: string) => number | null,
  *   more?: () => import("./lib/desk.js").DeskGroups | null, onOpenMore?: (row: DeskRow) => void, onSeenMore?: (rows: DeskRow[]) => void,
- *   askCards?: (row: DeskRow, mk: any, w: { away: string, onOpen: () => void }) => any[], asksKey?: () => string }} o
+ *   askCards?: (row: DeskRow, mk: any, w: { away: string, onOpen: () => void }) => any[], asksKey?: () => string,
+ *   hearsProgress?: boolean }} o
+ *   `hearsProgress`: its host hands it the feed's threads' progress (`progressHeard`), so a thread's run's newest event
+ *   asks for no read of its threads (the left bar's; the tray's card reads at its ticks alone);
  *   `more`: the other machines' Now (the remote desk of 11-22, lib/desk.js `deskGroups`), drawn among its own rows, each
  *   with its machine's chip and greyed while that machine does not answer — never placed, never this Now's count to the
  *   rail —; `onOpenMore`: one of them pressed; `onSeenMore`: Done's Clear, theirs; `askCards`: the cards of one of
@@ -158,6 +162,8 @@ export function createNow(o) {
     if (r) {
       const list = Array.isArray(r.subagents) ? r.subagents : [];
       threads.set(chain, list);
+      // One that ended asks nothing more, and no progress says so: where it stood goes with it (`progressHeard`).
+      for (const t of list) if (t.status !== "running") threadStands.delete(`${chain}\n${t.id}`);
       // One read a moment before its record caught up with its run's end (`behindItsRun`), or before the feed's newest
       // word on its threads (`threadsMoved`), is read again at the next poll.
       if (list.some((t) => behindItsRun(t, runs)) || (threadsHeard.get(chain) || 0) !== heard) threadsSaw.delete(chain);
@@ -169,14 +175,23 @@ export function createNow(o) {
   const threadsSaw = new Map();
   /** chain → how often the feed said its threads moved (`threadsMoved`), so a read asked before its newest word knows it. @type {Map<string, number>} */
   const threadsHeard = new Map();
-  /** Where a chat's threads' runs stand in the runs list: each one's id, state and newest event. @param {string} chain */
+  /**
+   * Where a chat's threads' runs stand in the runs list: each one's id, state and end, and its newest event where this
+   * Now hears no feed — a thread's ask is an event of its run. One that hears the feed's progress (`hearsProgress`,
+   * `progressHeard`) leaves the events out: a thread's every call is one, and Now draws none of them.
+   * @param {string} chain
+   */
   const threadRuns = (chain) =>
-    runs.filter((r) => r.kind === "subagent" && String(r.meta?.chain || "") === chain).map((r) => `${r.id}:${r.status}:${r.endedAt ?? ""}:${r.events ?? ""}`).join(",");
+    runs.filter((r) => r.kind === "subagent" && String(r.meta?.chain || "") === chain).map((r) => `${r.id}:${r.status}:${r.endedAt ?? ""}${o.hearsProgress ? "" : `:${r.events ?? ""}`}`).join(",");
+  /** chain + thread → where its progress said it stands (`standingOf`), for those that ask or hold their changes. @type {Map<string, string>} */
+  const threadStands = new Map();
+  /** Where a thread with nothing asked and nothing held stands. */
+  const STANDS_FREE = standingOf(null);
 
   /**
-   * Whether a chat's threads are due a read: each poll its threads' runs moved — a thread says what it does, asks or
-   * ends with an event of its run, and the end of the last that ran is a move too (the drive of 11-01: unread, Now said
-   * its agent at work for up to half a minute after it answered) —; else every half a minute.
+   * Whether a chat's threads are due a read: each poll its threads' runs moved — one began, asked or ended, and the end of
+   * the last that ran is a move too (the drive of 11-01: unread, Now said its agent at work for up to half a minute after
+   * it answered) —, or the feed said one moved (`threadsMoved`: its record, what it asks); else every half a minute.
    * @param {string} chain
    */
   const threadsDue = (chain) => !threads.has(chain) || threadRuns(chain) !== threadsSaw.get(chain) || Date.now() - (threadsAt.get(chain) || 0) >= THREADS_QUIET_MS;
@@ -197,6 +212,7 @@ export function createNow(o) {
       const chains = [...new Set([...chainsWithThreads(runs), ...chainsThatNeed(threads, seen)])];
       for (const c of [...threads.keys()]) if (!chains.includes(c)) { threads.delete(c); threadsAt.delete(c); threadsSaw.delete(c); }
       for (const c of [...threadsHeard.keys()]) if (!chains.includes(c)) threadsHeard.delete(c);
+      for (const k of [...threadStands.keys()]) if (!chains.includes(k.slice(0, k.indexOf("\n")))) threadStands.delete(k);
       await Promise.all([...follow.map(readFold), readInTurns(chains.filter(threadsDue), readThreads, THREAD_READS)]);
     } finally {
       reading = false;
@@ -538,6 +554,21 @@ export function createNow(o) {
     threadsMoved(chain) {
       threadsHeard.set(chain, (threadsHeard.get(chain) || 0) + 1);
       threadsSaw.delete(chain);
+    },
+    /**
+     * A thread's progress on the feed (`subagent-progress`): where it moved where the thread stands — it asks you or its
+     * lead, or that ended, its changes held or let go — its chat's threads are read at the next poll (`threadsMoved`);
+     * its live line alone, its round and its call, moves nothing here. @param {any} msg
+     */
+    progressHeard(msg) {
+      if (msg?.type !== "subagent-progress" || !msg.chainId || !msg.id) return;
+      const chain = String(msg.chainId);
+      const key = `${chain}\n${msg.id}`;
+      const stands = standingOf(msg.progress);
+      if (stands === (threadStands.get(key) ?? STANDS_FREE)) return;
+      if (stands === STANDS_FREE) threadStands.delete(key);
+      else threadStands.set(key, stands);
+      this.threadsMoved(chain);
     },
     get needs() { return groups.needs.length; },
     get works() { return groups.works.length; },

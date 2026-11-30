@@ -481,6 +481,20 @@ export function mergeProgress(rows, chainId, msg) {
 }
 
 /**
+ * Where a running agent's progress says it stands, beside its live line (its round, its call, what it spent): what it
+ * asks, you or its lead, and its changes held for its lead's review. The list's readers that draw no live line — the
+ * status, the dock, the agents' band, the order rows, the widgets — read only this of it.
+ * @param {SubagentProgress | null | undefined} p
+ */
+export const standingOf = (p) => JSON.stringify([p?.asking ?? null, !!p?.held]);
+
+/**
+ * What moved since the store's listeners last heard: `list`, the list or where an agent stands in it (a read, an
+ * agent's ask, a card's form come in); `progress`, the agents whose live line alone moved.
+ * @typedef {{ list: boolean, progress: ReadonlySet<string> }} StoreMoved
+ */
+
+/**
  * One of a coding agent's own agents, as the list answers it (app/agent-guests.js; HarnessV4_Tasks E15 step 5): an
  * agent Filament did not launch, read from its turn's run. `id`: that run and its card there (lib/guest-thread.js
  * `guestOf`); `of`: the coding agent whose it is, "" where its run names none; `agent`: the kind its agent gives it;
@@ -755,7 +769,7 @@ export function createSubagentStore() {
   /** When `cache` was answered: its `leftMs` counts down from then. */
   let cacheAt = 0;
   let seq = 0;
-  /** @type {Set<() => void>} */
+  /** @type {Set<(moved: StoreMoved) => void>} */
   const listeners = new Set();
   /** @type {ReturnType<typeof setTimeout> | null} */
   let settleTimer = null;
@@ -764,15 +778,20 @@ export function createSubagentStore() {
   /** What the listeners of the hearing under way share (`shared`). @type {Map<string, any> | null} */
   let hearing = null;
 
+  /** What moved since the listeners last heard. @type {{ list: boolean, progress: Set<string> }} */
+  let moved = { list: false, progress: new Set() };
   /**
    * The listeners hear the list moved once a frame, however often it moved before it: each running agent's progress
    * comes about twice a second, and each repainted the status, the agents' band, the widgets, the dock and every card
-   * drawn. They read the store as it stands then. A tab put away, which gets no frames, still hears within a beat.
+   * drawn. They read the store as it stands then, and hear what moved (`StoreMoved`): one that draws no agent's live
+   * line lets a frame where only those moved go by. A tab put away, which gets no frames, still hears within a beat.
    */
-  const emit = onceAFrame(() => {
+  const hear = onceAFrame(() => {
+    const heard = moved;
+    moved = { list: false, progress: new Set() };
     hearing = new Map();
     try {
-      for (const fn of listeners) fn();
+      for (const fn of listeners) fn(heard);
     } finally {
       hearing = null;
       // The cards drew what the forms read brought: who waited for them hears it, once none is on its way.
@@ -783,6 +802,16 @@ export function createSubagentStore() {
       }
     }
   }, { late: 250 });
+  /** The list moved, or where an agent stands in it. */
+  const emit = () => {
+    moved.list = true;
+    hear();
+  };
+  /** A running agent's live line moved, nothing else of it. @param {string} id */
+  const progressed = (id) => {
+    moved.progress.add(id);
+    hear();
+  };
 
   /**
    * A running sub-agent's end must show even when its bus message is lost, and a file an apply left with conflict markers
@@ -857,10 +886,16 @@ export function createSubagentStore() {
     }, SETTLE_MS);
   };
   // A sub-agent's state moved, the session's turn opened or closed (the cache's source changed), its sealed envelopes
-  // moved (EN5), or its main agent read reports.
+  // moved (EN5), or its main agent read reports. A progress that moves where its agent stands (`standingOf`) moves the
+  // list; one that moves its live line alone, only that.
   onBus((msg) => {
     if ((msg?.type === "subagent" || msg?.type === "subagent-cache" || msg?.type === "subagent-envelopes" || msg?.type === "subagent-read") && chainId && msg.chainId === chainId) soon();
-    else if (mergeProgress(rows, chainId, msg)) emit();
+    else if (msg?.type === "subagent-progress") {
+      const stood = standingOf(rows.find((r) => r.id === msg.id)?.progress);
+      if (!mergeProgress(rows, chainId, msg)) return;
+      if (standingOf(msg.progress) === stood) progressed(String(msg.id));
+      else emit();
+    }
   });
 
   return {
@@ -1007,7 +1042,11 @@ export function createSubagentStore() {
       if (!hearing.has(key)) hearing.set(key, make());
       return hearing.get(key);
     },
-    /** Hear every change to the list; returns the unsubscribe. @param {() => void} fn */
+    /**
+     * Hear every change to the list, with what moved (`StoreMoved`); returns the unsubscribe. One that draws no agent's
+     * live line lets a hearing where only those moved (`list` false) go by.
+     * @param {(moved: StoreMoved) => void} fn
+     */
     onChange(fn) {
       listeners.add(fn);
       return () => {

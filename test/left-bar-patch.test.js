@@ -344,3 +344,51 @@ test("Now reads a chat's threads again at the next poll once the feed says one m
   // The bar hands Now the feed's word on each thread (the `subagents` topic's `subagent`, published at every change).
   assert.match(readFileSync("src/ui/harness/sidebar.js", "utf8"), /if \(msg\?\.type === "subagent" && msg\.chainId\) now\.threadsMoved\(String\(msg\.chainId\)\);/);
 });
+
+// (fails before: yes — the bar's Now read a working chat's threads at each call of each of its agents, as their runs'
+// events moved: four agents at work, the chat's list read every second, for lines that say none of their calls)
+test("the bar's Now, which hears the feed, reads a chat's threads as one begins, asks or ends — not at each of its calls", async () => {
+  const { createNow } = await import("../src/ui/harness/now-list.js");
+  const t = Date.now();
+  /** @type {string[]} */
+  const asked = [];
+  /** @type {any} */
+  let asking = null;
+  const call = async (/** @type {string} */ p) => {
+    asked.push(p.replace(/\?.*$/, ""));
+    if (!p.startsWith("/sessions/")) return { events: [] };
+    return { subagents: [{ id: "sa_1", origin: "owner", status: "running", runId: "s1", description: "Clean the build", exchanges: [{ description: "Clean the build", runId: "s1", startedAt: t - 10_000, endedAt: null }], startedAt: t - 10_000, progress: { round: 1, tool: null, asking } }] };
+  };
+  const now = createNow({ h: /** @type {any} */ (fakeH), drawIn: fakeDrawIn, call: /** @type {any} */ (call), chats: () => ({ title: "Ship it", project: "app", when: t, unread: false }), unread: () => new Set(), holders: () => new Map(), onOpen() {}, onSeen() {}, hearsProgress: true });
+  const runs = (/** @type {number} */ events) => /** @type {any} */ ([
+    { id: "r1", kind: "agent-turn", status: "done", startedAt: t - 60_000, endedAt: t - 12_000, events: 3, meta: { chain: "a" } },
+    { id: "s1", kind: "subagent", status: "running", startedAt: t - 10_000, endedAt: null, events, meta: { chain: "a", subagent: "sa_1" } },
+  ]);
+  /** The feed's progress of the thread. @param {number} round @param {any} a */
+  const progress = (round, a) => now.progressHeard({ type: "subagent-progress", chainId: "a", id: "sa_1", progress: { round, tool: a ? null : { name: "bash", args: "sleep 1" }, asking: a } });
+  await now.update(runs(4));
+  assert.deepEqual([asked, now.needs, now.works], [["/sessions/a/subagents"], 0, 1], "the first poll reads its threads: the chat at work with its agent");
+  asked.length = 0;
+  for (let round = 2; round <= 4; round++) {
+    progress(round, null);
+    await now.update(runs(round + 3));
+  }
+  assert.deepEqual(asked, [], "three calls, its run's events moving at each: nothing read");
+  asking = { tool: "bash", args: "rm -rf build", question: "" };
+  progress(5, asking);
+  await now.update(runs(8));
+  assert.deepEqual([asked, now.needs], [["/sessions/a/subagents"], 1], "it asks you: read at the next poll, its row under Needs you");
+  asked.length = 0;
+  progress(5, { ...asking });
+  await now.update(runs(9));
+  assert.deepEqual([asked, now.needs], [[], 1], "its ask stands: nothing more read");
+  asking = null;
+  progress(6, null);
+  await now.update(runs(10));
+  assert.deepEqual([asked, now.needs], [["/sessions/a/subagents"], 0], "answered: read again, its row gone");
+  // The bar's own Now hears the feed; the tray's card, which reads at its ticks alone, reads at each move of the runs
+  // (the test above).
+  const bar = readFileSync("src/ui/harness/sidebar.js", "utf8");
+  assert.match(bar, /hearsProgress: true,/);
+  assert.match(bar, /\n\s+now\.progressHeard\(msg\);\n/);
+});

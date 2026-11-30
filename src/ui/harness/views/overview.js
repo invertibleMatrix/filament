@@ -47,6 +47,7 @@ export function createOverview(o) {
   /** Whether the bands on screen were built for the layout as kept now. */
   let built = false;
   let livePending = false;
+  let ledgerPending = false;
   /** @type {{ id: string, band: BandId, tile: ReturnType<typeof featureTile> }[]} */
   let tiles = [];
   /** This chat so far's line, which says when the chat started. @type {HTMLElement | null} */
@@ -327,6 +328,16 @@ export function createOverview(o) {
         livePending = false;
         if (!shown) return;
         for (const t of tiles) if (t.tile.spec.liveNow) paintTile(t.tile);
+      });
+    },
+    /** The tiles that read the session's ledger, painted once in the next frame however many model calls book meanwhile. */
+    paintLedger() {
+      if (!shown || ledgerPending) return;
+      ledgerPending = true;
+      nextFrame(() => {
+        ledgerPending = false;
+        if (!shown || !ctx) return;
+        for (const t of tiles) if (t.tile.spec.ledger) paintTile(t.tile);
       });
     },
     close() {

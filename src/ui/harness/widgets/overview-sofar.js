@@ -43,6 +43,7 @@ export function tokensWidget(ctx) {
     id: "tokens",
     label: "Tokens processed",
     icon: "layers",
+    ledger: true,
     state: () => (figures()?.total ? `${tok(/** @type {number} */ (figures()?.total))}` : "none yet"),
     tileTrail: (mk) => {
       const t = figures();

@@ -17,7 +17,7 @@ import { applyWords } from "./lib/stream.js";
 import { TAB_ID, acting, whenShown, writerClaim } from "./lib/tab.js";
 import { createWaitingQueue, waitingStore, waitingOwes, holderFromView, waitingToast, MOVE_WINDOW } from "./waiting.js";
 import { settingsFollower } from "./live-topic.js";
-import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork } from "./state.js";
+import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, ledgerOnly, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork } from "./state.js";
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
@@ -2482,7 +2482,11 @@ shell.convFrame.prepend(chargeBand.el);
 // A flow's line in the header (HarnessV4_Flow_Plan §4.8): a press opens the flow on the Agents tab.
 const flowStatus = createFlowStatus({ open: openFlowRow });
 headerModule.statusSlot.append(flowStatus.el);
-subagentStore.onChange(() => {
+// The Changes pane follows a running agent's round (changes.js `subsSig`: its copy's files read as it writes them, the
+// file it writes said): it hears every hearing, and draws where one moved. The rest draw no agent's live line — its
+// round, its call, what it spent —, only where it stands (its ask): a hearing where only live lines moved goes by them.
+subagentStore.onChange((moved) => {
+  if (!moved.list) return void paintBand();
   paintStatus(chatOf(state.currentId));
   paintAgents();
   widgets.paint();
@@ -3798,7 +3802,7 @@ const browserUse = createBrowserUse({
   onMoved: (chain) => { if (!chain || chatOf(state.currentId)?.chainId === chain) paintBrowserLine(); },
 });
 onBus((msg) => browserUse.heard(msg));
-subagentStore.onChange(() => paintBrowserLine());
+subagentStore.onChange((moved) => { if (moved.list) paintBrowserLine(); });
 /** @type {ReturnType<typeof setTimeout> | null} */
 let browserLater = null;
 /** When the paint armed is due: armed again only as that moves (the line is asked at each frame of a turn). */
@@ -3826,7 +3830,7 @@ function paintBrowserLine() {
 // it opens them. From the shown chat's list, which Filament says again at each seal and each opening (EN5).
 const envelopeLine = createEnvelopeLine();
 composer.asks.append(envelopeLine.el);
-subagentStore.onChange(() => envelopeLine.paint(envelopeLineOf(subagentStore.envelopes())));
+subagentStore.onChange((moved) => { if (moved.list) envelopeLine.paint(envelopeLineOf(subagentStore.envelopes())); });
 // The watchers' lines over the box (the plan of 11-11, its w8): a watcher that watches the chat shown, and one that
 // wakes it, each a line with its press — Pause, Resume, or Open where several are behind it. From the chat's list,
 // which its transcript brings and the events feed says whole at each change of its Space's routines (`setWatchers`).
@@ -6603,7 +6607,19 @@ function armSessionView(chat) {
   if (!chat.chainId) return;
   // The views draw from the view too — the Plan view who plans the graph, the Team view the team's mode — so a change
   // made elsewhere (`/team`) reaches them.
-  if (!chat._viewSub) chat._viewSub = onSessionView(chat, () => { if (chatOf(state.currentId) === chat) { composer.setSessionView(chat.view, !!chat.chainId); widgets.paint(); views.pulse(); paintDock(); repaintContextHow(); meterFollows(chat); } });
+  // A booking moves the ledger alone, at each model call of the chat's and of its agents' (`spend`): the widgets that
+  // read it and the views' pulse (the Team view says the spend) repaint, the composer's controls and the dock stand.
+  if (!chat._viewSub) {
+    chat._viewSub = onSessionView(chat, (_view, part) => {
+      if (chatOf(state.currentId) !== chat) return;
+      if (ledgerOnly(part)) {
+        widgets.paintLedger();
+        views.pulse();
+        return;
+      }
+      composer.setSessionView(chat.view, !!chat.chainId); widgets.paint(); views.pulse(); paintDock(); repaintContextHow(); meterFollows(chat);
+    });
+  }
   refreshSessionDoc(chat);
 }
 
