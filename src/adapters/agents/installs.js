@@ -468,22 +468,31 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
   function receipt(id) {
     if (!isAgentId(id)) return null;
     try {
-      const r = JSON.parse(readFileSync(receiptFile(id), "utf8"));
-      const ok =
-        r?.id === id &&
-        typeof r.version === "string" &&
-        (r.way === "npx" || r.way === "uvx" || r.way === "binary") &&
-        typeof r.package === "string" &&
-        typeof r.command === "string" &&
-        inside(r.command) &&
-        Array.isArray(r.args) &&
-        r.args.every((/** @type {unknown} */ a) => typeof a === "string") &&
-        r.env && typeof r.env === "object" && Object.values(r.env).every((v) => typeof v === "string");
-      const program = r.way === "binary" && Number.isFinite(r.program?.size) && Number.isFinite(r.program?.mtimeMs) ? { size: Number(r.program.size), mtimeMs: Number(r.program.mtimeMs) } : null;
-      return ok ? { id, version: r.version, way: r.way, package: r.package, command: r.command, args: r.args, env: r.env, at: Number(r.at) || 0, ...(program ? { program } : {}) } : null;
+      return receiptFrom(id, JSON.parse(readFileSync(receiptFile(id), "utf8")));
     } catch {
       return null;
     }
+  }
+  /**
+   * A receipt as read, checked to be the agent's: its command inside Filament's folder, its arguments and variables
+   * words. Null where it isn't — one kept to put back too (app/agent-updates.js).
+   * @param {string} id @param {any} r @returns {Receipt | null}
+   */
+  function receiptFrom(id, r) {
+    const ok =
+      isAgentId(id) &&
+      r?.id === id &&
+      typeof r.version === "string" &&
+      (r.way === "npx" || r.way === "uvx" || r.way === "binary") &&
+      typeof r.package === "string" &&
+      typeof r.command === "string" &&
+      inside(r.command) &&
+      Array.isArray(r.args) &&
+      r.args.every((/** @type {unknown} */ a) => typeof a === "string") &&
+      !!r.env && typeof r.env === "object" && Object.values(r.env).every((v) => typeof v === "string");
+    if (!ok) return null;
+    const program = r.way === "binary" && Number.isFinite(r.program?.size) && Number.isFinite(r.program?.mtimeMs) ? { size: Number(r.program.size), mtimeMs: Number(r.program.mtimeMs) } : null;
+    return { id, version: r.version, way: r.way, package: r.package, command: r.command, args: [...r.args], env: { ...r.env }, at: Number(r.at) || 0, ...(program ? { program } : {}) };
   }
 
   /**
@@ -572,5 +581,5 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     }
   }
 
-  return { plan, download, installQuietly, commandOf, settle, putReceipt, found, receipt, folderOf, changed, all, remove, dropOthers, sweep };
+  return { plan, download, installQuietly, commandOf, settle, putReceipt, found, receipt, receiptFrom, folderOf, changed, all, remove, dropOthers, sweep };
 }

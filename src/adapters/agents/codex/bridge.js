@@ -601,7 +601,9 @@ export class CodexBridge extends TurnBridge {
     } catch (/** @type {any} */ e) {
       // A stop ended the turn's wait: the handshake goes on, for whoever comes next.
       if (signal?.aborted) throw e;
-      const stopped = proc.exited;
+      // Ended by itself — not by Filament (`ended`: a stop, one let go of) — and as it was before `#unstarted` ends it.
+      const stopped = proc.exited && !proc.ended;
+      const was = { exited: proc.exited, ended: proc.ended, initPromise: proc.initPromise };
       if (!this.#unstarted(upstream, proc) && stopped) {
         proc = this.#launch(upstream, acp, turn, false);
         proc.hookTrust = Promise.resolve({ why: `Codex did not start with them (${String(e.message).slice(0, 160)})` });
@@ -609,11 +611,16 @@ export class CodexBridge extends TurnBridge {
           await proc.initialize(waiting);
         } catch (/** @type {any} */ again) {
           if (signal?.aborted) throw again;
+          this.startHeard(upstream.id, acp.command || "codex", proc, again);
           this.#unstarted(upstream, proc);
           throw startError(proc, again);
         }
-      } else throw startError(proc, e);
+      } else {
+        this.startHeard(upstream.id, acp.command || "codex", was, e);
+        throw startError(proc, e);
+      }
     }
+    this.startHeard(upstream.id, acp.command || "codex", proc);
     this.profiles?.put(upstream.id, codexProfile(proc.version));
     // What trusts Filament's hooks in a thread's config, as Codex lists them (`hooks/list`): read once a process, before
     // any thread of it opens (`#hookTrust`).

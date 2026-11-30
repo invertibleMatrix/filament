@@ -2185,7 +2185,15 @@ export class AcpBridge extends TurnBridge {
     if (turn) turn.proc = p;
     starting(p);
     this.log("info", `[acp] started ${p.spec.resolved} ${args.join(" ")}`);
-    const init = await this.#initialize(p, upstream, waiting);
+    /** @type {any} */
+    let init;
+    try {
+      init = await this.#initialize(p, upstream, waiting);
+    } catch (e) {
+      this.startHeard(upstream.id, acp.command || "agent", p, e);
+      throw e;
+    }
+    this.startHeard(upstream.id, acp.command || "agent", p);
     // `authenticate` is opt-in: agents use the login they already have, and some (Gemini) open a browser login
     // page when asked, which must never happen as a side effect of listing models.
     const auth = authenticateMethod(init);

@@ -2,8 +2,8 @@
 // The admin API's Coding agents area (HarnessV3-ACP AC3-8): Settings → Coding agents' entries, with the registry's
 // age (read again when the section opens on a copy older than a day); the registry read again now; its agents' icons,
 // served from Filament's own address under a policy that runs nothing; an agent installed (and its install stopped),
-// connected, turned off, its models asked for, and removed from this computer. A change is answered with the entries
-// as they then stand; a refusal with its status and its words.
+// connected, turned off, its models asked for, put back to the version Filament's update moved it from, and removed
+// from this computer. A change is answered with the entries as they then stand; a refusal with its status and its words.
 import { readFileSync } from "node:fs";
 import { sendJson } from "../../app/pipeline/respond.js";
 import { drives } from "../guards.js";
@@ -13,7 +13,7 @@ import { drives } from "../guards.js";
  * @returns {import("../router.js").RouteRow[]}
  */
 export function codingAgentRoutes(a) {
-  const { codingAgents } = a;
+  const { codingAgents, agentUpdates } = a;
   /** @param {any} r */
   const idOf = (r) => decodeURIComponent(r.params.id);
   /**
@@ -61,6 +61,8 @@ export function codingAgentRoutes(a) {
     ["POST", "/coding-agents/:id/connect", (r) => changed(r, () => codingAgents.connect(idOf(r)))],
     ["POST", "/coding-agents/:id/off", (r) => changed(r, () => codingAgents.off(idOf(r)))],
     ["POST", "/coding-agents/:id/models", (r) => changed(r, () => codingAgents.askModels(idOf(r)))],
+    // The version Filament's update moved it from (app/agent-updates.js), its accounts on it again.
+    ["POST", "/coding-agents/:id/put-back", (r) => changed(r, () => agentUpdates.putBack(idOf(r)))],
     ["DELETE", "/coding-agents/:id", (r) => changed(r, () => codingAgents.remove(idOf(r)))],
   ];
 }

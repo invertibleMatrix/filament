@@ -1244,6 +1244,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     publish: (id) => events.publish("accounts", { type: "coding-agents", id }),
     log,
   });
+  // Each start of an agent's program, heard by the updater: a version it moved to that fails to start is put back.
+  for (const b of [bridge, codexBridge]) b.onStart = (upstreamId, start) => agentUpdates?.started(upstreamId, start);
   // The catalogue as the harness reads it, from the caches (a read never asks a provider): Get started's facts and the
   // count `start()` resolves for `--open` come from it (HarnessV3-Launch LD-D1, LD-D2).
   const catalogueNow = async () => (await aggregateModels(await cfgForModels(false), { discover })).models || [];
@@ -3540,6 +3542,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     accounts,
     logins,
     codingAgents,
+    agentUpdates,
     mcp,
     mcpServers,
     mcpSignIns,

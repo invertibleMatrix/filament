@@ -292,6 +292,7 @@ POST /api/coding-agents/*/install
 POST /api/coding-agents/*/install/cancel
 POST /api/coding-agents/*/models
 POST /api/coding-agents/*/off
+POST /api/coding-agents/*/put-back
 POST /api/coding-agents/registry/refresh
 POST /api/config/reload
 POST /api/dry-run

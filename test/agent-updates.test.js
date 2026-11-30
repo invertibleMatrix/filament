@@ -7,15 +7,19 @@
 // version that failed kept so — tried again where it may pass at another try —; the switch and FILAMENT_AGENT_UPDATES=0
 // keeping the looks off while the card's Update still runs; an install from the card and an update never at once; an
 // account on a program the person named left alone; what waits surviving a restart — checked again under another
-// Filament —, its folder every sweep; Filament's stop; and the bridges saying when an agent was last used.
+// Filament —, its folder every sweep; Filament's stop; and the bridges saying when an agent was last used. u3-rollback:
+// a version moved to that fails to start twice before its first good start put back once no turn runs, never moved to
+// again; the card's Put back; the accounts moved back; and the bridges saying how each start went.
+import "./helpers/clean-env.js";
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defaultConfig } from "../src/config.js";
-import { KNOWN_AGENTS } from "../src/core/catalogues.js";
+import { KNOWN_AGENTS, agentTitle, catalogueUpstream } from "../src/core/catalogues.js";
 import { createInstalls } from "../src/adapters/agents/installs.js";
 import { NPM_REGISTRY, newestRelease } from "../src/adapters/agents/npm-versions.js";
 import { platformTarget } from "../src/adapters/agents/registry.js";
@@ -26,6 +30,7 @@ import { createCodingAgents } from "../src/app/coding-agents.js";
 import { npmOnPath } from "./helpers/npm-on-path.js";
 
 const win = process.platform === "win32";
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const CLAUDE_PKG = "@agentclientprotocol/claude-agent-acp";
 const LATEST_URL = `${NPM_REGISTRY}/@agentclientprotocol%2Fclaude-agent-acp/latest`;
 const DOC_URL = `${NPM_REGISTRY}/@agentclientprotocol%2Fclaude-agent-acp`;
@@ -61,9 +66,11 @@ function setup({ id = "claude-code", runs = "0.93.0", installed = null, command 
   /** @type {ReturnType<typeof createAgentUpdates>} */
   let updates;
   const cfg = { codingAgents: { autoUpdate: auto }, upstreams: [{ id, type: id === "codex" ? "codex" : "acp", acp: { command } }] };
-  const state = { runs, installed, running: false, lastUsed: 0, installing: false, verdict, failMove: false };
+  const state = { runs, installed, running: false, lastUsed: 0, installing: false, verdict, failMove: false, failBack: false, was: "" };
   /** @type {{ id: string, version: string, command: string }[]} */
   const moves = [];
+  /** @type {{ id: string, receipt: string | null, from: string | null, upstreams: any }[]} */
+  const backs = [];
   /** @type {{ version: string, command: string, args: string[] }[]} */
   const checks = [];
   /** @type {{ url: string, accept: string | null }[]} */
@@ -84,14 +91,26 @@ function setup({ id = "claude-code", runs = "0.93.0", installed = null, command 
   const installs = createInstalls({ dir: join(dir, "installed"), fetch: /** @type {any} */ (get), kept: (x) => updates.kept(x) });
   const agents = {
     entry: (/** @type {string} */ x) =>
-      x === id ? /** @type {any} */ ({ id, upstreams: [id], state: "connected", gone: false, runs: id === "antigravity-acp" ? null : state.runs, installed: state.installed ? { version: state.installed, at: 1 } : null, changed: null }) : null,
+      x === id
+        ? /** @type {any} */ ({ id, name: agentTitle(KNOWN_AGENTS.find((a) => a.id === id)), upstreams: [id], state: "connected", gone: false, runs: id === "antigravity-acp" ? null : state.runs, installed: state.installed ? { version: state.installed, at: 1 } : null, changed: null })
+        : null,
     installing: () => state.installing,
+    // As app/coding-agents.js moves them: the folders of its versions nothing keeps deleted.
     moveTo: async (/** @type {string} */ x, /** @type {any} */ r) => {
       if (state.failMove) throw new Error("the change would leave an invalid configuration");
       moves.push({ id: x, version: r.version, command: r.command });
       cfg.upstreams[0].acp.command = r.command;
+      state.was = id === "antigravity-acp" ? String(state.installed) : state.runs;
       if (id === "antigravity-acp") state.installed = r.version;
       else state.runs = r.version;
+      await installs.dropOthers(x);
+    },
+    moveBack: async (/** @type {string} */ x, /** @type {any} */ back) => {
+      if (state.failBack) throw new Error("the change would leave an invalid configuration");
+      backs.push({ id: x, receipt: back.receipt?.version ?? null, from: back.from.version, upstreams: back.upstreams });
+      if (cfg.upstreams[0].acp.command === back.from.command) cfg.upstreams[0].acp.command = back.upstreams[id]?.command ?? back.receipt?.command;
+      if (id === "antigravity-acp") state.installed = state.was;
+      else state.runs = state.was;
     },
   };
   const make = (filament = "0.9.86") =>
@@ -120,6 +139,7 @@ function setup({ id = "claude-code", runs = "0.93.0", installed = null, command 
     cfg,
     state,
     moves,
+    backs,
     checks,
     asked,
     make,
@@ -170,7 +190,7 @@ describe("a newer release, installed aside, checked, moved to at a quiet hour", 
     assert.deepEqual(t.moves, [{ id: "claude-code", version: "0.100.0", command: claudeAt(t.dir, "0.100.0") }]);
     assert.equal(t.installs.receipt("claude-code")?.version, "0.100.0");
     const v = t.updates.of("claude-code");
-    assert.deepEqual([v?.waiting, v?.moved, v?.previous], [null, { version: "0.100.0", from: "0.93.0", at: t.now() }, "0.93.0"]);
+    assert.deepEqual([v?.waiting, v?.moved, v?.previous], [null, { version: "0.100.0", from: "0.93.0", at: t.now(), command: claudeAt(t.dir, "0.100.0"), proven: false, failures: 0, why: null }, "0.93.0"]);
     // What its account ran is kept to put back: the program installed for the whole computer, by its name.
     const kept = JSON.parse(readFileSync(join(t.dir, "updates.json"), "utf8")).agents["claude-code"].previous;
     assert.deepEqual(kept, { version: "0.93.0", receipt: null, upstreams: { "claude-code": { command: "claude-agent-acp", args: null } } });
@@ -371,6 +391,114 @@ describe("Antigravity, from Google's feed", () => {
     mkdirSync(join(t.dir, "installed", "antigravity-acp", "1.5.10"));
     await t.installs.dropOthers("antigravity-acp");
     assert.deepEqual(readdirSync(join(t.dir, "installed", "antigravity-acp")).sort(), ["1.5.15", "1.5.18", "install.json"]);
+    // Put back on its card: refused where that program is gone, or where the configuration refuses the change — the
+    // receipt then the moved-to version's still —; else its receipt as it was, its account on it, 1.5.18's folder gone.
+    // (fails before: yes — nothing put a version back)
+    rmSync(was);
+    await assert.rejects(t.updates.putBack("antigravity-acp"), (/** @type {any} */ e) => e.status === 400 && e.message === "Antigravity 1.5.15 isn't on this computer any more");
+    writeFileSync(was, "agy 1.5.15");
+    t.state.failBack = true;
+    await assert.rejects(t.updates.putBack("antigravity-acp"), /invalid configuration/);
+    assert.equal(t.installs.receipt("antigravity-acp")?.version, "1.5.18");
+    t.state.failBack = false;
+    await t.updates.putBack("antigravity-acp");
+    assert.equal(t.installs.receipt("antigravity-acp")?.command, was);
+    assert.deepEqual(t.backs, [{ id: "antigravity-acp", receipt: "1.5.15", from: "1.5.18", upstreams: { "antigravity-acp": { command: was, args: null } } }]);
+    assert.equal(t.cfg.upstreams[0].acp.command, was);
+    assert.deepEqual(readdirSync(join(t.dir, "installed", "antigravity-acp")).sort(), ["1.5.15", "install.json"]);
+  });
+});
+
+describe("a version moved to that fails to start, put back", () => {
+  test("two failed starts before its first good one put it back once no turn runs, across a restart; never moved to again", async () => {
+    // (fails before: yes — a moved-to version whose program never started stayed, each chat on it failing)
+    const t = setup({ latest: "0.100.0" });
+    await t.lookSettled();
+    const command = claudeAt(t.dir, "0.100.0");
+    assert.deepEqual(t.moves.map((m) => m.version), ["0.100.0"]);
+    t.updates.started("claude-code", { ok: false, command: "claude-agent-acp", why: "spawn ENOENT" });
+    t.updates.started("claude-code", { ok: false, command: "claude-agent-acp", why: "spawn ENOENT" });
+    assert.equal(t.updates.of("claude-code")?.moved?.failures, 0, "another program's starts count nothing");
+    t.updates.started("claude-code", { ok: false, command, why: "the agent's process exited during initialize" });
+    t.make();
+    assert.deepEqual([t.updates.of("claude-code")?.moved?.failures, t.updates.of("claude-code")?.moved?.why], [1, "the agent's process exited during initialize"], "kept across a restart");
+    t.state.running = true;
+    t.updates.started("claude-code-2", { ok: false, command, why: "Invalid params" });
+    await t.updates.moveWaiting();
+    assert.deepEqual(t.backs, [], "never under a running turn");
+    t.state.running = false;
+    await t.updates.moveWaiting();
+    assert.deepEqual(t.backs, [{ id: "claude-code", receipt: null, from: "0.100.0", upstreams: { "claude-code": { command: "claude-agent-acp", args: null } } }]);
+    assert.equal(t.installs.receipt("claude-code"), null, "the program installed for the whole computer, as before");
+    assert.equal(t.cfg.upstreams[0].acp.command, "claude-agent-acp");
+    const v = t.updates.of("claude-code");
+    assert.deepEqual([v?.moved, v?.previous, v?.putBack, v?.refused], [null, null, { version: "0.100.0", to: "0.93.0", at: t.now(), why: "it failed to start 2 times: Invalid params", asked: false }, ["0.100.0"]]);
+    assert.equal(existsSync(join(t.dir, "installed", "claude-code", "0.100.0")), false, "its folder goes");
+    await t.updates.lookAll();
+    t.make("0.9.87");
+    await t.updates.update("claude-code");
+    assert.equal(t.checks.length, 1, "not checked again: by a look, another Filament or the card's Update");
+  });
+
+  test("a good start first ends its probation: later failures put nothing back; a put back refused is tried again by the next Filament", async () => {
+    // (fails before: yes — as above)
+    const t = setup({ latest: "0.100.0" });
+    await t.lookSettled();
+    const command = claudeAt(t.dir, "0.100.0");
+    t.updates.started("claude-code", { ok: true, command, why: null });
+    t.updates.started("claude-code", { ok: false, command, why: "x" });
+    t.updates.started("claude-code", { ok: false, command, why: "x" });
+    await t.updates.moveWaiting();
+    assert.deepEqual([t.backs.length, t.updates.of("claude-code")?.moved?.proven, t.updates.of("claude-code")?.moved?.failures], [0, true, 0]);
+    const r = setup({ latest: "0.100.0" });
+    await r.lookSettled();
+    r.state.failBack = true;
+    const at = claudeAt(r.dir, "0.100.0");
+    r.updates.started("claude-code", { ok: false, command: at, why: "x" });
+    r.updates.started("claude-code", { ok: false, command: at, why: "x" });
+    await r.updates.moveWaiting();
+    await r.updates.moveWaiting();
+    r.state.failBack = false;
+    await r.updates.moveWaiting();
+    assert.deepEqual([r.backs.length, r.installs.receipt("claude-code")?.version], [0, "0.100.0"], "refused once: not tried every five minutes");
+    r.make();
+    await r.updates.moveWaiting();
+    assert.deepEqual([r.backs.length, r.installs.receipt("claude-code")], [1, null]);
+  });
+
+  test("an install from its card holds a put back until it ends; one since the move leaves nothing of the move to put back", async () => {
+    // (fails before: yes — nothing put a version back)
+    const t = setup({ latest: "0.100.0" });
+    await t.lookSettled();
+    const command = claudeAt(t.dir, "0.100.0");
+    t.state.installing = true;
+    t.updates.started("claude-code", { ok: false, command, why: "x" });
+    t.updates.started("claude-code", { ok: false, command, why: "x" });
+    await t.updates.moveWaiting();
+    await assert.rejects(t.updates.putBack("claude-code"), (/** @type {any} */ e) => e.status === 409 && e.message === "Claude Code is being installed: put it back once that ends");
+    assert.deepEqual([t.backs.length, t.updates.of("claude-code")?.moved?.version], [0, "0.100.0"]);
+    // That install ended: Filament's copy is the version it installed, its account on it.
+    const theirs = claudeAt(t.dir, "0.99.0");
+    t.installs.putReceipt("claude-code", { id: "claude-code", version: "0.99.0", way: "npx", package: CLAUDE_PKG, command: theirs, args: [], env: {}, at: 2 });
+    t.cfg.upstreams[0].acp.command = theirs;
+    t.state.installing = false;
+    await t.updates.moveWaiting();
+    const v = t.updates.of("claude-code");
+    assert.deepEqual([t.backs.length, v?.moved, v?.previous, v?.refused, t.installs.receipt("claude-code")?.version], [0, null, null, [], "0.99.0"]);
+  });
+
+  test("the card's Put back: refused where nothing was moved, or under a running turn; else at once", async () => {
+    // (fails before: yes — as above)
+    const t = setup({ latest: "0.100.0" });
+    await assert.rejects(t.updates.putBack("claude-code"), (/** @type {any} */ e) => e.status === 400 && e.message === "Filament hasn't moved Claude Code to a version it can put back");
+    await t.lookSettled();
+    t.updates.started("claude-code", { ok: true, command: claudeAt(t.dir, "0.100.0"), why: null });
+    t.state.running = true;
+    await assert.rejects(t.updates.putBack("claude-code"), (/** @type {any} */ e) => e.status === 409 && e.message === "a turn is running on Claude Code: put it back once it ends");
+    t.state.running = false;
+    await t.updates.putBack("claude-code");
+    const v = t.updates.of("claude-code");
+    assert.deepEqual([t.backs.length, v?.putBack?.asked, v?.putBack?.why, v?.refused], [1, true, "asked on its card", ["0.100.0"]]);
   });
 });
 
@@ -402,6 +530,56 @@ describe("Settings › Coding agents beside Filament's own copy", () => {
     const agents = cardAgents(installs, () => false, { get: () => cfg, set: (/** @type {any} */ c) => void (cfg = c), save: () => {} });
     await agents.connect("claude-code");
     assert.equal(cfg.upstreams.find((/** @type {any} */ u) => u.id === "claude-code")?.acp?.command, command);
+  });
+
+  test("Antigravity moved back: its command and arguments as they were, its variables without the moved-to version's; nothing kept that is no name of its program", async () => {
+    // (fails before: yes — nothing moved an agent's accounts back)
+    const dir = mkdtempSync(join(root, "card-"));
+    const cmd = win ? "agy.exe" : "antigravity";
+    /** @param {string} v */
+    const programAt = (v) => {
+      const file = join(dir, "antigravity-acp", v, "program", cmd);
+      mkdirSync(join(file, ".."), { recursive: true });
+      writeFileSync(file, `agy ${v}`);
+      return file;
+    };
+    const was = programAt("1.5.15");
+    const now = programAt("1.5.18");
+    /** @param {string} version @param {string} command @param {Record<string, string>} env */
+    const receipt = (version, command, env) => ({ id: "antigravity-acp", version, way: /** @type {const} */ ("binary"), package: "x", command, args: [...AGY_ARGS], env, at: 1 });
+    const back = receipt("1.5.15", was, { AGY_CLI_DISABLE_AUTO_UPDATE: "1" });
+    const from = receipt("1.5.18", now, { AGY_CLI_DISABLE_AUTO_UPDATE: "1", AGY_NEW: "1" });
+    const agy = KNOWN_AGENTS.find((a) => a.id === "antigravity-acp");
+    assert.ok(agy);
+    /** @type {any} */
+    let cfg = defaultConfig();
+    /** @param {string} command */
+    const account = (command) => {
+      const u = /** @type {any} */ (catalogueUpstream(agy));
+      u.acp = { ...u.acp, command, args: ["--now"], env: { PERSON: "own", AGY_NEW: "1", AGY_CLI_DISABLE_AUTO_UPDATE: "1" } };
+      cfg.upstreams = [u];
+    };
+    const agents = cardAgents(createInstalls({ dir }), () => false, { get: () => cfg, set: (/** @type {any} */ c) => void (cfg = c), save: () => {} });
+    const acp = () => cfg.upstreams[0].acp;
+    account(now);
+    await agents.moveBack("antigravity-acp", { receipt: back, from, upstreams: { "antigravity-acp": { command: was, args: ["--was"] } } });
+    assert.deepEqual([acp().command, acp().args, acp().env], [was, ["--was"], { PERSON: "own", AGY_CLI_DISABLE_AUTO_UPDATE: "1" }]);
+    // A kept command that is no name of the program, nor the copy put back, gives way to that copy; words that are no
+    // arguments give way to its arguments.
+    account(now);
+    await agents.moveBack("antigravity-acp", { receipt: back, from, upstreams: { "antigravity-acp": { command: join(dir, "elsewhere", cmd), args: [1] } } });
+    assert.deepEqual([acp().command, acp().args], [was, AGY_ARGS]);
+    // An account the person pointed at a program of their own since the move is theirs.
+    const mine = join(dir, "mine", cmd);
+    account(mine);
+    await agents.moveBack("antigravity-acp", { receipt: back, from, upstreams: { "antigravity-acp": { command: was, args: ["--was"] } } });
+    assert.deepEqual([acp().command, acp().args, acp().env.AGY_NEW], [mine, ["--now"], "1"]);
+    account(now);
+    await assert.rejects(
+      agents.moveBack("antigravity-acp", { receipt: { ...back, command: join(dir, "gone", cmd) }, from, upstreams: {} }),
+      (/** @type {any} */ e) => e.status === 400 && e.message === `Antigravity's earlier program (${join(dir, "gone", cmd)}) isn't on this computer any more`,
+    );
+    assert.equal(acp().command, now, "refused: the account as it was");
   });
 });
 
@@ -442,5 +620,47 @@ describe("when an agent was last used, as its bridge says it", () => {
     codex.convs.set("k2", /** @type {any} */ ({ upstreamId: "codex", lastUsed: 90 }));
     codex.convs.set("k3", /** @type {any} */ ({ upstreamId: "codex-2", lastUsed: 500 }));
     assert.deepEqual([codex.lastUsedOf("codex"), codex.lastUsedOf("codex-2")], [90, 500]);
+  });
+});
+
+describe("a start of an agent's program, as its bridge hears it", () => {
+  test("a handshake answered, a program that can't run or ends before answering; a wait that ran out says nothing", async () => {
+    // (fails before: yes — no bridge said how a start went)
+    const dir = mkdtempSync(join(root, "starts-"));
+    /** @type {{ upstreamId: string, ok: boolean, command: string, why: string | null }[]} */
+    const heard = [];
+    /** @param {string} upstreamId @param {{ ok: boolean, command: string, why: string | null }} s */
+    const onStart = (upstreamId, s) => void heard.push({ upstreamId, ...s });
+    const acp = new AcpBridge({ log: () => {} });
+    clearInterval(acp.timer);
+    acp.onStart = onStart;
+    const codex = new CodexBridge({ log: () => {}, stateFile: join(dir, "codex-sessions.json") });
+    clearInterval(codex.timer);
+    codex.onStart = onStart;
+    const missing = join(dir, "nowhere", win ? "agent.exe" : "agent");
+    try {
+      await acp.getProcess({ id: "fake", name: "fake", type: "acp", acp: { command: process.execPath, args: [join(FIXTURES, "fake-acp-agent.mjs")], cwdDefault: dir } }, null);
+      await assert.rejects(acp.getProcess({ id: "gone", name: "gone", type: "acp", acp: { command: missing, args: [], cwdDefault: dir } }, null));
+      const env = { FAKE_CODEX_START_FAIL: "1", CODEX_HOME: dir };
+      await assert.rejects(codex.getProcess({ id: "cx", name: "cx", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env, cwdDefault: dir } }));
+      assert.deepEqual(
+        heard.map((h) => [h.upstreamId, h.ok, h.command, !!h.why]),
+        [["fake", true, process.execPath, false], ["gone", false, missing, true], ["cx", false, process.execPath, true]],
+      );
+      // A handshake still under way when its wait ended (a probe's time, a turn's stop), or a process Filament ended, is
+      // none of the program's: a process let go of as it starts says nothing.
+      heard.length = 0;
+      const gated = acp.getProcess({ id: "gated", name: "gated", type: "acp", acp: { command: process.execPath, args: [join(FIXTURES, "fake-acp-agent.mjs")], env: { FAKE_ACP_INIT_GATE: join(dir, "never") }, cwdDefault: dir } }, null);
+      await new Promise((r) => setTimeout(r, 300));
+      acp.letGo("gated");
+      await assert.rejects(gated);
+      acp.startHeard("fake", "agent", { exited: false, ended: false, initPromise: new Promise(() => {}) }, new Error("stopped"));
+      acp.startHeard("fake", "agent", { exited: true, ended: true, initPromise: null }, new Error("the agent's process exited during initialize"));
+      acp.startHeard("fake", "agent", { exited: false, ended: false, initPromise: null }, new Error("Invalid params"));
+      assert.deepEqual(heard, [{ upstreamId: "fake", ok: false, command: "agent", why: "Invalid params" }]);
+    } finally {
+      acp.shutdown();
+      codex.shutdown();
+    }
   });
 });

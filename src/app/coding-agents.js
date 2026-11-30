@@ -8,7 +8,8 @@
 // and on again, updated, and removed from this computer. The open pages hear each change as `coding-agents`.
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { AGENT_CATALOGUE, RETIRED_AGENTS, agentCatalogue, agentRoute, agentTitle, agentUpstream, catalogueUpstream, entryOf, installCommand, viaRegistry } from "../core/catalogues.js";
+import { isAbsolute } from "node:path";
+import { AGENT_CATALOGUE, KNOWN_AGENTS, RETIRED_AGENTS, agentCatalogue, agentRoute, agentTitle, agentUpstream, catalogueUpstream, entryOf, installCommand, viaRegistry } from "../core/catalogues.js";
 import { placeAgentRoute, turnOnAgentRoute, withoutUpstreams } from "../core/routing.js";
 import { accountIsOff, isAgentUpstream } from "../core/schema.js";
 import { newerVersion } from "../core/util.js";
@@ -652,6 +653,45 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     await moved(must(id), r);
     publish(id);
   }
+  /**
+   * An agent put back to the version an update moved it from (app/agent-updates.js), its receipt put back already: each
+   * account still on the version moved to (`from`'s command; one the person pointed elsewhere since is theirs) on its
+   * command as it ran it, where that is one of the catalogue's names for the program or the copy put back — else the
+   * copy put back, or the catalogue's name —; an agent Filament installs from its maker's feed its arguments as they
+   * were too, and its variables without the moved-to version's and with the one put back's. Refused where that program
+   * isn't on this computer any more. Those accounts' processes are let go of.
+   * @param {string} id
+   * @param {{ receipt: Receipt | null, from: Receipt, upstreams: Record<string, { command?: unknown, args?: unknown }> }} back
+   */
+  async function moveBack(id, back) {
+    const e = must(id);
+    const a = KNOWN_AGENTS.find((x) => x.id === id);
+    if (!a) throw failure(400, `Filament doesn't update ${e.name}`);
+    const names = [a.command, ...(a.programs || [])];
+    const next = structuredClone(config.get());
+    /** @type {string[]} */
+    const backIds = [];
+    for (const u of next.upstreams || []) {
+      if (!e.upstreams.includes(u.id) || u.acp?.command !== back.from.command) continue;
+      backIds.push(u.id);
+      const was = Object.hasOwn(back.upstreams, u.id) ? back.upstreams[u.id] : null;
+      const said = typeof was?.command === "string" && (names.includes(was.command) || was.command === back.receipt?.command) ? was.command : null;
+      const command = said || back.receipt?.command || a.command;
+      if (!(isAbsolute(command) ? existsSync(command) : commandExists(command))) throw failure(400, `${e.name}'s earlier program (${command}) isn't on this computer any more`);
+      const acp = { ...(u.acp || {}), command };
+      if (viaRegistry(a)) {
+        const args = Array.isArray(was?.args) && was.args.every((x) => typeof x === "string") ? was.args : back.receipt?.args;
+        if (args) acp.args = [...args];
+        const env = { ...(u.acp?.env || {}) };
+        for (const k of Object.keys(back.from.env)) delete env[k];
+        acp.env = { ...env, ...(back.receipt?.env || {}) };
+      }
+      u.acp = acp;
+    }
+    changeConfig(config, next);
+    for (const u of upstreamsOf(e)) if (backIds.includes(u.id)) destinationFor(u).agent.letGo?.(u.id);
+    publish(id);
+  }
   /** An entry's processes let go of: a running turn ends on the program it started with, the next starts afresh. @param {Entry} e */
   function letGoOf(e) {
     for (const u of upstreamsOf(e)) destinationFor(u).agent.letGo?.(u.id);
@@ -688,5 +728,5 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     }
   }
 
-  return { list, entry: entryById, installing: (/** @type {string} */ id) => pending.has(id), connect, off, remove, askModels, install, cancelInstall, moveTo, refreshRegistry, refreshIfStale, iconOf: registry.iconOf, stopAll };
+  return { list, entry: entryById, installing: (/** @type {string} */ id) => pending.has(id), connect, off, remove, askModels, install, cancelInstall, moveTo, moveBack, refreshRegistry, refreshIfStale, iconOf: registry.iconOf, stopAll };
 }

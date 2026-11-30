@@ -904,6 +904,12 @@ export class TurnBridge {
      */
     this.onAccount = null;
     /**
+     * Each start of an upstream's program, as `startHeard` tells it, with the command it ran: its handshake answered,
+     * or its program failed (the server's hook: app/agent-updates.js puts back a version moved to that fails so).
+     * @type {((upstreamId: string, start: { ok: boolean, command: string, why: string | null }) => void) | null}
+     */
+    this.onStart = null;
+    /**
      * What a session an agent opened or refused outside a turn — the one its models are read from — shows of its
      * sign-in, for the app's logins (the server's hook; app/agent-logins.js `turnSaid`): opened, or refused asking for
      * a sign-in, in the refusal's words.
@@ -1209,6 +1215,22 @@ export class TurnBridge {
     }
     await Promise.race([turn.promise?.catch(() => {}), new Promise((r) => setTimeout(r, 15000))]);
     return { cancelledActions: n, ended: turn.done };
+  }
+  /**
+   * A new process's handshake, told to `onStart`: answered (no `err`); or failed by its program — it could not be run,
+   * it ended by itself, or it answered the handshake with an error. A wait for it that ran out or was stopped tells
+   * nothing (the handshake goes on), nor a process Filament ended (`ended`: a stop, one let go of, a probe's run out).
+   * @param {string} upstreamId @param {string} command
+   * @param {{ exited: boolean, ended: boolean, initPromise: Promise<any> | null }} p  the process as its handshake failed
+   * @param {unknown} [err]  why the wait for the handshake failed, where it did
+   */
+  startHeard(upstreamId, command, p, err = null) {
+    if (err && (p.ended || (!p.exited && p.initPromise))) return;
+    try {
+      this.onStart?.(upstreamId, { ok: !err, command, why: err ? String(/** @type {any} */ (err)?.message || err).slice(0, 300) : null });
+    } catch (/** @type {any} */ e) {
+      this.log("warn", `agents: ${upstreamId}'s start could not be told (${e?.message || e})`);
+    }
   }
   /**
    * Whether a turn runs on an upstream now, counted from its start, or Filament's own work does (`working`)

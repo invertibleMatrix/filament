@@ -13,14 +13,16 @@
 // version was first seen, each version checked — one that failed is tried again only under another Filament, or when
 // asked, unless it failed for want of time or could not be installed (tried again at later looks, `TRIES` times) —,
 // the one waiting to be moved to (checked again under another Filament), and the one moved from with what each account
-// ran, to put back.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+// ran, to put back: a version moved to whose program fails to start twice before its first good start (the bridges'
+// `onStart`) is put back, and never moved to again — as Put back on the agent's card does.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { KNOWN_AGENTS } from "../core/catalogues.js";
 import { cut } from "../core/text.js";
 import { newerVersion } from "../core/util.js";
 import { newestRelease } from "../adapters/agents/npm-versions.js";
 import { CHECKED, STEP_WORDS } from "../adapters/agents/vet/check.js";
+import { failure } from "./config-change.js";
 
 /** @typedef {import("../adapters/agents/installs.js").Installable} Installable */
 /** @typedef {import("../adapters/agents/installs.js").Receipt} Receipt */
@@ -42,20 +44,29 @@ import { CHECKED, STEP_WORDS } from "../adapters/agents/vet/check.js";
  * @typedef {{ version: string, receipt: Receipt | null, upstreams: Record<string, { command: string | null, args: string[] | null }> }} Previous
  */
 /**
+ * A move to a version: the version, the one it moved from, when, and the command its accounts run now; until that
+ * program first answers its handshake (`proven`), the starts it failed in a row (`failures`) and the last one's words.
+ * @typedef {{ version: string, from: string, at: number, command: string, proven: boolean, failures: number, why: string | null }} Moved
+ */
+/**
+ * A version put back: the one moved to, the one put back to, when, why, and whether the person asked for it.
+ * @typedef {{ version: string, to: string, at: number, why: string, asked: boolean }} PutBack
+ */
+/**
  * An agent as the updater keeps it: when each release was first seen as the newest; its versions checked; the one that
  * passed, waiting to be moved to (`next`: how it installs, and whether the person asked for it); what the last move
- * moved from, and the move; the versions put back, never moved to again.
+ * moved from, and the move; the last put back; the versions put back, never moved to again.
  * @typedef {{ seen: Record<string, number>, checked: Record<string, Checked>,
  *   next: { version: string, installable: Installable, asked: boolean } | null,
- *   previous: Previous | null, moved: { version: string, from: string, at: number } | null, refused: string[] }} AgentState
+ *   previous: Previous | null, moved: Moved | null, putBack: PutBack | null, refused: string[] }} AgentState
  */
 /**
  * Where an agent's updates stand, as its card says it: the version installed and checked now, the one waiting to be
  * moved to, the newest that failed and why (`again`: it is tried again at a later look), the last move and the version
- * it moved from, the versions put back.
+ * it moved from (which Put back takes it back to), the last put back, the versions put back.
  * @typedef {{ checking: string | null, waiting: { version: string, asked: boolean } | null,
  *   failed: { version: string, step: UpdateStep, why: string, at: number, again: boolean } | null,
- *   moved: AgentState["moved"], previous: string | null, refused: string[] }} UpdatesView
+ *   moved: Moved | null, previous: string | null, putBack: PutBack | null, refused: string[] }} UpdatesView
  */
 
 /** The first look after Filament starts, and the time between looks. */
@@ -71,6 +82,8 @@ export const MOVE_EVERY_MS = 5 * 60_000;
 export const INSTALL_MS = 15 * 60_000;
 /** The tries of a version whose failure may pass at another (`transient`), under one Filament. */
 export const TRIES = 3;
+/** The starts a version moved to may fail in a row, before its first good one, before it is put back. */
+export const FAILED_STARTS = 2;
 /** The checks, and the first sightings, kept for each agent: its newest versions'. */
 const KEPT = 12;
 /** A release: three numbers, nothing after them. */
@@ -103,7 +116,7 @@ function installableOf(a, version, x) {
  */
 function stateFrom(a, raw, filament) {
   /** @type {AgentState} */
-  const s = { seen: {}, checked: {}, next: null, previous: null, moved: null, refused: [] };
+  const s = { seen: {}, checked: {}, next: null, previous: null, moved: null, putBack: null, refused: [] };
   if (!raw || typeof raw !== "object") return s;
   for (const [v, at] of Object.entries(raw.seen || {})) if (RELEASE.test(v) && Number.isFinite(at)) s.seen[v] = Number(at);
   for (const [v, c] of Object.entries(raw.checked || {})) {
@@ -121,7 +134,10 @@ function stateFrom(a, raw, filament) {
   if (p && RELEASE.test(p.version) && p.upstreams && typeof p.upstreams === "object")
     s.previous = { version: p.version, receipt: p.receipt?.id === a.id && typeof p.receipt.command === "string" ? p.receipt : null, upstreams: p.upstreams };
   const m = raw.moved;
-  if (m && RELEASE.test(m.version) && typeof m.from === "string") s.moved = { version: m.version, from: m.from, at: Number(m.at) || 0 };
+  if (m && RELEASE.test(m.version) && typeof m.from === "string" && typeof m.command === "string")
+    s.moved = { version: m.version, from: m.from, at: Number(m.at) || 0, command: m.command, proven: m.proven === true, failures: Math.max(0, Number(m.failures) || 0), why: typeof m.why === "string" ? m.why : null };
+  const b = raw.putBack;
+  if (b && RELEASE.test(b.version) && typeof b.to === "string" && typeof b.why === "string") s.putBack = { version: b.version, to: b.to, at: Number(b.at) || 0, why: b.why, asked: b.asked === true };
   if (Array.isArray(raw.refused)) s.refused = raw.refused.filter((/** @type {unknown} */ v) => typeof v === "string" && RELEASE.test(v));
   return s;
 }
@@ -134,7 +150,8 @@ function stateFrom(a, raw, filament) {
  *   installs: ReturnType<typeof import("../adapters/agents/installs.js").createInstalls>,
  *   registry: { view: () => { agents: import("../adapters/agents/registry.js").RegistryAgent[] }, refresh: (o?: { staleOnly?: boolean }) => Promise<void> },
  *   agents: { entry: (id: string) => import("./coding-agents.js").Entry | null, installing: (id: string) => boolean,
- *     moveTo: (id: string, r: Receipt) => Promise<void> },
+ *     moveTo: (id: string, r: Receipt) => Promise<void>,
+ *     moveBack: (id: string, back: { receipt: Receipt | null, from: Receipt, upstreams: Previous["upstreams"] }) => Promise<void> },
  *   check: typeof import("../adapters/agents/vet/check.js").checkProgram,
  *   fetch?: typeof fetch,
  *   filament: string,
@@ -380,14 +397,18 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
     } catch (err) {
       return forget(id, { step: "install", why: words(err), transient: true }).then(() => false);
     }
+    // Kept (`kept`) before the move, which deletes the folders of its versions nothing keeps.
+    const was = s.previous;
+    s.previous = previous;
     try {
       await agents.moveTo(id, r);
     } catch (err) {
+      s.previous = was;
       installs.putReceipt(id, before);
       return forget(id, { step: "move", why: words(err), transient: true }).then(() => false);
     }
-    s.previous = previous;
-    s.moved = { version: r.version, from: st.runs, at: now() };
+    s.moved = { version: r.version, from: st.runs, at: now(), command: r.command, proven: false, failures: 0, why: null };
+    s.putBack = null;
     s.next = null;
     save();
     log("info", `agent updates: ${id} moved from ${st.runs} to ${r.version}${next.asked ? ", as asked on its card" : ""}`);
@@ -395,11 +416,105 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
     return true;
   }
 
-  /** Each version waiting moved to, where it may be. */
+  /** An agent's accounts, as the configuration has them now. @param {string} id @returns {any[]} */
+  function upstreamsOf(id) {
+    const e = agents.entry(id);
+    return e ? (config.get().upstreams || []).filter((/** @type {any} */ u) => e.upstreams.includes(u.id)) : [];
+  }
+
+  /**
+   * A start of an agent's program, as its bridge heard it (`onStart`): the first good one of a version moved to ends its
+   * probation; one it failed before that counts, and at `FAILED_STARTS` in a row it is put back once no turn runs on it.
+   * @param {string} upstreamId @param {{ ok: boolean, command: string, why: string | null }} start
+   */
+  function started(upstreamId, start) {
+    if (stopped) return;
+    for (const [id, s] of Object.entries(states)) {
+      const m = s.moved;
+      if (!m || m.proven || start.command !== m.command) continue;
+      if (start.ok) m.proven = true;
+      else {
+        m.failures += 1;
+        m.why = start.why || "it did not start";
+        log("warn", `agent updates: ${id} ${m.version} failed to start on ${upstreamId} (${m.why})${m.failures >= FAILED_STARTS ? `: ${m.from} is put back once no turn runs on it` : ""}`);
+      }
+      save();
+      if (!m.proven && m.failures >= FAILED_STARTS) void inTurn(() => putBackIfDue(id));
+      return;
+    }
+  }
+  /** The versions whose put back by itself was refused under this Filament (`<id>@<version>`): tried again by the next, or the card's Put back. @type {Set<string>} */
+  const backRefused = new Set();
+  /** Whether a turn runs on an agent now, or an install from its card. @param {string} id */
+  const working = (id) => agents.installing(id) || upstreamsOf(id).some((u) => destinationFor(u).agent.running(u.id));
+  /**
+   * A version moved to that failed to start `FAILED_STARTS` times before its first good start, put back once no turn
+   * runs on the agent and no install from its card. Never throws: a refusal is said in the log.
+   * @param {string} id
+   */
+  async function putBackIfDue(id) {
+    const m = states[id]?.moved;
+    if (stopped || !m || m.proven || m.failures < FAILED_STARTS || backRefused.has(`${id}@${m.version}`)) return;
+    try {
+      if (working(id)) return;
+      await putBack(id, { why: `it failed to start ${m.failures} times: ${m.why}`, asked: false });
+    } catch (err) {
+      backRefused.add(`${id}@${m.version}`);
+      log("warn", `agent updates: ${id} could not be put back from ${m.version} (${words(err)})`);
+    }
+  }
+
+  /**
+   * An agent put back to the version its last move moved it from, at the person's word (`asked`) or as that version
+   * failed to start — never under a running turn or beside an install from its card: its receipt as it was (or none,
+   * for the program installed for the whole computer), each account still on the version moved to on what it ran
+   * (app/coding-agents.js `moveBack`, which refuses where that program is gone — the receipt then stays the moved-to
+   * one's), that version never moved to again, its folder deleted. A move the receipt no longer names (an install from
+   * the card since) is forgotten instead: nothing of it is left to put back.
+   * @param {string} id @param {{ why: string, asked: boolean }} o
+   */
+  async function putBack(id, { why, asked }) {
+    const s = states[id];
+    const m = s?.moved;
+    const prev = s?.previous;
+    const name = agents.entry(id)?.name || id;
+    if (!m || !prev) throw failure(400, `Filament hasn't moved ${name} to a version it can put back`);
+    if (agents.installing(id)) throw failure(409, `${name} is being installed: put it back once that ends`);
+    if (working(id)) throw failure(409, `a turn is running on ${name}: put it back once it ends`);
+    const from = installs.receipt(id);
+    if (from?.command !== m.command) {
+      s.moved = null;
+      s.previous = null;
+      save();
+      publish(id);
+      throw failure(409, `${name} changed since Filament moved it to ${m.version}: nothing of that move is left to put back`);
+    }
+    const back = prev.receipt ? installs.receiptFrom(id, prev.receipt) : null;
+    if (prev.receipt && !back) throw failure(400, `what ${name} ran before ${m.version} can't be read back`);
+    if (back && !existsSync(back.command)) throw failure(400, `${name} ${prev.version} isn't on this computer any more`);
+    installs.putReceipt(id, back);
+    try {
+      await agents.moveBack(id, { receipt: back, from, upstreams: prev.upstreams });
+    } catch (err) {
+      installs.putReceipt(id, from);
+      throw err;
+    }
+    s.refused = [...new Set([...s.refused, m.version])];
+    s.putBack = { version: m.version, to: prev.version, at: now(), why, asked };
+    s.moved = null;
+    s.previous = null;
+    save();
+    await installs.dropOthers(id);
+    log(asked ? "info" : "warn", `agent updates: ${id} put back from ${m.version} to ${prev.version} (${why})`);
+    publish(id);
+  }
+
+  /** Each version waiting moved to, and each that failed to start put back, where it may be. */
   async function moveAll() {
     for (const id of Object.keys(states)) {
       if (stopped) return;
       try {
+        await putBackIfDue(id);
         await moveIfQuiet(id);
       } catch (err) {
         log("warn", `agent updates: ${id} could not be moved (${words(err)})`);
@@ -454,6 +569,7 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
       failed: f ? { version: f.version, step: f.c.step, why: f.c.why, at: f.c.at, again: f.c.transient && (f.c.filament !== filament || f.c.tries < TRIES) } : null,
       moved: s.moved,
       previous: s.previous?.version ?? null,
+      putBack: s.putBack,
       refused: [...s.refused],
     };
   }
@@ -471,5 +587,16 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
     for (const b of busy.values()) b.stop.abort(new Error("Filament stops"));
   }
 
-  return { kept, of, update, lookAll, moveWaiting: () => inTurn(moveAll), start, stop };
+  return {
+    kept,
+    of,
+    update,
+    started,
+    /** The card's Put back: in turn with the updater's other work. @param {string} id */
+    putBack: (id) => inTurn(() => putBack(id, { why: "asked on its card", asked: true })),
+    lookAll,
+    moveWaiting: () => inTurn(moveAll),
+    start,
+    stop,
+  };
 }

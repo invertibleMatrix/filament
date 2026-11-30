@@ -256,6 +256,8 @@ export const PRESS_TABLE = [
   ["POST /coding-agents/:id/connect", SETTING],
   ["POST /coding-agents/:id/off", NARROWS],
   ["POST /coding-agents/:id/models", READS],
+  // Back to the program Filament's update moved the agent from, which Filament ran before: nothing of the caller's choosing.
+  ["POST /coding-agents/:id/put-back", OWN],
   ["DELETE /coding-agents/:id", NARROWS],
   // memory.js
   ["GET /memory/status", READS],
