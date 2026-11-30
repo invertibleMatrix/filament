@@ -129,6 +129,9 @@ async function start(dataDir) {
   // there (`print-key` gives it).
   const keyWords = (/** @type {string | undefined} */ k) => (!k ? "(none)" : !supervisor ? k : `${k.length > 12 ? `${k.slice(0, 4)}…${k.slice(-4)}` : "…"} (print-key shows it whole)`);
   app.start().then(({ host, port, created, configFile, answering, engine, lan }) => {
+    // The desktop app that runs it (Electron's utility process, desktop/main.js) hears its start at once, rather than at
+    // its next look.
+    /** @type {any} */ (process).parentPort?.postMessage({ started: { port } });
     // A wildcard host is reached as localhost; an IPv6 address goes in brackets, as a URL writes it.
     const url = `http://${host === "0.0.0.0" || host === "::" ? "localhost" : host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
     console.log(`Filament ${VERSION} listening on ${url}`);

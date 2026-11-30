@@ -85,18 +85,22 @@ export function createSupervisor({ fork, answers, shutdown, vacant = async () =>
     onState(state, { pid: child?.pid, since, ...(state === "taken" ? { found } : {}), ...(state === "failed" ? { code } : {}) });
   };
 
+  /** Whether `mine` is the child still waited on to answer: an answer that comes once the state moved on (a restart, a stop) says nothing any more. @param {Child | null} mine */
+  const waitedOn = (mine) => !!mine && child === mine && (state === "starting" || state === "late");
+  /** It answers: up. */
+  const answeredNow = () => {
+    answered = true;
+    become("up");
+  };
+
   const poll = () => {
     const mine = child;
-    // An answer that comes once the state moved on (a restart, a stop) says nothing any more.
-    const asking = () => child === mine && (state === "starting" || state === "late");
-    if (!mine || !asking()) return;
+    const asking = () => waitedOn(mine);
+    if (!asking()) return;
     void answers().then(
       (yes) => {
         if (!asking()) return;
-        if (yes) {
-          answered = true;
-          return become("up");
-        }
+        if (yes) return answeredNow();
         if (state === "starting" && now() - startedAt >= LATE_MS) {
           log(`Filament has not answered ${Math.round(LATE_MS / 1000)} s after its start; still waiting`);
           become("late");
@@ -217,6 +221,18 @@ export function createSupervisor({ fork, answers, shutdown, vacant = async () =>
     start() {
       stopping = false;
       start();
+    },
+    /**
+     * The server said it listens (its own word as its start ends, bin/filament.js): asked once at once, so its windows
+     * load then rather than at the next look; the looks go on all the same, should the word come early or this answer fail.
+     */
+    heard() {
+      const mine = child;
+      if (!waitedOn(mine)) return;
+      void answers().then(
+        (yes) => void (yes && waitedOn(mine) && answeredNow()),
+        () => {},
+      );
     },
     /**
      * Start it again: Filament is asked to stop while nothing runs; it refuses while a turn runs, and the answer says

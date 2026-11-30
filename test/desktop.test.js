@@ -174,6 +174,28 @@ describe("the app's own server", () => {
     assert.deepEqual([r.sup.now().state, r.sup.now().pid, r.states], ["up", 100, ["starting", "up"]]);
   });
 
+  // (fails before: yes — pf-boot: the app knew its server had started only at its next look, up to 250 ms on, and its
+  // windows waited that long to load)
+  test("its word that it started is asked after at once: up then, not at the next look; a word before it answers changes nothing", async () => {
+    let yes = false;
+    const r = rig({ answers: async () => yes });
+    r.sup.heard();
+    assert.equal(r.sup.now().state, "stopped", "no start, nothing to hear");
+    r.sup.start();
+    await r.tick(100);
+    r.sup.heard();
+    await r.flush();
+    assert.equal(r.sup.now().state, "starting", "a word that comes before it answers");
+    yes = true;
+    r.sup.heard();
+    await r.flush();
+    assert.deepEqual(r.states, ["starting", "up"], "up at the word, 100 ms in, before the next look");
+    // The server says it as its start ends, and the app asks after it as it hears it.
+    const src = (/** @type {string} */ f) => readFileSync(join(ROOT, f), "utf8");
+    assert.match(src("bin/filament.js"), /app\.start\(\)\.then\(\(\{[^}]*\}\) => \{\n(?:\s*\/\/[^\n]*\n)*\s*\/\*\* @type \{any\} \*\/ \(process\)\.parentPort\?\.postMessage\(\{ started: \{ port \} \}\);/);
+    assert.match(src("desktop/main.js"), /c\.on\("message", \(\/\*\* @type \{any\} \*\/ m\) => \{\n\s*if \(m\?\.started\) sup\.heard\(\);/);
+  });
+
   test("past 40 s unanswered it says it is late and keeps waiting: a slow start is no failure", async () => {
     let yes = false;
     const r = rig({ answers: async () => yes });

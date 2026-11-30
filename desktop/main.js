@@ -1072,8 +1072,9 @@ async function run() {
       c.stdout?.on("data", (d) => log.write(String(d)));
       c.stderr?.on("data", (d) => log.write(String(d)));
       // Its memory's census, each minute (src/services/memory-log.js), for the memory log's next line; its end writes
-      // its last numbers at once.
+      // its last numbers at once. Its word that it started (bin/filament.js) is asked after at once.
       c.on("message", (/** @type {any} */ m) => {
+        if (m?.started) sup.heard();
         try {
           sampler.heard(m?.census);
         } catch {}
