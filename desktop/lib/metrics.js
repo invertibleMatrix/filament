@@ -6,8 +6,9 @@
 // it away. Each process's private memory now and its most since the last line (the spikes are peaks, not floors), the
 // windows named, and the server's own census (src/services/memory-log.js), posted over its port, with its age: the last
 // one a server sent before it hung is the one that matters. A server that ends writes a line at once, its last numbers
-// in it. A Filament the app attached to, or one run from a terminal, posts none, and the line says so. Plain Node:
-// main.js hands it Electron's.
+// in it. A Filament the app attached to, or one run from a terminal, posts none, and the line says so. Each harness
+// window's page sends its own census when asked (harness-preload.cjs): its JS and Blink heaps, elements and frames, in
+// its process's entry with its age. Plain Node: main.js hands it Electron's.
 
 /** How often the processes are read, ms. */
 export const SAMPLE_EVERY_MS = 60_000;
@@ -27,13 +28,36 @@ export const CENSUS_STALE_MS = 3 * SAMPLE_EVERY_MS;
 
 /** @param {number} kb */
 const mbOfKB = (kb) => Math.round((Number(kb) || 0) / 1024);
+/** A count or size as given: a number not below zero, else null. @param {unknown} v */
+const given = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+/** @param {unknown} kb */
+const mbOrNull = (kb) => (given(kb) == null ? null : mbOfKB(/** @type {number} */ (kb)));
+
+/**
+ * A harness page's census as its line says it, from what its bridge sent (harness-preload.cjs): V8's heap in use and
+ * held, Blink's allocated and held, in MB, and the page's elements and frames. Null where it carries no V8 heap.
+ * @param {unknown} raw
+ */
+export function pageCensusOf(raw) {
+  const r = /** @type {any} */ (raw);
+  if (given(r?.heap?.usedHeapSize) == null) return null;
+  return {
+    jsMB: mbOrNull(r.heap.usedHeapSize),
+    jsHeldMB: mbOrNull(r.heap.totalHeapSize),
+    blinkMB: mbOrNull(r.blink?.allocated),
+    blinkHeldMB: mbOrNull(r.blink?.total),
+    elements: given(r.elements),
+    frames: given(r.frames),
+  };
+}
 
 /**
  * The sampler. `metrics` reads the processes, `windows` names the windows' pages' processes, `write` takes a line.
  * `sample()` reads once (main calls it each minute) and writes the first reading's line and every `LINE_EVERY`th
  * after; `serverStarted(pid)` names the app's own server's process (its fork's pid); `heard(census)` keeps what that
- * server posted; `serverEnded(code)` writes its last line at once and forgets it; `lastOf(pid)` is what was seen of a
- * process last, for a crash's line (lib/renderer-watch.js). A reading that fails writes a line that says so.
+ * server posted; `pageHeard(pid, census)` keeps what a harness page sent of itself, its process's; `serverEnded(code)`
+ * writes its last line at once and forgets it; `lastOf(pid)` is what was seen of a process last, for a crash's line
+ * (lib/renderer-watch.js). A reading that fails writes a line that says so.
  * @param {{ metrics: () => ProcessMetric[], windows: () => NamedWindow[], write: (line: string) => void, now?: () => number }} o
  */
 export function createMemorySampler({ metrics, windows, write, now = Date.now }) {
@@ -41,8 +65,15 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
   const last = new Map();
   /** The app's own server: its process and the last census it posted. @type {{ pid: number, census: any, at: number } | null} */
   let server = null;
+  /** Each harness page's last census, by its process. @type {Map<number, { census: NonNullable<ReturnType<typeof pageCensusOf>>, at: number }>} */
+  const pages = new Map();
   let readings = 0;
   const iso = () => new Date(now()).toISOString();
+  /** A census with its age, marked stale past `CENSUS_STALE_MS`: what stopped coming. @param {object} census @param {number} at */
+  const aged = (census, at) => {
+    const ageS = Math.round((now() - at) / 1000);
+    return { ...census, ageS, ...(ageS * 1000 > CENSUS_STALE_MS ? { stale: true } : {}) };
+  };
   /** @param {ProcessMetric} p */
   const seenOf = (p) => (p.memory?.privateBytes != null ? { mb: mbOfKB(p.memory.privateBytes), measure: /** @type {const} */ ("private") } : { mb: mbOfKB(p.memory?.workingSetSize ?? 0), measure: /** @type {const} */ ("working set") });
   /**
@@ -60,8 +91,7 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
   /** The server's census as a line says it: with its age, stale past `CENSUS_STALE_MS`; absent where none was heard. */
   const censusNow = () => {
     if (!server?.census) return "absent: no census heard from this server (one the app attached to, or none posted yet)";
-    const ageS = Math.round((now() - server.at) / 1000);
-    return { ...server.census, ageS, ...(ageS * 1000 > CENSUS_STALE_MS ? { stale: true } : {}) };
+    return aged(server.census, server.at);
   };
   return {
     sample() {
@@ -84,13 +114,15 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
         last.set(p.pid, { ...s, peakMB: Math.max(s.mb, last.get(p.pid)?.peakMB ?? 0), at: t });
       }
       for (const pid of [...last.keys()]) if (!alive.has(pid)) last.delete(pid);
+      for (const pid of [...pages.keys()]) if (!alive.has(pid)) pages.delete(pid);
       if (readings++ % LINE_EVERY !== 0) return;
       /** @type {Map<number, string[]>} */
       const byPid = new Map();
       for (const w of named) if (w.pid > 0) byPid.set(w.pid, [...(byPid.get(w.pid) || []), w.name]);
       const procs = read.map((p) => {
         const seen = last.get(p.pid);
-        return { ...kindOf(p, byPid), pid: p.pid, mb: seen?.mb ?? 0, peakMB: seen?.peakMB ?? 0, wsMB: mbOfKB(p.memory?.workingSetSize ?? 0) };
+        const page = pages.get(p.pid);
+        return { ...kindOf(p, byPid), pid: p.pid, mb: seen?.mb ?? 0, peakMB: seen?.peakMB ?? 0, wsMB: mbOfKB(p.memory?.workingSetSize ?? 0), ...(page ? { page: aged(page.census, page.at) } : {}) };
       });
       const total = procs.reduce((a, p) => a + p.mb, 0);
       write(JSON.stringify({ at: iso(), totalMB: total, procs, server: censusNow() }));
@@ -105,6 +137,11 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
     heard(census) {
       if (!census || typeof census !== "object") return;
       server = { pid: server?.pid ?? 0, census, at: now() };
+    },
+    /** What a harness page sent of itself, its process's: one that is no census keeps the last. @param {number} pid @param {unknown} raw */
+    pageHeard(pid, raw) {
+      const census = pageCensusOf(raw);
+      if (census && Number(pid) > 0) pages.set(Number(pid), { census, at: now() });
     },
     /** The app's own server ended: its last line now — its exit, what was seen of it, its last census — and it is forgotten. @param {number | null} code */
     serverEnded(code) {

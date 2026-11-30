@@ -6,6 +6,7 @@
 // (fails before: yes — nothing in the app read its own memory)
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { CENSUS_STALE_MS, LINE_EVERY, createMemorySampler } from "../desktop/lib/metrics.js";
 
 /** @param {number} pid @param {string} type @param {number} privMB @param {Record<string, string>} [more] */
@@ -115,6 +116,38 @@ describe("the memory log", () => {
     s.sample();
     assert.equal(JSON.parse(lines[0]).procs[0].name, "the harness window + a window a page opened");
     assert.deepEqual(s.lastOf(5), { mb: 512, peakMB: 512, at: 1, measure: "working set" });
+  });
+
+  // (fails before: yes — the owner's window grew 2.4 GB → 6 GB in a day and its line said only the process's size, not
+  // whether the page's objects held it)
+  test("a harness page's own census is in its process's entry with its age, stale once it stops coming, gone with the process", () => {
+    const { s, lines, set, at } = sampled();
+    s.pageHeard(3, { heap: { usedHeapSize: 30 * 1024, totalHeapSize: 40 * 1024 }, blink: { allocated: 12 * 1024, total: 16 * 1024 }, elements: 28785, frames: 2 });
+    s.pageHeard(3, { heap: { usedHeapSize: "much" } });
+    s.pageHeard(0, { heap: { usedHeapSize: 1 } });
+    at(60_000);
+    s.sample();
+    const l = JSON.parse(lines[0]);
+    assert.deepEqual(l.procs.find((/** @type {any} */ p) => p.pid === 3).page, { jsMB: 30, jsHeldMB: 40, blinkMB: 12, blinkHeldMB: 16, elements: 28785, frames: 2, ageS: 60 }, "what is no census keeps the last");
+    assert.equal(l.procs.filter((/** @type {any} */ p) => "page" in p).length, 1, "the other processes carry none");
+    for (let i = 0; i < LINE_EVERY; i++) {
+      at(Math.ceil(CENSUS_STALE_MS / LINE_EVERY) + 1000);
+      s.sample();
+    }
+    assert.equal(JSON.parse(lines[1]).procs.find((/** @type {any} */ p) => p.pid === 3).page.stale, true, "a page that stopped answering keeps its last numbers, marked");
+    set([proc(1, "Browser", 120), proc(8, "Tab", 200)]);
+    s.sample();
+    set([proc(1, "Browser", 120), proc(3, "Tab", 200)]);
+    for (let i = 0; i < LINE_EVERY - 1; i++) s.sample();
+    assert.equal("page" in JSON.parse(lines[2]).procs.find((/** @type {any} */ p) => p.pid === 3), false, "a process that went takes its page's census with it");
+  });
+
+  test("the harness page answers the app's ask with its heaps, elements and frames, and the app hears it from its own page alone", () => {
+    const preload = readFileSync(new URL("../desktop/harness-preload.cjs", import.meta.url), "utf8");
+    assert.match(preload, /ipcRenderer\.on\("filament:census", \(\) => \{\n\s+ipcRenderer\.send\("filament:census", \{\n\s+heap: process\.getHeapStatistics\(\),\n\s+blink: process\.getBlinkMemoryInfo\(\),/);
+    const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
+    assert.match(main, /ipcMain\.on\("filament:census", \(e, c\) => void \(paneOf\(e\) && sampler\.pageHeard\(e\.sender\.getOSProcessId\(\), c\)\)\);/);
+    assert.match(main, /for \(const w of harnessWindows\(\)\) \{\n\s+try \{\n\s+w\.webContents\.send\("filament:census"\);/);
   });
 
   test("a reading that fails is said and keeps nothing; what was seen last of a process is there for a crash's line", () => {

@@ -275,3 +275,15 @@ contextBridge.exposeInMainWorld("filamentPanes", {
     return () => ipcRenderer.removeListener("filament:popped", heard);
   },
 });
+
+// The page's own memory for the app's memory log (lib/metrics.js `pageHeard`; the owner's window of 11-27, 2.4 GB to
+// 6 GB over a day): asked by the app each minute, it says V8's heap and Blink's, in KB as Electron gives them, and the
+// elements and frames in the page — so the window's line tells the page's objects from what lies beneath them.
+ipcRenderer.on("filament:census", () => {
+  ipcRenderer.send("filament:census", {
+    heap: process.getHeapStatistics(),
+    blink: process.getBlinkMemoryInfo(),
+    elements: document.getElementsByTagName("*").length,
+    frames: document.getElementsByTagName("iframe").length,
+  });
+});

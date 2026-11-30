@@ -593,14 +593,22 @@ async function run() {
   };
   /**
    * The app's processes' memory, read each minute and written to memory.log every ten (lib/metrics.js), the windows
-   * named and the server's own census, which it posts over its port.
+   * named, the server's own census, which it posts over its port, and each harness page's, which it sends when asked.
    */
   const sampler = createMemorySampler({
     metrics: () => app.getAppMetrics(),
     windows: () => [...watched].filter(([w]) => !w.isDestroyed()).map(([w, x]) => ({ name: windowName(w), pid: x.pid() })),
     write: (line) => memLog.write(`${line}\n`),
   });
+  // A harness page's census (harness-preload.cjs), from Filament's own page in a harness window alone.
+  ipcMain.on("filament:census", (e, c) => void (paneOf(e) && sampler.pageHeard(e.sender.getOSProcessId(), c)));
   const sampling = setInterval(() => {
+    // Each harness page is asked each minute; a line carries the newest it heard, with its age.
+    for (const w of harnessWindows()) {
+      try {
+        w.webContents.send("filament:census");
+      } catch {}
+    }
     try {
       sampler.sample();
     } catch {}
