@@ -154,6 +154,12 @@ import { join } from "node:path";
  * @typedef {object} OpenAsk  a question the run waits on the person to answer (HarnessV3-ACP AC2-4)
  * @property {(answer: any) => string} check  why an answer doesn't fit the question, or ""
  * @property {(answer: any) => void} settle  the wait's end: the answer, or null
+ * @property {import("../core/ports.js").SecretKeeper | null} keep  a secret's card's keeper (`keep`), else null
+ * @property {boolean} keeping  its keeper holds a typed value now: no other answer settles the card meanwhile
+ * @property {(() => void) | null} stopKeeping  tells that keeper the card's wait ended (a stop, the run's end): it keeps
+ *   nothing it has not kept yet, as the agent is told nothing was kept
+ * @property {number} lapsed  the card's wait ran out while its keeper held a value: it settles so once the keeper is done
+ *   and nothing was kept, in these ms
  */
 
 /**
@@ -197,10 +203,12 @@ import { join } from "node:path";
  *   the developer's message taken back while it waits (HarnessV4_Tasks C34)
  * @property {(runId: string, opts?: { from?: string }) => { ok: true, queued: boolean } | { ok: false, error: string }} force
  *   a Force stop: the stop made to land now (HarnessV3-FixRound F2 item 13) — queued when none is, then the turn ends
- * @property {(runId: string, id: string, o?: { check?: (answer: any) => string, signal?: AbortSignal | null, within?: number | null }) => Promise<any>} awaitAnswer
+ * @property {(runId: string, id: string, o?: { check?: (answer: any) => string, signal?: AbortSignal | null, within?: number | null, keep?: import("../core/ports.js").SecretKeeper | null }) => Promise<any>} awaitAnswer
  *   a question the run waits on the person to answer (HarnessV3-ACP AC2-4): the answer, or null on the signal or
- *   the run's end
- * @property {(runId: string, id: string, answer: any) => { ok: true } | { ok: false, error: string, gone?: boolean }} answer
+ *   the run's end; `keep`: a secret's card's keeper, which `keep` hands what the person typed
+ * @property {(runId: string, id: string, answer: any) => { ok: true } | { ok: false, error: string, gone?: boolean, busy?: true }} answer
+ * @property {(runId: string, id: string, value: unknown) => Promise<{ ok: true, kept: true, works: boolean | null, said: string } | { ok: true, kept: false, said: string } | { ok: false, error: string, gone?: boolean, busy?: true }>} keep
+ *   what the person typed on a secret's card, handed to its keeper alone (t-secret-card)
  * @property {(runId: string, callId: string) => { ok: true, shell: string } | { ok: false, error: string, gone: boolean }} background
  *   a command the run's loop runs in the foreground, sent to the background (HarnessV4_Four_Plan E21)
  * @property {(runId: string) => Mailbox} mailbox
@@ -332,6 +340,8 @@ const isTurnKind = (kind) => kind === "agent-turn" || kind === "coding-agent";
 // next step instead of the page refusing until the turn ends.
 const STEER_KINDS = new Set(["note", "veto", "stop", "compact"]);
 const MAX_MAILBOX = 50;
+/** The longest secret a card's keeper is handed (`keep`), in characters. */
+const SECRET_CHARS = 16_384;
 
 /**
  * The pictures a message carries, read from what was sent: each an image by its type, with its base64. One that is
@@ -1529,7 +1539,10 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       // An ask the chat lists that the run leaves waiting ends with it, unanswered: a turn Force-stopped says nothing
       // more (agent/loop.js `emit`), so the card it waited on would be listed open on the feed and in the run for good.
       for (const [id, a] of [...entry.waitingAsks]) events.publish(`run:${runId}`, { type: "ask-end", round: /** @type {any} */ (a).round ?? 0, id, ...(/** @type {any} */ (a).call != null ? { call: /** @type {any} */ (a).call } : {}), outcome: "cancelled", words: [] });
-      for (const open of [...entry.asks.values()]) open.settle(null);
+      for (const open of [...entry.asks.values()]) {
+        open.stopKeeping?.();
+        open.settle(null);
+      }
       entry.meta.endedAt = now();
       entry.meta.status = String(status || "done");
       entry.meta.summary = summary;
@@ -1927,12 +1940,12 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
      * sent once `check` finds it fits, or with null when `signal` aborts or the run ends. The question itself is the
      * producer's `ask` event and its end the producer's `ask-end`: the run log only holds the wait. `within` (ms): a
      * card nobody answered by then settles as such, `{ lapsed }` the ms it waited (core/card-wait.js), for its asker to
-     * say no for the person.
+     * say no for the person. `keep`: a secret's card's keeper (t-secret-card), which `keep` hands what the person typed.
      * @param {string} runId @param {string} id
-     * @param {{ check?: (answer: any) => string, signal?: AbortSignal | null, within?: number | null }} [o]
+     * @param {{ check?: (answer: any) => string, signal?: AbortSignal | null, within?: number | null, keep?: import("../core/ports.js").SecretKeeper | null }} [o]
      * @returns {Promise<any>}
      */
-    awaitAnswer(runId, id, { check = () => "", signal = null, within = null } = {}) {
+    awaitAnswer(runId, id, { check = () => "", signal = null, within = null, keep = null } = {}) {
       const entry = runs.get(runId);
       if (!entry || entry.meta.endedAt != null || signal?.aborted) return Promise.resolve(null);
       return new Promise((resolve) => {
@@ -1946,21 +1959,29 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
           signal?.removeEventListener("abort", onAbort);
           resolve(answer);
         };
-        const onAbort = () => settle(null);
+        /** @type {OpenAsk} */
+        const open = { check, settle, keep, keeping: false, stopKeeping: null, lapsed: 0 };
+        // A stop ends the wait at once: a keeper at work is told, and keeps nothing more (`keep`).
+        const onAbort = () => {
+          open.stopKeeping?.();
+          settle(null);
+        };
         signal?.addEventListener("abort", onAbort, { once: true });
-        entry.asks.set(id, { check, settle });
+        entry.asks.set(id, open);
         const ms = Number(within) || 0;
         if (ms > 0) {
-          lapse = setTimeout(() => settle({ lapsed: ms }), ms);
+          // A wait that runs out while a typed secret is being kept waits for its keeper (`keep`).
+          lapse = setTimeout(() => (open.keeping ? (open.lapsed = ms) : settle({ lapsed: ms })), ms);
           lapse.unref?.();
         }
       });
     },
     /**
      * The person's answer to a question the run waits on (POST /runs/:id/answer). `gone`: the run, or the question, no
-     * longer waits; otherwise the error is the check's words for an answer that doesn't fit the question.
+     * longer waits; `busy`: a secret typed on its card is being kept (`keep`); otherwise the error is the check's words
+     * for an answer that doesn't fit the question.
      * @param {string} runId @param {string} id @param {any} answer
-     * @returns {{ ok: true } | { ok: false, error: string, gone?: boolean }}
+     * @returns {{ ok: true } | { ok: false, error: string, gone?: boolean, busy?: true }}
      */
     answer(runId, id, answer) {
       const entry = runs.get(runId);
@@ -1968,10 +1989,50 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       if (entry.meta.endedAt != null) return { ok: false, error: `the run has ended (${entry.meta.status}); its questions were settled`, gone: true };
       const open = entry.asks.get(String(id || ""));
       if (!open) return { ok: false, error: "that question is no longer waiting for an answer", gone: true };
+      if (open.keeping) return { ok: false, error: "what was typed on this card is being kept now: its outcome settles it", busy: true };
       const why = open.check(answer);
       if (why) return { ok: false, error: why };
       open.settle(answer);
       return { ok: true };
+    },
+    /**
+     * What the person typed on a secret's card (POST /runs/:id/asks/:ask/secret, t-secret-card), handed to the card's
+     * keeper alone — never to the agent, the run's events or a log. The card is marked as keeping it first, so no other
+     * answer settles it meanwhile (`busy`). Kept, the card settles `{ outcome: "kept", kept }`; not, it stays up to type
+     * again, and the keeper's words say why — or, its wait run out meanwhile, it settles as that. A stop or the run's end
+     * meanwhile settles it at once with nothing, and tells the keeper by its signal, which then keeps nothing more. A
+     * keeper's fault is said in words of the run log's own: its text may hold what it was handed.
+     * @param {string} runId @param {string} id @param {unknown} value
+     */
+    async keep(runId, id, value) {
+      const entry = runs.get(runId);
+      if (!entry || entry.meta.kind === "unknown") return { ok: false, error: "no loop is running under that id", gone: true };
+      if (entry.meta.endedAt != null) return { ok: false, error: `the run has ended (${entry.meta.status}); its questions were settled`, gone: true };
+      const open = entry.asks.get(String(id || ""));
+      if (!open) return { ok: false, error: "that question is no longer waiting for an answer", gone: true };
+      if (!open.keep) return { ok: false, error: "that card asks for no secret: answer it on the run's answer route" };
+      if (open.keeping) return { ok: false, error: "what was typed on this card is being kept now: its outcome settles it", busy: true };
+      if (typeof value !== "string" || !value.trim()) return { ok: false, error: "type the secret: the field is empty" };
+      if (value.length > SECRET_CHARS) return { ok: false, error: `a secret here is ${SECRET_CHARS.toLocaleString("en-US")} characters at most` };
+      open.keeping = true;
+      const stop = new AbortController();
+      open.stopKeeping = () => stop.abort();
+      /** @type {import("../core/ports.js").KeepOutcome} */
+      let out;
+      try {
+        out = await open.keep(value, stop.signal);
+      } catch {
+        log("warn", `run log: a secret typed on ${runId}'s card ${id} could not be kept: its keeper failed`);
+        out = { kept: false, said: "Filament could not keep it: nothing was changed" };
+      }
+      open.keeping = false;
+      open.stopKeeping = null;
+      if (out.kept) {
+        open.settle({ outcome: "kept", kept: { works: out.works, said: out.said } });
+        return { ok: true, kept: true, works: out.works, said: out.said };
+      }
+      if (open.lapsed) open.settle({ lapsed: open.lapsed });
+      return { ok: true, kept: false, said: out.said };
     },
     /**
      * The developer's Background on a command the run's loop runs in the foreground (HarnessV4_Four_Plan E21,

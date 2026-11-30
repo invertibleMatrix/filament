@@ -235,6 +235,13 @@ export const KINDS = {
     never: true,
     cosmetic: [],
   },
+  // The chat's own agent asking the person for a secret on its card (agent/secret-tool.js, t-secret-card): Filament's own.
+  secret: {
+    names: ["secret"],
+    fields: {},
+    never: true,
+    cosmetic: [],
+  },
   // A sub-agent that only reads running the check of the graph task it looks at, in a copy of the folder
   // (agent/run-check.js, x20): Filament's own.
   "run-check": {
@@ -987,6 +994,13 @@ export function cardOf(name, input) {
       const s = Number(input?.seconds);
       const when = input?.seconds != null && Number.isFinite(s) ? `in ${spanWords(s)}` : "";
       return { kind, title: "Come back later", subject: one([when, String(input?.note ?? "").trim()].filter(Boolean).join(": ")) };
+    }
+    // The chat's own agent asking the person for a secret (t-secret-card): where it goes, as the agent named it; its card
+    // says it in Filament's words. A wait on a card asked before names its number.
+    case "secret": {
+      if (input?.ask != null && input?.for == null) return { kind, title: "Wait for the secret's card", subject: one(`ask ${input.ask}`) };
+      const where = /** @type {Record<string, string>} */ ({ provider: "a provider's key", agent: "a coding agent's key", app: "an app's secret" })[String(input?.for ?? "")] || "a secret";
+      return { kind, title: "Ask for a secret", subject: one([where, [input?.id, input?.name].filter(Boolean).join(" · ")].filter(Boolean).join(": ")) };
     }
     // Claude desktop's: what the call does on claude.ai, and the page by its title, its file's name or its address —
     // the row links the address (HarnessV4_Artifacts_Plan AFC-150..AFC-152). A publish names no action.

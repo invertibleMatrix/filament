@@ -427,7 +427,7 @@ describe("version 30 (§13.17, TG2-D60)", () => {
     // version 109 had them (asV109Tools, first of all); 111 with the agent's parallel on its tasks tool, the side-by-side card
     // its to put (the owner's of 11-10), weighed as version 110 had it (asV110Tools, before asV109Tools); 117 with the
     // thread tool and the agent's line naming it, weighed as version 116 had them (asV116Prompt, asV116Tools, first of all).
-    assert.equal(PROMPT_VERSION, 129);
+    assert.equal(PROMPT_VERSION, 130);
     const command = String(String(PROMPT.graphSubagents).split("\n").at(-1));
     assert.match(command, /^- Mechanical work/);
     const same = {
@@ -476,7 +476,7 @@ describe("version 30 (§13.17, TG2-D60)", () => {
 describe("version 31 (§13.17, TG2-D53)", () => {
   // (fails before: yes — the version was 30, and the lead's agent tool had no attempts)
   test("the lead's tool sets move by attempts alone, read along or not; the session's agent's and a worker's stay", () => {
-    assert.equal(PROMPT_VERSION, 129);
+    assert.equal(PROMPT_VERSION, 130);
     for (const supervise of [false, true]) {
       const set = asV37(loopToolArgs({ lead: true, supervise, disabled: ["show_visual", "artifact", "space"] }));
       const agent = set.find((t) => t.name === "agent");

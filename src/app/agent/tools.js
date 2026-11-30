@@ -39,6 +39,7 @@ import { FLOW_NAME, FLOW_TOOL } from "./flow-tool.js";
 import { THREAD, THREAD_TOOL } from "./thread-tool.js";
 import { CRAFT_NAME, CRAFT_TOOL } from "./craft-tool.js";
 import { COME_BACK, COME_BACK_TOOL } from "./come-back.js";
+import { SECRET, SECRET_TOOL } from "./secret-tool.js";
 import { RUN_CHECK, RUN_CHECK_TOOL } from "./run-check.js";
 import { MCP_RESOURCES } from "./mcp-resources.js";
 import { BROWSER, BROWSER_TOOL } from "./browser-tool.js";
@@ -524,6 +525,7 @@ export const FORK_REFUSALS = Object.freeze({
   [FLOW_NAME]: "Not run: a flow beside this chat is the main agent's to draw. As its fork, carry on with the task.",
   [CRAFT_NAME]: "Not run: the skill this chat crafts is the main agent's to write. As its fork, carry on with the task.",
   [COME_BACK]: "Not run: coming back to this chat later is the main agent's to set. As its fork, carry on with the task.",
+  [SECRET]: "Not asked: a secret is the main agent's to ask the person for. As its fork, carry on, and put what you need in your report.",
   // The browser is not among them: a fork drives the chat's browser in tabs of its own (HarnessV4_AgentTools_Plan AT-D6).
 });
 /**
@@ -1240,7 +1242,7 @@ const LEAD_READS_OWN = leadToolsOf(null).readsOwn;
  * BR-D5), last of all, so a set without it is the bytes it always was — then `craft`, a crafter chat's craft tool
  * (agent/craft-tool.js), after it for the same reason, and `comeBack`, a harness chat's own agent's come_back
  * (agent/come-back.js), after them, and `runCheck`, run_check of a sub-agent that only reads and holds its task's check
- * (agent/run-check.js, x20), last. `places`: Builder and Reviewer where what they may do is set on them
+ * (agent/run-check.js, x20), then the same own agent's secret (agent/secret-tool.js, t-secret-card), last. `places`: Builder and Reviewer where what they may do is set on them
  * (HarnessV4_ShippedAgents_Plan SA1) — the agent tool says each one's level as it stands. `machines`: this Filament
  * keeps a machine for its agents, and the loop's agent tool takes `machine` (`agentToolFor`), and so does
  * bash_background (`BASH_BACKGROUND_THERE`, c-tools) — each while it is on.
@@ -1256,10 +1258,12 @@ function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, 
   const browserOn = browser && !off.has(BROWSER);
   const craftOn = craft && !off.has(CRAFT_NAME);
   const comeBackOn = comeBack && !off.has(COME_BACK);
+  // The chat's own agent asks the person for a secret on its card (agent/secret-tool.js), where it may come back.
+  const secretOn = comeBack && !off.has(SECRET);
   const runCheckOn = runCheck && !off.has(RUN_CHECK);
   const machinesOn = machines && !off.has(AGENT_TOOL.name);
   const commandsThere = machines && !off.has(BASH_BACKGROUND_THERE.name);
-  const key = `${kind}|${delegateRead ? "d" : "-"}|${[...off].sort().join(",")}|${fetchOn ? "f" : "-"}${searchOn ? "s" : "-"}${graph ? "g" : "-"}${report ? "r" : "-"}${askLead ? "l" : "-"}${browserOn ? "b" : "-"}${craftOn ? "c" : "-"}${comeBackOn ? "w" : "-"}${runCheckOn ? "x" : "-"}${machinesOn ? "m" : "-"}${commandsThere ? "k" : "-"}|${askKey(asks)}${places.length ? `|${askKey(places)}` : ""}`;
+  const key = `${kind}|${delegateRead ? "d" : "-"}|${[...off].sort().join(",")}|${fetchOn ? "f" : "-"}${searchOn ? "s" : "-"}${graph ? "g" : "-"}${report ? "r" : "-"}${askLead ? "l" : "-"}${browserOn ? "b" : "-"}${craftOn ? "c" : "-"}${comeBackOn ? "w" : "-"}${secretOn ? "z" : "-"}${runCheckOn ? "x" : "-"}${machinesOn ? "m" : "-"}${commandsThere ? "k" : "-"}|${askKey(asks)}${places.length ? `|${askKey(places)}` : ""}`;
   let set = SETS.get(key);
   if (!set) {
     const named = asks.length || places.length || machinesOn ? own.map((t) => (t === AGENT_TOOL ? agentToolFor(asks, places, machinesOn) : ROSTER_OF.has(t) ? teamAgentToolFor(asks, ROSTER_OF.get(t)) : t)) : own;
@@ -1276,6 +1280,7 @@ function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, 
         ...(craftOn ? [CRAFT_TOOL] : []),
         ...(comeBackOn ? [COME_BACK_TOOL] : []),
         ...(runCheckOn ? [RUN_CHECK_TOOL] : []),
+        ...(secretOn ? [SECRET_TOOL] : []),
       ].filter((t) => !off.has(t.name)),
     );
     SETS.set(key, set);
@@ -1342,7 +1347,7 @@ export function loopToolArgs({ delegateRead = false, disabled = [], web = null, 
   return recall ? [...set, recallToolDef("anthropic")] : [...set];
 }
 export const isLoopTool = (name) =>
-  isHandTool(name) || isWebTool(name) || isMcpTool(name) || name === MCP_DOOR || name === MCP_RESOURCES || name === SKILL_TOOL_NAME || name === "ask" || name === "plan" || name === "tasks" || name === "report" || name === "ask_lead" || name === "agent" || name === "worker" || name === "wait" || name === ENVELOPE || name === "delegate_read" || name === VISUAL_GUIDE || name === SHOW_VISUAL || name === ARTIFACT || name === SPACE || name === BESIDE_TEAM || name === FLOW_NAME || name === THREAD || name === CRAFT_NAME || name === COME_BACK || name === RUN_CHECK || name === BROWSER || name === LSP;
+  isHandTool(name) || isWebTool(name) || isMcpTool(name) || name === MCP_DOOR || name === MCP_RESOURCES || name === SKILL_TOOL_NAME || name === "ask" || name === "plan" || name === "tasks" || name === "report" || name === "ask_lead" || name === "agent" || name === "worker" || name === "wait" || name === ENVELOPE || name === "delegate_read" || name === VISUAL_GUIDE || name === SHOW_VISUAL || name === ARTIFACT || name === SPACE || name === BESIDE_TEAM || name === FLOW_NAME || name === THREAD || name === CRAFT_NAME || name === COME_BACK || name === SECRET || name === RUN_CHECK || name === BROWSER || name === LSP;
 
 /** @param {unknown} v */
 export const permissionMode = (v) =>

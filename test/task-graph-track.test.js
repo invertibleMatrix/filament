@@ -144,7 +144,7 @@ describe("a done proves its done-when (cases 9–10)", () => {
     // A coding agent's actions are said at its action field (the owner's tool plan of 11-08).
     assert.ok(String(/** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.action).description).includes("done: a finished task, with summary, and evidence where it has acceptance and no check."));
     assert.ok(PROMPT.graph.includes("with evidence where it has acceptance and no check") && CODER_GRAPH_TEXT.includes("with evidence where it has acceptance and no check"));
-    assert.equal(PROMPT_VERSION, 129);
+    assert.equal(PROMPT_VERSION, 130);
   });
 });
 

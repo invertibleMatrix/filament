@@ -95,6 +95,8 @@ import { createAcpTurn } from "./app/acp-turn.js";
 import { agentModeOf, agentSessionOf, upstreamsOffProblem, walledProblem, walledUntil } from "./app/engine.js";
 import { createModelBook } from "./app/model-book.js";
 import { createMcpReach } from "./app/mcp-reach.js";
+import { createSecretAsks } from "./app/secret-asks.js";
+import { spaceProjectOf } from "./app/agent/space.js";
 import { chatEffortOf, chooseModel as chooseModelOf, effortOf as effortOfModel, modelList as modelListOf } from "./core/model-choice.js";
 import { wireOwnTurns } from "./app/own-turns.js";
 import { createPipeline } from "./app/pipeline/run.js";
@@ -944,6 +946,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     comeBackOn: (chainId) => {
       const doc = deps.sessions ? deps.sessions.effectiveOf(chainId) : null;
       return !!doc && doc?.loop?.tools?.come_back !== false;
+    },
+    // The same agent asks the person for a secret on its chat's card (t-secret-card), while the chat's switch is on.
+    secrets: {
+      asks: () => deps.secretAsks ?? null,
+      on: (chainId) => {
+        const doc = deps.sessions ? deps.sessions.effectiveOf(chainId) : null;
+        return !!doc && doc?.loop?.tools?.secret !== false;
+      },
     },
     // A coding agent's long commands (HarnessV4_Background_Plan E34): an end goes into the running turn through the
     // registry, made further down, so it is read at each end. One on another machine runs as this Filament's agents'
@@ -1844,6 +1854,21 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const connectors = createConnectorDoor({ auth: mcpSignIns.auth, log, results, ...(callClockOf ? { clockOf: callClockOf } : {}) });
   // How each chat's agent was last given its MCP servers, as its turns met them: its MCP servers panel says it (s6 g-ui).
   const mcpReach = createMcpReach();
+  // Settings › Providers (HS-2): one provider added, changed or removed against the configuration as it stands.
+  const providers = createProviders({ config, usage, machines });
+  // Where a secret a chat's own agent asks the person for goes, and what keeps it there (t-secret-card): a provider's
+  // key, tested before it is kept; a coding agent's sign-in key, as its sign-in keeps one; a Space app's secret.
+  const secretAsks = createSecretAsks({
+    config,
+    providers,
+    test: (u) => testUpstream(u, config, destinationFor),
+    logins,
+    apps: {
+      projectOf: (chain) => spaceProjectOf(space, chain),
+      secretsOf: (project, name) => dashboards.secretsOf(project, name),
+      setSecret: (project, name, secret, value) => dashboards.setSecret(project, name, secret, value),
+    },
+  });
   // Filament's own server reaches the chats' servers through it, for its door to every tool of a session's (s6 g-door).
   mcp.connectors = connectors;
   // What Filament keeps whole of an answer its server hands a coding agent only a head of (s6 g-results).
@@ -1950,6 +1975,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     mcpSignIns,
     connectors,
     mcpReach,
+    secretAsks,
     browsers,
     subagents,
     machines,
@@ -3496,8 +3522,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     mcp,
     mcpServers,
     mcpSignIns,
-    // Settings › Providers (HS-2): one provider added, changed or removed against the configuration as it stands.
-    providers: createProviders({ config, usage, machines }),
+    providers,
     assistant,
     alerts,
     events,

@@ -68,7 +68,7 @@ const words = (v, most) => (typeof v === "string" ? v.replace(/[\u0000-\u0009\u0
 const apartOf = (a, kind, cut) => {
   if (kind === "other") return a.kind === "plan" || a.kind === "proposal" ? "Its plan is read whole in its chat" : "Answer it in its chat";
   if (cut) return "Its command is too long to show here";
-  if (a.form?.questions?.some?.((/** @type {any} */ q) => q?.words === "secret")) return "It asks for a secret: answer it in its chat";
+  if (a.form?.kind === "secret" || a.form?.questions?.some?.((/** @type {any} */ q) => q?.words === "secret")) return "It asks for a secret: answer it in its chat";
   // A permission is answered here by the command it shows: an edit's — its diff its chat's alone —, or a tool's with
   // none to show, is answered where its card is whole.
   const judged = a.form?.judged;

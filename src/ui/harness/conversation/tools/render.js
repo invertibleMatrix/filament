@@ -1305,9 +1305,10 @@ function stubOf(t, o = {}) {
   // whose title is all it says (an agent's own title for a call it names no tool for) is cut short like a sentence.
   const title = t.card?.title || t.name || "tool";
   const said = subj && subj !== title ? line(subj) : "";
-  // A question its MCP server asked in the middle of the call (s6 g-asks), and the person's answer: answered in the
-  // dock while it waits, kept on the call's card above what arrived.
-  const asked = t.form?.from === "elicitation"
+  // A question its MCP server asked in the middle of the call (s6 g-asks), or the secret the agent asked for
+  // (t-secret-card), and the person's answer — never what they typed: answered in the dock while it waits, kept on the
+  // call's card above what arrived.
+  const asked = t.form?.from === "elicitation" || t.form?.from === "filament-secret"
     ? h("div", { class: "ask-card" },
         h("div", { class: "ask-q" }, String(t.form.title || t.form.questions?.[0]?.prompt || t.form.link?.url || "A question")),
         h("div", { class: "ask-a" }, t.answer || (running ? "Waiting for your answer" : "No answer recorded")))

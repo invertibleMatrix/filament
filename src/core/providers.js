@@ -247,6 +247,19 @@ export function providerForBaseUrl(url) {
   return null;
 }
 
+/** An address's scheme and host, its port with it, as `norm` writes it: "" where it reads as none. @param {string} url */
+const originOf = (url) => /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+/.exec(norm(url))?.[0] ?? "";
+
+/**
+ * Whether what is sent to an address goes where a catalogue plan's goes: the same scheme and host, whatever path it
+ * adds (a key sent to `https://api.openai.com/v1` goes to OpenAI's). A plan's `{workspace}` matches any one host label.
+ * @param {string} url
+ */
+export function catalogueOrigin(url) {
+  const want = originOf(url);
+  return !!want && PROVIDERS.some((provider) => provider.plans.some((plan) => rxOf(originOf(plan.baseUrl)).test(want)));
+}
+
 /** Whether a listed id is not a chat model (set apart as "Other models"). @param {Provider | null} provider @param {string} id */
 export function isOtherModel(provider, id) {
   return new RegExp(provider?.otherKinds || OTHER_KINDS, "i").test(String(id || ""));

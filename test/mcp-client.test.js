@@ -927,8 +927,8 @@ describe("MCP tools through the loop", () => {
         // Every tool on in a new chat (HarnessV4_AgentTools_Plan AT-D1): tasks beside plan, report after the loop's own
         // (a task's fork carries it), the web's and the browser last of the loop's own, the servers' after them.
         // No space tool: the project has no Space made (10-29).
-        assert.deepEqual(names.slice(0, 27 + PS.length), ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "ask", "plan", "tasks", "agent", "wait", "envelope", "visual_guide", "show_visual", "artifact", "team", "flow", "thread", "report", "web_fetch", "web_search", "browser", "come_back"]);
-        assert.deepEqual(names.slice(27 + PS.length), ["mcp__notes__echo", "mcp__notes__write_note", "mcp__notes__slow", "mcp__notes__fail", "mcp__notes__rich", "mcp__notes__odd_name_v2", "skill", "filament_recall"], "the skill tool after them: the Library holds the skill Filament ships (prompt version 54); the recall tool memory adds last");
+        assert.deepEqual(names.slice(0, 28 + PS.length), ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "ask", "plan", "tasks", "agent", "wait", "envelope", "visual_guide", "show_visual", "artifact", "team", "flow", "thread", "report", "web_fetch", "web_search", "browser", "come_back", "secret"]);
+        assert.deepEqual(names.slice(28 + PS.length), ["mcp__notes__echo", "mcp__notes__write_note", "mcp__notes__slow", "mcp__notes__fail", "mcp__notes__rich", "mcp__notes__odd_name_v2", "skill", "filament_recall"], "the skill tool after them: the Library holds the skill Filament ships (prompt version 54); the recall tool memory adds last");
         assert.ok(sysTextOf(call.body).includes(`${PROMPT.mcp} notes (6 tools).`), String(call.body.system).slice(-400));
         return reply([toolUse("e1", "mcp__notes__echo", { text: "hello" }), toolUse("w1", "mcp__notes__write_note", { name: "from-mcp", text: "written by the server" })], "tool_use");
       }

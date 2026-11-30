@@ -41,6 +41,7 @@ import { FLOW_NAME, FLOW_OFF, flowCall } from "./flow-tool.js";
 import { THREAD, THREAD_OFF, folderVerdict, threadAskWords, threadCall } from "./thread-tool.js";
 import { CRAFT_NAME, CRAFT_OFF, craftCall } from "./craft-tool.js";
 import { COME_BACK, comeBackCall } from "./come-back.js";
+import { SECRET, SECRET_OFF } from "./secret-tool.js";
 import { RUN_CHECK, RUN_CHECK_OFF } from "./run-check.js";
 import { MCP_RESOURCES } from "./mcp-resources.js";
 import { BROWSER, actingSite, browserGate } from "./browser-tool.js";
@@ -288,6 +289,9 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   its chat's skill stand (agent/craft-tool.js) — null outside a crafter chat, and `craft` is not offered
  * @property {{ session: string } | null} [comeBack]  the chat this run's agent may come back to later (agent/come-back.js)
  *   — null for a sub-agent, a lead, or a client's own conversation, and `come_back` is not offered
+ * @property {((input: any, put: (form: import("../../adapters/agents/asks.js").AskForm, keep: import("../../adapters/agents/asks.js").SecretKeeper) => Promise<import("../../adapters/agents/asks.js").AskAnswer | null>) => Promise<{ ok: true, text: string } | { ok: false, error: string }>) | null} [secret]
+ *   the chat's own agent's ask for a secret (agent/secret-tool.js, app/secret-asks.js `secretCall`), its card put on
+ *   the call's card by `put` — null where `secret` is not offered, or its switch is off
  * @property {((signal: AbortSignal | null) => Promise<{ ok: true, text: string } | { ok: false, error: string }>) | null} [runCheck]
  *   a sub-agent that only reads: its run of the check of the graph task it looks at, in a copy of the folder
  *   (agent/run-check.js, x20) — null where it holds none, and `run_check` is not offered
@@ -375,9 +379,10 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   chat's rule that asks first (`rule`) — waits on this run's card for the person's press (`answer`, the run's
  *   `awaitAnswer`); `agentsChat`: the chat was started by another
  *   machine's agents, which may answer its asks — no command of it runs on another machine
- * @property {((id: string, o: { check: (answer: any) => string, signal: AbortSignal }) => Promise<any>) | null} [answerCard]
+ * @property {((id: string, o: { check: (answer: any) => string, signal: AbortSignal, keep?: import("../../adapters/agents/asks.js").SecretKeeper }) => Promise<any>) | null} [answerCard]
  *   the run's cards answered (its `awaitAnswer`): a question an MCP server asks in the middle of its tool's call waits
- *   on that call's card for the person's press (g-asks, `askOnCard`); none, nobody is asked and it ends unanswered
+ *   on that call's card for the person's press (g-asks, `askOnCard`), and so does the agent's ask for a secret, with its
+ *   keeper (`secretOnCard`); none, nobody is asked and it ends unanswered
  * @property {boolean} [agentsChat]  the chat was started by another machine's agents, whether or not this Filament
  *   keeps a machine: Filament's own command line is no read for its commands (tools/read-only-commands.js `NOT_THEIRS`)
  * @property {((q: { question: string, options: string[] }, o: { signal: AbortSignal | null, emit: (e: any) => void }) => Promise<import("./subagents.js").LeadAnswer>) | null} [askLead]
@@ -1516,6 +1521,29 @@ async function loopTurn(a, ctl) {
     notes.push(`agent: ${u.name} asked “${asked}” — ${answer ? `answered (${answer.outcome})` : "no answer, the wait was cut"}`);
     return answer;
   };
+  /**
+   * The agent's ask for a secret (agent/secret-tool.js), on its call's card as an MCP server's question is
+   * (`askOnCard`): what the person types goes to the card's keeper alone (services/runs.js `keep`) — the card waits
+   * until it is kept or declined, or the run's stop cuts it (null). A run nobody answers puts up none.
+   * @param {any} u @param {import("../../adapters/agents/asks.js").AskForm} form
+   * @param {import("../../adapters/agents/asks.js").SecretKeeper} keep
+   * @returns {Promise<import("../../adapters/agents/asks.js").AskAnswer | null>}
+   */
+  const secretOnCard = async (u, form, keep) => {
+    if (!answerCard) return null;
+    const id = `asked-${++askedCards}`;
+    const card = { ...form, call: String(u.id) };
+    emit({ type: "ask", round, kind: "question", id, call: String(u.id), form: card, waits: true });
+    if (onCards.open++ === 0) onCards.was = state;
+    go("waiting", `the developer's answer to ${form.secret?.label || "a secret"}`);
+    const ends = cut || new AbortController().signal;
+    /** @type {import("../../adapters/agents/asks.js").AskAnswer | null} */
+    const answer = await answerCard(id, { check: (x) => checkAnswer(card, x), signal: ends, keep }).catch(() => null);
+    emit({ type: "ask-end", round, id, call: String(u.id), outcome: answer?.outcome ?? "cancelled", words: answerWords(card, answer) });
+    if (--onCards.open === 0) go(onCards.was, answer ? "the developer answered" : "no answer: the wait was cut");
+    notes.push(`agent: ${u.name} asked for ${form.secret?.label || "a secret"} — ${answer ? answer.outcome : "no answer, the wait was cut"}`);
+    return answer;
+  };
   /** This chat's ask or review rule that speaks for a command on another machine, as describeRule says it, or null. @param {any} u */
   const thereRule = (u) => {
     const hit = ruleFor(rules, u.name, subjectOf(u), here);
@@ -2370,6 +2398,14 @@ async function loopTurn(a, ctl) {
       } else if (u.name === COME_BACK) {
         // The chat's come-back (agent/come-back.js): set, replaced or dropped — its turn comes later, by itself.
         const r = comeBackCall(u.input, a.comeBack ?? null);
+        if (!r.ok) throw new Error(r.error);
+        out = r.text;
+      } else if (u.name === SECRET) {
+        // A secret the person types on the call's card, kept where it belongs and never seen here (agent/secret-tool.js):
+        // a run nobody answers asks nobody.
+        if (!a.secret) throw new Error(SECRET_OFF);
+        if (!answerCard || unattended) throw new Error(`Not asked: ${unattended ? NOBODY_ANSWERS[unattended] : "nobody answers a card in this run"}. Tell the person what you need and where it goes; they can set it themselves.`);
+        const r = await a.secret(u.input, (form, keep) => secretOnCard(u, form, keep));
         if (!r.ok) throw new Error(r.error);
         out = r.text;
       } else if (u.name === RUN_CHECK) {

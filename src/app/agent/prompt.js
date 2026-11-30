@@ -677,6 +677,10 @@
 // Version 128 (the owner's of 11-17: teams behind Settings › Experimental, off by default): while its switch is off no
 // chat's agent has the team tool, a coding agent's list included, and the line ahead of a /flow message and the flow
 // tool's read name no team (core/teams-on.js). No byte of a prompt or a tool changes where teams are on.
+//
+// Version 130 (the owner's of 11-28: a card asking for what no agent is to see, which goes where it belongs): a harness
+// chat's own agent has `secret` after come_back, on the same seat (agent/secret-tool.js), unless the chat's switch is
+// off or it is another machine's agents' chat. No system-prompt text.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";
@@ -686,7 +690,7 @@ import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js"
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { TOOLS_OFF_WORDS } from "../../core/tools-off.js";
 
-export const PROMPT_VERSION = 129;
+export const PROMPT_VERSION = 130;
 
 /** A lead that reads along, whatever its seat: when to steer a worker. */
 const LEAD_CORRECT = "- Correct early. When a worker's plan or direction departs from what you want, message it at once — worker with its agent_id and prompt, read at its next step — saying what to do instead and why: a line now costs less than a redo later. Stop one that keeps going wrong, and brief the task again.";

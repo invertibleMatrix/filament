@@ -339,6 +339,7 @@ export const PRESS_TABLE = [
   ["PATCH /runs/:id/steer/:sid", CHAT],
   ["DELETE /runs/:id/steer/:sid", NARROWS],
   ["POST /runs/:id/answer", ALWAYS],
+  ["POST /runs/:id/asks/:ask/secret", ALWAYS],
   ["POST /runs/:id/calls/:call/background", CHAT],
   ["GET /runs/:id/events", READS],
   // sessions.js

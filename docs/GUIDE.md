@@ -4823,6 +4823,22 @@ own timers: `CronCreate`, `CronDelete`, `CronList` and `ScheduleWakeup` lived on
 stops once it has gone 90 minutes unasked, and on a restart, so a wake it set further out never came. A team's lead
 keeps them: no come-back stands in for them there.
 
+**A secret the agent needs.** An agent that needs an API key, a token or an app's secret asks for it with `secret`, on
+a card in its chat, never in words: what you type there goes to Filament alone, and no model, chat, run or log sees it.
+Filament finds where it goes before the card goes up, and the card says so in its own words, beside the agent's why: a
+provider's API key (Settings › Providers) names the host it is sent to, and says so where that is no address
+Filament's catalogue knows; a coding agent's sign-in key (Settings › Coding agents) says where it is kept; an app's
+secret in the project's Space is sealed as its **Secrets…** sheet seals one. **Keep** sends it there: a provider's key
+is tested at its provider first, and one it refuses is not kept, the card staying up to type again; a coding agent
+signs in with its key as its account's sign-in does. **Not now** keeps nothing, and the agent may not ask for that one
+again in the same turn. The agent reads only whether it was kept and whether it works. One card a chat at a time. The
+chat's own agent has it, Claude Code, Codex and Cursor in a harness chat too, while the chat's **Ask for secrets**
+switch is on (the Tools card, `secret` in `loop.tools`); a sub-agent, a team's lead and a chat of another machine's
+agents go without it, and a coding agent may not ask for its own sign-in, which only you change. The card is answered
+in its chat: the desk's inbox and `filament` on the command line send you there. What it cannot keep from an agent: a
+coding agent's commands read the keys it runs with, as they always do, and an app's commands get its secrets in their
+environment, so an agent that changes the app could make them show one.
+
 **Seeing what runs.** While an agent's background command runs — `bash_background`, `background_command`, a
 sub-agent's — the chat's status capsule says so ("Working · 1 command"), even after the turn ended, and its popover's
 **Commands** lists each: the command, how long it has run, who started it and where where that is not the chat's own

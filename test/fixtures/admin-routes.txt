@@ -383,6 +383,7 @@ POST /api/remote/tailscale/retry
 POST /api/requests/*/cancel
 POST /api/requests/*/replay
 POST /api/runs/*/answer
+POST /api/runs/*/asks/*/secret
 POST /api/runs/*/calls/*/background
 POST /api/runs/*/steer
 POST /api/sdk/install

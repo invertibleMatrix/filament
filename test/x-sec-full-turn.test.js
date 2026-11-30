@@ -132,7 +132,7 @@ describe("another machine's agents' chat under Full control", () => {
       // Fenced first: as before.
       await turn(agents, id, "FENCED first");
       const fencedNames = callOf("FENCED first").tools.map((/** @type {any} */ t) => t.name);
-      for (const name of ["artifact", "space", "come_back"]) assert.ok(!fencedNames.includes(name), `fenced, it goes without ${name}`);
+      for (const name of ["artifact", "space", "come_back", "secret"]) assert.ok(!fencedNames.includes(name), `fenced, it goes without ${name}`);
       assert.doesNotMatch(callOf("FENCED first").system, /PERSONAL-NOTE/);
       // Full control on: the person's tools and their file, and still no machine.
       await grants({ full: true });
@@ -140,6 +140,8 @@ describe("another machine's agents' chat under Full control", () => {
       const full = callOf("FULL now");
       const names = full.tools.map((/** @type {any} */ t) => t.name);
       for (const name of ["artifact", "space", "come_back"]) assert.ok(names.includes(name), `under Full control it has ${name}: ${names.join(", ")}`);
+      // (fails before: yes — it was listed under Full control, and each call refused: a coding agent's there never is)
+      assert.ok(!names.includes("secret"), `a secret's card asks in no agents' chat, Full control or not: ${names.join(", ")}`);
       assert.match(full.system, /PERSONAL-NOTE/, "the person's instruction file is told it");
       const agent = full.tools.find((/** @type {any} */ t) => t.name === "agent");
       assert.ok(agent, "it keeps its agent tool");

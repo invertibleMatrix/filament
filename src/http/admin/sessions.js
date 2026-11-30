@@ -117,6 +117,9 @@ const FORM_OPTIONS = Object.freeze({
     { id: "accepted", label: "Opened it" },
     { id: "declined", label: "Decline" },
   ],
+  // An agent's secret's card (t-secret-card): its Not now alone. What is typed on it goes only through its run's own
+  // route (POST /runs/:id/asks/:ask/secret), which keeps it where it belongs.
+  secret: [{ id: "declined", label: "Not now" }],
 });
 /**
  * How far back a run is read for the asks it waits on where its run log lists none of its own (services/runs.js
@@ -1160,7 +1163,7 @@ export function sessionRoutes(a) {
           else if (!one && picked && f.kind in FORM_OPTIONS) answer = { outcome: picked, ...(words ? { reason: words } : {}) };
           if (!answer) return sendJson(r.res, 400, { error: one ? (f.judged ? noPress : noAnswer) : `answer this ${f.kind === "plan" || f.kind === "link" ? f.kind : "form"} with ${f.kind in FORM_OPTIONS ? `a choice (${ask.options.map((o) => o.id).join(", ")}) or ` : ""}outcome and answers, as its form says them` });
           const out = runs.answer(head, tail, answer);
-          return out.ok ? done() : sendJson(r.res, out.gone ? 409 : 400, { error: out.error });
+          return out.ok ? done() : sendJson(r.res, out.gone || out.busy ? 409 : 400, { error: out.error });
         }
         // A sub-agent's: its call's press, its plan's go, or its question's answer — numbered, so it settles that ask alone.
         const n = Number(tail);

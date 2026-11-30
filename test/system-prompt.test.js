@@ -29,7 +29,7 @@ import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 describe("the prompt's sections", () => {
   const ENV = "# Environment\nCaptured when this session started: …";
   test("the version: 10 gave the prompt its sections and the Environment, 11 the tools at Claude Code's level, 12 a team's lead and its workers, 13 the lead's watch, messages and corrections and the developer's answer to a worker, 14 how a lead's orders reach the work, 15 the task graph's section, 16 its sub-agents' tasks and their report, 17 a lead's graph, its workers' and its reviewers' report lines, 18 a failed graph task sent back to its last worker, 19 a saved agent's card, 23 a sub-agent the developer launched waits for their answer, 24 a lead that reads along with its workers, 25 its answer to a worker that waits for the developer's, 26 a team that briefs, checks and answers as a real team does, 27 a lead that looks when something is new, workers that ask it and plans it reviews, 28 a coding agent's third read of a worker it leads, its brief and reports whole, 29 a team that works as engineers with a senior lead: a lead that plans the whole work first, and every worker that may ask it, 30 a lead that reads what its workers say and do, never what they think, 31 a lead that may launch a brief as two or three attempts at once, 32 a model that takes no tools told why it has none (HarnessV4_Tasks E4), 33 a task's check Filament runs itself (HarnessV3-TaskGraph-v2 V2-1), 39 a saved agent that starts apart and the context window, 40 a crew's models as an order (U13-D12)", () => {
-    assert.equal(PROMPT_VERSION, 129);
+    assert.equal(PROMPT_VERSION, 130);
   });
 
   // (fails before: the prompt was one run of sentences — nothing on how to work, git safety, secrets, injected text)
@@ -432,8 +432,8 @@ describe("the Environment through real loop turns", () => {
       assert.ok(words.includes("It is offered the loop's tools without ask, plan, agent and wait: "), "a sub-agent's withheld tools, all four — its envelope writes the agent that launched it (the owner's of 11-04)");
       // A fork's browser runs, in tabs of its own (HarnessV4_AgentTools_Plan AT-D6): it is no refusal of a fork's; nor is
       // its envelope, which writes the main agent.
-      // The craft tool is skill_craft since the owner's tool plan of 11-08 (CRAFT_NAME).
-      block("what a fork hears when it calls ask, plan, tasks, agent, wait, worker, team, thread, flow, skill_craft or come_back");
+      // The craft tool is skill_craft since the owner's tool plan of 11-08 (CRAFT_NAME); a fork asks for no secret (t-secret-card).
+      block("what a fork hears when it calls ask, plan, tasks, agent, wait, worker, team, thread, flow, skill_craft, come_back or secret");
       assert.ok(words.includes(" rides right after |plan| for the session's own agent — a team's lead too — and a sub-agent that runs one of the task graph's tasks is offered |report| to end with."), "the task graph's two tools are in the per-session notes");
       assert.ok(words.includes("A session a coding agent answers — Claude Code, Codex, Antigravity, Cursor — runs on that agent's own system prompt and tools"), "the page's opening says whose request the slots are");
       assert.ok(textOf(block("a team — its lead's prompt and its workers'").el).includes("In a session a coding agent answers, that agent leads"));

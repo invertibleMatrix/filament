@@ -782,7 +782,7 @@ describe("the main agent's team tool (P5): its words", () => {
 
   // (fails before: yes — d-send: the act was fire alone, so send was "none of them", and every word of the tool said fire)
   test("the act is send, and fire is still taken: either, in any case and padded, starts the team with the same answer; what is neither is refused in send's words", async () => {
-    assert.equal(PROMPT_VERSION, 129);
+    assert.equal(PROMPT_VERSION, 130);
     assert.deepEqual([...BESIDE_ACTIONS], ["send", "status", "note"]);
     assert.deepEqual(["send", " Send ", "SEND", "fire", " Fire\n", "FIRE", "status", " Note ", "fired", "", null, undefined, 7].map(besideAction), ["send", "send", "send", "send", "send", "send", "status", "note", "fired", "", "", "", "7"]);
     for (const action of ["send", " Send ", "SEND", "fire", " Fire ", "FIRE"]) {
@@ -1110,7 +1110,7 @@ describe("the main agent sends a team (P5), through a throwaway Filament", () =>
     // (and the flow tool after it, HarnessV4_OneAgent_Plan OA3, and the thread tool after that, th3; report after them while the graph is on, for a task
     // started as the agent's fork, the owner's words of 10-26; the web's and the browser after the loop's own, on in a
     // new chat, HarnessV4_AgentTools_Plan AT-D1)
-    assert.deepEqual(mainTools[0].slice(-10), ["team", "flow", "thread", "report", "web_fetch", "web_search", "browser", "come_back", "skill", "filament_recall"], "last of the loop's own, so the tools before it keep their bytes — come_back after them (prompt version 55), the skill tool after them all (54), the recall tool memory adds last");
+    assert.deepEqual(mainTools[0].slice(-11), ["team", "flow", "thread", "report", "web_fetch", "web_search", "browser", "come_back", "secret", "skill", "filament_recall"], "last of the loop's own, so the tools before it keep their bytes — come_back after them (prompt version 55), the secret's card after it (130), the skill tool after them all (54), the recall tool memory adds last");
     assert.equal(answers.at(-1), "BugHunters started beside this chat. Its result waits for the person, who may send it to you. Go on with your work: do not wait for it.");
     const hunt = await newest("bughunters", 1);
     assert.deepEqual([hunt.firedBy, hunt.verify, hunt.notify, hunt.readOnly], ["agent", false, false, true], "the teams that ship say off, and so does a chat that says nothing");

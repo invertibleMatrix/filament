@@ -201,7 +201,7 @@
  * its chat out (D4 of 11-01): none of memory's tools. `rowless`: memory keeps no row of the turn — it leaves the turn
  * out for a reason of its own, or its situate or prepare failed — so the chat's own agent's pictures are kept on its
  * session while it runs.
- * @typedef {{ cwd: string, upstream: string, chain: string | null, turn: string | null, graph: boolean,
+ * @typedef {{ cwd: string, upstream: string, chain: string | null, turn: string | null, run?: string | null, graph: boolean,
  *   report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, rowless?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, space?: boolean, checklist?: boolean, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } } | null,
  *   artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, model?: string, dirs?: readonly string[],
  *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean, by?: "lead" }>) | null,
@@ -212,6 +212,7 @@
  *   callOf?: ((name: string) => Promise<{ id: string, round: number } | null>) | null, callIsOwn?: ((name: string) => Promise<boolean | null>) | null,
  *   tell?: ((text: string) => void) | null, patienceMs?: number, emit?: ((ev: any) => void) | null, redact?: ((text: string) => string) | null, weighs?: boolean,
  *   signal?: AbortSignal | null, fenced?: boolean, results?: string | null, resultBytes?: number | null }} AgentToolCtx  `signal`: aborted once the call should stop — its turn ended or was stopped, or the agent let go of it;
+ *   `run`: the running turn's run in the run log, which every turn has, a row of memory's (`turn`) or not;
  *   `results`: the conversation's key, the one Filament keeps its tools' answers whole under (app/result-store.js, s6
  *   g-results), which the recall tool reads a pointer back by, with or without a chat; `resultBytes`: the bytes of an
  *   answer the agent's program hands its model whole (core/result-fit.js `resultBudget`), which a part read back keeps
@@ -392,5 +393,16 @@
  *     keyNote?: string }>,
  *   test: () => Promise<{ ok: boolean, status?: number, ms?: number, error?: string, [k: string]: any }>,
  * }} Destination
+ */
+/**
+ * What keeps a secret's card's value where it goes (app/secret-asks.js): the code that asked gives it with the card
+ * (adapters/agents/asks.js `keepOn`), and the run log hands it what the person typed (services/runs.js `keep`) — never
+ * the agent. It comes to kept (the card settles) or not, with why in Filament's words, never a value nor an error's
+ * text (the card stays up to type again); `works`: whether it was seen to work there, null where nothing could try it.
+ * `signal`: the card's wait ended while it worked (a stop, the run's end), and its agent was told nothing was kept — so
+ * nothing is: what it had not kept yet it keeps no more, and a sign-in it started it cancels, which puts back the key
+ * before it.
+ * @typedef {{ kept: true, works: boolean | null, said: string } | { kept: false, said: string }} KeepOutcome
+ * @typedef {(value: string, signal: AbortSignal) => Promise<KeepOutcome>} SecretKeeper
  */
 export {};

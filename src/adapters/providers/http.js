@@ -3,7 +3,7 @@ import { StringDecoder } from "node:string_decoder";
 import { usageFromAnthropic, usageFromOpenAI, usageFromResponses } from "../../core/wire/usage.js";
 import { createSseDataReader, createSseFold, parseKnown } from "../../core/wire/sse.js";
 import { EFFORT_LEVELS, UPSTREAM_TYPES } from "../../core/schema.js";
-import { upstreamBaseUrl, upstreamVersionedBase, authHeaders } from "../../core/routing.js";
+import { upstreamBaseUrl, upstreamVersionedBase, authHeaders, ownModelsUrl } from "../../core/routing.js";
 import { providerFetch, redirected, redirectRefusal } from "./fetch.js";
 // Hot path: bytes from the upstream are written to the client as they arrive; only SSE "data:" lines are
 // inspected, and only to pull usage numbers out. No buffering of the full response in streaming mode.
@@ -670,7 +670,7 @@ const windowOf = (m) => {
 async function readListing(u) {
   const [base, ver] = upstreamVersionedBase(u);
   const path = u.modelsPath && u.modelsPath.trim() ? u.modelsPath.trim() : `/${ver}/models`;
-  const url = path.startsWith("http") ? path : `${base}${path.startsWith("/") ? "" : "/"}${path}`;
+  const url = ownModelsUrl(u) || `${base}${path.startsWith("/") ? "" : "/"}${path}`;
   const t0 = performance.now();
   // Composed as a request's are (core/shaping.js `shapeHeaders`): the upstream's own extra headers over the defaults,
   // and its key over them, so a provider that asks for a header of its own lists its models too. A redirect is never

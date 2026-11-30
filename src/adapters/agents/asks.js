@@ -33,25 +33,37 @@ import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait
  *   itself, as its refusal (a pre-tool hook holds the ask, k2), so nobody need tell it them after — till the hook hands
  *   the card on (`cardHandedOver`)
  * @typedef {{
- *   kind: "question" | "plan" | "link" | "permission",
- *   from: "elicitation" | "cursor-question" | "cursor-plan" | "codex-question" | "agent-plan" | "switch" | "filament-ask",
+ *   for: "provider" | "agent" | "app", id: string, name: string | null, label: string, host: string | null,
+ *   note: string | null, replaces: boolean, why: string,
+ * }} SecretAsk  a secret an agent asks the person for (app/secret-asks.js), as Filament found where it goes: a provider's
+ *   key, a coding agent's sign-in key or an app's secret (`id` the upstream's or the app's, `name` the app's secret);
+ *   `label` and `host` (where a provider's key is sent) in Filament's words, never the agent's; `note`: what else the
+ *   person should know of the place; `replaces`: one is kept there now; `why`: the agent's own words, said as its
+ * @typedef {{
+ *   kind: "question" | "plan" | "link" | "permission" | "secret",
+ *   from: "elicitation" | "cursor-question" | "cursor-plan" | "codex-question" | "agent-plan" | "switch" | "filament-ask" | "filament-secret",
  *   agent: string, title: string, detail: string, call: string | null, questions: AskQuestion[],
  *   plan: { name: string, overview: string, text: string, todos: { text: string, status: string }[] } | null,
- *   link: { url: string, id: string } | null, judged: JudgedAsk | null,
+ *   link: { url: string, id: string } | null, judged: JudgedAsk | null, secret?: SecretAsk,
  * }} AskForm  `title`: the words over the questions; `detail`: more beside them — the MCP server that asks; `call`: the
  *   agent's tool call the question belongs to, where it names one; `questions`: a plan's, its agent's own ways on
- *   (`fromAgentPlan`), else none; `judged`: a permission the switch asks about, answered allow or deny (`fromJudged`)
+ *   (`fromAgentPlan`), else none; `judged`: a permission the switch asks about, answered allow or deny (`fromJudged`);
+ *   `secret`: what a secret's card asks for (`fromSecretAsk`)
  * @typedef {{ chosen: string[], words?: string }} AskReply  one question's answer: the choices' ids, the person's words
+ * @typedef {{ works: boolean | null, said: string }} KeptSecret  a secret kept where it goes: whether it was seen to work
+ *   there (null: nothing could try it yet), and how it went in Filament's own words, never a value nor an error's text
  * @typedef {{
- *   outcome: "answered" | "skipped" | "accepted" | "rejected" | "declined" | "cancelled" | "switched",
- *   answers?: Record<string, AskReply>, reason?: string, told?: true, lapsed?: number,
+ *   outcome: "answered" | "skipped" | "accepted" | "rejected" | "declined" | "cancelled" | "switched" | "kept",
+ *   answers?: Record<string, AskReply>, reason?: string, told?: true, lapsed?: number, kept?: KeptSecret,
  * }} AskAnswer  answered or skipped: a question; accepted or rejected (with its reason): a plan; accepted or
  *   declined: a link; answered: a permission, or a plan with its agent's own ways on, its option the one question's
- *   choice; cancelled: a stop, a hang-up, the run's end; switched: the session's switch moved while a permission it
- *   asks about waited, which is judged again (its `reason`, once the switch settles it, says how). `told`: the asker
- *   tells the agent a no's words itself, by a note into its turn (agent-worker.js `workerAsker`), so nothing else need
- *   carry them. `lapsed`: nobody answered the card in its wait, these ms, and Filament said no for the person
- *   (`lapsedAnswer`)
+ *   choice; kept (`kept`) or declined: a secret; cancelled: a stop, a hang-up, the run's end; switched: the session's
+ *   switch moved while a permission it asks about waited, which is judged again (its `reason`, once the switch settles
+ *   it, says how). `told`: the asker tells the agent a no's words itself, by a note into its turn (agent-worker.js
+ *   `workerAsker`), so nothing else need carry them. `lapsed`: nobody answered the card in its wait, these ms, and
+ *   Filament said no for the person (`lapsedAnswer`)
+ * @typedef {import("../../core/ports.js").KeepOutcome} KeepOutcome
+ * @typedef {import("../../core/ports.js").SecretKeeper} SecretKeeper
  */
 
 /** Claude's adapter marks the field that takes the person's own words beside a question's choices with this key. */
@@ -81,6 +93,8 @@ const OUTCOMES = Object.freeze({
   plan: ["accepted", "rejected"],
   link: ["accepted", "declined"],
   permission: ["answered"],
+  // Kept only by its keeper (services/runs.js `keep`), never as an answer: what is typed on it goes nowhere else.
+  secret: ["declined"],
 });
 /**
  * A yes to Claude's plan in a fresh context, in words: it starts over with only the plan, and how full its context is
@@ -409,6 +423,31 @@ export function fromJudged({ agent, call = null, tool, words, command = "", reas
   });
 }
 
+/** How much of the agent's words on why it asks for a secret its card shows. */
+const SECRET_WHY_CHARS = 500;
+
+/**
+ * A secret an agent asks the person for (app/secret-asks.js), as its card draws it: where it goes, in Filament's words
+ * (`secret.label`, `host`, `note`), and why the agent asks, in its own. It has no question: what the person types goes
+ * to its keeper alone (`keepOn`), and the card is answered Not now (`declined`) or settled as kept.
+ * @param {{ agent?: string, call?: string | null, secret: SecretAsk }} o @returns {AskForm}
+ */
+export function fromSecretAsk({ agent = "", call = null, secret }) {
+  const s = { ...secret, why: keep(secret.why, SECRET_WHY_CHARS) };
+  return form("secret", "filament-secret", { agent, call, title: keep(`${agent || "The agent"} asks for ${s.label}`), detail: s.why, secret: s });
+}
+
+/**
+ * Each secret card's keeper, kept beside the card and never on it (`keepOn`): the card goes out on the run's events and
+ * into the record, which a keeper has no place in.
+ * @type {WeakMap<AskForm, SecretKeeper>}
+ */
+const KEEPERS = new WeakMap();
+/** The keeper of a secret's card, as the card goes out. @param {AskForm} form @param {SecretKeeper} keeper */
+export const keepOn = (form, keeper) => void KEEPERS.set(form, keeper);
+/** A card's keeper, or null for every card but a secret's. @param {AskForm} form @returns {SecretKeeper | null} */
+export const keeperOf = (form) => KEEPERS.get(form) ?? null;
+
 /**
  * What a form asks, in a few words: its title, else its first question, its plan's name or its link.
  * @param {AskForm} f
@@ -431,6 +470,8 @@ export function checkAnswer(f, a) {
   // A permission the switch asks about is judged again when the switch moves (AC3-2); a plan with its agent's own ways
   // on is answered with one of them, as a permission is (AC3-3).
   const allowed = f.judged ? [...OUTCOMES.permission, "switched"] : f.kind === "plan" && f.questions.length ? OUTCOMES.permission : OUTCOMES[f.kind];
+  // A secret's Not now carries no words: a reason on one is Filament's, where nobody could be asked (`nobodyAnswer`).
+  if (f.kind === "secret") return outcome === "declined" && a.reason == null ? "" : "a secret's card is answered Not now (declined, with no words) here; what is typed on it goes to its own route, which keeps it where it belongs";
   if (!allowed.includes(outcome)) return `the answer to ${f.kind === "plan" ? "a plan" : f.kind === "link" ? "a link" : `a ${f.kind}`} is ${allowed.join(" or ")}; this was ${outcome || "none"}`;
   if (outcome === "switched") return "";
   if (outcome !== "answered") return a.reason != null && typeof a.reason !== "string" ? "a reason is words" : "";
@@ -460,6 +501,7 @@ export function checkAnswer(f, a) {
 export function nobodyAnswer(f) {
   if (f.kind === "question") return { outcome: "skipped", reason: "nobody could be asked here" };
   if (f.kind === "link") return { outcome: "declined" };
+  if (f.kind === "secret") return { outcome: "declined", reason: "nobody could be asked here" };
   if (f.kind === "plan" && !f.questions.length) return { outcome: "accepted" };
   return null;
 }
@@ -497,6 +539,7 @@ export function answerWords(f, a) {
   if (a.lapsed) return [`Not answered in ${waitedWords(a.lapsed)}: Filament said no for you, and the agent went on without it`];
   if (f.kind === "plan" && !f.questions.length) return [a.outcome === "accepted" ? "Accepted" : `Rejected${a.reason ? `: ${keep(a.reason, 400)}` : ""}`];
   if (f.kind === "link") return [a.outcome === "accepted" ? "Opened" : "Declined"];
+  if (f.kind === "secret") return [a.outcome === "kept" ? `Kept${a.kept?.said ? ` — ${a.kept.said}` : ""}` : a.reason ? `Not kept: ${keep(a.reason, 400)}` : "Not now"];
   if (a.outcome === "skipped") return ["Skipped"];
   return f.questions.map((q) => {
     const r = a.answers?.[q.id];

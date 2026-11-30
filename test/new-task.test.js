@@ -200,7 +200,7 @@ describe("the board's answer: POST /api/sessions/draft-start", () => {
     // started as the agent's fork (the owner's words of 10-26); the web's and the browser after it, on in a new chat
     // (HarnessV4_AgentTools_Plan AT-D1); the skill tool, where skills are listed (HarnessV4_SpacesPlugins_Plan B4); the
     // recall tool memory adds last, on every request of the chat.
-    assert.deepEqual((sent?.body?.tools || []).slice(-11).map((/** @type {any} */ t) => t.name), ["space", "team", "flow", "thread", "report", "web_fetch", "web_search", "browser", "come_back", "skill", "filament_recall"]);
+    assert.deepEqual((sent?.body?.tools || []).slice(-12).map((/** @type {any} */ t) => t.name), ["space", "team", "flow", "thread", "report", "web_fetch", "web_search", "browser", "come_back", "secret", "skill", "filament_recall"]);
     assert.ok(d.tools.offered.includes("skill"), "the board names it as the turn sends it");
   });
 });
@@ -379,11 +379,11 @@ describe("startAnatomy, unit by unit", () => {
   test("a coding agent's draft: what Filament hands it on the chat's own switches, and whose hands do its files", () => {
     const coder = (/** @type {any} */ eff, cfg = cfgOf(), projectId = "p1") => startAnatomy({ cfg, eff: { model: { name: "coder-one" }, ...eff }, cwd, projectId, memory: null }).tools;
     const all = coder({ plugins: { browser: true } });
-    assert.deepEqual([all.adds, all.hands], [["browser", "show_visual", "artifact", "space", "team", "flow", "thread", "come_back"], "own"]);
-    assert.deepEqual(coder({ plugins: { browser: true } }, cfgOf((c) => { c.experimental.teams = false; })).adds, ["browser", "show_visual", "artifact", "space", "flow", "thread", "come_back"], "(fails before: yes) no team tool while Settings › Experimental's Teams switch is off");
-    assert.deepEqual(coder({ plugins: { browser: true }, loop: { tools: { show_visual: false, team: false, browser: false } } }).adds, ["artifact", "space", "flow", "thread", "come_back"], "each on its own switch");
-    assert.deepEqual(coder({}).adds, ["show_visual", "artifact", "space", "team", "flow", "thread", "come_back"], "the browser on its plugin's switch");
-    assert.deepEqual(coder({}, cfgOf(), "none").adds, ["show_visual", "artifact", "team", "flow", "thread", "come_back"], "no project, no Space");
+    assert.deepEqual([all.adds, all.hands], [["browser", "show_visual", "artifact", "space", "team", "flow", "thread", "come_back", "secret"], "own"]);
+    assert.deepEqual(coder({ plugins: { browser: true } }, cfgOf((c) => { c.experimental.teams = false; })).adds, ["browser", "show_visual", "artifact", "space", "flow", "thread", "come_back", "secret"], "(fails before: yes) no team tool while Settings › Experimental's Teams switch is off");
+    assert.deepEqual(coder({ plugins: { browser: true }, loop: { tools: { show_visual: false, team: false, browser: false, secret: false } } }).adds, ["artifact", "space", "flow", "thread", "come_back"], "each on its own switch");
+    assert.deepEqual(coder({}).adds, ["show_visual", "artifact", "space", "team", "flow", "thread", "come_back", "secret"], "the browser on its plugin's switch");
+    assert.deepEqual(coder({}, cfgOf(), "none").adds, ["show_visual", "artifact", "team", "flow", "thread", "come_back", "secret"], "no project, no Space");
     const native = cfgOf((c) => { c.upstreams[1] = { ...c.upstreams[1], id: "claude-code", acp: { command: "claude-agent-acp", clientBridge: "native" } }; c.routes[1].upstream = "claude-code"; });
     assert.equal(coder({}, native).hands, "native", "Claude Code switches its own off for Filament's");
     const cannot = cfgOf((c) => { c.upstreams[1] = { ...c.upstreams[1], acp: { clientBridge: "native" } }; });

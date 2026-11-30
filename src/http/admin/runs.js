@@ -374,7 +374,25 @@ export function runRoutes(a) {
         if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
         const out = runs.answer(id, String(b?.ask || ""), { outcome: b?.outcome, answers: b?.answers, reason: b?.reason });
         if (out.ok) return sendJson(r.res, 200, { ok: true });
-        return sendJson(r.res, out.gone ? 409 : 400, { error: out.error });
+        return sendJson(r.res, out.gone || out.busy ? 409 : 400, { error: out.error });
+      }),
+    ],
+    // What the person typed on an agent's secret's card (t-secret-card): `{ value }`, handed to the card's keeper alone —
+    // the run's events, the record and the agent hear only how it went, and so does this answer: `{ kept, works?, said }`,
+    // a card not kept staying up to type again. A press always; never another machine's agents' (remote.js), nor a
+    // harness tab that follows the session, read-only. 409 when the run or the card no longer waits, or keeps one now.
+    [
+      "POST",
+      "/runs/:id/asks/:ask/secret",
+      guard(async (r) => {
+        const b = await r.json();
+        const id = decodeURIComponent(r.params.id);
+        const chain = runs.getRun(id)?.meta?.chain;
+        const why = chain ? sessionWriters?.refusal(String(chain), tabOf(r.req), { take: takeOf(r.req) }) || null : null;
+        if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
+        const out = await runs.keep(id, decodeURIComponent(r.params.ask), b?.value);
+        if (!out.ok) return sendJson(r.res, out.gone || out.busy ? 409 : 400, { error: out.error });
+        return sendJson(r.res, 200, out.kept ? { kept: true, works: out.works, said: out.said } : { kept: false, said: out.said });
       }),
     ],
     // A command the run's loop runs in the foreground, sent to the background (HarnessV4_Four_Plan E21): the call

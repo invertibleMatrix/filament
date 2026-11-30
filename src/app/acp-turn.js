@@ -19,7 +19,7 @@ import { flattenMessages } from "../core/wire/flatten.js";
 import { ClientToolset, extractToolResults, isActionId } from "../adapters/agents/client-bridge.js";
 import { loopCalls, preToolDecision, preToolRewritten } from "../adapters/agents/turn-bridge.js";
 import { upstreamServersOf } from "../adapters/agents/chat-servers.js";
-import { answeredByPerson, cardHandedOver, checkAnswer, lapsedAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
+import { answeredByPerson, cardHandedOver, checkAnswer, keeperOf, lapsedAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
 import { cardWaitMs, unansweredText } from "../core/card-wait.js";
 import { unwatchedClock } from "../core/call-clock.js";
 import { ActivityRenderer, describeStopReason, mapStopReason } from "./acp-render.js";
@@ -1701,6 +1701,8 @@ export function createAcpTurn(deps) {
     const toolsAt = {
       chain: memChain,
       turn: toolsTurn,
+      // The turn's run, which every turn has, memory's row or not: a secret's Not now holds for it (secret-asks.js).
+      run: rec.id,
       graph: graphOn,
       report: !!host?.task,
       ...(host?.askLead ? { asksLead: host.id } : {}),
@@ -4039,7 +4041,8 @@ export function createAcpTurn(deps) {
      * sent the turn, or through the API (`POST /api/runs/:id/answer`) — or the run's stop, the reply's hang-up or the
      * agent's own signal ends the wait (null). A permission card waits the chat's `loop.cardWait` as it stands when it
      * goes up (core/card-wait.js, the owner's of 11-30): nobody answered by then, Filament says no for the person, in
-     * words the agent hears as Filament's (`lapsedAnswer`).
+     * words the agent hears as Filament's (`lapsedAnswer`). A secret's card carries its keeper (asks.js `keeperOf`), which
+     * what the person types goes to (services/runs.js `keep`).
      * @type {import("../adapters/agents/turn-bridge.js").Asker}
      */
     const askPage = (form, id, signal) =>
@@ -4049,6 +4052,7 @@ export function createAcpTurn(deps) {
               check: (a) => checkAnswer(form, a),
               signal: AbortSignal.any([stopCtl.signal, clientAbort.signal, ...(signal ? [signal] : [])]),
               within: form.judged ? cardWaitMs(sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: memChain || chainRef || null, sit: mem?.sit, header: modeAsked }).docNow()) : null,
+              keep: keeperOf(form),
             })
             .then((a) => {
               if (a?.lapsed) {

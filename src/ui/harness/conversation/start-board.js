@@ -63,6 +63,9 @@ export const TOOL_GROUPS = Object.freeze([
   // The chat's own agent comes back to it later by itself (agent/come-back.js), a coding agent too (x50): on unless
   // switched off here (the Designer's of 10-27).
   { label: "Come back later", names: ["come_back"] },
+  // The same agent asks you for a key or an app's secret on a card that keeps it where it belongs, unseen by any model
+  // (agent/secret-tool.js).
+  { label: "Ask for secrets", names: ["secret"] },
 ]);
 /**
  * A tool's chip in plain words; its own name — the one the agent calls and `loop.tools` lists — in the chip's title
@@ -74,7 +77,7 @@ export const TOOL_WORDS = Object.freeze(/** @type {Record<string, string>} */ ({
   agent: "Agents", ask: "Ask you", plan: "Plan", delegate_read: "Reader",
   web_fetch: "Fetch a page", web_search: "Web search", browser: "Browser",
   show_visual: "Pictures", artifact: "Artifacts", space: "Space", team: "Teams", flow: "Flows", thread: "Threads",
-  come_back: "Come back later",
+  come_back: "Come back later", secret: "Ask for secrets",
 }));
 /** The loop's tools a coding agent never has of its own, so its Tools card lists none of them as its own: Filament's agent tool comes with every chat. */
 const NOT_ITS_OWN = Object.freeze(["agent"]);
@@ -89,10 +92,10 @@ export const WORKSPACE_SEG = Object.freeze([
 ]);
 /**
  * The loop's switches that reach a coding agent (draft-start.js `AGENT_REACHES`; the owner's look of 10-24): Filament's
- * browser, pictures, artifacts, Space, teams, flows, threads and its come-back, over its MCP server. Its agent tool comes
- * with every chat.
+ * browser, pictures, artifacts, Space, teams, flows, threads, its come-back and its ask for a secret, over its MCP server.
+ * Its agent tool comes with every chat.
  */
-const AGENT_REACHES = Object.freeze(["browser", "show_visual", "artifact", "space", "team", "flow", "thread", "come_back"]);
+const AGENT_REACHES = Object.freeze(["browser", "show_visual", "artifact", "space", "team", "flow", "thread", "come_back", "secret"]);
 /** The web tools and the browser ride on the session's say-so (`plugins.web.*`, `plugins.browser`), not only on `loop.tools`. */
 const WEB_KNOB = Object.freeze({ web_fetch: "plugins.web.fetch", web_search: "plugins.web.search", browser: "plugins.browser" });
 

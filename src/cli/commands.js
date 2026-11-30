@@ -74,6 +74,8 @@ async function answerAt(term, ask) {
   const who = ask.from === "chat" ? "The agent" : ask.from === "coding-agent" ? "The coding agent" : `Sub-agent ${ask.from}`;
   const command = ask.command && !String(ask.question).includes(ask.command) ? `\n  ${ask.command}` : "";
   const head = `${who} asks (ask ${ask.id}): ${ask.question}${command}`;
+  // A secret's card (t-secret-card) is kept, or put off, on its card alone: what is typed at a terminal stays in its scroll.
+  if (ask.form?.kind === "secret") throw new CliError(`${who} asks (ask ${ask.id}) for ${ask.form.secret?.label || "a secret"} — keep it, or press Not now, in the harness (filament open), where its card waits`, EXIT.needsPerson);
   /** @type {{ id: string, label: string, description?: string }[]} */
   const options = ask.options || [];
   if (!options.length) {

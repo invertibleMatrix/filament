@@ -228,7 +228,7 @@ describe("the browser tool through the loop", () => {
         round++;
         if (round === 1) {
           const names = call.body.tools.map((/** @type {any} */ t) => t.name);
-          assert.deepEqual(names.slice(-4), ["browser", "come_back", "skill", "filament_recall"], names.join(","));
+          assert.deepEqual(names.slice(-5), ["browser", "come_back", "secret", "skill", "filament_recall"], names.join(","));
           assert.ok(sysTextOf(call.body).includes(PROMPT.browser));
           return reply([toolUse("n1", "browser", { action: "navigate", url: "shop.test/login" })], "tool_use");
         }

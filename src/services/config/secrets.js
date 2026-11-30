@@ -6,7 +6,7 @@ import { writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { keptReads } from "../kept-reads.js";
 import { SECRET_HEADER_RE } from "../../core/redact.js";
-import { upstreamBaseUrl } from "../../core/routing.js";
+import { ownModelsUrl, upstreamBaseUrl } from "../../core/routing.js";
 
 const PREFIX = "enc:v1:";
 // Where secrets live in a config. Besides the obvious fields, free-form maps can hold credentials: the agent's
@@ -109,12 +109,12 @@ const hostOf = (url) => {
 /**
  * The addresses an upstream sends what it holds to: where its requests go (core/routing.js `upstreamBaseUrl`: its own
  * address, else its kind's) — for a Qoder account with its region, whose hosts differ — and where its models are read
- * from when that is an address of its own (`modelsPath`, as providers/http.js reads it).
+ * from when that is an address of its own (core/routing.js `ownModelsUrl`).
  * @param {any} u @returns {string[]}
  */
 const sentTo = (u) => {
-  const models = String(u?.modelsPath || "").trim();
-  return [`${hostOf(upstreamBaseUrl(u))}${u?.qoder ? ` ${String(u.qoder.region || "")}` : ""}`, ...(models.startsWith("http") ? [hostOf(models)] : [])];
+  const models = ownModelsUrl(u);
+  return [`${hostOf(upstreamBaseUrl(u))}${u?.qoder ? ` ${String(u.qoder.region || "")}` : ""}`, ...(models ? [hostOf(models)] : [])];
 };
 /**
  * Every credential a config's upstreams hold that Filament sends for them — an upstream's key, its sign-in's tokens, a

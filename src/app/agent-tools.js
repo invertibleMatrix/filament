@@ -40,6 +40,8 @@ import { BROWSER, BROWSER_READ_ONLY, BROWSER_TOOL, actingSite } from "./agent/br
 import { BACKGROUND_COMMAND_MACHINE_TOOL, BACKGROUND_COMMAND_TOOL } from "./agent/commands.js";
 import { RUN_CHECK_OFF, RUN_CHECK_TOOL } from "./agent/run-check.js";
 import { COME_BACK_OFF, COME_BACK_SWITCHED_OFF, COME_BACK_TOOL, comeBackCall } from "./agent/come-back.js";
+import { SECRET, SECRET_OFF, SECRET_OWN_TOOL, SECRET_SWITCHED_OFF, secretOwnOf } from "./agent/secret-tool.js";
+import { secretSaid } from "./secret-asks.js";
 import { SKILL_TOOL, skillAnswer } from "./agent/skills.js";
 import { CODER_LSP_TOOL, LSP, runLsp } from "./agent/lsp-tool.js";
 import { TAIL_HEAD, tailOf } from "./agent/tool-tail.js";
@@ -136,6 +138,8 @@ const RUN_CHECK_DEF = defOf(RUN_CHECK_TOOL);
  * `CLAUDE_OWN_WAKES`).
  */
 const COME_BACK_DEF = defOf(COME_BACK_TOOL);
+/** A secret asked of the person on the chat's card (agent/secret-tool.js, t-secret-card), as the loop's agent asks one. */
+const SECRET_DEF = defOf(SECRET_OWN_TOOL);
 /** The skill tool (HarnessV4_Skills_Plan S1-1), as the loop's is: the session's words name it. */
 const SKILL_DEF = defOf(SKILL_TOOL);
 /**
@@ -244,6 +248,7 @@ const TURN_NAMES = new Set(/** @type {string[]} */ ([TEAM_AGENT_TOOL.name, WORKE
  *   space?: SpaceDeps | null, beside?: BesideDeps | null, thread?: ThreadDeps | null, flow?: FlowDeps | null,
  *   browsers?: () => ReturnType<typeof import("./browser/registry.js").createBrowsers> | null, browserOn?: (chainId: string) => boolean,
  *   comeBackOn?: ((chainId: string) => boolean) | null,
+ *   secrets?: { asks: () => import("./secret-asks.js").SecretAsks | null, on: (chainId: string) => boolean } | null,
  *   commands?: ReturnType<typeof import("./agent/commands.js").createBackgroundCommands> | null,
  *   skills?: ((chain: string, upstream: string, cwd: string) => { skills: import("./agent/skills.js").Skill[], plugins: import("./agent/skills.js").PluginSet[], library?: import("./agent/skills.js").LibrarySkill[] } | null) | null,
  *   craft?: import("./agent/craft-tool.js").CraftDeps | null,
@@ -266,7 +271,9 @@ const TURN_NAMES = new Set(/** @type {string[]} */ ([TEAM_AGENT_TOOL.name, WORKE
  *   each call (made after the tools), which a chat's agents drive (`ctx.browser`, AT-D7); `browserOn`, whether its
  *   switch is on now — a session given the browser keeps it listed until it opens again, and each call asks.
  *   `comeBackOn`: whether a chat's come_back switch (`loop.tools.come_back`) is on now, which a harness chat's own
- *   agent's come_back reads at each call (x50); none where it is not given.
+ *   agent's come_back reads at each call (x50); none where it is not given. `secrets`: where a secret the same agent asks
+ *   the person for goes (app/secret-asks.js, read at each call: it is built after the tools), and whether its chat's
+ *   switch (`loop.tools.secret`) is on now.
  *   `commands`: the background commands of the sessions given the envelope tool (HarnessV4_Background_Plan E34), and
  *   of sub-agents (h1).
  *   `skills`: a chat's skills for the agent of an upstream — the chat's folders and its plugins on, less the agent's
@@ -281,7 +288,7 @@ const TURN_NAMES = new Set(/** @type {string[]} */ ([TEAM_AGENT_TOOL.name, WORKE
  *   cannot be read.
  * @returns {import("../core/ports.js").AgentTools}
  */
-export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagents, membersOf, machines = null, artifacts = null, port = () => 0, maxBytes = () => 0, space = null, beside = null, thread = null, flow = null, browsers = () => null, browserOn = () => true, comeBackOn = null, commands = null, skills = null, craft = null, dismiss = null, tails = null, lsp = null, redactOf = null }) {
+export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagents, membersOf, machines = null, artifacts = null, port = () => 0, maxBytes = () => 0, space = null, beside = null, thread = null, flow = null, browsers = () => null, browserOn = () => true, comeBackOn = null, secrets = null, commands = null, skills = null, craft = null, dismiss = null, tails = null, lsp = null, redactOf = null }) {
   const memoryOn = () => !!memory && memoryToolsOn();
   /**
    * Where a call to the Space stands, or null where the chat has none: a chat of no project (`spaceProjectOf`), or an
@@ -356,6 +363,23 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
    * switch instead (`COME_BACK_SWITCHED_OFF`). None where no switch is given to ask. @param {AgentToolCtx} ctx
    */
   const comesBack = (ctx) => !!comeBackOn && !!ctx.launch && !ctx.team && !ctx.by && !!ctx.chain && !agentsChat(ctx.chain);
+  /**
+   * Whether a call's agent asks the person for a secret on its chat's card (t-secret-card): the same agent that comes
+   * back to its chat, listed so whatever the chat's switch says, which each call asks. @param {AgentToolCtx} ctx
+   */
+  const asksSecrets = (ctx) => !!secrets && !!ctx.launch && !ctx.team && !ctx.by && !!ctx.chain && !agentsChat(ctx.chain);
+  /** The cards those secrets wait on, each chat's waited on again by its number. */
+  const heldSecrets = secrets
+    ? createHeldAsks({
+        kind: {
+          tool: SECRET,
+          noun: "card",
+          read: secretOwnOf,
+          open: (q, c) => secrets?.asks()?.card(q, { chain: c.chain, turn: c.turn ?? null, agent: "", own: c.upstream || null, fenced: !!c.fenced }) ?? { ok: false, error: SECRET_OFF },
+          said: secretSaid,
+        },
+      })
+    : null;
   /** Whether a call's agent is a sub-agent that only reads and holds its graph task's check (x20, run_check). @param {AgentToolCtx} ctx */
   const holdsCheck = (ctx) => !!ctx.by && (subagents()?.checksOf?.(ctx.by.id)?.length ?? 0) > 0;
   /**
@@ -408,6 +432,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         ...(runsCommands(ctx) ? [kept ? BACKGROUND_MACHINE_DEF : BACKGROUND_DEF] : []),
         ...(holdsCheck(ctx) ? [RUN_CHECK_DEF] : []),
         ...(comesBack(ctx) ? [COME_BACK_DEF] : []),
+        ...(asksSecrets(ctx) ? [SECRET_DEF] : []),
         ...(hasSkills(skillsAt(ctx)) ? [SKILL_DEF] : []),
         // Memory's, while its tools are on: never for a chat Memory settings leave out (`leftOut`).
         ...(memoryOn() && !ctx.leftOut ? memoryOrdered(agentMemoryMcpTools(memory)) : []),
@@ -425,7 +450,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       ];
     },
     has: (name) =>
-      isMemoryTool(name) || name === TASKS_DEF.name || name === CHECKLIST_DEF.name || name === REPORT_DEF.name || name === ASK_LEAD_DEF.name || name === ASK_OWN_DEF.name || name === VISUAL_GUIDE_DEF.name || name === SHOW_VISUAL_DEF.name || name === ARTIFACT_DEF.name || name === SPACE_DEF.name || name === BESIDE_DEF.name || name === THREAD_DEF.name || name === FLOW_DEF.name || name === BROWSER_DEF.name || name === BACKGROUND_DEF.name || name === RUN_CHECK_DEF.name || name === COME_BACK_DEF.name || name === SKILL_DEF.name || name === CRAFT_DEF.name || name === LSP_DEF.name || TURN_NAMES.has(name),
+      isMemoryTool(name) || name === TASKS_DEF.name || name === CHECKLIST_DEF.name || name === REPORT_DEF.name || name === ASK_LEAD_DEF.name || name === ASK_OWN_DEF.name || name === VISUAL_GUIDE_DEF.name || name === SHOW_VISUAL_DEF.name || name === ARTIFACT_DEF.name || name === SPACE_DEF.name || name === BESIDE_DEF.name || name === THREAD_DEF.name || name === FLOW_DEF.name || name === BROWSER_DEF.name || name === BACKGROUND_DEF.name || name === RUN_CHECK_DEF.name || name === COME_BACK_DEF.name || name === SECRET_DEF.name || name === SKILL_DEF.name || name === CRAFT_DEF.name || name === LSP_DEF.name || TURN_NAMES.has(name),
     async call(name, args, ctx) {
       if (isRecallTool(name)) {
         // A pointer reads back what Filament kept whole for the session (s6 g-results) before the chat's record, a part at
@@ -492,6 +517,14 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       if (name === ASK_OWN_DEF.name) {
         if (!servesAsk(ctx)) return { text: "Not run: Filament's ask is not served in this session; ask in your answer, or as your own client's tools let you.", isError: true };
         return heldAsks.call(args, { chain: ctx.chain ?? null, withinMs: heldFor(ctx.patienceMs ?? MCP_PATIENCE_MS), signal: ctx.signal ?? null, askPerson: ctx.askPerson ?? null, callOf: ctx.callOf ?? null, tell: ctx.tell ?? null });
+      }
+      // A secret asked of the person (t-secret-card): on the turn's card as Filament's ask is, the call holding within the
+      // agent's patience — what they type goes where Filament found it belongs, and the agent hears only how it went.
+      if (name === SECRET_DEF.name) {
+        if (!asksSecrets(ctx) || !heldSecrets || !ctx.chain) return { text: SECRET_OFF, isError: true };
+        if (!secrets?.on(ctx.chain)) return { text: SECRET_SWITCHED_OFF, isError: true };
+        // A Not now holds for the turn's run, which every turn has (`run`), memory's row of it or not.
+        return heldSecrets.call(args, { chain: ctx.chain, turn: ctx.run ?? ctx.turn ?? null, upstream: ctx.upstream, fenced: ctx.fenced === true, withinMs: heldFor(ctx.patienceMs ?? MCP_PATIENCE_MS), signal: ctx.signal ?? null, askPerson: ctx.askPerson ?? null, callOf: ctx.callOf ?? null, tell: ctx.tell ?? null });
       }
       // A visual (HarnessV4_Visuals_Plan E16): kept on the turn the call is filed on — a helper no turn launched keeps
       // it on its session (VS-D48), and so does the chat's own agent in a turn memory keeps no row of (`rowless`: one it

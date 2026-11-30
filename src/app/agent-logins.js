@@ -202,10 +202,50 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     return !!home && !!r && !r.startsWith("..") && !isAbsolute(r);
   };
 
+  /** Those waiting for an account's sign-in to end (`endOf`), by upstream id. @type {Map<string, Set<(e: SignInEnd) => void>>} */
+  const waiting = new Map();
+
   /** @param {string} id @param {SignInEnd["outcome"]} outcome @param {string | null} error */
   function end(id, outcome, error) {
-    ended.set(id, { outcome, error, at: Date.now() });
+    const e = { outcome, error, at: Date.now() };
+    ended.set(id, e);
     publish(id);
+    for (const tell of [...(waiting.get(id) || [])]) tell(e);
+  }
+
+  /**
+   * How the sign-in an account began at `since` (its SignIn's `at`) ends: at once where it has, else as it does — or
+   * null past `ms`, as where its account went meanwhile, which nothing ends.
+   * @param {string} id @param {number} since @param {number} ms @returns {Promise<SignInEnd | null>}
+   */
+  function endOf(id, since, ms) {
+    const was = ended.get(id);
+    if (was && was.at >= since) return Promise.resolve(was);
+    return new Promise((resolve) => {
+      const set = waiting.get(id) ?? new Set();
+      waiting.set(id, set);
+      /** @param {SignInEnd | null} e */
+      const tell = (e) => {
+        clearTimeout(timer);
+        set.delete(tell);
+        if (!set.size && waiting.get(id) === set) waiting.delete(id);
+        resolve(e);
+      };
+      const timer = setTimeout(() => tell(null), ms);
+      timer.unref?.();
+      set.add(tell);
+    });
+  }
+
+  /**
+   * The ways an account signs in with a key, as known without starting its agent: each kept in its environment under a
+   * variable the configuration seals, or handed to its agent itself. None where its agent has not said yet.
+   * @param {string} id @returns {Promise<{ way: string, name: string, label: string, variable: string | null }[]>}
+   */
+  async function keyWays(id) {
+    const u = upstreamOf(id);
+    if (!u || u.enabled === false || cursorSdkHeld(config.get(), u)) return [];
+    return (await waysOf(u, false)).flatMap((w) => (w.kind === "key" ? [{ way: w.id, name: w.name, label: w.label, variable: w.variable ? String(w.variable) : null }] : []));
   }
 
   /**
@@ -907,5 +947,5 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     }
   }
 
-  return { add, rename, remove, setOff, signIn, cancelSignIn, signOut, state, stopAll, refresh, check, turnSaid };
+  return { add, rename, remove, setOff, signIn, cancelSignIn, signOut, state, stopAll, refresh, check, turnSaid, endOf, keyWays };
 }

@@ -3745,6 +3745,7 @@ const decisions = createDecisions({
   agentAnswer: (chat, ask, a) => answerAgent(chat, ask, a),
   agentPlan: (chat, ask, x) => planAgent(chat, ask, x),
   agentPermission: (chat, ask, x) => { void permitAgent(chat, ask, x); },
+  agentKeep: (chat, ask, value) => keepSecret(chat, ask, value),
   open: (url) => { void openOut(url); },
   // A decision that appears takes the keys while the developer types nothing (HarnessV4_Tasks U1) — on a page that
   // answers: a view-only device's has no dock (paintViewOnly).
@@ -4032,6 +4033,23 @@ async function answerAgent(chat, ask, a) {
   try {
     await api(`/runs/${encodeURIComponent(runId)}/answer`, { method: "POST", body: { ask: ask.id, ...a } });
     return "";
+  } catch (e) {
+    return errText(e);
+  }
+}
+
+/**
+ * What the person typed on an agent's secret's card, sent to its run's keeper (t-secret-card) in this one request and
+ * kept nowhere on the page: "" once it is kept, else why not — the keeper's words (a key its provider refused, one that
+ * is not one word), a card no longer waiting, a tab that only follows the session.
+ * @param {any} chat @param {any} ask  the run's `ask` event @param {string} value @returns {Promise<string>}
+ */
+async function keepSecret(chat, ask, value) {
+  const runId = String(ask.runId || chat?.live?.runId || "");
+  if (!runId) return "This turn's run is gone, so its card can't be answered";
+  try {
+    const r = await api(`/runs/${encodeURIComponent(runId)}/asks/${encodeURIComponent(String(ask.id))}/secret`, { method: "POST", body: { value } });
+    return r?.kept ? "" : String(r?.said || "It was not kept");
   } catch (e) {
     return errText(e);
   }

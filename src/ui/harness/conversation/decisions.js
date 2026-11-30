@@ -182,13 +182,15 @@ export function workerLine(mk, row, o) {
  *   agentAnswer: (chat: any, ask: any, a: import("./agent-ask.js").AgentAnswer) => Promise<string>,
  *   agentPlan: (chat: any, ask: any, x: { choice: string, words: string }) => Promise<string>,
  *   agentPermission: (chat: any, ask: any, x: { allow: boolean, words: string }) => void,
+ *   agentKeep?: (chat: any, ask: any, value: string) => Promise<string>,
  *   open: (url: string) => void,
  *   keys?: () => "free" | "resting" | null,
  * }} DecisionsIO  `answer`: the session's question answered, its words sent as the next message ("" leaves the answer to
  *   the composer); `permit`: the session's waiting call answered by the card's press, with Deny's words; `always`: the offer standing for the paused call's shape confirmed; `alwaysInChat`: what the waiting command's card offered to always allow in this chat (d-allow), kept — the press's answer follows it, and a dock given none draws no such row; `workerAnswer`/`workerAlways`: a worker's waiting call answered; `reveal`: a worker's
  *   card, in the Team view; `agentAnswer`: a coding agent's question answered on its run ("" once the run took it, else
  *   why not); `agentPlan`: a coding agent's plan answered with one of its own ways on, the same; `agentPermission`: a
- *   coding agent's request the session's switch asked about, allowed or denied — Deny's words for the agent; `open`: a
+ *   coding agent's request the session's switch asked about, allowed or denied — Deny's words for the agent; `agentKeep`:
+ *   what the person typed on an agent's secret's card, sent to its keeper ("" once kept, else why not); `open`: a
  *   link an agent asks the person to open, in a new tab; `keys`: whose the keys are now (`dockKeys`), for a decision
  *   that appears — with none, a decision never takes them by itself
  */
@@ -328,7 +330,7 @@ export function createDecisions(io, o = {}) {
         if (asked.has(keys[i])) return;
         asked.set(keys[i], a.form?.judged
           ? judgedBlock(s.chat, a)
-          : agentAskBlock(mk, a, { answer: (x) => io.agentAnswer(s.chat, a, x), plan: (x) => io.agentPlan(s.chat, a, x), open: io.open, mode }));
+          : agentAskBlock(mk, a, { answer: (x) => io.agentAnswer(s.chat, a, x), plan: (x) => io.agentPlan(s.chat, a, x), ...(io.agentKeep ? { keep: (/** @type {string} */ v) => /** @type {NonNullable<typeof io.agentKeep>} */ (io.agentKeep)(s.chat, a, v) } : {}), open: io.open, mode }));
       });
       questions = keys.map((k) => asked.get(k));
       // In the Team view the worker's card asks: its line leaves the dock, and comes back, as it was, outside it.

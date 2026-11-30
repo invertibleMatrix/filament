@@ -195,7 +195,7 @@ describe("another machine's agents' chat", () => {
     const id = await theirChat();
     await theirTurn(id, "TOOLS theirs");
     const theirs = offered("TOOLS theirs").map((t) => t.name);
-    for (const name of ["artifact", "space", "team", "flow", "thread", "come_back", "browser", "skill", "craft", "web_fetch", "web_search", "mcp", "mcp_resources"])
+    for (const name of ["artifact", "space", "team", "flow", "thread", "come_back", "secret", "browser", "skill", "craft", "web_fetch", "web_search", "mcp", "mcp_resources"])
       assert.ok(!theirs.includes(name), `the agents' chat goes without ${name}: ${theirs.join(", ")}`);
     assert.ok(!theirs.some((n) => n.startsWith("mcp__") || n.startsWith("filament_memory")), theirs.join(", "));
     for (const name of ["read", "write", "edit", "bash", "grep", "glob", "ask", "plan", "agent", "wait"]) assert.ok(theirs.includes(name), `the agents' chat keeps ${name}: ${theirs.join(", ")}`);

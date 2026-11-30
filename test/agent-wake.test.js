@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { attendShells, cancelComeBack, comeBackLater, comeBackOf, comeBacksNow, disposeBackgroundShells, onComeBackChange, onShellWake, peekShellExits, takeShellExits, tellLater, wakeDue, wakeKindOf } from "../src/adapters/tools/hands.js";
 import { COME_BACK, COME_BACK_OFF, NO_COME_BACK, calendarDays, cancelByPerson, comeBackCall } from "../src/app/agent/come-back.js";
 import { FORK_REFUSALS, isLoopTool, loopToolArgs } from "../src/app/agent/tools.js";
+import { SECRET } from "../src/app/agent/secret-tool.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { TIME_WAKE_LINE, isWakeMessage, wakeLineFor } from "../src/app/sessions/wake.js";
 import { WOKE_WORDS, messageTimeLabel, wokeWords } from "../src/ui/harness/lib/labels.js";
@@ -124,17 +125,18 @@ describe("come_back: set, replaced, dropped, and told when its time comes", () =
 
 describe("where come_back is offered", () => {
   // (fails before: yes)
-  test("a harness chat's own agent alone, last of its set; never a lead's; a fork is refused in words", () => {
+  test("a harness chat's own agent alone, last of its set but the secret's card that rides with it; never a lead's; a fork is refused in words", () => {
     const on = loopToolArgs({ comeBack: true });
-    assert.equal(on.at(-1).name, COME_BACK);
+    assert.deepEqual(on.slice(-2).map((t) => t.name), [COME_BACK, SECRET], "the secret's card rides on the same seat, after it (t-secret-card)");
+    assert.deepEqual(loopToolArgs({ comeBack: true, disabled: [SECRET] }).at(-1).name, COME_BACK, "last where the chat's switch takes the card off");
     assert.ok(!loopToolArgs({}).some((t) => t.name === COME_BACK), "a set without it is the bytes it always was");
-    assert.deepEqual(on.slice(0, -1), loopToolArgs({}));
+    assert.deepEqual(on.slice(0, -2), loopToolArgs({}));
     assert.ok(!loopToolArgs({ lead: true, comeBack: true }).some((t) => t.name === COME_BACK));
     assert.ok(!loopToolArgs({ comeBack: true, disabled: [COME_BACK] }).some((t) => t.name === COME_BACK), "the chat's switch takes it off");
     assert.ok(isLoopTool(COME_BACK));
     assert.match(FORK_REFUSALS[COME_BACK], /^Not run: coming back to this chat later is the main agent's to set/);
     // What drops it and what keeps it, as its words end: a goal's halt for its time drops it too (core/goal-drive.js).
-    assert.match(on.at(-1).description, / The person's Stop drops it, as does a goal halted for its time; a restart of Filament keeps it, and one whose time came meanwhile comes once Filament is back\.$/);
+    assert.match(on.at(-2).description, / The person's Stop drops it, as does a goal halted for its time; a restart of Filament keeps it, and one whose time came meanwhile comes once Filament is back\.$/);
   });
 
   // (fails before: yes)
@@ -457,8 +459,10 @@ describe("the come-back seen and cancelled: the page (the Designer's of 10-27)",
   // (fails before: yes — come_back had no switch of its own on the Overview: its chips were the loop's other families)
   test("the Overview's What it may do: a Come back later chip, on unless switched off, and its press writes loop.tools.come_back", () => {
     const web = { fetch: true, search: true };
-    assert.deepEqual(toolFamilies(null, web).at(-1), { label: "Come back later", on: true }, "on by default");
-    assert.deepEqual(toolFamilies({ come_back: false }, web).at(-1), { label: "Come back later", on: false });
+    const chip = (/** @type {any} */ tools) => toolFamilies(tools, web).find((f) => f.label === "Come back later");
+    assert.deepEqual(chip(null), { label: "Come back later", on: true }, "on by default");
+    assert.deepEqual(chip({ come_back: false }), { label: "Come back later", on: false });
+    assert.deepEqual(toolFamilies({ come_back: false }, web).at(-1), { label: "Ask for secrets", on: true }, "the secret's card is a switch of its own (t-secret-card)");
     const family = /** @type {any} */ (TOOL_GROUPS.find((g) => g.label === "Come back later"));
     assert.deepEqual(familyPatch(family, false, { bash: false }), { patch: { loop: { tools: { bash: false, come_back: false } } } });
     assert.ok(disabledTools(familyPatch(family, false, null).patch.loop.tools).includes(COME_BACK), "the turn reads it off");

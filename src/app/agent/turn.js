@@ -103,6 +103,8 @@ import { routineActs } from "../../core/routines.js";
 import { AGENTS_CHAT_HEADER, UNREAD_DEVICE, fullControl, heldGrant } from "../../services/devices.js";
 import { copiesRootOf } from "../../services/copies.js";
 import { unreachedNotice } from "../mcp-reach.js";
+import { secretCall } from "../secret-asks.js";
+import { SECRET } from "./secret-tool.js";
 
 /** @typedef {import("../deps.js").AppDeps} AppDeps */
 /** The loop's agent as the chat's MCP servers panel and page name it (s6 g-ui). */
@@ -177,11 +179,12 @@ export const PAUSE_KINDS = Object.freeze(["ask", "permission"]);
 /**
  * Filament's own tools another machine's agents' chat goes without: each reaches past its folder into what is the
  * person's here — their artifacts and the databases behind them, their project's Space, the teams and flows beside their
- * chats, a turn Filament starts later by itself, the browser of their desktop app, their skills, and the web on their
- * search key and network. Its hands, its sub-agents, its asks, its checklist and task graph, its pictures and its own
- * record stay: they work in its folder, under this machine's mode, or in the chat itself.
+ * chats, a turn Filament starts later by itself, the browser of their desktop app, their skills, the web on their
+ * search key and network, and the keys and secrets Filament keeps for them (agent/secret-tool.js). Its hands, its
+ * sub-agents, its asks, its checklist and task graph, its pictures and its own record stay: they work in its folder,
+ * under this machine's mode, or in the chat itself.
  */
-export const AGENTS_CHAT_OFF = Object.freeze([ARTIFACT, SPACE, BESIDE_TEAM, FLOW_NAME, COME_BACK, BROWSER, SKILL_TOOL_NAME, "web_fetch", "web_search"]);
+export const AGENTS_CHAT_OFF = Object.freeze([ARTIFACT, SPACE, BESIDE_TEAM, FLOW_NAME, COME_BACK, SECRET, BROWSER, SKILL_TOOL_NAME, "web_fetch", "web_search"]);
 
 /**
  * The paused turns kept in this process, each by its session, for `PAUSE_TTL_MS`. One let go unanswered — its time
@@ -1011,7 +1014,9 @@ export function createAgentLoopTurn(deps) {
     // A sub-agent goes without what its card switched off too (HarnessV4_ShippedAgents_Plan SA2): the chat's switches
     // and its card's only take away from what its level gives (SA-D4, SA-D5).
     const cardOff = host ? cardOffTools(host.card?.toolsOff) : [];
-    const off = wordsOnly ? [...LOOP_TOOL_NAMES] : [...new Set([...sessionOff, ...(host ? SUBAGENT_OFF : []), ...cardOff, ...(fenced ? AGENTS_CHAT_OFF : []), ...(visualsHere ? [] : [SHOW_VISUAL]), ...(artifactsHere ? [] : [ARTIFACT]), ...(spaceHere ? [] : [SPACE]), ...(besideHere ? [] : [BESIDE_TEAM]), ...(flowHere ? [] : [FLOW_NAME]), ...(threadHere ? [] : [THREAD])])];
+    // A secret's card asks in none of another machine's agents' chats, Full control or not, as a coding agent's there is
+    // never offered one (agent-tools.js `asksSecrets`): what Filament keeps is the person's.
+    const off = wordsOnly ? [...LOOP_TOOL_NAMES] : [...new Set([...sessionOff, ...(host ? SUBAGENT_OFF : []), ...cardOff, ...(fenced ? AGENTS_CHAT_OFF : []), ...(agentsChat ? [SECRET] : []), ...(visualsHere ? [] : [SHOW_VISUAL]), ...(artifactsHere ? [] : [ARTIFACT]), ...(spaceHere ? [] : [SPACE]), ...(besideHere ? [] : [BESIDE_TEAM]), ...(flowHere ? [] : [FLOW_NAME]), ...(threadHere ? [] : [THREAD])])];
     // The session's task graph (HarnessV3-TaskGraph), always on (the owner's word of 10-29): the session's own agent's — a
     // lead's as well — kept on its chain by the process's graph runner (graph-runner.js). A harness chat's own turn (one
     // the session composed) alone: an outside client's request is not reshaped by it (V4-D105). A sub-agent, a fork, a
@@ -2550,6 +2555,12 @@ export function createAgentLoopTurn(deps) {
         thread: off.includes(THREAD) ? null : threadHere,
         craft: craftHere,
         comeBack: comeBackOffered && artifactChain && !off.includes(COME_BACK) ? { session: artifactChain } : null,
+        // Its ask for a secret (agent/secret-tool.js), on this run's card: never in a chat of another machine's agents,
+        // under Full control or not — what Filament keeps is the person's.
+        secret:
+          comeBackOffered && artifactChain && deps.secretAsks && !off.includes(SECRET)
+            ? (input, put) => secretCall(/** @type {import("../secret-asks.js").SecretAsks} */ (deps.secretAsks), input, { chain: artifactChain, turn: rec.id, agent: "", own: null, fenced: agentsChat }, put)
+            : null,
         runCheck: runCheckOffered && host && registry && !off.includes(RUN_CHECK) ? (signal) => registry.runCheck(host.id, { signal }) : null,
         browser: browserOn && browserChain && browsers ? browsers.forAgent(browserChain, browserSeat, browserTeam) : null,
         subagents: off.includes("agent") ? null : launcher,

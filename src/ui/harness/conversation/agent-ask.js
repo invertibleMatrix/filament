@@ -4,7 +4,8 @@
 // Its questions come one at a time ("2 of 3", Back), their choices on the number keys, several where a question allows,
 // the person's own words where it takes them (a secret masked), and Skip; a plan it proposes shows whole, accepted or
 // rejected with words, or answered with one of its agent's own ways on (Claude's, AC3-3); a link shows its address
-// whole before it opens. A permission the session's switch asks about is the loop's own card (decisions.js).
+// whole before it opens; a secret it asks for says where it goes, and what is typed goes there alone (t-secret-card).
+// A permission the session's switch asks about is the loop's own card (decisions.js).
 import { h, setHtml } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { mdChat } from "../lib/md-stream.js";
@@ -14,10 +15,11 @@ import { planBody } from "../lib/labels.js";
 /**
  * @typedef {{ outcome: string, answers?: Record<string, { chosen: string[], words?: string }>, reason?: string }} AgentAnswer
  * @typedef {{ answer: (a: AgentAnswer) => Promise<string>, plan: (x: { choice: string, words: string }) => Promise<string>,
- *   open: (url: string) => void, mode: string }} AgentAskIO  `answer` sends it and resolves "" once the run took it,
- *   else why not, which the block says; `plan`: a plan answered with one of its agent's own ways on — the person's
- *   words with a way to keep planning — the same; `open` opens a link in a new tab; `mode`: the session's permission
- *   switch as the block is drawn
+ *   keep?: (value: string) => Promise<string>, open: (url: string) => void, mode: string }} AgentAskIO  `answer` sends it
+ *   and resolves "" once the run took it, else why not, which the block says; `plan`: a plan answered with one of its
+ *   agent's own ways on — the person's words with a way to keep planning — the same; `keep`: what the person typed on a
+ *   secret's card, sent to its keeper alone — "" once kept, else why not; `open` opens a link in a new tab; `mode`: the
+ *   session's permission switch as the block is drawn
  */
 
 /** How many choices the number keys reach. */
@@ -425,7 +427,43 @@ export function agentAskBlock(mk, ask, io) {
       foot(mk("span", { class: "ix-hint" }, host ? `Opens ${host} in a new tab` : "Opens in a new tab"), decline, open));
   };
 
-  const block = form.kind === "plan" ? plan() : form.kind === "link" ? link() : questions();
+  /**
+   * A secret it asks for (t-secret-card): where it goes in Filament's words — the host a provider's key is sent to, and
+   * what else to know of the place — and why, in the agent's, said as its. What is typed goes to its keeper alone: the
+   * field is emptied as it is sent, whatever comes of it, and nothing of it is kept on the page. Kept, the card leaves
+   * with the ask; not kept, it says why, and waits to be typed again or put off with Not now.
+   */
+  const secret = () => {
+    const s = form.secret || {};
+    const field = mk("input", { class: "ix-feedback ax-words ax-secret", type: "password", autocomplete: "new-password", spellcheck: "false", placeholder: "Paste it here: hidden as you type", "aria-label": `${s.label || "The secret"}, hidden as you type` });
+    controls.push(field);
+    const keepIt = () =>
+      void settle(async () => {
+        const value = String(field.value ?? "");
+        field.value = "";
+        if (!value.trim()) return "Type it first, or press Not now.";
+        return io.keep ? io.keep(value) : "This card can't be answered from here: answer it in its chat.";
+      });
+    field.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      keepIt();
+    });
+    const later = btn("Not now", `Keep nothing: ${who} goes on without it`, () => void send({ outcome: "declined" }));
+    const keepBtn = btn("Keep", `Keep it ${s.for === "provider" ? `for ${s.host || "the provider"}` : "where it goes"}: ${who} never sees it`, keepIt, true);
+    return mk("div", { class: "ix-block ax-block is-secret", role: "group", "aria-label": `${who} asks for a secret`, tabindex: "-1" },
+      head("lock", `${who} asks for a secret`),
+      mk("div", { class: "ix-reason ax-title" }, String(s.label || "A secret")),
+      s.host ? mk("div", { class: "ax-link" }, mk("span", { class: "ax-link-ic", html: ICONS.lock }), mk("span", {}, "Sent to "), mk("code", { class: "ax-url" }, String(s.host))) : null,
+      s.note ? mk("div", { class: "ax-detail" }, String(s.note)) : null,
+      s.why ? mk("div", { class: "ax-detail ax-why" }, `${who}: “${String(s.why)}”`) : null,
+      s.replaces ? mk("div", { class: "ax-detail" }, "It replaces the one kept there now.") : null,
+      field,
+      err,
+      foot(mk("span", { class: "ix-hint" }, "Goes to Filament alone: no model, chat or log sees it · Enter to keep"), later, keepBtn));
+  };
+
+  const block = form.kind === "plan" ? plan() : form.kind === "link" ? link() : form.kind === "secret" ? secret() : questions();
   hold();
   return block;
 }

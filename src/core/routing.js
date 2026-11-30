@@ -77,6 +77,15 @@ export function upstreamVersionedBase(upstream) {
   return m ? [raw.slice(0, raw.length - m[0].length), m[1]] : [raw, "v1"];
 }
 
+/**
+ * The address an upstream's models are listed from where it names one of its own (`modelsPath` a whole URL), else "":
+ * its key goes there with each listing, as to its base address with each request. @param {any} upstream
+ */
+export function ownModelsUrl(upstream) {
+  const path = String(upstream?.modelsPath ?? "").trim();
+  return path.startsWith("http") ? path : "";
+}
+
 export function authHeaders(upstream, format) {
   const key = upstream.apiKey || "";
   if (!key) return {};
