@@ -197,7 +197,9 @@ function besideWorld(places) {
   const teamsList = Object.entries(SHIPPED_TEAMS).map(([key, t]) => ({ key, name: t.name, readOnly: /** @type {any} */ (t).readOnly === true, models: [], leadModels: [], leadModel: null, lead: { tag: t.lead, name: t.name }, most: null, fired: { notify: false, verify: false } }));
   const archive = {
     getChain: (/** @type {string} */ id) => chains.get(id) || null,
-    mergeMeta: (/** @type {string} */ id, /** @type {any} */ patch) => Object.assign(chains.get(id).meta, patch),
+    // As the archive reads a head and writes keys: none for a chat it does not hold.
+    chainHead: (/** @type {string} */ id) => (chains.has(id) ? { id, kind: chains.get(id).kind || "interactive" } : null),
+    mergeMeta: (/** @type {string} */ id, /** @type {any} */ patch) => (chains.has(id) ? Object.assign(chains.get(id).meta, patch) : null),
     mainOf: (/** @type {string} */ id) => chains.get(id)?.beside || null,
     besideOf: (/** @type {string} */ main) => [...chains.values()].filter((c) => c.beside === main).map((c) => c.id),
   };

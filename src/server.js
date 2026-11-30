@@ -544,10 +544,21 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       return null;
     }
   };
-  /** A chain's head (its project, its kind), without its meta parsed or its settings opened. @param {string} chainId */
+  /** A chain's head (its name, its project, its kind), without its meta parsed or its settings opened. @param {string} chainId */
   const chainHeadOf = (chainId) => {
     try {
       return memory.archive?.chainHead(String(chainId)) || null;
+    } catch {
+      return null;
+    }
+  };
+  /**
+   * A chain's head with the named keys of its meta alone (archive.js `chainWith`): the meta grows with the chat, and is
+   * never parsed whole for a key or two. @param {string} chainId @param {readonly string[]} keys
+   */
+  const chainKeys = (chainId, keys) => {
+    try {
+      return memory.archive?.chainWith(String(chainId), keys) || null;
     } catch {
       return null;
     }
@@ -565,10 +576,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const p = chainHeadOf(chainId)?.project_id;
       return p && p !== NO_PROJECT_ID ? String(p) : null;
     },
-    nameOf: (chainId) => String(chainRow(chainId)?.title || "an untitled chat"),
+    nameOf: (chainId) => String(chainHeadOf(chainId)?.title || "an untitled chat"),
     // A chat whose words no other chat's agent reads (core/space.js `readerNames`): one whose turns memory keeps to itself
     // (memory's `keptToItself`), or one a turn kept apart named (`meta.namedApart`). The person's pages name it all the same.
-    apart: (chainId) => memory.keptToItself(String(chainId)) || !!chainRow(chainId)?.meta?.namedApart,
+    apart: (chainId) => memory.keptToItself(String(chainId)) || !!chainKeys(chainId, ["namedApart"])?.meta.namedApart,
     on: (chainId) => {
       try {
         return !deps.sessions || deps.sessions.effectiveOf(chainId)?.loop?.tools?.space !== false;
@@ -595,7 +606,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // The routine a chat is a run of (app/routines.js marks it), or the watcher whose turn is at work in it (`hostOf`):
     // no run starts another (HarnessV4_AgentsSpace_Plan SA-D10), whichever chat it runs in.
     runOf: (chainId) => {
-      const m = chainRow(chainId)?.meta?.routine;
+      const m = chainKeys(chainId, ["routine"])?.meta.routine;
       if (m && typeof m === "object") return { title: String(m.title || "a routine") };
       const hosted = routines?.hostOf(String(chainId));
       return hosted ? { title: hosted.title, hosted: true } : null;
@@ -736,7 +747,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     accounts: accountsOf,
     chatOf: (chainId) => {
-      const row = chainRow(chainId);
+      const row = chainHeadOf(chainId);
       return row ? { name: String(row.title || "an untitled chat") } : null;
     },
     log,
@@ -1681,7 +1692,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         return p && heldBack(p, [], { branch: true }) === null ? [{ path: w.path, branch: w.branch, into: p.mergedInto, head: String(w.head || ""), age: p.age.commit }] : [];
       }),
       branches: routine?.ok ? routine.branches.filter((b) => !b.worktree && b.base && b.ahead === 0).map((b) => ({ name: b.name, into: String(b.base), head: b.commit, age: null })) : [],
-      forks: forked.filter((f) => !f.missing && !chainRow(f.chain)).map((f) => ({ chain: f.chain, path: f.path, head: f.head, why: forkHeldBack(f) })),
+      forks: forked.filter((f) => !f.missing && !chainHeadOf(f.chain)).map((f) => ({ chain: f.chain, path: f.path, head: f.head, why: forkHeldBack(f) })),
       unread: /** @type {import("./app/agent/still-open.js").FolderPart[]} */ ([
         ...(unsaved?.ok ? [] : ["uncaptured"]),
         ...(deleted?.ok ? [] : ["deleted"]),
@@ -1749,7 +1760,15 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   });
   // A second look (HarnessV4_Space_Plan S3b, SG-D12): the Reviewer, read-only, on a move that asks — a review rule's call,
   // a dashboard's button —, as an agent of a chat that is there.
-  const secondLook = createSecondLook({ registry: () => subagents, events, chatOf: (id) => (chainRow(id) ? { title: String(chainRow(id)?.title || "") } : null), log });
+  const secondLook = createSecondLook({
+    registry: () => subagents,
+    events,
+    chatOf: (id) => {
+      const head = chainHeadOf(id);
+      return head ? { title: String(head.title || "") } : null;
+    },
+    log,
+  });
   // A sub-agent runs on the loop, or as the coding agent its name reaches first (HarnessV3-ACP AC6-1): a name with no
   // route, or one that reaches an agent only through a fallback, runs neither, and nor does one whose upstreams are all
   // switched off (AG-259: its first call would end with nothing sent, where a pool has another row to give). The
@@ -2691,8 +2710,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const startSkip = (chainId) => {
     // A team's chat keeps what any chat does — its lead's commands, its come-back, its workers' reports — and its
     // card says it stopped, with Resume…: woken for them, it went on by itself.
-    const chain = chainRow(chainId);
-    if (chain?.kind === "team") return chain.meta?.beside?.flow ? FLOW_WAITS : TEAM_WAITS;
+    const chain = chainKeys(chainId, ["beside"]);
+    if (chain?.kind === "team") return chain.meta.beside?.flow ? FLOW_WAITS : TEAM_WAITS;
     // The person turned off going on after a restart: nothing starts by itself then (FabeleHelper's of 11-10).
     if (config.get().sessions?.resumeAfterRestart === false) return "Go on after a restart is off";
     // A chat the person left over a day ago (owed-wakes.js `staleWords`): measured from their own message — where the
@@ -2754,7 +2773,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   };
   /** Whether a turn holds a chat now. @param {string} chainId */
   const chatBusy = (chainId) => {
-    const c = chainRow(chainId);
+    const c = chainHeadOf(chainId);
     return !!c && !!sessionTurns.holder(c.key);
   };
   /**
@@ -2765,7 +2784,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * @param {string} chainId @param {string} text @param {{ from?: string, title?: string }} [as]
    */
   const chatSteer = (chainId, text, as = {}) => {
-    const c = chainRow(chainId);
+    const c = chainHeadOf(chainId);
     const holder = c ? sessionTurns.holder(c.key) : null;
     const ids =
       holder && holder.window !== "harness"
@@ -2815,10 +2834,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   spaceNews = createSpaceNews({
     store: spaceStore,
     chat: (chainId) => {
-      const row = chainRow(chainId);
+      const row = chainKeys(chainId, ["archived", "from"]);
       if (!row) return null;
       const p = row.project_id && row.project_id !== NO_PROJECT_ID ? String(row.project_id) : null;
-      return { project: p, name: String(row.title || row.preview || "an untitled chat"), listed: LISTED_KINDS.includes(row.kind || "interactive") && !row.meta?.archived, from: typeof row.meta?.from?.space === "string" ? row.meta.from.space : null };
+      return { project: p, name: String(row.title || row.preview || "an untitled chat"), listed: LISTED_KINDS.includes(row.kind || "interactive") && !row.meta.archived, from: typeof row.meta.from?.space === "string" ? row.meta.from.space : null };
     },
     // A project as a handed chat's line names it in the Space it came from (A4): a Space of your own by its own name.
     nameOf: (project) => {
@@ -2853,7 +2872,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         ...[...agentTasks].filter(([, tasks]) => tasks.some((t) => AGENT_WORK.has(t.kind))).map(([chain]) => String(chain)),
       ]),
     lastAt: (chainId) => {
-      const t = Number(chainRow(chainId)?.last_at);
+      const t = Number(chainHeadOf(chainId)?.last_at);
       return Number.isFinite(t) && t > 0 ? t : null;
     },
   });
@@ -3026,7 +3045,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     letters,
     reach: { busy: chatBusy, steer: chatSteer, post: postOwnTurn },
     runOf: (chain) => {
-      const m = chainRow(chain)?.meta?.routine;
+      const m = chainKeys(chain, ["routine"])?.meta.routine;
       return m && typeof m === "object" && m.project && m.id ? { project: String(m.project), id: String(m.id) } : null;
     },
     projectOf: space.projectOf,
@@ -3054,8 +3073,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     store: spaceStore,
     heard: (project, id, evs) => /** @type {NonNullable<typeof routines>} */ (routines).heard(project, id, evs),
     chatOf: (chainId) => {
-      const row = chainRow(chainId);
-      if (!row || row.meta?.archived || row.meta?.routine || row.meta?.agentDevice) return null;
+      const row = chainKeys(chainId, ["archived", "routine", "agentDevice"]);
+      if (!row || row.meta.archived || row.meta.routine || row.meta.agentDevice) return null;
       if (![...LISTED_KINDS, "team"].includes(row.kind || "interactive")) return null;
       return { project: row.project_id && row.project_id !== NO_PROJECT_ID ? String(row.project_id) : null };
     },
@@ -3125,9 +3144,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // A place kept is followed only where it is a folder of its project, as one proposed is taken only so.
     foldersOf: watchFolders,
     chatOf: (chain) => {
-      const row = chainRow(chain);
+      const row = chainKeys(chain, ["routine"]);
       if (!row) return null;
-      return { run: !!row.meta?.routine, folder: memory.archive ? sessions.launchInfo(chain)?.cwd || null : null };
+      return { run: !!row.meta.routine, folder: memory.archive ? sessions.launchInfo(chain)?.cwd || null : null };
     },
     own: ownTimes,
     log,
@@ -3141,9 +3160,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     folderOf: projectFolder,
     foldersOf: watchFolders,
     chatOf: (chain) => {
-      const row = chainRow(chain);
+      const row = chainKeys(chain, ["routine"]);
       if (!row) return null;
-      return { run: !!row.meta?.routine, folder: memory.archive ? sessions.launchInfo(chain)?.cwd || null : null };
+      return { run: !!row.meta.routine, folder: memory.archive ? sessions.launchInfo(chain)?.cwd || null : null };
     },
     own: ownTimes,
     log,

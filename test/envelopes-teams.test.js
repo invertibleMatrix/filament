@@ -170,7 +170,13 @@ function world({ busy = true, steers = true, hand = null, post = null } = {}) {
   };
   const chains = new Map([["c1", { id: "c1", kind: "harness", meta: {} }]]);
   w.beside = createTeamsBeside({
-    archive: () => ({ getChain: (/** @type {string} */ id) => chains.get(id) || null, mergeMeta: () => {}, mainOf: () => null, besideOf: () => [] }),
+    archive: () => ({
+      getChain: (/** @type {string} */ id) => chains.get(id) || null,
+      chainHead: (/** @type {string} */ id) => (chains.has(id) ? { id, kind: chains.get(id)?.kind || "interactive" } : null),
+      mergeMeta: () => {},
+      mainOf: () => null,
+      besideOf: () => [],
+    }),
     sessions: { settingsOf: () => ({ effective: { subagents: {} }, sources: {} }), besideFacts: () => ({ busy: false, asking: false, turns: 1, last: null }) },
     teams: /** @type {any} */ ({ find: () => null, list: () => [] }),
     registry: () => ({

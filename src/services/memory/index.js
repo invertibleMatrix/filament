@@ -1834,13 +1834,13 @@ export class MemoryService {
     try {
       const a = this.archive;
       if (!a) return;
-      const chain = a.getChain(chainId);
-      if (!chain) return;
-      const eff = this.docFor(chain.id).effective;
+      const meta = a.metaOf(String(chainId), ["noLearn", "noIndex"]);
+      if (!meta) return;
+      const eff = this.docFor(String(chainId)).effective;
       const noLearn = eff.memory?.learn === false || eff.privacy?.learn === false;
       const noIndex = eff.memory?.index === false || eff.privacy?.index === false;
-      if (learn && !!chain.meta?.noLearn !== noLearn) a.mergeMeta(chain.id, { noLearn: noLearn ? true : undefined });
-      if (index && !!chain.meta?.noIndex !== noIndex) a.setChainIndexed(chain.id, !noIndex);
+      if (learn && !!meta.noLearn !== noLearn) a.mergeMeta(String(chainId), { noLearn: noLearn ? true : undefined });
+      if (index && !!meta.noIndex !== noIndex) a.setChainIndexed(String(chainId), !noIndex);
     } catch (/** @type {any} */ e) {
       this.log("warn", `memory: ${chainId} privacy flags could not be asserted: ${e.message}`);
     }
@@ -2637,17 +2637,21 @@ export class MemoryService {
   // the first that does; a ledger kept before it is counted by its figures), which its share read from the cache is
   // taken of, and the last request says whether it did, where it went (`upstream`) and the lifetime its call said.
   // A goal books nothing (the owner's of 11-05: "drop the whole spend tracking" from the goal): the chat's spend is this
-  // one. One read and one write of the meta, which grows with the chat. → the spend as written; null when nothing was
-  // (no archive, no such session, a failure). Never throws — accounting must not break a record's close.
+  // one. One read and one write of its one key of the meta, which grows with the chat. → the spend as written; null
+  // when nothing was (no archive, no such session, a failure). Never throws — accounting must not break a record's close.
   spendAdd(chainId, entry = {}) {
     try {
       if (!this.archive) return null;
       /** @type {any} */
       let spend = null;
-      this.archive.updateMeta(String(chainId), (meta) => {
-        spend = this.#spendAfter(meta.spend || {}, entry);
-        meta.spend = spend;
-      });
+      this.archive.updateMeta(
+        String(chainId),
+        (meta) => {
+          spend = this.#spendAfter(meta.spend || {}, entry);
+          meta.spend = spend;
+        },
+        ["spend"],
+      );
       return spend;
     } catch (e) {
       this.log("warn", `memory: spend ledger append failed (${String(e?.message || e).slice(0, 120)})`);

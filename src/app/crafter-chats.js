@@ -88,7 +88,7 @@ export function createCrafterChats({ store, library, archive, sessions, log = ()
   /** A chat's craft, from its meta. @param {string} chain @returns {{ skill: string | null, from: string | null } | null} */
   const craftOf = (chain) => {
     try {
-      const c = archive()?.getChain?.(String(chain))?.meta?.craft;
+      const c = archive()?.metaOf?.(String(chain), ["craft"])?.craft;
       return c && typeof c === "object" ? { skill: typeof c.skill === "string" && c.skill ? c.skill : null, from: typeof c.from === "string" ? c.from : null } : null;
     } catch {
       return null;

@@ -196,6 +196,20 @@ const parseJson = (s, dflt) => {
 };
 const plain = (row) => (row ? { ...row } : null); // node:sqlite rows have a null prototype; callers (and deepEqual) want plain objects
 /**
+ * Whether a meta key can be named in a path SQLite's JSON functions read (`metaPath`): any key, its label quoted, save
+ * one holding a double quote or a backslash, which a quoted label cannot hold. Filament's own keys are names.
+ * @param {string} key
+ */
+const metaLabel = (key) => typeof key === "string" && key.length > 0 && !/["\\]/.test(key);
+/**
+ * Whether a meta key is written in place: one `metaLabel` names, save one an object orders as an array index ("7"),
+ * which `JSON.stringify` writes first where `json_set` puts a new key last. A write of any other is made with the meta
+ * whole, so the stored text is always the one a whole write makes. @param {string} key
+ */
+const metaInPlace = (key) => metaLabel(key) && !(/^(0|[1-9]\d*)$/.test(key) && Number(key) < 2 ** 32 - 1);
+/** A meta key's path for SQLite's JSON functions, its label quoted (`metaLabel`). @param {string} key */
+const metaPath = (key) => `$."${key}"`;
+/**
  * A list of ids or hashes a query matches against, bound as ONE parameter: `x ${IN_LIST}` with `listParam(values)`.
  * An `IN (?, ?, …)` is a prepared statement per length of list, each kept while the archive is open, and fails past
  * SQLite's 32,766 parameters; this is one statement, and SQLite still looks each value up by the column's index (a
@@ -388,7 +402,7 @@ export class Archive {
   /**
    * Whether each chain read so far is the harness's own (`meta.native === true`), by its id: the one thing of its meta
    * `chainHead` reads, kept so a head never parses a meta that grows with the chat. Every writer that can change it
-   * drops it (`updateMeta`, `setMeta`, the deletes); the others rewrite the meta with their own key changed alone.
+   * drops it (`updateMeta`, `setMeta`, a write of the key in place, the deletes).
    * @type {Map<string, boolean>}
    */
   #native = new Map();
@@ -2199,15 +2213,15 @@ export class Archive {
     return row ? Number(row.last_at) || 0 : null;
   }
   /**
-   * A chain's head — who it is, where it stands, what it runs on, how many turns it has had, and whether the harness
-   * made it (`native`: `meta.native === true`) — or null when there is none: what resolving its settings and naming its
-   * live turn read, without its meta parsed or its settings layer opened. The columns are read as they are now;
-   * `native` is kept per chain (`#native`) until a write can change it.
+   * A chain's head — who it is, what it is called, where it stands, what it runs on, how many turns it has had, when it
+   * was last active, and whether the harness made it (`native`: `meta.native === true`) — or null when there is none:
+   * what resolving its settings and naming its live turn read, without its meta parsed or its settings layer opened.
+   * The columns are read as they are now; `native` is kept per chain (`#native`) until a write can change it.
    * @param {string} chainId
-   * @returns {{ id: string, key: string, project_id: string | null, model: string | null, kind: string, turns: number | null, native: boolean } | null}
+   * @returns {{ id: string, key: string, project_id: string | null, client: string | null, model: string | null, title: string | null, preview: string | null, kind: string, turns: number | null, last_at: number | null, native: boolean } | null}
    */
   chainHead(chainId) {
-    const row = this.#q("SELECT id, key, project_id, client, model, kind, turns FROM chains WHERE id = ?").get(chainId);
+    const row = this.#q("SELECT id, key, project_id, client, model, title, preview, kind, turns, last_at FROM chains WHERE id = ?").get(chainId);
     if (!row) return null;
     const id = String(row.id);
     let native = this.#native.get(id);
@@ -2217,7 +2231,28 @@ export class Archive {
       native = !!r?.native;
       this.#native.set(id, native);
     }
-    return { id, key: /** @type {string} */ (row.key), project_id: /** @type {string | null} */ (row.project_id), client: /** @type {string | null} */ (row.client), model: /** @type {string | null} */ (row.model), kind: String(row.kind || "interactive"), turns: /** @type {number | null} */ (row.turns), native };
+    return {
+      id,
+      key: /** @type {string} */ (row.key),
+      project_id: /** @type {string | null} */ (row.project_id),
+      client: /** @type {string | null} */ (row.client),
+      model: /** @type {string | null} */ (row.model),
+      title: /** @type {string | null} */ (row.title),
+      preview: /** @type {string | null} */ (row.preview),
+      kind: String(row.kind || "interactive"),
+      turns: /** @type {number | null} */ (row.turns),
+      last_at: /** @type {number | null} */ (row.last_at),
+      native,
+    };
+  }
+  /**
+   * A chain's head (`chainHead`) with the named keys of its meta (`metaOf`) as its `meta`, or null when there is none:
+   * what a reader of a chat's name, kind or place and a key or two of its meta asks, the meta never parsed whole.
+   * `meta` holds those keys alone. @param {string} chainId @param {readonly string[]} keys
+   */
+  chainWith(chainId, keys) {
+    const head = this.chainHead(chainId);
+    return head && { ...head, meta: this.metaOf(head.id, keys) || {} };
   }
   /** The chain a chain was started from (a sub-agent's, the chat that launched it), or null: its column alone. @param {string} chainId */
   parentIdOf(chainId) {
@@ -2227,20 +2262,16 @@ export class Archive {
   /**
    * Named keys of a chain's meta, each as `meta[key]` reads it (absent where it has none), or null when there is no
    * such chain: SQLite takes them out of the stored JSON, so a meta that grows with the chat is never parsed here whole.
-   * A key is a plain name.
+   * A key is one a path can name (`metaLabel`).
    * @param {string} chainId @param {readonly string[]} keys @returns {Record<string, any> | null}
    */
   metaOf(chainId, keys) {
-    for (const k of keys) if (!/^[A-Za-z_$][\w$]*$/.test(k)) throw new Error(`Archive: "${k}" is no meta key metaOf reads`);
-    const cols = keys.map((k, i) => `CASE WHEN json_valid(meta_json) THEN meta_json -> '$.${k}' END AS k${i}`).join(", ");
-    const row = this.#q(`SELECT 1 AS x${cols ? `, ${cols}` : ""} FROM chains WHERE id = ?`).get(chainId);
-    if (!row) return null;
+    for (const k of keys) if (!metaLabel(k)) throw new Error(`Archive: "${k}" is no meta key metaOf reads`);
+    const had = this.#metaTexts(String(chainId), keys);
+    if (!had) return null;
     /** @type {Record<string, any>} */
     const out = {};
-    keys.forEach((k, i) => {
-      const v = row[`k${i}`];
-      if (v != null) out[k] = JSON.parse(String(v));
-    });
+    for (const [k, text] of had.texts) if (text !== null) out[k] = JSON.parse(text);
     return out;
   }
   /** Every chain's id: which chats Filament has, as its footprint in a repository asks of the refs named for one. */
@@ -2402,10 +2433,14 @@ export class Archive {
    * project, client and the archived flag, newest first. `ids` narrows to a set (a search's hits) and then keeps
    * the caller's order. Rows carry `projectName`/`projectCwd` beside the chain columns. `offset` skips the rows a list
    * read a page at a time has had already, in that order.
+   * A row is what a list shows of its chat, never the chat whole: its columns but its briefing, its state, of its meta
+   * the `keys` named alone, each taken out by SQLite (the meta grows with the chat, and a list reads fifty), and
+   * whether it keeps a settings layer of its own (`ownSettings`), which is not opened.
    * @param {{ ids?: string[] | null, project?: string | null, kinds?: readonly string[] | null, client?: string | null,
-   *   archived?: "exclude" | "only" | "all", limit?: number, offset?: number }} [o]
+   *   archived?: "exclude" | "only" | "all", limit?: number, offset?: number, keys?: readonly string[] }} [o]
    */
-  listChains({ ids = null, project = null, kinds = null, client = null, archived = "exclude", limit = 50, offset = 0 } = {}) {
+  listChains({ ids = null, project = null, kinds = null, client = null, archived = "exclude", limit = 50, offset = 0, keys = [] } = {}) {
+    for (const k of keys) if (!metaLabel(k)) throw new Error(`Archive: "${k}" is no meta key listChains reads`);
     const where = [];
     const args = [];
     if (ids) {
@@ -2429,12 +2464,28 @@ export class Archive {
     const flag = "CASE WHEN c.meta_json IS NOT NULL AND json_valid(c.meta_json) THEN COALESCE(json_extract(c.meta_json, '$.archived'), 0) ELSE 0 END";
     if (archived === "exclude") where.push(`${flag} = 0`);
     else if (archived === "only") where.push(`${flag} != 0`);
-    const sql = `SELECT c.*, p.name AS projectName, p.cwd AS projectCwd FROM chains c LEFT JOIN projects p ON p.id = c.project_id
+    // Of its meta, the keys asked for in one pass over its text: `json_extract` of several paths gives a JSON array of
+    // their values, `->` of one its text. A key that holds JSON null reads as absent, which a list shows alike.
+    const metaCol = !keys.length ? "" : `, CASE WHEN json_valid(c.meta_json) THEN ${keys.length === 1 ? "c.meta_json -> ?" : `json_extract(c.meta_json, ${keys.map(() => "?").join(", ")})`} END AS listed_meta`;
+    const sql = `SELECT c.id, c.key, c.project_id, c.client, c.model, c.title, c.started_at, c.last_at, c.turns, c.parent_id, c.kind, c.preview, c.state_json,
+      CASE WHEN json_valid(c.settings_json) AND json_type(c.settings_json) = 'object' THEN 1 ELSE 0 END AS own_settings${metaCol},
+      p.name AS projectName, p.cwd AS projectCwd FROM chains c LEFT JOIN projects p ON p.id = c.project_id
       ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY c.last_at DESC, c.started_at DESC LIMIT ? OFFSET ?`;
     const skip = Math.max(0, Math.floor(Number(offset) || 0));
     const rows = this.#q(sql)
-      .all(...args, ids ? Math.max(limit, ids.length) : limit, ids ? 0 : skip)
-      .map((c) => this.#chainRow(plain(c)));
+      .all(...keys.map(metaPath), ...args, ids ? Math.max(limit, ids.length) : limit, ids ? 0 : skip)
+      .map((r) => {
+        const { state_json, own_settings, listed_meta, ...cols } = /** @type {any} */ (plain(r));
+        /** @type {Record<string, any>} */
+        const meta = {};
+        if (listed_meta != null) {
+          const values = keys.length === 1 ? [JSON.parse(String(listed_meta))] : JSON.parse(String(listed_meta));
+          keys.forEach((k, i) => {
+            if (values[i] != null) meta[k] = values[i];
+          });
+        }
+        return { ...cols, kind: cols.kind || "interactive", state: parseJson(state_json, null), meta, ownSettings: Number(own_settings) === 1 };
+      });
     if (!ids) return rows;
     const order = new Map(ids.map((id, i) => [String(id), i]));
     return rows.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)).slice(skip, skip + limit);
@@ -2675,18 +2726,35 @@ export class Archive {
     this.#native.delete(String(chainId));
   }
   /**
-   * The chain's meta as it is NOW, changed by `change` in place and written back, in one transaction: read once and
-   * written once, however much `change` does — a writer that would read the chain whole and then merge (two parses of
-   * a meta that grows with the chat) does it here instead. → the meta as written, or null when there is no such chain.
-   * @param {string} chainId @param {(meta: Record<string, any>) => void} change
+   * The chain's meta as it is NOW, changed by `change` in place and written back, in one transaction. With `keys` — the
+   * keys `change` reads and writes — only they are read, each taken out of the stored text by SQLite, and only those it
+   * changed or added are written, each in place (`json_set`, `json_remove`): the meta, which grows with the chat (its
+   * task graph, its helpers' threads), is never opened whole, and a change that changes nothing writes nothing.
+   * `change` is then handed an object of those keys alone (one it deletes and sets again keeps its place). Without
+   * `keys`, or where SQLite cannot read the stored text (`#metaTexts` `unread`), the meta is read and written whole. A
+   * meta that is no JSON object reads as none.
+   * → what `change` was handed, as written; null when there is no such chain.
+   * @param {string} chainId @param {(meta: Record<string, any>) => void} change @param {readonly string[]} [keys]
    * @returns {Record<string, any> | null}
    */
-  updateMeta(chainId, change) {
+  updateMeta(chainId, change, keys) {
+    const id = String(chainId);
     return this.#tx(() => {
-      const id = String(chainId);
+      const had = keys && keys.every(metaLabel) ? this.#metaTexts(id, keys) : undefined;
+      if (had === null) return null;
+      if (had && !had.unread) {
+        /** @type {Record<string, any>} */
+        const meta = {};
+        for (const [k, text] of had.texts) if (text !== null) meta[k] = JSON.parse(text);
+        change(meta);
+        this.#writeMetaKeys(id, [...new Set([...had.texts.keys(), ...Object.keys(meta)])], meta, had.texts);
+        return meta;
+      }
       const row = this.#q("SELECT meta_json FROM chains WHERE id = ?").get(id);
       if (!row) return null;
-      const meta = parseJson(row.meta_json, null) || {};
+      const was = parseJson(row.meta_json, null);
+      /** @type {Record<string, any>} */
+      const meta = was && typeof was === "object" && !Array.isArray(was) ? was : {};
       const native = meta.native === true;
       change(meta);
       if ((meta.native === true) !== native) this.#native.delete(id);
@@ -2697,14 +2765,85 @@ export class Archive {
   // A few keys onto the chain's meta as it is NOW. For a writer that read the meta before an await: writing its stale
   // copy back whole would undo whatever landed meanwhile (a goal accepted, a
   // ledger entry). Synchronous read-then-write sites need no such care.
-  /** @param {string} chainId @param {Record<string, any>} patch  `undefined` deletes a key */
+  /**
+   * Each key written in place, the rest of the meta never opened (`updateMeta` with keys): the stored text of each key
+   * is compared with the new, and one that says the same is not written. → the keys as written, or null when there is
+   * no such chain.
+   * @param {string} chainId @param {Record<string, any>} patch  `undefined` deletes a key
+   * @returns {Record<string, any> | null}
+   */
   mergeMeta(chainId, patch) {
-    return this.updateMeta(chainId, (meta) => {
+    const keys = Object.keys(patch || {});
+    const apply = (/** @type {Record<string, any>} */ meta) => {
       for (const [k, v] of Object.entries(patch || {})) {
         if (v === undefined) delete meta[k];
         else meta[k] = v;
       }
+    };
+    const id = String(chainId);
+    return this.#tx(() => {
+      const had = keys.every(metaLabel) ? this.#metaTexts(id, keys) : undefined;
+      if (had === null) return null;
+      if (had && !had.unread) {
+        /** @type {Record<string, any>} */
+        const meta = {};
+        apply(meta);
+        this.#writeMetaKeys(id, keys, meta, had.texts);
+        return meta;
+      }
+      const meta = this.updateMeta(id, apply);
+      return meta && Object.fromEntries(keys.filter((k) => Object.hasOwn(meta, k)).map((k) => [k, meta[k]]));
     });
+  }
+  /**
+   * Each key's JSON text as the chain's meta stores it — null where it holds none, or is no JSON object — or null when
+   * there is no such chain: SQLite takes each out of the stored text, which is not parsed here. `unread`: a stored text
+   * SQLite's JSON does not read — no JSON, or nested deeper than SQLite reads — which JavaScript may yet: its keys read
+   * as none here, and a write of it is made whole (`updateMeta`), so nothing JavaScript reads of it is lost.
+   * @param {string} id @param {readonly string[]} keys @returns {{ texts: Map<string, string | null>, unread: boolean } | null}
+   */
+  #metaTexts(id, keys) {
+    const cols = keys.map((_, i) => `, CASE WHEN json_valid(meta_json) AND json_type(meta_json) = 'object' THEN meta_json -> ? END AS k${i}`).join("");
+    const row = this.#q(`SELECT meta_json IS NOT NULL AND NOT json_valid(meta_json) AS unread${cols} FROM chains WHERE id = ?`).get(...keys.map(metaPath), id);
+    if (!row) return null;
+    return { texts: new Map(keys.map((k, i) => [k, row[`k${i}`] == null ? null : String(row[`k${i}`])])), unread: Number(row.unread) === 1 };
+  }
+  /**
+   * The keys of `next` written in place where their JSON text differs from what is stored (`had`), and those it no
+   * longer holds taken out: one UPDATE, the rest of the stored text kept byte for byte (a key where it stood, a new one
+   * last), as parsing the meta, changing it and `JSON.stringify` would write it. A meta that is no JSON object becomes
+   * the keys alone. A key not written in place (`metaInPlace`) is written with the meta whole. Nothing is written where
+   * nothing changed.
+   * @param {string} id @param {readonly string[]} keys @param {Record<string, any>} next @param {Map<string, string | null>} had
+   */
+  #writeMetaKeys(id, keys, next, had) {
+    /** @type {[string, string][]} */
+    const set = [];
+    /** @type {string[]} */
+    const gone = [];
+    for (const k of keys) {
+      const text = Object.hasOwn(next, k) ? JSON.stringify(next[k]) : undefined;
+      const was = had.get(k) ?? null;
+      if (text === undefined) {
+        if (was !== null) gone.push(k);
+      } else if (text !== was) set.push([k, text]);
+    }
+    if (!set.length && !gone.length) return;
+    if (![...set.map(([k]) => k), ...gone].every(metaInPlace)) {
+      const was = parseJson(this.#q("SELECT meta_json FROM chains WHERE id = ?").get(id)?.meta_json, null);
+      const meta = was && typeof was === "object" && !Array.isArray(was) ? was : {};
+      for (const [k] of set) meta[k] = next[k];
+      for (const k of gone) delete meta[k];
+      this.#q("UPDATE chains SET meta_json = ? WHERE id = ?").run(JSON.stringify(meta), id);
+    } else {
+      const pairs = set.map(() => ", ?, json(?)").join("");
+      const paths = gone.map(() => ", ?").join("");
+      const whole = set.map(() => "?, json(?)").join(", ");
+      this.#q(
+        `UPDATE chains SET meta_json = CASE WHEN json_valid(meta_json) AND json_type(meta_json) = 'object' THEN json_remove(json_set(meta_json${pairs})${paths}) ELSE json_object(${whole}) END WHERE id = ?`,
+      ).run(...set.flatMap(([k, t]) => [metaPath(k), t]), ...gone.map(metaPath), ...set.flatMap(([k, t]) => [k, t]), id);
+    }
+    if (keys.includes("native")) this.#native.delete(id);
   }
   // The chains whose task graph is open (HarnessV3-TaskGraph G2-9): as Filament starts, its runner fails what a restart
   // cut in each.
@@ -2750,9 +2889,13 @@ export class Archive {
   // One entry onto a list in the chain's meta, as it is NOW (like mergeMeta), keeping the newest `max`.
   /** @param {string} chainId @param {string} key @param {any} entry @param {number} max */
   appendMeta(chainId, key, entry, max) {
-    const meta = this.updateMeta(chainId, (m) => {
-      m[key] = [...(Array.isArray(m[key]) ? m[key] : []), entry].slice(-Math.max(1, max));
-    });
+    const meta = this.updateMeta(
+      chainId,
+      (m) => {
+        m[key] = [...(Array.isArray(m[key]) ? m[key] : []), entry].slice(-Math.max(1, max));
+      },
+      [key],
+    );
     return meta ? entry : null;
   }
   // The chain's newest turn number (0 before its first); `ended`: of the newest turn that finished.
@@ -2918,28 +3061,23 @@ export class Archive {
           ) > 0;
       // A harness session asked to be named by its first message (`autoTitle`): that message's first line, the first
       // time one reaches the model. The title is kept whether or not the index is on, as the create call's was. The ask
-      // is read as its one key of the meta, which grows with the chat: the meta is opened whole once, to take it off. A
-      // title it gave is marked Filament's (`autoNamed`), which the side model may name again once (app/chat-namer.js).
+      // is read as its one key of the meta, which grows with the chat, and taken off in place. A title it gave is marked
+      // Filament's (`autoNamed`), which the side model may name again once (app/chat-namer.js).
       if (!command && ownText.trim() && this.metaOf(chainId, ["autoTitle"])?.autoTitle) {
-        const c = this.#q("SELECT title, meta_json FROM chains WHERE id = ?").get(chainId);
-        const cm = parseJson(c?.meta_json, null);
-        if (cm?.autoTitle) {
-          if (!c.title) {
-            this.#q("UPDATE chains SET title = ? WHERE id = ?").run(firstLineTitle(ownText), chainId);
-            named = true;
-            cm.autoNamed = true;
-          }
-          delete cm.autoTitle;
-          this.#q("UPDATE chains SET meta_json = ? WHERE id = ?").run(JSON.stringify(cm), chainId);
+        const untitled = !this.#q("SELECT title FROM chains WHERE id = ?").get(chainId)?.title;
+        if (untitled) {
+          this.#q("UPDATE chains SET title = ? WHERE id = ?").run(firstLineTitle(ownText), chainId);
+          named = true;
         }
+        this.mergeMeta(chainId, { autoTitle: undefined, ...(untitled ? { autoNamed: true } : {}) });
       }
-      if (named && apart) this.#setMetaKey(chainId, "namedApart", true);
+      if (named && apart) this.mergeMeta(chainId, { namedApart: true });
       return { turnId, n, isNew: true };
     });
   }
   // meta.windows upkeep inside a caller's transaction: `{ [window]: { client } }`. A turn of a window the kept list
   // already names with its client writes nothing; otherwise the list is read and written as its one key
-  // (`#setMetaKey`), the rest of the meta, which grows with the chat, left as it is stored.
+  // (`mergeMeta`), the rest of the meta, which grows with the chat, left as it is stored.
   #stampWindow(chainId, window, client) {
     const kept = this.metaOf(String(chainId), ["windows"]);
     if (!kept) return;
@@ -2948,32 +3086,17 @@ export class Archive {
     const named = client ?? windows[window]?.client ?? null;
     if (stored && Object.hasOwn(stored, window) && stored[window]?.client === named) return;
     windows[window] = { client: named };
-    this.#setMetaKey(String(chainId), "windows", windows);
+    this.mergeMeta(String(chainId), { windows });
   }
   /**
-   * One key of a chain's meta written in place by SQLite (`json_set`), the rest of the stored text kept byte for byte:
-   * the meta as parsing it, setting the key and `JSON.stringify` would write it (the key where it stood, or last when
-   * new), without the meta opened whole. A meta that is no JSON object reads as none (`parseJson(...) || {}`) and
-   * becomes the key alone. Not for `native`, which `chainHead` keeps (`#native`). A key is a plain name.
-   * @param {string} chainId @param {string} key @param {any} value
-   */
-  #setMetaKey(chainId, key, value) {
-    if (!/^[A-Za-z_$][\w$]*$/.test(key) || key === "native") throw new Error(`Archive: "${key}" is no meta key #setMetaKey writes`);
-    const json = JSON.stringify(value);
-    this.#q(
-      `UPDATE chains SET meta_json = CASE WHEN json_valid(meta_json) AND json_type(meta_json) = 'object' THEN json_set(meta_json, '$.${key}', json(?)) ELSE json_object('${key}', json(?)) END WHERE id = ?`,
-    ).run(json, json, chainId);
-  }
-  /**
-   * Keys of a chain's meta written in place (`#setMetaKey`), the rest of its stored text kept and never opened whole:
-   * what a request writes of a meta that grows with the chat (brain.js `applyGoal`'s pin). A key whose value is
-   * undefined is left as it stands.
+   * Keys of a chain's meta written in place (`mergeMeta`), the rest of its stored text kept and never opened whole: what
+   * a request writes of a meta that grows with the chat (brain.js `applyGoal`'s pin). A key whose value is undefined is
+   * left as it stands.
    * @param {string} chainId @param {Record<string, any>} patch
    */
   setMetaKeys(chainId, patch) {
-    this.#tx(() => {
-      for (const [k, v] of Object.entries(patch || {})) if (v !== undefined) this.#setMetaKey(String(chainId), k, v);
-    });
+    const keys = Object.fromEntries(Object.entries(patch || {}).filter(([, v]) => v !== undefined));
+    if (Object.keys(keys).length) this.mergeMeta(chainId, keys);
   }
   // The chain's window list (D2), as it stands — built from the turns the first time it is needed and persisted, then
   // kept up to date by beginTurn. → { [window]: { client } }
@@ -2986,15 +3109,11 @@ export class Archive {
     if (kept.windows && typeof kept.windows === "object" && Object.keys(kept.windows).length) return kept.windows;
     if (!this.#q("SELECT 1 AS x FROM turns WHERE chain_id = ? LIMIT 1").get(String(chainId))) return {};
     return this.#tx(() => {
-      const row = this.#q("SELECT meta_json FROM chains WHERE id = ?").get(String(chainId));
-      if (!row) return {};
-      const meta = parseJson(row.meta_json, null) || {};
-      if (meta.windows && typeof meta.windows === "object" && Object.keys(meta.windows).length) return meta.windows;
+      const had = this.metaOf(String(chainId), ["windows"]);
+      if (!had) return {};
+      if (had.windows && typeof had.windows === "object" && Object.keys(had.windows).length) return had.windows;
       const built = this.#windowsFromTurns(chainId);
-      if (built.changed) {
-        meta.windows = built.windows;
-        this.#q("UPDATE chains SET meta_json = ? WHERE id = ?").run(JSON.stringify(meta), String(chainId));
-      }
+      if (built.changed) this.mergeMeta(String(chainId), { windows: built.windows });
       return built.windows;
     });
   }
@@ -3374,14 +3493,11 @@ export class Archive {
     const msg = visualMessage(v);
     const whole = Buffer.byteLength(JSON.stringify(msg));
     if (whole > this.caps.messageBytes) return { ok: false, bytes: whole, cap: this.caps.messageBytes };
-    return this.#tx(() => {
-      const row = this.#q("SELECT meta_json FROM chains WHERE id = ?").get(String(chainId));
-      if (!row) throw new Error(`Archive: no session ${chainId}`);
-      const meta = parseJson(row.meta_json, null) || {};
-      const listed = this.#listVisual(meta, msg, v);
-      this.#q("UPDATE chains SET meta_json = ? WHERE id = ?").run(JSON.stringify(meta), String(chainId));
-      return { ok: true, bytes: listed.bytes };
-    });
+    /** @type {{ bytes: number } | undefined} */
+    let listed;
+    const meta = this.updateMeta(chainId, (m) => void (listed = this.#listVisual(m, msg, v)), ["visuals"]);
+    if (!meta || !listed) throw new Error(`Archive: no session ${chainId}`);
+    return { ok: true, bytes: listed.bytes };
   }
   /**
    * A visual's code kept as a message, and listed in `meta.visuals` in its place: one with the same id is replaced.

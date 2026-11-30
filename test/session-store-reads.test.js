@@ -147,7 +147,8 @@ describe("the archive", () => {
       const head = archive.chainHead(id);
       const chain = archive.getChain(id);
       assert.equal(parses, 1, "only getChain parsed the big meta");
-      assert.deepEqual(head, { id, key: chain.key, project_id: chain.project_id, client: chain.client, model: chain.model, kind: "interactive", turns: 1, native: true });
+      assert.deepEqual(head, { id, key: chain.key, project_id: chain.project_id, client: chain.client, model: chain.model, title: chain.title, preview: chain.preview, kind: "interactive", turns: 1, last_at: chain.last_at, native: true });
+      assert.deepEqual(archive.chainWith(id, ["pinned", "absent"]), { ...head, meta: { pinned: true } }, "the head, and of its meta the keys named");
       assert.ok(head?.client, "the client a chain was opened by");
       assert.deepEqual(archive.metaOf(id, ["goal", "pinned", "absent"]), { goal: { status: "active", text: "Ship" }, pinned: true });
       assert.equal(parses, 1);
@@ -156,7 +157,11 @@ describe("the archive", () => {
     }
     assert.equal(archive.chainHead("nope"), null);
     assert.equal(archive.metaOf("nope", ["goal"]), null);
-    assert.throws(() => archive.metaOf(id, ["a.b"]), /no meta key/);
+    // A key is named in a quoted path: a dot or a bracket is the key's own, never a path into another key.
+    archive.mergeMeta(id, { "a.b": 1, a: { b: 2 } });
+    assert.deepEqual(archive.metaOf(id, ["a.b", "a"]), { "a.b": 1, a: { b: 2 } });
+    assert.deepEqual(archive.metaOf(id, ["goal[0]"]), {});
+    assert.throws(() => archive.metaOf(id, ['a"b']), /no meta key/, "a quoted label holds no double quote");
   });
 
   // (fails before: yes — no chainHead)
@@ -492,23 +497,39 @@ describe("the writers", () => {
     }
   });
 
-  // (fails before: yes — each write read the chain whole first; a thread's save read it again to merge)
+  // (fails before: yes — each write read the chain whole first; a thread's save read it again to merge. And until
+  // pf-meta of 11-30 each write parsed the meta whole and wrote it back whole)
   test("the sub-agents' writers read no chain whole, and a thread's save writes the meta once, the other threads as kept", () => {
     const sessions = sessionsWith();
     const id = chatWith(0, sessions);
     /** @param {string} tid @param {string} prompt */
     const thread = (tid, prompt) => /** @type {any} */ ({ id: tid, status: "done", startedAt: 1, card: { tag: "x", name: "X", thinks: "think" }, team: null, exchanges: [{ startedAt: 2, prompt, outcome: { report: `report of ${prompt}`, tokens: 5 } }] });
-    const reads = spied("getChain", () =>
-      spied("updateMeta", () => {
-        sessions.saveSubagentThread(id, thread("a", "one"), 30);
-        sessions.saveSubagentThread(id, thread("b", "two"), 30);
-        sessions.saveSubagentQueue(id, [{ text: "q", from: "a", description: "d", kind: "report" }]);
-        sessions.saveSubagentHeld(id, [{ text: "h", agentId: "a", exchange: 1, description: "d" }]);
-        sessions.subagentMark(id, { event: "sent", agentId: "a", exchange: 1 });
-      }),
-    );
+    assert.equal(archive.getChain(id).meta.native, true, "a meta of the chat's own, beside the helpers' keys");
+    /** @type {string[]} */
+    const parsed = [];
+    const parse = JSON.parse;
+    JSON.parse = /** @type {any} */ ((/** @type {any[]} */ ...args) => (parsed.push(String(args[0])), parse.apply(JSON, /** @type {any} */ (args))));
+    /** @type {any} */
+    let reads;
+    try {
+      reads = spied("getChain", () =>
+        spied("updateMeta", () =>
+          spied("mergeMeta", () => {
+            sessions.saveSubagentThread(id, thread("a", "one"), 30);
+            sessions.saveSubagentThread(id, thread("b", "two"), 30);
+            sessions.saveSubagentQueue(id, [{ text: "q", from: "a", description: "d", kind: "report" }]);
+            sessions.saveSubagentHeld(id, [{ text: "h", agentId: "a", exchange: 1, description: "d" }]);
+            sessions.subagentMark(id, { event: "sent", agentId: "a", exchange: 1 });
+          }),
+        ),
+      );
+    } finally {
+      JSON.parse = parse;
+    }
     assert.equal(reads.calls.length, 0, "no chain read whole");
-    assert.equal(reads.value.calls.filter((c) => c.args[0] === id).length, 5, "each write one read-modify-write of the meta");
+    const writes = [...reads.value.calls, ...reads.value.value.calls].filter((/** @type {any} */ c) => c.args[0] === id);
+    assert.equal(writes.length, 5, "each write one read-modify-write of its keys");
+    assert.ok(!parsed.some((t) => t.includes('"native":true')), "the meta never parsed whole: each key is read alone");
     const before = archive.getChain(id).meta.subagentThreads;
     const again = spied("updateMeta", () => sessions.saveSubagentThread(id, thread("a", "three"), 30));
     assert.equal(again.calls.length, 1);

@@ -370,6 +370,96 @@ test("a turn's window stamp writes its key in place, the rest of the meta byte f
   });
 });
 
+// (fails before: yes — pf-meta of 11-30: every mergeMeta, updateMeta and appendMeta parsed the whole meta and wrote it
+// back whole, a write that changed nothing too; a meta that was a JSON array kept none of the keys written onto it)
+test("a write of a few meta keys writes them in place: the rest byte for byte, nothing where nothing changed, the meta never parsed whole", async () => {
+  await withArchive(async (a) => {
+    const ch = a.chainForKey("keys", { project: null, client: "opencode", model: "m" });
+    a.mergeMeta(ch.id, { big: "x".repeat(BIG + 10), "7": { z: 1 }, odd: "  \ud800 \u0000 \"q\" 😀", tail: null, list: [1] });
+    const stored = () => String(a.db.prepare("SELECT meta_json FROM chains WHERE id = ?").get(ch.id).meta_json);
+    const changes = () => Number(a.db.prepare("SELECT total_changes() AS n").get().n);
+    const want = JSON.parse(stored());
+    /** @param {string} what @param {() => any} write @param {(w: any) => void} edit */
+    const writes = async (what, write, edit) => {
+      edit(want);
+      const { value, n } = await bigParses(write);
+      assert.equal(n, 0, `${what}: the big meta not parsed`);
+      assert.equal(stored(), JSON.stringify(want), `${what}: the text a whole write makes`);
+      return value;
+    };
+    assert.deepEqual(await writes("a key changed", () => a.mergeMeta(ch.id, { tail: { at: 1 } }), (w) => (w.tail = { at: 1 })), { tail: { at: 1 } }, "the keys as written alone");
+    await writes("a key added, one taken off", () => a.mergeMeta(ch.id, { fresh: [true], odd: undefined }), (w) => ((w.fresh = [true]), delete w.odd));
+    await writes("a key taken off alone", () => a.mergeMeta(ch.id, { fresh: undefined }), (w) => delete w.fresh);
+    const spent = await writes(
+      "a key read and written",
+      () => a.updateMeta(ch.id, (/** @type {any} */ m) => (m.list = [...m.list, m.list.length + 1]), ["list"]),
+      (w) => (w.list = [1, 2]),
+    );
+    assert.deepEqual(spent, { list: [1, 2] }, "updateMeta hands its change the keys alone");
+    await writes("an entry onto a list", () => a.appendMeta(ch.id, "list", 3, 2), (w) => (w.list = [2, 3]));
+    // A key an object orders first, or one no quoted path holds, is written with the meta whole, where JSON.stringify
+    // puts it.
+    want[9] = "nine";
+    a.mergeMeta(ch.id, { 9: "nine" });
+    assert.equal(stored(), JSON.stringify(want), "a key an object orders first");
+    want['a"b'] = 1;
+    a.mergeMeta(ch.id, { 'a"b': 1 });
+    assert.equal(stored(), JSON.stringify(want), "a key with a double quote");
+    assert.deepEqual(a.metaOf(ch.id, ["9", "tail"]), { 9: "nine", tail: { at: 1 } });
+    // A write that changes nothing writes nothing.
+    const at = changes();
+    await writes("the same again", () => a.mergeMeta(ch.id, { tail: { at: 1 }, gone: undefined }), () => {});
+    a.updateMeta(ch.id, () => {}, ["list"]);
+    a.appendMeta(ch.id, "list", 3, 1);
+    assert.equal(changes(), at + 1, "the list cut to its newest is the one write");
+    want.list = [3];
+    assert.equal(stored(), JSON.stringify(want));
+    // No such chain: nothing.
+    assert.equal(a.mergeMeta("nope", { tail: 1 }), null);
+    assert.equal(a.updateMeta("nope", () => {}, ["tail"]), null);
+    // A meta that is no JSON object becomes the keys written.
+    for (const text of ["[1]", "not json", null]) {
+      a.db.prepare("UPDATE chains SET meta_json = ? WHERE id = ?").run(text, ch.id);
+      a.mergeMeta(ch.id, { k: 1 });
+      assert.equal(stored(), '{"k":1}', `over ${text}`);
+    }
+    // One SQLite's JSON does not read and JavaScript does — nested past SQLite's depth — is written whole, as before:
+    // none of it is lost, and a key read and written is read as it stands.
+    let deep = /** @type {any} */ (1);
+    for (let i = 0; i < 1100; i++) deep = { d: deep };
+    const nested = { deep, spend: { usd: 2 } };
+    a.db.prepare("UPDATE chains SET meta_json = ? WHERE id = ?").run(JSON.stringify(nested), ch.id);
+    assert.equal(Number(a.db.prepare("SELECT json_valid(meta_json) AS v FROM chains WHERE id = ?").get(ch.id).v), 0, "past what SQLite reads");
+    a.mergeMeta(ch.id, { k: 1 });
+    a.updateMeta(ch.id, (/** @type {any} */ m) => (m.spend = { usd: m.spend.usd + 1 }), ["spend"]);
+    assert.equal(stored(), JSON.stringify({ deep, spend: { usd: 3 }, k: 1 }));
+  });
+});
+
+// (fails before: yes — pf-meta of 11-30: the session list read each of its fifty rows whole, its meta parsed and its
+// settings layer opened, to show a dozen keys and whether a layer is there)
+test("the session list's rows read the keys a list shows of each chat's meta, and no meta whole", async () => {
+  await withArchive(async (a) => {
+    const big = a.chainForKey("big", { project: null, client: "harness", model: "m" });
+    a.mergeMeta(big.id, { big: "x".repeat(BIG + 10), pinned: true, cwd: "C:/w", fork: null, places: ["C:/x"] });
+    a.setChainSettings(big.id, { model: { name: "m" } });
+    const bare = a.chainForKey("bare", { project: null, client: "harness", model: "m" });
+    a.db.prepare("UPDATE chains SET meta_json = ? WHERE id = ?").run("not json", bare.id);
+    const { value: rows, n } = await bigParses(() => a.listChains({ archived: "all", keys: ["pinned", "cwd", "fork", "places", "absent"] }));
+    assert.equal(n, 0, "no meta parsed whole");
+    const byId = new Map(rows.map((/** @type {any} */ r) => [r.id, r]));
+    assert.deepEqual(byId.get(big.id).meta, { pinned: true, cwd: "C:/w", places: ["C:/x"] }, "the keys asked for; one holding null reads as absent");
+    assert.deepEqual(byId.get(bare.id).meta, {}, "a meta that does not read: none");
+    assert.equal(byId.get(big.id).meta_json, undefined, "the stored text is not handed out");
+    assert.equal(byId.get(big.id).settings_json, undefined);
+    assert.equal(byId.get(big.id).ownSettings, true, "whether a settings layer is there, unopened");
+    assert.equal(byId.get(bare.id).ownSettings, false);
+    assert.deepEqual(a.listChains({ ids: [big.id], keys: ["cwd"] })[0].meta, { cwd: "C:/w" }, "one key alone");
+    assert.deepEqual(a.listChains({ ids: [big.id] })[0].meta, {}, "none asked for, none read");
+    assert.throws(() => a.listChains({ keys: ['a"b'] }), /no meta key/);
+  });
+});
+
 // (fails before: yes — the errata were read off the chain read whole, its meta parsed twice)
 test("a session's errata are taken as their one key", async () => {
   await world({}, async (w) => {

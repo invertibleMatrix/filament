@@ -724,6 +724,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return !!s && Number(s.turn) >= archive().newestTurnN(chain.id);
   };
   /**
+   * What a turn's end reads of its chat (`pausedNow`, `stoppedSince`): its id and those two keys of its meta alone, or
+   * null where the chat is gone. @param {string} chainId
+   */
+  const endReadOf = (chainId) => {
+    const meta = archive().metaOf(String(chainId), ["paused", "lastStop"]);
+    return meta && { id: String(chainId), meta };
+  };
+  /**
    * Why Filament starts no turn by itself in a chat, whenever it is asked, or null (the review of 11-11: the rule stood
    * in the start's sweep alone, so a chat archived while its command or its sub-agent ran still took wakes, goal rounds,
    * come-backs and idle check-ins): the person archived it — out of their tree, nothing goes on in it by itself until
@@ -894,7 +902,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   const idleTurnEnded = (chainId, live, mine) =>
     idleStep(chainId, () => {
       if (!idleWake) return;
-      const chain = archive().getChain(chainId);
+      const chain = endReadOf(chainId);
       if (!chain || live.cancel.signal.aborted || mine.at(-1)?.meta?.stopped || pausedNow(chain) || stoppedSince(chain)) return void idleWake.cancel(chainId);
       idleWake.ended(chainId);
     });
@@ -1651,11 +1659,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const mine = hits.filter((r) => r.from === "chat");
     if (mine.length) {
       const folder = cwdOf(chain);
-      archive().updateMeta(chain.id, (meta) => {
-        const left = mine.reduce((kept, r) => withoutKept(kept, { command: r.pattern, hand: r.tool, folder }), keptOf(meta[ALWAYS_RUN]));
-        if (left.length) meta[ALWAYS_RUN] = left;
-        else delete meta[ALWAYS_RUN];
-      });
+      archive().updateMeta(
+        chain.id,
+        (meta) => {
+          const left = mine.reduce((kept, r) => withoutKept(kept, { command: r.pattern, hand: r.tool, folder }), keptOf(meta[ALWAYS_RUN]));
+          if (left.length) meta[ALWAYS_RUN] = left;
+          else delete meta[ALWAYS_RUN];
+        },
+        [ALWAYS_RUN],
+      );
     }
     return { ok: true, forgot: hits, ...writeAnswer(settingsOf(chain.id)) };
   }
@@ -1746,11 +1758,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return /** @type {{ commands: string[] }} */ (read).commands[0];
     });
     let full = false;
-    archive().updateMeta(chain.id, (meta) => {
-      const now = withKept(keptOf(meta[ALWAYS_RUN]), { hand, folder: k.folder, commands }, Date.now());
-      if (now) meta[ALWAYS_RUN] = now;
-      else full = true;
-    });
+    archive().updateMeta(
+      chain.id,
+      (meta) => {
+        const now = withKept(keptOf(meta[ALWAYS_RUN]), { hand, folder: k.folder, commands }, Date.now());
+        if (now) meta[ALWAYS_RUN] = now;
+        else full = true;
+      },
+      [ALWAYS_RUN],
+    );
     if (full) throw refusal(409, `this chat keeps ${ALWAYS_MAX} commands already: Forget one in the permission switch first`);
     return { ok: true, kept: commands, ...writeAnswer(settingsOf(chain.id)) };
   }
@@ -2690,7 +2706,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (input?.settingsPatch && typeof input.settingsPatch === "object" && Object.keys(input.settingsPatch).length)
       patchSettings(chain.id, { patch: input.settingsPatch }, { via: "turn" });
     const cfg = config.get();
-    const settings = settingsOf(chain.id);
+    // The chat's layers resolved — its document, where each knob comes from, its hash —, what the turn reads: never the
+    // Settings page's whole answer (`settingsOf`), its usage, price and rules in force.
+    const settings = settingsBase(chain).resolved;
     const eff = settings.effective;
     // A session opened from another client's chain has no document of its own yet: its turns keep the chain's model.
     const modelName = String(eff.model?.name || chain.model || "").trim();
@@ -3934,7 +3952,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   function carriedEnded(chain, live, rowsOf, { queued, letters, exits, halt, byItself, failed }) {
     try {
       const rows = rowsOf();
-      const stands = archive().getChain(chain.id);
+      const stands = endReadOf(chain.id);
       if (!stands || rows.some((t) => t.meta?.command || refusedTurn(t)) || pausedNow(stands)) return;
       if (!rows.length && !failed && !live.cancel.signal.aborted) return;
       // The history is read as the next turn will read it. A turn Filament's stop cut keeps its running mark, and the
@@ -4520,7 +4538,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         keptTexts.delete(`${chainId}\nthread\n${oldest.id}`);
       }
       meta.subagentThreads = list;
-    });
+    }, ["subagentThreads"]);
   }
 
   /**

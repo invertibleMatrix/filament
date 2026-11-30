@@ -245,6 +245,11 @@ const READER_MAX_FILES = 20;
 /** Where a fold in the middle of a turn aims to land, as a share of the window: the loop spaces its folds by it (loop.js). */
 const MID_TURN_LAND = 0.4;
 const READER_MAX_CHARS = 200_000;
+/**
+ * The keys of its chat's meta a turn reads as it starts (`chainMeta`), each read alone: the meta grows with the chat
+ * (its helpers' threads, its letters). Its task graph is read where the turn has one.
+ */
+const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves", "environment", "instructionsRead", "instructionsTold", "routine"]);
 
 /**
  * @typedef {object} AgentTurnArgs
@@ -805,8 +810,8 @@ export function createAgentLoopTurn(deps) {
     // restart, or a park let go whose question an undone rewind brought back — and the answer rebuilds the conversation
     // from the composed history plus the reply that was waiting. A park of a kind no turn pauses on (`PAUSE_KINDS`)
     // waits for nothing: this message starts a turn of its own.
-    if (!resume && !host && chainRef && archiveOf?.getChain) {
-      const stored = archiveOf.getChain(chainRef)?.meta?.paused;
+    if (!resume && !host && chainRef && archiveOf?.metaOf) {
+      const stored = archiveOf.metaOf(chainRef, ["paused"])?.paused;
       if (stored?.dangling && PAUSE_KINDS.includes(stored.kind) && stored.expires > Date.now()) {
         // What stands ahead of the reply that asked, as the session's composition sends it (`resumeAhead`); a client
         // with no such word sends its own history, whose last reply is the question's, which rides in the waiting reply.
@@ -1274,7 +1279,8 @@ export function createAgentLoopTurn(deps) {
     const recordHooks = (outcomes) => recordHookRuns(rec, ops, outcomes, sessionChain);
     // A session has started once a turn got past its session-start hooks (`meta.hooksStarted`): a blocked or failed
     // first turn leaves the next one to run them again, rather than the turn number alone deciding.
-    const chainMeta = sessionChain && archiveOf?.getChain ? archiveOf.getChain(sessionChain)?.meta || {} : {};
+    /** @type {Record<string, any>} */
+    const chainMeta = sessionChain && archiveOf?.metaOf ? archiveOf.metaOf(sessionChain, graphChain ? [...TURN_META, "graph"] : TURN_META) || {} : {};
     if (hooks && anew && !host && (memState?.prep?.turnN === 1 || (memState?.prep?.turnN && !chainMeta.hooksStarted && hooksFor(doc, "session-start").length))) {
       const started = await hooks.sessionStart();
       recordHooks(started);
@@ -1498,7 +1504,7 @@ export function createAgentLoopTurn(deps) {
     // loop's furniture with them less without — kept on the session for `/autofit` (TL-D22), whose furniture
     // (`loopFixedOf`) counts it for the servers the session still has, each server's share in proportion to its
     // tools' weight. Rewritten only when it changed.
-    if (!host && sessionChain && archiveOf?.mergeMeta && archiveOf?.getChain) {
+    if (!host && sessionChain && archiveOf?.mergeMeta && archiveOf?.metaOf) {
       const live = mcpServers.filter((s) => s.conn);
       // The skill tool is the skills', not a server's: it stays on the loop's side of the split.
       const loopOwn = skillOn ? [...own, SKILL_TOOL] : own;
@@ -1514,7 +1520,7 @@ export function createAgentLoopTurn(deps) {
         given += share;
         return { key: specKey(/** @type {any} */ (mcpSpecs.find((m) => m.name === s.name))), name: s.name, tokens: share };
       });
-      const had = archiveOf.getChain(sessionChain)?.meta?.mcpWeight;
+      const had = archiveOf.metaOf(sessionChain, ["mcpWeight"])?.mcpWeight;
       if (JSON.stringify(weight) !== JSON.stringify(had || [])) archiveOf.mergeMeta(sessionChain, { mcpWeight: weight.length ? weight : undefined });
     }
 
@@ -2618,7 +2624,7 @@ export function createAgentLoopTurn(deps) {
         // chat another machine's agents started, which may answer its asks.
         machines: commandsThere
           ? {
-              agentsChat: typeof chainMeta.agentDevice === "string",
+              agentsChat,
               answer: (id, o) => (runs ? runs.awaitAnswer(rec.id, id, o) : Promise.resolve(null)),
               start: (input, o) => commandsThere.start(input, { folder: o.root, owner: shellOwner, ask: o.ask, rule: o.rule ?? null, signal: o.signal ?? null, mode: o.mode ?? null }),
             }
@@ -2824,9 +2830,9 @@ export function createAgentLoopTurn(deps) {
             : undefined,
           // The MCP servers' mark: a turn that failed or was cut off leaves it for the next turn's note.
           ...(mcpTrack && JSON.stringify(mcpSeen) !== JSON.stringify(mcpNow) && out.status !== "failed" && out.status !== "aborted" ? { mcpSeen: mcpNow } : {}),
-          // And for a move's word (GW-D86).
-          ...(moved && out.status !== "failed" && out.status !== "aborted" ? toldPatch(chainMeta, moved.ids) : {}),
         });
+        // And for a move's word (GW-D86): marked on the moves as they stand now, so one made while the turn ran is kept.
+        if (moved && out.status !== "failed" && out.status !== "aborted") archiveOf.updateMeta?.(sessionChain, (/** @type {any} */ m) => Object.assign(m, toldPatch(m, moved.ids)), ["moves"]);
       } catch (/** @type {any} */ e) {
         log("warn", `${rec.id} pause bookkeeping failed: ${e.message}`);
       }

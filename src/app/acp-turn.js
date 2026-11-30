@@ -4507,11 +4507,7 @@ export function createAcpTurn(deps) {
       const conv = otherConv();
       if (conv) conv.otherModel = pair;
       try {
-        if (otherChat)
-          memory?.archive?.updateMeta(otherChat, (meta) => {
-            if (pair) meta.otherModel = pair;
-            else delete meta.otherModel;
-          });
+        if (otherChat) memory?.archive?.mergeMeta(otherChat, { otherModel: pair || undefined });
       } catch (/** @type {any} */ e) {
         log("warn", `${rec.id} what this chat was told of the model that answered was not kept: ${e.message}`);
       }
@@ -6133,7 +6129,7 @@ export function createAcpTurn(deps) {
     // chat memory leaves out too.
     if (moved && !hungUp && memChain) {
       try {
-        memory.archive?.updateMeta(memChain, (meta) => Object.assign(meta, toldPatch(meta, moved.ids)));
+        memory.archive?.updateMeta(memChain, (meta) => Object.assign(meta, toldPatch(meta, moved.ids)), ["moves"]);
       } catch (/** @type {any} */ e) {
         log("warn", `${rec.id} the move's word was not kept: ${e.message}`);
       }

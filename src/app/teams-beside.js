@@ -874,7 +874,7 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
     const next = new Set([...(add && on ? heardOf(String(mainId)) : []), ...keys]);
     heardTeams.set(String(mainId), next);
     try {
-      if (archive().getChain(String(mainId))) archive().mergeMeta(String(mainId), { heardTeams: [...next] });
+      archive().mergeMeta(String(mainId), { heardTeams: [...next] });
     } catch (/** @type {any} */ e) {
       log("warn", `teams beside: ${mainId}: the teams its message named were not kept (${e?.message || e})`);
     }
@@ -1055,7 +1055,7 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
      */
     released(chainId) {
       try {
-        if (archive().getChain(chainId)?.kind === "team") look(chainId);
+        if (archive().chainHead(chainId)?.kind === "team") look(chainId);
       } catch (/** @type {any} */ e) {
         log("warn", `teams beside: ${chainId} could not be looked at (${e?.message || e})`);
       }

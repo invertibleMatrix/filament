@@ -62,11 +62,7 @@ export class SessionPolicies {
   /** @param {string} chainId @param {import("./goal.js").Goal | null} goal */
   setGoal(chainId, goal) {
     if (!this.archive()) throw new Error(`no archive: ${this.archiveWhy()}`);
-    const ch = this.archive().getChain(chainId);
-    if (!ch) throw new Error("no such session");
-    const meta = ch.meta || {};
-    meta.goal = goal || undefined;
-    this.archive().setMeta(chainId, meta);
+    if (!this.archive().mergeMeta(chainId, { goal: goal || undefined })) throw new Error("no such session");
     return goal || null;
   }
 }

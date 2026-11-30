@@ -307,6 +307,9 @@ export const LISTED_KINDS = Object.freeze(["interactive", "fork"]);
 // conversation that was somebody's, i.e. all but the chains Filament opened for its own calls (a loop's ticks) and an
 // outside agent's MCP session, which holds what it was shown, no conversation (HarnessV3-Memory M7-D40).
 export const SEARCH_KINDS = Object.freeze(["interactive", "fork", "subagent"]);
+// The keys of a chat's meta its row in the session list reads (`sessions`), each taken out alone: a list reads fifty
+// chats, and each one's meta grows with it.
+const LISTED_META = Object.freeze(["lastLearn", "namedApart", "cwd", "places", "import", "pinned", "archived", "unread", "fork", "agentDevice", "agentFrom", "craft", "beside"]);
 // What recall quotes as words from a past session (HarnessV3-Memory M7-3): a person's own sessions and their forks. A
 // tick's are Filament's words, and an imported sub-agent's are the words of the agent that briefed it: none of them is
 // what the user typed.
@@ -2421,7 +2424,7 @@ export class MemoryBrain {
     if (dryRun && !this.#dry) {
       const real = this.archive;
       const noop = () => ({ turnId: null, n: null, isNew: false, id: null, deduped: true });
-      // What a meta write gives back is read by one writer alone, the tick's, which falls back to its own copy.
+      // A dry meta write writes nothing and gives back none, as for a chain there is not.
       const none = () => null;
       this.archive = new Proxy(real, {
         get: (t, k) =>
@@ -2441,7 +2444,7 @@ export class MemoryBrain {
             "rekeyChain",
           ].includes(k)
             ? noop
-            : k === "mergeMeta" || k === "appendMeta"
+            : k === "mergeMeta" || k === "appendMeta" || k === "updateMeta"
               ? none
               : k === "chainForKey"
                 ? // The chain the key names, looked up and left as it is (as `chainFor` does dry): none is made or touched.
@@ -2519,7 +2522,8 @@ export class MemoryBrain {
     // A loop's own tick is Filament's request, not the developer's: a chain it opens is marked so the session list (the
     // sidebar's tasks) leaves it out, while the archive keeps it for the run's inspectors.
     if (chain.isNew && tick && !meta.internal) {
-      meta = this.archive.mergeMeta(chain.id, { internal: "tick" }) || { ...meta, internal: "tick" };
+      this.archive.mergeMeta(chain.id, { internal: "tick" });
+      meta = { ...meta, internal: "tick" };
       this.archive.setChainKind?.(chain.id, "tick"); // the typed column the list filters on (HarnessV2 D4)
     }
     if (tr) {
@@ -5317,6 +5321,7 @@ export class MemoryBrain {
       archived,
       limit: !query && ids ? Math.max(limit, ids.length) : limit,
       offset,
+      keys: LISTED_META,
     }).filter((/** @type {any} */ c) => !aside(c.id));
     const itemCounts = this.archive.items.countsByChain
       ? this.archive.items.countsByChain(rows.map((c) => c.id))
@@ -5379,7 +5384,7 @@ export class MemoryBrain {
         open: st.open || [],
         matches: (hitsByChain.get(ch.id)?.hits || []).slice(0, 3),
         items: itemCounts.get(ch.id) || 0,
-        settings: !!ch.settings,
+        settings: ch.ownSettings,
         learned: last
           ? {
               at: last.at || null,
@@ -6726,12 +6731,7 @@ export class MemoryBrain {
     return list.filter((e) => e && e.ref && Number(e.at) >= since);
   }
   mute(chainId, on) {
-    const ch = this.archive.getChain(chainId);
-    if (!ch) return false;
-    const meta = parse(ch.meta_json) || {};
-    meta.muted = !!on;
-    this.archive.setMeta?.(chainId, meta);
-    return true;
+    return !!this.archive.mergeMeta(chainId, { muted: !!on });
   }
 }
 

@@ -1008,9 +1008,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
      * @param {string} chainId @param {string | null} words  their `/flow` words, or null for a message of another kind
      */
     asked(chainId, words) {
-      const a = archive();
-      if (!a.getChain(String(chainId || ""))) return;
-      a.mergeMeta(chainId, { flowAsk: words == null ? undefined : { goal: clean(words).slice(0, FLOW_LIMITS.goal), at: now(), drafted: null } });
+      archive().mergeMeta(String(chainId || ""), { flowAsk: words == null ? undefined : { goal: clean(words).slice(0, FLOW_LIMITS.goal), at: now(), drafted: null } });
     },
     /**
      * A flow drawn by hand (Agents › Flows) or from a saved one: a draft the person reads, edits and starts. Refused in

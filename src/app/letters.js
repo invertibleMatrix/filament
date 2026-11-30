@@ -115,11 +115,15 @@ export function createLetters(deps) {
   const waiting = new Map();
   /** @param {string} chainId @param {(r: LetterRecord) => void} fn */
   const update = (chainId, fn) =>
-    deps.archive()?.updateMeta?.(chainId, (/** @type {any} */ meta) => {
-      const r = recordOf(meta.letters);
-      fn(r);
-      meta.letters = r;
-    });
+    deps.archive()?.updateMeta?.(
+      chainId,
+      (/** @type {any} */ meta) => {
+        const r = recordOf(meta.letters);
+        fn(r);
+        meta.letters = r;
+      },
+      ["letters"],
+    );
   /** @param {string} id @returns {{ title: string } | null} */
   const chainOf = (id) => {
     const c = deps.archive()?.getChain?.(id);
