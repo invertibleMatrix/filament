@@ -32,6 +32,10 @@ Builds you make yourself send no usage counts unless you turn them on.
 
 To check the code: `npm test` runs the suite and `npm run typecheck` checks the types. The code is plain ES modules
 with JSDoc types and no build step; [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) maps every folder and file.
+`npm test -- test/a.test.js test/b.test.js` runs those files alone. A test file whose process still runs a minute
+after its tests ended is held by something it left open (a server with a request on it, a socket, a timer, a child
+process): it fails, naming what holds it, so close that in the test's own teardown. A test or hook that runs past five
+minutes fails too ([scripts/test.mjs](scripts/test.mjs)).
 
 ## Be decent
 

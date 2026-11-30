@@ -288,7 +288,9 @@ test("the relay carries an agent's MCP messages to Filament's address side by si
     assert.match(JSON.parse(said).error.message, /^Filament's MCP server could not be reached/);
     assert.deepEqual(answersOf("text/event-stream", 'event: message\ndata: {"jsonrpc":"2.0",\ndata: "id":1,"result":{}}\n\ndata: [{"jsonrpc":"2.0","id":2,"result":{}}]\n\n').map((m) => m.id), [1, 2]);
   } finally {
-    server.close();
+    // A call still open on it — a check that failed left the relay mid-call — ends too: a close alone waits for it.
+    server.closeAllConnections();
+    await new Promise((r) => server.close(() => r(undefined)));
   }
 });
 
