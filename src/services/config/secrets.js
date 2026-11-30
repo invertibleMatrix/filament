@@ -2,8 +2,9 @@
 // key kept in `secret.key` next to the config. Copying config.json alone to another machine leaves the secrets
 // unreadable, which is the point; copy secret.key along with it to move an installation.
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
+import { writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { join } from "node:path";
+import { keptReads } from "../kept-reads.js";
 import { SECRET_HEADER_RE } from "../../core/redact.js";
 import { upstreamBaseUrl } from "../../core/routing.js";
 
@@ -139,10 +140,18 @@ export function keysSentTo(cfg) {
   return out;
 }
 
+/** The key files' texts, kept while each stands (services/kept-reads.js): a value opened at every model round reads its key once. */
+const keyTexts = keptReads((text) => text);
+
 export function loadKey(dataDir, { create = true } = {}) {
   const file = join(dataDir, "secret.key");
-  if (existsSync(file)) {
-    const raw = readFileSync(file, "utf8").trim();
+  let raw = null;
+  try {
+    raw = keyTexts.read(file).trim();
+  } catch (e) {
+    if (e?.code !== "ENOENT" && e?.code !== "ENOTDIR") throw e;
+  }
+  if (raw !== null) {
     const key = Buffer.from(raw, "base64");
     if (key.length === 32) return key;
     // Never replace an unreadable key: every stored secret was encrypted with it, and a fresh key would silently turn

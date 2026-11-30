@@ -592,6 +592,8 @@ export function createEnvironmentKeeper({ capture, limit = 256 }) {
   /** @type {Map<string, EnvironmentFacts | null>} */
   const held = new Map();
   return {
+    /** Whether the session's facts for the folder are held: its stored capture is then not read. @param {{ key: string, root: string }} a */
+    holds: ({ key, root }) => held.has(`${key}\n${root}`),
     /**
      * @param {{ key: string, root: string, stored?: any, store?: ((facts: EnvironmentFacts) => void) | null }} a
      * @returns {Promise<EnvironmentFacts | null>}

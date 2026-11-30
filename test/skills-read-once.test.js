@@ -1,7 +1,8 @@
 // @ts-check
 // Every agent turn of every chat lists the skills on at its place (skills.js `loadSkills`), and read each one's file
 // anew: a stat, an open, a read of its first bytes and its front matter parsed, per skill per turn. A skill's file is
-// read again only once its size or time moved — an edit is seen on the next turn — and otherwise its reading stands.
+// read again only once its stat moved — an edit is seen on the next turn — and otherwise its reading stands; one changed
+// just before it was read is read again each time (services/kept-reads.js `statStands`).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync, utimesSync } from "node:fs";
@@ -9,6 +10,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadSkills } from "../src/app/agent/skills.js";
+import { RACY_MS } from "../src/services/kept-reads.js";
 
 const dir = mkdtempSync(join(tmpdir(), "skills-once-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -36,9 +38,11 @@ const opening = (fn) => {
 };
 
 // (fails before: yes — each listing opened and read every skill's file again)
-test("a skill's file is read once while it stays as it was; an edit is read on the next listing", () => {
+test("a skill's file is read once while it stays as it was; an edit is read on the next listing", async () => {
   const paths = ["deploy", "review", "release"].map((n) => skill(n, `the ${n} procedure`));
   const doc = { skills: { yours: paths.map((path, i) => ({ name: ["deploy", "review", "release"][i], path })), plugins: [{ plugin: "kit", path: skill("lint", "lint the code") }] } };
+  // The files stand as a Library's do: changed longer ago than a stat is trusted for.
+  await new Promise((r) => setTimeout(r, RACY_MS + 200));
   const first = opening(() => loadSkills(doc));
   assert.equal(first.opened, 4, "each read once");
   assert.deepEqual(first.value.skills.map((s) => [s.name, s.description, s.triggers]), [

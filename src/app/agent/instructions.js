@@ -14,12 +14,13 @@
 // what the loop has, none of it twice. What it read itself is pinned as it read it (`ownPin`, kept with its session's
 // context: adapters/agents/context.js `ownRead`): the files left to it are those it read then, and one of them that
 // changed since is told as it reads now, as the loop is told of a file that changed (`instructionsChanged`).
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { markdownUnder, resolveInside } from "../../adapters/tools/fs-fence.js";
 import { globToRegExp } from "../../core/path-glob.js";
+import { keptReads } from "../../services/kept-reads.js";
 
 export const INSTRUCTIONS_FILE_CAP = 24_000;
 export const INSTRUCTIONS_SESSION_CAP = 12_000;
@@ -72,10 +73,17 @@ export const INSTRUCTIONS_HEADS = Object.freeze({ yours: "# The user's instructi
 /** A list knob's paths, each a non-empty string. @param {unknown} v @returns {string[]} */
 const pathsOf = (v) => (Array.isArray(v) ? v.filter((f) => typeof f === "string" && f.trim()) : []);
 
-/** A file's text; null where there is none to read: gone, a folder, unreadable. @param {string} abs */
+/**
+ * The instruction files' texts, kept while each stands: a turn reads them up to three times, and a round that touched
+ * files again. One past 256 KB, some ten times what its section tells of it (INSTRUCTIONS_FILE_CAP), is read each time.
+ */
+const textsKept = keptReads((text) => text, { bytes: 256 << 10 });
+
+/** A file's text (`textsKept`); null where there is none to read: gone, a folder, unreadable. @param {string} abs */
 const textAt = (abs) => {
   try {
-    return statSync(abs).isFile() ? readFileSync(abs, "utf8") : null;
+    const st = statSync(abs);
+    return st.isFile() ? textsKept.read(abs, st) : null;
   } catch {
     return null;
   }

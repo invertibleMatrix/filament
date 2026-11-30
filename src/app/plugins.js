@@ -19,6 +19,7 @@ import { estimateTokens } from "../core/tokens.js";
 import { HOOK_MOMENTS, checkValues, envAsksOf, fillPaths, fillSpec, hooksOf, inlineConflict, lspServersOf, mcpServersOf, notHereWords, partPaths, pluginEnv, runChangeWords, runKeyOf, userConfigOf } from "../core/plugin-parts.js";
 import { git as runGit } from "../adapters/git/snapshot.js";
 import { loadKey, open, seal } from "../services/config/secrets.js";
+import { keptReads } from "../services/kept-reads.js";
 import { SECRET_MARK, mergeServers } from "../services/mcp-servers.js";
 
 /**
@@ -106,12 +107,25 @@ function readJson(path) {
   }
 }
 
+/** The texts of the lists every model round reads — the plugins installed, their values per place —, kept while each file stands. */
+const listsKept = keptReads((text) => text);
+
+/** A list's value as `readJson` reads it, from its text kept while the file stands (`listsKept`): parsed anew, the caller's own. @param {string} path */
+function keptJson(path) {
+  try {
+    return JSON.parse(listsKept.read(path).replace(/^﻿/, ""));
+  } catch {
+    return null;
+  }
+}
+
 /** A file written whole, through a temporary one. @param {string} path @param {unknown} value */
 function writeJson(path, value) {
   mkdirSync(join(path, ".."), { recursive: true });
   const tmp = `${path}.${randomBytes(4).toString("hex")}.tmp`;
   writeFileSync(tmp, JSON.stringify(value, null, 2));
   renameSync(tmp, path);
+  listsKept.forget(path);
 }
 
 /** The entries of a folder; none where it is not one. @param {string} dir */
@@ -468,7 +482,7 @@ export function createPlugins({ dataDir, sources, git = runGit, now = Date.now, 
    * @returns {InstalledPlugin[]}
    */
   const all = () => {
-    const doc = readJson(listFile);
+    const doc = keptJson(listFile);
     const listed = isObject(doc) && Array.isArray(doc.plugins) ? doc.plugins.filter((p) => isObject(p) && typeof p.id === "string" && typeof p.folder === "string") : [];
     return listed.filter((p) => {
       if (asInstalled(p)) return true;
@@ -600,7 +614,7 @@ export function createPlugins({ dataDir, sources, git = runGit, now = Date.now, 
 
   /** @returns {Record<string, Record<string, Record<string, string | number | boolean>>>} place → plugin → key → value (a secret sealed) */
   const valuesAll = () => {
-    const doc = readJson(valuesFile);
+    const doc = keptJson(valuesFile);
     return isObject(doc) && isObject(doc.places) ? doc.places : {};
   };
   /** A place, checked. @param {unknown} place */

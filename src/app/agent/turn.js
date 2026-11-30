@@ -1081,6 +1081,24 @@ export function createAgentLoopTurn(deps) {
     const mcpLetGo = () => (ownMcp ? mcpPool.close(mcpKey) : Promise.resolve());
     // A run that ends some other way than through the loop's end lets them go with its reply.
     if (ownMcp) res?.once?.("close", () => void mcpLetGo());
+    // The session's Environment (below) is captured while the servers start and connect, beside them: what a server
+    // writes into the folder as it starts may be in its git facts or not, as it is one moment's look. A chat's own turn
+    // whose session-start or prompt-submit hooks may pull, switch a branch or write captures after them, as it always
+    // has. A sub-agent runs neither.
+    const envChain = !host && sessionChain && archiveOf?.getChain ? sessionChain : null;
+    // A patch has no checkout to read: its session's folder stands for it.
+    const envAt = { key: sessionKey, root: host?.workspace && host?.folder ? host.folder : root };
+    /** @param {any} stored */
+    const environmentFor = (stored) =>
+      /** @type {NonNullable<typeof environments>} */ (environments).forSession({
+        ...envAt,
+        stored: envChain ? stored : null,
+        store: envChain && archiveOf?.mergeMeta ? (facts) => archiveOf.mergeMeta(envChain, { environment: facts }) : null,
+      });
+    const hooksFirst = !host && anew && (hooksFor(memState?.sit?.settings, "session-start").length > 0 || hooksFor(memState?.sit?.settings, "prompt-submit").length > 0);
+    // The chain's stored capture, read only where the session's is not held already.
+    const storedEarly = () => (envChain && archiveOf?.metaOf && !environments?.holds(envAt) ? archiveOf.metaOf(envChain, ["environment"])?.environment : null);
+    const environmentEarly = host?.fork || !environments || hooksFirst ? null : environmentFor(storedEarly()).catch(() => null);
     const mcpServers = (mcpSpecs.length ? await mcpPool.servers(mcpKey, ownMcp ? mcpSpecs.map(inWorktree) : mcpSpecs, { cwd: mcpRoot, handlers: mcpHandlers }) : []).map((s) => ({ ...s, offer: s.conn ? nativeOffer(s.conn) : null }));
     tellRoots(mcpRootsTold, mcpServers, mcpRoot);
     if (ownMcp) (rec.changes ||= []).push(`agent: the session's MCP servers run in this worker's own worktree (${root}), started for its run and closed with it`);
@@ -1408,18 +1426,9 @@ export function createAgentLoopTurn(deps) {
     // A fork's system prompt already carries the main agent's instructions and skills, as they were sent.
     // The session's Environment (HarnessV3-SystemPrompt SP-D2): captured on its first turn and frozen — the session's
     // own agent stores it on its chain, so a later turn, and one after a restart, sends the same bytes. A sub-agent in
-    // a worktree captures its own folder's. A fork sends the main agent's prompt as it was, environment included.
-    const envChain = !host && sessionChain && archiveOf?.getChain ? sessionChain : null;
-    const environment =
-      forked || !environments
-        ? null
-        : await environments.forSession({
-            key: sessionKey,
-            // A patch has no checkout to read: its session's folder stands for it.
-            root: patchHold && host?.folder ? host.folder : root,
-            stored: envChain ? chainMeta.environment : null,
-            store: envChain && archiveOf?.mergeMeta ? (facts) => archiveOf.mergeMeta(envChain, { environment: facts }) : null,
-          });
+    // a worktree captures its own folder's. A fork sends the main agent's prompt as it was, environment included. It
+    // began beside the MCP servers' connect where no hook ran first (`environmentEarly`).
+    const environment = forked || !environments ? null : await (environmentEarly ?? environmentFor(chainMeta.environment));
     // The window the prompt names is the one every round is measured by (below).
     // A side agent works in its model's standard window, never the one its session chose — as a coding agent's does
     // (acp-turn.js): its line is the default share of "the context window model offers" (the owner's word of 10-25).

@@ -16,6 +16,7 @@ import { homedir } from "node:os";
 import { agentHomeVar, agentKey, agentLaunchEnv } from "../../core/catalogues.js";
 import { booksIn, findInLibrary, pagesWords } from "../skill-library.js";
 import { parseSkillFile } from "../../core/skill-file.js";
+import { statKey, statStands } from "../../services/kept-reads.js";
 
 // The front matter's reader is core's (an agent's own skills are weighed by it too, s6 g-agy): its importers here keep it.
 export { parseSkillFile };
@@ -95,10 +96,11 @@ function headOf(path, n) {
 }
 
 /**
- * Each skill's file as read for its line, by where it was read and the name it was read under, with the size and time
- * the file had then. Every agent turn of every chat lists the skills on at its place: a file whose size and time stand
- * is not opened again, and one the developer edited is read anew on the next turn. The oldest go past `READ_KEPT`.
- * @type {Map<string, { size: number, mtimeMs: number, skill: Skill }>}
+ * Each skill's file as read for its line, by where it was read and the name it was read under, with the stat the file
+ * had then (services/kept-reads.js `statKey`). Every agent turn of every chat lists the skills on at its place: a file
+ * whose stat stands is not opened again, and one the developer edited is read anew on the next turn; one changed just
+ * before its read is not kept (`statStands`). The oldest go past `READ_KEPT`.
+ * @type {Map<string, { key: string, skill: Skill }>}
  */
 const readKept = new Map();
 const READ_KEPT = 2 * SKILLS_MAX;
@@ -120,7 +122,7 @@ function readSkill(path, folder, plugin = "", kind = "skill", given = "") {
     st = statSync(path);
     if (!st.isFile()) return "missing";
     const had = readKept.get(key);
-    if (had && had.size === st.size && had.mtimeMs === st.mtimeMs) return had.skill;
+    if (had && had.key === statKey(st)) return had.skill;
     head = headOf(path, HEAD_BYTES);
     // Front matter longer than the first bytes: the whole file read for it.
     const start = head.text.replace(/^﻿/, "");
@@ -163,8 +165,10 @@ function readSkill(path, folder, plugin = "", kind = "skill", given = "") {
     kind,
   };
   readKept.delete(key);
-  readKept.set(key, { size: st.size, mtimeMs: st.mtimeMs, skill });
-  if (readKept.size > READ_KEPT) readKept.delete(/** @type {string} */ (readKept.keys().next().value));
+  if (statStands(st, Date.now())) {
+    readKept.set(key, { key: statKey(st), skill });
+    if (readKept.size > READ_KEPT) readKept.delete(/** @type {string} */ (readKept.keys().next().value));
+  }
   return skill;
 }
 
