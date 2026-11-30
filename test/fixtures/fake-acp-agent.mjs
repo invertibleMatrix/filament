@@ -1305,8 +1305,14 @@ async function handle(m) {
       return reply({ stopReason: "end_turn" });
     }
     if (/~spent\b/i.test(text) || process.env.FAKE_ACP_SPENT || (process.env.FAKE_ACP_SPENT_ON && text.includes(process.env.FAKE_ACP_SPENT_ON))) {
-      // `~thinkfirst`: at work on the prompt first — a thought —, then the plan's wall.
+      // `~thinkfirst`: at work on the prompt first — a thought —, then the plan's wall. `~callfirst`: a read it made
+      // first. `~noticefirst`: a model fallback's notice first, as a client that declares notices hears one (C21).
       if (/~thinkfirst\b/i.test(text)) say(sessionId, "agent_thought_chunk", "Looking first.", "t_spent");
+      if (/~callfirst\b/i.test(text)) {
+        notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "sp_r1", title: `Read ${s.cwd}/README.md`, kind: "read", status: "pending", rawInput: { file_path: `${s.cwd}/README.md` }, locations: [{ path: `${s.cwd}/README.md` }], ...named("Read") });
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "sp_r1", status: "completed", content: [{ type: "content", content: { type: "text", text: "hello agent" } }], ...named("Read") });
+      }
+      if (/~noticefirst\b/i.test(text)) notify(sessionId, { sessionUpdate: "notice", severity: "warning", title: "Model fallback", description: "claude-opus-5-5 was overloaded, so it went on with claude-sonnet-5-5." });
       planWindow({ status: "rejected", rateLimitType: "five_hour", utilization: 1, resetsAt: inSeconds(3600_000), isUsingOverage: false, overageStatus: "rejected", overageDisabledReason: "out_of_credits" });
       return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "rate_limit", details: "You've hit your 5-hour limit" } } });
     }

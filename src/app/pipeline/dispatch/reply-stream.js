@@ -21,7 +21,7 @@ import { createTierSniffer } from "../../../core/wire/usage.js";
 import { estimateBodyTokens } from "../../../core/tokens.js";
 import { parseModelSuffix } from "../../../core/shaping.js";
 import { observeRatio, totalInputOf } from "../../../services/token-calib.js";
-import { sseHead } from "../respond.js";
+import { openHead, sseHead } from "../respond.js";
 import { endOfRound, errorWordsOf } from "./verdict.js";
 
 /** @typedef {import("../context.js").RequestContext} RequestContext */
@@ -66,8 +66,8 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
   let theirs = null;
   /** The client is gone: it hung up, or a stop ended its request (route.js) — Filament's own end of the reply. */
   const gone = () => res.destroyed || ctx.client.abort.signal.aborted;
-  res.writeHead(200, sseHead({ "x-accel-buffering": "no", ...passthroughHeaders }));
-  res.flushHeaders?.();
+  // Under the head a coding agent before this candidate opened, where it handed the turn on in its stream.
+  if (openHead(res, 200, sseHead({ "x-accel-buffering": "no", ...passthroughHeaders }))) res.flushHeaders?.();
   /** @type {any} */
   let st;
   /** The staged path's reader of the upstream's own bytes for the tier it served. @type {ReturnType<typeof createTierSniffer> | null} */

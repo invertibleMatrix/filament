@@ -233,6 +233,7 @@ import { join } from "node:path";
 export const RUN_EVENT_FIELDS = Object.freeze({
   "run-start": "kind, title, parentId, meta, brief? — every run, published by the run log; brief: a sub-agent's run only, what a restart notice needs once the process that ran it is gone (agentId, exchange, description, task clipped at 600 characters, by, deliver) — on the event, never in the run's meta (the runs list stays small). A coding agent's turn: meta { engine (acp|cursor-sdk), upstream, model, root (its working folder), session (the agent's), chain }. The loop's: meta.hooks true where the session's hooks run commands in the run, which no call of it says (app/watchers/own-times.js keeps such a turn its chat's own time whole)",
   "run-end": "status, summary — every run; summary.unreadSteer counts messages queued but never read",
+  "handed-on": "upstream, agent, error — a coding agent's run: its agent failed before its answer began, and the route's next agent takes the turn on in the same run, whose next run-start names it; no run-end between them",
   "turn-state": "from, to, why, retry?, queue?, tokens?, woke? — agent: idle|sent|planning|acting|observing|paused|waiting|done|budget-stopped|stopped|aborted|failed. sent: a coding agent's prompt went out, its why the words ('sent — Claude is working', HarnessV3-FailurePoints §5.1 item 2). tokens: on planning, what the model call has thought so far in the agent's estimate (Claude's thinking_tokens), said again as it grows by a quarter. retry: on a waiting state, a model call's wait before its next try, its why the words (upstream, status, waitMs, next, of — HarnessV3-AtHome AH-F4). queue: on a waiting state, a model call's wait for a slot at its provider, its why the words (upstream, model, cap, holders — AH-F5). woke: the agent's turn had ended on its reply in the round running, and it went on within the same turn — a coding agent's next prompt of Filament's, or words queued at it that ran as one (planning); the loop's round for its sub-agents' reports, the developer's message, errors found late, sealed envelopes, a task's report or a turn-end hook (acting), never a reply cut at its ceiling — said even where the state stands; the page shows that reply outside the work (the owner's of 11-05)",
   budget: "which (output: the reply reached its output ceiling), at, limit — agent; the turn then ends budget-stopped: since TG2-D62, at the second cut in a row with nothing run between",
   "output-cut": "round, at, limit, by (ceiling|window), part (thinking|call|text|nothing), tool?, chars?, ran — agent: the round's reply stopped at max_tokens and the turn went on (HarnessV3-TaskGraph-v2 TG2-D62). at: the room the call asked for; by window: that was the room the context window had left (`limit` is the turn's ceiling). part: where the cut came — a thinking block (chars: its length) or a call (tool: its name) is dropped, a text block kept; ran: the reply's finished calls, which ran",
@@ -305,7 +306,7 @@ export const RUN_EVENT_FIELDS = Object.freeze({
     "n, of, i, status (ok|error), original { requestId, status, sentTokens, historyTokens, inputTokens, outputTokens, cacheReadTokens, costUsd, ms, strategy }, replay { the same }, error? — replay-compare (HarnessV2 §10.6): one replayed turn of the source session against its copy under another preset; the run's summary carries every row and both totals",
 });
 export const RUN_EVENT_TYPES = Object.freeze({
-  lifecycle: Object.freeze(["run-start", "run-end", "turn-state", "budget", "output-cut", "notice"]),
+  lifecycle: Object.freeze(["run-start", "run-end", "handed-on", "turn-state", "budget", "output-cut", "notice"]),
   context: Object.freeze(["compacting", "compaction", "window", "held", "round-cache"]),
   rounds: Object.freeze(["round-start", "round-text", "round-thinking", "round-writing", "round-written", "agent-notice", "ask", "ask-handed", "ask-end"]),
   hands: Object.freeze(["tool-start", "tool-output", "tool-end", "tool-errors", "shell-exit", "instructions-told", "plan", "graph", "visual", "visual-writing", "artifact", "routine", "permission-offer", "snapshot", "place", "hook"]),
@@ -600,7 +601,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       imagesMaxMB: Number.isFinite(Number(k.imagesMaxMB)) ? Math.max(0, Number(k.imagesMaxMB)) : 500,
     };
   };
-  /** @type {Map<string, { meta: RunMeta, ring: RunEvent[], sizes: number[], ringChars: number, ringGone: boolean, fileGap: boolean, asSent: Map<number, { evt: RunEvent, size: number }>, asSentChars: number, subscribers: Set<(evt: RunEvent) => void>, fileBroken: number, fd: number, ended: boolean, queue: SteerMessage[], waiters: Set<() => void>, stopper: AbortController, forcer: AbortController, asks: Map<string, OpenAsk>, waitingAsks: Map<string, RunEvent>, movers: Map<string, () => { id: string } | null>, handed: Set<string>, asides: SteerAsides | null }>} */
+  /** @type {Map<string, { meta: RunMeta, announced: boolean, ring: RunEvent[], sizes: number[], ringChars: number, ringGone: boolean, fileGap: boolean, asSent: Map<number, { evt: RunEvent, size: number }>, asSentChars: number, subscribers: Set<(evt: RunEvent) => void>, fileBroken: number, fd: number, ended: boolean, queue: SteerMessage[], waiters: Set<() => void>, stopper: AbortController, forcer: AbortController, asks: Map<string, OpenAsk>, waitingAsks: Map<string, RunEvent>, movers: Map<string, () => { id: string } | null>, handed: Set<string>, asides: SteerAsides | null }>} */
   const runs = new Map();
   /** @param {string} id */
   const fileOf = (id) => join(dir, `${id}.jsonl`);
@@ -720,6 +721,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         firstAvailable: 0,
         persisted: false,
       }),
+      // Its producer announced it (`startRun`): another that announces it while it runs takes it up.
+      announced: false,
       ring: /** @type {RunEvent[]} */ ([]),
       // Each ring event's JSON, in characters (0 where it was not serialised: persistence off), and their sum.
       sizes: /** @type {number[]} */ ([]),
@@ -1492,12 +1495,16 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       if (!id) throw new Error("run log: a run needs an id");
       // Events may have arrived before the producer announced itself, or the entry may have been seeded from a file
       // under this id: the announcement fills the blanks in and makes the run live, it never restarts the numbering.
+      // One announced and still running is taken up by another producer — a route's next agent, the one before it
+      // handed it on (`handed-on`) —: it keeps its start.
       const entry = runs.get(id) || create(id, { kind, title, parentId, meta });
+      const takenUp = entry.announced && entry.meta.endedAt == null;
+      entry.announced = true;
       entry.meta.kind = kind;
       entry.meta.title = title;
       entry.meta.parentId = parentId;
       entry.meta.meta = meta;
-      entry.meta.startedAt = now();
+      if (!takenUp) entry.meta.startedAt = now();
       entry.meta.endedAt = null;
       entry.meta.status = "running";
       entry.meta.summary = null;

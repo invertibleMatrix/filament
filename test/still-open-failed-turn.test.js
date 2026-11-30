@@ -309,8 +309,11 @@ describe("through the app", () => {
           { id: "m4", name: "m4", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           { id: "m5", name: "m5", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           { id: "m6", name: "m6", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
+          { id: "m7", name: "m7", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           // Nothing listens there.
           { id: "gone", name: "gone", type: "anthropic", baseUrl: `http://127.0.0.1:${closedPort}`, apiKey: "s", enabled: true },
+          { id: "gone2", name: "gone2", type: "anthropic", baseUrl: `http://127.0.0.1:${closedPort}`, apiKey: "s", enabled: true },
+          { id: "m8", name: "m8", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           agent("first", { FAKE_ACP_SPENT_ON: WALLED }),
           agent("thinker", { FAKE_ACP_SPENT_ON: WALLED }),
           agent("served"),
@@ -320,6 +323,11 @@ describe("through the app", () => {
           agent("spent5", spent),
           agent("spent6", spent),
           agent("spent7", spent),
+          ...["spent8", "spent9", "spent10", "spent11", "spent12", "spent13", "spent14", "spent15", "spent16", "spent17", "spent18", "spent19", "spent20"].map((id) => agent(id, spent)),
+          // A backup whose session opens slowly: the turn waits between the agent that handed it on and this one's run.
+          agent("slownew", { FAKE_ACP_SLOW_NEW_MS: "1500" }),
+          // A backup gone at its start, as its session would open.
+          agent("deadstart", { FAKE_ACP_NEW_CRASH: "1" }),
         ];
         cfg.routes = [
           { match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true },
@@ -333,6 +341,23 @@ describe("through the app", () => {
           // Spent ones whose backup is a provider's model that says an error inside the 200 it answers.
           { match: "se/*", upstream: "spent6", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "m5", upstreamModel: "streamerr-{1}" }] },
           { match: "se2/*", upstream: "spent7", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "m6", upstreamModel: "streamerr-{1}" }] },
+          // Streamed turns, each on spent agents of its own: a backup agent that serves (as a sender reads the turn, and as
+          // its page does), a provider's model whose stream says an error after its words, a second spent agent, a model
+          // this account may not use, a provider out of reach.
+          { match: "sb/*", upstream: "spent8", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
+          { match: "sh/*", upstream: "spent9", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
+          { match: "ss/*", upstream: "spent10", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "m7", upstreamModel: "streamerr-{1}" }] },
+          { match: "sf/*", upstream: "spent11", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "spent12", upstreamModel: "{1}" }] },
+          { match: "sr/*", upstream: "spent13", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "m2", upstreamModel: "refused-{1}" }] },
+          { match: "sg/*", upstream: "spent14", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "gone2", upstreamModel: "{1}" }] },
+          // A spent agent that read a file first, one that said a notice first, one that thought first — each with a backup
+          // agent; one whose backup's session opens slowly; one whose backup is a provider's model.
+          { match: "sc/*", upstream: "spent15", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
+          { match: "sn/*", upstream: "spent16", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
+          { match: "st/*", upstream: "spent19", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
+          { match: "sp/*", upstream: "spent17", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "slownew", upstreamModel: "{1}" }] },
+          { match: "sa/*", upstream: "spent18", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "m8", upstreamModel: "streamerr-{1}" }] },
+          { match: "sd/*", upstream: "spent20", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "deadstart", upstreamModel: "{1}" }] },
           // Filament's loop on a provider's model this account may not use, its backup m.
           { match: "lf-*", upstream: "m2", upstreamModel: "refused-{model}", enabled: true, fallbacks: [{ upstream: "m", upstreamModel: "{model}" }] },
           // And one whose backup is out of reach; and one whose backup is another model at the same provider.
@@ -379,6 +404,48 @@ describe("through the app", () => {
   const onAgent = (id, model, content = `go on with ${model}`) => shim.api(`${at(id)}/turns`, { method: "POST", body: { content, stream: false, settingsPatch: { model: { name: model } }, sendAsIs: true } });
   const open = () => /** @type {any} */ (shim.app).stillOpen;
   const keptOf = (/** @type {string} */ id) => /** @type {any} */ (shim.app).memory.archive.metaOf(id, ["openFailed"])?.openFailed ?? null;
+  /**
+   * A streamed turn of the chat's on `model`, as a sender other than its page reads it, or as its page does, its run's
+   * events beside the reply (`runEvents`): its head, and each frame's data in order (a comment line as `{ comment }`).
+   * `content`: the message's words; `onFrame`: each frame as it comes, with the request's id.
+   * @param {string} id @param {string} model
+   * @param {{ runEvents?: boolean, content?: string, onFrame?: (frame: any, requestId: string) => void }} [o]
+   */
+  const streamed = async (id, model, { runEvents = false, content = `go on with ${model}`, onFrame = () => {} } = {}) => {
+    const r = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content, stream: true, ...(runEvents ? { runEvents: true } : {}), settingsPatch: { model: { name: model } }, sendAsIs: true } });
+    const requestId = String(r.headers.get("x-filament-request-id") || "");
+    /** @param {string} x */
+    const frameOf = (x) => {
+      const data = x.split("\n").filter((l) => l.startsWith("data: ")).map((l) => l.slice(6)).join("\n");
+      try {
+        return JSON.parse(data);
+      } catch {
+        return { comment: x };
+      }
+    };
+    let text = "";
+    let rest = "";
+    /** @type {any[]} */
+    const frames = [];
+    const reader = /** @type {ReadableStream<Uint8Array>} */ (r.body).getReader();
+    const dec = new TextDecoder();
+    for (;;) {
+      const { done, value } = await reader.read();
+      const s = done ? dec.decode() : dec.decode(value, { stream: true });
+      text += s;
+      const parts = (rest + s).split(/\n\n+/);
+      rest = done ? "" : /** @type {string} */ (parts.pop());
+      for (const x of parts.filter((p) => p.trim())) {
+        const f = frameOf(x);
+        frames.push(f);
+        onFrame(f, requestId);
+      }
+      if (done) break;
+    }
+    return { r, text, frames, id: requestId };
+  };
+  /** The frames of a type. @param {any[]} frames @param {string} type */
+  const ofType = (frames, type) => frames.filter((x) => x?.type === type);
   /** Where a kept failed turn says it failed: each place's cause, provider, model and the name sent there. @param {any} kept */
   const whereOf = (kept) => kept?.where?.map((/** @type {any} */ w) => [w.kind, w.provider, w.model, w.sent]);
   /** The prompts an agent was sent, in their order. @param {string} agent @returns {string[]} */
@@ -526,6 +593,175 @@ describe("through the app", () => {
     assert.notEqual(r.status, 200, await r.clone().text());
     assert.equal((await shim.record(String(r.headers.get("x-filament-request-id"))))?.upstream, "m6", "its backup answered");
     assert.deepEqual([keptOf(id)?.agents, whereOf(keptOf(id))], [[sa], [["out", "spent7", "se2/later", "later"], ["busy", "m6", "se2/later", "streamerr-later"]]], JSON.stringify(keptOf(id)));
+  });
+
+  // (fails before: yes — a streamed chat turn's head went out at its run's start with the message's start, and its pings
+  // started the message too, so its agent that failed before its output handed the turn to no backup)
+  test("a streamed chat turn whose agent fails before its output goes on to its route's backup agent, in the same stream", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1" } })).json()).id);
+    const t = await streamed(id, "sb/sonnet");
+    assert.equal(t.r.status, 200, t.text);
+    assert.ok(t.id, "the head names the request from the run's start");
+    assert.equal((await shim.record(t.id))?.upstream, "served", t.text);
+    assert.equal(ofType(t.frames, "message_start").length, 1, `one message: ${t.text}`);
+    assert.deepEqual(ofType(t.frames, "error"), [], t.text);
+    assert.ok(ofType(t.frames, "content_block_delta").some((x) => x.delta?.text), t.text);
+    assert.doesNotMatch(t.text, /spent8 failed/, "the agent that handed the turn on says nothing in it");
+    assert.equal(ofType(t.frames, "message_stop").length, 1, t.text);
+  });
+
+  // (fails before: yes — the same, on the page's own turn, whose reply carries its run's events; and, before the run was
+  // held open, the first agent's run ended at the hand-on, so the page's follow and the run's stop ended with it)
+  test("a page's streamed turn whose agent fails before its output goes on to its backup in the same run: each event carried once, the hand-on said, one run-end", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1" } })).json()).id);
+    const t = await streamed(id, "sh/sonnet", { runEvents: true });
+    assert.equal(t.r.status, 200, t.text);
+    assert.equal(t.r.headers.get("x-filament-run-events"), "1");
+    assert.equal(t.r.headers.get("x-filament-upstream"), null, "a head out before the message names no upstream while a backup may answer");
+    assert.equal((await shim.record(t.id))?.upstream, "served", t.text);
+    assert.equal(ofType(t.frames, "message_start").length, 1, t.text);
+    const run = ofType(t.frames, "filament_run").map((x) => x.event);
+    const types = JSON.stringify(run.map((e) => e.type));
+    const ns = run.map((e) => e.n);
+    assert.deepEqual(ns, [...new Set(ns)].sort((a, b) => a - b), `each of the run's events once, in its order: ${ns}`);
+    // The first agent's end is said as handed on, and the backup's run-start takes the run up: one run-end, the last.
+    const starts = run.flatMap((e, i) => (e.type === "run-start" ? [i] : []));
+    assert.deepEqual(starts.map((i) => run[i].meta?.upstream), ["spent9", "served"], types);
+    const handed = run.findIndex((e) => e.type === "handed-on");
+    assert.ok(handed > starts[0] && handed < starts[1], types);
+    assert.deepEqual([run[handed].upstream, run[handed].agent], ["spent9", "spent9"], JSON.stringify(run[handed]));
+    assert.match(String(run[handed].error), /5-hour limit/, JSON.stringify(run[handed]));
+    assert.deepEqual(run.filter((e) => e.type === "run-end").map((e) => e.status), ["done"], types);
+    assert.equal(run.at(-1)?.type, "run-end", types);
+  });
+
+  // (fails before: no — no streamed turn handed on before; this holds that one whose agent acted, a read here, never
+  // does: the backup would answer without what the first had done, and the page's turn would show the call under it)
+  test("a page's streamed turn whose agent made a call before it failed goes to no backup: the call stands in the turn, which fails", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1" } })).json()).id);
+    const t = await streamed(id, "sc/sonnet", { runEvents: true, content: "~callfirst read it then go on (callfirst-mark)" });
+    assert.equal(t.r.status, 200, t.text);
+    assert.equal((await shim.record(t.id))?.upstream, "spent15", t.text);
+    assert.equal(ofType(t.frames, "error").length, 1, t.text);
+    const run = ofType(t.frames, "filament_run").map((x) => x.event);
+    assert.ok(run.some((e) => e.type === "tool-start"), JSON.stringify(run.map((e) => e.type)));
+    assert.deepEqual([run.filter((e) => e.type === "run-start").length, run.filter((e) => e.type === "handed-on").length], [1, 0], JSON.stringify(run.map((e) => e.type)));
+    assert.ok(!promptsOf("served").some((p) => p.includes("callfirst-mark")), "the backup was never asked");
+  });
+
+  // (fails before: yes — a notice of the agent's own was an act, so its backup was never asked)
+  test("a streamed turn whose agent said a notice before it failed still goes on to its backup", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1" } })).json()).id);
+    const t = await streamed(id, "sn/sonnet", { runEvents: true, content: "~noticefirst then go on" });
+    assert.equal(t.r.status, 200, t.text);
+    assert.equal((await shim.record(t.id))?.upstream, "served", t.text);
+    assert.equal(ofType(t.frames, "message_start").length, 1, t.text);
+    assert.deepEqual(ofType(t.frames, "error"), [], t.text);
+    const run = ofType(t.frames, "filament_run").map((x) => x.event);
+    assert.equal(run.filter((e) => e.type === "handed-on").length, 1, JSON.stringify(run.map((e) => e.type)));
+  });
+
+  // (fails before: no — a thought that went out began the reply's message, before as now: this holds it)
+  test("a streamed turn whose agent's thought went out before it failed ends on its failure: its message began", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1" } })).json()).id);
+    const t = await streamed(id, "st/sonnet", { content: "~thinkfirst then go on" });
+    assert.equal(t.r.status, 200, t.text);
+    assert.equal((await shim.record(t.id))?.upstream, "spent19", t.text);
+    assert.equal(ofType(t.frames, "message_start").length, 1, t.text);
+    assert.ok(ofType(t.frames, "content_block_delta").some((x) => x.delta?.thinking === "Looking first."), t.text);
+    assert.equal(ofType(t.frames, "error").length, 1, t.text);
+  });
+
+  // (fails before: yes — the first agent's run ended at the hand-on, so a stop pressed before the backup's run began was
+  // refused as one of an ended run, and the backup answered)
+  test("a stop pressed as the turn goes on to its backup stops the backup's turn as its run takes it up", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1" } })).json()).id);
+    /** @type {Promise<Response> | null} */
+    let stop = null;
+    const t = await streamed(id, "sp/sonnet", {
+      runEvents: true,
+      onFrame: (f, requestId) => {
+        if (f?.type === "filament_run" && f.event?.type === "handed-on" && !stop) stop = shim.api(`/api/runs/${encodeURIComponent(requestId)}/steer`, { method: "POST", body: { kind: "stop", text: "" } });
+      },
+    });
+    assert.ok(stop, t.text);
+    const stopped = await /** @type {Promise<Response>} */ (stop);
+    assert.equal(stopped.status, 200, await stopped.clone().text());
+    const run = ofType(t.frames, "filament_run").map((x) => x.event);
+    const types = JSON.stringify(run.map((e) => e.type));
+    assert.deepEqual(run.filter((e) => e.type === "run-start").map((e) => e.meta?.upstream), ["spent17", "slownew"], types);
+    assert.deepEqual(run.filter((e) => e.type === "run-end").map((e) => e.status), ["stopped"], types);
+    assert.ok(run.some((e) => e.type === "notice" && e.kind === "stop"), types);
+  });
+
+  // (fails before: yes — the run the first agent held open for its backup, which failed before its own run began, was
+  // ended by nobody, and its live words were held for good)
+  test("a page's streamed turn whose backup agent fails before its run begins ends the run held for it, its live words let go", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1" } })).json()).id);
+    // What the app holds of other turns — a sub-agent an earlier test left at work —: this turn's are let go of.
+    const heldBefore = /** @type {any} */ (shim.app).liveWords.held();
+    const t = await streamed(id, "sd/sonnet", { runEvents: true });
+    assert.equal(t.r.status, 200, t.text);
+    assert.equal(ofType(t.frames, "error").length, 1, t.text);
+    const run = ofType(t.frames, "filament_run").map((x) => x.event);
+    assert.deepEqual(run.filter((e) => e.type === "run-start").map((e) => e.meta?.upstream), ["spent20"], "the backup's run never began");
+    assert.equal((await shim.record(t.id))?.upstream, "deadstart", t.text);
+    const app = /** @type {any} */ (shim.app);
+    assert.deepEqual([app.runs.getRun(t.id)?.status, app.runs.getRun(t.id)?.endedAt != null], ["error", true], JSON.stringify(app.runs.getRun(t.id)));
+    await until(() => app.liveWords.held() === heldBefore || null, "the held run's live words to be let go");
+  });
+
+  // (fails before: yes — the streamed turn's message began at its run's start, so its agent handed it to no backup; a
+  // provider's model takes no run up, so the run ends in the stream before its reply)
+  test("a page's streamed turn whose backup is a provider's model carries the run's end before that model's reply", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1" } })).json()).id);
+    const t = await streamed(id, "sa/later", { runEvents: true });
+    assert.equal(t.r.status, 200, t.text);
+    assert.equal((await shim.record(t.id))?.upstream, "m8", t.text);
+    const end = t.frames.findIndex((f) => f?.type === "filament_run" && f.event?.type === "run-end");
+    const message = t.frames.findIndex((f) => f?.type === "message_start");
+    assert.ok(end >= 0 && message > end, t.text);
+    assert.equal(t.frames[end].event.status, "error", t.text);
+    const run = ofType(t.frames, "filament_run").map((x) => x.event);
+    assert.equal(run.filter((e) => e.type === "handed-on").length, 0, JSON.stringify(run.map((e) => e.type)));
+  });
+
+  // (fails before: yes — the same: the API backup was never asked)
+  test("a streamed turn whose agent fails before its output goes on to its API backup in the same stream, its in-stream error kept where it failed", async () => {
+    const { id, sa } = await launched();
+    const t = await streamed(id, "ss/later");
+    assert.equal(t.r.status, 200, t.text);
+    assert.equal((await shim.record(t.id))?.upstream, "m7", t.text);
+    assert.equal(ofType(t.frames, "message_start").length, 1, `the backup's message alone: ${t.text}`);
+    assert.ok(ofType(t.frames, "content_block_delta").some((x) => x.delta?.text === "Partly"), t.text);
+    assert.equal(ofType(t.frames, "error").length, 1, t.text);
+    assert.deepEqual([keptOf(id)?.agents, whereOf(keptOf(id))], [[sa], [["out", "spent10", "ss/later", "later"], ["busy", "m7", "ss/later", "streamerr-later"]]], JSON.stringify(keptOf(id)));
+  });
+
+  // (fails before: yes — the same: no backup was asked, and the stream ended on the first agent's failure)
+  test("a streamed turn whose route's candidates all fail after the head went out ends the stream on the last one's failure", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1" } })).json()).id);
+    // Its backup agent fails too: its failure ends the stream.
+    const agents = await streamed(id, "sf/sonnet");
+    assert.equal(agents.r.status, 200, agents.text);
+    assert.doesNotMatch(agents.text, /spent11 failed/, agents.text);
+    assert.match(agents.text, /spent12 failed/, agents.text);
+    assert.equal(ofType(agents.frames, "error").length, 1, agents.text);
+    // Its backup, a provider's model, refuses this account the model: the refusal's words end the stream, the record
+    // closing on the 200 its client got.
+    const refused = await streamed(id, "sr/sonnet");
+    assert.equal(refused.r.status, 200, refused.text);
+    assert.deepEqual(ofType(refused.frames, "message_start"), [], refused.text);
+    assert.match(String(ofType(refused.frames, "error")[0]?.error?.message), /^m2 answered HTTP 404: model refused-sonnet is not available to your account/, refused.text);
+    const rr = await shim.record(refused.id);
+    assert.deepEqual([rr?.upstream, rr?.status, rr?.httpStatus], ["m2", "error", 200], JSON.stringify(rr));
+    // Its backup is out of reach: the failure no candidate answered ends the stream.
+    const gone = await streamed(id, "sg/sonnet");
+    assert.equal(gone.r.status, 200, gone.text);
+    assert.equal(ofType(gone.frames, "error").length, 1, gone.text);
+    assert.match(String(ofType(gone.frames, "error")[0]?.error?.message), /gone2/, gone.text);
+    const gr = await shim.record(gone.id);
+    assert.deepEqual([gr?.status, gr?.httpStatus], ["error", 200], JSON.stringify(gr));
   });
 
   // (fails before: yes — a sub-agent at work was said where its model's route lands first, never where its calls go: one

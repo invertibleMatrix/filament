@@ -11,7 +11,7 @@ import { addsNothing } from "../../../core/conversation.js";
 import { errorBody } from "../../../core/wire/errors.js";
 import { saysBalanceGone } from "../../../core/provider-cause.js";
 import { callWaits } from "../../../services/call-waits.js";
-import { sendJson } from "../respond.js";
+import { sendFailure } from "../respond.js";
 import { createFailoverTrail, createAttempt, failureHead, unreachable } from "../dispatch/attempt.js";
 import { errorWordsOf, judgeReply } from "../dispatch/verdict.js";
 import { pdfsAsSent } from "../dispatch/pdfs.js";
@@ -53,7 +53,7 @@ function keepAttempt(ctx, { usage, finish }, spent) {
 }
 
 /**
- * @param {{ turn: (args: AcpTurnArgs) => Promise<{ failedEarly: true, error: string, reason?: string, detail?: string | null, spent?: any, where?: NonNullable<AcpTurnArgs["failedBefore"]> } | void> }} agentTurn
+ * @param {{ turn: (args: AcpTurnArgs) => Promise<{ failedEarly: true, error: string, reason?: string, detail?: string | null, carried?: number, run?: { status: string, summary: Record<string, any> }, spent?: any, where?: NonNullable<AcpTurnArgs["failedBefore"]> } | void> }} agentTurn
  * @returns {import("../context.js").Stage}
  */
 export const dispatch = (agentTurn) => async (ctx, deps) => {
@@ -99,6 +99,35 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
    * @type {NonNullable<AcpTurnArgs["failedBefore"]>}
    */
   let failedBefore = [];
+  /** The newest of the run's events the reply carried, where an agent handed the turn on in its stream (`failedEarly`). */
+  let carried = 0;
+  /**
+   * The run an agent handed on to the route's next agent, still open (`failedEarly`'s `run`): its end as that agent
+   * would have said it, said here where no later agent's turn ends the run — one that failed before its run began, a
+   * provider's model next, none left, or a throw (`letRunGo`).
+   * @type {{ status: string, summary: Record<string, any> } | null}
+   */
+  let heldRun = null;
+  /** The held run ended, where it still runs: stopped where the person stopped it meanwhile, its live words let go. */
+  const letRunGo = () => {
+    const held = heldRun;
+    heldRun = null;
+    if (!held || !deps.runs || deps.runs.getRun(rec.id)?.endedAt != null) return;
+    const mb = deps.runs.mailbox(rec.id);
+    deps.runs.endRun(rec.id, mb.stopSignal.aborted || mb.forceSignal.aborted ? { ...held, status: "stopped" } : held);
+    deps.liveWords?.end(rec.id);
+  };
+  /**
+   * What a candidate's step comes to, a throw ending the held run first (`letRunGo`): nothing leaves it open.
+   * @template T @param {Promise<T>} p @returns {Promise<T>}
+   */
+  const whileHeld = (p) =>
+    p.catch((e) => {
+      letRunGo();
+      throw e;
+    });
+  /** Whether the route's candidate after the `i`th is a coding agent, which a hand-on keeps the run open for. @param {number} i */
+  const agentNext = (i) => !ownCycle && i + 1 < candidates.length && !!destination(findUpstream(cfg, candidates[i + 1].upstream))?.agent;
   /** A call of Filament's own, by the id it names itself with (internal-call.js `x-filament-call`). */
   const callId = ctx.house ? String(headers["x-filament-call"] || "") : "";
   /**
@@ -132,6 +161,16 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
     if (rec.status !== "error" || ctx.pre?.api !== "session" || ownCycle || rec.memoryFor || headers["x-filament-subagent"] || !mem?.sit?.composed || !mem.chain) return;
     deps.stillOpen?.failed(mem.chain, { said, where });
   };
+  /**
+   * The request ends failed in words, whichever way its head went: a stream a coding agent opened and handed on before
+   * its message began ends on the failure's error event (respond.js `sendFailure`), its record closing 200 with the
+   * failure's own status beside it. @param {number} status @param {string} said @param {Record<string, string>} [head]
+   */
+  const failWith = (status, said, head = {}) => {
+    letRunGo();
+    const told = sendFailure(res, format, status, errorBody(format, status, said), said, { "x-filament-request-id": rec.id, ...head });
+    finish(rec, { status: "error", httpStatus: told, ...(told !== status ? { _upstreamStatus: status } : {}), error: said });
+  };
   for (let i = 0; i < candidates.length; i++) {
     if (ownCycle && candidates[i].upstream !== ownCycle.upstream) continue;
     // An ACP agent can be the primary or a fallback; if it fails before producing output, the next candidate runs.
@@ -146,25 +185,24 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
       const said = namesMachineUpstream(cfg, candidates[i].upstream)
         ? `another machine's chats use this machine's own models; ${candidates[i].upstream} is another machine's, which it lends to this machine alone`
         : `another machine's chats use this machine's API models; ${candidates[i].upstream} is a coding agent, which works on this machine alone`;
-      sendJson(res, 403, errorBody(format, 403, said), { "x-filament-request-id": rec.id });
-      finish(rec, { status: "error", httpStatus: 403, error: said });
+      failWith(403, said);
       return "replied";
     }
     // A coding agent Filament launched (core/conversation.js `addsNothing`) calling a model whose route goes to a coding agent: an
     // agent would start inside the first one's model call, and nothing bounds that chain. Refused in words.
     if (addsNothing(headers) && destination(candUp)?.agent) {
       const said = `${candidates[i].upstream} is a coding agent, and this call is a coding agent's that Filament launched: one does not run inside another's model call — name a model a provider answers`;
-      sendJson(res, 403, errorBody(format, 403, said), { "x-filament-request-id": rec.id });
-      finish(rec, { status: "error", httpStatus: 403, error: said });
+      failWith(403, said);
       return "replied";
     }
     if (destination(candUp)?.agent) {
       rec.attempt = i + 1;
       trail.servedBy(candUp.id, i); // an agent taking over after a failed provider is a failover too
-      const r = await agentTurn.turn({
+      const sent = await whileHeld(forAgent(body, candUp.id));
+      const r = await whileHeld(agentTurn.turn({
         res,
         format,
-        body: await forAgent(body, candUp.id),
+        body: sent,
         raw,
         inboundHeaders: headers,
         requested,
@@ -174,6 +212,9 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         rec,
         clientAbort: ctx.client.abort,
         isLast: !!ownCycle || i === candidates.length - 1,
+        nextAgent: agentNext(i),
+        runOpen: !!heldRun,
+        carried,
         // Where the turn failed before this agent, on a provider's word: a failure of its own says them all.
         failedBefore,
         // Memory left the request out or did not prepare it: its rules and knobs all the same, and the session its own
@@ -195,7 +236,7 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         phase,
         named,
         reseed: reseedAt(candUp.id),
-      });
+      }));
       if (r?.failedEarly) {
         trail.lastError = { status: 502, message: r.error };
         // An agent's failure is the trail's as a provider's is: its headline, and under it what the agent wrote as
@@ -203,11 +244,16 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         trail.note(candUp.id, null, r.reason || r.error, r.detail);
         if (r.spent) keepAttempt(ctx, deps, r.spent);
         if (r.where) failedSoFar(r.where);
+        carried = r.carried ?? carried;
+        heldRun = r.run ?? heldRun;
         rec.attempt = i + 1;
         continue;
       }
+      // Its turn ended the run it took up; one that failed before its run began leaves it to end here.
+      letRunGo();
       return "replied";
     }
+    letRunGo();
     const attempt = createAttempt(ctx, deps, { candidate: candidates[i], index: i });
     const first = await attempt(wireApiFor(candUp));
     const loop = {
@@ -246,8 +292,7 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
   // Nobody on a route with backups answered: the record keeps what each said as it failed, as one a backup served
   // does (HarnessV4_Tasks B10).
   if (candidates.length > 1 && trail.failed.length) rec.failover = { trail: trail.failed.slice(), servedBy: null };
-  sendJson(res, status, errorBody(format, status, said), { "x-filament-request-id": rec.id, ...met });
-  finish(rec, { status: "error", httpStatus: status, error: said });
+  failWith(status, said, met);
   endedFailed(said, failedBefore);
   log("debug", `${rec.id} failed in ${Math.round(performance.now() - t0)}ms`);
   return "replied";

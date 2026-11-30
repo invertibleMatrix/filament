@@ -122,6 +122,12 @@ import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
  * @property {any} rec
  * @property {AbortController} clientAbort
  * @property {boolean} [isLast]  whether a failure before output may still fall back to another candidate
+ * @property {boolean} [nextAgent]  the route's next candidate is a coding agent: a turn handed on to it keeps the run
+ *   open for it (`endRun`'s `handsOn`), where one handed on to a provider's model ends it first, in its stream
+ * @property {boolean} [runOpen]  a candidate before this one handed the turn on with the run still open: a stop or
+ *   Force stop the person pressed meanwhile stops this one's turn as its run takes it up
+ * @property {number} [carried]  the newest of the run's events the reply carried already, where a candidate before
+ *   this one handed the turn on in its stream (`failedEarly`'s `carried`): this one's carry goes on after it
  * @property {readonly import("./agent/still-open.js").FailedWhere[]} [failedBefore]  where the turn failed before this
  *   candidate, on a route with backups: each agent that failed before its output (`failedEarly`'s `where`) and each
  *   provider's model that failed before the next was asked, on its provider's word — a failure of this one's is the
@@ -275,6 +281,15 @@ const SKILLS_BACK_BLOCK = "skills-back";
  * window used up is counted before the prompt fails.
  */
 const AGENT_WORKS = new Set(["text", "thought", "tool", "plan", "compaction", "subagent", "ask"]);
+/**
+ * The events of an agent's turn that are no act of its: what it says of its session's setup and its counts, before and
+ * beside its work — a step of the bridge's, a count of its context, a note for the record, its session, its options and
+ * commands, what Filament read of an update and what it could not, what it tells the person beside its answer (a model
+ * fallback, Fast mode turned off) —, and its thoughts, which change nothing: what of them went out began the reply's
+ * message (`started`). Any other is the agent acting — a call, a plan, a question, a picture, its words —, which hands
+ * the turn on to no backup (`mayHandOn`), as a note of the person's it took does (`settled`).
+ */
+const NO_ACTS = new Set(["step", "usage", "note", "session", "config", "commands", "info", "raw", "unhandled", "thought", "agent-notice"]);
 
 /**
  * Whether what the developer types waits in Filament for the agent's next call, theirs to change or take back until
@@ -382,10 +397,12 @@ export function createAcpTurn(deps) {
 
   /**
    * @param {AcpTurnArgs} args
-   * @returns {Promise<{ failedEarly: true, error: string, reason?: string, detail?: string | null, spent?: any, where?: import("./agent/still-open.js").FailedWhere[] } | void>}  `failedEarly`
+   * @returns {Promise<{ failedEarly: true, error: string, reason?: string, detail?: string | null, carried?: number, run?: { status: string, summary: Record<string, any> }, spent?: any, where?: import("./agent/still-open.js").FailedWhere[] } | void>}  `failedEarly`
    *   hands the request to the next candidate, with the failure's headline and what the agent wrote as it ended — and
-   *   what it spent, where it reported any (`spent`: its upstream and model, the failure, its tokens priced, its `acp`),
-   *   and where the turn failed (`where`: before, and here on its provider's word), for the next to carry on
+   *   the newest of the run's events its stream carried (`carried`), the run's end as this agent would have said it
+   *   where the run stays open for the next agent (`run`), what it spent, where it reported any (`spent`: its
+   *   upstream and model, the failure, its tokens priced, its `acp`), and where the turn failed (`where`: before, and
+   *   here on its provider's word), for the next to carry on
    */
   async function turn({
     res,
@@ -400,6 +417,9 @@ export function createAcpTurn(deps) {
     rec,
     clientAbort,
     isLast = true,
+    nextAgent = false,
+    runOpen = false,
+    carried: carriedBefore = 0,
     failedBefore = [],
     mem = null,
     leftOut = false,
@@ -1866,6 +1886,7 @@ export function createAcpTurn(deps) {
       pacingMs: Math.max(0, Number(acp.pacingMs ?? 60) || 0),
       onFirstByte: () => usage.firstByte(rec),
       sideEvents: harness,
+      last: isLast,
     });
 
     // `null` means "not set, follow the mode's default"; an explicit 0 means "off". Collapsing the two with
@@ -1933,6 +1954,11 @@ export function createAcpTurn(deps) {
     const forcedStop = new Promise((resolve) => (onForced = resolve));
     /** The force, for the bridge: it stops waiting for the agent's answer too, so the chat's next turn can run (HarnessV4_Tasks A5). */
     const forceCtl = new AbortController();
+    /**
+     * Held while the turn's run is: a turn that hands its run on, still open, to the route's next agent (`endRun`'s
+     * `handsOn`) lets go here of what it heard of the run's stop and Force stop, which are that agent's now.
+     */
+    const runHeld = new AbortController();
     /**
      * The person's own session hooks (hooks.js, HarnessV2 §5.6) for a harness chat's agent and the sub-agents it sends, as
      * the loop runs them for its own (k8): in the folder the agent works in, each moment's hooks in order, what one says
@@ -2363,8 +2389,16 @@ export function createAcpTurn(deps) {
     let saidFrom = 0;
     /** @type {string | null} */
     let runStatus = null;
+    /**
+     * Whether the agent has acted in the turn (`NO_ACTS`, `settled`): a call, a plan, a question, its words, a note it
+     * took — which the page draws from the run's events where the reply carries no line of it, and which may have
+     * changed what a backup would find (`mayHandOn`).
+     */
+    let acted = false;
     /** @type {{ stop: () => void } | null} */
     let carried = null;
+    /** The newest of the run's events the reply carried (`carried`): a backup that takes the turn on carries after it. */
+    let carriedTo = carriedBefore;
     /** A graph task's sub-agent's report, the latest it gave (AC6-1). @type {import("../core/task-graph.js").TaskReport | null} */
     let taskReport = null;
     /** Whether the agent was asked for its task's report, which it is once. */
@@ -3630,26 +3664,37 @@ export function createAcpTurn(deps) {
       saidFrom = collector.said.length;
       const mb = runs.mailbox(rec.id);
       run.mailbox = mb;
-      mb.stopSignal.addEventListener("abort", () => stopCtl.abort(), { once: true });
+      mb.stopSignal.addEventListener("abort", () => stopCtl.abort(), { once: true, signal: runHeld.signal });
       if (cancel) stopCtl.signal.addEventListener("abort", cancel, { once: true });
-      mb.forceSignal.addEventListener(
-        "abort",
-        () => {
-          onForced("forced");
-          forceCtl.abort();
-        },
-        { once: true },
-      );
+      const forcedNow = () => {
+        onForced("forced");
+        forceCtl.abort();
+      };
+      mb.forceSignal.addEventListener("abort", forcedNow, { once: true, signal: runHeld.signal });
+      // The run went on from a route's agent that failed before its message began (`runOpen`): a stop pressed meanwhile,
+      // which no listener heard, stops this turn now.
+      if (runOpen && mb.forceSignal.aborted) forcedNow();
+      else if (runOpen && mb.stopSignal.aborted) stopCtl.abort();
       // The harness's own turn carries the run's events in its reply (HarnessV3-Responsiveness R3), and its head opens
       // now: the page steers by the request's id from the run's start. A chat's turn sent another way opens its head
       // now too, so whoever sent it has the id that answers its questions, steers it or stops it
-      // (HarnessV4_Overnight_Plan OV-D33).
+      // (HarnessV4_Overnight_Plan OV-D33). The head alone: the message begins with the agent's output, so a route's
+      // backup still takes, in this stream, a turn its agent failed before it (`mayHandOn`). A stream a candidate
+      // before this one handed on carries the run's events from the newest it carried (`carriedBefore`).
       if (harness && stream) {
-        const page = runs.events(rec.id, { since: 0, limit: 5000 });
-        if (page) carried = followRunEvents(runs, rec.id, page, { pageSize: 5000, send: (evt) => wire.runEvent(eventJson(evt)) });
+        const page = runs.events(rec.id, { since: carriedBefore, limit: 5000 });
+        if (page)
+          carried = followRunEvents(runs, rec.id, page, {
+            since: carriedBefore,
+            pageSize: 5000,
+            send: (evt) => {
+              carriedTo = evt.n;
+              return wire.runEvent(eventJson(evt));
+            },
+          });
         res.once("close", () => carried?.stop());
-        wire.ensureStart();
-      } else if (chatTurn && stream) wire.ensureStart();
+        wire.openHead();
+      } else if (chatTurn && stream) wire.openHead();
       if (chatTurn) named?.(rec.id);
       // Working-tree snapshots, as the loop takes them (WP-J.2): onto the session's chain, by the archive turn this
       // request opened — in a harness chat alone, where Filament composes the session (the setting's reach) and its cards
@@ -3786,6 +3831,8 @@ export function createAcpTurn(deps) {
           );
         return false;
       }
+      // The turn's words changed with it: a backup would answer without them (`mayHandOn`).
+      acted = true;
       // A watcher's guidance is kept as its agent read it, under the watcher's heading: never as bare words of the person's.
       // What went with a hook the hook keeps, with all it carried (`hookSaid`); what went with a tool's answer is that
       // answer's, as a step's words that ride it are (`stepWords`).
@@ -4102,6 +4149,7 @@ export function createAcpTurn(deps) {
     let firstCount = 0;
     const take = (/** @type {any} */ ev) => {
       if (forced) return;
+      if (!NO_ACTS.has(ev?.type)) acted = true;
       keptIfSure();
       if (ev?.type === "usage" && !firstCount && Number(ev.usage?.used) > 0) firstCount = Number(ev.usage.used);
       if (ev?.type === "step") {
@@ -4193,7 +4241,7 @@ export function createAcpTurn(deps) {
       if (callStarts) quietSteps.call();
       run.agent?.take(ev);
       onEvent(ev);
-      // Its text, or the reply's head, went with this event: the turn goes on to no backup now.
+      // Its text, or the reply's message, went with this event: the turn goes on to no backup now.
       keptIfSure();
       sawWork(ev);
       // A file of the agent's own kind of lasting output that it made: said on the chat's page, with where it lies (the
@@ -4276,8 +4324,22 @@ export function createAcpTurn(deps) {
     let handedOn = false;
     /** What reaching the agent keeps (`reachedNow`), held while the turn may still go on to a backup (`keepOnceSure`). @type {(() => void)[]} */
     const heldKeeps = [];
-    /** Whether the turn may still go on to the next of the route's agents, as a failure before any output hands it on. */
-    const mayHandOn = () => !isLast && !wire.headersSent && !col.text;
+    /**
+     * Whether the person stopped the turn: its stop or Force stop, or — where it took up a run a route's agent before it
+     * held open, and has not opened that run yet — the run's (`runOpen`). A stopped turn goes on to no backup.
+     */
+    const stoppedNow = () => {
+      if (forced || stopCtl.signal.aborted) return true;
+      if (!runOpen || run.mailbox || !runs) return false;
+      const mb = runs.mailbox(rec.id);
+      return mb.stopSignal.aborted || mb.forceSignal.aborted;
+    };
+    /**
+     * Whether the turn may still go on to the next of the route's agents, as a failure before any output hands it on: the
+     * agent has not acted, and nothing of the reply's message went out — its head may have, at the run's start (OV-D33),
+     * and its pings, which the backup's reply goes on under.
+     */
+    const mayHandOn = () => !isLast && !acted && !wire.started && !col.text;
     /** `keep` now, or once the turn can no longer go on to a backup (`keptIfSure`, the turn's end). @param {() => void} keep */
     const keepOnceSure = (keep) => {
       if (mayHandOn()) heldKeeps.push(keep);
@@ -4455,19 +4517,33 @@ export function createAcpTurn(deps) {
     /**
      * The run's end, once, before the reply's (the loop's order: the reply carries it): what the turn's end settles first
      * (`settleEnd`), then its translator closes the calls still open and takes the last snapshot, then the run log and
-     * the live words let it go.
+     * the live words let it go. With `handsOn`, where the route's next agent takes the turn on and nothing of this
+     * one's came meanwhile (`mayHandOn`), the run stays open for it — its readers, the page's follow and the notes queued
+     * at it carry on to that agent's —: this agent's end is said as `handed-on`, and the turn lets go of the run's stop
+     * and Force stop (`runHeld`). → the run's end as it would have been said, where it stays open; else null.
      * @param {"done" | "stopped" | "aborted" | "failed" | "paused"} status @param {Record<string, any>} [summary]
+     * @param {{ handsOn?: boolean }} [o]
+     * @returns {Promise<{ status: string, summary: Record<string, any> } | null>}
      */
-    const endRun = async (status, summary = {}) => {
+    const endRun = async (status, summary = {}, { handsOn = false } = {}) => {
       const agent = run.agent;
-      if (!agent || runStatus) return;
+      if (!agent || runStatus) return null;
       await settleEnd();
-      if (runStatus) return;
-      sayWaited();
+      if (runStatus) return null;
+      // Asked again after what the end waited for: a stop pressed meanwhile keeps the run.
+      const on = handsOn && mayHandOn() && !stoppedNow();
+      if (!on) sayWaited();
       runStatus = status;
       await agent.close({ status, forced });
-      runs.endRun(rec.id, { status: status === "failed" ? "error" : status, summary: { ...agent.counts(), ...summary, ...(forced ? { forced: true } : {}) } });
+      const end = { status: status === "failed" ? "error" : status, summary: { ...agent.counts(), ...summary, ...(forced ? { forced: true } : {}) } };
+      if (on) {
+        events.publish(topic, { type: "handed-on", upstream: upstream.id, agent: agentName, error: String(summary.error ?? "") });
+        runHeld.abort();
+        return end;
+      }
+      runs.endRun(rec.id, end);
       liveWords?.end(rec.id);
+      return null;
     };
     /**
      * The record's `acp` block: how the turn ran and what it did, from its result, or from its facts as they stood when
@@ -5644,20 +5720,25 @@ export function createAcpTurn(deps) {
           aborted ? "info" : "warn",
           `${rec.id} acp ${upstream.id}: ${aborted ? "client disconnected" : e.message}`,
         );
-        // Flush the buffered thought FIRST. It is real agent output and must be delivered, and flushing it also opens
-        // the stream — which matters because every branch below keys off `headersSent`. Because thoughts are buffered
-        // into runs, an agent that thinks and then dies may not have written a single byte yet; without this the user would
-        // get a bare SSE error event instead of the sentence explaining what happened.
+        // Flush the buffered thought FIRST. It is real agent output and must be delivered, and flushing it also begins
+        // the reply's message and opens the stream's head — which matters because the branches below key off both.
+        // Because thoughts are buffered into runs, an agent that thinks and then dies may not have written a single byte
+        // yet; without this the user would get a bare SSE error event instead of the sentence explaining what happened.
         flushThought();
+        // A route's backup takes the turn on (`mayHandOn`), in this stream where its head is out: this reply says
+        // nothing more of it. Not a turn the person stopped: no backup starts on their stop.
+        const handsOn = !aborted && !stoppedNow() && mayHandOn();
         // The harness says a failure once, in the banner it draws from the stream's error (with Retry); an outside
         // client may draw no stream error, so its reply says it.
-        if (!aborted && wire.headersSent && !harness) ownLine(`${agentName} failed: ${failed}`);
+        if (!aborted && !handsOn && wire.headersSent && !harness) ownLine(`${agentName} failed: ${failed}`);
         if (stream) await wire.flushPaced();
         // The run's end counts what the turn spent, as a finished turn's does: what the agent reported, what its team
         // spent, and what the forks that weighed the person's notes spent (k16).
         const forks = weighedSpend(spentFacts?.account ?? null);
         const turnCost = Math.round(((costs?.cost ?? 0) + launchedSpent() + forks.usd) * 1e6) / 1e6;
-        await endRun(aborted ? "aborted" : "failed", { error: String(failed).slice(0, 160), ...(spent ? { inputTokens: spent.input, outputTokens: spent.output } : {}), ...(turnCost ? { childCostUsd: turnCost } : {}) });
+        // Handed on to the route's next agent, the run stays open for it (`heldEnd`); to a provider's model, it ends here,
+        // its end carried in this stream ahead of that model's reply.
+        const heldEnd = await endRun(aborted ? "aborted" : "failed", { error: String(failed).slice(0, 160), ...(spent ? { inputTokens: spent.input, outputTokens: spent.output } : {}), ...(turnCost ? { childCostUsd: turnCost } : {}) }, { handsOn: handsOn && nextAgent });
         // What the failure says of the agent's account (HarnessV3-TaskGraph-v2 TG2-D54), read with what its plan's
         // windows say now: a sub-agent's run carries it to its lead, and a wall holds the agent as one that cannot serve.
         const account = aborted || ownCycle ? null : deps.agentAccount?.(upstream.id) ?? null;
@@ -5716,7 +5797,9 @@ export function createAcpTurn(deps) {
           said.push(`health: ${wallWords(w, upstream.id)}`);
           log("warn", `${rec.id} health: ${wallWords(w, upstream.id)}`);
         }
-        if (!wire.headersSent && !aborted && !isLast && !col.text) {
+        // Nothing of the agent's came in the run's end meanwhile, or its run is held open for the next agent: the backup
+        // takes it on.
+        if (heldEnd || (handsOn && mayHandOn() && !stoppedNow())) {
           (rec.priorChanges ||= []).push(
             ...said,
             `acp: ${upstream.id} failed before output (${failed}); trying fallback`,
@@ -5729,7 +5812,11 @@ export function createAcpTurn(deps) {
             ? { upstream: upstream.id, upstreamModel: modelId, error: failed, tokens: { input: spent.input, output: spent.output, cacheRead: spent.cacheRead, cacheWrite: spent.cacheWrite, ...(spent.cacheSeen ? { cacheSeen: true } : {}) }, ...costs, acp: acpBlock({ ...factsOf(spentFacts), sessionId: run.facts?.sessionId ?? e.sessionId ?? null }), call: run.agent?.lastModelCall() || null, ...(costSaid ? { changes: [costSaid] } : {}) }
             : null;
           handedOn = true;
-          return { failedEarly: true, error: `${kindName} "${upstream.id}" failed: ${failed}`, reason: failed, detail, ...(attempt ? { spent: attempt } : {}), ...(failedWhere.length ? { where: failedWhere } : {}) };
+          // Its stream, where its head is out, is the backup's now: this reply writes nothing more, and the backup's
+          // carries the run's events after those it carried (`carried`).
+          wire.handOver();
+          /** @type {{ stop: () => void } | null} */ (carried)?.stop();
+          return { failedEarly: true, error: `${kindName} "${upstream.id}" failed: ${failed}`, reason: failed, detail, carried: carriedTo, ...(heldEnd ? { run: heldEnd } : {}), ...(attempt ? { spent: attempt } : {}), ...(failedWhere.length ? { where: failedWhere } : {}) };
         }
         // No backup takes it: what reaching the agent kept while one still could is kept now, ahead of the failure — a
         // list the agent heard is heard, and the failure kept after it stands.

@@ -970,6 +970,11 @@ function createAlignment() {
       case "agent-notice":
         if (e.title) notices.push({ severity: String(e.severity || "info"), title: String(e.title), ...(e.description ? { description: String(e.description) } : {}), ...(e.subagent ? { subagent: true } : {}) });
         break;
+      // The run's agent failed before its answer began, and the route's next agent takes the turn on: the next run-start
+      // names it.
+      case "handed-on":
+        notices.push({ severity: "warning", title: `${String(e.agent || e.upstream || "The agent")} failed before its answer${e.error ? `: ${String(e.error)}` : ""}. The route's next agent takes the turn.` });
+        break;
       case "steer": {
         // Its pictures by name, and those kept beside the run's log by their ref, one place per picture (V4-D303).
         // Whose answers a note overrules (HarnessV4_Tasks E15 step 3), by name: its bubble's mark.

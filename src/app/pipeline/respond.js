@@ -1,7 +1,9 @@
 // @ts-check
-// Writing a reply to the client's socket: a JSON body, the head of an event stream, and the whole of a reply Filament
-// authored itself (a chat command's answer, a housekeeping title) in the client's wire format, streamed or not.
+// Writing a reply to the client's socket: a JSON body, the head of an event stream — once, a candidate's stream going
+// on under the head a coding agent before it opened —, a failure whichever way the head went, and the whole of a reply
+// Filament authored itself (a chat command's answer, a housekeeping title) in the client's wire format, streamed or not.
 import { jsonToSse } from "../../core/wire/sse.js";
+import { streamError } from "../../core/wire/errors.js";
 
 /** @typedef {import("../../core/types.js").WireFormat} WireFormat */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
@@ -35,6 +37,48 @@ export const sseHead = (extra = {}) => ({
   connection: "keep-alive",
   ...extra,
 });
+
+/**
+ * A reply's head where none is out yet. One is out where a coding agent opened its stream at its run's start and
+ * failed before its message began, handing the turn on to its route's next candidate (acp-turn.js `mayHandOn`): the
+ * candidate's reply goes on in that stream, under the head it went out with. → whether it was written now.
+ * @param {ServerResponse} res @param {number} status @param {Record<string, string | string[]>} headers
+ */
+export function openHead(res, status, headers) {
+  if (res.headersSent) return false;
+  res.writeHead(status, headers);
+  return true;
+}
+
+/**
+ * A failure answered whether or not the reply's head is out (`openHead`): its status and body where none is, else an
+ * error event in the client's format, ending the stream that went out as 200. → the status the client got, which the
+ * record closes with; the failure's own then rides as `_upstreamStatus` where they differ (finish.js).
+ * @param {ServerResponse} res @param {WireFormat} format @param {number} status
+ * @param {unknown} body  the failure's body in the client's format
+ * @param {string} message  its words, as the error event says them
+ * @param {Record<string, string | string[]>} [extra]
+ */
+export function sendFailure(res, format, status, body, message, extra = {}) {
+  if (!res.headersSent) {
+    sendJson(res, status, body, extra);
+    return status;
+  }
+  endStreamFailed(res, format, message);
+  return 200;
+}
+
+/**
+ * A stream whose head is out ends on a failure's error event in the client's format, as a stream that has begun does.
+ * @param {ServerResponse} res @param {WireFormat} format @param {string} message
+ */
+export function endStreamFailed(res, format, message) {
+  if (res.writableEnded || res.destroyed) return;
+  try {
+    res.write(streamError(format, message));
+  } catch {}
+  res.end();
+}
 
 /**
  * A reply Filament wrote itself, delivered whole: as one SSE burst when the client asked for a stream, else as JSON.

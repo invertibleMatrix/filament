@@ -23,7 +23,7 @@ import { usageAndCost } from "../../../core/usage-cost.js";
 import { estimateBodyTokens } from "../../../core/tokens.js";
 import { parseModelSuffix } from "../../../core/shaping.js";
 import { observeRatio, totalInputOf } from "../../../services/token-calib.js";
-import { sendJson } from "../respond.js";
+import { endStreamFailed, openHead, sendFailure, sendJson } from "../respond.js";
 import { endOfRound, errorWordsOf } from "./verdict.js";
 import { providerCause } from "../../../core/provider-cause.js";
 
@@ -137,15 +137,21 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
   const gone = () => ctx.client.abort.signal.aborted;
   /**
    * A reply whose read failed with its client still there — the provider's failure — answered 502 in the failure's words,
-   * in the head a failure says, naming the provider it met; its record closes on it with what the streams said so far
+   * in the head a failure says, naming the provider it met — or, under a head a coding agent before it opened, as the
+   * error its stream ends on (respond.js `sendFailure`); its record closes on it with what the streams said so far
    * (`total`), which judges the provider as by a stream that broke off (finish.js).
    * @param {ReplyReadError} broke @param {any} total
    */
   const readFailed = (broke, total) => {
     log("error", `${rec.id} stream failure: ${broke.message}`);
-    sendJson(res, 502, errorBody(format, 502, `stream failure: ${broke.message}`), { "x-filament-request-id": rec.id, ...failureHead({ upstream: p.upstream.id }) });
-    finish(rec, { status: "error", httpStatus: 502, ...usageAndCost(rec, total || {}), error: broke.message });
+    const told = sendFailure(res, clientFmt, 502, errorBody(format, 502, `stream failure: ${broke.message}`), `stream failure: ${broke.message}`, { "x-filament-request-id": rec.id, ...failureHead({ upstream: p.upstream.id }) });
+    finish(rec, { status: "error", ...toldAs(told, 502), ...usageAndCost(rec, total || {}), error: broke.message });
   };
+  /**
+   * The status a record closes with, the client's (`told`), and the failure's own beside it where the stream's head had
+   * gone out as 200 (finish.js `_upstreamStatus`). @param {number} told @param {number} status
+   */
+  const toldAs = (told, status) => ({ httpStatus: told, ...(told !== status ? { _upstreamStatus: status } : {}) });
   const opened = await readReply(rc.ures, gone);
   let { json, st, text } = opened;
   /** What ended the reply the rounds end on where its provider ended it (`readReply`'s `end`). */
@@ -155,7 +161,7 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
   // request (forwardRequest) — was shown nothing: aborted with what the stream said so far, as a stream cut so ends on
   // the stream paths (reply-stream.js), its turn left unanswered for the client's retry.
   if (st && !st.error && !st.ended && gone()) {
-    sendJson(res, 502, errorBody(format, 502, "client disconnected"));
+    sendFailure(res, clientFmt, 502, errorBody(format, 502, "client disconnected"), "client disconnected");
     finish(rec, { status: "aborted", ...usageAndCost(rec, st.usage), error: "client disconnected" });
     return null;
   }
@@ -228,22 +234,24 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
           // (`followUp`, finish.js).
           const { refused } = next;
           await deferAnswered();
-          res.writeHead(refused.status, {
+          const words = `${p.upstream.id} answered HTTP ${refused.status}: ${errorWordsOf(refused.text).said}`;
+          const headed = openHead(res, refused.status, {
             "content-type": "application/json; charset=utf-8",
             ...responseHeaders(refused.res, p.rules),
             "x-filament-request-id": rec.id,
             "x-filament-upstream": p.upstream.id,
           });
-          res.end(translateError(refused.text, upFmt, format));
-          finish(rec, { status: "error", httpStatus: refused.status, ...cost, error: refused.text.slice(0, 500) });
-          return { cause: refused.cause, said: `${p.upstream.id} answered HTTP ${refused.status}: ${errorWordsOf(refused.text).said}` };
+          if (headed) res.end(translateError(refused.text, upFmt, format));
+          else endStreamFailed(res, clientFmt, words);
+          finish(rec, { status: "error", ...toldAs(headed ? refused.status : 200, refused.status), ...cost, error: refused.text.slice(0, 500) });
+          return { cause: refused.cause, said: words };
         } else if ("failed" in next) {
           // Out of reach, or never made: answered as a first attempt failing so is when no other provider answers
           // (dispatch.js), its provider judged as for that attempt (`followUp`).
           const { failed } = next;
           await deferAnswered();
-          sendJson(res, failed.status, errorBody(format, failed.status, failed.message), { "x-filament-request-id": rec.id, ...failureHead(failed) });
-          finish(rec, { status: "error", httpStatus: failed.status, ...cost, error: failed.message });
+          const told = sendFailure(res, clientFmt, failed.status, errorBody(format, failed.status, failed.message), failed.message, { "x-filament-request-id": rec.id, ...failureHead(failed) });
+          finish(rec, { status: "error", ...toldAs(told, failed.status), ...cost, error: failed.message });
           return failed.cause ? { cause: failed.cause } : null;
         } else if (broke) {
           // Its read failed: answered as a reply whose read failed is (`readFailed`), with the rounds' tokens and what its
@@ -257,7 +265,7 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
           // rounds' calls returned riding the session's next request all the same, a writer that ran told there and never
           // run again.
           await deferAnswered("gone");
-          sendJson(res, 502, errorBody(format, 502, "client disconnected"));
+          sendFailure(res, clientFmt, 502, errorBody(format, 502, "client disconnected"), "client disconnected");
           finish(rec, { status: "aborted", ...cost, error: "client disconnected" });
         }
         return null;
@@ -302,8 +310,10 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
     }
   }
   // A 200 with nothing usable in it — a stream that carried no events, or a body that is not JSON where translation
-  // needs it — is an upstream error too; only untranslated bytes may go through as they are.
-  const empty = !json && (text === null || xlat || wireResp);
+  // needs it — is an upstream error too; only untranslated bytes may go through as they are, and never into a stream
+  // whose head a coding agent before this candidate opened (respond.js `openHead`), which carries events alone.
+  const underHead = res.headersSent;
+  const empty = !json && (text === null || xlat || wireResp || underHead);
   if (empty)
     log("warn", `${rec.id} upstream ${p.upstream.id} answered 200 with nothing usable in it (empty reply)`);
   const isErr = empty || isErrJson(json);
@@ -345,8 +355,12 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
     text = null;
   }
   if (!isErr && !memCue) memAfter(clientFmt, outJson);
-  if (shaped.clientWantsStream && outJson && !isErr) {
-    res.writeHead(200, {
+  const failedWith = empty ? "empty reply from the upstream" : isErr ? json?.error?.message || json?.error?.type || "upstream error" : undefined;
+  /** The status the client got: an error's, or 200 where it ended a stream that went out as 200 (`sendFailure`). */
+  let told = status;
+  // Under a head that went out, the stream it opened carries the reply, whatever the client asked.
+  if ((shaped.clientWantsStream || underHead) && outJson && !isErr) {
+    openHead(res, 200, {
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-cache",
       ...head,
@@ -356,19 +370,14 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
     // the upstream's bytes, untouched
     res.writeHead(200, { "content-type": ct || "application/json", ...head });
     res.end(text);
-  } else
-    sendJson(
-      res,
-      status,
-      outJson ?? errorBody(format, 502, "empty reply from the upstream"),
-      head,
-    );
+  } else if (isErr) told = sendFailure(res, clientFmt, status, outJson ?? errorBody(format, 502, "empty reply from the upstream"), String(failedWith), head);
+  else sendJson(res, status, outJson, head);
   if (!isErr) noteCompactionCut(stop, loopTotal || u);
   finish(
     rec,
     {
       status: isErr ? "error" : "ok",
-      httpStatus: status,
+      ...toldAs(told, status),
       ...usageAndCost(rec, loopTotal || u),
       stopReason: stop,
       thinkingChars,
@@ -376,11 +385,7 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
       // The tool calls the client was shown: what tells whether its loop goes on (memory's `endsClientTurn`), where the
       // upstream's stop reason, read before the reply was translated, does not.
       _toolCalls: isErr ? 0 : parseReply(clientFmt, outJson).blocks.filter((/** @type {any} */ b) => b.type === "tool_use").length,
-      error: empty
-        ? "empty reply from the upstream"
-        : isErr
-          ? json?.error?.message || json?.error?.type || "upstream error"
-          : undefined,
+      error: failedWith,
     },
   );
   // What the reply is beside its record — the Responses store's copy for previous_response_id, the calibration — comes

@@ -8,7 +8,8 @@ import { errorBody, streamError, translateError } from "../../../core/wire/error
 import { responseHeaders, providerMeta } from "../../../core/wire/upstream-headers.js";
 import { requestWasAborted } from "../../../services/health.js";
 import { usageAndCost } from "../../../core/usage-cost.js";
-import { sendJson } from "../respond.js";
+import { endStreamFailed, openHead, sendJson } from "../respond.js";
+import { errorWordsOf } from "./verdict.js";
 import { createMemoryLoop } from "./memory-loop.js";
 import { streamReply } from "./reply-stream.js";
 import { jsonReply } from "./reply-json.js";
@@ -100,12 +101,15 @@ export async function deliverReply(ctx, deps, accepted) {
       const text = preText ?? (await ures.text().catch(() => ""));
       rc.fw.cleanup();
       usage.firstByte(rec);
-      res.writeHead(ures.status, {
-        "content-type": "application/json; charset=utf-8",
-        ...passthroughHeaders,
-      });
-      res.end(translateError(text, upFmt, format));
-      finish(rec, { status: "error", httpStatus: ures.status, error: text.slice(0, 500) });
+      // A stream a coding agent opened and handed on (respond.js `openHead`) ends on the refusal's words, its record
+      // closing 200 with the status the provider refused with beside it (finish.js `_upstreamStatus`).
+      if (openHead(res, ures.status, { "content-type": "application/json; charset=utf-8", ...passthroughHeaders })) {
+        res.end(translateError(text, upFmt, format));
+        finish(rec, { status: "error", httpStatus: ures.status, error: text.slice(0, 500) });
+      } else {
+        endStreamFailed(res, clientFmt, `${upstream.id} answered HTTP ${ures.status}: ${errorWordsOf(text).said}`);
+        finish(rec, { status: "error", httpStatus: 200, _upstreamStatus: ures.status, error: text.slice(0, 500) });
+      }
       return null;
     }
     return upstreamStreaming && shaped.clientWantsStream ? await streamReply(ctx, deps, rc, loop) : await jsonReply(ctx, deps, rc, loop);

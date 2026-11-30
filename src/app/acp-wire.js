@@ -23,6 +23,8 @@ import { sendJson, sseHead } from "./pipeline/respond.js";
  * @param {string} [args.idPrefix]  the message id's middle part: "acp" for an agent upstream, "agent" for the agent loop
  * @param {boolean} [args.sideEvents]  the reply carries its run's events beside it (`runEvent`), and its head says
  *   so (`x-filament-run-events: 1`) — streamed replies only; the harness's own turn asks for them (R3)
+ * @param {boolean} [args.last]  no candidate of the route follows this one: a head written before the message began
+ *   names its upstream only then, as a backup may still answer under it (acp-turn.js `mayHandOn`)
  */
 export function createAgentReply({
   res,
@@ -36,19 +38,23 @@ export function createAgentReply({
   onFirstByte,
   idPrefix = "acp",
   sideEvents = false,
+  last = true,
 }) {
   const msgId = format === "anthropic" ? `msg_${idPrefix}_${requestId}` : `chatcmpl-${idPrefix}-${requestId}`;
   const created = Math.floor(Date.now() / 1000);
   /** @type {Record<string, string>} */
   const extra = { "x-filament-request-id": requestId, "x-filament-upstream": upstreamId, ...(sideEvents && stream ? { "x-filament-run-events": "1" } : {}) };
-  let headersSent = false,
+  // A head already out is one a candidate before this one opened — a coding agent that failed before its message
+  // began, which handed the turn on (acp-turn.js): its stream goes on here, under the head it went out with, and its
+  // first ping goes at once, the client having waited out the hand-on.
+  let headersSent = res.headersSent,
     started = false,
     blockIndex = -1,
     /** @type {"text" | "thinking" | null} */
     blockType = null,
     // Whether the open block has carried words yet (the Chat Completions wire's join, below).
     blockSaid = false,
-    lastWrite = Date.now();
+    lastWrite = headersSent ? 0 : Date.now();
   // The Chat Completions wire has no blocks: the reply's words of each kind are one string. A block that starts after
   // earlier words of its kind opens with a blank line, so a later round's words — or Filament's note — never run into
   // the last ones, as the Anthropic wire keeps its blocks apart (HarnessV3-Launch LD-D7's leftover).
@@ -61,13 +67,23 @@ export function createAgentReply({
     // throw, no ERR_STREAM_WRITE_AFTER_END — so without this guard the bytes vanish while `headersSent` stays set,
     // and the flush keeps mutating the collected text and the record after `finish()`. Bailing here means the output
     // is dropped deliberately, on a socket that is already gone, instead of half-written to nobody.
-    if (res.writableEnded || res.destroyed) return;
-    if (!headersSent) {
-      res.writeHead(200, sseHead({ "x-accel-buffering": "no", ...extra }));
-      res.flushHeaders?.();
-      headersSent = true;
-    }
+    if (handedOver || res.writableEnded || res.destroyed) return;
+    openHead();
     res.write(s);
+    lastWrite = Date.now();
+  };
+  /** The turn went on to a route's backup in this stream (`handOver`): this reply writes nothing more. */
+  let handedOver = false;
+  /**
+   * The stream's head, once, before anything of the reply: it carries the request's id, and the upstream once the
+   * message began or none may follow this one (`last`).
+   */
+  const openHead = () => {
+    if (headersSent || res.writableEnded || res.destroyed) return;
+    const named = started || last ? extra : Object.fromEntries(Object.entries(extra).filter(([k]) => k !== "x-filament-upstream"));
+    res.writeHead(200, sseHead({ "x-accel-buffering": "no", ...named }));
+    res.flushHeaders?.();
+    headersSent = true;
     lastWrite = Date.now();
   };
   /** @type {(type: string, data: Record<string, unknown>) => void} */
@@ -128,13 +144,13 @@ export function createAgentReply({
   // Heartbeat: an agent may think in silence for minutes; without bytes on the wire the client's socket idles and
   // some clients give up. Every heartbeatMs of silence a harmless ping goes out (Anthropic's own API sends the same
   // ping events; OpenAI-style parsers ignore SSE comment lines). Only for streaming replies: JSON replies cannot
-  // start early. The first ping opens the stream, so a fallback upstream is only tried for failures faster than that.
-  // A ping is not the reply: the request stays "pending" on the dashboard until the agent's first real output.
+  // start early. A ping opens the stream's head, never its message (`started`): a route's backup still takes a turn
+  // whose agent failed before its message began, in the same stream. A ping is not the reply: the request stays
+  // "pending" on the dashboard until the agent's first real output.
   const heartbeat = stream
     ? setInterval(
         () => {
           if (res.writableEnded || res.destroyed || Date.now() - lastWrite < heartbeatMs) return;
-          ensureStart();
           write(format === "anthropic" ? `event: ping\ndata: {"type":"ping"}\n\n` : ": keep-alive\n\n");
         },
         Math.max(250, Math.min(heartbeatMs / 2, 5000)),
@@ -180,6 +196,7 @@ export function createAgentReply({
   /** @param {string} t */
   const streamText = (t) =>
     emitPaced(() => {
+      if (handedOver) return;
       ensureStart();
       onFirstByte();
       if (format === "anthropic") {
@@ -190,6 +207,7 @@ export function createAgentReply({
   /** @param {string} t */
   const streamThought = (t) =>
     emitPaced(() => {
+      if (handedOver) return;
       ensureStart();
       onFirstByte();
       if (format === "anthropic") {
@@ -228,6 +246,19 @@ export function createAgentReply({
     extra,
     get headersSent() {
       return headersSent;
+    },
+    /** The reply's message began (`ensureStart`): what went out since is the reply's, which no other candidate takes up. */
+    get started() {
+      return started;
+    },
+    openHead,
+    /**
+     * The turn goes on to a route's backup, in this stream where its head is out (acp-turn.js `mayHandOn`): this reply
+     * writes nothing more, its pings stopped, so none lands in the backup's reply.
+     */
+    handOver() {
+      handedOver = true;
+      if (heartbeat) clearInterval(heartbeat);
     },
     /**
      * The turn has a run to look up (HarnessV3-Launch LD-D13): said in the head, so a client asks `/api/runs/<id>`
