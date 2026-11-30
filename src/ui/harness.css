@@ -406,7 +406,9 @@
    re-rasters the text: run smooth, that is every frame of the sweep, 120 a second on a 120 Hz screen. The shimmers
    step it instead, steps(60) on their 4 s cycle: a timing function spans one keyframe to the next, so the 2 s sweep
    moves in 60 steps, 30 a second, and the still half, its value never changing, paints nothing. A loading image's
-   placeholder steps it 30 a second too: nothing on the page changes faster forever (said by the spin keyframes). */
+   placeholder steps it 30 a second too: nothing on the page changes faster forever (said by the spin keyframes). Run
+   by CSS, a gradient still restyles the page every frame, steps or not: lib/mark-clock.js sets its time itself, on
+   those steps, and not at all through the still half. */
 @keyframes gradient-flow {
   0% { background-position: 100% 0; }
   50%, 100% { background-position: 0% 0; }

@@ -66,6 +66,7 @@ import { NO_SESSION_YET, SIDE_EFFORTS, isGuest, ownGearPaths, rowIcon, sideTeamI
 import { craftOpenedWords, craftLineOf } from "./lib/craft.js";
 import { chatReleased, chatsToLet, keptOf, noteUnseenTurn, readSince, readsOnShow } from "./lib/release.js";
 import { pageShown, whenPageShown, stillWhileHidden } from "./lib/page-shown.js";
+import { startMarkClock } from "./lib/mark-clock.js";
 import { withReadRuns } from "./lib/turn-reads.js";
 import { readCalls } from "./lib/run-calls.js";
 import { transcriptWhole, writtenSince } from "./lib/transcript-since.js";
@@ -9797,6 +9798,7 @@ async function boot() {
   sayCrash();
   stillWhileHidden();
   watchTheme();
+  startMarkClock();
   // A link to an artifact of this machine's, wherever it is pressed, opens under this page's pass where it needs one.
   passArtifactLinks(document);
   void artifactsPlaced();
