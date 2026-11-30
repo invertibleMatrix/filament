@@ -123,8 +123,9 @@ test("/api/events?only= sends those topics alone: another machine's desk hears h
   bus.publish("writers", { type: "writer", chainId: "c1", tab: "t", where: null });
   bus.publish("graph", { type: "graph-changed", sessionId: "c1" });
   bus.publish("turns", { type: "ask", chainId: "c1", id: "r1.q1", open: true });
+  bus.publish("runs", { type: "run-moved", id: "r1", kind: "agent-turn", chain: "c1", status: "done", events: 9 });
   assert.deepEqual(desk.types(), ["turn", "writer", "ask"], "the desk's window: its topics alone, in order");
-  assert.deepEqual(page.types(), ["finish", "turn", "writer", "graph-changed", "ask"], "a window that names none hears every topic");
+  assert.deepEqual(page.types(), ["turn", "writer", "graph-changed", "ask", "run-moved"], "a window that names none hears every topic a harness page reads: no record (http/events.js)");
   desk.req.emit("close");
   page.req.emit("close");
   assert.equal(sseClients.size, 0);

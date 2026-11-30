@@ -19,7 +19,7 @@
 // its count (pointing at it lists Now; a press opens the row picked), Projects, the Library's five and Settings. A chat
 // that has no archive row yet — its first turn is streaming — is drawn as a local row under its project from what the
 // developer typed, so a chat is visible from its first message; the archive's row replaces it when the record lands.
-// Live marks come from the /api/events fan-out (a run's chain is mapped once through its request record).
+// Live marks come from the /api/events fan-out (each run's move, `run-moved`; a run's chain mapped once from the runs list).
 import { h, morph, morphChildren, placeChildren, same, setHtml, standing } from "../lib/dom.js";
 import { api } from "./lib/api.js";
 import { onBus } from "./lib/bus.js";
@@ -1106,7 +1106,8 @@ export function createSidebar(host, cb, rail = null) {
       const listed = new Set(runs.map((/** @type {any} */ run) => run.id));
       for (const id of state.runChains.keys()) if (!listed.has(id)) state.runChains.delete(id);
       for (const run of runs) {
-        if (state.runChains.has(run.id)) continue;
+        // One listed before its start said its chat (events that came first) is read again until it does.
+        if (state.runChains.get(run.id) != null) continue;
         state.runChains.set(run.id, run.kind === "replay-compare" ? run.meta?.fork || run.meta?.source || null : run.meta?.chain ? String(run.meta.chain) : null);
       }
       const running = new Set();
@@ -1156,16 +1157,28 @@ export function createSidebar(host, cb, rail = null) {
     } catch {}
   }
 
-  // The events fan-out flips the marks the moment anything lands — the stream carries the bus's record/op
-  // topics, run lifecycle rides the ops and record finishes (a run's end closes a record), and the `turns`
-  // topic (Facade D11) says who holds each harness chat's turn, so the sidebar spins for any tab's turn at once.
+  // The events fan-out flips the marks the moment a run comes or goes — the feed says each run's move (`run-moved`,
+  // services/runs.js `sayMoved`) —, and the `turns` topic (Facade D11) says who holds each harness chat's turn, so the
+  // sidebar spins for any tab's turn at once.
   /** @type {any} */
   let runsTimer = null;
-  // A burst of events during a run asks for the runs list once, a moment after the burst, not once per event.
+  // Runs that come and go together ask for the runs list once, a moment after the first.
   const loadRunsSoon = () => {
     if (runsTimer) return;
     runsTimer = setTimeout(() => { runsTimer = null; loadRuns(); }, 750);
   };
+  /**
+   * A run's move on the feed: one the list holds not, or holds as another kind or in another state — it began, ended,
+   * waits on you —, reads the list again; a turn it holds as it stands moved where it stands, which Now reads of that
+   * turn alone (`now.runMoved`). Nothing else reads the list but the page's tick.
+   * @param {any} msg
+   */
+  function runMoved(msg) {
+    const id = String(msg.id || "");
+    const row = (state.runs || []).find((/** @type {any} */ r) => r.id === id);
+    if (!row || row.status !== msg.status || row.kind !== msg.kind) return void loadRunsSoon();
+    void now.runMoved(id, Number(msg.events) || 0);
+  }
   // A turn let go anywhere reads its chat again a moment later, with the others let go meanwhile: a chat another tab
   // started, or ran a turn in beside this page, shows without a reload (HarnessV3-FixRound decision 29). So does a chat
   // whose settings moved — renamed, pinned, archived, marked read — and one the list moved otherwise (`sessions-moved`:
@@ -1386,7 +1399,7 @@ export function createSidebar(host, cb, rail = null) {
     }
     // A version published or an artifact deleted may be a Space's app: its row comes, moves or goes.
     if (msg?.type === "space" || (msg?.type === "artifact" && (msg.v || msg.change === "deleted"))) loadSpacesSoon();
-    if (msg?.type === "op" || msg?.type === "start" || msg?.type === "finish") loadRunsSoon();
+    if (msg?.type === "run-moved") runMoved(msg);
     if (msg?.type === "turn") {
       if (holdersAsked.length) holderHeard.set(String(msg.chainId), Date.now());
       if (msg.holder) state.holders.set(msg.chainId, msg.holder);
@@ -1404,6 +1417,9 @@ export function createSidebar(host, cb, rail = null) {
     if (msg?.type === "hello") {
       if (feedHeard) loadWholeSoon();
       feedHeard = true;
+      // What runs now, read as the feed opens: a run that came or went before it, or in a gap it said nothing of, is
+      // said by no move of its own.
+      loadRunsSoon();
     }
     // A flow moved — started, a step on, asking, ended (the owner's of 10-28): the flows at work read again, once a burst.
     if (msg?.type === "flow") flowsSoon();

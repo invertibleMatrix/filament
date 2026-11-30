@@ -1,15 +1,15 @@
 // @ts-check
-// The harness's one connection to the events fan-out (GET /api/events): records, ops, turn holders, sub-agent state
-// changes and configuration saves. Opened on the first subscriber and shared by every one, so the page holds a single stream however many
-// surfaces listen. The server queues what a slow page cannot take yet and cuts off only a page that stopped reading;
-// the browser reconnects an EventSource by itself after a dropped connection, and the bus opens it again after an
-// answer that was no stream; a subscriber that must not miss a change resyncs on the stream's `hello`, or on its own
-// timer, since what was published while the stream was down is not sent again.
+// The harness's one connection to the events fan-out (GET /api/events): each run's move (`run-moved`), turn holders,
+// sub-agent state changes and configuration saves. Opened on the first subscriber and shared by every one, so the page
+// holds a single stream however many surfaces listen. The server queues what a slow page cannot take yet and cuts off
+// only a page that stopped reading; the browser reconnects an EventSource by itself after a dropped connection, and the
+// bus opens it again after an answer that was no stream; a subscriber that must not miss a change resyncs on the
+// stream's `hello`, or on its own timer, since what was published while the stream was down is not sent again.
 //
 // The stream names this page's tab, and the tab counts as open while the stream is (decision 22); a stream that names
-// a tab is sent no request record's `progress` (http/events.js): a running turn's figures come from its run's events. A page the browser
-// puts away lets the stream go at once (ui/lib/put-away.js), so the session it wrote is let go; one brought back loads
-// afresh.
+// a tab is sent no request record and no operation (http/events.js), which nothing here reads: a running turn's figures
+// come from its run's events. A page the browser puts away lets the stream go at once (ui/lib/put-away.js), so the
+// session it wrote is let go; one brought back loads afresh.
 
 import { TAB_ID } from "./tab.js";
 import { listenerSet } from "../../lib/listeners.js";

@@ -4,7 +4,7 @@
 // each followed turn's newest events (GET /api/runs/:id/events, from the event it read last) and the threads of the
 // chats whose agents run (GET /api/sessions/:id/subagents), and of a chat whose agent's failure you have not seen, its
 // run gone from the list or not — only while the page is in view, a read at a time per run, and only where the runs
-// list says a run moved since.
+// list says a run moved since, or the feed that a turn moved where it stands (`runMoved`).
 // It draws again only when a row's words (`nowKey`) or its age moved, the chat open changed, or a minute passed. A
 // row names what to open — the chat, the thread, or the chat whose card asks — and a press opens it, a team's worker
 // under its lead its own thread: nothing here answers, starts or sends. The row of the chat open now is marked.
@@ -31,6 +31,8 @@ const OPEN_KEY = "harness.sidebar.nowOpen";
 const THREADS_QUIET_MS = 30_000;
 /** How many chats' threads are read at once: the rest wait their turn (`readInTurns`). */
 const THREAD_READS = 2;
+/** How long a read the feed asks for waits for what moves with it (`readSoon`). */
+const SOON_MS = 250;
 
 /** The project chip's colours: one per project, the same on every row and in every window (Your Space's too). */
 const CHIP_TONES = ["blue", "orange", "green", "purple", "teal", "pink", "indigo", "yellow"];
@@ -136,20 +138,47 @@ export function createNow(o) {
 
   const el = mk("section", { class: "now", "aria-label": "Now" });
 
+  /**
+   * Each followed turn's newest count of events the feed said (`runMoved`): a list read that set out before the move
+   * and lands after it numbers the turn's newest lower, and is not taken for it. @type {Map<string, number>}
+   */
+  const eventsHeard = new Map();
+  /** A turn's newest count of events: the list's, or the feed's where that is newer. @param {import("./lib/now.js").RunRow} r */
+  const newestOf = (r) => Math.max(Number(r.events) || 0, eventsHeard.get(r.id) || 0);
   /** Fold a turn's events read since the last one, or its newest tail on a first read. @param {import("./lib/now.js").RunRow} r */
   async function readFold(r) {
     const had = folds.get(r.id);
     // A turn that waits on you says nothing more until it is answered: one read is enough.
     if (had && r.status === "paused") return;
-    // Nothing since the event it read last, as the list numbers the run's newest: nothing to read (every poll read each
-    // followed turn's log again, five seconds apart, whether it had moved or not).
-    if (had && Number.isFinite(Number(r.events)) && had.n >= Number(r.events)) return;
+    // Nothing since the event it read last, as the list or the feed numbers the run's newest: nothing to read.
+    const newest = newestOf(r);
+    if (had && had.n >= newest) return;
     const f = had || blankFold();
-    const since = Math.max(f.n, (Number(r.events) || 0) - FOLD_TAIL);
+    const since = Math.max(f.n, newest - FOLD_TAIL);
     const page = await call(`/runs/${encodeURIComponent(r.id)}/events?since=${since}&limit=${FOLD_TAIL}`).catch(() => null);
     if (!page) return;
     foldEvents(f, Array.isArray(page.events) ? page.events : []);
     folds.set(r.id, f);
+  }
+  /** The followed turns whose fold is being read: run id → read again once it lands, as it moved meanwhile. @type {Map<string, boolean>} */
+  const foldReads = new Map();
+  /**
+   * A followed turn's fold read on (`readFold`), a read at a time per turn: one asked while its read is on its way is read
+   * again once that lands, as the runs list then says it. @param {string} id
+   */
+  async function foldOn(id) {
+    if (foldReads.has(id)) return void foldReads.set(id, true);
+    try {
+      for (let again = true; again; ) {
+        foldReads.set(id, false);
+        const r = runs.find((x) => x.id === id);
+        if (!r) break;
+        await readFold(r);
+        again = foldReads.get(id) === true;
+      }
+    } finally {
+      foldReads.delete(id);
+    }
   }
 
   /** A chat's threads. @param {string} chain */
@@ -203,22 +232,44 @@ export function createNow(o) {
   async function update(list) {
     runs = Array.isArray(list) ? list : [];
     refresh();
-    if (reading || (typeof document !== "undefined" && document.visibilityState !== "visible")) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    if (reading) return void (readOwed = true);
     reading = true;
     try {
       const follow = runsToFold(runs);
       for (const id of [...folds.keys()]) if (!follow.some((r) => r.id === id)) folds.delete(id);
+      for (const id of [...eventsHeard.keys()]) if (!follow.some((r) => r.id === id)) eventsHeard.delete(id);
       // A chat whose thread needs you, or whose agent's failure you have not seen, is read on, its run gone from the list or not.
       const chains = [...new Set([...chainsWithThreads(runs), ...chainsThatNeed(threads, seen)])];
       for (const c of [...threads.keys()]) if (!chains.includes(c)) { threads.delete(c); threadsAt.delete(c); threadsSaw.delete(c); }
       for (const c of [...threadsHeard.keys()]) if (!chains.includes(c)) threadsHeard.delete(c);
       for (const k of [...threadStands.keys()]) if (!chains.includes(k.slice(0, k.indexOf("\n")))) threadStands.delete(k);
-      await Promise.all([...follow.map(readFold), readInTurns(chains.filter(threadsDue), readThreads, THREAD_READS)]);
+      await Promise.all([...follow.map((r) => foldOn(r.id)), readInTurns(chains.filter(threadsDue), readThreads, THREAD_READS)]);
     } finally {
       reading = false;
     }
     refresh();
+    // What was asked while these reads were on their way is read now, from the list as it stands.
+    if (readOwed) {
+      readOwed = false;
+      readSoon();
+    }
   }
+  /** A read asked while one was on its way (`update`): it is read once that lands. */
+  let readOwed = false;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let soonTimer = null;
+  /**
+   * What the feed said moved read a moment from now, from the runs list as it stands — the threads of a chat whose thread
+   * began, asked or ended (`threadsMoved`) —, without a read of the list: one read for what moves together.
+   */
+  const readSoon = () => {
+    if (soonTimer) return;
+    soonTimer = setTimeout(() => {
+      soonTimer = null;
+      void update(runs);
+    }, SOON_MS);
+  };
 
   /**
    * The rows again; drawn when one moved, or a minute on for the ages. The bar's own Now settles where its chats stand
@@ -548,17 +599,18 @@ export function createNow(o) {
     },
     /**
      * The feed said a chat's thread moved — its record changed, as when a check Filament ran ends, which the runs list
-     * never shows (the review of 11-01: its agent read at work up to half a minute after) —: its threads are read at the
-     * next poll, and a read on its way now is read again. @param {string} chain
+     * never shows (the review of 11-01: its agent read at work up to half a minute after) —: its threads are read in a
+     * moment (`readSoon`), and a read on its way now is read again. @param {string} chain
      */
     threadsMoved(chain) {
       threadsHeard.set(chain, (threadsHeard.get(chain) || 0) + 1);
       threadsSaw.delete(chain);
+      readSoon();
     },
     /**
      * A thread's progress on the feed (`subagent-progress`): where it moved where the thread stands — it asks you or its
-     * lead, or that ended, its changes held or let go — its chat's threads are read at the next poll (`threadsMoved`);
-     * its live line alone, its round and its call, moves nothing here. @param {any} msg
+     * lead, or that ended, its changes held or let go — its chat's threads are read in a moment (`threadsMoved`); its
+     * live line alone, its round and its call, moves nothing here. @param {any} msg
      */
     progressHeard(msg) {
       if (msg?.type !== "subagent-progress" || !msg.chainId || !msg.id) return;
@@ -569,6 +621,21 @@ export function createNow(o) {
       if (stands === STANDS_FREE) threadStands.delete(key);
       else threadStands.set(key, stands);
       this.threadsMoved(chain);
+    },
+    /**
+     * The feed said a turn the runs list holds moved where it stands (`run-moved`, services/runs.js `sayMoved`): its count
+     * of events taken, and the turn's fold read on from the event it read last, if Now follows it — the list is not read
+     * again for it. Out of sight, nothing is read: the list's read as the page shows again reads it.
+     * @param {string} id @param {number} events
+     */
+    async runMoved(id, events) {
+      const r = runs.find((x) => x.id === id);
+      if (!r) return;
+      if (events > (eventsHeard.get(id) || 0)) eventsHeard.set(id, events);
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (!runsToFold(runs).some((x) => x.id === id)) return;
+      await foldOn(id);
+      refresh();
     },
     get needs() { return groups.needs.length; },
     get works() { return groups.works.length; },

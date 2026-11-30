@@ -312,6 +312,19 @@ export const RUN_EVENT_TYPES = Object.freeze({
   replay: Object.freeze(["replay-turn"]),
 });
 export const RUN_EVENT_TYPE_LIST = Object.freeze(Object.values(RUN_EVENT_TYPES).flat());
+/**
+ * The events that move where a chat's own turn stands, as a list of runs draws it: its round, its calls, its state and
+ * what it asks you — never its words or a command's output (the left bar's Now, ui/harness/lib/now.js `FOLD_TYPES`).
+ */
+export const STANDING_TYPES = Object.freeze(["round-start", "tool-start", "tool-end", "turn-state", "ask", "ask-end"]);
+const STANDING_SET = new Set(STANDING_TYPES);
+/**
+ * How often a turn's standing is said on the feed at most (`run-moved`): its newest, once the wait is over. Each word
+ * has every window in sight read the turn's newest events.
+ */
+export const RUN_MOVED_MS = 1000;
+/** A chat's own turn, not a sub-agent's run nor a replay. @param {string} kind */
+const isTurnKind = (kind) => kind === "agent-turn" || kind === "coding-agent";
 // `compact` (BUG-21): the developer's Compact during a running agent turn — the loop folds its older rounds at its
 // next step instead of the page refusing until the turn ends.
 const STEER_KINDS = new Set(["note", "veto", "stop", "compact"]);
@@ -564,7 +577,8 @@ export function runRetentionDays(cfg) {
  * @param {{ events: EventBus, dataDir: string, config: () => any, log?: (level: string, msg: string) => void, ops?: any, now?: () => number,
  *   sweepAfter?: Promise<unknown>, settles?: readonly string[] }} args
  *   `config` is the live getter (knobs are read per call, so a save applies without a restart); `ops` records the
- *   run-start / run-end operations (kind `run`, counts only) when given. `sweepAfter`: every sweep waits for it — the
+ *   run-start / run-end operations (kind `run`, counts only) when given. `events` hears each run's events, and the feed
+ *   each run's move (`runs`: `run-moved`, `sayMoved`). `sweepAfter`: every sweep waits for it — the
  *   server's start hands in the end of what it settles of the runs an earlier process left open (`openOnDisk`), so no
  *   file is removed before it is read — true where that start went over every one of them. `settles`: the kinds of run
  *   that start settles; past its retention, the file of such a run left open — its last line no run-end — goes only
@@ -635,6 +649,35 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     } catch (/** @type {any} */ e) {
       log("warn", `run log: an operation could not be recorded (${e.message})`);
     }
+  };
+  /** The runs whose standing waits to be said (`standingMoved`): run id → its timer. @type {Map<string, ReturnType<typeof setTimeout>>} */
+  const movedSoon = new Map();
+  /**
+   * A run's row moved, said on the feed (`runs`): its id, kind, chat, state and count of events, as the runs list
+   * would say them now. Said at its start and its end, and for a chat's own turn as where it stands moves
+   * (`standingMoved`), so a list of runs is read again as a run comes or goes and a turn's line as it moves. A word
+   * that waited goes with it.
+   * @param {string} id @param {RunMeta | null} meta
+   */
+  const sayMoved = (id, meta) => {
+    clearTimeout(movedSoon.get(id));
+    movedSoon.delete(id);
+    try {
+      events.publish("runs", { type: "run-moved", id, kind: meta?.kind ?? null, chain: meta?.meta?.chain != null ? String(meta.meta.chain) : null, status: meta?.status ?? null, events: meta?.events ?? 0 });
+    } catch (/** @type {any} */ e) {
+      log("warn", `run log: a run's move on the feed failed (${e.message})`);
+    }
+  };
+  /** A chat's turn's standing moved (`STANDING_TYPES`): said once RUN_MOVED_MS is over, as it stands then. @param {any} entry */
+  const standingMoved = (entry) => {
+    const id = entry.meta.id;
+    if (movedSoon.has(id)) return;
+    const timer = setTimeout(() => {
+      movedSoon.delete(id);
+      if (entry.meta.endedAt == null) sayMoved(id, entry.meta);
+    }, RUN_MOVED_MS);
+    timer.unref?.();
+    movedSoon.set(id, timer);
   };
   /** A run let go of from memory: read from its file from then on, and listed from the index, by its file's time. @param {any} entry */
   const leaveMemory = (entry) => {
@@ -907,6 +950,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         dropOldest(entry, k);
       }
     }
+    // Where a chat's turn stands moved: said on the feed in a moment, with whatever moves it meanwhile.
+    if (isTurnKind(entry.meta.kind) && entry.meta.endedAt == null && STANDING_SET.has(evt.type)) standingMoved(entry);
     // A coding agent's question that waits for the person, opened or settled (the remote desk of 11-22), and the card the
     // chat's own agent waits on for a command on another machine (agent/loop.js `askThere`): said on the events feed by
     // its chat and its id as the chat's asks name it (http/admin/sessions.js `agentAsks`) — its words stay in the run —,
@@ -1453,6 +1498,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       entry.meta.summary = null;
       events.publish(`run:${id}`, { type: "run-start", kind, title, parentId, meta, ...(brief ? { brief } : {}) });
       op(`run ${kind} ${id} started`, { sub: "start", detail: { runId: id, kind, parentId: parentId || undefined }, ref: { requestId: id } });
+      sayMoved(id, entry.meta);
       return entry.meta;
     },
     endRun(runId, { status = "done", summary = null } = {}) {
@@ -1505,6 +1551,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         detail: { runId, kind: entry.meta.kind, events: entry.meta.events, status: entry.meta.status },
         ref: { requestId: runId },
       });
+      sayMoved(runId, entry.meta);
       evict();
       return entry.meta;
     },
@@ -1559,6 +1606,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       }
       if (entry) Object.assign(entry.meta, { endedAt: now(), status, summary });
       op(`run ${entry?.meta.kind || "unknown"} ${runId} ended: ${status} — left open by the last stop`, { sub: String(status).slice(0, 48), level: "warn", detail: { runId, kind: entry?.meta.kind, status, leftOpen: true }, ref: { requestId: runId } });
+      // As its file says it: an entry its end made knows nothing of its start.
+      sayMoved(runId, { ...metaOfIndex(runId, indexOf(runId) || idx), status: String(status) });
       return true;
     },
     getRun(runId) {
@@ -2062,6 +2111,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       closed = true;
       clearTimeout(bootSweep);
       clearInterval(sweepTimer);
+      for (const timer of movedSoon.values()) clearTimeout(timer);
+      movedSoon.clear();
       for (const entry of runs.values()) letGoOfFile(entry);
     },
   };

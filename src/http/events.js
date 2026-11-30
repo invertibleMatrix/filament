@@ -1,7 +1,7 @@
 // @ts-check
-// The dashboard's live stream: one SSE connection per open tab, carrying records and ops as the bus publishes them
-// (never a run's events — a turn's thinking stays off this feed). Per-connection subscriptions, a 25 s
-// ping, and shutdown ends every open stream through the client set.
+// The live stream: one SSE connection per open tab, carrying what the bus publishes — the dashboard's records and ops,
+// a harness page's runs' moves (`runs`) in their place —, never a run's events: a turn's thinking stays off this feed.
+// Per-connection subscriptions, a 25 s ping, and shutdown ends every open stream through the client set.
 //
 // A slow tab must not stall the request path, and must not miss what it is sent either: a write the socket cannot take
 // yet waits in the stream's own queue, in order, and goes out as the socket drains (`writeHeld`). Only a tab that has
@@ -101,8 +101,8 @@ const progressSent = (payload) => (payload?.record?.priorChanges ? { ...payload,
 /**
  * `GET /api/events`. Takes the connection over and never returns a body-shaped answer. A harness page names its tab
  * (`?tab=`): the tab counts as open while this stream is (HarnessV3-FixRound decision 22), and its close lets go of the
- * session the tab writes; its stream carries no request's `progress`, the dashboard's alone. A page that left while its stream waited (memory's open, at the front door) is gone already:
- * nothing is attached for it.
+ * session the tab writes; its stream carries each run's move and no record or operation, the dashboard's those. A page
+ * that left while its stream waited (memory's open, at the front door) is gone already: nothing is attached for it.
  * @param {import("node:http").IncomingMessage} req
  * @param {import("node:http").ServerResponse} res
  * @param {{ events: any, sseClients: Set<any>, VERSION: string, sessionWriters?: import("../services/session-writers.js").SessionWriters | null }} a
@@ -147,11 +147,10 @@ export function attachEventsStream(req, res, a, place = null) {
   // `artifacts`, `copies`, `space`, `spend`, `browser` and `git`, and
   // of `config` all but a discovery (a team's save rides `config` too, as `teams-changed`: HarnessV4_Tasks C9; a saved
   // agent's as `agents-changed`: E15); never a run's events.
-  // A harness page (`?tab=`) is sent no request's `progress`: none of it reads one — a running turn's figures come from
-  // its run's events — and a coding agent's says every permission it was asked, its whole turn's, once a second, each
-  // open window parsing it for nothing (the owner's of 11-17: 2.5 s of a 14.5 s hold making those lines). Its other
-  // record events — `start`, `first-byte`, `finish` — come as to the dashboard, whose live rows read the progress too.
-  // The dashboard's is sent each progress's record without `priorChanges` (`progressSent`).
+  // A harness page (`?tab=`) is sent no record and no operation: none of it reads one, and a coding agent's finish runs
+  // to 140 KB. It is sent each run's move instead (`runs`: `run-moved`, services/runs.js `sayMoved`): a run come or
+  // gone, a turn's standing moved. The dashboard is sent each progress's record without `priorChanges` (`progressSent`;
+  // the owner's of 11-17: 2.5 s of a 14.5 s hold making those lines).
   const asked = new URL(req.url || "/", "http://local").searchParams;
   const tab = asked.get("tab");
   // `?only=turns,writers`: those topics alone — another machine's desk reads its holders, writers and asks, never a
@@ -160,8 +159,8 @@ export function attachEventsStream(req, res, a, place = null) {
   /** @param {string} topic @param {(payload: any, entry?: object) => void} fn */
   const hear = (topic, fn) => (!only || only.has(topic) ? events.subscribe(topic, fn) : () => {});
   /** @param {any} payload @param {object} [entry] */
-  const sendRecord = tab ? (payload, entry) => void (payload?.type !== "progress" && send(payload, entry)) : (payload, entry) => send(payload?.type === "progress" ? progressSent(payload) : payload, entry);
-  const offs = [hear("record", sendRecord), hear("op", send), hear("turns", send), hear("subagents", send), hear("config", send), hear("settings", send), hear("writers", send), hear("claims", send), hear("engine", send), hear("graph", send), hear("accounts", send), hear("compactions", send), hear("artifacts", send), hear("copies", send), hear("space", send), hear("spend", send), hear("browser", send), hear("git", send)];
+  const sendRecord = (payload, entry) => send(payload?.type === "progress" ? progressSent(payload) : payload, entry);
+  const offs = [...(tab ? [hear("runs", send)] : [hear("record", sendRecord), hear("op", send)]), hear("turns", send), hear("subagents", send), hear("config", send), hear("settings", send), hear("writers", send), hear("claims", send), hear("engine", send), hear("graph", send), hear("accounts", send), hear("compactions", send), hear("artifacts", send), hear("copies", send), hear("space", send), hear("spend", send), hear("browser", send), hear("git", send)];
   const off = () => {
     for (const f of offs) f();
   };

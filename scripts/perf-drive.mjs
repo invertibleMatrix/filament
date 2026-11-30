@@ -231,6 +231,41 @@ function bytesWatch(t) {
   };
 }
 /**
+ * What the events feed sent the page while a measure ran: its messages and their bytes, in all and by type, the most
+ * first. Every window of Filament's parses each one, whoever reads it.
+ * @param {Tools} t
+ */
+function feedWatch(t) {
+  /** @type {Map<string, { n: number, bytes: number }>} */
+  const by = new Map();
+  let on = false;
+  t.on("Network.eventSourceMessageReceived", (p) => {
+    if (!on) return;
+    const data = String(p.data || "");
+    let type = "?";
+    try {
+      type = String(JSON.parse(data)?.type || "?");
+    } catch {}
+    const was = by.get(type) || { n: 0, bytes: 0 };
+    by.set(type, { n: was.n + 1, bytes: was.bytes + data.length });
+  });
+  return {
+    start() {
+      by.clear();
+      on = true;
+    },
+    stop() {
+      on = false;
+      const all = [...by.entries()].sort((a, b) => b[1].bytes - a[1].bytes);
+      return {
+        messages: all.reduce((s, [, x]) => s + x.n, 0),
+        kb: Math.round(all.reduce((s, [, x]) => s + x.bytes, 0) / 1024),
+        byType: Object.fromEntries(all.map(([k, x]) => [k, `${x.n} · ${Math.round(x.bytes / 1024)} KB`])),
+      };
+    },
+  };
+}
+/**
  * Where the page's script time went while a measure ran, sampled by V8's profiler: its own time by file and by function,
  * the most first, in ms. The profiler slows what it watches: its readings say where the time goes, the measures without
  * it how long things take.
@@ -638,6 +673,7 @@ async function measure(data, seeded) {
   await t.send("Performance.enable");
   await t.send("Network.enable");
   const bytes = bytesWatch(t);
+  const feed = feedWatch(t);
   await sleep(3000);
   const profiler = PROFILE ? profileWatch(t) : null;
   /**
@@ -1030,10 +1066,17 @@ async function measure(data, seeded) {
       await api(${JSON.stringify(`/sessions/${encodeURIComponent(id)}/settings`)}, { method: "PATCH", body: { patch: { subagents: { parallelize: true } } } });
       return true;
     })()`);
+    /** A rest, with what the feed sent the page and what the page read meanwhile. @param {number} ms */
+    const heard = async (ms) => {
+      feed.start();
+      bytes.start();
+      const at = await rest(ms);
+      return { ...at, feed: feed.stop(), reads: bytes.stop() };
+    };
     await call(data, port, `/api/sessions/${encodeURIComponent(quiet)}/turns`, { content: "SMALL 999: a question.", stream: false });
     await open(quiet);
     await sleep(2000);
-    const none = await rest(8000);
+    const none = await heard(8000);
     const going = call(data, port, `/api/sessions/${encodeURIComponent(id)}/turns`, { content: "AGENTS 1: run the checks beside me.", stream: false }).catch((e) => ({ error: String(e?.message || e) }));
     await sleep(4000);
     /** The chat's sub-agents. */
@@ -1042,13 +1085,13 @@ async function measure(data, seeded) {
     await open(id);
     await sleep(1000);
     const runningShown = await working();
-    const shown = await rest(8000);
+    const shown = await heard(8000);
     const moving = await animations();
     const shownCalls = await calls(5000, 80);
     await open(quiet);
     await sleep(1000);
     const runningElsewhere = await working();
-    const elsewhere = await rest(6000);
+    const elsewhere = await heard(6000);
     const elsewhereMoving = await animations();
     const elsewhereCalls = await calls(5000, 50);
     await open(id);
