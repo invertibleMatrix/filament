@@ -21,6 +21,7 @@ import { headBytes } from "../../core/text.js";
 import { MediaResult, IMAGE_MAX_BYTES, imageTypeOf, imageBlock, sizeWords } from "../../core/media.js";
 import { bearerChallenge, ownAuthorization } from "../../core/oauth.js";
 import { redactSecrets } from "../../core/redact.js";
+import { eventStreamReader } from "../../core/event-stream.js";
 import { redirected, redirectRefusal, withoutLimits } from "../providers/fetch.js";
 
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -154,66 +155,6 @@ export class McpError extends Error {
   }
 }
 
-/**
- * An SSE stream read as it comes (the WHATWG event-stream format): lines ended by CRLF, CR or LF, as SSE allows each;
- * an event's `data` lines joined, dispatched at its blank line with its `event` name ("message" where none) and the
- * stream's last `id`; `retry` kept. A last event the stream ended without its blank line is dispatched at `end`.
- * @param {(e: { event: string, data: string, id: string }) => void} onEvent
- */
-export function sseReader(onEvent) {
-  let buf = "";
-  /** @type {string[]} */
-  let data = [];
-  let event = "";
-  let id = "";
-  let retry = 0;
-  /** @param {string} l */
-  const line = (l) => {
-    if (l === "") {
-      if (data.length) onEvent({ event: event || "message", data: data.join("\n"), id });
-      data = [];
-      event = "";
-      return;
-    }
-    if (l.startsWith(":")) return;
-    const at = l.indexOf(":");
-    const field = at < 0 ? l : l.slice(0, at);
-    const value = at < 0 ? "" : l.slice(at + 1).replace(/^ /, "");
-    if (field === "data") data.push(value);
-    else if (field === "event") event = value;
-    else if (field === "id" && !value.includes("\0")) id = value;
-    else if (field === "retry" && /^\d+$/.test(value)) retry = Number(value);
-  };
-  return {
-    /** @param {string} text */
-    push(text) {
-      buf += text;
-      let from = 0;
-      for (let i = 0; i < buf.length; i++) {
-        const c = buf[i];
-        if (c !== "\n" && c !== "\r") continue;
-        // A CR the chunk ends on may be half a CRLF: it waits for the next chunk.
-        if (c === "\r" && i === buf.length - 1) break;
-        line(buf.slice(from, i));
-        if (c === "\r" && buf[i + 1] === "\n") i++;
-        from = i + 1;
-      }
-      buf = buf.slice(from);
-    },
-    end() {
-      if (buf) line(buf.replace(/\r$/, ""));
-      buf = "";
-      line("");
-    },
-    get id() {
-      return id;
-    },
-    get retry() {
-      return retry;
-    },
-  };
-}
-
 /** The JSON-RPC messages a piece of JSON holds: one, a batch's each, or none where it is not JSON. @param {string} text */
 const jsonMessages = (text) => {
   try {
@@ -233,7 +174,7 @@ export function messagesFromHttp(body, type) {
   if (/text\/event-stream/i.test(type)) {
     /** @type {any[]} */
     const out = [];
-    const sse = sseReader((e) => out.push(...jsonMessages(e.data)));
+    const sse = eventStreamReader((e) => out.push(...jsonMessages(e.data)));
     sse.push(body);
     sse.end();
     return out;
@@ -248,7 +189,7 @@ export function messagesFromHttp(body, type) {
  * event as it is dispatched, with the stream's reader (its `retry`) — a stream opened again resumes after the last
  * event whole, never after one it was cut in the middle of.
  * @param {Response} res @param {(msg: any) => void} receive
- * @param {(e: { event: string, data: string, id: string }, sse: ReturnType<typeof sseReader>) => void} [seen]
+ * @param {(e: { event: string, data: string, id: string }, sse: ReturnType<typeof eventStreamReader>) => void} [seen]
  */
 async function readMessages(res, receive, seen) {
   const type = res.headers.get("content-type") || "";
@@ -257,8 +198,8 @@ async function readMessages(res, receive, seen) {
     for (const m of messagesFromHttp(await res.text(), type)) receive(m);
     return;
   }
-  /** @type {ReturnType<typeof sseReader>} */
-  const sse = sseReader((e) => {
+  /** @type {ReturnType<typeof eventStreamReader>} */
+  const sse = eventStreamReader((e) => {
     if (e.event === "message") for (const m of jsonMessages(e.data)) receive(m);
     seen?.(e, sse);
   });
@@ -1094,7 +1035,7 @@ async function connectSse(spec, { timeoutMs, log, fetchImpl, auth, handlers }) {
     : null;
   /** The stream read as it comes, every message on it to the session; its end ends the connection. @param {ReadableStream<Uint8Array>} body */
   const read = async (body) => {
-    const sse = sseReader((e) => {
+    const sse = eventStreamReader((e) => {
       if (e.event === "endpoint" && !endpoint) {
         try {
           const at = new URL(e.data.trim(), url);

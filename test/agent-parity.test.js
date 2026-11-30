@@ -287,8 +287,62 @@ test("the relay carries an agent's MCP messages to Filament's address side by si
     await gone;
     assert.match(JSON.parse(said).error.message, /^Filament's MCP server could not be reached/);
     assert.deepEqual(answersOf("text/event-stream", 'event: message\ndata: {"jsonrpc":"2.0",\ndata: "id":1,"result":{}}\n\ndata: [{"jsonrpc":"2.0","id":2,"result":{}}]\n\n').map((m) => m.id), [1, 2]);
+    assert.deepEqual(answersOf("text/event-stream", 'data: {"jsonrpc":"2.0","id":3,"result":{}}\r\rdata: {"jsonrpc":"2.0","id":4,"result":{}}').map((m) => m.id), [3, 4], "framed by CRs, its last event without its blank line");
   } finally {
     // A call still open on it — a check that failed left the relay mid-call — ends too: a close alone waits for it.
+    server.closeAllConnections();
+    await new Promise((r) => server.close(() => r(undefined)));
+  }
+});
+
+// (fails before: yes — pf-sse: the relay read its streams on its own, searching from their start at every chunk, and
+// knew no line ended by a CR alone nor an event the stream ended without its blank line: the call went unanswered)
+test("the relay reads an answer's event stream as core's reader does: in pieces, framed by CRs, its last event without its blank line", async () => {
+  const { relay } = await import("../src/adapters/agents/acp/mcp-relay.js");
+  const { createServer } = await import("node:http");
+  const { PassThrough } = await import("node:stream");
+  const server = createServer((req, res) => {
+    if (req.method === "GET") return void res.writeHead(405, { allow: "POST" }).end();
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      const m = JSON.parse(body);
+      if (m.id === undefined) return void res.writeHead(202).end();
+      res.writeHead(200, { "content-type": "text/event-stream", "mcp-session-id": "s-1" });
+      const progress = JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: m.id, progress: 1 } });
+      const result = JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { method: m.method } });
+      const stream = `event: message\rdata: ${progress}\r\revent: message\rdata: ${result}`;
+      const pieces = [stream.slice(0, 20), stream.slice(20, 60), stream.slice(60)];
+      const next = () => {
+        const p = pieces.shift();
+        if (p === undefined) return void res.end();
+        res.write(p);
+        setTimeout(next, 10);
+      };
+      next();
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
+  try {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    /** @type {any[]} */
+    const got = [];
+    let buf = "";
+    output.on("data", (c) => {
+      buf += c;
+      for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
+        got.push(JSON.parse(buf.slice(0, i)));
+        buf = buf.slice(i + 1);
+      }
+    });
+    const done = relay(`http://127.0.0.1:${/** @type {any} */ (server.address()).port}/mcp/tok`, input, output);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" })}\n`);
+    await until(() => got.length === 2, "the progress and the answer");
+    assert.deepEqual(got.map((m) => m.id ?? m.method), ["notifications/progress", 1]);
+    input.end();
+    await done;
+  } finally {
     server.closeAllConnections();
     await new Promise((r) => server.close(() => r(undefined)));
   }

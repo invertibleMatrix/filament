@@ -14,7 +14,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeDirs, until } from "./helpers/wait.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
-import { connectMcp, createMcpPool, messagesFromHttp, sseReader, specKey, isMcpTool, McpError } from "../src/adapters/tools/mcp-client.js";
+import { connectMcp, createMcpPool, messagesFromHttp, specKey, isMcpTool, McpError } from "../src/adapters/tools/mcp-client.js";
+import { eventStreamReader } from "../src/core/event-stream.js";
 import { gate, permissionQuestion, argSummary, isLoopTool } from "../src/app/agent/tools.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { POWERSHELL } from "../src/adapters/tools/shell.js";
@@ -104,15 +105,37 @@ describe("MCP client — pure", () => {
 
   // (fails before: yes — s6 g-client: an SSE answer was read once its stream had ended, so nothing it carried was heard
   // as it came, and a CRLF split between two of its chunks could not have been told from a CR and an LF)
-  test("sseReader reads a stream as it comes: a CRLF split between chunks is one line end, comments are skipped, id and retry kept, a last event with no blank line dispatched at the end", () => {
+  test("eventStreamReader reads a stream as it comes: a CRLF split between chunks is one line end, comments are skipped, id and retry kept, a last event with no blank line dispatched at the end", () => {
     /** @type {{ event: string, data: string, id: string }[]} */
     const got = [];
-    const sse = sseReader((e) => void got.push(e));
+    const sse = eventStreamReader((e) => void got.push(e));
     for (const chunk of [": open\r\n\r\nid: 7\r\nretry: 2500\r\nevent: endpoint\r\ndata: /messages?s=1\r", "\n\r\ndata: one\r\nda", "ta: two\n\ndata: tail"]) sse.push(chunk);
     assert.deepEqual(got, [{ event: "endpoint", data: "/messages?s=1", id: "7" }, { event: "message", data: "one\ntwo", id: "7" }]);
     assert.deepEqual([sse.id, sse.retry], ["7", 2500]);
     sse.end();
     assert.deepEqual(got.at(-1), { event: "message", data: "tail", id: "7" });
+  });
+
+  // (fails before: yes — pf-sse: each chunk was added to one buffer searched from its start, so an event carrying a large
+  // result cost the square of its length: 8 MB in 4 KB chunks took tens of seconds of the server's thread)
+  test("eventStreamReader reads each chunk once: an 8 MB event in 4 KB chunks is read in one pass; a CR a chunk ends on ends its line at once", () => {
+    /** @type {{ event: string, data: string, id: string }[]} */
+    const got = [];
+    const sse = eventStreamReader((e) => void got.push(e));
+    const big = "x".repeat(8 * 1024 * 1024);
+    const stream = `event: message\ndata: ${big}\n\n`;
+    const began = performance.now();
+    for (let i = 0; i < stream.length; i += 4096) sse.push(stream.slice(i, i + 4096));
+    const took = performance.now() - began;
+    assert.equal(got.length, 1);
+    assert.equal(got[0].data.length, big.length);
+    assert.ok(took < 2000, `read in ${Math.round(took)} ms`);
+    sse.push("data: a\r");
+    sse.push("\r");
+    assert.deepEqual(got.at(-1), { event: "message", data: "a", id: "" }, "dispatched at its blank line's CR, not held for the chunk after");
+    sse.push("\ndata: b\r");
+    sse.push("\ndata: c\n\n");
+    assert.deepEqual(got.slice(1).map((e) => e.data), ["a", "b\nc"], "an LF a chunk begins with after a CR is the rest of that CRLF: one line end, no blank line");
   });
 
   // The review of g-client: a result's data after its words doubled a Python SDK server's every result, which writes its

@@ -10,12 +10,13 @@
 // Filament no longer knows (a 404) is opened anew with the agent's own initialize, as MCP asks of a client. Messages
 // go side by side, since a tool call may take many minutes; none is given a clock, as an agent's own HTTP client gives none to a call. Filament stops a call
 // when its connection closes: a call the agent cancels (`notifications/cancelled`) has its connection closed, and so
-// does every call still open once the agent closes its end. Node's own modules alone: it runs on the app's own program
-// as Node (ELECTRON_RUN_AS_NODE), from the app's folder.
+// does every call still open once the agent closes its end. Node's own modules alone, and core's event-stream reader,
+// which imports nothing: it runs on the app's own program as Node (ELECTRON_RUN_AS_NODE), from the app's folder.
 import http from "node:http";
 import https from "node:https";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import { eventStreamReader } from "../../../core/event-stream.js";
 
 /** The variable the relay reads Filament's address from. */
 export const RELAY_ADDRESS_VAR = "FILAMENT_RELAY_ADDRESS";
@@ -24,29 +25,17 @@ export const RELAY_ADDRESS_VAR = "FILAMENT_RELAY_ADDRESS";
 const LISTEN_WAIT_MAX_MS = 30_000;
 
 /**
- * An event stream read as it comes: each whole event's `data:` lines joined, handed on as its JSON-RPC messages.
- * @param {(m: any) => void} each @returns {(chunk: string) => void}
+ * An event stream read as it comes (core/event-stream.js): each whole event's data handed on as its JSON-RPC messages,
+ * a last one the stream ended without its blank line at its `end`.
+ * @param {(m: any) => void} each
  */
-function eventsOf(each) {
-  let buf = "";
-  return (chunk) => {
-    buf += chunk;
-    for (let at = buf.search(/\r?\n\r?\n/); at >= 0; at = buf.search(/\r?\n\r?\n/)) {
-      const ev = buf.slice(0, at);
-      buf = buf.slice(at).replace(/^\r?\n\r?\n/, "");
-      const data = ev
-        .split(/\r?\n/)
-        .filter((l) => l.startsWith("data:"))
-        .map((l) => l.slice(5).replace(/^ /, ""))
-        .join("\n");
-      if (!data.trim()) continue;
-      try {
-        const m = JSON.parse(data);
-        for (const x of Array.isArray(m) ? m : [m]) each(x);
-      } catch {}
-    }
-  };
-}
+const eventsOf = (each) =>
+  eventStreamReader((e) => {
+    try {
+      const m = JSON.parse(e.data);
+      for (const x of Array.isArray(m) ? m : [m]) each(x);
+    } catch {}
+  });
 
 /**
  * A message posted to Filament's address: its status, its session's id where it gives one, and, for an answer that is
@@ -73,9 +62,10 @@ function post(url, body, session, open, each, head) {
       /** @type {Buffer[]} */
       const chunks = [];
       res.setEncoding("utf8");
-      res.on("data", (/** @type {string} */ c) => (read ? read(c) : chunks.push(Buffer.from(c))));
+      res.on("data", (/** @type {string} */ c) => (read ? read.push(c) : chunks.push(Buffer.from(c))));
       res.on("error", fail);
       res.on("end", () => {
+        read?.end();
         const sid = res.headers["mcp-session-id"];
         done({ status: res.statusCode || 0, session: typeof sid === "string" ? sid : "", type, text: Buffer.concat(chunks).toString("utf8") });
       });
@@ -129,8 +119,11 @@ function listen(url, session, each) {
       wait = 1000;
       const read = eventsOf(each);
       res.setEncoding("utf8");
-      res.on("data", (/** @type {string} */ c) => read(c));
-      res.on("end", next);
+      res.on("data", (/** @type {string} */ c) => read.push(c));
+      res.on("end", () => {
+        read.end();
+        next();
+      });
       res.on("error", next);
     });
     req.on("error", next);
@@ -149,20 +142,13 @@ function listen(url, session, each) {
  * @param {string} type @param {string} text @returns {any[]}
  */
 export function answersOf(type, text) {
-  const bodies = /text\/event-stream/i.test(type)
-    ? text
-        .split(/\r?\n\r?\n/)
-        .map((ev) =>
-          ev
-            .split(/\r?\n/)
-            .filter((l) => l.startsWith("data:"))
-            .map((l) => l.slice(5).replace(/^ /, ""))
-            .join("\n"),
-        )
-        .filter((b) => b.trim())
-    : text.trim()
-      ? [text]
-      : [];
+  /** @type {string[]} */
+  const bodies = [];
+  if (/text\/event-stream/i.test(type)) {
+    const read = eventStreamReader((e) => void (e.data.trim() && bodies.push(e.data)));
+    read.push(text);
+    read.end();
+  } else if (text.trim()) bodies.push(text);
   return bodies.flatMap((b) => {
     const m = JSON.parse(b);
     return Array.isArray(m) ? m : [m];
