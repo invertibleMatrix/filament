@@ -7,9 +7,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { copyFileSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { endTrees, endTreesBy, procTreeReports, readEnd, readRows, runOutcome, usePowerShell, windowsTable } from "../src/adapters/tools/proc-tree.js";
+import { HELPER_NAME, endTrees, endTreesBy, helperMakes, procTreeReports, readEnd, readRows, runOutcome, useHelperDir, usePowerShell, windowsTable } from "../src/adapters/tools/proc-tree.js";
 import { endWindowsTrees, killTree, TASKKILL_MS } from "../src/adapters/tools/kill-tree.js";
 import { POWERSHELL } from "../src/adapters/tools/shell.js";
 import { scratchDir } from "./helpers/scratch.js";
@@ -50,6 +50,13 @@ const family = async (t) => {
     }
   }, "the parent to start its child", { timeoutMs: 20_000 });
   return { parent, pid: Number(parent.pid), child };
+};
+
+/** where.exe as PowerShell: it refuses PowerShell's arguments, so neither the type nor its helper's make loads. */
+const brokenPowerShell = () => {
+  const ps = join(scratchDir("filament-proctree-ps-"), "powershell.exe");
+  copyFileSync(join(process.env.SystemRoot || "C:\\Windows", "System32", "where.exe"), ps);
+  return ps;
 };
 
 test("the type's rows are read as processes: malformed lines left out, a command line whole", () => {
@@ -136,31 +143,126 @@ test("where the type cannot run, trees end through taskkill, said once; it is no
   /** @type {string[]} */
   const said = [];
   procTreeReports({ log: (level, text) => void said.push(`${level} ${text}`) });
-  // where.exe as PowerShell: it refuses PowerShell's arguments, and the type never loads.
-  const ps = join(scratchDir("filament-proctree-ps-"), "powershell.exe");
-  copyFileSync(join(process.env.SystemRoot || "C:\\Windows", "System32", "where.exe"), ps);
+  // No helper made yet, and a PowerShell that can neither make it nor run the type.
+  const ps = brokenPowerShell();
   usePowerShell(ps);
+  useHelperDir(scratchDir("filament-proctree-helper-"));
   t.after(() => {
     usePowerShell(null);
+    useHelperDir(null);
     procTreeReports({ log: () => {} });
   });
   const f = await family(t);
   // Room past TASKKILL_MS: the stand-in, a file copied a moment ago, may start seconds late on a busy machine (its
-  // first run is scanned), and the type's try and taskkill share the bound.
+  // first run is scanned), and the type's tries and taskkill share the bound.
   assert.deepEqual(await endWindowsTrees([{ pid: f.pid, notAfter: Date.now() }], { waitMs: 3 * TASKKILL_MS }), { through: true, why: "" });
   assert.deepEqual([alive(f.pid), alive(f.child)], [false, false], "taskkill /T ended the tree");
-  assert.equal(said.length, 1, said.join(" | "));
-  const why = /^warn Windows' process table could not be read without WMI \((.+)\): Filament ends processes through taskkill \/T and lists them through Get-CimInstance, which a busy machine stalls; it tries again in 10 min$/.exec(said[0])?.[1];
-  assert.ok(why, said[0]);
+  assert.equal(said.length, 2, said.join(" | "));
+  assert.match(said[0], /^warn Filament's helper for Windows' process table could not be made \(its compile .+\): it reads the table through Windows PowerShell, which takes longer; it tries again in 10 min$/);
+  const why = /^warn Windows' process table could not be read without WMI \((.+)\): Filament ends processes through taskkill \/T and lists them through Get-CimInstance, which a busy machine stalls; it tries again in 10 min$/.exec(said[1])?.[1];
+  assert.ok(why, said[1]);
   // Taken away, a PowerShell started again would fail to start: the reason kept is the one said.
   rmSync(ps);
   assert.deepEqual(await windowsTable({ waitMs: 30_000 }), { procs: null, started: false, why });
-  assert.equal(said.length, 1, "said once");
-  // Tried again, it runs: said too.
+  assert.equal(said.length, 2, "said once");
+  // Tried again, it runs in PowerShell, the helper not tried again before its time: said too.
   usePowerShell(null);
+  const makes = helperMakes();
   procTreeReports({ log: (level, text) => void said.push(`${level} ${text}`) });
-  assert.ok((await windowsTable({ waitMs: 30_000 })).procs);
-  assert.equal(said.length, 1, "a fresh start of the type says nothing");
+  assert.ok((await windowsTable({ waitMs: 60_000 })).procs);
+  assert.equal(helperMakes(), makes, "no make of the helper");
+  assert.equal(said.length, 2, "a fresh start of the type says nothing");
+});
+
+// (fails before: yes — pf-tools: each read and each end started Windows PowerShell, which compiled the type for the
+// call: 0.5 s a read, 0.3 s of it PowerShell's start)
+test("the type is made once into a helper: two reads at once wait for one make, and reads and ends go on without PowerShell", ONLY_WIN, async (t) => {
+  const dir = scratchDir("filament-proctree-helper-");
+  useHelperDir(dir);
+  t.after(() => {
+    useHelperDir(null);
+    usePowerShell(null);
+  });
+  const makes = helperMakes();
+  const [a, b] = await Promise.all([windowsTable({ waitMs: 60_000 }), windowsTable({ waitMs: 60_000 })]);
+  assert.ok(a.procs && b.procs, JSON.stringify([a, b]).slice(0, 300));
+  assert.equal(helperMakes() - makes, 1, "one make");
+  assert.deepEqual(readdirSync(dir), [HELPER_NAME], "nothing of the make left beside the helper");
+  // PowerShell taken away: the helper alone reads the table, command lines too, and ends a tree.
+  usePowerShell(brokenPowerShell());
+  const f = await family(t);
+  const table = await windowsTable({ waitMs: 30_000, commandLines: true });
+  assert.match(String(table.procs?.find((p) => p.pid === process.pid)?.commandLine), /proc-tree\.test\.js/);
+  assert.ok(table.procs?.some((p) => p.pid === f.child && p.ppid === f.pid), "the parent's child, under it");
+  const r = await endTrees([{ pid: f.pid, notAfter: Date.now() }], { waitMs: TASKKILL_MS });
+  assert.deepEqual([r.ran, r.through, r.why, r.ended >= 2], [true, true, "", true], JSON.stringify(r));
+  assert.deepEqual([alive(f.pid), alive(f.child)], [false, false]);
+});
+
+// (fails before: yes — pf-tools: there was no helper to lose)
+test("a helper found gone is made again, saying nothing; one taken as it is made, or found that will not run, is said once and not made again for a while; PowerShell reads meanwhile", ONLY_WIN, async (t) => {
+  /** @type {string[]} */
+  const said = [];
+  procTreeReports({ log: (level, text) => void said.push(`${level} ${text}`) });
+  const dir = scratchDir("filament-proctree-helper-");
+  useHelperDir(dir);
+  t.after(() => {
+    useHelperDir(null);
+    procTreeReports({ log: () => {} });
+  });
+  const file = join(dir, HELPER_NAME);
+  const read = async () => assert.ok((await windowsTable({ waitMs: 60_000 })).procs);
+  await read();
+  assert.ok(existsSync(file));
+  // Found as a start finds it (another Filament made it), then the folder cleaned: this read goes through PowerShell,
+  // and the next makes the helper again.
+  useHelperDir(dir);
+  await read();
+  rmSync(file);
+  const makes = helperMakes();
+  await read();
+  await read();
+  assert.equal(helperMakes() - makes, 1, "made again");
+  assert.ok(existsSync(file));
+  assert.deepEqual(said, []);
+  // Made a moment ago and taken away: something takes it as it comes.
+  rmSync(file);
+  await read();
+  assert.equal(said.length, 1, said.join(" | "));
+  assert.match(said[0], /^warn Filament's helper for Windows' process table was taken away \d+ s after it was made: it reads the table through Windows PowerShell, which takes longer; it tries again in 10 min$/);
+  await read();
+  assert.equal(helperMakes() - makes, 1, "not made again before its time");
+  assert.equal(said.length, 1, "said once");
+  // Found, a file under its name that is no program: put aside.
+  useHelperDir(dir);
+  said.length = 0;
+  writeFileSync(file, "not a program");
+  await read();
+  assert.equal(existsSync(file), false, "put aside");
+  assert.equal(said.length, 1, said.join(" | "));
+  assert.match(said[0], /^warn Filament's helper for Windows' process table could not run \(could not start \(spawn UNKNOWN\)\): it reads the table through Windows PowerShell, which takes longer; it tries again in 10 min$/);
+  await read();
+  assert.equal(existsSync(file), false, "not made again before its time");
+  assert.equal(said.length, 1, "said once");
+});
+
+// (fails before: yes — pf-tools: nothing made the helper, so nothing was left of it)
+test("a make tidies its folder: parts of makes whose process ended, and other types' helpers unused for 30 days, go", ONLY_WIN, async () => {
+  const dir = scratchDir("filament-proctree-helper-");
+  useHelperDir(dir);
+  try {
+    // A process that has ended, its id in the name of a part it left.
+    const gone = spawn(process.execPath, ["-e", ""], { stdio: "ignore", windowsHide: true });
+    await new Promise((r) => gone.once("exit", r));
+    const name = (/** @type {string} */ hash) => `filament-proctree-${hash}.exe`;
+    for (const f of [`filament-proctree-aaaaaaaaaaaa-${gone.pid}-0badf00d.exe`, `filament-proctree-aaaaaaaaaaaa-${gone.pid}-0badf00d.cs`, `filament-proctree-aaaaaaaaaaaa-${process.pid}-0badf00d.cs`, name("bbbbbbbbbbbb"), name("cccccccccccc")]) writeFileSync(join(dir, f), "x");
+    const old = new Date(Date.now() - 31 * 86_400_000);
+    utimesSync(join(dir, name("bbbbbbbbbbbb")), old, old);
+    assert.ok((await windowsTable({ waitMs: 60_000 })).procs);
+    assert.deepEqual(readdirSync(dir).sort(), [`filament-proctree-aaaaaaaaaaaa-${process.pid}-0badf00d.cs`, name("cccccccccccc"), HELPER_NAME].sort(), "a running make's part, a helper used lately, and its own stay");
+  } finally {
+    useHelperDir(null);
+  }
 });
 
 // (fails before: yes — beside these eight loops taskkill /T took 4.2 s to end this tree (11-28), past the kill's 3 s

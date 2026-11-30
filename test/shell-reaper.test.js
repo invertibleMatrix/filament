@@ -93,7 +93,13 @@ setInterval(() => {}, 1000);`;
     createInterface({ input: /** @type {any} */ (child.stdout) }).once("line", done);
     child.once("exit", (c) => fail(new Error(`it ended (${c}) before it started its commands`)));
   });
-  await until(async () => (await running(m)).length >= (left ? 1 : 3), "its commands' sleeps and node to run", { timeoutMs: 20_000 });
+  // The programs themselves, by name: Git Bash's launcher and its bashes carry the marker before PowerShell has started
+  // its node, and so does this process's own code, which a kill then leaves nothing to orphan.
+  const started = (/** @type {{ pid: number, name: string }[]} */ ps) => {
+    const named = (/** @type {string} */ n) => ps.filter((p) => p.pid !== child.pid && p.name.toLowerCase() === n).length;
+    return left ? named("sleep.exe") >= 1 : named("sleep.exe") >= 2 && named("node.exe") >= 1;
+  };
+  await until(async () => started(await running(m)), "its commands' sleeps and node to run", { timeoutMs: 20_000 });
   return child;
 }
 

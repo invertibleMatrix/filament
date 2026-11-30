@@ -146,7 +146,7 @@ import { modelsThatAnswer } from "./app/readiness.js";
 import { createFinish, createLeftSpend } from "./app/finish.js";
 import { flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
 import { endsCarriedOut, keepEnding, KILL_MS } from "./adapters/tools/kill-tree.js";
-import { procTreeReports } from "./adapters/tools/proc-tree.js";
+import { makeHelperSoon, procTreeReports } from "./adapters/tools/proc-tree.js";
 import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { SYSTEM_WAKE_CLOCK } from "./adapters/tools/wake-clock.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
@@ -4077,8 +4077,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           const reaped = reapedWords(join(dataDir, SHELLS_REAPED));
           if (reaped) log("warn", reaped);
           watcherReports({ file: join(dataDir, SHELLS_REAPED), log: (l, t) => log(l, t) });
-          // Where Windows' own process table cannot be read here, which leaves ending processes to WMI (t-wmi-stop).
+          // Where Windows' own process table cannot be read here, which leaves ending processes to WMI (t-wmi-stop); and
+          // its helper, found or made now rather than at the first process ended.
           procTreeReports({ log: (l, t) => log(l, t) });
+          makeHelperSoon();
           // The coding agents' folders no install names: an update's old version, an install stopped half way.
           void installs.sweep();
           // The models a sub-agent's launch reads (HarnessV4_Tasks E23): read now, so the first launch finds its

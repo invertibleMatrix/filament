@@ -4,11 +4,15 @@
 // one's ParentProcessId —, which a busy machine slows past their time: under eight test files at a time taskkill
 // overran its 10 s some 38 times a run, and where WMI was saturated (HRESULT 0x80041032) every stop failed at once.
 // The system's own table holds the same — each process's id, its parent's, when it was made — in one call
-// (NtQuerySystemInformation), read through a type Windows PowerShell compiles for the call (as agents/agy-quota.js
-// reads the keyring): measured 11-28, 0.3 s idle and 0.6 s with WMI held by 16 loops, where a 7-process tree's
-// taskkill /T took 2.3 s and 6.6 s, and Get-CimInstance's table 2.7 s and 6.2 s.
+// (NtQuerySystemInformation), read through a C# type: measured 11-28, 0.3 s idle and 0.6 s with WMI held by 16 loops,
+// where a 7-process tree's taskkill /T took 2.3 s and 6.6 s, and Get-CimInstance's table 2.7 s and 6.2 s. Windows
+// PowerShell compiles the type once into a program of its own (the helper), which each read or end runs: compiled for
+// each call, a read took 0.5 s, 0.3 s of it PowerShell's start, and the helper takes 0.11 s (measured 11-30).
 import { execFile } from "node:child_process";
-import { win32 } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, win32 } from "node:path";
 import { durationWords } from "../../core/text.js";
 
 /**
@@ -188,6 +192,53 @@ public static class FilamentProcTree {
 }
 `;
 
+/**
+ * The helper's entry: `rows 0|1` prints `Rows`, `end <ids> <notAfter> <deadline>` (lists comma-separated) prints
+ * `End`, each after the line that says the type loaded, as a run in PowerShell prints them. Its output and its errors
+ * are UTF-8 (a .NET message in another language comes through), and a fault is said on its error output, never in
+ * Windows' crash dialog.
+ */
+const MAIN = String.raw`
+public static class FilamentProcTreeMain {
+  static long[] Longs(string s) {
+    if (s.Length == 0) return new long[0];
+    var parts = s.Split(',');
+    var xs = new long[parts.Length];
+    for (int i = 0; i < parts.Length; i++) xs[i] = long.Parse(parts[i], System.Globalization.CultureInfo.InvariantCulture);
+    return xs;
+  }
+
+  public static int Main(string[] args) {
+    var utf8 = new System.Text.UTF8Encoding(false);
+    var o = new System.IO.StreamWriter(System.Console.OpenStandardOutput(), utf8);
+    var err = new System.IO.StreamWriter(System.Console.OpenStandardError(), utf8);
+    try {
+      o.Write("loaded\n");
+      o.Flush();
+      if (args.Length == 2 && args[0] == "rows") o.Write(FilamentProcTree.Rows(args[1] == "1"));
+      else if (args.Length == 4 && args[0] == "end") o.Write(FilamentProcTree.End(Longs(args[1]), Longs(args[2]), long.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture)));
+      else { err.Write("usage: rows 0|1, or end <ids> <notAfter> <deadline>\n"); return 2; }
+      return 0;
+    } catch (System.Exception e) {
+      err.Write(e.Message + "\n");
+      return 1;
+    } finally {
+      o.Flush();
+      err.Flush();
+    }
+  }
+}
+`;
+
+/**
+ * How Windows PowerShell makes the helper: the type with its entry, from a file beside it (a script that held them
+ * would come near the 32,767 characters of Windows' command line), compiled into a console program.
+ */
+const MAKE_SCRIPT = "$ErrorActionPreference = 'Stop'\nAdd-Type -Path $env:FILAMENT_PROCTREE_SOURCE -OutputAssembly $env:FILAMENT_PROCTREE_OUT -OutputType ConsoleApplication";
+
+/** The helper's file name: its source's and its make's, so an update that changes either makes a helper of its own. */
+export const HELPER_NAME = `filament-proctree-${createHash("sha256").update(TYPE).update(MAIN).update(MAKE_SCRIPT).digest("hex").slice(0, 12)}.exe`;
+
 /** Windows PowerShell by its full path: a bare name is looked for in the working folder first. */
 const POWERSHELL = () => win32.join(process.env.SystemRoot || process.env.SYSTEMROOT || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 /** The PowerShell the type runs in: Windows' own, but where a test gives another (`usePowerShell`). @type {string | null} */
@@ -214,28 +265,306 @@ export const usePowerShell = (file) => {
 };
 
 /**
+ * The folder the helper is kept in: the user's own local application data — never a temporary folder, which a service's
+ * account or a machine set up so shares with every user, any of whom could leave a program under the helper's name
+ * there —, but where a test gives another (`useHelperDir`). @type {string | null}
+ */
+let helperDirGiven = null;
+const helperDir = () => helperDirGiven || join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "Filament", "helpers");
+/** The helper's file, once made or found; null till then, and again once it would not run. @type {string | null} */
+let helperFile = null;
+/** When this process made the helper it runs; 0 where it found it made. */
+let madeAt = 0;
+/** The helper's next make compiles it afresh over the one there, which would not run. */
+let remake = false;
+/** The helper's make under way, which each run that wants the helper meanwhile waits for. @type {Promise<Made> | null} */
+let making = null;
+/** How many makes of the helper this process began (the tests'). */
+let makes = 0;
+/** Why the helper could not be made or run last, and until when it is not tried again; "" while it runs. */
+let helperDown = { why: "", until: 0 };
+/** The helper is kept in `dir` from now on, looked for and made at once, as at a start; null for the user's own. @param {string | null} dir */
+export const useHelperDir = (dir) => {
+  helperDirGiven = dir;
+  helperFile = null;
+  madeAt = 0;
+  remake = false;
+  making = null;
+  helperDown = { why: "", until: 0 };
+};
+/** How many makes of the helper this process has begun. */
+export const helperMakes = () => makes;
+/** How long the helper's make may take: PowerShell's start and its compile. */
+const MAKE_MS = 60_000;
+/** How long a run keeps for itself, of its time, where it waits for the helper's make: the helper's own run. */
+const RUN_ROOM_MS = 2_000;
+/** The least time the type is started in PowerShell with: its start and its compile take longer. */
+const POWERSHELL_LEAST_MS = 1_000;
+/** How long another make's helper, of an older type, stays with no Filament having used it. */
+const HELPER_IDLE_MS = 30 * 86_400_000;
+/** How often, and how far apart, a made helper's naming is tried again while something holds it (an antivirus's scan). */
+const RENAME_TRIES = 5;
+const RENAME_PAUSE_MS = 200;
+/** A spawn's failures that say nothing of the helper: this run alone goes another way. */
+const PASSING = new Set(["EMFILE", "ENFILE", "EAGAIN", "ENOMEM", "EBUSY"]);
+/** @typedef {{ file: string, made: boolean } | { why: string }} Made */
+
+/**
  * What a run of the type came to: its output, or why there is none — `started` false where it never got to its
- * call (PowerShell could not start, or could not compile the type: its Constrained Language Mode, csc missing), true
- * where it ran out of time or failed on its way.
+ * call (PowerShell or the helper could not start, or PowerShell could not compile the type: its Constrained Language
+ * Mode, csc missing), true where it ran out of time or failed on its way.
  * @typedef {{ ok: true, out: string } | { ok: false, started: boolean, why: string }} Run
  */
 
 /** What the type prints before its call: a run that printed it got as far as its call. */
 const LOADED = "loaded\n";
 
+/** @param {unknown} e */
+const message = (e) => (e instanceof Error ? e.message : String(e));
+
 /**
  * A run's end read: its error (`e`, Node's: `killed` where its time ran out, `code` its exit code, or why it could not
- * start), what it printed and what it said in error — its exit code where it said nothing: Node's own words carry the
- * whole encoded script. @param {(Error & { killed?: boolean, code?: number | string | null }) | null} e @param {string} stdout
- * @param {string} stderr @param {number} waitMs @returns {Run}
+ * start), what it printed and what it said in error — its exit code where it said nothing, naming `who` exited: Node's
+ * own words carry the whole encoded script. @param {(Error & { killed?: boolean, code?: number | string | null }) | null} e
+ * @param {string} stdout @param {string} stderr @param {number} waitMs @param {string} [who] @returns {Run}
  */
-export function runOutcome(e, stdout, stderr, waitMs) {
+export function runOutcome(e, stdout, stderr, waitMs, who = "Windows PowerShell") {
   const out = String(stdout || "");
   const started = out.startsWith(LOADED);
   if (!e) return started ? { ok: true, out: out.slice(LOADED.length) } : { ok: false, started: false, why: "the process table's type did not load" };
+  return { ok: false, started: started || !!e.killed, why: failedWhy(e, stderr, waitMs, who) };
+}
+
+/**
+ * Why a run failed, in a line (`runOutcome`'s words). @param {Error & { killed?: boolean, code?: number | string | null }} e
+ * @param {string} stderr @param {number} waitMs @param {string} who
+ */
+function failedWhy(e, stderr, waitMs, who) {
   const said = String(stderr || "").trim();
-  const why = e.killed ? `did not finish in ${durationWords(waitMs)}` : said ? firstError(said) : typeof e.code === "number" ? `Windows PowerShell exited ${e.code}` : firstError(e.message);
-  return { ok: false, started: started || !!e.killed, why };
+  return e.killed ? `did not finish in ${durationWords(waitMs)}` : said ? firstError(said) : typeof e.code === "number" ? `${who} exited ${e.code}` : firstError(e.message);
+}
+
+/** Whether a process of this id runs: one this process may not signal runs too. @param {number} pid */
+const runs = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+  }
+};
+
+/**
+ * What a make leaves in `dir` that nobody will use: a make's parts whose process has ended (one cut short by its time
+ * or its process's end), and the helpers of other types no Filament has used for HELPER_IDLE_MS (a run marks the one it
+ * finds as used). One another process holds stays. @param {string} dir
+ */
+function tidyHelpers(dir) {
+  /** @type {string[]} */
+  let names = [];
+  try {
+    names = readdirSync(dir);
+  } catch {}
+  for (const name of names) {
+    const part = /^filament-proctree-[0-9a-f]{12}-(\d+)-[0-9a-f]{8}\.(?:exe|cs)$/.exec(name);
+    const old = !part && /^filament-proctree-[0-9a-f]{12}\.exe$/.test(name) && name !== HELPER_NAME;
+    try {
+      if ((part && !runs(Number(part[1]))) || (old && Date.now() - statSync(join(dir, name)).mtimeMs > HELPER_IDLE_MS)) rmSync(join(dir, name), { force: true });
+    } catch {}
+  }
+}
+
+/**
+ * The helper in `dir`, found where an earlier make left it — marked used — or made now (`fresh`: made over the one
+ * there, which would not run): Windows PowerShell compiles the type with its entry into a file of a name of its own,
+ * which then takes the helper's name, so a make beside it (another Filament, the watcher of its commands) leaves either
+ * whole. → its file and whether this make made it, or why it could not be made.
+ * @param {string} dir @param {boolean} fresh @returns {Promise<Made>}
+ */
+async function makeHelper(dir, fresh) {
+  const file = join(dir, HELPER_NAME);
+  if (!fresh && existsSync(file)) {
+    try {
+      const t = new Date();
+      utimesSync(file, t, t);
+    } catch {}
+    return { file, made: false };
+  }
+  try {
+    mkdirSync(dir, { recursive: true });
+  } catch (e) {
+    return { why: `its folder could not be made (${message(e)})` };
+  }
+  tidyHelpers(dir);
+  const stem = join(dir, `${HELPER_NAME.slice(0, -".exe".length)}-${process.pid}-${randomBytes(4).toString("hex")}`);
+  const source = `${stem}.cs`;
+  const part = `${stem}.exe`;
+  const drop = () => {
+    for (const f of [source, part])
+      try {
+        rmSync(f, { force: true });
+      } catch {}
+  };
+  try {
+    writeFileSync(source, TYPE + MAIN);
+  } catch (e) {
+    drop();
+    return { why: `its source could not be written (${message(e)})` };
+  }
+  /** @type {string} */
+  const failed = await new Promise((done) => {
+    try {
+      const env = { ...process.env, FILAMENT_PROCTREE_SOURCE: source, FILAMENT_PROCTREE_OUT: part };
+      execFile(powershellGiven || POWERSHELL(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(MAKE_SCRIPT, "utf16le").toString("base64")], { windowsHide: true, timeout: MAKE_MS, env }, (e, _out, stderr) =>
+        done(e ? `its compile ${failedWhy(e, String(stderr), MAKE_MS, "Windows PowerShell")}` : ""),
+      );
+    } catch (e) {
+      done(`could not start Windows PowerShell (${message(e)})`);
+    }
+  });
+  if (failed || !existsSync(part)) {
+    drop();
+    return { why: failed || "its compile wrote nothing" };
+  }
+  try {
+    rmSync(source, { force: true });
+  } catch {}
+  for (let tries = 1; ; tries++) {
+    try {
+      renameSync(part, file);
+      return { file, made: true };
+    } catch (e) {
+      // Another make gave the name first, and its helper, the same, may be running.
+      if (!fresh && existsSync(file)) {
+        drop();
+        return { file, made: false };
+      }
+      if (tries >= RENAME_TRIES) {
+        drop();
+        return { why: `it could not be named (${message(e)})` };
+      }
+      await new Promise((r) => setTimeout(r, RENAME_PAUSE_MS));
+    }
+  }
+}
+
+/** The helper could not be made or run: said once, and not tried again for DOWN_MS. @param {string} why */
+function helperFails(why) {
+  if (!helperDown.why) report("warn", `Filament's helper for Windows' process table ${why}: it reads the table through Windows PowerShell, which takes longer; it tries again in ${durationWords(DOWN_MS)}`);
+  helperDown = { why, until: Date.now() + DOWN_MS };
+}
+
+/** The helper's make begun in `dir`, its end kept where the helper's folder is still `dir`. @param {string} dir @returns {Promise<Made>} */
+function startMake(dir) {
+  makes++;
+  const fresh = remake;
+  remake = false;
+  /** @type {Promise<Made>} */
+  const made = makeHelper(dir, fresh).then((m) => {
+    if (making === made) making = null;
+    if (helperDir() === dir) {
+      if ("file" in m) {
+        helperFile = m.file;
+        madeAt = m.made ? Date.now() : 0;
+      } else helperFails(`could not be made (${m.why})`);
+    }
+    return m;
+  });
+  making = made;
+  return made;
+}
+
+/**
+ * The helper looked for, and made where it is not there, ahead of the first process ended or listed (server.js, at
+ * its start): what would else be the first run's wait. Elsewhere than on Windows, nothing.
+ */
+export function makeHelperSoon() {
+  if (process.platform !== "win32" || helperFile || making || Date.now() < helperDown.until) return;
+  void startMake(helperDir());
+}
+
+/**
+ * The helper's file, waited for `waitMs` at most where it is still being made — its make goes on for the next run.
+ * @param {number} waitMs @returns {Promise<{ file: string } | { failed: true } | { pending: true }>}
+ */
+async function helperWithin(waitMs) {
+  if (helperFile) return { file: helperFile };
+  const made = making || startMake(helperDir());
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  const m = await Promise.race([made, new Promise((r) => (timer = setTimeout(r, waitMs, null)))]);
+  clearTimeout(timer);
+  return !m ? { pending: true } : "file" in m ? { file: m.file } : { failed: true };
+}
+
+/**
+ * The helper run with `args`, given `waitMs`, and its spawn's error code where it could not start ("" where it did, or
+ * failed some other way). @param {string} file @param {string[]} args @param {number} waitMs
+ * @returns {Promise<{ r: Run, code: string }>}
+ */
+const runHelper = (file, args, waitMs) =>
+  new Promise((done) => {
+    try {
+      execFile(file, args, { windowsHide: true, timeout: waitMs, maxBuffer: 32 * 1024 * 1024 }, (e, stdout, stderr) =>
+        done({ r: runOutcome(e, String(stdout), String(stderr), waitMs, "its helper"), code: typeof e?.code === "string" ? e.code : "" }),
+      );
+    } catch (e) {
+      // Node throws most of a spawn's failures at once: a file that is no program, one the system's policy refuses.
+      done({ r: { ok: false, started: false, why: `could not start (${message(e)})` }, code: String(/** @type {any} */ (e)?.code || "") });
+    }
+  });
+
+/**
+ * A helper that did not start, dealt with: a failure that says nothing of it (too many files open, memory short) only
+ * sends this run another way. One gone is made again at the next run — a cleanup of the folder —, but where this
+ * process made it a moment ago (DOWN_MS), something takes it away as it comes (an antivirus): not made again till
+ * then, said once. Any other is said once and not tried till then: one this process found is put aside and made
+ * afresh — a file that is no program, or another's —, one it made itself is kept, as what keeps it from starting (the
+ * system's policy, an antivirus) would keep a new one too. @param {string} file @param {string} code @param {string} why
+ */
+function wouldNotRun(file, code, why) {
+  if (PASSING.has(code)) return;
+  helperFile = null;
+  if (code === "ENOENT") {
+    if (madeAt && Date.now() - madeAt < DOWN_MS) helperFails(`was taken away ${durationWords(Date.now() - madeAt)} after it was made`);
+    return;
+  }
+  helperFails(`could not run (${why})`);
+  if (madeAt) return;
+  remake = true;
+  try {
+    rmSync(file, { force: true });
+  } catch {}
+}
+
+/**
+ * The type run with `args` by its helper, given `waitMs`. Where the helper is still being made, the run waits for it
+ * with all of its time but RUN_ROOM_MS (a quarter where that is less), kept for the helper's own run; made by then,
+ * it runs; not, nothing is run — a compile of the type in PowerShell beside the make would only double the load —,
+ * and the caller ends or lists processes its own way. Where the helper could not be made or would not run, `call` is
+ * run on the type in Windows PowerShell with the time left, where there is time for it.
+ * @param {string} call @param {string[]} args @param {number} waitMs @returns {Promise<Run>}
+ */
+async function run(call, args, waitMs) {
+  const by = Date.now() + waitMs;
+  if (Date.now() >= helperDown.until) {
+    const got = await helperWithin(Math.max(0, waitMs - Math.min(RUN_ROOM_MS, waitMs / 4)));
+    if ("pending" in got) return { ok: false, started: false, why: "its helper was still being made" };
+    if ("file" in got) {
+      const { r, code } = await runHelper(got.file, args, Math.max(1, by - Date.now()));
+      if (r.ok || r.started) {
+        if (r.ok && helperDown.why) {
+          report("info", "Filament's helper for Windows' process table runs again");
+          helperDown = { why: "", until: 0 };
+        }
+        return r;
+      }
+      wouldNotRun(got.file, code, r.why);
+    }
+  }
+  const left = by - Date.now();
+  if (left < POWERSHELL_LEAST_MS) return { ok: false, started: false, why: down.why || "no time was left to read it through Windows PowerShell" };
+  return runInPowerShell(call, left);
 }
 
 /**
@@ -245,7 +574,7 @@ export function runOutcome(e, stdout, stderr, waitMs) {
  * console's code page comes through.
  * @param {string} call @param {number} waitMs @returns {Promise<Run>}
  */
-async function run(call, waitMs) {
+async function runInPowerShell(call, waitMs) {
   if (Date.now() < down.until) return { ok: false, started: false, why: down.why };
   const script = [
     "$ErrorActionPreference = 'Stop'",
@@ -307,7 +636,7 @@ export function readRows(text, commandLines = false) {
  * @returns {Promise<{ procs: Proc[] } | { procs: null, started: boolean, why: string }>}
  */
 export async function windowsTable({ waitMs, commandLines = false }) {
-  const r = await run(`[FilamentProcTree]::Rows(${commandLines ? "$true" : "$false"})`, waitMs);
+  const r = await run(`[FilamentProcTree]::Rows(${commandLines ? "$true" : "$false"})`, ["rows", commandLines ? "1" : "0"], waitMs);
   if (!r.ok) return { procs: null, started: r.started, why: r.why };
   const procs = readRows(r.out, commandLines);
   return procs.length ? { procs } : { procs: null, started: true, why: "the process table came back empty" };
@@ -356,8 +685,10 @@ export function endTrees(roots, { waitMs }) {
  */
 export async function endTreesBy(roots, deadline, waitMs) {
   if (!roots.length) return { ran: true, through: true, why: "", ended: 0 };
-  const list = (/** @type {number[]} */ xs) => `@(${xs.map((x) => `[long]${Math.trunc(x)}`).join(",")})`;
-  const r = await run(`[FilamentProcTree]::End([long[]]${list(roots.map((x) => x.pid))}, [long[]]${list(roots.map((x) => x.notAfter ?? 0))}, [long]${Math.trunc(deadline)})`, waitMs);
+  const pids = roots.map((x) => Math.trunc(x.pid));
+  const notAfter = roots.map((x) => Math.trunc(x.notAfter ?? 0));
+  const list = (/** @type {number[]} */ xs) => `@(${xs.map((x) => `[long]${x}`).join(",")})`;
+  const r = await run(`[FilamentProcTree]::End([long[]]${list(pids)}, [long[]]${list(notAfter)}, [long]${Math.trunc(deadline)})`, ["end", pids.join(","), notAfter.join(","), String(Math.trunc(deadline))], waitMs);
   if (!r.ok) return { ran: r.started, through: false, why: r.started ? `its tree's end ${r.why}` : r.why, ended: 0 };
   return readEnd(r.out, waitMs);
 }
