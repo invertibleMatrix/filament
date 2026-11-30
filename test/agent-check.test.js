@@ -2,7 +2,8 @@
 // u3: a version of a coding agent's program checked offline before Filament moves to it (src/adapters/agents/vet):
 // the program in a room of its own, its model a stand-in on this machine, through what Filament relies on — its
 // handshake and version, a session with an MCP server over HTTP and its modes, a turn that calls the server's tool and
-// a command of its own asked about first, its words and its end, then a turn stopped. A fixture program
+// a command of its own asked about first, its words and its end, Claude's adapter's idle session left uncompacted at
+// Filament's setting, then a turn stopped. A fixture program
 // (fake-model-agent.mjs) does each thing wrong in turn, and the check names the step.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
@@ -52,6 +53,7 @@ describe("a program's offline check", () => {
     ["unrun", "shell", /did not run/],
     ["quiet", "end", /last words never reached Filament/],
     ["ending", "end", /ended "max_tokens", not end_turn/],
+    ["idles", "idle", /compacted the idle session by itself, though Filament opened it with idleCompaction off/],
     ["uncancelled", "cancel", /ended "end_turn", not cancelled/],
     ["dies", "cancel", /exited|ended/],
   ];
@@ -65,6 +67,16 @@ describe("a program's offline check", () => {
       assert.match(r.why, why);
       assert.ok(STEP_WORDS[r.step]);
     });
+
+  test("Claude's adapter's idle step: taken from the version Filament hands the setting from; one whose other session is never compacted fails there", async () => {
+    // (fails before: yes — no idle step: a version that compacted an idle chat by itself passed, and Filament held Claude's adapter below 0.101.0)
+    const older = await checked("idles", { version: "0.105.0" });
+    assert.equal(older.ok, true, `before 0.106.0 Filament hands no setting, so the step isn't taken: ${JSON.stringify(older)}`);
+    // The check's own time runs out first here, as the step waits a minute for the other session's compaction.
+    const unseen = await checkProgram({ id: "claude-code", command: process.execPath, args: [FIXTURE, "--version", "1.0.0", "--break", "unidle"], version: "1.0.0", timeoutMs: 12_000 });
+    assert.equal(unseen.ok, false);
+    if (!unseen.ok) assert.deepEqual([unseen.step, unseen.slow], ["idle", true], unseen.why);
+  });
 
   test("Antigravity's way names a step too: its model's call of a server's tool that never reached it", async () => {
     // (fails before: yes — as above)

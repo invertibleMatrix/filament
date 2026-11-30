@@ -72,9 +72,12 @@ async function partsOf(reply, body, n, res, fallback) {
  * Anthropic's Messages API, where Claude Code's model calls go (ANTHROPIC_BASE_URL). A request offering Claude Code's
  * own Read is its main loop's: kept (`requests`) and answered with `reply`'s blocks — `{ type: "text", text }` or
  * `{ type: "tool_use", name, input }`; any other (a title, a check of its own) is answered "ok" and kept apart (`side`).
+ * `context`: the tokens each main request says it wrote to an hour's prompt cache, so its session reads as that large
+ * and cached for an hour, as a program compacts only such a session when it is left idle.
  * @param {(body: any, n: number) => any[] | typeof HELD | Promise<any[] | typeof HELD>} reply  the n-th main request's blocks
+ * @param {{ context?: number }} [o]
  */
-export async function anthropicStandIn(reply) {
+export async function anthropicStandIn(reply, { context = 0 } = {}) {
   /** @type {any[]} */
   const requests = [];
   /** @type {any[]} */
@@ -95,7 +98,8 @@ export async function anthropicStandIn(reply) {
     const content = blocks.map((b, i) => (b.type === "tool_use" ? { type: "tool_use", id: `toolu_check_${n}_${i}`, name: b.name, input: b.input } : { type: "text", text: String(b.text) }));
     const stop = content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn";
     const id = `msg_check_${n}_${side.length}`;
-    const usage = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+    const cached = n && context ? context : 0;
+    const usage = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: cached, cache_read_input_tokens: 0, ...(cached ? { cache_creation: { ephemeral_1h_input_tokens: cached, ephemeral_5m_input_tokens: 0 } } : {}) };
     if (body.stream !== true) return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id, type: "message", role: "assistant", model: body.model, content, stop_reason: stop, stop_sequence: null, usage }));
     res.writeHead(200, { "content-type": "text/event-stream" });
     const event = (/** @type {string} */ type, /** @type {any} */ data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);

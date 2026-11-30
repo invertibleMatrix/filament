@@ -54,6 +54,11 @@
  *   every model it offers but Haiku after five such steps. That version and later ones are handed the variable at 0 in
  *   every session, as Filament says its own to every Claude session by hook or steer (`ownQuiet`, acp/toolset.js), so
  *   the model is told once
+ * @property {string} [idleOffFrom]  the version from which its adapter leaves a session uncompacted while it is idle
+ *   where the session's settings say `idleCompaction: false` (`idleOff`): from 0.101.0 it compacts a session of 200K
+ *   tokens or more by itself 54 minutes after its last request, unasked and behind the chat Filament keeps; as probed
+ *   offline (vet/check.js's idle step), 0.105.0 compacts whatever the setting says, and 0.106.0 and 0.113.0 keep it.
+ *   That version and later ones are handed the setting in every session (acp/toolset.js)
  * @property {string} [promptSteersFrom]  the version from which a prompt sent while its turn runs takes the turn over
  *   (`promptSteers`): its running prompt is answered at once and the work goes on under the new one, which it answers
  *   once done, as read live on agy 1.5.14
@@ -329,11 +334,9 @@ export const KNOWN_AGENTS = [
     nativeTools: true,
     thinkingDisplayFrom: "0.76.0",
     ownQuietFrom: "0.93.0",
+    idleOffFrom: "0.106.0",
     modeAliases: { agent: ["bypassPermissions", "acceptEdits", "default"], plan: ["plan"], ask: ["default"] },
     install: { npm: "@agentclientprotocol/claude-agent-acp" },
-    // Its adapter's 0.101.0 compacts a session left idle by itself (54 minutes after its last request, on a session of
-    // 200K tokens or more), unasked and behind the chat Filament keeps; from 0.106.0 it honours a client's settings there.
-    updateHold: { from: "0.101.0", why: "from 0.101.0 its adapter compacts an idle chat by itself, which spends your plan unasked and changes the chat behind Filament's back" },
     about: "Anthropic's coding agent, on your Claude Pro or Max plan.",
     registry: "claude-acp",
     docs: "https://github.com/agentclientprotocol/claude-agent-acp",
@@ -681,7 +684,8 @@ function folderVars(u) {
  * What drives saw of an upstream's agent beyond what it declares (HarnessV3-ACP AC-D5): whether a turn it cancels
  * keeps what it did (`cancelKeepsWork`, AC3's drive C6), the adapter version from which its Claude Code takes how
  * it shows its thinking (`thinkingDisplayFrom`, AC-R2), and the one from which its Claude Code tells its model of a
- * quiet stretch by itself (`ownQuietFrom`, MT-23), whether the input it reports holds what it read from its
+ * quiet stretch by itself (`ownQuietFrom`, MT-23), and the one from which its adapter keeps an idle session
+ * uncompacted at its session's word (`idleOffFrom`), whether the input it reports holds what it read from its
  * cache (`cachedInInput`), and the version from which a prompt sent while its turn runs takes the turn over
  * (`promptSteersFrom`, the program it runs now's: never the one it ran until an update), and the version from which
  * its plan's quota is Google's to read with its sign-in (`googleQuotaFrom`, the same program's), and the agent whose
@@ -690,7 +694,7 @@ function folderVars(u) {
  * program's), and the version from which its session runs an added folder's hooks before its tool calls
  * (`toolHooksFrom`, the same program's) — an agent over ACP that the catalogue knows, by its command.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, toolHooksFrom: string | null }}
+ * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, toolHooksFrom: string | null }}
  */
 export function confirmedOf(u) {
   const known = (u?.type || "acp") === "acp" ? KNOWN_AGENTS.find((a) => a.id === agentKey(u)) : null;
@@ -699,6 +703,7 @@ export function confirmedOf(u) {
     cancelKeepsWork: known?.cancelKeepsWork === true,
     thinkingDisplayFrom: known?.thinkingDisplayFrom || null,
     ownQuietFrom: known?.ownQuietFrom || null,
+    idleOffFrom: known?.idleOffFrom || null,
     cachedInInput: known?.cachedInInput === true,
     promptSteersFrom: (now && now.promptSteersFrom) || null,
     googleQuotaFrom: (now && now.googleQuotaFrom) || null,

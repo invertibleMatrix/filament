@@ -36,9 +36,17 @@ const CLAUDE_PKG = "@agentclientprotocol/claude-agent-acp";
 const LATEST_URL = `${NPM_REGISTRY}/@agentclientprotocol%2Fclaude-agent-acp/latest`;
 const DOC_URL = `${NPM_REGISTRY}/@agentclientprotocol%2Fclaude-agent-acp`;
 const SHORT_DOC = "application/vnd.npm.install-v1+json";
-/** Claude's adapter's releases as npm lists them: its latest past the catalogue's hold (0.101.0), previews among them. */
+/** Claude's adapter's releases as npm lists them: its latest past the hold (`HOLD`), previews among them. */
 const VERSIONS = ["0.93.0", "0.99.0", "0.100.0", "0.100.1-preview.1", "0.101.0", "0.113.0", "0.113.1-preview.3"];
 const AGY_ARGS = KNOWN_AGENTS.find((a) => a.id === "antigravity-acp")?.args || [];
+/**
+ * A hold on Claude's adapter, as the catalogue holds an agent's program past a change of it Filament doesn't handle
+ * yet: none is held today, so this file's catalogue holds Claude's from 0.101.0 for its tests of the hold.
+ */
+const HOLD = { from: "0.101.0", why: "a change of it Filament doesn't handle yet" };
+const CLAUDE_AGENT = /** @type {any} */ (KNOWN_AGENTS.find((a) => a.id === "claude-code"));
+/** Claude's hold as the catalogue has it, before this file's. */
+const HELD_AT_LOAD = CLAUDE_AGENT.updateHold ?? null;
 
 /** @type {string} */
 let root;
@@ -47,8 +55,11 @@ let putBack = () => {};
 before(() => {
   root = mkdtempSync(join(tmpdir(), "filament-agent-updates-"));
   putBack = npmOnPath(root);
+  CLAUDE_AGENT.updateHold = HOLD;
 });
 after(() => {
+  if (HELD_AT_LOAD) CLAUDE_AGENT.updateHold = HELD_AT_LOAD;
+  else delete CLAUDE_AGENT.updateHold;
   putBack();
   rmSync(root, { recursive: true, force: true });
 });
@@ -198,6 +209,19 @@ describe("a newer release, installed aside, checked, moved to at a quiet hour", 
     assert.deepEqual(kept, { version: "0.93.0", receipt: null, upstreams: { "claude-code": { command: "claude-agent-acp", args: null } } });
     await t.updates.lookAll();
     assert.equal(t.checks.length, 1, "nothing newer below the hold: nothing more installed");
+  });
+
+  test("as the catalogue stands, Claude's adapter is held nowhere: its newest release is npm's latest, its idle compaction kept off from 0.106.0", async () => {
+    // (fails before: yes — u3-claude-idle: the catalogue held it below 0.101.0, whose idle compaction Filament couldn't keep off)
+    assert.deepEqual([HELD_AT_LOAD, CLAUDE_AGENT.idleOffFrom], [null, "0.106.0"]);
+    delete CLAUDE_AGENT.updateHold;
+    try {
+      const t = setup();
+      await t.lookSettled();
+      assert.deepEqual([t.asked.every((a) => a.url === LATEST_URL), t.checks.map((c) => c.version)], [true, ["0.113.0"]]);
+    } finally {
+      CLAUDE_AGENT.updateHold = HOLD;
+    }
   });
 
   test("a version that fails its check is said and left; tried again only by another Filament or the card's Update", async () => {

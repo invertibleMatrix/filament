@@ -1379,11 +1379,13 @@ you said no, **Refused** when the permission policy did, and the card names the 
 Filament updates the programs of the three agents it can check on its own: Claude Code's ACP adapter and Codex (npm's
 packages) and Antigravity (Google's feed). **Keep coding agents up to date**, under Your agents in Settings → Coding
 agents (`codingAgents.autoUpdate`, on by default), lets it do so by itself. Two minutes after Filament starts and every
-six hours, it looks for each agent's newest release: npm's latest, never a preview or a deprecated one, and for Claude
-Code's adapter one below the version Filament holds it under (0.101, whose idle compaction Filament can't yet leave
-off). A release Filament has known for two days is installed beside the one that runs, in Filament's own folder
+six hours, it looks for each agent's newest release: npm's latest, never a preview or a deprecated one. A release
+Filament has known for two days is installed beside the one that runs, in Filament's own folder
 (`agents/installed/<id>/<version>`), with no terminal and none of npm's install scripts. Filament then checks it on a
-stand-in model of its own, offline: it starts, opens a session, uses a tool of Filament's and answers. Once it passed,
+stand-in model of its own, offline: it starts, opens a session, uses a tool of Filament's and answers. For Claude
+Code's adapter it also checks that a session left idle stays uncompacted when Filament asks: from 0.101 the adapter
+compacts an idle chat by itself an hour into a pause, which spends your plan unasked and changes the chat behind
+Filament, and from 0.106 it takes Filament's word not to, which every Claude chat now opens with. Once it passed,
 no turn runs on the agent and nobody has used it for an hour (so no chat loses its prompt cache), the agent's accounts
 move to it. An account you pointed at a program of your own is left as it is, and so is its agent. The program you
 installed for the whole computer stays yours; Filament runs its own copy beside it.

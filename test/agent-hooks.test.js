@@ -23,7 +23,7 @@ import { CLAUDE_HOOK_EVENTS, CONNECTOR_PATH, HOOK_EVENTS, HOOK_TIMEOUT_S, HOOK_W
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { SessionMap } from "../src/adapters/agents/acp/sessions.js";
 import { HOOKS_FROM, readProfile } from "../src/adapters/agents/acp/profile.js";
-import { CLAUDE_HEADERS_VAR, CLAUDE_LIFT, CLAUDE_OFF, claudeHookCall, claudeLiftsSet, claudeHooks, claudeHooksRefused, claudeManagedSettings, planToolset, withSettingsHeaders, withSettingsHooks } from "../src/adapters/agents/acp/toolset.js";
+import { CLAUDE_HEADERS_VAR, CLAUDE_IDLE_OFF, CLAUDE_LIFT, CLAUDE_OFF, claudeHookCall, claudeLiftsSet, claudeHooks, claudeHooksRefused, claudeManagedSettings, planToolset, withSettingsHeaders, withSettingsHooks, withSettingsIdle } from "../src/adapters/agents/acp/toolset.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 import { createAgentPermits } from "../src/app/agent-permits.js";
 
@@ -248,6 +248,19 @@ describe("the session's options", () => {
     assert.equal(readProfile(claudeInit("0.93.0"), confirmedOf({ type: "acp", acp: { command: "some-agent" } })).ownQuiet, false, "an agent the catalogue does not know: nothing was probed of it");
   });
 
+  // (fails before: yes — u3-claude-idle: Claude's adapter from 0.101.0 compacts a session idle 54 minutes by itself, and
+  // no session told it not to, so Filament held its updates below 0.101.0)
+  test("a Claude session opens with its adapter's idle compaction off, from the version probed taking the setting; before it, no such setting", () => {
+    assert.deepEqual(CLAUDE_IDLE_OFF, { idleCompaction: false });
+    for (const version of ["0.106.0", "0.113.0"]) {
+      assert.equal(plan(version).settings.idleCompaction, false, version);
+      assert.equal(plan(version, { mcpBase: null, memoryWanted: false }).settings.idleCompaction, false, `${version}: with no server of Filament's too`);
+    }
+    assert.equal(plan("0.105.0").settings.idleCompaction, undefined, "an adapter that compacts whatever its settings say is handed none");
+    assert.deepEqual(["0.105.0", "0.106.0"].map((v) => readProfile(claudeInit(v), confirmedOf(CLAUDE)).idleOff), [false, true]);
+    assert.equal(readProfile(claudeInit("0.113.0"), confirmedOf({ type: "acp", acp: { command: "some-agent" } })).idleOff, false, "an agent the catalogue does not know");
+  });
+
   // (fails before: yes — s6 g-claude: no Claude session was opened with the variable that lifts its cap on a tool's
   // description, and its tools were shaped to that cap)
   test("a Claude session opens with its description's caps lifted, the shape it is served by naming the lift; on an adapter before the one that takes a session's variables, neither", () => {
@@ -340,6 +353,22 @@ describe("the session's options", () => {
     } finally {
       await removeDirs(dir);
     }
+  });
+
+  // (fails before: yes — the review of u3-claude-idle: a session whose record an adapter before 0.106.0 wrote was opened
+  // again on a later one, for Filament's own compaction of it, with its idle compaction on)
+  test("a session opened again from its record is given its adapter's idle compaction off where the adapter opening it takes that, in a turn's order", () => {
+    const url = "http://127.0.0.1:20399/mcp/newtoken";
+    const written = { _meta: { claudeCode: { options: { settings: { attribution: { commit: "" } } } } } };
+    const opened = withSettingsHooks(withSettingsIdle(written, true), url);
+    const turn = plan("0.113.0").settings;
+    assert.deepEqual([Object.keys(opened._meta.claudeCode.options.settings), Object.keys(turn)], [["attribution", "idleCompaction", "hooks"], ["attribution", "idleCompaction", "hooks"]]);
+    assert.equal(opened._meta.claudeCode.options.settings.idleCompaction, false);
+    const headed = withSettingsHeaders(withSettingsHooks(withSettingsIdle(written, true), url), "X-Mine: 1");
+    assert.deepEqual(Object.keys(headed._meta.claudeCode.options.settings), ["attribution", "idleCompaction", "hooks", "env"]);
+    const back = withSettingsIdle(headed, false);
+    assert.deepEqual(Object.keys(back._meta.claudeCode.options.settings), ["attribution", "hooks", "env"], "an adapter put back before 0.106.0 is handed none, as a turn hands it none");
+    assert.deepEqual(withSettingsIdle({ _meta: { claudeCode: { options: {} } } }, true), { _meta: { claudeCode: { options: {} } } }, "a session that takes no settings takes none");
   });
 });
 

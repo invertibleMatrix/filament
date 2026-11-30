@@ -54,6 +54,7 @@ export function codexProfile(version) {
     reportsCompaction: has("thread/compact/start"),
     thinkingDisplay: false,
     ownQuiet: false,
+    idleOff: false,
     compactWindow: false,
     sessionEnv: false,
     // Filament's hooks, as calls of its MCP server's hook tool that a thread trusts (codex/hooks.js), where Codex lists

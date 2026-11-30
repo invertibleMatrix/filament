@@ -32,7 +32,7 @@ import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabe
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
 import { SessionMap, forkGiven, givenAgain, ownAddress, resumedConversation, newConversation } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
-import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeLiftsSet, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, planToolset, noteToolset, splitGiven, toolsetMode, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
+import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeLiftsSet, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, planToolset, noteToolset, splitGiven, toolsetMode, withSettingsHeaders, withSettingsHooks, withSettingsIdle } from "./toolset.js";
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
@@ -3458,10 +3458,12 @@ export class AcpBridge extends TurnBridge {
     // Filament's hooks too, which the record keeps none of as their addresses carry the session's token: at the address
     // its own server is given now, where its agent takes them (its profile, as a turn reads it) and that server goes
     // over HTTP, as a turn gives them (toolset.js `planToolset`) — laid ahead of the headers, as a turn lays them.
+    // Its adapter's idle compaction off where the adapter opening it takes that (`idleOff`), whichever wrote the record.
     if (conv.opened.sessionMeta) {
       const own = conv.opened.mcpServers?.find((/** @type {any} */ s) => s?.name === "filament" && typeof s.url === "string")?.url ?? null;
-      const hooked = own && readProfile(proc.initResult, confirmedOf(upstream)).hooks ? own : null;
-      let sessionMeta = withSettingsHooks(conv.opened.sessionMeta, hooked);
+      const profile = readProfile(proc.initResult, confirmedOf(upstream));
+      const hooked = own && profile.hooks ? own : null;
+      let sessionMeta = withSettingsHooks(withSettingsIdle(conv.opened.sessionMeta, profile.idleOff), hooked);
       if (agentKey(upstream) === "claude-code") {
         const says = claudeSessionHeaders({ cwd: conv.cwd, env: agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env, door: filamentsDoor(this.ownPlaces, own), started: proc.env });
         sessionMeta = withSettingsHeaders(sessionMeta, says.ownHeaders, says.atDoor);

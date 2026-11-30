@@ -232,6 +232,12 @@ export const CLAUDE_NO_ATTRIBUTION = Object.freeze({ commit: "", pr: "" });
  */
 export const CLAUDE_FILAMENT_ATTRIBUTION = Object.freeze({ commit: FILAMENT_TRAILER, pr: FILAMENT_PR_LINE });
 /**
+ * The session setting that keeps Claude's adapter from compacting a session by itself while it is idle (its
+ * `idleCompaction`, from the catalogue's `idleOffFrom`): only this one, as `autoCompactEnabled: false` and the
+ * DISABLE_COMPACT variables would also take Claude Code's own compaction, which a full chat needs.
+ */
+export const CLAUDE_IDLE_OFF = Object.freeze({ idleCompaction: false });
+/**
  * The built-ins a native session of Claude Code keeps: its Skill, which loads the skills of its own folders and plugins
  * and those built into it (HarnessV4_Skills_Plan S1-4, k4), and its AskUserQuestion, its question to the person, which
  * Filament puts on the page as its ask (k4: no hand of Filament's asks) — each less where the session holds it back.
@@ -498,6 +504,20 @@ export function withSettingsHooks(meta, mcpUrl) {
   if (!options?.settings) return meta;
   const { hooks: _, env, ...settings } = options.settings;
   const next = { ...settings, ...(mcpUrl ? { hooks: claudeHooks(mcpUrl) } : {}), ...(env ? { env } : {}) };
+  return { ...meta, _meta: { ...meta._meta, claudeCode: { ...meta._meta.claudeCode, options: { ...options, settings: next } } } };
+}
+/**
+ * A session's options with its adapter's idle compaction off (`CLAUDE_IDLE_OFF`), or without the setting (`off`
+ * false): what a session opened again from its record is given by the adapter that opens it now, whose version may
+ * not be the one the record was written under — as `planToolset` lays it, ahead of the hooks and the headers. One whose
+ * options hold no settings takes none.
+ * @param {any} meta @param {boolean} off
+ */
+export function withSettingsIdle(meta, off) {
+  const options = meta?._meta?.claudeCode?.options;
+  if (!options?.settings) return meta;
+  const { idleCompaction: _, hooks, env, ...settings } = options.settings;
+  const next = { ...settings, ...(off ? CLAUDE_IDLE_OFF : {}), ...(hooks ? { hooks } : {}), ...(env ? { env } : {}) };
   return { ...meta, _meta: { ...meta._meta, claudeCode: { ...meta._meta.claudeCode, options: { ...options, settings: next } } } };
 }
 /**
@@ -984,7 +1004,11 @@ export function planToolset({
   // the attribution ride, ahead of the person's headers (`withSettingsHooks`).
   const hookAt = profile.hooks && wantMcp && mcpHttpOk && /^https?:\/\//i.test(String(mcpBase || "")) ? mcpAddress(/** @type {string} */ (mcpBase), mcpToken) : null;
   const hooks = hookAt ? { hooks: claudeHooks(hookAt) } : {};
-  const settings = profile.compactWindow && !replaces ? { attribution, ...(given ? { autoCompactWindow: given.window } : {}), ...hooks, ...headers } : null;
+  // A session left idle is never compacted by its adapter (`idleOff`, from 0.106.0): that compaction would spend the
+  // person's plan unasked, an hour into a pause, and change the chat behind Filament, which compacts it as the chat's
+  // compaction line says. It follows the adapter's version, so a session takes it as its process starts, never mid-way.
+  const idle = profile.idleOff ? CLAUDE_IDLE_OFF : {};
+  const settings = profile.compactWindow && !replaces ? { attribution, ...(given ? { autoCompactWindow: given.window } : {}), ...idle, ...hooks, ...headers } : null;
   // Where the person's own settings may keep them from Claude Code: what their hook before a call would carry — the
   // person's objection — is not offered (bridge.js, the steer's `vetoes`).
   const hooksOut = hookAt && settings ? (hooksRefused?.(hookAddress(hookAt, CLAUDE_HOOK_EVENTS[0])) ?? null) : null;

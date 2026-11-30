@@ -61,6 +61,7 @@ describe("an agent's profile (AC0-1)", () => {
       reportsCompaction: true,
       thinkingDisplay: false,
       ownQuiet: false,
+      idleOff: false,
       compactWindow: false,
       sessionEnv: false,
       hooks: false,

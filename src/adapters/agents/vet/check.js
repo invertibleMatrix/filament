@@ -7,8 +7,9 @@
 // Filament speaks); it opens a session with an MCP server over HTTP, as Filament gives it its own, and offers a mode in
 // which it asks before it acts, and a plan mode; in one turn its model calls that server's tool, then runs a command
 // of its own that it asks about first and is allowed, each outcome reaching the model, and ends the turn with words;
-// then a second turn is stopped while its model works, and the program lives on. The first step not met fails the
-// check, named, with why.
+// then, for Claude Code's adapter from the version that takes it, the session Filament opened with its setting to stay
+// uncompacted while idle stays so, where another opened without it is compacted; then a second turn is stopped while
+// its model works, and the program lives on. The first step not met fails the check, named, with why.
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -17,10 +18,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KNOWN_AGENTS } from "../../../core/catalogues.js";
 import { cut } from "../../../core/text.js";
+import { versionFrom } from "../../../core/util.js";
 import { agentEnv, resolveAgentCommand } from "../agent-process.js";
 import { askingMode } from "../acp/configure.js";
 import { AcpProcess } from "../acp/process.js";
-import { CLAUDE_HEADERS_VAR, CLAUDE_OFF, httpMcpOf, relayServer } from "../acp/toolset.js";
+import { CLAUDE_HEADERS_VAR, CLAUDE_IDLE_OFF, CLAUDE_OFF, httpMcpOf, relayServer } from "../acp/toolset.js";
+import { createCompactionReader } from "../acp/updates.js";
 import { CODEX_SCHEMA_BYTES } from "../chat-servers.js";
 import { CodexProcess } from "../codex/app-server.js";
 import { CODEX_UPFRONT } from "../codex/bridge.js";
@@ -58,6 +61,18 @@ const SESSION_MS = 120_000;
 const TURN_MS = 120_000;
 /** A stopped turn's end. */
 const CANCEL_MS = 30_000;
+/**
+ * The idle step's: how long after its last request Claude's adapter compacts an idle session in the room (its own
+ * CLAUDE_AGENT_ACP_IDLE_COMPACT_DELAY_MS, 54 minutes otherwise); the context the stand-in says each session holds,
+ * cached for an hour, over the least it compacts in the room (CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS, its floor) and
+ * under the point at which Claude Code compacts a turn by itself; the longest wait for the compaction of the session
+ * opened without Filament's setting; and the wait after it, by which one of Filament's session, due sooner, has begun.
+ */
+const IDLE_DELAY_MS = 1000;
+const IDLE_MIN_TOKENS = 100_000;
+const IDLE_CONTEXT = 130_000;
+const IDLE_SEEN_MS = 60_000;
+const IDLE_AFTER_MS = 2000;
 /** A check's room in the system's temporary folder: one older than a day is a check's Filament ended under, swept. */
 const ROOM_PREFIX = "filament-check-";
 const ROOM_KEPT_MS = 24 * 3600_000;
@@ -68,7 +83,7 @@ const SERVER = "check";
 /** The check's MCP server's tool. */
 const ECHO_TOOL = Object.freeze({ name: "check_echo", description: "Says its note back.", inputSchema: { type: "object", properties: { note: { type: "string" } }, required: ["note"] } });
 
-/** @typedef {"start" | "protocol" | "session" | "mcp" | "shell" | "end" | "cancel"} CheckStep */
+/** @typedef {"start" | "protocol" | "session" | "mcp" | "shell" | "end" | "idle" | "cancel"} CheckStep */
 /** What each step checks, as a step not met is said: "<program> <version> did not <words>". @type {Readonly<Record<CheckStep, string>>} */
 export const STEP_WORDS = Object.freeze({
   start: "start and answer Filament's handshake with its version",
@@ -77,6 +92,7 @@ export const STEP_WORDS = Object.freeze({
   mcp: "call an MCP server's tool and hand its model the answer",
   shell: "ask before running a command of its own, then run it once allowed",
   end: "end its turn with its model's words",
+  idle: "leave a session uncompacted while it is idle, as Filament opens it",
   cancel: "stop its turn when Filament stops it",
 });
 /**
@@ -137,9 +153,14 @@ function sweepRooms() {
 /**
  * What a program of Claude Code starts without in its room, of Filament's own environment: the person's sign-in and
  * the routes that would send its model calls elsewhere, what would choose another model, the person's bounds on its MCP
- * tools, and what Filament hands the Claude Code of a chat (toolset.js `CLAUDE_OFF`, its headers).
+ * tools, their switches of its compaction, and what Filament hands the Claude Code of a chat (toolset.js `CLAUDE_OFF`,
+ * its headers).
  */
 const CLAUDE_UNSET = Object.freeze([
+  "DISABLE_COMPACT",
+  "DISABLE_AUTO_COMPACT",
+  "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+  "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
   "ANTHROPIC_AUTH_TOKEN",
   "CLAUDE_CODE_OAUTH_TOKEN",
   "CLAUDE_CODE_USE_BEDROCK",
@@ -166,8 +187,9 @@ const AGY_UNSET = Object.freeze(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD
 const CODEX_UNSET = Object.freeze(["OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY"]);
 
 /**
- * An ACP program's room: Claude Code's settings folder and its model's address, or Antigravity's --gemini-dir whose
- * settings name Gemini its model's provider, with the key that is none (as the parity probe ran them offline).
+ * An ACP program's room: Claude Code's settings folder and its model's address, with its adapter's idle compaction due
+ * soon (the idle step's), or Antigravity's --gemini-dir whose settings name Gemini its model's provider, with the key
+ * that is none (as the parity probe ran them offline).
  * @param {"anthropic" | "gemini"} api @param {string} room @param {string} base @param {string[]} args
  * @returns {{ args: string[], env: Record<string, string>, unset: readonly string[], auth: string | null }}
  */
@@ -175,7 +197,15 @@ function acpRoom(api, room, base, args) {
   if (api === "anthropic")
     return {
       args: [],
-      env: { CLAUDE_CONFIG_DIR: dir(room, "claude"), ANTHROPIC_BASE_URL: base, ANTHROPIC_API_KEY: NO_KEY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" },
+      env: {
+        CLAUDE_CONFIG_DIR: dir(room, "claude"),
+        ANTHROPIC_BASE_URL: base,
+        ANTHROPIC_API_KEY: NO_KEY,
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        DISABLE_AUTOUPDATER: "1",
+        CLAUDE_AGENT_ACP_IDLE_COMPACT_DELAY_MS: String(IDLE_DELAY_MS),
+        CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: String(IDLE_MIN_TOKENS),
+      },
       unset: CLAUDE_UNSET,
       auth: null,
     };
@@ -330,10 +360,78 @@ function judgeTurn(at, w, stub, asked, cwd, requests, mode, step) {
 }
 
 /**
- * A check's own: the program, its room, its stop, the step it is at, the version it said, and what closes as it ends.
+ * A check's own: the program, its room, its stop, the step it is at, the version it said, and what closes as it ends;
+ * `idle`: its idle step is taken (the catalogue's `idleOffFrom`, which Filament hands the setting from).
  * @typedef {{ api: "anthropic" | "gemini" | "responses", command: string, args: string[], version: string, stop: AbortSignal,
- *   room: string, step: CheckStep, said: string | null, closers: (() => unknown)[], log: (level: string, msg: string) => void }} Check
+ *   room: string, step: CheckStep, said: string | null, closers: (() => unknown)[], log: (level: string, msg: string) => void,
+ *   idle: boolean }} Check
  */
+
+/**
+ * The compactions of each session, as Filament reads a compaction (acp/updates.js `createCompactionReader`): whether
+ * one began (`began`), and a wait for one's end (`ended`).
+ */
+function compactionsSeen() {
+  /** @type {Map<string, { reader: ReturnType<typeof createCompactionReader>, began: boolean, ended: boolean, wait: (() => void) | null }>} */
+  const sessions = new Map();
+  /** @param {string} sessionId */
+  const of = (sessionId) => {
+    let s = sessions.get(sessionId);
+    if (!s) sessions.set(sessionId, (s = { reader: createCompactionReader(), began: false, ended: false, wait: null }));
+    return s;
+  };
+  return {
+    /** A session update, read. @param {string} sessionId @param {any} u */
+    read(sessionId, u) {
+      const s = of(sessionId);
+      for (const e of s.reader.update(u) || []) {
+        if (!e.state) continue;
+        s.began = true;
+        if (e.state !== "started") {
+          s.ended = true;
+          s.wait?.();
+        }
+      }
+    },
+    /** @param {string} sessionId */
+    began: (sessionId) => of(sessionId).began,
+    /** @param {string} sessionId @returns {Promise<void>} */
+    ended(sessionId) {
+      const s = of(sessionId);
+      return s.ended ? Promise.resolve() : new Promise((r) => (s.wait = () => r()));
+    },
+  };
+}
+
+/**
+ * The idle step: the session of the turn, opened as Filament opens a chat's with the setting that keeps it uncompacted
+ * while idle (`kept`), stays so, where another opened without it, given a turn, is compacted by the program once idle.
+ * That one's compaction, waited for to its end so none of its calls meets the next step's stand-in, shows the room's
+ * delay holds; the program's of Filament's, due sooner, has begun by then. Nothing compacts Filament's within its turn:
+ * the stand-in's context is under Claude Code's own point, which the room's variables don't move. A program that never
+ * compacts the other has changed how it compacts an idle session: the step is not met, whatever the machine's load.
+ * @param {Check} c @param {AcpProcess} proc @param {string} cwd @param {string} kept @param {ReturnType<typeof compactionsSeen>} compacted
+ * @param {string} text  the other session's prompt
+ */
+async function idleKept(c, proc, cwd, kept, compacted, text) {
+  c.step = "idle";
+  const s = await within(proc.request("session/new", { cwd, mcpServers: [] }, 0, c.stop), SESSION_MS, "its second session's opening", c.stop);
+  const other = String(s?.sessionId || "");
+  if (!other) throw new Unmet("its second session/new answered no session");
+  await within(proc.request("session/prompt", { sessionId: other, prompt: [{ type: "text", text }] }, 0, c.stop), TURN_MS, "its second session's turn", c.stop);
+  /** @type {unknown} */
+  const unseen = await within(compacted.ended(other), IDLE_SEEN_MS, "the compaction of its session opened without Filament's setting", c.stop).then(
+    () => null,
+    (e) => e,
+  );
+  if (!unseen) await new Promise((r) => setTimeout(r, IDLE_AFTER_MS));
+  if (compacted.began(kept)) throw new Unmet("it compacted the idle session by itself, though Filament opened it with idleCompaction off");
+  if (unseen && c.stop.aborted) throw unseen;
+  if (unseen)
+    throw new Unmet(
+      `its session opened without Filament's setting was not compacted within ${IDLE_SEEN_MS / 1000} s of going idle, so whether that setting keeps one uncompacted could not be seen: it compacts an idle session another way now, or not at all`,
+    );
+}
 
 /** The words the turn's calls carry, each its own to this check. */
 function wordsFor() {
@@ -355,7 +453,7 @@ async function acpChecked(c, api) {
   const stub = await stubMcpServer([ECHO_TOOL], (_, a) => `CHECK-ECHO ${a?.note ?? ""}`);
   c.closers.push(stub.close);
   const turn = turnScript(SHAPES[api], w, cwd, (s) => (c.step = s));
-  const stand = api === "anthropic" ? await anthropicStandIn(turn.reply) : await geminiStandIn(turn.reply);
+  const stand = api === "anthropic" ? await anthropicStandIn(turn.reply, { context: c.idle ? IDLE_CONTEXT : 0 }) : await geminiStandIn(turn.reply);
   c.closers.push(stand.close);
   const room = acpRoom(api, c.room, stand.base, c.args);
   const proc = new AcpProcess({ command: c.command, args: [...c.args, ...room.args], env: { ...room.env, ...homeAt(home) }, envRemove: [...room.unset], cwd, log: c.log });
@@ -369,9 +467,12 @@ async function acpChecked(c, api) {
   });
   /** @type {string[]} */
   const said = [];
+  const compacted = compactionsSeen();
   proc.on("notification", (/** @type {string} */ method, /** @type {any} */ p) => {
     const u = p?.update;
-    if (method === "session/update" && u?.sessionUpdate === "agent_message_chunk" && u.content?.type === "text") said.push(String(u.content.text));
+    if (method !== "session/update") return;
+    if (u?.sessionUpdate === "agent_message_chunk" && u.content?.type === "text") said.push(String(u.content.text));
+    compacted.read(String(p?.sessionId || ""), u);
   });
   proc.start();
   c.step = "start";
@@ -382,7 +483,8 @@ async function acpChecked(c, api) {
   if (room.auth) await within(proc.request("authenticate", { methodId: room.auth }, 0, c.stop), START_MS, "its sign-in with a key", c.stop);
   c.step = "session";
   const server = httpMcpOf(init) ? { type: "http", name: SERVER, url: stub.url, headers: [] } : relayServer(stub.url, { name: SERVER });
-  const s = await within(proc.request("session/new", { cwd, mcpServers: [server] }, 0, c.stop), SESSION_MS, "its session's opening", c.stop);
+  const idleOff = c.idle ? { _meta: { claudeCode: { options: { settings: CLAUDE_IDLE_OFF } } } } : {};
+  const s = await within(proc.request("session/new", { cwd, mcpServers: [server], ...idleOff }, 0, c.stop), SESSION_MS, "its session's opening", c.stop);
   const sessionId = String(s?.sessionId || "");
   if (!sessionId) throw new Unmet("its session/new answered no session");
   /** @type {string[]} */
@@ -396,6 +498,7 @@ async function acpChecked(c, api) {
   judgeTurn(turn.at, w, stub, asked, cwd, stand.requests.length, mode, (s) => (c.step = s));
   if (end?.stopReason !== "end_turn") throw new Unmet(`its turn ended ${JSON.stringify(end?.stopReason ?? null)}, not end_turn`);
   if (!said.join("").includes(w.done)) throw new Unmet("its model's last words never reached Filament");
+  if (c.idle) await idleKept(c, proc, cwd, sessionId, compacted, w.turn);
   c.step = "cancel";
   turn.at.cancelling = true;
   const stopped = proc.request("session/prompt", { sessionId, prompt: [{ type: "text", text: w.cancel }] }, 0, c.stop);
@@ -528,7 +631,19 @@ export async function checkProgram({ id, command, args = [], version, signal = n
   const timer = setTimeout(() => clock.abort(new TookLong(`the check took longer than ${timeoutMs / 1000} s`)), timeoutMs);
   const stop = signal ? AbortSignal.any([signal, clock.signal]) : clock.signal;
   /** @type {Check} */
-  const c = { api, command, args, version: bare(version), stop, room: mkdtempSync(join(tmpdir(), ROOM_PREFIX)), step: "start", said: null, closers: [], log };
+  const c = {
+    api,
+    command,
+    args,
+    version: bare(version),
+    stop,
+    room: mkdtempSync(join(tmpdir(), ROOM_PREFIX)),
+    step: "start",
+    said: null,
+    closers: [],
+    log,
+    idle: versionFrom(bare(version), KNOWN_AGENTS.find((a) => a.id === id)?.idleOffFrom),
+  };
   try {
     await (api === "responses" ? codexChecked(c) : acpChecked(c, api));
     return { ok: true, version: c.version, ms: Date.now() - t0 };

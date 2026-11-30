@@ -3,12 +3,16 @@
 // Gemini's at GOOGLE_GEMINI_BASE_URL (as Antigravity's) — which it calls with its own Read and Bash (run_command) and
 // the tools of the MCP servers over HTTP its session is given, carries each call out (a server's tool over HTTP; Bash's
 // `mkdir <name>` in its folder, asked about first in its mode `default`), and hands its model each outcome until it
-// answers with words. A session/cancel ends the turn under way `cancelled`.
+// answers with words. A session/cancel ends the turn under way `cancelled`. On Anthropic's, as Claude's adapter, it
+// compacts a session left idle by itself — CLAUDE_AGENT_ACP_IDLE_COMPACT_DELAY_MS after its turn, where its model last
+// said it holds CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS or more cached for an hour —, unless the session's settings say
+// `idleCompaction: false`, saying it in ACP's compaction updates.
 // `--break <what>` names the one thing it does wrong, so a test sees the check name that step: version, protocol, load,
 // modes, plan, unlisted (no server's tools offered), uncalled (a server's call answered without calling it), unasked
 // (Bash run without asking), unrun (Bash asked about, never run), unhanded (an outcome kept from its model), quiet (no
-// words to the client), ending (its turn ends max_tokens), uncancelled (a stopped turn ends end_turn), dies (it exits
-// as its turn is stopped). `--version <v>`: the version it says it is.
+// words to the client), ending (its turn ends max_tokens), idles (an idle session compacted whatever its settings say),
+// unidle (none ever compacted), uncancelled (a stopped turn ends end_turn), dies (it exits as its turn is stopped).
+// `--version <v>`: the version it says it is.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -21,7 +25,12 @@ const BREAK = argOf("--break") || "";
 const VERSION = argOf("--version") || "1.0.0";
 const GEMINI = process.env.GOOGLE_GEMINI_BASE_URL || "";
 const ANTHROPIC = process.env.ANTHROPIC_BASE_URL || "";
-/** @type {Map<string, { cwd: string, mode: string, tools: { name: string, url: string, tool: string }[], stop: AbortController | null }>} */
+/**
+ * Each session: `idleOff` where its settings keep it uncompacted while idle, `cached` the hour's cache its model last
+ * said, `idle` its compaction's timer while armed.
+ * @type {Map<string, { cwd: string, mode: string, tools: { name: string, url: string, tool: string }[], stop: AbortController | null,
+ *   idleOff: boolean, cached: number, idle: ReturnType<typeof setTimeout> | null }>}
+ */
 const sessions = new Map();
 
 /** @param {any} msg */
@@ -63,7 +72,23 @@ async function model(/** @type {any[]} */ history, /** @type {string[]} */ tools
     calls: content.filter((/** @type {any} */ b) => b.type === "tool_use").map((/** @type {any} */ b) => ({ id: b.id, name: b.name, input: b.input || {} })),
     text: content.filter((/** @type {any} */ b) => b.type === "text").map((/** @type {any} */ b) => b.text).join(""),
     reply: { role: "assistant", content },
+    cached: Number(m?.usage?.cache_creation?.ephemeral_1h_input_tokens) || 0,
   };
+}
+
+/** A session left idle, armed to be compacted by itself where its adapter would. @param {string} sessionId */
+function armIdle(sessionId) {
+  const s = sessions.get(sessionId);
+  const delay = process.env.CLAUDE_AGENT_ACP_IDLE_COMPACT_DELAY_MS;
+  const least = Number(process.env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS || 200_000);
+  if (!s || GEMINI || delay === undefined || BREAK === "unidle" || (s.idleOff && BREAK !== "idles") || s.cached < least) return;
+  s.idle = setTimeout(async () => {
+    s.idle = null;
+    const update = (/** @type {any} */ u) => send({ method: "session/update", params: { sessionId, update: { sessionUpdate: "compaction_update", compactionId: `c-${sessionId}`, ...u } } });
+    update({ status: "in_progress" });
+    const r = await model([{ role: "user", content: "Summarise the conversation so far." }], [], new AbortController().signal);
+    update({ status: "completed", summary: [{ type: "text", text: r.text }] });
+  }, Number(delay));
 }
 
 /** A call of its model's carried out: what it gives back. */
@@ -91,6 +116,8 @@ async function carry(/** @type {any} */ s, /** @type {string} */ sessionId, /** 
 async function prompt(/** @type {any} */ p) {
   const s = sessions.get(p.sessionId);
   if (!s) throw new Error("no such session");
+  if (s.idle) clearTimeout(s.idle);
+  s.idle = null;
   const stop = (s.stop = new AbortController());
   const text = (p.prompt || []).map((/** @type {any} */ b) => b.text || "").join("");
   const own = GEMINI ? ["read_file", "run_command"] : ["Read", "Bash"];
@@ -101,8 +128,12 @@ async function prompt(/** @type {any} */ p) {
     for (;;) {
       const r = await model(history, tools, stop.signal);
       history.push(r.reply);
+      s.cached = r.cached;
       if (r.text && BREAK !== "quiet") send({ method: "session/update", params: { sessionId: p.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: r.text } } } });
-      if (!r.calls.length) return { stopReason: BREAK === "ending" ? "max_tokens" : "end_turn" };
+      if (!r.calls.length) {
+        armIdle(p.sessionId);
+        return { stopReason: BREAK === "ending" ? "max_tokens" : "end_turn" };
+      }
       const outcomes = [];
       for (const call of r.calls) outcomes.push({ call, out: await carry(s, p.sessionId, call) });
       if (BREAK === "unhanded") continue;
@@ -138,7 +169,7 @@ const handlers = {
         await mcp(server.url, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "fake", version: "1" } });
         for (const t of (await mcp(server.url, "tools/list", {}))?.tools || []) tools.push({ name: GEMINI ? `mcp_${server.name}_${t.name}` : `mcp__${server.name}__${t.name}`, url: server.url, tool: t.name });
       }
-    sessions.set(id, { cwd: p.cwd, mode: "bypassPermissions", tools, stop: null });
+    sessions.set(id, { cwd: p.cwd, mode: "bypassPermissions", tools, stop: null, idleOff: p._meta?.claudeCode?.options?.settings?.idleCompaction === false, cached: 0, idle: null });
     const modes = BREAK === "modes" ? ["bypassPermissions", "plan"] : BREAK === "plan" ? ["default", "bypassPermissions"] : ["default", "bypassPermissions", "plan"];
     return { sessionId: id, modes: { currentModeId: "bypassPermissions", availableModes: modes.map((m) => ({ id: m, name: m })) } };
   },

@@ -31,6 +31,7 @@ import { versionFrom } from "../../../core/util.js";
  *   reportsCompaction: boolean,
  *   thinkingDisplay: boolean,
  *   ownQuiet: boolean,
+ *   idleOff: boolean,
  *   compactWindow: boolean,
  *   sessionEnv: boolean,
  *   hooks: boolean,
@@ -160,7 +161,8 @@ export const takesHttpMcp = (p) => !p || p.mcp?.http === true || p.mcp?.declared
  * version of Claude's adapter from which its Claude Code takes how it shows its thinking (`thinkingDisplay`, AC-R2) —
  * an earlier one's may not know it —, and the one from which its Claude Code tells its model of a stretch of steps with
  * no words to the person by itself and takes the variable that turns that off (`ownQuiet`, MT-23, probed offline on
- * 0.93.0), and that the input it reports for a prompt holds what it read from its cache
+ * 0.93.0), and the one from which its adapter keeps an idle session uncompacted where the session's settings say
+ * `idleCompaction: false` (`idleOff`, probed offline on 0.105.0, 0.106.0 and 0.113.0), and that the input it reports for a prompt holds what it read from its cache
  * (`cachedInInput`: updates.js `readUsage` takes it out), and the version from which a prompt sent while its turn runs
  * takes the turn over, the running prompt answered at once and its work going on under the new one (`promptSteers`,
  * read live on agy 1.5.14), and the version from which its plan's quota is read from Google's quota service with its
@@ -175,7 +177,7 @@ export const takesHttpMcp = (p) => !p || p.mcp?.http === true || p.mcp?.declared
  * variables of their own (`SESSION_ENV_FROM`); `hooks`: its sessions take Claude Code's HTTP hooks in their settings
  * (`HOOKS_FROM`).
  * @param {any} init
- * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, toolHooksFrom?: string | null }} [confirmed]
+ * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, idleOffFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, toolHooksFrom?: string | null }} [confirmed]
  * @returns {AgentProfile}
  */
 export function readProfile(init, confirmed = {}) {
@@ -216,6 +218,7 @@ export function readProfile(init, confirmed = {}) {
     reportsCompaction: present(caps._meta?.claudeCode),
     thinkingDisplay: present(caps._meta?.claudeCode) && versionFrom(info?.version, confirmed.thinkingDisplayFrom),
     ownQuiet: present(caps._meta?.claudeCode) && versionFrom(info?.version, confirmed.ownQuietFrom),
+    idleOff: present(caps._meta?.claudeCode) && versionFrom(info?.version, confirmed.idleOffFrom),
     compactWindow: present(caps._meta?.claudeCode) && versionFrom(info?.version, COMPACT_WINDOW_FROM),
     sessionEnv: present(caps._meta?.claudeCode) && versionFrom(info?.version, SESSION_ENV_FROM),
     hooks: present(caps._meta?.claudeCode) && versionFrom(info?.version, HOOKS_FROM),
