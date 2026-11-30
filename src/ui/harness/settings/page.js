@@ -19,7 +19,7 @@ import { renderContext, SEARCH_ROWS as CONTEXT_ROWS } from "./context.js";
 import { renderPermissions, SEARCH_ROWS as PERMISSIONS_ROWS } from "./permissions.js";
 import { renderInstructions, SEARCH_ROWS as INSTRUCTIONS_ROWS } from "./instructions.js";
 import { renderLanguageServers, SEARCH_ROWS as LANGUAGE_SERVERS_ROWS } from "./language-servers.js";
-import { renderAgents } from "./agents.js";
+import { renderAgents, SEARCH_ROWS as AGENTS_ROWS } from "./agents.js";
 import { renderProviders } from "./providers.js";
 import { SEARCH_ROWS as FAILOVER_ROWS } from "./failover-card.js";
 import { renderUsage } from "./usage.js";
@@ -123,6 +123,7 @@ export const PAGE_ROWS = Object.freeze({
   general: GENERAL_ROWS,
   appearance: APPEARANCE_ROWS,
   providers: FAILOVER_ROWS,
+  agents: AGENTS_ROWS,
   permissions: PERMISSIONS_ROWS,
   instructions: INSTRUCTIONS_ROWS,
   "language-servers": LANGUAGE_SERVERS_ROWS,

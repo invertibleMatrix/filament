@@ -459,7 +459,14 @@ export const COMMANDS = [
         if (!e) throw new CliError(`no coding agent "${id}" — ${entries.map((x) => x.id).join(", ")}`, EXIT.usage);
         /** @type {any} */
         const done = await client.post(`/coding-agents/${encodeURIComponent(e.id)}/${sub}`, {}, { timeoutMs: 300_000 });
-        if (sub === "install") r.out(done.installing ? `Installing ${e.name} in Filament's terminal: ${done.installing.line}\nThen: filament agents connect ${e.id}` : `Run this to install ${e.name}, then filament agents connect ${e.id}:\n  ${done.line}`);
+        if (sub === "install")
+          r.out(
+            done.updating
+              ? `Filament checks ${e.name} ${done.updating} on its own first, and moves it there once no turn runs on it: Settings › Coding agents says how it goes.`
+              : done.installing
+                ? `Installing ${e.name} in Filament's terminal: ${done.installing.line}\nThen: filament agents connect ${e.id}`
+                : `Run this to install ${e.name}, then filament agents connect ${e.id}:\n  ${done.line}`,
+          );
         else r.out(sub === "connect" ? `${e.name} is connected: filament agents sign-in ${e.id} signs it in.` : `${e.name} is off: Filament runs it no more.`);
         return;
       }

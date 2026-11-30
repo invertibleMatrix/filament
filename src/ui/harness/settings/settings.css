@@ -457,6 +457,10 @@
   background: color-mix(in oklab, var(--color-sys-orange) 10%, transparent); font-size: var(--text-ui-sm); line-height: 1.4; color: var(--aq-label);
 }
 .cag-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+/* Filament's own updates of an agent: what is under way or waits, then what was done, in the card's quiet words. */
+.cag-updates { display: flex; flex-direction: column; gap: 6px; }
+.cag-updates .cag-note { font-size: var(--text-ui-sm); line-height: 1.4; color: var(--aq-label-2); }
+.cag-auto { margin-top: 12px; }
 .cag-wait { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
 .cag-rows { display: flex; flex-direction: column; border: 1px solid var(--aq-hairline); border-radius: 10px; overflow: hidden; }
 .cag-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; }

@@ -136,6 +136,16 @@ describe("PATCH /api/config/fields", () => {
     assert.deepEqual([back.status, back.json.values], [200, { "sessions.commitTrailer": true }]);
   });
 
+  // (fails before: yes — "codingAgents.autoUpdate is not one of the settings set here": Settings › Coding agents'
+  // switch toasted an error at every flip, and never moved)
+  test("Settings › Coding agents' switch of its updates takes writes, on by default", async () => {
+    const r = await patch({ set: { "codingAgents.autoUpdate": false } });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual([r.json.values, onDisk().codingAgents.autoUpdate], [{ "codingAgents.autoUpdate": false }, false]);
+    const back = await patch({ unset: ["codingAgents.autoUpdate"] });
+    assert.deepEqual([back.status, back.json.values], [200, { "codingAgents.autoUpdate": true }]);
+  });
+
   // (fails before: yes — no such route)
   test("unset puts a field back to Filament's default; a write that moves nothing saves nothing", async () => {
     await patch({ set: { "server.requireAuth": false } });

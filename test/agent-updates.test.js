@@ -25,9 +25,10 @@ import { NPM_REGISTRY, newestRelease } from "../src/adapters/agents/npm-versions
 import { platformTarget } from "../src/adapters/agents/registry.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
-import { QUIET_MS, SETTLE_MS, TRIES, createAgentUpdates } from "../src/app/agent-updates.js";
+import { LOOK_EVERY_MS, QUIET_MS, SETTLE_MS, TRIES, createAgentUpdates } from "../src/app/agent-updates.js";
 import { createCodingAgents } from "../src/app/coding-agents.js";
 import { npmOnPath } from "./helpers/npm-on-path.js";
+import { until } from "./helpers/wait.js";
 
 const win = process.platform === "win32";
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -66,7 +67,7 @@ function setup({ id = "claude-code", runs = "0.93.0", installed = null, command 
   /** @type {ReturnType<typeof createAgentUpdates>} */
   let updates;
   const cfg = { codingAgents: { autoUpdate: auto }, upstreams: [{ id, type: id === "codex" ? "codex" : "acp", acp: { command } }] };
-  const state = { runs, installed, running: false, lastUsed: 0, installing: false, verdict, failMove: false, failBack: false, was: "" };
+  const state = { runs, installed, latest, running: false, lastUsed: 0, installing: false, verdict, failMove: false, failBack: false, was: "", npmDown: false };
   /** @type {{ id: string, version: string, command: string }[]} */
   const moves = [];
   /** @type {{ id: string, receipt: string | null, from: string | null, upstreams: any }[]} */
@@ -80,11 +81,12 @@ function setup({ id = "claude-code", runs = "0.93.0", installed = null, command 
   const get = async (url, init = {}) => {
     const u = String(url);
     asked.push({ url: u, accept: init.headers?.accept ?? null });
+    if (state.npmDown && u.startsWith(NPM_REGISTRY)) return new Response("down", { status: 503 });
     if (u === LATEST_URL) {
       await gate;
-      return new Response(JSON.stringify({ name: CLAUDE_PKG, version: latest }));
+      return new Response(JSON.stringify({ name: CLAUDE_PKG, version: state.latest }));
     }
-    if (u === DOC_URL) return new Response(JSON.stringify({ name: CLAUDE_PKG, "dist-tags": { latest }, versions: Object.fromEntries(VERSIONS.map((v) => [v, {}])) }));
+    if (u === DOC_URL) return new Response(JSON.stringify({ name: CLAUDE_PKG, "dist-tags": { latest: state.latest }, versions: Object.fromEntries(VERSIONS.map((v) => [v, {}])) }));
     const body = files[u];
     return body ? new Response(new Uint8Array(body)) : new Response("not found", { status: 404 });
   };
@@ -190,7 +192,7 @@ describe("a newer release, installed aside, checked, moved to at a quiet hour", 
     assert.deepEqual(t.moves, [{ id: "claude-code", version: "0.100.0", command: claudeAt(t.dir, "0.100.0") }]);
     assert.equal(t.installs.receipt("claude-code")?.version, "0.100.0");
     const v = t.updates.of("claude-code");
-    assert.deepEqual([v?.waiting, v?.moved, v?.previous], [null, { version: "0.100.0", from: "0.93.0", at: t.now(), command: claudeAt(t.dir, "0.100.0"), proven: false, failures: 0, why: null }, "0.93.0"]);
+    assert.deepEqual([v?.waiting, v?.moved, v?.previous], [null, { version: "0.100.0", from: "0.93.0", at: t.now(), command: claudeAt(t.dir, "0.100.0"), proven: false, failures: 0, why: null, due: false }, "0.93.0"]);
     // What its account ran is kept to put back: the program installed for the whole computer, by its name.
     const kept = JSON.parse(readFileSync(join(t.dir, "updates.json"), "utf8")).agents["claude-code"].previous;
     assert.deepEqual(kept, { version: "0.93.0", receipt: null, upstreams: { "claude-code": { command: "claude-agent-acp", args: null } } });
@@ -333,7 +335,7 @@ describe("what keeps the looks off, and what Filament leaves alone", () => {
     assert.equal(t.moves.length, 0, "nor a move");
     // And the card refuses its install while Filament checks a newer version.
     const dir = mkdtempSync(join(root, "card-"));
-    const agents = cardAgents(createInstalls({ dir }), () => true);
+    const agents = cardAgents(createInstalls({ dir }), { updates: { of: () => viewOf({ checking: "0.100.0" }), update: async () => {} } });
     await assert.rejects(agents.install("claude-code"), /Filament is checking a newer version of Claude Code: install it once that ends/);
   });
 
@@ -461,6 +463,7 @@ describe("a version moved to that fails to start, put back", () => {
     r.state.failBack = false;
     await r.updates.moveWaiting();
     assert.deepEqual([r.backs.length, r.installs.receipt("claude-code")?.version], [0, "0.100.0"], "refused once: not tried every five minutes");
+    assert.equal(r.updates.of("claude-code")?.moved?.due, false, "its card no longer says Filament puts it back");
     r.make();
     await r.updates.moveWaiting();
     assert.deepEqual([r.backs.length, r.installs.receipt("claude-code")], [1, null]);
@@ -502,6 +505,90 @@ describe("a version moved to that fails to start, put back", () => {
   });
 });
 
+describe("what the agent's card reads of Filament's updates (u3-card)", () => {
+  test("the newest release it may move to, kept for the card and read as the page opens six hours on, whatever the switch — never under FILAMENT_AGENT_UPDATES=0; a read that fails says why", async () => {
+    // (fails before: yes — the card's Update was the registry's newest, past the catalogue's hold, and none was read with the switch off)
+    const t = setup({ auto: false });
+    assert.deepEqual(t.updates.auto(), { on: false, held: false });
+    await t.updates.readIfStale();
+    assert.deepEqual(t.asked.map((a) => a.url), [LATEST_URL, DOC_URL]);
+    assert.deepEqual([t.updates.of("claude-code")?.newest, t.checks.length], ["0.100.0", 0], "below the hold, and nothing installed");
+    await t.updates.readIfStale();
+    assert.equal(t.asked.length, 2, "read less than six hours ago");
+    t.advance(LOOK_EVERY_MS);
+    t.state.npmDown = true;
+    await t.updates.readIfStale();
+    t.make();
+    const v = t.updates.of("claude-code");
+    assert.deepEqual([v?.newest, v?.unread], ["0.100.0", "npm's registry couldn't be read (it answered 503)"], "the last read stands, and why the next failed, across a restart");
+    const off = setup({ env: { FILAMENT_AGENT_UPDATES: "0" } });
+    await off.updates.readIfStale();
+    assert.deepEqual([off.asked, off.updates.auto(), off.updates.of("claude-code")?.readAt], [[], { on: false, held: true }, null]);
+  });
+
+  test("an Update is said asked for at once, while it waits its turn; a Put back never waits for an install under way", async () => {
+    // (fails before: yes — the card showed nothing until the install began, and Put back waited behind every install)
+    /** @type {() => void} */
+    let answer = () => {};
+    const t = setup({ latest: "0.100.0", gate: new Promise((r) => (answer = () => r())) });
+    const asked = t.updates.update("claude-code");
+    assert.equal(t.updates.of("claude-code")?.asked, true);
+    answer();
+    await asked;
+    assert.deepEqual([t.updates.of("claude-code")?.asked, t.moves.map((m) => m.version)], [false, ["0.100.0"]]);
+    process.env.FAKE_NPM_WAIT = "1";
+    try {
+      t.state.latest = "0.100.1";
+      const next = t.updates.update("claude-code");
+      const half = join(t.dir, "installed", "claude-code", "0.100.1", win ? "node_modules" : "lib");
+      await until(() => existsSync(half), "0.100.1 half installed");
+      assert.equal(t.updates.of("claude-code")?.checking, "0.100.1");
+      await t.updates.putBack("claude-code");
+      assert.deepEqual([t.backs.length, t.installs.receipt("claude-code"), existsSync(half)], [1, null, true], "put back while 0.100.1 installs, its folder kept");
+      t.updates.stop();
+      await next;
+    } finally {
+      delete process.env.FAKE_NPM_WAIT;
+    }
+  });
+
+  test("an agent Filament updates itself: its card's Update is that update's newest release, and asks it — no terminal; one on a program of the person's own keeps the feed's", async () => {
+    // (fails before: yes — Update ran the install sheet's terminal at the registry's version)
+    const dir = mkdtempSync(join(root, "card-"));
+    const cmd = win ? "agy.exe" : "antigravity";
+    const program = join(dir, "antigravity-acp", "1.5.15", "program", cmd);
+    mkdirSync(join(program, ".."), { recursive: true });
+    writeFileSync(program, "agy 1.5.15");
+    writeFileSync(join(dir, "antigravity-acp", "install.json"), JSON.stringify({ id: "antigravity-acp", version: "1.5.15", way: "binary", package: "x", command: program, args: [...AGY_ARGS], env: {}, at: 1 }));
+    const target = platformTarget(process.platform, process.arch);
+    assert.ok(target);
+    const feed = [{ id: "antigravity-acp", name: "Google Antigravity", version: "1.5.20", description: "", authors: [], npx: null, uvx: null, binary: { [target]: { archive: `https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20/${target}/${cmd}`, cmd, args: [...AGY_ARGS], env: {}, sha256: null, sha512: "0".repeat(128), from: "Google's release feed" } } }];
+    const agy = KNOWN_AGENTS.find((a) => a.id === "antigravity-acp");
+    assert.ok(agy);
+    /** @type {any} */
+    let cfg = defaultConfig();
+    const u = /** @type {any} */ (catalogueUpstream(agy));
+    u.acp = { ...u.acp, command: program };
+    cfg.upstreams = [u];
+    /** @type {string[]} */
+    const asked = [];
+    let view = viewOf({ newest: "1.5.18", readAt: 1 });
+    const updates = { of: () => view, update: async (/** @type {string} */ id) => void asked.push(id) };
+    const agents = cardAgents(createInstalls({ dir }), { updates, feed, config: { get: () => cfg, set: (/** @type {any} */ c) => void (cfg = c), save: () => {} } });
+    const e = agents.entry("antigravity-acp");
+    assert.deepEqual([e?.update, e?.updates?.newest], ["1.5.18", "1.5.18"], "the update's newest, not the feed's 1.5.20");
+    assert.deepEqual(await agents.install("antigravity-acp"), { updating: "1.5.18" });
+    assert.deepEqual(asked, ["antigravity-acp"]);
+    // Before the update read any (FILAMENT_AGENT_UPDATES=0): the feed's, which the update reads for itself once asked.
+    view = viewOf();
+    assert.equal(agents.entry("antigravity-acp")?.update, "1.5.20");
+    // An account on a program the person named: Filament's update leaves the agent, its card the feed's Update.
+    cfg.upstreams[0].acp.command = join(dir, "mine", cmd);
+    const mine = agents.entry("antigravity-acp");
+    assert.deepEqual([mine?.updates, mine?.update], [null, "1.5.20"]);
+  });
+});
+
 describe("npm's newest release", () => {
   test("never a deprecated one: a deprecated latest gives way to the newest release under it", async () => {
     // (fails before: yes — no reader of npm's releases)
@@ -527,7 +614,7 @@ describe("Settings › Coding agents beside Filament's own copy", () => {
     /** @type {any} */
     let cfg = defaultConfig();
     cfg.upstreams = [];
-    const agents = cardAgents(installs, () => false, { get: () => cfg, set: (/** @type {any} */ c) => void (cfg = c), save: () => {} });
+    const agents = cardAgents(installs, { config: { get: () => cfg, set: (/** @type {any} */ c) => void (cfg = c), save: () => {} } });
     await agents.connect("claude-code");
     assert.equal(cfg.upstreams.find((/** @type {any} */ u) => u.id === "claude-code")?.acp?.command, command);
   });
@@ -559,7 +646,7 @@ describe("Settings › Coding agents beside Filament's own copy", () => {
       u.acp = { ...u.acp, command, args: ["--now"], env: { PERSON: "own", AGY_NEW: "1", AGY_CLI_DISABLE_AUTO_UPDATE: "1" } };
       cfg.upstreams = [u];
     };
-    const agents = cardAgents(createInstalls({ dir }), () => false, { get: () => cfg, set: (/** @type {any} */ c) => void (cfg = c), save: () => {} });
+    const agents = cardAgents(createInstalls({ dir }), { config: { get: () => cfg, set: (/** @type {any} */ c) => void (cfg = c), save: () => {} } });
     const acp = () => cfg.upstreams[0].acp;
     account(now);
     await agents.moveBack("antigravity-acp", { receipt: back, from, upstreams: { "antigravity-acp": { command: was, args: ["--was"] } } });
@@ -584,24 +671,31 @@ describe("Settings › Coding agents beside Filament's own copy", () => {
 });
 
 /**
- * Settings › Coding agents over `installs`, with nothing else of the computer's: `updating` says whether Filament
- * checks a newer version now.
- * @param {ReturnType<typeof createInstalls>} installs @param {(id: string) => boolean} updating @param {any} [config]
+ * Where Filament's own updates of an agent stand, as `of` says it: nothing under way unless `o` says so.
+ * @param {Record<string, any>} [o] @returns {import("../src/app/agent-updates.js").UpdatesView}
  */
-function cardAgents(installs, updating, config = { get: () => ({ upstreams: [] }) }) {
+const viewOf = (o = {}) => ({ newest: null, readAt: null, unread: null, asked: false, checking: null, waiting: null, failed: null, moved: null, previous: null, putBack: null, refused: [], ...o });
+
+/**
+ * Settings › Coding agents over `installs`, with nothing else of the computer's: `updates` says where Filament's own
+ * updates of each agent stand (none, by default), and takes an Update; `feed` is what the registry lists.
+ * @param {ReturnType<typeof createInstalls>} installs
+ * @param {{ updates?: { of: (id: string) => any, update: (id: string) => Promise<void> }, config?: any, feed?: any[] }} [o]
+ */
+function cardAgents(installs, { updates = { of: () => null, update: async () => {} }, config = { get: () => ({ upstreams: [] }) }, feed = [] } = {}) {
   const noop = () => {};
   return createCodingAgents({
     config,
     destinationFor: () => ({ agent: { running: () => false } }),
     terminal: { create: () => ({ id: "t" }), kill: () => true },
-    registry: /** @type {any} */ ({ view: () => ({ agents: [], at: 0, asking: false, error: null }), iconOf: () => null, stale: () => false, refresh: async () => {} }),
+    registry: /** @type {any} */ ({ view: () => ({ agents: feed, at: 0, asking: false, error: null }), iconOf: () => null, stale: () => false, refresh: async () => {} }),
     installs,
     models: { askAgent: async () => {}, listed: () => null, discoveryOf: () => null },
     logins: { cancelSignIn: async () => false },
     profileOf: () => null,
     publish: noop,
     log: noop,
-    updating,
+    updates,
   });
 }
 

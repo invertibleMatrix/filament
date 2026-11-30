@@ -17,6 +17,18 @@ const DOC_MAX_BYTES = 32 * 1024 * 1024;
 const RELEASE = /^\d{1,6}\.\d{1,6}\.\d{1,9}$/;
 
 /**
+ * A document of npm's, read and parsed; where it can't be, why, in words that name npm.
+ * @param {typeof fetch} get @param {string} url @param {number} max @param {Record<string, string>} [headers]
+ */
+async function npmRead(get, url, max, headers = {}) {
+  try {
+    return JSON.parse(await fetchText(get, url, max, headers));
+  } catch (/** @type {any} */ err) {
+    throw new Error(`npm's registry couldn't be read (${String(err?.message || err)})`);
+  }
+}
+
+/**
  * The newest release of `pkg`, below `below` where it is given; null where there is none. Throws, in words, where npm
  * can't be read or names no release as its latest.
  * @param {typeof fetch} get @param {string} pkg @param {string | null} [below]
@@ -25,12 +37,12 @@ const RELEASE = /^\d{1,6}\.\d{1,6}\.\d{1,9}$/;
 export async function newestRelease(get, pkg, below = null) {
   const at = `${NPM_REGISTRY}/${pkg.replace("/", "%2F")}`;
   /** @type {any} */
-  const manifest = JSON.parse(await fetchText(get, `${at}/latest`, LATEST_MAX_BYTES));
+  const manifest = await npmRead(get, `${at}/latest`, LATEST_MAX_BYTES);
   const latest = manifest?.version;
   if (typeof latest !== "string" || !RELEASE.test(latest)) throw new Error(`npm names no release of ${pkg} as its latest`);
   if ((!below || newerVersion(below, latest)) && !manifest.deprecated) return latest;
   /** @type {any} */
-  const doc = JSON.parse(await fetchText(get, at, DOC_MAX_BYTES, { accept: "application/vnd.npm.install-v1+json" }));
+  const doc = await npmRead(get, at, DOC_MAX_BYTES, { accept: "application/vnd.npm.install-v1+json" });
   /** @type {string | null} */
   let best = null;
   for (const [v, m] of Object.entries(doc?.versions || {}))

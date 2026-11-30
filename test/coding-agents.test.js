@@ -14,8 +14,9 @@ import { readFileSync } from "node:fs";
 import { renderAgents } from "../src/ui/harness/settings/agents.js";
 import { openSignIn } from "../src/ui/harness/sign-in.js";
 import { openInstall } from "../src/ui/harness/install-sheet.js";
-import { installWords, keepCodingAgents, makerWords, markTile, modelCount } from "../src/ui/harness/lib/coding-agents.js";
-import { SECTIONS } from "../src/ui/harness/settings/page.js";
+import { installWords, keepCodingAgents, makerWords, markTile, modelCount, updatesWords } from "../src/ui/harness/lib/coding-agents.js";
+import { DESCRIPTIONS, PAGE_ROWS, SECTIONS } from "../src/ui/harness/settings/page.js";
+import { findHits, staticHits } from "../src/ui/harness/settings/search.js";
 import { accountWidget } from "../src/ui/harness/widgets/account.js";
 import { errorBanner } from "../src/ui/harness/conversation/interaction.js";
 import { accountName, checkWords, resetWords, signedOutBanner, summaryWords } from "../src/ui/lib/accounts.js";
@@ -181,7 +182,7 @@ const listKeeper = (list) => {
       listen: (/** @type {Function} */ fn) => { fns.add(fn); if (now) fn(now); return () => { fns.delete(fn); }; },
       keep: (/** @type {any} */ x) => {
         if (!Array.isArray(x?.entries)) return;
-        now = { entries: x.entries, registry: x.registry, computer: x.computer ?? null };
+        now = { entries: x.entries, registry: x.registry, computer: x.computer ?? null, autoUpdate: x.autoUpdate ?? null };
         hand();
       },
     },
@@ -1783,5 +1784,89 @@ describe("the page's coding agents, as it keeps them (lib/coding-agents.js)", ()
     assert.deepEqual([modelCount(1), modelCount(2), modelCount(0)], ["1 model", "2 models", "0 models"]);
     assert.deepEqual([textOf(markTile(fakeH, { mark: null, name: "  42 agents" })), textOf(markTile(fakeH, { mark: null, name: "—" }))], ["4", "?"]);
     assert.equal(markTile(fakeH, { mark: "a b", name: "x" }).kids[0].attrs.style, `-webkit-mask-image: url("/api/coding-agents/icons/a%20b"); mask-image: url("/api/coding-agents/icons/a%20b")`);
+  });
+});
+
+/** Where Filament's own updates of an agent stand, as the server sends them (app/agent-updates.js `of`). @param {Record<string, any>} [o] */
+const ownUpdates = (o = {}) => ({ newest: null, readAt: null, unread: null, asked: false, checking: null, waiting: null, failed: null, moved: null, previous: null, putBack: null, refused: [], ...o });
+/** A move to 0.100.0 from 0.93.0, three hours ago. @param {Record<string, any>} [o] */
+const movedTo = (o = {}) => ({ version: "0.100.0", from: "0.93.0", at: NOW - 3 * HOUR, command: "D:\\agents\\claude-code\\0.100.0\\claude-agent-acp.cmd", proven: true, failures: 0, why: null, due: false, ...o });
+
+describe("Settings → Coding agents: Filament's own updates (u3-card)", () => {
+  test("a card says what Filament's update does now and what it did: checking, waiting, a failed check, a newest release unread; a move, one failing to start, a put back", () => {
+    // (fails before: yes — the card said nothing of Filament's own updates)
+    /** @param {Record<string, any>} u @param {Record<string, any>} [o] */
+    const say = (u, o = {}) => updatesWords(claude({ runs: "0.93.0", update: "0.100.0", updates: ownUpdates(u), ...o }), (at) => `${(NOW - at) / HOUR} h ago`);
+    assert.equal(updatesWords(claude(), () => ""), null, "an agent Filament doesn't update");
+    assert.deepEqual(say({ checking: "0.100.0" })?.now, { words: "Checking 0.100.0 before Claude Code moves to it…", spin: true });
+    assert.deepEqual(say({ asked: true, unread: "npm answered 503" })?.now, { words: "Looking for a newer Claude Code…", spin: true }, "asked, before its install begins");
+    assert.equal(say({ waiting: { version: "0.100.0", asked: false } })?.now?.words, "0.100.0 passed Filament's check: Claude Code moves to it once nobody has used it for an hour.");
+    assert.equal(say({ waiting: { version: "0.100.0", asked: true } })?.now?.words, "0.100.0 passed Filament's check: Claude Code moves to it once no turn runs on it.");
+    const failed = { version: "0.100.0", step: "mcp", why: "its model never heard the tool's answer", at: NOW, again: false };
+    assert.equal(say({ failed })?.now?.words, "0.100.0 didn't pass Filament's check (its model never heard the tool's answer): Claude Code stays on 0.93.0.");
+    assert.equal(say({ failed: { ...failed, again: true } })?.now?.words, "0.100.0 didn't pass Filament's check (its model never heard the tool's answer): Claude Code stays on 0.93.0, and Filament tries it again later.");
+    assert.equal(say({ failed }, { update: "0.101.0" })?.now, null, "a failure of an older version than its Update's is past");
+    assert.equal(say({ unread: "npm answered 503" })?.now?.words, "Filament couldn't look for a newer Claude Code: npm answered 503.");
+    assert.deepEqual(say({ moved: movedTo() }), { now: null, then: "Updated to 0.100.0 from 0.93.0 3 h ago.", failing: false });
+    assert.equal(say({ moved: movedTo({ proven: false, failures: 1, why: "spawn EPERM" }) })?.then, "Claude Code 0.100.0 failed to start: spawn EPERM.");
+    assert.deepEqual(say({ moved: movedTo({ proven: false, failures: 2, why: "Invalid params", due: true }) }), { now: null, then: "Claude Code 0.100.0 failed to start 2 times: Invalid params. Filament puts 0.93.0 back once no turn runs on it.", failing: true });
+    const putBack = { version: "0.100.0", to: "0.93.0", at: NOW - 48 * HOUR, why: "it failed to start 2 times: Invalid params", asked: false };
+    assert.equal(say({ putBack })?.then, "Put back to 0.93.0 from 0.100.0 48 h ago, as it failed to start 2 times: Invalid params. Filament won't move it to 0.100.0 again.");
+    assert.equal(say({ putBack: { ...putBack, why: "asked on its card", asked: true } })?.then, "Put back to 0.93.0 from 0.100.0 48 h ago, as you asked. Filament won't move it to 0.100.0 again.");
+  });
+
+  test("its Update asks Filament's update, not the install sheet, and is gone while asked; Put back asks first, then puts it back", async () => {
+    // (fails before: yes — Update opened the install sheet's terminal for the whole computer, past the catalogue's hold)
+    const moved = claude({ runs: "0.100.0", update: "0.101.0", updates: ownUpdates({ newest: "0.101.0", moved: movedTo(), previous: "0.93.0" }) });
+    const checking = claude({ runs: "0.100.0", update: "0.101.0", updates: ownUpdates({ newest: "0.101.0", checking: "0.101.0" }) });
+    const back = claude({ runs: "0.93.0", update: null, updates: ownUpdates({ putBack: { version: "0.100.0", to: "0.93.0", at: NOW, why: "asked on its card", asked: true }, refused: ["0.100.0"] }) });
+    const p = settings([acct({}, SIGNED_IN)], {
+      agents: listOf([moved]),
+      answer: (/** @type {string} */ _m, /** @type {string} */ path) => (path.endsWith("/install") ? { updating: "0.101.0", ...listOf([checking]) } : listOf([back])),
+    });
+    const card = () => one(p.body, "cag-card");
+    assert.equal(textOf(one(card(), "cag-updates")), "Updated to 0.100.0 from 0.93.0 3 h ago.|Put 0.93.0 back");
+    btn(card(), "More for Claude Code").dispatch("click");
+    const update = p.menus[0].items.find((/** @type {any} */ i) => i.label === "Update to 0.101.0");
+    assert.ok(update, menuWords(p.menus[0].items).join(", "));
+    update.onClick();
+    await settle();
+    assert.deepEqual([p.installs, p.calls.at(-1), p.toasts.at(-1)], [[], ["POST", "/coding-agents/claude-code/install", undefined], ["Filament checks 0.101.0 before Claude Code moves to it", undefined]]);
+    assert.equal(textOf(one(card(), "cag-updates")), "Checking 0.101.0 before Claude Code moves to it…");
+    btn(card(), "More for Claude Code").dispatch("click");
+    assert.ok(!menuWords(p.menus[1].items).some((w) => w.startsWith("Update")), "asked already: no Update");
+    p.menus[1].opts.onClose();
+    // Put back, on the card of the move.
+    p.a.set(listOf([moved]));
+    btn(card(), "Put 0.93.0 back").dispatch("click");
+    await settle();
+    assert.deepEqual(p.asked.at(-1), { title: "Put Claude Code back to 0.93.0?", description: "Its chats run 0.93.0 again, and Filament won't move it to 0.100.0 again.", confirmLabel: "Put back" });
+    assert.deepEqual([p.calls.at(-1), p.toasts.at(-1)], [["POST", "/coding-agents/claude-code/put-back", undefined], ["Claude Code is back on 0.93.0", undefined]]);
+    assert.equal(textOf(one(card(), "cag-updates")), "Put back to 0.93.0 from 0.100.0 just now, as you asked. Filament won't move it to 0.100.0 again.");
+    // A version failing to start says so as a callout, with Put back at hand.
+    p.a.set(listOf([claude({ runs: "0.100.0", updates: ownUpdates({ moved: movedTo({ proven: false, failures: 1, why: "spawn EPERM" }), previous: "0.93.0" }) })]));
+    assert.equal(textOf(one(one(card(), "cag-updates"), "cag-callout")), "Claude Code 0.100.0 failed to start: spawn EPERM.|Put 0.93.0 back");
+  });
+
+  test("Keep coding agents up to date: the switch under your agents, kept at once; its environment's word said; found by Settings search", async () => {
+    // (fails before: yes — the switch was the configuration file's alone)
+    const p = settings([acct({}, SIGNED_IN)], {
+      agents: { ...listOf([claude()]), autoUpdate: { on: true, held: false } },
+      answer: (/** @type {string} */ _m, /** @type {string} */ path) => (path === "/coding-agents" ? { ...listOf([claude()]), autoUpdate: { on: false, held: false } } : {}),
+    });
+    const row = () => one(one(p.body, "cag-auto"), "settings-row");
+    assert.equal(textOf(one(row(), "settings-row-label")), "Keep coding agents up to date");
+    assert.match(textOf(one(row(), "settings-row-desc")), /^Filament checks each new version of Claude Code, Codex and Antigravity on its own first/);
+    const sw = () => all(row(), (x) => x.attrs?.role === "switch")[0];
+    assert.equal(sw().attrs["aria-checked"], "true");
+    sw().dispatch("click");
+    await settle();
+    assert.deepEqual(p.calls, [["PATCH", "/config/fields", { set: { "codingAgents.autoUpdate": false } }], ["GET", "/coding-agents", undefined]]);
+    assert.equal(sw().attrs["aria-checked"], "false");
+    p.a.set({ ...listOf([claude()]), autoUpdate: { on: false, held: true } });
+    assert.equal(textOf(one(row(), "settings-row-desc")), "Off: FILAMENT_AGENT_UPDATES=0 is set where Filament runs, and the switch can't turn it back on. Each card still offers its Update.");
+    assert.deepEqual([sw().attrs["aria-checked"], sw().attrs.disabled], ["false", ""], "held off: the switch says off, and can't be turned");
+    const hits = findHits(staticHits(SECTIONS, DESCRIPTIONS, PAGE_ROWS), "automatic updates");
+    assert.deepEqual(hits.map((x) => [x.label, x.go]), [["Keep coding agents up to date", { section: "agents", label: "Keep coding agents up to date" }]]);
   });
 });

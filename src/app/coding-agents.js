@@ -17,6 +17,7 @@ import { agentEnv, commandExists, resolveAgentCommand } from "../adapters/agents
 import { catalogueInstalled, catalogueInstalledNow, catalogueVersion, programHere } from "../adapters/agents/acp/detect.js";
 import { platformTarget } from "../adapters/agents/registry.js";
 import { retiredLeaves } from "../services/config/store.js";
+import { movable } from "./agent-updates.js";
 import { changeConfig, failure } from "./config-change.js";
 
 /** @typedef {import("../adapters/agents/registry.js").RegistryAgent} RegistryAgent */
@@ -38,7 +39,9 @@ import { changeConfig, failure } from "./config-change.js";
  * - `mark`: the registry entry whose icon it wears, served at `/api/coding-agents/icons/<mark>`;
  * - `version`: the registry's; `installed`: Filament's own install of it; `runs`: the version of an agent of the
  *   catalogue that npm installs, as installed here — what its next start runs; `update`: the registry's newer version,
- *   of an agent Filament installed or of one of the catalogue whose npm package the registry names (HarnessV3-ACP AF3);
+ *   of an agent Filament installed or of one of the catalogue whose npm package the registry names (HarnessV3-ACP AF3) —
+ *   of one Filament updates itself, whose accounts it may move (`updates`: where those updates stand,
+ *   app/agent-updates.js), the newest release that update may move it to;
  *   `outdated`: why Filament's install of it is to be updated, where it is older than the catalogue's `minVersion`;
  * - `install`: how Filament installs it — `npm` and `script` for the whole computer, `npx`, `uvx` and `binary` (a
  *   program it downloads) into Filament's own folder — and the installer it lacks (`needs`); `download`: a program to
@@ -59,6 +62,7 @@ import { changeConfig, failure } from "./config-change.js";
  *   from: "filament" | "registry" | "config", mark: string | null, version: string | null,
  *   state: "connected" | "off" | "ready" | "missing", upstreams: string[], primary: string | null,
  *   installed: { version: string, at: number } | null, runs: string | null, update: string | null, outdated?: string,
+ *   updates: import("./agent-updates.js").UpdatesView | null,
  *   install: { way: "npm" | "script" | "npx" | "uvx" | "binary", line: string, needs: "npm" | "uv" | null } | null,
  *   download: { url: string, program: string } | null, unavailable: boolean, waiting?: string, gone: boolean,
  *   changed: { runs: string | null, at: number | null } | null,
@@ -72,6 +76,8 @@ const registryOf = (a) => a.registry || a.mark || null;
 const programOf = (cmd) => cmd.split(/[\\/]/).pop()?.replace(/\.(exe|cmd|bat)$/i, "") || cmd;
 /** @param {any} u */
 const isOn = (u) => u.enabled !== false;
+/** No updates of Filament's own: where nothing updates the agents' programs. */
+const NO_UPDATES = { of: () => null, update: async () => {} };
 /**
  * @param {{
  *   config: import("../core/ports.js").ConfigStore,
@@ -85,14 +91,15 @@ const isOn = (u) => u.enabled !== false;
  *   profileOf: (upstreamId: string) => any,
  *   publish: (id: string) => void,
  *   log: (level: string, msg: string) => void,
- *   updating?: (id: string) => boolean,
+ *   updates?: { of: (id: string) => import("./agent-updates.js").UpdatesView | null, update: (id: string) => Promise<void> },
  *   platform?: string,
  *   arch?: string,
  * }} o
  *   `publish`: an entry changed (the bus tells the open pages); `profileOf`: what an upstream's agent declared;
- *   `updating`: Filament installs or checks a newer version of the agent now (app/agent-updates.js)
+ *   `updates`: Filament's own updates of the agents it checks (app/agent-updates.js) — where each stands, and an update
+ *   asked for
  */
-export function createCodingAgents({ config, destinationFor, terminal, registry, installs, models, logins, profileOf, publish, log, updating = () => false, platform = process.platform, arch = process.arch }) {
+export function createCodingAgents({ config, destinationFor, terminal, registry, installs, models, logins, profileOf, publish, log, updates = NO_UPDATES, platform = process.platform, arch = process.arch }) {
   /** This computer as the registry names systems. */
   const target = platformTarget(platform, arch);
   /** @type {Map<string, Installing & { stop: () => void }>} entry id -> its install under way */
@@ -105,6 +112,26 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
 
   /** An agent of the catalogue by id. @param {string} id */
   const known = (id) => AGENT_CATALOGUE.find((a) => a.id === id) || null;
+  /**
+   * Where Filament's own updates of an agent of the catalogue stand, where it updates it and may move its accounts: none
+   * runs a program the person named themselves (agent-updates.js `movable`).
+   * @param {any} a @param {any[]} ups @param {string | null} own  Filament's own copy's command
+   */
+  const updatesOf = (a, ups, own) => {
+    const v = updates.of(a.id);
+    return v && movable(a, ups, own) ? v : null;
+  };
+  /**
+   * The newest release an update may move an agent to, where it is newer than the version it runs; before the update
+   * has read any (FILAMENT_AGENT_UPDATES=0, a first start offline), the one its source offers, below the catalogue's
+   * hold — the update reads its own once asked.
+   * @param {any} a @param {import("./agent-updates.js").UpdatesView} v @param {string | null | undefined} runs
+   * @param {string | null} offered
+   */
+  const updateOf = (a, v, runs, offered) => {
+    const newest = v.readAt ? v.newest : offered && (!a.updateHold?.from || newerVersion(a.updateHold.from, offered)) ? offered : null;
+    return newest && runs && newerVersion(newest, runs) ? newest : null;
+  };
   /** An icon kept for a registry entry, by its id. @param {string | null} id */
   const markOf = (id) => (id && registry.iconOf(id) ? id : null);
   /** An install as the page reads it: everything but its stop. @param {Installing & { stop?: any }} p @returns {Installing} */
@@ -169,7 +196,8 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
    */
   function fromCatalogue(a, ups, r, tools) {
     if (viaRegistry(a)) {
-      const e = fromRegistry(a.id, r, installs.receipt(a.id), ups, tools);
+      const receipt = installs.receipt(a.id);
+      const e = fromRegistry(a.id, r, receipt, ups, tools);
       // Older than the version the catalogue holds it to: why it is to be updated, which its card says beside Update.
       const min = a.minVersion;
       const outdated = min && e.installed && newerVersion(min.version, e.installed.version) ? `${agentTitle(a)} ${e.installed.version} is older than ${min.version}: ${min.why}` : null;
@@ -181,7 +209,10 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
       const said = e.installed && !e.gone && e.profile?.at > e.installed.at ? String(e.profile?.agent?.version || "").replace(/^v/i, "") : "";
       const runs = said && said !== e.installed?.version ? said : null;
       const changed = e.changed || runs ? { runs, at: e.changed?.at ?? null } : null;
-      return { ...e, name: agentTitle({ id: a.id, name: a.name }), about: a.about, docs: a.docs, from: "filament", changed, ...(outdated ? { outdated } : {}), ...(waiting ? { waiting, unavailable: false } : {}) };
+      // Updated by Filament itself: its Update is the newest release that update may move it to, not the feed's.
+      const v = updatesOf(a, ups, receipt?.command || null);
+      const own = v ? { updates: v, update: updateOf(a, v, runs || e.installed?.version, r?.version || null) } : {};
+      return { ...e, name: agentTitle({ id: a.id, name: a.name }), about: a.about, docs: a.docs, from: "filament", changed, ...own, ...(outdated ? { outdated } : {}), ...(waiting ? { waiting, unavailable: false } : {}) };
     }
     // Its program on the PATH, or Filament's own copy of it, which an update of Filament's moved it to (app/agent-updates.js).
     const own = installs.receipt(a.id);
@@ -191,7 +222,9 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     const runs = catalogueVersion(a, ups.find((u) => u.id === shared.primary)?.acp?.command);
     const pkg = r?.npx;
     const offered = pkg && pkg.name === a.install.npm ? pkg.version : null;
-    const update = offered && newerVersion(offered, runs) ? offered : null;
+    // Updated by Filament itself: the newest release that update may move it to, below the catalogue's hold.
+    const updatesV = updatesOf(a, ups, own?.command || null);
+    const update = updatesV ? updateOf(a, updatesV, runs, offered) : offered && newerVersion(offered, runs) ? offered : null;
     const c = installCommand(a, platform, update);
     // Connected, its program is the one its accounts run: a path given, the catalogue's name, or Cursor's SDK.
     const on = ups.filter(isOn);
@@ -209,6 +242,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
       installed: null,
       runs,
       update,
+      updates: updatesV,
       install: c ? { way, line: c.line, needs: way === "npm" && !tools.npm ? "npm" : null } : null,
       download: null,
       unavailable: false,
@@ -246,6 +280,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
       runs: null,
       // Never an older version than the one installed, as a feed that went back would name (agy-feed.js).
       update: receipt && p && p.version !== receipt.version && !newerVersion(receipt.version, p.version) ? p.version : null,
+      updates: null,
       install: p ? { way: p.way, line: p.line, needs } : null,
       download: bin && program ? { url: bin.archive, program } : null,
       unavailable: !!agent && !p && !bin,
@@ -275,6 +310,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
       installed: null,
       runs: null,
       update: null,
+      updates: null,
       install: null,
       download: null,
       unavailable: false,
@@ -493,17 +529,24 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
    * its Update) — a program to download fetched and unpacked by Filament itself, as the terminal's task. Asked again
    * while it runs, the install under way comes back. Never started under a running turn of the agent.
    * @param {string} id
-   * @returns {Promise<{ installing: Installing } | { line: string }>}  `line`: no terminal can run here — the line to
-   *   run in one, then Connect
+   * @returns {Promise<{ installing: Installing } | { line: string } | { updating: string }>}  `line`: no terminal can run
+   *   here — the line to run in one, then Connect; `updating`: the version Filament's update takes it to
    */
   async function install(id) {
     const open = pending.get(id);
     if (open) return { installing: view(open) };
     const e = must(id);
+    // The Update of an agent Filament updates itself goes its way (app/agent-updates.js `update`): installed aside, no
+    // terminal, checked, and moved to once no turn runs — never past the catalogue's hold, nor beside another download
+    // into its folders. The card hears how it goes.
+    if (e.updates && e.update && !e.gone) {
+      void updates.update(id).catch((/** @type {any} */ err) => log("warn", `agents: ${e.name}'s update could not be looked for (${String(err?.message || err).slice(0, 160)})`));
+      return { updating: e.update };
+    }
     // Never under a running turn: an install replaces the program the turn runs from, or ends by deleting its folder.
     refuseWhileRunning(e, e.update ? "update it" : "install it");
     // Nor beside Filament's own update of it, which installs into the same folders and deletes the ones it doesn't keep.
-    if (updating(id)) throw failure(409, `Filament is checking a newer version of ${e.name}: ${e.update ? "update" : "install"} it once that ends`);
+    if (updates.of(id)?.checking) throw failure(409, `Filament is checking a newer version of ${e.name}: ${e.update ? "update" : "install"} it once that ends`);
     const a = known(id);
     /**
      * The installer to run, or the task (a program's download); and why a task failed, in its own words.

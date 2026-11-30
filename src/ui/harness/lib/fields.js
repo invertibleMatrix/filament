@@ -65,9 +65,9 @@ export function segment(m, options, value, onChange, label) {
 }
 
 /**
- * A switch: on or off, its click the caller's.
- * @param {typeof h} m @param {boolean} on @param {string} label @param {() => void} onClick
+ * A switch: on or off, its click the caller's; `disabled` where something else holds it.
+ * @param {typeof h} m @param {boolean} on @param {string} label @param {() => void} onClick @param {boolean} [disabled]
  */
-export function toggle(m, on, label, onClick) {
-  return m("button", { class: `set-switch${on ? " on" : ""}`, type: "button", role: "switch", "aria-checked": on ? "true" : "false", "aria-label": label, onclick: onClick });
+export function toggle(m, on, label, onClick, disabled = false) {
+  return m("button", { class: `set-switch${on ? " on" : ""}`, type: "button", role: "switch", "aria-checked": on ? "true" : "false", "aria-label": label, ...(disabled ? { disabled: "" } : {}), onclick: onClick });
 }

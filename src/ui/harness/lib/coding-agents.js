@@ -13,6 +13,7 @@
  *   from: "filament" | "registry" | "config", mark: string | null, version: string | null,
  *   state: "connected" | "off" | "ready" | "missing", upstreams: string[], primary: string | null,
  *   installed: { version: string, at: number } | null, runs: string | null, update: string | null, outdated?: string,
+ *   updates?: AgentUpdates | null,
  *   install: { way: "npm" | "script" | "npx" | "uvx" | "binary", line: string, needs: "npm" | "uv" | null } | null,
  *   download: { url: string, program: string } | null, unavailable: boolean, waiting?: string, gone: boolean,
  *   changed?: { runs: string | null, at: number | null } | null,
@@ -22,10 +23,21 @@
  *   profile: import("../../lib/agent-profile.js").AgentProfile | null }} CodingAgent
  */
 /**
- * The entries, the registry's age (when it was read, whether it's being read, why the last read failed) and this
- * computer as the registry names systems.
+ * Where Filament's own updates of an agent stand, as the server sends them (app/agent-updates.js `UpdatesView`).
+ * @typedef {{ newest: string | null, readAt: number | null, unread: string | null, asked: boolean, checking: string | null,
+ *   waiting: { version: string, asked: boolean } | null,
+ *   failed: { version: string, step: string, why: string, at: number, again: boolean } | null,
+ *   moved: { version: string, from: string, at: number, command: string, proven: boolean, failures: number,
+ *     why: string | null, due: boolean } | null,
+ *   previous: string | null, putBack: { version: string, to: string, at: number, why: string, asked: boolean } | null,
+ *   refused: string[] }} AgentUpdates
+ */
+/**
+ * The entries, the registry's age (when it was read, whether it's being read, why the last read failed), this
+ * computer as the registry names systems, and whether Filament updates the agents' programs by itself (`held`: its
+ * environment keeps that off, whatever the switch says).
  * @typedef {{ entries: CodingAgent[], registry: { at: number | null, asking: boolean, error: string | null },
- *   computer: string | null }} CodingAgents
+ *   computer: string | null, autoUpdate: { on: boolean, held: boolean } | null }} CodingAgents
  */
 /**
  * The page's entries as it keeps them: the last read (null before the first), a hook on each new one (its undo
@@ -58,7 +70,7 @@ export function keepCodingAgents(subscribe, read) {
   /** @param {any} list */
   const keep = (list) => {
     if (!list || !Array.isArray(list.entries)) return;
-    now = { entries: list.entries, registry: list.registry, computer: list.computer ?? null };
+    now = { entries: list.entries, registry: list.registry, computer: list.computer ?? null, autoUpdate: list.autoUpdate ?? null };
     tell();
   };
   const pull = () => {
@@ -98,6 +110,42 @@ export function keepCodingAgents(subscribe, read) {
     },
     keep,
   };
+}
+
+/**
+ * Where Filament's own updates of an agent stand, as its card says them: what is under way or waits (`now`: a version
+ * checked now, or its Update asked for and not yet there, which spin; one waiting to be moved to; its Update's version
+ * that failed its check; its newest release unread) and what was done (`then`: the last move — `failing` where its program failed to start since —, or the last
+ * put back). Null where Filament doesn't update the agent.
+ * @param {CodingAgent} e @param {(at: number) => string} when  a moment as the page says it ("3 d ago")
+ * @returns {{ now: { words: string, spin: boolean } | null, then: string | null, failing: boolean } | null}
+ */
+export function updatesWords(e, when) {
+  const u = e.updates;
+  if (!u) return null;
+  const runs = e.runs || e.changed?.runs || e.installed?.version || "the version it runs";
+  const now = u.checking
+    ? { words: `Checking ${u.checking} before ${e.name} moves to it…`, spin: true }
+    : u.waiting
+      ? { words: `${u.waiting.version} passed Filament's check: ${e.name} moves to it once ${u.waiting.asked ? "no turn runs on it" : "nobody has used it for an hour"}.`, spin: false }
+      : u.asked
+        ? { words: `Looking for a newer ${e.name}…`, spin: true }
+        : u.failed && u.failed.version === e.update
+          ? { words: `${u.failed.version} didn't pass Filament's check (${u.failed.why}): ${e.name} stays on ${runs}${u.failed.again ? ", and Filament tries it again later" : ""}.`, spin: false }
+          : u.unread
+            ? { words: `Filament couldn't look for a newer ${e.name}: ${u.unread}.`, spin: false }
+            : null;
+  const m = u.moved;
+  const b = u.putBack;
+  const failing = !!m && !m.proven && m.failures > 0;
+  const then = m
+    ? failing
+      ? `${e.name} ${m.version} failed to start${m.failures > 1 ? ` ${m.failures} times` : ""}: ${m.why}.${m.due ? ` Filament puts ${m.from} back once no turn runs on it.` : ""}`
+      : `Updated to ${m.version} from ${m.from} ${when(m.at)}.`
+    : b
+      ? `Put back to ${b.to} from ${b.version} ${when(b.at)}, as ${b.asked ? "you asked" : b.why}. Filament won't move it to ${b.version} again.`
+      : null;
+  return { now, then, failing };
 }
 
 /** Where to get an installer Filament lacks. */

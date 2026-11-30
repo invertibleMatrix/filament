@@ -1228,7 +1228,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     profileOf: (id) => bridge.profiles.all()[id] || null,
     publish: (id) => events.publish("accounts", { type: "coding-agents", id }),
     log,
-    updating: (id) => !!agentUpdates?.of(id)?.checking,
+    updates: {
+      of: (id) => agentUpdates?.of(id) ?? null,
+      update: (id) => agentUpdates?.update(id) ?? Promise.resolve(),
+    },
   });
   // A test hands in its own check (`agentCheck`) and npm's stand-in (`registryFetch`); its settings keep the looks off.
   agentUpdates = createAgentUpdates({

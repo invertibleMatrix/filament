@@ -1,9 +1,11 @@
 // @ts-check
 // The admin API's Coding agents area (HarnessV3-ACP AC3-8): Settings → Coding agents' entries, with the registry's
-// age (read again when the section opens on a copy older than a day); the registry read again now; its agents' icons,
-// served from Filament's own address under a policy that runs nothing; an agent installed (and its install stopped),
-// connected, turned off, its models asked for, put back to the version Filament's update moved it from, and removed
-// from this computer. A change is answered with the entries as they then stand; a refusal with its status and its words.
+// age (read again when the section opens on a copy older than a day, and the newest releases Filament's update may move
+// its agents to with it, app/agent-updates.js) and whether that update runs by itself; the registry read again now; its
+// agents' icons, served from Filament's own address under a policy that runs nothing; an agent installed — updated, for
+// one Filament updates itself — (and its install stopped), connected, turned off, its models asked for, put back to the
+// version Filament's update moved it from, and removed from this computer. A change is answered with the entries as
+// they then stand; a refusal with its status and its words.
 import { readFileSync } from "node:fs";
 import { sendJson } from "../../app/pipeline/respond.js";
 import { drives } from "../guards.js";
@@ -16,6 +18,8 @@ export function codingAgentRoutes(a) {
   const { codingAgents, agentUpdates } = a;
   /** @param {any} r */
   const idOf = (r) => decodeURIComponent(r.params.id);
+  /** The entries as they stand, and whether Filament updates the agents' programs by itself. */
+  const listed = () => ({ ...codingAgents.list(), autoUpdate: agentUpdates?.auto() ?? null });
   /**
    * A change, answered with what it said and the entries as they then stand; its refusal with its status.
    * @param {any} r @param {() => Promise<any> | any} fn
@@ -23,7 +27,7 @@ export function codingAgentRoutes(a) {
   const changed = async (r, fn) => {
     try {
       const out = (await fn()) || {};
-      return sendJson(r.res, 200, { ...out, ...codingAgents.list() });
+      return sendJson(r.res, 200, { ...out, ...listed() });
     } catch (/** @type {any} */ e) {
       return sendJson(r.res, e?.status || 502, { error: e?.message || String(e) });
     }
@@ -33,9 +37,13 @@ export function codingAgentRoutes(a) {
       "GET",
       "/coding-agents",
       (r) => {
-        // A view-only device reads the list as it stands: the registry fetched afresh is this machine's to do.
-        if (drives(r.who)) codingAgents.refreshIfStale();
-        return sendJson(r.res, 200, codingAgents.list());
+        // A view-only device reads the list as it stands: the registry fetched afresh, and the agents' newest releases
+        // read again, are this machine's to do.
+        if (drives(r.who)) {
+          codingAgents.refreshIfStale();
+          void agentUpdates?.readIfStale();
+        }
+        return sendJson(r.res, 200, listed());
       },
     ],
     ["POST", "/coding-agents/registry/refresh", (r) => changed(r, () => codingAgents.refreshRegistry())],

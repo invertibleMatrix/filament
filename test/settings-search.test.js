@@ -126,6 +126,7 @@ describe("the words: each page's rows (HS-D68)", () => {
       appearance: ["appearance.js"],
       // Settings › Models went (the owner's settings cleanup of 11-09): its backups switch heads Providers.
       providers: ["failover-card.js"],
+      agents: ["agents.js"],
       permissions: ["permissions.js"],
       instructions: ["instructions.js"],
       "language-servers": ["language-servers.js"],

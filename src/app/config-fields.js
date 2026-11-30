@@ -16,8 +16,8 @@ export const FIELD_SECTIONS = Object.freeze(["server", "agentLoop", "observabili
 /** Fields of those that may hold keys under any name, set in the console alone: the headers every request is sent with. */
 const KEYED_FIELDS = new Set(["rules.headers.set"]);
 /** Single fields of other sections a page draws (the owner's of 11-09): Agent loop's three rows of `sessions`, never
- *  its map of your defaults, which Settings › New chats writes. */
-const FIELD_LEAVES = Object.freeze(["sessions.resumeAfterRestart", "sessions.idleWakeMinutes", "sessions.commitTrailer"]);
+ *  its map of your defaults, which Settings › New chats writes; Settings › Coding agents' switch of its updates. */
+const FIELD_LEAVES = Object.freeze(["sessions.resumeAfterRestart", "sessions.idleWakeMinutes", "sessions.commitTrailer", "codingAgents.autoUpdate"]);
 /** What a change to these needs before it takes effect: Filament listens where it started until it starts again. */
 const RESTART_FIELDS = new Set(["server.host", "server.port"]);
 

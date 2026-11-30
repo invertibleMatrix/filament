@@ -8,7 +8,8 @@
 // and none of npm's install scripts, checks on a stand-in model (adapters/agents/vet/check.js), and moves the agent's
 // accounts to once it passed, no turn runs on the agent and nobody has used it for an hour, so no chat's prompt cache is
 // lost to the move. Asked on the agent's card (`update`), it takes the same way at once and moves as soon as no turn
-// runs. An account that runs a program the person named themselves is left as it is, and so is its agent; an install
+// runs; the newest release it may move to is the card's Update, read again as the page opens where it is six hours old
+// (`readIfStale`), whatever the switch says. An account that runs a program the person named themselves is left as it is, and so is its agent; an install
 // from the card and an update never run at once. What it found is kept in `<data dir>/agents/updates.json`: when each
 // version was first seen, each version checked — one that failed is tried again only under another Filament, or when
 // asked, unless it failed for want of time or could not be installed (tried again at later looks, `TRIES` times) —,
@@ -53,20 +54,26 @@ import { failure } from "./config-change.js";
  * @typedef {{ version: string, to: string, at: number, why: string, asked: boolean }} PutBack
  */
 /**
- * An agent as the updater keeps it: when each release was first seen as the newest; its versions checked; the one that
- * passed, waiting to be moved to (`next`: how it installs, and whether the person asked for it); what the last move
- * moved from, and the move; the last put back; the versions put back, never moved to again.
- * @typedef {{ seen: Record<string, number>, checked: Record<string, Checked>,
+ * An agent as the updater keeps it: the newest release it may move to as last read (none: null), and when (`newest`),
+ * or why the last read failed (`unread`); when each release was first seen as the newest; its versions checked; the one
+ * that passed, waiting to be moved to (`next`: how it installs, and whether the person asked for it); what the last
+ * move moved from, and the move; the last put back; the versions put back, never moved to again.
+ * @typedef {{ newest: { version: string | null, at: number } | null, unread: { why: string, at: number } | null,
+ *   seen: Record<string, number>, checked: Record<string, Checked>,
  *   next: { version: string, installable: Installable, asked: boolean } | null,
  *   previous: Previous | null, moved: Moved | null, putBack: PutBack | null, refused: string[] }} AgentState
  */
 /**
- * Where an agent's updates stand, as its card says it: the version installed and checked now, the one waiting to be
- * moved to, the newest that failed and why (`again`: it is tried again at a later look), the last move and the version
- * it moved from (which Put back takes it back to), the last put back, the versions put back.
- * @typedef {{ checking: string | null, waiting: { version: string, asked: boolean } | null,
+ * Where an agent's updates stand, as its card says it: the newest release it may move to (never one put back) and when
+ * that was last read (`readAt`: null before any read), or why it couldn't be read; whether its Update was asked for
+ * and is under way; the version installed and checked now, the one waiting to be moved to, the newest that failed and
+ * why (`again`: it is tried again at a later look), the last move (`due`: it failed to start enough to be put back once
+ * no turn runs, and nothing refused that this run) and the version it moved from (which Put back takes it back to), the
+ * last put back, the versions put back.
+ * @typedef {{ newest: string | null, readAt: number | null, unread: string | null, asked: boolean, checking: string | null,
+ *   waiting: { version: string, asked: boolean } | null,
  *   failed: { version: string, step: UpdateStep, why: string, at: number, again: boolean } | null,
- *   moved: Moved | null, previous: string | null, putBack: PutBack | null, refused: string[] }} UpdatesView
+ *   moved: (Moved & { due: boolean }) | null, previous: string | null, putBack: PutBack | null, refused: string[] }} UpdatesView
  */
 
 /** The first look after Filament starts, and the time between looks. */
@@ -110,14 +117,27 @@ function installableOf(a, version, x) {
 }
 
 /**
+ * Whether Filament may move an agent's accounts to another version: each runs its program by one of the catalogue's
+ * names for it, or Filament's own copy (`own`: its receipt's command) — none a program the person named themselves.
+ * @param {import("../core/catalogues.js").KnownAgent} a @param {any[]} ups @param {string | null} own
+ */
+export function movable(a, ups, own) {
+  const names = [a.command, ...(a.programs || [])];
+  return ups.every((u) => !u.acp?.command || names.includes(u.acp.command) || u.acp.command === own);
+}
+
+/**
  * An agent's state as `updates.json` keeps it, checked; an empty one where it isn't one. A version waiting that passed
  * under another Filament waits no more: it is checked again by this one.
  * @param {import("../core/catalogues.js").KnownAgent} a @param {any} raw @param {string} filament @returns {AgentState}
  */
 function stateFrom(a, raw, filament) {
   /** @type {AgentState} */
-  const s = { seen: {}, checked: {}, next: null, previous: null, moved: null, putBack: null, refused: [] };
+  const s = { newest: null, unread: null, seen: {}, checked: {}, next: null, previous: null, moved: null, putBack: null, refused: [] };
   if (!raw || typeof raw !== "object") return s;
+  const w = raw.newest;
+  if (w && Number.isFinite(w.at) && (w.version === null || RELEASE.test(w.version))) s.newest = { version: w.version, at: Number(w.at) };
+  if (typeof raw.unread?.why === "string") s.unread = { why: raw.unread.why, at: Number(raw.unread.at) || 0 };
   for (const [v, at] of Object.entries(raw.seen || {})) if (RELEASE.test(v) && Number.isFinite(at)) s.seen[v] = Number(at);
   for (const [v, c] of Object.entries(raw.checked || {})) {
     if (!RELEASE.test(v) || typeof c?.filament !== "string") continue;
@@ -178,8 +198,15 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
   let stopped = false;
   /** The work under way, one install and check at a time: what comes next waits for it. */
   let chain = Promise.resolve();
+  /**
+   * The moves under way — to a version waiting, or back from one —, one at a time, apart from the installs and checks:
+   * a Put back never waits for an install. A move never takes an agent whose version is being installed (`busy`).
+   */
+  let moves = Promise.resolve();
   /** The round of looks under way, which another round asked meanwhile joins. @type {Promise<void> | null} */
   let looking = null;
+  /** The agents whose Update the person asked for, until it has looked and moved where it may. @type {Set<string>} */
+  const wanted = new Set();
 
   /** @returns {Record<string, AgentState>} */
   function read() {
@@ -211,6 +238,12 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
     chain = run.then(() => {}, () => {});
     return run;
   }
+  /** A move, in turn with the other moves alone. @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+  function inMoves(fn) {
+    const run = moves.then(fn, fn);
+    moves = run.then(() => {}, () => {});
+    return run;
+  }
   /** Whether Filament looks for updates by itself: Settings › Coding agents' switch, unless its environment says no. */
   const autoOn = () => env.FILAMENT_AGENT_UPDATES !== "0" && config.get().codingAgents?.autoUpdate !== false;
 
@@ -237,9 +270,7 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
     const e = a ? agents.entry(id) : null;
     if (!a || !e || !e.upstreams.length || e.gone || e.state === "missing") return null;
     const ups = (config.get().upstreams || []).filter((/** @type {any} */ u) => e.upstreams.includes(u.id));
-    const own = installs.receipt(id)?.command || null;
-    const names = [a.command, ...(a.programs || [])];
-    if (!ups.every((/** @type {any} */ u) => !u.acp?.command || names.includes(u.acp.command) || u.acp.command === own)) return null;
+    if (!movable(a, ups, installs.receipt(id)?.command || null)) return null;
     // Antigravity's: the version it said at its last start, where it changed under Filament's install.
     const runs = a.install && "npm" in a.install ? e.runs : e.changed?.runs || e.installed?.version || null;
     return runs ? { a, ups, runs } : null;
@@ -262,6 +293,52 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
     const r = registry.view().agents.find((x) => x.id === a.id);
     if (!r?.binary || !RELEASE.test(r.version) || (hold && !newerVersion(hold, r.version))) return null;
     return { version: r.version, installable: { id: r.id, version: r.version, npx: null, uvx: null, binary: r.binary } };
+  }
+
+  /**
+   * An agent's newest release read, and kept for its card with when it was read (`newest`; none found is kept so too),
+   * or why it couldn't be (`unread`), which the read then throws. Its card hears it where that changed what it says.
+   * @param {string} id @param {import("../core/catalogues.js").KnownAgent} a
+   */
+  async function readNewest(id, a) {
+    const s = states[id];
+    const said = () => `${s.newest?.version ?? ""}|${s.unread?.why ?? ""}`;
+    const was = said();
+    try {
+      const found = await newest(a);
+      s.newest = { version: found?.version ?? null, at: now() };
+      s.unread = null;
+      return found;
+    } catch (err) {
+      s.unread = { why: words(err), at: now() };
+      throw err;
+    } finally {
+      save();
+      if (said() !== was) publish(id);
+    }
+  }
+
+  /** The reads for the cards under way, which another asked meanwhile joins. @type {Promise<void> | null} */
+  let reading = null;
+  /**
+   * The newest releases read for Settings › Coding agents as it opens, where the last read is older than a look's
+   * time (`LOOK_EVERY_MS`) — whatever the switch says, so a card offers its Update with the switch off; never under
+   * `FILAMENT_AGENT_UPDATES=0`. Nothing is installed.
+   */
+  function readIfStale() {
+    if (stopped || env.FILAMENT_AGENT_UPDATES === "0") return Promise.resolve();
+    reading ||= (async () => {
+      for (const id of Object.keys(states)) {
+        const s = states[id];
+        const last = Math.max(s.newest?.at || 0, s.unread?.at || 0);
+        if (stopped || now() - last < LOOK_EVERY_MS) continue;
+        const st = standing(id);
+        if (st) await readNewest(id, st.a).catch((err) => log("warn", `agent updates: ${id}'s newest release could not be read (${words(err)})`));
+      }
+    })()
+      .catch((err) => log("warn", `agent updates: the newest releases could not be read (${words(err)})`))
+      .finally(() => (reading = null));
+    return reading;
   }
 
   /**
@@ -289,11 +366,14 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
    * @param {string} id @param {boolean} asked
    */
   async function look(id, asked) {
+    const first = standing(id);
+    if (!first) return;
+    const found = await readNewest(id, first.a);
+    // As it stands now: a move may have ended while npm or the feed was read. From here to the install's start nothing
+    // waits, so no move comes between.
     const st = standing(id);
-    if (!st) return;
-    const found = await newest(st.a);
     const s = states[id];
-    if (stopped || !found || !newerVersion(found.version, st.runs) || s.refused.includes(found.version)) return;
+    if (stopped || !st || !found || !newerVersion(found.version, st.runs) || s.refused.includes(found.version)) return;
     // The version Filament's receipt names already: its copy is there, and accounts not on it are their card's.
     if (installs.receipt(id)?.version === found.version) return;
     if (!(found.version in s.seen)) {
@@ -439,7 +519,7 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
         log("warn", `agent updates: ${id} ${m.version} failed to start on ${upstreamId} (${m.why})${m.failures >= FAILED_STARTS ? `: ${m.from} is put back once no turn runs on it` : ""}`);
       }
       save();
-      if (!m.proven && m.failures >= FAILED_STARTS) void inTurn(() => putBackIfDue(id));
+      if (!m.proven && m.failures >= FAILED_STARTS) void inMoves(() => putBackIfDue(id));
       return;
     }
   }
@@ -534,7 +614,7 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
           log("warn", `agent updates: ${id}'s newer versions could not be looked for (${words(err)})`);
         }
       }
-      await moveAll();
+      await inMoves(moveAll);
     }).finally(() => (looking = null));
     return looking;
   }
@@ -542,16 +622,22 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
   /**
    * The person's Update on an agent's card: its newest release installed aside and checked now, however new and
    * whatever the switch says, one that failed before checked again; moved to as soon as no turn runs on it (else at the
-   * next look at what waits, every five minutes). Answers once it is done; throws, in words, where its newer versions
-   * can't be looked for.
+   * next look at what waits, every five minutes). Its card says it is asked for (`wanted`) from now until it has
+   * looked and moved where it may. Answers once it is done; throws, in words, where its newer versions can't be looked
+   * for.
    * @param {string} id
    */
   function update(id) {
     if (!Object.hasOwn(states, id)) return Promise.reject(new Error(`Filament doesn't update ${id} itself`));
+    wanted.add(id);
+    publish(id);
     return inTurn(async () => {
       if (stopped) return;
       await look(id, true);
-      await moveIfQuiet(id);
+      await inMoves(() => moveIfQuiet(id));
+    }).finally(() => {
+      wanted.delete(id);
+      publish(id);
     });
   }
 
@@ -563,11 +649,17 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
       .filter(([v, c]) => !c.ok && !s.refused.includes(v))
       .sort(([x], [y]) => newestFirst(x, y))[0];
     const f = failed && !failed[1].ok ? { version: failed[0], c: failed[1] } : null;
+    const v = s.newest?.version;
+    const m = s.moved;
     return {
+      newest: v && !s.refused.includes(v) ? v : null,
+      readAt: s.newest?.at ?? null,
+      unread: s.unread?.why ?? null,
+      asked: wanted.has(id),
       checking: busy.get(id)?.version ?? null,
       waiting: s.next ? { version: s.next.version, asked: s.next.asked } : null,
       failed: f ? { version: f.version, step: f.c.step, why: f.c.why, at: f.c.at, again: f.c.transient && (f.c.filament !== filament || f.c.tries < TRIES) } : null,
-      moved: s.moved,
+      moved: m ? { ...m, due: !m.proven && m.failures >= FAILED_STARTS && !backRefused.has(`${id}@${m.version}`) } : null,
       previous: s.previous?.version ?? null,
       putBack: s.putBack,
       refused: [...s.refused],
@@ -577,7 +669,7 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
   /** The looks start: the first two minutes from now, then every six hours; a version waiting is looked at every five minutes. */
   function start() {
     if (stopped || timers.length) return;
-    timers.push(setTimeout(() => void lookAll(), FIRST_LOOK_MS), setInterval(() => void lookAll(), LOOK_EVERY_MS), setInterval(() => void inTurn(moveAll), MOVE_EVERY_MS));
+    timers.push(setTimeout(() => void lookAll(), FIRST_LOOK_MS), setInterval(() => void lookAll(), LOOK_EVERY_MS), setInterval(() => void inMoves(moveAll), MOVE_EVERY_MS));
     for (const t of timers) t.unref?.();
   }
   /** The server's stop: no look starts, and an install or check under way ends with what it started. */
@@ -590,12 +682,15 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
   return {
     kept,
     of,
+    /** Whether Filament looks for updates by itself, and whether its environment keeps the switch from turning that on. */
+    auto: () => ({ on: autoOn(), held: env.FILAMENT_AGENT_UPDATES === "0" }),
     update,
+    readIfStale,
     started,
-    /** The card's Put back: in turn with the updater's other work. @param {string} id */
-    putBack: (id) => inTurn(() => putBack(id, { why: "asked on its card", asked: true })),
+    /** The card's Put back: in turn with the other moves, never waiting for an install. @param {string} id */
+    putBack: (id) => inMoves(() => putBack(id, { why: "asked on its card", asked: true })),
     lookAll,
-    moveWaiting: () => inTurn(moveAll),
+    moveWaiting: () => inMoves(moveAll),
     start,
     stop,
   };

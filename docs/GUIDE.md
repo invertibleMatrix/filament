@@ -1374,6 +1374,31 @@ Qoder announces an edit or a command it asks permission for only in the question
 the question and stands while you answer. A call the answer keeps from running ends on its card: **Denied** when
 you said no, **Refused** when the permission policy did, and the card names the policy.
 
+### Filament keeps Claude Code, Codex and Antigravity up to date
+
+Filament updates the programs of the three agents it can check on its own: Claude Code's ACP adapter and Codex (npm's
+packages) and Antigravity (Google's feed). **Keep coding agents up to date**, under Your agents in Settings → Coding
+agents (`codingAgents.autoUpdate`, on by default), lets it do so by itself. Two minutes after Filament starts and every
+six hours, it looks for each agent's newest release: npm's latest, never a preview or a deprecated one, and for Claude
+Code's adapter one below the version Filament holds it under (0.101, whose idle compaction Filament can't yet leave
+off). A release Filament has known for two days is installed beside the one that runs, in Filament's own folder
+(`agents/installed/<id>/<version>`), with no terminal and none of npm's install scripts. Filament then checks it on a
+stand-in model of its own, offline: it starts, opens a session, uses a tool of Filament's and answers. Once it passed,
+no turn runs on the agent and nobody has used it for an hour (so no chat loses its prompt cache), the agent's accounts
+move to it. An account you pointed at a program of your own is left as it is, and so is its agent. The program you
+installed for the whole computer stays yours; Filament runs its own copy beside it.
+
+The agent's card says how it goes: the version being checked, one waiting to be moved to, one that didn't pass and why
+(it stays on the version it runs; a check that ran out of time, or an install that failed, is tried again later), and
+the last move. A version moved to that fails to start twice before its first good start is put back to the one it moved
+from, once no turn runs on it, and Filament never moves to that version again. **Put back** on the card does the same
+at your word. Its **Update** takes the same way at once: the newest release Filament may move to, checked first and
+moved to as soon as no turn runs, whatever the switch says. With the switch off, the card still reads the newest release
+as Settings → Coding agents opens, at most every six hours. `FILAMENT_AGENT_UPDATES=0` where Filament runs keeps the
+looks and those reads off whatever the switch says; the card's Update still works, reading the newest release as you
+ask. What Filament found and did is kept in
+`agents/updates.json` under its data folder.
+
 ### What crosses over, and what does not
 
 | From your chat | To the agent |

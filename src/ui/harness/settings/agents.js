@@ -23,13 +23,23 @@ import { COVERED, accountName, cap, checkWords, keyWords, maskEmail, percentWord
 import { supportsRows } from "../../lib/agent-profile.js";
 import { api } from "../lib/api.js";
 import { onBus } from "../lib/bus.js";
-import { NEEDS_PAGE, installWords, makerWords, markTile, matches, modelCount, retiredWords } from "../lib/coding-agents.js";
+import { NEEDS_PAGE, installWords, makerWords, markTile, matches, modelCount, retiredWords, updatesWords } from "../lib/coding-agents.js";
+import { toggle } from "../lib/fields.js";
 import { ICONS } from "../lib/icons.js";
 import { createModelRows } from "../lib/model-rows.js";
 import { providersState } from "../lib/providers-state.js";
 import { routeFor } from "../lib/router.js";
 import { confirmDialog, dialog, menu } from "../lib/ui.js";
 import { ago } from "../widgets/kit.js";
+import { row } from "./rows.js";
+
+/** Settings search's words for this page (search.js, HS-D68): the switch it draws; the agents are found by themselves. */
+export const SEARCH_ROWS = Object.freeze([
+  { label: "Keep coding agents up to date", words: "automatic updates update version autoUpdate FILAMENT_AGENT_UPDATES" },
+]);
+/** What the switch does, and why it can't turn on where Filament's environment keeps it off. */
+const AUTO_WORDS = "Filament checks each new version of Claude Code, Codex and Antigravity on its own first, moves an agent to it once nobody has used it for an hour, and puts it back if it fails to start. Off, each card still offers its Update.";
+const AUTO_HELD = "Off: FILAMENT_AGENT_UPDATES=0 is set where Filament runs, and the switch can't turn it back on. Each card still offers its Update.";
 
 /** @typedef {import("../../lib/accounts.js").AgentRow} AgentRow */
 /** @typedef {import("../../lib/accounts.js").AccountKeeper} AccountKeeper */
@@ -433,7 +443,8 @@ export function renderAgents(body, cb, io = {}) {
 
   /**
    * Ask of an agent through its route; the entries as they then stand replace the page's copy, a refusal is said.
-   * @param {CodingAgent} e @param {"connect" | "off" | "models"} what @param {string} failed @param {string} [done]  said once it's done
+   * @param {CodingAgent} e @param {"connect" | "off" | "models" | "install" | "put-back"} what @param {string} failed
+   * @param {string} [done]  said once it's done
    */
   const agentWord = async (e, what, failed, done) => {
     working.add(e.id);
@@ -469,6 +480,36 @@ export function renderAgents(body, cb, io = {}) {
     } finally {
       working.delete(e.id);
       paint();
+    }
+  };
+
+  /**
+   * An agent's Update: one Filament updates itself checks the version first and moves to it once no turn runs, the card
+   * saying how it goes (app/agent-updates.js); any other installs in the install sheet's terminal.
+   * @param {CodingAgent} e
+   */
+  const updateAgent = (e) =>
+    e.updates ? void agentWord(e, "install", `Couldn't update ${e.name}`, `Filament checks ${e.update} before ${e.name} moves to it`) : cb.install(e.id);
+
+  /** An agent put back to the version Filament's update moved it from, once the person says so. @param {CodingAgent} e */
+  const putBack = async (e) => {
+    const m = e.updates?.moved;
+    if (!m) return;
+    const yes = await ask({
+      title: `Put ${e.name} back to ${m.from}?`,
+      description: `Its chats run ${m.from} again, and Filament won't move it to ${m.version} again.`,
+      confirmLabel: "Put back",
+    });
+    if (yes) await agentWord(e, "put-back", `Couldn't put ${e.name} back`, `${e.name} is back on ${m.from}`);
+  };
+
+  /** Settings › Coding agents' switch: whether Filament updates the agents' programs by itself. @param {boolean} on */
+  const setAuto = async (on) => {
+    try {
+      await call("/config/fields", { method: "PATCH", body: { set: { "codingAgents.autoUpdate": on } } });
+      agents.keep(await call("/coding-agents"));
+    } catch (err) {
+      toast(`Couldn't turn automatic updates ${on ? "on" : "off"}: ${errText(err)}`, "err");
     }
   };
 
@@ -553,6 +594,12 @@ export function renderAgents(body, cb, io = {}) {
   };
 
   /**
+   * Its Update asked for already: under way, a version checked now, or one waiting to be moved to as soon as it may.
+   * @param {CodingAgent} e
+   */
+  const asked = (e) => !!e.updates?.asked || !!e.updates?.checking || (!!e.updates?.waiting?.asked && e.updates.waiting.version === e.update);
+
+  /**
    * The agent's menu: its version — Filament's install of it, or the one npm installed here — and its Update, its docs,
    * Turn off, Remove.
    * @param {CodingAgent} e
@@ -562,8 +609,8 @@ export function renderAgents(body, cb, io = {}) {
     /** @type {any[]} */
     const items = [
       e.installed ? { type: "label", label: `Installed by Filament · ${e.installed.version}` } : e.runs ? { type: "label", label: `Version ${e.runs}` } : null,
-      on && e.update && e.install && !e.install.needs && !e.installing
-        ? { label: `Update to ${e.update}…`, icon: "download", onClick: () => cb.install(e.id) }
+      on && e.update && e.install && !e.install.needs && !e.installing && !asked(e)
+        ? { label: e.updates ? `Update to ${e.update}` : `Update to ${e.update}…`, icon: "download", onClick: () => updateAgent(e) }
         : null,
       e.docs ? { label: "Its website", icon: "externalLink", onClick: () => openPage(String(e.docs)) } : null,
       on ? { label: "Turn off", icon: "circleSlash", desc: e.retired?.leaves ? "It leaves your settings the next time Filament starts" : "Its accounts and their logins are kept", onClick: () => void agentWord(e, "off", `Couldn't turn ${e.name} off`, `${e.name} is turned off`) } : null,
@@ -604,6 +651,19 @@ export function renderAgents(body, cb, io = {}) {
       : e.lastInstall?.outcome === "failed"
         ? m("p", { class: "cag-failed" }, `The last ${updating ? "update" : "install"} didn't finish: ${e.lastInstall.error || "it ended early"}.`)
         : null;
+    // Filament's own updates of it (app/agent-updates.js): what is under way or waits, then what was done — a move, with
+    // Put back, or a put back.
+    const said = updatesWords(e, (at) => ago(at, now()));
+    const moved = e.updates?.moved || null;
+    const updates = said && (said.now || said.then)
+      ? m("div", { class: "cag-updates" },
+          said.now ? m("div", { class: "cag-note" }, said.now.spin ? spinning(said.now.words) : m("span", {}, said.now.words)) : null,
+          said.then
+            ? m("div", { class: said.failing ? "cag-callout" : "cag-note", ...(said.failing ? { role: "note" } : {}) },
+                m("span", {}, said.then),
+                moved ? btn("secondary", held ? "Putting it back…" : `Put ${moved.from} back`, () => void putBack(e), { disabled: held }) : null)
+            : null)
+      : null;
     return m("section", { class: "cag-card", "data-agent": e.id },
       m("div", { class: "cag-head" },
         markTile(m, e),
@@ -622,8 +682,8 @@ export function renderAgents(body, cb, io = {}) {
       e.changed && !e.installing && !e.gone && !e.outdated
         ? m("div", { class: "cag-callout", role: "note" },
             m("span", {}, `${e.name}'s program changed since Filament installed ${e.installed?.version}${e.changed.runs ? `: it runs as ${e.changed.runs} now` : " (it may have updated itself)"}. Its turns run on a program Filament never checked.`),
-            !e.install || e.install.needs ? null
-              : e.update ? btn("secondary", held ? "Updating…" : `Update to ${e.update}`, () => cb.install(e.id), { disabled: held })
+            !e.install || e.install.needs || asked(e) ? null
+              : e.update ? btn("secondary", held ? "Updating…" : `Update to ${e.update}`, () => updateAgent(e), { disabled: held })
               : e.version && e.version === e.installed?.version ? btn("secondary", held ? "Putting it back…" : `Put ${e.version} back`, () => cb.install(e.id), { disabled: held })
               : null)
         : null,
@@ -632,9 +692,10 @@ export function renderAgents(body, cb, io = {}) {
       e.outdated && !e.installing && !e.gone
         ? m("div", { class: "cag-callout", role: "note" },
             m("span", {}, e.waiting && !e.update ? `${e.outdated}. ${e.waiting}.` : `${e.outdated}.`),
-            e.update && e.install && !e.install.needs ? btn("secondary", held ? "Updating…" : `Update to ${e.update}`, () => cb.install(e.id), { disabled: held }) : null)
+            e.update && e.install && !e.install.needs && !asked(e) ? btn("secondary", held ? "Updating…" : `Update to ${e.update}`, () => updateAgent(e), { disabled: held }) : null)
         : null,
       update,
+      updates,
       rows.length ? m("div", { class: "cag-rows" }, ...rows.map((r) => accountRow(r, e.gone))) : null,
       modelsFold(e));
   };
@@ -685,9 +746,14 @@ export function renderAgents(body, cb, io = {}) {
     paint();
   });
   const addList = m("div", { class: "cag-adds" });
+  /** The switch that keeps the agents' programs up to date by themselves, once the entries are read. */
+  const autoHost = m("div", { class: "cag-auto" });
+  /** @param {CodingAgents["autoUpdate"]} a */
+  const autoRow = (a) =>
+    a ? row("Keep coding agents up to date", a.held ? AUTO_HELD : AUTO_WORDS, toggle(m, a.on, "Keep coding agents up to date", () => void setAuto(!a.on), a.held), { h: m }) : null;
   const root = m("div", { class: "cag-page" },
     m("p", { class: "imp-pointer" }, "Chats you had in these agents outside Filament come in through ", m("a", { href: routeFor("settings", { section: "import" }) }, "Settings › Import"), "."),
-    m("section", { class: "cag-sec" }, m("div", { class: "cag-sec-head" }, m("h3", { class: "cag-h" }, "Your agents", yoursCount)), yoursList),
+    m("section", { class: "cag-sec" }, m("div", { class: "cag-sec-head" }, m("h3", { class: "cag-h" }, "Your agents", yoursCount)), yoursList, autoHost),
     m("section", { class: "cag-sec" }, m("div", { class: "cag-sec-head" }, m("h3", { class: "cag-h" }, "Add a coding agent"), search), addList));
 
   /** What was painted last: a read that changes nothing here paints nothing. */
@@ -711,6 +777,8 @@ export function renderAgents(body, cb, io = {}) {
       card(e, rows.filter((r) => e.upstreams.includes(r.upstream)).sort((x, y) => Number(x.added) - Number(y.added) || x.label.localeCompare(y.label))));
     yoursCount.replaceChildren(mine.length ? String(mine.length) : "");
     yoursList.replaceChildren(...(cards.length ? cards : [m("p", { class: "cag-empty" }, "No coding agent is connected yet. Connect one below.")]));
+    const auto = autoRow(list.autoUpdate);
+    autoHost.replaceChildren(...(auto ? [auto] : []));
     const q = query.trim();
     const offered = list.entries.filter((e) => (e.state === "ready" || e.state === "missing") && (!q || matches(e, q)));
     const known = offered.filter((e) => e.from !== "registry");
