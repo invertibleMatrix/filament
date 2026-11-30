@@ -151,6 +151,8 @@
  *   apart from any project, made when first asked for
  * @property {number} agentHeartbeatMs
  *   silence on an agent stream after which a ping goes out (tests shorten it)
+ * @property {number} [unwatchedCallMs]  how long an MCP call in a turn nobody watches may go silent, where its server has
+ *   no clock of its own (core/call-clock.js `UNWATCHED_SILENT_MS`; tests shorten it)
  * @property {ReturnType<typeof import("./browser/registry.js").createBrowsers>} [browsers]
  *   each chat's browser in the desktop app (HarnessV4_Browser_Plan BR1): the `browser` tool's calls run through it
  * @property {((root: string) => Promise<import("./agent/environment.js").EnvironmentFacts>) | null} [environment]

@@ -5393,8 +5393,12 @@ last read. An answer past a conversation's whole share is not kept: its head goe
 
 **Time limits.** A server has 15 seconds to start and list its tools. A server that does not answer in time is left out
 of the turn, said in a line — unless it answered before, when its tools stay as it listed them and a call says it is
-down. A call has no limit of its own: it runs until it answers, or until you stop the chat. Each server's sheet has
-**Time limits** to change either (`startupTimeoutSec`, up to 600, and `toolTimeoutSec`, up to 86,400, both in seconds).
+down. A call has no limit of its own: it runs until it answers, or until you stop the chat. A turn you did not begin
+— a routine's run, a watcher's, a wake, a goal's round, a sub-agent's run — goes on by itself, with nobody there to
+stop a call that hangs: such a call is ended once its server has said nothing for 15 minutes, each progress it sends
+starting the 15 minutes again, and the agent and the call's card read that it was ended and why. Each server's sheet has
+**Time limits** to change either (`startupTimeoutSec`, up to 600, and `toolTimeoutSec`, up to 86,400, both in seconds);
+a call limit you set there holds in every turn, in place of the 15 minutes.
 Import from other apps brings Codex's `startup_timeout_sec` and `tool_timeout_sec` with its servers. Codex keeps a
 clock of its own on every call (300 seconds unless told): Filament tells it your limit, or a day where you set none,
 and its time to start, with five seconds' room for Filament's door between.

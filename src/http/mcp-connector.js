@@ -90,8 +90,9 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * chat's redaction as its settings stand, read as a call starts (k15, TL-16); it throws where they cannot be read.
  * `splits`: the declared share of each of its servers' tools by a session's split of its agent's budget (`holdSplit`,
  * s6 g-agy), by the split's key, the newest last. `handedBack`: told of each call of the agent's own handed back to it
- * (`HandedBack`), so its turn pairs it with the agent's call it came in.
- * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, calls: number, redact: (() => ((text: string) => string) | null) | null, handedBack: ((h: HandedBack) => void) | null, running?: Map<string, Running>, splits?: Map<string, Map<string, Set<string>>> }} DoorChat
+ * (`HandedBack`), so its turn pairs it with the agent's call it came in. `idle`: its newest turn's clock on a call of a
+ * server with none of its own, where nobody watches that turn (core/call-clock.js `unwatchedClock`).
+ * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, idle?: { ms: number, words: string } | null, calls: number, redact: (() => ((text: string) => string) | null) | null, handedBack: ((h: HandedBack) => void) | null, running?: Map<string, Running>, splits?: Map<string, Map<string, Set<string>>> }} DoorChat
  */
 /**
  * A call the agent made itself handed back (core/ports.js), its `pair` setting `Running.callId`.
@@ -597,7 +598,8 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         /** @type {{ answer: any } | { running: Running }} */
         let got;
         try {
-          got = await handedCall(chats.get(h.chat), h, tool, args, (sig) => conn.call(tool, args, { raw: true, signal: sig, onProgress, serve: servesOf(h) }), { signal, handBackMs: s.door ? clock.handBackMs : null, arrived });
+          const c = chats.get(h.chat);
+          got = await handedCall(c, h, tool, args, (sig) => conn.call(tool, args, { raw: true, signal: sig, onProgress, serve: servesOf(h), idle: c?.idle ?? null }), { signal, handBackMs: s.door ? clock.handBackMs : null, arrived });
         } catch (/** @type {any} */ e) {
           // What the server said in its error reaches the model too, through the same redaction.
           if (clean && e instanceof Error) e.message = clean(e.message);
@@ -616,7 +618,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         // Resources, prompts, completions, the server's logging level, and whatever else it serves: asked as the agent asked.
         const conn = await reached(h);
         if (!conn.request) throw rpcError(-32601, `MCP server ${h.name} does not answer ${String(m.method).slice(0, 60)} now: it does not answer at all`);
-        return await conn.request(String(m.method), m.params, { signal, onProgress, serve: servesOf(h) });
+        return await conn.request(String(m.method), m.params, { signal, onProgress, serve: servesOf(h), idle: chats.get(h.chat)?.idle ?? null });
       }
     }
   };
@@ -629,23 +631,23 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
      * Filament's own commands'), how a question reaches the person and the record (`ask`, `said`) for what the servers
      * ask; one no longer listed answers no more. `idleMs`: how long the chat's servers stay unasked, the clock its agent
      * holds its session by; `busy`: whether one of the chat's turns runs now, which keeps them however long it runs;
-     * `redact`: the chat's redaction as its settings stand, which each call's answer goes through; `handedBack`: told of
+     * `idle`: the turn's clock on a call of a server with none of its own, where nobody watches it (`DoorChat`); `redact`: the chat's redaction as its settings stand, which each call's answer goes through; `handedBack`: told of
      * each call of its agent's own handed back as it ran past its clock (`HandedBack`). A spec the person edited is connected again before the turn goes on: where its tools are what an agent was served,
      * nothing the agent holds changes; where they changed, its `edits` says so — as for one given again after its chat
      * went, from what the door remembers of it.
      * @param {string} base  Filament's own address @param {string} chat
      * @param {readonly (McpSpec & { note?: string, load?: string })[]} list
-     * @param {{ cwd?: string, env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: HandedBack) => void) | null }} [o]
+     * @param {{ cwd?: string, env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, idle?: { ms: number, words: string } | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: HandedBack) => void) | null }} [o]
      * @returns {Promise<DoorGiven[]>}
      */
-    async set(base, chat, list, { cwd = "", env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null, redact = null, handedBack = null } = {}) {
+    async set(base, chat, list, { cwd = "", env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null, idle = null, redact = null, handedBack = null } = {}) {
       if (!list.length) {
         void drop(chat, "the chat no longer lists its MCP servers");
         return [];
       }
-      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy, calls: 0, redact, handedBack };
+      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, calls: 0, redact, handedBack };
       chats.delete(chat);
-      chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy, redact, handedBack }));
+      chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, redact, handedBack }));
       // Past the most chats, the one given longest ago goes — one at work stays, and the door holds one more meanwhile.
       for (const [k, held] of [...chats]) {
         if (chats.size <= CHATS_MAX) break;
@@ -782,7 +784,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       c.calls++;
       try {
         const conn = await reached(h);
-        return await handedCall(c, h, tool, args, (sig) => conn.call(tool, args, { raw: true, signal: sig, onProgress, serve: servesOf(h) }), { signal, handBackMs, arrived: arrived ?? null, callId });
+        return await handedCall(c, h, tool, args, (sig) => conn.call(tool, args, { raw: true, signal: sig, onProgress, serve: servesOf(h), idle: c.idle ?? null }), { signal, handBackMs, arrived: arrived ?? null, callId });
       } finally {
         c.calls--;
         used(h);

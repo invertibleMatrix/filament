@@ -5,7 +5,10 @@
 // Antigravity ends one at 180 s whatever comes. From that: how often Filament says a quiet call's progress, so a clock
 // that progress holds off never comes (`beatMs`); how long the agent lets a call run with that (`patienceMs`), which a
 // wait of Filament's answers within; and when a chat server's call is handed back to the agent before its clock ends
-// it, the call running on for the agent to wait on (`handBackMs`). Pure.
+// it, the call running on for the agent to wait on (`handBackMs`). And Filament's own clock on a call in a turn nobody
+// watches (`unwatchedClock`). Pure.
+import { TURN_BY } from "./turn-by.js";
+import { durationWords } from "./text.js";
 
 /** How often a quiet call hears Filament's progress, at most: Claude Code's clock is 60 s. */
 export const BEAT_MS = 15_000;
@@ -52,6 +55,37 @@ export function callClock(limits, { liftedMs = null, beats = true } = {}) {
 export function handBackAfter(handBackMs, { spentMs = 0 } = {}) {
   if (handBackMs == null || !Number.isFinite(handBackMs)) return null;
   return Math.max(1, handBackMs - Math.max(0, spentMs));
+}
+
+/** How long a call in a turn nobody watches may go without its server's answer or progress, where it has no clock of its own. */
+export const UNWATCHED_SILENT_MS = 15 * 60_000;
+
+/**
+ * Filament's clock on an MCP call in a turn nobody watches (t-unattended-deadline): a turn the person did not begin
+ * (core/turn-by.js: a routine's run, a watcher's turn, a wake, a goal's round, …), one sent unattended, a sub-agent's
+ * run or a request of Filament's own to a coding agent (a summary's writer, `own`) goes on by itself, and a call whose
+ * server never answers would hold it for good. Such a call that has no clock of its own (the server's sheet sets none)
+ * ends once its server has said nothing for `ms`, each progress it sends winding the clock back, in words that say it
+ * was ended and why. Null for the person's own turn: their stop is its clock.
+ * @param {{ by?: import("./turn-by.js").TurnBy | null, unattended?: boolean, sub?: boolean, own?: boolean }} turn
+ * @param {number} [ms]
+ * @returns {{ ms: number, words: string } | null}  `words`: what the call's end says after its name
+ */
+export function unwatchedClock({ by = null, unattended = false, sub = false, own = false }, ms = UNWATCHED_SILENT_MS) {
+  const whose = sub
+    ? "a sub-agent's run"
+    : own
+      ? "a request of Filament's own"
+      : by && by !== "person" && Object.hasOwn(TURN_BY, by)
+        ? TURN_BY[by].what
+        : unattended
+          ? "a turn sent unattended"
+          : null;
+  if (!whose || !(ms > 0) || !Number.isFinite(ms)) return null;
+  return {
+    ms,
+    words: `was ended after ${durationWords(ms)} with no answer or progress from its server: ${whose} goes on by itself, so a call that falls silent that long is ended rather than left to hold it. A time limit on the server's sheet holds in its place.`,
+  };
 }
 
 /** A span of time in words: seconds, or minutes and seconds. @param {number} ms */

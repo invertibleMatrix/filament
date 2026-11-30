@@ -34,7 +34,10 @@ export const MCP_RESOURCES_TOOL = Object.freeze({
  * A server whose resources the tool reaches: its name and its connection.
  * @typedef {{ name: string, conn: import("../../adapters/tools/mcp-client.js").McpConnection }} ResourceServer
  */
-/** @typedef {{ signal?: AbortSignal | null, maxBytes: number, redact?: ((text: string) => string) | null }} ResourceTake */
+/**
+ * `idle`: the clock of a turn nobody watches, for a server with none of its own (mcp-client.js `McpAsk`).
+ * @typedef {{ signal?: AbortSignal | null, maxBytes: number, redact?: ((text: string) => string) | null, idle?: import("../../adapters/tools/mcp-client.js").McpAsk["idle"] }} ResourceTake
+ */
 
 /** One line of a list. @param {any} r @param {string} uri */
 const lineOf = (r, uri) => {
@@ -47,9 +50,9 @@ const lineOf = (r, uri) => {
 
 /**
  * One server's resources and templates, page by page, at most RESOURCES_LIST_MAX in all.
- * @param {ResourceServer} s @param {AbortSignal | null} signal
+ * @param {ResourceServer} s @param {AbortSignal | null} signal @param {ResourceTake["idle"]} idle
  */
-async function listOf(s, signal) {
+async function listOf(s, signal, idle) {
   const ask = /** @type {NonNullable<typeof s.conn.request>} */ (s.conn.request);
   /** @type {string[]} */
   const lines = [];
@@ -62,7 +65,7 @@ async function listOf(s, signal) {
     let cursor;
     const seen = new Set();
     for (let page = 1; ; page++) {
-      const p = await ask(method, cursor ? { cursor } : {}, { signal });
+      const p = await ask(method, cursor ? { cursor } : {}, { signal, idle });
       const items = Array.isArray(p?.[field]) ? p[field] : [];
       for (const x of items) {
         if (lines.length >= RESOURCES_LIST_MAX) {
@@ -106,7 +109,7 @@ async function listOf(s, signal) {
  * @param {any} input @param {readonly ResourceServer[]} servers @param {ResourceTake} take
  * @returns {Promise<string | import("../../core/media.js").MediaResult>}
  */
-export async function resourcesAnswer(input, servers, { signal = null, maxBytes, redact = null }) {
+export async function resourcesAnswer(input, servers, { signal = null, maxBytes, redact = null, idle = null }) {
   const action = String(input?.action || "");
   const named = typeof input?.server === "string" ? input.server.trim() : "";
   if (!servers.length) throw new Error("no MCP server in this session offers resources");
@@ -116,7 +119,7 @@ export async function resourcesAnswer(input, servers, { signal = null, maxBytes,
     const said = [];
     for (const s of one ? [one] : servers) {
       try {
-        said.push(await listOf(s, signal));
+        said.push(await listOf(s, signal, idle));
       } catch (/** @type {any} */ e) {
         said.push(`${s.name}: its resources could not be listed (${String(e?.message || e)}).`);
       }
@@ -133,7 +136,7 @@ export async function resourcesAnswer(input, servers, { signal = null, maxBytes,
     const s = one || servers[0];
     let got;
     try {
-      got = await /** @type {NonNullable<typeof s.conn.request>} */ (s.conn.request)("resources/read", { uri }, { signal });
+      got = await /** @type {NonNullable<typeof s.conn.request>} */ (s.conn.request)("resources/read", { uri }, { signal, idle });
     } catch (/** @type {any} */ e) {
       const words = String(e?.message || e);
       throw new Error(`${s.name} could not read ${uri}: ${redact ? redact(words) : words}`);

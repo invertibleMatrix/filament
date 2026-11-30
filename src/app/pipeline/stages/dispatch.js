@@ -228,6 +228,8 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         // Only a harness session's own turn, asked for by its page (R3): a front-door reply stays byte for byte.
         runEvents: ctx.pre?.api === "session" && ctx.pre?.runEvents === true,
         unattended: ctx.pre?.api === "session" && ctx.pre?.unattended === true,
+        // Who began it, where not the person (core/turn-by.js).
+        by: ctx.pre?.api === "session" ? ctx.pre.by ?? null : null,
         // What the agent the session moved to is handed with its first prompt (sessions/reattach.js `handoverFor`).
         handover: ctx.pre?.api === "session" ? ctx.pre.handover ?? null : null,
         session: ctx.pre?.api === "session",

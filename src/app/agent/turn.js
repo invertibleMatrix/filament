@@ -94,6 +94,7 @@ import { resultRef } from "../sessions/shapes.js";
 import { redactorOf } from "../../core/redact.js";
 import { headChars, possessive } from "../../core/text.js";
 import { cardWaitMs } from "../../core/card-wait.js";
+import { unwatchedClock } from "../../core/call-clock.js";
 import { cacheSaid } from "../../core/cache-facts.js";
 import { addSpent, callSpend, callsOf, countCalls, endedOf, pricedSum } from "../../services/memory/outcomes.js";
 import { lookIn } from "../second-look.js";
@@ -280,6 +281,9 @@ const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves"
  *   a session's own turn that goes on after its failed try: its history and the try's message as the composition sends
  *   them, the try's work as the archive keeps it, its last finished round, what the try held of its own, and whether
  *   its send made room in the earlier turns (pipeline/context.js `goesOn`)
+ * @property {import("../../core/turn-by.js").TurnBy | null} [by]  a session's own turn: who began it, where it is not the
+ *   person (core/turn-by.js)
+ * @property {boolean} [unattended]  a session's own turn nobody is at the page for (pipeline/context.js `unattended`)
  */
 
 /** Where the model name `agent/<model>` points, or null when the name is not the loop's. @param {string} name */
@@ -690,7 +694,7 @@ export function createAgentLoopTurn(deps) {
   }
 
   /** @param {AgentTurnArgs} args */
-  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, runEvents = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null }) {
+  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, runEvents = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false }) {
     /** When this request began: its outcome's time (M7-D48). */
     const startedAt = Date.now();
     /** Why its request was cut: Filament's stop (`cutAll`), else its client's hang-up. */
@@ -746,6 +750,9 @@ export function createAgentLoopTurn(deps) {
     const saId = String(inboundHeaders["x-filament-subagent"] || "");
     const host = saId ? registry?.hostOf(saId) || null : null;
     if (saId && !host) return reject(409, `no sub-agent ${saId} is waiting for its run`);
+    // A turn nobody watches — one the person did not begin, one sent unattended, a sub-agent's run — ends an MCP call of
+    // a server with no clock of its own once the server falls silent long enough (core/call-clock.js `unwatchedClock`).
+    const callIdle = unwatchedClock({ by, unattended, sub: !!host }, deps.unwatchedCallMs);
     // A team's lead: the engine named the session's team on the agent it resolved to.
     const leadTeam = !host && agent.team ? deps.teams?.find(agent.team) || null : null;
     // The backing model must be a plain model with a route: the loop behind the loop, or a coding agent (which runs
@@ -1899,7 +1906,7 @@ export function createAgentLoopTurn(deps) {
       // A server's resources, listed or read (agent/mcp-resources.js): its words redacted and cut as a tool's result.
       if (name === MCP_RESOURCES) {
         if (!resourcesOn) throw new Error("no MCP server in this session offers resources");
-        return settled(name, await resourcesAnswer(input, resourceServers, { signal: signal || null, maxBytes: take.maxBytes, redact }));
+        return settled(name, await resourcesAnswer(input, resourceServers, { signal: signal || null, maxBytes: take.maxBytes, redact, idle: callIdle }));
       }
       // A skill loaded by the model (HarnessV4_SpacesPlugins_Plan B4): its text as the tool's result — one of the
       // Library's off here too, on demand, turning nothing on (the owner's of 11-07).
@@ -1923,10 +1930,10 @@ export function createAgentLoopTurn(deps) {
         const t = mcpByName.get(name);
         if (!t) throw new Error(`no MCP server offers ${name} in this session`);
         const serve = ask ? callServes(t.conn.name, ask, mcpSaid) : null;
-        if (!resultsKey) return settled(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, serve }));
+        if (!resultsKey) return settled(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, serve, idle: callIdle }));
         // Taken whole, redacted, then kept within the budget (s6 g-results): an error's words too, which reach the model so.
         try {
-          return settled(name, await keptWhole(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, maxBytes: Infinity, serve })));
+          return settled(name, await keptWhole(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, maxBytes: Infinity, serve, idle: callIdle })));
         } catch (/** @type {any} */ e) {
           if (e instanceof McpError) e.message = String(await keptWhole(name, e.message));
           throw e;

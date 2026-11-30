@@ -224,6 +224,43 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
     assert.ok(!c.alive(), "closed: the process is gone when close resolves");
   });
 
+  // (fails before: yes — t-unattended-deadline: a call with no clock of its own ran until its server answered, whatever
+  // turn it was in)
+  test("a turn's idle clock ends a call or request that has none of its own, in its words, the server told; the server's progress winds it back; a clock of the call's or the server's own holds in its place", async (t) => {
+    const log = join(dir, "idle.log");
+    const c = await connectMcp({ name: "fx", command: process.execPath, args: [FIXTURE, "--resources"], env: { MCP_FIXTURE_LOG: log } }, { cwd: dir, timeoutMs: 10_000 });
+    const idle = { ms: 1_000, words: "was ended: nobody watches its turn." };
+    try {
+      let at = Date.now();
+      await assert.rejects(c.call("slow", { ms: 20_000 }, { idle }), (e) => e instanceof McpError && e.message === "fx: slow was ended: nobody watches its turn.");
+      assert.ok(Date.now() - at < 5_000, `at its clock: ${Date.now() - at} ms`);
+      await assert.rejects(/** @type {NonNullable<typeof c.request>} */ (c.request)("resources/read", { uri: "slow://wait" }, { idle }), (e) => e instanceof McpError && e.message === "fx: resources/read was ended: nobody watches its turn.");
+      // Asked for its progress, which winds the clock back: a 2.5 s call said every 100 ms outlives the 1 s.
+      assert.equal(await c.call("slow", { ms: 2_500, every: 100 }, { idle }), "slow done");
+      // The call's own clock holds where it has one.
+      await assert.rejects(c.call("slow", { ms: 20_000 }, { idle, timeoutMs: 300 }), /fx: slow did not answer within 0 s/);
+      await until(() => readLog(log).filter((x) => x.method === "notifications/cancelled").length >= 3, "the server told of the three let go");
+      const seen = readLog(log);
+      const calls = seen.filter((x) => x.method === "tools/call");
+      assert.ok(calls.slice(0, 2).every((x) => typeof x.params?._meta?.progressToken === "string"), "asked for its progress: its clock is one progress winds back");
+      assert.deepEqual(seen.filter((x) => x.method === "notifications/cancelled").slice(0, 2).map((x) => [x.params.requestId, x.params.reason]), [[calls[0].id, "timed out"], [seen.find((x) => x.method === "resources/read")?.id, "timed out"]], "the server told each was let go");
+      // No idle clock and none of its own: no clock, and no progress asked for.
+      assert.equal(await c.call("slow", { ms: 800 }), "slow done");
+      assert.equal(readLog(log).filter((x) => x.method === "tools/call").at(-1)?.params?._meta, undefined);
+    } finally {
+      await closedAtItsEnd(t, () => c.close());
+    }
+    // The server's own clock holds in the idle one's place.
+    const timed = await connectMcp({ name: "fx", command: process.execPath, args: [FIXTURE], toolTimeoutSec: 1 }, { cwd: dir, timeoutMs: 10_000 });
+    try {
+      const at = Date.now();
+      await assert.rejects(timed.call("slow", { ms: 20_000 }, { idle: { ms: 100, words: "was ended." } }), /fx: slow did not answer within 1 s/);
+      assert.ok(Date.now() - at >= 900, `the server's 1 s, not the idle 0.1 s: ${Date.now() - at} ms`);
+    } finally {
+      await closedAtItsEnd(t, () => timed.close());
+    }
+  });
+
   // (fails before: yes — s6 g-client: the client kept the first 100 of a server's tools and asked for no page past them,
   // so no agent Filament serves the server on to could have the rest; the bug hunt of 10-30 had the native loop say so)
   test("a server with more tools than the native loop offers: the connection carries every one, every page asked; the native loop's offer takes the first 100 and names the rest", async () => {

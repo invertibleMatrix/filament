@@ -21,6 +21,7 @@ import { loopCalls, preToolDecision, preToolRewritten } from "../adapters/agents
 import { upstreamServersOf } from "../adapters/agents/chat-servers.js";
 import { answeredByPerson, cardHandedOver, checkAnswer, lapsedAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
 import { cardWaitMs, unansweredText } from "../core/card-wait.js";
+import { unwatchedClock } from "../core/call-clock.js";
 import { ActivityRenderer, describeStopReason, mapStopReason } from "./acp-render.js";
 import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
 import { requestWasAborted } from "../services/health.js";
@@ -145,6 +146,8 @@ import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
  *   and is the agent's words and thoughts alone — the run's cards draw the rest
  * @property {boolean} [unattended]  a harness session's turn nobody is at the page for (Filament's replay of it in a
  *   copy): a request its mode asks about is refused at once (HarnessV4_Overnight_Plan OV-D34)
+ * @property {import("../core/turn-by.js").TurnBy | null} [by]  a harness session's turn: who began it, where it is not
+ *   the person (core/turn-by.js)
  * @property {{ from: string, text: string, after?: number } | null} [handover]  what the agent the session moved to is
  *   handed with its first prompt, from the model that answered last (sessions/reattach.js `handoverFor`); `after`, the
  *   newest turn its session held already, whose own went unhanded
@@ -426,6 +429,7 @@ export function createAcpTurn(deps) {
     confined = false,
     runEvents = false,
     unattended = false,
+    by: beganBy = null,
     handover = null,
     session = false,
     ownCycle = null,
@@ -1041,7 +1045,9 @@ export function createAcpTurn(deps) {
     const handedBackRuns = [];
     // A stdio server starts from the environment the agent would have started it from (`serverEnvOf`), and stays while
     // one of the chat's turns runs and as long as the agent holds its session after; a server's question goes to the
-    // chat's turn at work, this one or the next.
+    // chat's turn at work, this one or the next. A turn nobody watches — one the person did not begin, the agent's own,
+    // one sent unattended, a sub-agent's run, a request of Filament's own — ends a call of a server with no clock of its
+    // own once the server falls silent long enough (core/call-clock.js `unwatchedClock`).
     const chatServers = door
       ? (await door.set(selfBase(), doorChat, [...signed.list, ...ownServers], {
           cwd: doorCwd,
@@ -1050,6 +1056,7 @@ export function createAcpTurn(deps) {
           said: (line) => void (rec.changes ||= []).push(line),
           idleMs: sessionIdleMs(acp),
           busy: () => !!bridge.liveOn?.(doorChat),
+          idle: unwatchedClock({ by: ownCycle ? "agent" : beganBy, unattended, sub: !!host, own: ownCall }, deps.unwatchedCallMs),
           // Each call's answer through the chat's redaction as its settings stand (k15), else as this turn read them.
           redact: () => {
             const sessions = /** @type {any} */ (deps.sessions);

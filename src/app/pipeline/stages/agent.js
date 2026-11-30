@@ -57,6 +57,10 @@ export const agent =
       resumeAhead: ctx.pre?.api === "session" ? ctx.pre.resumeAhead ?? null : null,
       // A turn that goes on after its failed try: what it goes on from, and the round its try ended in.
       goesOn: ctx.pre?.api === "session" ? ctx.pre.goesOn ?? null : null,
+      // Who began it, where not the person, and whether nobody is at the page for it: a turn nobody watches ends an MCP
+      // call that falls silent (core/call-clock.js `unwatchedClock`).
+      by: ctx.pre?.api === "session" ? ctx.pre.by ?? null : null,
+      unattended: ctx.pre?.api === "session" && ctx.pre.unattended === true,
     });
     return "replied";
   };

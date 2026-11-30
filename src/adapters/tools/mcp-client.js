@@ -82,8 +82,10 @@ const CLIENT_INFO = { name: "Filament", version: "0.1" };
  * result thrown. `serve`: what this call serves of the server's own requests that belong to it (g-asks) — one its
  * answer's stream carries, or, where the wire says no such thing (stdio, the older SSE), one asked while it is the
  * only call waiting that serves that method; let go when the call ends. Any other goes to the connection's handlers,
- * which say in initialize what may be asked.
- * @typedef {{ timeoutMs?: number, signal?: AbortSignal | null, onProgress?: ((p: any) => void) | null, maxBytes?: number, redact?: ((text: string) => string) | null, raw?: boolean, serve?: McpHandlers["requests"] | null }} McpAsk
+ * which say in initialize what may be asked. `idle`: the clock of a call or request that has none (no `timeoutMs`, the
+ * server no `toolTimeoutSec`): the most it may go without an answer or progress, the server asked for its progress so
+ * it can wind it back, and the words its end says after its name (core/call-clock.js `unwatchedClock`).
+ * @typedef {{ timeoutMs?: number, signal?: AbortSignal | null, onProgress?: ((p: any) => void) | null, maxBytes?: number, redact?: ((text: string) => string) | null, raw?: boolean, serve?: McpHandlers["requests"] | null, idle?: { ms: number, words: string } | null }} McpAsk
  */
 /**
  * @typedef {object} McpConnection
@@ -292,8 +294,9 @@ function createSession({ name, send, handlers, heard }) {
   let nextId = 1;
   /**
    * @typedef {{ id: number, resolve: (v: any) => void, reject: (e: any) => void, timer: ReturnType<typeof setTimeout> | undefined, ms: number,
-   *   what: string, onProgress: ((p: any) => void) | null, token: string | null, let: AbortController, unhook: () => void,
-   *   serve: McpHandlers["requests"] | null, method: string, held: number }} Waiting  `held`: its own questions waiting
+   *   what: string, late: string | null, onProgress: ((p: any) => void) | null, token: string | null, let: AbortController, unhook: () => void,
+   *   serve: McpHandlers["requests"] | null, method: string, held: number }} Waiting  `held`: its own questions waiting;
+   *   `late`: what its clock's end fails it with, where not that it did not answer in time
    */
   /** @type {Map<number, Waiting>} */
   const waiting = new Map();
@@ -333,7 +336,7 @@ function createSession({ name, send, handlers, heard }) {
     w.timer = undefined;
     if (w.held > 0 || !Number.isFinite(w.ms)) return;
     w.timer = setTimeout(() => {
-      fail(w.id, new McpError(`${w.what} did not answer within ${Math.round(w.ms / 1000)} s`));
+      fail(w.id, new McpError(w.late ?? `${w.what} did not answer within ${Math.round(w.ms / 1000)} s`));
       if (w.method !== "initialize") tellCancelled(w.id, "timed out");
     }, Math.max(0, w.ms));
   };
@@ -426,11 +429,12 @@ function createSession({ name, send, handlers, heard }) {
     waits: (id) => waiting.has(id),
     /**
      * @param {string} method @param {any} params
-     * @param {McpAsk & { what?: string, cancelled?: string }} [o]  `what`: how a failure names it; `cancelled`: the
-     *   words a stop fails it with
+     * @param {McpAsk & { what?: string, cancelled?: string, late?: string | null }} [o]  `what`: how a failure names it;
+     *   `cancelled`: the words a stop fails it with; `late`: those its clock's end does, where not that it did not answer
+     *   in time
      * @returns {Promise<any>}
      */
-    request(method, params, { timeoutMs = MCP_NO_CLOCK, signal = null, onProgress = null, serve = null, what = `${name}: ${method}`, cancelled = "the request was cancelled" } = {}) {
+    request(method, params, { timeoutMs = MCP_NO_CLOCK, signal = null, onProgress = null, serve = null, what = `${name}: ${method}`, cancelled = "the request was cancelled", late = null } = {}) {
       if (over) return Promise.reject(over);
       // Stopped before it was sent: it is not sent (a listener added now would never hear the stop).
       if (signal?.aborted) return Promise.reject(new McpError(`${what} was cancelled before it was sent`));
@@ -444,7 +448,7 @@ function createSession({ name, send, handlers, heard }) {
         };
         signal?.addEventListener("abort", onAbort, { once: true });
         /** @type {Waiting} */
-        const w = { id, resolve, reject, timer: undefined, ms: timeoutMs, what, onProgress, token, let: new AbortController(), unhook: () => signal?.removeEventListener("abort", onAbort), serve, method, held: 0 };
+        const w = { id, resolve, reject, timer: undefined, ms: timeoutMs, what, late, onProgress, token, let: new AbortController(), unhook: () => signal?.removeEventListener("abort", onAbort), serve, method, held: 0 };
         waiting.set(id, w);
         if (token) tokens.set(token, id);
         arm(w);
@@ -611,6 +615,15 @@ function toolsFrom(server, list) {
  */
 async function opened(spec, wire, session, { timeoutMs, log, handlers, heard }) {
   const toolMs = Number(spec.toolTimeoutSec) > 0 ? Number(spec.toolTimeoutSec) * 1000 : MCP_NO_CLOCK;
+  /**
+   * The clock a call or request runs under, named `what`: its own or the server's (`ms`), else the caller's `idle`, whose
+   * end says its words and whose server is asked for progress, which winds it back.
+   * @param {number} ms @param {McpAsk["idle"]} idle @param {McpAsk["onProgress"]} onProgress @param {string} what
+   */
+  const clocked = (ms, idle, onProgress, what) =>
+    !Number.isFinite(ms) && idle && Number.isFinite(idle.ms) && idle.ms > 0
+      ? { timeoutMs: idle.ms, late: `${what} ${idle.words}`, onProgress: onProgress || (() => {}) }
+      : { timeoutMs: ms, late: null, onProgress };
   /** @type {McpConnection | null} */
   let conn = null;
   /** Its tools changed before they were first listed whole: listed again once the connection is up. */
@@ -664,7 +677,8 @@ async function opened(spec, wire, session, { timeoutMs, log, handlers, heard }) 
     resources: !!capabilities.resources,
     prompts: !!capabilities.prompts,
     alive: wire.alive,
-    request: (method, params, { timeoutMs: ms = toolMs, signal = null, onProgress = null, serve = null } = {}) => session.request(method, params, { timeoutMs: ms, signal, onProgress, serve }),
+    request: (method, params, { timeoutMs: ms = toolMs, signal = null, onProgress = null, serve = null, idle = null } = {}) =>
+      session.request(method, params, { ...clocked(ms, idle, onProgress, `${spec.name}: ${method}`), signal, serve }),
     notify: (method, params) => session.notify(method, params),
     async relist() {
       const mine = ++relists;
@@ -675,9 +689,10 @@ async function opened(spec, wire, session, { timeoutMs, log, handlers, heard }) 
       }
       return made.tools;
     },
-    async call(tool, args, { timeoutMs: ms = toolMs, signal = null, onProgress = null, maxBytes = Infinity, redact = null, raw = false, serve = null } = {}) {
+    async call(tool, args, { timeoutMs: ms = toolMs, signal = null, onProgress = null, maxBytes = Infinity, redact = null, raw = false, serve = null, idle = null } = {}) {
+      const what = `${spec.name}: ${tool}`;
       const answer = await session
-        .request("tools/call", { name: tool, arguments: args && typeof args === "object" ? args : {} }, { timeoutMs: ms, signal, onProgress, serve, what: `${spec.name}: ${tool}`, cancelled: "the call was cancelled" })
+        .request("tools/call", { name: tool, arguments: args && typeof args === "object" ? args : {} }, { ...clocked(ms, idle, onProgress, what), signal, serve, what, cancelled: "the call was cancelled" })
         .catch((e) => Promise.reject(redactedError(e, redact)));
       return raw ? answer : resultText(answer, maxBytes, redact);
     },

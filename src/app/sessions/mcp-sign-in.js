@@ -36,11 +36,12 @@ export const BACK_PATH = "/api/mcp-servers/sign-in/back";
  * Filament's MCP door as a turn reaches it (http/mcp-connector.js, s6 g-gateway): `set` gives the chat's servers as its
  * turn lists them, each at the door's address and by its own name, and holds what the turn gave for their questions
  * (`ask`), their folder (`cwd`), the environment one over stdio starts from (`env`), the record (`said`), how long
- * they stay unasked (`idleMs`), whether a turn of the chat runs (`busy`) and what hears of a call its agent made
- * itself handed back (`handedBack`, s6 g-time); `drop` lets go of a chat's servers,
+ * they stay unasked (`idleMs`), whether a turn of the chat runs (`busy`), the clock of a turn nobody watches on a call
+ * of a server with none of its own (`idle`, core/call-clock.js `unwatchedClock`) and what hears of a call its agent
+ * made itself handed back (`handedBack`, s6 g-time); `drop` lets go of a chat's servers,
  * settled once they have gone; `stopCalls` stops the calls its agent was handed back to wait on (s6 g-time), at the
  * person's stop; `close` of all.
- * @typedef {{ set: (base: string, chat: string, list: readonly any[], o?: { cwd?: string, env?: Record<string, string | undefined> | null, ask?: ((form: any, o: { signal?: AbortSignal | null }) => Promise<any>) | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: import("../../core/ports.js").HandedBack) => void) | null }) => Promise<import("../../adapters/agents/turn-bridge.js").ChatServer[]>,
+ * @typedef {{ set: (base: string, chat: string, list: readonly any[], o?: { cwd?: string, env?: Record<string, string | undefined> | null, ask?: ((form: any, o: { signal?: AbortSignal | null }) => Promise<any>) | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, idle?: { ms: number, words: string } | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: import("../../core/ports.js").HandedBack) => void) | null }) => Promise<import("../../adapters/agents/turn-bridge.js").ChatServer[]>,
  *   drop: (chat: string, why?: string) => Promise<void>, stopCalls?: (chat: string, why: string) => void, close: () => Promise<void> }} ConnectorDoor
  */
 

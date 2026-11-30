@@ -9,7 +9,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BEAT_MS, UNMEASURED_PATIENCE_MS, callClock, createProgress, handBackAfter, handedBackWords, stillRunningWords } from "../src/core/call-clock.js";
+import { BEAT_MS, UNMEASURED_PATIENCE_MS, UNWATCHED_SILENT_MS, callClock, createProgress, handBackAfter, handedBackWords, stillRunningWords, unwatchedClock } from "../src/core/call-clock.js";
 import { toolLimitsAt } from "../src/core/tool-limits.js";
 import { createConnectorDoor } from "../src/http/mcp-connector.js";
 import { McpToolServer } from "../src/http/mcp.js";
@@ -52,15 +52,33 @@ describe("each agent's clock on a call (s6 g-time)", () => {
     assert.equal(handBackAfter(null), null);
     assert.equal(handBackAfter(Infinity), null);
   });
+
+  // (fails before: yes — t-unattended-deadline: a call had no clock but the person's, whoever began its turn)
+  test("a turn nobody watches keeps a clock on a call that has none; the person's own turn keeps none", () => {
+    assert.equal(unwatchedClock({}), null, "the person's message");
+    assert.equal(unwatchedClock({ by: "person" }), null);
+    const routine = unwatchedClock({ by: "routine" });
+    assert.deepEqual(routine, {
+      ms: UNWATCHED_SILENT_MS,
+      words: "was ended after 15 min with no answer or progress from its server: the routine's run goes on by itself, so a call that falls silent that long is ended rather than left to hold it. A time limit on the server's sheet holds in its place.",
+    });
+    assert.match(String(unwatchedClock({ by: "wake" })?.words), /: the wake goes on by itself,/);
+    assert.match(String(unwatchedClock({ by: "person", unattended: true })?.words), /: a turn sent unattended goes on by itself,/);
+    assert.match(String(unwatchedClock({ sub: true })?.words), /: a sub-agent's run goes on by itself,/);
+    assert.match(String(unwatchedClock({ own: true })?.words), /: a request of Filament's own goes on by itself,/, "a summary's writer, say");
+    assert.match(String(unwatchedClock({ by: "routine" }, 800)?.words), /^was ended after 1 s with/, "a test's own clock, said as it is");
+    assert.equal(unwatchedClock({ by: "routine" }, Infinity), null, "no clock: none");
+  });
 });
 
 /**
  * The connector behind an HTTP server of its own, its clock `clock` whatever the agent, serving `spec` (the chat's idle
- * clock `idleMs`; the door's own `now`; what its turn hears of a call handed back, `handedBack`), closed with the test.
+ * clock `idleMs`; the door's own `now`; what its turn hears of a call handed back, `handedBack`; its turn's clock on a
+ * call where nobody watches it, `idle`), closed with the test.
  * @param {import("node:test").TestContext} t @param {import("../src/core/call-clock.js").CallClock} clock @param {any} [spec]
- * @param {{ idleMs?: number, now?: () => number, handedBack?: (h: import("../src/http/mcp-connector.js").HandedBack) => void }} [o]
+ * @param {{ idleMs?: number, now?: () => number, handedBack?: (h: import("../src/http/mcp-connector.js").HandedBack) => void, idle?: { ms: number, words: string } | null }} [o]
  */
-async function hosted(t, clock, spec = SERVER, { idleMs, now, handedBack } = {}) {
+async function hosted(t, clock, spec = SERVER, { idleMs, now, handedBack, idle } = {}) {
   const door = createConnectorDoor({ clockOf: () => clock, ...(now ? { now } : {}) });
   const server = createServer(async (req, res) => {
     let body = "";
@@ -78,7 +96,7 @@ async function hosted(t, clock, spec = SERVER, { idleMs, now, handedBack } = {})
     await removeDirs(folder);
   });
   const base = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
-  const [given] = await door.set(base, "chat-t", [spec], { cwd: folder, ...(idleMs ? { idleMs } : {}), ...(handedBack ? { handedBack } : {}) });
+  const [given] = await door.set(base, "chat-t", [spec], { cwd: folder, ...(idleMs ? { idleMs } : {}), ...(handedBack ? { handedBack } : {}), ...(idle ? { idle } : {}) });
   /** The agent's connection to the stand-in at the door, its address as its bridge writes it. @param {boolean} doored */
   const agent = async (doored) => {
     const conn = await connectMcp({ name: given.name, url: withShape(given.url, AGY, doored), type: "http" }, { timeoutMs: 20_000 });
@@ -221,6 +239,28 @@ describe("a long call of a chat's server at Filament's door (s6 g-time)", () => 
     const got = await late.door.waitFor("chat-t", `c:${id}`, 5_000);
     assert.ok(got && "failed" in got, `ended by the person's clock, as the wait hears it: ${JSON.stringify(got && Object.keys(got))}`);
     assert.ok(Date.now() - at < 2_500, `at 1 s, never at the server's 5 s: ${Date.now() - at} ms`);
+  });
+
+  // (fails before: yes — t-unattended-deadline: in a routine's turn Filament's beats held Claude Code's clock off for good,
+  // and a call whose server never answered held the turn until someone stopped it)
+  test("in a turn nobody watches, a call silent past its clock ends in words that say why, Filament's own beats or not; the server's progress keeps it, and so does a time limit of the person's", async (t) => {
+    const idle = unwatchedClock({ by: "routine" }, 1_000);
+    const watched = await hosted(t, { beatMs: 150, patienceMs: Infinity, handBackMs: null }, SERVER, { idle });
+    const conn = await watched.agent(true);
+    let at = Date.now();
+    const ended = await conn.call("slow", { ms: 60_000 }, { raw: true, onProgress: () => {} }).then((r) => wordsOf(r), (e) => String(e?.message || e));
+    assert.match(ended, /stand: slow was ended after 1 s with no answer or progress from its server: the routine's run goes on by itself/, ended);
+    assert.ok(Date.now() - at < 5_000, `at its clock, never the server's 60 s: ${Date.now() - at} ms`);
+    // The server's progress winds it back: its 2.5 s run, said every 100 ms, outlives the 1 s.
+    assert.match(wordsOf(await conn.call("slow", { ms: 2_500, every: 100 }, { raw: true })), /slow done/);
+    // A call through Filament's own door (http/mcp.js) keeps the same clock.
+    await assert.rejects(watched.door.callHanded("chat-t", "stand", "slow", { ms: 60_000 }), /stand: slow was ended after 1 s/);
+    // A time limit the person set on the server holds in its place: 1 s, said as theirs.
+    const own = await hosted(t, { beatMs: 150, patienceMs: Infinity, handBackMs: null }, { ...SERVER, toolTimeoutSec: 1 }, { idle: unwatchedClock({ by: "routine" }, 100) });
+    at = Date.now();
+    const theirs = await (await own.agent(true)).call("slow", { ms: 60_000 }, { raw: true }).then((r) => wordsOf(r), (e) => String(e?.message || e));
+    assert.match(theirs, /stand: slow did not answer within 1 s/, theirs);
+    assert.ok(Date.now() - at >= 900, `the person's 1 s, never the turn's 0.1 s: ${Date.now() - at} ms`);
   });
 
   // (fails before: yes — the door said ": ping" comments alone, which Claude Code's clock never hears: a quiet call ended at 60 s)

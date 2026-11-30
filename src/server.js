@@ -1997,6 +1997,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       return dir;
     },
     agentHeartbeatMs: Math.max(1000, Number(overrides.heartbeatMs) || 15000),
+    // How long an MCP call in a turn nobody watches may go silent (core/call-clock.js): a test's own, where it gives one.
+    ...(Number(overrides.unwatchedCallMs) > 0 ? { unwatchedCallMs: Number(overrides.unwatchedCallMs) } : {}),
     // The loop's Environment section (HarnessV3-SystemPrompt SP-D7): this machine, read behind a short per-folder cache,
     // with Filament's own address as the config states it, an IPv6 host in brackets, and its command line with its data
     // folder where that is not the one the command finds by itself — or the fixed one a test hands in.
