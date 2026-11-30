@@ -244,6 +244,30 @@ export function createIdleWaker({ minutes, running, blocked = () => false, tell,
       streak.delete(chat);
       owedHeld.delete(chat);
     },
+    /**
+     * The chat's commands moved — one started, ended or was stopped —: its timer follows what still runs, as its time
+     * would find it. With none left it is dropped, the back-off from the start: a command's end wakes its agent by itself,
+     * and the person's Stop of the last wakes nobody — kept, it held the chat under Working for a check-in about nothing.
+     * One armed again as Filament started stays: its time tells the agent what that restart ended. → whether it was
+     * dropped. @param {string} chat
+     */
+    settle(chat) {
+      const a = armed.get(chat);
+      if (!a || a.restored) return false;
+      const commands = running(chat);
+      if (!commands.length) {
+        clear(chat);
+        streak.delete(chat);
+        owedHeld.delete(chat);
+        return true;
+      }
+      const ids = (/** @type {IdleCommand[]} */ list) => list.map((c) => c.id).join("\n");
+      if (ids(commands) !== ids(a.commands)) {
+        a.commands = commands;
+        say(chat, { at: a.at, commands });
+      }
+      return false;
+    },
     /** When the chat is told, and of what; null where nothing is armed. @param {string} chat @returns {IdleWake | null} */
     next(chat) {
       const a = armed.get(chat);

@@ -152,6 +152,48 @@ describe("the idle waker", () => {
     assert.equal(r.w.pending(), 0);
   });
 
+  // (fails before: yes — t-sidebar-running: the person's Stop of a chat's last command left its check-in armed, and the
+  // chat stood under Working, "checks in at …", until a check-in about nothing came due, up to an hour on)
+  test("its commands move: the last gone drops it at once, the page told and the back-off begun again; one of several gone, it asks about the rest; one a restart armed again stays", () => {
+    const r = rig();
+    const toldTo = (/** @type {string} */ chat) => r.told.filter((t) => t.chat === chat);
+    r.runs.c1 = [cmd("bg_1", "npm run dev", 0), cmd("bg_2", "npm run watch", 0)];
+    r.w.ended("c1");
+    // One of two stopped: armed still, at the same time, for the one that runs.
+    r.runs.c1 = [r.runs.c1[1]];
+    assert.equal(r.w.settle("c1"), false);
+    assert.deepEqual(r.w.next("c1"), { at: T0 + 5 * MIN, commands: [r.runs.c1[0]] });
+    assert.deepEqual(r.changes.at(-1), ["c1", { at: T0 + 5 * MIN, commands: [r.runs.c1[0]] }], "the page told what it asks about now");
+    const said = r.changes.length;
+    assert.equal(r.w.settle("c1"), false);
+    assert.equal(r.changes.length, said, "nothing moved: nothing said");
+    // The last stopped: dropped, the page told.
+    r.runs.c1 = [];
+    assert.equal(r.w.settle("c1"), true);
+    assert.equal(r.w.next("c1"), null);
+    assert.deepEqual(r.changes.at(-1), ["c1", null]);
+    assert.equal(r.w.pending(), 0);
+    mock.timers.tick(60 * MIN);
+    assert.equal(toldTo("c1").length, 0);
+    assert.equal(r.w.settle("c2"), false, "nothing armed: nothing to do");
+    // The back-off begins again: what it backed off for is gone.
+    r.runs.c4 = [cmd("bg_4", "npm test", 0)];
+    r.w.ended("c4");
+    mock.timers.tick(5 * MIN);
+    r.w.began("c4", { idle: true });
+    assert.equal(r.w.ended("c4")?.minutes, 10);
+    r.runs.c4 = [];
+    assert.equal(r.w.settle("c4"), true);
+    r.runs.c4 = [cmd("bg_5", "npm test", 0)];
+    assert.equal(r.w.ended("c4")?.minutes, 5);
+    // One armed again as Filament started, whose commands that restart ended: its time tells the agent so.
+    assert.equal(r.w.restore("c3", { id: 7, at: Date.now() + 5 * MIN, waitMin: 5, streak: 0, commands: [cmd("bg_9", "npm run dev", 3)] }), true);
+    assert.equal(r.w.settle("c3"), false);
+    mock.timers.tick(5 * MIN);
+    assert.equal(toldTo("c3").length, 1);
+    assert.match(toldTo("c3")[0].text, /Filament restarted meanwhile/);
+  });
+
   // (fails before: yes — the nudge map of 11-10: a block at its time let the check-in go for good, though the one before
   // promised "checks in again in 10 min"; the agent sat idle with its command running)
   test("a check-in its time found blocked is set again for the same wait, and keeps the promise once nothing blocks it", () => {

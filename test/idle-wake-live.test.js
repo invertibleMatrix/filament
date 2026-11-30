@@ -147,6 +147,28 @@ test("the person's message drops it and starts the back-off again; their Stop dr
   }
 });
 
+// (fails before: yes — t-sidebar-running: the person's Stop of the chat's last command, from its status popover, left the
+// check-in armed, and Now kept the chat under Working, "checks in at …", until it came due with nothing to ask about)
+test("the person's Stop of the chat's last command drops it at once: the page told, the holders read lists it no more", async () => {
+  await setMinutes(60);
+  try {
+    const id = await chat();
+    await send(id, "start the build at gate-ccc.");
+    await until(() => (heard.get(id) || []).at(-1)?.at || null, "armed as the turn ended");
+    const listed = /** @type {any} */ (await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/commands`)).json()).commands;
+    assert.equal(listed.length, 1, JSON.stringify(listed));
+    const stop = await shim.api(`/api/sessions/${encodeURIComponent(id)}/commands/${encodeURIComponent(listed[0].id)}/stop`, { method: "POST" });
+    assert.equal(stop.status, 200, await stop.clone().text());
+    await until(() => ((heard.get(id) || []).at(-1) === null ? true : null), "dropped as its last command stopped", { timeoutMs: 5_000 });
+    const holders = /** @type {any} */ (await (await shim.api("/api/sessions/holders")).json());
+    assert.deepEqual(holders.idleWakes.filter((/** @type {any} */ x) => x.chainId === id), [], "the holders read lists it no more");
+    assert.deepEqual((holders.stretches || []).filter((/** @type {any} */ x) => x.chainId === id), [], "nor a work stretch");
+    assert.equal((await transcript(id)).turns.length, 1, "nobody woken for it");
+  } finally {
+    await setMinutes(1);
+  }
+});
+
 test("0 turns it off: a turn that ends with its command running arms nothing", async () => {
   await setMinutes(0);
   try {

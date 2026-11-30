@@ -1452,6 +1452,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const agentTasks = new Map();
   /** The session each chat's list is of: only that session reaches its tasks by their ids. @type {Map<string, string>} */
   const agentTaskSessions = new Map();
+  /** A chat's list gained or lost a task: set once its idle check-in stands, below. */
+  let agentTasksMoved = (/** @type {string} */ _chainId) => {};
   /** The upstream whose session runs each chat's list, where its bridge says. @type {Map<string, string>} */
   const agentTaskUpstreams = new Map();
   /** How often, at most, a chat's task list reaches the events feed: a running task's progress moves it at every step. */
@@ -1488,6 +1490,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // the one after it).
     const runs = agentTaskSessions.get(chain);
     if (!tasks.length && runs && runs !== sessionId) return;
+    const ids = (/** @type {readonly { id: string }[]} */ list) => list.map((t) => t.id).join("\n");
+    const moved = ids(agentTasks.get(chain) || []) !== ids(tasks);
     if (tasks.length) agentTasks.set(chain, tasks);
     else agentTasks.delete(chain);
     if (tasks.length) agentTaskSessions.set(chain, sessionId);
@@ -1495,6 +1499,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     if (tasks.length && upstream) agentTaskUpstreams.set(chain, upstream);
     else agentTaskUpstreams.delete(chain);
     tasksOnFeed(chain, { type: "agent-tasks", chainId: chain, sessionId, tasks });
+    if (moved) agentTasksMoved(chain);
   };
   // Which harness tab writes each session (HarnessV3-FixRound decision 22): every change rides the events feed, where
   // each page hears whether it writes the session it shows or follows it.
@@ -2686,7 +2691,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // (sessions/stretch.js). Its goal's next round the sessions count themselves, while it is owed.
   wakeComing = (chainId) => waker.coming(chainId) || bridge.ownComing(chainId);
   // …and is weighed as its commands start, end or are stopped: the person's Stop of the last wakes nobody, and ends it.
-  const stopWeighingStretches = onShellsChange((chainId) => sessions.stretchCheck(chainId));
+  // Filament's check-in on its idle agent follows them the same way (idle-wake.js `settle`).
+  const stopWeighingStretches = onShellsChange((chainId) => {
+    sessions.stretchCheck(chainId);
+    idleWake.settle(chainId);
+  });
+  // …and its coding agent's own background shells too, which it counts with them.
+  agentTasksMoved = (chainId) => void idleWake.settle(chainId);
   // The commands that run in the background, a chat's whole list at each start and end (HarnessV4_Background_Plan
   // E38-D4): on the `turns` topic, which every page hears, for the chat's status capsule and Now.
   const stopTellingCommands = onShellsChange((chainId) => events.publish("turns", { type: "commands", chainId, commands: commandsOf(chainId) }));

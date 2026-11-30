@@ -4888,7 +4888,8 @@ new wakes the chat for, and Filament's log says so. A turn of your own that fail
 for your next message. A turn you stopped is not sent again.
 
 Anything that starts a turn first drops the check-in: the command's end, your message, a report, a letter, a
-come-back. A chat you stopped or archived, one of a project you archived, or one whose question waits for you, is never woken for it; a check-in
+come-back. So does your **Stop** of its last command in the status popover: nothing is left to ask about, so the chat
+leaves Now's Working at once. A chat you stopped or archived, one of a project you archived, or one whose question waits for you, is never woken for it; a check-in
 whose time finds
 it so — or finds another wake due — is set again for the same wait, so the "checks in again" it promised holds. If the command still runs
 after the check-in's turn, the next check-in waits twice as long — 10, 20, 40 minutes, then each hour —, so a command
