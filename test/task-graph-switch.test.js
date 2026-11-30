@@ -16,7 +16,7 @@ import { runAgentTurn } from "../src/app/agent/loop.js";
 import { TASK_ACTIONS, applyTasks, graphView, openGraphText } from "../src/core/task-graph.js";
 import { graphCommandReply } from "../src/app/commands/graph.js";
 import { reattachBlock } from "../src/app/sessions/reattach.js";
-import { asV104Prompt, asV104Tools, asV109Tools, asV86Prompt, asOldRoster, asOldRosterTools, asV54Prompt, asV36, asV37, asV38, asV42, asV43, asV52, asV52Prompt, asV67Tools, asV72Tools, asV73Tools, asV95Tools, asV96Prompt, asV97Prompt, asV98Prompt, asV96Tools, asV98Tools, asV99Tools, asV101Tools, asV102Tools, asV102Prompt, asV75Tools, asV76Prompt, asV79Tools, asV83WebSearch, asV91Tools, asV94Tools, asV111Tools, asV116Tools, asV116Prompt } from "./helpers/team.js";
+import { asPartsRecallTools, asV104Prompt, asV104Tools, asV109Tools,asV86Prompt, asOldRoster, asOldRosterTools, asV54Prompt, asV36, asV37, asV38, asV42, asV43, asV52, asV52Prompt, asV67Tools, asV72Tools, asV73Tools, asV95Tools, asV96Prompt, asV97Prompt, asV98Prompt, asV96Tools, asV98Tools, asV99Tools, asV101Tools, asV102Tools, asV102Prompt, asV75Tools, asV76Prompt, asV79Tools, asV83WebSearch, asV91Tools, asV94Tools, asV111Tools, asV116Tools, asV116Prompt } from "./helpers/team.js";
 
 const sha = (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex");
 const names = (/** @type {readonly any[]} */ set) => set.map((t) => t.name).join(",");
@@ -204,8 +204,11 @@ describe("what the graph adds", () => {
       // And the agent's own sets as version 116 had its agent tool, before it named thread among what a sub-agent goes
       // without (asV116Tools, th3, first of all).
       const v116 = (/** @type {any[]} */ set) => (/** @type {any} */ (args).lead ? set : asV116Tools(set));
-      assert.equal(sha(own(asV43(asV38(asV37(v52(asV72Tools(v73(asV75Tools(roster(web(asV79Tools(v91(asV93Tools(v94(v95(v96(v98(asV99Tools(asV101Tools(v102(v104(asV109Tools(v111(v116(loopToolArgs(noVisuals(args))))))))))))))))))))))))))), hash, JSON.stringify(args));
-      assert.equal(sha(own(asV43(asV38(asV37(v52(asV72Tools(v73(asV75Tools(roster(web(asV79Tools(v91(asV93Tools(v94(v95(v96(v98(asV99Tools(asV101Tools(v102(v104(asV109Tools(v111(v116(loopToolArgs({ ...noVisuals(args), graph: false })))))))))))))))))))))))))), hash);
+      // And the set with filament_recall as it was before it read a long result a part at a time (asPartsRecallTools,
+      // eaee0b425, first of all).
+      const parts = (/** @type {any[]} */ set) => (/** @type {any} */ (args).recall ? asPartsRecallTools(set) : set);
+      assert.equal(sha(own(asV43(asV38(asV37(v52(asV72Tools(v73(asV75Tools(roster(web(asV79Tools(v91(asV93Tools(v94(v95(v96(v98(asV99Tools(asV101Tools(v102(v104(asV109Tools(v111(v116(parts(loopToolArgs(noVisuals(args)))))))))))))))))))))))))))), hash, JSON.stringify(args));
+      assert.equal(sha(own(asV43(asV38(asV37(v52(asV72Tools(v73(asV75Tools(roster(web(asV79Tools(v91(asV93Tools(v94(v95(v96(v98(asV99Tools(asV101Tools(v102(v104(asV109Tools(v111(v116(parts(loopToolArgs({ ...noVisuals(args), graph: false }))))))))))))))))))))))))))), hash);
       assert.deepEqual(loopToolArgs(/** @type {any} */ (args)).filter((t) => t.name !== "visual_guide" && t.name !== "show_visual" && t.name !== "artifact" && t.name !== "space" && t.name !== "team" && t.name !== "flow" && t.name !== "thread"), loopToolArgs(noVisuals(args)), "the visuals, the artifact tool, the Space's, the team tool, the flow tool and the thread tool add themselves and move nothing");
     }
     const prompts = [

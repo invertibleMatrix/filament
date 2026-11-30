@@ -2088,7 +2088,7 @@ export class AcpBridge extends TurnBridge {
       // no needs none: the agent's own words for it say the user denied it. A refusal of the turn's own rules whose words
       // go no other way never reached its model: an objection among them stays the person's (`ruledHeard`).
       const hookSaid = !!callId && !!turn && !!this.#ruledAtHook.get(turn)?.has(String(callId));
-      if (words && turn?.permits && !turn.done && (readProfile(p.initResult, confirmedOf(upstream)).refusalEndsTurn || (!hookSaid && !failing && !toldByTurn)))
+      if (words && turn?.permits && turn.carriesOn && !turn.done && (readProfile(p.initResult, confirmedOf(upstream)).refusalEndsTurn || (!hookSaid && !failing && !toldByTurn)))
         turn.untold.push({ what: Array.isArray(calls) ? askedWhat(calls, tc) : describeToolCall(tc), text: words, ...(ruledHeard ? { heard: ruledHeard } : {}) });
       else ruledHeard?.(false);
       if (failing && end) throw Object.assign(new Error(words ?? "Not run: the person declined it."), { code: -32000 });
@@ -3282,6 +3282,7 @@ export class AcpBridge extends TurnBridge {
       permits: opts.permits || null,
       toolsAt: opts.toolsAt || null,
       asks: opts.asks || null,
+      carriesOn: opts.carriesOn !== false,
     });
     const prev = this.turnQueues.get(convKey) || Promise.resolve();
     const at = { flat, convKey, cwd, turn };

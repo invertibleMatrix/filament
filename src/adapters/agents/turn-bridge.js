@@ -357,7 +357,7 @@ export class LiveTurn {
   /**
    * @param {{ convKey?: string, upstreamId?: string, clientTools?: ClientToolset | null, bridge?: string,
    *   onEvent?: ((ev: any) => Promise<void> | void) | null, log?: Log, clientWaitMs?: number, asker?: Asker | null,
-   *   permits?: Permits | null, toolsAt?: ToolsAt | null, asks?: { n: number } | null }} [o]
+   *   permits?: Permits | null, toolsAt?: ToolsAt | null, asks?: { n: number } | null, carriesOn?: boolean }} [o]
    */
   constructor({
     convKey,
@@ -371,6 +371,7 @@ export class LiveTurn {
     permits = null,
     toolsAt = null,
     asks = null,
+    carriesOn = true,
   } = {}) {
     this.id = randomBytes(4).toString("hex");
     this.convKey = convKey;
@@ -393,6 +394,11 @@ export class LiveTurn {
      * objection is read on the run only then). @type {{ what: string, text: string, heard?: (ok: boolean) => void }[]}
      */
     this.untold = [];
+    /**
+     * Whether `untold` carries the turn on: a call of Filament's own (a summary's) answers in its words alone, and has no
+     * task to go on with past a call it was kept from.
+     */
+    this.carriesOn = carriesOn;
     /** The mode the agent goes back to when a yes to its plan moves it on to another: the turn's asking mode. @type {string | null} */
     this.planMode = null;
     /**

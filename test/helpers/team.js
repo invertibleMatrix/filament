@@ -404,6 +404,25 @@ const V74_RECALL = Object.freeze([
 ]);
 const V74_RECALL_TURN = Object.freeze(["The turn number to bring back whole.", "The turn number to bring back whole (t:<n> in digests)."]);
 
+/** The sentence filament_recall took when a long result came to be read a part at a time (eaee0b425, s6 g-results). */
+const PARTS_RECALL = " A long result comes a part at a time, each ending with the call that reads the next (from).";
+/**
+ * A tool set as it was before filament_recall read a long result a part at a time (eaee0b425): its sentence on the
+ * parts and its `from` taken out, for the tests that weigh older figures. It must carry filament_recall with them.
+ * @param {readonly any[]} set
+ */
+export const asPartsRecallTools = (set) => {
+  let moved = false;
+  const back = set.map((t) => {
+    if (t?.name !== "filament_recall" || !String(t.description).includes(PARTS_RECALL) || !t.input_schema?.properties?.from) return t;
+    moved = true;
+    const { from: _, ...properties } = t.input_schema.properties;
+    return { ...t, description: String(t.description).replace(PARTS_RECALL, ""), input_schema: { ...t.input_schema, properties } };
+  });
+  assert.ok(moved, "the set carries filament_recall as eaee0b425 has it");
+  return back;
+};
+
 /**
  * A tool set as version 73 had it, while digests stood in for turns: filament_recall's words name them, for the tests
  * that weigh older figures. It must carry filament_recall as version 74 has it.

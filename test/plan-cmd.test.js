@@ -17,6 +17,7 @@ import { deliveredCounts, planEl, planReadyEl } from "../src/ui/harness/conversa
 import { stubDocument } from "./helpers/dom-stub.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
+import { MODE_BLOCK } from "../src/core/mode-words.js";
 
 /** @param {Partial<import("../src/core/task-graph.js").Task>} t @returns {any} */
 const task = (t) => ({ id: "t", name: "t", state: "waiting", needs: [], writes: [], addedAt: 100, ...t });
@@ -178,7 +179,10 @@ describe("end to end: /plan through a real Filament", () => {
     assert.equal(r.headers.get("x-filament-plan"), "graph", "a card can follow");
     const asked = up.received.find((c) => lastTexts(c.body)[0]?.startsWith(ASK));
     assert.ok(asked, "Filament's line reached the agent");
-    assert.deepEqual(lastTexts(asked.body).slice(-1), ["/plan the parser"], "the message as typed, after it");
+    // The message as typed after it; the turn plans read-only, and the loop says the mode after the words, as it says
+    // what its turn starts with (agent/loop.js `turnStart`).
+    const texts = lastTexts(asked.body);
+    assert.deepEqual(texts.slice(-2).map((t) => (t.startsWith(`<filament-context kind="${MODE_BLOCK}">`) ? MODE_BLOCK : t)), ["/plan the parser", MODE_BLOCK], "the message as typed, after it");
     const t = (await turns(path)).at(-1);
     assert.equal(t.plan, true);
     assert.deepEqual(t.planReady, { tasks: 2, steps: 0, goal: "Ship the parser" });

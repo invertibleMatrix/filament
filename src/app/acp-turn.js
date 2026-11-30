@@ -5536,6 +5536,8 @@ export function createAcpTurn(deps) {
             asks,
             asker: harness ? askPage : host && registry ? workerAsker(registry, host, runs ? (text, from) => runs.steer(rec.id, { kind: "note", text, from }) : null) : chatTurn ? (unattended ? askNobody : askPage) : null,
             permits: chatTurn || host || leadTeam ? sessionPermits() : ownCall ? READS_ONLY() : null,
+            // A call of Filament's own answers in its words: no prompt carries it on past a call it was kept from.
+            carriesOn: !ownCall,
             // The harness chat the turn runs in: the agent's own turns show there (AC3-9).
             chain: chatTurn ? chainRef : null,
             toolsAt,

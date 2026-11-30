@@ -145,7 +145,9 @@ test("where the type cannot run, trees end through taskkill, said once; it is no
     procTreeReports({ log: () => {} });
   });
   const f = await family(t);
-  assert.deepEqual(await endWindowsTrees([{ pid: f.pid, notAfter: Date.now() }]), { through: true, why: "" });
+  // Room past TASKKILL_MS: the stand-in, a file copied a moment ago, may start seconds late on a busy machine (its
+  // first run is scanned), and the type's try and taskkill share the bound.
+  assert.deepEqual(await endWindowsTrees([{ pid: f.pid, notAfter: Date.now() }], { waitMs: 3 * TASKKILL_MS }), { through: true, why: "" });
   assert.deepEqual([alive(f.pid), alive(f.child)], [false, false], "taskkill /T ended the tree");
   assert.equal(said.length, 1, said.join(" | "));
   const why = /^warn Windows' process table could not be read without WMI \((.+)\): Filament ends processes through taskkill \/T and lists them through Get-CimInstance, which a busy machine stalls; it tries again in 10 min$/.exec(said[0])?.[1];
