@@ -1169,8 +1169,8 @@ async function loopTurn(a, ctl) {
    * @returns {{ result: any } | { pause: { kind: PausedTurn["kind"], question: string, offer?: Offer, keeps?: import("./chat-always.js").Keeps, reason?: string, review?: string, look?: import("../second-look.js").LookRef } } | { ask: Shown & { question: string, review?: string, look?: import("../second-look.js").LookRef } } | { run: boolean }}
    */
   const admit = (u, kept = null, unstartable = null) => {
-    // A call of memory's own tools reaches the loop only where the request offered none of them (the request runs them
-    // where it did): said so, in the words the request says it in where the tick carried the recall tool alone.
+    // A call of memory's own tools the round's model call did not run (`toldAnswers` answers those it ran): none of them
+    // was offered, said in the words the request says it in where the tick carried the recall tool alone.
     if (!isLoopTool(u.name)) return { result: errResult(u.id, isMemoryTool(u.name) ? MEMORY_TOOLS_OFF : "That tool is not available here; use the tools you were given or answer in text.") };
     if (notCallable && Object.hasOwn(notCallable, u.name)) {
       notes.push(`agent: ${u.name} refused in words — the run carries it so its tools stay the bytes the provider caches (a fork's copy of the main agent's, or the main agent's own report beside its graph), and may not call it`);
@@ -1707,6 +1707,32 @@ async function loopTurn(a, ctl) {
   let heard = [];
   /** The newest round's results so far (`runTools` fills it): what a Force stop keeps of the round. @type {any[]} */
   let roundResults = [];
+  /**
+   * Memory's calls the newest round's model call ran as its reply ended, by their id (`memoryRan`): the reply carries
+   * them, and the round answers each with what it returned (`toldAnswers`).
+   * @type {Map<string, import("../../services/call-waits.js").MemoryCall>}
+   */
+  const toldMemory = new Map();
+  /**
+   * The reply's calls split: memory's calls its model call ran, each answered with what it returned — they ran, whatever
+   * a stop or a veto says of the rest, so none is said not run — and the rest, which the round goes on with. A memory
+   * call it was told nothing of goes on with the rest, answered that memory's tools were not offered (`admit`). What a
+   * call returned goes whole, under no hand's budget: memory's tools size it to what the model asked for (a recall's
+   * part, which ends on the call that reads the next; a load's budget).
+   * @param {any[]} uses @returns {{ answers: any[], rest: any[] }}
+   */
+  const toldAnswers = (uses) => {
+    /** @type {any[]} */
+    const answers = [];
+    /** @type {any[]} */
+    const rest = [];
+    for (const u of uses) {
+      const c = isMemoryTool(u.name) ? toldMemory.get(String(u.id)) : null;
+      if (!c) rest.push(u);
+      else answers.push({ type: "tool_result", tool_use_id: u.id, content: String(c.output ?? ""), ...(c.ok ? {} : { is_error: true }) });
+    }
+    return { answers, rest };
+  };
   /** One hook's outcome onto the run, the notes and the result. @param {import("./hooks.js").HookOutcome} o */
   const noteHook = (o) => {
     hookOutcomes.push(o);
@@ -3564,12 +3590,14 @@ async function loopTurn(a, ctl) {
       }
     };
     /**
-     * A memory call Filament ran inside the round's model call (the owner's of 10-29): the reply never carries it, so the
-     * round says it as a call, begun and ended as it ran — what it was asked on its card, what came back as its preview,
-     * redacted as a memory card's words are. It is not one of the loop's calls: no tally of those counts it.
+     * A memory call Filament ran inside the round's model call (the owner's of 10-29), said as a call, begun and ended as
+     * it ran — what it was asked on its card, what came back as its preview, redacted as a memory card's words are — and
+     * kept for the round to answer where its reply carries it (`toldMemory`): one run as the reply ended. It is not one
+     * of the loop's calls: no tally of those counts it.
      * @param {import("../../services/call-waits.js").MemoryCall} c
      */
     const memoryRan = (c) => {
+      toldMemory.set(String(c.id), c);
       const out = redactSecrets(String(c.output ?? ""));
       const preview = previewOf(out);
       emit({ type: "tool-start", round, name: c.name, args: argSummary(c.name, c.input), id: c.id, input: c.input });
@@ -3599,6 +3627,8 @@ async function loopTurn(a, ctl) {
      * @param {(q: import("../../services/call-waits.js").QueueNews | null) => void} onQueue  its wait for a slot, said
      */
     const callRound = (onQueue) => {
+      // What a try before this one was told belongs to a reply this round does not keep.
+      toldMemory.clear();
       const cap = roundCap();
       capAsked = cap;
       // The provider wants the thinking budget under max_tokens: a clamp below the budget drops thinking for the
@@ -4090,15 +4120,17 @@ async function loopTurn(a, ctl) {
     convo.push({ role: "assistant", content: j.content });
     closingReply = [];
     go("acting", `${uses.length} tool call${uses.length === 1 ? "" : "s"}`);
+    // Memory's calls the round's model call ran are answered with what each returned; the rest are the round's to run.
+    const told = toldAnswers(uses);
     const pre = preflight();
     if (pre.stop) {
-      // None of the reply's calls ran; the archived trajectory still answers each tool_use, or the next turn's
+      // None of the reply's other calls ran; the archived trajectory still answers each tool_use, or the next turn's
       // history would carry an open call.
-      convo.push({ role: "user", content: notRun(uses) });
+      convo.push({ role: "user", content: inReplyOrder(convo.at(-1), [...told.answers, ...notRun(told.rest)]) });
       return stopped(pre.stop);
     }
     heard = [...heard, ...pre.notes];
-    const ran = pre.veto ? { results: vetoRound(uses, pre.veto), pause: null, question: "", stop: false } : await runTools(uses, [], 0);
+    const ran = pre.veto ? { results: [...told.answers, ...vetoRound(told.rest, pre.veto)], pause: null, question: "", stop: false } : await runTools(told.rest, told.answers, 0);
     if (ran.stop) {
       await snapshotRound(ran.results, { final: true });
       convo.push({ role: "user", content: inReplyOrder(convo.at(-1), ran.results) });

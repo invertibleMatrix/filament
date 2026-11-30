@@ -45,7 +45,7 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
   const { res, format, body, rec } = ctx;
   const { p, ct, passthroughHeaders, upFmt, xlat, wireResp, scanFmt, clientFmt, reasoningOn } = rc;
   const { shaped } = p;
-  const { memTools, maxRounds, memCue, memCueSentence, noteCue, memAfter, noteToolRounds, noteCompactionCut, runRound, deferRun, deferAnswered, followUp, finishWithheld } = loop;
+  const { memTools, ownRounds, runOwn, maxRounds, memCue, memCueSentence, noteCue, memAfter, noteToolRounds, noteCompactionCut, runRound, deferRun, deferAnswered, followUp, finishWithheld } = loop;
   const fmtJ = p.passthrough ? "responses" : upFmt; // shape of `json` once Responses-wire replies are converted
   /**
    * What the replies read so far have cost (`rc.spent`), in the provider's own words: each one read whole (`readReply`),
@@ -348,6 +348,9 @@ export async function jsonReply(ctx, { config, log, usage, finish }, rc, loop) {
         ? anthropicToOpenaiResponse(json, { model: body.model, reasoning: reasoningOn })
         : openaiToAnthropicResponse(json, { model: body.model, reasoning: reasoningOn });
   else if (xlat && json && isErr) outJson = JSON.parse(translateError(JSON.stringify(json), upFmt, format));
+  // A tick's reply, its loop still there: its memory calls run now, each told to the loop before the reply reaches it
+  // (`runOwn`), under the ids the loop reads them by.
+  if (ownRounds && outJson && !isErr && !gone()) await runOwn(parseReply(clientFmt, outJson));
   const status = isErr ? 502 : 200;
   if (memCue && outJson && !isErr) {
     memAfter(clientFmt, outJson);

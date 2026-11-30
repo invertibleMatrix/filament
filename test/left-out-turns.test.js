@@ -472,9 +472,10 @@ describe("the agent loop in a chat Memory settings leave out", () => {
     assert.doesNotMatch(second, /cormorant/);
   });
 
-  // (fails before: yes — memory's prepare of such a chat's tick ended before it read what the tick before left: a
-  // filament_recall call made beside the loop's own was answered on no request, its result dropped)
-  test("a filament_recall call made beside the loop's own tools is answered on the next tick, and its answer rides on, byte for byte", async () => {
+  // (fails before: yes — a filament_recall call made beside the loop's own was run and its result left for the next
+  // tick, a block of memory's beside the read's result, cut to 6,000 characters; before that, memory's prepare of such a
+  // chat's tick ended before it read the block, and the result was dropped)
+  test("a filament_recall call made beside the loop's own tools is answered beside them, in the same round, and its answer rides on, byte for byte", async () => {
     writeFileSync(join(h.root, "a.txt"), "alpha\n");
     writeFileSync(join(h.root, "b.txt"), "beta\n");
     const id = await h.chat("agent/brain-out");
@@ -501,8 +502,9 @@ describe("the agent loop in a chat Memory settings leave out", () => {
     /** A message's bytes but the cache marker, which moves to each request's newest message. @param {any} m */
     const bytes = (m) => JSON.stringify(m, (k, v) => (k === "cache_control" ? undefined : v));
     const answer = bytes(ticks[1][leg]);
-    assert.match(answer, /<filament-memory kind=\\"recall\\">\\nResults of the memory tools the model called in its previous reply \(Filament\):/, answer.slice(0, 400));
-    assert.match(answer, /the heron says hello/, "turn 1, brought back");
+    const results = ticks[1][leg].content.filter((/** @type {any} */ b) => b?.type === "tool_result");
+    assert.deepEqual(results.map((/** @type {any} */ b) => b.tool_use_id), ["r1", "rc1"], answer.slice(0, 400));
+    assert.equal(results[1].content, "## Turn 1\nUser: hello there\nAssistant: Hi, the heron says hello.", "turn 1, brought back as the call's own result");
     assert.equal(bytes(ticks[2][leg]), answer, "the next tick sends that message as it went out");
   });
 
@@ -540,9 +542,10 @@ describe("the agent loop in a chat Memory settings leave out", () => {
     assert.ok((results.get("rc1") || "").includes("x".repeat(600)), `brought back whole: ${(results.get("rc1") || "").slice(0, 200)}`);
     assert.ok(offered.length >= 3, `the ticks and the recall's follow-up: ${offered.length}`);
     for (const t of offered) assert.ok(t.includes("filament_recall"), t.join(", "));
-    // Each tick sits on the chat, memory-quiet as a tick is in any chat; the recall ran inside the second.
+    // Each tick sits on the chat, memory-quiet as a tick is in any chat; the recall was the second's reply, a round of
+    // the loop's own.
     const ticks = ((await (await h.shim.api("/api/requests?limit=50&scope=all")).json()).requests || []).filter((/** @type {any} */ x) => x.agentOf === rid);
-    assert.deepEqual(ticks.map((/** @type {any} */ t) => [t.memory?.chain, t.memory?.quiet, t.memory?.recalls ?? 0]).sort((a, b) => a[2] - b[2]), [[id, true, 0], [id, true, 1]]);
+    assert.deepEqual(ticks.map((/** @type {any} */ t) => [t.memory?.chain, t.memory?.quiet, t.memory?.recalls ?? 0]).sort((a, b) => a[2] - b[2]), [[id, true, 0], [id, true, 0], [id, true, 1]]);
     const [turn] = archiveOf(h.shim).getTurns(id);
     assert.ok(turn, "the turn is kept");
     const row = archiveOf(h.shim).getTurn(turn.id);

@@ -15,6 +15,7 @@ import {
   createMemoryToolStream,
   genericFromStream,
   createCueStream,
+  parseReply,
 } from "../../memory-tools.js";
 import { usageAndCost } from "../../../core/usage-cost.js";
 import { createTierSniffer } from "../../../core/wire/usage.js";
@@ -43,6 +44,8 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
   const { p, passthroughHeaders, xlat, wireResp, scanFmt, clientFmt, reasoningOn } = rc;
   const {
     memTools,
+    ownRounds,
+    runOwn,
     keepsTurn,
     maxRounds,
     memCue,
@@ -76,7 +79,7 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
   // readers beside the client's stream — the scanner and memory's fold — drop it from what they read, and the client
   // gets it as it came; a stage the stream goes through on its way — memory's tool stage, a translation, the cue, the
   // Responses front door's translation — drops it from what the client gets.
-  const staged = memTools || wireResp || xlat || keepsTurn;
+  const staged = memTools || wireResp || xlat || keepsTurn || ownRounds;
   const through = memTools || wireResp || xlat || (staged && !!memCueSentence) || (ctx.pre?.api === "responses" && !p.passthrough);
   const dropped = droppedLines(
     log,
@@ -97,7 +100,7 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
         ? createAnthropicToOpenaiStream({ model: body.model, reasoning: reasoningOn, onOver: dropped.onOver })
         : createOpenaiToAnthropicStream({ model: body.model, reasoning: reasoningOn, onOver: dropped.onOver }),
     );
-  if (!memStage && !stages.length && !keepsTurn) {
+  if (!memStage && !stages.length && !keepsTurn && !ownRounds) {
     // What the stream says as it is read: what the reply has cost so far (`rc.spent`), as its record bills it at the end.
     const scanner = createSseScanner(scanFmt, { onOver: dropped.onOver });
     rc.spent = () => scanner.state.usage;
@@ -134,8 +137,9 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
     // The scanner reads the client-facing stream, which a translation may have stripped of the tier the provider named.
     tiers = createTierSniffer();
     // What the client was shown, folded into the reply as it goes out, for memory to archive on the turn its prepare
-    // opened at the end (`keepsTurn`, a muted chat's among them): never kept as text and parsed again then.
-    const fold = keepsTurn ? createSseFold(clientFmt, { onOver: dropped.onOver }) : null;
+    // opened at the end (`keepsTurn`, a muted chat's among them), and for a tick's memory calls (`ownRounds`): never kept
+    // as text and parsed again then.
+    const fold = keepsTurn || ownRounds ? createSseFold(clientFmt, { onOver: dropped.onOver }) : null;
     const cueStage = memCueSentence ? createCueStream(clientFmt, memCueSentence, { onOver: dropped.onOver }) : null;
     // Each event is parsed once on its way: every reader of a piece of the text hands what it parsed of it to the next
     // reader of the same piece (core/wire/sse.js `parseKnown`) — the memory stage to the first stage or the scanner, the
@@ -307,14 +311,19 @@ export async function streamReply(ctx, { config, log, usage, finish }, rc, loop)
     }
     scanner.end();
     st = scanner.state;
+    let j = null;
     if (fold) {
       fold.end(scanner.parsed);
-      let j = null;
       try {
         j = fold.reply();
       } catch {}
-      memAfter(clientFmt, j);
-    } else if (memTools) noteToolRounds();
+    }
+    // A tick's reply that said its end, its loop still there: its memory calls run now, each told to the loop before the
+    // reply's end reaches it (`runOwn`). One the loop does not take is asked again by it, and none of its calls runs: one
+    // that broke off, or with a line past what its readers read (`dropped`), which the loop's reader drops too and fails.
+    if (ownRounds && j && st.ended && !st.error && !dropped.any && !gone()) await runOwn(parseReply(clientFmt, j));
+    if (fold && keepsTurn) memAfter(clientFmt, j);
+    else if (memTools || ownRounds) noteToolRounds();
   }
   // A stream that stopped short of saying its end — no stop reason, finish_reason, [DONE] or final response, and no
   // error of its own — broke off mid-reply: its record says so in the words a translated stream ends with, never as a

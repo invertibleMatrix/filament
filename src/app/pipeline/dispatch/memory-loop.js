@@ -68,12 +68,20 @@ export function createMemoryLoop(ctx, deps, rc) {
   // A missed request whose filament_recall rides on the chat it names (`standIn`, memory-prepare.js) stands in that chat:
   // its calls read that chat's record, and what a reply cannot carry waits where a working request's would.
   const standIn = ctx.memory?.standIn ? { ...(memState?.prep || {}), ...ctx.memory.standIn } : memState?.prep ?? null;
-  const memTools = !!memState?.prep?.tools || (!!ctx.flags.recallTool && !!standIn) || !!down;
+  const runsMemory = !!memState?.prep?.tools || (!!ctx.flags.recallTool && !!standIn) || !!down;
+  // A loop's tick answers memory's calls itself (`ownRounds`, agent/turn.js `x-filament-answers-memory`): its reply goes
+  // to it as the model wrote it, memory's calls in view, and as the reply ends Filament runs them and tells the loop what
+  // each returned (`tellCalls`), which its next round hands the model whole. The loop's own limits bound them — its stop,
+  // its window, each round measured fresh — never a count of rounds hidden inside one call. Every other request's
+  // memory calls are answered in rounds of their own, withheld from its client (`memTools`).
+  const callId = String(ctx.headers?.["x-filament-call"] || "");
+  const ownRounds = runsMemory && !!ctx.house && !!callId && ctx.headers?.["x-filament-answers-memory"] === "1";
+  const memTools = runsMemory && !ownRounds;
   const memOn = !!memState?.prep && !memState.prep.muted && !memState.prep.quiet;
   // The reply is archived on its turn (`memAfter`) wherever memory's prepare opened one — a muted chat's too, whose turns
   // are recorded all the same — whatever memory does besides (`memOn`).
   const keepsTurn = memOn || !!memState?.prep?.turn;
-  const memCtx = memTools ? memoryToolCtx(memory, memState?.sit ?? null, standIn) : null;
+  const memCtx = runsMemory ? memoryToolCtx(memory, memState?.sit ?? null, standIn) : null;
   const maxRounds = Math.max(0, Number(cfg.memory?.autopilot?.toolIterations ?? 4));
   let memRounds = 0;
   /** @type {string[]} */
@@ -160,17 +168,25 @@ export function createMemoryLoop(ctx, deps, rc) {
     }
     noteToolRounds();
   };
-  /** The tool rounds on the record — also for a quiet request (a loop's tick), whose reply is not archived here. */
+  /**
+   * The tool rounds on the record — also for a quiet request (a loop's tick), whose reply is not archived here. A tick's
+   * calls, which its loop answers (`ownRounds`), took no round of their own.
+   */
   let noted = false;
   const noteToolRounds = () => {
-    if (!memRounds || noted) return;
+    if (!memCallNames.length || noted) return;
     noted = true;
     const recalls = memCallNames.filter((n) => n === "recall").length;
-    rec.memory = { ...(rec.memory || {}), toolRounds: memRounds, toolCalls: memCallNames.length, ...(recalls ? { recalls } : {}) };
+    const n = memCallNames.length;
+    rec.memory = { ...(rec.memory || {}), ...(memRounds ? { toolRounds: memRounds } : {}), toolCalls: n, ...(recalls ? { recalls } : {}) };
     (rec.changes ||= []).push(
-      recalls === memCallNames.length
-        ? `context: the model brought ${recalls} archived turn${recalls === 1 ? "" : "s"} or result${recalls === 1 ? "" : "s"} back through filament_recall in ${memRounds} extra round${memRounds === 1 ? "" : "s"} before answering`
-        : `memory: the model used memory tools (${[...new Set(memCallNames)].join(", ")}) in ${memRounds} extra round${memRounds === 1 ? "" : "s"} before answering`,
+      ownRounds
+        ? recalls === n
+          ? `context: the model called filament_recall ${n} time${n === 1 ? "" : "s"}; Filament answered from the archive, and the agent loop hands the model what came back in its next round`
+          : `memory: the model called memory tools (${[...new Set(memCallNames)].join(", ")}); Filament ran them, and the agent loop hands the model what came back in its next round`
+        : recalls === n
+          ? `context: the model brought ${recalls} archived turn${recalls === 1 ? "" : "s"} or result${recalls === 1 ? "" : "s"} back through filament_recall in ${memRounds} extra round${memRounds === 1 ? "" : "s"} before answering`
+          : `memory: the model used memory tools (${[...new Set(memCallNames)].join(", ")}) in ${memRounds} extra round${memRounds === 1 ? "" : "s"} before answering`,
     );
   };
   // A compaction reply that stopped at the output cap is a summary cut mid-sentence, and the client adopts it as
@@ -207,8 +223,8 @@ export function createMemoryLoop(ctx, deps, rc) {
     } catch {}
   };
   // The calls Filament ran, told to the code that made the request where it is Filament's own (`x-filament-call`): an
-  // agent loop's tick, whose chat shows each as its call (the owner's of 10-29). The client is never handed them.
-  const callId = String(ctx.headers?.["x-filament-call"] || "");
+  // agent loop's tick, whose chat shows each as its call (the owner's of 10-29), and whose next round answers each with
+  // what it returned (`ownRounds`). Any other client is never handed them.
   /** @param {any[]} calls @param {any[] | null} results  `runMemoryTools`' */
   const tellCalls = (calls, results) => {
     if (!callId || !results) return;
@@ -234,6 +250,33 @@ export function createMemoryLoop(ctx, deps, rc) {
    * @param {any[]} calls @param {"mixed" | "limit"} because
    */
   const deferRun = async (calls, because) => tellCalls(calls, await deferMemoryResults(calls, memCtx, { run: runOurs, because }));
+  /**
+   * A tick's reply has ended (`ownRounds`): its memory calls run now, each told to the loop, which answers them in its
+   * next round. Run before the reply's end reaches the loop, so the loop has every one as it reads the reply's calls.
+   * @param {any} generic  the reply as the loop was shown it, parseReply-shaped
+   */
+  const runOwn = async (generic) => {
+    // A reply cut at its ceiling as it wrote its last call never makes that call (agent/loop.js `cutReply`).
+    const cut = /^(max_tokens|length|max_output_tokens)$/.test(String(generic.stopReason || "")) && generic.blocks.at(-1)?.type === "tool_use";
+    const calls = ourCalls(cut ? { ...generic, blocks: generic.blocks.slice(0, -1) } : generic);
+    if (!calls.length) return;
+    trace?.step("the model called memory", {
+      calls: calls.map((c) => shortToolName(c.name)).join(", "),
+      note: "Filament runs them; the agent loop hands the model what came back in its next round",
+    });
+    memCallNames.push(...calls.map((c) => shortToolName(c.name)));
+    // Every call is told, a run that failed in its words: the loop answers each, and a call it was told nothing of is
+    // answered that memory's tools were not offered.
+    /** @type {any[]} */
+    let results;
+    try {
+      results = await runOurs(calls);
+    } catch (/** @type {any} */ e) {
+      log("warn", `${rec.id} memory calls failed to run: ${e.message}`);
+      results = calls.map((c) => ({ id: c.id, callId: c.callId, name: c.name, output: JSON.stringify({ error: `memory could not run the call: ${e.message}` }), ms: 0 }));
+    }
+    tellCalls(calls, results);
+  };
   /** Every round's calls and what they returned (`runRound`), in their order. @type {{ calls: any[], results: any[] }[]} */
   const answered = [];
   /**
@@ -373,6 +416,8 @@ export function createMemoryLoop(ctx, deps, rc) {
   };
   return {
     memTools,
+    ownRounds,
+    runOwn,
     keepsTurn,
     memCtx,
     maxRounds,

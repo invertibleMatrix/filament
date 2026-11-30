@@ -2168,18 +2168,22 @@ describe("the agent loop with memory on", () => {
     assert.ok(parent.memory?.chain, "the developer's request has its chain");
     const all = (await (await shim.api("/api/requests?limit=50&scope=all")).json()).requests;
     const ticks = all.filter((x) => x.agentOf === id);
-    // The memory tool round happens inside the tick's own request (the pipeline's memory loop answers and asks the
-    // upstream again), so the loop saw one round while the upstream saw two calls.
-    assert.equal(ticks.length, 1, "one tick record");
-    assert.equal(round, 2, "two upstream calls inside it");
-    assert.equal(parent.agent.rounds, 1);
-    const t = ticks[0];
-    assert.equal(t.source, "agent-tick");
-    assert.equal(t.memory?.chain, parent.memory.chain, "the tick sits on the developer's chain");
-    assert.equal(t.memory?.quiet, true, "and is quiet there");
-    assert.equal(t.memory?.tools, true);
-    assert.equal(t.memory?.toolRounds, 1);
-    assert.ok(/the model used memory tools \(remember\)/.test((t.changes || []).join("\n")), "the memory tool ran inside the tick");
+    // Memory's call is a round of the loop's own (n-memrounds): the tick's reply carried it, Filament ran it as the reply
+    // ended, and the loop's next round handed the model what it returned — two ticks, one upstream call each.
+    assert.equal(ticks.length, 2, "two tick records");
+    assert.equal(round, 2, "one upstream call each");
+    assert.equal(parent.agent.rounds, 2);
+    for (const t of ticks) {
+      assert.equal(t.source, "agent-tick");
+      assert.equal(t.memory?.chain, parent.memory.chain, "each tick sits on the developer's chain");
+      assert.equal(t.memory?.quiet, true, "and is quiet there");
+      assert.equal(t.memory?.tools, true);
+    }
+    const t = ticks.find((x) => x.memory?.toolCalls);
+    assert.ok(t, "the tick whose reply called memory");
+    assert.equal(t.memory.toolCalls, 1);
+    assert.equal(t.memory.toolRounds, undefined, "no round hidden inside it");
+    assert.ok(/the model called memory tools \(remember\); Filament ran them, and the agent loop hands the model what came back in its next round/.test((t.changes || []).join("\n")), (t.changes || []).join("\n"));
     assert.equal((await sessions()).length, before + 1, "one new session: the developer's; none for the ticks");
     const detail = await (await shim.api(`/api/memory/sessions/${parent.memory.chain}`)).json();
     assert.equal(detail.turns.length, 1, "one archived turn: the developer's message and the loop's reply, not the ticks");
@@ -2194,8 +2198,8 @@ describe("the agent loop with memory on", () => {
     let round = 0;
     brain = () => {
       round++;
-      // The first upstream call asks memory alone: Filament answers inside the tick and asks again. The second asks
-      // memory beside a call of the loop's: memory's runs now, its result rides the next request.
+      // The first upstream call asks memory alone, the second memory beside a call of the loop's: Filament runs memory's
+      // as each reply ends, and the loop answers them in its next round, beside its own.
       if (round === 1) return reply([{ type: "text", text: "Noting it." }, toolUse("mr1", "filament_memory_remember", { text: "The pill project keeps its notes in pill-notes.txt.", kind: "fact" })], "tool_use");
       if (round === 2) return reply([toolUse("ms1", "filament_memory_search", { query: "pill project notes" }), toolUse("rd1", "read", { path: "pill-notes.txt" })], "tool_use");
       return reply([{ type: "text", text: "Done." }]);
@@ -2217,10 +2221,12 @@ describe("the agent loop with memory on", () => {
     assert.equal(ends.get("mr1")?.ok, true);
     assert.match(String(ends.get("mr1")?.preview), /"stored":true/, "what came back");
     const search = starts.find((e) => e.id === "ms1");
-    assert.ok(search, "the search that rode beside the loop's read: run then, shown all the same");
+    assert.ok(search, "the search that rode beside the loop's read, shown on the run");
+    assert.equal(search.round, 2, "in the round whose model call made it");
     assert.equal(search.card?.whole, "pill project notes");
     assert.ok(String(ends.get("ms1")?.preview || "").length > 0, "what it found");
-    assert.ok(starts.some((e) => e.id === "rd1" && e.round === 1), "the loop's own call");
+    assert.ok(starts.some((e) => e.id === "rd1" && e.round === 2), "the loop's own call, in the same round");
+    assert.equal(starts.filter((e) => e.id === "mr1" || e.id === "ms1").length, 2, "each memory call drawn once");
     assert.equal((await shim.record(id)).agent.toolCalls, 1, "the loop's count is its own calls: memory's ran in the request");
   });
 
@@ -2629,7 +2635,7 @@ describe("the agent loop on a native session (HarnessV2 Phase 2)", () => {
 
   // (fails before: filament_recall came with the fold — turn 1's ticks went without it and turn 2's carried it, so the
   // tools section changed under the conversation the provider caches.)
-  test("P4: filament_recall rides every tick from the session's first (memory's tools off here), so a fold compaction leaves the tools as they were; the model asks for turn 1 and gets its tool result back verbatim, inside the tick", async () => {
+  test("P4: filament_recall rides every tick from the session's first (memory's tools off here), so a fold compaction leaves the tools as they were; the model asks for turn 1 and gets its tool result back verbatim, in the loop's next round", async () => {
     writeFileSync(join(root, "recall.txt"), "the recall note: use spaces, two of them\n");
     const id = await create("plain");
     const settings = (change) => shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: change });
@@ -2665,7 +2671,7 @@ describe("the agent loop on a native session (HarnessV2 Phase 2)", () => {
     assert.equal(folded.compaction?.method, "fold", JSON.stringify(folded));
     const r2 = await turn(id, "what did you read in turn 1?");
     assert.equal(text(r2.json.content), "In turn 1 I read recall.txt: use spaces, two of them.");
-    assert.equal(round, 4, "the recall round happened inside the tick");
+    assert.equal(round, 4, "the recall a round of the loop's own, and the round that answers");
     assert.deepEqual([toolNames[1], toolNames[2], toolNames[3]], [toolNames[0], toolNames[0], toolNames[0]], "every tick, before the fold and after, offers the same tools");
     // Turn 2's history: turn 1 folded (a stub line for the read, no tool_result), so the model needed the tool.
     const hist = bodies[2];
@@ -2673,15 +2679,21 @@ describe("the agent loop on a native session (HarnessV2 Phase 2)", () => {
     assert.ok(hist.some((m) => m.role === "assistant" && /Filament folded this turn/.test(text(m.content))), "the fold's head line");
     const rec = await shim.record(r2.headers.get("x-filament-request-id"));
     const all = (await (await shim.api("/api/requests?limit=50&scope=all")).json()).requests;
-    const tick = all.find((x) => x.agentOf === rec.id);
-    assert.ok(tick, "the tick record");
-    assert.equal(tick.memory?.recalls, 1);
-    assert.ok((tick.changes || []).some((c) => /context: the model brought 1 archived turn or result back through filament_recall/.test(c)), (tick.changes || []).join("\n"));
+    const ticks = all.filter((x) => x.agentOf === rec.id);
+    assert.equal(ticks.length, 2, "the recall's tick and the answer's");
+    const tick = ticks.find((x) => x.memory?.recalls);
+    assert.ok(tick, "the tick whose reply recalled");
+    assert.equal(tick.memory.recalls, 1);
+    assert.ok((tick.changes || []).some((c) => /context: the model called filament_recall 1 time; Filament answered from the archive, and the agent loop hands the model what came back in its next round/.test(c)), (tick.changes || []).join("\n"));
     assert.ok((tick.priorChanges || tick.changes || []).some((c) => /filament_recall offered/.test(c)) || (rec.priorChanges || []).some((c) => /filament_recall offered/.test(c)));
     assert.equal(rec.agent?.recalls, 1, "the turn's own record rolls the ticks' recalls up (the footer reads this one)");
     assert.ok((rec.changes || []).some((c) => /context: the model brought 1 archived turn or result back through filament_recall during this turn/.test(c)), (rec.changes || []).join("\n"));
     const t = await transcript(id);
-    assert.equal(t.turns[1].work.length, 0, "the recall exchange is Filament's, not the turn's work");
+    // The recall is the model's call, answered by the loop: the turn's work, as any call of its own is.
+    const blocks = t.turns[1].work.flatMap((m) => (Array.isArray(m.content) ? m.content : []));
+    assert.ok(blocks.some((b) => b?.type === "tool_use" && b.id === "rc1" && b.name === "filament_recall"), JSON.stringify(t.turns[1].work).slice(0, 400));
+    const kept = blocks.find((b) => b?.type === "tool_result" && b.tool_use_id === "rc1");
+    assert.match(typeof kept?.content === "string" ? kept.content : text(kept?.content || []), /the recall note: use spaces, two of them/, "its result kept with it, verbatim");
     assert.deepEqual(t.turns[1].final.content, [{ type: "text", text: "In turn 1 I read recall.txt: use spaces, two of them." }]);
     // The row answers the same question for the inspector.
     const row = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/recall`, { method: "POST", body: { turn: 1 } })).json();

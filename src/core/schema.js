@@ -1538,7 +1538,7 @@ export const MEMORY = group(
         "Offer the filament_memory_* tools to models.",
         "The model can search memory and past sessions, load a session, remember and forget. Filament runs the calls and asks the model again before the client sees anything.",
       ),
-      toolIterations: p("number", 4, "Most memory tool rounds per request.", ""),
+      toolIterations: p("number", 4, "Most memory tool rounds per request of a client; Filament's own agent loop answers memory's calls in its own rounds.", ""),
       loadBudgetTokens: p(
         "number",
         30000,

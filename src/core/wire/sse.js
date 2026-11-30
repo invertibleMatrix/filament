@@ -45,6 +45,10 @@ export function droppedLines(log, who, after) {
       told = true;
       log("warn", `${who}: the reply had ${pastLineMax(over.length)}, which its readers dropped: ${after}`);
     },
+    /** Whether a line was dropped. */
+    get any() {
+      return told;
+    },
   };
 }
 

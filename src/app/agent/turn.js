@@ -1714,10 +1714,13 @@ export function createAgentLoopTurn(deps) {
     const chatTtl = (!host || forked) && (doc?.model?.cacheTtl === "5m" || doc?.model?.cacheTtl === "1h") ? String(doc.model.cacheTtl) : null;
     /** @type {Record<string, string>} */
     const ttlAsked = chatTtl ? { "x-filament-cache-ttl": chatTtl } : {};
+    // A tick answers memory's calls in the loop's own next round, from what Filament tells it they returned (`onMemory`):
+    // the loop's limits bound them, never a count of rounds hidden inside one call (pipeline/dispatch/memory-loop.js).
     const tickHeaders = {
       ...lineage,
       ...ttlAsked,
       "x-filament-memory": "tools",
+      "x-filament-answers-memory": "1",
       ...(conversationId ? { "x-filament-conversation": conversationId } : {}),
       ...(chainRef ? { [CHAIN_HEADER]: chainRef } : {}),
       ...sessionNamed,

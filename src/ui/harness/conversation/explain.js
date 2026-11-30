@@ -80,7 +80,8 @@ export function renderExplain(report) {
         kv("briefing", r.memory.blocks.briefing ? `${fmt.n(r.memory.blocks.briefing)} tok in the system prompt` : r.memory.briefing ? `${r.memory.briefing} items on this message` : "none"),
         kv("this turn", r.memory.injected ? `${r.memory.injected} item${r.memory.injected === 1 ? "" : "s"} · ${fmt.n(r.memory.tokens)} tok` : "nothing added"),
         kv("goal", r.memory.blocks.goal ? `${fmt.n(r.memory.blocks.goal)} tok` : null),
-        kv("tools", r.memory.tools ? `offered${r.memory.toolRounds ? ` · used in ${r.memory.toolRounds} round${r.memory.toolRounds === 1 ? "" : "s"} (${r.memory.toolCalls} call${r.memory.toolCalls === 1 ? "" : "s"}${r.memory.recalls ? `, ${r.memory.recalls} recall${r.memory.recalls === 1 ? "" : "s"}` : ""})` : ""}` : "not offered"),
+        // A loop's tick takes no round of its own for memory's calls: its loop answers them in its next round.
+        kv("tools", r.memory.tools ? `offered${r.memory.toolRounds ? ` · used in ${r.memory.toolRounds} round${r.memory.toolRounds === 1 ? "" : "s"} (${r.memory.toolCalls} call${r.memory.toolCalls === 1 ? "" : "s"}${r.memory.recalls ? `, ${r.memory.recalls} recall${r.memory.recalls === 1 ? "" : "s"}` : ""})` : r.memory.toolCalls ? ` · called ${r.memory.toolCalls} time${r.memory.toolCalls === 1 ? "" : "s"}${r.memory.recalls ? ` (${r.memory.recalls} recall${r.memory.recalls === 1 ? "" : "s"})` : ""}, answered in the loop's next round` : ""}` : "not offered"),
         kv("loaded", r.memory.loaded ? "a past session was loaded into this request" : null),
         kv(
           "cue",

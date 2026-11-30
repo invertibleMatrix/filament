@@ -3026,7 +3026,9 @@ shown, with a dot when memory spoke at a call or has a question. Its popover lis
 - this session's switches.
 
 When the agent searches or saves memory itself, the call shows in its work as a *Recalled* or *Remembered* row: open it
-to see what it was asked and what came back. With the chat's memory tools switched off, the agent is not told of them,
+to see what it was asked and what came back. Each such call is a step of the agent's own, as a read is: it gets what came
+back whole in its next step, and a long read through memory (`filament_recall` taking a long result back part by part)
+goes on for as many calls as it takes, bounded as the rest of its turn is. With the chat's memory tools switched off, the agent is not told of them,
 and a call it makes anyway shows as *Remember* or *Recall*, Failed, with the reason: "Not run: memory's tools are off in
 this chat".
 

@@ -807,7 +807,10 @@ Tool names and schemas (Anthropic `input_schema`, converted to OpenAI function a
 Briefing text tells the model these tools exist and when to use them (references to past work, starting on a
 project, missing context, before repeating a mistake, a thread whose work is done). The **server-side loop**: when the upstream reply contains a
 `filament_memory_*` call, Filament executes it against the brain, appends the assistant message and a tool result to
-the outbound body, and re-requests the same upstream; at most `autopilot.toolIterations` (4) rounds. The client sees
+the outbound body, and re-requests the same upstream; at most `autopilot.toolIterations` (4) rounds. Filament's own
+agent loop takes no such rounds: its tick (`x-filament-answers-memory`) gets the reply with memory's calls in view,
+Filament runs them as the reply ends and tells the loop each result in-process, and the loop's next round answers each
+call whole, bounded by the loop's own limits (pipeline/dispatch/memory-loop.js `ownRounds`). The client sees
 one message: for non-streaming replies the final response is returned with usage summed; for streams, text deltas
 flow through until a memory tool block starts, that block and its stop events are withheld, the follow-up reply's
 content blocks continue with renumbered indices, and a single terminal event is sent at the end. Tool calls and

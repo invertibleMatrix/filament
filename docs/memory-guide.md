@@ -771,7 +771,7 @@ If no item and no tools came out, there is no briefing. Otherwise the text is wr
 appended to `system`, as a new text block when `system` is an array; OpenAI: appended to the system or developer
 message, or a system message is inserted first; Responses: appended to `instructions`). The ids used are recorded on
 the chain so the turn block never repeats them, an **injection** row (kind `briefing`, ids, tokens) is written to the
-archive, and a **cue** may be prepared (chapter 6.4).
+archive, and a **cue** may be prepared (chapter 6.5).
 
 That is the briefing of a session's first request. One built on a later turn — the first found no material, or the
 person let it go — would rewrite a system prompt the provider has cached, so it rides the message it was built on
@@ -1120,16 +1120,23 @@ stream cleanly with an error event rather than leaving the client hanging.
 A reply that calls both a memory tool and one of the client's tools cannot be looped: the client must run its own
 tool first. Filament forwards the reply with the memory calls removed, runs the memory calls anyway, and keeps the
 results on the chain. The client's next request of that chain (the tool-result leg) gets them appended to its newest
-message as a block of kind `tool` (chapter 5.6), so the model still receives what it asked for, one leg later.
+message as a block of kind `tool` (chapter 5.6), each whole and in its own layout, so the model still receives what it
+asked for, one leg later.
 
-In Filament's own chats each memory call the request runs, looped or deferred, is also told to the agent loop that
-sent it, in-process (never on the request's record): the chat draws it as a pill in the round that made it — what it
-was asked, and what came back — live and after a reload, from the run's log. Where a chat's memory tools are off, the
+### 6.4 Filament's own agent loop answers memory's calls itself
+
+The requests Filament's agent loop makes (its ticks) neither loop nor defer. The reply reaches the loop as the model
+wrote it, memory's calls in view; as it ends, Filament runs them (trace `the model called memory`) and tells the loop
+each, in-process (never on the request's record). The chat draws each as a pill in the round that made it — what it was
+asked, and what came back — live and after a reload, from the run's log, and the loop's next round answers each call
+with what it returned, whole, beside the results of its own calls. Memory's calls are steps of the loop's like any
+other: its stop, its context window and its compaction bound them, never `toolIterations`, so a model that reads a long
+result back part by part goes on until it has read it. Where a chat's memory tools are off, the
 briefing names none of them, and a call the model makes anyway is answered `Not run: memory's tools are off in this
 chat. Go on without them.` — by the request where it carries the recall tool alone, by the agent loop where it carries
 none — and never runs (10-28/29).
 
-### 6.4 The cue (trace: `cue placed`)
+### 6.5 The cue (trace: `cue placed`)
 
 On a session's first reply, when the briefing found related items or earlier sessions of the project, one visible line
 is put in front of the model's first text: `Memory: 2 related items, 1 earlier session here (k3f9 tray loop). Say
@@ -1974,7 +1981,7 @@ How to answer:
 
 Until you answer, the memory stays served, marked *in question* (chapter 5.7 step 9), or *said otherwise later* for a
 later value; the later value's own card says *held for your answer* and what it would replace. The first reply's cue
-says how many questions wait (chapter 6.4). A question whose memory is retired meanwhile, by you or anyone (or whose
+says how many questions wait (chapter 6.5). A question whose memory is retired meanwhile, by you or anyone (or whose
 replacement is), is withdrawn at once, saying why. Deleting a session or a project takes the questions about its
 memories with it.
 
@@ -2224,7 +2231,7 @@ the folder and the engine with the new values.
 | `autopilot.turnTokens` | `300` | Budget of the per-message block before multipliers. |
 | `autopilot.minScore` | `0.2` | Score floor for engine results (or within 60% of the query's best). |
 | `autopilot.tools` | `true` | Offer the eight memory tools to API models. |
-| `autopilot.toolIterations` | `4` | Most memory tool rounds per request. |
+| `autopilot.toolIterations` | `4` | Most memory tool rounds per request of a client; Filament's own agent loop answers memory's calls in its own rounds (chapter 6.4). |
 | `autopilot.cue` | `true` | The one-line cue on a session's first reply. |
 | `autopilot.rewrite` | `false` | When a message's own words find fewer than two memories, memory's model suggests 2-3 alternative search words and recall looks again (chapter 8.2). Off until the memory evals show it pays. |
 | `autopilot.loadBudgetTokens` | `30000` | Most tokens of past sessions one request may pull through `filament_memory_load`, across every round. |

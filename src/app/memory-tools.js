@@ -512,11 +512,13 @@ export async function deferMemoryResults(calls, ctx, { run = runMemoryTools, bec
   const results = await run(calls, ctx);
   // Each call's part of the text, under its id and the round it was called in (`round`, where the calls are more than
   // one reply's), in the rounds' order: a provider that names each reply's calls afresh (`call_0`) names a later round's
-  // as an earlier one's. The next request leaves out the results an exchange it puts back carries.
+  // as an earlier one's. The next request leaves out the results an exchange it puts back carries. Each result goes as
+  // it came back, whole and in its own layout, as a round's results do: its tool sized it to what the model asked for (a
+  // recall's part, a load's budget), and a cut would lose what the model called it for.
   const said = results.map((r) => ({
     id: String(r.id ?? ""),
     round: Number(r.round) || 1,
-    text: `Result of ${r.name}(${clip(JSON.stringify(calls.find((c) => c.id === r.id && c.round === r.round)?.input || {}), 120)}):\n${clip(r.output, 6000)}`,
+    text: `Result of ${r.name}(${clip(JSON.stringify(calls.find((c) => c.id === r.id && c.round === r.round)?.input || {}), 120)}):\n${String(r.output ?? "")}`,
   }));
   ctx.scope.defer(said.map((s) => s.text).join("\n\n"), said);
   return results;

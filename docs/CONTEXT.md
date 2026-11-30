@@ -223,7 +223,7 @@ Who does what, what is parsing and what is a model call, and when the client is 
 | `/autofit` (typed in a harness session) | the smallest prefix of oldest turns that holds the margin, summarized; the result weighed before anything is written | **yes — the session's summary writer** (Part 1 B), once — twice when the first summary came back fatter than the cut allowed | yes, for that command only; nothing else ever triggers it |
 | Memory retrieval, briefing, related-memory block | search in the local memory engine and the archive | no paid model; the engine is a local process | yes, milliseconds |
 | Memory query rewrite (off by default) | alternative search words for a message whose own words find little | **yes — memory's model**, one small call | yes, waited for; a failed rewrite is dropped |
-| Memory tools (the model asks memory mid-reply) | Filament answers the tool calls locally and asks the main model again | the **main model**, extra rounds | yes; a streaming client sees the reply only after the rounds |
+| Memory tools (the model asks memory mid-reply) | Filament answers the tool calls locally and asks the main model again; in a chat Filament runs, the agent's next step gets the answers, as for any of its tools | the **main model**, extra rounds | yes; a streaming client sees the reply only after the rounds |
 | Learner (durable facts from a session) | runs when the session has been idle for 30 minutes, or right after any compaction a window adopts (the client's own summary included): the session's own turns, in passes | yes — memory's model for the chat | **no** — always in the background |
 | The history's stamp, `count_tokens` | parsing | no | no |
 
