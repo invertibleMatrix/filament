@@ -4,7 +4,7 @@
 // processes' memory (Electron's `app.getAppMetrics()`), and every ten minutes it writes one line of it, always — the
 // curve is the evidence — to `memory.log` beside `server.log`, a file of its own so the server's output never rotates
 // it away. Each process's private memory now and its most since the last line (the spikes are peaks, not floors), the
-// windows named, and the server's own census (src/services/memory-log.js), posted over its port, with its age: the last
+// pages named — every window's and every view's (lib/renderer-names.js) —, and the server's own census (src/services/memory-log.js), posted over its port, with its age: the last
 // one a server sent before it hung is the one that matters. A server that ends writes a line at once, its last numbers
 // in it. A Filament the app attached to, or one run from a terminal, posts none, and the line says so. Each harness
 // window's page sends its own census when asked (harness-preload.cjs): its JS and Blink heaps, elements and frames, in
@@ -22,7 +22,11 @@ export const CENSUS_STALE_MS = 3 * SAMPLE_EVERY_MS;
  * @typedef {{ pid: number, type: string, name?: string, serviceName?: string, memory?: { workingSetSize?: number, peakWorkingSetSize?: number, privateBytes?: number } }} ProcessMetric
  */
 
-/** A window the app holds, named, with its page's process. @typedef {{ name: string, pid: number }} NamedWindow */
+/**
+ * A page the app holds, named (lib/renderer-names.js), with its process: a window's own page, or one drawn into a
+ * window (`view`: a machine's page, the machines' popover, a Browser pane's tab).
+ * @typedef {{ name: string, pid: number, view?: boolean }} NamedWindow
+ */
 
 /** What was seen of a process last: MB now, its most since the last line, when, and which measure it is. @typedef {{ mb: number, peakMB: number, at: number, measure: "private" | "working set" }} Seen */
 
@@ -52,7 +56,7 @@ export function pageCensusOf(raw) {
 }
 
 /**
- * The sampler. `metrics` reads the processes, `windows` names the windows' pages' processes, `write` takes a line.
+ * The sampler. `metrics` reads the processes, `windows` names the pages' processes, `write` takes a line.
  * `sample()` reads once (main calls it each minute) and writes the first reading's line and every `LINE_EVERY`th
  * after; `serverStarted(pid)` names the app's own server's process (its fork's pid); `heard(census)` keeps what that
  * server posted; `pageHeard(pid, census)` keeps what a harness page sent of itself, its process's; `serverEnded(code)`
@@ -77,14 +81,15 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
   /** @param {ProcessMetric} p */
   const seenOf = (p) => (p.memory?.privateBytes != null ? { mb: mbOfKB(p.memory.privateBytes), measure: /** @type {const} */ ("private") } : { mb: mbOfKB(p.memory?.workingSetSize ?? 0), measure: /** @type {const} */ ("working set") });
   /**
-   * What each process is: the app itself, Filament's server (by its pid, else by Electron's name for it), a window
-   * (named: every window on one process), the GPU, another.
-   * @param {ProcessMetric} p @param {Map<number, string[]>} named
+   * What each process is: the app itself, Filament's server (by its pid, else by Electron's name for it), a window or
+   * a view (named: every page on one process; a window where one of them is a window's own), the GPU, another.
+   * @param {ProcessMetric} p @param {Map<number, { names: string[], window: boolean }>} named
    */
   const kindOf = (p, named) => {
     if (p.type === "Browser") return { kind: "app" };
     if (server?.pid ? p.pid === server.pid : p.type === "Utility" && /filament server/i.test(`${p.name || ""} ${p.serviceName || ""}`)) return { kind: "server" };
-    if (named.has(p.pid)) return { kind: "window", name: /** @type {string[]} */ (named.get(p.pid)).join(" + ") };
+    const pages = named.get(p.pid);
+    if (pages) return { kind: pages.window ? "window" : "view", name: pages.names.join(" + ") };
     if (p.type === "GPU") return { kind: "gpu" };
     return { kind: String(p.type || "other").toLowerCase(), ...(p.name ? { name: String(p.name) } : {}) };
   };
@@ -116,9 +121,13 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
       for (const pid of [...last.keys()]) if (!alive.has(pid)) last.delete(pid);
       for (const pid of [...pages.keys()]) if (!alive.has(pid)) pages.delete(pid);
       if (readings++ % LINE_EVERY !== 0) return;
-      /** @type {Map<number, string[]>} */
+      /** @type {Map<number, { names: string[], window: boolean }>} */
       const byPid = new Map();
-      for (const w of named) if (w.pid > 0) byPid.set(w.pid, [...(byPid.get(w.pid) || []), w.name]);
+      for (const w of named)
+        if (w.pid > 0) {
+          const had = byPid.get(w.pid);
+          byPid.set(w.pid, { names: [...(had?.names || []), w.name], window: !!had?.window || !w.view });
+        }
       const procs = read.map((p) => {
         const seen = last.get(p.pid);
         const page = pages.get(p.pid);

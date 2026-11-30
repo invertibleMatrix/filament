@@ -25,6 +25,7 @@ import { swatchBitmap, trayRows, trayTip } from "./lib/tray.js";
 import { createLog, serverTail } from "./lib/log.js";
 import { watchRenderer, RELOAD_AFTER_MS, stoppedWords } from "./lib/renderer-watch.js";
 import { SAMPLE_EVERY_MS, createMemorySampler } from "./lib/metrics.js";
+import { nameRenderer, rendererName } from "./lib/renderer-names.js";
 import { CARD_SIZE, cardHears, cardPlace, downPage, downWords, harnessRoute, trayClick } from "./lib/card.js";
 import { alertNote, backNote, balloonOf, noteLine, restartingNote, tickNote, updateNote, updateOutNote } from "./lib/notes.js";
 import { createUpdater, installArgs, kindOf, releasesRepoOf, repoOf, STORE_PAGES } from "./lib/updates.js";
@@ -592,12 +593,24 @@ async function run() {
     return tab ? `the popped-out ${popPlaceName(tab)} pane` : "a window a page opened";
   };
   /**
-   * The app's processes' memory, read each minute and written to memory.log every ten (lib/metrics.js), the windows
+   * Every page the app holds, named, with its process: a watched window's by `windowName`, any other — a window of its
+   * own, or a view drawn into one — as it was named where it was made (lib/renderer-names.js).
+   */
+  const pagesNamed = () =>
+    webContents.getAllWebContents().flatMap((wc) => {
+      if (wc.isDestroyed()) return [];
+      const pid = wc.getOSProcessId();
+      const w = BrowserWindow.fromWebContents(wc);
+      const own = w && !w.isDestroyed() && w.webContents === wc ? w : null;
+      return pid > 0 ? [{ name: own && watched.has(own) ? windowName(own) : rendererName(wc), pid, ...(own ? {} : { view: true }) }] : [];
+    });
+  /**
+   * The app's processes' memory, read each minute and written to memory.log every ten (lib/metrics.js), every page
    * named, the server's own census, which it posts over its port, and each harness page's, which it sends when asked.
    */
   const sampler = createMemorySampler({
     metrics: () => app.getAppMetrics(),
-    windows: () => [...watched].filter(([w]) => !w.isDestroyed()).map(([w, x]) => ({ name: windowName(w), pid: x.pid() })),
+    windows: pagesNamed,
     write: (line) => memLog.write(`${line}\n`),
   });
   // A harness page's census (harness-preload.cjs), from Filament's own page in a harness window alone.
@@ -1419,6 +1432,7 @@ async function run() {
       });
       ownContents.add(w.webContents);
       guard(w.webContents);
+      nameRenderer(w.webContents, "the tray's card");
       // Esc hides it, whichever page it shows; so does a click anywhere else, as a tray's popover hides (the owner's of
       // 11-08).
       w.webContents.on("before-input-event", (e, input) => {

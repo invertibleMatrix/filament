@@ -22,6 +22,7 @@ import { glyphOf } from "../../src/ui/harness/lib/icons.js";
 import { CLAIM_FROM, checkMachine, claimOutcome, claimScript, deviceNameHere, pairOverSsh } from "./add-machine.js";
 import { cleanName } from "../../src/services/machine.js";
 import { isNewer } from "../../src/services/updates.js";
+import { nameRenderer } from "./renderer-names.js";
 import { aliasOf } from "./ssh-route.js";
 import { tailnetFilaments } from "./tailnet-peers.js";
 
@@ -632,6 +633,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   const railOf = () => {
     if (alive(rail)) return rail;
     rail = new View({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: railPreload } });
+    nameRenderer(rail.webContents, "the machines' popover");
     // See-through: the popover lies over the page it was opened from, which stays seen around it.
     rail.setBackgroundColor?.("#00000000");
     rail.webContents.on("will-navigate", (/** @type {any} */ e) => e.preventDefault());
@@ -983,6 +985,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     const prefs = remotePrefs(m);
     // Its one bridge, its page's alone: the windows its pages open are made with `prefs`, none of it.
     const view = new View({ webPreferences: machinePreload ? { ...prefs, preload: machinePreload } : prefs });
+    nameRenderer(view.webContents, `the page of ${m.name}`);
     view.setBackgroundColor?.(look().dark ? "#1e1e1e" : "#ffffff");
     /** @type {RemoteView} */
     const v = { view, at: null, shown: "", opening: false, popups: new Set(), only: "", chat: "", moves: 0 };

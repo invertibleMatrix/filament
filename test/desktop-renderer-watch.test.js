@@ -262,10 +262,10 @@ describe("main watches its windows and its memory", () => {
   test("its processes are read each minute on a timer that holds no process open, into memory.log, a file of its own", () => {
     assert.match(main, /const memLog = createLog\(join\(own, "memory\.log"\)\)/);
     assert.match(main, /metrics: \(\) => app\.getAppMetrics\(\)/);
-    assert.match(main, /setInterval\(\(\) => \{\s*try \{\s*sampler\.sample\(\);\s*\} catch \{\}\s*\}, SAMPLE_EVERY_MS\);\s*sampling\.unref\?\.\(\);/);
+    assert.match(main, /const sampling = setInterval\(\(\) => \{[^]*?try \{\s*sampler\.sample\(\);\s*\} catch \{\}\s*\}, SAMPLE_EVERY_MS\);\s*sampling\.unref\?\.\(\);/);
   });
   test("the server's census, posted over its port, is heard for the next line; its process is the fork's, and its end is written", () => {
-    assert.match(main, /c\.on\("message", \(\/\*\* @type \{any\} \*\/ m\) => \{\s*try \{\s*sampler\.heard\(m\?\.census\);/);
+    assert.match(main, /c\.on\("message", \(\/\*\* @type \{any\} \*\/ m\) => \{\s*if \(m\?\.started\) sup\.heard\(\);\s*try \{\s*sampler\.heard\(m\?\.census\);/);
     assert.match(main, /sampler\.serverStarted\(Number\(c\.pid\)\)/);
     assert.match(main, /c\.on\("exit", \(\/\*\* @type \{number\} \*\/ code\) => \{\s*try \{\s*sampler\.serverEnded\(code\);/);
   });

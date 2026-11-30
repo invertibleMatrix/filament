@@ -8,6 +8,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CENSUS_STALE_MS, LINE_EVERY, createMemorySampler } from "../desktop/lib/metrics.js";
+import { nameRenderer, rendererName, siteOf } from "../desktop/lib/renderer-names.js";
 
 /** @param {number} pid @param {string} type @param {number} privMB @param {Record<string, string>} [more] */
 const proc = (pid, type, privMB, more = {}) => ({ pid, type, ...more, memory: { privateBytes: privMB * 1024, workingSetSize: (privMB - 100) * 1024 } });
@@ -116,6 +117,33 @@ describe("the memory log", () => {
     s.sample();
     assert.equal(JSON.parse(lines[0]).procs[0].name, "the harness window + a window a page opened");
     assert.deepEqual(s.lastOf(5), { mb: 512, peakMB: 512, at: 1, measure: "working set" });
+  });
+
+  // (fails before: yes — pf-views: every page but the app's own windows was a bare "tab", so a machine's page, the
+  // popover or a Browser tab that grew could not be told apart)
+  test("every page is named: a view drawn into a window as a view, a process holding a window's own page as that window", () => {
+    /** @type {string[]} */
+    const lines = [];
+    const s = createMemorySampler({
+      metrics: () => [proc(6, "Tab", 40), proc(7, "Tab", 30)],
+      windows: () => [{ name: "the page of Office PC", pid: 6, view: true }, { name: "the Browser tab t1 at example.com", pid: 7, view: true }, { name: "the harness window", pid: 7 }],
+      write: (l) => lines.push(l),
+      now: () => 1,
+    });
+    s.sample();
+    assert.deepEqual(JSON.parse(lines[0]).procs.map((/** @type {any} */ p) => [p.kind, p.name]), [
+      ["view", "the page of Office PC"],
+      ["window", "the Browser tab t1 at example.com + the harness window"],
+    ]);
+    const named = {};
+    nameRenderer(named, "the machines' popover");
+    const moving = { url: "https://example.com/a?q=secret", getURL: () => moving.url };
+    nameRenderer(moving, () => `the Browser tab t1 at ${siteOf(moving)}`);
+    moving.url = "https://filamentdev.com/docs";
+    assert.deepEqual(
+      [rendererName(named), rendererName(moving), rendererName({ getURL: () => "https://site.test/path?x=1", getType: () => "window" }), rendererName({ getURL: () => "file:///C:/app/rail.html" }), rendererName({})],
+      ["the machines' popover", "the Browser tab t1 at filamentdev.com", "a window page at site.test", "a page at a file of the app's", "a page"],
+    );
   });
 
   // (fails before: yes — the owner's window grew 2.4 GB → 6 GB in a day and its line said only the process's size, not

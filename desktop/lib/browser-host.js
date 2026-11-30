@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { loadKey, openConfig } from "../../src/services/config/secrets.js";
 import { CDP_EVENTS, CDP_METHODS, PAGE_SIZE, filamentsOwn, pageSize } from "../../src/core/browser.js";
+import { nameRenderer, siteOf } from "./renderer-names.js";
 import { proxyConfig } from "./tunnel.js";
 
 /** The browser's one profile, apart from Filament's own pages' (BR-D9). */
@@ -409,6 +410,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
   const parking = () => {
     if (park && !park.isDestroyed()) return park;
     park = new BrowserWindow({ show: false, ...PARK_SIZE, paintWhenInitiallyHidden: true, skipTaskbar: true, title: "Filament's browser", webPreferences: { backgroundThrottling: false } });
+    nameRenderer(park.webContents, "the Browser pane's parking window");
     return park;
   };
   /**
@@ -594,6 +596,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     const had = veils.get(win);
     if (had && !had.webContents.isDestroyed()) return had;
     const v = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: "filament-veil", ...(veilPreload ? { preload: veilPreload } : {}) } });
+    nameRenderer(v.webContents, "a Browser pane's veil");
     v.setBackgroundColor?.("#00000000");
     v.webContents.on("will-navigate", (/** @type {any} */ e) => e.preventDefault());
     v.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
@@ -715,6 +718,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     if (tabs.has(tab)) return null;
     const view = new WebContentsView({ webPreferences: { session: profile(), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: true } });
     const wc = view.webContents;
+    nameRenderer(wc, () => `the Browser tab ${tab}${siteOf(wc) ? ` at ${siteOf(wc)}` : ""}`);
     /** @type {Page} */
     const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", cast: null, castSeq: 0, turn: null };
     tabs.set(tab, t);
