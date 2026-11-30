@@ -414,7 +414,7 @@ test("askChoices: the fold offered wherever it frees room, recommended at the in
   // (fails before: yes — the review of f1784963a: with nothing else to run, the card chose the fold past the line itself)
   const src = readFileSync(new URL("../src/ui/harness/conversation/interaction.js", import.meta.url), "utf8");
   assert.match(src, /return \(open\.find\(\(o\) => o\.recommended\) \|\| open\.find\(\(o\) => !o\.over\)\)\?\.id \|\| null;/, "chosen first: the recommended, else the first that is no fold past the line");
-  assert.match(src, /chosen = compactWay\(\) \|\| \(canSend \? SEND : null\);/, "and Send only where no way can run");
+  assert.match(src, /choose\(compactWay\(\) \|\| \(canSend \? SEND : null\)\);/, "and Send only where no way can run");
   assert.deepEqual(kindsOf(over).map((x) => [x.id, x.recommended]), kindsOf({ ...over, methods: { ...over.methods, fold: { ...over.methods.fold, possible: false, why: "x" } } }).map((x) => [x.id, x.recommended]), "the recommendation is the one it was when the fold could not be chosen");
   // The side model, its turns too big whole: the fold in its place where that is under the line — free, instant.
   const inst = kindsOf({ ...PLAN, writers: { ...PLAN.writers, side: { ...PLAN.writers.side, reads: "instant", after: 96_000, exact: true, cost: 0, listCost: 0, slices: 0 } } }).find((x) => x.id === "side");
