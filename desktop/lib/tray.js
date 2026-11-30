@@ -85,14 +85,18 @@ export function updateRows(u) {
 /** @param {TrayFacts} f @returns {TrayRow[]} */
 export function trayRows(f) {
   const machines = f.machines && f.machines.length > 1 ? f.machines : [];
+  // A Quit taken (the supervisor's `stopping`, which only Quit enters): its windows are gone and none opens while
+  // Filament stops; the card says how it stands.
+  const leaving = f.owned && f.state === "stopping";
+  const shut = leaving ? { enabled: false } : {};
   return [
     { id: "card", label: "Show the card" },
-    { id: "harness", label: "Open Filament" },
+    { id: "harness", label: "Open Filament", ...shut },
     // This computer's Filament in the person's own browser, paired with it by a one-time link (main.js `openInBrowser`).
-    { id: "browser", label: "Open in browser" },
-    { id: "dashboard", label: "Open the dashboard" },
+    { id: "browser", label: "Open in browser", ...shut },
+    { id: "dashboard", label: "Open the dashboard", ...shut },
     // The machines the harness window drives, where any is kept beside this computer: each its own row.
-    ...(machines.length ? [{ type: /** @type {const} */ ("separator") }, ...machines.map(machineRow)] : []),
+    ...(machines.length ? [{ type: /** @type {const} */ ("separator") }, ...machines.map((m) => ({ ...machineRow(m), ...shut }))] : []),
     { type: "separator" },
     f.owned
       ? { id: "restart", label: f.state === "restarting" ? "Restarting Filament…" : "Restart Filament", enabled: f.state === "up" || f.state === "late" || f.state === "taken" || f.state === "failed" }
@@ -104,7 +108,7 @@ export function trayRows(f) {
     { id: "notify", label: "Notifications", checked: f.notify !== false },
     ...(typeof f.updates === "boolean" ? [{ id: "updates", label: "Check for updates", checked: f.updates }] : []),
     { type: "separator" },
-    { id: "quit", label: f.owned ? "Quit (stops Filament)" : "Quit (Filament keeps running)" },
+    leaving ? { id: "quit", label: "Quitting: Filament is stopping…", enabled: false } : { id: "quit", label: f.owned ? "Quit (stops Filament)" : "Quit (Filament keeps running)" },
   ];
 }
 

@@ -2126,7 +2126,9 @@ harness comes into the same window as soon as Filament answers. Opening the app 
 meanwhile brings that window forward; it never starts a second app. Closing every window leaves
 Filament serving your agents: the tray icon, or `npm run desktop` again, brings the harness back. Quit stops
 Filament; while a turn runs it asks first — **Keep it running**, or **Quit anyway**, which cuts the turn (it goes on
-by itself at the next start). Restart, from the tray or Settings › About, is refused while a turn runs. A port
+by itself at the next start). Once you quit, the windows go at once while Filament finishes stopping: the tray says
+**Quitting: Filament is stopping…** and the card says how it stands. Restart, from the tray or Settings › About, is
+refused while a turn runs. A port
 changed in Settings takes at that restart, and the app's windows follow Filament to it.
 
 If Filament ends while the app runs it, the app starts it again within a few seconds. If it cannot start at all — a

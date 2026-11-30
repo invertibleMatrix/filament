@@ -670,6 +670,11 @@ async function run() {
   /** @param {"harness" | "dashboard"} name */
   const pageOf = (name) => `${origin}${PAGES[name]}`;
   /**
+   * A Quit taken: the Filament the app started stops for good (the supervisor's `stopping`, which only Quit enters) —
+   * its windows gone at once and none opened while it drains, the tray and the card saying it stops.
+   */
+  const leavingNow = () => owned && sup.now().state === "stopping";
+  /**
    * The app's harness or dashboard, shown; `route`, a chat's place in the harness (a row of the card's Now, a
    * notification's chat): the open window goes there without loading again, a new one opens there. `launch`: a person's
    * launch of the app while it runs asks (a double-click on its launcher): on Windows a new window shows at once, its own
@@ -678,8 +683,10 @@ async function run() {
    * first paint can outlast. A window kept maximized is shown by `maximize()` as it is made, so it never waited; the log
    * lines `launched` writes are to tell.
    * @param {"harness" | "dashboard"} name @param {string} [route] @param {{ launch?: boolean }} [o]
+   * @returns {BrowserWindow | null}  null while a Quit stops Filament (`leavingNow`)
    */
   const openWindow = (name, route = "", { launch = false } = {}) => {
+    if (leavingNow()) return null;
     const had = windows.get(name);
     if (had && !had.isDestroyed()) {
       if (had.isMinimized()) had.restore();
@@ -727,7 +734,7 @@ async function run() {
     ownContents.add(w.webContents);
     guard(w.webContents);
     if (launch && process.platform === "win32") w.show();
-    else w.once("ready-to-show", () => w.show());
+    else w.once("ready-to-show", () => void (!leavingNow() && w.show()));
     w.on("close", () => {
       keepPlace(placesFile, name, { ...w.getNormalBounds(), maximized: w.isMaximized() });
       // The pages its Browser pane showed go back to their parking: they are the chats', not the window's; its veil goes.
@@ -881,7 +888,7 @@ async function run() {
     track(w);
     ownContents.add(w.webContents);
     guard(w.webContents);
-    w.once("ready-to-show", () => w.show());
+    w.once("ready-to-show", () => void (!leavingNow() && w.show()));
     w.on("close", () => {
       keepPlace(placesFile, name, { ...w.getNormalBounds(), maximized: w.isMaximized() });
       pages.forgetWindow(w);
@@ -1134,6 +1141,9 @@ async function run() {
     paintTray();
     cardMoved();
     rail?.paint();
+    // A Quit taken: every window goes at once — none drawing, its pages a hidden window's, while Filament finishes what
+    // is in flight (up to its stop's own limit) — and the tray says it stops.
+    if (leavingNow()) for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.hide();
     // A Restart the person asked from the tray or the card: said as Filament takes it, and once it is back.
     if (state === "restarting" && restartAsked) say(restartingNote(restartAsked.inFlight));
     if (state === "up" && restartAsked) {
@@ -2131,6 +2141,7 @@ async function run() {
     const had = windows.get("harness");
     const found = !!had && !had.isDestroyed();
     const w = openWindow("harness", "", { launch: true });
+    if (!w) return void log.line("a launch asked for the harness window while the app quits: none shown");
     log.line(`a launch asked for the harness window: ${found ? "found it open" : "made one"}`);
     setTimeout(() => {
       if (w.isDestroyed()) return;

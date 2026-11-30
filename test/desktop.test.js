@@ -656,6 +656,24 @@ test("the tray: the card, open, restart while the app runs Filament, start at lo
   assert.equal(trayTip({ owned: true, state: "failed", port: 20300 }), "Filament · could not start (see server.log)");
 });
 
+// (fails before: yes — the audit of 11-29: a Quit taken kept every window shown and drawing while Filament finished
+// what was in flight, up to its stop's own limit, and the tray opened them again)
+test("a Quit taken: the windows go at once, none opens while Filament stops, the tray says it quits and the card how it stands", () => {
+  const ids = (/** @type {any[]} */ rows) => rows.map((r) => (r.type ? "-" : `${r.id}${r.enabled === false ? " (off)" : ""}`)).join(" ");
+  /** @type {any[]} */
+  const machines = [{ id: "local", name: "This computer", local: true, status: "online", needs: 0 }, { id: "m-box", name: "Studio", status: "online", needs: 1 }];
+  const rows = trayRows({ owned: true, state: "stopping", port: 1, machines });
+  assert.equal(ids(rows), "card harness (off) browser (off) dashboard (off) - machine:local (off) machine:m-box (off) - restart (off) - logon notify - quit (off)");
+  assert.equal(/** @type {any} */ (rows.at(-1)).label, "Quitting: Filament is stopping…");
+  assert.equal(ids(trayRows({ owned: true, state: "restarting", port: 1 })), "card harness browser dashboard - restart (off) - logon notify - quit", "a restart is no Quit");
+  const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
+  assert.match(main, /const leavingNow = \(\) => owned && sup\.now\(\)\.state === "stopping";/);
+  assert.match(main, /const openWindow = \(name, route = "", \{ launch = false \} = \{\}\) => \{\n    if \(leavingNow\(\)\) return null;/, "no window opens while Filament stops");
+  assert.match(main, /if \(leavingNow\(\)\) for \(const w of BrowserWindow\.getAllWindows\(\)\) if \(!w\.isDestroyed\(\)\) w\.hide\(\);/, "every window goes as the stop is taken");
+  assert.equal((main.match(/w\.once\("ready-to-show", \(\) => void \(!leavingNow\(\) && w\.show\(\)\)\);/g) || []).length, 2, "a window on its way shows not once the stop is taken");
+  assert.equal((main.match(/sup\.stop\(/g) || []).length, 2, "only Quit stops Filament for good: `stopping` is a Quit's");
+});
+
 // (fails before: yes — no desktop app; HarnessV3-Native NA2)
 test("the server's log: its lines and the app's, started again past its size with the old one kept once", () => {
   const dir = fresh();

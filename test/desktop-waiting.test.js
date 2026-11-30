@@ -114,11 +114,11 @@ test("a later launch shows its window at once on Windows and logs what it found 
   const main = read("desktop/main.js");
   const open = main.slice(main.indexOf("const openWindow = ("), main.indexOf("const openWindow = (") + 6000);
   assert.match(open, /const openWindow = \(name, route = "", \{ launch = false \} = \{\}\) => \{/);
-  assert.match(open, /if \(launch && process\.platform === "win32"\) w\.show\(\);\n {4}else w\.once\("ready-to-show", \(\) => w\.show\(\)\);/, "a launch's window at once on Windows; any other at its first paint");
+  assert.match(open, /if \(launch && process\.platform === "win32"\) w\.show\(\);\n {4}else w\.once\("ready-to-show", \(\) => void \(!leavingNow\(\) && w\.show\(\)\)\);/, "a launch's window at once on Windows; any other at its first paint, unless a Quit was taken meanwhile");
   // Every other opening (the start, the tray, a notification, the card's Now, another machine's chip) waits for its first paint.
   assert.equal((main.match(/\{ launch: true \}/g) || []).length, 1, "a later launch's alone");
   const heard = main.slice(main.indexOf("launched = (argv) => {"), main.indexOf("for (const argv of early.splice(0)) launched(argv);"));
-  assert.match(heard, /const found = !!had && !had\.isDestroyed\(\);\n {4}const w = openWindow\("harness", "", \{ launch: true \}\);\n {4}log\.line\(`a launch asked for the harness window: \$\{found \? "found it open" : "made one"\}`\);/);
+  assert.match(heard, /const found = !!had && !had\.isDestroyed\(\);\n {4}const w = openWindow\("harness", "", \{ launch: true \}\);\n {4}if \(!w\) return void log\.line\("a launch asked for the harness window while the app quits: none shown"\);\n {4}log\.line\(`a launch asked for the harness window: \$\{found \? "found it open" : "made one"\}`\);/);
   assert.match(heard, /w\.isVisible\(\) \? "visible" : "hidden"\}, \$\{w\.isFocused\(\) \? "focused" : "not focused"\}\$\{w\.isMinimized\(\) \? ", minimized" : ""\}\$\{w\.isMaximized\(\) \? ", maximized" : ""\}, its page \$\{w\.webContents\.mainFrame\?\.visibilityState \|\| "unknown"\}`\);\n {4}\}, 1500\)\.unref\?\.\(\);/, "how it stands a moment on, its page's own word too, said for both");
   const end = main.slice(main.indexOf("for (const argv of early.splice(0)) launched(argv);"));
   assert.match(end, /^for \(const argv of early\.splice\(0\)\) launched\(argv\);\n(?: {2}\/\/[^\n]*\n)+ {2}app\.on\("activate", \(_e, hasVisibleWindows\) => \{\n {4}if \(!hasVisibleWindows\) launched\(\[\]\);\n {2}\}\);\n\}/, "heard once the start has opened its window or not, and only with no window showing");
