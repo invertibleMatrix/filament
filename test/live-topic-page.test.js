@@ -1331,6 +1331,18 @@ describe("a message that waits for a running turn", () => {
     assert.deepEqual([turns[0] === read[0], turns[0].shimDismissed ?? false], [true, true], "the read's copy, the word kept");
   });
 
+  // (fails before: yes — t-card-state: the read's copy of the turn held nothing its cards kept, so a pick, a resend or an
+  // answer on its way was gone from the card drawn from it)
+  test("a read keeps what a turn's cards kept of the person's: the read's copy of the turn takes the same, so a pick or an answer on its way goes on there", async () => {
+    const { withReadRuns } = await import("../src/ui/harness/lib/turn-reads.js");
+    const { keptOfTurn } = lift(["keptOfTurn?"], { meterRecords: new WeakMap() });
+    const cardKept = { banner: { going: true }, plan: { depth: "light" } };
+    const drawn = [{ n: 3, turnId: "t3", past: true, status: "error", error: "The provider refused the request", requestIds: ["r3"], cardKept }];
+    const read = [{ n: 3, turnId: "t3", past: true, status: "error", error: "The provider refused the request", requestIds: ["r3"] }];
+    const turns = history.mergedTurns(drawn, withReadRuns(read, drawn, keptOfTurn));
+    assert.deepEqual([turns[0] === read[0], /** @type {any} */ (turns[0]).cardKept === cardKept], [true, true], "the read's copy, the same kept state");
+  });
+
   // (fails before: yes — found reading the code: with no countdown armed nothing kept the write's stop — `holdResume`
   // keeps none —, so the write ran on, "still writing", `chat.continuing` set and every later Continue on refused)
   test("a Continue on with no countdown armed is stopped by the card's own Cancel: its model's write is aborted, and the next Continue on goes", async () => {

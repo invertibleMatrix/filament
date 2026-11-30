@@ -1143,10 +1143,12 @@ export function createTimeline(host, cb) {
    */
   const askShim = (c, turn, ask, failed, dismiss) => {
     const notNow = () => { if (!cb.onTakeBack?.(c, turn)) dismiss(); };
+    const kept = keptOf(turn);
     return ask.kind === "switched" ? switchCard(turn.error, ask, {
       options: cb.switchOptions ? () => cb.switchOptions?.(c, ask) ?? Promise.resolve(null) : undefined,
       onSwitch: cb.onSwitch ? (form) => cb.onSwitch?.(c, turn, form, ask) : undefined,
       onDismiss: notNow,
+      kept: (kept.switch ??= {}),
     }) : askCard(ask.kind === "refused" ? failed : turn.error, ask, {
       options: cb.askOptions ? (once) => cb.askOptions?.(c, ask, once) ?? Promise.resolve(null) : undefined,
       writerPicker: cb.writerPicker,
@@ -1161,22 +1163,28 @@ export function createTimeline(host, cb) {
       // with the turn while it runs: a card drawn again meanwhile shows it running, and the flag under it says the
       // message waits for room.
       watch: watchCompacting,
-      pending: workOf.get(turn) || null,
+      pending: kept.ask?.work || null,
       onWorking: (w) => {
-        workOf.set(turn, w);
+        const mine = (kept.ask ??= {});
+        mine.work = w;
         const flag = view.get(turn)?.foot?.querySelector?.(".a-flag.ask");
         if (flag) flag.textContent = "waits for room";
-        const done = () => { if (workOf.get(turn) === w) workOf.delete(turn); };
+        const done = () => { if (mine.work === w) delete mine.work; };
         w.done.then(done, done);
       },
+      kept: (kept.ask ??= {}),
     });
   };
-  /** A card's Compact and send under way, by its turn (HarnessV4_Tasks U11). @type {WeakMap<any, import("./interaction.js").AskWork>} */
-  const workOf = new WeakMap();
+  /**
+   * What the cards under a turn's reply keep of the person's (interaction.js `CardKept`): on the turn, as `limitTaken`
+   * is, so the turn's next lay-out, the chat drawn again and a fresh reading of it (app.js `keptOfTurn`) draw each card
+   * as it stood. @param {any} turn @returns {import("./interaction.js").CardKept}
+   */
+  const keptOf = (turn) => (turn.cardKept ??= {});
   /** The flag under a turn stopped to ask: what its message waits for — room, once its card's Compact and send runs.
    *  False where the turn asked nothing, or failed on record (a seed its agent refused). @param {any} turn
    *  @param {import("./interaction.js").Ask | null} ask */
-  const flagOf = (turn, ask) => (ask && ask.kind !== "refused" ? (workOf.has(turn) ? "waits for room" : askFlag(ask)) : false);
+  const flagOf = (turn, ask) => (ask && ask.kind !== "refused" ? (turn.cardKept?.ask?.work ? "waits for room" : askFlag(ask)) : false);
   /** The painter of the card whose Compact and send runs now: it shows the compaction in place of the Compacting row.
    *  @type {((p: import("./compacting.js").CompactionProgress | null, o?: { onStop?: (() => any) | null, stopTitle?: string }) => void) | null} */
   let cardWork = null;
@@ -2055,7 +2063,7 @@ export function createTimeline(host, cb) {
             ? limitShim(c, turn, "", dismiss)
             : ask
               ? askShim(c, turn, ask, w.message, dismiss)
-              : errorBanner(w.message, { detail: w.detail, failure: w.failure, onRetry: retryOf(c, turn), onSignIn: signInOf(turn), onDismiss: dismiss });
+              : errorBanner(w.message, { detail: w.detail, failure: w.failure, onRetry: retryOf(c, turn), onSignIn: signInOf(turn), onDismiss: dismiss, kept: (keptOf(turn).banner ??= {}) });
       }
       v.foot = footerEl(turn, footActs(c, turn, texts), asked);
       if (turn.status !== "error") whenNear(v.root, () => attachTree(turn, c.chainId || turn.rec?.memory?.chain, turn.n ?? turn.rec?.memory?.turn));
@@ -2091,7 +2099,7 @@ export function createTimeline(host, cb) {
     const stands = cardStands(c?.turns, turn);
     return (
       flowOfferEl(turn, (words) => cb.onRunAsFlow?.(c, words)) ||
-      planOfferEl(turn, stands, { onPlan: (o) => cb.onPlanOffer?.(c, o), onJustDo: () => cb.onJustDo?.(c) }) ||
+      planOfferEl(turn, stands, { onPlan: (o) => cb.onPlanOffer?.(c, o), onJustDo: () => cb.onJustDo?.(c) }, turn.planOffer ? (keptOf(turn).plan ??= {}) : undefined) ||
       planReadyEl(turn, () => cb.onOpenPlan(), stands ? { onApprove: () => cb.onApprovePlan?.(c), onAmend: () => cb.onAmendPlan?.(c) } : null)
     );
   }
@@ -3213,7 +3221,7 @@ export function createTimeline(host, cb) {
             ? limitShim(chat, turn, live.reply?.errorDetail || turn.reply?.errorDetail || "", dismiss)
             : ask
               ? askShim(chat, turn, ask, w.message, dismiss)
-              : errorBanner(w.message, { detail: w.detail, failure: w.failure, onRetry: retryOf(chat, turn), onSignIn: signInOf(turn), onDismiss: dismiss, onToast: cb.onToast });
+              : errorBanner(w.message, { detail: w.detail, failure: w.failure, onRetry: retryOf(chat, turn), onSignIn: signInOf(turn), onDismiss: dismiss, onToast: cb.onToast, kept: (keptOf(turn).banner ??= {}) });
       }
       v.foot = footerEl(turn, footActs(chat, turn, texts), asked);
       // The tree card needs the record (for the archive's turn number) — fetched just above — and the chain. The

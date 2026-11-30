@@ -504,7 +504,7 @@ describe("the card that asks before a message is sent", () => {
     assert.equal(askFlag({ kind: "lost" }), "waits for your answer");
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
     assert.equal(timeline.split("asked = flagOf(turn, ask);").length - 1, 2, "a history turn and a turn just ended");
-    assert.match(timeline, /const flagOf = \(turn, ask\) => \(ask && ask\.kind !== "refused" \? \(workOf\.has\(turn\) \? "waits for room" : askFlag\(ask\)\) : false\);/);
+    assert.match(timeline, /const flagOf = \(turn, ask\) => \(ask && ask\.kind !== "refused" \? \(turn\.cardKept\?\.ask\?\.work \? "waits for room" : askFlag\(ask\)\) : false\);/);
     const turn = readFileSync("src/ui/harness/conversation/turn.js", "utf8");
     assert.match(turn, /failed \? h\("span", \{ class: `a-flag \$\{asked \? "ask" : "err"\}`/);
     assert.match(readFileSync("src/ui/harness.css", "utf8"), /\.a-flag\.ask \{ color: var\(--color-sys-teal-text\); \}/);
@@ -515,7 +515,7 @@ describe("the card that asks before a message is sent", () => {
     assert.equal(timeline.split("const ask = askOf(").length - 1, 2, "a history turn and a turn just ended");
     assert.equal(timeline.split("? askShim(").length - 1, 2);
     assert.match(timeline, /askCard\(ask\.kind === "refused" \? failed : turn\.error, ask, \{\s+options: cb\.askOptions \? \(once\) => cb\.askOptions\?\.\(c, ask, once\) \?\? Promise\.resolve\(null\) : undefined,/);
-    assert.match(timeline, /watch: watchCompacting,\s+pending: workOf\.get\(turn\) \|\| null,\s+onWorking: \(w\) => \{\s+workOf\.set\(turn, w\);/);
+    assert.match(timeline, /watch: watchCompacting,\s+pending: kept\.ask\?\.work \|\| null,\s+onWorking: \(w\) => \{\s+const mine = \(kept\.ask \?\?= \{\}\);\s+mine\.work = w;/);
     // The Compacting row gives way to the card that shows the compaction.
     assert.match(timeline, /compactingSaid = progress \? \{ p: progress, o \} : null;\s+\/\/ [^\n]+\n\s+if \(cardWork\) \{\s+cardWork\(progress, o\);\s+progress = null;\s+\}/);
     assert.match(timeline, /chat = c;\s+turnTops = null;\s+cardWork = null;/);
@@ -874,9 +874,93 @@ describe("the card a switch asks with", () => {
     assert.equal(!!retry.disabled, true, "it went: spent");
   });
 
+  // (fails before: yes — t-card-state: a card is drawn anew whole as the chat is drawn again (`data-self`), at each turn's
+  // end in it, and the new one stood as if nothing was picked: the person's way and form gone, a resend offered again,
+  // an answer on its way pressable a second time, a switch's forms weighed again from the start)
+  test("drawn again from what its turn keeps, each card stands as the person left it", async () => {
+    // The ask card: the way picked, the side model, More ways open; an answer on its way held, and given back on both.
+    /** @type {import("../src/ui/harness/conversation/interaction.js").AskKept} */
+    const askKept = {};
+    /** @type {any[]} */
+    const asked = [];
+    const sending = settle();
+    const askAgain = (/** @type {any} */ make) => /** @type {any} */ (askCard("q", COLD, {
+      options: async (once) => (asked.push(once), { ways: WAYS, writable: true, writer: "house-cheap", agentName: "Claude Code" }),
+      writerPicker: make,
+      onCompact: () => new Promise(() => {}),
+      onSendAsIs: () => sending.done,
+      kept: askKept,
+    }));
+    const { p: firstPicker, make: firstMake } = pickerOf();
+    const first = askAgain(firstMake);
+    await tick();
+    const checked = (/** @type {any} */ el) => waysOf(el).filter((w) => w[1] === "true").map((w) => w[0]);
+    first.querySelectorAll(".ix-way").find((/** @type {any} */ r) => nameOf(r) === "Instant fold").dispatch("click");
+    openMore(first);
+    firstPicker.pick("zai/glm-5.3-flash");
+    await tick();
+    const { p: picker, make } = pickerOf();
+    const again = askAgain(make);
+    await tick();
+    assert.deepEqual(checked(again), ["Instant fold"], "the way the person picked");
+    assert.equal(moreOpen(again), true, "More ways as they left it");
+    assert.deepEqual([picker.set[0], asked.at(-1)], ["zai/glm-5.3-flash", { model: "zai/glm-5.3-flash" }], "the side model they picked, the ways weighed for it");
+    again.querySelectorAll(".ix-way").find((/** @type {any} */ r) => nameOf(r) === "Send it as it is").dispatch("click");
+    again.querySelector(".ix-ask-act").dispatch("click");
+    const third = askAgain(pickerOf().make);
+    await tick();
+    assert.equal(third.querySelector(".ix-ask-act").disabled, true, "the send on its way: held on the card drawn again");
+    sending.end(false);
+    await tick();
+    assert.deepEqual([third.querySelector(".ix-ask-act").disabled, askKept.going], [false, undefined], "given back: it stands again");
+
+    // The switch card: the form picked, its forms weighed once for the turn, Switch and send held while it goes.
+    /** @type {import("../src/ui/harness/conversation/interaction.js").SwitchKept} */
+    const swKept = {};
+    let weighs = 0;
+    const switching = settle();
+    const sw = () => /** @type {any} */ (switchCard("q", /** @type {any} */ (askOf({ switchQuestion: SWITCH }, null)), {
+      options: async () => (weighs++, switchChoices(SWEEP, SWITCH)),
+      onSwitch: () => switching.done,
+      onDismiss: () => {},
+      kept: swKept,
+    }));
+    const s1 = sw();
+    await tick();
+    s1.querySelectorAll(".ix-choice")[3].dispatch("click");
+    const s2 = sw();
+    await tick();
+    assert.equal(weighs, 1, "weighed once for the turn");
+    assert.deepEqual(s2.querySelectorAll(".ix-choice").map((/** @type {any} */ r) => r.getAttribute("aria-checked")), ["false", "false", "false", "true"], "the form the person picked");
+    answers(s2)[0].dispatch("click");
+    const s3 = sw();
+    await tick();
+    assert.deepEqual(answers(s3).map((/** @type {any} */ b) => !!b.disabled), [true, true], "Switch and send on its way: neither sends nor gives back again");
+    switching.end(false);
+    await tick();
+    assert.deepEqual(answers(s3).map((/** @type {any} */ b) => !!b.disabled), [false, false], "given back: it stands again");
+
+    // The banner: its one resend spent on the banner drawn again too; one given back stands again on both.
+    const retryOf = (/** @type {any} */ el) => el.querySelectorAll("button").find((/** @type {any} */ b) => b.textContent === "Retry");
+    /** @type {import("../src/ui/harness/conversation/interaction.js").BannerKept} */
+    const went = {};
+    retryOf(errorBanner("refused", { onRetry: () => Promise.resolve(true), kept: went })).dispatch("click");
+    await tick();
+    assert.equal(!!retryOf(errorBanner("refused", { onRetry: () => true, kept: went })).disabled, true, "it went: spent");
+    /** @type {import("../src/ui/harness/conversation/interaction.js").BannerKept} */
+    const held = {};
+    const resend = settle();
+    retryOf(errorBanner("refused", { onRetry: () => resend.done, kept: held })).dispatch("click");
+    const b2 = errorBanner("refused", { onRetry: () => true, kept: held });
+    assert.equal(!!retryOf(b2).disabled, true, "on its way: held");
+    resend.end(false);
+    await tick();
+    assert.equal(!!retryOf(b2).disabled, false, "given back: it stands again");
+  });
+
   test("the page draws it on a switch's stopped turn, weighs its forms by the session's one preview, and sends the words again with the form chosen", () => {
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-    assert.match(timeline, /const askShim = \(c, turn, ask, failed, dismiss\) => \{\s+const notNow = [^\n]+\n\s+return ask\.kind === "switched" \? switchCard\(turn\.error, ask, \{\s+options: cb\.switchOptions \? \(\) => cb\.switchOptions\?\.\(c, ask\) \?\? Promise\.resolve\(null\) : undefined,\s+onSwitch: cb\.onSwitch \? \(form\) => cb\.onSwitch\?\.\(c, turn, form, ask\) : undefined,/);
+    assert.match(timeline, /const askShim = \(c, turn, ask, failed, dismiss\) => \{\s+const notNow = [^\n]+\n\s+const kept = keptOf\(turn\);\n\s+return ask\.kind === "switched" \? switchCard\(turn\.error, ask, \{\s+options: cb\.switchOptions \? \(\) => cb\.switchOptions\?\.\(c, ask\) \?\? Promise\.resolve\(null\) : undefined,\s+onSwitch: cb\.onSwitch \? \(form\) => cb\.onSwitch\?\.\(c, turn, form, ask\) : undefined,/);
     assert.match(timeline, /onCompact: cb\.onCompact \? \(choice, once, carry\) => cb\.onCompact\?\.\(c, turn, choice, once, ask\.kind === "lost" \? carry \?\? null : ask\.carry \?\? null\) : undefined,/);
     const app = readFileSync("src/ui/harness/app.js", "utf8");
     assert.match(app, /onSwitch: \(chat, turn, form, ask\) => \{\s+if \(turnRunsIn\(chat\)\) return false;\s+if \(form === "handoff" && ask\?\.switch\?\.handoff\) return handoffAndSend\(chat, turn, ask\.switch\.handoff\);\s+if \(form === "side" && ask\?\.switch\?\.side\) return handoffAndSend\(chat, turn, ask\.switch\.side\);\s+if \(form === "send"\) return sendAsked\(chat, turn, \{ sendAsIs: true \}\);\s+return sendAsked\(chat, turn, \{ carry: form \}\);/);

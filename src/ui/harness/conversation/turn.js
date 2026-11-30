@@ -281,13 +281,14 @@ export function planReadyEl(turn, onOpen, acts = null) {
  * @param {{ planOffer?: { depth?: string, side?: boolean } | null, status?: string, stopped?: unknown, userText?: string, cutOff?: boolean }} turn
  * @param {boolean} stands
  * @param {{ onPlan: (o: { words: string, depth: string }) => void, onJustDo: () => void }} on
+ * @param {{ depth?: string }} [kept]  the depth the person chose, kept on the turn: the offer drawn again says it
  */
-export function planOfferEl(turn, stands, on) {
+export function planOfferEl(turn, stands, on, kept = {}) {
   const words = turn.userText && turn.userText !== "(attachments)" ? String(turn.userText).trim() : "";
   const offer = turn.planOffer;
   const ended = turn.status === "done" || turn.status === "error" || (turn.status === "open" && turn.cutOff === true);
   if (!offer || !stands || !ended || turn.stopped || !words) return null;
-  let depth = PLAN_DEPTH_CHOICES.some((d) => d.key === offer.depth) ? String(offer.depth) : "standard";
+  let depth = [kept.depth, offer.depth].find((x) => PLAN_DEPTH_CHOICES.some((d) => d.key === x)) || "standard";
   /** @type {any[]} */
   const chips = [];
   const what = h("span", { class: "turn-offer-why tpo-what" }, "");
@@ -300,11 +301,11 @@ export function planOfferEl(turn, stands, on) {
     what.textContent = PLAN_DEPTH_CHOICES.find((d) => d.key === depth)?.what || "";
   };
   for (const d of PLAN_DEPTH_CHOICES) {
-    const el = h("button", { class: "tpo-depth", type: "button", role: "radio", "aria-checked": "false", title: d.what, onclick: () => { depth = d.key; paint(); } }, d.label);
+    const el = h("button", { class: "tpo-depth", type: "button", role: "radio", "aria-checked": "false", title: d.what, onclick: () => { depth = kept.depth = d.key; paint(); } }, d.label);
     chips.push({ key: d.key, el });
   }
   paint();
-  // Its depth is its own part, painted on its chips: drawn again, another offer takes its place whole.
+  // Its chips are painted by its own clicks: drawn again, another offer takes its place whole, from the depth kept.
   return h("div", { class: "turn-offer turn-plan-offer", "data-self": "" },
     h("div", { class: "tpo-head" },
       h("span", { class: "zc-btn-ic", html: ICONS.listTodo }),

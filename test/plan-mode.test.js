@@ -361,6 +361,17 @@ describe("the cards", () => {
       assert.ok(planOfferEl({ ...turn, status: "open", cutOff: true }, true, on), "so does a restart");
       assert.equal(planOfferEl({ ...turn, status: "open" }, true, on), null, "a turn still running elsewhere: not yet");
       assert.equal(planOfferEl({ ...turn, status: "streaming" }, true, on), null);
+      // (fails before: yes — t-card-state: the offer is drawn anew whole as the chat is drawn again, and the new one
+      // stood on the agent's suggestion, the person's depth gone)
+      /** @type {{ depth?: string }} */
+      const kept = {};
+      const chips = (/** @type {any} */ el) => el.querySelectorAll(".tpo-depth").map((/** @type {any} */ b) => b.getAttribute("aria-checked"));
+      planOfferEl(turn, true, on, kept).querySelectorAll(".tpo-depth")[0].dispatch("click");
+      const again = /** @type {any} */ (planOfferEl(turn, true, on, kept));
+      assert.deepEqual(chips(again), ["true", "false", "false"], "drawn again, the depth the person chose");
+      again.querySelectorAll("button")[3].dispatch("click");
+      assert.deepEqual(sent.at(-1), { words: "Add OAuth to the login", depth: "light" });
+      assert.deepEqual(chips(planOfferEl(turn, true, on, {})), ["false", "false", "true"], "another turn's: its own suggestion");
     } finally {
       doc.restore();
     }

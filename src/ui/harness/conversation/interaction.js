@@ -224,6 +224,19 @@ export function inputBlock(turn, cb, { h: mk = h } = {}) {
 }
 
 /**
+ * What a card under a reply keeps of the person's, on its turn (timeline.js `keptOf`), so a card drawn again — the
+ * turn's next lay-out, the chat drawn again, a fresh reading of the turn — stands as they left it: a pick, a resend or
+ * an answer on its way. A reload starts it afresh.
+ * @typedef {{ going?: Promise<unknown> | true }} BannerKept  `going`: its resend, sent or on its way
+ * @typedef {{ chosen?: string | null, picked?: boolean, model?: string | null, carry?: string | null, shown?: boolean,
+ *   work?: AskWork, going?: Promise<unknown> }} AskKept  the way chosen and whether the person picked it, the side model and
+ *   the form picked, More ways open; `work`, its Compact and send running; `going`, another answer on its way
+ * @typedef {{ chosen?: string | null, picked?: boolean, weighing?: Promise<SwitchOptions | null>, going?: Promise<unknown> | true }} SwitchKept
+ *   the form chosen and whether the person picked it, the forms' weighing, Switch and send on its way
+ * @typedef {{ plan?: { depth?: string }, banner?: BannerKept, ask?: AskKept, switch?: SwitchKept }} CardKept
+ */
+
+/**
  * The error banner: the one failure card (lib/failure.js), with the chat's ways on. `failure` is the message in its
  * two parts, where a failure in the one shape made it: the cause, then what it had done and what is kept; `detail`
  * what was said under it — a coding agent's own error, the body the server sent — in the card's fold. A turn its
@@ -232,15 +245,17 @@ export function inputBlock(turn, cb, { h: mk = h } = {}) {
  * that asks draws it (`askCard`).
  * @param {string} message
  * @param {{ onRetry?: () => unknown, onDismiss?: () => void, detail?: string, onToast?: (msg: string, kind?: string) => void,
- *   failure?: { head?: string, more?: string } | null, onSignIn?: (resend: () => void) => void }} [cb]
+ *   failure?: { head?: string, more?: string } | null, onSignIn?: (resend: () => void) => void, kept?: BannerKept }} [cb]
+ *   `kept`: its resend, kept on the turn (`CardKept`)
  */
 export function errorBanner(message, cb = {}) {
+  const kept = cb.kept || {};
   const copy = (/** @type {string} */ text) => {
     if (!navigator.clipboard) { cb.onToast?.("Copy failed", "err"); return; }
     navigator.clipboard.writeText(text).then(() => cb.onToast?.("Copied"), () => cb.onToast?.("Copy failed", "err"));
   };
   // One resend per banner: "Retry" and a sign-in's Send again send the same text again, so the first spends them
-  // both — the sign-in sheet's too, which calls its resend from outside the banner.
+  // both — the sign-in sheet's too, which calls its resend from outside the banner —, and the banner drawn again too.
   /** @type {HTMLButtonElement[]} */
   const senders = [];
   let spent = false;
@@ -249,25 +264,38 @@ export function errorBanner(message, cb = {}) {
   const answered = (went) => {
     if (went !== false && typeof went !== "string") return;
     spent = false;
+    delete kept.going;
     for (const b of senders) b.disabled = false;
+  };
+  /** What the resend came to, once it comes. @param {unknown} went */
+  const follow = (went) => {
+    if (went instanceof Promise) void went.then(answered, () => answered(false));
+    else answered(went);
   };
   const once = (/** @type {(() => unknown) | undefined} */ fn) => () => {
     if (spent) return;
     spent = true;
     for (const b of senders) b.disabled = true;
     const went = fn?.();
-    if (went instanceof Promise) void went.then(answered, () => answered(false));
-    else answered(went);
+    kept.going = went instanceof Promise ? went : true;
+    follow(went);
   };
   const retry = cb.onRetry ? h("button", { class: "ghost sm f-retry", type: "button", onclick: once(cb.onRetry) }, "Retry") : null;
   const signIn = cb.onSignIn ? h("button", { class: "primary sm f-sign-in", type: "button", title: "Sign the agent in, then send the turn again", onclick: () => cb.onSignIn?.(once(cb.onRetry)) }, "Sign in") : null;
   for (const b of [retry, signIn]) if (b) senders.push(/** @type {HTMLButtonElement} */ (b));
+  // A resend this banner's turn sent already, or still on its way: spent here too.
+  if (kept.going) {
+    spent = true;
+    for (const b of senders) b.disabled = true;
+    if (kept.going instanceof Promise) follow(kept.going);
+  }
   // The words with their icon, then the buttons as one group: under a long message the group wraps whole.
   const card = failureCard(h, failureWords({ error: message, failure: cb.failure, detail: cb.detail }), {
     acts: [signIn, retry, cb.onDismiss ? h("button", { class: "ghost sm", type: "button", onclick: cb.onDismiss }, "Dismiss") : null].filter(Boolean),
     onCopy: copy,
   });
-  // Its resend's state and its details' fold are its own parts: drawn again, another banner takes its place whole.
+  // Its buttons are held by its own resend: drawn again, another banner takes its place whole, from the resend kept
+  // (the details' fold the draw keeps open, timeline.js `keepOpen`).
   card.setAttribute("data-self", "");
   return card;
 }
@@ -551,10 +579,12 @@ const SEND = "send";
  *   onCompact?: (choice: string | null, once: { model?: string } | null, carry?: string) => unknown,
  *   onSendAsIs?: (carry?: string) => unknown, onNeverAsk?: (carry?: string) => unknown, onDismiss?: () => void,
  *   watch?: (paint: (p: import("./compacting.js").CompactionProgress | null, o?: { onStop?: (() => any) | null, stopTitle?: string }) => void) => () => void,
- *   pending?: AskWork | null, onWorking?: (w: AskWork) => void }} [cb]  an answer that resolves false, or to the words of
- *   why it could not go, gives the card back; `pending`, a Compact and send of this turn's still running
+ *   pending?: AskWork | null, onWorking?: (w: AskWork) => void, kept?: AskKept }} [cb]  an answer that resolves false, or
+ *   to the words of why it could not go, gives the card back; `pending`, a Compact and send of this turn's still running;
+ *   `kept`, the person's picks and an answer on its way, kept on the turn (`CardKept`)
  */
 export function askCard(message, ask, cb = {}) {
+  const kept = cb.kept || {};
   const cold = ask.kind === "cold" || ask.kind === "lost";
   // What the chat sends ahead changed: a compaction is recommended, Send it as it is after the ways.
   const changed = ask.kind === "changed";
@@ -569,19 +599,24 @@ export function askCard(message, ask, cb = {}) {
   const listed = !!cb.options && !midTurn;
   /** @type {AskOptions | null} */
   let opts = null;
-  /** The way chosen: an id of the ways, SEND, or null — the session's own way, before the ways come. @type {string | null} */
-  let chosen = null;
   /** Whether the person picked a way, so a reweigh never moves their pick. */
-  let picked = false;
+  let picked = !!kept.picked;
+  /** The way chosen: an id of the ways, SEND, or null — the session's own way, before the ways come. @type {string | null} */
+  let chosen = picked ? kept.chosen ?? null : null;
+  /** The way chosen, kept where it is the person's. @param {string | null} id */
+  const choose = (id) => {
+    chosen = id;
+    if (picked) kept.chosen = id;
+  };
   /** The ways the card shows first, kept as they came so a pick never moves a row. @type {Set<string>} */
   const first = new Set();
   /** The side model chosen on the card. @type {{ model: string | null }} */
-  const once = { model: null };
+  const once = { model: kept.model ?? null };
   const onceNow = () => (once.model == null ? null : { model: once.model });
   // A lost session's new one carries the turns in a form: the card weighs each, the server's own chosen first.
   const carries = ask.kind === "lost" && !!cb.carryOptions;
   /** The form the new session carries: the server's, until one is picked. @type {string | null} */
-  let carry = ask.kind === "lost" ? ask.carry || null : null;
+  let carry = ask.kind === "lost" ? kept.carry || ask.carry || null : null;
   /** @type {CarryChoice[]} */
   let forms = [];
   /** The question as the form picked weighs it: the sentence, the Send row and the facts say that form's size. @returns {Ask} */
@@ -623,9 +658,12 @@ export function askCard(message, ask, cb = {}) {
       return;
     }
     // An answer that could not go (a turn running, its setting not written) gives the card back, said where it
-    // failed; one that went takes the card with its row (`withoutAsked`).
-    void done.then((went) => { if (went === false || typeof went === "string") back(went); }, () => back(false));
+    // failed; one that went takes the card with its row (`withoutAsked`). A card drawn meanwhile waits on it too.
+    kept.going = done;
+    follow(done);
   };
+  /** What an answer on its way came to, once it comes. @param {Promise<unknown>} done */
+  const follow = (done) => void done.then((went) => { if (went === false || typeof went === "string") back(went); }, () => back(false));
   /** @param {string} cls @param {string} label @param {string} title @param {() => void} onclick */
   const button = (cls, label, title, onclick) => {
     const b = /** @type {HTMLButtonElement} */ (h("button", { class: cls, type: "button", title, onclick: () => { if (!b.disabled) onclick(); } }, label));
@@ -677,23 +715,24 @@ export function askCard(message, ask, cb = {}) {
   const picker = cb.writerPicker && !midTurn
     ? cb.writerPicker((name) => {
         if (!name || name === (once.model ?? opts?.writer ?? "")) return;
-        once.model = name;
+        once.model = kept.model = name;
         load();
       })
     : null;
+  if (picker && once.model != null) picker.set(once.model);
   /** The ways the side model picked here serves. */
   const writerFor = h("span", { class: "ix-ask-hint" });
   const writerRow = h("label", { class: "ix-ask-field hidden" }, "Side model", picker ? picker.el : null, writerFor);
   const onceEl = h("div", { class: "ix-ask-once hidden", title: "For this compaction only: nothing is saved to the chat's settings" },
     h("div", { class: "ix-ask-head" }, h("span", { class: "ix-ask-lead" }, "For this compaction only"), h("span", { class: "ix-ask-hint" }, "nothing is saved to the chat's settings")),
     writerRow);
-  const moreEl = h("div", { class: "ix-ask-more hidden" }, restEl, never ? h("div", { class: "ix-ask-never" }, h("span", { class: "ix-ask-hint" }, "Or stop being asked:"), never) : null);
-  let shown = false;
+  let shown = !!kept.shown;
+  const moreEl = h("div", { class: `ix-ask-more${shown ? "" : " hidden"}` }, restEl, never ? h("div", { class: "ix-ask-never" }, h("span", { class: "ix-ask-hint" }, "Or stop being asked:"), never) : null);
   const more = h("button", {
-    class: "ghost sm ix-ask-toggle hidden", type: "button", "aria-expanded": "false",
+    class: "ghost sm ix-ask-toggle hidden", type: "button", "aria-expanded": shown ? "true" : "false",
     onclick: () => {
       if (running) return;
-      shown = !shown;
+      shown = kept.shown = !shown;
       more.setAttribute("aria-expanded", shown ? "true" : "false");
       moreEl.classList.toggle("hidden", !shown);
     },
@@ -715,9 +754,9 @@ export function askCard(message, ask, cb = {}) {
       ...(o.title ? { title: o.title } : {}),
       onclick: () => {
         if (spent || o.id === carry) return;
-        carry = o.id;
+        carry = kept.carry = o.id;
         // A form past the line has room made before the message goes: Compact leads (the hunt of carry-card).
-        if (!o.fits && chosen === SEND) chosen = compactWay() || SEND;
+        if (!o.fits && chosen === SEND) choose(compactWay() || SEND);
         paint();
       },
     }, h("b", {}, o.label), o.sub ? h("span", {}, o.sub) : null, o.recommended ? h("span", { class: "ix-choice-tag" }, "Default") : null)));
@@ -729,8 +768,8 @@ export function askCard(message, ask, cb = {}) {
   /** Pick a way. @param {string} id */
   const pick = (id) => {
     if (spent) return;
-    chosen = id;
-    picked = true;
+    picked = kept.picked = true;
+    choose(id);
     paint();
   };
   /** A way as a row: a choice, its name and what it does — or why it cannot run now — and what it costs; on its right
@@ -797,6 +836,7 @@ export function askCard(message, ask, cb = {}) {
   const back = (went) => {
     spent = false;
     running = false;
+    delete kept.going;
     el.classList.remove("is-running");
     for (const x of answers) x.disabled = false;
     const why = typeof went === "string" ? went : "";
@@ -851,7 +891,7 @@ export function askCard(message, ask, cb = {}) {
       // Chosen first: the recommended way; else the first that can run, a fold past the instant line never (`over`: the
       // person's to pick); with none, Send it as it is where the card offers it. A pick of the person's stays.
       if (!picked || (chosen !== SEND && !open.some((o) => o.id === chosen)))
-        chosen = compactWay() || (canSend ? SEND : null);
+        choose(compactWay() || (canSend ? SEND : null));
       // The card's first ways (§4.12): the main ones that can run and the one chosen; with none that can run, every
       // main one, each with why. Kept as they came.
       for (const o of r.ways) if ((o.main && !o.disabled) || o.recommended || o.id === chosen) first.add(o.id);
@@ -883,6 +923,12 @@ export function askCard(message, ask, cb = {}) {
       paint();
     }).catch(() => {});
   if (cb.pending) run(cb.pending);
+  // An answer this card's turn gave that is on its way still: held here too, until it comes to something.
+  else if (kept.going) {
+    spent = true;
+    for (const x of answers) x.disabled = true;
+    follow(kept.going);
+  }
   return el;
 }
 
@@ -1054,12 +1100,15 @@ function handoffChoice(q, first) {
  * without weighing it, and only the weighing says whether it fits the new window (the hunt of 11-09) — where the
  * weighing fails, the server's stands.
  * @param {string} message @param {Ask} ask
- * @param {{ options?: () => Promise<SwitchOptions | null>, onSwitch?: (form: string) => unknown, onDismiss?: () => void }} [cb]
- *   an answer that is false, or resolves false or to the words of why it could not go, gives the card back
+ * @param {{ options?: () => Promise<SwitchOptions | null>, onSwitch?: (form: string) => unknown, onDismiss?: () => void, kept?: SwitchKept }} [cb]
+ *   an answer that is false, or resolves false or to the words of why it could not go, gives the card back; `kept`, the
+ *   form picked, the forms' weighing and an answer on its way, kept on the turn (`CardKept`): a card drawn again weighs
+ *   nothing again, nor sends twice
  */
 export function switchCard(message, ask, cb = {}) {
+  const kept = cb.kept || {};
   /** Until the forms are weighed, the one the server suggests. @type {string | null} */
-  let chosen = ask.switch?.suggested || null;
+  let chosen = (kept.picked && kept.chosen) || ask.switch?.suggested || null;
   let spent = false;
   /** Whether the forms are weighed, or none will be. */
   let weighed = !cb.options;
@@ -1072,10 +1121,16 @@ export function switchCard(message, ask, cb = {}) {
   const answered = (went) => {
     if (went !== false && typeof went !== "string") return;
     spent = false;
-    go.disabled = false;
+    delete kept.going;
+    go.disabled = !weighed || !cb.onSwitch;
     if (dismiss) dismiss.disabled = false;
     note.textContent = typeof went === "string" ? went : "";
     note.classList.toggle("hidden", !note.textContent);
+  };
+  /** What the answer on its way came to, once it comes. @param {unknown} went */
+  const follow = (went) => {
+    if (went instanceof Promise) void went.then(answered, () => answered(false));
+    else answered(went);
   };
   const goTitle = ask.switch?.loop ? "Send the message the way chosen" : "Start the new session with the turns in the form chosen, and send the message";
   /** @type {HTMLButtonElement} */
@@ -1086,8 +1141,8 @@ export function switchCard(message, ask, cb = {}) {
     if (dismiss) dismiss.disabled = true;
     note.classList.add("hidden");
     const went = cb.onSwitch?.(chosen);
-    if (went instanceof Promise) void went.then(answered, () => answered(false));
-    else answered(went);
+    kept.going = went instanceof Promise ? went : true;
+    follow(went);
   } }, weighed ? "Switch and send" : "Weighing…");
   if (!cb.onSwitch || !weighed) go.disabled = true;
   // Held while the answer is under way, as the ask card's Not now is: the message has gone, or waits on a handoff's
@@ -1102,7 +1157,12 @@ export function switchCard(message, ask, cb = {}) {
       role: "radio",
       "aria-checked": o.id === chosen ? "true" : "false",
       title: o.title,
-      onclick: () => { if (spent) return; chosen = o.id; paint(); },
+      onclick: () => {
+        if (spent) return;
+        chosen = kept.chosen = o.id;
+        kept.picked = true;
+        paint();
+      },
     }, h("b", {}, o.label), h("span", {}, o.sub), o.recommended ? h("span", { class: "ix-choice-tag" }, "Recommended") : null)));
   };
   /** The forms weighed, or not to be: Switch and send can go. Held, its face said why: the weighing can take a minute on
@@ -1113,12 +1173,24 @@ export function switchCard(message, ask, cb = {}) {
     go.title = goTitle;
     if (cb.onSwitch) go.disabled = false;
   };
-  cb.options?.().then((r) => {
+  // Weighed once for the turn: a card drawn again, the weighing done or under way, waits on that one.
+  if (cb.options) kept.weighing ??= cb.options().catch(() => null);
+  kept.weighing?.then((r) => {
     if (!r) return;
     ways = r.ways;
-    chosen = (ways.find((o) => o.recommended) || ways[0])?.id || chosen;
+    chosen = (kept.picked && ways.some((o) => o.id === kept.chosen) ? kept.chosen : null) || (ways.find((o) => o.recommended) || ways[0])?.id || chosen;
     paint();
-  }).catch(() => {}).finally(ready);
+  }).finally(() => {
+    ready();
+    if (spent) go.disabled = true;
+  });
+  // Switch and send this card's turn gave, on its way still: held here too, until it comes to something.
+  if (kept.going) {
+    spent = true;
+    go.disabled = true;
+    if (dismiss) dismiss.disabled = true;
+    follow(kept.going);
+  }
   const facts = askFacts(ask);
   return h("div", { class: "ix-error ix-resume ix-ask ix-switch", "data-self": "" },
     h("span", { class: "ix-error-main" }, h("span", { class: "ix-error-ic", html: ICONS.repeat }), h("span", { class: "ix-error-msg" }, message)),

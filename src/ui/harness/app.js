@@ -5601,14 +5601,16 @@ function meterFollows(chat) {
 const meterRecords = new WeakMap();
 /**
  * What else the page keeps of a turn, onto the same turn of a fresh reading (lib/turn-reads.js `withReadRuns`): the
- * meter's record, the way its limit card took (`limitTaken`) and its banner dismissed (`shimDismissed`) — the page's own
- * words, which no reading holds; a reload offers the card's ways, and shows the banner, again.
+ * meter's record, the way its limit card took (`limitTaken`), its banner dismissed (`shimDismissed`) and what its cards
+ * keep of the person's (`cardKept`: a pick, a resend, an answer on its way) — the page's own words, which no reading
+ * holds; a reload offers the cards' ways, and shows the banner, again.
  * @param {any} from @param {any} to
  */
 function keptOfTurn(from, to) {
   if (meterRecords.get(from)) meterRecords.set(to, meterRecords.get(from));
   if (from.limitTaken && !to.limitTaken) to.limitTaken = from.limitTaken;
   if (from.shimDismissed) to.shimDismissed = true;
+  if (from.cardKept && !to.cardKept) to.cardKept = from.cardKept;
 }
 
 /**
