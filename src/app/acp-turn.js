@@ -92,7 +92,7 @@ import { CHATS_AGENT, createSkillsBack } from "./agent/skills-back.js";
 import { sealedListText } from "./agent/envelopes.js";
 import { livePlan, planIn, reattachBlock, skillLoadOf } from "./sessions/reattach.js";
 import { fileKey } from "../adapters/tools/fs-fence.js";
-import { SIGHTING_AGENTS_LIMIT, attendShells, comeBackOf, createSightingsKeeper, newsWords, onUntoldChange, peekShellExits, peekSightings, runningShellsOf, sightFile, takeShellExits, tellShellExits, untellShellExits, wakeDue } from "../adapters/tools/hands.js";
+import { SIGHTING_AGENTS_LIMIT, attendShells, comeBackOf, createSightingsKeeper, newsWords, onUntoldChange, peekShellExits, peekSightings, runningShellsOf, sightFile, sightingKey, sightingsTaken, takeShellExits, tellShellExits, untellShellExits, wakeDue } from "../adapters/tools/hands.js";
 import { staleNames } from "./agent/stale.js";
 import { changedSecond, driftChanged, failedAgain, failingLine, listMoved, listStale, newDriftState, outsideLine, staleListLine } from "../core/drift.js";
 import { createQuiet, createSteps, QUIET_STEPS } from "../core/quiet.js";
@@ -1598,7 +1598,7 @@ export function createAcpTurn(deps) {
       if ((event === "Stop" || event === "PostToolUse") && (failingOwed || strayOwed.length || staleOwed || unplannedOwed || (event === "PostToolUse" && !quietGoing && !!quietNow()))) await stepWords({ type: event === "Stop" ? "turn-end" : "call-end" }, event === "Stop" ? "end" : steerNow?.beforeModel ? "model" : "after");
       const seen = event === "PostToolUse" && memChain && !ownCycle && !host ? agentSightings(memChain) : null;
       const own = seen && CLAUDE_FILE_TOOLS.has(name) ? payload?.tool_input?.file_path || payload?.tool_input?.notebook_path : null;
-      if (seen && typeof own === "string" && own) await sightFile(seen, resolve(workCwd, own));
+      if (seen && typeof own === "string" && own) await (name === "Read" ? sightRead(seen, call, [resolve(workCwd, own)]) : sightFile(seen, resolve(workCwd, own)));
       // A look at them goes ahead of the wait for the call's message below, which only a hook with words to say pays.
       const files = seen?.size ? await newsOf(seen, workCwd) : null;
       const errorsCame = [...errorsDue.values()].some((d) => d.lines !== undefined);
@@ -2098,6 +2098,37 @@ export function createAcpTurn(deps) {
     const errorsAsked = new Set();
     /** The calls whose hook after them came, by id: what runs after a call ran there, not again at its end. @type {Set<string>} */
     const afterHooked = new Set();
+    /**
+     * The files Filament looked at as a call's own read of them (c-news), by the call's id: at its hook after it —
+     * Claude Code's, which comes ahead of its end — or at its end, whichever came first; the other looks at them no
+     * more. A second look could find the person's change made after the agent read the file, take it for what the agent
+     * read, and the change would never be told. A look that kept no sighting (the file locked a moment) leaves the file
+     * to the other. A file it wrote is looked at again at its end: what the hooks after the write made of it — a formatter
+     * Claude Code runs beside Filament's hook — is the call's, as what Filament's own hook door ran before its look is
+     * (`postToolRun`). @type {Map<string, Set<string>>}
+     */
+    const callSighted = new Map();
+    /**
+     * Of the files a call read, resolved, those no look of the call's took yet, marked taken now.
+     * @param {string} id @param {string[]} files @returns {string[]}
+     */
+    const unsighted = (id, files) => {
+      if (!id || !files.length) return files;
+      const took = callSighted.get(id) || new Set();
+      callSighted.set(id, took);
+      return files.filter((f) => {
+        const k = sightingKey(f);
+        if (took.has(k)) return false;
+        took.add(k);
+        return true;
+      });
+    };
+    /**
+     * Filament's look at the files call `id` read, each once (`callSighted`).
+     * @param {import("../adapters/tools/hands.js").Sightings} seen @param {string} id @param {string[]} files
+     */
+    const sightRead = (seen, id, files) =>
+      Promise.all(unsighted(id, files).map((f) => sightFile(seen, f).then((kept) => void (kept || callSighted.get(id)?.delete(sightingKey(f))))));
     /** What still runs for the calls whose end came with no hook after them (`postAtEnd`). @type {Set<Promise<void>>} */
     const endRuns = new Set();
     /**
@@ -3394,8 +3425,9 @@ export function createAcpTurn(deps) {
         if (ev.status === "completed") skillLoaded(loading);
       }
       // A file it read or wrote with its own tools, or read with a command that names what it reads (Codex's `reads`):
-      // Filament sees it as it is once the call completed (c-news), under one spelling of its path, so its own edit of a
-      // file it read is the same file's (`resolve`: `H:/x` beside `H:\x`).
+      // Filament sees it as it is once the call completed (c-news) — a file it read, unless its hook after it took it
+      // first (`callSighted`) —, under one spelling of its path, so its own edit of a file it read is the same file's
+      // (`resolve`: `H:/x` beside `H:\x`).
       const reads = Array.isArray(ev.reads) ? ev.reads.filter((/** @type {any} */ p) => typeof p === "string" && p) : [];
       const sighted = kind === "execute" ? reads : [...paths, ...reads];
       if (sighted.length) callPaths.set(id, [...new Set([...(callPaths.get(id) || []), ...sighted])]);
@@ -3407,8 +3439,11 @@ export function createAcpTurn(deps) {
         callKinds.delete(id);
         inputSaid.delete(id);
         const seen = memChain && !ownCycle && !host ? agentSightings(memChain) : null;
-        if (seen && ev.status === "completed" && (kind === "read" || kind === "edit" || kind === "delete" || kind === "move" || kind === "execute"))
-          for (const p of touched) void sightFile(seen, resolve(workCwd, p));
+        if (seen && ev.status === "completed" && (kind === "read" || kind === "edit" || kind === "delete" || kind === "move" || kind === "execute")) {
+          const files = touched.map((p) => resolve(workCwd, p));
+          if (kind === "read") void sightRead(seen, id, files);
+          else for (const f of files) void sightFile(seen, f);
+        }
         // Its hook after it came first where it came (Claude Code runs it ahead of the call's end): its post-tool hooks ran there.
         // So did the language server's look at the file it wrote; else it is asked now, its words owed to the next hook.
         if (id && (callHooksOn() || errorsOn()) && !afterHooked.has(id) && !postRuns.has(id) && !ev.notRun && !refusedCalls.has(id)) {
@@ -6217,5 +6252,12 @@ export function createAcpTurn(deps) {
     );
   }
 
-  return { turn };
+  /**
+   * Until Filament's looks at the files a chat's coding agent read or wrote with its own tools are taken (hands.js
+   * `sightingsTaken`): what a test waits on before it changes one, as a person's change comes after Filament saw the
+   * file. @param {string} chainId @returns {Promise<void>}
+   */
+  const sightingsTakenOf = (chainId) => sightingsTaken(agentSightings.peek(chainId));
+
+  return { turn, sightingsTaken: sightingsTakenOf };
 }

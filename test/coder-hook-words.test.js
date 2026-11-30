@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { peekShellExits, tellLater } from "../src/adapters/tools/hands.js";
 import { FAKE_ACP_AGENT, parseSse, startApp } from "./helpers/app.js";
 import { callsIn, hookedIn, queuedIn } from "./helpers/fake-calls.js";
-import { removeDirs, scaledMs, until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 describe("Filament's words reach Claude with its hooks (k3)", () => {
   /** @type {Awaited<ReturnType<typeof startApp>>} */
@@ -418,7 +418,7 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     const t = await turn(id, "~readslashed notes.txt ~queue");
     await reached(t.runId, "q1", "tool-start");
     // Filament has the file as it read it (its read's end, taken without blocking), then the person edits it.
-    await new Promise((r) => setTimeout(r, scaledMs(300)));
+    await /** @type {any} */ (shim.app).sightingsTaken(id);
     writeFileSync(join(folder, "notes.txt"), "one\ntwo, the person's\n");
     for (const g of ["q1", "q2", "end"]) open(g);
     await words(t.res);
@@ -430,6 +430,22 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     assert.ok((await notesOf(t.runId)).includes("acp: files cc read changed since — told with its next hook"));
   });
 
+  // (fails before: yes — Filament looked at the file again at the read's end, after its hook had, and took the person's
+  // change made between them for what the agent read: the change was never told)
+  test("a file it read that someone changed between its read's hook and its end goes with the hook after its next call", async () => {
+    fresh();
+    writeFileSync(join(folder, "between.txt"), "one\n");
+    const id = await session();
+    const from = mark();
+    const t = await turn(id, "~ownread between.txt ~theirchange ~queue");
+    for (const g of ["q1", "q2", "end"]) open(g);
+    await words(t.res);
+    const note = "Note: a file you read changed since — the developer, a formatter or a command made the change. It was made on purpose: take it into account, and don't undo it unless asked. Read it again before you rely on what you read of it:\n- between.txt: 1 line added.";
+    assert.deepEqual(hookedIn(calls).slice(from.h), [note]);
+    const posted = callsIn(calls).slice(from.c).filter((c) => c.method === "hook");
+    assert.deepEqual(posted.map((c) => [c.event, c.answer === "{}"]), [["PostToolUse", true], ["PostToolUse", false], ["PostToolUse", true], ["Stop", true]], "q1's hook alone carried it");
+  });
+
   // (fails before: yes — its own edit's hook comes ahead of the edit's end, so the file it wrote looked changed by someone else)
   test("a file it read and then wrote itself is no one else's change: the hook after its own edit names nothing", async () => {
     fresh();
@@ -438,10 +454,24 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     const from = mark();
     const t = await turn(id, "~readslashed mine.txt ~qedit mine.txt ~queue");
     await reached(t.runId, "q1", "tool-start");
-    await new Promise((r) => setTimeout(r, scaledMs(300)));
+    await /** @type {any} */ (shim.app).sightingsTaken(id);
     for (const g of ["q1", "q2", "end"]) open(g);
     await words(t.res);
     assert.equal(readFileSync(join(folder, "mine.txt"), "utf8"), "one\na line of its own\n", "its edit wrote it");
+    assert.deepEqual(hookedIn(calls).slice(from.h), [], "nothing said of its own write");
+  });
+
+  // (fails before: no — held: a file it wrote is seen again at the call's end, so what a hook of Claude Code's own
+  // made of the write beside Filament's is the call's, as it was)
+  test("a formatter's rewrite of the file it edited, beside Filament's hook, is the call's own: nothing said", async () => {
+    fresh();
+    writeFileSync(join(folder, "formatted.txt"), "one\n");
+    const id = await session();
+    const from = mark();
+    const t = await turn(id, "~readslashed formatted.txt ~qedit formatted.txt ~theirchange ~queue");
+    for (const g of ["q1", "q2", "end"]) open(g);
+    await words(t.res);
+    assert.equal(readFileSync(join(folder, "formatted.txt"), "utf8"), "one\na line of its own\na line of its formatter's\n", "its edit, then its formatter, wrote it");
     assert.deepEqual(hookedIn(calls).slice(from.h), [], "nothing said of its own write");
   });
 

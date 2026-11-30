@@ -285,6 +285,8 @@ const SCOUT = { role: "scout", description: "Map it under a look", goal: "know w
 const FORK_ASK = "The person's message, sent while the agent worked:";
 /** What is still open, said where a sub-agent's change waited long in the turn (agent/still-open.js `openWords`). */
 const MT04_WORDS = "A sub-agent's change still waits for you to apply it";
+/** What is said of a file the agent read that changed since (agent/stale.js). */
+const MT07_WORDS = "you read changed since — the developer";
 /** The person's words that reach a coding agent bare: the word in them that shows they came. */
 const MT18_WORDS = "PARITY-MT18: use the notes folder.";
 /** The person's objection to the calls the agent just proposed, and what Filament's refusal of them says with it. */
@@ -426,7 +428,13 @@ export const STEPS = {
     const id = await stage.open(agent);
     // Codex reads the file with its shell, a command that names what it reads.
     const reads = agent === "codex" ? "~readfile mt07/notes.txt" : "~readslashed mt07/notes.txt";
-    const session = agent === "native" ? (await turn(stage, id, "read the notes")).session : await nextStep(stage, agent, id, reads, { after: [agent === "codex" ? "rf_mt07_notes_txt" : "rs1"], between: change });
+    // The person's change comes after Filament saw the file as the agent read it: a coding agent's read is seen once its
+    // call ended, a look that takes a moment more (acp-turn.js `sightingsTaken`).
+    const later = async () => {
+      await /** @type {any} */ (stage.shim.app).sightingsTaken(id);
+      change();
+    };
+    const session = agent === "native" ? (await turn(stage, id, "read the notes")).session : await nextStep(stage, agent, id, reads, { after: [agent === "codex" ? "rf_mt07_notes_txt" : "rs1"], between: later, heard: MT07_WORDS });
     return stage.observe(agent, "mt-07", from, { main: [session] });
   },
   // The agent's work reaches a subfolder with an instruction file of its own.
@@ -697,7 +705,7 @@ export const probes = (stage) => (void stage, {
   // Each of the three: the command's end — the loop's shell, a coding agent's command —, the line it watched for, and
   // the come-back.
   "MT-06": { step: "mt-06", every: [[/\[Filament: background shell [^\n]* exited with code/, "[Filament: your background command"], "printed a line you watch for", "[Filament: the time you set has come"] },
-  "MT-07": { step: "mt-07", marker: "you read changed since — the developer", own: "files.changeNoticedMidTurn" },
+  "MT-07": { step: "mt-07", marker: MT07_WORDS, own: "files.changeNoticedMidTurn" },
   "MT-08": { step: "mt-08", marker: '<folder-instructions file="mt08/AGENTS.md">' },
   "MT-09": { step: "mt-09", marker: "\n\nIts report:\nSUB REPORT: two files." },
   "MT-10": { step: "mt-10", marker: "sealed — from your background sub-agent" },

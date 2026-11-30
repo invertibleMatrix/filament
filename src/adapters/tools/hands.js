@@ -478,7 +478,7 @@ const isGone = (e) => e?.code === "ENOENT" || e?.code === "ENOTDIR";
  * read's left behind by the agent's own edit and told as someone else's change) —, and Windows names a file the same in
  * any case. @param {string} abs
  */
-const sightingKey = (abs) => {
+export const sightingKey = (abs) => {
   const one = resolve(abs);
   return process.platform === "win32" ? one.toLowerCase() : one;
 };
@@ -551,32 +551,45 @@ const sawAs = (seen, abs, held, stamp) => {
   if (seen.size > SIGHTINGS_LIMIT) seen.delete(/** @type {string} */ (seen.keys().next().value));
   if (held.text != null) keepTexts(seen);
 };
-/** The sightings `sightFile` is still taking, by the agent's sightings: a look waits for them (`peekSightings`). @type {WeakMap<Sightings, Set<Promise<void>>>} */
+/** The sightings `sightFile` is still taking, by the agent's sightings: a look waits for them (`peekSightings`). @type {WeakMap<Sightings, Set<Promise<boolean>>>} */
 const sighting = new WeakMap();
 /**
  * The agent has the file as it is now, read here (c-news): a coding agent's own read or write, which its tools made, so
  * Filament looks at the file itself, without blocking. One past MAX_FILE_BYTES is seen by its size and time alone; one
  * not there, or no file, is seen not at all. Its size and time are the ones before its bytes were read: a write that
  * lands while they are read moves them, and the next look reads the file again (the review of 11-11). The next look
- * waits for it, so the agent's own edit just before is never taken for someone else's.
- * @param {Sightings | null | undefined} seen @param {string} abs @returns {Promise<void>}
+ * waits for it, so the agent's own edit just before is never taken for someone else's. → whether it kept a sighting.
+ * @param {Sightings | null | undefined} seen @param {string} abs @returns {Promise<boolean>}
  */
 export function sightFile(seen, abs) {
-  if (!seen) return Promise.resolve();
+  if (!seen) return Promise.resolve(false);
   const taking = sighting.get(seen) || new Set();
   sighting.set(seen, taking);
   const look = (async () => {
     try {
       const st = await stat(abs);
-      if (!st.isFile()) return void forgetSighting(seen, abs);
+      if (!st.isFile()) {
+        forgetSighting(seen, abs);
+        return false;
+      }
       const bytes = st.size <= MAX_FILE_BYTES ? await readFile(abs) : null;
       sawFile(seen, abs, bytes, { size: st.size, mtimeMs: st.mtimeMs });
+      return true;
     } catch {
       forgetSighting(seen, abs);
+      return false;
     }
   })().finally(() => taking.delete(look));
   taking.add(look);
   return look;
+}
+/**
+ * Until the looks `sightFile` is still taking for the agent's sightings are done, those begun meanwhile too: a look at
+ * what changed waits for them (`peekSightings`).
+ * @param {Sightings | null | undefined} seen @returns {Promise<void>}
+ */
+export async function sightingsTaken(seen) {
+  for (let taking = seen ? sighting.get(seen) : null; taking?.size; ) await Promise.all(taking);
 }
 /** Bytes as text, or null where they are not (a NUL in them: an image, a binary). @param {Buffer} bytes */
 const textOfBytes = (bytes) => {
@@ -633,8 +646,7 @@ export async function changedSightings(seen, o = {}) {
  * @returns {Promise<{ changes: { abs: string, was: string | null, now: string | null, gone?: boolean, notFile?: boolean }[], commit: () => void }>}
  */
 export async function peekSightings(seen, { limit = STALE_CHECKS, rotate = STALE_ROTATE } = {}) {
-  const taking = seen ? sighting.get(seen) : null;
-  if (taking?.size) await Promise.all(taking);
+  await sightingsTaken(seen);
   if (!seen?.size) return { changes: [], commit: () => {} };
   const keys = [...seen.keys()];
   const older = keys.slice(0, Math.max(0, keys.length - limit));
@@ -721,18 +733,21 @@ export async function peekSightings(seen, { limit = STALE_CHECKS, rotate = STALE
 /**
  * Each agent's `Sightings` across its turns, by a key the caller makes (its session and agent): what the turn layer
  * keeps. In memory only — after a restart one read gives a file back — and the least recently used agent dropped.
- * @returns {(key: string) => Sightings}
+ * `peek`: an agent's, where it has any, without using them.
+ * @returns {((key: string) => Sightings) & { peek: (key: string) => Sightings | null }}
  */
 export const createSightingsKeeper = (limit = SIGHTING_AGENTS_LIMIT) => {
   /** @type {Map<string, Sightings>} */
   const all = new Map();
-  return (key) => {
+  /** @param {string} key */
+  const of = (key) => {
     const seen = all.get(key) || new Map();
     all.delete(key);
     all.set(key, seen);
     if (all.size > limit) all.delete(/** @type {string} */ (all.keys().next().value));
     return seen;
   };
+  return Object.assign(of, { peek: (/** @type {string} */ key) => all.get(key) ?? null });
 };
 
 /** A file's first `n` bytes, as latin1 (one character a byte), read without blocking. @param {string} abs @param {number} n */

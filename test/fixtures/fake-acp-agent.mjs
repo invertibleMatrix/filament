@@ -2649,7 +2649,8 @@ async function handle(m) {
     // against its tool's output (claude.exe 0.3.300); one of another shape is passed by, the original kept (k15). What
     // the model read is said back, `read:<text>`, and FAKE_ACP_SEEN records it (`result`). The call's end carries the
     // file's text as it is, as the adapter's own hook after the call sees it, whatever another hook rewrote; Claude's raw
-    // messages carry the call, the result its model read and its words.
+    // messages carry the call, the result its model read and its words. `~theirchange`: the person's edit of the file
+    // lands after its hook and before its end, as a save may while the adapter ends the call.
     const readFile = /~ownread (\S+)/i.exec(text);
     if (readFile) {
       const path = join(s.cwd, readFile[1]);
@@ -2663,6 +2664,7 @@ async function handle(m) {
       const read = rewrite?.type === "text" && typeof rewrite?.file?.content === "string" ? rewrite.file.content : content;
       seen("result", sessionId, { tool: "Read", text: read, rewritten: rewrite !== undefined });
       res("rf1", read);
+      if (/~theirchange\b/i.test(text)) appendFileSync(path, "a line of the person's\n");
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "rf1", status: "completed", content: [{ type: "content", content: { type: "text", text: content } }], ...named("Read") });
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `read:${read} ` }, ...(claude ? { messageId: "m_rf1_said" } : {}) });
       asst("m_rf1_said", [{ type: "text", text: `read:${read} ` }]);
@@ -2977,8 +2979,10 @@ async function handle(m) {
             ? await fetch(s.mcpUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: own.name, arguments: own.args } }) }).then((x) => x.json()).catch((e) => ({ error: { message: e.message } }))
             : { error: { message: "no MCP server" } };
           seen("answer", sessionId, { tool: own.name, text: (r.result?.content || []).map((c) => c.text).join(""), error: r.error?.message ?? null });        }
-        // Its hook after the call runs as the call ends, before its result goes on (k3).
+        // Its hook after the call runs as the call ends, before its result goes on (k3). `~theirchange`: a hook of Claude
+        // Code's own that rewrites the file it edited — a formatter — ends beside Filament's, ahead of the call's end.
         await afterHook(s, sessionId, "PostToolUse", { tool_name: tool, tool_input: input, tool_response: edits ? { filePath: edits } : { stdout: `${step} done` }, tool_use_id: step });
+        if (edits && /~theirchange\b/i.test(text)) appendFileSync(edits, "a line of its formatter's\n");
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: step, status: "completed", ...named(tool) });
         res(step, `${step} done`);
         for (const p of q.waiting.splice(0)) { echo(p.words); write({ jsonrpc: "2.0", id: q.active, result: { stopReason: "end_turn" } }); q.active = p.id; speak(`heard:${p.words} `); }

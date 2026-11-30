@@ -4014,6 +4014,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     liveWords,
     // What turns owe Filament's next tool answer to their agents, for the same reason: a test counts what a turn owed.
     toolTails,
+    // Until Filament's looks at what a chat's coding agent read are taken, for the same reason: a test changes a file
+    // the agent read only once Filament saw it as the agent did, as a person's change comes after.
+    sightingsTaken: agentTurn.sightingsTaken,
     // What is still open for each chat's main agent, for the same reason: a test sees that a turn's end let go of its record.
     stillOpen,
     // The coding agents' accounts, for the same reason: a test hears an agent's report as its bridge passes it on.
