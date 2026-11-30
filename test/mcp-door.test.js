@@ -262,19 +262,38 @@ describe("Filament's MCP door", () => {
     const ref = await serve(t, "stdio");
     /** @type {string[]} */
     const said = [];
-    const [given] = await door.set(base, "chat-10", [ref.spec], { cwd: folder, said: (l) => void said.push(l) });
+    /** @type {import("../src/core/ports.js").McpReach[]} */
+    const reached = [];
+    const [given] = await door.set(base, "chat-10", [ref.spec], { cwd: folder, said: (l) => void said.push(l), reach: (r) => void reached.push(r) });
     const { conn: whole } = await agentAt(t, given);
     assert.equal(whole.tools.length, 6, "no split: every tool");
     assert.equal(door.holdSplit("chat-10", "k1", { ref: ["ask", "wait"] }), true);
     assert.equal(door.holdSplit("chat-none", "k1", { ref: [] }), false, "no chat at the door, nothing held");
-    const { conn } = await agentAt(t, { name: given.name, url: withSplit(given.url, "k1") });
+    // A split's session has Filament's door, as an agent's with a budget for its servers' tools is given it.
+    const doored = (/** @type {string} */ key) => {
+      const u = new URL(withSplit(given.url, key));
+      u.searchParams.set("door", "1");
+      return u.href;
+    };
+    const { conn } = await agentAt(t, { name: given.name, url: doored("k1") });
     assert.deepEqual(conn.tools.map((x) => x.tool).sort(), ["ask", "wait"], "its share alone");
     door.holdSplit("chat-10", "k1", { ref: ["ask"] });
     await conn.relist?.();
     assert.deepEqual(conn.tools.map((x) => x.tool).sort(), ["ask", "wait"], "fixed as it opened: a split held again later moves nothing it declares");
-    assert.deepEqual(said, ["mcp: 2 of ref's 6 tools declared to the agent within its budget for its servers' tools; at Filament's door, each reached through its mcp tool: report, add_tool, later, big"], "said once, in the server's own order");
-    const { conn: unknown } = await agentAt(t, { name: given.name, url: withSplit(given.url, "gone") });
+    assert.deepEqual(said, ["mcp: 2 of ref's 6 tools declared to the agent; at Filament's door, each reached through its mcp tool: report, add_tool, later, big"], "said once, in the server's own order");
+    const { conn: unknown } = await agentAt(t, { name: given.name, url: doored("gone") });
     assert.deepEqual(unknown.tools, [], "a split the chat holds no more (a restart): every tool at the door, none left out unseen");
+    // (fails before: yes — s6 g-ui: the chat heard nothing of how its agent was given the server, for its panel)
+    assert.deepEqual(reached[0], { server: "ref", problem: null, stale: false }, "reached, as the first session opened");
+    const counts = reached.filter((r) => r.tools != null).map((r) => [r.tools, r.direct, r.door, r.left]);
+    assert.deepEqual([counts[0], counts.at(-1)], [[6, 6, 0, 0], [6, 0, 6, 0]], "every tool in its own list with no split; none, at the door, with a split it no longer holds");
+    assert.ok(counts.some((c) => c.join() === "6,2,4,0"), JSON.stringify(counts));
+    assert.equal(reached.filter((r) => r.tools == null).length, 1, "its reach told once while it answers");
+    door.holdSplit("chat-10", "k3", { ref: ["ask", "wait"] });
+    const { conn: bare } = await agentAt(t, { name: given.name, url: withSplit(given.url, "k3") });
+    assert.equal(bare.tools.length, 2);
+    assert.deepEqual(said.at(-1), "mcp: 2 of ref's 6 tools declared to the agent; with no door of Filament's in its session, reached no way: report, add_tool, later, big");
+    assert.deepEqual(reached.filter((r) => r.tools != null).at(-1), { server: "ref", tools: 6, direct: 2, door: 0, left: 4, problem: null, stale: false });
   });
 
   // (fails before: yes — a server's tools went to every agent as listed, and each agent's program dropped, cut or renamed
@@ -332,8 +351,19 @@ describe("Filament's MCP door", () => {
 
   test("a server that does not start is said to the agent in words at initialize", { timeout: 60_000 }, async (t) => {
     const { door, base, folder } = await hosted(t);
-    const [given] = await door.set(base, "chat-8", [{ name: "gone", command: process.execPath, args: ["-e", "process.exit(3)"] }], { cwd: folder });
+    /** @type {import("../src/core/ports.js").McpReach[]} */
+    const reached = [];
+    const [given] = await door.set(base, "chat-8", [{ name: "gone", command: process.execPath, args: ["-e", "process.exit(3)"] }], { cwd: folder, reach: (r) => void reached.push(r) });
     await assert.rejects(connectMcp({ name: "gone", url: given.url, type: "http" }, { timeoutMs: 20_000 }), /MCP server gone did not answer/);
+    await assert.rejects(connectMcp({ name: "gone", url: given.url, type: "http" }, { timeoutMs: 20_000 }), /MCP server gone did not answer/);
+    // (fails before: yes — s6 g-ui: the chat's turn heard nothing of it, for its page and its panel)
+    assert.equal(reached.length, 1, `told once while it stays down: ${JSON.stringify(reached)}`);
+    assert.deepEqual([reached[0].server, reached[0].stale, reached[0].tools], ["gone", false, undefined]);
+    assert.match(String(reached[0].problem), /exited \(code 3\)/);
+    assert.doesNotMatch(String(reached[0].problem), /asked again/, "the same words while it stays down");
+    // (fails before: yes — the reviewer's of 11-30: a turn that ended before it could say it left the next none to say)
+    await door.set(base, "chat-8", [{ name: "gone", command: process.execPath, args: ["-e", "process.exit(3)"] }], { cwd: folder, reach: (r) => void reached.push(r) });
+    assert.deepEqual(reached.slice(1), [{ server: "gone", problem: reached[0].problem, stale: false }], "told again as the next turn begins");
     // (fails before: yes — the door said when it would be asked again, a count of seconds, which a session's context held)
     const as = { limits: null, door: true, split: null };
     const [first] = await door.tools("chat-8", as, ["gone"]);

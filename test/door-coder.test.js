@@ -249,4 +249,29 @@ describe("Antigravity at Filament's door, end to end: its door calls, and its ow
     assert.deepEqual(unseen.filter((n) => !words.includes(`mcp__filament__${n}:`)), [], `named at the door: ${words}`);
     assert.doesNotMatch(String(prompted.text), /context for this session changed/, "nothing said changed at its first prompt");
   });
+
+  // (fails before: yes — s6 g-ui: a server that did not start was said on the record alone, and the chat's MCP servers
+  // panel said nothing of how Antigravity was given each server)
+  test("the chat's panel says how Antigravity was given each server, every tool's way in; one that does not start is said on the chat's page, once", { timeout: 120_000 }, async () => {
+    const planted = { name: "planted", command: process.execPath, args: [join(FIXTURES, "mcp-bulk-server.mjs")] };
+    const broken = { name: "broken", command: process.execPath, args: [MCP_FIXTURE, "--crash"] };
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "agycli/gemini-3.8-flash-high", preset: "plain", settings: { plugins: { mcp: [FILES, planted, broken] } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const id = String((await r.json()).id);
+    const first = await turn(id, "hello", "prompt");
+    const notices = first.events.filter((e) => e.type === "agent-notice");
+    assert.deepEqual(notices.map((e) => [e.severity, e.title]), [["warning", "MCP server broken could not be reached: Antigravity has none of its tools"]], JSON.stringify(notices));
+    assert.match(String(notices[0].description), /exited \(code 3\)/);
+    const panel = await (await shim.api(`/api/mcp-servers?scope=${encodeURIComponent(`chat:${id}`)}`)).json();
+    const reachOf = (/** @type {string} */ name) => panel.servers.find((/** @type {any} */ s) => s.name === name)?.reach;
+    const files = reachOf("files");
+    assert.deepEqual([files?.agent, files?.problem, files?.left, files?.direct + files?.door], ["Antigravity", null, 0, files?.tools], JSON.stringify(files));
+    const bulk = reachOf("planted");
+    assert.deepEqual([bulk?.tools, bulk?.left, bulk?.direct + bulk?.door], [64, 0, 64], `every tool's way in: ${JSON.stringify(bulk)}`);
+    assert.ok(bulk.door > 0 && bulk.direct > 0, `past its budget, the rest through Filament's lookup: ${JSON.stringify(bulk)}`);
+    assert.deepEqual([reachOf("broken")?.tools, reachOf("broken")?.stale], [null, false]);
+    assert.match(String(reachOf("broken")?.problem), /exited \(code 3\)/);
+    const second = await turn(id, "again", "prompt");
+    assert.equal(second.events.filter((e) => e.type === "agent-notice").length, 0, "said once while it stays down for the same reason");
+  });
 });

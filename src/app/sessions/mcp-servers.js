@@ -83,13 +83,14 @@ async function readText(path) {
 const SOURCE_WORD = Object.freeze({ "claude-desktop": "claude", cursor: "cursor", codex: "codex" });
 
 /**
- * @param {{ sessions: any, memory: any, config: { get: () => any }, tests?: Map<string, TestResult>, connect?: typeof connectMcp,
+ * @param {{ sessions: any, memory: any, config: { get: () => any }, tests?: Map<string, TestResult>, reach?: ReturnType<typeof import("../mcp-reach.js").createMcpReach> | null, connect?: typeof connectMcp,
  *   now?: () => number, home?: string, appData?: string, codexHome?: string, platform?: string, read?: (path: string) => Promise<string | null>,
  *   signIns?: ReturnType<typeof import("./mcp-sign-in.js").createMcpSignIns> | null, ownName?: (projectId: string) => string | null,
  *   pluginServers?: (p: Place) => import("../plugins.js").PluginServer[] }} deps
  *   `sessions`: the sessions service — each layer's one writer (`patchDefaults`, `patchProjectSettings`,
  *   `patchSettings`) and a chat's folder (`launchInfo`)
  *   `tests`: each server's last test by `specKey`, shared with the New Task board (HarnessV4_Settings_Plan HC-26)
+ *   `reach`: how each chat's agent was last given its servers (app/mcp-reach.js, s6 g-ui), on a chat's rows
  *   `home`, `appData`, `codexHome`, `platform`: where the other apps keep their files; `read`: a file's text, null when
  *   none is there
  *   `signIns`: the sign-ins to remote servers (HS-7): each HTTP row's state, a test's token, Sign in and Sign out
@@ -97,7 +98,7 @@ const SOURCE_WORD = Object.freeze({ "claude-desktop": "claude", cursor: "cursor"
  *   `pluginServers`: the servers the plugins on at a place bring (app/plugins.js `serversAt`): the broadest layer of
  *   its list, each a row marked with its plugin, which the place may test, sign in to, load and switch, never edit
  */
-export function createMcpServers({ sessions, memory, config, tests = new Map(), connect = connectMcp, now = Date.now, home = homedir(), appData = "", codexHome = "", platform = process.platform, read = readText, signIns = null, ownName = () => null, pluginServers = () => [] }) {
+export function createMcpServers({ sessions, memory, config, tests = new Map(), reach = null, connect = connectMcp, now = Date.now, home = homedir(), appData = "", codexHome = "", platform = process.platform, read = readText, signIns = null, ownName = () => null, pluginServers = () => [] }) {
   const archive = () => {
     const a = memory?.archive;
     if (!a) throw refusal(503, "no archive: a project's and a chat's servers are kept in it");
@@ -245,8 +246,10 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     const space = spaceAbove(p);
     // A row that names the Space above (from it, switched or picked there) says it by its name.
     const named = space ? { spaceId: space, spaceName: ownName(space) || "its Space" } : {};
+    // A chat's server that is on says how the chat's agent was last given it (s6 g-ui).
+    const given = p.chainId && reach ? reach.of(p.chainId) : null;
     // Yours first, then the plugins', then those that wait for a value on their plugin's sheet.
-    const rows = [...merged.filter((s) => s.from !== "plugin"), ...merged.filter((s) => s.from === "plugin")].map((s) => ({ ...rowOf(s, p, theirs.get(s.name)), ...named }));
+    const rows = [...merged.filter((s) => s.from !== "plugin"), ...merged.filter((s) => s.from === "plugin")].map((s) => ({ ...rowOf(s, p, theirs.get(s.name)), ...named, ...(s.on && given?.has(s.name) ? { reach: given.get(s.name) } : {}) }));
     const waiting = ps.filter((s) => !s.spec && !merged.some((m) => m.name === s.name)).map((s) => ({ ...waitingRow(s), ...named }));
     return {
       scope: p.scope,

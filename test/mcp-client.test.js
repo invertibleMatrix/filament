@@ -961,6 +961,18 @@ describe("MCP tools through the loop", () => {
     assert.ok(e1?.ok, "the echo ran on the first turn");
     assert.equal(events.find((e) => e.type === "tool-start" && e.name === "mcp__notes__echo")?.args, '{"text":"hello"}');
     assert.ok(events.some((e) => e.type === "ask" && e.kind === "permission" && e.tool === "mcp__notes__write_note"));
+    // (fails before: yes — s6 g-ui: a server the agent could not reach was said on the record alone, and the chat's MCP
+    // servers panel said nothing of how its agent was given each)
+    const notices = events.filter((e) => e.type === "agent-notice");
+    assert.deepEqual(notices.map((e) => [e.round, e.severity, e.title]), [[0, "warning", "MCP server broken could not be reached: Filament's own agent has none of its tools"]]);
+    assert.match(String(notices[0].description), /^MCP server broken exited \(code 3\)/);
+    const events2 = (await (await shim.api(`/api/runs/${encodeURIComponent(r2.rid)}/events?limit=500`)).json()).events || [];
+    assert.equal(events2.filter((e) => e.type === "agent-notice").length, 0, "said once while it stays down for the same reason");
+    const panel = await (await shim.api(`/api/mcp-servers?scope=${encodeURIComponent(`chat:${id}`)}`)).json();
+    const reachOf = (/** @type {string} */ name) => panel.servers.find((/** @type {any} */ s) => s.name === name)?.reach;
+    assert.deepEqual({ ...reachOf("notes"), at: 0 }, { agent: "Filament's own agent", tools: 6, direct: 6, door: 0, left: 0, problem: null, stale: false, at: 0 });
+    assert.deepEqual([reachOf("broken")?.tools, reachOf("broken")?.stale], [null, false]);
+    assert.match(String(reachOf("broken")?.problem), /^MCP server broken exited \(code 3\)/);
   });
 
   // (fails before: yes — the bug hunt of 10-30: the turn said the server offers 100 tools, and nothing of the rest)

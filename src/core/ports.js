@@ -256,6 +256,15 @@
  * @typedef {{ name: string, args: Record<string, any>, pair: (callId: string) => void }} HandedBack
  */
 /**
+ * How an agent was given one of its chat's MCP servers, as a turn met it (s6 g-ui): Filament's door as the agent's
+ * session listed the server's tools (http/mcp-connector.js), the loop as its turn offered them (app/agent/turn.js). Of
+ * the tools the server lists (`tools`), those in the agent's own list (`direct`), those it reaches through Filament's
+ * lookup alone (`door`, the mcp tool) and those it reaches no way (`left`); `problem`, why the server could not be
+ * reached, the same words while it stays down, and `stale` where the agent was given the tools it last listed
+ * meanwhile. One that names no `tools` (a request that met the server down, or up again) leaves the counts as they were.
+ * @typedef {{ server: string, tools?: number, direct?: number, door?: number, left?: number, problem: string | null, stale?: boolean }} McpReach
+ */
+/**
  * What Filament keeps whole of the tool answers a reader took only a head of, and the binary parts its program would
  * lose, each conversation's under its key (app/result-store.js, s6 g-results): `put` an answer, its pointer back; `get`
  * it by its pointer; `putFile` a part's bytes, the path back.

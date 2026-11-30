@@ -79,7 +79,9 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * fingerprint; "" for none yet), how many times an edit of the person's changed them (`edits`), and the agents' sessions on it.
  * `carried`: the tools held by the agents' sessions the door ended under them (their chat let go of, or the most
  * sessions passed), whose agents may come back in a session of their own, and are told the tools changed where they did.
- * @typedef {{ chat: string, name: string, sig: string, spec: McpSpec, key: string, served: string, edits: number, sessions: Set<DoorSession>, carried: Set<string> }} Held
+ * `down`: why it did not answer as its chat last heard (`DoorChat.reach`), and whether its agent was given the tools it
+ * last listed meanwhile (`stale`); null where it answered, unset until then.
+ * @typedef {{ chat: string, name: string, sig: string, spec: McpSpec, key: string, served: string, edits: number, sessions: Set<DoorSession>, carried: Set<string>, down?: { problem: string, stale: boolean } | null }} Held
  */
 /**
  * A chat at the door: its servers by name, and what its newest turn gave — the folder they work in, the environment one
@@ -91,13 +93,16 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * `splits`: the declared share of each of its servers' tools by a session's split of its agent's budget (`holdSplit`,
  * s6 g-agy), by the split's key, the newest last. `handedBack`: told of each call of the agent's own handed back to it
  * (`HandedBack`), so its turn pairs it with the agent's call it came in. `idle`: its newest turn's clock on a call of a
- * server with none of its own, where nobody watches that turn (core/call-clock.js `unwatchedClock`).
- * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, idle?: { ms: number, words: string } | null, calls: number, redact: (() => ((text: string) => string) | null) | null, handedBack: ((h: HandedBack) => void) | null, running?: Map<string, Running>, splits?: Map<string, Map<string, Set<string>>> }} DoorChat
+ * server with none of its own, where nobody watches that turn (core/call-clock.js `unwatchedClock`). `reach`: told how
+ * its agent was given each server (`McpReach`, s6 g-ui) — as a session lists its tools, and as one stops answering, or
+ * answers again.
+ * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, idle?: { ms: number, words: string } | null, calls: number, redact: (() => ((text: string) => string) | null) | null, handedBack: ((h: HandedBack) => void) | null, reach: ((r: McpReach) => void) | null, running?: Map<string, Running>, splits?: Map<string, Map<string, Set<string>>> }} DoorChat
  */
 /**
  * A call the agent made itself handed back (core/ports.js), its `pair` setting `Running.callId`.
  * @typedef {import("../core/ports.js").HandedBack} HandedBack
  */
+/** @typedef {import("../core/ports.js").McpReach} McpReach */
 /**
  * An agent's MCP session on one server: the version it was answered in, its streams for what the server says by itself
  * (GET), and its requests under way by id, which its `notifications/cancelled` or its hang-up ends. `declared`: the
@@ -311,9 +316,28 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
     }
     return { conn, problem: s.problem, cause: s.cause ?? s.problem };
   };
-  /** The server's connection, or the problem thrown in words — a server's own words redacted. @param {Held} h */
+  /**
+   * How the chat's agent was given a server, told to the chat's newest turn (`DoorChat.reach`): a turn's fault is its own,
+   * never the agent's request's. @param {Held} h @param {McpReach} r
+   */
+  const tellReach = (h, r) => {
+    try {
+      chats.get(h.chat)?.reach?.(r);
+    } catch (/** @type {any} */ e) {
+      log("warn", `[mcp door] how ${h.name} was given could not be told to its chat's turn: ${e?.message || e}`);
+    }
+  };
+  /**
+   * The server's connection, or the problem thrown in words — a server's own words redacted. Its chat hears as it stops
+   * answering, and as it answers again. @param {Held} h
+   */
   const reached = async (h) => {
-    const { conn, problem } = await connOf(h);
+    const { conn, problem, cause } = await connOf(h);
+    const down = problem ? { problem: redactSecrets(cause || problem), stale: !!conn } : null;
+    if (h.down === undefined || down?.problem !== h.down?.problem || down?.stale !== h.down?.stale) {
+      h.down = down;
+      tellReach(h, { server: h.name, problem: down?.problem ?? null, stale: !!down?.stale });
+    }
     if (!conn) throw rpcError(-32603, redactSecrets(`MCP server ${h.name} did not answer: ${problem || "no connection"}`));
     return conn;
   };
@@ -560,13 +584,17 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         // program leaves none out unseen.
         const conn = await reached(h);
         h.served = s.holds = toolsPrint(conn);
-        const served = servedOf(s, h.name, conn.tools.map((t) => t.raw));
+        const raw = conn.tools.map((t) => t.raw);
+        const served = servedOf(s, h.name, raw);
         s.own = served.own;
-        // Named by their own names, as the person knows them, whatever the agent was given them by.
-        const left = served.left.join(", ");
-        if (left && left !== s.left)
-          chats.get(h.chat)?.said(`mcp: ${served.tools.length} of ${h.name}'s ${served.tools.length + served.left.length} tools declared to the agent within its budget for its servers' tools; at Filament's door, each reached through its mcp tool: ${left}`);
+        // Named by their own names, as the person knows them, whatever the agent was given them by: those its split left
+        // to the door, and those its program would take under no name or past its schema's cap (core/tool-shape.js).
+        const elsewhere = raw.map((t) => String(t.name)).filter((n) => !served.listed.has(n));
+        const left = elsewhere.join(", ");
+        const c = chats.get(h.chat);
+        if (left && left !== s.left) c?.said(`mcp: ${served.tools.length} of ${h.name}'s ${raw.length} tools declared to the agent; ${s.door ? "at Filament's door, each reached through its mcp tool" : "with no door of Filament's in its session, reached no way"}: ${left}`);
         s.left = left;
+        tellReach(h, { server: h.name, tools: raw.length, direct: served.tools.length, door: s.door ? elsewhere.length : 0, left: s.door ? 0 : elsewhere.length, problem: h.down?.problem ?? null, stale: !!h.down?.stale });
         return { tools: served.tools };
       }
       case "tools/call": {
@@ -632,22 +660,23 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
      * ask; one no longer listed answers no more. `idleMs`: how long the chat's servers stay unasked, the clock its agent
      * holds its session by; `busy`: whether one of the chat's turns runs now, which keeps them however long it runs;
      * `idle`: the turn's clock on a call of a server with none of its own, where nobody watches it (`DoorChat`); `redact`: the chat's redaction as its settings stand, which each call's answer goes through; `handedBack`: told of
-     * each call of its agent's own handed back as it ran past its clock (`HandedBack`). A spec the person edited is connected again before the turn goes on: where its tools are what an agent was served,
+     * each call of its agent's own handed back as it ran past its clock (`HandedBack`); `reach`: told how its agent was
+     * given each server (`McpReach`). A spec the person edited is connected again before the turn goes on: where its tools are what an agent was served,
      * nothing the agent holds changes; where they changed, its `edits` says so — as for one given again after its chat
      * went, from what the door remembers of it.
      * @param {string} base  Filament's own address @param {string} chat
      * @param {readonly (McpSpec & { note?: string, load?: string })[]} list
-     * @param {{ cwd?: string, env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, idle?: { ms: number, words: string } | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: HandedBack) => void) | null }} [o]
+     * @param {{ cwd?: string, env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, idle?: { ms: number, words: string } | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: HandedBack) => void) | null, reach?: ((r: McpReach) => void) | null }} [o]
      * @returns {Promise<DoorGiven[]>}
      */
-    async set(base, chat, list, { cwd = "", env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null, idle = null, redact = null, handedBack = null } = {}) {
+    async set(base, chat, list, { cwd = "", env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null, idle = null, redact = null, handedBack = null, reach = null } = {}) {
       if (!list.length) {
         void drop(chat, "the chat no longer lists its MCP servers");
         return [];
       }
-      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, calls: 0, redact, handedBack };
+      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, calls: 0, redact, handedBack, reach };
       chats.delete(chat);
-      chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, redact, handedBack }));
+      chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, redact, handedBack, reach }));
       // Past the most chats, the one given longest ago goes — one at work stays, and the door holds one more meanwhile.
       for (const [k, held] of [...chats]) {
         if (chats.size <= CHATS_MAX) break;
@@ -685,6 +714,9 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
           if (conn?.alive() && toolsPrint(conn) !== h.served) h.edits++;
         }),
       );
+      // One still down as the turn begins is told to it again: whether the chat's page said so, to its agent now, is the
+      // turn's to weigh — a turn before may have ended before it could say it.
+      for (const h of c.servers.values()) if (h.down) tellReach(h, { server: h.name, problem: h.down.problem, stale: h.down.stale });
       return list.map((s) => {
         const h = /** @type {Held} */ (c.servers.get(s.name));
         return {

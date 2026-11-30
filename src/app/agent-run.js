@@ -1549,6 +1549,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       for (const s of early.splice(0)) clearTimeout(s.timer);
       return closing;
     },
+    /** Whether the turn is over (`close`): what it takes since is no one's to see. */
+    closed: () => closing !== null,
     /** The round the turn is in: 0 before the agent's first model call. */
     round: () => round,
     /**

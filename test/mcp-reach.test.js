@@ -1,0 +1,48 @@
+// @ts-check
+// How each chat's agent was last given its MCP servers (app/mcp-reach.js, s6 g-ui): what its turns say is kept for the
+// chat's panel, and a server met down anew is said once on the chat's page.
+// (fails before: yes — no turn kept how its agent was given a chat's servers, and one it could not reach was said on the
+// record alone)
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { createMcpReach, unreachedNotice } from "../src/app/mcp-reach.js";
+
+describe("a chat's MCP reach", () => {
+  test("kept by chat and server; a server down is owed a line until one is shown, then not again while it stays down", () => {
+    let t = 1000;
+    const reach = createMcpReach({ now: () => t });
+    assert.deepEqual(reach.note("c1", "Antigravity", { server: "gh", tools: 120, direct: 40, door: 80, left: 0, problem: null }), { down: false });
+    assert.deepEqual(reach.of("c1").get("gh"), { agent: "Antigravity", tools: 120, direct: 40, door: 80, left: 0, problem: null, stale: false, at: 1000 });
+    assert.equal(reach.of("c2").size, 0, "another chat's servers are its own");
+    t = 2000;
+    const down = { server: "gh", problem: "MCP server gh exited (code 3)", stale: true };
+    assert.deepEqual(reach.note("c1", "Antigravity", down), { down: true });
+    assert.deepEqual(reach.of("c1").get("gh"), { agent: "Antigravity", tools: 120, direct: 40, door: 80, left: 0, problem: "MCP server gh exited (code 3)", stale: true, at: 2000 }, "the counts it does not say kept");
+    // (fails before: yes — the reviewer's of 11-30: a line was marked said as it was heard, so a turn refused before its
+    // run stood never showed it, and the next one did not either)
+    assert.deepEqual(reach.note("c1", "Antigravity", down), { down: true }, "heard again before any line was shown: still owed");
+    assert.deepEqual(reach.owed("c1", "gh", "Antigravity"), down);
+    reach.said("c1", "gh", "Antigravity");
+    assert.equal(reach.owed("c1", "gh", "Antigravity"), null);
+    assert.deepEqual(reach.note("c1", "Antigravity", down), { down: false }, "shown: not again while it stays down");
+    // (fails before: yes — the reviewer's of 11-30: a server whose output changes at each try was said at each)
+    assert.deepEqual(reach.note("c1", "Antigravity", { server: "gh", problem: "MCP server gh exited (code 3): pid 4242" }), { down: false }, "other words while it stays down");
+    assert.equal(reach.of("c1").get("gh")?.problem, "MCP server gh exited (code 3): pid 4242", "the panel says the newest");
+    assert.deepEqual(reach.note("c1", "Codex", { server: "gh", problem: "MCP server gh: connection refused" }), { down: true }, "another agent has not been told");
+    assert.equal(reach.of("c1").get("gh")?.tools, null, "another agent's counts are not this one's");
+    assert.deepEqual(reach.note("c1", "Antigravity", { server: "gh", problem: null }), { down: false });
+    reach.said("c1", "gh", "Antigravity");
+    assert.deepEqual(reach.note("c1", "Antigravity", down), { down: true }, "down again after it answered, a mark made while it answered aside");
+  });
+
+  test("a problem's secrets are not kept, nor said", () => {
+    const reach = createMcpReach();
+    const problem = "MCP server gh: HTTP 401 — Bearer abcdefghijklmnopqrstuvwxyz0123 refused";
+    reach.note("c", "Claude Code", { server: "gh", problem });
+    assert.doesNotMatch(String(reach.of("c").get("gh")?.problem), /abcdefghijklmnop/);
+    const n = unreachedNotice({ server: "gh", problem }, "Claude Code");
+    assert.deepEqual([n.type, n.severity, n.title], ["agent-notice", "warning", "MCP server gh could not be reached: Claude Code has none of its tools"]);
+    assert.doesNotMatch(String(n.description), /abcdefghijklmnop/);
+    assert.equal(unreachedNotice({ server: "gh", problem: "down", stale: true }, "Codex").title, "MCP server gh did not answer: Codex was given the tools it last listed, and each call of them says it is down");
+  });
+});

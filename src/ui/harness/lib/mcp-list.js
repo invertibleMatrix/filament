@@ -339,8 +339,29 @@ export function clocksWords(spec) {
 }
 
 /**
+ * How the chat's agent was last given a server (s6 g-ui), in a line, or null where no turn of the chat met it: reached
+ * or why not, and of its tools how many the agent has in its own list, how many through Filament's lookup (the mcp
+ * tool) and how many no way.
+ * @param {any} row @param {number} [now]
+ * @returns {{ text: string, bad?: boolean, title?: string } | null}
+ */
+export function reachLine(row, now = Date.now()) {
+  const r = row.reach;
+  if (!r) return null;
+  const ago = agoWords(r.at, now);
+  if (r.problem && !r.stale) return { text: `${r.agent} could not reach it · ${ago}: ${r.problem}`, bad: true };
+  if (r.stale) return { text: `${r.agent} has the tools it last listed: it did not answer · ${ago}: ${r.problem}`, bad: true };
+  const n = Number(r.tools);
+  const parts = [r.direct ? `${r.direct} in its own list` : "", r.door ? `${r.door} through Filament's lookup` : "", r.left ? `${r.left} it cannot reach` : ""].filter(Boolean);
+  const tools =
+    r.tools == null ? "reached" : n === 0 ? "it lists no tools" : r.direct === n ? `all ${n} tools in its own list` : r.door === n ? `all ${n} tools through Filament's lookup` : `${n} tools — ${parts.join(", ")}`;
+  return { text: `${r.agent}: ${tools} · ${ago}`, ...(r.left ? { bad: true, title: "The chat's record names each and why" } : {}) };
+}
+
+/**
  * The row's lines under its name, past what it runs: why it is on or off where that is another layer's word, whose
- * server it replaces, the account and the load this place picked over what it inherits, its sign-in, and its last test.
+ * server it replaces, the account and the load this place picked over what it inherits, its sign-in, how the chat's
+ * agent was last given it (`reachLine`), and its last test.
  * A plugin's server names the page its plugin is switched on at (Library › Plugins & Connectors), save in that page's own
  * list (`pluginsPage`, the owner's of 11-09), which would point at itself.
  * @param {any} row @param {string} at @param {number} now @param {string} [here]  the place in its own words, as `chipOf`
@@ -369,12 +390,15 @@ export function rowLines(row, at, now, here = LAYER_WORDS[at], { pluginsPage = f
   if (clocked) out.push({ text: clocked });
   const signed = signInLine(row, now);
   if (signed) out.push(signed);
+  const reached = reachLine(row, now);
+  if (reached) out.push(reached);
   const t = row.test;
   // A sign-in under way stands in for the test that asked for it.
   if (t?.signIn && row.signIn?.state === "waiting") return out;
   // A row that needs a sign-in, or whose sign-in was refused, says that alone until it is tested: nothing to test yet.
+  // One the chat's agent was given says so in place of a test.
   if (!t) {
-    if (row.signIn?.state !== "asks" && row.signIn?.state !== "refused") out.push({ text: "Not tested since Filament started" });
+    if (!reached && row.signIn?.state !== "asks" && row.signIn?.state !== "refused") out.push({ text: "Not tested since Filament started" });
   }
   else if (t.ok) out.push({ text: `${t.words} · tested ${agoWords(t.at, now)}` });
   else out.push({ text: t.words, bad: true });
@@ -950,9 +974,11 @@ export function createMcpList(o, io = {}) {
     const chip = chipOf(row, at(), placeWords());
     const loadChip = loadChipOf(row);
     const lines = [...rowLines(row, at(), now(), placeWords(), { pluginsPage: o.pluginsPage === true }), ...(o.more && !row.orphan ? o.more(row) : [])];
-    // The dot says a sign-in under way, or one its server ended or asks for, before a test that went well earlier.
+    // The dot says a sign-in under way, or one its server ended or asks for, before a test that went well earlier; else
+    // the newer of its test and the chat's agent's reach of it.
     const st = row.signIn?.state;
-    const dot = st === "waiting" ? " is-wait" : st === "ended" || st === "asks" || st === "refused" ? " is-bad" : row.test ? (row.test.ok ? " is-ok" : " is-bad") : "";
+    const met = row.reach && (!row.test || row.reach.at > row.test.at) ? !row.reach.problem : row.test ? !!row.test.ok : null;
+    const dot = st === "waiting" ? " is-wait" : st === "ended" || st === "asks" || st === "refused" ? " is-bad" : met == null ? "" : met ? " is-ok" : " is-bad";
     const sign = signInOf(row);
     const signedIn = sign.st === "in" || sign.st === "ended";
     // A plugin's server: what it starts is its plugin's — no Edit, Remove or switch here —; one that waits for a value

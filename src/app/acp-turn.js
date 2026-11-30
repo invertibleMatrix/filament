@@ -38,6 +38,7 @@ import { sendJson } from "./pipeline/respond.js";
 import { createAgentReply } from "./acp-wire.js";
 import { createTurnCollector } from "./acp-collect.js";
 import { WRITING_KINDS, createAgentRun } from "./agent-run.js";
+import { unreachedNotice } from "./mcp-reach.js";
 import { EMPTY_REPLY_LINE, addedFoldersOf, disabledTools, fencedAdded, fencedFolderWords, folderRefusalOf, folderVerdict, loopConfig, projectPermissions, realFolder, sessionMode, worktreeReadsOf } from "./agent/turn.js";
 import { asksFirst, ruleFor, rulesFrom } from "./agent/rules.js";
 import { coderForkPrompt, coderSteerGate, weighAside } from "./agent/steer-fork.js";
@@ -1043,6 +1044,12 @@ export function createAcpTurn(deps) {
      * yet paired with the agent's call each came in (`handedBackOf`). @type {import("../core/ports.js").HandedBack[]}
      */
     const handedBackRuns = [];
+    // How the chat's own agent was given each server (s6 g-ui), kept for its MCP servers panel; one it could not reach is
+    // said on the chat's page, once while it stays down — held until the turn's run stands, which the agent's session
+    // opens after, and marked said only once the run took it: a turn that never shows it leaves it to the next.
+    const reachNoted = memChain && !host && !ownCall ? deps.mcpReach || null : null;
+    /** The servers whose line the page owes, by name, and what says them once the run stands. @type {{ say: (() => void) | null, owed: Set<string> }} */
+    const unreached = { say: null, owed: new Set() };
     // A stdio server starts from the environment the agent would have started it from (`serverEnvOf`), and stays while
     // one of the chat's turns runs and as long as the agent holds its session after; a server's question goes to the
     // chat's turn at work, this one or the next. A turn nobody watches — one the person did not begin, the agent's own,
@@ -1065,6 +1072,13 @@ export function createAcpTurn(deps) {
           // A call of the agent's own handed back: paired with its call as that call ends, whose hooks after it wait for
           // its answer (`handedBackOf`).
           handedBack: (h) => void handedBackRuns.push(h),
+          reach: reachNoted
+            ? (r) => {
+                if (!reachNoted.note(String(memChain), agentName, r).down) return;
+                unreached.owed.add(r.server);
+                unreached.say?.();
+              }
+            : null,
         })).map((g) => (ownNames.has(g.name) ? { ...g, own: true } : g))
       : signed.list;
     const added = harnessChat ? addedFoldersOf(config(), mem?.sit?.settings?.loop?.addedFolders, whose) : { folders: [], left: [] };
@@ -3751,6 +3765,22 @@ export function createAcpTurn(deps) {
         reads: chatTurn || host || leadTeam ? onlyReads : null,
         redact: chatRedact,
       });
+      // A server the agent could not reach (`unreached`): said on the chat's page from here, as it is met, while the run
+      // takes it.
+      unreached.say = () => {
+        if (!reachNoted || !run.agent || run.agent.closed()) return;
+        for (const server of [...unreached.owed]) {
+          unreached.owed.delete(server);
+          // As it stands now: one that answered since, or was said, owes nothing.
+          const r = reachNoted.owed(String(memChain), server, agentName);
+          if (!r) continue;
+          const n = unreachedNotice(r, agentName);
+          run.agent.take(n);
+          onEvent(n);
+          reachNoted.said(String(memChain), server, agentName);
+        }
+      };
+      unreached.say();
       ownNow = ownCommands;
       steerTo(steer);
       // The person's notes weighed aside (k16), set before any is handed over: a fork of the session the turn's newest

@@ -102,8 +102,11 @@ import { steerGate, weighAside } from "./steer-fork.js";
 import { routineActs } from "../../core/routines.js";
 import { AGENTS_CHAT_HEADER, UNREAD_DEVICE, fullControl, heldGrant } from "../../services/devices.js";
 import { copiesRootOf } from "../../services/copies.js";
+import { unreachedNotice } from "../mcp-reach.js";
 
 /** @typedef {import("../deps.js").AppDeps} AppDeps */
+/** The loop's agent as the chat's MCP servers panel and page name it (s6 g-ui). */
+const OWN_AGENT = "Filament's own agent";
 /** @typedef {import("./loop.js").PausedTurn} PausedTurn */
 
 /**
@@ -1217,6 +1220,20 @@ export function createAgentLoopTurn(deps) {
       );
     if (webOn.length) (rec.changes ||= []).push(`agent: web hands offered by the session (plugins.web): ${webOn.join(", ")}${webCfg.allowPrivate ? " — private addresses allowed (agentLoop.web.allowPrivate)" : ""}`);
     if (browserOn) (rec.changes ||= []).push(`agent: the browser offered by the session (plugins.browser)${browsers?.available ? "" : " — no desktop app is connected now and no Chrome was found on this machine, and its calls say so"}`);
+    // How the chat's own agent was given each server (s6 g-ui), kept for the chat's MCP servers panel: one in full with
+    // every request, or named in the prompt and loaded through the mcp tool, and those no name could take — its own or
+    // another server's took it — or past the most Filament offers of one, reached no way. One it could not reach is said
+    // on the chat's page once its run stands, once while it stays down: a turn refused before it leaves it to the next.
+    const reachNoted = !host && sessionChain ? deps.mcpReach || null : null;
+    /** @type {string[]} */
+    const unreached = [];
+    for (const s of reachNoted ? mcpServers : []) {
+      const offered = s.conn ? toolsOf(s).length : 0;
+      const left = s.conn ? (s.offer?.tools.length || 0) - offered + (s.offer?.dropped || []).length + (s.offer?.capped?.names.length || 0) : 0;
+      /** @type {import("../../core/ports.js").McpReach} */
+      const r = { server: s.name, ...(s.conn ? { tools: offered + left, direct: mcpCore.has(s.name) ? offered : 0, door: mcpCore.has(s.name) ? 0 : offered, left } : {}), problem: s.problem ? s.cause || s.problem : null, stale: !!s.conn && !!s.problem };
+      if (reachNoted?.note(String(sessionChain), OWN_AGENT, r).down) unreached.push(s.name);
+    }
     for (const s of mcpServers) {
       const offered = s.offer?.tools || [];
       (rec.changes ||= []).push(
@@ -1636,6 +1653,13 @@ export function createAgentLoopTurn(deps) {
       meta: { model, mode, root, promptVersion: PROMPT_VERSION, resumed: !anew, session: sessionKey.slice(0, 64), ...(hooks?.commands ? { hooks: true } : {}), ...(host ? { subagent: host.id, card: host.card.tag, chain: chainRef || null, ...(host.second ? { second: true } : {}), ...(host.weighs ? { weighs: host.weighs } : {}) } : { steerImages: true, chain: sessionChain || chainRef || null }) },
       ...(host?.brief ? { brief: host.brief } : {}),
     });
+    // A server the chat's agent could not reach (`unreached`), on the chat's page before the agent's first round.
+    for (const server of unreached) {
+      const r = reachNoted?.owed(String(sessionChain), server, OWN_AGENT);
+      if (!r) continue;
+      onEvent({ round: 0, ...unreachedNotice(r, OWN_AGENT) });
+      reachNoted?.said(String(sessionChain), server, OWN_AGENT);
+    }
     // Its words are held from the run's start to its end (`closeRun`).
     liveWords?.start(rec.id);
     if (runs) reply.markRun();

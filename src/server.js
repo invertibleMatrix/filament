@@ -94,6 +94,7 @@ import { createGuests } from "./app/agent-guests.js";
 import { createAcpTurn } from "./app/acp-turn.js";
 import { agentModeOf, agentSessionOf, upstreamsOffProblem, walledProblem, walledUntil } from "./app/engine.js";
 import { createModelBook } from "./app/model-book.js";
+import { createMcpReach } from "./app/mcp-reach.js";
 import { chatEffortOf, chooseModel as chooseModelOf, effortOf as effortOfModel, modelList as modelListOf } from "./core/model-choice.js";
 import { wireOwnTurns } from "./app/own-turns.js";
 import { createPipeline } from "./app/pipeline/run.js";
@@ -1841,6 +1842,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // which holds the connection — the sign-in's token added there (the owner's of 11-07) — so the agent holds no secret,
   // and a renewal changes nothing it was given. Its key is this run's.
   const connectors = createConnectorDoor({ auth: mcpSignIns.auth, log, results, ...(callClockOf ? { clockOf: callClockOf } : {}) });
+  // How each chat's agent was last given its MCP servers, as its turns met them: its MCP servers panel says it (s6 g-ui).
+  const mcpReach = createMcpReach();
   // Filament's own server reaches the chats' servers through it, for its door to every tool of a session's (s6 g-door).
   mcp.connectors = connectors;
   // What Filament keeps whole of an answer its server hands a coding agent only a head of (s6 g-results).
@@ -1946,6 +1949,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     skills: skillStore,
     mcpSignIns,
     connectors,
+    mcpReach,
     browsers,
     subagents,
     machines,
@@ -3473,7 +3477,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Settings › MCP servers (HarnessV4_Settings_Plan HS-1): each place's list, written one server at a time. Import from
   // other apps reads Claude Desktop's file under APPDATA and Codex's under CODEX_HOME where they are set. A Space's
   // dashboards reach a project's servers through it too (HarnessV4_Space_Plan S4a).
-  mcpServers = createMcpServers({ sessions, memory, config, tests: mcpTests, appData: process.env.APPDATA || "", codexHome: process.env.CODEX_HOME || "", signIns: mcpSignIns,
+  mcpServers = createMcpServers({ sessions, memory, config, tests: mcpTests, reach: mcpReach, appData: process.env.APPDATA || "", codexHome: process.env.CODEX_HOME || "", signIns: mcpSignIns,
     ownName: (id) => { try { return spaceStore.get(id).own?.name || null; } catch { return null; } },
     // A place's list shows the servers its plugins on bring (the Designer's of 10-26), marked with their plugin.
     pluginServers: (p) => plugins.serversAt(pluginPlaces.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd }).map((s) => ({ ...s, onPlace: pluginPlaces.placeOn(s.plugin, p.scope) })) });

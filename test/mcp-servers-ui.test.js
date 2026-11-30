@@ -10,7 +10,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CLOCKS_HINT, DEFAULT_LOAD, FOOT_WORDS, KEY_IN_ARGS, LOAD_FOR, LOAD_WORDS, NOT_JSON, OLD_SSE, SECRET_MARK, SIGN_IN_AFTER_SAVE,
-  agoWords, chipOf, clocksWords, createMcpList, joinArgs, keyInArgs, loadChipOf, loadOf, namesAccount, nameFrom, needsWords, parseServersJson, reachWords, rowLines, signInLine, signInOf, splitArgs,
+  agoWords, chipOf, clocksWords, createMcpList, joinArgs, keyInArgs, loadChipOf, loadOf, namesAccount, nameFrom, needsWords, parseServersJson, reachLine, reachWords, rowLines, signInLine, signInOf, splitArgs,
 } from "../src/ui/harness/lib/mcp-list.js";
 import { renderMcpServers } from "../src/ui/harness/settings/mcp-servers.js";
 import { settingChangeWords } from "../src/ui/harness/lib/labels.js";
@@ -198,6 +198,36 @@ describe("the words (pure)", () => {
     assert.deepEqual(["global", "project", "session"].map((at) => reachWords(at)), ["each chat has it from its next message", "each chat in it has it from its next message", "this chat has it from its next message"]);
     // (fails before: yes — HC-141, found in HS-6's drive: five servers added, and the toast said each chat "has it")
     assert.deepEqual(["global", "project", "session"].map((at) => reachWords(at, true)), ["each chat has them from its next message", "each chat in it has them from its next message", "this chat has them from its next message"]);
+  });
+
+  // (fails before: yes — s6 g-ui: a chat's row said nothing of how its agent was given the server, only its last test)
+  test("a chat's row says how its agent was last given the server: reached or why not, and its tools each way", () => {
+    const now = 1_758_000_100_000;
+    const given = (/** @type {Record<string, any>} */ r) => row({ reach: { agent: "Antigravity", tools: 64, direct: 64, door: 0, left: 0, problem: null, stale: false, at: now - 90_000, ...r } });
+    assert.deepEqual(reachLine(given({}), now), { text: "Antigravity: all 64 tools in its own list · 2 min ago" });
+    assert.deepEqual(reachLine(given({ direct: 20, door: 44 }), now), { text: "Antigravity: 64 tools — 20 in its own list, 44 through Filament's lookup · 2 min ago" });
+    assert.equal(reachLine(given({ direct: 0, door: 64 }), now)?.text, "Antigravity: all 64 tools through Filament's lookup · 2 min ago");
+    assert.deepEqual(reachLine(given({ direct: 0, door: 62, left: 2 }), now), { text: "Antigravity: 64 tools — 62 through Filament's lookup, 2 it cannot reach · 2 min ago", bad: true, title: "The chat's record names each and why" });
+    assert.equal(reachLine(given({ tools: 0, direct: 0 }), now)?.text, "Antigravity: it lists no tools · 2 min ago");
+    assert.equal(reachLine(given({ tools: null }), now)?.text, "Antigravity: reached · 2 min ago");
+    assert.deepEqual(reachLine(given({ tools: null, problem: "npx was not found" }), now), { text: "Antigravity could not reach it · 2 min ago: npx was not found", bad: true });
+    assert.deepEqual(reachLine(given({ problem: "connection refused", stale: true }), now), { text: "Antigravity has the tools it last listed: it did not answer · 2 min ago: connection refused", bad: true });
+    assert.equal(reachLine(row(), now), null, "no turn of the chat met it");
+    assert.deepEqual(rowLines(given({}), "session", now), [{ text: "Antigravity: all 64 tools in its own list · 2 min ago" }], "in place of “Not tested since Filament started”");
+    assert.deepEqual(rowLines({ ...given({}), test: { ok: true, at: now, words: "64 tools" } }, "session", now).map((l) => l.text), ["Antigravity: all 64 tools in its own list · 2 min ago", "64 tools · tested just now"]);
+  });
+
+  test("a row's dot goes by the newer of its test and its chat's agent's reach of it", async () => {
+    const now = Date.now();
+    const reach = (/** @type {Record<string, any>} */ r) => ({ agent: "Codex", tools: 2, direct: 2, door: 0, left: 0, problem: null, stale: false, at: now, ...r });
+    const { el } = listWith({ answer: listOf({ servers: [
+      row({ name: "a", reach: reach({}) }),
+      row({ name: "b", reach: reach({ problem: "exited (code 3)" }) }),
+      row({ name: "c", reach: reach({ at: now - 60_000 }), test: { ok: false, at: now, words: "refused" } }),
+      row({ name: "d", reach: reach({ problem: "refused", at: now - 60_000 }), test: { ok: true, at: now, words: "2 tools" } }),
+    ] }) });
+    await flush();
+    assert.deepEqual(allWith(el, "mcps-dot").map((d) => d.attrs.class), ["mcps-dot is-ok", "mcps-dot is-bad", "mcps-dot is-bad", "mcps-dot is-ok"]);
   });
 });
 
