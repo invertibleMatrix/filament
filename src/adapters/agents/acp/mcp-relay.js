@@ -10,16 +10,16 @@
 // Filament no longer knows (a 404) is opened anew with the agent's own initialize, as MCP asks of a client. Messages
 // go side by side, since a tool call may take many minutes; none is given a clock, as an agent's own HTTP client gives none to a call. Filament stops a call
 // when its connection closes: a call the agent cancels (`notifications/cancelled`) has its connection closed, and so
-// does every call still open once the agent closes its end. An event of Filament's past what the relay reads of one
-// (core/event-stream.js) is dropped unread, and the request it answered told so. Node's own modules alone, and core's
-// event-stream reader with the line helpers it shares (core/lines.js), which import nothing else: it runs on the app's
-// own program as Node (ELECTRON_RUN_AS_NODE), from the app's folder.
+// does every call still open once the agent closes its end. An event or an answer's body of Filament's past what the
+// relay reads of one (core/event-stream.js, core/lines.js) is dropped unread, and the request it answered told so; a
+// line of the agent's past it too, its request answered in words. Node's own modules alone, and core's event-stream
+// reader with the line readers it shares (core/lines.js), which import nothing else: it runs on the app's own program
+// as Node (ELECTRON_RUN_AS_NODE), from the app's folder.
 import http from "node:http";
 import https from "node:https";
-import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { eventStreamReader, overWords } from "../../../core/event-stream.js";
-import { overFields } from "../../../core/lines.js";
+import { ENDS_KEPT, LINE_MAX, bodyWords, createBodyReader, createLineReader, lineWords, overFields } from "../../../core/lines.js";
 
 /** The variable the relay reads Filament's address from. */
 export const RELAY_ADDRESS_VAR = "FILAMENT_RELAY_ADDRESS";
@@ -49,10 +49,12 @@ const eventsOf = (each, bound = {}) =>
  * A message posted to Filament's address: its status, its session's id where it gives one, and, for an answer that is
  * no stream, its body. An answer's stream is read as it comes (`each`: a call's progress before its result). `open` is
  * handed the request, which closing stops the call at Filament; `head`, the session's id as the answer begins — before
- * any of it is written to the agent, which may answer at once; `bound`, its stream's events' most.
+ * any of it is written to the agent, which may answer at once; `bound`, its stream's events' most, which a body that is
+ * no stream is held to too — a failure's to its head, which says what failed (`ENDS_KEPT`): one past it is read no
+ * further, its request closed, as the answer is all it carries, and `over` says how much came and its start.
  * @param {URL} url @param {string} body @param {string} session @param {(req: http.ClientRequest) => void} open
  * @param {(m: any) => void} each @param {(session: string) => void} head @param {EventBound} [bound]
- * @returns {Promise<{ status: number, session: string, type: string, text: string }>}
+ * @returns {Promise<{ status: number, session: string, type: string, text: string, over: import("../../../core/lines.js").Over | null }>}
  */
 function post(url, body, session, open, each, head, bound) {
   return new Promise((done, fail) => {
@@ -62,20 +64,28 @@ function post(url, body, session, open, each, head, bound) {
     let answering = false;
     const req = (url.protocol === "https:" ? https : http).request(url, { method: "POST", headers }, (res) => {
       answering = true;
+      const status = res.statusCode || 0;
       const given = res.headers["mcp-session-id"];
-      if (typeof given === "string" && given && (res.statusCode || 0) < 300) head(given);
+      if (typeof given === "string" && given && status < 300) head(given);
       const type = String(res.headers["content-type"] || "");
-      const streams = /text\/event-stream/i.test(type) && (res.statusCode || 0) < 300;
+      const streams = /text\/event-stream/i.test(type) && status < 300;
       const read = streams ? eventsOf(each, bound) : null;
-      /** @type {Buffer[]} */
-      const chunks = [];
+      const most = bound?.max ?? LINE_MAX;
+      const kept = read ? null : createBodyReader(status < 300 ? most : Math.min(most, ENDS_KEPT));
+      /** @param {string} text @param {import("../../../core/lines.js").Over | null} over */
+      const answered = (text, over) => done({ status, session: typeof given === "string" ? given : "", type, text, over });
       res.setEncoding("utf8");
-      res.on("data", (/** @type {string} */ c) => (read ? read.push(c) : chunks.push(Buffer.from(c))));
+      res.on("data", (/** @type {string} */ c) => {
+        if (read) read.push(c);
+        else if (kept?.push(c)) {
+          answered("", kept.over);
+          req.destroy();
+        }
+      });
       res.on("error", fail);
       res.on("end", () => {
         read?.end();
-        const sid = res.headers["mcp-session-id"];
-        done({ status: res.statusCode || 0, session: typeof sid === "string" ? sid : "", type, text: Buffer.concat(chunks).toString("utf8") });
+        answered(kept?.text ?? "", kept?.over ?? null);
       });
       res.on("close", hungUp);
     });
@@ -176,12 +186,13 @@ const cancelsOf = (sent) => (Array.isArray(sent) ? sent : [sent]).filter((m) => 
 
 /**
  * The relay, reading `input` and writing to `output` (the process's own; a test's streams). `max`: the most characters
- * an event of Filament's streams is held to (core/event-stream.js), `LINE_MAX` but in a test.
+ * one message is held to — a line of the agent's, an event of Filament's streams, an answer's body (core/lines.js,
+ * core/event-stream.js) —, `LINE_MAX` but in a test.
  * @param {string} address @param {NodeJS.ReadableStream} input @param {NodeJS.WritableStream} output
  * @param {{ max?: number }} [o]
  * @returns {Promise<void>}  once the agent closed its end and every call is answered or closed
  */
-export function relay(address, input, output, { max } = {}) {
+export function relay(address, input, output, { max = LINE_MAX } = {}) {
   const url = new URL(address);
   let session = "";
   let closed = false;
@@ -331,8 +342,13 @@ export function relay(address, input, output, { max } = {}) {
         if (ids.length && ids.every((id) => cancelled.has(id))) return;
         res = await send(session);
       }
-      if (res.status < 200 || res.status >= 300) return failed(sent, `answered ${res.status}${res.text.trim() ? `: ${res.text.trim().slice(0, 200)}` : ""}`);
-      if (!/text\/event-stream/i.test(res.type)) for (const m of answersOf(res.type, res.text)) write(m);
+      if (res.status < 200 || res.status >= 300) {
+        const said = (res.over ? res.over.start : res.text).trim();
+        return failed(sent, `answered ${res.status}${said ? `: ${said.slice(0, 200)}` : ""}`);
+      }
+      // An answer's body past what the relay reads of one fails each request it carried: none of them was answered.
+      if (res.over) failed(sent, `answered with ${bodyWords(max)}: the relay dropped it unread`);
+      else if (!/text\/event-stream/i.test(res.type)) for (const m of answersOf(res.type, res.text)) write(m);
       // Once a session stands, what the server says by itself — its lists' changes — reaches the agent too.
       if (session && !listening && !closed) listening = listen(url, () => session, write, heard);
     } catch (e) {
@@ -347,9 +363,26 @@ export function relay(address, input, output, { max } = {}) {
       if (closed && !open.size) ended();
     }
   };
-  const lines = createInterface({ input, crlfDelay: Infinity });
-  lines.on("line", (l) => void (l.trim() && one(l)));
-  lines.on("close", () => {
+  /**
+   * A line of the agent's past what the relay reads of one, dropped unread, said by its ends (`overFields`): its request
+   * is answered in words, and its answer to a request of the server's own goes on as a refusal, so neither waits on
+   * it; a notification is lost.
+   * @param {import("../../../core/lines.js").Over} over
+   */
+  const tooLongLine = (over) => {
+    const { id, method } = overFields(over);
+    if (typeof id !== "number" && typeof id !== "string") return;
+    const size = lineWords(over, max);
+    if (typeof method === "string") write({ jsonrpc: "2.0", id, error: { code: -32000, message: `Filament's MCP relay dropped this ${method} request unread: it was ${size}` } });
+    else void one(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: `the agent's answer was ${size}: Filament's MCP relay dropped it unread` } }));
+  };
+  // The agent's messages, a line each, each held to `max` (core/lines.js); a last one with no newline is read at the end.
+  const lines = createLineReader((l) => void (l.trim() && one(l)), { max, onOver: tooLongLine });
+  input.setEncoding("utf8");
+  input.on("data", (/** @type {string} */ c) => void lines.push(c));
+  input.on("end", () => {
+    const rest = lines.end();
+    if (rest.trim()) void one(rest);
     closed = true;
     listening?.();
     // The agent is gone or done: what it still waits on is stopped at Filament, its answer read by nobody.

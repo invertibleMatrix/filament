@@ -9,7 +9,7 @@
 // sends, and held whole — a line that never ends, data lines with no blank line after them — a server's stream would
 // take the memory it names. What it held is let go of as it passes, the ends of its data kept, and its reader is told
 // of it at its blank line (`onOver`), in its place: the stream goes on with the next event.
-import { ENDS_KEPT, LINE_MAX, endOf, extended, startOf } from "./lines.js";
+import { ENDS_KEPT, LINE_MAX, endOf, extended, lengthWords, startOf } from "./lines.js";
 
 /** @typedef {{ start: string, end: string }} Ends */
 /**
@@ -18,9 +18,6 @@ import { ENDS_KEPT, LINE_MAX, endOf, extended, startOf } from "./lines.js";
  * joined, from which core/lines.js `overFields` reads a JSON-RPC message's id and method; and the most it could have been.
  * @typedef {import("./lines.js").Over & { event: string, id: string, max: number }} EventOver
  */
-
-/** A length in characters as words: in MiB from one on, as core/lines.js's readers say a line's. @param {number} n */
-const lengthWords = (n) => (n >= 2 ** 20 ? `${Math.round(n / 2 ** 20)} MiB` : `${n.toLocaleString("en-US")} characters`);
 
 /** What a dropped event was, in words: how long, past the most an event is held to. @param {EventOver} over */
 export const overWords = (over) => `an event of ${lengthWords(over.length)}, past the ${lengthWords(over.max)} Filament reads of one`;

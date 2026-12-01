@@ -9,6 +9,8 @@
 // be, so no stream holds more of one line than they do. Its pieces are let go of as they come, its two ends kept,
 // and its reader is told of it at its newline (`onOver`), in its place: the stream goes on with the next line. A stream
 // that ends inside one tells of it at its end (`end`).
+// A body — an HTTP answer's, one message and no lines — is held to the same most (`createBodyReader`): past it, it is
+// read no further, as nothing after it is to be read on to, and its start is kept.
 
 /** The most characters of one line a reader holds (64 MiB). */
 export const LINE_MAX = 64 * 1024 * 1024;
@@ -37,6 +39,13 @@ export const endOf = (pieces) => {
 };
 /** The ends of a line past its reader's most, with one more piece. @param {{ start: string, end: string }} ends @param {string} piece */
 export const extended = (ends, piece) => ({ start: startOf([ends.start, piece]), end: endOf([ends.end, piece]) });
+
+/** A length in characters as words: in MiB from one on. @param {number} n */
+export const lengthWords = (n) => (n >= 2 ** 20 ? `${Math.round(n / 2 ** 20)} MiB` : `${n.toLocaleString("en-US")} characters`);
+/** What a line past its reader's most was, in words: how long, past the most. @param {Over} over @param {number} max */
+export const lineWords = (over, max) => `a line of ${lengthWords(over.length)}, past the ${lengthWords(max)} Filament reads of one`;
+/** What a body past its reader's most was, in words: past the most, read no further. @param {number} max */
+export const bodyWords = (max) => `a body past the ${lengthWords(max)} Filament reads of one`;
 
 /**
  * @param {(line: string) => boolean | void} onLine  each line, without its newline; true stops the reading: the rest of
@@ -95,6 +104,42 @@ export function createLineReader(onLine, { max = LINE_MAX, onOver = () => {}, eo
       over = null;
       if (told) onOver(told);
       return tail;
+    },
+  };
+}
+
+/**
+ * A body read off a stream as its chunks come, held to `max` characters as a line is: the chunk that takes it past
+ * `max` lets go of what it held, its first `ENDS_KEPT` characters kept, and the rest is for its reader to leave unread.
+ * @param {number} [max]  `LINE_MAX` but in a test
+ * @returns {{ push: (chunk: string) => boolean, readonly text: string, readonly over: Over | null, readonly held: number }}
+ *   `push` a chunk, true once the body is past `max`; `text`: the body, while it is held ("" past `max`); `over`: once
+ *   past `max`, how much of it came and its start, its end unread (""); `held`: how many characters it holds
+ */
+export function createBodyReader(max = LINE_MAX) {
+  /** @type {string[]} */
+  let pieces = [];
+  let length = 0;
+  /** @type {Over | null} */
+  let over = null;
+  return {
+    push(chunk) {
+      if (over) return true;
+      length += chunk.length;
+      pieces.push(chunk);
+      if (length <= max) return false;
+      over = { length, start: startOf(pieces), end: "" };
+      pieces = [];
+      return true;
+    },
+    get text() {
+      return pieces.join("");
+    },
+    get over() {
+      return over;
+    },
+    get held() {
+      return pieces.reduce((n, p) => n + p.length, 0);
     },
   };
 }
