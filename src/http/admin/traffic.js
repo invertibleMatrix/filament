@@ -379,7 +379,7 @@ export function trafficRoutes(a) {
         const archive = memory?.archive || null;
         let chainKind = null;
         try {
-          chainKind = d.memory?.chain && archive?.getChain ? archive.getChain(d.memory.chain)?.kind || null : null;
+          chainKind = d.memory?.chain && archive?.chainHead ? archive.chainHead(d.memory.chain)?.kind || null : null;
         } catch {}
         return sendJson(r.res, 200, compositionReport(d, { chainKind }));
       },

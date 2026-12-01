@@ -114,7 +114,50 @@ test("a view device reads the folders its chats work in, and never the data fold
   }
 });
 
-test("viewFolderRefusal: a chat's folder and inside it; never the data folder, inside or around it, a home folder or what holds it, a drive's root, a share", () => {
+// (fails before: yes — the answer carried the chat's row whole: its settings layer opened (`chain.settings`) and as
+// stored (`chain.settings_json`), a language server's licence key in both, and its meta whole twice)
+test("a view device's read of one chat's page carries what the page shows, never the chat's settings layer nor its meta whole", async () => {
+  const root = mkdtempSync(join(tmpdir(), "filament-view-row-"));
+  const up = await fakeUpstream(() => undefined);
+  const shim = await startApp({
+    configure: (cfg) => {
+      cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
+      cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
+      cfg.agentLoop = { ...cfg.agentLoop, enabled: true, roots: [] };
+    },
+  });
+  try {
+    const { port } = shim;
+    const made = await ask(port, "/api/sessions", { method: "POST", body: { cwd: root, model: "m-1", preset: "plain" } });
+    assert.equal(made.status, 200, JSON.stringify(made.json));
+    const id = String(made.json.id);
+    const LICENCE = "lsp-licence-6f2c91", MCP_KEY = "mcp-key-a83d07", META_WORDS = "the meta's own words";
+    const lsp = { name: "fake", command: "node", extensionToLanguage: { ".js": "javascript" }, settings: { licenceKey: LICENCE } };
+    const patch = { plugins: { mcp: [{ name: "notes", command: "node", env: { API_KEY: MCP_KEY } }] }, lsp: { servers: [lsp] } };
+    const patched = await ask(port, `/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch } });
+    assert.equal(patched.status, 200, JSON.stringify(patched.json));
+    const archive = shim.app.memory.archive;
+    assert.ok(archive);
+    archive.mergeMeta(id, { muted: true, note: META_WORDS });
+    const view = await paired(port, "view");
+    const page = await ask(port, `/api/memory/sessions/${encodeURIComponent(id)}?view=chat&budget=200`, { headers: view });
+    assert.equal(page.status, 200, JSON.stringify(page.json));
+    const text = JSON.stringify(page.json);
+    assert.deepEqual([LICENCE, MCP_KEY, META_WORDS].filter((s) => text.includes(s)), [], "nothing of the layer nor of the meta beyond `muted`");
+    // What the Memory page draws of the chat (ui/pages/memory.js) and its state, and nothing of the stored columns.
+    const { chain } = page.json;
+    assert.deepEqual(Object.keys(chain).sort(), ["client", "id", "kind", "last_at", "meta", "model", "parent_id", "preview", "project_id", "started_at", "state", "title", "turns"]);
+    assert.deepEqual([chain.id, chain.meta, typeof chain.started_at, typeof chain.turns], [id, { muted: true }, "number", "number"]);
+    assert.equal(typeof page.json.rendered?.text, "string");
+    assert.equal(/** @type {any} */ (archive.chainSettings(id)).lsp.servers[0].settings.licenceKey, LICENCE, "the layer itself is as it was set");
+  } finally {
+    await shim.stop();
+    await up.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test("viewFolderRefusal:a chat's folder and inside it; never the data folder, inside or around it, a home folder or what holds it, a drive's root, a share", () => {
   const base = mkdtempSync(join(tmpdir(), "filament-view-fence-"));
   try {
     const home = join(base, "home");

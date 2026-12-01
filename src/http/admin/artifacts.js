@@ -217,7 +217,7 @@ export function artifactRoutes(a) {
   const chatOf = (chain) => {
     const archive = a.memory?.archive;
     if (!archive) return null;
-    const c = archive.getChain(chain);
+    const c = archive.chainHead(chain);
     return c ? { title: String(c.title || ""), gone: false } : { title: "", gone: true };
   };
   /** The collections an artifact's page keeps, none where its data does not read. @param {string} name */

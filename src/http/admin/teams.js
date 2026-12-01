@@ -104,7 +104,7 @@ export function teamRoutes(a) {
   const sourceName = (cfg, id) => String((cfg.upstreams || []).find((/** @type {any} */ u) => u.id === id)?.name || id);
   /** A chat's name, as the left bar says it. @param {string} chainId */
   const chatName = (chainId) => {
-    const c = a.memory?.archive?.getChain(chainId);
+    const c = a.memory?.archive?.chainHead(chainId);
     return String(c?.title || c?.preview || "a chat").slice(0, 80);
   };
   /**

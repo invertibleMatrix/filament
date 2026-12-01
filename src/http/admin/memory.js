@@ -3,7 +3,7 @@
 // sessions, projects, turns, activity and benchmark, memory's own traffic and per-day usage, identity facts, backup
 // and restore, learning, hygiene, sources and imports. Every route is wrapped in one guard: a local failure (archive,
 // engine, config) is a 500 — 502 means an upstream failed. Every answer shows an MCP server's credentials as the
-// placeholder (HarnessV4_Settings_Plan HS-D8): a session's row carries its settings layer.
+// placeholder (HarnessV4_Settings_Plan HS-D8), and a session's row is sent without its settings layer (`chainShown`).
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { sendJson as send } from "../../app/pipeline/respond.js";
@@ -419,7 +419,7 @@ export function memoryRoutes(a) {
         if (!b?.id) return sendJson(r.res, 400, { error: "id is required" });
         // Scoped to the session a page has open, when it names one (HarnessV3-Memory M6-D2): its errata spare it.
         const session = b.session ? String(b.session) : null;
-        if (session && !memory.archive?.getChain(session)) return sendJson(r.res, 404, { error: "no such session" });
+        if (session && !memory.archive?.hasChain(session)) return sendJson(r.res, 404, { error: "no such session" });
         return sendJson(r.res, 200, await memory.scope({ role: "owner", chain: session }).forget(String(b.id), { reason: b.reason ? String(b.reason) : "forgotten in the console" }));
       }),
     ],
@@ -475,7 +475,7 @@ export function memoryRoutes(a) {
         if (b.text != null && typeof b.text !== "string") return sendJson(r.res, 400, { error: "text is the new words, or empty to retire it" });
         if (!memory.isOpen()) return sendJson(r.res, 503, { error: memory.archiveWhy() });
         const session = b.session ? String(b.session) : null;
-        if (session && !memory.archive.getChain(session)) return sendJson(r.res, 404, { error: "no such session" });
+        if (session && !memory.archive.hasChain(session)) return sendJson(r.res, 404, { error: "no such session" });
         const owner = memory.scope({ role: "owner", chain: session });
         const id = String(r.params.id);
         const ref = /^\d+$/.test(id) ? `i${id}` : id;

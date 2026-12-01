@@ -2260,6 +2260,19 @@ export class Archive {
     const head = this.chainHead(chainId);
     return head && { ...head, meta: this.metaOf(head.id, keys) || {} };
   }
+  /**
+   * One chat as a page shows it whole (`memory.session`, GET /memory/sessions/:id), or null when there is none: its
+   * columns with its learned state, and of its meta `muted` alone (memory off for it), the one key a page reads. Never
+   * its settings layer, opened or sealed, nor its meta whole: the answer reaches another machine's view-only page too,
+   * and a layer holds what a chat's servers are given — a language server's options are kept as typed.
+   * @param {string} chainId
+   */
+  chainShown(chainId) {
+    const row = this.#q("SELECT id, project_id, client, model, title, preview, kind, started_at, last_at, turns, parent_id, state_json FROM chains WHERE id = ?").get(String(chainId));
+    if (!row) return null;
+    const { state_json, ...cols } = /** @type {any} */ (plain(row));
+    return { ...cols, kind: cols.kind || "interactive", state: parseJson(state_json, null), meta: this.metaOf(cols.id, ["muted"]) || {} };
+  }
   /** The chain a chain was started from (a sub-agent's, the chat that launched it), or null: its column alone. @param {string} chainId */
   parentIdOf(chainId) {
     const row = /** @type {any} */ (this.#q("SELECT parent_id FROM chains WHERE id = ?").get(String(chainId)));

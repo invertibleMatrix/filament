@@ -3583,7 +3583,8 @@ export class MemoryService {
   }
   session(id, { view = "chat", budgetTokens = 8000, fromTurn = null, toTurn = null } = {}) {
     if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);
-    const ch = this.archive.getChain(id);
+    // What a page shows of the chat, never its settings layer (archive.js `chainShown`).
+    const ch = this.archive.chainShown(id);
     if (!ch) return null;
     const turns = this.archive.getTurns(id);
     return {
