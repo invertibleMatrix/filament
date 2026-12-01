@@ -56,12 +56,13 @@ import { onKey, runOn, subagentOn } from "./makers.js";
  * agent's newest turn ran on, whose maker's tile the row wears in place of its `icon` (lib/makers.js) — null for a row
  * about no chat's model (a flow's ask, a Space's button). `agent`: a sub-agent's row's (`thread`), its name alone.
  * `threads`: a lead's row in its group (`withThreads`): the chats its agent started as threads (core/threads.js), each its
- * chat's own row, in the order they stand.
+ * chat's own row, in the order they stand. `threadOf`: a thread's chat's own row (`ChatFacts`' `threadOf`), the chat
+ * whose agent started it — never a sub-agent's row of it.
  * @typedef {{ key: string, chain: string, thread: string | null, group: "needs" | "works" | "done", title: string,
  *   project: string, fact: string, tone: "asks" | "error" | "", icon: string, tile: "needs" | "model" | "agent" | "lead" | "done",
  *   model: string, at: number, under: NowLine[], team: string, step: string, stay?: boolean,
  *   due?: import("./come-back.js").ComeBack, space?: { project: string, name: string }, where?: PlaceWords | null,
- *   apart?: PlaceWords | null, from?: string, ranOn?: RanOn | null, agent?: string, threads?: NowRow[] }} NowRow
+ *   apart?: PlaceWords | null, from?: string, ranOn?: RanOn | null, agent?: string, threads?: NowRow[], threadOf?: string }} NowRow
  */
 /** @typedef {import("./makers.js").RanOn} RanOn */
 /**
@@ -323,10 +324,11 @@ export function nowRows(o) {
   const facts = (/** @type {string} */ chain) => o.chats(chain) || { title: "a chat", project: "", when: 0, unread: false };
   /**
    * A row of the chat's. A thread's — a sub-agent's, which may work in a copy of its own — says no place: where the chat
-   * works and what it holds apart are its chat's row's; what it runs on is its own (`ranOn`, given with it).
+   * works and what it holds apart are its chat's row's, and whose thread the chat is (`threadOf`); what it runs on is its
+   * own (`ranOn`, given with it).
    * @param {string} chain @param {Partial<NowRow>} r @returns {NowRow}
    */
-  const row = (chain, r) => ({ key: `chat:${chain}`, chain, thread: null, group: "works", title: facts(chain).title, project: facts(chain).project, where: (!r.thread && facts(chain).where) || null, apart: (!r.thread && facts(chain).apart) || null, from: (!r.thread && facts(chain).from) || "", fact: "", tone: "", icon: "messageSquare", tile: "model", model: "", at: 0, under: [], team: "", step: "", ranOn: facts(chain).ranOn || null, ...r });
+  const row = (chain, r) => ({ key: `chat:${chain}`, chain, thread: null, group: "works", title: facts(chain).title, project: facts(chain).project, where: (!r.thread && facts(chain).where) || null, apart: (!r.thread && facts(chain).apart) || null, from: (!r.thread && facts(chain).from) || "", ...(!r.thread && facts(chain).threadOf ? { threadOf: facts(chain).threadOf } : {}), fact: "", tone: "", icon: "messageSquare", tile: "model", model: "", at: 0, under: [], team: "", step: "", ranOn: facts(chain).ranOn || null, ...r });
 
   // The chats whose newest turn is at work, or waits on you in its middle: where a team leads one, its lead holds it.
   /** @type {Set<string>} */
@@ -741,7 +743,7 @@ export function stayRow(chain, since, o) {
   const failed = !working && (status === "error" || status === "failed");
   const fact = working ? "working" : status === "stopped" || status === "aborted" ? "stopped" : failed ? failedWords(last) : "finished";
   const at = Number.isFinite(since) && since > 0 ? since : Number(last?.endedAt) || facts.when;
-  return { key: `chat:${chain}`, chain, thread: null, group: working ? "works" : "done", title: facts.title, project: facts.project, where: facts.where || null, apart: facts.apart || null, from: facts.from || "", fact, tone: failed ? "error" : "", icon: working ? "messageSquare" : failed ? "circleAlert" : "check", tile: working ? "model" : "done", model: modelOf(last), at, under: [], team: "", step: "", stay: true, ranOn: facts.ranOn || null };
+  return { key: `chat:${chain}`, chain, thread: null, group: working ? "works" : "done", title: facts.title, project: facts.project, where: facts.where || null, apart: facts.apart || null, from: facts.from || "", ...(facts.threadOf ? { threadOf: facts.threadOf } : {}), fact, tone: failed ? "error" : "", icon: working ? "messageSquare" : failed ? "circleAlert" : "check", tile: working ? "model" : "done", model: modelOf(last), at, under: [], team: "", step: "", stay: true, ranOn: facts.ranOn || null };
 }
 
 /** Now's groups, highest first (the owner's design of 11-30, "Left bar, limits and threads": Needs you > Working > Done). */

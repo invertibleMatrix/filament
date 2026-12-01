@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { cardName, evenPace, footOf, renderAccounts, resetLine, resetsAhead, spendersOf, spendWords, STALE_MS } from "../src/ui/harness/library/accounts.js";
 import { limitsGlance } from "../src/ui/lib/accounts.js";
+import { nowRows } from "../src/ui/harness/lib/now.js";
 import { LIBRARY_PAGES, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { every, one, settle } from "./helpers/agents-page.js";
@@ -183,6 +184,39 @@ test("the pure readings: the even pace's place, a reset's words, the line under 
   assert.equal(g.share, 1, "the fullest is the spent one");
   assert.equal(g.reads, "spent");
   assert.deepEqual(g.spent.map((s) => [s.row.upstream, s.freeAt]), [["claude-code-work", T + 39 * MIN]]);
+});
+
+// (fails before: yes — a thread's chat read "lead" where its agent worked and no role where none did: Now's rows did not
+// say whose thread a chat is, the page had no role for one, and its card counted a thread as a chat)
+test("Spending now marks a thread's chat a thread, its sub-agent still an agent, and the card counts threads apart", () => {
+  /** @param {string} id @param {string} chain @param {string} status @param {number} ago */
+  const turn = (id, chain, status, ago) => ({ id, kind: "coding-agent", status, startedAt: T - ago, endedAt: null, meta: { chain, model: "gpt-5.5", agentKey: "codex", upstream: "codex" } });
+  /** @type {Record<string, any>} */
+  const chats = {
+    c1: { title: "Ship remote access", project: "llmshim", when: T, unread: false, threads: ["t1", "t2"] },
+    t1: { title: "Owner gate on every path", project: "llmshim", when: T, unread: false, threadOf: "c1", threads: [] },
+    t2: { title: "Pairing sheet UI", project: "llmshim", when: T, unread: false, threadOf: "c1", threads: [] },
+    c3: { title: "Fix SSE reconnect", project: "llmshim", when: T, unread: false, threads: [] },
+  };
+  const g = nowRows({
+    runs: [turn("r1", "t1", "running", 2 * MIN), turn("r2", "t2", "paused", 3 * MIN), turn("r3", "c3", "running", 4 * MIN)],
+    folds: new Map(),
+    threads: new Map([["t1", [{ id: "sa1", origin: "agent", status: "running", card: { name: "Reviewer" }, description: "checks the gate", startedAt: T - MIN, model: "gpt-5.5", agent: "codex", upstream: "codex" }]]]),
+    chats: (c) => chats[c] || null, unread: new Set(), holders: new Map(), now: T,
+  });
+  const spend = spendersOf(g, new Set(["claude-code", "codex"]));
+  assert.deepEqual(spend.get("codex")?.map((s) => [s.title, s.role, s.waits]), [
+    ["Pairing sheet UI", "thread", true],
+    ["Owner gate on every path", "thread", false],
+    ["Reviewer · checks the gate", "agent", false],
+    ["Fix SSE reconnect", "", false],
+  ], "a thread's chat is a thread, at work or waiting, whatever its agents do; the sub-agent at work for it an agent");
+  assert.equal(spendWords(spend.get("codex") || []), "2 threads, 1 chat and 1 agent on it now");
+  assert.equal(spendWords((spend.get("codex") || []).filter((s) => s.role !== "agent" && !s.waits)), "1 thread and 1 chat on it now", "the design's words");
+
+  const { body } = open({ now: () => g });
+  assert.match(textOf(cardOf(body, "codex")), /2 threads, 1 chat and 1 agent on it now/);
+  assert.match(textOf(one(body, "acl-side")), /Codex · Plus\|Pairing sheet UI\|thread · waits\|Owner gate on every path\|thread\|Reviewer · checks the gate\|agent\|Fix SSE reconnect/);
 });
 
 // (fails before: yes — no page)

@@ -39,8 +39,9 @@ import { ago } from "../widgets/kit.js";
 /** @typedef {import("../lib/makers.js").RanOn} RanOn */
 /**
  * One thing spending an account now: a chat at work or waiting for you, or an agent at work for one. `role`: a chat
- * whose agents work beside it is their `lead`; an `agent`; "" for a chat alone. `row`: the Now row it opens.
- * @typedef {{ key: string, title: string, on: RanOn, run: boolean, waits: boolean, role: "lead" | "agent" | "", row: NowRow }} Spender
+ * another chat's agent started is a `thread` (lib/now.js `NowRow`'s `threadOf`); a chat whose agents work beside it is
+ * their `lead`; a sub-agent an `agent`; "" for a chat alone. `row`: the Now row it opens.
+ * @typedef {{ key: string, title: string, on: RanOn, run: boolean, waits: boolean, role: "lead" | "thread" | "agent" | "", row: NowRow }} Spender
  */
 
 /** How long a reading stands before the page's opening checks it again. */
@@ -156,18 +157,22 @@ export function spendersOf(groups, accounts) {
     if (r.space || r.stay) continue;
     const waits = r.group === "needs";
     const agents = (r.under || []).filter((l) => l.thread && !l.waits && l.ranOn);
-    if (r.ranOn) put(r.ranOn.upstream, { key: r.key, title: r.title, on: r.ranOn, run: !waits, waits, role: r.thread ? "agent" : agents.length ? "lead" : "", row: r });
+    if (r.ranOn) put(r.ranOn.upstream, { key: r.key, title: r.title, on: r.ranOn, run: !waits, waits, role: r.thread ? "agent" : r.threadOf ? "thread" : agents.length ? "lead" : "", row: r });
     for (const l of agents) put(l.ranOn?.upstream, { key: `${r.key}/${l.key}`, title: l.name, on: /** @type {RanOn} */ (l.ranOn), run: true, waits: false, role: "agent", row: r });
   }
   return out;
 }
 
-/** What spends an account, counted: "3 chats and 2 agents on it now", "nothing on it now". @param {Spender[]} list */
+/**
+ * What spends an account, counted — its threads, its other chats, its agents —: "1 thread and 1 chat on it now",
+ * "3 chats and 2 agents on it now", "nothing on it now". @param {Spender[]} list
+ */
 export function spendWords(list) {
+  const threads = list.filter((s) => s.role === "thread").length;
   const agents = list.filter((s) => s.role === "agent").length;
-  const chats = list.length - agents;
-  const parts = [chats ? `${chats} chat${chats === 1 ? "" : "s"}` : "", agents ? `${agents} agent${agents === 1 ? "" : "s"}` : ""].filter(Boolean);
-  return parts.length ? `${parts.join(" and ")} on it now` : "nothing on it now";
+  const chats = list.length - threads - agents;
+  const parts = [threads ? `${threads} thread${threads === 1 ? "" : "s"}` : "", chats ? `${chats} chat${chats === 1 ? "" : "s"}` : "", agents ? `${agents} agent${agents === 1 ? "" : "s"}` : ""].filter(Boolean);
+  return parts.length ? `${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]} on it now` : "nothing on it now";
 }
 
 /**

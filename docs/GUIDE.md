@@ -3498,14 +3498,14 @@ pick the skill, can change the words and the section, and see them in place befo
 its History says where its words went, and the skill's crafter keeps them through a rewrite. How memory behaves (a project left out, the model it learns with, its engine) stays in Settings › Memory, which
 links here. **Accounts & limits** shows every coding agent's plan at once, as each agent reports it. Each signed-in
 account whose plan reports its windows (Claude Code, Codex, Antigravity) is a card: its plan, who is signed in, how
-many chats and agents run on it now, and a bar per window — how much is used, a tick where an even pace through the
+many threads, other chats and agents run on it now, and a bar per window — how much is used, a tick where an even pace through the
 window would stand by now, and when it resets. Its last line says what matters most: until when a spent account is
 spent and which of your other accounts with room a chat can switch to from its account pill; extra usage covering
 it; the window that runs out at this pace before its reset; Codex's reset credits, with **Use a reset credit** once
 the plan is spent; Claude's extra usage. Under the cards, **Plans that don't report limits** lists the other
 accounts, each saying why it shows no window, with **Check now** or **Sign in**; accounts turned off are named in one
 line, their switches staying in Settings › Coding agents. Beside them, **Spending now** lists Now's chats and their
-agents under the account each runs on (pressing one opens it), and **Resets** the resets ahead across every
+agents under the account each runs on, each marked lead, thread or agent (pressing one opens it), and **Resets** the resets ahead across every
 account, a spent one dotted. As the page opens, each card's account read more than ten minutes ago is checked once, quietly;
 **Check all** by the title checks every account, ↻ on a card checks that one, **Add account** adds another account
 of an agent, and a card's ⋯ holds Sign in again, Turn off, Rename and Remove, as on Settings › Coding agents, which
