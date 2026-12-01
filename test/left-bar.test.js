@@ -78,6 +78,14 @@ describe("Now: a turn's events, folded in pieces", () => {
     assert.equal(foldLine(f), "round 76 · thinking");
   });
 
+  // (fails before: yes — issue #13: a turn whose last state was its failure read "working" while the runs list still
+  // had its run going)
+  test("its line where the turn's last state is its end: that end, never working", () => {
+    const line = (/** @type {string} */ to) => foldLine(foldEvents(blankFold(), [{ type: "round-start", round: 3 }, { type: "turn-state", to: "acting", why: "1 tool call" }, { type: "turn-state", to }]));
+    assert.deepEqual(["failed", "done", "stopped", "aborted", "budget-stopped"].map(line), ["round 3 · failed", "round 3 · finished", "round 3 · stopped", "round 3 · stopped", "round 3 · stopped"]);
+    assert.equal(line("idle"), "round 3 · working", "a state that says nothing of its own: working");
+  });
+
   test("a question in a row's words", () => {
     assert.equal(askLine({ kind: "proposal", id: null, question: "", at: 0 }), "its plan waits for your yes");
     assert.equal(askLine({ kind: "permission", id: "1", question: "run\n npm   test", at: 0 }), "waits for your yes: run npm test");

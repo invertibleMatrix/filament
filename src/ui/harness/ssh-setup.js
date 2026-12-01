@@ -188,10 +188,10 @@ export function setupFlow(io, paint) {
 
 /**
  * Open the setup sheet. `alias`: the SSH host typed already (the Add sheet's).
- * @param {{ alias?: string, onToast?: (msg: string, kind?: string) => void }} [o]
+ * @param {{ alias?: string }} [o]
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, sheet?: typeof sheet, show?: typeof showTerminal,
  *   app?: { sshSetup?: (input: any) => Promise<any>, openOn?: (id: string, route: string) => Promise<any> } | null,
- *   copy?: (text: string) => Promise<void> }} [io]
+ *   copy?: import("./lib/clipboard.js").Copier }} [io]
  * @returns {{ close: () => void, flow: ReturnType<typeof setupFlow> }}
  */
 export function openSshSetup(o = {}, io = {}) {
@@ -199,8 +199,7 @@ export function openSshSetup(o = {}, io = {}) {
   const call = io.api || api;
   const app = io.app !== undefined ? io.app : /** @type {any} */ (globalThis).filamentApp ?? null;
   const show = io.show || showTerminal;
-  const toast = o.onToast || (() => {});
-  const { btn, copyBox, waiting, outcome, head } = taskSheetParts({ h: m, copy: io.copy || ((text) => navigator.clipboard.writeText(text)), toast, show });
+  const { btn, copyBox, waiting, outcome, head } = taskSheetParts({ h: m, copy: io.copy, show });
   const field = /** @type {any} */ (m("input", {
     class: "zc-input ssh-host",
     type: "text",
@@ -292,7 +291,7 @@ export function openSshSetup(o = {}, io = {}) {
                         "div",
                         { class: "ssh-line" },
                         m("span", {}, l.words),
-                        l.line ? copyBox("tk-line", l.line, "The line") : null,
+                        l.line ? copyBox("tk-line", l.line, "the line") : null,
                         l.terminal ? m("div", { class: "ssh-acts" }, btn("secondary", "Run in a terminal", () => void flow.runLine(i, j), { disabled: busy })) : null,
                       ),
                     ),

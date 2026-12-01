@@ -11,6 +11,7 @@ import { h, morphChildren } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
 import { confirmDialog, menu, sheet, toast } from "../lib/ui.js";
+import { copyText } from "../lib/clipboard.js";
 import { PRESS_GROUPS, agoWords, backOf, barOf, faultsOf, footOf, glanceMenuWords, hookWords, keepLines, readsNow } from "../lib/space-dashboards.js";
 import { actionSheet } from "./action-sheet.js";
 import { newAppSheet } from "./new-app.js";
@@ -414,10 +415,7 @@ export function dashboardsPart(ctx) {
           continue;
         }
         const address = x.address;
-        const copy = h("button", { class: "ghost sm", type: "button", onclick: () => {
-          if (!navigator.clipboard?.writeText) return toast("This page cannot copy: select the address and copy it", "err");
-          navigator.clipboard.writeText(address).then(() => toast("The address is copied"), () => toast("It was not copied: select the address and copy it", "err"));
-        } }, "Copy");
+        const copy = h("button", { class: "ghost sm", type: "button", onclick: () => void copyText(address, { what: "the address", instead: "select the address and copy it" }) }, "Copy");
         const renew = h("button", { class: "ghost sm", type: "button", onclick: async () => {
           const yes = await confirmDialog({ title: `A new address for ${name}?`, description: "The address you copied stops at once: what posts to it is refused until you give it the new one.", confirmLabel: "New address", destructive: true });
           if (!yes) return;

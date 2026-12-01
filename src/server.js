@@ -2123,8 +2123,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // The copies of the projects' worktree templates (HarnessV4_Four_Plan E19): a chat's turn waits for the one into its
   // worktree, and each copy's start and end ride the feed with its chat's row.
   const copies = createWorktreeCopies({ memory, log, publish: (chainId, e) => events.publish("copies", { ...e, chainId }) });
-  /** Whether a turn that wakes a chat's agent is on its way: set once the waker stands, below; none is before. */
-  let wakeComing = (/** @type {string} */ _chainId) => false;
+  /**
+   * Whether a turn that wakes a chat's agent is on its way — `held: false`, the waker's own not while it waits out a
+   * failed turn's wait (wake.js `coming`): set once the waker stands, below; none is before.
+   * @type {(chainId: string, o?: { held?: boolean }) => boolean}
+   */
+  let wakeComing = (_chainId, _o) => false;
   /** A chat's turn that ended, told to the waker that tries a failed wake again: set once it stands, below. */
   let wakeEnded = (/** @type {string} */ _chainId, /** @type {boolean} */ _kept) => {};
   /** A driving goal's next round sent to a chat: set once the waker stands, below; none is before. */
@@ -2316,7 +2320,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // S1-6): the board, the instructions row and the fit read the document a turn would.
     withPlugins: (doc, where) => skillStore.into(plugins.into(doc, where)),
     // A turn that wakes a chat's agent on its way keeps its work stretch going (sessions/stretch.js).
-    wakeComing: (chainId) => wakeComing(chainId),
+    wakeComing: (chainId, o) => wakeComing(chainId, o),
     // A turn Filament started by itself that failed before its model did any work gave back what it carried (the owner's
     // of 11-11): the waker wakes the chat for it again, a few times.
     wakeEnded: (chainId, kept) => wakeEnded(chainId, kept),
@@ -2719,7 +2723,17 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // A wake's turn that failed before its model did any work is tried again after 1, 5 and 15 minutes (wake.js
   // WAKE_AGAIN_MS); a test's own waits (test/wake-carried-back.test.js): the real ones everywhere else.
   const wakeAgainMs = Array.isArray(overrides.wakeAgainMs) ? overrides.wakeAgainMs.map(Number) : WAKE_AGAIN_MS;
-  const waker = createWaker({ post: postWake, due: wakeOwed, attended: (session) => shellsAttended(session) || subagents.turnRuns(session), idle: (session) => sessions.stretchCheck(session), log, againMs: wakeAgainMs });
+  // Each chat whose woken turn failed is said while Filament waits to try it again, and when it no longer does, on the
+  // `turns` topic (`wake-again`), as an idle check-in is: the page says when the chat is tried again.
+  const waker = createWaker({
+    post: postWake,
+    due: wakeOwed,
+    attended: (session) => shellsAttended(session) || subagents.turnRuns(session),
+    idle: (session) => sessions.stretchCheck(session),
+    moved: (chainId, until) => events.publish("turns", { type: "wake-again", chainId, wakeAgain: until ? { at: until } : null }),
+    log,
+    againMs: wakeAgainMs,
+  });
   /**
    * What holds a chat's model back now, for the waker's next try at a turn of Filament's that failed before any work
    * (wake.js `ended`): every upstream its route tries held as a wall, until the first lifts by itself — an out's reset or
@@ -2739,6 +2753,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     return plan?.spent && typeof plan.freeAt === "number" ? { until: plan.freeAt, why: `${up}'s plan is spent` } : null;
   };
   wakeEnded = (chainId, kept) => waker.ended(chainId, kept, kept ? null : wakeHold(chainId));
+  // What held a chat's model back may lift before its time — a provider's wall goes (a success there, a fix in Settings,
+  // Reset on the Providers page), a coding agent's plan has room again —: each chat whose wake waits out a hold is
+  // weighed again, and goes at the later of its own wait and what holds its model now (wake.js `eased`).
+  const wakesEased = () => {
+    for (const w of waker.waiting()) waker.eased(w.session, wakeHold(w.session));
+  };
+  const stopEasingOnWalls = health.onWallLifted(wakesEased);
+  const stopEasingOnPlans = accounts.onChange(wakesEased);
   /**
    * A wake asked for while Filament starts — from memory's open, where what the last stop left is settled, to the sweep
    * once the cut turns went on (`afterListening`) — waits for that sweep (sessions/owed-wakes.js, the nudge map of 11-10):
@@ -2797,8 +2819,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // …as room was made for the chat, where no message of the person's took it; and as Filament starts (`sweepOwed`).
   roomMade = wakeAnyOwed;
   // A chat's work stretch goes on while a turn that wakes its agent is on its way: the waker's, or its coding agent's own
-  // (sessions/stretch.js). Its goal's next round the sessions count themselves, while it is owed.
-  wakeComing = (chainId) => waker.coming(chainId) || bridge.ownComing(chainId);
+  // (sessions/stretch.js) — never the waker's that waits out a failed turn's wait, which the stretch asks with `held:
+  // false`. Its goal's next round the sessions count themselves, while it is owed.
+  wakeComing = (chainId, o) => waker.coming(chainId, o) || bridge.ownComing(chainId);
   // …and is weighed as its commands start, end or are stopped: the person's Stop of the last wakes nobody, and ends it.
   // Filament's check-in on its idle agent follows them the same way (idle-wake.js `settle`).
   const stopWeighingStretches = onShellsChange((chainId) => {
@@ -3726,6 +3749,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     sessionTurns,
     // Every session's coding-agent tasks now (`bridge.onTasks` above): an idle-only stop waits for the agents among them.
     agentTasksNow: () => [...agentTasks.values()].flat(),
+    // Each chat whose woken turn failed while Filament waits to try it again, and until when (wake.js `waiting`): the
+    // holders read's, for the page; the person's Stop of the chat lets go of it (`letGo`).
+    wakesAgain: { now: () => waker.waiting().map((w) => ({ chainId: w.session, wakeAgain: { at: w.until } })), stop: (/** @type {string} */ chainId) => waker.letGo(chainId) },
     // The sessions whose coding agent's own agents work now: a worktree they work in is not removed (GW-D39).
     agentWork: () => [...agentTasks].filter(([, tasks]) => tasks.some((t) => AGENT_WORK.has(t.kind))).map(([chain]) => chain),
     footprint,
@@ -4338,6 +4364,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // command running (3 s did, where a stop takes 4 s idle, 8 s with 40 forks). Whoever asked for this stop waits
           // for it as long as it can take (core/stop-limits.js STOP_WAIT_MS).
           stopWaking();
+          stopEasingOnWalls();
+          stopEasingOnPlans();
           stopEnvPass();
           stopLogLost();
           stopWeighingStretches();

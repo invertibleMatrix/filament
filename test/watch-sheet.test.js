@@ -694,7 +694,7 @@ describe("the sheet, on the page", () => {
     copies[1].dispatch("click");
     await until(() => copied.length === 2, "the example, copied");
     assert.deepEqual(copied, [URL1, CURL]);
-    assert.deepEqual(texts(doc.document.body, ".zc-toast").slice(-2), ["The address is copied", "The example is copied"]);
+    assert.deepEqual(texts(doc.document.body, ".zc-toast").slice(-2), ["Copied the address", "Copied the example"]);
     // The address stands in its fields and nowhere else: no tip, no attribute, no toast.
     const holds = all(sheet).filter((el) => el.children.length === 0 && String(el.textContent).includes(TOKEN));
     assert.ok(holds.length === 2 && holds.every((el) => el.classList.contains("srw-field")), "its fields alone");
@@ -730,7 +730,7 @@ describe("the sheet, on the page", () => {
     assert.equal(copies.length, 3, "the address, the tailnet's, the secret");
     copies[2].dispatch("click");
     await until(() => copied.length === 1, "the secret, copied");
-    assert.deepEqual([copied, texts(doc.document.body, ".zc-toast").at(-1)], [["s3cr3t-shown-once"], "The secret is copied"]);
+    assert.deepEqual([copied, texts(doc.document.body, ".zc-toast").at(-1)], [["s3cr3t-shown-once"], "Copied the secret"]);
     // Make a new address…: behind its word.
     const renew = sheet.querySelector(".srw-renew");
     assert.equal(renew.textContent, "Make a new address…");

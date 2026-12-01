@@ -10,6 +10,7 @@ import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
 import { menu, tooltip } from "../lib/ui.js";
+import { copyText } from "../lib/clipboard.js";
 import { fileTag } from "../lib/labels.js";
 import { chosenEditor, openInEditor } from "../lib/editors.js";
 import { mdChat } from "../lib/md-stream.js";
@@ -153,8 +154,8 @@ export function renderCodeViewer(body, ctx) {
       menu([
         { type: "check", label: "Wrap lines", checked: wrap, onClick: () => { wrap = !wrap; paintTool(); paintBody(); } },
         { type: "separator" },
-        { label: "Copy absolute path", onClick: () => navigator.clipboard.writeText(abs).catch(() => {}) },
-        { label: "Copy relative path", onClick: () => navigator.clipboard.writeText(path).catch(() => {}) },
+        { label: "Copy absolute path", onClick: () => void copyText(abs, { what: "the absolute path" }) },
+        { label: "Copy relative path", onClick: () => void copyText(path, { what: "the relative path" }) },
         ...(ctx.onInsert ? [{ label: "Add to chat", onClick: () => ctx.onInsert?.(`${fileTag(path)} `) }] : []),
       ], { anchor: more, side: "bottom", align: "end", width: 208 });
     });

@@ -153,6 +153,10 @@ export const state = {
    *  11-08): the `turns` topic's `idle-wake` keeps it current, the transcript and the holders route's read correct it.
    *  @type {Map<string, import("./lib/come-back.js").IdleWake>} */
   idleWakes: new Map(),
+  /** chainId → when Filament tries again a woken turn of the chat that failed before its agent did anything
+   *  (app/sessions/wake.js): the `turns` topic's `wake-again` keeps it current, the holders route's read corrects it.
+   *  @type {Map<string, import("./lib/come-back.js").WakeAgain>} */
+  wakesAgain: new Map(),
   /** chainId → the threads its agent started that it waits on while it rests (sessions/service.js `threadsWaited`; the
    *  owner's design of 11-30, screen 6): the `turns` topic's `waits` keeps it current, the transcript corrects it.
    *  @type {Map<string, string[]>} */

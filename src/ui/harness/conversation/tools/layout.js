@@ -5,6 +5,7 @@
 // (explore, changes, terminal, memory, agent, other) — the icon wears its color (HarnessV3 §15 item 92).
 import { h } from "../../../lib/dom.js";
 import { ICONS } from "../../lib/icons.js";
+import { copyText } from "../../lib/clipboard.js";
 
 /** The ⌘ press, holding what it shows alone: one made in `toolRow` held the row's options, its body with them, and the
  *  row a drawing patched onto the one on the page kept that drawing whole (Fable 5.2's review of 11-17).
@@ -152,7 +153,7 @@ export function fileChip(path, there = null) {
         e.preventDefault();
         e.stopPropagation();
         if (opens) chipActions.openOnMachine?.({ id: there.id, name: there.name }, String(there.chat));
-        else if (path && navigator.clipboard) navigator.clipboard.writeText(path).catch(() => {});
+        else void copyText(path, { what: "the path" });
       },
     }, leaf);
   }
@@ -163,7 +164,7 @@ export function fileChip(path, there = null) {
       e.stopPropagation();
       if (!path) return;
       if (chipActions.open) chipActions.open(path);
-      else if (navigator.clipboard) navigator.clipboard.writeText(path).catch(() => {});
+      else void copyText(path, { what: "the path" });
     },
   }, leaf);
 }

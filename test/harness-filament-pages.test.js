@@ -61,6 +61,9 @@ async function open(render, o = {}) {
   const toasts = [];
   /** @type {string[]} */
   const copied = [];
+  /** How each copy was handed to the page's copy to say (lib/clipboard.js, pinned by clipboard.test.js): what it names,
+   *  what to do next, and whether the icon pressed shows the check. @type {[string, string, boolean][]} */
+  const copiedAs = [];
   /** @type {any[]} */
   const asked = [];
   const api = async (/** @type {string} */ path, /** @type {any} */ init = {}) => {
@@ -109,7 +112,10 @@ async function open(render, o = {}) {
     api,
     origin: ORIGIN,
     bus,
-    copy: async (/** @type {string} */ t) => void copied.push(t),
+    copy: async (/** @type {string} */ t, /** @type {any} */ how) => {
+      copied.push(t);
+      copiedAs.push([how.what, how.next || "", !!how.el]);
+    },
     confirm: async (/** @type {any} */ q) => (asked.push(q), o.confirm ?? true),
     now: () => Date.parse("2026-10-15T12:00:00Z"),
     app: o.app,
@@ -118,7 +124,7 @@ async function open(render, o = {}) {
   render(body, { onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => toasts.push([msg, kind]) }, io);
   await settle();
   const say = (/** @type {any} */ msg) => { for (const fn of [...listeners]) fn(msg); };
-  return { body, calls, toasts, copied, asked, cfg, schema, say, picks, writes: () => calls.filter(([m, p]) => m === "PATCH" && p === "/config/fields").map((c) => c[2]), reads: () => calls.filter(([, p]) => p === "/state").length };
+  return { body, calls, toasts, copied, copiedAs, asked, cfg, schema, say, picks, writes: () => calls.filter(([m, p]) => m === "PATCH" && p === "/config/fields").map((c) => c[2]), reads: () => calls.filter(([, p]) => p === "/state").length };
 }
 const settle = async () => {
   for (let i = 0; i < 15; i++) await new Promise((r) => setImmediate(r));
@@ -390,7 +396,7 @@ describe("Connect other apps", () => {
     button(rowOf(p.body, "Key 2"), "Copy").dispatch("click");
     await settle();
     assert.deepEqual(p.copied, [KEYS[1]]);
-    assert.deepEqual(p.toasts, [["Key copied: paste it where the app asks for an API key", undefined]]);
+    assert.deepEqual([p.copiedAs, p.toasts], [[["the key", "paste it where the app asks for an API key", false]], []], "said by the page's copy: Copied the key, then where it goes");
     assert.ok(!textOf(p.body).includes(KEYS[1]), "the key is not drawn");
 
     const q = await open(renderConnect, { keys: () => ["sk-filament-eeee5555ffff6666", KEYS[0]] });
@@ -495,7 +501,7 @@ describe("Connect other apps", () => {
     button(row, "Copy the command").dispatch("click");
     await settle();
     assert.deepEqual(p.copied, [COMMAND]);
-    assert.deepEqual(p.toasts.at(-1), ["Copied: run it in a terminal, then fill in your key", undefined]);
+    assert.deepEqual(p.copiedAs.at(-1), ["the command", "run it in a terminal, then fill in your key", true], "the check on the icon, and a toast for what to do with it");
     const open_ = await open(renderConnect, { gets: (path) => (path === "/memory/mcp" ? { path: "/mcp/memory", keyed: false } : undefined) });
     const door = rowOf(open_.body, "Other agents");
     assert.equal(textOf(all(door, "mset-mcp-cmd")[0]), `claude mcp add --scope user --transport http filament-memory ${URL_}`);

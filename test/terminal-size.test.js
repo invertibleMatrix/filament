@@ -67,7 +67,9 @@ class FakeFit {
 }
 /** @type {any[]} */
 let sockets = [];
-g.window = { Terminal: FakeTerminal, FitAddon: { FitAddon: FakeFit } };
+// The page's own listeners too: the terminal's copy says how it went through the page's toasts (lib/ui.js), which
+// listen on the window as they load.
+g.window = { Terminal: FakeTerminal, FitAddon: { FitAddon: FakeFit }, addEventListener() {} };
 g.WebSocket = class {
   /** @param {string} url */
   constructor(url) {

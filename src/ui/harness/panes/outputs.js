@@ -9,6 +9,7 @@ import { h, morphChildren } from "../../lib/dom.js";
 import { api, remotePage } from "../lib/api.js";
 import { ICONS, icon } from "../lib/icons.js";
 import { menu, tooltip } from "../lib/ui.js";
+import { copyText } from "../lib/clipboard.js";
 import { chosenEditor, openInEditor } from "../lib/editors.js";
 import { placeName, sizeWords } from "../lib/labels.js";
 import { newestTurn } from "../lib/turn-changes.js";
@@ -19,8 +20,7 @@ import { agentName, fileCount } from "./changes-data.js";
  * What the pane is handed beside the host's own: the chat's sub-agents, to name a helper that wrote a file, and Show in
  * folder, which answers in words where the file manager could not be opened.
  * @typedef {{ chat: any, setBadge?: (n: number) => void, openFileTab: (f: { path: string, cwd: string }) => void,
- *   subagents: () => import("../lib/subagents.js").SubagentRow[], reveal: (path: string) => void,
- *   toast?: (msg: string, kind?: string) => void }} OutputsCtx
+ *   subagents: () => import("../lib/subagents.js").SubagentRow[], reveal: (path: string) => void }} OutputsCtx
  * @typedef {{ path: string, name: string, folder: string, size: number, mtimeMs: number, agent: string, turn: number | null, ignoredIn: string | null }} OutputFile
  *   a file as `/api/memory/sessions/:id/outputs` answers it: `agent` "" is yours, `ignoredIn` the repository whose git
  *   ignores it (null outside any)
@@ -174,18 +174,14 @@ function createPane(body, ctx) {
   function fileRow(f, who) {
     const folder = f.folder.replace(/\\/g, "/");
     const open = () => ctx.openFileTab({ cwd: folder, path: f.name });
-    // Copied or not, it says so, as the header's Copy path does (the hunt of p4-local-only).
-    const copy = () => {
-      const say = ctx.toast || (() => {});
-      if (!navigator.clipboard) return void say("Copy failed", "err");
-      navigator.clipboard.writeText(f.path).then(() => say("Copied"), () => say("Copy failed", "err"));
-    };
+    /** Its path to the clipboard: the icon pressed shows the check, the menu's row says it in a toast. @param {Element | null} [el] */
+    const copy = (el = null) => void copyText(f.path, { what: "the path", el });
     const away = remotePage();
     const show = h("button", {
       class: "ghost icon out-btn", type: "button", "aria-label": away ? "Copy path" : "Show in folder", html: icon(away ? "copy" : "folderOpen"),
       onclick: (/** @type {MouseEvent} */ e) => {
         e.stopPropagation();
-        if (away) copy();
+        if (away) copy(/** @type {Element} */ (e.currentTarget));
         else ctx.reveal(f.path);
       },
     });
@@ -200,7 +196,7 @@ function createPane(body, ctx) {
           ...(remotePage() ? [] : [{ label: "Show in folder", onClick: () => ctx.reveal(f.path) }]),
           ...(editor ? [{ label: `Open in ${editor.label}`, onClick: () => openInEditor(f.path) }] : []),
           { type: "separator" },
-          { label: "Copy path", onClick: copy },
+          { label: "Copy path", onClick: () => copy() },
         ], { anchor: /** @type {HTMLElement} */ (e.currentTarget), side: "bottom", align: "end", width: 200 });
       },
     });

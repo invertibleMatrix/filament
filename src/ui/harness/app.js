@@ -91,6 +91,7 @@ import { artifactFrame, artifactsPlaced, artifactsPlacedAgain, passArtifactLinks
 import { openOut } from "./artifact-acts.js";
 import { sessionStartBody, chipStanding } from "./session-start.js";
 import { dialog, closeOverlays, confirmDialog, sheet, toast as noticeToast } from "./lib/ui.js";
+import { copyText } from "./lib/clipboard.js";
 import { crashNoticeOf, addressWithoutCrash, CRASH_NOTICE_MS } from "./lib/crash-notice.js";
 import { threadHeadOf } from "./lib/thread-head.js";
 import { threadsWaiting } from "./lib/thread-letters.js";
@@ -472,7 +473,6 @@ function outputsCtx(ctx) {
     ...ctx,
     subagents: () => (ctx.chat?.chainId && subagentStore.chainId() === String(ctx.chat.chainId) ? subagentStore.rows() : []),
     reveal: (/** @type {string} */ path) => revealFile(path),
-    toast: (/** @type {string} */ msg, /** @type {string} */ kind) => toast(msg, kind),
   };
 }
 
@@ -2592,7 +2592,7 @@ const statusIO = {
   onOpenSide: () => views.show("side"),
   onStopCommand: (id, command) => void stopCommand(id, command),
   onCopyCommandOutput: (path) => {
-    navigator.clipboard?.writeText(path).then(() => toast("Copied the path of its output's file"), () => toast(path));
+    void copyText(path, { what: "the path of its output's file", instead: `it is ${path}` });
   },
   onCommandsTick: () => void readCommands(chatOf(state.currentId), { tick: true }),
   onCancelComeBack: () => void cancelComeBack(),
@@ -5286,7 +5286,7 @@ function openWholeOn(machine, route, name = "That machine") {
   );
 }
 // The app's Add sheet's Set it up over SSH: this page's setup sheet, the host typed there in its field (ssh-setup.js).
-/** @type {any} */ (globalThis).filamentApp?.onSshSetup?.((/** @type {{ alias: string }} */ p) => void openSshSetup({ alias: p.alias, onToast: toast }));
+/** @type {any} */ (globalThis).filamentApp?.onSshSetup?.((/** @type {{ alias: string }} */ p) => void openSshSetup({ alias: p.alias }));
 const sidebar = createSidebar(shell.sidebarHost, {
   // Another machine's chat opened from the bar: shown in place beside it where the app and that machine can, else on
   // that machine's whole page.

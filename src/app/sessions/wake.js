@@ -124,21 +124,44 @@ const TIMER_MOST_MS = 2 ** 31 - 1;
  * with the chat's next turn. `idle` hears each chat it lets go of with no turn sent, and whether the wake was given up
  * — a refusal that is final, a post that threw, a turn that held the chat throughout; not where nothing was to send, a
  * turn was there to hear it, or room is being made, whose end asks again —, as the chat's work stretch ends there
- * unless something else keeps it (stretch.js); `coming(session)` says whether a wake is on its way to the chat.
+ * unless something else keeps it (stretch.js); `coming(session)` says whether a wake is on its way to the chat — asked
+ * so, one that waits out a failed turn's wait left out.
  * A turn it sent can still fail: `ended` hears each turn's end, and wakes the chat again, a few times (`againMs`), for
- * what a turn that failed before any work gave back. `words`: the log's words, where it sends a turn of another kind
- * (a goal's round).
- * @param {{ post: (session: string) => Promise<{ status: number, body: any }>, due: (session: string) => boolean, attended: (session: string) => boolean, idle?: (session: string, gaveUp: boolean) => void, log?: (level: string, msg: string) => void, settleMs?: number, retryMs?: number, tries?: number, againMs?: readonly number[], words?: { came: (session: string) => string, waits: string } }} o
+ * what a turn that failed before any work gave back. Each chat whose wake waits out such a wait is said as it begins,
+ * moves and ends (`moved`: its time, null once it is over — the try begins, a turn the history keeps ends it, the
+ * person's Stop lets it go, its hold eases), and listed (`waiting`): the page says when the chat is tried again.
+ * `words`: the log's words, where it sends a turn of another kind (a goal's round).
+ * @param {{ post: (session: string) => Promise<{ status: number, body: any }>, due: (session: string) => boolean, attended: (session: string) => boolean, idle?: (session: string, gaveUp: boolean) => void, moved?: (session: string, until: number | null) => void, log?: (level: string, msg: string) => void, settleMs?: number, retryMs?: number, tries?: number, againMs?: readonly number[], words?: { came: (session: string) => string, waits: string } }} o
  */
-export function createWaker({ post, due, attended, idle = () => {}, log = () => {}, settleMs = WAKE_SETTLE_MS, retryMs = WAKE_RETRY_MS, tries = WAKE_TRIES, againMs = WAKE_AGAIN_MS, words = WAKE_WORDS }) {
+export function createWaker({ post, due, attended, idle = () => {}, moved = () => {}, log = () => {}, settleMs = WAKE_SETTLE_MS, retryMs = WAKE_RETRY_MS, tries = WAKE_TRIES, againMs = WAKE_AGAIN_MS, words = WAKE_WORDS }) {
   /** The chats a wake is on its way to. @type {Set<string>} */
   const waking = new Set();
   /**
    * The chats whose turn of Filament's own failed before its model did any work (`ended`): how many in a row (`n`), until
-   * when no wake goes to the chat (`until`), and how a wake that waits it out is let go at once (`go`).
-   * @type {Map<string, { n: number, until: number, go?: () => void }>}
+   * when no wake goes to the chat (`until`) and when its own wait ends, a hold aside (`own`), and how a wake that waits
+   * it out is let go at once (`go`).
+   * @type {Map<string, { n: number, until: number, own?: number, go?: () => void }>}
    */
   const failing = new Map();
+  /** The chats whose wake on its way the person's Stop let go of (`letGo`): it sends nothing. @type {Set<string>} */
+  const dropped = new Set();
+  /** Each chat's wait as `moved` last said it. @type {Map<string, number>} */
+  const told = new Map();
+  /** When the wake on its way to the chat goes, where it waits out a failed turn's wait; else null. @param {string} session */
+  const waitOf = (session) => {
+    const until = failing.get(session)?.until || 0;
+    return waking.has(session) && until > Date.now() ? until : null;
+  };
+  /** The chat's wait said, where it moved since it was last said. @param {string} session */
+  const say = (session) => {
+    const at = waitOf(session);
+    if ((told.get(session) ?? null) === at) return;
+    if (at == null) told.delete(session);
+    else told.set(session, at);
+    try {
+      moved(session, at);
+    } catch {}
+  };
   /** Whether the app stopped (`stop`): no wake goes from here on, a wake on its way not even to its old address. */
   let stopped = false;
   /** The sleeps under way, each ended at once by the stop. @type {Set<() => void>} */
@@ -169,10 +192,14 @@ export function createWaker({ post, due, attended, idle = () => {}, log = () => 
       // meanwhile: a provider that fails is not asked again at once for each thing that comes.
       for (let f = failing.get(session); !stopped && f && f.until > Date.now(); f = failing.get(session)) {
         const waits = f;
+        say(session);
         // A hold past a timer's reach (a weekly limit's reset can be days away) is slept in steps a timer can take.
         await sleep(Math.min(waits.until - Date.now(), TIMER_MOST_MS), (end) => (waits.go = end));
         delete waits.go;
       }
+      // Its wait is over, or there was none: said so before the try goes.
+      say(session);
+      if (dropped.has(session)) return "left";
       if (stopped || !due(session) || attended(session)) return "none";
       /** @type {{ status: number, body: any }} */
       let r;
@@ -210,6 +237,8 @@ export function createWaker({ post, due, attended, idle = () => {}, log = () => 
       .catch(() => /** @type {const} */ ("left"))
       .then((out) => {
         waking.delete(session);
+        dropped.delete(session);
+        say(session);
         if (out === "sent" || stopped) return;
         // The turn's failure was heard while its post was still on its way (`ended`): the wake goes again, after its wait.
         if ((failing.get(session)?.until || 0) > Date.now()) return wake(session);
@@ -239,6 +268,7 @@ export function createWaker({ post, due, attended, idle = () => {}, log = () => 
       if (kept) {
         failing.delete(session);
         f?.go?.();
+        say(session);
         return;
       }
       if (!due(session)) return;
@@ -253,14 +283,55 @@ export function createWaker({ post, due, attended, idle = () => {}, log = () => 
         log("warn", `sessions: Filament's turn in ${session} failed before its model did any work, and ${hold.why}; what it carried waits untold for the chat's next turn, and Filament wakes the chat for it no more by itself`);
         return;
       }
-      const at = Math.max(Date.now() + againMs[n], hold?.until ?? 0);
-      failing.set(session, { n: n + 1, until: at });
-      const when = hold?.until != null && hold.until >= Date.now() + againMs[n] ? `once its hold ends, in ${waitWords(at - Date.now())} (${hold.why})` : `in ${waitWords(againMs[n])}`;
+      const own = Date.now() + againMs[n];
+      const at = Math.max(own, hold?.until ?? 0);
+      failing.set(session, { n: n + 1, until: at, own });
+      const when = hold?.until != null && hold.until >= own ? `once its hold ends, in ${waitWords(at - Date.now())} (${hold.why})` : `in ${waitWords(againMs[n])}`;
       log("info", `sessions: Filament's turn in ${session} failed before its model did any work; what it carried waits untold again, and Filament wakes the chat again ${when} (try ${n + 1} of ${againMs.length})`);
       wake(session);
+      say(session);
     },
-    /** Whether a wake is on its way to the chat. @param {string} session */
-    coming: (session) => waking.has(session),
+    /**
+     * What held the chat's model back may have lifted before its time — its coding agent's plan has room again, its
+     * provider's wall was lifted (server.js): a wake that waits out a hold goes at the later of its own wait and what
+     * holds the model now (`hold`, as `ended` takes it), where that is sooner than it stood. One held until it is fixed
+     * now waits as it stood. @param {string} session @param {{ until: number | null, why: string } | null} hold
+     */
+    eased(session, hold) {
+      const f = failing.get(session);
+      if (!f || waitOf(session) == null || (hold && hold.until == null)) return;
+      const at = Math.max(f.own || 0, hold?.until ?? 0);
+      if (at >= f.until) return;
+      f.until = at;
+      log("info", `sessions: what held the model of ${session} back lifted before its time; Filament wakes the chat again ${at > Date.now() ? `in ${waitWords(at - Date.now())}` : "now"}`);
+      f.go?.();
+      say(session);
+    },
+    /**
+     * The person stopped the chat: Filament starts no turn of its own there until a newer one begins (sessions/service.js
+     * `stoppedSince`, FO-D50), so the wake on its way goes no further — one that waits out a failed turn's wait ends now
+     * — and what it carried waits untold for their next message. Its failures in a row are over with it.
+     * @param {string} session
+     */
+    letGo(session) {
+      const f = failing.get(session);
+      failing.delete(session);
+      if (waking.has(session)) dropped.add(session);
+      f?.go?.();
+      say(session);
+    },
+    /** The chats whose wake waits out a failed turn's wait, and until when (the page's "tries again at …"). */
+    waiting: () => [...waking].flatMap((session) => {
+      const until = waitOf(session);
+      return until == null ? [] : [{ session, until }];
+    }),
+    /**
+     * Whether a wake is on its way to the chat. `held: false`: not one that waits out the wait a failed turn of Filament's
+     * set (`ended`) — a minute, or a plan's reset hours away —, through which no turn goes to the chat: what it carried
+     * is owed still, and nothing of the chat's is at work meanwhile.
+     * @param {string} session @param {{ held?: boolean }} [o]
+     */
+    coming: (session, { held = true } = {}) => waking.has(session) && (held || waitOf(session) == null),
     /** How many wakes are on their way (the tests' wait). */
     pending: () => waking.size,
     /**

@@ -3316,6 +3316,11 @@ Filament standing between your tool and a provider. In the harness there is no o
 conversation.** The archive is the transcript, and for every turn Filament builds the request itself from the archive,
 under the session's settings.
 
+Every Copy in the harness says how it went: a copy icon turns into a green check for a moment, and a Copy in a menu or
+on a worded button says "Copied …" in a note at the bottom right, naming what it copied, never the text. A copy that did
+not happen says so there, and why (on a page open over plain http from another computer, where the browser gives the
+page no clipboard, Filament copies through a selection of its own first).
+
 ### A task, a session
 
 The left bar lists your projects and their chats; **New chat** starts one. Before the first message you pick the
@@ -5105,7 +5110,16 @@ own agents at work show as lines under the row, never as what it waits for. Its 
 for the count's end. The count ends with the turn that leaves nothing open, and between turns as soon as nothing is
 left that will wake the agent: when you stop the last command, when what ran ends after your **Stop** (whose end
 wakes nothing), or when Filament starts again with nothing of the chat's running. Your next message then begins a new
-one. A reload keeps the count, and so does a restart for the turn Filament goes on with by itself.
+one. A reload keeps the count, and so does a restart for the turn Filament goes on with by itself. It ends, too, with a
+turn Filament sent that failed before the agent did anything — its provider's allowance used up, its coding agent's
+5-hour limit reached: nothing of the chat's works while Filament waits to try again (a minute, or until the limit's
+reset), so the chat leaves **Working**. It stands under **Needs you** with its failure until you read it, and the try
+at the wait's end begins a count of its own. Meanwhile its row says when Filament tries again, as a come-back's time
+reads: *failed · tries again at 15:40*, or *in a minute* for the first wait — under **Needs you** while unread, in its
+project's list after. The words go as the try begins; as a message of yours carries what waited, and no try follows
+once its turn is answered; and when the chat is stopped (`filament chats stop` — the page's **Stop** shows only while a
+turn runs). A limit that lifts early — **Reset** on the Providers page, a call there that succeeds, the coding agent's
+plan with room again — brings the try to its own wait's end.
 
 **What is still open, after a compaction.** A summary can drop the turn that started a dev server, or the report of
 a sub-agent whose change still waits. So the chat's agent is told again what is still open: its commands running,

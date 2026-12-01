@@ -29,12 +29,14 @@ import { atWork, state } from "./state.js";
 import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadParent, threadOfWords, THREAD_STEPS, threadsBelow, threadPlaces, threadsFolded, threadsFinished, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, besideNamed, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
+import { copyText } from "./lib/clipboard.js";
 import { chatCard, chatCardFacts } from "./lib/chat-card.js";
 import { chipTone, createNow } from "./now-list.js";
 import { awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, ownKeysOf, readDesk } from "./lib/desk.js";
 import { createDeskInbox } from "./desk-inbox.js";
 import { createDeskWork } from "./desk-work.js";
 import { holdersWhileSent, teamLine } from "./lib/now.js";
+import { wakeAgainFact, wakeAgainTitle } from "./lib/come-back.js";
 import { makerMark, makerOf, runOn } from "./lib/makers.js";
 import { accountName, cap, limitsGlance, toneOf, whenWords } from "../lib/accounts.js";
 import { gaugeSvg, stateColor } from "./widgets/kit.js";
@@ -474,6 +476,7 @@ export function createSidebar(host, cb, rail = null) {
     commands: () => state.commands,
     comeBacks: () => state.comeBacks,
     idleWakes: () => state.idleWakes,
+    wakesAgain: () => state.wakesAgain,
     stretches: () => state.stretches,
     flows: () => state.flows,
     apps: () => state.appRuns,
@@ -1583,6 +1586,8 @@ export function createSidebar(host, cb, rail = null) {
   const holderHeard = new Map();
   /** When the feed said each chat's work stretch, while a holders read asked before then is on its way: as `holderHeard`. @type {Map<string, number>} */
   const stretchHeard = new Map();
+  /** When the feed said each chat's try again at a failed woken turn, as `holderHeard`. @type {Map<string, number>} */
+  const wakeAgainHeard = new Map();
   /** @type {number[]} */
   const holdersAsked = [];
   /** The events feed's first hello is the page's start, whose read the list has; each after it, a gap it said nothing of. */
@@ -1650,6 +1655,18 @@ export function createSidebar(host, cb, rail = null) {
       else state.stretches.delete(chain);
       if (had) stretchesLeft([chain]);
       now.refresh();
+    }
+    // A chat's woken turn that failed, and when Filament tries it again (app/sessions/wake.js), or that wait's end — the
+    // try begun, a message of yours, its Stop: its row in Now and under Projects says it. A holders read asked before
+    // this word keeps it (`wakeAgainHeard`).
+    if (msg?.type === "wake-again" && msg.chainId) {
+      const chain = String(msg.chainId);
+      if (holdersAsked.length) wakeAgainHeard.set(chain, Date.now());
+      const was = state.wakesAgain.get(chain)?.at || 0;
+      const at = Number(msg.wakeAgain?.at) || 0;
+      if (at) state.wakesAgain.set(chain, { at });
+      else state.wakesAgain.delete(chain);
+      if (at !== was) patchChats([chain]);
     }
   });
 
@@ -1749,6 +1766,18 @@ export function createSidebar(host, cb, rail = null) {
       if (Array.isArray(r?.comeBacks)) syncComeBacks(r.comeBacks);
       // …and each chat's check-in on its idle agent (the owner's of 11-08).
       if (Array.isArray(r?.idleWakes)) syncIdleWakes(r.idleWakes);
+      // …and each chat's try again at its failed woken turn: not one the feed said after this read was asked
+      // (`wakeAgainHeard`).
+      if (Array.isArray(r?.wakesAgain)) {
+        const fresh = (/** @type {string} */ chain) => (wakeAgainHeard.get(chain) || 0) >= asked;
+        /** @type {Map<string, import("./lib/come-back.js").WakeAgain>} */
+        const next = new Map();
+        for (const x of r.wakesAgain) if (x?.chainId && Number(x.wakeAgain?.at) > 0 && !fresh(String(x.chainId))) next.set(String(x.chainId), { at: Number(x.wakeAgain.at) });
+        for (const [chain, w] of state.wakesAgain) if (fresh(chain)) next.set(chain, w);
+        const movedAgain = [...new Set([...state.wakesAgain.keys(), ...next.keys()])].filter((chain) => state.wakesAgain.get(chain)?.at !== next.get(chain)?.at);
+        state.wakesAgain = next;
+        if (movedAgain.length) patchChats(movedAgain);
+      }
       // And each chat's work stretch going on (the owner's of 11-03): one the feed's word missed — not one whose word the
       // feed said after this read was asked, which keeps the feed's (`stretchHeard`).
       if (Array.isArray(r?.stretches)) {
@@ -1780,6 +1809,7 @@ export function createSidebar(host, cb, rail = null) {
       const oldest = holdersAsked.length ? Math.min(...holdersAsked) : Infinity;
       for (const [chain, at] of holderHeard) if (at < oldest) holderHeard.delete(chain);
       for (const [chain, at] of stretchHeard) if (at < oldest) stretchHeard.delete(chain);
+      for (const [chain, at] of wakeAgainHeard) if (at < oldest) wakeAgainHeard.delete(chain);
     }
   }
 
@@ -1810,13 +1840,14 @@ export function createSidebar(host, cb, rail = null) {
   /**
    * A row's second line on a wide bar (§3.2): where it works — the place when not its repository's main folder, else
    * its branch — and what it does now, in the words Now uses; the two apart, so the place's mark stands beside it.
-   * @param {any} s @param {{ busy: boolean, paused: boolean, failed: boolean, unread: boolean }} st @param {any} where
-   *   `busy`: a turn runs, the open chat's among them.
+   * @param {any} s @param {{ busy: boolean, paused: boolean, failed: boolean, unread: boolean, again: string }} st @param {any} where
+   *   `busy`: a turn runs, the open chat's among them; `again`: when Filament tries its failed woken turn again, in Now's
+   *   words, read or not.
    * @returns {{ place: string, rest: string }}
    */
   function twoLine(s, st, where) {
     const place = where ? where.text : s.cwd ? branchWords(whereOf(s.cwd)) : "";
-    const doing = st.paused ? now.factOf(s.id) || "waits for you" : st.busy ? "working" : st.failed ? "failed" : st.unread ? "finished · unread" : "idle";
+    const doing = st.paused ? now.factOf(s.id) || "waits for you" : st.busy ? "working" : [st.failed ? "failed" : st.unread ? "finished · unread" : "idle", st.again].filter(Boolean).join(" · ");
     return { place, rest: doing };
   }
 
@@ -1922,6 +1953,7 @@ export function createSidebar(host, cb, rail = null) {
     const runner = account?.agentName || (state.config?.upstreams || []).find((/** @type {any} */ u) => u.id === upstream)?.name || "";
     const { where, apart } = placeMarks(s);
     const fact = paused ? now.factOf(s.id) || "" : "";
+    const again = state.wakesAgain.get(String(s.id));
     // In its mark's words, as its tooltip said them ("asks: Which file?"), a sentence's start.
     /** @type {import("./lib/chat-card.js").CardState | null} */
     const said = state0 || (paused
@@ -1929,7 +1961,8 @@ export function createSidebar(host, cb, rail = null) {
       : busy || holder
         ? { words: holder ? cap(workingWords(holder)) : "Working", tone: "run" }
         : state.erroredChains?.has(s.id)
-          ? { words: "The last run failed", tone: "err" }
+          // And when Filament tries it again, where the run that failed was its own, and what a message of yours does to it.
+          ? { words: `The last run failed${again ? `. ${wakeAgainTitle(again)}` : ""}`, tone: "err" }
           : state.unreadChains.has(s.id) || s.unread
             ? { words: "Finished since you looked", tone: "unr" }
             : KIND_LABEL[/** @type {keyof typeof KIND_LABEL} */ (s.kind)]
@@ -1975,6 +2008,8 @@ export function createSidebar(host, cb, rail = null) {
     const paused = state.pausedChains.has(s.id);
     const unread = state.unreadChains.has(s.id) || s.unread;
     const failed = state.erroredChains?.has(s.id);
+    const wakeAgain = state.wakesAgain.get(String(s.id));
+    const again = wakeAgain ? wakeAgainFact(wakeAgain) : "";
     if (paused) factsSaid.set(String(s.id), now.factOf(s.id) || "");
     else factsSaid.delete(String(s.id));
     // Its maker's mark leads it (ui-marks): whose model its turn at work runs on, as its run says, else its newest
@@ -1990,7 +2025,7 @@ export function createSidebar(host, cb, rail = null) {
       run: works,
       badge,
       // Its label's words (its card says them to the eye: `cardOf`).
-      title: waits ? now.factOf(s.id) || "" : works && holder ? workingWords(holder) : badge === "err" ? "the last run failed" : "",
+      title: waits ? now.factOf(s.id) || "" : works && holder ? workingWords(holder) : [badge === "err" ? "the last run failed" : "", works ? "" : again].filter(Boolean).join(" · "),
     };
     const label = labelOf(s, chat);
     // A thread (core/threads.js) under the chat that started it stands a step in, two at most (`nestThreads`); further
@@ -2023,7 +2058,7 @@ export function createSidebar(host, cb, rail = null) {
       from: fromAgentsWords(s) || "",
       where,
       apart,
-      two: twoLine(s, { busy, paused, failed: !!failed, unread: !!unread }, where),
+      two: twoLine(s, { busy, paused, failed: !!failed, unread: !!unread, again }, where),
       timeline: !!o.timeline,
       proj: s.projectName || s.cwd || "",
       when: s.when ?? null,
@@ -2224,8 +2259,8 @@ export function createSidebar(host, cb, rail = null) {
     // A view-only device's page writes nothing: its paths and ids to copy alone (p4-view-ui).
     if (cb.viewOnly?.()) {
       menu([
-        { label: "Copy path", icon: "copy", onClick: () => navigator.clipboard?.writeText(s.cwd || "").catch(() => {}) },
-        { label: "Copy session ID", icon: "copy", onClick: () => navigator.clipboard?.writeText(s.id).catch(() => {}) },
+        { label: "Copy path", icon: "copy", onClick: () => void copyText(s.cwd || "", { what: "the path" }) },
+        { label: "Copy session ID", icon: "copy", onClick: () => void copyText(s.id, { what: "the session ID" }) },
       ], { anchor, side: "bottom", align: "start", width: 208 });
       return;
     }
@@ -2247,8 +2282,8 @@ export function createSidebar(host, cb, rail = null) {
       // byline and its lead's count go as the list reads both again.
       ...(s.threadOf ? [{ label: "Detach from its lead", icon: "unlink", onClick: () => detachThread(s) }] : []),
       { type: "separator" },
-      { label: "Copy path", icon: "copy", onClick: () => navigator.clipboard?.writeText(s.cwd || "").catch(() => {}) },
-      { label: "Copy session ID", icon: "copy", onClick: () => navigator.clipboard?.writeText(s.id).catch(() => {}) },
+      { label: "Copy path", icon: "copy", onClick: () => void copyText(s.cwd || "", { what: "the path" }) },
+      { label: "Copy session ID", icon: "copy", onClick: () => void copyText(s.id, { what: "the session ID" }) },
       { type: "separator" },
       { label: "Fork…", icon: "trending", onClick: () => cb.onForkSession?.(s) },
       // The older "continue": a fresh chat that receives this session as memory material on its first request.
@@ -2932,7 +2967,7 @@ export function createSidebar(host, cb, rail = null) {
       menu([
         cb.onSpace ? { label: "Open its Space", icon: "squareKanban", onClick: () => cb.onSpace?.(o.project) } : null,
         { label: "Name and what it reads…", icon: "pencil", onClick: () => void changeOwnSpace(o) },
-        { label: "Copy path", icon: "copy", onClick: () => navigator.clipboard?.writeText(o.folder).catch(() => {}) },
+        { label: "Copy path", icon: "copy", onClick: () => void copyText(o.folder, { what: "the path" }) },
         { type: "separator" },
         {
           label: "Delete Space…", icon: "trash2", variant: "destructive",
@@ -2978,7 +3013,7 @@ export function createSidebar(host, cb, rail = null) {
       real && !has && cb.onSpace ? { label: "Make a Space", icon: "squareKanban", desc: "A board of tasks, What happened, and the apps its chats make: every chat in it can see and change it", onClick: () => void makeSpace(g.id, name) } : null,
       back && cb.onSpace ? { label: "Bring back its Space", icon: "rotateCcw", onClick: () => void bringSpaceBack(g.id, name) } : null,
       real && cb.onSpacePlaces ? { label: "Folders and worktrees…", icon: "gitFork", onClick: () => cb.onSpacePlaces?.(g.id) } : null,
-      g.cwd ? { label: "Copy path", icon: "copy", onClick: () => navigator.clipboard?.writeText(String(g.cwd)).catch(() => {}) } : null,
+      g.cwd ? { label: "Copy path", icon: "copy", onClick: () => void copyText(String(g.cwd), { what: "the path" }) } : null,
       { type: "separator" },
       has ? { label: "Delete Space…", icon: "trash2", variant: "destructive", onClick: () => void deleteSpace(g.id, name) } : null,
       // Archive hides the project from the tree and keeps everything; Delete is the destructive second step. Archived,

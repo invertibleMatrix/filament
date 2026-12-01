@@ -18,6 +18,7 @@
 // removes it. Built with an injected `h`, `api`, clipboard, dialog and clock, so it runs on the fake DOM.
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
+import { copyText } from "../lib/clipboard.js";
 import { ICONS } from "../lib/icons.js";
 import { segment } from "../lib/fields.js";
 import { mountConfigPage } from "../lib/config-rows.js";
@@ -330,12 +331,12 @@ const accountWords = (a) => {
 /**
  * @param {HTMLElement} body
  * @param {{ onToast?: (msg: string, kind?: string) => void }} [cb]
- * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, copy?: (text: string) => Promise<void>, confirm?: (q: any) => Promise<boolean>,
+ * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, copy?: import("../lib/clipboard.js").Copier, confirm?: (q: any) => Promise<boolean>,
  *   now?: () => number, every?: (fn: () => void, ms: number) => () => void, go?: (path: string) => void, qr?: () => Promise<any>,
  *   app?: { addMachine?: () => void, agentMachines?: () => Promise<any>, agentsOn?: (id: string, on: boolean) => Promise<any>, agentsModels?: (id: string, on: boolean) => Promise<any>, agentsFull?: (id: string, on: boolean) => Promise<any>, agentsForget?: (id: string) => Promise<any>,
  *     browserOn?: (id: string, on: boolean) => Promise<any>, onBrowserLink?: (fn: (row: any) => void) => () => void, sshSetup?: (input: any) => Promise<any>,
  *     openOn?: (id: string, route: string) => Promise<boolean>, copyKeys?: (id: string, ids: string[]) => Promise<any> } | null,
- *   sshSetup?: (o: { onToast?: (msg: string, kind?: string) => void }) => unknown, pickKeys?: (o: { name: string, providers: any[] }) => Promise<string[] | null> }} [io]
+ *   sshSetup?: (o: { alias?: string }) => unknown, pickKeys?: (o: { name: string, providers: any[] }) => Promise<string[] | null> }} [io]
  *   `every`: a timer that runs `fn` each `ms` until stopped (the countdown, the look for a claim); `go`: where a device
  *   that signed itself out goes (the pairing page); `qr`: the QR encoder loaded (`QR_MODULE`); `app`: the desktop app's
  *   bridge (harness-preload.cjs `filamentApp`); `sshSetup`: the setup sheet opened (ssh-setup.js `openSshSetup`);
@@ -344,7 +345,7 @@ const accountWords = (a) => {
 export function renderRemote(body, cb = {}, io = {}) {
   const m = io.h || h;
   const call = io.api || api;
-  const copy = io.copy || ((/** @type {string} */ text) => navigator.clipboard.writeText(text));
+  const copy = io.copy || copyText;
   const ask = io.confirm || confirmDialog;
   const now = io.now || (() => Date.now());
   const every = io.every || ((fn, ms) => {
@@ -571,11 +572,11 @@ export function renderRemote(body, cb = {}, io = {}) {
     redraw();
   };
 
-  /** Text with its Copy. @param {string} text @param {string} what */
+  /** Text with its Copy. @param {string} text @param {string} what  as a sentence names it: "the link" */
   const copyable = (text, what) =>
     m("div", { class: "cset-copy" },
       m("code", { class: "cset-code" }, text),
-      m("button", { class: "mset-act", type: "button", title: `Copy ${what}`, "aria-label": `Copy ${what}`, html: ICONS.copy, onclick: () => copy(text).then(() => toast(`Copied ${what}`), () => toast("Copy failed: select it instead", "err")) }));
+      m("button", { class: "mset-act", type: "button", title: `Copy ${what}`, "aria-label": `Copy ${what}`, html: ICONS.copy, onclick: (/** @type {Event} */ e) => void copy(text, { what, el: /** @type {Element} */ (e.currentTarget), instead: "select it instead" }) }));
 
   /** The QR encoder asked for, once: the page drawn again as it comes; one that would not load leaves the links as words. */
   const wantQr = () => {
@@ -1143,7 +1144,7 @@ export function renderRemote(body, cb = {}, io = {}) {
       out.push(kit.row("Code", `For ${forWhat}. Type it on the other machine's pairing page${links.length ? ", or open a link below there" : ""}.`,
         m("div", { class: "cset-copy" },
           m("code", { class: "rset-code" }, String(pairing.code)),
-          m("button", { class: "mset-act", type: "button", title: "Copy the code", "aria-label": "Copy the code", html: ICONS.copy, onclick: () => copy(String(pairing.code)).then(() => toast("Copied the code"), () => toast("Copy failed: select it instead", "err")) }))));
+          m("button", { class: "mset-act", type: "button", title: "Copy the code", "aria-label": "Copy the code", html: ICONS.copy, onclick: (/** @type {Event} */ e) => void copy(String(pairing.code), { what: "the code", el: /** @type {Element} */ (e.currentTarget), instead: "select it instead" }) }))));
       out.push(kit.row("Good for", "Once, by one device: a new code for the next.", m("div", { class: "rset-start" }, left, m("button", { class: "ghost sm", type: "button", onclick: () => void cancel() }, "Cancel"))));
       if (links.length) {
         wantQr();
@@ -1183,7 +1184,7 @@ export function renderRemote(body, cb = {}, io = {}) {
     if (elsewhere && cards.length) out.push(kit.note(`What ${here}'s own agents may do on other machines is set on ${here} itself.`));
     if (adds) out.push(kit.row("Add a machine", ADD_MACHINE_WORDS, m("button", { class: "ghost sm", type: "button", onclick: () => app.addMachine() }, "Add a machine…")));
     if (adds && typeof app?.sshSetup === "function")
-      out.push(kit.row("Set up a machine over SSH", SSH_SETUP_WORDS, m("button", { class: "ghost sm", type: "button", onclick: () => (io.sshSetup || openSshSetup)({ onToast: toast }) }, "Set up over SSH…")));
+      out.push(kit.row("Set up a machine over SSH", SSH_SETUP_WORDS, m("button", { class: "ghost sm", type: "button", onclick: () => (io.sshSetup || openSshSetup)({}) }, "Set up over SSH…")));
     if (lets && there === null) out.push(kit.note("Reading the other machines…"));
     else if (lets && thereWhy) out.push(kit.note(`The other machines could not be read: ${thereWhy}`, "warn"));
     if (cards.length) out.push(filtered("machines", "machines", cards.map((c) => [[c.name], card(c, s, here, elsewhere, lets, adds)]), true));

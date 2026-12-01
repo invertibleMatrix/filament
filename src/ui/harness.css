@@ -1505,10 +1505,12 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 }
 .a-md .code-copy svg, .a-md .code-wrap svg { width: 14px; height: 14px; }
 .a-md .code-copy:hover, .a-md .code-wrap:hover { background: var(--color-surface-hover); color: var(--color-foreground); }
-.a-md .code-copy.copied svg { display: none; }
-.a-md .code-copy.copied::after { content: ""; width: 14px; height: 14px; background: currentColor;
-  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='none' stroke='black' stroke-width='2' d='M20 6 9 17l-5-5'/></svg>") center / contain no-repeat;
-}
+/* A copy that worked (harness/lib/clipboard.js): the icon button pressed wears the check for a moment, in green. The
+   state outranks each button's own colour, its hover's too, which is why it is marked important. */
+.copied, .copied:hover { color: var(--color-sys-green-text) !important; }
+.copied > svg { animation: copied-in 160ms var(--ease-out); }
+@keyframes copied-in { from { opacity: 0; transform: scale(0.6); } }
+[data-motion="reduced"] .copied > svg { animation: none; }
 .a-md .code-block.wrap .code-wrap { background: var(--color-surface); }
 .a-md .code-block.wrap pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .a-md pre.code {

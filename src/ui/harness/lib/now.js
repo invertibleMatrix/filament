@@ -22,7 +22,7 @@
 import { callWords, sessionAge, turnStateWords, workingWords } from "./labels.js";
 import { LEADS_APPLY, isGuest, leadApplies, needsYou, rowIcon, sideRow } from "./side.js";
 import { commandsCount, commandsFact, commandsWaited } from "./commands.js";
-import { comeBackFact, idleWakeFact } from "./come-back.js";
+import { comeBackFact, idleWakeFact, wakeAgainFact } from "./come-back.js";
 import { workerCalled } from "./team.js";
 import { onKey, runOn, subagentOn } from "./makers.js";
 
@@ -174,14 +174,22 @@ export function askLine(a) {
 }
 
 /**
+ * A turn's end, as its last `turn-state` says it, in the words Now says a chat's end in: the fold may read it before
+ * the runs list has the run's end.
+ * @type {ReadonlyMap<string, string>}
+ */
+const TURN_ENDS = new Map([["done", "finished"], ["failed", "failed"], ["stopped", "stopped"], ["aborted", "stopped"], ["budget-stopped", "stopped"]]);
+
+/**
  * What a turn does now, as its row says it: "round 75 · running node render.mjs". The call running now by its card;
- * several at once, counted; none, the loop's own state; nothing read yet, "working".
+ * several at once, counted; none, the loop's own state — its end where it ended (`TURN_ENDS`); nothing read yet,
+ * "working".
  * @param {RunFold | null | undefined} f
  */
 export function foldLine(f) {
   if (!f) return "working";
   const calls = [...f.calls.values()];
-  const doing = calls.length === 1 ? callWords(calls[0]) : calls.length > 1 ? `running ${calls.length} tool calls` : turnStateWords(f.state) || "working";
+  const doing = calls.length === 1 ? callWords(calls[0]) : calls.length > 1 ? `running ${calls.length} tool calls` : turnStateWords(f.state) || TURN_ENDS.get(String(f.state?.to || "")) || "working";
   return [f.round ? `round ${f.round}` : "", doing].filter(Boolean).join(" · ");
 }
 
@@ -288,7 +296,7 @@ export async function readInTurns(items, read, n) {
  *   commands?: ReadonlyMap<string, readonly import("./commands.js").CommandRow[]>, seen?: (r: any) => boolean, now: number,
  *   beside?: (chain: string) => { main: string, name: string } | null,
  *   comeBacks?: ReadonlyMap<string, import("./come-back.js").ComeBack>, idleWakes?: ReadonlyMap<string, import("./come-back.js").IdleWake>,
- *   stretches?: ReadonlyMap<string, Stretch>,
+ *   wakesAgain?: ReadonlyMap<string, import("./come-back.js").WakeAgain>, stretches?: ReadonlyMap<string, Stretch>,
  *   flows?: ReadonlyMap<string, readonly FlowAtWork[]>, apps?: readonly AppRun[],
  *   asked?: ReadonlyMap<string, { line: string, at: number, working?: boolean }>,
  *   compacting?: ReadonlyMap<string, { at: number }> }} o
@@ -300,7 +308,9 @@ export async function readInTurns(items, read, n) {
  *   for and its team — whose turn at work is a line under that chat's row; none known (the tray's Now), a row of its own;
  *   `comeBacks`: each chat's come-back while it waits (the Designer's of 10-27) — a chat whose turn ended stays under
  *   Working until it comes, as it does for a command, its row saying when; `idleWakes`: each chat's check-in on its agent
- *   idle while its command runs (app/sessions/idle-wake.js, the owner's of 11-08), its row saying when; `stretches`: each chat's work stretch while
+ *   idle while its command runs (app/sessions/idle-wake.js, the owner's of 11-08), its row saying when; `wakesAgain`:
+ *   each chat whose woken turn failed while Filament waits to try it again (app/sessions/wake.js) — its failure's row,
+ *   or its row at work for something else, saying when; nothing it keeps at work; `stretches`: each chat's work stretch while
  *   it goes on (the owner's of 11-03) — its turn's row and its row between turns count their age from its start, and
  *   between turns it stays under Working, its row saying what keeps it as the server counts it; `flows`: each chat's flows at work (the
  *   owner's of 10-28) — a chat whose turn ended stays under Working while one runs, its line on the row, and one that asks
@@ -456,8 +466,10 @@ export function nowRows(o) {
       }));
     } else if (o.unread.has(chain)) {
       const failed = r.status === "error" || r.status === "failed";
-      // A chat's failure in the words an agent's is said in, and kept as it goes on to Done once seen (stayRow).
-      if (failed) needs.push(row(chain, { group: "needs", fact: failedWords(r), tone: "error", icon: "circleAlert", model, at: Number(r.endedAt) || r.startedAt }));
+      // A chat's failure in the words an agent's is said in, and kept as it goes on to Done once seen (stayRow) — and,
+      // where its turn was Filament's and Filament tries it again, when.
+      const again = o.wakesAgain?.get(chain) || null;
+      if (failed) needs.push(row(chain, { group: "needs", fact: [failedWords(r), again ? wakeAgainFact(again, o.now) : ""].filter(Boolean).join(" · "), tone: "error", icon: "circleAlert", model, at: Number(r.endedAt) || r.startedAt }));
       else done.push(row(chain, { group: "done", fact: [r.status === "stopped" || r.status === "aborted" ? "stopped" : "finished", unansweredOf(r, f) ? unansweredWords(unansweredOf(r, f)) : ""].filter(Boolean).join(" · "), icon: "check", tile: "done", model, at: Number(r.endedAt) || r.startedAt }));
     }
   }
@@ -511,6 +523,7 @@ export function nowRows(o) {
     const teams = sides.get(chain) || [];
     const back = o.comeBacks?.get(chain) || null;
     const idle = o.idleWakes?.get(chain) || null;
+    const again = o.wakesAgain?.get(chain) || null;
     const flowing = flowsGoing(chain);
     const stretch = o.stretches?.get(chain) || null;
     const since = stretch?.since || 0;
@@ -525,8 +538,8 @@ export function nowRows(o) {
     const alone = !since && !working && !list.length && !flowing.length;
     works.push(row(chain, {
       fact: (since
-        ? [lead && known ? `${crew?.team} leads` : "", waitWords(stretch?.waits, list, lead), idle ? idleWakeFact(idle) : "", flowsFact(flowing), back ? comeBackFact(back) : ""]
-        : [ended?.fact || "", lead && known ? `${crew?.team} leads` : "", working ? `${working} at work` : "", list.length ? commandsFact(list) : "", idle ? idleWakeFact(idle) : "", flowsFact(flowing), back ? comeBackFact(back) : ""]).filter(Boolean).join(" · "),
+        ? [lead && known ? `${crew?.team} leads` : "", waitWords(stretch?.waits, list, lead), idle ? idleWakeFact(idle) : "", again ? wakeAgainFact(again, o.now) : "", flowsFact(flowing), back ? comeBackFact(back) : ""]
+        : [ended?.fact || "", lead && known ? `${crew?.team} leads` : "", working ? `${working} at work` : "", list.length ? commandsFact(list) : "", idle ? idleWakeFact(idle) : "", again ? wakeAgainFact(again, o.now) : "", flowsFact(flowing), back ? comeBackFact(back) : ""]).filter(Boolean).join(" · "),
       ...(lead ? { icon: "users", tile: /** @type {const} */ ("lead"), ...(known ? {} : { title: `${crew?.team} · lead` }) } : working || (since && !list.length && !flowing.length) ? {} : { icon: list.length ? "terminal" : flowing.length ? "waypoints" : "timer" }),
       team: lead ? String(crew?.team || "") : "",
       model: newestRun ? modelOf(newestRun) : "",

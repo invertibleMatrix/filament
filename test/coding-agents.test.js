@@ -32,6 +32,12 @@ const DAY = 86_400_000;
 const settle = async () => {
   for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
 };
+/**
+ * How a copy handed to the page's copy (lib/clipboard.js) is said, which clipboard.test.js pins: what it names, and
+ * whether the icon pressed shows the check or a toast says it. @param {import("../src/ui/harness/lib/clipboard.js").CopyHow} how
+ * @returns {[string, string]}
+ */
+const saidAs = (how) => [how.what, how.el ? "check" : "toast"];
 
 /** @type {any} */
 const MAX = { kind: "account", label: "Claude Max", plan: "max", email: "dev@example.com", organization: "Example Org", detail: null, billing: "plan" };
@@ -245,6 +251,8 @@ function settings(rows, o = {}) {
   const menus = [];
   /** @type {string[]} */
   const copied = [];
+  /** @type {[string, string][]} */
+  const copiedAs = [];
   /** @type {string[]} */
   const installs = [];
   /** @type {string[]} */
@@ -276,11 +284,11 @@ function settings(rows, o = {}) {
       menus.push({ items: picks, opts });
       return { el: null, close() {} };
     }),
-    copy: async (text) => { copied.push(text); },
+    copy: async (text, how) => { copied.push(text); copiedAs.push(saidAs(how)); },
     open: (url) => opened.push(url),
     subscribe: () => () => {},
   });
-  return { body, k, a, calls, signIns, credits, toasts, asked, dialogs, menus, copied, installs, opened };
+  return { body, k, a, calls, signIns, credits, toasts, asked, dialogs, menus, copied, copiedAs, installs, opened };
 }
 
 describe("Settings → Coding agents", () => {
@@ -389,7 +397,7 @@ describe("Settings → Coding agents", () => {
     assert.equal(textOf(one(gem, "cag-line")), "Sign in with its own CLI, then Check now:|gemini");
     btn(gem, "Copy the line").dispatch("click");
     await settle();
-    assert.deepEqual([p.copied, p.toasts], [["gemini"], [["The line copied", undefined]]]);
+    assert.deepEqual([p.copied, p.copiedAs, p.toasts], [["gemini"], [["the line", "check"]], []], "the page's copy says it, as the check on the icon pressed");
   });
 
   // (fails before: yes — the owner's of 11-11, Antigravity's card after a sign-in that worked: its row grey, "It
@@ -646,6 +654,8 @@ function signInSheet(rows, upstream, o = {}) {
   const opened = [];
   /** @type {string[]} */
   const copied = [];
+  /** @type {[string, string][]} */
+  const copiedAs = [];
   /** @type {[string, string | undefined][]} */
   const toasts = [];
   openSignIn(upstream, { keeper: /** @type {any} */ (k.keeper), onToast: (msg, kind) => toasts.push([msg, kind]), then: o.then }, {
@@ -662,11 +672,11 @@ function signInSheet(rows, upstream, o = {}) {
       return v;
     }),
     open: (url) => opened.push(url),
-    copy: async (text) => { copied.push(text); },
+    copy: async (text, how) => { copied.push(text); copiedAs.push(saidAs(how)); },
   });
   const s = sheets[0];
   return {
-    k, calls, views, opened, copied, toasts, sheet: s,
+    k, calls, views, opened, copied, copiedAs, toasts, sheet: s,
     /** The sheet's words. */ said: () => textOf(s.body),
     /** Its foot's buttons. */ foot: () => buttonsOf(s.foot).map(textOf),
     /** A foot's button. @param {string} words */ press: (words) => btn(s.foot, words).dispatch("click"),
@@ -794,7 +804,7 @@ describe("the sign-in sheet", () => {
     btn(p.sheet.body, "Copy link").dispatch("click");
     btn(one(p.sheet.body, "si-code"), "Copy the code").dispatch("click");
     await settle();
-    assert.deepEqual([p.opened, p.copied, p.toasts], [["https://auth.example.test/codex/device"], ["https://auth.example.test/codex/device", "FAKE-1234"], [["The link copied", undefined], ["The code copied", undefined]]]);
+    assert.deepEqual([p.opened, p.copied, p.copiedAs, p.toasts], [["https://auth.example.test/codex/device"], ["https://auth.example.test/codex/device", "FAKE-1234"], [["the link", "toast"], ["the code", "check"]], []], "the page's copy says each: a toast for the worded Copy link, the check on the code's icon");
     p.press("Cancel sign-in");
     await settle();
     assert.deepEqual(p.calls.at(-1), ["POST", "/agent-accounts/cx/sign-in/cancel", undefined]);
@@ -1493,6 +1503,8 @@ function installSheet(list, id, o = {}) {
   const views = [];
   /** @type {string[]} */
   const copied = [];
+  /** @type {[string, string][]} */
+  const copiedAs = [];
   /** @type {[string, string | undefined][]} */
   const toasts = [];
   /** @type {string[]} */
@@ -1510,11 +1522,11 @@ function installSheet(list, id, o = {}) {
       views.push(v);
       return v;
     }),
-    copy: async (text) => { copied.push(text); },
+    copy: async (text, how) => { copied.push(text); copiedAs.push(saidAs(how)); },
   });
   const s = sheets[0];
   return {
-    a, k, calls, views, copied, toasts, signIns, sheet: s,
+    a, k, calls, views, copied, copiedAs, toasts, signIns, sheet: s,
     /** The sheet's words. */ said: () => textOf(s.body),
     /** Its foot's buttons. */ foot: () => buttonsOf(s.foot).map(textOf),
     /** A foot's button. @param {string} words */ press: (words) => btn(s.foot, words).dispatch("click"),
@@ -1530,7 +1542,7 @@ describe("the install sheet (AC3-8)", () => {
     assert.deepEqual(p.foot(), ["Cancel", "Install"]);
     btn(p.sheet.body, "Copy the command").dispatch("click");
     await settle();
-    assert.deepEqual([p.copied, p.toasts], [[installing.line], [["The command copied", undefined]]]);
+    assert.deepEqual([p.copied, p.copiedAs, p.toasts], [[installing.line], [["the command", "check"]], []], "the page's copy says it, as the check on the icon pressed");
     p.press("Install");
     assert.equal(p.said(), "Starting the install…");
     await settle();

@@ -6,6 +6,7 @@
 import { h } from "../lib/dom.js";
 import { api } from "./lib/api.js";
 import { confirmDialog, dialog, toast } from "./lib/ui.js";
+import { copyText } from "./lib/clipboard.js";
 import { askingChat, dataWords, hereArtifactOf, passless, projectOf, readsWords, sizeWords, typeWord, versionLine } from "./lib/artifacts.js";
 import { followRecord } from "./artifacts-live.js";
 
@@ -153,7 +154,7 @@ export function openOut(address) {
 export async function copyLink(a, address) {
   const to = await addressOut(address);
   if (!to) return;
-  navigator.clipboard?.writeText(to).then(() => toast(`Copied the link to ${a.title}`), (e) => toast(`The link could not be copied: ${said(e)}.`, "err"));
+  await copyText(to, { what: `the link to ${a.title}` });
 }
 
 /**

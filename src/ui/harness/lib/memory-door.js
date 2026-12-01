@@ -8,8 +8,9 @@ import { ICONS } from "./icons.js";
 /**
  * The part's words and its control; each page sets them in its own row.
  * @param {typeof h} m @param {{ path: string, keyed: boolean }} door  `GET /api/memory/mcp`
- * @param {{ origin: string, copy: (text: string) => Promise<void>, toast: (msg: string, kind?: string) => void }} o
- *   `origin`: where this page is served, which an agent on this machine reaches Filament at
+ * @param {{ origin: string, copy: import("./clipboard.js").Copier }} o
+ *   `origin`: where this page is served, which an agent on this machine reaches Filament at; `copy`: the page's own
+ *   (lib/clipboard.js), which says how the copy went
  * @returns {{ label: string, desc: string, control: any }}
  */
 export function memoryDoor(m, door, o) {
@@ -22,11 +23,8 @@ export function memoryDoor(m, door, o) {
     title: "Copy the command",
     "aria-label": "Copy the command",
     html: ICONS.copy,
-    onclick: () =>
-      o.copy(command).then(
-        () => o.toast("Copied: run it in a terminal, then fill in your key"),
-        () => o.toast("Copy failed: select the command instead", "err"),
-      ),
+    onclick: (/** @type {Event} */ e) =>
+      void o.copy(command, { what: "the command", el: /** @type {Element} */ (e.currentTarget), next: "run it in a terminal, then fill in your key", instead: "select the command instead" }),
   });
   return {
     label: "Other agents",

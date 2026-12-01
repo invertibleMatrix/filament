@@ -783,7 +783,6 @@ button.file-row.file-all:disabled { color: var(--aq-label-3); cursor: progress; 
 .visual-act.on { background: color-mix(in oklab, var(--aq-accent) 18%, transparent); color: var(--aq-accent); }
 .visual-act svg { width: 13px; height: 13px; }
 .visual-copy { width: 26px; padding: 0; justify-content: center; }
-.visual-copy.copied { color: var(--color-sys-green-text); }
 .visual-caret { display: inline-flex; color: var(--aq-label-3); }
 .visual-body { padding: 12px 14px; }
 /* The frame takes the page's color-scheme, which its document says too: were they to differ, the browser would paint

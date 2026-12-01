@@ -24,6 +24,7 @@ import { accountActs } from "../lib/account-acts.js";
 import { supportsRows } from "../../lib/agent-profile.js";
 import { api } from "../lib/api.js";
 import { onBus } from "../lib/bus.js";
+import { copyText } from "../lib/clipboard.js";
 import { NEEDS_PAGE, installWords, makerWords, markTile, matches, modelCount, retiredWords, updatesWords } from "../lib/coding-agents.js";
 import { toggle } from "../lib/fields.js";
 import { ICONS } from "../lib/icons.js";
@@ -77,7 +78,7 @@ const styleWords = (r) =>
  *   `signIn`: the sign-in sheet, for an account; `install`: the install sheet, for an agent; `useResetCredit`: one of
  *   a Codex account's reset credits, once the person says so
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, confirm?: typeof confirmDialog, dialog?: typeof dialog, menu?: typeof menu,
- *   copy?: (text: string) => Promise<void>, open?: (url: string) => void, subscribe?: (fn: (msg: any) => void) => () => void }} [io]
+ *   copy?: import("../lib/clipboard.js").Copier, open?: (url: string) => void, subscribe?: (fn: (msg: any) => void) => () => void }} [io]
  */
 export function renderAgents(body, cb, io = {}) {
   const m = io.h || h;
@@ -86,7 +87,7 @@ export function renderAgents(body, cb, io = {}) {
   const openDialog = io.dialog || dialog;
   const menuOf = io.menu || menu;
   const subscribe = io.subscribe || onBus;
-  const copyText = io.copy || ((text) => navigator.clipboard.writeText(text));
+  const copy = io.copy || copyText;
   const openPage = io.open || ((url) => void window.open(url, "_blank", "noopener"));
   const toast = cb.onToast || (() => {});
   const now = cb.now || Date.now;
@@ -116,7 +117,7 @@ export function renderAgents(body, cb, io = {}) {
       ...(x.title ? { title: x.title } : {}),
       onclick: onClick,
     }, label);
-  /** @param {string} name @param {string} label @param {() => void} onClick @param {{ disabled?: boolean, cls?: string }} [x] */
+  /** @param {string} name @param {string} label @param {(e: MouseEvent) => void} onClick @param {{ disabled?: boolean, cls?: string }} [x] */
   const iconBtn = (name, label, onClick, x = {}) =>
     m("button", {
       class: `cag-icon${x.cls ? ` ${x.cls}` : ""}`,
@@ -214,7 +215,7 @@ export function renderAgents(body, cb, io = {}) {
       ? m("div", { class: "cag-line" },
           m("span", {}, "Sign in with its own CLI, then Check now:"),
           m("code", { class: "cag-line-text" }, r.login),
-          iconBtn("copy", "Copy the line", () => void copyText(String(r.login)).then(() => toast("The line copied"), () => toast("Copy failed", "err"))))
+          iconBtn("copy", "Copy the line", (e) => void copy(String(r.login), { what: "the line", el: /** @type {Element} */ (e.currentTarget) })))
       : null;
     const items = shared.items(r, gone);
     /** @type {HTMLElement | null} */

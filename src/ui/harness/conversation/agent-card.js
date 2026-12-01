@@ -30,6 +30,7 @@
 import { h, morphChildren, setHtml } from "../../lib/dom.js";
 import { fmt } from "../../lib/format.js";
 import { ICONS } from "../lib/icons.js";
+import { copyText } from "../lib/clipboard.js";
 import { prettyModel } from "../lib/families.js";
 import { seatWords } from "../lib/pool.js";
 import { callNamedIn, formatWorkedFor } from "../lib/labels.js";
@@ -461,7 +462,7 @@ function frame({ id, exchange, name, tag, who, question, pictures = [], files = 
 const paintsOf = new WeakMap();
 
 /** @param {CardNow} c */
-const copyButton = (c) => (c.text ? c.button("Copy", "Copy the answer", () => { navigator.clipboard?.writeText(c.text).catch(() => {}); }) : null);
+const copyButton = (c) => (c.text ? c.button("Copy", "Copy the answer", () => void copyText(c.text, { what: "the answer" })) : null);
 
 /**
  * The card for the mark of an agent you asked by its tag; null for the answer's mark where the chat holds the

@@ -9,6 +9,7 @@ import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
 import { menu, tooltip } from "../lib/ui.js";
+import { copyText } from "../lib/clipboard.js";
 import { fileTag } from "../lib/labels.js";
 import { statusLetter } from "./pane-data.js";
 import { showChanges } from "./changes.js";
@@ -118,8 +119,8 @@ export function renderFiles(body, ctx) {
     return [
       { label: "Open", icon: "fileCode2", onClick: () => ctx.openFileTab?.({ path, cwd }) },
       ctx.onInsert ? { label: "Add to chat", onClick: () => ctx.onInsert?.(`${fileTag(path)} `) } : null,
-      { label: "Copy absolute path", onClick: () => navigator.clipboard.writeText(`${cwd.replace(/[\\/]+$/, "")}/${path}`).catch(() => {}) },
-      { label: "Copy relative path", onClick: () => navigator.clipboard.writeText(path).catch(() => {}) },
+      { label: "Copy absolute path", onClick: () => void copyText(`${cwd.replace(/[\\/]+$/, "")}/${path}`, { what: "the absolute path" }) },
+      { label: "Copy relative path", onClick: () => void copyText(path, { what: "the relative path" }) },
       // Only for a file the status names: Changes shows it in Branch, among the uncommitted (GWC-38).
       git
         ? { label: "Show in Changes", onClick: () => { showChanges({ scope: "branch", file: { path: String(path).replace(/\\/g, "/") } }); ctx.openTab?.("changes"); } }

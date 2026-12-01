@@ -13,6 +13,7 @@
 import { h } from "../../lib/dom.js";
 import { mdDoc } from "../../lib/md.js";
 import { api } from "../lib/api.js";
+import { copyText } from "../lib/clipboard.js";
 import { ICONS } from "../lib/icons.js";
 import { confirmDialog, dialog, menu } from "../lib/ui.js";
 import { appliesTo } from "../lib/applies-to.js";
@@ -30,12 +31,12 @@ export const NO_TEXT_LOUD = { pages: 5, share: 0.05 };
 const BOOK_ENDINGS = /\.(pdf|md|markdown|txt)$/i;
 
 /**
- * The injected parts. `base64`: a picked file's bytes as base64 (the page's FileReader); `copy`: text to the clipboard;
- * `store`: where How skills work keeps that it was seen (the page's localStorage).
+ * The injected parts. `base64`: a picked file's bytes as base64 (the page's FileReader); `copy`: text to the clipboard,
+ * said as it went (lib/clipboard.js); `store`: where How skills work keeps that it was seen (the page's localStorage).
  * @typedef {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, menu?: typeof menu, dialog?: typeof dialog,
  *   confirm?: typeof confirmDialog, go?: (hash: string) => void, browse?: typeof browseFolder,
  *   base64?: (file: any) => Promise<string>, later?: (fn: () => void, ms: number) => void, lastModel?: () => string,
- *   copy?: (text: string) => Promise<void>, store?: { getItem: (k: string) => string | null, setItem: (k: string, v: string) => void } | null }} SkillsIo
+ *   copy?: import("../lib/clipboard.js").Copier, store?: { getItem: (k: string) => string | null, setItem: (k: string, v: string) => void } | null }} SkillsIo
  */
 
 /** How skills work, its two cards (Product's mock A of 11-07): the two ways a skill reaches a chat, what each costs. */
@@ -266,8 +267,7 @@ export function renderSkills(body, cb = {}, io = {}) {
   const confirm = io.confirm || confirmDialog;
   const go = io.go || ((/** @type {string} */ hash) => { location.hash = hash; });
   const toast = (/** @type {string} */ msg, /** @type {string} */ kind = "") => cb.onToast?.(msg, kind || undefined);
-  // A page served over plain http to another device has no clipboard: said as the header's Copy says it.
-  const copy = io.copy || ((/** @type {string} */ text) => (globalThis.navigator?.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("Copy failed"))));
+  const copy = io.copy || copyText;
   const store = io.store !== undefined ? io.store : (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
   // How skills work opens on the first visit, and is there to open after.
   let howOpen = (() => { try { return !store?.getItem(HOW_SEEN); } catch { return false; } })();
@@ -359,12 +359,7 @@ export function renderSkills(body, cb = {}, io = {}) {
 
   /** Copy $name: the tag, to paste in a message. @param {string} name */
   async function copyTag(name) {
-    try {
-      await copy(`$${name}`);
-      toast(`Copied $${name}. Paste it in a message and the agent loads the skill for that message.`);
-    } catch (e) {
-      toast(errText(e), "err");
-    }
+    await copy(`$${name}`, { what: `$${name}`, next: "paste it in a message and the agent loads the skill for that message" });
   }
 
   /**

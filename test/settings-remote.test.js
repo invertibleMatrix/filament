@@ -64,6 +64,8 @@ const button = (el, name) => {
   assert.ok(b, `a button "${name}" in: ${buttonsOf(el).map((x) => x.attrs["aria-label"] || textOf(x)).join(", ")}`);
   return b;
 };
+/** A Copy pressed, its press handed its button as the page's is: the button that shows the check. @param {any} b */
+const pressCopy = (b) => b.attrs.onclick({ currentTarget: b });
 
 /**
  * The page over scripted routes: a Filament that pairs, lists and revokes devices as the server does — its open codes
@@ -107,6 +109,8 @@ async function open(o = {}) {
   const toasts = [];
   /** @type {string[]} */
   const copied = [];
+  /** @type {[string, any][]} */
+  const copiedAs = [];
   /** @type {string[]} */
   const went = [];
   /** @type {(() => void)[]} */
@@ -181,7 +185,11 @@ async function open(o = {}) {
   const io = {
     h: fakeH,
     api,
-    copy: async (/** @type {string} */ s) => void copied.push(s),
+    // The page's copy (lib/clipboard.js, pinned by clipboard.test.js) says each: here, what it names and the button pressed.
+    copy: async (/** @type {string} */ s, /** @type {any} */ how) => {
+      copied.push(s);
+      copiedAs.push([how.what, how.el]);
+    },
     confirm: async () => o.confirm ?? true,
     now: () => t,
     every: (/** @type {() => void} */ fn) => {
@@ -203,6 +211,7 @@ async function open(o = {}) {
     calls,
     toasts,
     copied,
+    copiedAs,
     went,
     /** Time goes on by `ms`, a second's tick at a time. @param {number} ms */
     async pass(ms) {
@@ -282,10 +291,12 @@ test("a pairing here: Full or View-only, its code and links with Copy, counted d
   assert.match(textOf(rowOf(p.body, "Code")), /For a view-only device: it reads\. Type it on the other machine's pairing page, or open a link below there\./);
   assert.equal(all(p.body, "rset-left")[0].kids.join(""), "5:00");
   assert.ok(textOf(p.body).includes(`Or in its terminal: filament connect ${LINK}`));
-  button(rowOf(p.body, "Links"), "Copy the link").attrs.onclick();
-  button(rowOf(p.body, "Code"), "Copy the code").attrs.onclick();
+  const [toLink, toCode] = [button(rowOf(p.body, "Links"), "Copy the link"), button(rowOf(p.body, "Code"), "Copy the code")];
+  pressCopy(toLink);
+  pressCopy(toCode);
   await settle();
   assert.deepEqual(p.copied, [LINK, "ABCD-EFGH"]);
+  assert.deepEqual(p.copiedAs, [["the link", toLink], ["the code", toCode]], "each said by the page's copy, as the check on the icon pressed");
   await p.pass(3000);
   assert.equal(all(p.body, "rset-left")[0].textContent, "4:57", "counted down each second");
   p.claim("MacBook");
@@ -602,7 +613,7 @@ test("On my network: off until turned on; on, its port, its addresses and the ce
   assert.equal(button(p.body, "Reach this machine on my network").attrs["aria-checked"], "true");
   assert.match(textOf(rowOf(p.body, "Addresses")), /https:\/\/192\.168\.1\.20:20343\|.*https:\/\/10\.0\.0\.7:20343/);
   assert.ok(textOf(rowOf(p.body, "Certificate")).includes(FP));
-  button(rowOf(p.body, "Certificate"), "Copy the fingerprint").attrs.onclick();
+  pressCopy(button(rowOf(p.body, "Certificate"), "Copy the fingerprint"));
   await settle();
   assert.deepEqual(p.copied, [FP]);
   assert.match(textOf(rowOf(p.body, "Windows Firewall")), /lets no other machine reach port 20343 yet/);
@@ -666,7 +677,7 @@ test("On my tailnet: off, the switch names the address to be; on, its address wi
   assert.deepEqual(p.calls.find(([m, path]) => m === "PATCH" && path === "/config/fields")?.[2].set, { "server.tailscale.serve": true });
   assert.deepEqual(labels(p.body), ["This machine", "Share on my tailnet", "Tailnet address", "Trust my own tailnet login", "New code"]);
   assert.match(textOf(rowOf(p.body, "Tailnet address")), /Its artifacts are at https:\/\/desktop-1\.tail5e6f7a\.ts\.net:8443\./);
-  button(rowOf(p.body, "Tailnet address"), "Copy the address").attrs.onclick();
+  pressCopy(button(rowOf(p.body, "Tailnet address"), "Copy the address"));
   await settle();
   assert.deepEqual(p.copied, [`https://${TS_NAME}`]);
   assert.match(textOf(rowOf(p.body, "Trust my own tailnet login")), /signed in to Tailscale as owner@example\.com drives this Filament without pairing; while the Filament app runs, a browser there answers asks once it is paired with a code/);
@@ -776,7 +787,7 @@ test("On my tailnet: not installed, signed out, or what Tailscale asks for, said
   const p = await open({ tailnet: { serve: true, state: asks, retry: asks } });
   assert.deepEqual(labels(p.body), ["This machine", "Share on my tailnet", "Turn it on", "Tailscale", "Trust my own tailnet login", "New code"]);
   assert.match(textOf(p.body), /Tailscale asks for it to be turned on for your tailnet first/);
-  button(rowOf(p.body, "Turn it on"), "Copy the address").attrs.onclick();
+  pressCopy(button(rowOf(p.body, "Turn it on"), "Copy the address"));
   await settle();
   assert.deepEqual(p.copied, [ASK]);
   enabled = true;
@@ -1198,8 +1209,7 @@ test("in the desktop app, This computer's page sets a machine up over SSH: its r
   const p = await open({ app, sshSetup: (/** @type {any} */ o) => opened.push(o) });
   assert.match(textOf(rowOf(p.body, "Set up a machine over SSH")), /A Linux machine you reach with SSH, with no Filament yet: install it there, run it as a service, and pair this window with it, step by step\./);
   button(rowOf(p.body, "Set up a machine over SSH"), "Set up over SSH…").attrs.onclick();
-  assert.equal(opened.length, 1);
-  assert.equal(typeof opened[0].onToast, "function");
+  assert.deepEqual(opened, [{}], "opened once, with no host typed: the sheet's copies say themselves (lib/clipboard.js)");
   assert.ok(!labels((await open({ app: { addMachine: () => {} } })).body).includes("Set up a machine over SSH"), "an app that makes no setup offers none");
   const far = await open({ app, state: { viewer: "remote", device: { id: "d9", name: "Laptop", scope: "full" } } });
   assert.ok(!labels(far.body).includes("Set up a machine over SSH"), "another machine's page sets up nothing from this window");

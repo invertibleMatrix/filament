@@ -9,6 +9,7 @@
 // for a change… opens the chat that wrote it with its box filled: nothing is sent there either. Only Send sends.
 import { h } from "../../lib/dom.js";
 import { button, dialog, toast } from "../lib/ui.js";
+import { copyText } from "../lib/clipboard.js";
 import { draftAsk, draftCall, linkParts } from "../lib/space-view.js";
 
 /**
@@ -179,9 +180,7 @@ export function draftSheet({ row, request, askChat }) {
     toast(`Discarded “${row.text}”: Done today's Bring back puts it back`);
     dlg.close(true);
   });
-  copy.addEventListener("click", () => {
-    void navigator.clipboard?.writeText(words).then(() => toast("Your words are copied"), () => toast("They could not be copied: select them and copy", "err"));
-  });
+  copy.addEventListener("click", () => void copyText(words, { what: "your words", instead: "select them and copy them" }));
   ask.addEventListener("click", () => {
     if (!askChat || !look?.chat) return;
     dlg.close(true);

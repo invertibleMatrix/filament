@@ -26,6 +26,7 @@ import { alignOnto, letGoOfLog, formatWorkedFor, outputCutWords, subagentViewFac
 import { mdChat } from "./lib/md-stream.js";
 import { ICONS } from "./lib/icons.js";
 import { button, menu } from "./lib/ui.js";
+import { copyText } from "./lib/clipboard.js";
 import { ringSvg } from "./widgets/kit.js";
 import { ACT_ON_REPORT, answeredOther, applyFailure, contextGauge, deliveryFact, effortAt, freshWords, machineWords, noBoxWhy, sendChoices, sentWords, startedWords, subagentRoutes, statusWord, statusTone, tookOf, roundWords, openingWords } from "./lib/subagents.js";
 import { seesFact, answerFact, askedWords, mayFact, copyFact, modelFact, handedWords, attachedNames, attachedWords } from "./lib/agent-cards.js";
@@ -670,7 +671,7 @@ function exchangeView(ex, index, o) {
     if (!ended) return void actsBox.replaceChildren();
     /** @param {string} words */
     const note = (words) => h("span", { class: "sav-acts-note" }, words);
-    const copy = current.report ? button({ label: "Copy", variant: "ghost", size: "sm", title: "Copy the answer", onClick: () => { navigator.clipboard?.writeText(current.report || "").catch(() => {}); } }) : "";
+    const copy = current.report ? button({ label: "Copy", variant: "ghost", size: "sm", title: "Copy the answer", onClick: () => void copyText(current.report || "", { what: "the answer" }) }) : "";
     if (current.delivery !== "held" || !o.onward) return void actsBox.replaceChildren(note(deliveryFact(current.delivery)), copy);
     if (outside) return void actsBox.replaceChildren(note(`${outside} writes this session's turns: copy the answer over to pass it on`), copy);
     if (line != null) {

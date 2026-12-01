@@ -51,7 +51,7 @@ export const settle = async () => {
  * `agentTeams`: the list of the teams your agent may start by itself, as the config saves it; `failRead`, `failTeams`: the read that fails until `heal`;
  * `hold(method, path)`: a promise a write waits on before it answers; `acts`: the page's head, where its New… buttons go, else a bar in the page; `dataDir`: the
  * folder the stores read their files from — an agents file of the test's own — else none; `copyRefused`: the
- * clipboard's refusal, in words, for every copy, else each copy is taken and recorded.
+ * clipboard's refusal, in words, for every copy (none is taken), else each copy is taken and recorded.
  * @param {{ saved?: any[], teams?: any[], refuse?: (method: string, path: string, body: any) => any, confirm?: boolean, start?: string,
  *   failRead?: boolean, failTeams?: boolean, ask?: string[], problems?: Record<string, string>, pool?: { model: string, seats?: number }[],
  *   most?: number | null, agentTeams?: string[],
@@ -230,14 +230,19 @@ export async function openAgents(o = {}) {
   const menu = (/** @type {any[]} */ items) => void menus.push(items);
   /** What the clipboard was given, in order. @type {string[]} */
   const copied = [];
-  const copy = async (/** @type {string} */ text) => {
-    if (o.copyRefused) throw new Error(o.copyRefused);
+  /** How each copy was handed to be said, taken or refused (the page's copy says it: lib/clipboard.js, pinned by clipboard.test.js). @type {any[]} */
+  const copiedAs = [];
+  /** The page's copy as its contract has it: it never throws, and answers whether it copied. @type {import("../../src/ui/harness/lib/clipboard.js").Copier} */
+  const copy = async (text, how) => {
+    copiedAs.push({ what: how.what, next: how.next, instead: how.instead });
+    if (o.copyRefused) return false;
     copied.push(text);
+    return true;
   };
   const page = renderLibraryAgents(body, { onToast: (msg, kind) => toasts.push([msg, kind]), onChanged: () => { changed++; }, start: o.start, acts: o.acts || null }, { h: /** @type {any} */ (fakeH), api, modelSelect: /** @type {any} */ (pickers.make), confirm, dialog: /** @type {any} */ (dialog), menu: /** @type {any} */ (menu), copy });
   await settle();
   return {
-    body, calls, toasts, sheets, pickers, store: cardStore, teams, page, dialogs, menus, copied,
+    body, calls, toasts, sheets, pickers, store: cardStore, teams, page, dialogs, menus, copied, copiedAs,
     /** The editor's sheet open, whole — its title, its parts, its foot — or undefined. */
     editor: () => dialogs.at(-1)?.el,
     /** The open editor's title. */

@@ -4,7 +4,8 @@
 // the transcript (`comeBack`), at each set, replace, Cancel, Stop and its time coming (`come-back` on the events feed's
 // `turns` topic), and in the five-second holders read (`comeBacks`); the page keeps it in `state.comeBacks`. The status
 // capsule says when, its popover lists it with Cancel (conversation/status-panel.js), and Now keeps its chat under
-// Working (lib/now.js). Pure: the words.
+// Working (lib/now.js). So is Filament's check-in on an idle agent, said the same ways; and its try again at a woken turn
+// that failed, said on the chat's rows without keeping the chat under Working. Pure: the words.
 import { messageTimeLabel } from "./labels.js";
 
 /**
@@ -81,6 +82,35 @@ export const comeBackRow = (c, now) => ({ note: comeBackNote(c.note), title: Str
 
 /** Now's fact and the capsule's: "checks in at 14:32". @param {IdleWake} w */
 export const idleWakeFact = (w) => `checks in at ${messageTimeLabel(w.at)}`;
+
+/**
+ * A chat whose turn Filament sent by itself failed before its agent did anything, while Filament waits to try it again
+ * (app/sessions/wake.js `ended`): a minute, then 5, then 15, or until what held its model back lifts — a limit's
+ * reset. The server says it as a check-in is said — `wake-again` on the `turns` topic, the holders read (`wakesAgain`)
+ * —; the page keeps it in `state.wakesAgain`. It ends as the try begins, as a turn of the person's carries what waited,
+ * and at the chat's stop (`POST /sessions/:id/stop`, `filament chats stop`), which drops it: the page offers its Stop only
+ * while a turn runs, and none runs while it waits.
+ * @typedef {{ at: number }} WakeAgain
+ */
+
+/** How near a try is said as "in a minute" rather than by its time: the first try's wait is one. */
+const WAKE_AGAIN_SOON_MS = 90_000;
+
+/**
+ * A row's words for it: "tries again in a minute" within a minute and a half, "tries again now" once its time came,
+ * else by its time — "tries again at 15:40", "… at 05:01 tomorrow" (`comeBackClock`).
+ * @param {WakeAgain} w @param {number} [now]
+ */
+export const wakeAgainFact = (w, now = Date.now()) =>
+  w.at <= now ? "tries again now" : w.at - now <= WAKE_AGAIN_SOON_MS ? "tries again in a minute" : `tries again at ${comeBackClock({ at: w.at, note: "" }, new Date(now))}`;
+
+/**
+ * Its words whole, where a row's hover says what the chat does: when, and what goes with it — and what the person can do
+ * meanwhile: a message of theirs carries it at once. Not Stop, which the page offers only while a turn runs.
+ * @param {WakeAgain} w @param {number} [now]
+ */
+export const wakeAgainTitle = (w, now = Date.now()) =>
+  `Filament ${wakeAgainFact(w, now)}, with what the failed turn carried. A message of yours carries it now.`;
 
 /**
  * The popover's row: what happens then — in a row's room —, how long until it and on what, and why on hover.

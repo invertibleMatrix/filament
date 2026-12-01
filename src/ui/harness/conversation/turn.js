@@ -391,7 +391,7 @@ export function sentPdfs(turn) {
  * The user row: the pictures you sent above your words (V4-D301), any other file named on a chip — a PDF by the name
  * its content gives it, else (a message whose content the page no longer holds) by its attachment's.
  * @param {any} turn
- * @param {{ onCopy: () => void, onRewind?: () => void }} cb  `onRewind`: the rewind's confirm at this message, which
+ * @param {{ onCopy: (e: MouseEvent) => void, onRewind?: () => void }} cb  `onRewind`: the rewind's confirm at this message, which
  *   took Edit's place (the Designer's rewind in place of 10-27; a fork with the text filled in is its Fork instead)
  */
 export function userRow(turn, cb) {
@@ -738,7 +738,7 @@ export function guidedRow(turn) {
  * `briefFoot`: how it asks, its branch, its letters), one element the header keeps current, which the newest drawing of
  * the row wears.
  * @param {{ brief?: { from: string | null, title: string, text: string }, startedAt?: number | null }} turn
- * @param {{ onCopy: () => void, foot?: HTMLElement | null }} cb
+ * @param {{ onCopy: (e: MouseEvent) => void, foot?: HTMLElement | null }} cb
  */
 export function briefRow(turn, cb) {
   const b = turn?.brief || { from: null, title: "", text: "" };
@@ -1085,7 +1085,7 @@ function factSegments(turn) {
  * flag's words, what the message waits for (`askFlag`). A turn its watchers read has their chip at the row's far end,
  * beside the actions and never among them, so it shows with no pointer on the turn (`reviewedChip`).
  * @param {any} turn
- * @param {{ onCopy: () => void, onFork: () => void, onRetry: () => void, onWatchRun: () => void, onExplain?: () => void, onReviewed?: () => void }} cb
+ * @param {{ onCopy: (e: MouseEvent) => void, onFork: () => void, onRetry: () => void, onWatchRun: () => void, onExplain?: () => void, onReviewed?: () => void }} cb
  *   `onReviewed`: a guided Reviewed chip's press
  * @param {string | false} [asked]
  */

@@ -133,8 +133,8 @@ const seesChip = (c) => {
  *   agent's editor, "new-team" on a new team's, "groups" with the teams in sight;
  *   `acts`: the page's head, where New agent… and New team… stand — else a bar at the top of `body`
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, modelSelect?: typeof createModelSelect, confirm?: typeof confirmDialog,
- *   dialog?: typeof import("../lib/ui.js").dialog, menu?: Parameters<typeof import("../lib/effort-chip.js").effortChip>[0]["menu"], copy?: (text: string) => Promise<void> }} [io]  `dialog`: what an editor's sheet opens on;
- *   `copy`: what a team's /team, pressed, puts on the clipboard
+ *   dialog?: typeof import("../lib/ui.js").dialog, menu?: Parameters<typeof import("../lib/effort-chip.js").effortChip>[0]["menu"], copy?: import("../lib/clipboard.js").Copier }} [io]  `dialog`: what an editor's sheet opens on;
+ *   `copy`: what puts a team's /team, pressed, on the clipboard and says so
  */
 export function renderLibraryAgents(body, cb = {}, io = {}) {
   const m = io.h || h;

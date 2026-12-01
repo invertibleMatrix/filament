@@ -326,17 +326,18 @@ describe("in a stand-in page", () => {
     doc.document.body.append(body);
     /** @type {string[]} */
     const revealed = [];
-    /** @type {[string, string | undefined][]} */
-    const toasts = [];
-    renderOutputs(body, { chat: { chainId: "c1", turns: [{ n: 1, runId: "r1", status: "done" }], live: null }, setBadge: () => {}, openFileTab: () => {}, subagents: () => [], reveal: (p) => void revealed.push(p), toast: (m, k) => void toasts.push([m, k]) });
+    renderOutputs(body, { chat: { chainId: "c1", turns: [{ n: 1, runId: "r1", status: "done" }], live: null }, setBadge: () => {}, openFileTab: () => {}, subagents: () => [], reveal: (p) => void revealed.push(p) });
     await until(() => body.querySelector(".out-row"), "the row");
     const [show, more] = body.querySelectorAll(".out-btn");
     assert.equal(show.getAttribute("aria-label"), "Copy path");
+    /** The page's toasts (lib/ui.js), as the page's copy (lib/clipboard.js) says it: its words, and whether a failure's. */
+    const toasts = () => /** @type {any[]} */ (doc.document.body.querySelectorAll(".zc-toast")).map((t) => [t.textContent, t.className.includes(" err")]);
     show.dispatch("click");
     await new Promise((r) => setTimeout(r, 0));
     assert.deepEqual([copied.splice(0), revealed], [[file.path], []]);
     // (fails before: yes — the hunt of p4-local-only: it copied unsaid, and a refused copy said nothing)
-    assert.deepEqual(toasts.splice(0), [["Copied", undefined]]);
+    assert.ok(show.classList.contains("copied"), "the icon pressed shows the check");
+    assert.deepEqual(toasts(), [], "the check says it");
     const writeText = g.navigator.clipboard.writeText;
     g.navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
     try {
@@ -345,8 +346,7 @@ describe("in a stand-in page", () => {
     } finally {
       g.navigator.clipboard.writeText = writeText;
     }
-    assert.deepEqual(toasts.splice(0), [["Copy failed", "err"]]);
-    assert.match(readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8"), /reveal: \(\/\*\* @type \{string\} \*\/ path\) => revealFile\(path\),\s+toast: \(\/\*\* @type \{string\} \*\/ msg, \/\*\* @type \{string\} \*\/ kind\) => toast\(msg, kind\),/, "the page's toast");
+    assert.deepEqual(toasts(), [["Could not copy the path: denied", true]], "a refused copy says so, and why");
     more.dispatch("click", { stopPropagation() {}, currentTarget: more });
     const items = /** @type {any[]} */ (doc.document.body.querySelector(".zc-menu").querySelectorAll(".zc-menu-text")).map((x) => x.textContent);
     assert.deepEqual(items, ["Open beside the chat", "Copy path"], "nothing opens the file manager there, nor an editor with no alias");

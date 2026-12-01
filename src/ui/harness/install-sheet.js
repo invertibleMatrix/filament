@@ -46,7 +46,7 @@ const whereWords = (e, way) =>
  *   onToast?: (msg: string, kind?: string) => void }} o
  *   `signIn`: the sign-in sheet, for an account
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, sheet?: typeof sheet, show?: typeof showTerminal,
- *   copy?: (text: string) => Promise<void> }} [io]
+ *   copy?: import("./lib/clipboard.js").Copier }} [io]
  * @returns {{ close: () => void }}
  */
 export function openInstall(id, o, io = {}) {
@@ -55,8 +55,7 @@ export function openInstall(id, o, io = {}) {
   const toast = o.onToast || (() => {});
   const { btn, copyBox, waiting, outcome, head, terminal } = taskSheetParts({
     h: m,
-    copy: io.copy || ((text) => navigator.clipboard.writeText(text)),
-    toast,
+    copy: io.copy,
     show: io.show || showTerminal,
   });
   const entry = () => o.agents.now()?.entries.find((e) => e.id === id) || null;
@@ -227,7 +226,7 @@ export function openInstall(id, o, io = {}) {
         const runs = way.way === "binary" ? "Filament downloads this in a terminal here:" : "Filament runs this in a terminal here:";
         parts = [
           m("p", { class: "tk-lead" }, st.updating && e.update ? `Updating ${e.name} from ${e.installed?.version || e.runs} to ${e.update}. ${runs}` : runs),
-          copyBox("tk-line", way.line, way.way === "binary" ? "The address" : "The command"),
+          copyBox("tk-line", way.line, way.way === "binary" ? "the address" : "the command"),
           m("p", { class: "tk-note" }, whereWords(e, way.way)),
           way.needs ? m("p", { class: "tk-error", role: "alert" }, `It needs ${way.needs}, which isn't on this computer yet.`) : null,
         ];
@@ -240,7 +239,7 @@ export function openInstall(id, o, io = {}) {
       const fetched = e?.install?.way === "binary";
       parts = [
         m("p", { class: "tk-lead" }, `${st.updating ? "Updating" : "Installing"} ${e?.name || id}: its ${fetched ? "download" : "installer"}'s progress shows below.`),
-        copyBox("tk-line", st.installing.line, fetched ? "The address" : "The command"),
+        copyBox("tk-line", st.installing.line, fetched ? "the address" : "the command"),
         term.of(st.installing.terminal),
       ];
       note = "Closing this sheet leaves it running.";
@@ -248,7 +247,7 @@ export function openInstall(id, o, io = {}) {
     } else if (st.phase === "line") {
       parts = [
         m("p", { class: "tk-lead" }, "Filament can't open a terminal on this computer. Run this in a terminal of your own, then Connect:"),
-        copyBox("tk-line", st.line, "The command"),
+        copyBox("tk-line", st.line, "the command"),
         st.connectError ? m("p", { class: "tk-error", role: "alert" }, `${cap(st.connectError)}.`) : null,
       ];
       acts = [btn("secondary", "Done", () => s.close()), btn("default", st.connecting ? "Connecting…" : "Connect", () => void connect(), { disabled: st.connecting })];

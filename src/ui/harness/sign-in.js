@@ -54,7 +54,7 @@ export function fromAnotherComputer(here) {
  * @param {string} upstream
  * @param {{ keeper: AccountKeeper, onToast?: (msg: string, kind?: string) => void, then?: { label: string, run: () => void } }} o
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, sheet?: typeof sheet, show?: typeof showTerminal,
- *   open?: (url: string) => void, copy?: (text: string) => Promise<void>, here?: { hostname?: string } | null }} [io]
+ *   open?: (url: string) => void, copy?: import("./lib/clipboard.js").Copier, here?: { hostname?: string } | null }} [io]
  *   `here`: this page's address (its `location`), which says whether it reaches Filament from another computer
  * @returns {{ close: () => void }}
  */
@@ -66,8 +66,7 @@ export function openSignIn(upstream, o, io = {}) {
   const toast = o.onToast || (() => {});
   const { btn, copy, copyBox, altLine, waiting, outcome, head, terminal } = taskSheetParts({
     h: m,
-    copy: io.copy || ((text) => navigator.clipboard.writeText(text)),
-    toast,
+    copy: io.copy,
     show: io.show || showTerminal,
   });
   const rowOf = () => o.keeper.rows().find((r) => r.upstream === upstream) || null;
@@ -284,10 +283,10 @@ export function openSignIn(upstream, o, io = {}) {
             m("p", { class: "tk-lead" }, b.code
               ? `Signing in with ${b.name}: open the sign-in page in any browser, sign in, and type this code there:`
               : `Signing in with ${b.name}: open the sign-in page and sign in there. This sheet follows it.`),
-            b.code ? copyBox("si-code", b.code, "The code") : null,
+            b.code ? copyBox("si-code", b.code, "the code") : null,
             m("div", { class: "si-page" },
               btn("default", "Open the sign-in page", () => openPage(url)),
-              btn("secondary", "Copy link", () => void copy(url, "The link"))),
+              btn("secondary", "Copy link", () => copy(url, "the link"))),
             waiting("Waiting for you to sign in on the page — up to 15 minutes."),
           ]
         : [
@@ -303,7 +302,7 @@ export function openSignIn(upstream, o, io = {}) {
       const now = who(r);
       parts = [
         m("p", { class: "tk-lead" }, "Filament can't open a terminal on this computer. Run this in a terminal of your own, then Check now:"),
-        copyBox("tk-line", st.line, "The line"),
+        copyBox("tk-line", st.line, "the line"),
         m("p", { class: "si-now" }, now ? ["Now signed in as ", now] : signedInUnnamed(r?.account) ? "Now signed in." : "Nobody is signed in yet."),
       ];
       acts = [btn("secondary", "Done", () => s.close()), btn("default", st.checking ? "Checking…" : "Check now", () => {

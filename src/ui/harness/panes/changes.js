@@ -14,6 +14,7 @@ import { api } from "../lib/api.js";
 import { pageShown, whenPageShown } from "../lib/page-shown.js";
 import { ICONS, icon } from "../lib/icons.js";
 import { diffCount, diffView, menu, tooltip } from "../lib/ui.js";
+import { copyText } from "../lib/clipboard.js";
 import { richPainter } from "../lib/diff-render.js";
 import { editorButton as openButton } from "../lib/editors.js";
 import { vendorOf } from "../lib/families.js";
@@ -346,7 +347,7 @@ function createPane(body, ctx, v) {
           ...(s ? [{ label: "Open its thread", icon: "messageSquare", onClick: () => ctx.openSubagent(String(s.id)) }] : []),
           ...(!s && a.chain !== chainOf() && doors ? [{ label: "Open its chat", icon: "messageSquare", onClick: () => doors.openChat(a.chain) }] : []),
           ...(s && s.status === "running" && doors ? [{ label: "Stop it", icon: "circleSlash", onClick: () => doors.stopSubagent(String(s.id)) }] : []),
-          ...(b.kind === "copy" && !b.saved ? [{ label: "Copy its copy's path", icon: "copy", onClick: () => { void navigator.clipboard?.writeText(b.path); } }] : []),
+          ...(b.kind === "copy" && !b.saved ? [{ label: "Copy its copy's path", icon: "copy", onClick: () => void copyText(b.path, { what: "its copy's path" }) }] : []),
         ], { anchor: /** @type {HTMLElement} */ (e.currentTarget), side: "bottom", align: "end", width: 220 });
       },
     });

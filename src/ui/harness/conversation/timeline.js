@@ -29,6 +29,7 @@ import { onceAFrame } from "../lib/once-a-frame.js";
 import { nextFrame } from "../lib/weak-frame.js";
 import { createStreamPace } from "../lib/stream-pace.js";
 import { ICONS } from "../lib/icons.js";
+import { copyText } from "../lib/clipboard.js";
 import { userRow, ownRow, resumedRow, unansweredRow, goalRoundRow, wokeRow, syncRow, teamResultRow, watchedRow, guidedRow, guideCard, reviewedChip, flowSaidRow, briefRow, deliveredEl, unusedEl, flowOfferEl, planOfferEl, planReadyEl, useEl, flowEl, parallelEl, planEl, markNamed, workFold, afterFold, tallyBetween, footerEl, treeCard, TREE_ROWS, outsideLine, shimNote, commandAnswer } from "./turn.js";
 import { takeWork, heldWords, endedCompactions, composedCompactions, isOwnDuring, ownRowOf, unsent, newestOnRecord, turnNumbered, cardStands } from "./history.js";
 import { overruleMark } from "../composer/overrule-line.js";
@@ -1356,11 +1357,7 @@ export function createTimeline(host, cb) {
       return;
     }
     if (t.classList.contains("code-copy")) {
-      const text = t.closest(".code-block")?.querySelector("pre")?.textContent || "";
-      if (text && navigator.clipboard) navigator.clipboard.writeText(text).then(() => {
-        t.classList.add("copied");
-        setTimeout(() => t.classList.remove("copied"), 2000);
-      }).catch(() => {});
+      void copyText(t.closest(".code-block")?.querySelector("pre")?.textContent || "", { what: "the code", el: t });
       return;
     }
     if (t.classList.contains("table-copy") || t.classList.contains("table-csv")) {
@@ -1376,7 +1373,7 @@ export function createTimeline(host, cb) {
         const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
         h("a", { href: url, download: "table.csv" }).click();
         setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      } else if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+      } else void copyText(text, { what: "the table", el: t });
     }
   });
 
@@ -1771,8 +1768,8 @@ export function createTimeline(host, cb) {
       const card = turn.past && !turn.history;
       // A turn its coding agent began by itself (HarnessV3-ACP AC3-9) has no message: its row says what began it. So
       // does the one Filament sent to go on with a turn a restart cut off (HarnessV3-TaskGraph-v2 TG2-D83).
-      const userEl = card ? h("div") : turn.own ? ownRow(turn) : turn.resumed ? resumedRow() : turn.by === "unanswered" ? unansweredRow(turn) : turn.goalRound ? goalRoundRow(turn) : turn.woke ? wokeRow(turn) : turn.synced ? syncRow(turn) : turn.teamResult ? teamResultRow(turn) : turn.flowSaid ? flowSaidRow(turn) : turn.brief ? briefRow(turn, { onCopy: () => { const t = turn.brief?.text || ""; if (t && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {}); }, foot: cb.briefFoot?.() ?? null }) : turn.watched ? watchedRow(turn) : turn.guided ? guidedRow(turn) : userRow(turn, {
-        onCopy: () => { const t = turn.userText || ""; if (t && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {}); },
+      const userEl = card ? h("div") : turn.own ? ownRow(turn) : turn.resumed ? resumedRow() : turn.by === "unanswered" ? unansweredRow(turn) : turn.goalRound ? goalRoundRow(turn) : turn.woke ? wokeRow(turn) : turn.synced ? syncRow(turn) : turn.teamResult ? teamResultRow(turn) : turn.flowSaid ? flowSaidRow(turn) : turn.brief ? briefRow(turn, { onCopy: (e) => void copyText(turn.brief?.text || "", { what: "the brief", el: /** @type {Element} */ (e.currentTarget) }), foot: cb.briefFoot?.() ?? null }) : turn.watched ? watchedRow(turn) : turn.guided ? guidedRow(turn) : userRow(turn, {
+        onCopy: (e) => void copyText(turn.userText || "", { what: "your message", el: /** @type {Element} */ (e.currentTarget) }),
         // A message on no record (a waiting row's) has nothing to rewind: it sends itself, or is cancelled.
         onRewind: unsent(turn) ? undefined : () => cb.onRewind?.(chat, turn),
       });
@@ -2285,7 +2282,7 @@ export function createTimeline(host, cb) {
    *  @param {string} texts  its words, as Copy takes them */
   function footActs(c, turn, texts) {
     return {
-      onCopy: () => { if (texts && navigator.clipboard) navigator.clipboard.writeText(texts).catch(() => {}); },
+      onCopy: (e) => void copyText(texts, { what: "the answer", el: /** @type {Element} */ (e.currentTarget) }),
       onFork: () => cb.onFork(c, turn),
       onRetry: () => cb.onRetry(c, turn),
       onWatchRun: () => cb.onWatchRun(c),
@@ -3254,7 +3251,7 @@ export function createTimeline(host, cb) {
             ? limitShim(chat, turn, live.reply?.errorDetail || turn.reply?.errorDetail || "", dismiss)
             : ask
               ? askShim(chat, turn, ask, w.message, dismiss)
-              : errorBanner(w.message, { detail: w.detail, failure: w.failure, onRetry: retryOf(chat, turn), onSignIn: signInOf(turn), onDismiss: dismiss, onToast: cb.onToast, kept: (keptOf(turn).banner ??= {}) });
+              : errorBanner(w.message, { detail: w.detail, failure: w.failure, onRetry: retryOf(chat, turn), onSignIn: signInOf(turn), onDismiss: dismiss, kept: (keptOf(turn).banner ??= {}) });
       }
       v.foot = footerEl(turn, footActs(chat, turn, texts), asked);
       // The tree card needs the record (for the archive's turn number) — fetched just above — and the chain. The

@@ -24,7 +24,8 @@
 // proposed it stands in the chat (the owner's of 11-12: a watcher is proposed in the chat).
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
-import { confirmDialog, sheet, toast } from "../lib/ui.js";
+import { confirmDialog, sheet } from "../lib/ui.js";
+import { copyText } from "../lib/clipboard.js";
 import { routineAskWords, sizeWords } from "../lib/space-view.js";
 import { createModelSelect } from "../composer/model.js";
 import { fitEffort, modelRow } from "./model-row.js";
@@ -73,18 +74,6 @@ import { fitEffort, modelRow } from "./model-row.js";
 
 /** How many of a script watcher's files its sheet lists before Show all. */
 const FILES_SHOWN = 8;
-
-/**
- * What stands in a field, copied by the person's press: the toast names what it was and holds none of it.
- * @param {string} value @param {string} what  what it is, as a sentence names it: "the address"
- */
-function copy(value, what) {
-  if (!navigator.clipboard?.writeText) return toast(`This page cannot copy: select ${what} and copy it`, "err");
-  navigator.clipboard.writeText(value).then(
-    () => toast(`${what[0].toUpperCase()}${what.slice(1)} is copied`),
-    () => toast(`It was not copied: select ${what} and copy it`, "err"),
-  );
-}
 
 /** A place for what is there only at times: put away while it holds nothing. */
 const slot = () => /** @type {HTMLElement} */ (h("div", { class: "srs-slot" }));
@@ -305,10 +294,10 @@ export function routineView({ r: first, place, readOnly: firstReadOnly = false, 
     box.append(fields, renewRow);
     /** @param {string} words */
     const label = (words) => h("span", { class: "sp-quiet srw-label" }, words);
-    /** A value in its field, one line, with Copy beside it. @param {string} cls @param {string} value @param {string} what */
+    /** A value in its field, one line, with Copy beside it. @param {string} cls @param {string} value @param {string} what  as a sentence names it: "the address" */
     const field = (cls, value, what) => h("div", { class: "sdb-hook-row srw-row" },
       h("code", { class: `sdb-cmd srw-field ${cls}`, tabindex: "0" }, value),
-      h("button", { class: "ghost sm srw-copy", type: "button", "aria-label": `Copy ${what}`, onclick: () => copy(value, what) }, "Copy"));
+      h("button", { class: "ghost sm srw-copy", type: "button", "aria-label": `Copy ${what}`, onclick: () => void copyText(value, { what, instead: `select ${what} and copy it` }) }, "Copy"));
     const paint = () => {
       const a = refused ? null : address;
       fields.replaceChildren(...(refused

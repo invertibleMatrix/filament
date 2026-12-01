@@ -172,22 +172,26 @@ describe("Library › Teams", () => {
     assert.equal(start.attrs.title, "Copy /team builders. Or send it from a chat: Agents › Start… › Builders › On the side or In charge");
     start.dispatch("click");
     await settle();
-    assert.deepEqual(p.copied, ["/team builders"]);
-    assert.deepEqual(p.toasts.at(-1), ["Copied /team builders — paste it in a chat to put the team in charge", undefined]);
+    // Said by the page's copy (lib/clipboard.js, pinned by clipboard.test.js): "Copied /team builders: paste it in a chat
+    // to put the team in charge"; refused, why, then what to do instead. The page says nothing of it itself.
+    const IN_BOX = "type it in a chat's message box instead";
+    assert.deepEqual([p.copied, p.copiedAs], [["/team builders"], [{ what: "/team builders", next: "paste it in a chat to put the team in charge", instead: IN_BOX }]]);
+    assert.ok(!p.toasts.some(([m]) => /copied/i.test(m)), "said once, by the page's copy");
     assert.deepEqual(teamWrites(p), [], "nothing is written: a team starts in a chat");
     // A team of yours: its own key.
     one(p.team("docs"), "lib-pod-start").dispatch("click");
     await settle();
     assert.deepEqual(p.copied, ["/team builders", "/team docs"]);
-    // The clipboard refuses: the toast says so, and what to do instead — never the browser's own words. (d-side, 11-12:
-    // what BugHunters' foot holds is `@bughunters`, below; this pin moved with it from `/team bughunters`.)
+    // The clipboard refuses: what to do instead is handed with it. (d-side, 11-12: what BugHunters' foot holds is
+    // `@bughunters`, below; this pin moved with it from `/team bughunters`.)
     const q = await open({ copyRefused: "Failed to execute 'writeText' on 'Clipboard': Document is not focused." });
     one(q.team("bughunters"), "lib-pod-start").dispatch("click");
     await settle();
-    assert.deepEqual([q.copied, q.toasts.at(-1)], [[], ["@bughunters was not copied: type it in a chat's message box instead", "err"]]);
+    assert.deepEqual([q.copied, q.copiedAs.at(-1)], [[], { what: "@bughunters", next: "paste it in a chat to brief the team on the side", instead: IN_BOX }]);
     one(q.team("builders"), "lib-pod-start").dispatch("click");
     await settle();
-    assert.deepEqual([q.copied, q.toasts.at(-1)], [[], ["/team builders was not copied: type it in a chat's message box instead", "err"]]);
+    assert.deepEqual([q.copied, q.copiedAs.at(-1)?.instead], [[], IN_BOX]);
+    assert.ok(!q.toasts.some(([m]) => /copied/i.test(m)), "said once, by the page's copy");
   });
 
   // (fails before: yes — d-side, 11-12: every team's foot copied `/team <key>` "to put the team in charge", BugHunters'
@@ -200,26 +204,28 @@ describe("Library › Teams", () => {
       const start = one(p.team(key), "lib-pod-start");
       start.dispatch("click");
       await settle();
-      return { tag: start.tag, shows: textOf(start), code: all(start, (x) => x.tag === "code").map((c) => textOf(c)), title: start.attrs.title, copied: p.copied.at(-1), toast: p.toasts.at(-1) };
+      // Its toast is the page's copy's (lib/clipboard.js): "Copied <what>: <next>".
+      return { tag: start.tag, shows: textOf(start), code: all(start, (x) => x.tag === "code").map((c) => textOf(c)), title: start.attrs.title, copied: p.copied.at(-1), said: [p.copiedAs.at(-1)?.what, p.copiedAs.at(-1)?.next] };
     };
     assert.deepEqual(await foot("bughunters"), {
       tag: "button", shows: "@bughunters", code: ["@bughunters"],
       title: "Copy @bughunters: in a chat's message box, Enter opens its Brief, on the side. Or send it from a chat: Agents › Start… › BugHunters › On the side or In charge",
-      copied: "@bughunters", toast: ["Copied @bughunters — paste it in a chat to brief the team on the side", undefined],
+      copied: "@bughunters", said: ["@bughunters", "paste it in a chat to brief the team on the side"],
     });
     // A team of yours whose workers all read: the same rule, the Brief's own (lib/brief.js `usualWay`).
     assert.deepEqual(await foot("spotters"), {
       tag: "button", shows: "@spotters", code: ["@spotters"],
       title: "Copy @spotters: in a chat's message box, Enter opens its Brief, on the side. Or send it from a chat: Agents › Start… › Spotters › On the side or In charge",
-      copied: "@spotters", toast: ["Copied @spotters — paste it in a chat to brief the team on the side", undefined],
+      copied: "@spotters", said: ["@spotters", "paste it in a chat to brief the team on the side"],
     });
     // Those that build: the command that puts them in charge, as before.
     assert.deepEqual(await foot("builders"), {
       tag: "button", shows: "/team builders", code: ["/team builders"],
       title: "Copy /team builders. Or send it from a chat: Agents › Start… › Builders › On the side or In charge",
-      copied: "/team builders", toast: ["Copied /team builders — paste it in a chat to put the team in charge", undefined],
+      copied: "/team builders", said: ["/team builders", "paste it in a chat to put the team in charge"],
     });
-    assert.deepEqual([(await foot("docs")).copied, p.toasts.at(-1)], ["/team docs", ["Copied /team docs — paste it in a chat to put the team in charge", undefined]]);
+    const docs = await foot("docs");
+    assert.deepEqual([docs.copied, docs.said], ["/team docs", ["/team docs", "paste it in a chat to put the team in charge"]]);
     assert.deepEqual(teamWrites(p), [], "nothing is written: a team starts in a chat");
     // What the words promise: a chat's box reads the pasted `@<key>` as the team's draft, Enter opens its Brief with no
     // way named (app.js), and a Brief opened so stands on the team's usual way — the side.

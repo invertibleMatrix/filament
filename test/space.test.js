@@ -3187,7 +3187,7 @@ describe("the Space in a page", () => {
     const had = toasts().length;
     kept("n5").querySelector(".sp-need-copy").dispatch("click");
     await until(() => toasts().length > had, "Copy's word");
-    assert.deepEqual(toasts().at(-1)?.[0], "This page cannot copy: the questions are on the row");
+    assert.deepEqual(toasts().at(-1)?.[0], "Could not copy the 2 questions: this browser gives the page no clipboard. They are on the row");
     // Its questions drafted: Review & send… in Copy's place, and "drafted" on its line.
     needs = [
       needs[0],

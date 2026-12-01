@@ -38,6 +38,7 @@ import { api } from "../lib/api.js";
 import { onBus } from "../lib/bus.js";
 import { ICONS, icon } from "../lib/icons.js";
 import { dialog, menu, sheet, toast } from "../lib/ui.js";
+import { copyText } from "../lib/clipboard.js";
 import { keepingFocus } from "../lib/keep-focus.js";
 import { branchWords, possessive, sessionAge } from "../lib/labels.js";
 import { editorButton } from "../lib/editors.js";
@@ -701,14 +702,15 @@ export function renderSpace(host, at, cb) {
 
   /** The week's page, copied as Markdown for the person's notes. */
   async function copyWeek() {
+    let page = "";
     try {
       const r = await fetch(`/api${base()}/week.md`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      await navigator.clipboard.writeText(await r.text());
-      toast("This week's page copied as Markdown");
+      page = await r.text();
     } catch (e) {
-      toast(`Not copied: ${said(e)}`, "err");
+      return void toast(`Not copied: ${said(e)}`, "err");
     }
+    await copyText(page, { what: "this week's page as Markdown" });
   }
 
   // Places (the mock's 8), in a sheet since the reshape of 10-29: ⋯ › Folders and worktrees…, or the project's menu in

@@ -9,6 +9,7 @@ import { h, morphChildren } from "../../lib/dom.js";
 import { fmt } from "../../lib/format.js";
 import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
+import { copyText } from "../lib/clipboard.js";
 import { stopReasonText } from "../lib/labels.js";
 import { promptTagOf } from "./pane-data.js";
 
@@ -196,7 +197,7 @@ export function renderPrompt(body, ctx) {
         const role = m.role || "?";
         const pre = h("pre", { class: "prompt-msg-text" }, String(text || "").slice(0, 1200));
         const copy = h("button", { class: "ghost xs prompt-copy", type: "button" }, "Copy content");
-        copy.addEventListener("click", () => navigator.clipboard.writeText(String(text || "")).catch(() => {}));
+        copy.addEventListener("click", () => void copyText(String(text || ""), { what: "the content" }));
         return h("details", { class: `prompt-msg stripe-${ROLE_CLASS[role] || "tool"}` },
           h("summary", {}, h("b", {}, role), h("span", { class: "flex-1" }), copy),
           pre);

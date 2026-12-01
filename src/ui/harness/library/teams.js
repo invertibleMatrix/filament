@@ -29,6 +29,7 @@
 // model picker and sheet, so it runs on the fake DOM.
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
+import { copyText } from "../lib/clipboard.js";
 import { ICONS } from "../lib/icons.js";
 import { confirmDialog } from "../lib/ui.js";
 import { prettyModel } from "../lib/families.js";
@@ -96,8 +97,8 @@ const keyOf = (name) => String(name ?? "").trim().toLowerCase().replace(/[^a-z0-
  *   `onChanged`: a team or a list of seats changed
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, modelSelect?: typeof createModelSelect, confirm?: typeof confirmDialog,
  *   dialog?: typeof import("../lib/ui.js").dialog, drawIn?: (host: any, nodes: any[]) => void,
- *   menu?: Parameters<typeof effortChip>[0]["menu"], copy?: (text: string) => Promise<void> }} [io]  `dialog`: what the
- *   editor's sheet opens on; `menu`: what a seat's effort chip opens; `copy`: what a team's `/team` puts on the clipboard
+ *   menu?: Parameters<typeof effortChip>[0]["menu"], copy?: import("../lib/clipboard.js").Copier }} [io]  `dialog`: what the
+ *   editor's sheet opens on; `menu`: what a seat's effort chip opens; `copy`: what puts a team's `/team` on the clipboard and says so
  * @returns {{ read: () => Promise<void>, setModels: (list: any[], families?: any[]) => void, squads: () => any,
  *   newButton: () => any, editing: () => boolean, open: () => void,
  *   reveal: () => void, showSeat: (key: string, tag: string) => void, focusSeat: () => void,
@@ -113,7 +114,7 @@ export function createTeamGroups(page, cb = {}, io = {}) {
   const ask = io.confirm || confirmDialog;
   const toast = cb.onToast || (() => {});
   const changed = cb.onChanged || (() => {});
-  const copy = io.copy || ((/** @type {string} */ text) => (globalThis.navigator?.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("Copy failed"))));
+  const copy = io.copy || copyText;
 
   /**
    * The editor open, where the page stood when it opened, its sheet, and what draws its pickers again. `held`: a team of
@@ -409,10 +410,11 @@ export function createTeamGroups(page, cb = {}, io = {}) {
       class: "lib-pod-start",
       type: "button",
       title: `Copy ${command}${side ? ": in a chat's message box, Enter opens its Brief, on the side" : ""}. Or send it from a chat: Agents › Start… › ${t.name} › On the side or In charge`,
-      onclick: () => void copy(command).then(
-        () => toast(`Copied ${command} — paste it in a chat to ${side ? "brief the team on the side" : "put the team in charge"}`),
-        // The browser's refusal is in its own words ("Document is not focused"): what to do instead is said.
-        () => toast(`${command} was not copied: type it in a chat's message box instead`, "err")),
+      onclick: () => void copy(command, {
+        what: command,
+        next: `paste it in a chat to ${side ? "brief the team on the side" : "put the team in charge"}`,
+        instead: "type it in a chat's message box instead",
+      }),
     }, m("code", {}, command), glyph("copy", "lib-pod-start-ic"));
   };
   /** @param {any} t */

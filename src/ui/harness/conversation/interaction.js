@@ -16,6 +16,7 @@ import { failureCard, failureWords } from "../lib/failure.js";
 import { keepsWords, offerWords } from "../lib/labels.js";
 import { inlineMarks, spanWords, tok } from "../widgets/kit.js";
 import { diffView, menu } from "../lib/ui.js";
+import { copyText } from "../lib/clipboard.js";
 import { richDiff } from "../lib/diff-render.js";
 import { alternativesOf, limitWords, summaryWords, whenWords } from "../../lib/accounts.js";
 import { CARRY_WORDS } from "../../lib/context-words.js";
@@ -244,16 +245,12 @@ export function inputBlock(turn, cb, { h: mk = h } = {}) {
  * the sign-in to send the turn again with. A send that was stopped to ask how to make room is no failure: the card
  * that asks draws it (`askCard`).
  * @param {string} message
- * @param {{ onRetry?: () => unknown, onDismiss?: () => void, detail?: string, onToast?: (msg: string, kind?: string) => void,
+ * @param {{ onRetry?: () => unknown, onDismiss?: () => void, detail?: string,
  *   failure?: { head?: string, more?: string } | null, onSignIn?: (resend: () => void) => void, kept?: BannerKept }} [cb]
  *   `kept`: its resend, kept on the turn (`CardKept`)
  */
 export function errorBanner(message, cb = {}) {
   const kept = cb.kept || {};
-  const copy = (/** @type {string} */ text) => {
-    if (!navigator.clipboard) { cb.onToast?.("Copy failed", "err"); return; }
-    navigator.clipboard.writeText(text).then(() => cb.onToast?.("Copied"), () => cb.onToast?.("Copy failed", "err"));
-  };
   // One resend per banner: "Retry" and a sign-in's Send again send the same text again, so the first spends them
   // both — the sign-in sheet's too, which calls its resend from outside the banner —, and the banner drawn again too.
   /** @type {HTMLButtonElement[]} */
@@ -292,7 +289,7 @@ export function errorBanner(message, cb = {}) {
   // The words with their icon, then the buttons as one group: under a long message the group wraps whole.
   const card = failureCard(h, failureWords({ error: message, failure: cb.failure, detail: cb.detail }), {
     acts: [signIn, retry, cb.onDismiss ? h("button", { class: "ghost sm", type: "button", onclick: cb.onDismiss }, "Dismiss") : null].filter(Boolean),
-    onCopy: copy,
+    onCopy: (text) => void copyText(text, { what: "the error" }),
   });
   // Its buttons are held by its own resend: drawn again, another banner takes its place whole, from the resend kept
   // (the details' fold the draw keeps open, timeline.js `keepOpen`).

@@ -489,7 +489,7 @@ export function settingsChangeOfLine(line) {
  *   plans?: { turn: (chainId: string, on: boolean) => void, carryRefusal?: (chainId: string) => string | null,
  *     carry?: (from: string, to: string, o: { title?: string, toTitle?: string }) => { ok: true, tasks: number, files: number } | { ok: false, error: string } } | null,
  *   withPlugins?: ((doc: any, where: { project?: string | null, chat?: string | null, cwd?: string }) => any) | null,
- *   wakeComing?: ((chainId: string) => boolean) | null,
+ *   wakeComing?: ((chainId: string, o?: { held?: boolean }) => boolean) | null,
  *   wakeEnded?: ((chainId: string, kept: boolean) => void) | null,
  *   graphChecks?: ((chainId: string) => number) | null,
  *   goalRound?: ((chainId: string) => void) | null,
@@ -520,7 +520,8 @@ export function settingsChangeOfLine(line) {
  *   nobody answered it in its wait (core/card-wait.js, `by: "unanswered"`; the server's own turn). Absent, the card
  *   waits until the person answers it.
  *   `wakeComing`: whether a turn that wakes a chat's agent is on its way — the waker's (wake.js), or its coding agent's
- *   own (AC3-9) —, which keeps its work stretch going (stretch.js). Absent, none is. `graphChecks`: how many of a
+ *   own (AC3-9) —, which keeps its work stretch going (stretch.js); `held: false`, not the waker's while it waits out
+ *   the wait a failed turn set, which keeps no stretch. Absent, none is. `graphChecks`: how many of a
  *   chat's task graph's checks Filament runs now, whose verdict wakes its agent — they keep its stretch going too.
  *   `wakeEnded` hears a chat's turn that ended (the server's waker, wake.js `ended`): one the model's history keeps
  *   (`kept`), or one Filament started by itself that failed before its model did any work and gave back what it carried
@@ -930,7 +931,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * agents' commands running, its sub-agents whose end comes to its main agent (`wakingWork`, a graph's tasks among
    * them), its coding agent's own background tasks, its teams beside it whose result goes to it by itself (`owing`) —
    * and a turn that wakes it on its way (`wakeComing`: the waker's, or its coding agent's own). An end that wakes nobody
-   * — the person's Stop of a command, a restart's word, a wake refused — keeps nothing.
+   * — the person's Stop of a command, a restart's word, a wake refused — keeps nothing; nor does a wake that waits out
+   * the wait its failed turn set (wake.js `ended`: a minute, or a plan's reset hours away), through which nothing of the
+   * chat's is at work — the turn its wait ends with begins a stretch of its own.
    * @param {string} chainId @returns {import("./stretch.js").Waits}
    */
   const waitsOf = (chainId) => ({
@@ -941,7 +944,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // …its task graph's checks Filament runs, whose verdict wakes its agent (the owner's of 11-06)…
     checks: graphChecks?.(chainId) || 0,
     // …or a driving goal's round, owed until its turn takes it.
-    coming: !!wakeComing?.(chainId) || goalOwed.has(String(chainId)),
+    coming: !!wakeComing?.(chainId, { held: false }) || goalOwed.has(String(chainId)),
   });
   // Each chat's work stretch (stretch.js): Now counts the chat's time from its start, across the turns what it waited on
   // woke, and the page hears each move of it with the chat's news. It is bookkeeping: what fails in it is logged, and

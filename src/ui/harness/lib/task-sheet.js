@@ -5,26 +5,28 @@
 // and the terminal shown — kept while its program runs and after one that failed, whose words it holds. Built with an
 // injected `h`, copy and terminal view, so the sheets run on the fake DOM.
 import { ICONS } from "./icons.js";
+import { copyText } from "./clipboard.js";
 
 /** @typedef {import("./xterm.js").TerminalView} TerminalView */
 
 /**
- * @param {{ h: (tag: string, attrs?: any, ...kids: any[]) => any, copy: (text: string) => Promise<void>,
- *   toast: (msg: string, kind?: string) => void, show: (el: HTMLElement, id: string, o?: any) => TerminalView }} o
+ * `copy`: the page's own (lib/clipboard.js `copyText`, which says how the copy went) where none is given.
+ * @param {{ h: (tag: string, attrs?: any, ...kids: any[]) => any, copy?: import("./clipboard.js").Copier,
+ *   show: (el: HTMLElement, id: string, o?: any) => TerminalView }} o
  */
-export function taskSheetParts({ h: m, copy: copyText, toast, show }) {
+export function taskSheetParts({ h: m, copy: copyWith = copyText, show }) {
   /** @param {string} variant @param {string} label @param {() => void} onClick @param {{ disabled?: boolean }} [x] */
   const btn = (variant, label, onClick, x = {}) =>
     m("button", { class: `zc-btn zc-btn-v-${variant}`, type: "button", ...(x.disabled ? { disabled: "" } : {}), onclick: onClick }, label);
-  /** @param {string} text @param {string} what */
-  const copy = (text, what) => copyText(text).then(() => toast(`${what} copied`), () => toast("Copy failed", "err"));
-  /** A line or a code, with its Copy. @param {string} cls @param {string} text @param {string} what */
+  /** @param {string} text @param {string} what  as a sentence names it: "the link" */
+  const copy = (text, what) => void copyWith(text, { what });
+  /** A line or a code, with its Copy, which shows its check once copied. @param {string} cls @param {string} text @param {string} what  as a sentence names it: "the line" */
   const copyBox = (cls, text, what) =>
     m("div", { class: cls },
       m("code", { class: "tk-copy-text" }, text),
-      m("button", { class: "tk-copy", type: "button", title: `Copy ${what.toLowerCase()}`, "aria-label": `Copy ${what.toLowerCase()}`, html: ICONS.copy, onclick: () => void copy(text, what) }));
+      m("button", { class: "tk-copy", type: "button", title: `Copy ${what}`, "aria-label": `Copy ${what}`, html: ICONS.copy, onclick: (/** @type {Event} */ e) => void copyWith(text, { what, el: /** @type {Element} */ (e.currentTarget) }) }));
   /** The same task as a line for a terminal of the person's own, folded away under the sheet's way. @param {string} summary @param {string} line */
-  const altLine = (summary, line) => m("details", { class: "tk-alt" }, m("summary", {}, summary), copyBox("tk-line", line, "The line"));
+  const altLine = (summary, line) => m("details", { class: "tk-alt" }, m("summary", {}, summary), copyBox("tk-line", line, "the line"));
   /** @param {string} words */
   const waiting = (words) =>
     m("div", { class: "tk-wait", role: "status" }, m("span", { class: "tk-spin", "aria-hidden": "true", html: ICONS.loader }), m("span", {}, words));

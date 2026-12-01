@@ -15,6 +15,7 @@ import { api, apiShared, remotePage } from "./lib/api.js";
 import { ICONS, icon } from "./lib/icons.js";
 import { aheadWords, baseWords, branchWords, pathLike, placeName, uncommittedWords, worktreeWords } from "./lib/labels.js";
 import { menu, popover, tooltip, diffCount, closeOverlaysFor } from "./lib/ui.js";
+import { copyText } from "./lib/clipboard.js";
 import { routeFor } from "./lib/router.js";
 import { WORDS } from "./lib/words.js";
 import { chooseEditor, chosenEditor, editorsHere, fileManagerName, openInEditor } from "./lib/editors.js";
@@ -183,8 +184,8 @@ export function createHeader(cb) {
     const isPinned = pinnedKnown ?? !!c?.pinned;
     const copies = [
       { label: "Copy path", icon: "copy", onClick: () => copyFolder() },
-      { label: WORDS.copyChatPath, icon: "copy", disabled: !has, onClick: () => copyText(`${location.origin}${location.pathname}${routeFor("task", { id: c.chainId })}`) },
-      { label: "Copy session ID", icon: "copy", disabled: !has, onClick: () => copyText(c.chainId) },
+      { label: WORDS.copyChatPath, icon: "copy", disabled: !has, onClick: () => void copyText(`${location.origin}${location.pathname}${routeFor("task", { id: c.chainId })}`, { what: "the chat path" }) },
+      { label: "Copy session ID", icon: "copy", disabled: !has, onClick: () => void copyText(c.chainId, { what: "the session ID" }) },
     ];
     const reload = { label: "Reload session", icon: "refreshCw", disabled: !has, onClick: () => cb.onReload() };
     // A view-only device's page writes nothing: no Pin, Rename, Archive, Move or Fork there.
@@ -237,12 +238,6 @@ export function createHeader(cb) {
       onClick: () => cb.onWatch?.(),
     };
   };
-  /** Copy, and say whether it happened (Appendix A: "Copied" / "Copy failed"). @param {string} text */
-  const copyText = (text) => {
-    if (!navigator.clipboard) { cb.onToast("Copy failed", "err"); return; }
-    navigator.clipboard.writeText(String(text)).then(() => cb.onToast("Copied"), () => cb.onToast("Copy failed", "err"));
-  };
-
   async function togglePinned() {
     if (!chat?.chainId) return;
     try {
@@ -452,7 +447,7 @@ export function createHeader(cb) {
   function copyFolder() {
     const cwd = folderOf();
     if (!cwd) return void noFolder();
-    copyText(cwd);
+    void copyText(cwd, { what: "the path" });
   }
 
   // --- Help ---

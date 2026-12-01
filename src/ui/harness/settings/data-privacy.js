@@ -6,6 +6,7 @@
 // the console's (Settings › Observability), which draws every one.
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
+import { copyText } from "../lib/clipboard.js";
 import { ICONS } from "../lib/icons.js";
 import { mountConfigPage } from "../lib/config-rows.js";
 import { toggle } from "../lib/fields.js";
@@ -50,11 +51,11 @@ const when = (at) => new Date(at).toLocaleString(undefined, { day: "numeric", mo
 /**
  * @param {HTMLElement} body
  * @param {{ onToast?: (msg: string, kind?: string) => void, onChanged?: () => void }} [cb]
- * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, copy?: (text: string) => Promise<void>, now?: () => number }} [io]
+ * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, copy?: import("../lib/clipboard.js").Copier, now?: () => number }} [io]
  */
 export function renderDataPrivacy(body, cb = {}, io = {}) {
   const m = io.h || h;
-  const copy = io.copy || ((/** @type {string} */ text) => navigator.clipboard.writeText(text));
+  const copy = io.copy || copyText;
   const toast = cb.onToast || (() => {});
   const now = io.now || Date.now;
   const call = io.api || api;
@@ -90,11 +91,11 @@ export function renderDataPrivacy(body, cb = {}, io = {}) {
             () => toast("What was sent could not be read", "err"),
           ),
       }, "Show what's sent");
-      /** A path with its Copy. @param {string} path @param {string} what */
+      /** A path with its Copy. @param {string} path @param {string} what  as a sentence names it: "the data folder" */
       const place = (path, what) =>
         m("div", { class: "cset-copy" },
           m("code", { class: "cset-code" }, path),
-          m("button", { class: "mset-act", type: "button", title: `Copy ${what}`, "aria-label": `Copy ${what}`, html: ICONS.copy, onclick: () => copy(path).then(() => toast(`Copied ${what}`), () => toast("Copy failed: select it instead", "err")) }));
+          m("button", { class: "mset-act", type: "button", title: `Copy ${what}`, "aria-label": `Copy ${what}`, html: ICONS.copy, onclick: (/** @type {Event} */ e) => void copy(path, { what, el: /** @type {Element} */ (e.currentTarget), instead: "select it instead" }) }));
       return [
         kit.head("How much of your conversations the log keeps"),
         reach ? kit.note(reach.text, reach.heavy ? "warn" : "") : null,

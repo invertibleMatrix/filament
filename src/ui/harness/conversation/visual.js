@@ -9,6 +9,7 @@ import { h, setHtml } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
 import { confirmDialog, menu, toast } from "../lib/ui.js";
+import { copyText } from "../lib/clipboard.js";
 import { chipActions } from "./tools/layout.js";
 import { mdChat } from "../lib/md-stream.js";
 import { paintFences } from "../lib/highlighter.js";
@@ -316,11 +317,8 @@ export function visualCard(at, hears) {
     codeBox.classList.toggle("hidden", !showingCode);
   };
   copy.onclick = () => {
-    if (!kept || !navigator.clipboard) return;
-    navigator.clipboard.writeText(kept.code).then(() => {
-      copy.classList.add("copied");
-      setTimeout(() => copy.classList.remove("copied"), 2000);
-    }).catch(() => {});
+    if (!kept) return;
+    void copyText(kept.code, { what: "its code", el: copy });
   };
 
   return {

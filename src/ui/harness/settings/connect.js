@@ -7,6 +7,7 @@
 // on the fake DOM.
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
+import { copyText } from "../lib/clipboard.js";
 import { ICONS } from "../lib/icons.js";
 import { segment } from "../lib/fields.js";
 import { mountConfigPage } from "../lib/config-rows.js";
@@ -86,22 +87,22 @@ const masked = (s) => (typeof s === "string" && s.length > 8 ? `${s.slice(0, 4)}
 /**
  * @param {HTMLElement} body
  * @param {{ onToast?: (msg: string, kind?: string) => void, onChanged?: () => void }} [cb]
- * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, origin?: string, copy?: (text: string) => Promise<void> }} [io]
+ * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, origin?: string, copy?: import("../lib/clipboard.js").Copier }} [io]
  *   `origin`: where this page is served, which an app on this machine reaches Filament at
  */
 export function renderConnect(body, cb = {}, io = {}) {
   const m = io.h || h;
   const call = io.api || api;
   const origin = io.origin ?? globalThis.location?.origin ?? "";
-  const copy = io.copy || ((/** @type {string} */ text) => navigator.clipboard.writeText(text));
+  const copy = io.copy || copyText;
   const toast = cb.onToast || (() => {});
   const addr = { anthropic: origin, openai: `${origin}/v1` };
 
-  /** Text with its Copy. @param {string} text @param {string} what  the toast's name for it */
+  /** Text with its Copy. @param {string} text @param {string} what  as a sentence names it: "the address" */
   const copyable = (text, what) =>
     m("div", { class: "cset-copy" },
       m("code", { class: "cset-code" }, text),
-      m("button", { class: "mset-act", type: "button", title: `Copy ${what}`, "aria-label": `Copy ${what}`, html: ICONS.copy, onclick: () => copy(text).then(() => toast(`Copied ${what}`), () => toast("Copy failed: select it instead", "err")) }));
+      m("button", { class: "mset-act", type: "button", title: `Copy ${what}`, "aria-label": `Copy ${what}`, html: ICONS.copy, onclick: (/** @type {Event} */ e) => void copy(text, { what, el: /** @type {Element} */ (e.currentTarget), instead: "select it instead" }) }));
 
   // The block picked stays picked when the page is drawn again; the door is read once.
   let setup = "claude";
@@ -114,14 +115,14 @@ export function renderConnect(body, cb = {}, io = {}) {
       m("p", { class: "nset-note" }, s.where),
       m("div", { class: "cset-block" },
         m("pre", { class: "cset-pre" }, text),
-        m("button", { class: "mset-act cset-block-copy", type: "button", title: "Copy the block", "aria-label": "Copy the block", html: ICONS.copy, onclick: () => copy(text).then(() => toast("Copied: fill in your key where it says so"), () => toast("Copy failed: select the block instead", "err")) })),
+        m("button", { class: "mset-act cset-block-copy", type: "button", title: "Copy the block", "aria-label": "Copy the block", html: ICONS.copy, onclick: (/** @type {Event} */ e) => void copy(text, { what: "the block", el: /** @type {Element} */ (e.currentTarget), next: "fill in your key where it says so", instead: "select the block instead" }) })),
       m("p", { class: "nset-note" }, `${s.after} The block names your key and never holds it: copy a key from the list above.`));
   };
   paintSetup();
   const doorEl = m("div", {});
   call("/memory/mcp")
     .then((door) => {
-      const part = memoryDoor(m, door, { origin, copy, toast });
+      const part = memoryDoor(m, door, { origin, copy });
       doorEl.replaceChildren(m("div", { class: "settings-row nset-row is-wide" },
         m("div", { class: "settings-row-text" }, m("div", { class: "settings-row-label" }, part.label), m("div", { class: "settings-row-desc" }, part.desc)),
         m("div", { class: "nset-wide" }, part.control)));
@@ -146,8 +147,7 @@ export function renderConnect(body, cb = {}, io = {}) {
             toast("The keys changed since the page read them: here they are as they stand", "err");
             return void kit.redraw();
           }
-          await copy(keys[i]);
-          toast("Key copied: paste it where the app asks for an API key");
+          await copy(keys[i], { what: "the key", next: "paste it where the app asks for an API key" });
         } catch (/** @type {any} */ e) {
           toast(`Not copied: ${String(e?.body?.error || e?.message || e)}`, "err");
         }

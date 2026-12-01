@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { renderSkills, HOW_CARDS, NONE_ON } from "../src/ui/harness/library/skills.js";
 import { SKILL_SECTIONS } from "../src/ui/harness/composer/slash.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { stubDocument } from "./helpers/dom-stub.js";
 
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
 /** A skill as the list answers it, on at all chats or not. @param {string} name @param {boolean} on @param {number} tokens */
@@ -29,6 +30,8 @@ function page(skills, o = {}) {
   const toasts = [];
   /** @type {string[]} */
   const copied = [];
+  /** @type {[string, string][]} */
+  const copiedAs = [];
   /** @type {any[]} */
   const dialogs = [];
   /** @type {Record<string, string>} */
@@ -48,11 +51,12 @@ function page(skills, o = {}) {
   const io = /** @type {any} */ ({
     h: fakeH, api, menu: () => {}, confirm: async () => true, go: () => {},
     dialog: (/** @type {any} */ d) => { const rec = { ...d, closed: false, close() { rec.closed = true; } }; dialogs.push(rec); return rec; },
-    copy: async (/** @type {string} */ t) => { copied.push(t); },
+    // The page's copy (lib/clipboard.js) says how it went, as clipboard.test.js pins: here, what it is handed to say.
+    copy: async (/** @type {string} */ t, /** @type {any} */ how) => { copied.push(t); copiedAs.push([how.what, how.next]); },
     store: { getItem: (/** @type {string} */ k) => kept[k] ?? null, setItem: (/** @type {string} */ k, /** @type {string} */ v) => { kept[k] = v; } },
   });
   renderSkills(body, { onToast: (msg) => toasts.push(msg), acts }, io);
-  return { body, acts, calls, toasts, copied, dialogs, kept };
+  return { body, acts, calls, toasts, copied, copiedAs, dialogs, kept };
 }
 
 // (fails before: yes — one list headed "Yours", names without their tag, no Copy, the filter only past 12 skills, no
@@ -73,7 +77,8 @@ test("two sections: always on, with what their lines cost every message, and tho
   buttonsOf(p.body).find((b) => textOf(b) === "Copy $pdf")?.dispatch("click");
   await flush();
   assert.deepEqual(p.copied, ["$pdf"]);
-  assert.equal(p.toasts.at(-1), "Copied $pdf. Paste it in a message and the agent loads the skill for that message.");
+  assert.deepEqual(p.copiedAs, [["$pdf", "paste it in a message and the agent loads the skill for that message"]], "said as Copied $pdf, then what to do with it");
+  assert.ok(!p.toasts.some((t) => /copied/i.test(t)), "the page's copy says it, once: the page itself says nothing of it");
   // Its switch: on, what it costs; off, how it still loads.
   buttonsOf(p.body).find((b) => b.attrs["aria-label"] === "pdf for All chats")?.dispatch("click");
   await flush();
@@ -124,7 +129,12 @@ test("a tag searched finds its skill; Copy with no clipboard says it failed", as
   assert.deepEqual(buttonsOf(p.body).filter((b) => b.attrs.class === "skl-name").map((b) => textOf(b)), ["$pdf"]);
   const g = /** @type {any} */ (globalThis);
   const had = Object.getOwnPropertyDescriptor(g, "navigator");
+  const hadRaf = g.requestAnimationFrame;
   Object.defineProperty(g, "navigator", { value: {}, configurable: true });
+  // The page's copy says it in the page's toast (lib/ui.js), drawn on the stub document, where it stays.
+  const doc = stubDocument();
+  g.window.setTimeout = () => 0;
+  g.requestAnimationFrame = () => 0;
   try {
     // The page's own copy, with no clipboard to reach: its default, not a stand-in.
     const body = fakeH("div");
@@ -134,8 +144,13 @@ test("a tag searched finds its skill; Copy with no clipboard says it failed", as
     await flush();
     buttonsOf(body).find((b) => textOf(b) === "Copy $pdf")?.dispatch("click");
     await flush();
-    assert.deepEqual(said, ["err: Copy failed"]);
+    const toasts = /** @type {any[]} */ (doc.document.body.querySelectorAll(".zc-toast")).map((t) => `${t.className.includes(" err") ? "err" : "ok"}: ${t.textContent}`);
+    assert.deepEqual(toasts, ["err: Could not copy $pdf: this browser gives the page no clipboard"], "it failed, and why");
+    assert.deepEqual(said, [], "said once, by the page's copy");
   } finally {
+    doc.restore();
+    if (hadRaf === undefined) delete g.requestAnimationFrame;
+    else g.requestAnimationFrame = hadRaf;
     if (had) Object.defineProperty(g, "navigator", had);
     else delete g.navigator;
   }

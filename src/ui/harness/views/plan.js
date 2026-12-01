@@ -11,6 +11,7 @@
 import { h, morphChildren, on, takeApart } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { popover, toast } from "../lib/ui.js";
+import { copyText } from "../lib/clipboard.js";
 import { statusWord } from "../lib/subagents.js";
 import { api, apiShared } from "../lib/api.js";
 import { routeFor } from "../lib/router.js";
@@ -764,11 +765,7 @@ export function renderPlan(body, ctx, o = {}) {
       title: "Copy plan: the tasks, their needs and states, as text",
       "aria-label": "Copy plan",
       html: ICONS.copy,
-      onclick: () => {
-        const t = text();
-        if (!t) return;
-        navigator.clipboard.writeText(t).then(() => toast("Plan copied")).catch(() => toast("Copy failed", "err"));
-      },
+      onclick: (/** @type {Event} */ e) => void copyText(text(), { what: "the plan", el: /** @type {Element} */ (e.currentTarget) }),
     });
   /** Beside the chat (D11, D12): the page into the right bar, next to the conversation; none beside the chat itself. */
   const besideBtn = () =>

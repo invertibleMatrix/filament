@@ -48,6 +48,8 @@ describe("the header's Open in, in a stand-in page", () => {
       g[k] = v;
     }
     g.window.open = (/** @type {string} */ url) => void went.push(url);
+    // A toast's own timer: kept on the page here, so no test waits for one to go.
+    g.window.setTimeout = () => 0;
   });
   after(() => {
     doc.restore();
@@ -155,7 +157,9 @@ describe("the header's Open in, in a stand-in page", () => {
         pick("Copy path");
         await new Promise((r) => setTimeout(r, 0));
         assert.deepEqual(copied.splice(0), folder ? [folder, folder] : [], folder || "no folder");
-        assert.deepEqual(o.toasts, folder ? ["Copied", "Copied"] : ["Choose the project folder first", "Choose the project folder first"], folder || "no folder");
+        assert.deepEqual(o.toasts, folder ? [] : ["Choose the project folder first", "Choose the project folder first"], folder || "no folder");
+        const said = doc.document.body.querySelectorAll(".zc-toast").map((/** @type {any} */ t) => t.textContent);
+        assert.deepEqual(said, folder ? ["Copied the path", "Copied the path"] : [], folder || "no folder");
       }
     } finally {
       if (had) Object.defineProperty(g, "navigator", had);

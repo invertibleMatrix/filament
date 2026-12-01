@@ -59,7 +59,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  * @param {{ chats: (chain: string) => import("./lib/now.js").ChatFacts | null, unread: () => ReadonlySet<string>,
  *   holders: () => ReadonlyMap<string, any>, commands?: () => ReadonlyMap<string, readonly import("./lib/commands.js").CommandRow[]>,
  *   comeBacks?: () => ReadonlyMap<string, import("./lib/come-back.js").ComeBack>, idleWakes?: () => ReadonlyMap<string, import("./lib/come-back.js").IdleWake>,
- *   stretches?: () => ReadonlyMap<string, import("./lib/now.js").Stretch>,
+ *   wakesAgain?: () => ReadonlyMap<string, import("./lib/come-back.js").WakeAgain>, stretches?: () => ReadonlyMap<string, import("./lib/now.js").Stretch>,
  *   flows?: () => ReadonlyMap<string, readonly import("./lib/now.js").FlowAtWork[]>,
  *   apps?: () => readonly import("./lib/now.js").AppRun[], asked?: () => ReadonlyMap<string, { line: string, at: number, working?: boolean }>,
  *   compacting?: () => ReadonlyMap<string, { at: number }>,
@@ -88,6 +88,8 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   it, the row's tooltip says them;
  *   `comeBacks`: each chat's come-back while it waits (lib/now.js), its row's age slot saying how long until it;
  *   `idleWakes`: each chat's check-in on its agent idle while its command runs (lib/now.js), its row's fact saying when;
+ *   `wakesAgain`: each chat whose woken turn failed while Filament waits to try it again (lib/now.js), its row's fact
+ *   saying when;
  *   `stretches`: each chat's work stretch while it goes on (lib/now.js), its row's age counted from its start;
  *   `asked`: the page's chats whose message a card stopped, each needing you in its card's words — or at work, the page
  *   making room for that message or sending it again (lib/now.js); `compacting`: the chats whose compaction is written
@@ -310,7 +312,7 @@ export function createNow(o) {
    * @param {boolean} [force]  the person's own press: nothing waits for the pointer
    */
   function refresh(force = false) {
-    groups = nowRows({ runs, folds, threads, chats: o.chats, unread: o.unread(), holders: o.holders(), commands: o.commands?.() || new Map(), comeBacks: o.comeBacks?.() || new Map(), idleWakes: o.idleWakes?.() || new Map(), stretches: o.stretches?.() || new Map(), flows: o.flows?.() || new Map(), apps: o.apps?.() || [], asked: o.asked?.() || new Map(), compacting: o.compacting?.() || new Map(), seen, now: Date.now(), beside: o.beside });
+    groups = nowRows({ runs, folds, threads, chats: o.chats, unread: o.unread(), holders: o.holders(), commands: o.commands?.() || new Map(), comeBacks: o.comeBacks?.() || new Map(), idleWakes: o.idleWakes?.() || new Map(), wakesAgain: o.wakesAgain?.() || new Map(), stretches: o.stretches?.() || new Map(), flows: o.flows?.() || new Map(), apps: o.apps?.() || [], asked: o.asked?.() || new Map(), compacting: o.compacting?.() || new Map(), seen, now: Date.now(), beside: o.beside });
     grouped = withThreads(groups, { chats: o.chats, made: (c) => stayRow(c, 0, { runs, chats: o.chats }) });
     const pressed = force || forced;
     forced = false;

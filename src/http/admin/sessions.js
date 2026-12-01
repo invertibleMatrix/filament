@@ -140,7 +140,7 @@ const OPEN_FRESH_MS = 2500;
  * @returns {import("../router.js").RouteRow[]}
  */
 export function sessionRoutes(a) {
-  const { memory, usage, ops, sessions, replayCompare = null, config, sessionTurns = null, runs = null, subagents = null, secondLook = null, sessionWriters = null, graphs = null, guests = null, artifacts = null, copies = null, flows = null, stillOpen = null, isDraining = () => false, log = () => {} } = a;
+  const { memory, usage, ops, sessions, replayCompare = null, config, sessionTurns = null, runs = null, subagents = null, secondLook = null, sessionWriters = null, graphs = null, guests = null, artifacts = null, copies = null, flows = null, stillOpen = null, wakesAgain = null, isDraining = () => false, log = () => {} } = a;
   /**
    * Whether the chat's turn waits on a question it asked (its park's kind `ask`, run out of time not yet): a message
    * answers it. @param {string} id
@@ -356,10 +356,11 @@ export function sessionRoutes(a) {
     // and a driving goal halts until `/goal go` (core/goal-drive.js), whether or not a turn ran.
     memory.markLastStop?.(chain.id);
     sessions.holdGoal?.(chain.id, "stopped");
-    // …and a come-back its agent set (agent/come-back.js) is dropped with it, and Filament's check-in on its running
-    // commands (sessions/idle-wake.js).
+    // …and a come-back its agent set (agent/come-back.js) is dropped with it, Filament's check-in on its running
+    // commands (sessions/idle-wake.js), and its try again at a woken turn that failed (sessions/wake.js `letGo`).
     cancelComeBack(chain.id);
     sessions.idleStop?.(chain.id);
+    wakesAgain?.stop(chain.id);
     /** The stop for one run, forced when asked. → whether the run took it. @param {string} runId */
     const stopRun = (runId) => (force ? runs?.force?.(runId, { from }) : runs?.steer?.(runId, { kind: "stop", text: "", from }))?.ok === true;
     const took = force ? "forced" : "steered";
@@ -633,6 +634,8 @@ export function sessionRoutes(a) {
         const comeBacks = [...comeBacksNow()].map(([chainId, comeBack]) => ({ chainId, comeBack }));
         // …and each chat's check-in on its agent idle while its command runs (sessions/idle-wake.js).
         const idleWakes = sessions?.idleWakesNow?.() || [];
+        // …and each chat whose woken turn failed, while Filament waits to try it again (sessions/wake.js `waiting`).
+        const wakesAgainNow = wakesAgain?.now() || [];
         // And each chat's work stretch going on, from its start (sessions/stretch.js; the owner's of 11-03): Now counts
         // the chat's time from it, across the turns what its agent waited on woke.
         const stretches = sessions?.stretchesNow?.() || [];
@@ -651,7 +654,7 @@ export function sessionRoutes(a) {
             return { ...x, projectName: String(p?.name || p?.cwd || "").split(/[\\/]/).filter(Boolean).pop() || "" };
           });
         } catch {}
-        if (!sessionTurns) return sendJson(r.res, 200, { holders: [], compacting, commands, comeBacks, idleWakes, stretches, flows: flowsNow, appRuns });
+        if (!sessionTurns) return sendJson(r.res, 200, { holders: [], compacting, commands, comeBacks, idleWakes, wakesAgain: wakesAgainNow, stretches, flows: flowsNow, appRuns });
         // The lock knows the chain keys; the archive maps key → id, and a key that names no chain yet is left
         // out (its session isn't in the sidebar either — D11).
         const holders = sessionTurns
@@ -661,7 +664,7 @@ export function sessionRoutes(a) {
             return chainId ? { chainId, ...h } : null;
           })
           .filter(Boolean);
-        return sendJson(r.res, 200, { holders, compacting, commands, comeBacks, idleWakes, stretches, flows: flowsNow, appRuns });
+        return sendJson(r.res, 200, { holders, compacting, commands, comeBacks, idleWakes, wakesAgain: wakesAgainNow, stretches, flows: flowsNow, appRuns });
       }),
     ],
     [

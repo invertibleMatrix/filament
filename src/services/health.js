@@ -36,6 +36,24 @@ export class HealthBoard {
     this.state = new Map(); // upstream id -> { failures, cooldownUntil, lastError, lastOkAt, ttftEma, totalEma, rateLimit, quota, learned, wall }
     this.rr = new Map(); // route match -> round-robin counter
   }
+  /** Who hears a provider's wall lifted before its time (`onWallLifted`). @type {Set<(id: string) => void>} */
+  #lifted = new Set();
+  /**
+   * Hears each upstream whose wall goes before its time — a success there, a fix (`liftWall`), Reset —, as what waited
+   * for its end may go sooner (sessions/wake.js `eased`). → its unsubscribe. @param {(id: string) => void} fn
+   */
+  onWallLifted(fn) {
+    this.#lifted.add(fn);
+    return () => void this.#lifted.delete(fn);
+  }
+  /** @param {string} id */
+  #wallWent(id) {
+    for (const fn of [...this.#lifted]) {
+      try {
+        fn(id);
+      } catch {}
+    }
+  }
   configure({ cooldownBaseMs, cooldownMaxMs }) {
     if (cooldownBaseMs) this.cooldownBaseMs = cooldownBaseMs;
     if (cooldownMaxMs) this.cooldownMaxMs = cooldownMaxMs;
@@ -75,11 +93,13 @@ export class HealthBoard {
     s.cooldownUntil = 0;
     s.lastOkAt = Date.now();
     // A call that succeeded there says it serves again, whatever it said before (TG2-D54).
+    const walled = !!s.wall;
     s.wall = null;
     if (s.retryAfter != null) s.retryAfter = null;
     const ema = (old, v) => (v == null ? old : old == null ? v : Math.round(old * 0.7 + v * 0.3));
     s.ttftEma = ema(s.ttftEma, ttftMs);
     s.totalEma = ema(s.totalEma, totalMs);
+    if (walled) this.#wallWent(id);
   }
   // Only failures that look like the upstream's fault (rate limits, 5xx, unreachable, stalled) earn a cooldown.
   recordFailure(id, { status, message, retryable } = {}) {
@@ -269,15 +289,19 @@ export class HealthBoard {
   /** It serves again, as a fix of the developer's or its agent's own report says (TG2-D54): the wall goes. @param {string} id @param {"out" | "account"} [kind]  only a wall of this kind */
   liftWall(id, kind) {
     const s = this.state.get(id);
-    if (s?.wall && (!kind || s.wall.kind === kind)) s.wall = null;
+    if (!s?.wall || (kind && s.wall.kind !== kind)) return;
+    s.wall = null;
+    this.#wallWent(id);
   }
   reset(id) {
     const s = this.#s(id);
+    const walled = !!s.wall;
     s.failures = 0;
     s.cooldownUntil = 0;
     s.learned.clear();
     s.retryAfter = null;
     s.wall = null;
+    if (walled) this.#wallWent(id);
   }
 
   /**

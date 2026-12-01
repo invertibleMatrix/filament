@@ -22,6 +22,7 @@ import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
 import { menu, toast } from "../lib/ui.js";
+import { copyText } from "../lib/clipboard.js";
 import { REPRO_TIP, ageWords, askButton, askEnded, askLine, doneByLine, draftFrom, handWords, needChip, notNowChoices, reproFixWords, reproLines, reproQuestions, reproReportOf, routineFixWords, turnDownTitle, untilWords, whenWords } from "../lib/space-view.js";
 import { OVERVIEW, ROUTINES, WATCHERS, fixWords } from "./dashboards.js";
 import { draftSheet } from "./draft-sheet.js";
@@ -237,13 +238,11 @@ export function needRows(o) {
     const how = !asked ? "" : draft ? "drafted" : asked.outcome === "sent" ? "sent" : "";
     // Fix it… starts in its lane's folder; one not recorded starts in the project's, said so (found by the Hunter on S7).
     const fixIn = r.cwd || p?.cwd || "";
-    const copy = () => {
-      const text = reproQuestions(r);
-      const done = () => toast(r.questions.length === 1 ? "Copied the question" : `Copied the ${r.questions.length} questions`);
-      // A page with no clipboard to write says where the words are instead.
-      if (!navigator.clipboard?.writeText) return toast("This page cannot copy: the questions are on the row", "err");
-      navigator.clipboard.writeText(text).then(done, () => toast("The questions were not copied: the page was not allowed to", "err"));
-    };
+    // Where they could not be copied, it says where the words are.
+    const copy = () => void copyText(reproQuestions(r), {
+      what: r.questions.length === 1 ? "the question" : `the ${r.questions.length} questions`,
+      instead: `${r.questions.length === 1 ? "it is" : "they are"} on the row`,
+    });
     return h("div", { class: `sp-need is-out is-repro${r.reproduced ? " is-reproduced" : " is-not-reproduced"}`, role: "listitem", "data-need": n.id, "data-key": `need:${n.id}` },
       h("span", { class: "sp-need-dot" }),
       h("span", { class: "sp-need-words" },

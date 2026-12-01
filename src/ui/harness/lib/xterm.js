@@ -7,6 +7,7 @@
 // globals are read when a terminal is shown.
 import { api, pressBridge } from "../../lib/api.js";
 import { holdWhileShown } from "../../lib/put-away.js";
+import { clipboardText, copyText } from "./clipboard.js";
 
 /** The least a shell is given, as the server holds it (services/terminal.js `resize`). */
 const LEAST_COLS = 20;
@@ -103,11 +104,11 @@ function streamIn(el, id, o = {}, ticket = "") {
   term.attachCustomKeyEventHandler((/** @type {KeyboardEvent} */ ev) => {
     if (ev.type !== "keydown") return true;
     if (ev.ctrlKey && ev.key.toLowerCase() === "c" && term.hasSelection()) {
-      if (navigator.clipboard) navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+      void copyText(term.getSelection(), { what: "the selection" });
       return false;
     }
     if (ev.ctrlKey && ev.key.toLowerCase() === "v") {
-      navigator.clipboard?.readText?.().then((t) => t && send({ t: "i", d: t })).catch(() => {});
+      void clipboardText().then((t) => t && send({ t: "i", d: t }));
       return false;
     }
     return true;

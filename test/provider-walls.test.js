@@ -147,6 +147,35 @@ test("the health board holds a provider that cannot serve — an out until its r
   assert.equal(h.wallOf("anthropic"), null);
 });
 
+// (fails before: yes — nothing heard a wall go before its time: a wake that waited for it waited out the reset all the same)
+test("the health board says each wall that goes before its time — a success there, Reset, a lift — once, and nothing where none stood", () => {
+  const h = new HealthBoard();
+  /** @type {string[]} */
+  const heard = [];
+  const unhear = h.onWallLifted((id) => void heard.push(id));
+  h.onWallLifted(() => {
+    throw new Error("a listener that fails");
+  });
+  h.recordSuccess("zai", {});
+  h.reset("zai");
+  h.liftWall("zai");
+  assert.deepEqual(heard, [], "no wall: nothing said");
+  h.noteWall("zai", { kind: "out" });
+  h.recordSuccess("zai", {});
+  h.recordSuccess("zai", {});
+  h.noteWall("zai", { kind: "out" });
+  h.reset("zai");
+  h.noteWall("anthropic", { kind: "account" });
+  h.liftWall("anthropic", "out");
+  h.liftWall("anthropic");
+  h.liftWall("anthropic");
+  assert.deepEqual(heard, ["zai", "zai", "anthropic"], "a success, Reset, a lift: once each, past the listener that failed; a lift of another kind lifts nothing");
+  unhear();
+  h.noteWall("zai", { kind: "out" });
+  h.reset("zai");
+  assert.equal(heard.length, 3, "unheard");
+});
+
 // (fails before: yes — the failover order put a provider that cannot serve first, unless it was cooling down)
 test("the failover order puts a held provider last, as it does one that cools down", () => {
   const h = new HealthBoard();

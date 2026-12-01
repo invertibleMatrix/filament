@@ -5,6 +5,7 @@
 import { h } from "../../../lib/dom.js";
 import { fmt } from "../../../lib/format.js";
 import { dialog } from "../../lib/ui.js";
+import { copyText } from "../../lib/clipboard.js";
 import { dryRunText, dryRunDraft } from "../../../lib/settings/knobs.js";
 
 /**
@@ -54,7 +55,7 @@ export function dryRunDialog(p, about) {
     description: "what the composer would send for the draft below — nothing was sent, nothing recorded",
     body,
     actions: [
-      { label: "Copy JSON", variant: "outline", onClick: () => { navigator.clipboard?.writeText(JSON.stringify(prompt.messages || [], null, 2)); } },
+      { label: "Copy JSON", variant: "outline", onClick: () => void copyText(JSON.stringify(prompt.messages || [], null, 2), { what: "the JSON" }) },
       { label: "Close", onClick: () => d.close() },
     ],
   });

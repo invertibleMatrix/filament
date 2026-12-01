@@ -23,8 +23,9 @@ const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms)
 
 describe("the waker tries a failed wake again", () => {
   /**
-   * A waker whose posts are taken (200) unless `answer` says otherwise, with what it posted and when, what it said and
-   * which chats it let go of. @param {{ againMs?: number[], answer?: (session: string) => Promise<{ status: number, body: any }> | { status: number, body: any }, words?: any }} [o]
+   * A waker whose posts are taken (200) unless `answer` says otherwise, with what it posted and when, what it said, which
+   * chats it let go of and each wait it said (`moves`: the chat, its time, null at its end).
+   * @param {{ againMs?: number[], answer?: (session: string) => Promise<{ status: number, body: any }> | { status: number, body: any }, words?: any }} [o]
    */
   const made = (o = {}) => {
     /** @type {{ session: string, at: number }[]} */
@@ -33,6 +34,8 @@ describe("the waker tries a failed wake again", () => {
     const said = [];
     /** @type {[string, boolean | undefined][]} */
     const idle = [];
+    /** @type {[string, number | null][]} */
+    const moves = [];
     const state = { due: true };
     const waker = createWaker(/** @type {any} */ ({
       post: async (/** @type {string} */ s) => {
@@ -42,6 +45,7 @@ describe("the waker tries a failed wake again", () => {
       due: () => state.due,
       attended: () => false,
       idle: (/** @type {string} */ s, /** @type {boolean | undefined} */ gaveUp) => void idle.push([s, gaveUp]),
+      moved: (/** @type {string} */ s, /** @type {number | null} */ until) => void moves.push([s, until]),
       log: (/** @type {string} */ _level, /** @type {string} */ msg) => void said.push(msg),
       settleMs: 1,
       retryMs: 1,
@@ -49,8 +53,10 @@ describe("the waker tries a failed wake again", () => {
       againMs: o.againMs || [60, 120, 180],
       ...(o.words ? { words: o.words } : {}),
     }));
-    return { waker: /** @type {any} */ (waker), posts, said, idle, state };
+    return { waker: /** @type {any} */ (waker), posts, said, idle, moves, state };
   };
+  /** Until no wake of the waker's is on its way. @param {{ waker: any }} m @param {string} what */
+  const settled = (m, what) => until(() => (m.waker.pending() === 0 ? true : null), what);
   /** Until the waker posted `n` times. @param {{ posts: unknown[] }} m @param {number} n */
   const posted = (m, n) => until(() => (m.posts.length >= n ? true : null), `post ${n}`, { timeoutMs: 5000 });
 
@@ -197,6 +203,125 @@ describe("the waker tries a failed wake again", () => {
     await sleep(200);
     assert.deepEqual([w.posts.length, w.waker.coming("C")], [1, true], "still waiting, untried");
     w.waker.stop();
+  });
+
+  // (fails before: yes — issue #13: a wake that waited out its failed turn's wait was on its way by every reading, and
+  // the chat's work stretch, which asks so, went on through a plan's reset hours away with nothing of the chat at work)
+  test("a wake that waits out its failed turn's wait is on its way, owed — but not asked with `held: false`; a kept turn ending the wait, it is", async () => {
+    const WHY = "m cannot serve now: this account's allowance is used up — for 60 min more, or until a call there succeeds";
+    const both = (/** @type {any} */ m, /** @type {string} */ s) => [m.waker.coming(s), m.waker.coming(s, { held: false })];
+    const m = made({ againMs: [150, 150] });
+    m.waker.wake("A");
+    assert.deepEqual(both(m, "A"), [true, true], "no failure before it: on its way either way");
+    await posted(m, 1);
+    await until(() => (m.waker.pending() === 0 ? true : null), "the wake sent");
+    assert.deepEqual(both(m, "A"), [false, false], "sent: none on its way");
+    m.waker.ended("A", false);
+    assert.deepEqual(both(m, "A"), [true, false], "its wait: owed, and no turn goes to the chat until it is over");
+    await posted(m, 2);
+    await until(() => (m.waker.pending() === 0 ? true : null), "the try sent");
+    // A plan's reset hours away: the same.
+    m.waker.ended("A", false, { until: Date.now() + 5 * 3_600_000, why: WHY });
+    assert.deepEqual(both(m, "A"), [true, false]);
+    // The person's message carried what was owed, its turn kept: the wait ends, and the wake goes at once.
+    m.waker.ended("A", true);
+    assert.deepEqual(both(m, "A"), [true, true], "the wait over: on its way");
+    await posted(m, 3);
+    m.waker.stop();
+  });
+
+  // (fails before: yes — the waker said nothing of its wait, nor listed it: the page could not say when the chat is
+  // tried again)
+  test("its wait is said as it begins and as the try begins, and listed meanwhile; a kept turn's end says it over at once", async () => {
+    const m = made({ againMs: [150, 150] });
+    m.waker.wake("A");
+    await posted(m, 1);
+    await settled(m, "the wake sent");
+    assert.deepEqual([m.moves, m.waker.waiting()], [[], []], "no wait: nothing said, nothing listed");
+    const before = Date.now();
+    m.waker.ended("A", false);
+    const at = Number(m.moves[0]?.[1]);
+    assert.deepEqual(m.moves.map(([s]) => s), ["A"], "said as it begins");
+    assert.ok(at >= before + 150 && at <= Date.now() + 150, `its time, the wait's end: ${at - before} ms on`);
+    assert.deepEqual(m.waker.waiting(), [{ session: "A", until: at }], "listed while it waits");
+    await posted(m, 2);
+    assert.deepEqual(m.moves, [["A", at], ["A", null]], "said over as the try begins, before its post: once each");
+    assert.deepEqual(m.waker.waiting(), []);
+    await settled(m, "the try sent");
+    // The try failed too; the person's message carried what was owed, its turn kept: the wait is over at once.
+    m.waker.ended("A", false);
+    assert.equal(m.moves.length, 3);
+    m.state.due = false;
+    m.waker.ended("A", true);
+    assert.deepEqual([m.moves.length, m.moves[3]], [4, ["A", null]], "said over as the kept turn ends");
+    assert.deepEqual(m.waker.waiting(), []);
+    await settled(m, "the wake let go");
+    assert.equal(m.posts.length, 2, "nothing owed any more: no try");
+    m.waker.stop();
+  });
+
+  // (fails before: yes — the waker had no word of the person's Stop: a wake that waited out its wait slept on, said to
+  // come at its time, until the stop's refusal met it a minute or hours on)
+  test("the person's Stop lets go of the wake that waits at once: said over, unlisted, nothing posted, the chat let go of as given up", async () => {
+    const m = made({ againMs: [60_000, 60_000] });
+    m.waker.wake("A");
+    await posted(m, 1);
+    await settled(m, "the wake sent");
+    m.waker.ended("A", false);
+    assert.equal(m.waker.waiting().length, 1);
+    m.waker.letGo("A");
+    assert.deepEqual([m.moves.at(-1), m.waker.waiting()], [["A", null], []], "said over at once");
+    await settled(m, "the wake let go");
+    assert.deepEqual([m.posts.length, m.idle], [1, [["A", true]]], "no try; its work stretch weighed, the wake given up");
+    // Its failures in a row ended with it: the next failure waits the first wait again, not the second.
+    m.waker.wake("A");
+    await posted(m, 2);
+    await settled(m, "the wake sent");
+    m.waker.ended("A", false);
+    assert.match(m.said.at(-1) || "", /\(try 1 of 2\)$/);
+    // A Stop with no wake on its way says nothing.
+    m.waker.letGo("A");
+    const said = m.moves.length;
+    m.waker.letGo("A");
+    m.waker.letGo("B");
+    assert.equal(m.moves.length, said);
+    m.waker.stop();
+  });
+
+  // (fails before: yes — a wake waited out the hold it was given whatever lifted it: a plan with room again, or a
+  // provider's wall lifted by a success there, Reset or a fix, still kept the chat until the reset hours away)
+  test("a hold that lifts before its time brings the try to its own wait's end, or to now; a later hold, or one until it is fixed, moves nothing", async () => {
+    const WHY = "m cannot serve now: this account's allowance is used up — for 60 min more, or until a call there succeeds";
+    const m = made({ againMs: [300, 300, 300] });
+    m.waker.wake("A");
+    await posted(m, 1);
+    await settled(m, "the wake sent");
+    const failedAt = Date.now();
+    m.waker.ended("A", false, { until: Date.now() + 3_600_000, why: WHY });
+    const held = Number(m.moves.at(-1)?.[1]);
+    assert.ok(held >= failedAt + 3_600_000, "until the hold's end");
+    m.waker.eased("A", { until: Date.now() + 7_200_000, why: WHY });
+    m.waker.eased("A", { until: null, why: "m refuses this account or its key" });
+    assert.deepEqual([m.moves.length, m.waker.waiting()[0]?.until], [1, held], "a later hold, or one until it is fixed, moves nothing");
+    // Lifted while its own wait still runs: at that wait's end.
+    m.waker.eased("A", null);
+    const eased = Number(m.moves.at(-1)?.[1]);
+    assert.ok(eased > Date.now() && eased <= failedAt + 300 + 50, `at its own wait's end: ${eased - failedAt} ms after the failure`);
+    assert.match(m.said.at(-1) || "", /^sessions: what held the model of A back lifted before its time; Filament wakes the chat again in 0\.\d s$/);
+    await posted(m, 2);
+    assert.ok(m.posts[1].at - failedAt < 1000, `the try came long before the hour: ${m.posts[1].at - failedAt} ms`);
+    assert.deepEqual(m.moves.at(-1), ["A", null]);
+    await settled(m, "the try sent");
+    // Lifted once its own wait is over: the try goes now.
+    m.waker.ended("A", false, { until: Date.now() + 3_600_000, why: WHY });
+    await sleep(400);
+    const now = Date.now();
+    m.waker.eased("A", null);
+    assert.deepEqual(m.moves.at(-1), ["A", null], "said over at once");
+    assert.match(m.said.at(-1) || "", /Filament wakes the chat again now$/);
+    await posted(m, 3);
+    assert.ok(m.posts[2].at - now < 300, `at once: ${m.posts[2].at - now} ms`);
+    m.waker.stop();
   });
 
   // (fails before: yes — a goal's round was logged as "what the agent waited on came … its next turn carries the end")
