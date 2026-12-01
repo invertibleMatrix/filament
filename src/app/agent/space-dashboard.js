@@ -10,7 +10,7 @@
 import { ROW_KEY, actionKept, actionOnRow, argvWords, everyWords, rowKey, sourceKept, sourceWords, toolWords, watchKept, watchRuleWords } from "../../core/dashboard-sources.js";
 import { appToolKept, appToolSchema } from "../../core/app-tools.js";
 import { SPACE_LIMITS, momentWords, writerName } from "../../core/space.js";
-import { toolNameFor } from "../../adapters/tools/mcp-client.js";
+import { MCP_TOOL_PREFIX, toolNameFor } from "../../adapters/tools/mcp-client.js";
 import { FOLDER_SEEN_MAX } from "../../services/source-folder.js";
 
 /** How many of a source's rows one read gives, and how many characters of them at most. */
@@ -435,7 +435,7 @@ function namedIn(list, asked) {
  * a draft, paused, a stale row, a value failing its check.
  * @param {any} input  the call's fields, `with` read @param {DashboardAt} at
  * `key`: the row it is pressed on — the one named, or the one row the button is on where none is (10-29).
- * @returns {null | { ok: false, error: string } | { ok: true, call: { name: string, input: any }, key: string, label: string, title: string, says: string, runs: string, expect: { argv: string[], args: Record<string, unknown> | null } }}
+ * @returns {null | { ok: false, error: string } | { ok: true, call: { name: string, called?: string, input: any }, key: string, label: string, title: string, says: string, runs: string, expect: { argv: string[], args: Record<string, unknown> | null } }}
  */
 export function pressStandIn(input, at) {
   if (input?.press == null || input.press === "") return null;
@@ -465,7 +465,11 @@ export function pressStandIn(input, at) {
   const runs = p.tool ? toolWords({ ...p.tool, args: p.args || {} }) : argvWords(p.argv);
   // What it does (10-29): a sends button the person did not let agents press unasked asks in every mode (tools.js `gate`).
   const press = { dashboard: p.title, label: p.label, says: p.says, runs, folder: p.tool ? "" : p.folder, effect: p.effect, allowed: p.allowed };
-  const call = p.tool ? { name: toolNameFor(p.tool.connection, p.tool.name), input: { ...(p.args || {}), press } } : { name: "bash", input: { command: runs, press } };
+  // A tool by its own name, as a chat's call of it is judged (turn.js `mcpByName`), and by the one a Space calls it by
+  // (`called`), which a rule or a routine's acts may name it by: the chat need not have its server.
+  const call = p.tool
+    ? { name: `${MCP_TOOL_PREFIX}${p.tool.connection}__${p.tool.name}`, called: toolNameFor(p.tool.connection, p.tool.name), input: { ...(p.args || {}), press } }
+    : { name: "bash", input: { command: runs, press } };
   return { ok: true, call, key, label: p.label, title: p.title, says: p.says, runs, expect: p.expect };
 }
 

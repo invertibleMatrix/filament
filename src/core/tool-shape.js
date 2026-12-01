@@ -296,35 +296,49 @@ export function shapeServer(limits, server, tools, { core = [], door = true } = 
  * budget, the set it declares kept within what of it they may take (`reserve`: what the caller knows the program spends
  * of it besides, its skills): the door first, then the core set, then the rest, each the lightest first, weighed as that
  * program weighs it (core/tool-budget.js `toolWeight`), and none past it — the rest left to the door, which reaches every one
- * under its own name. A program past its budget leaves its heaviest tools out without a word: none goes so. Null limits
- * (no probe measured the program) give null: served as they are.
+ * under its own name. A program past its budget leaves its heaviest tools out without a word: none goes so. Where its
+ * request takes so many tools at most (`maxTools`), the set is kept within what the caller's own leave of them
+ * (`reserveTools`), in the same order — the servers' own after the lighter, or as they list them where no budget
+ * weighs them. Null limits (no probe measured the program) give null: served as they are.
  * @param {ToolLimits | null} limits @param {readonly ShapeServer[]} servers
- * @param {{ reserve?: number }} [o]
+ * @param {{ reserve?: number, reserveTools?: number }} [o]
  * @returns {Shape | null}
  */
-export function shapeTools(limits, servers, { reserve = 0 } = {}) {
+export function shapeTools(limits, servers, { reserve = 0, reserveTools = 0 } = {}) {
   if (!limits) return null;
   const shaped = servers.map((s) => shapeServer(limits, s.name, s.tools, { core: s.core }));
   const declaredOf = () => Object.fromEntries(shaped.map((s) => [s.name, s.tools.map((t) => s.own[t.name] ?? t.name)]));
-  if (!limits.budget) return { servers: shaped, bytes: null, room: null, over: false, declared: declaredOf() };
-  const room = Math.max(0, limits.budget.bytes - reserve);
-  const rank = (/** @type {ShapeServer} */ s, /** @type {string} */ own) => ((s.first || []).includes(own) ? 0 : (s.core || []).includes(own) ? 1 : 2);
+  const most = typeof limits.maxTools === "number" ? Math.max(0, limits.maxTools - reserveTools) : Infinity;
+  if (!limits.budget && most === Infinity) return { servers: shaped, bytes: null, room: null, over: false, declared: declaredOf() };
   const budget = limits.budget;
+  const room = budget ? Math.max(0, budget.bytes - reserve) : null;
+  const rank = (/** @type {ShapeServer} */ s, /** @type {string} */ own) => ((s.first || []).includes(own) ? 0 : (s.core || []).includes(own) ? 1 : 2);
   const prefixOf = (/** @type {string} */ server) => (limits.names.prefix || "").replace("<server>", server);
-  const weight = (/** @type {string} */ server, /** @type {any} */ t) => toolWeight(budget, { name: String(t.name), declared: `${prefixOf(server)}${t.name}`, description: String(t.description ?? ""), schema: t.inputSchema ?? { type: "object" } });
+  const weight = (/** @type {string} */ server, /** @type {any} */ t) => (budget ? toolWeight(budget, { name: String(t.name), declared: `${prefixOf(server)}${t.name}`, description: String(t.description ?? ""), schema: t.inputSchema ?? { type: "object" } }) : 0);
   const all = shaped.flatMap((s, si) => s.tools.map((t, ti) => ({ s, t, si, ti, bytes: weight(s.name, t), rank: rank(servers[si], s.own[t.name] ?? t.name) })));
-  const over = all.filter((x) => x.rank < 2).reduce((n, x) => n + x.bytes, 0) > room;
+  const first = all.filter((x) => x.rank < 2);
+  const over = (room !== null && first.reduce((n, x) => n + x.bytes, 0) > room) || first.length > most;
   let bytes = 0;
+  let count = 0;
   /** @type {Set<ServerTool>} */
   const behind = new Set();
   for (const x of all.sort((a, b) => a.rank - b.rank || a.bytes - b.bytes || a.si - b.si || a.ti - b.ti)) {
-    if (bytes + x.bytes <= room) bytes += x.bytes;
-    else {
-      behind.add(x.t);
-      const own = x.s.own[x.t.name] ?? x.t.name;
-      x.s.door.push({ tool: own, why: `past its agent's program's budget for its servers' tools (${room.toLocaleString("en-US")} bytes), ${x.rank < 2 ? "Filament's core set declared first, the lightest of it first" : "Filament's core set and then the lighter ones declared first"}` });
+    const fits = room === null || bytes + x.bytes <= room;
+    if (fits && count < most) {
+      bytes += x.bytes;
+      count++;
+      continue;
     }
+    behind.add(x.t);
+    const own = x.s.own[x.t.name] ?? x.t.name;
+    const order = x.rank < 2 ? "Filament's core set declared first, the lightest of it first" : "Filament's core set and then the lighter ones declared first";
+    x.s.door.push({
+      tool: own,
+      why: !fits
+        ? `past its agent's program's budget for its servers' tools (${Number(room).toLocaleString("en-US")} bytes), ${order}`
+        : `past the ${limits.maxTools} tools its provider takes in one request, ${reserveTools} of them Filament's own${budget ? `, ${order}` : ""}`,
+    });
   }
   for (const s of shaped) s.tools = s.tools.filter((t) => !behind.has(t));
-  return { servers: shaped, bytes, room, over, declared: declaredOf() };
+  return { servers: shaped, bytes: room === null ? null : bytes, room, over, declared: declaredOf() };
 }

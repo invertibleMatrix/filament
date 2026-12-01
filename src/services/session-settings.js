@@ -504,8 +504,9 @@ export function unflatten(flat) {
 // `review` (HarnessV4_Space_Plan SG-D13): asks with a second look first — the Reviewer's five lines — in every mode.
 export const RULE_VERDICTS = Object.freeze(["allow", "ask", "deny", "review"]);
 export const HOOK_EVENTS = Object.freeze(["pre-tool", "post-tool", "turn-end", "session-start", "prompt-submit", "pre-compact", "subagent-end"]);
-// A hand's name or an mcp__server__tool (which keeps its server's case and may carry dashes), or `*`.
-const TOOL_NAME_RE = /^(\*|[a-z][a-z0-9_-]{0,63})$/i;
+// A hand's name or an mcp__server__tool (which keeps its server's case and may carry dashes), or `*`; an MCP tool's
+// own name too, as its server names it (a dot, a space), which Filament's own loop judges a call by (s6 g-native).
+const TOOL_NAME_RE = /^(\*|[a-z][a-z0-9_-]{0,63}|mcp__[a-z][a-z0-9-]{0,31}__[^\u0000-\u001f]{1,128})$/i;
 
 /** What is wrong with one `loop.rules` entry, in words, or null. @param {any} r */
 export function ruleProblem(r) {

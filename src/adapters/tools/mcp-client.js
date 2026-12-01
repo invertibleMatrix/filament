@@ -56,8 +56,9 @@ const CLIENT_INFO = { name: "Filament", version: "0.1" };
  * @property {number} [startupTimeoutSec]  the person's time for it to start and answer initialize (MCP_CONNECT_TIMEOUT_MS)
  */
 /**
- * @typedef {object} McpTool  a tool as the server lists it, with the name the loop offers it by
- * @property {string} name  mcp__<server>__<tool>, provider-safe: two tools' may meet (agent/mcp-offer.js says which)
+ * @typedef {object} McpTool  a tool as the server lists it, with a provider-safe name a Space's tools call it by
+ * @property {string} name  mcp__<server>__<tool> by `toolNameFor`, two tools' of which may meet: Filament's own loop names
+ *   each by its own and declares it by a name the request's provider takes (agent/turn.js, s6 g-native)
  * @property {string} description  the server's, whole
  * @property {any} input_schema
  * @property {string} server @property {string} tool  the server's own name for it
@@ -136,13 +137,32 @@ async function listedTools(page) {
 export const isMcpTool = (name) => typeof name === "string" && name.startsWith(MCP_TOOL_PREFIX);
 
 /**
- * A model-facing tool name: the provider allows [A-Za-z0-9_-], 64 characters; anything else becomes `_`. The name a
- * dashboard's tool button is judged by, too (HarnessV4_AgentsSpace_Plan SA-D4).
+ * A tool's name of [A-Za-z0-9_-], 64 characters at most, anything else `_`: the name a Space calls it by (a routine's
+ * acts, a watcher's), which Filament's own loop maps to the tool's own (agent/turn.js `mcpCalled`).
  * @param {string} server @param {string} tool
  */
 export function toolNameFor(server, tool) {
   const clean = String(tool).replace(/[^A-Za-z0-9_-]/g, "_");
   return `${MCP_TOOL_PREFIX}${server}__${clean}`.slice(0, 64);
+}
+
+/**
+ * By each tool's own name (mcp__<server>__<tool>), the name a Space calls it by (`toolNameFor`), where that name means
+ * it: the first tool its server lists under it, as a Space finds one by it (app/space-tools.js `named`). A later tool
+ * whose name is cleaned or cut to the same has none: one such name speaks for one tool.
+ * @param {Iterable<{ name: string, server: string, tool: string }>} tools  as their servers list them
+ * @returns {Map<string, string>}
+ */
+export function spaceNames(tools) {
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  const seen = new Set();
+  for (const t of tools) {
+    const called = toolNameFor(t.server, t.tool);
+    if (!seen.has(called)) out.set(t.name, called);
+    seen.add(called);
+  }
+  return out;
 }
 
 export class McpError extends Error {

@@ -563,9 +563,8 @@ describe("a chat on Filament's own agent with a signed-in server (HC-146 to HC-1
         return anthropicReply("", { model: "brain-model", blocks: [{ type: "text", text: "Done." }], usage: { input_tokens: 9, output_tokens: 3 } });
       }
       const names = (c.body.tools || []).map((/** @type {any} */ t) => t.name);
-      // The server loads on demand (E49): it is named in the prompt with how many tools it has, and its tool called
-      // through the mcp tool.
-      const named = names.includes("mcp") && JSON.stringify(c.body.system ?? "").includes("- linear: 1 tool");
+      // The server loads on demand (E49): it is named in the prompt, and its tool called through the mcp tool.
+      const named = names.includes("mcp") && /- linear(?:\\n|")/.test(JSON.stringify(c.body.system ?? ""));
       if (!named) return anthropicReply("", { model: "brain-model", blocks: [{ type: "text", text: "No linear." }], usage: { input_tokens: 9, output_tokens: 3 } });
       return anthropicReply("", { model: "brain-model", stop: "tool_use", blocks: [{ type: "tool_use", id: `w${round}`, name: "mcp", input: { action: "call", tool: "mcp__linear__whoami" } }], usage: { input_tokens: 9, output_tokens: 3 } });
     });

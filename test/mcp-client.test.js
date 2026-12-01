@@ -20,7 +20,6 @@ import { gate, permissionQuestion, argSummary, isLoopTool } from "../src/app/age
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { POWERSHELL } from "../src/adapters/tools/shell.js";
 import { useTaskkill } from "../src/adapters/tools/kill-tree.js";
-import { nativeOffer } from "../src/app/agent/mcp-offer.js";
 
 /** The powershell hand rides only where there is a PowerShell (Windows): the tool list below holds its place. */
 const PS = POWERSHELL ? ["powershell"] : [];
@@ -286,42 +285,23 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
 
   // (fails before: yes — s6 g-client: the client kept the first 100 of a server's tools and asked for no page past them,
   // so no agent Filament serves the server on to could have the rest; the bug hunt of 10-30 had the native loop say so)
-  test("a server with more tools than the native loop offers: the connection carries every one, every page asked; the native loop's offer takes the first 100 and names the rest", async () => {
-    const tools = (/** @type {number} */ from, /** @type {number} */ to) => Array.from({ length: to - from }, (_, i) => `tool_${from + i}`);
+  test("a server with more tools than a request once took: the connection carries every one, each description whole, every page asked", async () => {
     for (const args of [["--many", "150"], ["--many", "150", "--page", "40"]]) {
       const c = await connectMcp({ name: "big", command: process.execPath, args: [FIXTURE, ...args] }, { cwd: dir, timeoutMs: 10_000 });
       try {
         assert.equal(c.tools.length, 156, "the six of its own and tool_0…tool_149");
         assert.equal(c.more, false, "every page asked");
-        assert.ok(c.tools.some((t) => t.description.length > 2000) || c.tools.every((t) => t.description === String(t.raw.description)), "each description whole");
-        const offer = nativeOffer(c);
-        assert.equal(offer.tools.length, 100);
-        assert.deepEqual(offer.capped, { at: 100, names: tools(94, 150), more: false }, "the six of its own and tool_0…tool_93 offered");
+        assert.ok(c.tools.every((t) => t.description === String(t.raw.description || t.raw.title || t.raw.name)), "each description whole");
       } finally {
         await c.close();
       }
     }
     const small = await connectMcp({ name: "fx", command: process.execPath, args: [FIXTURE, "--page", "4"] }, { cwd: dir, timeoutMs: 10_000 });
     try {
-      assert.deepEqual([small.tools.length, small.more, nativeOffer(small).capped], [6, false, null], "a server within the cap, every page asked");
+      assert.deepEqual([small.tools.length, small.more], [6, false], "a server of few tools, every page asked");
     } finally {
       await small.close();
     }
-  });
-
-  // (fails before: yes — s6 g-client: a description past 2,000 characters was cut by the client, and two tools whose
-  // names met after sanitising kept only the first, for every agent alike)
-  test("a tool's whole description and every tool whose name meets another's are carried; the native loop's offer cuts the one and leaves out the other, as it always did", () => {
-    const raw = [
-      { name: "a.b", description: "d".repeat(2500) },
-      { name: "a_b", description: "second" },
-      { name: "c" },
-    ];
-    const tools = raw.map((t) => ({ name: `mcp__s__${t.name.replace(/\./g, "_")}`, description: t.description || t.name, input_schema: { type: "object" }, server: "s", tool: t.name, readOnly: false, raw: t }));
-    const offer = nativeOffer({ tools });
-    assert.deepEqual(offer.tools.map((t) => [t.tool, t.description.length]), [["a.b", 2000], ["c", 1]]);
-    assert.deepEqual([offer.dropped, offer.capped], [["a_b"], null]);
-    assert.equal(tools[0].description.length, 2500, "the connection's own tool is not changed");
   });
 
   // (fails before: yes — the bug hunt of 10-30: a server that answered every page with no tools and a next cursor was
@@ -998,15 +978,25 @@ describe("MCP tools through the loop", () => {
     assert.match(String(reachOf("broken")?.problem), /^MCP server broken exited \(code 3\)/);
   });
 
-  // (fails before: yes — the bug hunt of 10-30: the turn said the server offers 100 tools, and nothing of the rest)
-  test("a server with more tools than Filament offers: the turn's record names those not offered", async () => {
+  // (fails before: yes — s6 g-native: the loop offered the first 100 of a server's tools, the rest reached no way; the
+  // bug hunt of 10-30 had the turn's record name them)
+  test("a server with more tools than a request once took: the door finds every one, and the record says it offers them all", async () => {
     const id = await create({ plugins: { mcp: [{ name: "big", command: process.execPath, args: [FIXTURE, "--many", "150"] }] } });
-    brain = () => reply([{ type: "text", text: "Looked." }]);
+    /** @type {any[]} */
+    let results = [];
+    brain = (call) => {
+      if (!lastResults(call.body.messages).length) return reply([toolUse("f1", "mcp", { action: "find", server: "big" })], "tool_use");
+      results = lastResults(call.body.messages);
+      return reply([{ type: "text", text: "Looked." }]);
+    };
     up.reset();
     const r = await turn(id, "what can the big server do");
+    const found = String(results[0]?.content ?? "");
+    assert.match(found, /^big's 156 tools:\n/, found.slice(0, 200));
+    assert.ok(found.includes("\n- tool_149 (reads only): "), "the last of them among them");
     const rec = await shim.record(r.rid);
-    const names = Array.from({ length: 20 }, (_, i) => `"tool_${94 + i}"`).join(", ");
-    assert.ok(rec.changes.includes(`agent: MCP server big lists more tools than the 100 Filament offers of one server — not offered: ${names}, 36 more`), rec.changes.join("\n"));
+    assert.ok(rec.changes.some((c) => /^agent: MCP server big offers 156 tools \(stdio, connected in \d+ ms, 155 read-only\) — by name in the prompt/.test(c)), rec.changes.join("\n"));
+    assert.ok(!rec.changes.some((c) => /not offered/.test(c)), rec.changes.join("\n"));
   });
 
   test("a rule lets a non-read-only MCP tool run without asking; under read-only it is refused in words; a tool error is the model's result, not a crash", async () => {

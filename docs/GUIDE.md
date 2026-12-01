@@ -5484,14 +5484,20 @@ name — an npm shim's `node` — is the PATH's, never a `node.cmd` lying in the
 shells, and a command an agent runs, are left as they are when you start them yourself.
 
 **On demand or always loaded.** A server's tools cost context in every request Filament's own agent sends. So by
-default a server loads **on demand**: the system prompt names it in one line, with how many tools it has (`- linear: 24
-tools`), and the agent reaches them through one tool, `mcp`. `find` lists one server's tools or searches them all by
-what they do, `load` reads a tool's description and input, and `call` runs one. A
-loaded description arrives as a tool result, after what the provider has cached, so loading one never makes the cache
-start over. A call through `mcp` is judged as the tool's own call would be: your permission mode, your rules on
-`mcp__<name>__<tool>` and your hooks see that tool, and the chat shows it by its own name. A server set to **always
-loaded** sends every tool in full with every request. That suits a small server the agent uses all the time:
-`mcp`'s own description weighs about as much as six short tools. In Library › Plugins & Connectors, the server's sheet has a
+default a server loads **on demand**: the system prompt names it in one line (`- linear`), and the agent reaches its
+tools through one tool, `mcp`. `find` lists one server's tools, every one by its own name, or searches them all by
+what they do, `load` reads a tool's whole description and input, and `call` runs one. The line holds however many
+tools the server lists, so a server that comes back with more or fewer never makes the cache start over, and a
+loaded description arrives as a tool result, after what the provider has cached, so loading one never does either. A
+call through `mcp` is judged as the tool's own call would be: your permission mode, your rules on
+`mcp__<name>__<tool>` and your hooks see that tool, and the chat shows it by its own name, dots and all
+(`mcp__reports__q3.summary`), as is a dashboard button that calls it. A rule or a hook written under the name a
+routine names such a tool by (`mcp__reports__q3_summary`), which Filament gave it before, still speaks for it. A
+server set to **always loaded** sends every tool in full with
+every request, each under a name its provider takes: its own where it can, else one of Filament's that a call maps
+back to its own. Where the provider takes fewer tools in one request than the agent's own and the server's together
+(OpenAI's API takes at most 128), the rest are reached through `mcp`, and the turn's record says which. Always loaded
+suits a small server the agent uses all the time: `mcp`'s own description weighs about as much as six short tools. In Library › Plugins & Connectors, the server's sheet has a
 **Tools** choice (On demand · Always loaded), and its ⋯ menu an **Always loaded** switch; a project or a chat may pick
 it apart from what it inherits, and ↺ puts the pick back. An always-loaded server says so on its row. In the setting
 itself it is `{ "load": "core" }` on a server's entry, or `{ "name": "github", "load": "core" }` for a server you

@@ -23,6 +23,7 @@ import { gate, ruled, toolSetFor } from "../src/app/agent/tools.js";
 import { ruleFor } from "../src/app/agent/rules.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
+import { createAgentPermits } from "../src/app/agent-permits.js";
 import { barOf } from "../src/ui/harness/lib/space-dashboards.js";
 import { readerNames } from "../src/core/space.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -73,6 +74,10 @@ const WRANGLER = JSON.stringify([
 ]);
 const RAN = 'npx wrangler rollback 3f2a --message "the login broke" --yes';
 const NAME = "deploys-ab12";
+/** Roll back as a connection's tool whose own name a Space cleans: its own name, and the one a Space calls it by. */
+const DOTTED_ROLLBACK = { ...ROLLBACK, command: undefined, check: {}, tool: { connection: "cloudflare", name: "roll.back", args: { version: "{row.version}", message: "{ask.why}" } } };
+const DOTTED_OWN = "mcp__cloudflare__roll.back";
+const DOTTED_CALLED = "mcp__cloudflare__roll_back";
 const NAMES = /** @type {Record<string, string>} */ ({ c1: "Release", c2: "Docs" });
 
 /**
@@ -266,6 +271,21 @@ describe("a press judged as its command (SA-D4, cases 12–15)", () => {
     assert.equal(s.call.name, "mcp__cloudflare__rollback");
     assert.deepEqual([s.call.input.version, s.call.input.message, s.call.input.press.runs], ["3f2a", "broke", 'cloudflare › rollback {"version":"3f2a","message":"broke"}']);
     assert.equal(gate("edit", s.call.name, s.call.input).verdict, "ask");
+  });
+
+  // (fails before: yes — the press was judged by the name a Space calls the tool by alone: a rule under its own name did
+  // not speak for it)
+  test("a tool's button whose own name a Space cleans: a rule or a routine's acts under either name speaks for its press in a coding agent's permit", async () => {
+    const w = worldOf();
+    w.publish({ ...DEPLOYS, actions: { rollback: DOTTED_ROLLBACK } });
+    w.runner.keep("p1", NAME, 1);
+    await w.runner.read(NAME, 1, "deploys");
+    const s = /** @type {any} */ (pressStandIn({ name: NAME, press: "rollback", row: "a", ask: { why: "broke" } }, w.atOf()));
+    assert.deepEqual([s.call.name, s.call.called], [DOTTED_OWN, DOTTED_CALLED]);
+    const verdict = (/** @type {any} */ o) => createAgentPermits({ rules: [], modeNow: () => "auto", learned: null, ...o }).judge([s.call], "/w").verdict;
+    for (const tool of [DOTTED_OWN, DOTTED_CALLED]) assert.equal(verdict({ rules: [{ tool, pattern: "*", verdict: "deny" }] }), "refuse", tool);
+    assert.equal(verdict({ modeNow: () => "read-only", acts: new Set([DOTTED_CALLED]) }), "run", "a routine's acts name it as a Space does");
+    assert.equal(verdict({ modeNow: () => "read-only" }), "refuse");
   });
 });
 
@@ -512,6 +532,18 @@ describe("in Filament's own loop (case 12)", () => {
     const ro = /** @type {any} */ (await turn(w, { modeNow: () => "read-only" }).run);
     assert.equal(resultOf(ro)?.content, PRESS_READ_ONLY);
     assert.equal(w.acted.length, 1, "nothing more ran");
+  });
+
+  // (fails before: no — the press was judged by the name a Space calls the tool by; judged by its own now as well, the
+  // rule under that one still speaks for it)
+  test("a tool's button: a deny rule under the name a Space calls the tool by refuses its press, though the chat has no such server", async () => {
+    const w = worldOf();
+    w.publish({ ...DEPLOYS, actions: { rollback: DOTTED_ROLLBACK } });
+    w.runner.keep("p1", NAME, 1);
+    await w.runner.read(NAME, 1, "deploys");
+    const out = /** @type {any} */ (await turn(w, { modeNow: () => "auto", rules: [{ tool: DOTTED_CALLED, pattern: "*", verdict: "deny" }] }).run);
+    assert.match(String(resultOf(out)?.content), new RegExp(`rules refuse .*${DOTTED_CALLED}`));
+    assert.deepEqual(w.acted, []);
   });
 
   test("a read of the dashboards asks nothing, in any mode", async () => {

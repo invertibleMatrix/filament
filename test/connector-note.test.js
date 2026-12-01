@@ -34,12 +34,12 @@ describe("the note, pure", () => {
 
   test("a coding agent's session is not opened again for it; Filament's own agent reads it on the server's line, and keeps to it", () => {
     assert.equal(chatKeyOf([{ ...SLACK, note: "#proj-api" }]), chatKeyOf([SLACK]));
-    assert.equal(doorLines([{ name: "slack", names: ["post", "read"], note: "#proj-api, #proj-api-alerts" }, { name: "linear", names: ["issues"] }]), "- slack: 2 tools — in this project: #proj-api, #proj-api-alerts\n- linear: 1 tool");
-    const noted = systemPromptFor({ root: "/r", delegateRead: false, mcp: [{ name: "slack", tools: 12, names: ["post"], note: "#proj-api" }, { name: "gh", tools: 3, note: "the api repo" }] });
-    assert.ok(noted.includes("- slack: 1 tool — in this project: #proj-api"), noted);
+    assert.equal(doorLines([{ name: "slack", note: "#proj-api, #proj-api-alerts" }, { name: "linear" }]), "- slack — in this project: #proj-api, #proj-api-alerts\n- linear");
+    const noted = systemPromptFor({ root: "/r", delegateRead: false, mcp: [{ name: "slack", door: true, note: "#proj-api" }, { name: "gh", tools: 3, note: "the api repo" }] });
+    assert.ok(noted.includes("- slack — in this project: #proj-api"), noted);
     assert.ok(noted.includes("gh (3 tools — in this project: the api repo)"), noted);
     assert.ok(noted.includes(PROMPT.mcpNoted));
-    const plain = systemPromptFor({ root: "/r", delegateRead: false, mcp: [{ name: "slack", tools: 12, names: ["post"] }] });
+    const plain = systemPromptFor({ root: "/r", delegateRead: false, mcp: [{ name: "slack", door: true }] });
     assert.ok(!plain.includes(PROMPT.mcpNoted) && !plain.includes("in this project"), "none noted: version 51's words");
   });
 

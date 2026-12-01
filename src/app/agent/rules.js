@@ -563,15 +563,15 @@ export const denialText = (name, rule, subject, lead = "Not run:") =>
 
 /**
  * Whether the rule speaks for this tool: `*` for all, `bash` for every spelling of a command (bash, bash_background,
- * powershell), `read` for the language server's asks too, which read the file; names compare without case, as MCP
- * tools keep theirs.
- * @param {Rule} rule @param {string} name
+ * powershell), `read` for the language server's asks too, which read the file, an MCP tool by its own name or by the
+ * one a Space calls it by (`called`, turn.js `mcpCalled`); names compare without case, as MCP tools keep theirs.
+ * @param {Rule} rule @param {string} name @param {string | null} [called]
  */
-const namesTool = (rule, name) => {
+const namesTool = (rule, name, called = null) => {
   if (rule.tool === "*") return true;
   const tool = String(rule.tool).toLowerCase();
-  const called = String(name).toLowerCase();
-  return tool === called || (tool === "bash" && isCommandHand(called)) || (tool === "read" && called === "lsp");
+  const hand = String(name).toLowerCase();
+  return tool === hand || (tool === "bash" && isCommandHand(hand)) || (tool === "read" && hand === "lsp") || (!!called && tool === called.toLowerCase());
 };
 
 /**
@@ -605,11 +605,12 @@ export function covers(rule, subject) {
  * What the rules say about the call, or null when none speaks for it. Malformed rules are skipped.
  * @param {readonly Rule[]} rules @param {string} name @param {any} input
  * @param {CommandPlace | null} [at]  where a command starts; without it, an allow must cover every segment
+ * @param {string | null} [called]  an MCP tool's name as a Space calls it (`namesTool`)
  * @returns {RuleHit | null}
  */
-export function ruleFor(rules, name, input, at = null) {
+export function ruleFor(rules, name, input, at = null, called = null) {
   if (!Array.isArray(rules) || !rules.length) return null;
-  const live = rules.map((rule, index) => ({ rule, index })).filter(({ rule }) => rule && RULE_VERDICTS.includes(rule.verdict) && typeof rule.pattern === "string" && namesTool(rule, name));
+  const live = rules.map((rule, index) => ({ rule, index })).filter(({ rule }) => rule && RULE_VERDICTS.includes(rule.verdict) && typeof rule.pattern === "string" && namesTool(rule, name, called));
   if (!live.length) return null;
   const [whole, ...parts] = subjectsOf(name, input);
   const segments = parts.length ? parts : [whole];

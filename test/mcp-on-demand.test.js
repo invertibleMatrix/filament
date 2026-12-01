@@ -112,17 +112,19 @@ describe("the door's pure parts", () => {
     assert.equal(doorCall("read", { action: "find" }), null);
   });
 
-  // (fails before: an on-demand server's line named each of its tools — a server of ninety cost ninety names)
-  test("the prompt names a core server's tools by count, as before, and an on-demand server in one line, with how many tools it has, under a sentence of its own", () => {
+  // (fails before: an on-demand server's line named each of its tools — a server of ninety cost ninety names; and then
+  // how many it had, which moved the cached prompt as a server connected anew listed more or fewer, s6 g-native)
+  test("the prompt names a core server's tools by count, and an on-demand server in one line of its name alone, under a sentence of its own; a core server some of whose tools only the door reaches on both", () => {
     const base = { root: "/w", delegateRead: false };
     const core = systemPromptFor({ ...base, mcp: [{ name: "github", tools: 2 }] });
     assert.ok(core.includes(`${PROMPT.mcp} github (2 tools).`));
     assert.ok(!core.includes(PROMPT.mcpByName));
-    const both = systemPromptFor({ ...base, mcp: [{ name: "github", tools: 2 }, { name: "linear", tools: 2, names: ["list_issues", "odd_name_v2"] }] });
-    assert.ok(both.includes(`${PROMPT.mcp} github (2 tools).\n${PROMPT.mcpByName}\n- linear: 2 tools`), both);
-    assert.ok(!both.includes("list_issues"), "no tool's name rides");
-    const named = systemPromptFor({ ...base, mcp: [{ name: "linear", tools: 2, names: ["list_issues", "odd_name_v2"] }, { name: "one", tools: 1, names: ["x"] }, { name: "none", tools: 0, names: [] }] });
-    assert.ok(!named.includes(PROMPT.mcp) && named.includes(`${PROMPT.mcpByName}\n- linear: 2 tools\n- one: 1 tool\n- none: no tools`), named);
+    const both = systemPromptFor({ ...base, mcp: [{ name: "github", tools: 2 }, { name: "linear", door: true }] });
+    assert.ok(both.includes(`${PROMPT.mcp} github (2 tools).\n${PROMPT.mcpByName}\n- linear\n`), both);
+    const named = systemPromptFor({ ...base, mcp: [{ name: "linear", door: true }, { name: "one", door: true, note: "the api repo" }] });
+    assert.ok(!named.includes(PROMPT.mcp) && named.includes(`${PROMPT.mcpByName}\n- linear\n- one — in this project: the api repo\n`), named);
+    const over = systemPromptFor({ ...base, mcp: [{ name: "github", tools: 100, door: true, note: "the api repo" }] });
+    assert.ok(over.includes(`${PROMPT.mcp} github (100 tools).\n${PROMPT.mcpByName}\n- github — in this project: the api repo\n`), over);
   });
 
   test("a fork whose card goes without MCP is refused the door too", () => {
@@ -192,7 +194,7 @@ describe("on-demand MCP tools through the loop", () => {
     assert.deepEqual(names.slice(-3), [MCP_DOOR, "skill", "filament_recall"], "the door rides last of what the servers bring, the skill tool after it (prompt version 54), the recall tool memory adds last");
     assert.ok(!names.some((/** @type {string} */ n) => n.startsWith("mcp__")), names.join(", "));
     assert.deepEqual(seen[0].tools.at(-3), JSON.parse(JSON.stringify(DOOR_TOOL)));
-    assert.ok(sysTextOf(seen[0]).includes(`${PROMPT.mcpByName}\n- notes: 6 tools`), sysTextOf(seen[0]).slice(-900));
+    assert.ok(sysTextOf(seen[0]).includes(`${PROMPT.mcpByName}\n- notes\n`), sysTextOf(seen[0]).slice(-900));
     assert.ok(!sysTextOf(seen[0]).includes(PROMPT.mcp));
     // load: the tools' words and inputs, as a tool's result; the tools and the prompt the same bytes as round 1's.
     const loaded = lastResults(seen[1].messages);

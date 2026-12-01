@@ -441,6 +441,8 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {import("../../core/mcp-door.js").DoorIndex | null} [mcpDoor]  the session's MCP tools the mcp tool reaches (E49): a
  *   call through it runs as the server's own tool's call — judged, ruled, hooked, recorded and carded as that tool —
  *   while the reply the conversation keeps holds the call as the model made it
+ * @property {ReadonlyMap<string, string>} [mcpCalled]  by an MCP tool's own name, the name a Space calls it by (turn.js
+ *   `mcpCalled`), where that name means it: a routine's `acts` name it so, and a rule may
  * @property {import("../turn-tree.js").TurnTree | null} tree  the turn's working-tree snapshots (WP-J.2): the places a
  *   writing hand is about to write in, before it runs, and after a round that wrote, what each agent changed
  *   (HarnessV4_Git_Plan step 1); null when the folder is not watched
@@ -613,7 +615,7 @@ export function runAgentTurn(a) {
  * @returns {Promise<LoopResult>}
  */
 async function loopTurn(a, ctl) {
-  const { lead = false, model, tools, modeNow, root, added = [], readerModel, maxTokens, thinking: thinkingParam = null, call, costOf, writingOf = null, cacheSaidOf = null, runHand, delegateRead, subagents = null, inbox = null, letter = null, dismiss = null, shellNews = null, fileNews = null, openNews = null, openWaited = null, folderNews = null, problemsOf = null, movedNews = null, widen = null, shellDue = null, shellsWaited = null, shellsRunning = null, unattended = false, asker = null, machines = null, answerCard = null, askLead = null, checkedVet = null, planHeld = null, notCallable = null, steerPictures = null, mailbox, permissions, rules = [], rateMovesOn = false, grants = null, fence = null, hooks = null, reminders = null, observe = null, mcpReadOnly = new Set(), mcpDoor = null, acts = new Set(), tree, saysPlace = false, onEvent, signal } = a;
+  const { lead = false, model, tools, modeNow, root, added = [], readerModel, maxTokens, thinking: thinkingParam = null, call, costOf, writingOf = null, cacheSaidOf = null, runHand, delegateRead, subagents = null, inbox = null, letter = null, dismiss = null, shellNews = null, fileNews = null, openNews = null, openWaited = null, folderNews = null, problemsOf = null, movedNews = null, widen = null, shellDue = null, shellsWaited = null, shellsRunning = null, unattended = false, asker = null, machines = null, answerCard = null, askLead = null, checkedVet = null, planHeld = null, notCallable = null, steerPictures = null, mailbox, permissions, rules = [], rateMovesOn = false, grants = null, fence = null, hooks = null, reminders = null, observe = null, mcpReadOnly = new Set(), mcpDoor = null, mcpCalled = new Map(), acts = new Set(), tree, saysPlace = false, onEvent, signal } = a;
   // After a Force stop the reply is closed: the loop's later writes land nowhere.
   /** @type {LoopArgs["sink"]} */
   const sink = {
@@ -632,8 +634,15 @@ async function loopTurn(a, ctl) {
   // A graph task's sub-agent is offered report (HarnessV3-TaskGraph G2-4): its run ends with one, which its result
   // carries, and it is asked for one once as it would end without. One that carries it refused in words — the main
   // agent whose forks inherit it, a fork that does no task — reports nothing (tools.js `REPORT_NOT_YOURS`).
-  /** Whether the run offers a tool: in its set, or an MCP tool that loads on demand, through the mcp tool (E49). @param {string} name */
-  const isOffered = (name) => offered.has(name) || (offered.has(MCP_DOOR) && !!mcpDoor?.byName.has(name));
+  /**
+   * Whether the run offers a tool: in its set, an MCP tool that loads on demand, through the mcp tool (E49), or one its
+   * request declares by a name of Filament's, called by its own (s6 g-native, `unwrapDoor`). @param {string} name
+   */
+  const isOffered = (name) => {
+    if (offered.has(name)) return true;
+    const t = mcpDoor?.byName.get(name);
+    return !!t && (offered.has(MCP_DOOR) || (!!t.declared && offered.has(t.declared)));
+  };
   const reports = offered.has("report") && !notCallable?.report;
   /** @type {import("../../core/task-graph.js").TaskReport | null} */
   let taskReport = null;
@@ -1002,7 +1011,7 @@ async function loopTurn(a, ctl) {
    * the folder): refused read-only or by a deny rule, asked where that write asks — and, in a folder no project holds
    * yet (`fresh`), where it would run unasked too, Full access aside (thread-tool.js `folderVerdict`) —, as a coding
    * agent's call of it is (thread-tool.js `folderAskOf`).
-   * @param {any} u @returns {{ name: string, input: any, press?: true, thread?: string, fresh?: boolean }}
+   * @param {any} u @returns {{ name: string, input: any, called?: string, press?: true, thread?: string, fresh?: boolean }}
    */
   const judgedAs = (u) => {
     if (u.name === THREAD && a.thread) {
@@ -1019,6 +1028,17 @@ async function loopTurn(a, ctl) {
     return s?.ok ? { ...s.call, press: true } : u;
   };
   /**
+   * The name a Space calls a call's MCP tool by, where it means that tool: a dashboard press's own (`judgedAs`), else
+   * the chat's (`mcpCalled`). @param {{ name: string, called?: string }} c
+   */
+  const calledOf = (c) => c.called ?? mcpCalled.get(c.name) ?? null;
+  /**
+   * What this session's rules say of a call (rules.js `ruleFor`): an MCP tool's by its own name or the one a Space
+   * calls it by (`calledOf`).
+   * @param {{ name: string, called?: string }} c @param {any} input @param {Parameters<typeof ruleFor>[3]} [at]
+   */
+  const ruleOn = (c, input, at = null) => ruleFor(rules, c.name, input, at, calledOf(c));
+  /**
    * The gate's verdict on a call before the rules: the browser's own (BR-D6) — it looks freely and acts per site —
    * every other tool's from `gate`.
    * @param {PermissionMode} mode @param {any} u @param {((name: string, input: any) => boolean) | null} learned
@@ -1030,9 +1050,11 @@ async function loopTurn(a, ctl) {
     if (a.agentsChat === true && filamentFolderNamed(u, root)) return { verdict: /** @type {const} */ ("refuse"), text: FOLDER_REFUSAL };
     if (u.name === BROWSER) return browserGate(mode, u.input, { page: a.browser?.page() || "", allowed: (site) => !!a.browser?.allowed(site), team: a.browser?.team || null });
     const g = gate(mode, u.name, u.input, learned, kindOf(u.name), reads, root, heldReads());
-    // A routine's run acts through the connections' tools the person switched it on with, read-only or not (A2c); the
-    // rules still judge it after: a deny refuses, an ask asks.
-    return g.verdict !== "run" && isMcpTool(u.name) && acts.has(u.name) ? { verdict: "run" } : g;
+    // A routine's run acts through the connections' tools the person switched it on with, read-only or not (A2c), each
+    // named as a Space calls it (`mcpCalled`): a tool that name does not mean is not among them; the rules still judge
+    // it after: a deny refuses, an ask asks.
+    const called = calledOf(u);
+    return g.verdict !== "run" && isMcpTool(u.name) && called !== null && acts.has(called) ? { verdict: "run" } : g;
   };
   /**
    * Whether a browser batch's later step may act on a site, judged as its own call would be now — the mode, the
@@ -1191,7 +1213,7 @@ async function loopTurn(a, ctl) {
         notes.push(`agent: ${u.name} on ${onMachine(u.input)} refused — ${why.replace(/^Not run: /, "")}`);
         return { result: refusedCall(u, why, null) };
       }
-      const hit = ruleFor(rules, u.name, subjectOf(u), here);
+      const hit = ruleOn(u, subjectOf(u), here);
       if (hit?.verdict === "deny") {
         denied++;
         notes.push(`agent: ${u.name} on ${onMachine(u.input)} refused by the rule ${describeRule(hit.rule)}`);
@@ -1227,7 +1249,7 @@ async function loopTurn(a, ctl) {
       emit({ type: "tool-end", round, name: u.name, ok: false, ms: 0, id: u.id, chars: SLEEP_REFUSAL.length, refused: true, reason: SLEEP_REFUSAL_REASON });
       return { result: errResult(u.id, SLEEP_REFUSAL) };
     }
-    const hit = ruleFor(rules, s.name, subjectOf(s), here);
+    const hit = ruleOn(s, subjectOf(s), here);
     const mode = modeHere();
     const verdict = judge(gateOf(mode, s, permissions ? permissions.allowed : null, reads), hit, s.name, s.input, reads);
     // A thread's folder asks in the thread's words, never a write's (`judgedAs`): where that write asks, and for a
@@ -1357,7 +1379,7 @@ async function loopTurn(a, ctl) {
       notes.push(`agent: ${whose} allowed ${p.name}, but the row changed while it waited: what the button runs now was not asked`);
       return refusedCall(p, pressSaid(PRESS_MOVED, s.input), null);
     }
-    const hit = ruleFor(rules, s.name, subjectOf(s));
+    const hit = ruleOn(s, subjectOf(s));
     const g = gateOf(modeHere(), s, null);
     if (hit?.verdict === "deny") {
       denied++;
@@ -1546,7 +1568,7 @@ async function loopTurn(a, ctl) {
   };
   /** This chat's ask or review rule that speaks for a command on another machine, as describeRule says it, or null. @param {any} u */
   const thereRule = (u) => {
-    const hit = ruleFor(rules, u.name, subjectOf(u), here);
+    const hit = ruleOn(u, subjectOf(u), here);
     return asksFirst(hit) ? describeRule(/** @type {any} */ (hit).rule) : null;
   };
   /**
@@ -2110,7 +2132,7 @@ async function loopTurn(a, ctl) {
     if (blocked) return refused(preToolRefusal(blocked, u.name), { hook: blocked.command });
     const rewrote = input !== (u.input || {});
     // A rewrite is a new call: the rules judge it again, and a deny stands over the hook.
-    const rewritten = rewrote ? ruleFor(rules, u.name, input) : null;
+    const rewritten = rewrote ? ruleOn(u, input) : null;
     if (rewritten?.verdict === "deny") {
       denied++;
       notes.push(`agent: ${u.name} refused by the rule ${describeRule(rewritten.rule)} after a pre-tool hook rewrote it`);
@@ -2376,7 +2398,7 @@ async function loopTurn(a, ctl) {
           // waits for its lead's review — whatever its call's admission read it as.
           if (call.input?.press && fence) return { ok: /** @type {const} */ (false), error: pressSaid(PRESS_FENCED, call.input) };
           if (call.input?.press && planHeld?.()) return { ok: /** @type {const} */ (false), error: PLAN_HELD };
-          const v = judge(gateOf(modeHere(), call, permissions ? permissions.allowed : null), ruleFor(rules, call.name, subjectOf(call), here), call.name, call.input);
+          const v = judge(gateOf(modeHere(), call, permissions ? permissions.allowed : null), ruleOn(call, subjectOf(call), here), call.name, call.input);
           if (v.verdict === "run") return { ok: /** @type {const} */ (true) };
           if (v.verdict === "ask" && pressYes.get(id) === String(call.input?.press?.runs ?? "")) return { ok: /** @type {const} */ (true) };
           if (v.verdict === "refuse") return { ok: /** @type {const} */ (false), error: v.rule || v.text === FOLDER_REFUSAL ? v.text : pressSaid(PRESS_READ_ONLY, call.input) };

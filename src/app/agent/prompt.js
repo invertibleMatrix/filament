@@ -681,6 +681,11 @@
 // Version 130 (the owner's of 11-28: a card asking for what no agent is to see, which goes where it belongs): a harness
 // chat's own agent has `secret` after come_back, on the same seat (agent/secret-tool.js), unless the chat's switch is
 // off or it is another machine's agents' chat. No system-prompt text.
+//
+// Version 131 (s6 g-native: no agent's own limits reach the person, Filament's own loop among them): a server whose
+// tools load on demand is named on its line without how many tools it has (`doorLines`), so its line holds as it is
+// connected anew; a core server some of whose tools are past what the request's provider takes is named there too,
+// beside its line of those declared (`tools`). The door finds and loads every tool whole under its own name.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";
@@ -690,7 +695,7 @@ import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js"
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { TOOLS_OFF_WORDS } from "../../core/tools-off.js";
 
-export const PROMPT_VERSION = 130;
+export const PROMPT_VERSION = 131;
 
 /** A lead that reads along, whatever its seat: when to steer a worker. */
 const LEAD_CORRECT = "- Correct early. When a worker's plan or direction departs from what you want, message it at once — worker with its agent_id and prompt, read at its next step — saying what to do instead and why: a line now costs less than a redo later. Stop one that keeps going wrong, and brief the task again.";
@@ -1241,7 +1246,7 @@ export const LEAD_HANDS = Object.freeze([...HANDS]);
  * `trailer`: Settings › Agent loop's `sessions.commitTrailer` is on (version 108), and the care section's git line has a
  * commit end with Filament's co-author line — every prompt's, a sub-agent's, a lead's and a worker's too. Off, the
  * sentence is version 107's.
- * @param {{ noTools?: boolean, browser?: boolean, root: string, delegateRead: boolean, toolsOff?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, mcp?: readonly { name: string, tools: number, names?: readonly string[], note?: string }[], overlay?: string, subagent?: boolean, attended?: boolean, readOnly?: boolean, lead?: { name: string, persona: string, members?: readonly import("../../core/roster.js").Member[] | null, models?: TeamModels | null, readOnly?: boolean, held?: boolean } | null, worker?: { team: string, words?: string } | null, card?: { name: string, thinks: string, asked?: boolean } | null, environment?: string, graph?: boolean, task?: "work" | "review" | null, asks?: boolean, supervise?: boolean, added?: readonly string[], parallel?: boolean, trailer?: boolean }} args
+ * @param {{ noTools?: boolean, browser?: boolean, root: string, delegateRead: boolean, toolsOff?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, mcp?: readonly { name: string, tools?: number, door?: boolean, note?: string }[], overlay?: string, subagent?: boolean, attended?: boolean, readOnly?: boolean, lead?: { name: string, persona: string, members?: readonly import("../../core/roster.js").Member[] | null, models?: TeamModels | null, readOnly?: boolean, held?: boolean } | null, worker?: { team: string, words?: string } | null, card?: { name: string, thinks: string, asked?: boolean } | null, environment?: string, graph?: boolean, task?: "work" | "review" | null, asks?: boolean, supervise?: boolean, added?: readonly string[], parallel?: boolean, trailer?: boolean }} args
  */
 export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null, mcp = [], overlay = "", subagent = false, attended = false, readOnly = false, lead = null, worker = null, card = null, environment = "", graph = false, task = null, asks = false, supervise = false, noTools = false, added = [], browser = false, parallel = false, trailer = false }) {
   const off = new Set(toolsOff);
@@ -1262,9 +1267,10 @@ export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null,
   const reads = supervise && !!(lead || worker);
   const taskReads = supervise && !!subagent && !worker && !!task;
   const agentReads = supervise && graph && !lead && !subagent && !worker;
-  // The MCP servers whose tools ride in full (core), and those named here, which load on demand (E49).
-  const mcpCore = mcp.filter((m) => !m.names);
-  const mcpNamed = /** @type {{ name: string, names: readonly string[], note?: string }[]} */ (mcp.filter((m) => !!m.names));
+  // The MCP servers whose tools ride in full (core), each with how many the request declares, and those named here,
+  // whose tools load on demand (E49) — a core server's past what its request's provider takes among them (g-native).
+  const mcpCore = /** @type {{ name: string, tools: number, door?: boolean, note?: string }[]} */ (mcp.filter((m) => typeof m.tools === "number"));
+  const mcpNamed = mcp.filter((m) => !!m.door);
   // What of a server the project uses, on its line; one sentence says to keep to it (version 52).
   const mcpNoted = mcp.some((m) => !!m.note);
   /** @param {{ note?: string }} m */
@@ -1302,7 +1308,7 @@ export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null,
       fetchOn && PROMPT.webFetch,
       searchOn && (fetchOn ? PROMPT.webSearch : PROMPT.webSearchAlone),
       browser && !off.has("browser") && PROMPT.browser,
-      mcpCore.length > 0 && `${PROMPT.mcp} ${mcpCore.map((m) => `${m.name} (${m.tools} tool${m.tools === 1 ? "" : "s"}${inProject(m)})`).join(", ")}.`,
+      mcpCore.length > 0 && `${PROMPT.mcp} ${mcpCore.map((m) => `${m.name} (${m.tools} tool${m.tools === 1 ? "" : "s"}${m.door ? "" : inProject(m)})`).join(", ")}.`,
       mcpNamed.length > 0 && `${PROMPT.mcpByName}\n${doorLines(mcpNamed)}`,
       mcpNoted && PROMPT.mcpNoted,
       lead ? PROMPT.leadCraft : PROMPT.craft,

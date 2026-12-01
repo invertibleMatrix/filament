@@ -75,9 +75,9 @@ export function createSpaceTools({ serverFor, auth = null, log = () => {}, pool 
   }
 
   /**
-   * A tool by the name the loop gives it (mcp-client.js `toolNameFor`), which is how a watcher's trigger names it: its
-   * server connected and asked for its tools now, and the one it lists under that name — whatever the server's own
-   * name for it, which the loop cleans and cuts. A name reads more than one way where a server's own holds `__`
+   * A tool by the name a Space gives it (mcp-client.js `toolNameFor`), which is how a watcher's trigger names it: its
+   * server connected and asked for its tools now, and the first it lists under that name — whatever the server's own
+   * name for it, which that name cleans and cuts. A name reads more than one way where a server's own holds `__`
    * (core's `toolSplits`): the first server that lists it. Or why not: of a server that has no such tool or could not
    * be reached, before one the project's chats do not have.
    * @param {string} project @param {string} name
@@ -122,7 +122,7 @@ export function createSpaceTools({ serverFor, auth = null, log = () => {}, pool 
       }
     },
     /**
-     * A watcher's tool asked (the plan of 11-11, its w4), by the name the loop gives it (`named`): as a source's read —
+     * A watcher's tool asked (the plan of 11-11, its w4), by the name a Space gives it (`named`): as a source's read —
      * the tool there and marked read-only by its server, asked again each time, its args as its schema takes them, 60 s
      * at most —, its answer's data as JSON text, or its words where it answers words, "" where it answers nothing: a
      * tool with nothing to say holds no items. Or why not: its own failure, or more than a megabyte, never compared
@@ -152,7 +152,7 @@ export function createSpaceTools({ serverFor, auth = null, log = () => {}, pool 
       }
     },
     /**
-     * Whether a watcher's tool can be asked, said as an agent proposes the watcher: by the name the loop gives it
+     * Whether a watcher's tool can be asked, said as an agent proposes the watcher: by the name a Space gives it
      * (`named`), a tool the project's chats have, switched on, that its server marks read-only now. Nothing is called.
      * Or why not, in the words an ask of it would fail with.
      * @param {string} project @param {string} tool

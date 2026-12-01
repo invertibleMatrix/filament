@@ -12,7 +12,7 @@ import { writerName } from "./space.js";
 import { CONNECTION_TOOL, CONNECTION_TOOL_MAX, GUIDES_PER_MESSAGE, GUIDE_HEAD, WAKES, WAKE_END, WAKE_HEAD, WATCH_WAKES_HOUR, eventsWords, runsProgram, toldWords, toolWords, triggerChat, triggerFields, triggerShort, triggerWords, troubleWords, wakesFreeAt, wakesWords, watchedName, watchedParts } from "./watchers.js";
 
 export const ROUTINE_LIMITS = Object.freeze({ title: 80, task: 4000, when: 60, routines: 40, acts: 16 });
-/** A connection's tool a routine may act through, as the loop names it (core/watchers.js `CONNECTION_TOOL`). */
+/** A connection's tool a routine may act through, as a Space names it (core/watchers.js `CONNECTION_TOOL`). */
 const ACT_NAME = CONNECTION_TOOL;
 const ACT_NAME_MAX = CONNECTION_TOOL_MAX;
 

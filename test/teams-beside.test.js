@@ -782,7 +782,7 @@ describe("the main agent's team tool (P5): its words", () => {
 
   // (fails before: yes — d-send: the act was fire alone, so send was "none of them", and every word of the tool said fire)
   test("the act is send, and fire is still taken: either, in any case and padded, starts the team with the same answer; what is neither is refused in send's words", async () => {
-    assert.equal(PROMPT_VERSION, 130);
+    assert.equal(PROMPT_VERSION, 131);
     assert.deepEqual([...BESIDE_ACTIONS], ["send", "status", "note"]);
     assert.deepEqual(["send", " Send ", "SEND", "fire", " Fire\n", "FIRE", "status", " Note ", "fired", "", null, undefined, 7].map(besideAction), ["send", "send", "send", "send", "send", "send", "status", "note", "fired", "", "", "", "7"]);
     for (const action of ["send", " Send ", "SEND", "fire", " Fire ", "FIRE"]) {

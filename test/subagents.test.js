@@ -1356,11 +1356,14 @@ test("a fork copies the main agent's request as it stands: every message, its la
     { role: "user", content: "fix the parser" },
     { role: "assistant", content: [{ type: "thinking", thinking: "hm", signature: "sig" }, toolUse("toolu_f", "agent", { description: "look", prompt: "look again", context: "fork" }), toolUse("toolu_r", "read", { path: "a" })] },
   ];
-  const door = openDoor(registry, { model: "m-big", fork: () => ({ body: { ...base, messages: structuredClone(convo) }, headers: {} }) });
+  const names = { mcp__s__a_b: { server: "s", tool: "a.b" } };
+  const door = openDoor(registry, { model: "m-big", fork: () => ({ body: { ...base, messages: structuredClone(convo) }, headers: {}, names }) });
   const res = await door.subagents.run({ id: "toolu_f", input: { run_in_background: false, description: "look", prompt: "look again", context: "fork" }, emit: () => {}, signal: null });
   assert.match(res.text, /^FORKED REPORT/);
   assert.deepEqual([posts[0].body.model, posts[0].body.thinking], ["agent/m-big", base.thinking], "the main agent's model and thinking, whatever the session's sub-agent model says");
   assert.deepEqual([host.fork.system, host.fork.tools, host.fork.thinking, host.fork.maxTokens], ["SYS", base.tools, base.thinking, 64000], "the host runs on the main agent's furniture");
+  // (fails before: yes — a fork knew its request's MCP names by nothing but its own shaping of the servers as they list now)
+  assert.deepEqual(host.fork.names, names, "the MCP tools its request declares, by the names the main agent mapped them under");
   assert.deepEqual(host.fork.messages.slice(0, 2), convo, "every message, byte for byte");
   assert.deepEqual(host.fork.messages[2].content, [
     { type: "tool_result", tool_use_id: "toolu_f", content: SUBAGENT_NOTES.forkOwnCall },

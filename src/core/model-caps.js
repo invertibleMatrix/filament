@@ -14,7 +14,7 @@
 // Policy narrows on top, where requests are shaped and where the picker offers: effort.allowed (a ceiling),
 // speed.mode, the suffixes a harness setting rides on. Nothing here widens a rule. Pure: the discovered facts come in
 // through routing's injected lookups.
-import { EFFORT_LEVELS, UPSTREAM_TYPES, isAgentUpstream } from "./schema.js";
+import { EFFORT_LEVELS, UPSTREAM_TYPES, isAgentUpstream, isMachineUpstream } from "./schema.js";
 import { findRoute, findUpstream, renderUpstreamModel, listedParse, discoveredCapsFor, discoveredWindowsOf, agentWindowOf, withEffort } from "./routing.js";
 import { matches, mergeRules, parseModelSuffix, bareModel } from "./shaping.js";
 import { traitsOf } from "./model-traits.js";
@@ -195,7 +195,7 @@ export function capsAt(cfg, up, sent, rules = mergeRules(cfg?.rules, up?.rules))
   const name = bareModel(sent) || "";
   const agent = !!up && isAgentUpstream(up);
   const formats = UPSTREAM_TYPES[up?.type]?.formats || [];
-  const wire = !up || agent ? null : formats.includes("anthropic") ? "anthropic" : formats.includes("openai") ? "openai" : null;
+  const wire = !up || agent ? null : wireOfFormats(formats);
   const listed = up ? discoveredCapsFor(up.id, sent) : null;
   const traits = traitsOf(name);
   const row = (/** @type {string} */ f) => rowFieldFor(sent, up?.pricing, f);
@@ -229,6 +229,28 @@ export function placeOfName(cfg, name) {
   const up = findUpstream(cfg, route.upstream);
   const sent = renderUpstreamModel(route.upstreamModel, parsed.base, route.captures || []) || parsed.base;
   return { route, up, sent, rules: mergeRules(cfg.rules, up?.rules, route.rules) };
+}
+
+/** The wire an upstream of these formats is spoken to on: Anthropic's where it speaks it, else OpenAI's. @param {readonly string[]} formats */
+const wireOfFormats = (formats) => (formats.includes("anthropic") ? "anthropic" : formats.includes("openai") ? "openai" : null);
+
+/**
+ * The wires a name's request may go out on: its route's first upstream's and, while failover is on
+ * (`rules.resilience.failover`), each backup's. Null for one whose provider Filament cannot name: another machine's
+ * models, which that machine sends on to its own, or an upstream gone from the configuration. Empty where no route
+ * leads anywhere.
+ * @param {any} cfg @param {string} name
+ * @returns {("anthropic" | "openai" | null)[]}
+ */
+export function routeWires(cfg, name) {
+  const place = placeOfName(cfg, name);
+  if (!place) return [];
+  const backups = cfg?.rules?.resilience?.failover === true && Array.isArray(place.route.fallbacks) ? place.route.fallbacks : [];
+  const ids = [...new Set([place.route.upstream, ...backups.map((/** @type {any} */ f) => (typeof f === "string" ? f : f?.upstream))].filter(Boolean).map(String))];
+  return ids.map((id) => {
+    const up = findUpstream(cfg, id);
+    return !up || isMachineUpstream(up) || isAgentUpstream(up) ? null : wireOfFormats(/** @type {any} */ (UPSTREAM_TYPES)[up.type]?.formats || []);
+  });
 }
 
 /**

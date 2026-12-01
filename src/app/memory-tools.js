@@ -183,6 +183,11 @@ const SCHEMAS = {
   },
 };
 export const MEMORY_TOOL_SCHEMAS = Object.freeze(SCHEMAS);
+/**
+ * The most tools memory's stage puts on a request beside its own (pipeline/stages/memory-prepare.js): memory's tools and
+ * filament_recall — what Filament's own loop leaves room for under its provider's tool cap (s6 g-native).
+ */
+export const MEMORY_TOOLS_MOST = Object.keys(SCHEMAS).length + 1;
 
 /** Tool definitions in the client's wire format. @param {string} format @returns {any[]} */
 export function memoryToolDefs(format) {

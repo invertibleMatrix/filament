@@ -58,24 +58,25 @@ const clipNote = (v) => String(v ?? "").trim().slice(0, MAX_NOTE_CHARS);
 
 /**
  * The hooks of a document that fire at one moment, for one tool when the moment is a tool's: `hooks` entries whose
- * `on` matches (and whose `tool`, when named, matches the hand — `*` or unset covers every tool; a plugin's, whose
- * Claude matcher matches it by either name, or, at a chat's start, matches `startup`, or before a compaction its
- * trigger, `manual` or `auto`), then the built-ins (`loop.verify.afterEdits` as a turn-end hook when the turn wrote
- * files).
+ * `on` matches (and whose `tool`, when named, matches the hand — `*` or unset covers every tool, an MCP tool named by
+ * its own name or the one a Space calls it by (`called`, turn.js `mcpCalled`); a plugin's, whose Claude matcher matches
+ * it by any of those, or, at a chat's start, matches `startup`, or before a compaction its trigger, `manual` or `auto`),
+ * then the built-ins (`loop.verify.afterEdits` as a turn-end hook when the turn wrote files).
  * @param {any} doc  the effective settings document
- * @param {HookEvent} on @param {{ tool?: string | null, wroteFiles?: boolean, trigger?: "manual" | "auto" }} [ctx]
+ * @param {HookEvent} on @param {{ tool?: string | null, called?: string | null, wroteFiles?: boolean, trigger?: "manual" | "auto" }} [ctx]
  * @returns {Hook[]}
  */
-export function hooksFor(doc, on, { tool = null, wroteFiles = false, trigger = "auto" } = {}) {
+export function hooksFor(doc, on, { tool = null, called = null, wroteFiles = false, trigger = "auto" } = {}) {
   /** @type {Hook[]} */
   const out = [];
+  const names = [String(tool || ""), ...(tool && called && called !== tool ? [String(called)] : [])];
   for (const h of Array.isArray(doc?.hooks) ? doc.hooks : []) {
     if (!h || h.on !== on || typeof h.command !== "string" || !h.command.trim() || !HOOK_EVENTS.includes(h.on)) continue;
-    if ((on === "pre-tool" || on === "post-tool") && h.tool && h.tool !== "*" && String(h.tool).toLowerCase() !== String(tool).toLowerCase()) continue;
+    if ((on === "pre-tool" || on === "post-tool") && h.tool && h.tool !== "*" && !names.some((n) => String(h.tool).toLowerCase() === n.toLowerCase())) continue;
     const timeoutMs = Number(h.timeoutMs) > 0 ? Number(h.timeoutMs) : null;
     if (h.dialect === "claude") {
       const aliases = h.aliases && typeof h.aliases === "object" ? h.aliases : null;
-      if ((on === "pre-tool" || on === "post-tool") && !claudeMatches(h.matcher, claudeNames(String(tool || ""), aliases))) continue;
+      if ((on === "pre-tool" || on === "post-tool") && !claudeMatches(h.matcher, names.flatMap((n) => claudeNames(n, aliases)))) continue;
       if (on === "session-start" && !claudeMatches(h.matcher, ["startup"])) continue;
       if (on === "pre-compact" && !claudeMatches(h.matcher, [trigger])) continue;
       out.push({ on, tool: null, command: h.command, timeoutMs: timeoutMs ?? PLUGIN_HOOK_TIMEOUT_MS, plugin: String(h.plugin || ""), dialect: "claude", matcher: String(h.matcher || ""), env: h.env && typeof h.env === "object" ? h.env : {}, ...(aliases ? { aliases } : {}) });
@@ -414,16 +415,17 @@ export const turnEndSaid = (blocks, unread) =>
  * folder, the event as their stdin. Null when the document names none (the loop then skips the whole mechanism). A
  * hook's note is outside text the model will read, so it is made through the session's redaction (`runHook`).
  * `modeNow`: the chat's permission mode, asked at each moment, as a switch made mid-turn reaches its next call.
- * @param {{ doc: any, cwd: string, session?: string | null, turn?: number | null, signal?: AbortSignal | null, redact?: ((text: string) => string) | null, modeNow?: (() => string) | null }} a
+ * `calledOf`: the name a Space calls an MCP tool by, by its own (turn.js `mcpCalled`), which its hooks may name it by.
+ * @param {{ doc: any, cwd: string, session?: string | null, turn?: number | null, signal?: AbortSignal | null, redact?: ((text: string) => string) | null, modeNow?: (() => string) | null, calledOf?: ((tool: string) => string | null) | null }} a
  * @returns {LoopHooks | null}
  */
-export function createLoopHooks({ doc, cwd, session = null, turn = null, signal = null, redact = null, modeNow = null }) {
+export function createLoopHooks({ doc, cwd, session = null, turn = null, signal = null, redact = null, modeNow = null, calledOf = null }) {
   const listed = Array.isArray(doc?.hooks) && doc.hooks.some((h) => h && HOOK_EVENTS.includes(h.on) && typeof h.command === "string" && h.command.trim());
   const verify = typeof doc?.loop?.verify?.afterEdits === "string" && doc.loop.verify.afterEdits.trim();
   const readBack = doc?.loop?.verify?.readBackBeforeDone === true;
   if (!listed && !verify && !readBack) return null;
   /**
-   * @param {HookEvent} on @param {{ tool?: string | null, wroteFiles?: boolean, trigger?: "manual" | "auto" }} ctx @param {Record<string, any>} extra
+   * @param {HookEvent} on @param {{ tool?: string | null, called?: string | null, wroteFiles?: boolean, trigger?: "manual" | "auto" }} ctx @param {Record<string, any>} extra
    */
   const run = async (on, ctx, extra) => {
     /** @type {HookOutcome[]} */
@@ -435,8 +437,8 @@ export function createLoopHooks({ doc, cwd, session = null, turn = null, signal 
     return out;
   };
   return {
-    pre: (tool, input, round) => run("pre-tool", { tool }, { tool, input, round }),
-    post: (tool, input, result, ok, round) => run("post-tool", { tool }, { tool, input, result, round, ok }),
+    pre: (tool, input, round) => run("pre-tool", { tool, called: calledOf?.(tool) ?? null }, { tool, input, round }),
+    post: (tool, input, result, ok, round) => run("post-tool", { tool, called: calledOf?.(tool) ?? null }, { tool, input, result, round, ok }),
     turnEnd: (round, wroteFiles) => run("turn-end", { wroteFiles }, { round }),
     sessionStart: () => run("session-start", {}, {}),
     promptSubmit: (prompt) => run("prompt-submit", {}, { prompt }),

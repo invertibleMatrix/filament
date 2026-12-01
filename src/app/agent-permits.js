@@ -1066,7 +1066,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
     const g = gate(mode, c.name, c.input, learned ? learned.allowed : null, kindOf(c), reads, root, heldOf(root));
     // A routine's run acts through the connections' tools the person switched it on with, read-only or not
     // (HarnessV4_SpacesPlugins_Plan A2c), as the loop's own does: the rules still judge it after.
-    return g.verdict !== "run" && isMcpTool(c.name) && acts?.has(c.name) ? { verdict: /** @type {const} */ ("run") } : g;
+    return g.verdict !== "run" && isMcpTool(c.name) && (acts?.has(c.name) || (!!c.called && acts?.has(c.called))) ? { verdict: /** @type {const} */ ("run") } : g;
   };
   /**
    * Whether a command only reads: a bash one read as the loop's bash hand would run it, in the folder its call names
@@ -1165,7 +1165,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       }
       const here = { root, shell: SHELL.kind };
       const all = calls.map((c) => {
-        const hit = ruleFor(rules, c.name, c.input, here);
+        const hit = ruleFor(rules, c.name, c.input, here, c.called ?? null);
         // A review rule leaves a command that only reads to the gate (SG-D13).
         const v = ruled(gateOf(mode, c, root, reads), hit, c.name, c.input, root, isCommandHand(c.name) ? (cmd) => !!reads(cmd, c.name, c.input)?.ok : null);
         // An ask runs where the worker's brief grants the command — never one an ask or a review rule speaks for, nor a
@@ -1253,7 +1253,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
     rulesAsk(calls, root) {
       const here = { root, shell: SHELL.kind };
       for (const c of calls) {
-        const hit = ruleFor(rules, c.name, c.input, here);
+        const hit = ruleFor(rules, c.name, c.input, here, c.called ?? null);
         if (asksFirst(hit)) return describeRule(/** @type {any} */ (hit).rule);
       }
       return null;
@@ -1273,7 +1273,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       const who = by === "lead" ? "its lead" : "the person";
       const yes = by === "lead" ? "Not run: your lead said yes, but" : "Not run: the developer said yes, but";
       for (const c of calls) {
-        const hit = ruleFor(rules, c.name, c.input);
+        const hit = ruleFor(rules, c.name, c.input, null, c.called ?? null);
         if (hit?.verdict === "deny")
           return { verdict: "refuse", mode, notes, how: `${who} said yes, but the rule ${describeRule(hit.rule)} refuses it now`, why: `the rule ${describeRule(hit.rule)}`, text: denialText(c.name, hit.rule, hit.subject, yes) };
         const g = c.name === BROWSER ? gateOf(mode, c, root, reads) : gate(mode, c.name, c.input, null, kindOf(c), reads, root, heldOf(root));
@@ -1292,7 +1292,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       // Nor a yes to a request a review rule asked for (SG-D13): its card offers no Always allow, so its yes counts towards
       // none — five force-pushes allowed would otherwise offer every `git push`.
       const here = { root, shell: SHELL.kind };
-      if (calls.some((c) => ruleFor(rules, c.name, c.input, here)?.verdict === "review")) return { verdict: "run", mode, notes, how: "ran: the person allowed it, with a second look" };
+      if (calls.some((c) => ruleFor(rules, c.name, c.input, here, c.called ?? null)?.verdict === "review")) return { verdict: "run", mode, notes, how: "ran: the person allowed it, with a second look" };
       // One yes counts once for each shape it covers: five edits of .js files in one request are one approval of
       // editing .js files, not five (the bug report's L11).
       const once = new Map();

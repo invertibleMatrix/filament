@@ -306,8 +306,10 @@ const ASK_IDS = new WeakMap();
 /**
  * What an agent asks to do, as one of the loop's calls (HarnessV3-ACP AC3-2): the loop's tool name and its input.
  * `reads`: an MCP tool's call its agent says only reads (its request's kind `read`) — the gate judges it as the loop
- * judges a tool its server vouches for as read-only (readOnlyHint, the loop's `mcpReadOnly`).
- * @typedef {{ name: string, input: any, reads?: boolean }} LoopCall
+ * judges a tool its server vouches for as read-only (readOnlyHint, the loop's `mcpReadOnly`). `called`: a dashboard's
+ * press of a connection's tool, the name a Space calls that tool by (space-dashboard.js `pressStandIn`), which a rule
+ * or a routine's acts may name it by.
+ * @typedef {{ name: string, input: any, reads?: boolean, called?: string }} LoopCall
  */
 /**
  * The session's switch's verdict on a request (AC3-2): run, refuse (`why`: what refused it, as the call's card says

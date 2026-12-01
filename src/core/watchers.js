@@ -28,8 +28,8 @@ export const WATCH_LIMITS = Object.freeze({ events: 20, summary: 300, ref: 200, 
 /** The least a connection's tool waits between two asks: a watcher is an agent's work, never a poll. */
 export const CONNECTION_EVERY_MIN = 15;
 /**
- * A connection's tool as the loop names it (mcp-client.js `toolNameFor`): mcp__<server>__<tool>, of letters, digits, _
- * and -, 64 characters at most — a name past it is one no call ever has.
+ * A connection's tool as a Space names it (mcp-client.js `toolNameFor`): mcp__<server>__<tool>, of letters, digits, _
+ * and -, 64 characters at most — a name past it is one it never gives.
  */
 export const CONNECTION_TOOL = /^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+$/;
 export const CONNECTION_TOOL_MAX = 64;
@@ -1184,7 +1184,7 @@ const BACKOFF_MAX_MIN = WATCH_LIMITS.minutes;
 
 /**
  * A connection's tool by each way its name reads (mcp-client.js `toolNameFor`: mcp__<server>__<tool>): the server each
- * `__` in it ends, the shortest first — a server's own name may hold one —, and the rest, its tool as the loop names
+ * `__` in it ends, the shortest first — a server's own name may hold one —, and the rest, its tool as a Space names
  * it. mcp__linear__list_issues is linear's list_issues. None where it is no such name.
  * @param {string} tool @returns {{ connection: string, name: string }[]}
  */

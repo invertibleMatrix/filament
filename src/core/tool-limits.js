@@ -38,7 +38,8 @@ import { recordAt } from "./parity/traits.js";
  * agent's own config as Filament opens it; `server`, `tool`: a server's entry, or one tool's in it; `env`: the
  * variables its session is started with; `pragma`: words its model would have to write; joined by `And` where only
  * together), none where none did, null where none was tried. `lifts`: the ways of those Filament sets for the agent,
- * by cut (`withLifts`), none where it sets none.
+ * by cut (`withLifts`), none where it sets none. `maxTools`: the most tools one request may declare, its own among
+ * them, past which the provider refuses it whole (a request's limits, `requestToolLimits`); none where unbounded.
  * @typedef {{
  *   names: { max: number | null, prefix: string | null, past: "left out" | "cut" | "whole", chars: Record<string, string> },
  *   description: { max: number | null, deferredMax: number | null, past: string | null, liftedBy: string[] | null },
@@ -49,6 +50,7 @@ import { recordAt } from "./parity/traits.js";
  *   binary: Record<string, "inline" | "file" | "text" | "dropped"> | null,
  *   calls: { silentMs: number | null, progressMs: number | null, asksProgress: boolean, progressHolds: boolean, over: string, liftedBy: string[] | null } | null,
  *   lifts?: Lifts,
+ *   maxTools?: number | null,
  * }} ToolLimits
  */
 /** The ways Filament sets to lift a cut, by the cut. @typedef {{ schema: string[], description: string[] }} Lifts */
@@ -132,6 +134,37 @@ export function toolLimitsAt(agent, version, table = PROBED_TOOL_LIMITS) {
   if (!kept.length) return null;
   const at = recordAt(kept, version || undefined) || kept[0];
   return { ...at.limits, agent, probedOn: at.version };
+}
+
+/**
+ * The most tools OpenAI's API takes in one request, as its own refusal of one past it says ("Invalid 'tools': array too
+ * long. Expected an array with maximum length 128").
+ */
+export const OPENAI_TOOLS_MAX = 128;
+
+/**
+ * What a provider's API holds Filament's own loop's request's tools to, by the wires its route may go out on
+ * (core/model-caps.js `routeWires`), for the shaping a coding agent's servers go through (core/tool-shape.js): one name
+ * rule on every wire, letters, digits, `_` and `-`, 64 characters with the `mcp__<server>__` before a server's tool's
+ * (OpenAI's refusal of a longer one: "Expected a string with maximum length 64"), which Anthropic's takes too — a name
+ * past it or with another character is given Filament's, the call mapped back to the tool's own; and where one of them
+ * is OpenAI's, or one whose provider Filament cannot name, its tool cap (`OPENAI_TOOLS_MAX`). Words and schemas go
+ * whole, as no wire's provider says it cuts them.
+ * @param {readonly ("anthropic" | "openai" | null)[]} wires
+ * @returns {ToolLimits}
+ */
+export function requestToolLimits(wires) {
+  return {
+    names: { max: 64, prefix: "mcp__<server>__", past: "left out", chars: { ".": "left out", "-": "kept", A: "kept" } },
+    description: { max: null, deferredMax: null, past: null, liftedBy: null },
+    schema: { drops: [], wholeUpTo: null, past: null, liftedBy: null },
+    deferral: null,
+    budget: null,
+    results: { wholeUpTo: null, past: null, liftedBy: null },
+    binary: null,
+    calls: null,
+    maxTools: wires.some((w) => w !== "anthropic") ? OPENAI_TOOLS_MAX : null,
+  };
 }
 
 /**

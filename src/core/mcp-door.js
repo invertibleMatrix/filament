@@ -13,12 +13,17 @@ export const DOOR_FIND_MAX = 20;
 export const DOOR_LOAD_MAX = 20;
 
 /**
- * A tool the door reaches: `name` the model-facing mcp__<server>__<tool>, `tool` the server's own name for it. `held`:
+ * A tool the door reaches: `name` its own whole name, mcp__<server>__<tool>, `tool` the server's own name for it. `held`:
  * a coding agent's model holds it whole among its own tools (s6 g-door) — its words read, so a call of it through the
- * door runs at once.
- * @typedef {{ name: string, description: string, input_schema: any, server: string, tool: string, readOnly?: boolean, held?: boolean }} DoorTool
+ * door runs at once. `declared`: the name Filament's own loop's request declares it by, where it does (s6 g-native).
+ * @typedef {{ name: string, description: string, input_schema: any, server: string, tool: string, readOnly?: boolean, held?: boolean, declared?: string }} DoorTool
  */
-/** @typedef {{ byName: ReadonlyMap<string, DoorTool>, tools: readonly DoorTool[] }} DoorIndex */
+/**
+ * The tools the door reaches, by their own whole names; `aliases`, by the other names a model may call one by — the
+ * name a request declares it by where its provider takes not its own, and the name earlier releases gave it — each
+ * meaning one tool alone.
+ * @typedef {{ byName: ReadonlyMap<string, DoorTool>, tools: readonly DoorTool[], aliases?: ReadonlyMap<string, DoorTool> }} DoorIndex
+ */
 
 /** The door's definition, frozen with the prompt's version (a change to it is a change of every request with it). */
 export const DOOR_TOOL = Object.freeze({
@@ -59,8 +64,50 @@ export const DOOR_SERVED = Object.freeze({
   }),
 });
 
-/** @param {readonly DoorTool[]} tools @returns {DoorIndex} */
-export const doorIndex = (tools) => ({ byName: new Map(tools.map((t) => [t.name, t])), tools });
+/**
+ * @param {readonly DoorTool[]} tools @param {Iterable<readonly [string, DoorTool]>} [aliases]  other names, none a tool's own
+ * @returns {DoorIndex}
+ */
+export function doorIndex(tools, aliases = []) {
+  const byName = new Map(tools.map((t) => [t.name, t]));
+  const other = new Map([...aliases].filter(([n]) => !byName.has(n)));
+  return { byName, tools, ...(other.size ? { aliases: other } : {}) };
+}
+
+/** The tool a name means, by its own whole name or another it is called by. @param {DoorIndex} index @param {string} name */
+const named = (index, name) => index.byName.get(name) || index.aliases?.get(name);
+
+/**
+ * The MCP tools a fork's request declares (`sent`: its tools' names), each mapped back to the tool the main agent
+ * declared under that name (`names`: by its server and its own name) among those the fork's servers list now: `back`,
+ * each name and its tool; `gone`, in words, the rest, run as no tool — one its server is not connected for, one it no
+ * longer lists or that is another tool's own name now (the server listed its tools again since the copy was made), one
+ * `names` does not hold. `door`: the fork's request has the door, through which a tool is called by its own name.
+ * @param {{ sent: readonly string[], names: Readonly<Record<string, { server: string, tool: string }>>, tools: readonly DoorTool[], door: boolean }} o
+ * @returns {{ back: [string, DoorTool][], gone: Record<string, string> }}
+ */
+export function namesBack({ sent, names, tools, door }) {
+  const byTool = new Map(tools.map((t) => [`${t.server}\u0000${t.tool}`, t]));
+  const own = new Set(tools.map((t) => t.name));
+  const servers = new Set(tools.map((t) => t.server));
+  /** @type {[string, DoorTool][]} */
+  const back = [];
+  /** @type {Record<string, string>} */
+  const gone = {};
+  const since = "its server listed its tools again since this sub-agent's copy of the main agent's request was made";
+  for (const name of sent.filter((n) => n.startsWith(PREFIX))) {
+    const at = Object.hasOwn(names, name) ? names[name] : null;
+    const tool = at ? byTool.get(`${at.server}\u0000${at.tool}`) : null;
+    if (tool && (name === tool.name || !own.has(name))) back.push([name, tool]);
+    else if (!at) gone[name] = `Not run: Filament knows of no tool this request declares as ${name}.`;
+    else if (!servers.has(at.server)) gone[name] = `Not run: ${name} is a tool of ${at.server}, which is not connected in this run.`;
+    else
+      gone[name] = tool
+        ? `Not run: ${name} names another of ${at.server}'s tools now — ${since}.${door ? ` Call ${at.tool} through ${MCP_DOOR} by its own name.` : ""}`
+        : `Not run: ${at.server} no longer lists ${at.tool}, which this request declares as ${name} — ${since}.`;
+  }
+  return { back, gone };
+}
 
 /** A tool's name as the prompt lists it under its server: what follows mcp__<server>__. @param {DoorTool} t */
 export const shortName = (t) => (t.name.startsWith(`${PREFIX}${t.server}__`) ? t.name.slice(`${PREFIX}${t.server}__`.length) : t.tool);
@@ -74,7 +121,7 @@ export const shortName = (t) => (t.name.startsWith(`${PREFIX}${t.server}__`) ? t
 export function resolveTool(index, name, server) {
   const n = typeof name === "string" ? name.trim() : "";
   if (!n) return { error: "Name the tool." };
-  const whole = index.byName.get(n) || index.byName.get(`${PREFIX}${n}`);
+  const whole = named(index, n) || named(index, `${PREFIX}${n}`);
   if (whole) return { tool: whole };
   const s = typeof server === "string" ? server.trim() : "";
   const hits = index.tools.filter((t) => (!s || t.server === s) && (shortName(t) === n || t.tool === n));
@@ -95,12 +142,15 @@ const actionOf = (input) => String(input?.action ?? "").trim().toLowerCase();
 
 /**
  * A call through the door as the call it stands for: an action call that names a tool of the session's becomes that
- * tool's own call — its name, its args, the door call's id — and anything else stays as it is, for the door to answer.
+ * tool's own call — its name, its args, the door call's id — and a call of a tool by another name it is called by
+ * (`aliases`) becomes its call by its own name; anything else stays as it is, for the door to answer.
  * @template {{ name: string, input?: any }} U
  * @param {U} u @param {DoorIndex | null | undefined} index
  * @returns {U}
  */
 export function unwrapDoor(u, index) {
+  const alias = index?.aliases?.get(u?.name);
+  if (alias) return { ...u, name: alias.name };
   if (!index || u?.name !== MCP_DOOR || actionOf(u.input) !== "call") return u;
   const r = resolveTool(index, u.input?.tool, u.input?.server);
   if (!("tool" in r)) return u;
@@ -196,12 +246,12 @@ export const toolText = (t) =>
   ].join("\n");
 
 /**
- * The prompt's lines for the servers whose tools load on demand: each server with how many tools it has — their names
- * come with find, so a server costs its line however many it has — and what of it the project uses, where it says.
- * @param {readonly { name: string, names: readonly string[], note?: string }[]} servers
+ * The prompt's lines for the servers whose tools load on demand: each server by its name — its tools, and how many, come
+ * with find, so its line holds as a server connected anew lists more or fewer (s6 g-native) — and what of it the project
+ * uses, where it says.
+ * @param {readonly { name: string, note?: string }[]} servers
  */
-export const doorLines = (servers) =>
-  servers.map((s) => `- ${s.name}: ${s.names.length ? `${s.names.length} tool${s.names.length === 1 ? "" : "s"}` : "no tools"}${s.note ? ` — in this project: ${s.note}` : ""}`).join("\n");
+export const doorLines = (servers) => servers.map((s) => `- ${s.name}${s.note ? ` — in this project: ${s.note}` : ""}`).join("\n");
 
 /**
  * A call through the door of a tool whose words the model has not read (s6 g-door): its words instead of a run, so no

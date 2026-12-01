@@ -40,7 +40,7 @@ import { putSaidBack } from "./turn-said.js";
 import { runWebHand, isWebTool } from "../../adapters/tools/web-hands.js";
 import { callRoom, findRoute, findUpstream, outputCeiling, renderUpstreamModel, thinkingOnWire } from "../../core/routing.js";
 import { sessionWindowFor } from "../../core/model-families.js";
-import { modelCapsFor } from "../../core/model-caps.js";
+import { modelCapsFor, routeWires } from "../../core/model-caps.js";
 import { mergeRules, parseModelSuffix } from "../../core/shaping.js";
 import { estimateTokens, estimateBodyTokens, fittedMaxTokens } from "../../core/tokens.js";
 import { MediaResult } from "../../core/media.js";
@@ -82,11 +82,13 @@ import { PATCH_HANDS, instructionsOver, patchHand } from "../../adapters/tools/p
 import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, lookSecondsOf, mcpServerProblem, readsAlong, requestDocument, resolveChainSettings, resultCapOf } from "../../services/session-settings.js";
-import { createMcpPool, isMcpTool, specKey, McpError, MCP_FAILED_WAIT_MS } from "../../adapters/tools/mcp-client.js";
+import { createMcpPool, isMcpTool, specKey, spaceNames, McpError, MCP_FAILED_WAIT_MS, MCP_TOOL_PREFIX } from "../../adapters/tools/mcp-client.js";
 import { fitAnswer } from "../../core/result-fit.js";
 import { callServes, tellRoots, turnHandlers } from "./mcp-asks.js";
-import { nativeOffer } from "./mcp-offer.js";
-import { DOOR_TOOL, MCP_DOOR, doorAnswer, doorIndex, doorLines, shortName } from "../../core/mcp-door.js";
+import { DOOR_TOOL, MCP_DOOR, doorAnswer, doorIndex, doorLines, namesBack } from "../../core/mcp-door.js";
+import { requestToolLimits } from "../../core/tool-limits.js";
+import { MEMORY_TOOLS_MOST } from "../memory-tools.js";
+import { shapeTools } from "../../core/tool-shape.js";
 import { MCP_RESOURCES, MCP_RESOURCES_TOOL, resourcesAnswer } from "./mcp-resources.js";
 import { SKILL_TOOL, SKILL_TOOL_NAME, calledNotes, loadSkills, skillAnswer, taggedSkills } from "./skills.js";
 import { loadOf, noteOf } from "../../services/mcp-servers.js";
@@ -1119,7 +1121,7 @@ export function createAgentLoopTurn(deps) {
     // The chain's stored capture, read only where the session's is not held already.
     const storedEarly = () => (envChain && archiveOf?.metaOf && !environments?.holds(envAt) ? archiveOf.metaOf(envChain, ["environment"])?.environment : null);
     const environmentEarly = host?.fork || !environments || hooksFirst ? null : environmentFor(storedEarly()).catch(() => null);
-    const mcpServers = (mcpSpecs.length ? await mcpPool.servers(mcpKey, ownMcp ? mcpSpecs.map(inWorktree) : mcpSpecs, { cwd: mcpRoot, handlers: mcpHandlers }) : []).map((s) => ({ ...s, offer: s.conn ? nativeOffer(s.conn) : null }));
+    const mcpServers = mcpSpecs.length ? await mcpPool.servers(mcpKey, ownMcp ? mcpSpecs.map(inWorktree) : mcpSpecs, { cwd: mcpRoot, handlers: mcpHandlers }) : [];
     tellRoots(mcpRootsTold, mcpServers, mcpRoot);
     if (ownMcp) (rec.changes ||= []).push(`agent: the session's MCP servers run in this worker's own worktree (${root}), started for its run and closed with it`);
     // The chat's language servers (`lsp.servers` and its plugins', then Filament's own): each started in the folder the
@@ -1128,31 +1130,32 @@ export function createAgentLoopTurn(deps) {
     const lspServers = languageServers(memState?.sit?.settings?.lsp);
     const lspLetGo = () => (host?.workdir ? lspPool.close(root) : Promise.resolve());
     if (host?.workdir) res?.once?.("close", () => void lspLetGo());
+    // Every tool of a connected server, whole, under its own name, mcp__<server>__<tool> (s6 g-native): the door finds
+    // and loads it so, and a call of it is judged so, by whatever name the model called it.
     /** @type {Map<string, { conn: import("../../adapters/tools/mcp-client.js").McpConnection, tool: string }>} */
     const mcpByName = new Map();
     const mcpReadOnly = new Set();
-    /** @type {import("../../adapters/tools/mcp-client.js").McpTool[]} */
+    /** @type {import("../../core/mcp-door.js").DoorTool[]} */
     const mcpTools = [];
-    for (const s of mcpServers)
-      for (const t of s.offer?.tools || []) {
-        if (mcpByName.has(t.name) || !s.conn) continue;
-        mcpByName.set(t.name, { conn: s.conn, tool: t.tool });
-        if (t.readOnly) mcpReadOnly.add(t.name);
-        mcpTools.push(t);
+    const mcpLive = mcpServers.filter((s) => s.conn);
+    for (const s of mcpLive)
+      for (const t of s.conn?.tools || []) {
+        const name = `${MCP_TOOL_PREFIX}${s.name}__${t.tool}`;
+        if (mcpByName.has(name) || !s.conn) continue;
+        mcpByName.set(name, { conn: s.conn, tool: t.tool });
+        if (t.readOnly) mcpReadOnly.add(name);
+        mcpTools.push({ name, description: t.description, input_schema: t.input_schema, server: s.name, tool: t.tool, ...(t.readOnly ? { readOnly: true } : {}) });
       }
+    // The name a Space calls each tool by (a routine's acts, a watcher's), which rules and hooks written before tools went
+    // by their own names name it by too: one such name for one tool alone.
+    const mcpCalled = spaceNames(mcpTools);
     // A server's tools ride every request in full only where it says load core; any other's are named in the prompt,
     // and the mcp tool finds them, loads one and calls it (E49), so they add to the cached prefix only their names.
     const mcpCore = new Set(mcpSpecs.filter((m) => loadOf(m) === "core").map((m) => m.name));
-    /** @param {(typeof mcpServers)[number]} s */
-    const toolsOf = (s) => mcpTools.filter((t) => mcpByName.get(t.name)?.conn === s.conn);
+    /** A server's tools, by its name. @param {string} server */
+    const toolsOf = (server) => mcpTools.filter((t) => t.server === server);
     // What of each the project uses, where its place says (the owner's word of 10-26), rides on its line.
     const notes = new Map(mcpSpecs.map((m) => [m.name, noteOf(m)]));
-    const mcpLine = mcpServers.filter((s) => s.conn).map((s) => {
-      const note = notes.get(s.name) || "";
-      return { name: s.name, tools: (s.offer?.tools || []).length, ...(mcpCore.has(s.name) ? {} : { names: toolsOf(s).map(shortName) }), ...(note ? { note } : {}) };
-    });
-    const mcpIndex = mcpTools.length ? doorIndex(mcpTools) : null;
-    const doorOn = mcpLine.some((s) => s.names);
     // The servers that say they have resources (agent/mcp-resources.js): one tool lists and reads them, after the door.
     const resourceServers = mcpServers.flatMap((s) => (s.conn?.resources && s.conn.request ? [{ name: s.name, conn: s.conn }] : []));
     const resourcesOn = resourceServers.length > 0 && !off.includes(MCP_RESOURCES) && !off.includes("mcp");
@@ -1178,7 +1181,6 @@ export function createAgentLoopTurn(deps) {
     const commandsThere = keepsMachine && !off.includes("bash_background") ? createRemoteCommands({ machines: deps.machines ?? null }) : null;
     if (commandsThere) (rec.changes ||= []).push("agent: this Filament keeps a machine for its agents: bash_background takes machine and cwd, and runs its command there");
     const own = wordsOnly ? Object.freeze([]) : loopToolArgs({ delegateRead: !!readerModel, disabled: off, web, lead: !!leadTeam, members: leadTeam?.members ?? null, graph: graphOn, report: !!host?.task, askLead: !!host?.askLead, asks, places, supervise: superviseOn, browser: browserOn, craft: !!craftHere, comeBack: comeBackOffered, runCheck: runCheckOffered, machines: keepsMachine });
-    const mcpDefs = mcpTools.filter((t) => mcpCore.has(t.server)).map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
     // A fork (subagents.js, view `fork`) runs on the main agent's request furniture as it was sent — its system
     // prompt, tools, thinking and output ceiling — and on the messages the registry composed: every round then sends
     // the prefix the provider already caches. SUBAGENT_OFF's tools stay in its set (the bytes must not move) and are
@@ -1195,6 +1197,66 @@ export function createAgentLoopTurn(deps) {
     // Another machine's agents' chat has none, unless under Full control: the Library and the plugins are the person's.
     const skillsBase = skillsDoc && forkSkills && !fenced ? loadSkills(skillsDoc) : { skills: [], problems: [], plugins: [], library: [] };
     const skillOn = !wordsOnly && !off.includes(SKILL_TOOL_NAME) && skillsBase.skills.length + skillsBase.library.length > 0;
+    // A core server's tools declared as the request's provider takes them (s6 g-native), through the shaping a coding
+    // agent's servers go through (core/tool-shape.js) on what every wire the route may go out on holds a request's tools
+    // to (core/tool-limits.js `requestToolLimits`): a name it takes, the tool's own where it is one, else Filament's,
+    // mapped back to it as a call comes (`aliases`) — two that would meet as one each keep a name of their own —, and at
+    // most its tool cap, counted first the loop's own, the door, and the most memory's stage puts on beside them: the
+    // rest left to the door, which reaches every one.
+    const mcpLimits = requestToolLimits(routeWires(cfg, model));
+    const mcpShape = shapeTools(
+      mcpLimits,
+      mcpLive.filter((s) => mcpCore.has(s.name)).map((s) => ({ name: s.name, tools: toolsOf(s.name).map((t) => ({ name: t.tool, description: t.description, inputSchema: t.input_schema })) })),
+      { reserveTools: own.length + 1 + (resourcesOn ? 1 : 0) + (skillOn ? 1 : 0) + MEMORY_TOOLS_MOST },
+    );
+    /** The tools the request declares, by server. @type {Map<string, { name: string, description: string, input_schema: any }[]>} */
+    const mcpDeclared = new Map();
+    /** Each name the request declares a tool by, that tool by its server and its own name: a fork of it maps names back by these. @type {import("./subagents.js").SentNames} */
+    const mcpNames = {};
+    /** @type {[string, import("../../core/mcp-door.js").DoorTool][]} */
+    const declaredAs = [];
+    for (const s of mcpShape?.servers || []) {
+      const defs = s.tools.map((t) => {
+        const tool = /** @type {import("../../core/mcp-door.js").DoorTool} */ (mcpTools.find((d) => d.server === s.name && d.tool === (s.own[t.name] ?? t.name)));
+        const name = `${MCP_TOOL_PREFIX}${s.name}__${t.name}`;
+        mcpNames[name] = { server: s.name, tool: tool.tool };
+        if (!forked) {
+          tool.declared = name;
+          if (name !== tool.name) declaredAs.push([name, tool]);
+        }
+        return { name, description: String(t.description ?? ""), input_schema: t.inputSchema };
+      });
+      mcpDeclared.set(s.name, defs);
+    }
+    // A fork's request declares what the main agent's did (`forked.tools`), each name as it mapped it (`forked.names`):
+    // mapped back to that same tool here. One its server no longer lists, or that names another tool by its own name now
+    // — the server listed its tools again since the copy was made —, is refused in words (`notCallable`), never run as
+    // another tool.
+    const sentTools = forked ? forked.tools.map((/** @type {any} */ t) => String(t?.name)) : [];
+    const forkNames = forked ? namesBack({ sent: sentTools, names: forked.names || {}, tools: mcpTools, door: sentTools.includes(MCP_DOOR) }) : null;
+    for (const [name, tool] of forkNames?.back || []) {
+      tool.declared = name;
+      if (name !== tool.name) declaredAs.push([name, tool]);
+    }
+    const forkGone = forkNames?.gone || {};
+    // That name, which a chat's history may still call a tool by: none a name the request declares.
+    const taken = new Set([...declaredAs.map(([n]) => n), ...sentTools]);
+    /** @type {[string, import("../../core/mcp-door.js").DoorTool][]} */
+    const calledAs = [];
+    for (const t of mcpTools) {
+      const called = mcpCalled.get(t.name);
+      if (called && called !== t.name && !taken.has(called)) calledAs.push([called, t]);
+    }
+    const mcpIndex = mcpTools.length ? doorIndex(mcpTools, [...declaredAs, ...calledAs]) : null;
+    const mcpDefs = [...mcpDeclared.values()].flat();
+    // The prompt's lines: a core server with how many tools the request declares; any server some of whose tools only
+    // the door reaches named among the door's.
+    const mcpLine = mcpLive.map((s) => {
+      const note = notes.get(s.name) || "";
+      const declared = mcpDeclared.get(s.name)?.length ?? 0;
+      return { name: s.name, ...(mcpCore.has(s.name) ? { tools: declared } : {}), ...(!mcpCore.has(s.name) || declared < toolsOf(s.name).length ? { door: true } : {}), ...(note ? { note } : {}) };
+    });
+    const doorOn = mcpLine.some((s) => s.door);
     const extra = [...mcpDefs, ...(doorOn ? [DOOR_TOOL] : []), ...(resourcesOn ? [MCP_RESOURCES_TOOL] : []), ...(skillOn ? [SKILL_TOOL] : [])];
     const tools = forked ? forked.tools : extra.length ? Object.freeze([...own, ...extra]) : own;
     if (wordsOnly)
@@ -1225,40 +1287,42 @@ export function createAgentLoopTurn(deps) {
       );
     if (webOn.length) (rec.changes ||= []).push(`agent: web hands offered by the session (plugins.web): ${webOn.join(", ")}${webCfg.allowPrivate ? " — private addresses allowed (agentLoop.web.allowPrivate)" : ""}`);
     if (browserOn) (rec.changes ||= []).push(`agent: the browser offered by the session (plugins.browser)${browsers?.available ? "" : " — no desktop app is connected now and no Chrome was found on this machine, and its calls say so"}`);
-    // How the chat's own agent was given each server (s6 g-ui), kept for the chat's MCP servers panel: one in full with
-    // every request, or named in the prompt and loaded through the mcp tool, and those no name could take — its own or
-    // another server's took it — or past the most Filament offers of one, reached no way. One it could not reach is said
-    // on the chat's page once its run stands, once while it stays down: a turn refused before it leaves it to the next.
+    // How the chat's own agent was given each server (s6 g-ui), kept for the chat's MCP servers panel: those of its tools
+    // declared with every request, and those the mcp tool reaches alone — every one is reached one way or the other. One
+    // it could not reach is said on the chat's page once its run stands, once while it stays down: a turn refused before
+    // it leaves it to the next.
     const reachNoted = !host && sessionChain ? deps.mcpReach || null : null;
     /** @type {string[]} */
     const unreached = [];
     for (const s of reachNoted ? mcpServers : []) {
-      const offered = s.conn ? toolsOf(s).length : 0;
-      const left = s.conn ? (s.offer?.tools.length || 0) - offered + (s.offer?.dropped || []).length + (s.offer?.capped?.names.length || 0) : 0;
+      const all = s.conn ? toolsOf(s.name).length : 0;
+      const direct = mcpDeclared.get(s.name)?.length ?? 0;
       /** @type {import("../../core/ports.js").McpReach} */
-      const r = { server: s.name, ...(s.conn ? { tools: offered + left, direct: mcpCore.has(s.name) ? offered : 0, door: mcpCore.has(s.name) ? 0 : offered, left } : {}), problem: s.problem ? s.cause || s.problem : null, stale: !!s.conn && !!s.problem };
+      const r = { server: s.name, ...(s.conn ? { tools: all, direct, door: all - direct, left: 0 } : {}), problem: s.problem ? s.cause || s.problem : null, stale: !!s.conn && !!s.problem };
       if (reachNoted?.note(String(sessionChain), OWN_AGENT, r).down) unreached.push(s.name);
     }
+    /** Tools by their own names, the first of them named and the rest counted: a server may list thousands. @param {readonly string[]} names */
+    const someOf = (names) => [...names.slice(0, 20).map((t) => `"${t}"`), ...(names.length > 20 ? [`${names.length - 20} more`] : [])].join(", ");
     for (const s of mcpServers) {
-      const offered = s.offer?.tools || [];
+      const offered = toolsOf(s.name);
+      const shaped = mcpShape?.servers.find((x) => x.name === s.name);
+      const behind = shaped ? offered.length - shaped.tools.length : 0;
       (rec.changes ||= []).push(
         s.conn && s.problem
           ? `agent: MCP server ${s.name} did not answer this turn (${s.problem.split("\n")[0].slice(0, 200)}) — offered as it last listed itself, ${offered.length} tool${offered.length === 1 ? "" : "s"}, so the request's tools and prompt hold; each call says it is down`
           : s.conn
-          ? `agent: MCP server ${s.name} offers ${offered.length} tool${offered.length === 1 ? "" : "s"} (${s.conn.transport}${s.fresh ? `, connected in ${s.ms} ms` : ", kept from an earlier turn"}${offered.filter((t) => t.readOnly).length ? `, ${offered.filter((t) => t.readOnly).length} read-only` : ""}) — ${mcpCore.has(s.name) ? "in full with every request (load core)" : "by name in the prompt, each loaded through mcp when the agent needs it (load on-demand)"}`
+          ? `agent: MCP server ${s.name} offers ${offered.length} tool${offered.length === 1 ? "" : "s"} (${s.conn.transport}${s.fresh ? `, connected in ${s.ms} ms` : ", kept from an earlier turn"}${offered.filter((t) => t.readOnly).length ? `, ${offered.filter((t) => t.readOnly).length} read-only` : ""}) — ${!mcpCore.has(s.name) ? "by name in the prompt, each loaded through mcp when the agent needs it (load on-demand)" : behind ? `in full with every request (load core), but for ${behind} reached through mcp alone` : "in full with every request (load core)"}`
           : `agent: MCP server ${s.name} left out — ${s.problem}`,
       );
-      const dropped = s.offer?.dropped || [];
-      if (dropped.length)
-        rec.changes.push(`agent: MCP server ${s.name}: ${dropped.length} tool${dropped.length === 1 ? "" : "s"} not offered — the model-facing name collides with another's after sanitising: ${dropped.map((t) => `"${t}"`).join(", ")}`);
-      // What a server lists past the tools Filament offers of one, by the first names, the rest counted: a server may list
-      // thousands on one page.
-      const capped = s.offer?.capped;
-      if (capped) {
-        const named = capped.names.slice(0, 20).map((t) => `"${t}"`);
-        const left = capped.names.length - named.length;
-        rec.changes.push(`agent: MCP server ${s.name} lists more tools than the ${capped.at} Filament offers of one server — not offered: ${[...named, ...(left ? [`${left} more`] : []), ...(capped.more ? ["those on the pages its listing did not reach"] : [])].join(", ")}`);
-      }
+      // A core server's tools declared under a name of Filament's, and those its request could not declare, by why.
+      const renamed = Object.entries(shaped?.own || {});
+      if (renamed.length)
+        rec.changes.push(`agent: MCP server ${s.name}: ${renamed.length} tool${renamed.length === 1 ? "" : "s"} declared under a name of Filament's — its own is one the request's provider takes not, or another's would meet it — a call mapped back to its own: ${someOf(renamed.map(([as, t]) => `${t}" as "${as}`))}`);
+      /** @type {Map<string, string[]>} */
+      const byWhy = new Map();
+      for (const d of shaped?.door || []) byWhy.set(d.why, [...(byWhy.get(d.why) || []), d.tool]);
+      for (const [why, names] of byWhy) rec.changes.push(`agent: MCP server ${s.name}: ${names.length} tool${names.length === 1 ? "" : "s"} reached through mcp alone — ${why}: ${someOf(names)}`);
+      if (s.conn?.more) rec.changes.push(`agent: MCP server ${s.name}'s listing ended before its last page: the tools on the pages it did not reach are not offered`);
     }
     rec.upstream = "agent-loop";
     rec.upstreamModel = model;
@@ -1272,12 +1336,13 @@ export function createAgentLoopTurn(deps) {
       ...(browserOn ? { browser: true } : {}),
       ...(graphOn ? { graph: true } : {}),
       ...(superviseOn ? { supervise: true } : {}),
-      ...(mcpServers.length ? { mcp: mcpServers.map((s) => ({ name: s.name, ...(s.conn && s.offer ? { transport: s.conn.transport, tools: s.offer.tools.length, readOnly: s.offer.tools.filter((t) => t.readOnly).length, load: mcpCore.has(s.name) ? "core" : "on-demand" } : {}), ...(s.problem ? { problem: s.problem } : {}), ms: s.ms })) } : {}),
+      ...(mcpServers.length ? { mcp: mcpServers.map((s) => ({ name: s.name, ...(s.conn ? { transport: s.conn.transport, tools: toolsOf(s.name).length, readOnly: toolsOf(s.name).filter((t) => t.readOnly).length, load: mcpCore.has(s.name) ? "core" : "on-demand" } : {}), ...(s.problem ? { problem: s.problem } : {}), ms: s.ms })) } : {}),
     };
     // The session's hooks (§5.6) run in the working folder with the turn's identity; the first turn of a session
     // runs the session-start hooks first, and a block refuses the turn in the hook's words.
     const doc = memState?.sit?.settings || null;
-    const sessionHooks = doc ? createLoopHooks({ doc, cwd: root, session: sessionChain, turn: memState?.prep?.turnN || null, signal: clientAbort?.signal || null, redact, modeNow }) : null;
+    const calledOf = (/** @type {string} */ tool) => mcpCalled.get(tool) ?? null;
+    const sessionHooks = doc ? createLoopHooks({ doc, cwd: root, session: sessionChain, turn: memState?.prep?.turnN || null, signal: clientAbort?.signal || null, redact, modeNow, calledOf }) : null;
     // A sub-agent keeps the pre- and post-tool hooks — they guard every call — but not the turn-end judgements (the
     // hooks and the read-back), which judge the developer's turn when it ends, not each piece of work inside it: its
     // own end is the subagent-end hooks', as Claude's SubagentStop is.
@@ -1312,7 +1377,7 @@ export function createAgentLoopTurn(deps) {
     };
     /** A hook that runs for a call runs in a checkout: a patch moves first, and a move that fails blocks the call in words. @param {"pre-tool" | "post-tool"} on @param {string} tool */
     const hookMoved = async (on, tool) => {
-      if (!patchHands?.now() || !hooksFor(doc, on, { tool }).length) return null;
+      if (!patchHands?.now() || !hooksFor(doc, on, { tool, called: calledOf(tool) }).length) return null;
       try {
         await moveFor("hook");
         return null;
@@ -1552,8 +1617,12 @@ export function createAgentLoopTurn(deps) {
       // The skill tool is the skills', not a server's: it stays on the loop's side of the split.
       const loopOwn = skillOn ? [...own, SKILL_TOOL] : own;
       const whole = estimateTokens(sys.text) - estimateTokens(sys.withoutMcp) + estimateTokens(JSON.stringify(tools)) - estimateTokens(JSON.stringify(loopOwn));
-      // A server whose tools load on demand weighs its line in the prompt; the door's own weight goes with them.
-      const parts = live.map((s) => estimateTokens(mcpCore.has(s.name) ? JSON.stringify(mcpDefs.filter((d) => mcpByName.get(d.name)?.conn === s.conn)) : doorLines([{ name: s.name, names: toolsOf(s).map(shortName), note: notes.get(s.name) || "" }])));
+      // A server weighs the tools the request declares of it, and its line in the prompt where the door reaches some of
+      // them; the door's own weight goes with those.
+      const parts = live.map((s) => {
+        const line = mcpLine.find((l) => l.name === s.name);
+        return estimateTokens(`${mcpCore.has(s.name) ? JSON.stringify(mcpDeclared.get(s.name) || []) : ""}${line?.door ? doorLines([{ name: s.name, note: notes.get(s.name) || "" }]) : ""}`);
+      });
       const all = parts.reduce((a, b) => a + b, 0);
       let upTo = 0;
       let given = 0;
@@ -1930,10 +1999,13 @@ export function createAgentLoopTurn(deps) {
           throw e;
         }
       }
-      // The door's find and load (E49): a call through it was unwrapped by the loop into the server's own tool's.
+      // The door's find and load (E49): a call through it was unwrapped by the loop into the server's own tool's. What it
+      // hands is whole, as a server's answer is (s6 g-native): past the result budget, its head and a pointer recall
+      // reads back.
       if (name === MCP_DOOR) {
         if (!mcpIndex) throw new Error("no MCP server is connected in this session");
-        return capResult(name, doorAnswer(input, mcpIndex));
+        const words = doorAnswer(input, mcpIndex);
+        return resultsKey ? settled(name, await keptWhole(name, words)) : capResult(name, words);
       }
       // A server's resources, listed or read (agent/mcp-resources.js): its words redacted and cut as a tool's result.
       if (name === MCP_RESOURCES) {
@@ -1959,7 +2031,8 @@ export function createAgentLoopTurn(deps) {
         return capResult(name, got.text);
       }
       if (isMcpTool(name)) {
-        const t = mcpByName.get(name);
+        // By its own name, as the loop unwraps a call (`unwrapDoor`), or by another it is called by.
+        const t = mcpByName.get(name) ?? mcpByName.get(String(mcpIndex?.aliases?.get(name)?.name));
         if (!t) throw new Error(`no MCP server offers ${name} in this session`);
         const serve = ask ? callServes(t.conn.name, ask, mcpSaid) : null;
         if (!resultsKey) return settled(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, serve, idle: callIdle }));
@@ -2397,6 +2470,7 @@ export function createAgentLoopTurn(deps) {
         // Its own request's prompt where its reply said it: the record's tokens add up memory's rounds inside the call.
         tokens: lastCall.prompt ?? (t ? (Number(t.input) || 0) + read + write : 0),
         reply: t ? Number(t.output) || 0 : 0,
+        names: mcpNames,
       };
     };
     // The person's pictures this turn, as its agent's `attach` numbers them (attach.js): its message's, then those its
@@ -2419,7 +2493,7 @@ export function createAgentLoopTurn(deps) {
             mode: fixedMode,
             model,
             thinking,
-            fork: () => (liveConvo ? { body: { ...forkBase, messages: structuredClone(liveConvo) }, headers: forkHeaders, tokens: liveWeigh?.() ?? null } : null),
+            fork: () => (liveConvo ? { body: { ...forkBase, messages: structuredClone(liveConvo) }, headers: forkHeaders, tokens: liveWeigh?.() ?? null, names: mcpNames } : null),
             cache: cacheSnapshot,
             // An event that carries the round it was launched in keeps it: a team's worker reports at its call's.
             emit: (evt) => onEvent({ round: liveRound ? liveRound() : 0, ...evt }),
@@ -2706,7 +2780,7 @@ export function createAgentLoopTurn(deps) {
         planHeld: host?.planHeld && registry ? () => registry.planHeld(host.id) : null,
         // A fork keeps the main agent's tools as they were sent: what its card goes without is refused in words (SA2).
         notCallable: forked
-          ? { ...FORK_REFUSALS, ...cardRefusals(host?.card, forked.tools), ...(host?.task ? {} : { report: REPORT_NOT_YOURS.fork }), ...(host?.weighs ? WEIGH_REFUSALS : {}) }
+          ? { ...forkGone, ...FORK_REFUSALS, ...cardRefusals(host?.card, forked.tools), ...(host?.task ? {} : { report: REPORT_NOT_YOURS.fork }), ...(host?.weighs ? WEIGH_REFUSALS : {}) }
           : carriesReport
             ? { report: REPORT_NOT_YOURS.main }
             : null,
@@ -2735,6 +2809,7 @@ export function createAgentLoopTurn(deps) {
         observe,
         mcpReadOnly,
         mcpDoor: mcpIndex,
+        mcpCalled,
         // A routine's run calls the connections' tools the person switched it on with, without asking
         // (HarnessV4_SpacesPlugins_Plan A2c): Filament marked them on the chat as the run began; its sub-agents get none.
         acts: host ? new Set() : routineActs(chainMeta),

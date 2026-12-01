@@ -318,7 +318,7 @@ describe("through a turn", () => {
     const names = first.tools.map((/** @type {any} */ x) => x.name);
     assert.ok(names.includes("skill") && names.includes("mcp"), names.join(", "));
     assert.ok(!names.some((/** @type {string} */ n) => n.startsWith("mcp__")), "on demand: its server's tools ride by name only");
-    assert.match(system(first), /\n- fixture-notes: 6 tools/, "its server named in the prompt's MCP line, with how many tools it has");
+    assert.match(system(first), /\n- fixture-notes\n/, "its server named in the prompt's MCP line");
     const resultOf = (/** @type {any} */ body, /** @type {string} */ id) => {
       const c = body.messages.at(-1).content.find((/** @type {any} */ x) => x.tool_use_id === id);
       return typeof c.content === "string" ? c.content : c.content.map((/** @type {any} */ x) => x.text).join("");

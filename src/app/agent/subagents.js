@@ -1010,6 +1010,12 @@ const actedBy = (sa, e) => {
  * @property {boolean | null} cached  its reply read or wrote the provider's cache (null: its usage is not known)
  * @property {number} tokens  the prompt it carried
  * @property {number} [reply]  the tokens its reply wrote, its thinking among them: a fork copies the reply after the prompt
+ * @property {SentNames} [names]  the MCP tools it declares, each by the name it declares it under
+ */
+/**
+ * The MCP tools a request declares, by the name it declares each under: its server and its own name (turn.js
+ * `mcpNames`), which a fork of it maps a call by that name back to.
+ * @typedef {Record<string, { server: string, tool: string }>} SentNames
  */
 /**
  * @typedef {object} LaunchParent  the turn whose `agent` call launched a sub-agent
@@ -1531,6 +1537,7 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {number} maxTokens
  * @property {"turn" | "kept"} from  the running turn's request as it stood, or the last turn's while Filament kept it
  * @property {number} messages  how many messages of the main agent's conversation it copied
+ * @property {SentNames} names  the MCP tools the main agent's request declares, by name: what its calls by them reach
  */
 /**
  * @typedef {object} Opening  one block of context a sub-agent's first message opens with, ahead of its task
@@ -1626,9 +1633,9 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {Set<string>} runs  the turn's runs: this one, and each half of it before a pause
  * @property {Delivery[]} inbox  reports waiting for the loop's next round
  * @property {Set<string>} own  the background sub-agents this turn launched
- * @property {(() => { body: any, headers: Record<string, string>, tokens?: number | null } | null) | null} fork  the loop's
+ * @property {(() => { body: any, headers: Record<string, string>, tokens?: number | null, names?: SentNames } | null) | null} fork  the loop's
  *   request as it stands, and what it carries as the loop weighs it on its line's scale, a window known or not
- *   (`tokens`, null where the loop weighs none; `forkWeight`)
+ *   (`tokens`, null where the loop weighs none; `forkWeight`), and the MCP tools it declares by name (`names`)
  * @property {(() => CacheSnapshot | null) | null} cache  its newest completed request, and when it went out
  * @property {((evt: any) => void) | null} emit  an event on the turn's timeline, at the round it is in
  * @property {boolean} lead  a team's lead runs it: it follows up on its sub-agents with worker
@@ -3791,16 +3798,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * lifetime. Refused in words when there is none. `tokens`: what the fork carries, weighed as a graph task's fork is
    * (`forkWeight`) — the newest request's prompt and reply as its provider counted them, else the request estimated;
    * of a running turn, the larger of that and its conversation as it stands, as its loop weighs it for its own line.
+   * `names`: the MCP tools that request declares, by name.
    * @param {string} chainId @param {LaunchParent | null} parent
-   * @returns {{ ok: true, body: any, from: "turn" | "kept", tokens: number } | { ok: false, error: string }}
+   * @returns {{ ok: true, body: any, from: "turn" | "kept", tokens: number, names: SentNames } | { ok: false, error: string }}
    */
   const forkSource = (chainId, parent) => {
     const live = parent && !parent.live.closed ? parent.live : liveTurnOf(chainId);
     const weigh = (/** @type {CacheSnapshot | null} */ snap, /** @type {any} */ body) => (snap?.tokens ? snap.tokens + (Number(snap.reply) || 0) : estimateBodyTokens(body, "request"));
     const asItStands = live?.fork?.() || null;
-    if (asItStands) return { ok: true, body: asItStands.body, from: "turn", tokens: forkWeight(weigh(live?.cache?.() || null, asItStands.body), asItStands.tokens) };
+    if (asItStands) return { ok: true, body: asItStands.body, from: "turn", tokens: forkWeight(weigh(live?.cache?.() || null, asItStands.body), asItStands.tokens), names: asItStands.names || {} };
     const kept = chains.get(chainId)?.warm || null;
-    if (kept && now() < kept.sentAt + kept.ttlMs) return { ok: true, body: kept.body, from: "kept", tokens: weigh(kept, kept.body) };
+    if (kept && now() < kept.sentAt + kept.ttlMs) return { ok: true, body: kept.body, from: "kept", tokens: weigh(kept, kept.body), names: kept.names || {} };
     return {
       ok: false,
       error: live
@@ -3814,7 +3822,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * the fork would carry at most half its line (`forkPays`), and the main agent's model has a free seat in the pool —
    * else null, and it starts as its view says.
    * @param {string} chainId @param {LaunchParent | null} parent @param {any} doc  the session's settings
-   * @returns {{ ok: true, body: any, from: "turn" | "kept", tokens: number } | null}
+   * @returns {{ ok: true, body: any, from: "turn" | "kept", tokens: number, names: SentNames } | null}
    */
   const warmFork = (chainId, parent, doc) => {
     const live = parent && !parent.live.closed ? parent.live : liveTurnOf(chainId);
@@ -6635,6 +6643,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (base && !base.ok) return { ok: false, error: base.error };
     const forkBody = base && base.ok ? base.body : null;
     const forkFrom = base && base.ok ? base.from : "turn";
+    const forkNames = base && base.ok ? base.names : {};
     // The effort it runs at (HarnessV4_Tasks E23-D5): the launch's, else its row's, else the main agent's (11-05).
     // A fork runs as the main agent's request does, its effort with it: one asked at the level that request went at forks
     // all the same (the review of a8e034ded: a side run's pick of it lost its task the fork) — the level its model's name
@@ -6895,7 +6904,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       work: null,
       shares: null,
       fork: forkBody
-        ? { system: forkBody.system, tools: Array.isArray(forkBody.tools) ? forkBody.tools : [], thinking: forkBody.thinking || null, maxTokens: Number(forkBody.max_tokens) || 0, from: forkFrom, messages: Array.isArray(forkBody.messages) ? forkBody.messages.length : 0 }
+        ? { system: forkBody.system, tools: Array.isArray(forkBody.tools) ? forkBody.tools : [], thinking: forkBody.thinking || null, maxTokens: Number(forkBody.max_tokens) || 0, from: forkFrom, messages: Array.isArray(forkBody.messages) ? forkBody.messages.length : 0, names: forkNames }
         : null,
       settled: null,
       questions: 0,
@@ -11118,7 +11127,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const sa = subs.get(String(id || ""));
       if (!sa?.run) return null;
       // `opens`: how many of the main agent's messages its conversation opens with (`forkTaskAt`).
-      const fork = sa.fork && sa.run.messages ? { system: sa.fork.system, tools: sa.fork.tools, thinking: sa.fork.thinking, maxTokens: sa.fork.maxTokens, messages: sa.run.messages, opens: Number(sa.fork.messages) || 0 } : null;
+      const fork = sa.fork && sa.run.messages ? { system: sa.fork.system, tools: sa.fork.tools, thinking: sa.fork.thinking, maxTokens: sa.fork.maxTokens, messages: sa.run.messages, opens: Number(sa.fork.messages) || 0, names: sa.fork.names } : null;
       const ex = sa.exchanges.at(-1);
       // What a restart notice needs once this process is gone (BUG-26's crash case): the host writes it on its run's
       // start, and the next start reads it there for a run that never ended.

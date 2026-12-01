@@ -22,7 +22,7 @@ import { loadSkills, skillsSections } from "./skills.js";
  * the MCP servers — what they add to the prompt, for `/autofit` (HarnessV3-Tools TL-D22). `supervise`: a team's lead
  * reads along with its workers (HarnessV3-TaskGraph-v2 §12) — the lead's prompt, and a worker's, say so.
  * @param {{ cfg: any, doc: any, root: string, readerModel?: string, off?: readonly string[],
- *   web?: { fetch?: boolean, search?: boolean } | null, mcp?: readonly { name: string, tools: number, names?: readonly string[] }[],
+ *   web?: { fetch?: boolean, search?: boolean } | null, mcp?: readonly { name: string, tools?: number, door?: boolean, note?: string }[],
  *   host?: { readOnly?: boolean, asks?: boolean, team?: { name: string, role: string, words: string } | null,
  *     task?: { id: string, review: boolean } | null, card?: { name: string, thinks: string, asked?: boolean } | null } | null,
  *   lead?: { name: string, persona: string, members?: readonly import("../../core/roster.js").Member[] | null, models?: import("./prompt.js").TeamModels | null, readOnly?: boolean, held?: boolean } | null, requestSystem?: string,
@@ -56,7 +56,7 @@ ${hooksSaid}`] : [];
   const env = environment ? environmentText(environment, { model, window }) : "";
   const team = host?.team || null;
   const worker = team ? { team: team.name, words: team.words } : null;
-  /** @param {readonly { name: string, tools: number, names?: readonly string[] }[]} servers */
+  /** @param {readonly { name: string, tools?: number, door?: boolean, note?: string }[]} servers */
   const promptOf = (servers) => systemPromptFor({ root, delegateRead: !!readerModel, toolsOff: off, web, mcp: servers, overlay, subagent: !!host, attended: !!host?.asks && !team, readOnly: !!host?.readOnly, card: host?.card || null, task: host?.task ? (host.task.review ? "review" : "work") : null, lead, worker, environment: env, graph, asks, supervise, noTools, added, browser, parallel, trailer });
   /** @param {string} p */
   const textOf = (p) => [requestSystem, p, instr?.text || ""].filter((x) => x && String(x).trim()).join("\n\n");
