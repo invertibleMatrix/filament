@@ -99,7 +99,7 @@ describe("the words (pure)", () => {
 
   test("Skills takes Abilities' place in the Library, and a skill has an address of its own", () => {
     // Connectors is a part of Plugins & Connectors since the owner's of 11-09 (test/library-plugins-connectors.test.js).
-    assert.deepEqual(LIBRARY_PAGES, ["agents", "skills", "memory", "plugins"]);
+    assert.deepEqual(LIBRARY_PAGES, ["agents", "skills", "memory", "plugins", "accounts"]);
     assert.equal(routeFor("library", { page: "skills", scope: "unity-cli" }), "#/library/skills/unity-cli");
     assert.deepEqual(parseRoute("#/library/skills/unity-cli"), { kind: "library", page: "skills", scope: "unity-cli" });
     // (fails before: yes — Hunter's find: an old bookmark of Abilities opened Agents and teams)

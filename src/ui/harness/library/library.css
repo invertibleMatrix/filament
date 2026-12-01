@@ -456,3 +456,74 @@
 .skl-add-preview > span { display: block; min-height: 1.2em; }
 .skl-add-old { color: var(--aq-label-3); }
 .skl-add-new { margin: 0 -10px; padding: 0 10px; background: color-mix(in oklab, var(--color-sys-green) 16%, transparent); color: var(--aq-label); }
+
+/* ---- Accounts & limits (ui-limits): the accounts' cards beside what spends them, the resets ahead and how a bar reads ---- */
+.acl { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; max-width: 1240px; padding-top: 6px; }
+@container (max-width: 900px) { .acl { grid-template-columns: minmax(0, 1fr); } }
+.acl-acts { display: inline-flex; align-items: center; gap: 8px; }
+.acl-acts[hidden], .acl-btn[hidden] { display: none; }
+.acl-checked { font-size: var(--text-ui-xs); color: var(--aq-label-3); font-variant-numeric: tabular-nums; }
+.acl-btn { display: inline-flex; align-items: center; gap: 5px; }
+.acl-btn-ic, .acl-ic { display: inline-flex; flex: none; }
+.acl-btn-ic svg, .acl-ic svg { width: 13px; height: 13px; }
+/* An account: its tile, name and plan, who and what is on it, its fullest window's tag, its buttons. */
+.acl-card { margin-bottom: 12px; padding: 14px 16px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.acl-card.is-warn { border-color: color-mix(in oklab, var(--color-sys-orange) 45%, var(--aq-hairline)); }
+.acl-card.is-error { border-color: color-mix(in oklab, var(--color-sys-red) 50%, var(--aq-hairline)); }
+.acl-head { display: flex; align-items: center; gap: 12px; }
+:is(.acl-head, .acl-qr) > .now-tile { width: 28px; height: 28px; margin-top: 0; border-radius: 8px; }
+:is(.acl-head, .acl-qr) > .now-tile svg { width: 16px; height: 16px; }
+.acl-who { flex: 1; min-width: 0; }
+.acl-name { display: flex; align-items: center; gap: 8px; font-size: var(--text-ui-base); font-weight: 600; color: var(--aq-label); }
+.acl-plan { padding: 0 6px; border: 1px solid var(--aq-hairline); border-radius: 5px; font-size: var(--text-ui-2xs); font-weight: 600; line-height: 18px; color: var(--aq-label-2); }
+.acl-sub { margin-top: 1px; overflow: hidden; font-size: var(--text-ui-xs); color: var(--aq-label-2); text-overflow: ellipsis; white-space: nowrap; }
+.acl-tag { flex: none; padding: 0 8px; border-radius: 6px; background: var(--color-surface-hover); font-size: var(--text-ui-xs); font-weight: 600; line-height: 22px; color: var(--aq-label-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.acl-tag.is-warn { background: color-mix(in oklab, var(--color-sys-orange) 16%, transparent); color: var(--color-sys-orange-text); }
+.acl-tag.is-error { background: color-mix(in oklab, var(--color-sys-red) 16%, transparent); color: var(--color-sys-red-text); }
+/* A window: its name, its bar with the even pace's tick, its share, its reset. */
+.acl-wins { display: grid; gap: 11px; margin: 14px 0 2px 40px; }
+.acl-win { display: grid; grid-template-columns: 120px minmax(0, 1fr) 42px 210px; align-items: center; gap: 12px; font-size: var(--text-ui-sm); }
+.acl-wl { color: var(--aq-label-2); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.acl-wb { position: relative; display: block; height: 6px; border-radius: 3px; background: var(--aq-bar); }
+.acl-wf { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--aq-label-2); }
+.acl-win.is-warn .acl-wf { background: var(--color-sys-orange); }
+.acl-win.is-error .acl-wf { background: var(--color-sys-red); }
+.acl-wp { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--aq-label); }
+.acl-wv { text-align: right; font-weight: 600; color: var(--aq-label); font-variant-numeric: tabular-nums; }
+.acl-win.is-warn .acl-wv { color: var(--color-sys-orange-text); }
+.acl-win.is-error .acl-wv { color: var(--color-sys-red-text); }
+.acl-wr { font-size: var(--text-ui-xs); color: var(--aq-label-2); font-variant-numeric: tabular-nums; }
+@container (max-width: 640px) { .acl-wins, .acl-foot { margin-left: 0; } .acl-win { grid-template-columns: 96px minmax(0, 1fr) 42px; } .acl-wr { grid-column: 2 / -1; } }
+.acl-foot { display: flex; align-items: center; gap: 8px; margin: 12px 0 0 40px; padding-top: 10px; border-top: 1px solid var(--aq-hairline); font-size: var(--text-ui-xs); color: var(--aq-label-2); }
+.acl-foot.is-warn > .acl-ic { color: var(--color-sys-orange-text); }
+.acl-foot.is-error > .acl-ic { color: var(--color-sys-red-text); }
+.acl-foot > .zc-btn { margin-left: auto; }
+/* Plans that don't report limits, and the agents turned off. */
+.acl-h3 { margin: 20px 0 8px; font-size: var(--text-ui-xs); font-weight: 600; color: var(--aq-label-2); }
+.acl-quiets { border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.acl-qr { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
+.acl-qr + .acl-qr { border-top: 1px solid var(--aq-hairline); }
+.acl-qr .acl-name { font-weight: 500; }
+.acl-off { margin: 10px 0 0; font-size: var(--text-ui-xs); color: var(--aq-label-3); }
+/* Beside: Spending now, the resets ahead, how a bar reads. */
+.acl-side { display: flex; flex-direction: column; gap: 12px; }
+.acl-box { padding: 12px 14px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.acl-bh { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-size: var(--text-ui-xs); font-weight: 600; color: var(--aq-label-2); }
+.acl-sba { margin: 10px 0 2px; font-size: var(--text-ui-2xs); font-weight: 600; color: var(--aq-label-3); }
+.acl-sr { display: flex; align-items: center; gap: 8px; width: calc(100% + 12px); margin: 0 -6px; padding: 4px 6px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--text-ui-sm); color: var(--aq-label); text-align: left; cursor: pointer; }
+.acl-sr:hover { background: var(--color-surface-hover); }
+.acl-sr:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: -2px; }
+.acl-sr-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acl-sr-k { flex: none; font-size: var(--text-ui-2xs); color: var(--aq-label-3); }
+.acl-cal { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin-top: 6px; font-size: var(--text-ui-xs); }
+.acl-cal-t { color: var(--aq-label); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.acl-cal-w { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--aq-label-2); }
+.acl-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--color-sys-red); }
+.acl-quiet { margin: 0; font-size: var(--text-ui-xs); line-height: 1.45; color: var(--aq-label-2); }
+.acl-sample { margin: 12px 0 14px; }
+/* Nobody signed in: the agents whose plans report limits, each with what signs it in. */
+.acl-empty { grid-column: 1 / -1; max-width: 560px; margin: 40px auto; text-align: center; }
+.acl-empty > h3 { margin: 12px 0 6px; font-size: var(--text-ui-lg); font-weight: 600; color: var(--aq-label); }
+.acl-big { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--aq-card); color: var(--aq-label-2); }
+.acl-big svg { width: 24px; height: 24px; }
+.acl-empty > .acl-quiets { margin-top: 18px; text-align: left; }

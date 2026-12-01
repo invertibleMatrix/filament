@@ -329,6 +329,33 @@ export function gaugeOf(a) {
 }
 
 /**
+ * How every account on reads at a glance, as the Library's Accounts & limits row shows it: the fullest window among
+ * them — its share, 0..1, full once spent (`gaugeOf`), and how it reads (`readsAs`) — and the accounts that are spent
+ * (`glanceOf`'s red: a window extra usage doesn't cover, or a plan that stopped), each with when it is free again. A
+ * null share where no account reads a window.
+ * @param {AgentRow[]} rows
+ * @returns {{ share: number | null, reads: string, spent: { row: AgentRow, freeAt: number | null }[] }}
+ */
+export function limitsGlance(rows) {
+  /** @type {number | null} */
+  let share = null;
+  let reads = "";
+  /** @type {{ row: AgentRow, freeAt: number | null }[]} */
+  const spent = [];
+  for (const r of rows) {
+    const a = r.account;
+    if (r.off || !a) continue;
+    if (!a.signedOut && glanceOf(a).tone === "error") spent.push({ row: r, freeAt: a.freeAt });
+    const f = gaugeOf(a);
+    if (f != null && (share == null || f > share)) {
+      share = f;
+      reads = readsAs(a, fullestOf(a));
+    }
+  }
+  return { share, reads, spent };
+}
+
+/**
  * What Check now does, by agent: its tooltip. Claude's throwaway agent says who it runs as and reads its plan's windows
  * with `/usage`, and goes. @param {AgentRow} r
  */
@@ -382,6 +409,19 @@ export function summaryWords(r, now = Date.now()) {
   }
   return `${who} — ${a.noWindows || notYetWords(r)}`;
 }
+
+/** Whether nobody is signed in, as the agent said. @param {AgentRow} r */
+export const nobody = (r) => !!r.account?.identity && (r.account.signedOut || r.account.identity.kind === "none");
+/** Who the account runs as, as the agent said; null before it said, or with nobody signed in. @param {AgentRow} r */
+export const whoOf = (r) => (r.account?.identity && !nobody(r) ? r.account.identity : null);
+
+/**
+ * Where an account stands for what can be done with it: turned off, signing in, someone signed in (named, or as nobody
+ * said whom: `signedInUnnamed`), nobody signed in, or not heard from yet.
+ * @param {AgentRow} r
+ * @returns {"off" | "signing" | "in" | "out" | "unknown"}
+ */
+export const accountState = (r) => (r.off ? "off" : r.signingIn ? "signing" : whoOf(r) || signedInUnnamed(r.account) ? "in" : nobody(r) ? "out" : "unknown");
 
 /**
  * Whether an account can take a turn now, as far as its agent said: on, signed in — as someone it named, or as nobody

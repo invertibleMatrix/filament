@@ -2,8 +2,8 @@
 // The Library (proposal_ux §4.15, phase 7): what Filament keeps for you across chats, each kind on a page of its own —
 // Agents and teams, Skills (HarnessV4_Skills_Plan S1-6), Memory, Plugins & Connectors (HarnessV4_SpacesPlugins_Plan
 // B5's Plugins and the Connectors of the owner's word of 10-26, Settings › MCP servers before it, one page since the
-// owner's of 11-09: a plugin brings connectors, and a connector is an MCP server without the rest); its
-// last, Artifacts, keeps its page (`#/artifacts`). A full-frame screen over
+// owner's of 11-09: a plugin brings connectors, and a connector is an MCP server without the rest), Accounts & limits
+// (ui-limits: every coding agent account's plan at once); Artifacts keeps its page (`#/artifacts`). A full-frame screen over
 // the conversation, as Settings is: the crumb "Library › <page>" — "Library › Skills › <name>" on a skill's own page,
 // with Back to Skills — with Back to chat, its
 // title and line, then the page. The left bar's Library rows open it, and Settings keeps a row where each page left;
@@ -16,6 +16,7 @@ import { renderLibraryAgents } from "./agents.js";
 import { renderSkills, renderSkillPage, skillsPlace } from "./skills.js";
 import { renderMemoryBrowser } from "./memory.js";
 import { renderPlugins } from "./plugins.js";
+import { renderAccounts } from "./accounts.js";
 import { state } from "../state.js";
 import { agentsLabel, teamsOn } from "../../lib/teams-on.js";
 
@@ -45,6 +46,12 @@ export const LIBRARY = Object.freeze({
     icon: "puzzle",
     line: "Connectors are MCP servers: tools from other programs. A plugin brings connectors along with skills, commands and scripts. Every engine in a chat — Filament's own agent, Claude Code, Codex, Cursor — can use what is on here. Installing a plugin runs nothing.",
   }),
+  // ui-limits (the owner's design of 11-30): every coding agent account's plan at once.
+  accounts: Object.freeze({
+    label: "Accounts & limits",
+    icon: "gauge",
+    line: "How much of each coding agent's plan is left, when it resets, and what is spending it now, as each agent reports it.",
+  }),
 });
 
 /** The agents' page while Settings › Experimental's Teams switch is off (src/ui/lib/teams-on.js): your agents alone. */
@@ -56,9 +63,11 @@ const AGENTS_ALONE = Object.freeze({ ...LIBRARY.agents, line: "Agents any chat c
  *   the plugin Plugins & Connectors opens, the skill whose page Skills opens; `part`: the part of the page its address
  *   named (`connectors`)
  * @param {{ onClose: () => void, onToast?: (msg: string, kind?: string) => void, getChain?: () => string | undefined,
- *   onChanged?: () => void, start?: string | null, onCraft?: (skill: string) => void }} cb
+ *   onChanged?: () => void, start?: string | null, onCraft?: (skill: string) => void,
+ *   accounts?: Omit<Parameters<typeof renderAccounts>[1], "acts" | "onToast"> }} cb
  *   `onChanged`: an agent, a team or a list of seats changed; `start`: what Agents and teams opens on ("new", "new-team",
- *   "groups", "agents")
+ *   "groups", "agents"); `accounts`: what Accounts & limits reads and does (the app's accounts and agents keepers, its
+ *   sheets, Now)
  */
 export function renderLibrary(host, at, cb) {
   const page = /** @type {keyof typeof LIBRARY} */ (Object.hasOwn(LIBRARY, at.page) ? at.page : "agents");
@@ -108,6 +117,8 @@ export function renderLibrary(host, at, cb) {
   else if (page === "plugins") {
     const atConnectors = at.part === "connectors" || libraryOf(String(taken?.section || ""))?.page === "connectors";
     renderPlugins(body, { ...cb, open: at.scope || null, connectors: { at: atConnectors, start: taken?.start || null, finish: taken?.finish || null } });
+  } else if (page === "accounts") {
+    if (cb.accounts) renderAccounts(body, { ...cb.accounts, onToast: cb.onToast, acts: titleActs });
   } else renderMemoryBrowser(body, { ...cb, scope: at.scope || null });
   if (taken) lightRow(body, taken);
 }

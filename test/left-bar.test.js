@@ -324,9 +324,10 @@ describe("the left bar's parts", () => {
   const sidebar = src("sidebar.js");
   const now = src("now-list.js");
 
-  test("the Library at the foot: Agents and teams, Skills, Memory, Plugins & Connectors, Artifacts, each opened through the page", () => {
-    // Plugins and Connectors are one row since the owner's of 11-09 (test/library-plugins-connectors.test.js).
-    const labels = ["Agents and teams", "Skills", "Memory", "Plugins & Connectors", "Artifacts"];
+  test("the Library at the foot: Agents and teams, Skills, Memory, Plugins & Connectors, Artifacts, Accounts & limits, each opened through the page", () => {
+    // Plugins and Connectors are one row since the owner's of 11-09 (test/library-plugins-connectors.test.js); Accounts &
+    // limits is the last since the owner's design of 12-01 (test/accounts-page.test.js).
+    const labels = ["Agents and teams", "Skills", "Memory", "Plugins & Connectors", "Artifacts", "Accounts & limits"];
     for (const label of labels) assert.ok(sidebar.includes(`label: "${label}"`), label);
     const at = labels.map((label) => sidebar.indexOf(`label: "${label}"`));
     assert.deepEqual([...at].sort((a, b) => a - b), at, "in that order (the Designer's of 10-26)");

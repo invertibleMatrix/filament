@@ -5,7 +5,8 @@
 // what finished, every project; D7) — under the rest while "Now on top" is off —, Pinned while something is, and
 // Projects (the archive's chats grouped by memory project, or by time) under a header with Add project and the
 // filter menu (Group by, Sort by, Now on top, Show archived, Rounds and agents, Expand or collapse all: V6) — and the
-// Library at the foot (Agents and teams, Skills, Memory, Plugins & Connectors, Artifacts, each with its count: V4), which
+// Library at the foot (Agents and teams, Skills, Memory, Plugins & Connectors, Artifacts, each with its count: V4; and
+// Accounts & limits, with the fullest plan window's gauge in place of a count: the owner's design of 12-01), which
 // folds as Now does (the owner's word of 10-26). One chat, one place (the Designer's of 10-27, on the owner's words:
 // "two same things showing at the same time is not a good design"): a chat Now has a row of its own for stands there and
 // not under its project or Pinned, and a pinned chat stands under Pinned alone — so it is selected in one place. It
@@ -16,7 +17,7 @@
 // pin on hover, the context menu); wide — the bar dragged past 300 px, or a window 2200 px or wider — each row gets a
 // second line, where it works and what it does. A team on the side of a chat stands under its row, "↳ BugHunters" with
 // a "side" tag and its state (HarnessV4_Tasks U13-D5). Hidden (Ctrl+B), the bar leaves its rail: New chat, Search, Now with
-// its count (pointing at it lists Now; a press opens the row picked), Projects, the Library's five and Settings. A chat
+// its count (pointing at it lists Now; a press opens the row picked), Projects, the Library's six and Settings. A chat
 // that has no archive row yet — its first turn is streaming — is drawn as a local row under its project from what the
 // developer typed, so a chat is visible from its first message; the archive's row replaces it when the record lands.
 // Live marks come from the /api/events fan-out (each run's move, `run-moved`; a run's chain mapped once from the runs list).
@@ -34,6 +35,8 @@ import { createDeskInbox } from "./desk-inbox.js";
 import { createDeskWork } from "./desk-work.js";
 import { holdersWhileSent, teamLine } from "./lib/now.js";
 import { makerMark, makerOf, runOn } from "./lib/makers.js";
+import { accountName, limitsGlance, toneOf, whenWords } from "../lib/accounts.js";
+import { gaugeSvg, stateColor } from "./widgets/kit.js";
 import { barHold, notePlaces, playMoves } from "./bar-flight.js";
 import { WORDS } from "./lib/words.js";
 import { agentsCount } from "./lib/agent-cards.js";
@@ -61,8 +64,9 @@ const LIB_OPEN_KEY = "harness.sidebar.libraryOpen";
 /** What a non-interactive row is, in a word, for its badge. */
 const KIND_LABEL = { tick: "round", subagent: "agent" };
 /**
- * The Library's five (proposal_ux §4.1, §4.15; Plugins, HarnessV4_SpacesPlugins_Plan B5, and Connectors, the
- * Designer's of 10-26, one row since the owner's of 11-09): each page's name, glyph and what it holds.
+ * The Library's six (proposal_ux §4.1, §4.15; Plugins, HarnessV4_SpacesPlugins_Plan B5, and Connectors, the
+ * Designer's of 10-26, one row since the owner's of 11-09; Accounts & limits, the owner's design of 12-01): each
+ * page's name, glyph and what it holds.
  */
 const LIBRARY = /** @type {const} */ ([
   { id: "agents", label: "Agents and teams", icon: "atSign", tip: "Your agents and teams, and the models each runs on by default" },
@@ -70,6 +74,7 @@ const LIBRARY = /** @type {const} */ ([
   { id: "memory", label: "Memory", icon: "brain", tip: "What Filament knows" },
   { id: "plugins", label: "Plugins & Connectors", icon: "puzzle", tip: "Your connectors (MCP servers) and Claude Code's and Codex's plugins: the tools your chats reach" },
   { id: "artifacts", label: "Artifacts", icon: "shapes", tip: "The pages your agents made" },
+  { id: "accounts", label: "Accounts & limits", icon: "gauge", tip: "How much of each coding agent's plan is left, when it resets, and what is spending it" },
 ]);
 /**
  * A Library row's name and what it holds, the agents' page as Settings › Experimental's Teams switch has it
@@ -123,7 +128,8 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   onChanged: () => void, onReveal?: () => void,
  *   onAddProject?: () => void, onRename?: (s: any, title: string) => void, onToast?: (msg: string, kind?: string) => void,
  *   onForkSession?: (s: any) => void, onLoadSession?: (s: any) => void, onSearch?: () => void, onSettings: () => void,
- *   onLibrary?: (page: "agents" | "skills" | "memory" | "artifacts" | "plugins") => void, onSpace?: (project: string, tab?: string) => void,
+ *   onLibrary?: (page: "agents" | "skills" | "memory" | "artifacts" | "plugins" | "accounts") => void, onSpace?: (project: string, tab?: string) => void,
+ *   limits?: { rows: () => import("../lib/accounts.js").AgentRow[], listen: (fn: () => void) => () => void },
  *   onSpacePlaces?: (project: string) => void,
  *   onYourSpace?: () => void,
  *   onOpenThread?: (session: any, thread: string) => void, onOpenFolder?: () => void,
@@ -142,7 +148,8 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   `onComeBacks`: it set the chats' come-backs right (the Designer's of 10-27); `onSpaces`: which projects have a Space,
  *   and the Spaces of your own, moved (`spaceFor`); `viewOnly`: the page is a view-only device's, which starts nothing
  *   — no project added, no folder opened, no Space made (p4-view-ui); `openThere`: another machine's chat opened —
- *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page
+ *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
+ *   accounts, whose fullest window Accounts & limits' row shows (the app's accounts keeper)
  * @param {HTMLElement | null} [rail]  the rail the hidden bar leaves (shell.js); its buttons are drawn here
  */
 export function createSidebar(host, cb, rail = null) {
@@ -645,12 +652,14 @@ export function createSidebar(host, cb, rail = null) {
   const libRow = {};
   /** @type {Record<string, HTMLElement>} */
   const libName = {};
+  /** Whose plan is spent and until when, as Accounts & limits' row says it in its tooltip (`paintLimits`). */
+  let limitsSaid = "";
   const libRows = LIBRARY.map((it) => {
-    libCount[it.id] = h("span", { class: "lib-count" });
+    libCount[it.id] = h("span", { class: it.id === "accounts" ? "lib-count lib-limits" : "lib-count" });
     libName[it.id] = h("span", { class: "lib-label" }, libLabel(it));
     const row = h("button", { class: "lib-row", type: "button", onclick: () => cb.onLibrary?.(it.id) },
       h("span", { class: "lib-ic", html: /** @type {any} */ (ICONS)[it.icon] }), libName[it.id], libCount[it.id]);
-    tooltip(row, { title: () => libTip(it) });
+    tooltip(row, { title: () => (it.id === "accounts" && limitsSaid ? `${libTip(it)}. ${limitsSaid}.` : libTip(it)) });
     libRow[it.id] = row;
     return row;
   });
@@ -892,6 +901,33 @@ export function createSidebar(host, cb, rail = null) {
       ...LIBRARY.map((it) => railLib[it.id]),
       btn("Settings", "settings", () => cb.onSettings(), "Ctrl+,")));
   }
+
+  /** What Accounts & limits' row shows now: a read that changes nothing draws nothing. */
+  let limitsShown = "";
+  /**
+   * Accounts & limits' row (ui-limits): the fullest window among every account on — its gauge and share, amber from 80 %,
+   * red once spent — and a red dot where an account is spent, its tooltip saying whose and until when; blank where no
+   * account reads a window. Drawn on each read of the accounts.
+   */
+  const paintLimits = () => {
+    const g = limitsGlance(cb.limits?.rows() || []);
+    const t = Date.now();
+    limitsSaid = g.spent.map((s) => `${accountName(s.row)} is spent${s.freeAt != null && s.freeAt > t ? ` until ${whenWords(s.freeAt, t)}` : ""}`).join(". ");
+    const pct = g.share == null ? "" : `${Math.round(g.share * 100)}%`;
+    const key = JSON.stringify([pct, g.reads, limitsSaid]);
+    if (key === limitsShown) return;
+    limitsShown = key;
+    const tone = toneOf(g.reads);
+    const slot = libCount.accounts;
+    slot.classList.toggle("is-warn", tone === "warn");
+    slot.classList.toggle("is-error", tone === "error");
+    slot.replaceChildren(
+      ...(g.share == null ? [] : [h("span", { class: "lib-gauge", html: gaugeSvg({ width: 16, stroke: 2.5, f: g.share, color: stateColor(g.reads, "var(--color-foreground-subtle)") }) }), pct]),
+      ...(g.spent.length ? [h("span", { class: "lib-spent", "aria-hidden": "true" })] : []));
+    railLib.accounts?.setAttribute("aria-label", ["Accounts & limits", pct ? `fullest window ${pct}` : "", limitsSaid].filter(Boolean).join(", "));
+  };
+  cb.limits?.listen(paintLimits);
+  paintLimits();
 
   // --- data ---
   // The tree is the archive's projects (every folder named, with or without chats yet) joined with the sessions

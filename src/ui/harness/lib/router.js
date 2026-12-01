@@ -18,8 +18,8 @@ import { isArtifactName } from "./artifacts.js";
 
 /** A session's views, Chat first: the one its bare address shows; then in the tabs' order (proposal_ux D4). */
 export const VIEWS = Object.freeze(["chat", "overview", "side", "team", "plan"]);
-/** The Library's own pages, in the left bar's order (its last, Artifacts, keeps `#/artifacts`). */
-export const LIBRARY_PAGES = Object.freeze(["agents", "skills", "memory", "plugins"]);
+/** The Library's own pages, in the left bar's order (Artifacts, between Plugins & Connectors and Accounts & limits, keeps `#/artifacts`). */
+export const LIBRARY_PAGES = Object.freeze(["agents", "skills", "memory", "plugins", "accounts"]);
 /**
  * The Library's addresses that name a part of a page, by the page that holds it: Connectors, a page of its own until
  * the owner's of 11-09, is a part of Plugins & Connectors. Its address, and every door that opened it, lands on that

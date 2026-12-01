@@ -19,7 +19,8 @@
 // the events feed announces); every change goes through the routes, a refusal said in the server's words. Built with
 // an injected `h`, `api`, menu and dialogs, so it runs on the fake DOM.
 import { h } from "../../lib/dom.js";
-import { COVERED, accountName, cap, checkWords, keyWords, maskEmail, percentWords, readsAs, resetWords, signedInUnnamed, toneOf, windowName, windowTag } from "../../lib/accounts.js";
+import { COVERED, accountName, accountState, cap, checkWords, keyWords, maskEmail, nobody, percentWords, readsAs, resetWords, signedInUnnamed, toneOf, whoOf, windowName, windowTag } from "../../lib/accounts.js";
+import { accountActs } from "../lib/account-acts.js";
 import { supportsRows } from "../../lib/agent-profile.js";
 import { api } from "../lib/api.js";
 import { onBus } from "../lib/bus.js";
@@ -68,11 +69,6 @@ const styleWords = (r) =>
       ? `Each account signs in on ${r.agentName.replace(/ \(.*\)$/, "")}'s page, which makes it a key of its own.`
       : `${cap(r.oneAccount || "it keeps one login on this computer")}.`;
 
-/** Whether nobody is signed in, as the agent said. @param {AgentRow} r */
-const nobody = (r) => !!r.account?.identity && (r.account.signedOut || r.account.identity.kind === "none");
-/** Who the account runs as, as the agent said; null before it said, or with nobody signed in. @param {AgentRow} r */
-const whoOf = (r) => (r.account?.identity && !nobody(r) ? r.account.identity : null);
-
 /**
  * @param {HTMLElement} body
  * @param {{ accounts: AccountKeeper, agents: AgentsKeeper, signIn: (upstream: string) => void, install: (id: string) => void,
@@ -97,44 +93,19 @@ export function renderAgents(body, cb, io = {}) {
   const keeper = cb.accounts;
   const agents = cb.agents;
 
-  /** The rows a person is acting on (a check, a sign-out…), by upstream: their buttons wait. @type {Set<string>} */
-  const busy = new Set();
+  // An account's acts, shared with the Library's Accounts & limits (lib/account-acts.js): the accounts being acted on
+  // (`busy`), and the page held while a menu of it is open.
+  const shared = accountActs(
+    { keeper, signIn: cb.signIn, useResetCredit: cb.useResetCredit, toast, paint: () => paint() },
+    { h: m, api: call, confirm: ask, dialog: openDialog, menu: menuOf },
+  );
+  const { busy, menusOn, openMenu, word } = shared;
   /** The agents a person is acting on (connect, turn off, remove…), by entry: their buttons wait. @type {Set<string>} */
   const working = new Set();
   /** The emails asked to be shown, by upstream. @type {Set<string>} */
   const shown = new Set();
   /** What the list is searched for. */
   let query = "";
-  /**
-   * The ⋯ buttons a menu of the page's stands on: while any does, the page stands as it is, then draws what was read
-   * meanwhile — a card drawn anew under a menu took its ⋯ away, and the menu with it (the owner's of 11-05: every menu
-   * here closed a couple of seconds after it opened, at the accounts' next read).
-   * @type {Set<HTMLElement>}
-   */
-  const menusOn = new Set();
-  /** @param {any[]} items @param {{ anchor: HTMLElement, align?: "start" | "end", width?: number }} o */
-  const openMenu = (items, o) => {
-    // A second press on its ⋯ closes the menu there, and opens none.
-    if (menusOn.has(o.anchor)) return void menuOf(items, o);
-    menusOn.add(o.anchor);
-    const letGo = () => {
-      menusOn.delete(o.anchor);
-      paint();
-    };
-    menuOf(items, { ...o, onClose: () => {
-      // A press elsewhere closed it: the page holds until that press ends, so the button it began on is the one it
-      // ends on.
-      const ev = typeof window === "undefined" ? null : window.event;
-      if (ev?.type !== "pointerdown") return letGo();
-      const later = () => {
-        window.removeEventListener("pointerup", later, true);
-        window.removeEventListener("pointercancel", later, true);
-        setTimeout(letGo, 0);
-      };
-      window.addEventListener("pointerup", later, true);
-      window.addEventListener("pointercancel", later, true);
-    } });
-  };
 
   /** @param {string} variant @param {string} label @param {() => void} onClick @param {{ disabled?: boolean, title?: string, cls?: string }} [x] */
   const btn = (variant, label, onClick, x = {}) =>
@@ -165,143 +136,7 @@ export function renderAgents(body, cb, io = {}) {
 
   // ---- an account ---------------------------------------------------------------------------------------------------
 
-  /**
-   * Ask of an account through its route; the account as it then stands replaces the page's copy, a refusal is said.
-   * @param {AgentRow} r @param {string} path @param {string} failed
-   */
-  const word = async (r, path, failed) => {
-    busy.add(r.upstream);
-    paint();
-    try {
-      const out = await call(`/agent-accounts/${encodeURIComponent(r.upstream)}${path}`, { method: "POST" });
-      if (out?.agent) keeper.keep(out.agent);
-    } catch (e) {
-      toast(`${failed}: ${errText(e)}`, "err");
-    } finally {
-      busy.delete(r.upstream);
-      paint();
-    }
-  };
-
-  /**
-   * A name asked for on a dialog and handed to `submit`; the server's refusal stays on the dialog, under the field.
-   * @param {{ title: string, description: string, value?: string, confirm: string, submit: (name: string) => Promise<void> }} x
-   */
-  const askName = (x) => {
-    const input = /** @type {HTMLInputElement} */ (m("input", {
-      class: "zc-input cag-name-input", type: "text", value: x.value || "", maxlength: "40", spellcheck: "false",
-      placeholder: "Work", "aria-label": "The account's name",
-    }));
-    const error = m("p", { class: "cag-error", role: "alert" });
-    let sending = false;
-    const go = async () => {
-      if (sending) return;
-      const name = String(input.value || "").trim();
-      if (!name) return void error.replaceChildren("Name the account.");
-      sending = true;
-      try {
-        await x.submit(name);
-        d.close();
-      } catch (e) {
-        error.replaceChildren(`${cap(errText(e))}.`);
-      } finally {
-        sending = false;
-      }
-    };
-    input.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        void go();
-      }
-    });
-    const d = openDialog({
-      title: x.title,
-      description: x.description,
-      body: m("div", { class: "cag-ask" }, input, error),
-      actions: [{ label: "Cancel", variant: "outline", onClick: () => d.close() }, { label: x.confirm, onClick: () => void go() }],
-    });
-    input.focus();
-  };
-
-  /** A new account of the agent `base` runs: named, then signed in at once. @param {AgentRow} base */
-  const add = (base) =>
-    askName({
-      title: `Add a ${base.agentName} account`,
-      description: base.style === "key"
-        ? "Name it so you can tell it apart — Work, Personal. You sign it in next, on Cursor's page."
-        : "Name it so you can tell it apart — Work, Personal. You sign it in next; it keeps a login of its own.",
-      confirm: "Add and sign in",
-      submit: async (name) => {
-        const out = await call("/agent-accounts", { method: "POST", body: { from: base.upstream, name } });
-        keeper.keep(out.agent);
-        cb.signIn(out.agent.upstream);
-      },
-    });
-
-  /** @param {AgentRow} r */
-  const rename = (r) =>
-    askName({
-      title: `Rename ${accountName(r)}`,
-      description: `The name tells it apart from ${r.agentName}'s other accounts.`,
-      value: r.label,
-      confirm: "Rename",
-      submit: async (name) => {
-        const out = await call(`/agent-accounts/${encodeURIComponent(r.upstream)}`, { method: "PATCH", body: { name } });
-        keeper.keep(out.agent);
-      },
-    });
-
-  /** @param {AgentRow} r */
-  const remove = async (r) => {
-    const yes = await ask({
-      title: `Remove ${accountName(r)}?`,
-      description: r.style === "key"
-        ? "Filament forgets its key. The key stays valid at Cursor until it expires, or until you revoke it in Cursor's dashboard."
-        : "Its sign-in on this computer goes with it.",
-      confirmLabel: "Remove",
-      destructive: true,
-    });
-    if (!yes) return;
-    busy.add(r.upstream);
-    paint();
-    try {
-      await call(`/agent-accounts/${encodeURIComponent(r.upstream)}`, { method: "DELETE" });
-    } catch (e) {
-      toast(`Couldn't remove ${accountName(r)}: ${errText(e)}`, "err");
-    } finally {
-      busy.delete(r.upstream);
-      paint();
-    }
-  };
-
-  /** @param {AgentRow} r */
-  const signOut = async (r) => {
-    const yes = await ask({
-      title: `Sign out of ${accountName(r)}?`,
-      description: r.style === "key"
-        ? "Filament forgets the key Cursor made for this account. The key stays valid at Cursor until it expires, or until you revoke it in Cursor's dashboard."
-        : r.keyKept
-          ? "Filament forgets the key it keeps for this account. Sign in takes one again."
-          : r.added
-            ? "Its sign-in goes from the folder Filament keeps for it. Sign in brings one back."
-            : `This signs ${r.agentName} out on this computer — its own CLI too, wherever you use it.`,
-      confirmLabel: "Sign out",
-      destructive: true,
-    });
-    if (yes) await word(r, "/sign-out", "Couldn't sign out");
-  };
-
-  /** One of a spent plan's reset credits, asked on the app's sheet. @param {AgentRow} r */
-  const resetCredit = async (r) => {
-    busy.add(r.upstream);
-    paint();
-    try {
-      await cb.useResetCredit(r.upstream);
-    } finally {
-      busy.delete(r.upstream);
-      paint();
-    }
-  };
+  const { add, signOut, resetCredit, check } = shared;
 
   /**
    * One window of an account's plan: its tag and share on a little meter; its name, share and reset in its title. One
@@ -341,7 +176,7 @@ export function renderAgents(body, cb, io = {}) {
     // A key from outside the account holds who it runs as (HarnessV3-ACP AF1): no Sign in or Sign out here reaches it.
     const fixed = id?.held || null;
     const canSignIn = r.ways.length > 0 && !gone;
-    const state = r.off ? "off" : r.signingIn ? "signing" : id || unnamed ? "in" : nobody(r) ? "out" : "unknown";
+    const state = accountState(r);
     const email = id?.email || "";
     const who = r.off
       ? m("span", { class: "cag-who is-quiet" }, "Turned off: Filament doesn't use it. Its sign-in is kept.")
@@ -381,14 +216,7 @@ export function renderAgents(body, cb, io = {}) {
           m("code", { class: "cag-line-text" }, r.login),
           iconBtn("copy", "Copy the line", () => void copyText(String(r.login)).then(() => toast("The line copied"), () => toast("Copy failed", "err"))))
       : null;
-    /** @type {any[]} */
-    const items = [
-      state === "in" && canSignIn && !fixed ? { label: "Sign in again…", desc: "As someone else, or afresh", onClick: () => cb.signIn(r.upstream) } : null,
-      // (the owner's of 11-05) Set aside without signing out: Filament stops using it, and its sign-in stays.
-      !gone && state !== "off" && state !== "signing" ? { label: "Turn off", icon: "circleSlash", desc: "Filament stops using it; its sign-in is kept", onClick: () => void word(r, "/off", `Couldn't turn ${accountName(r)} off`) } : null,
-      r.added ? { label: "Rename…", onClick: () => rename(r) } : null,
-      r.added ? { label: "Remove…", variant: "destructive", onClick: () => void remove(r) } : null,
-    ].filter(Boolean);
+    const items = shared.items(r, gone);
     /** @type {HTMLElement | null} */
     const more = items.length ? iconBtn("ellipsis", "More", () => openMenu(items, { anchor: /** @type {HTMLElement} */ (more), align: "end", width: 220 }), { disabled: held }) : null;
     // A spent plan that holds a reset credit offers it (HarnessV3-ACP AC3-6): Codex's resets its windows now.
@@ -425,18 +253,6 @@ export function renderAgents(body, cb, io = {}) {
         ...acts,
         gone || state === "off" ? null : iconBtn("refreshCw", held ? "Checking…" : checkWords(r), () => void check(r), { disabled: held, cls: held ? "is-busy" : "" }),
         more));
-  };
-
-  /** @param {AgentRow} r */
-  const check = async (r) => {
-    busy.add(r.upstream);
-    paint();
-    try {
-      await keeper.check(r.upstream);
-    } finally {
-      busy.delete(r.upstream);
-      paint();
-    }
   };
 
   // ---- an agent -----------------------------------------------------------------------------------------------------
@@ -753,6 +569,8 @@ export function renderAgents(body, cb, io = {}) {
     a ? row("Keep coding agents up to date", a.held ? AUTO_HELD : AUTO_WORDS, toggle(m, a.on, "Keep coding agents up to date", () => void setAuto(!a.on), a.held), { h: m }) : null;
   const root = m("div", { class: "cag-page" },
     m("p", { class: "imp-pointer" }, "Chats you had in these agents outside Filament come in through ", m("a", { href: routeFor("settings", { section: "import" }) }, "Settings › Import"), "."),
+    // ui-limits: every account's windows at once, beside what spends them, on a page of its own.
+    m("p", { class: "imp-pointer" }, "Every account's plan at once — how much is left, when it resets, and what is spending it — is in ", m("a", { href: routeFor("library", { page: "accounts" }) }, "Library › Accounts & limits"), "."),
     m("section", { class: "cag-sec" }, m("div", { class: "cag-sec-head" }, m("h3", { class: "cag-h" }, "Your agents", yoursCount)), yoursList, autoHost),
     m("section", { class: "cag-sec" }, m("div", { class: "cag-sec-head" }, m("h3", { class: "cag-h" }, "Add a coding agent"), search), addList));
 

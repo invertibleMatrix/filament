@@ -67,7 +67,7 @@ async function libraryAt(hash, before) {
 
 describe("the address", () => {
   test("Plugins & Connectors is the page `plugins`; Connectors is no page of its own, and its address names that page's connectors part", () => {
-    assert.deepEqual(LIBRARY_PAGES, ["agents", "skills", "memory", "plugins"]);
+    assert.deepEqual(LIBRARY_PAGES, ["agents", "skills", "memory", "plugins", "accounts"]);
     assert.deepEqual(parseRoute("#/library/connectors"), { kind: "library", page: "plugins", scope: "", part: "connectors" });
     assert.deepEqual(parseRoute("#/library/plugins"), { kind: "library", page: "plugins", scope: "" });
     assert.deepEqual(parseRoute("#/library/plugins/linear%40m"), { kind: "library", page: "plugins", scope: "linear@m" }, "a plugin's sheet still opens from its address");
@@ -157,7 +157,7 @@ describe("the left bar", () => {
       await sb.load();
       await flush();
       const rows = allOf(host, "lib-row");
-      assert.deepEqual(rows.map((r) => allOf(r, "lib-label")[0].textContent), ["Agents", "Skills", "Memory", "Plugins & Connectors", "Artifacts"], "Settings › Experimental's Teams switch off, as it ships");
+      assert.deepEqual(rows.map((r) => allOf(r, "lib-label")[0].textContent), ["Agents", "Skills", "Memory", "Plugins & Connectors", "Artifacts", "Accounts & limits"], "Settings › Experimental's Teams switch off, as it ships");
       const count = () => allOf(rows[3], "lib-count")[0].textContent;
       assert.equal(count(), "4", "two plugins, and github and fs: linear's server comes with its plugin");
       /** What the feed says, heard by the page. @param {any} msg */

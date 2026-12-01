@@ -5230,6 +5230,8 @@ const sidebar = createSidebar(shell.sidebarHost, {
   },
   // Your Space (HarnessV4_Space_Plan S5b): its row at the bar's top, once a Space is extended.
   onYourSpace: () => { location.hash = routeFor("your-space"); },
+  // Accounts & limits' row: the fullest window among the coding agents' accounts (ui-limits).
+  limits: accountKeeper,
   // A project was deleted: the recents and the header chip stop pointing at its folder, so the next New task
   // cannot land on the ghost (the empty-state chooser revalidates what it lists on open, for deletions made elsewhere).
   onProjectGone: (cwd) => {
@@ -9598,6 +9600,19 @@ function applyRoute(route) {
       start: route.page === "agents" ? takeAgentsStart() : null,
       // A made skill's Craft it in a chat… (the owner's word of 10-27): its crafter chat, opened.
       onCraft: (skill) => void openCrafter({ skill }),
+      // Accounts & limits (ui-limits): the accounts and agents as Settings › Coding agents reads them, what spends
+      // each (Now's rows), and its Check all, which says only a check that came to nothing, by its account's name.
+      accounts: {
+        accounts: accountKeeper,
+        agents: agentsKeeper,
+        signIn: (upstream) => signInTo(upstream),
+        install: installAgent,
+        useResetCredit: (upstream) => useResetCredit(upstream),
+        check: (r, many) => (many ? accountWord(r.upstream, "check", r) : accountKeeper.check(r.upstream)),
+        now: () => sidebar.nowGroups(),
+        openNow: (r) => sidebar.openNow(r),
+        viewOnly: () => viewOnlyPage(),
+      },
     });
     return;
   }

@@ -1340,8 +1340,8 @@ account offers it, Auto. Filament's own tools reach it over HTTP, and what you t
 it through its own system prompt channel. On Windows it runs its commands in Windows PowerShell, and Filament judges
 them as PowerShell, in the folder it names.
 
-Antigravity's plan quota shows as other agents' plan windows do (the Account chip, Settings → Coding agents, Home →
-Health), with the plan's tier agy names. agy tells Filament none of it, so Filament reads it from Google's quota
+Antigravity's plan quota shows as other agents' plan windows do (the Account chip, Settings → Coding agents, Library →
+Accounts & limits, Home → Health), with the plan's tier agy names. agy tells Filament none of it, so Filament reads it from Google's quota
 service as agy's own `/usage` does, with the Google sign-in agy keeps for the account: an added account's in its
 folder, the Default account's in the system's keyring (Windows' Credential Manager, the macOS keychain, the Secret
 Service on Linux). Filament only reads that sign-in and sends it to Google alone; one that has expired is renewed by
@@ -3369,7 +3369,9 @@ as unread, Copy path, Copy session ID, Fork, Load into a new chat and Delete. On
 wide window) each chat gets a second line: its branch or folder, and what it does now.
 
 **The Library** sits at the foot of the bar: **Agents and teams**, **Skills**, **Memory**, **Plugins & Connectors**
-(one row, counting both) and **Artifacts**, each with its count. Its head folds it as Now's does: press **Library** and only the
+(one row, counting both) and **Artifacts**, each with its count, then **Accounts & limits**, which in place of a count
+shows a small gauge and the fullest plan window's percent — amber from 80% or while extra usage covers it, red once
+spent — and a red dot while any account is spent; pointing at it says which, and until when. Its head folds it as Now's does: press **Library** and only the
 word stays, lit while one of its pages is open; it stays folded, across reloads, until you press it again. It holds
 what Filament keeps for you across chats, a page each, over the chat as Settings is; **Back to workspace** returns to
 the chat. **Agents and teams** is one page: every agent there is one card, and every chat
@@ -3483,7 +3485,20 @@ folder. A standing memory's wand, **Add to a skill…**, puts its words into a s
 section its kind belongs in (a rule under Rules, a how-to under How to work as its own steps, a fact under Facts): you
 pick the skill, can change the words and the section, and see them in place before **Add**; the memory stays as it is,
 its History says where its words went, and the skill's crafter keeps them through a rewrite. How memory behaves (a project left out, the model it learns with, its engine) stays in Settings › Memory, which
-links here. Their old Settings addresses open the Library. **Ctrl+B** hides the bar to a thin rail with New chat,
+links here. **Accounts & limits** shows every coding agent's plan at once, as each agent reports it. Each signed-in
+account whose plan reports its windows (Claude Code, Codex, Antigravity) is a card: its plan, who is signed in, how
+many chats and agents run on it now, and a bar per window — how much is used, a tick where an even pace through the
+window would stand by now, and when it resets. Its last line says what matters most: until when a spent account is
+spent and which of your other accounts with room a chat can switch to from its account pill; extra usage covering
+it; the window that runs out at this pace before its reset; Codex's reset credits, with **Use a reset credit** once
+the plan is spent; Claude's extra usage. Under the cards, **Plans that don't report limits** lists the other
+accounts, each saying why it shows no window, with **Check now** or **Sign in**; accounts turned off are named in one
+line, their switches staying in Settings › Coding agents. Beside them, **Spending now** lists Now's chats and their
+agents under the account each runs on (pressing one opens it), and **Resets** the resets ahead across every
+account, a spent one dotted. As the page opens, each card's account read more than ten minutes ago is checked once, quietly;
+**Check all** by the title checks every account, ↻ on a card checks that one, **Add account** adds another account
+of an agent, and a card's ⋯ holds Sign in again, Turn off, Rename and Remove, as on Settings › Coding agents, which
+links here. With no coding agent signed in, the page lists the agents to sign in to or install. Their old Settings addresses open the Library. **Ctrl+B** hides the bar to a thin rail with New chat,
 Search, Now (its badge orange while something needs you, blue while something works; pointing at it lists Now), your
 projects, the Library and Settings.
 
@@ -8764,6 +8779,8 @@ change made meanwhile to the same provider (a sign-in, the console) is said and 
 card has the same model rows under **Models** for its Default account. Each of its accounts is a row; its ⋯ holds
 **Turn off**, which sets that account aside without signing out: no chat runs on it and no picker offers it, its row
 says *Turned off: Filament doesn't use it. Its sign-in is kept.*, and **Turn on** there brings it back as it was.
+Every account's plan at once — how much is left, when it resets, what is spending it — is Library › Accounts &
+limits, which the page links to.
 
 A model's **Backups ›** opens a sheet: each backup is a provider and the model's name there (the name is offered from
 that provider's list), moved with ↑ ↓ and taken off with ×, and the sentence under the list says what will happen; the

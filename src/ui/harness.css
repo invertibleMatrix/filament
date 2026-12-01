@@ -1032,6 +1032,13 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .lib-ic svg { width: 15px; height: 15px; }
 .lib-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-count { flex: none; font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
+/* Accounts & limits' row (ui-limits): the fullest window's gauge and share, amber from 80 %, red once spent; a red dot where an account is spent. */
+.lib-limits { display: inline-flex; align-items: center; gap: 4px; }
+.lib-limits.is-warn { color: var(--color-sys-orange-text); }
+.lib-limits.is-error { color: var(--color-sys-red-text); }
+.lib-gauge { display: inline-flex; }
+.lib-gauge svg { display: block; }
+.lib-spent { width: 6px; height: 6px; border-radius: 50%; background: var(--color-sys-red); }
 
 /* The empty bar: no project yet. */
 .lb-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 10px; }
