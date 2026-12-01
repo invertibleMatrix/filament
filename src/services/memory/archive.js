@@ -4325,6 +4325,19 @@ export class Archive {
     return m;
   }
   /**
+   * How many threads each of these chats' own agent started (core/threads.js), by the chat's id, in one read: the
+   * sessions list's rows, which `filament chats` marks a lead by. One that started none is not in it.
+   * @param {string[]} ids @returns {Map<string, number>}
+   */
+  threadCounts(ids) {
+    const m = new Map();
+    const list = (ids || []).filter(Boolean).map(String);
+    if (!list.length) return m;
+    for (const r of this.#q(`SELECT dst, COUNT(*) AS n FROM links WHERE type = 'thread' AND dst ${IN_LIST} GROUP BY dst`).all(listParam(list)))
+      m.set(String(r.dst), Number(r.n));
+    return m;
+  }
+  /**
    * The threads a chat's own agent started (core/threads.js), each with when its link was made, the oldest first: the
    * transcript's card of the threads a turn started reads which turn that was.
    * @param {string} id @returns {{ id: string, at: number }[]}

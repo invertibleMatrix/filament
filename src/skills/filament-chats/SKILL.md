@@ -144,6 +144,8 @@ each conversation: its archive is the transcript, and every request is built fro
 - Brought back, however, a chat brings back the threads **Archive all** archived with it, their folders made again,
   and the page says how many ("Ship remote access v2 and its 2 threads are back"). A thread archived on its own, before
   or after, stays archived.
+- From a terminal: `filament chats archive <id>` is Only this chat and says how many threads stay, `--threads` Archive
+  all; `filament chats unarchive <id>` names the threads back, `filament chats detach <id>` detaches a thread.
 
 ## The composer and its commands
 

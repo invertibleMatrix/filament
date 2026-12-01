@@ -5357,6 +5357,8 @@ export class MemoryBrain {
       const name = others && (aside(from) || a.namedApart) ? null : a.title || a.preview || null;
       return { threadUnder: a.under, ...(name ? { threadOfName: name } : {}) };
     };
+    // …and how many threads each one's agent started, in one read too.
+    const started = this.archive.threadCounts ? this.archive.threadCounts(rows.map((c) => c.id)) : new Map();
     return rows.map((ch) => {
       const st = ch.state || {};
       const last = ch.meta?.lastLearn || null;
@@ -5399,6 +5401,8 @@ export class MemoryBrain {
         // A thread (core/threads.js): the chat whose agent started it, which the sidebar draws it under; that chat
         // archived, its name (`threadOfName`) and the nearest chat above it that is not (`threadUnder`, null for none).
         ...(starters.has(ch.id) ? { threadOf: starters.get(ch.id), ...awayOf(ch.id) } : {}),
+        // A lead: how many threads its agent started, archived ones too — `filament chats` marks its row by it.
+        ...(started.has(ch.id) ? { threads: started.get(ch.id) } : {}),
         // A chat another machine's agents started here (the remote-agents plan's s-ui): the sidebar marks it "From
         // MacBook's agents" — a name null once this machine keeps none of them.
         ...(agentsOf && typeof ch.meta?.agentDevice === "string" ? { fromAgents: { name: (typeof ch.meta.agentFrom === "string" && ch.meta.agentFrom) || agentsOf(ch.meta.agentDevice) } } : {}),

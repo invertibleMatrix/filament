@@ -29,8 +29,11 @@ import { heldBack, madeFrom, putBack, readWorktree, removeWorktree, worktreesOf 
  */
 export const DETACH_PUTS_FOLDER_AWAY = false;
 
-/** @param {number} status @param {string} message */
-const refused = (status, message) => Object.assign(new Error(message), { status });
+/**
+ * @param {number} status @param {string} message
+ * @param {Record<string, unknown>} [extra]  facts the refusal's answer carries beside its words, for a caller to read
+ */
+const refused = (status, message, extra) => Object.assign(new Error(message), { status, ...(extra ? { extra } : {}) });
 
 /**
  * A thread's worktree as app/threads.js keeps it on its chat (`threadTree`): its repository's main folder, its folder,
@@ -377,7 +380,8 @@ export function createThreadArchive(deps) {
       const chainId = String(id || "");
       if (!deps.archive().getChain(chainId)) throw refused(404, "no such session");
       const done = deps.unlink(chainId);
-      if (!done) throw refused(409, "this chat is no thread: it has no lead to detach from");
+      // `noThread`: told apart from a 409 of a chat another tab writes in, which a command line reads as busy.
+      if (!done) throw refused(409, "this chat is no thread: it has no lead to detach from", { noThread: true });
       log("info", `threads: ${chainId} detached from its lead ${done.lead}`);
       // Archived with its lead, it is no thread of the lead now: its own, it stays as it is when the lead comes back.
       ownAgain(chainId);

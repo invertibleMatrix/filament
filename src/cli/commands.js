@@ -129,6 +129,27 @@ const table = (rows) => {
   return rows.map((r) => r.map((c, i) => (i === r.length - 1 ? String(c ?? "") : String(c ?? "").padEnd(w[i]))).join("  ").trimEnd()).join("\n");
 };
 
+/**
+ * What `filament chats archive` says once the server archived a chat (app/thread-archive.js `archive`), in the words the
+ * page says it in (ui/harness/lib/thread-archive.js): the chats archived, then each thread's own folder put away with its
+ * branch kept, or kept and why; and, where threads under it stay as they are (Only this chat), how many and how to take
+ * them too.
+ * @param {string} id @param {any} done  the route's answer: `{ archived, folders }`
+ * @param {number} stay  the threads under it not archived, as the plan read before named them
+ */
+const archivedSaid = (id, done, stay) => {
+  const n = (Array.isArray(done?.archived) ? done.archived : []).filter((/** @type {any} */ x) => String(x) !== id).length;
+  const lines = [
+    n
+      ? `Chat ${id} and its ${n === 1 ? "thread are" : `${n} threads are`} archived: filament chats archived lists them; filament chats unarchive ${id} brings them back.`
+      : `Chat ${id} is archived: filament chats archived lists it; filament chats unarchive ${id} brings it back.`,
+  ];
+  for (const f of Array.isArray(done?.folders) ? done.folders : [])
+    lines.push(`  ${f.away ? `${f.branch}'s folder is put away, its branch kept` : f.uncommitted ? `${f.branch} has uncommitted changes: its folder is kept` : `${f.branch}'s folder is kept: ${f.why}`}`);
+  if (stay > 0) lines.push(`Its ${stay === 1 ? "thread stays" : `${stay} threads stay`} as ${stay === 1 ? "it is" : "they are"}: filament chats archive ${id} --threads takes ${stay === 1 ? "it" : "them"} too.`);
+  return lines.join("\n");
+};
+
 /** A typed value: true, false, a number, JSON, else the words. @param {string} v */
 export const valueOf = (v) => {
   if (v === "true" || v === "false") return v === "true";
@@ -564,14 +585,18 @@ export const COMMANDS = [
   },
   {
     name: "chats",
-    usage: "chats [archived] | chats stop|archive|unarchive|pin|unpin <id> | chats rename <id> <title>",
-    summary: "Your newest chats in the harness (each one's id, when, title and project); one stopped, archived, pinned or renamed",
+    usage: "chats [archived] | chats stop|archive|unarchive|detach|pin|unpin <id> | chats rename <id> <title>",
+    summary: "Your newest chats in the harness (each one's id, when, title and project, threads marked); one stopped, archived, pinned, renamed or detached from its lead",
     more: [
-      "filament chats                     the newest 20, pinned ones marked; chats archived lists the archived ones",
+      "filament chats                     the newest 20, pinned ones and threads marked; chats archived lists the archived ones",
       "filament chats stop <id> [--force] stops the turn that runs there, as its Stop does (--force: Force stop)",
-      "filament chats archive <id>        hides it from the list, as Archive does; unarchive brings it back",
+      "filament chats archive <id>        hides it from the list, as Archive does: a thread's own folder put away, its branch kept",
+      "  --threads                        every thread under it archived with it, as Archive all does; without it they stay",
+      "filament chats unarchive <id>      brings it back, and the threads archived with it",
+      "filament chats detach <id>         a thread made a chat of its own, as Detach from its lead does: its folder and branch stay",
       "filament chats pin <id>            keeps it at the top of its project; unpin lets it go",
       "filament chats rename <id> <title> its name in the list; filament set display.title --unset --chat <id> clears it",
+      "A thread's title reads (thread of <its lead's id>), a lead's ends · 3 threads; --json gives threadOf and threads.",
       "Deleting a chat stays the harness's (its ⋯ › Delete…): it cannot be undone.",
     ].join("\n"),
     async run(r) {
@@ -580,12 +605,18 @@ export const COMMANDS = [
       if (!sub || sub === "archived") {
         /** @type {any[]} */
         const list = (await client.get(`/memory/sessions?limit=20&client=harness${sub === "archived" ? "&archived=only" : ""}`)).sessions || [];
-        if (json(r, list.map((s) => ({ id: s.id, title: s.title || "", project: s.projectName || s.cwd || "", lastAt: s.lastAt || null, turns: s.turns || 0, pinned: !!s.pinned })))) return;
-        const title = (/** @type {any} */ s) => `${s.pinned ? "(pinned) " : ""}${String(s.title || s.preview || "")}`.slice(0, 60);
+        if (json(r, list.map((s) => ({ id: s.id, title: s.title || "", project: s.projectName || s.cwd || "", lastAt: s.lastAt || null, turns: s.turns || 0, pinned: !!s.pinned, threadOf: s.threadOf || null, threads: Number(s.threads) || 0 })))) return;
+        // The marks before the name and after it, the name cut to what they leave of 60 characters, so they always show.
+        const title = (/** @type {any} */ s) => {
+          const head = `${s.pinned ? "(pinned) " : ""}${s.threadOf ? `(thread of ${s.threadOf}) ` : ""}`;
+          const n = Number(s.threads) || 0;
+          const tail = n ? ` · ${n} thread${n === 1 ? "" : "s"}` : "";
+          return `${head}${String(s.title || s.preview || "").slice(0, Math.max(0, 60 - head.length - tail.length))}${tail}`;
+        };
         r.out(list.length ? table([["ID", "WHEN", "TITLE", "PROJECT"], ...list.map((s) => [s.id, when(s.lastAt), title(s), s.projectName || ""])]) : sub === "archived" ? "No chat is archived." : "No chats yet: filament chat --model <name> <message> starts one.");
         return;
       }
-      const usage = "chats stop|archive|unarchive|pin|unpin <id> | chats rename <id> <title>";
+      const usage = "chats stop|archive|unarchive|detach|pin|unpin <id> | chats rename <id> <title>";
       need(id, usage);
       const chat = `/sessions/${encodeURIComponent(String(id))}`;
       if (sub === "stop") {
@@ -595,9 +626,32 @@ export const COMMANDS = [
         if (!json(r, done)) r.out(stopped ? `Chat ${id}: its turn is ${r.flags.force === true ? "force-stopped" : "stopped"}.` : `Chat ${id} has no turn running.`);
         return;
       }
+      if (sub === "archive") {
+        // The page's Archive (app/thread-archive.js `archive`): --threads is its Archive all, none its Only this chat,
+        // whose threads stay — read from the plan its dialog asks with, before the chat goes.
+        const threads = r.flags.threads === true;
+        /** @type {any} */
+        const plan = threads || r.flags.json === true ? null : await client.get(`${chat}/archive`);
+        /** @type {any} */
+        const done = await client.post(`${chat}/archive`, { threads });
+        if (!json(r, done)) r.out(archivedSaid(String(id), done, plan?.threads?.length || 0));
+        return;
+      }
+      if (sub === "detach") {
+        /** @type {any} */
+        let done;
+        try {
+          done = await client.post(`${chat}/detach`, {});
+        } catch (/** @type {any} */ e) {
+          // A chat that is no thread: a wrong id for this command, not a chat that is busy.
+          if (e?.body?.noThread === true) throw new CliError(`chat ${id} is no thread: it has no lead to detach from (filament chats marks a thread "(thread of <id>)")`, EXIT.usage);
+          throw e;
+        }
+        if (!json(r, done)) r.out(`Chat ${id} is detached from its lead ${done?.lead}: a chat of its own now, letters between them stop. It keeps its folder and its branch.`);
+        return;
+      }
       /** @type {Record<string, [string, any, string]>} */
       const display = {
-        archive: ["archived", true, `Chat ${id} is archived: filament chats archived lists it; filament chats unarchive ${id} brings it back.`],
         unarchive: ["archived", false, `Chat ${id} is back in the list.`],
         pin: ["pinned", true, `Chat ${id} is pinned.`],
         unpin: ["pinned", false, `Chat ${id} is no longer pinned.`],
@@ -610,7 +664,10 @@ export const COMMANDS = [
       // does not hold up.
       /** @type {any} */
       const done = await client.patch(`${chat}/settings`, { patch: { display: { [key]: value } } });
-      if (!json(r, { id, [key]: value, settings: done?.flat ? { [`display.${key}`]: done.flat[`display.${key}`] } : undefined })) r.out(words);
+      // Brought back, a chat brings back the threads its Archive all archived with it, named in the answer.
+      const back = Array.isArray(done?.threadsBack) ? done.threadsBack.map(String) : [];
+      const said = back.length ? `Chat ${id} and its ${back.length === 1 ? "thread" : `${back.length} threads`} archived with it are back in the list (${back.join(", ")}).` : words;
+      if (!json(r, { id, [key]: value, settings: done?.flat ? { [`display.${key}`]: done.flat[`display.${key}`] } : undefined, ...(back.length ? { threadsBack: back } : {}) })) r.out(said);
     },
   },
   {

@@ -36,7 +36,7 @@ it; `filament` stands for it here.
 | The providers with a key (masked) | `filament keys [list]` | yes |
 | Memory, and the model it learns with | `filament memory [show]` | yes |
 | The newest chats | `filament chats [--json]`, `chats archived` | yes |
-| A chat's turn stopped; a chat archived or back, pinned or let go, renamed | `filament chats stop\|archive\|unarchive\|pin\|unpin <id>`, `chats rename <id> <title>` | no |
+| A chat's turn stopped; a chat archived or back, pinned or let go, renamed; a thread detached | `filament chats stop\|archive\|unarchive\|detach\|pin\|unpin <id>`, `chats rename <id> <title>` | no |
 | One setting | `filament settings get <path>` | yes |
 | What a chat, a project's chats or every new chat runs with, and where each value comes from | `filament settings show --chat <id>`, `--project <folder>` or `--defaults` (`--all`, or a setting after `show`) | yes |
 | Everything checked: config, the running server, every agent | `filament doctor` (`--turn` runs one real word per agent and costs a little; `--agent <id>`) | yes, once the data folder exists (see below) |

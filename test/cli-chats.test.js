@@ -1,26 +1,41 @@
 // @ts-check
 // `filament chats` (x81d): a chat stopped, archived and back, pinned and let go, and renamed from the command line, through
-// the routes the sidebar and the Stop button write with; deleting one stays the harness's.
+// the routes the sidebar and the Stop button write with; deleting one stays the harness's. Threads (t-cli-threads): the
+// list marks a thread and a lead, archive goes as the page's Archive does — Archive all with --threads, Only this chat
+// without —, unarchive says the threads that came back with it, and detach makes a thread a chat of its own.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
+import { ownWorktree } from "../src/adapters/git/places.js";
 import { EXIT } from "../src/cli/client.js";
 import { runCli } from "../src/cli/main.js";
 import { startApp, fakeUpstream } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 
+const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+/** @param {string} cwd @param {string[]} args */
+const git = (cwd, args) => execFileSync("git", args, { cwd, encoding: "utf8", env: GIT_ENV, windowsHide: true }).trim();
+
 describe("filament chats, against a running Filament", () => {
   /** @type {string} */
   let root;
+  /** @type {string} */
+  let repo;
   /** @type {Awaited<ReturnType<typeof fakeUpstream>>} */
   let up;
   /** @type {Awaited<ReturnType<typeof startApp>>} */
   let shim;
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "filament-cli-chats-"));
+    repo = join(root, "repo");
+    git(root, ["init", "-q", "-b", "main", repo]);
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-q", "-m", "init"]);
     up = await fakeUpstream(() => undefined);
     shim = await startApp({
       configure: (cfg) => {
@@ -46,6 +61,29 @@ describe("filament chats, against a running Filament", () => {
   };
   /** @param {string} path */
   const read = async (path) => /** @type {any} */ (await (await shim.api(`/api${path}`)).json());
+  /** @returns {any} */
+  const sessions = () => /** @type {any} */ (shim.app).sessions;
+  /** A chat of its own in the repository's folder. @param {string} title @returns {{ id: string }} */
+  const chat = (title) => ({ id: String(sessions().create({ cwd: repo, model: "brain-model", title, preset: "plain" }).id) });
+  /** A thread of `lead` in its lead's folder: none of Filament's to put away. @param {{ id: string }} lead @param {string} title */
+  const threadSharing = (lead, title) => ({ id: String(sessions().create({ cwd: repo, model: "brain-model", title, preset: "plain", thread: lead.id }).id) });
+  /**
+   * A thread of `lead` in a worktree of its own on `branch`, kept on its chat as app/threads.js keeps it as it starts.
+   * @param {{ id: string }} lead @param {string} title @param {string} branch
+   */
+  const threadOn = async (lead, title, branch) => {
+    const made = await ownWorktree(repo, branch);
+    if (!made.ok || !("folder" in made)) throw new Error(`no worktree: ${JSON.stringify(made)}`);
+    const t = sessions().create({ cwd: made.cwd, model: "brain-model", title, preset: "plain", thread: lead.id });
+    /** @type {any} */ (shim.app).memory.archive.mergeMeta(t.id, { threadTree: { main: made.main, folder: made.folder, branch: made.branch, place: made.place } });
+    return { id: String(t.id), folder: made.folder, branch: made.branch };
+  };
+  /** @param {string} id */
+  const archivedOf = (id) => !!(/** @type {any} */ (shim.app).memory.archive.metaOf(id, ["archived"])?.archived);
+  /** A chat's line of the list. @param {string} said @param {string} id */
+  const lineOf = (said, id) => said.split("\n").find((l) => l.startsWith(`${id} `)) || "";
+  /** A chat's row of the list as --json gives it. @param {string[]} argv @param {string} id */
+  const rowOf = async (argv, id) => JSON.parse((await run([...argv, "--json"])).out.join("\n")).find((/** @type {any} */ c) => c.id === id);
 
   // (fails before: yes — no command stopped, archived, pinned or renamed a chat: an agent asked to tidy the list could not)
   test("a chat renamed, pinned and let go, archived and back, and its turn stopped where one runs", async () => {
@@ -76,5 +114,94 @@ describe("filament chats, against a running Filament", () => {
     assert.equal(stop.code, EXIT.ok, stop.text);
     assert.deepEqual(stop.out, [`Chat ${id} has no turn running.`]);
     assert.equal((await run(["chats", "delete", id])).code, EXIT.usage, "deleting one stays the harness's");
+  });
+
+  // (fails before: yes — the list said nothing of threads: a thread read as a chat of its own, and nothing named the
+  // chat that started it or how many a lead started)
+  test("the list marks a thread by its lead's id and a lead by how many threads it started, the marks kept whole in a long title; --json carries both", async () => {
+    const lead = chat("Ship remote access v2");
+    const gate = threadSharing(lead, "Owner gate on every path");
+    const docs = threadSharing(lead, "Docs: remote access guide");
+    const deep = threadSharing(gate, "Gate tests");
+    const long = chat("A very long title for a chat that goes on well past the sixty characters the column holds");
+    threadSharing(long, "Its one thread");
+
+    const said = (await run(["chats"])).out.join("\n");
+    assert.match(lineOf(said, lead.id), / Ship remote access v2 · 2 threads( |$)/, "a lead's count is of the threads its own agent started");
+    assert.match(lineOf(said, gate.id), new RegExp(` \\(thread of ${lead.id}\\) Owner gate on every path · 1 thread( |$)`), "a thread that started its own is both");
+    assert.match(lineOf(said, docs.id), new RegExp(` \\(thread of ${lead.id}\\) Docs: remote access guide( |$)`));
+    assert.match(lineOf(said, deep.id), new RegExp(` \\(thread of ${gate.id}\\) Gate tests( |$)`), "a thread of a thread names the thread");
+    const title = /** @type {string} */ (/ (A very long title.* · 1 thread)/.exec(lineOf(said, long.id))?.[1]);
+    assert.equal(title.length, 60, "the name is cut, never the mark");
+
+    assert.deepEqual([(await rowOf(["chats"], lead.id))?.threadOf, (await rowOf(["chats"], lead.id))?.threads], [null, 2]);
+    assert.deepEqual([(await rowOf(["chats"], gate.id))?.threadOf, (await rowOf(["chats"], gate.id))?.threads], [lead.id, 1]);
+    assert.deepEqual([(await rowOf(["chats"], docs.id))?.threadOf, (await rowOf(["chats"], docs.id))?.threads], [lead.id, 0]);
+  });
+
+  // (fails before: yes — `chats archive` wrote the display flag alone: --threads took no thread with it, nothing said the
+  // threads that stayed nor what became of a thread's folder, and unarchive said nothing of the threads that came back)
+  test("archive goes as the page's Archive: alone, its threads stay and it says how to take them; --threads takes them, folders put away and branches kept, one with uncommitted work kept; unarchive names those that came back", async () => {
+    const lead = chat("Offline mode");
+    const sync = await threadOn(lead, "Offline sync", "thread/offline-sync");
+    const banner = await threadOn(lead, "Offline banner", "thread/offline-banner");
+    writeFileSync(join(banner.folder, "banner.js"), "untracked work\n");
+
+    // Only this chat.
+    const alone = await run(["chats", "archive", lead.id]);
+    assert.equal(alone.code, EXIT.ok, alone.text);
+    assert.deepEqual(alone.out, [
+      `Chat ${lead.id} is archived: filament chats archived lists it; filament chats unarchive ${lead.id} brings it back.\nIts 2 threads stay as they are: filament chats archive ${lead.id} --threads takes them too.`,
+    ]);
+    assert.deepEqual([archivedOf(lead.id), archivedOf(sync.id), archivedOf(banner.id), existsSync(sync.folder)], [true, false, false, true]);
+
+    // Archive all, the flag before the id: the threads it left go now, as the page's Archive all takes them.
+    const all = await run(["chats", "archive", "--threads", lead.id]);
+    assert.equal(all.code, EXIT.ok, all.text);
+    const said = all.out.join("\n");
+    assert.match(said, new RegExp(`^Chat ${lead.id} and its 2 threads are archived: filament chats archived lists them; filament chats unarchive ${lead.id} brings them back\\.`));
+    assert.match(said, /\n {2}thread\/offline-sync's folder is put away, its branch kept(\n|$)/);
+    assert.match(said, /\n {2}thread\/offline-banner has uncommitted changes: its folder is kept(\n|$)/);
+    assert.doesNotMatch(said, /stay as they are/);
+    assert.deepEqual([archivedOf(sync.id), archivedOf(banner.id), existsSync(sync.folder), existsSync(join(banner.folder, "banner.js"))], [true, true, false, true]);
+    assert.equal(git(repo, ["branch", "--list", "--format=%(refname:short)", "thread/offline-sync"]), "thread/offline-sync", "its branch kept");
+    const archived = (await run(["chats", "archived"])).out.join("\n");
+    assert.match(lineOf(archived, sync.id), new RegExp(` \\(thread of ${lead.id}\\) Offline sync( |$)`), "the archived list marks them too");
+    assert.match(lineOf(archived, lead.id), / Offline mode · 2 threads( |$)/);
+
+    // Unarchive brings back the threads Archive all took, their folders made again by the time it answers.
+    const back = await run(["chats", "unarchive", lead.id]);
+    assert.equal(back.code, EXIT.ok, back.text);
+    assert.match(back.out.join("\n"), new RegExp(`^Chat ${lead.id} and its 2 threads archived with it are back in the list \\((${sync.id}, ${banner.id}|${banner.id}, ${sync.id})\\)\\.$`));
+    assert.deepEqual([archivedOf(lead.id), archivedOf(sync.id), archivedOf(banner.id), existsSync(sync.folder)], [false, false, false, true]);
+
+    // --json: the route's answer.
+    const one = await run(["chats", "archive", sync.id, "--json"]);
+    assert.equal(one.code, EXIT.ok, one.text);
+    assert.deepEqual(JSON.parse(one.out.join("\n")), { archived: [sync.id], folders: [{ id: sync.id, branch: "thread/offline-sync", away: true }] });
+    const again = JSON.parse((await run(["chats", "unarchive", sync.id, "--json"])).out.join("\n"));
+    assert.deepEqual([again.archived, again.threadsBack], [false, undefined], "a thread brought back on its own brings none");
+  });
+
+  // (fails before: yes — no command detached a thread, and the route's refusal of a chat that is no thread came as a busy
+  // chat's 409, which a command line ends on with exit 5)
+  test("detach makes a thread a chat of its own and says its folder and branch stay; a chat that is no thread is refused in words, exit 2; help names it all", async () => {
+    const lead = chat("Pairing");
+    const t = await threadOn(lead, "Pairing tests", "thread/pairing-tests");
+    const done = await run(["chats", "detach", t.id]);
+    assert.equal(done.code, EXIT.ok, done.text);
+    assert.deepEqual(done.out, [`Chat ${t.id} is detached from its lead ${lead.id}: a chat of its own now, letters between them stop. It keeps its folder and its branch.`]);
+    assert.equal(existsSync(t.folder), true);
+    assert.deepEqual([(await rowOf(["chats"], t.id))?.threadOf, (await rowOf(["chats"], lead.id))?.threads], [null, 0], "its link gone, and its lead's count with it");
+    assert.doesNotMatch(lineOf((await run(["chats"])).out.join("\n"), t.id), /thread of/);
+
+    const again = await run(["chats", "detach", t.id]);
+    assert.equal(again.code, EXIT.usage, again.text);
+    assert.match(again.err.join("\n"), new RegExp(`^filament chats: chat ${t.id} is no thread: it has no lead to detach from`));
+    const other = threadSharing(lead, "Pairing docs");
+    assert.deepEqual(JSON.parse((await run(["chats", "detach", other.id, "--json"])).out.join("\n")), { id: other.id, lead: lead.id }, "--json: the route's answer");
+
+    const help = (await run(["help", "chats"])).out.join("\n");
+    for (const w of ["chats stop|archive|unarchive|detach|pin|unpin <id>", "--threads", "filament chats detach <id>", "(thread of <its lead's id>)"]) assert.ok(help.includes(w), w);
   });
 });
