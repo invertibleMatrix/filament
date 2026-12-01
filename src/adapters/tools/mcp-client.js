@@ -206,10 +206,11 @@ export function messagesFromHttp(body, type) {
 /**
  * An HTTP answer's body as text, held to `max` characters (core/lines.js `createBodyReader`): one past it is read no
  * further, its stream let go of — the answer is all it carries —, and `over` says how much of it came and its start.
+ * A sign-in's documents are read through it too (mcp-oauth.js).
  * @param {Response} res @param {number} max
  * @returns {Promise<{ text: string, over: import("../../core/lines.js").Over | null }>}
  */
-async function bodyText(res, max) {
+export async function bodyText(res, max) {
   if (!res.body) return { text: "", over: null };
   const body = createBodyReader(max);
   const reader = res.body.getReader();

@@ -2,9 +2,14 @@
 // Signing in to a remote MCP server, its network half (HarnessV4_Settings_Plan HS-7, HS-D84 to HS-D86): what the
 // server answers with no sign-in, its resource metadata and its authorization server's, Filament's registration there,
 // and the token requests — the code's exchange, a refresh, a revocation. No call has a clock (FP-D3): a server that
-// does not answer is waited for, and the page that asked says so and can cancel.
+// does not answer is waited for, and the page that asked says so and can cancel. A document read is held to
+// `SIGN_IN_DOC_MAX`; an answer nothing reads the body of is let go of unread, so a stream that never ends holds nothing.
+import { bodyWords } from "../../core/lines.js";
 import { addressOf, bearerChallenge, endpointProblem, formOf, hostOf, issuerMetadataUrls, resourceMetadataUrls, tokensFrom } from "../../core/oauth.js";
-import { MCP_PROTOCOL_VERSION } from "./mcp-client.js";
+import { MCP_PROTOCOL_VERSION, bodyText } from "./mcp-client.js";
+
+/** The most characters of a sign-in's document read (metadata, a registration, tokens): each is a few KiB of JSON. */
+export const SIGN_IN_DOC_MAX = 2 ** 20;
 
 /**
  * A sign-in that cannot go on, in words. `refused`: the authorization server said no to a token request (HS-D89);
@@ -37,11 +42,32 @@ export class SignInError extends Error {
 /** @param {any} e */
 const reachWords = (e) => e?.cause?.code || e?.message || "network error";
 
+/** An answer whose body nothing reads, let go of unread (a keep-alive connection with it). @param {Response} res */
+const unread = (res) => void res.body?.cancel().catch(() => {});
+
 /**
- * A JSON document, or null where the address answers anything but one.
- * @param {string} url @param {typeof fetch} fetchImpl
+ * An answer's body as JSON, read to `SIGN_IN_DOC_MAX` characters (mcp-client.js `bodyText`): `j` null where it is no
+ * JSON or did not come whole; `over` where it is past the most, read no further, its start kept.
+ * @param {Response} res
+ * @returns {Promise<{ j: any, over: import("../../core/lines.js").Over | null }>}
  */
-async function getJson(url, fetchImpl) {
+async function jsonOf(res) {
+  const { text, over } = await bodyText(res, SIGN_IN_DOC_MAX).catch(() => ({ text: "", over: null }));
+  if (over) return { j: null, over };
+  try {
+    return { j: JSON.parse(text), over: null };
+  } catch {
+    return { j: null, over: null };
+  }
+}
+
+/**
+ * A JSON document, or null where the address answers anything but one. Past `SIGN_IN_DOC_MAX`, an answer that opens as
+ * a JSON object is the document, too long to read: a failure in words, `what` naming it. Any other (a site's own page
+ * at an address guessed for it) is none, as one within the most is.
+ * @param {string} url @param {string} what @param {typeof fetch} fetchImpl
+ */
+async function getJson(url, what, fetchImpl) {
   let res;
   try {
     res = await fetchImpl(url, { headers: { accept: "application/json", "mcp-protocol-version": MCP_PROTOCOL_VERSION } });
@@ -49,20 +75,17 @@ async function getJson(url, fetchImpl) {
     throw new SignInError(`${hostOf(url)} could not be reached (${reachWords(e)})`);
   }
   if (!res.ok) {
-    await res.text().catch(() => "");
+    unread(res);
     return null;
   }
-  try {
-    const j = await res.json();
-    return j && typeof j === "object" && !Array.isArray(j) ? j : null;
-  } catch {
-    return null;
-  }
+  const { j, over } = await jsonOf(res);
+  if (over && /^\s*\{/.test(over.start)) throw new SignInError(`${hostOf(url)} sent its ${what} as ${bodyWords(SIGN_IN_DOC_MAX)}`);
+  return j && typeof j === "object" && !Array.isArray(j) ? j : null;
 }
 
 /**
- * What the server answers an MCP request that carries no sign-in: its status and Bearer challenge. A session it opened
- * for the request is closed again.
+ * What the server answers an MCP request that carries no sign-in: its status and Bearer challenge, from its headers —
+ * its body, an SSE stream that may stay open, is let go of unread. A session it opened for the request is closed again.
  * @param {string} serverUrl @param {Record<string, string>} headers  the server's own headers
  * @param {{ fetchImpl?: typeof fetch }} [o]
  */
@@ -77,9 +100,9 @@ export async function probe(serverUrl, headers, { fetchImpl = fetch } = {}) {
   } catch (e) {
     throw new SignInError(`${hostOf(serverUrl)} could not be reached (${reachWords(e)})`);
   }
-  await res.text().catch(() => "");
+  unread(res);
   const session = res.headers.get("mcp-session-id");
-  if (session) await fetchImpl(serverUrl, { method: "DELETE", headers: { "mcp-session-id": session, ...headers } }).then((r) => r.text()).catch(() => "");
+  if (session) await fetchImpl(serverUrl, { method: "DELETE", headers: { "mcp-session-id": session, ...headers } }).then(unread).catch(() => {});
   return { status: res.status, challenge: bearerChallenge(res.headers.get("www-authenticate")) };
 }
 
@@ -101,7 +124,7 @@ export async function discover(serverUrl, { challenge, fetchImpl = fetch }) {
   for (const url of challenge?.resourceMetadata ? [challenge.resourceMetadata] : resourceMetadataUrls(serverUrl)) {
     const bad = endpointProblem(url, "resource metadata");
     if (bad) throw new SignInError(`${host}: ${bad}`);
-    const j = await getJson(url, fetchImpl);
+    const j = await getJson(url, "resource metadata", fetchImpl);
     if (j && Array.isArray(j.authorization_servers) && j.authorization_servers.length) {
       prm = j;
       break;
@@ -120,7 +143,7 @@ export async function discover(serverUrl, { challenge, fetchImpl = fetch }) {
   /** @type {any} */
   let meta = null;
   for (const url of issuerMetadataUrls(issuer)) {
-    const j = await getJson(url, fetchImpl);
+    const j = await getJson(url, "authorization server metadata", fetchImpl);
     if (j && typeof j.authorization_endpoint === "string" && typeof j.token_endpoint === "string") {
       meta = j;
       break;
@@ -157,7 +180,7 @@ export async function discover(serverUrl, { challenge, fetchImpl = fetch }) {
 
 /**
  * Filament registered at the authorization server (RFC 7591) as an app with no secret, for one return address. One that
- * lets no app register says so (HS-D86).
+ * lets no app register says so (HS-D86). Its answer is read to `SIGN_IN_DOC_MAX`: a registration past it is none.
  * @param {AuthServer} auth @param {{ redirectUri: string, fetchImpl?: typeof fetch, now?: () => number }} o
  */
 export async function register(auth, { redirectUri, fetchImpl = fetch, now = Date.now }) {
@@ -173,14 +196,14 @@ export async function register(auth, { redirectUri, fetchImpl = fetch, now = Dat
   } catch (e) {
     throw new SignInError(`${host} could not be reached (${reachWords(e)})`);
   }
-  /** @type {any} */
-  const j = await res.json().catch(() => null);
+  const { j, over } = await jsonOf(res);
   // Said no (400, 401, 403), apart from a server that has no registration at all (a 404 where Filament guessed its
-  // address): the client-ID route may not help there, so its own words go up.
+  // address): the client-ID route may not help there, so its own words go up — none where they were past the most.
   if (res.status === 400 || res.status === 401 || res.status === 403) {
     const said = [j?.error, j?.error_description].filter((x) => typeof x === "string" && x.trim()).join(": ").slice(0, 200);
     throw new SignInError(`${host} turned down Filament's registration (${said ? `${said}, ` : ""}HTTP ${res.status})`, { needsClient: true, turnedDown: { said, status: res.status } });
   }
+  if (res.ok && over) throw new SignInError(`${host} answered Filament's registration with ${bodyWords(SIGN_IN_DOC_MAX)}: give the client ID you made on its site`, { needsClient: true });
   if (!res.ok || typeof j?.client_id !== "string" || !j.client_id)
     throw new SignInError(`${host} did not register Filament${j?.error ? ` (${j.error}${j.error_description ? `: ${j.error_description}` : ""})` : ` (HTTP ${res.status})`}: give the client ID you made on its site`, { needsClient: true });
   const secret = typeof j.client_secret === "string" && j.client_secret ? j.client_secret : "";
@@ -193,29 +216,38 @@ export async function register(auth, { redirectUri, fetchImpl = fetch, now = Dat
 }
 
 /**
- * One token request (RFC 6749 §4.1.3, §6): the client named as its registration says — in the form, or as Basic with
- * its secret. A refusal says the server's own words.
+ * One request to a token address (RFC 6749 §4.1.3, §6; RFC 7009 §2.1): the client named as its registration says — in
+ * the form, or as Basic with its secret. Its answer, unread.
  * @param {string} endpoint @param {Record<string, string | undefined>} fields
  * @param {{ clientId: string, clientSecret?: string, authMethod: string }} client @param {typeof fetch} fetchImpl
  */
-async function tokenCall(endpoint, fields, client, fetchImpl) {
+async function tokenPost(endpoint, fields, client, fetchImpl) {
   const basic = client.clientSecret && client.authMethod === "client_secret_basic";
   /** @type {Record<string, string>} */
   const headers = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
   if (basic) headers.authorization = `Basic ${Buffer.from(`${encodeURIComponent(client.clientId)}:${encodeURIComponent(String(client.clientSecret))}`).toString("base64")}`;
   const body = formOf({ ...fields, ...(basic ? {} : { client_id: client.clientId }), ...(client.clientSecret && client.authMethod === "client_secret_post" ? { client_secret: client.clientSecret } : {}) });
-  let res;
   try {
-    res = await fetchImpl(endpoint, { method: "POST", headers, body });
+    return await fetchImpl(endpoint, { method: "POST", headers, body });
   } catch (e) {
     throw new SignInError(`${hostOf(endpoint)} could not be reached (${reachWords(e)})`);
   }
-  /** @type {any} */
-  const j = await res.json().catch(() => null);
+}
+
+/**
+ * One token request (RFC 6749 §4.1.3, §6), its answer read to `SIGN_IN_DOC_MAX`: tokens past it are none, said in
+ * words. A refusal says the server's own words — its status alone where they were past the most.
+ * @param {string} endpoint @param {Record<string, string | undefined>} fields
+ * @param {{ clientId: string, clientSecret?: string, authMethod: string }} client @param {typeof fetch} fetchImpl
+ */
+async function tokenCall(endpoint, fields, client, fetchImpl) {
+  const res = await tokenPost(endpoint, fields, client, fetchImpl);
+  const { j, over } = await jsonOf(res);
   if (!res.ok) {
     const said = j?.error ? `${j.error}${j.error_description ? `: ${j.error_description}` : ""}` : `HTTP ${res.status}`;
     throw new SignInError(`${hostOf(endpoint)} refused (${said})`, { refused: res.status === 400 || res.status === 401 });
   }
+  if (over) throw new SignInError(`${hostOf(endpoint)} answered the token request with ${bodyWords(SIGN_IN_DOC_MAX)}`);
   return j;
 }
 
@@ -251,7 +283,8 @@ export async function refresh(rec, { fetchImpl = fetch, now = Date.now } = {}) {
 }
 
 /**
- * Tell the authorization server a sign-in is over (RFC 7009), where it offers that: true when it said so.
+ * Tell the authorization server a sign-in is over (RFC 7009), where it offers that: true when it said so, by its status
+ * alone — its answer's body is for no client to read (§2.2), so it is let go of unread.
  * @param {{ revocationEndpoint?: string, clientId: string, clientSecret?: string, authMethod: string, refreshToken?: string, accessToken?: string }} rec
  * @param {{ fetchImpl?: typeof fetch }} [o]
  */
@@ -259,8 +292,9 @@ export async function revoke(rec, { fetchImpl = fetch } = {}) {
   const token = rec.refreshToken || rec.accessToken;
   if (!rec.revocationEndpoint || !token) return false;
   try {
-    await tokenCall(rec.revocationEndpoint, { token, token_type_hint: rec.refreshToken ? "refresh_token" : "access_token" }, rec, fetchImpl);
-    return true;
+    const res = await tokenPost(rec.revocationEndpoint, { token, token_type_hint: rec.refreshToken ? "refresh_token" : "access_token" }, rec, fetchImpl);
+    unread(res);
+    return res.ok;
   } catch {
     return false;
   }
