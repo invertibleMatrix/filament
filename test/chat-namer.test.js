@@ -303,7 +303,7 @@ describe("the page: the name written in", () => {
     assert.match(sidebar, /const title = h\("span", \{ class: `sess-title\$\{f\.named \? " is-named" : ""\}` \}/);
     assert.doesNotMatch(read("harness/now-list.js") + sidebar, /animation-delay/);
     assert.match(sidebar, /const askedAt = Date\.now\(\);[\s\S]*?state\.sessions = r\.sessions \|\| \[\];\n[^\n]*\n\s*for \(const s of state\.sessions\) \{\n\s*const n = justNamed\.get\(String\(s\.id\)\);\n\s*if \(n && n\.at >= askedAt\) s\.title = n\.title;/, "a read asked before the name keeps it");
-    assert.match(sidebar, /named: namedSince,\n\s*\}\);/, "Now's rows, where a chat just finished stands, too");
+    assert.match(sidebar, /named: namedSince,\n/, "Now's rows, where a chat just finished stands, too");
     const app = read("harness/app.js");
     assert.match(app, /if \(msg\?\.type !== "named" \|\| !msg\.chainId \|\| !msg\.title\) return;[\s\S]*?chat\.title = String\(msg\.title\);\n\s*if \(chat !== chatOf\(state\.currentId\)\) return;\n\s*setTitle\(chat\);\n\s*titleEl\.classList\.add\("is-named"\);/);
     const css = read("harness.css");

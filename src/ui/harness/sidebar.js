@@ -28,14 +28,15 @@ import { pageShown, whenPageShown } from "./lib/page-shown.js";
 import { atWork, state } from "./state.js";
 import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadOfWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, besideNamed, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
-import { menu, confirmDialog, dialog, tooltip, popover, toast } from "./lib/ui.js";
+import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
+import { chatCard, chatCardFacts } from "./lib/chat-card.js";
 import { chipTone, createNow } from "./now-list.js";
 import { awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, ownKeysOf, readDesk } from "./lib/desk.js";
 import { createDeskInbox } from "./desk-inbox.js";
 import { createDeskWork } from "./desk-work.js";
 import { holdersWhileSent, teamLine } from "./lib/now.js";
 import { makerMark, makerOf, runOn } from "./lib/makers.js";
-import { accountName, limitsGlance, toneOf, whenWords } from "../lib/accounts.js";
+import { accountName, cap, limitsGlance, toneOf, whenWords } from "../lib/accounts.js";
 import { gaugeSvg, stateColor } from "./widgets/kit.js";
 import { barHold, notePlaces, playMoves } from "./bar-flight.js";
 import { WORDS } from "./lib/words.js";
@@ -84,6 +85,8 @@ const LIBRARY = /** @type {const} */ ([
 const libLabel = (it) => (it.id === "agents" ? agentsLabel(state.config) : it.label);
 /** @param {typeof LIBRARY[number]} it */
 const libTip = (it) => (it.id === "agents" && !teamsOn(state.config) ? "Your agents, and the models each runs on by default" : it.tip);
+/** How many of its chats' marks a folded project's head shows before saying how many more (the owner's answer of 12-01). */
+const STACK_MARKS = 3;
 /** How long the Library's counts stand before a look at the bar reads them again. */
 const LIBRARY_FRESH_MS = 120_000;
 
@@ -377,6 +380,8 @@ export function createSidebar(host, cb, rail = null) {
     askCards: (r, mk, w) => [...(inbox?.cardsOf(r, mk, w) || []), ...(work?.cardsOf(r, mk) || [])],
     asksKey: () => `${inbox?.key() || ""}|${work?.key() || ""}`,
     named: namedSince,
+    // A chat's row in Now has the card its row under Projects has (`cardOf`).
+    card: (el, r) => hoverCard(el, { build: () => cardOf(sessionOf(r.chain)), beside: cardBeside }),
   });
 
   // --- the desk (the remote desk of 11-22): every other machine's chats beside this computer's, in the desktop app ---
@@ -1723,6 +1728,79 @@ export function createSidebar(host, cb, rail = null) {
   }
 
   /**
+   * What a chat's turn runs or ran on, whose maker's mark leads its row (ui-marks): its turn at work's, as its run says
+   * (`live`: one runs or waits for you), else its newest finished turn's, else the model it names.
+   * @param {any} s @param {any} chat @param {boolean} live
+   */
+  function ranOnNow(s, chat, live) {
+    const turnRun = live ? (state.runs || []).find((/** @type {any} */ r) => (r.kind === "agent-turn" || r.kind === "coding-agent") && r.meta?.chain === s.id && r.endedAt == null) : null;
+    return (turnRun && runOn(turnRun)) || s.ranOn || (chat?.model ? { model: String(chat.model) } : null);
+  }
+
+  /**
+   * A chat's name: the archive's label (title, else the first message) names an opened session; only a chat that started
+   * here and has no row yet is labelled by what was typed into it. @param {any} s @param {any} chat
+   */
+  function labelOf(s, chat) {
+    return s.title || (chat && chat.kind !== "open" ? typedTitle(chat) : "") || s.preview || (chat ? typedTitle(chat) : "") || "untitled";
+  }
+
+  /**
+   * A chat's hover card (lib/chat-card.js; the owner's design of 12-01 and answers), as the chat stands when the pointer
+   * has rested on its row, in Now or under its project: what its turn ran on and what ran it — the coding agent its
+   * account is of (the Library's accounts, `cb.limits`), else the upstream's name —, that account, where it works and
+   * what its place holds apart, who started it, what it does now (`state`: said by its row's own words, a team on the
+   * side's) and what it ended with. Null for a chat the list no longer has.
+   * @param {any} s @param {import("./lib/chat-card.js").CardState | null} [state0]
+   */
+  function cardOf(s, state0 = null) {
+    if (!s) return null;
+    const chat = chatFor(s);
+    const busy = atWork(s.id, chat);
+    const paused = state.pausedChains.has(s.id);
+    const holder = state.holders.get(s.id) || null;
+    const on = ranOnNow(s, chat, busy || paused);
+    const upstream = on?.upstream ? String(on.upstream) : "";
+    const account = upstream ? (cb.limits?.rows() || []).find((r) => r.upstream === upstream) || null : null;
+    const runner = account?.agentName || (state.config?.upstreams || []).find((/** @type {any} */ u) => u.id === upstream)?.name || "";
+    const { where, apart } = placeMarks(s);
+    const fact = paused ? now.factOf(s.id) || "" : "";
+    // In its mark's words, as its tooltip said them ("asks: Which file?"), a sentence's start.
+    /** @type {import("./lib/chat-card.js").CardState | null} */
+    const said = state0 || (paused
+      ? { words: fact ? cap(fact) : "Waits for you", tone: "needs" }
+      : busy || holder
+        ? { words: holder ? cap(workingWords(holder)) : "Working", tone: "run" }
+        : state.erroredChains?.has(s.id)
+          ? { words: "The last run failed", tone: "err" }
+          : state.unreadChains.has(s.id) || s.unread
+            ? { words: "Finished since you looked", tone: "unr" }
+            : KIND_LABEL[/** @type {keyof typeof KIND_LABEL} */ (s.kind)]
+              ? { words: `A ${KIND_LABEL[/** @type {keyof typeof KIND_LABEL} */ (s.kind)]}'s transcript, not one of your chats`, tone: "" }
+              : null);
+    const facts = chatCardFacts({
+      name: `${s.fork || s.kind === "fork" ? "⑂ " : ""}${labelOf(s, chat)}`,
+      project: placeName(String(s.projectName || s.cwd || "")),
+      at: Number(s.lastAt) || null,
+      turns: Number(s.turns) || 0,
+      on,
+      runner,
+      account,
+      where,
+      apart,
+      from: fromAgentsWords(s) || threadOfWords(s, state.sessions || []),
+      state: said,
+      last: typeof s.state === "string" ? s.state : null,
+    }, Date.now());
+    return chatCard(h, facts);
+  }
+
+  /** Where a row's card stands beside: the popover it is drawn in (the rail's Now), else the bar. @param {Element} row */
+  function cardBeside(row) {
+    return row.closest(".zc-popover") || host;
+  }
+
+  /**
    * Everything a chat's row is drawn from, as words and marks — `rowFrom` reads nothing else: the chat as the list and the
    * page know it, where it works, who is at work in it, whether it is the one shown.
    * @param {any} s @param {{ timeline?: boolean }} o
@@ -1750,16 +1828,14 @@ export function createSidebar(host, cb, rail = null) {
     const works = !waits && ((!!holder && !current) || running);
     /** @type {import("./lib/makers.js").Badge | null} */
     const badge = waits ? "needs" : works ? null : failed ? "err" : unread ? "unr" : null;
-    const turnRun = busy || paused ? (state.runs || []).find((/** @type {any} */ r) => (r.kind === "agent-turn" || r.kind === "coding-agent") && r.meta?.chain === s.id && r.endedAt == null) : null;
     const mark = {
-      on: (turnRun && runOn(turnRun)) || s.ranOn || (chat?.model ? { model: String(chat.model) } : null),
+      on: ranOnNow(s, chat, busy || paused),
       run: works,
       badge,
+      // Its label's words (its card says them to the eye: `cardOf`).
       title: waits ? now.factOf(s.id) || "" : works && holder ? workingWords(holder) : badge === "err" ? "the last run failed" : "",
     };
-    // The archive's label (title, else the first message) names an opened session; only a chat that started here
-    // and has no row yet is labelled by what was typed into it.
-    const label = s.title || (chat && chat.kind !== "open" ? typedTitle(chat) : "") || s.preview || (chat ? typedTitle(chat) : "") || "untitled";
+    const label = labelOf(s, chat);
     // A thread (core/threads.js) under the chat that started it stands a step in for each (`nestThreads`), its glyph
     // before its name; apart from that chat, its byline names it.
     const depth = threadDepth.get(String(s.id)) || 0;
@@ -1799,7 +1875,8 @@ export function createSidebar(host, cb, rail = null) {
   function rowFrom(f) {
     /** The chat as the bar has it now: a row kept from an earlier draw acts on the newest (`rowSessions`). */
     const sOf = () => rowSessions.get(f.id) || null;
-    const lead = makerMark(h, makerOf(f.mark.on), { run: f.mark.run, badge: f.mark.badge, title: f.mark.title });
+    // Its card says what each part of it would have in a tooltip (`cardOf`): the parts say it to a reader alone.
+    const lead = makerMark(h, makerOf(f.mark.on), { run: f.mark.run, badge: f.mark.badge, title: f.mark.title, tip: false });
     // Its Pin at its end, in its age's place, under the pointer: the lead is its mark's.
     const pin = h("button", {
       class: `ghost icon row-act pin ${f.pinned ? "on" : ""}`,
@@ -1821,30 +1898,30 @@ export function createSidebar(host, cb, rail = null) {
     });
     const leadSlot = h("span", { class: "row-lead" }, lead);
     const title = h("span", { class: `sess-title${f.named ? " is-named" : ""}` },
-      f.depth ? h("span", { class: "row-thread-ic", role: "img", "aria-label": "Thread", html: ICONS.messagesSquare, title: "A thread: the chat above's agent started it" }) : null,
+      f.depth ? h("span", { class: "row-thread-ic", role: "img", "aria-label": "Thread: the chat above's agent started it", html: ICONS.messagesSquare }) : null,
       f.fork ? "⑂ " : "", f.label);
     const { where, apart, two } = f;
-    const mark = () => (apart ? h("span", { class: "row-apart", title: apart.title }, apart.text) : null);
+    const mark = () => (apart ? h("span", { class: "row-apart" }, apart.text) : null);
     const twoText = [two.place, two.rest].filter(Boolean).join(" · ");
     const body = h("span", { class: "sess-main" },
       h("span", { class: "row-title-line" }, title,
-        f.kind ? h("span", { class: "row-archived", title: `a ${f.kind}'s transcript, not one of your chats` }, f.kind) : null,
+        f.kind ? h("span", { class: "row-archived" }, f.kind) : null,
         f.archived ? h("span", { class: "row-archived" }, "archived") : null),
       f.from
-        ? h("span", { class: "row-from", title: "Another machine's agents started this chat here" },
+        ? h("span", { class: "row-from" },
           h("span", { class: "row-where-ic", html: icon("bot") }), h("span", { class: "row-where-text" }, f.from))
         : null,
       f.threadOf
-        ? h("span", { class: "row-from row-thread", title: "Another chat's agent started this chat as its thread" },
+        ? h("span", { class: "row-from row-thread" },
           h("span", { class: "row-where-ic", html: ICONS.messagesSquare }), h("span", { class: "row-where-text" }, f.threadOf))
         : null,
       where
-        ? h("span", { class: "row-where", title: where.title },
+        ? h("span", { class: "row-where" },
           h("span", { class: "row-where-ic", html: icon("gitBranch") }), h("span", { class: "row-where-text" }, where.text), mark())
         : null,
       // Wide (§3.2): every row's second line, where it works and what it does; the bar's width shows or hides it.
       twoText && !f.timeline
-        ? h("span", { class: `row-two${f.paused ? " needs" : ""}`, title: [where?.title, apart?.title].filter(Boolean).join("\n") || twoText },
+        ? h("span", { class: `row-two${f.paused ? " needs" : ""}` },
           two.place, mark(), two.place && two.rest ? ` · ${two.rest}` : two.rest)
         : null,
       f.timeline
@@ -1852,7 +1929,7 @@ export function createSidebar(host, cb, rail = null) {
         : null);
     const age = f.timeline ? null : ageEl(f.when);
 
-    return h("div", {
+    const row = h("div", {
       class: `sess-row ${f.pinned ? "pinned" : ""} ${f.current ? "current" : ""} ${f.timeline ? "tl" : ""} ${where ? "where" : ""} ${f.from || f.threadOf ? "from" : ""} ${twoText && !f.timeline ? "has-two" : ""}${f.depth ? " is-thread" : ""}${f.mark.badge === "unr" ? " unr" : ""}`,
       ...(f.depth ? { style: `--thread-depth: ${f.depth}` } : {}),
       role: "button",
@@ -1883,6 +1960,8 @@ export function createSidebar(host, cb, rail = null) {
         if (s) chatMenu(s, /** @type {HTMLElement} */ (e.currentTarget));
       },
     }, leadSlot, body, age, f.pin ? pin : null);
+    hoverCard(row, { build: () => cardOf(sOf()), beside: cardBeside });
+    return row;
   }
 
   /**
@@ -1897,19 +1976,21 @@ export function createSidebar(host, cb, rail = null) {
     // Its lead's maker's mark, as a chat's row wears its own: at work, its ring; else its lead asks you, its last turn
     // failed, or it finished.
     const lead = makerMark(h, makerOf(s.ranOn), x.state === "works"
-      ? { run: true }
+      ? { run: true, tip: false }
       : x.state === "asks"
-        ? { badge: "needs", title: "its lead asks you" }
+        ? { badge: "needs", title: "its lead asks you", tip: false }
         : x.state === "stopped"
-          ? { badge: "err", title: "its last turn failed" }
-          : { badge: "done" });
-    return h("div", {
+          ? { badge: "err", title: "its last turn failed", tip: false }
+          : { badge: "done", tip: false });
+    // Its card says the team's state in its own words (`cardOf`).
+    /** @type {import("./lib/chat-card.js").CardState} */
+    const said = { words: `${x.name}, on the side of the chat above: ${x.words}`, tone: x.state === "works" ? "run" : x.state === "asks" ? "needs" : x.state === "stopped" ? "err" : "" };
+    const row = h("div", {
       class: `sess-row sess-side is-${x.state}${current ? " current" : ""}`,
       role: "button",
       tabindex: "0",
       "data-key": `side:${s.id}`,
       "data-flip": `side:${s.id}`,
-      title: `${x.name}, on the side of the chat above: ${x.words}`,
       onclick: () => {
         markSeen(s.id);
         if (chat) cb.onSelectChat(chat.id); else cb.onOpen(s);
@@ -1925,6 +2006,8 @@ export function createSidebar(host, cb, rail = null) {
     h("span", { class: "row-lead" }, lead),
     h("span", { class: "sess-main" }, h("span", { class: "row-title-line" }, h("span", { class: "sess-title" }, `↳ ${x.name}`), h("span", { class: "row-side" }, "side"))),
     h("span", { class: "sess-age" }, x.words));
+    hoverCard(row, { build: () => cardOf(sessionOf(String(s.id)) || s, said), beside: cardBeside });
+    return row;
   }
 
   /** A row's menu (right-click). @param {any} s @param {HTMLElement} anchor */
@@ -2216,15 +2299,22 @@ export function createSidebar(host, cb, rail = null) {
   const chatFor = (s) => s.local || [...state.chats.values()].find((c) => c.chainId === s.id) || null;
 
   /**
-   * A folded project's mark for a chat of its at work that stands home — Now folded, or a move waiting for the pointer —
-   * shown only while the project is folded: the orange dot of one that waits for you, else the spinner. A pinned chat
-   * stands under Pinned, and marks it there.
+   * A folded project's marks for its chats at home that wait for you or work — Now folded, or a move waiting for the
+   * pointer —, shown only while the project is folded (the owner's design of 12-01 and answer): each chat's maker's mark
+   * as its row wears it, the ones that wait for you first with their badge, then those at work in their ring; past
+   * STACK_MARKS, how many more. A pinned chat stands under Pinned, and marks it there.
    * @param {any[]} home  the project's chats at home
    */
   function foldedMark(home) {
-    if (home.some((s) => state.pausedChains.has(s.id))) return h("span", { class: "proj-live row-dot needs", title: "A chat in it waits for you" });
-    const n = home.filter((s) => atWork(s.id, chatFor(s))).length;
-    return n ? h("span", { class: "proj-live live-spin", html: ICONS.loader, title: `${n} working in it` }) : null;
+    const waits = home.filter((s) => state.pausedChains.has(s.id));
+    const works = home.filter((s) => !state.pausedChains.has(s.id) && atWork(s.id, chatFor(s)));
+    const all = [...waits, ...works];
+    if (!all.length) return null;
+    const said = [waits.length ? `${waits.length === 1 ? "A chat" : `${waits.length} chats`} in it ${waits.length === 1 ? "waits" : "wait"} for you` : "", works.length ? `${works.length} working in it` : ""].filter(Boolean).join(" · ");
+    const more = all.length - STACK_MARKS;
+    return h("span", { class: "proj-live proj-stack", role: "img", "aria-label": said, title: said },
+      ...all.slice(0, STACK_MARKS).map((s) => makerMark(h, makerOf(ranOnNow(s, chatFor(s), true)), state.pausedChains.has(s.id) ? { small: true, badge: "needs", tip: false } : { small: true, run: true, tip: false })),
+      more > 0 ? h("span", { class: "proj-stack-more" }, `+${more}`) : null);
   }
 
   /** What the last draw laid out by: a draw that changes it — the grouping, Now's place, the archive — draws still. */

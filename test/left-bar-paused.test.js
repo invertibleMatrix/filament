@@ -53,8 +53,8 @@ test("a paused chat's row says what it waits on once Now has read it: the tick d
     if (u.includes("/runs?")) return { ok: true, status: 200, json: async () => ({ runs: [{ id: "r1", kind: "agent-turn", status: "paused", startedAt: t - 60_000, endedAt: null, events: log.length, meta: { chain: "c1" } }] }) };
     return { ok: true, status: 200, json: async () => ({ sessions, projects: [{ id: "p1", name: "/x" }], runs: [], subagents: [] }) };
   };
-  /** The orange dot's hover on a chat's row. @param {any} host @param {string} chain */
-  const waitsOn = (host, chain) => String(all(rowOf(host, chain) || {}, "needs")[0]?.getAttribute("title") || "");
+  /** What a chat's row says it waits on, in orange on its second line (its hover card says it too: left-bar-card.test.js). @param {any} host @param {string} chain */
+  const waitsOn = (host, chain) => String(all(rowOf(host, chain) || {}, "needs")[0]?.textContent || "");
   try {
     const { createSidebar } = await import("../src/ui/harness/sidebar.js");
     const host = document.createElement("div");

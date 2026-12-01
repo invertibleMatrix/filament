@@ -970,11 +970,14 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .sess-group summary .proj-ic.c-pink { color: var(--color-sys-pink-text); }
 .sess-group summary .proj-ic.c-indigo { color: var(--color-sys-indigo-text); }
 .sess-group summary .proj-ic.c-yellow { color: var(--color-sys-yellow-text); }
-/* A folded project with a chat of its at work standing home (Now folded): its head carries the mark, folded only. */
+/* A folded project with chats of its that wait for you or work standing home (Now folded): its head carries their
+   makers' marks as their rows wear them — those that wait first, three at most, then how many more — folded only.
+   Side by side, so a badge stands clear of the next mark on whatever ground the head has (the bar's, its hover's). */
 .sess-group summary .proj-live { margin-left: auto; flex: none; }
-.sess-group summary .proj-live.live-spin, .sess-group summary .proj-live.live-spin svg { width: 12px; height: 12px; }
+.sess-group summary .proj-stack { display: inline-flex; align-items: center; gap: 6px; padding: 0 2px; }
+.proj-stack-more { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
 .sess-group[open] > summary .proj-live { display: none; }
-.sess-group:not([open]) > summary .proj-live + .proj-count { margin-left: 6px; }
+.sess-group:not([open]) > summary .proj-live + .proj-count { margin-left: 8px; }
 /* The bar's moves (bar-flight.js): the layer its lifted rows fly on, over both lists; a row set down rings once; a
    folded project's count ticks as a chat drops in or rises out. */
 .side-frame { position: relative; }
@@ -3025,6 +3028,33 @@ textarea.zc-input { height: auto; padding: 8px; }
 .mk.sm.run .mk-g { width: 9px; height: 9px; }
 .mk.sm.run::after { inset: -2px; }
 .mk.sm.ltr .mk-g { font-size: var(--text-ui-2xs); }
+
+/* A chat's hover card (ui-polish, lib/chat-card.js): beside the bar, level with its row, once the pointer rests there —
+   its maker's tile, name and sub-line, its rows, what it does now in its badge's colour, what it ended with. */
+.chat-card {
+  position: fixed; z-index: 60; width: 300px; box-sizing: border-box; padding: 12px; pointer-events: none;
+  border: 1px solid var(--inst-border); border-radius: 12px; background: var(--aq-panel); color: var(--aq-label);
+  -webkit-backdrop-filter: blur(30px) saturate(1.8); backdrop-filter: blur(30px) saturate(1.8); box-shadow: var(--aq-lift);
+  font-size: var(--text-ui-sm); animation: zc-fade-in 100ms ease-out;
+}
+.chc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.chat-card .now-tile { width: 24px; height: 24px; margin-top: 0; border-radius: 6px; }
+.chat-card .now-tile svg { width: 14px; height: 14px; }
+.chc-who { min-width: 0; }
+.chc-name { font-size: var(--text-ui-base); font-weight: 600; overflow-wrap: anywhere; }
+.chc-sub { color: var(--aq-label-2); }
+.chc-row { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 4px; padding: 3px 0; }
+.chc-k { color: var(--aq-label-3); }
+.chc-v { overflow-wrap: anywhere; }
+.chc-state { margin-top: 6px; color: var(--aq-label-2); overflow-wrap: anywhere; }
+.chc-state.is-needs { color: var(--color-sys-orange-text); }
+.chc-state.is-err { color: var(--color-sys-red-text); }
+.chc-state.is-unr { color: var(--color-sys-blue-text); }
+.chc-last {
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--aq-hairline); color: var(--aq-label-2); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) { .chat-card { animation: none; } }
 .sess-row .sess-title { flex: 0 1 auto; min-width: 0; }
 .row-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 0 auto; height: 24px; }
 .row-title-line .sess-title { flex: 0 1 auto; }

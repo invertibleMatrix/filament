@@ -86,9 +86,10 @@ export const makerNamed = (mk) => !!(mk.paths || mk.letter);
  * A maker's mark as a row of the left bar or a line under Now's row wears it: one tone, the row's; its letter in a frame
  * where Filament has no mark of its maker's, the chat's glyph where nothing names a model; at work (`run`), smaller in a
  * turning ring; one badge in its corner — a finished one's mark faded. `small`: a line's. `title`: what its state says,
- * after the model in its hover.
+ * after the model in its hover. `tip: false`: no hover of its own, where its row's card says it (lib/chat-card.js); its
+ * label says it all the same.
  * @param {(tag: string, attrs?: any, ...kids: any[]) => any} m @param {Maker} mk
- * @param {{ small?: boolean, run?: boolean, badge?: Badge | null, title?: string | null }} [o]
+ * @param {{ small?: boolean, run?: boolean, badge?: Badge | null, title?: string | null, tip?: boolean }} [o]
  */
 export function makerMark(m, mk, o = {}) {
   const words = makerWords(mk);
@@ -99,18 +100,19 @@ export function makerMark(m, mk, o = {}) {
     "data-maker": mk.key,
     "data-b": o.badge || null,
     role: "img",
-    "aria-label": [words || "model not known", state].filter(Boolean).join(", "),
-    title: [words, o.title || state].filter(Boolean).join("\n") || null,
+    "aria-label": [words || "model not known", (o.tip === false && o.title) || state].filter(Boolean).join(", "),
+    title: o.tip === false ? null : [words, o.title || state].filter(Boolean).join("\n") || null,
   }, letter ? m("span", { class: "mk-g" }, mk.letter) : m("span", { class: "mk-g", html: mk.paths ? svgOf(mk.paths) : ICONS.messageSquare }));
 }
 
 /**
  * A maker's tile on a row of Now: its mark in white on its hue, its letter where Filament has none of its maker's (a
- * maker that says nothing, `makerNamed`, is the row's glyph's tile: its caller's).
- * @param {(tag: string, attrs?: any, ...kids: any[]) => any} m @param {Maker} mk
+ * maker that says nothing, `makerNamed`, is the row's glyph's tile: its caller's). `tip: false`: no hover of its own,
+ * where a card says it.
+ * @param {(tag: string, attrs?: any, ...kids: any[]) => any} m @param {Maker} mk @param {{ tip?: boolean }} [o]
  */
-export function makerTile(m, mk) {
-  const attrs = { class: `now-tile t-maker${mk.paths ? "" : " ltr"}`, style: `--tile:${mk.hue}`, "data-maker": mk.key, title: makerWords(mk) || null };
+export function makerTile(m, mk, o = {}) {
+  const attrs = { class: `now-tile t-maker${mk.paths ? "" : " ltr"}`, style: `--tile:${mk.hue}`, "data-maker": mk.key, title: o.tip === false ? null : makerWords(mk) || null };
   return mk.paths ? m("span", { ...attrs, html: svgOf(mk.paths) }) : m("span", attrs, mk.letter);
 }
 

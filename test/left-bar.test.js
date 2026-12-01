@@ -346,7 +346,9 @@ describe("the left bar's parts", () => {
   });
 
   test("a chat that needs you is an orange dot with what it waits on; the old badge is gone", () => {
-    assert.match(sidebar, /row-dot needs/);
+    // Its maker's mark's orange badge, on its row and in its folded project's stack (ui-polish).
+    assert.match(sidebar, /\{ small: true, badge: "needs", tip: false \}/);
+    assert.match(sidebar, /const badge = waits \? "needs"/);
     assert.doesNotMatch(sidebar, /Awaiting approval/);
     assert.match(sidebar, /now\.factOf\(/);
   });

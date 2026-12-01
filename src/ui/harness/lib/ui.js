@@ -556,6 +556,85 @@ export function tooltip(el, o) {
   return { hide };
 }
 
+/** How long the pointer rests on a row before its hover card shows (the owner's answer of 12-01). */
+export const CARD_REST_MS = 500;
+/** The gap between the bar and a card beside it. */
+const CARD_GAP = 8;
+
+/**
+ * The hover card on the page, or the row one waits to show for: its row, the card once shown, its rest's timer and the
+ * watch that takes it away. One at a time, as a tooltip is — a card and a tooltip neither. @type {{ row: Element, card: HTMLElement | null, timer: any, watch: any } | null}
+ */
+let cardAt = null;
+const hideCard = () => {
+  const c = cardAt;
+  if (!c) return;
+  cardAt = null;
+  if (c.timer) window.clearTimeout(c.timer);
+  if (c.watch) window.clearInterval(c.watch);
+  c.card?.remove();
+  if (tipShown === cardTip) tipShown = null;
+};
+const cardTip = { hide: hideCard };
+
+/**
+ * A row's hover card (lib/chat-card.js), in place of a tooltip on each of its parts: once the pointer rests
+ * CARD_REST_MS on the row, the card `build` draws then — so it says the row as it is — stands beside what `beside`
+ * names for the row (the left bar, a popover it stands in), level with the row, kept in the window; passing along a list
+ * shows none. It goes as the pointer leaves or presses, and once the row is off the page or not under the pointer; on a
+ * button of the row's (its Pin) it gives way to that button's tooltip, and rests again once the pointer is back on the
+ * row; a pointer that drags shows none. Heard through `on`, so a row `morph` keeps acts as the newest draw says, on the
+ * element that stands (the event's).
+ * @param {HTMLElement} el @param {{ build: () => HTMLElement | null, beside?: (row: Element) => Element | null }} o
+ */
+export function hoverCard(el, o) {
+  /** @param {Element} row */
+  const show = (row) => {
+    if (!cardAt || cardAt.row !== row) return;
+    cardAt.timer = 0;
+    if (!row.isConnected || !row.matches(":hover") || overlayStack.some((x) => x.el?.classList?.contains("zc-menu"))) return hideCard();
+    const card = o.build();
+    if (!card) return hideCard();
+    if (tipShown && tipShown !== cardTip) tipShown.hide();
+    document.body.append(card);
+    const r = row.getBoundingClientRect();
+    const beside = o.beside?.(row)?.getBoundingClientRect();
+    const bar = beside && beside.width ? beside : r;
+    const w = card.offsetWidth;
+    const ch = card.offsetHeight;
+    // Beside the bar; where the window has no room there, over the bar's own edge.
+    let left = bar.right + CARD_GAP;
+    if (left + w > window.innerWidth - CARD_GAP) left = Math.max(CARD_GAP, window.innerWidth - w - CARD_GAP);
+    let top = r.top;
+    if (top + ch > window.innerHeight - CARD_GAP) top = window.innerHeight - ch - CARD_GAP;
+    if (top < CARD_GAP) top = CARD_GAP;
+    card.style.left = `${Math.round(left)}px`;
+    card.style.top = `${Math.round(top)}px`;
+    cardAt.card = card;
+    tipShown = cardTip;
+    cardAt.watch = window.setInterval(() => {
+      if (!row.isConnected || !row.matches(":hover")) hideCard();
+    }, 250);
+  };
+  on(el, "pointerover", (/** @type {PointerEvent} */ e) => {
+    const row = /** @type {Element} */ (e.currentTarget);
+    const at = /** @type {Element | null} */ (e.target);
+    const act = typeof at?.closest === "function" ? at.closest("button") : null;
+    if (e.buttons || (act && act !== row && row.contains(act))) {
+      if (cardAt?.row === row) hideCard();
+      return;
+    }
+    if (cardAt?.row === row) return;
+    hideCard();
+    cardAt = { row, card: null, timer: window.setTimeout(() => show(row), CARD_REST_MS), watch: 0 };
+  });
+  const leave = (/** @type {Event} */ e) => {
+    if (cardAt?.row === e.currentTarget) hideCard();
+  };
+  on(el, "pointerleave", leave);
+  on(el, "pointerdown", leave);
+}
+
 /** How long a toast with an action stays: long enough to reach its button. */
 const TOAST_ACTION_MS = 8000;
 

@@ -430,9 +430,20 @@ describe("the machine it runs on", () => {
       await until(() => nowRow("c_theirs") && nowRow("c_mine"), "both chats at work, under Now");
       assert.equal(host.querySelector('.sess-row[data-chain="c_theirs"]'), null, "at work, it stands under Now alone");
       assert.equal(nowRow("c_theirs").querySelector(".now-from")?.textContent, "From MacBook's agents");
-      assert.match(nowRow("c_theirs").getAttribute("title"), /From MacBook's agents/);
       assert.equal(nowRow("c_mine").querySelector(".now-from"), null);
       assert.doesNotMatch(nowRow("c_mine").textContent, /agents/);
+      // Its hover is its card's (ui-polish): the row wears no tooltip; rested on, the card's From row says whose.
+      const theirs = nowRow("c_theirs");
+      assert.equal(theirs.getAttribute("title"), null);
+      document.body.append(host);
+      Object.assign(g.window, { setTimeout, clearTimeout, setInterval, clearInterval });
+      const matches = theirs.matches.bind(theirs);
+      theirs.matches = (/** @type {string} */ sel) => (sel === ":hover" ? true : matches(sel));
+      theirs.dispatch("pointerover", { target: theirs, buttons: 0 });
+      const card = /** @type {Element} */ (await until(() => document.querySelector(".chat-card"), "its card, the pointer rested on its row"));
+      const rows = Array.from(card.querySelectorAll(".chc-row"), (r) => String(r.textContent));
+      assert.ok(rows.includes("FromFrom MacBook's agents"), `its From row: ${rows.join(" | ")}`);
+      theirs.dispatch("pointerleave");
     } finally {
       serve = () => null;
       for (const [k, v] of Object.entries(had)) {

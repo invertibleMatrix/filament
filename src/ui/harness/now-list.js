@@ -63,7 +63,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   drawIn?: (host: any, nodes: any[]) => void,
  *   place?: boolean, held?: () => number, onMoved?: () => void, paint?: (draw: () => void) => void,
  *   onMenu?: (row: NowRow, anchor: HTMLElement) => void, onDelete?: (row: NowRow) => void,
- *   named?: (chain: string, title: string) => number | null,
+ *   named?: (chain: string, title: string) => number | null, card?: (el: HTMLElement, row: NowRow) => void,
  *   more?: () => import("./lib/desk.js").DeskGroups | null, onOpenMore?: (row: DeskRow) => void, onSeenMore?: (rows: DeskRow[]) => void,
  *   askCards?: (row: DeskRow, mk: any, w: { away: string, onOpen: () => void }) => any[], asksKey?: () => string,
  *   hearsProgress?: boolean }} o
@@ -74,7 +74,9 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   rail —; `onOpenMore`: one of them pressed; `onSeenMore`: Done's Clear, theirs; `askCards`: the cards of one of
  *   theirs' waiting asks, under its row (desk-inbox.js), and `asksKey` what they would draw, in a word;
  *   `named`: how far a name the side model just gave a chat has written itself in, in ms — null once it is written
- *   (Settings › Experimental): its row's title writes it in, a draw meanwhile patching it in place;
+ *   (Settings › Experimental): its row's title writes it in, a draw meanwhile patching it in place; `card`: a chat's
+ *   row given its hover card (the left bar's, lib/chat-card.js), which says what its parts' tooltips said — without
+ *   it, the row's tooltip says them;
  *   `comeBacks`: each chat's come-back while it waits (lib/now.js), its row's age slot saying how long until it;
  *   `idleWakes`: each chat's check-in on its agent idle while its command runs (lib/now.js), its row's fact saying when;
  *   `stretches`: each chat's work stretch while it goes on (lib/now.js), its row's age counted from its start;
@@ -391,8 +393,10 @@ export function createNow(o) {
     // Whose model its chat or its agent runs on, its maker's tile (ui-marks; its group's head says what it needs); a row
     // about no chat's model, or one nothing names the model of, its glyph's.
     const maker = r.ranOn ? makerOf(r.ranOn) : null;
+    // A chat's row with a hover card (`o.card`) wears no tooltip on its parts: the card says them.
+    const carded = !!o.card && !there && !r.thread && !r.space && !!r.chain;
     const tile = maker && makerNamed(maker)
-      ? makerTile(mk, maker)
+      ? makerTile(mk, maker, { tip: !carded })
       : mk("span", {
         class: `now-tile t-${r.tile}`,
         ...(r.tile === "model" ? { style: `--tile:${vendorOf(r.model).hue}` } : {}),
@@ -413,16 +417,16 @@ export function createNow(o) {
     const place = r.from || r.where || r.apart
       ? mk("span", { class: "now-line now-place" },
         r.from
-          ? mk("span", { class: "now-where now-from", title: "Another machine's agents started this chat here" }, mk("span", { class: "now-where-ic", html: ICONS.bot }), mk("span", { class: "now-where-text" }, r.from))
+          ? mk("span", { class: "now-where now-from", title: carded ? null : "Another machine's agents started this chat here" }, mk("span", { class: "now-where-ic", html: ICONS.bot }), mk("span", { class: "now-where-text" }, r.from))
           : null,
         r.where
-          ? mk("span", { class: "now-where", title: r.where.title }, mk("span", { class: "now-where-ic", html: ICONS.gitBranch }), mk("span", { class: "now-where-text" }, r.where.text))
+          ? mk("span", { class: "now-where", title: carded ? null : r.where.title }, mk("span", { class: "now-where-ic", html: ICONS.gitBranch }), mk("span", { class: "now-where-text" }, r.where.text))
           : null,
-        r.apart ? mk("span", { class: "now-apart", title: r.apart.title }, r.apart.text) : null)
+        r.apart ? mk("span", { class: "now-apart", title: carded ? null : r.apart.title }, r.apart.text) : null)
       : null;
     const current = !r.thread && !!r.chain && r.chain === marked();
     // Finished since you looked, among those that stay seen (the bar's Done holds both).
-    const unread = placing && r.group === "done" && !r.stay ? mk("span", { class: "now-unread", title: "Finished since you looked" }) : null;
+    const unread = placing && r.group === "done" && !r.stay ? mk("span", { class: "now-unread", title: carded ? null : "Finished since you looked" }) : null;
     // Keyed (`data-key`) as the bar flies it: drawn again, a row is the element that stood, its handlers this draw's.
     const flip = there ? there.key : r.thread || r.space ? `now:${r.key}` : `chat:${r.chain}`;
     const go = () => (there ? o.onOpenMore?.(there) : o.onOpen(r));
@@ -435,7 +439,7 @@ export function createNow(o) {
       ...(there || r.thread || r.space ? {} : { "data-chain": r.chain }),
       ...(there ? { "data-machine": there.machine.id } : {}),
       ...(current ? { "aria-current": "page" } : {}),
-      title: [r.title, there ? `on ${there.machine.name}` : "", r.project, r.from, r.where?.text, r.apart?.title, r.fact, away].filter(Boolean).join(" · "),
+      title: carded ? null : [r.title, there ? `on ${there.machine.name}` : "", r.project, r.from, r.where?.text, r.apart?.title, r.fact, away].filter(Boolean).join(" · "),
       onclick: go,
       onkeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); }
@@ -445,6 +449,7 @@ export function createNow(o) {
       mk("span", { class: "now-text" }, titleOf(r), line, place),
       // A come-back's row says how long until it, where another row says how long since (the Designer's of 10-27).
       mk("span", { class: "now-age" }, unread, r.due ? comeBackInShort(r.due, now) : ageOf(r.at, now)));
+    if (carded) o.card?.(row, r);
     if (o.onMenu && !there && !r.thread && !r.space) {
       // The row the menu opens on is the one pressed: the element that stands, whichever draw made the handler.
       on(row, "contextmenu", (/** @type {MouseEvent} */ e) => {

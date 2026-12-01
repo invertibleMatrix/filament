@@ -3309,10 +3309,17 @@ folder the agent works in, the model and the permission mode, and change what it
 the mark of the company whose model it runs on: the model its turn at work was sent to, else the one its last turn ran
 on — a backup that took the turn over shows its own; a coding agent's, the model it said answered, or where it names
 none ("default", "auto") the agent's own maker; a model of a maker Filament has no mark for, its first letter in a
-frame. Its hover names the model. The mark turns in a ring while a turn runs in it — this tab's, another tab's, its
+frame. The mark turns in a ring while a turn runs in it — this tab's, another tab's, its
 coding agent's own (an outside client's chat shows none: its client's requests hold no chat) — and one dot in its corner
-says it finished since you looked (blue, its name in bold), its last turn failed (red) or it waits for you (orange; its
-hover says on what). **Pin** stands at the row's end in its age's place, under the pointer. In **Now**, a row wears its
+says it finished since you looked (blue, its name in bold), its last turn failed (red) or it waits for you (orange).
+**Pin** stands at the row's end in its age's place, under the pointer. Rest the pointer on a chat's row — under
+Projects, Pinned or Now — for half a second and its card opens beside the bar: the maker's tile, the chat's name, its
+project, how long ago and how many turns; the model and what ran it ("Claude Opus 5.5 · Claude Code"); the account that
+turn spent, with its plan and its fullest window ("Work (Max) · 5h 64%"); where it works and what its worktree holds not
+on main yet; who started it; what it does now — works, waits for you and on what, failed, finished since you looked —;
+and what it ended with, as memory summed it up. A line with nothing to say is left out, and the row's own buttons keep
+their tooltips. A folded project's head shows the marks of its chats there that wait for you (orange dot), then of those
+at work (turning ring), three at most, then how many more ("+2"). In **Now**, a row wears its
 maker's mark on a tile in the maker's colour, and each agent at work for the chat its own smaller mark, turning, on a
 line under it. **Ctrl+K** searches chats and actions —
 in the desktop app, the chats of every other machine the left bar lists too, each under **On** its name as that

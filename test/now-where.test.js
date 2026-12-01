@@ -108,11 +108,11 @@ test("a sub-agent's row in Now says no place: where the chat works, and what it 
   assert.deepEqual([sub?.where, sub?.apart], [null, null], "the sub-agent's: none");
 });
 
-/** Now with one chat at work, its facts as `facts` says them. @param {{ facts: any }} o */
+/** Now with one chat at work, its facts as `facts` says them; `card`: the left bar's hover card. @param {{ facts: any, card?: (el: any, r: any) => void }} o */
 async function oneAtWork(o) {
   const t = Date.now();
   const runs = [{ id: "r1", kind: "agent-turn", status: "running", startedAt: t - 60_000, endedAt: null, events: 1, meta: { chain: "c1", model: "opus" } }];
-  const now = createNow({ h: mk, drawIn: fakeDrawIn, call: /** @type {any} */ (async () => ({ events: [] })), chats: (c) => (c === "c1" ? o.facts : null), unread: () => new Set(), holders: () => new Map(), onOpen() {}, onSeen() {} });
+  const now = createNow({ h: mk, drawIn: fakeDrawIn, call: /** @type {any} */ (async () => ({ events: [] })), chats: (c) => (c === "c1" ? o.facts : null), unread: () => new Set(), holders: () => new Map(), onOpen() {}, onSeen() {}, ...(o.card ? { card: o.card } : {}) });
   await now.update(/** @type {any} */ (runs));
   return now;
 }
@@ -137,6 +137,14 @@ test("Now: a worktree's branch and its mark on a line of their own under the chi
   const [mark] = every(row, "now-apart");
   assert.deepEqual([textOf(mark), mark.attrs.title], ["↑2 · 3 uncommitted", "2 commits not on main · 3 files changed, not committed"]);
   assert.match(row.attrs.title, /^filament_space · webshop · space · 2 commits not on main · 3 files changed, not committed · /);
+  // (fails before: yes — ui-polish: in the left bar a chat's row is handed its hover card, which says these; the row and
+  // its parts wear no tooltip of their own)
+  /** @type {[any, string][]} */
+  const carded = [];
+  const withCard = await oneAtWork({ facts, card: (el, r) => void carded.push([el, r.chain]) });
+  const cardRow = every(withCard.el, "now-row")[0];
+  assert.deepEqual([carded.at(-1)?.[0] === cardRow, carded.at(-1)?.[1]], [true, "c1"], "its row handed to the card");
+  assert.deepEqual([cardRow.attrs.title, every(cardRow, "now-where")[0].attrs.title, every(cardRow, "now-apart")[0].attrs.title], [null, null, null]);
 
   facts.where = null;
   facts.apart = null;
@@ -187,7 +195,8 @@ test("Projects: a chat whose worktree holds work not on main wears the mark besi
     await until(() => marksOf("c1").length, "the mark drawn once the read lands");
     assert.ok(asked.some((u) => u.startsWith("/api/git/where?apart=1&")), "the read asks what each place holds apart");
     const [narrow, wide] = marksOf("c1");
-    assert.deepEqual([narrow.textContent, narrow.getAttribute("title")], ["↑2 · 3 uncommitted", "2 commits not on main · 3 files changed, not committed"]);
+    // Its words in the row's hover card (left-bar-card.test.js), not a tooltip of its own.
+    assert.deepEqual([narrow.textContent, narrow.getAttribute("title")], ["↑2 · 3 uncommitted", null]);
     /** The line a mark stands on. @param {any} m */
     const lineOf = (m) => all(host).find((x) => [...(x.children || [])].includes(m));
     assert.deepEqual([String(lineOf(narrow).className), lineOf(narrow).textContent], ["row-where", "space↑2 · 3 uncommitted"], "a narrow bar: beside the branch, on the row's second line");
@@ -198,7 +207,7 @@ test("Projects: a chat whose worktree holds work not on main wears the mark besi
     // A main folder off its base: its mark beside its own branch, never beside a place its agents wrote in.
     await until(() => marksOf("c3").length, "the main folder off its base marked");
     const [libMark] = marksOf("c3");
-    assert.deepEqual([lineOf(libMark).textContent, libMark.getAttribute("title")], ["topic +1↑2", "2 commits not on main"]);
+    assert.deepEqual([lineOf(libMark).textContent, libMark.getAttribute("title")], ["topic +1↑2", null]);
     // A chat's own folder read apart, a place its agents only wrote in lightly (the review's find of 10-31).
     const reads = asked.filter((u) => u.startsWith("/api/git/where?"));
     const enc = (/** @type {string} */ f) => `cwd=${encodeURIComponent(f)}`;
