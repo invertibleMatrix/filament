@@ -64,15 +64,19 @@ export function keysCopyRoutes(a) {
         if (!ids.length || ids.length > COPY_MOST) return sendJson(r.res, 400, { error: `name the providers whose keys go, ${COPY_MOST} at most` });
         /** @type {any[]} */
         const ups = a.config.get().upstreams || [];
+        /** @type {string[]} */
+        const lost = a.config.unreadable();
         /** @type {any[]} */
         const keys = [];
         for (const id of ids) {
           const u = ups.find((x) => x.id === id);
           if (!u || isAgentUpstream(u) || isMachineUpstream(u) || !KEY_TYPES.has(u.type))
             return sendJson(r.res, 404, { error: `No provider "${id}" here has an API key to copy: a coding agent signs in on its machine, and another machine's models are its own.` });
-          // A key, or a header's value, this data folder's secret.key cannot open is none to send.
+          // A key, or a header's value, this data folder's secret.key cannot open is none to send: the store opens each
+          // place it reads a credential at as "" and names it (`unreadable()`), and a value still sealed was opened by none.
           if (typeof u.apiKey !== "string" || !u.apiKey || isSealed(u.apiKey)) return sendJson(r.res, 409, { error: `${u.name || u.id} has no key here that can be read: add it again under Settings › Providers.` });
-          if (Object.values(u.headers || {}).some(isSealed)) return sendJson(r.res, 409, { error: `${u.name || u.id} has a header here whose value cannot be read: set it again under Settings › Providers.` });
+          if (Object.values(u.headers || {}).some(isSealed) || lost.some((where) => where.startsWith(`upstreams.${u.id}.headers.`)))
+            return sendJson(r.res, 409, { error: `${u.name || u.id} has a header here whose value cannot be read: set it again under Settings › Providers.` });
           keys.push(copyOf(u));
         }
         return sendJson(r.res, 200, { keys }, { "cache-control": "no-store" });
