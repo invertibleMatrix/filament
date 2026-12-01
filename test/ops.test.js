@@ -251,6 +251,60 @@ test("an MCP server written env first leaves no part of its credential in ops.js
   }
 });
 
+/** Your defaults' language servers saved whole, as the console's Save sends them. @param {any} cur @param {any[]} servers */
+const saveLsp = (cur, servers) => {
+  const next = JSON.parse(JSON.stringify(cur));
+  next.sessions = { ...next.sessions, defaults: { ...next.sessions?.defaults, lsp: { servers } } };
+  return fetch(`http://127.0.0.1:${port}/api/config`, { method: "PUT", headers: { ...H, "x-filament-ui": "1" }, body: JSON.stringify(next) });
+};
+/** A language server with a licence key in its settings, written first, and a product key deep in its options. @param {string} key */
+const licServer = (key) => ({ settings: { licenceKey: key }, name: "lic", command: "lic-ls", extensionToLanguage: { ".lic": "lic" }, initializationOptions: { licence: { productKey: "ppp-product-marker" } } });
+
+// (fails before: yes — no segment of `settings.licenceKey` names a credential and redactSecrets knows no `licenceKey`,
+// so the head of the list's line held it: the console's bar read `{"settings":{"licenceKey":"lll-licence-marker"}`)
+test("a language server's credentials — its settings' licence key, a key deep in its options — are in no change line, the save's answer or ops.jsonl", async () => {
+  const cur = (await (await fetch(`http://127.0.0.1:${port}/api/state`, { headers: H })).json()).config;
+  const before = (await (await fetch(`http://127.0.0.1:${port}/api/config/changes?since=-1`, { headers: H })).json()).version;
+  try {
+    const r = await saveLsp(cur, [licServer("lll-licence-marker")]);
+    const answer = await r.text();
+    assert.equal(r.status, 200, answer);
+    assert.ok(!/lll-licence|ppp-product/.test(answer), `the save's answer holds neither: ${answer.slice(0, 300)}`);
+    await new Promise((res) => setTimeout(res, 120));
+    const changes = (await getOps("limit=50&kinds=config")).ops.filter((o) => o.sub === "save")[0]?.detail?.changes || [];
+    assert.ok(changes.some((/** @type {string} */ c) => c.startsWith("sessions.defaults.lsp.servers: – → ")), `the list's change is still visible: ${JSON.stringify(changes)}`);
+    assert.ok(!/lll-licence|ppp-product/.test(JSON.stringify(changes)), `no credential is in the operation: ${JSON.stringify(changes)}`);
+    const bar = await (await fetch(`http://127.0.0.1:${port}/api/config/changes?since=${before}`, { headers: H })).json();
+    assert.ok(bar.changes?.some((/** @type {string} */ c) => c.startsWith("sessions.defaults.lsp.servers: – → ")), `the bar names the list: ${JSON.stringify(bar)}`);
+    assert.ok(!/lll-licence|ppp-product/.test(JSON.stringify(bar)), `nor in the console's bar: ${JSON.stringify(bar)}`);
+    await app.ops.flush();
+    const onDisk = existsSync(join(dataDir, "ops.jsonl")) ? readFileSync(join(dataDir, "ops.jsonl"), "utf8") : "";
+    assert.ok(!/lll-licence|ppp-product/.test(onDisk), "nor in ops.jsonl, which is the part that persists");
+  } finally {
+    assert.equal((await putBack(cur)).status, 200);
+  }
+});
+
+// (fails before: yes — the two sides were the list's JSON whole, so the op's line was their heads, cut in the key:
+// `[{"settings":{"licenceKey":"l`, not a secret's change)
+test("a language server's licence key changed alone is said as a secret's change in the op log", async () => {
+  const cur = (await (await fetch(`http://127.0.0.1:${port}/api/state`, { headers: H })).json()).config;
+  try {
+    assert.equal((await saveLsp(cur, [licServer("lll-old-marker")])).status, 200);
+    const shown = (await (await fetch(`http://127.0.0.1:${port}/api/state`, { headers: H })).json()).config;
+    const r = await saveLsp(shown, [{ ...shown.sessions.defaults.lsp.servers[0], settings: { licenceKey: "lll-new-marker" } }]);
+    assert.equal(r.status, 200, await r.text());
+    await new Promise((res) => setTimeout(res, 120));
+    const changes = (await getOps("limit=50&kinds=config")).ops.filter((o) => o.sub === "save")[0]?.detail?.changes || [];
+    assert.deepEqual(changes, ["sessions.defaults.lsp.servers: •••• (secret)"], "the product key sent back as its placeholder is kept, so the licence key alone changed");
+    await app.ops.flush();
+    const onDisk = existsSync(join(dataDir, "ops.jsonl")) ? readFileSync(join(dataDir, "ops.jsonl"), "utf8") : "";
+    assert.ok(!/lll-|ppp-product/.test(onDisk), "no key, old or new, is in ops.jsonl");
+  } finally {
+    assert.equal((await putBack(cur)).status, 200);
+  }
+});
+
 test("a non-secret path is NOT masked, so the trail stays useful", async () => {
   // Over-masking is its own failure: an audit trail of •••• everywhere tells you nothing. `sliceSummaryTokens`
   // contains the substring "token", which is exactly why the mask tests whole path segments rather than substrings.

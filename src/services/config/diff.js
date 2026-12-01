@@ -1,7 +1,9 @@
 // @ts-check
 // The config diff the audit trail stores: what changed between two configurations, leaf by leaf, with credentials
-// masked by path (never shown, but a change to one is visible in a review). Pure — no I/O, no config store.
+// masked by path, a language server's by the rule that seals them (never shown, but a change to one is visible in a
+// review). Pure — no I/O, no config store.
 // The composition root re-exports it for the tests that import it from server.js.
+import { lspSecretSlots } from "./secrets.js";
 
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 
@@ -68,13 +70,23 @@ export function describeDiff(a, b) {
   // A list is one leaf, and its path names no credential: each item is walked by the same rule, an item by its index,
   // so a credential an item holds — an MCP server's env in `sessions.defaults.plugins.mcp` or an agent's
   // `acp.mcpServers` — is masked before anything shows or cuts the list's text.
+  // A language server's entry (`lsp.servers`, nested or dotted) keeps its credentials where no path names one: under a
+  // credential's name, at any depth, in its options and settings. Each item is masked first by the rule that seals and
+  // masks them everywhere else (secrets.js `lspSecretSlots`), in a copy, then walked like any other.
+  const isLspList = (path) => /(^|\.)lsp\.servers$/.test(path);
+  const lspMasked = (e) => {
+    if (!lspSecretSlots(e).length) return e;
+    const out = structuredClone(e);
+    for (const [held, k] of lspSecretSlots(out)) held[k] = mask(held[k]);
+    return out;
+  };
   const maskedIn = (v, path) =>
     isObj(v)
       ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskedIn(x, `${path}.${k}`)]))
       : isSecretPath(path)
         ? mask(v)
         : Array.isArray(v)
-          ? v.map((x, i) => maskedIn(x, `${path}.${i}`))
+          ? (isLspList(path) ? v.map(lspMasked) : v).map((x, i) => maskedIn(x, `${path}.${i}`))
           : v;
   return out
     .filter((d) => d.path)

@@ -100,3 +100,52 @@ test("a list whose items change in a credential alone is said as a secret's chan
   assert.deepEqual(changeLines(d), ["sessions.defaults.plugins.mcp: •••• (secret)"]);
   assert.ok(!JSON.stringify(d).includes("zzz-"), JSON.stringify(d));
 });
+
+/** A language server whose settings hold a licence key, written settings first, so its line's head holds the key. */
+const licLs = { settings: { licenceKey: "lsp-secret-1", style: "on" }, name: "lic", command: "lic-ls", extensionToLanguage: { ".lic": "lic" } };
+/** One whose options hold credentials no path names: a key within an object, and a list of tokens. */
+const zls = { name: "zls", command: "zls", extensionToLanguage: { ".zig": "zig" }, initializationOptions: { licence: { productKey: "lsp-secret-2" }, seatTokens: ["lsp-secret-3"], depth: 2 } };
+
+// (fails before: yes — no segment of a language server's way to its key names a credential (`licenceKey`, `productKey`,
+// `seatTokens`), so the diff's `to` held all three in plain, and the line's head held `"licenceKey":"lsp-secret-1"`)
+test("a language server's credentials in a list's items are masked by the rule that seals them: settings and options at any depth, both spellings", () => {
+  const a = { rules: {}, server: {}, sessions: { resumeAfterRestart: true, defaults: {} }, upstreams: [], routes: [] };
+  const b = structuredClone(a);
+  b.sessions.resumeAfterRestart = false;
+  b.sessions.defaults = { lsp: { servers: [licLs] }, "lsp.servers": [zls] };
+  const d = describeDiff(a, b);
+  const said = `${JSON.stringify(d)}\n${changeLines(d).join("\n")}`;
+  for (const v of ["lsp-secret-1", "lsp-secret-2", "lsp-secret-3"]) assert.ok(!said.includes(v), `${v} is masked: ${said}`);
+  assert.deepEqual(d.map((x) => [x.path, x.from, x.to]), [
+    ["sessions.resumeAfterRestart", true, false],
+    ["sessions.defaults.lsp.servers", undefined, [{ ...licLs, settings: { licenceKey: "••••••", style: "on" } }]],
+    ["sessions.defaults.lsp.servers", undefined, [{ ...zls, initializationOptions: { licence: { productKey: "••••••" }, seatTokens: ["••••••"], depth: 2 } }]],
+  ], "what is no credential still shows, and the other change is as it was");
+  assert.equal(changeLines(d)[0], "sessions.resumeAfterRestart: true → false");
+  assert.ok(d.every((x) => !x.secret), "each list changed more than a credential, so each is said as it is");
+  assert.equal(licLs.settings.licenceKey, "lsp-secret-1", "the configuration's entry itself is not touched");
+});
+
+// (fails before: yes — both sides were the list's JSON whole, so the diff held the old key and the new one, and was not
+// said as a secret's change)
+test("a language server's list whose items change in a credential alone is said as a secret's change", () => {
+  const a = { sessions: { defaults: { "lsp.servers": [zls, licLs] } }, upstreams: [], routes: [] };
+  const b = structuredClone(a);
+  b.sessions.defaults["lsp.servers"][0].initializationOptions.licence.productKey = "lsp-secret-new";
+  const d = describeDiff(a, b);
+  assert.equal(d.length, 1);
+  assert.equal(d[0].secret, true);
+  assert.deepEqual(changeLines(d), ["sessions.defaults.lsp.servers: •••• (secret)"]);
+  assert.ok(!/lsp-secret/.test(JSON.stringify(d)), JSON.stringify(d));
+});
+
+// (fails before: yes — the change was said as it is, but with the licence key in plain on both sides)
+test("a language server's list that changes beside its credential is said as it is, the credential masked on both sides", () => {
+  const a = { sessions: { defaults: { lsp: { servers: [licLs] } } }, upstreams: [], routes: [] };
+  const b = structuredClone(a);
+  b.sessions.defaults.lsp.servers[0].settings.style = "off";
+  const d = describeDiff(a, b);
+  assert.equal(d.length, 1);
+  assert.ok(!d[0].secret, "a style changed, not a credential alone");
+  assert.deepEqual([d[0].from[0].settings, d[0].to[0].settings], [{ licenceKey: "••••••", style: "on" }, { licenceKey: "••••••", style: "off" }]);
+});
