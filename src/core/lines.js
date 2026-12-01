@@ -13,7 +13,7 @@
 /** The most characters of one line a reader holds (64 MiB). */
 export const LINE_MAX = 64 * 1024 * 1024;
 /** How much of a line too long to hold is kept at each end: enough for its reader to tell what it was. */
-const ENDS_KEPT = 4096;
+export const ENDS_KEPT = 4096;
 
 /**
  * A line too long to hold, as its reader is told of it: how long it was, and its first and last characters.
@@ -21,7 +21,7 @@ const ENDS_KEPT = 4096;
  */
 
 /** The first `ENDS_KEPT` characters of a line's pieces. @param {readonly string[]} pieces */
-const startOf = (pieces) => {
+export const startOf = (pieces) => {
   let s = "";
   for (const p of pieces) {
     s += p.slice(0, ENDS_KEPT - s.length);
@@ -30,13 +30,13 @@ const startOf = (pieces) => {
   return s;
 };
 /** The last `ENDS_KEPT` characters of a line's pieces. @param {readonly string[]} pieces */
-const endOf = (pieces) => {
+export const endOf = (pieces) => {
   let s = "";
   for (let i = pieces.length - 1; i >= 0 && s.length < ENDS_KEPT; i--) s = pieces[i].slice(-(ENDS_KEPT - s.length)) + s;
   return s;
 };
 /** The ends of a line past its reader's most, with one more piece. @param {{ start: string, end: string }} ends @param {string} piece */
-const extended = (ends, piece) => ({ start: startOf([ends.start, piece]), end: endOf([ends.end, piece]) });
+export const extended = (ends, piece) => ({ start: startOf([ends.start, piece]), end: endOf([ends.end, piece]) });
 
 /**
  * @param {(line: string) => boolean | void} onLine  each line, without its newline; true stops the reading: the rest of

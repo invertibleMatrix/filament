@@ -21,7 +21,8 @@ import { headBytes } from "../../core/text.js";
 import { MediaResult, IMAGE_MAX_BYTES, imageTypeOf, imageBlock, sizeWords } from "../../core/media.js";
 import { bearerChallenge, ownAuthorization } from "../../core/oauth.js";
 import { redactSecrets } from "../../core/redact.js";
-import { eventStreamReader } from "../../core/event-stream.js";
+import { eventStreamReader, overWords } from "../../core/event-stream.js";
+import { overFields } from "../../core/lines.js";
 import { redirected, redirectRefusal, withoutLimits } from "../providers/fetch.js";
 
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -207,11 +208,13 @@ export function messagesFromHttp(body, type) {
  * The messages of an HTTP answer handed on as they come: an SSE stream's each as its event ends — a server's request
  * or progress in the middle of a call is heard while the call runs —, a JSON body's once it is whole. `seen`: each
  * event as it is dispatched, with the stream's reader (its `retry`) — a stream opened again resumes after the last
- * event whole, never after one it was cut in the middle of.
+ * event whole, never after one it was cut in the middle of. `max`, `onOver`: the most characters an event of the stream
+ * is held to, and what is told of each past it, dropped unread (core/event-stream.js).
  * @param {Response} res @param {(msg: any) => void} receive
- * @param {(e: { event: string, data: string, id: string }, sse: ReturnType<typeof eventStreamReader>) => void} [seen]
+ * @param {{ seen?: (e: { event: string, data: string, id: string }, sse: ReturnType<typeof eventStreamReader>) => void, max?: number,
+ *   onOver?: (over: import("../../core/event-stream.js").EventOver) => void }} [o]
  */
-async function readMessages(res, receive, seen) {
+async function readMessages(res, receive, { seen, max, onOver } = {}) {
   const type = res.headers.get("content-type") || "";
   if (!res.body) return;
   if (!/text\/event-stream/i.test(type)) {
@@ -219,10 +222,13 @@ async function readMessages(res, receive, seen) {
     return;
   }
   /** @type {ReturnType<typeof eventStreamReader>} */
-  const sse = eventStreamReader((e) => {
-    if (e.event === "message") for (const m of jsonMessages(e.data)) receive(m);
-    seen?.(e, sse);
-  });
+  const sse = eventStreamReader(
+    (e) => {
+      if (e.event === "message") for (const m of jsonMessages(e.data)) receive(m);
+      seen?.(e, sse);
+    },
+    { max, onOver },
+  );
   const reader = res.body.getReader();
   const text = new TextDecoder();
   try {
@@ -388,6 +394,30 @@ function createSession({ name, send, handlers, heard }) {
     receive,
     /** Whether request `id` still waits for its answer. @param {number} id */
     waits: (id) => waiting.has(id),
+    /**
+     * An event of the server's past what Filament reads of one (core/event-stream.js), dropped unread, said by its ends
+     * (`overFields`): a request of the server's own is refused, so it waits on nothing; the request of Filament's it
+     * answered fails in words — the one its ends name, else, where they name neither id nor method, the one whose
+     * answer's stream carried it (`related`) — where it would wait for an answer that never comes; a notification is
+     * lost. → what the log says of it.
+     * @param {import("../../core/event-stream.js").EventOver} over @param {number | null} related
+     */
+    dropped(over, related) {
+      const size = overWords(over);
+      // Its name is the server's, as long as it made it: the log takes its start.
+      if (over.event !== "message") return `its event "${over.event.slice(0, 100)}" was ${size}: dropped unread`;
+      const { id, method } = overFields(over);
+      const named = typeof id === "number" || typeof id === "string";
+      if (typeof method === "string") {
+        if (!named) return `its ${method} notification was ${size}: dropped unread`;
+        void send({ jsonrpc: "2.0", id, error: { code: -32000, message: `Filament dropped this ${method} request unread: it was ${size}` } }).catch(() => {});
+        return `its ${method} request was ${size}: dropped unread, and refused`;
+      }
+      const w = waiting.get(named ? Number(id) : (related ?? -1));
+      if (!w) return `an answer of its was ${size}: dropped unread`;
+      fail(w.id, new McpError(`${w.what}: the server's answer was ${size}, so Filament dropped it unread`));
+      return `its answer to ${w.method} was ${size}: dropped unread`;
+    },
     /**
      * @param {string} method @param {any} params
      * @param {McpAsk & { what?: string, cancelled?: string, late?: string | null }} [o]  `what`: how a failure names it;
@@ -886,12 +916,13 @@ const LISTEN_WAIT_MIN_MS = 1_000;
  * line or question of its own in the middle of a call is heard while the call runs. A server that says it pushes (a
  * list that changes, subscriptions, logging), or that Filament said it answers (its roots, a question), gets a stream
  * of its own over GET, opened again with the last event's id where it ends; one that offers none answers the GET 405.
- * DELETE on close ends the server's session.
+ * DELETE on close ends the server's session. An event of either stream past `eventMax` is dropped unread, said in the
+ * log, and what waited on it told (`session.dropped`).
  * @param {McpSpec} spec
- * @param {{ timeoutMs: number, log: (level: string, msg: string) => void, fetchImpl: typeof fetch, auth: McpAuth | null, handlers: McpHandlers }} o
+ * @param {{ timeoutMs: number, log: (level: string, msg: string) => void, fetchImpl: typeof fetch, auth: McpAuth | null, handlers: McpHandlers, eventMax?: number }} o
  * @returns {Promise<McpConnection>}
  */
-async function connectHttp(spec, { timeoutMs, log, fetchImpl, auth, handlers }) {
+async function connectHttp(spec, { timeoutMs, log, fetchImpl, auth, handlers, eventMax }) {
   const url = String(spec.url);
   let sessionId = "";
   let version = MCP_PROTOCOL_VERSION;
@@ -921,7 +952,7 @@ async function connectHttp(spec, { timeoutMs, log, fetchImpl, auth, handlers }) 
     }
     if (res.status >= 400) throw await httpFailure(res, what, { method: msg.method });
     // What its answer's stream carries belongs to its request: a question the server asks in the middle of a call.
-    await readMessages(res, (m) => session.receive(m, request));
+    await readMessages(res, (m) => session.receive(m, request), { max: eventMax, onOver: (over) => log("warn", `mcp ${spec.name}: ${session.dropped(over, request)}`) });
     if (request != null && session.waits(request)) throw new McpError(`${what}: the server answered without a result for request ${request}`);
   };
   session = createSession({ name: spec.name, send, handlers, heard: (msg) => heard.on(msg) });
@@ -943,15 +974,19 @@ async function connectHttp(spec, { timeoutMs, log, fetchImpl, auth, handlers }) 
       }
       let heardAny = false;
       try {
-        await readMessages(
-          res,
-          (m) => ((heardAny = true), session.receive(m)),
+        await readMessages(res, (m) => ((heardAny = true), session.receive(m)), {
           // The last event dispatched whole: an id the server cleared is cleared here too (SSE's own rule).
-          (e, sse) => {
+          seen: (e, sse) => {
             lastId = e.id;
             if (sse.retry) wait = Math.max(LISTEN_WAIT_MIN_MS, sse.retry);
           },
-        );
+          max: eventMax,
+          // One dropped whole is passed too: asked for again, it would only be dropped again.
+          onOver: (over) => {
+            lastId = over.id;
+            log("warn", `mcp ${spec.name}: ${session.dropped(over, null)}`);
+          },
+        });
       } catch {}
       if (closed || lost) return;
       // A stream that ends at once, again and again, is opened less often.
@@ -1002,12 +1037,13 @@ async function connectHttp(spec, { timeoutMs, log, fetchImpl, auth, handlers }) 
 /**
  * Connect over the older HTTP+SSE transport (MCP 2024-11-05): a stream over GET whose first event (`endpoint`) names
  * where messages are POSTed — on the server's own origin only —, every answer and message of the server's on that
- * stream. Its end ends the connection.
+ * stream. Its end ends the connection. An event of it past `eventMax` is dropped unread, said in the log, and what
+ * waited on it told (`session.dropped`).
  * @param {McpSpec} spec
- * @param {{ timeoutMs: number, log: (level: string, msg: string) => void, fetchImpl: typeof fetch, auth: McpAuth | null, handlers: McpHandlers }} o
+ * @param {{ timeoutMs: number, log: (level: string, msg: string) => void, fetchImpl: typeof fetch, auth: McpAuth | null, handlers: McpHandlers, eventMax?: number }} o
  * @returns {Promise<McpConnection>}
  */
-async function connectSse(spec, { timeoutMs, log, fetchImpl, auth, handlers }) {
+async function connectSse(spec, { timeoutMs, log, fetchImpl, auth, handlers, eventMax }) {
   const url = String(spec.url);
   let closed = false;
   let lost = false;
@@ -1055,18 +1091,21 @@ async function connectSse(spec, { timeoutMs, log, fetchImpl, auth, handlers }) {
     : null;
   /** The stream read as it comes, every message on it to the session; its end ends the connection. @param {ReadableStream<Uint8Array>} body */
   const read = async (body) => {
-    const sse = eventStreamReader((e) => {
-      if (e.event === "endpoint" && !endpoint) {
-        try {
-          const at = new URL(e.data.trim(), url);
-          if (at.origin !== new URL(url).origin) return told(new McpError(`${what}: ${http.host} named somewhere else to send to (${at.origin})`));
-          endpoint = at.href;
-          told();
-        } catch {
-          told(new McpError(`${what}: ${http.host} named no address to send to`));
-        }
-      } else if (e.event === "message") for (const m of jsonMessages(e.data)) session.receive(m);
-    });
+    const sse = eventStreamReader(
+      (e) => {
+        if (e.event === "endpoint" && !endpoint) {
+          try {
+            const at = new URL(e.data.trim(), url);
+            if (at.origin !== new URL(url).origin) return told(new McpError(`${what}: ${http.host} named somewhere else to send to (${at.origin})`));
+            endpoint = at.href;
+            told();
+          } catch {
+            told(new McpError(`${what}: ${http.host} named no address to send to`));
+          }
+        } else if (e.event === "message") for (const m of jsonMessages(e.data)) session.receive(m);
+      },
+      { max: eventMax, onOver: (over) => log("warn", `mcp ${spec.name}: ${session.dropped(over, null)}`) },
+    );
     try {
       const reader = body.getReader();
       const text = new TextDecoder();
@@ -1149,18 +1188,19 @@ const ownRedirects = (fetchImpl, who) => async (url, init = {}) => {
  * environment a server over stdio starts from, its spec's `env` over it — Filament's own commands' (hands.js `safeEnv`)
  * unless given: Filament's MCP door gives a coding agent's chat's servers the agent's own, which the agent started them
  * with before the door. `signal`: the connect let go of on its way — a server over stdio stopped, and the connect
- * failing once it has gone; one over HTTP failing at once, and closed should it land after.
+ * failing once it has gone; one over HTTP failing at once, and closed should it land after. `eventMax`: the most
+ * characters an event of a remote server's stream is held to (core/event-stream.js), `LINE_MAX` but in a test.
  * @param {McpSpec} spec
- * @param {{ cwd?: string, timeoutMs?: number, log?: (level: string, msg: string) => void, fetchImpl?: typeof fetch, auth?: McpAuth | null, handlers?: McpHandlers, env?: Record<string, string | undefined> | null, signal?: AbortSignal | null }} [o]
+ * @param {{ cwd?: string, timeoutMs?: number, log?: (level: string, msg: string) => void, fetchImpl?: typeof fetch, auth?: McpAuth | null, handlers?: McpHandlers, env?: Record<string, string | undefined> | null, signal?: AbortSignal | null, eventMax?: number }} [o]
  * @returns {Promise<McpConnection>}
  */
-export async function connectMcp(spec, { cwd = "", timeoutMs = MCP_CONNECT_TIMEOUT_MS, log = () => {}, fetchImpl = mcpFetch, auth = null, handlers = {}, env = null, signal = null } = {}) {
+export async function connectMcp(spec, { cwd = "", timeoutMs = MCP_CONNECT_TIMEOUT_MS, log = () => {}, fetchImpl = mcpFetch, auth = null, handlers = {}, env = null, signal = null, eventMax } = {}) {
   const startMs = Number(spec.startupTimeoutSec) > 0 ? Number(spec.startupTimeoutSec) * 1000 : timeoutMs;
   if (!spec.url) return connectStdio(spec, { cwd, timeoutMs: startMs, log, handlers, env, signal });
-  if (!signal) return connectRemote(spec, { startMs, log, fetchImpl, auth, handlers });
+  if (!signal) return connectRemote(spec, { startMs, log, fetchImpl, auth, handlers, eventMax });
   const letGo = () => new McpError(`MCP server ${spec.name} was let go of as it connected`);
   if (signal.aborted) throw letGo();
-  const made = connectRemote(spec, { startMs, log, fetchImpl, auth, handlers });
+  const made = connectRemote(spec, { startMs, log, fetchImpl, auth, handlers, eventMax });
   /** @type {() => void} */
   let off = () => {};
   const stopped = new Promise((_, reject) => {
@@ -1181,15 +1221,15 @@ export async function connectMcp(spec, { cwd = "", timeoutMs = MCP_CONNECT_TIMEO
 /**
  * A remote server connected, over the transport `connectMcp` says.
  * @param {McpSpec} spec
- * @param {{ startMs: number, log: (level: string, msg: string) => void, fetchImpl: typeof fetch, auth: McpAuth | null, handlers: McpHandlers }} o
+ * @param {{ startMs: number, log: (level: string, msg: string) => void, fetchImpl: typeof fetch, auth: McpAuth | null, handlers: McpHandlers, eventMax?: number }} o
  * @returns {Promise<McpConnection>}
  */
-async function connectRemote(spec, { startMs, log, fetchImpl, auth, handlers }) {
+async function connectRemote(spec, { startMs, log, fetchImpl, auth, handlers, eventMax }) {
   let host = "";
   try {
     host = new URL(String(spec.url)).host;
   } catch {}
-  const o = { timeoutMs: startMs, log, fetchImpl: ownRedirects(fetchImpl, `${spec.name}${host ? ` at ${host}` : ""}`), auth, handlers };
+  const o = { timeoutMs: startMs, log, fetchImpl: ownRedirects(fetchImpl, `${spec.name}${host ? ` at ${host}` : ""}`), auth, handlers, eventMax };
   /** A 4xx to the message that opens the connection, auth's own aside: what a server of the other transport answers. @param {any} e @param {(d: any) => boolean} opening */
   const refusedAsOther = (e, opening) => {
     const s = Number(e?.data?.status);

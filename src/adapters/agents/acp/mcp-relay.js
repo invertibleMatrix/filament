@@ -10,13 +10,16 @@
 // Filament no longer knows (a 404) is opened anew with the agent's own initialize, as MCP asks of a client. Messages
 // go side by side, since a tool call may take many minutes; none is given a clock, as an agent's own HTTP client gives none to a call. Filament stops a call
 // when its connection closes: a call the agent cancels (`notifications/cancelled`) has its connection closed, and so
-// does every call still open once the agent closes its end. Node's own modules alone, and core's event-stream reader,
-// which imports nothing: it runs on the app's own program as Node (ELECTRON_RUN_AS_NODE), from the app's folder.
+// does every call still open once the agent closes its end. An event of Filament's past what the relay reads of one
+// (core/event-stream.js) is dropped unread, and the request it answered told so. Node's own modules alone, and core's
+// event-stream reader with the line helpers it shares (core/lines.js), which import nothing else: it runs on the app's
+// own program as Node (ELECTRON_RUN_AS_NODE), from the app's folder.
 import http from "node:http";
 import https from "node:https";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
-import { eventStreamReader } from "../../../core/event-stream.js";
+import { eventStreamReader, overWords } from "../../../core/event-stream.js";
+import { overFields } from "../../../core/lines.js";
 
 /** The variable the relay reads Filament's address from. */
 export const RELAY_ADDRESS_VAR = "FILAMENT_RELAY_ADDRESS";
@@ -25,28 +28,33 @@ export const RELAY_ADDRESS_VAR = "FILAMENT_RELAY_ADDRESS";
 const LISTEN_WAIT_MAX_MS = 30_000;
 
 /**
- * An event stream read as it comes (core/event-stream.js): each whole event's data handed on as its JSON-RPC messages,
- * a last one the stream ended without its blank line at its `end`.
- * @param {(m: any) => void} each
+ * The most characters an event is held to, and what is told of each past it, dropped unread (core/event-stream.js).
+ * @typedef {{ max?: number, onOver?: (over: import("../../../core/event-stream.js").EventOver) => void }} EventBound
  */
-const eventsOf = (each) =>
+
+/**
+ * An event stream read as it comes (core/event-stream.js): each whole event's data handed on as its JSON-RPC messages,
+ * a last one the stream ended without its blank line at its `end`, one past `bound.max` told of (`bound.onOver`).
+ * @param {(m: any) => void} each @param {EventBound} [bound]
+ */
+const eventsOf = (each, bound = {}) =>
   eventStreamReader((e) => {
     try {
       const m = JSON.parse(e.data);
       for (const x of Array.isArray(m) ? m : [m]) each(x);
     } catch {}
-  });
+  }, bound);
 
 /**
  * A message posted to Filament's address: its status, its session's id where it gives one, and, for an answer that is
  * no stream, its body. An answer's stream is read as it comes (`each`: a call's progress before its result). `open` is
  * handed the request, which closing stops the call at Filament; `head`, the session's id as the answer begins — before
- * any of it is written to the agent, which may answer at once.
+ * any of it is written to the agent, which may answer at once; `bound`, its stream's events' most.
  * @param {URL} url @param {string} body @param {string} session @param {(req: http.ClientRequest) => void} open
- * @param {(m: any) => void} each @param {(session: string) => void} head
+ * @param {(m: any) => void} each @param {(session: string) => void} head @param {EventBound} [bound]
  * @returns {Promise<{ status: number, session: string, type: string, text: string }>}
  */
-function post(url, body, session, open, each, head) {
+function post(url, body, session, open, each, head, bound) {
   return new Promise((done, fail) => {
     const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...(session ? { "mcp-session-id": session } : {}) };
     // Closed with no whole answer — closed on purpose, or cut — it fails, whatever the close says of itself.
@@ -58,7 +66,7 @@ function post(url, body, session, open, each, head) {
       if (typeof given === "string" && given && (res.statusCode || 0) < 300) head(given);
       const type = String(res.headers["content-type"] || "");
       const streams = /text\/event-stream/i.test(type) && (res.statusCode || 0) < 300;
-      const read = streams ? eventsOf(each) : null;
+      const read = streams ? eventsOf(each, bound) : null;
       /** @type {Buffer[]} */
       const chunks = [];
       res.setEncoding("utf8");
@@ -81,10 +89,10 @@ function post(url, body, session, open, each, head) {
 /**
  * The session's stream of what the server says by itself (streamable HTTP's GET), written to the agent as it comes, and
  * opened again after it ended, waiting longer each time, until the relay closes; a server that keeps no such stream
- * (405, or any 4xx) is not asked again. → its stop.
- * @param {URL} url @param {() => string} session @param {(m: any) => void} each
+ * (405, or any 4xx) is not asked again; `bound`, its events' most. → its stop.
+ * @param {URL} url @param {() => string} session @param {(m: any) => void} each @param {EventBound} [bound]
  */
-function listen(url, session, each) {
+function listen(url, session, each, bound) {
   let stopped = false;
   /** @type {http.ClientRequest | null} */
   let req = null;
@@ -117,7 +125,7 @@ function listen(url, session, each) {
         return void res.on("end", next);
       }
       wait = 1000;
-      const read = eventsOf(each);
+      const read = eventsOf(each, bound);
       res.setEncoding("utf8");
       res.on("data", (/** @type {string} */ c) => read.push(c));
       res.on("end", () => {
@@ -167,11 +175,13 @@ const requestsOf = (sent) => (Array.isArray(sent) ? sent : [sent]).filter((m) =>
 const cancelsOf = (sent) => (Array.isArray(sent) ? sent : [sent]).filter((m) => m?.method === "notifications/cancelled" && m.params?.requestId != null).map((m) => m.params.requestId);
 
 /**
- * The relay, reading `input` and writing to `output` (the process's own; a test's streams).
+ * The relay, reading `input` and writing to `output` (the process's own; a test's streams). `max`: the most characters
+ * an event of Filament's streams is held to (core/event-stream.js), `LINE_MAX` but in a test.
  * @param {string} address @param {NodeJS.ReadableStream} input @param {NodeJS.WritableStream} output
+ * @param {{ max?: number }} [o]
  * @returns {Promise<void>}  once the agent closed its end and every call is answered or closed
  */
-export function relay(address, input, output) {
+export function relay(address, input, output, { max } = {}) {
   const url = new URL(address);
   let session = "";
   let closed = false;
@@ -209,6 +219,19 @@ export function relay(address, input, output) {
   /** A session the server no longer knew, whose new one could not be opened: opened again before the next request. */
   let lost = false;
   /**
+   * An event of Filament's past what the relay reads of one, dropped unread, that its ends (`overFields`) say is the
+   * server's own: a request, refused at Filament so it waits on nothing, or a notification, lost. → whether it was.
+   * @param {import("../../../core/event-stream.js").EventOver} over
+   */
+  const theirs = (over) => {
+    const { id, method } = overFields(over);
+    if (typeof method !== "string") return false;
+    if (typeof id === "number" || typeof id === "string") void one(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: `Filament's MCP relay dropped this ${method} request unread: it was ${overWords(over)}` } }));
+    return true;
+  };
+  /** The stream of what the server says by itself, its events held to `max`. @type {EventBound} */
+  const heard = { max, onOver: (over) => void theirs(over) };
+  /**
    * A new session, as MCP asks of a client whose session the server no longer knows (a 404 to a request that named it):
    * the agent's own initialize again, its answer kept from the agent, which has had one, then `initialized`, and the
    * stream of what the server says by itself opened on it. The agent is told nothing of it: where the server's tools
@@ -224,7 +247,7 @@ export function relay(address, input, output) {
       if (asked.status >= 300 || !session) throw new Error(`Filament's MCP server answered ${asked.status} to a new session`);
       await post(url, JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }), session, () => {}, () => {}, () => {});
       lost = false;
-      if (!closed) listening = listen(url, () => session, write);
+      if (!closed) listening = listen(url, () => session, write, heard);
     })().finally(() => (reopening = null)));
   /** @param {string} line */
   const one = async (line) => {
@@ -249,6 +272,29 @@ export function relay(address, input, output) {
     if (initializes) opening = asked.find((m) => m.method === "initialize");
     /** @type {http.ClientRequest | null} */
     let mine = null;
+    /** Its requests answered so far, an answer dropped unread too. @type {Set<unknown>} */
+    const answered = new Set();
+    /** @param {any} m */
+    const each = (m) => {
+      if (m && typeof m === "object" && m.method === undefined && ids.includes(m.id)) answered.add(m.id);
+      write(m);
+    };
+    /**
+     * An event of its answer's stream past what the relay reads of one, dropped unread: one of the server's own is
+     * `theirs`; an answer fails in words the request its ends name, else each it carries not yet answered, and the
+     * stream is closed once none is left to answer, which stops the call at Filament.
+     * @param {import("../../../core/event-stream.js").EventOver} over
+     */
+    const tooLong = (over) => {
+      if (theirs(over)) return;
+      const { id } = overFields(over);
+      const owed = ids.filter((x) => !answered.has(x) && (id === undefined || x === id));
+      for (const x of owed) {
+        answered.add(x);
+        write({ jsonrpc: "2.0", id: x, error: { code: -32603, message: `Filament's MCP server answered with ${overWords(over)}: the relay dropped it unread` } });
+      }
+      if (owed.length && mine && ids.every((x) => answered.has(x))) drop(mine);
+    };
     /** @param {string} under */
     const send = (under) =>
       post(
@@ -261,7 +307,7 @@ export function relay(address, input, output) {
           open.add(req);
           for (const id of ids) calls.set(id, req);
         },
-        write,
+        each,
         // The session an answer names is the relay's from the agent's initialize, or from one under the session as it
         // stands — not from one under a session since replaced, which would put the next request under the old one.
         (sid) => {
@@ -269,6 +315,7 @@ export function relay(address, input, output) {
           session = sid;
           lost = false;
         },
+        { max, onOver: tooLong },
       );
     try {
       // A request goes under a session that stands — under the old one, it would only be lost: one opening is waited
@@ -287,7 +334,7 @@ export function relay(address, input, output) {
       if (res.status < 200 || res.status >= 300) return failed(sent, `answered ${res.status}${res.text.trim() ? `: ${res.text.trim().slice(0, 200)}` : ""}`);
       if (!/text\/event-stream/i.test(res.type)) for (const m of answersOf(res.type, res.text)) write(m);
       // Once a session stands, what the server says by itself — its lists' changes — reaches the agent too.
-      if (session && !listening && !closed) listening = listen(url, () => session, write);
+      if (session && !listening && !closed) listening = listen(url, () => session, write, heard);
     } catch (e) {
       if (!(mine && dropped.has(mine))) failed(sent, `could not be reached (${/** @type {Error} */ (e).message})`);
     } finally {
