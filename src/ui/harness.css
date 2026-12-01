@@ -3125,11 +3125,7 @@ textarea.zc-input { height: auto; padding: 8px; }
 .sess-row.open-row .live-dot { background: var(--color-icon-blue); }
 /* A team on the side of the chat above (HarnessV4_Tasks U13-D5): a smaller line under its row, "↳" and its name, a
    small blue "side" tag, its state where the age stands. */
-/* A thread under the chat that started it (core/threads.js): a step in for each, its glyph in a thread's indigo; one
-   apart from that chat says whose on its byline. */
-.sess-row.is-thread { padding-left: calc(10px + 14px * min(var(--thread-depth, 1), 3)); }
-.row-thread-ic { display: inline-flex; vertical-align: -1px; margin-right: 6px; color: var(--color-sys-indigo-text); }
-.row-thread-ic svg { width: 12px; height: 12px; }
+/* A thread apart from the chat that started it says whose on its byline (core/threads.js). */
 .row-thread .row-where-ic { color: var(--color-sys-indigo-text); }
 .sess-row.sess-side { min-height: 24px; padding-left: 22px; }
 .sess-row.sess-side .row-title-line { height: 20px; }
@@ -3140,6 +3136,33 @@ textarea.zc-input { height: auto; padding: 8px; }
 .sess-row.sess-side.is-works .sess-age { color: var(--color-icon-blue); }
 .sess-row.sess-side.is-asks .sess-age { color: var(--color-sys-orange-text); }
 .sess-row.sess-side:hover .sess-age { display: block; }
+/* A lead's threads (the owner's design of 11-30, "Left bar, limits and threads", screen 8). Folded, its row carries
+   their makers' marks as their rows wear them, side by side as a folded project's head has them, and how many; its
+   chevron in its age's place. Open, each thread a step in under it, a thread's threads a second step in and never
+   deeper; a line runs down each step from the mark above to its last thread's, a short one into each thread's mark. */
+.sess-row.is-lead > .row-stack { display: inline-flex; align-items: center; gap: 6px; padding: 0 2px; flex: none; align-self: flex-start; margin-top: 5px; }
+.row-stack-n { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
+.sess-row .row-fold {
+  width: 22px; height: 22px; padding: 3px; flex: none; align-self: flex-start; margin-top: 1px;
+  display: grid; place-items: center; color: var(--color-foreground-subtlest); border: 0; background: none; border-radius: 6px;
+}
+.sess-row .row-fold svg { width: 14px; height: 14px; }
+.sess-row .row-fold:hover { color: var(--color-foreground); background: var(--color-surface-hover); }
+.row-threads { position: relative; }
+.row-threads > .sess-row { position: relative; }
+.row-threads > .sess-row.is-thread { padding-left: 32px; }
+.row-threads.is-step2 > .sess-row.is-thread { padding-left: 54px; }
+.row-threads > .sess-row.sess-side { padding-left: 44px; }
+.row-threads.is-step2 > .sess-row.sess-side { padding-left: 66px; }
+.row-threads > .sess-row.is-thread::before, .row-threads > :not(.is-thread):has(~ .is-thread)::before {
+  content: ""; position: absolute; left: 18px; top: 0; bottom: 0; border-left: 1px solid var(--color-border-hover);
+}
+.row-threads > .sess-row.is-thread:first-child::before { top: -4px; }
+.row-threads > .sess-row.is-thread:not(:has(~ .is-thread))::before { bottom: calc(100% - 16px); }
+.row-threads > .sess-row.is-thread.tl:not(:has(~ .is-thread))::before { bottom: calc(100% - 18px); }
+.row-threads > .sess-row.is-thread::after { content: ""; position: absolute; left: 18px; top: 16px; width: 9px; border-top: 1px solid var(--color-border-hover); }
+.row-threads > .sess-row.is-thread.tl::after { top: 18px; }
+.row-threads.is-step2 > .sess-row::before, .row-threads.is-step2 > .sess-row::after { left: 40px; }
 .row-side { flex: none; padding: 0 5px; border-radius: 4px; font-size: var(--text-ui-2xs); font-weight: 600; line-height: 16px;
   background: color-mix(in oklab, var(--color-sys-blue) 15%, transparent); color: color-mix(in oklab, var(--color-sys-blue-text) 72%, var(--color-foreground)); }
 

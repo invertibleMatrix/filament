@@ -2528,6 +2528,67 @@ export function threadOfWords(s, sessions) {
   return `Thread of ${from?.title || from?.preview || "another chat"}`;
 }
 
+/** How many steps in the left bar draws a thread under its lead at most (the owner's design of 11-30, "Left bar, limits and threads", screen 8). */
+export const THREAD_STEPS = 2;
+
+/**
+ * A chat's threads as `threadsNested` put them under it, and theirs in turn, each before its own: the rows a lead's fold
+ * hides, in the order it draws them open.
+ * @template {{ id: string }} T
+ * @param {string} id @param {Map<string, T[]>} under @returns {T[]}
+ */
+export function threadsBelow(id, under) {
+  return (under.get(String(id)) || []).flatMap((t) => [t, ...threadsBelow(String(t.id), under)]);
+}
+
+/**
+ * Where each thread `threadsNested` put under a chat stands in the left bar (the owner's design of 11-30, "Left bar,
+ * limits and threads", screen 8): its lead — the row that stands in the list at the head of its threads, which folds
+ * them —, its step in — one under its lead, two under a thread of it, never more (`THREAD_STEPS`) —, and `deep` where it
+ * stands further down than it is drawn, so its byline says whose thread it is (`threadOfWords`).
+ * @template {{ id: string }} T
+ * @param {T[]} top @param {Map<string, T[]>} under
+ * @returns {Map<string, { lead: string, step: number, deep: boolean }>}
+ */
+export function threadPlaces(top, under) {
+  /** @type {Map<string, { lead: string, step: number, deep: boolean }>} */
+  const at = new Map();
+  /** @param {string} lead @param {string} id @param {number} depth */
+  const walk = (lead, id, depth) => {
+    for (const t of under.get(id) || []) {
+      at.set(String(t.id), { lead, step: Math.min(depth, THREAD_STEPS), deep: depth > THREAD_STEPS });
+      walk(lead, String(t.id), depth + 1);
+    }
+  };
+  for (const s of top) walk(String(s.id), String(s.id), 1);
+  return at;
+}
+
+/**
+ * The marks a folded lead's row shows of its threads (screen 8: "A badge on the marks shows when a folded thread is
+ * waiting for you or has failed"): `max` at most, those that wait for you first, then those that failed, then those at
+ * work, then the rest, each in the list's order; and its words — how many threads, and how many of them wait, failed or
+ * work.
+ * @template {{ badge: "needs" | "err" | null, run: boolean }} M
+ * @param {M[]} marks  each thread's, in the order the lead draws them open
+ * @param {number} max
+ * @returns {{ shown: M[], said: string }}
+ */
+export function threadsFolded(marks, max) {
+  const rank = (/** @type {M} */ m) => (m.badge === "needs" ? 0 : m.badge === "err" ? 1 : m.run ? 2 : 3);
+  const shown = marks.map((m, i) => ({ m, i })).sort((a, b) => rank(a.m) - rank(b.m) || a.i - b.i).slice(0, max).map((x) => x.m);
+  const waits = marks.filter((m) => m.badge === "needs").length;
+  const failed = marks.filter((m) => m.badge === "err").length;
+  const works = marks.filter((m) => !m.badge && m.run).length;
+  const said = [
+    `${marks.length} thread${marks.length === 1 ? "" : "s"}`,
+    waits ? `${waits} ${waits === 1 ? "waits" : "wait"} for you` : "",
+    failed ? `${failed} failed` : "",
+    works ? `${works} working` : "",
+  ].filter(Boolean).join(" · ");
+  return { shown, said };
+}
+
 /**
  * The chats linked to the one shown by a thread (core/threads.js), as its header's chip names them: the one whose agent
  * started it, and those its own agent started. Read from its transcript (`read`: every one, whatever the list holds) and

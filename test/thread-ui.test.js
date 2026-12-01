@@ -61,12 +61,12 @@ describe("the sidebar's threads, as labels.js places them", () => {
     assert.match(bar, /nestThreads\(home\)\.flatMap\(\(s\) => rowsOf\(s\)\)/, "a project's chats at home");
     assert.match(bar, /nestThreads\(pinned\)/, "Pinned");
     assert.match(bar, /for \(const s of nestThreads\(rest\)\) \{/, "the list by time");
-    assert.match(bar, /\.\.\.\(threadsUnder\.get\(String\(s\.id\)\) \|\| \[\]\)\.flatMap\(\(t\) => rowsOf\(t, o\)\)/, "a chat's rows end with its threads'");
-    assert.match(bar, /const depth = threadDepth\.get\(String\(s\.id\)\) \|\| 0;/, "a row's patch keeps its depth");
-    // (fails before: yes — the review of th4: a nested row's glyph had no name, and a deep thread's row ran off the bar)
-    // Its words its label's alone: the row's hover card says the rest (ui-polish).
-    assert.match(bar, /class: "row-thread-ic", role: "img", "aria-label": "Thread: the chat above's agent started it"/);
-    assert.match(readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8"), /\.sess-row\.is-thread \{ padding-left: calc\(10px \+ 14px \* min\(var\(--thread-depth, 1\), 3\)\); \}/);
+    assert.match(bar, /const threads = threadsUnder\.get\(id\) \|\| \[\];/, "a chat's rows end with its threads'");
+    assert.match(bar, /const at = threadAt\.get\(String\(s\.id\)\) \|\| null;/, "a row's patch keeps its step");
+    // (fails before: yes — the review of th4: a nested row had no name of what it is, and a deep thread's row ran off the
+    // bar) Its steps stand in a group named for whose threads they are, two steps at most (thread-fold.test.js).
+    assert.match(bar, /class: `row-threads\$\{step \? " is-step2" : ""\}`, "data-key": `threads:\$\{id\}`, role: "group", "aria-label": `Threads of \$\{labelOf\(s, chatFor\(s\)\)\}`/);
+    assert.match(readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8"), /\.row-threads\.is-step2 > \.sess-row\.is-thread \{ padding-left: 54px; \}/);
   });
 });
 

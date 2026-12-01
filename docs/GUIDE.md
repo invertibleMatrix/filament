@@ -3377,7 +3377,11 @@ project or by time, sorts them by when they were updated or created, and has thr
 Now under the projects), **Show archived**, and **Rounds and agents** (lists the transcripts of Filament's own rounds and
 of sub-agents too, each marked). Right-click a chat for Pin, Rename, Archive, Mark
 as unread, Copy path, Copy session ID, Fork, Load into a new chat and Delete. On a wide bar (300px and up, or in a very
-wide window) each chat gets a second line: its branch or folder, and what it does now.
+wide window) each chat gets a second line: its branch or folder, and what it does now. A chat whose agent started
+threads is one row, here as under Pinned or by time: its threads' marks — a badge on one that waits for you or
+failed, a ring round one at work — and how many. Its chevron opens it (it stays open across reloads): each thread a
+step under it, joined by a thin line, a thread's threads a second step in and never deeper — one further down says
+*Thread of …* under its name.
 
 **The Library** sits at the foot of the bar: **Agents and teams**, **Skills**, **Memory**, **Plugins & Connectors**
 (one row, counting both) and **Artifacts**, each with its count, then **Accounts & limits**, which in place of a count
@@ -7676,8 +7680,9 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   first turn began (its worktree's template still copying in, say); one whose brief is refused after the tool answered
   is taken back, and your agent gets a letter saying why. The
   **Threads** switch in the chat's tools (`thread` in `loop.tools`) turns the tool off for one chat.
-- **In the left bar** a thread stands a step under the chat that started it, its glyph before its name, and a thread
-  of a thread a step further; one listed apart from it (pinned, say) says *Thread of …* under its name. The header's
+- **In the left bar** a thread stands a step under the chat that started it, folded into that chat's row until its
+  chevron opens it, and a thread of a thread a second step in (never deeper); one listed apart from it (pinned, say)
+  says *Thread of …* under its name. The header's
   chip after the tabs names the linked chats — *Thread of Build the login flow*, *2 threads* — and its menu opens each;
   in a narrow window it keeps its glyph alone. In your chat, the call's row says *Started a thread* with the thread's
   name (pressed, it opens it), its model, effort and branch (or folder), or why it was not started.

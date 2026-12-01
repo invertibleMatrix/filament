@@ -347,7 +347,7 @@ describe("the sidebar: a team on the side under its chat's row", () => {
     assert.match(src, /q \|\| showArchived \? null : api\("\/memory\/sessions\?limit=100&kind=team"\)\.catch\(\(\) => null\),/);
     // One whose lead asks you stands in Now instead (the Designer's of 10-27: one chat, one place).
     // Its threads follow (thread-ui.test.js), each a chat's rows of its own.
-    assert.match(src, /const rowsOf = \(s, o = \{\}\) => \[\n\s*sessionRow\(s, o\),\n\s*\.\.\.\(under\.get\(String\(s\.id\)\) \|\| \[\]\)\.filter\(\(x\) => !now\.stands\(String\(x\.s\.id\)\)\)\.map\(sideRow\),\n\s*\.\.\.\(threadsUnder\.get\(String\(s\.id\)\) \|\| \[\]\)\.flatMap\(\(t\) => rowsOf\(t, o\)\),\n\s*\];/);
+    assert.match(src, /const rowsOf = \(s, o = \{\}\) => \{\n\s*const id = String\(s\.id\);\n(?:\s*const [^\n]*\n)*\s*return \[\n\s*sessionRow\(s, o\),\n\s*\.\.\.\(under\.get\(id\) \|\| \[\]\)\.filter\(\(x\) => !now\.stands\(String\(x\.s\.id\)\)\)\.map\(sideRow\),\n\s*\.\.\.\(!threads\.length/);
     assert.equal((src.match(/\.flatMap\(\(s\) => rowsOf\(s/g) || []).length, 4, "pinned and the timeline, in both layouts");
     assert.match(src, /h\("span", \{ class: "sess-title" \}, `↳ \$\{x\.name\}`\), h\("span", \{ class: "row-side" \}, "side"\)/);
     // Its handlers are its draw's, which the sidebar drawn again in place carries (the owner's of 11-01).

@@ -1362,6 +1362,12 @@ html.app-frame-left .collapsed-rail::after { background: var(--aq-hairline); }
 .sess-row .pin { border-radius: 6px; color: var(--aq-label-3); }
 .sess-row .pin:hover { background: var(--aq-control-hover); color: var(--aq-label); }
 .sess-row .pin.on { color: var(--color-sys-orange-text); }
+/* A lead's fold and its threads' lines (sidebar.js `rowsOf`): a row's mark stands a pixel higher here. */
+.row-stack-n { font-size: 11px; color: var(--aq-label-3); }
+.sess-row .row-fold { color: var(--aq-label-3); }
+.sess-row .row-fold:hover { background: var(--aq-control-hover); color: var(--aq-label); }
+.row-threads > .sess-row.is-thread:not(.tl)::after { top: 15px; }
+.row-threads > .sess-row.is-thread:not(.tl):not(:has(~ .is-thread))::before { bottom: calc(100% - 15px); }
 
 /* The left bar's sections and Now, as the mock draws them: small capitals, the rows' two lines, the Library's
    quiet glyphs, the rail's count. */

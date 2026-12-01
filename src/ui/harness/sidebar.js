@@ -26,7 +26,7 @@ import { api } from "./lib/api.js";
 import { onBus } from "./lib/bus.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
 import { atWork, state } from "./state.js";
-import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadOfWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, besideNamed, projectCountWords } from "./lib/labels.js";
+import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadOfWords, THREAD_STEPS, threadsBelow, threadPlaces, threadsFolded, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, besideNamed, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
 import { chatCard, chatCardFacts } from "./lib/chat-card.js";
@@ -62,6 +62,12 @@ const MACHINES_KEY = "harness.sidebar.machines";
 const MACHINES_HIDDEN_KEY = "harness.sidebar.machinesHidden";
 /** Whether the Library at the foot is open: "0" folded (the owner's word of 10-26), anything else open. */
 const LIB_OPEN_KEY = "harness.sidebar.libraryOpen";
+/**
+ * The leads whose threads stand open under them, by chat (a JSON list, the newest LEADS_KEPT): any other lead stands
+ * folded (the owner's design of 11-30, "Left bar, limits and threads", screen 8).
+ */
+const LEADS_OPEN_KEY = "harness.sidebar.leadsOpen";
+const LEADS_KEPT = 500;
 /** What a non-interactive row is, in a word, for its badge. */
 const KIND_LABEL = { tick: "round", subagent: "agent" };
 /**
@@ -184,6 +190,12 @@ export function createSidebar(host, cb, rail = null) {
   /** A project's expand state the developer set by hand — a draw (a run's mark that moved, a list read) rebuilds the
    * list; without this the groups snapped back to their default open/closed each time. */
   const openState = new Map();
+  /** The leads whose threads stand open under them (`LEADS_OPEN_KEY`), kept across reloads. @type {Set<string>} */
+  let leadsOpen = new Set();
+  try {
+    const opened = JSON.parse(localStorage.getItem(LEADS_OPEN_KEY) || "[]");
+    leadsOpen = new Set(Array.isArray(opened) ? opened.map(String) : []);
+  } catch {}
   /**
    * What a project's parts that show who is at work in it draw again, by project — its folded head's mark, its Space
    * row's count —, from the last draw's facts into the parts that stand: a turn that begins or ends draws those and its
@@ -251,8 +263,8 @@ export function createSidebar(host, cb, rail = null) {
   let under = new Map();
   /** Each chat's threads drawn under its row (labels.js `threadsNested`), as the last draw placed them. @type {Map<string, any[]>} */
   let threadsUnder = new Map();
-  /** How deep each thread drawn under its starter stands: 1 under a chat that stands, 2 under a thread of it… @type {Map<string, number>} */
-  let threadDepth = new Map();
+  /** Where each thread drawn under a chat stands (labels.js `threadPlaces`): its lead, its step in, whether it stands deeper. @type {ReturnType<typeof threadPlaces>} */
+  let threadAt = new Map();
   /**
    * A list's chats as the bar draws them: each thread under the chat that started it where the list holds it, kept for
    * that chat's rows (`rowsOf`) and for its row's patch (`sessionRow`); the rows that stand in the list come back.
@@ -260,23 +272,37 @@ export function createSidebar(host, cb, rail = null) {
    */
   const nestThreads = (rows) => {
     const { top, under: nested } = threadsNested(rows);
-    /** @param {any[]} list @param {number} depth */
-    const mark = (list, depth) => {
-      for (const s of list) {
-        threadDepth.set(String(s.id), depth);
-        mark(nested.get(String(s.id)) || [], depth + 1);
-      }
-    };
-    for (const s of top) mark(nested.get(String(s.id)) || [], 1);
     for (const [from, list] of nested) threadsUnder.set(from, list);
+    for (const [id, at] of threadPlaces(top, nested)) threadAt.set(id, at);
     return top;
   };
-  /** A chat's row, with the teams on its side under it — but one whose lead asks you, which stands in Now — and its threads. @param {any} s @param {{ timeline?: boolean }} [o] @returns {HTMLElement[]} */
-  const rowsOf = (s, o = {}) => [
-    sessionRow(s, o),
-    ...(under.get(String(s.id)) || []).filter((x) => !now.stands(String(x.s.id))).map(sideRow),
-    ...(threadsUnder.get(String(s.id)) || []).flatMap((t) => rowsOf(t, o)),
-  ];
+  /**
+   * A chat's row, with the teams on its side under it — but one whose lead asks you, which stands in Now — and its
+   * threads: a lead's folded into its row until opened (`leadsOpen`), then each a step in, joined to it by a line; a
+   * thread's a second step in, and theirs at that step too (the owner's design of 11-30, screen 8).
+   * @param {any} s @param {{ timeline?: boolean }} [o] @returns {HTMLElement[]}
+   */
+  const rowsOf = (s, o = {}) => {
+    const id = String(s.id);
+    const threads = threadsUnder.get(id) || [];
+    const step = threadAt.get(id)?.step || 0;
+    return [
+      sessionRow(s, o),
+      ...(under.get(id) || []).filter((x) => !now.stands(String(x.s.id))).map(sideRow),
+      ...(!threads.length || (!step && !leadsOpen.has(id))
+        ? []
+        : step >= THREAD_STEPS
+          ? threads.flatMap((t) => rowsOf(t, o))
+          : [h("div", { class: `row-threads${step ? " is-step2" : ""}`, "data-key": `threads:${id}`, role: "group", "aria-label": `Threads of ${labelOf(s, chatFor(s))}` },
+            ...threads.flatMap((t) => rowsOf(t, o)))]),
+    ];
+  };
+  /** A lead's threads opened or folded by hand, kept across reloads; the bar drawn again. @param {string} id */
+  function foldLead(id) {
+    if (!leadsOpen.delete(id)) leadsOpen.add(id);
+    keep(LEADS_OPEN_KEY, JSON.stringify([...leadsOpen].slice(-LEADS_KEPT)));
+    draw();
+  }
   /** A chat of the list by its chain; null for one it does not hold (a team's on the side). @param {string} chain */
   const sessionOf = (chain) => (state.sessions || []).find((x) => x.id === chain) || null;
 
@@ -1851,9 +1877,10 @@ export function createSidebar(host, cb, rail = null) {
       title: waits ? now.factOf(s.id) || "" : works && holder ? workingWords(holder) : badge === "err" ? "the last run failed" : "",
     };
     const label = labelOf(s, chat);
-    // A thread (core/threads.js) under the chat that started it stands a step in for each (`nestThreads`), its glyph
-    // before its name; apart from that chat, its byline names it.
-    const depth = threadDepth.get(String(s.id)) || 0;
+    // A thread (core/threads.js) under the chat that started it stands a step in, two at most (`nestThreads`); further
+    // down, or apart from that chat, its byline names it.
+    const at = threadAt.get(String(s.id)) || null;
+    const step = at?.step || 0;
     // Where it works, and the mark of what its place holds not on main yet (`placeMarks`), beside it in either width of
     // the bar — beside the title it cut the title short.
     const { where, apart } = placeMarks(s);
@@ -1866,8 +1893,9 @@ export function createSidebar(host, cb, rail = null) {
       // No Pin on a view-only device's page: it writes the chat's settings.
       pin: !cb.viewOnly?.(),
       label,
-      depth,
-      threadOf: depth ? "" : threadOfWords(s, state.sessions || []),
+      step,
+      threadOf: step && !at?.deep ? "" : threadOfWords(s, state.sessions || []),
+      threads: foldOf(s),
       // Named by the side model a moment ago: the name writes itself in. A draw meanwhile keeps the row, its writing going
       // on; no delay is set on it, which would set the writing ahead.
       named: namedSince(String(s.id), label) != null,
@@ -1884,6 +1912,29 @@ export function createSidebar(host, cb, rail = null) {
       proj: s.projectName || s.cwd || "",
       when: s.when ?? null,
     };
+  }
+
+  /**
+   * A lead's fold as its row shows it (the owner's design of 11-30, "Left bar, limits and threads", screen 8): whether its
+   * threads stand open under it, and how many; folded, its marks of them — each thread's maker's mark, in its ring at
+   * work, its badge where it waits for you or failed (`threadsFolded`). Null for a row with no threads under it, and for a
+   * thread, whose own stand open with its lead's.
+   * @param {any} s
+   */
+  function foldOf(s) {
+    const id = String(s.id);
+    if (threadAt.has(id) || !threadsUnder.get(id)?.length) return null;
+    const threads = threadsBelow(id, threadsUnder);
+    const open = leadsOpen.has(id);
+    const { shown, said } = threadsFolded(open ? [] : threads.map((t) => {
+      const chat = chatFor(t);
+      const paused = state.pausedChains.has(t.id);
+      const run = !paused && (!!state.holders.get(t.id) || atWork(t.id, chat));
+      /** @type {"needs" | "err" | null} */
+      const badge = paused ? "needs" : !run && state.erroredChains?.has(t.id) ? "err" : null;
+      return { on: ranOnNow(t, chat, run || paused), run, badge };
+    }), STACK_MARKS);
+    return { open, n: threads.length, marks: shown, said: open ? "" : said };
   }
 
   /** A chat's row, drawn from what `rowFacts` says of it alone. @param {ReturnType<typeof rowFacts>} f */
@@ -1912,9 +1963,7 @@ export function createSidebar(host, cb, rail = null) {
       },
     });
     const leadSlot = h("span", { class: "row-lead" }, lead);
-    const title = h("span", { class: `sess-title${f.named ? " is-named" : ""}` },
-      f.depth ? h("span", { class: "row-thread-ic", role: "img", "aria-label": "Thread: the chat above's agent started it", html: ICONS.messagesSquare }) : null,
-      f.fork ? "⑂ " : "", f.label);
+    const title = h("span", { class: `sess-title${f.named ? " is-named" : ""}` }, f.fork ? "⑂ " : "", f.label);
     const { where, apart, two } = f;
     const mark = () => (apart ? h("span", { class: "row-apart" }, apart.text) : null);
     const twoText = [two.place, two.rest].filter(Boolean).join(" · ");
@@ -1942,11 +1991,33 @@ export function createSidebar(host, cb, rail = null) {
       f.timeline
         ? h("span", { class: "row-sub" }, h("span", { class: "row-proj" }, f.proj), ageEl(f.when))
         : null);
-    const age = f.timeline ? null : ageEl(f.when);
+    // A lead with threads (`foldOf`): folded, its threads' marks and how many; its chevron in its age's place, which
+    // opens or folds them.
+    const fold = f.threads;
+    const age = f.timeline || fold ? null : ageEl(f.when);
+    const marks = fold && !fold.open
+      ? h("span", { class: "row-stack", role: "img", "aria-label": fold.said },
+        ...fold.marks.map((m) => makerMark(h, makerOf(m.on), { small: true, run: m.run, badge: m.badge, tip: false })),
+        h("span", { class: "row-stack-n" }, String(fold.n)))
+      : null;
+    const chevron = fold
+      ? h("button", {
+        class: "ghost icon row-fold",
+        type: "button",
+        title: fold.open ? "Fold its threads" : `Show its ${fold.n === 1 ? "thread" : `${fold.n} threads`}`,
+        "aria-expanded": fold.open ? "true" : "false",
+        html: fold.open ? ICONS.chevronDown : ICONS.chevronRight,
+        onclick: (/** @type {Event} */ e) => {
+          e.stopPropagation();
+          foldLead(f.id);
+        },
+        // Its own press, not the row's.
+        onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); },
+      })
+      : null;
 
     const row = h("div", {
-      class: `sess-row ${f.pinned ? "pinned" : ""} ${f.current ? "current" : ""} ${f.timeline ? "tl" : ""} ${where ? "where" : ""} ${f.from || f.threadOf ? "from" : ""} ${twoText && !f.timeline ? "has-two" : ""}${f.depth ? " is-thread" : ""}${f.mark.badge === "unr" ? " unr" : ""}`,
-      ...(f.depth ? { style: `--thread-depth: ${f.depth}` } : {}),
+      class: `sess-row ${f.pinned ? "pinned" : ""} ${f.current ? "current" : ""} ${f.timeline ? "tl" : ""} ${where ? "where" : ""} ${f.from || f.threadOf ? "from" : ""} ${twoText && !f.timeline ? "has-two" : ""}${f.step ? " is-thread" : ""}${fold ? " is-lead" : ""}${f.mark.badge === "unr" ? " unr" : ""}`,
       role: "button",
       tabindex: "0",
       // Its key in either place, so a move between Now and here is drawn as one (bar-flight.js), and a draw keeps it.
@@ -1974,7 +2045,7 @@ export function createSidebar(host, cb, rail = null) {
         const s = sOf();
         if (s) chatMenu(s, /** @type {HTMLElement} */ (e.currentTarget));
       },
-    }, leadSlot, body, age, f.pin ? pin : null);
+    }, leadSlot, body, marks, age, f.pin ? pin : null, chevron);
     hoverCard(row, { build: () => cardOf(sOf()), beside: cardBeside });
     return row;
   }
@@ -2294,7 +2365,13 @@ export function createSidebar(host, cb, rail = null) {
     }
     const key = focusedKey();
     const shown = shownSessions();
-    for (const chain of new Set(chains)) {
+    const drawn = new Set(chains);
+    // A thread's lead marks it while folded, where it has no row of its own (`foldOf`).
+    for (const chain of [...drawn]) {
+      const lead = threadAt.get(chain)?.lead;
+      if (lead) drawn.add(lead);
+    }
+    for (const chain of drawn) {
       const s = shown.find((x) => x.id === chain);
       if (!s) continue;
       for (const row of list.querySelectorAll(".sess-row")) if (row.getAttribute("data-chain") === chain) morph(row, sessionRow(s, { timeline: row.classList.contains("tl") }));
@@ -2360,11 +2437,16 @@ export function createSidebar(host, cb, rail = null) {
     playMoves(host, fly, before, { homeOf });
   }
 
-  /** Where a chat with no row of its own in the list goes and comes from: its folded project's head; null where none. @param {string} chain */
+  /**
+   * Where a chat with no row of its own in the list goes and comes from: its folded project's head, else its folded
+   * lead's row; null where none. @param {string} chain
+   */
   function homeOf(chain) {
     const s = sessionOf(chain);
     const det = s ? projectEls.get(String(s.project || "none")) : null;
-    return det && !det.open ? det.querySelector("summary") : null;
+    if (det && !det.open) return det.querySelector("summary");
+    const lead = threadAt.get(chain)?.lead;
+    return lead && !leadsOpen.has(lead) ? [...list.querySelectorAll(".sess-row")].find((r) => r.getAttribute("data-chain") === lead) || null : null;
   }
 
   function drawLists() {
@@ -2424,7 +2506,7 @@ export function createSidebar(host, cb, rail = null) {
     under = sideChatsUnder(sideChats, { running: state.runningChains, paused: state.pausedChains, errored: state.erroredChains, stopped: state.stoppedChains });
     // And each thread under the chat that started it, in whichever list holds them both (`nestThreads`).
     threadsUnder = new Map();
-    threadDepth = new Map();
+    threadAt = new Map();
     if (organizeBy === "grouped") {
       const rest = sessions.filter((s) => !s.pinned && home(s)).sort(byTime);
       const nodes = [];
