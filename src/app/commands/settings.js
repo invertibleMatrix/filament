@@ -16,6 +16,14 @@ import {
   scopeOf,
   sessionEngineOf,
 } from "../../services/session-settings.js";
+import { maskKnob } from "../../services/mcp-servers.js";
+
+/**
+ * A value as the replies and the card show it, both of which land in the chat's transcript: an MCP server's credentials,
+ * and a language server's, as the placeholder (mcp-servers.js `maskKnob`, HS-D8). A `/set` that sends the placeholder
+ * back keeps the value it stands for (session-settings.js `applyPatch`). @param {string} path @param {any} v
+ */
+const shownText = (path, v) => formatKnobText(path, maskKnob(path, v));
 
 /** Where a value came from, in the words `/settings` uses. Exported (Facade D6) so a test can pin the page's
  * `sourceWords` layer words equal to the server's. @param {string | undefined} source */
@@ -67,9 +75,9 @@ export function settingsSetReply(memory, chainId, cmd, { teams = null, named = {
     // A value the session already holds — from its own layer or an identical one below — writes nothing; the reply
     // must not claim a write that did not happen (an `/unset` right after would say "doesn't set").
     if (!r.changes.length)
-      return { text: `\`${path}\` is already ${formatKnobText(path, parsed.value)} (${oldSource}); nothing was written.`, chainId };
+      return { text: `\`${path}\` is already ${shownText(path, parsed.value)} (${oldSource}); nothing was written.`, chainId };
     const lines = [
-      `\`${path}\` is ${formatKnobText(path, parsed.value)} for this session (it was ${formatKnobText(path, old)}, from ${oldSource}). The next request uses it.`,
+      `\`${path}\` is ${shownText(path, parsed.value)} for this session (it was ${shownText(path, old)}, from ${oldSource}). The next request uses it.`,
     ];
     const engine = engineLine(memory, chainId, path, teams, named);
     if (engine) lines.push(engine);
@@ -78,7 +86,7 @@ export function settingsSetReply(memory, chainId, cmd, { teams = null, named = {
   // /unset: no write when the session's own layer holds nothing
   if (doc.sources[path] !== "session")
     return {
-      text: `This session doesn't set \`${path}\`; it already follows ${oldSource}: ${formatKnobText(path, old)}.`,
+      text: `This session doesn't set \`${path}\`; it already follows ${oldSource}: ${shownText(path, old)}.`,
       chainId,
     };
   const r = memory.patchSessionSettings(chainId, { unset: [path] }, { via: `/unset ${path}`, card: true });
@@ -87,7 +95,7 @@ export function settingsSetReply(memory, chainId, cmd, { teams = null, named = {
   const follows = sourceWord(memory.docFor(chainId).sources[path]);
   const engine = engineLine(memory, chainId, path, teams, named);
   return {
-    text: `\`${path}\` follows ${follows} again: ${formatKnobText(path, after)}.${engine ? `\n${engine}` : ""}`,
+    text: `\`${path}\` follows ${follows} again: ${shownText(path, after)}.${engine ? `\n${engine}` : ""}`,
     chainId,
     card: r.card,
   };
@@ -150,11 +158,11 @@ export function settingsListReply(memory, chainId, { arg }) {
     const path = /** @type {{ path: string }} */ (exact).path;
     const k = KNOBS[path];
     const layers = doc.layers || {};
-    const ofLayer = (v) => (v === undefined ? "—" : formatKnobText(path, v));
+    const ofLayer = (v) => (v === undefined ? "—" : shownText(path, v));
     lines.push(
       `\`${path}\` — ${k.doc}`,
       `- form: ${knobFormText(path, { example: false })}${k.nullable ? ", or null" : ""}${k.default === null ? " (null is the default)" : ""}`,
-      `- in force: ${formatKnobText(path, doc.flat[path])} · from ${sourceWord(doc.sources[path])}`,
+      `- in force: ${shownText(path, doc.flat[path])} · from ${sourceWord(doc.sources[path])}`,
       `- layers: session ${ofLayer(valueAt(layers.session, path))} · project ${ofLayer(valueAt(layers.project, path))} · global ${ofLayer(valueAt(layers.global, path))} · default ${ofLayer(k.default)}`,
       `- reach: ${reachWords(path)}${scopeOf(path) === "session" ? "; belongs to this session alone" : scopeOf(path) === "repo" ? "; a repo fact (the project layer or this session)" : ""}`,
       `- change it: \`/set ${path} <value>\`; back to ${sourceWord(sourceBelow(doc, path))}: \`/unset ${path}\``,
@@ -164,18 +172,20 @@ export function settingsListReply(memory, chainId, { arg }) {
   const all = ask === "all";
   const prefixFilter = ask && !all && ask !== "help" ? ask : null;
   // The rows are built once; the text and the card (Facade D4) render the same values, so the two forms cannot drift.
+  // Each value is the one shown, its credentials the placeholder (`shownText`).
   /** @type {{ path: string, text: string, value: any, source: string, sourceText: string, isDefault: boolean }[]} */
   const rows = [];
   const row = (path) => {
     const source = doc.sources[path];
     if (!all && source === "default") return null;
+    const value = maskKnob(path, doc.flat[path]);
     const r = {
       path,
-      value: doc.flat[path],
+      value,
       source,
       sourceText: sourceWord(source),
       isDefault: source === "default",
-      text: `\`${path}\` = ${formatKnobText(path, doc.flat[path])} · ${sourceWord(source)}`,
+      text: `\`${path}\` = ${formatKnobText(path, value)} · ${sourceWord(source)}`,
     };
     rows.push(r);
     return r.text;
