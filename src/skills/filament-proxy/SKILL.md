@@ -62,6 +62,10 @@ description: Filament as a model proxy other tools connect to — Claude Code, C
   coding agent), `codex`, `cursor-sdk`, `qoder`, `filament` (another machine's models, through its **Models** pill);
   `baseUrl`, `apiKey`, `headers`, `models`, `hiddenModels`,
   `discoverModels`, `pricing`, `rules`.
+- `wireApi` (OpenAI-style upstreams): `auto`, `chat-completions` or `responses`. On `auto` the OpenAI API itself (an
+  `openai` upstream at `api.openai.com`) is asked on Responses; any other server on Chat Completions, until a 404 or
+  405 there (remembered for the server) or a 400 naming `/v1/responses` (remembered for that model) sends a request to
+  Responses and Responses answers. A model that fails with "use /v1/responses" on a pinned upstream: set `responses`.
 - A new provider's models need a route `<id>/*` (adding one from the catalogue makes it). Removing a provider takes
   the routes that point only at it (`filament keys remove <id> --also`).
 - **Failover** moves to the next entry before the reply starts, only while failover is on: Home's switch, the tray
@@ -136,7 +140,8 @@ A coding agent's account is under Settings › Coding agents instead, and every 
 - Translation (`rules.translate.mode` auto or never) converts system prompts, content, tools and their calls, effort,
   thinking, images, stop reasons, usage and errors. Signed thinking, server-side tools and fast mode do not cross
   whole, and the record says so. Responses' `previous_response_id` is kept an hour in memory; `background: true` is
-  refused.
+  refused. The length goes to OpenAI's own API as `max_completion_tokens`, to every other server as `max_tokens`,
+  unless `rules.translate.openaiMaxTokensField` (`auto` by default) names one.
 
 ## The console (`http://127.0.0.1:20300/`)
 

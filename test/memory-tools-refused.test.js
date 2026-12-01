@@ -44,6 +44,9 @@ before(async () => {
     if (b.model === "ro-model" && call.kind === "openai") return { status: 404, json: { error: { message: "no such function on this server" } } };
     // Takes no functions either, the old name for tools.
     if (b.model === "nofn" && (carriesTools(b) || b.functions)) return refuse("nofn does not support functions");
+    // OpenAI's current model behind a server that forwards its refusals: tools on Chat Completions go to Responses.
+    if (b.model === "gpt-6-luna" && call.kind === "openai" && carriesTools(b))
+      return refuse("Function tools with reasoning_effort are not supported for gpt-6-luna in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.");
     return undefined;
   });
   s = await startApp({
@@ -56,6 +59,7 @@ before(async () => {
         { id: "pinned", name: "pinned", type: "openai-compatible", baseUrl: up.url, apiKey: "x", wireApi: "chat-completions" },
         // Its own entry: what Filament learns of its wire API stays out of the other tests.
         { id: "auto2", name: "auto2", type: "openai-compatible", baseUrl: up.url, apiKey: "x" },
+        { id: "auto3", name: "auto3", type: "openai-compatible", baseUrl: up.url, apiKey: "x" },
       ];
       cfg.routes = [
         // Two names for one model behind them.
@@ -63,6 +67,7 @@ before(async () => {
         { match: "alias-b", upstream: "local", upstreamModel: "notools-real" },
         { match: "nt404", upstream: "pinned", upstreamModel: "{model}" },
         { match: "ro-model", upstream: "auto2", upstreamModel: "{model}" },
+        { match: "luna", upstream: "auto3", upstreamModel: "gpt-6-luna" },
         { match: "*", upstream: "local", upstreamModel: "{model}" },
       ];
     },
@@ -255,6 +260,27 @@ test("a server with no Chat Completions is still found when its 404 names a func
   up.reset();
   await (await ask("ro-model", "again")).json();
   assert.deepEqual(up.received.map((c) => c.kind), ["responses"]);
+});
+
+// (fails before: yes — issue #3: OpenAI's 400 names function tools and "not supported", so it was read as a model that
+// takes no tools: the request went again without memory's, and that was remembered, while Responses was never asked)
+test("a 400 that names the Responses API is the model asking for it, not refusing memory's tools", async () => {
+  up.reset();
+  const r = await ask("luna", "hello");
+  assert.equal(r.status, 200, await r.clone().text());
+  await r.json();
+  assert.deepEqual(up.received.map((c) => c.kind), ["openai", "responses"]);
+  const [chat, responses] = up.received.map((c) => c.body);
+  assert.ok(memoryTools(chat).length >= 3, "Chat Completions was asked with memory's tools");
+  assert.ok(memoryTools(responses).length >= 3, "and so was Responses");
+  const changes = lastRecord().changes.join(" | ");
+  assert.doesNotMatch(changes, /memory: gpt-6-luna at auto3 refused|without them/);
+  assert.match(changes, /wire API: gpt-6-luna at auto3 takes the request on Responses/);
+  // Nothing was remembered of its tools: its next request carries memory's, straight to Responses.
+  up.reset();
+  await (await ask("luna", "again")).json();
+  assert.deepEqual(up.received.map((c) => c.kind), ["responses"]);
+  assert.ok(memoryTools(up.received[0].body).length >= 3);
 });
 
 // (fails before: no — for the mutants that remembered, and looked up, the name the client asked for) a refusal is the

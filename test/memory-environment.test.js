@@ -109,9 +109,9 @@ test("the environment speaks for its own project: another project's folder is he
     const it = w.svc.archive.items.list({}).find((x) => /checked out at/.test(x.text));
     assert.deepEqual(w.svc.archive.items.events(it.id).filter((e) => e.action === "contested"), [], "nothing here says it is wrong where it was said");
     const scope = w.svc.scope({ role: "model", project: sit.project.id, chain: prep.chain, turn: prep.turn });
-    const hit = (await scope.search(ask)).find((x) => x.id === `i${it.id}`);
-    assert.deepEqual([hit?.flags, hit?.held], [["of another project: here the working folder is C:\\evals\\beta"], true], "a search of every project's memory: labelled");
-    assert.equal((await scope.search(ask, { project: true })).find((x) => x.id === `i${it.id}`), undefined, "a search of this project's: not there");
+    const hit = (await scope.search(ask, { everywhere: true })).find((x) => x.id === `i${it.id}`);
+    assert.deepEqual([hit?.flags, hit?.held, hit?.project], [["of another project: here the working folder is C:\\evals\\beta"], true, "alpha"], "a search of every project's memory: labelled, its project named");
+    assert.equal((await scope.search(ask)).find((x) => x.id === `i${it.id}`), undefined, "a search of this project's, unasked: not there");
   }));
 
 test("'no file tools' is held back from a request that offers file tools, and served to one that offers none", () =>

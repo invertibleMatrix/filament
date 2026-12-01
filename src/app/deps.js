@@ -126,10 +126,9 @@
  *   upstream + shaped request + headers + URL for one candidate, or `{ error }`
  * @property {(input: any, cfg?: any) => any} dryRun
  *   `plan` against the live config or a draft, in the shape the admin API and the assistant show
- * @property {(upstream: any) => "responses" | "chat-completions"} wireApiFor
- *   which OpenAI-style endpoint an upstream speaks: its setting, else what was detected at runtime
  * @property {Map<string, string>} wireApiDetected
- *   upstreams (wireApi = auto) that turned out to have no /v1/chat/completions; remembered until restart
+ *   upstreams (wireApi = auto) that turned out to have no /v1/chat/completions, by id, and models that asked for
+ *   /v1/responses there (core/routing.js `wireApiKey`); remembered until the upstream changes, or a restart
  * @property {Map<string, { status: number, at: string }>} toolsRefused
  *   models (`toolsRefusalKey`: the upstream and the model name it was sent) that refused memory's tools on a request
  *   that carried none of its own (HarnessV3-AtHome AH-D1); remembered until the upstream changes, or a restart

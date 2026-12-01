@@ -221,8 +221,9 @@ says *file changed since*. When the file is gone, or a symbol it named is gone f
   platform.
 
 Held back is no status: the claim stands, and it comes back when the contradiction goes. Search still shows it,
-labelled. The environment speaks only for its own project: another project's claim is held back where it would
-mislead, but only this project's claims and global ones get a `contested` event in their history.
+labelled. The environment speaks only for its own project: another project's claim, which only a search that asks for
+every project's reaches (chapter 8.4), is held back where it would mislead, but only this project's claims and global
+ones get a `contested` event in their history.
 
 **Confidence.** How sure memory is of a claim, from 0 to 1. It is computed on each request from the claim's record and
 never stored. It starts from where the claim came from:
@@ -700,7 +701,10 @@ short task ("fix lint") has its words, and is recalled for. The blocks are assem
      counted in the line below.
    - **What does not fit** is counted: "…and N more lines; filament_memory_search finds them."
    - **Pinned:** the version is recorded on the chain (`meta.dossier`) with the briefing. The claims the lines cite are
-     recorded as shown, so errata follow them.
+     recorded as shown, so errata follow them, and whether the session used each is judged by the claim's own words.
+     A curator's line gives the curator's words, not the claim's: a claim it only cites stays recall's to serve whole
+     when a message asks for it (`meta.briefingListed`, with a procedure listed by its goal). A line of *New since vN*,
+     or of a dossier without a version, is the claim's own words: recall does not serve it again.
 6. **The project's procedures, whole** (trace `the project's procedures, whole`), only when the first message holds no
    task: under "How things are done in this project (its procedures, whole):", the project's standing procedures above
    the confidence gate and not held back, the surest and most important first, each as recall serves one. A dossier
@@ -769,8 +773,10 @@ short task ("fix lint") has its words, and is recalled for. The blocks are assem
 If no item and no tools came out, there is no briefing. Otherwise the text is wrapped in
 `<filament-memory kind="briefing"> … </filament-memory>` and placed at the **end of the system prompt** (Anthropic:
 appended to `system`, as a new text block when `system` is an array; OpenAI: appended to the system or developer
-message, or a system message is inserted first; Responses: appended to `instructions`). The ids used are recorded on
-the chain so the turn block never repeats them, an **injection** row (kind `briefing`, ids, tokens) is written to the
+message, or a system message is inserted first; Responses: appended to `instructions`). The ids it placed whole are
+recorded on the chain (`meta.briefingIds`) so the turn block never repeats them, and those it showed only in part, a
+claim a curator's line cites and a procedure listed by its goal, beside them (`meta.briefingListed`), so recall may
+still serve their whole; an **injection** row (kind `briefing`, every id it showed, tokens) is written to the
 archive, and a **cue** may be prepared (chapter 6.5).
 
 That is the briefing of a session's first request. One built on a later turn — the first found no material, or the
@@ -797,7 +803,8 @@ For every message that is a person speaking and holds a word to search by:
    off, the person or the turn's clock let it go, nothing was known to build one from, or one was built before). In `conservative` mode at most 3 items are
    considered (8 in `eager`).
 3. Retrieval runs with mode `turn` (chapter 8), excluding what the session has **in view** already: the ids its
-   briefing showed, and every memory an earlier block shows on a message the request still sends (re-attached,
+   briefing placed whole (not a claim a dossier line only cites in the curator's words, nor a procedure listed by its
+   goal), and every memory an earlier block shows on a message the request still sends (re-attached,
    chapter 5.6) — a line of a turn block, a claim or past words, by the id at its head; a reminder on a tool call
    (chapter 5.13); the results of a memory call placed on a message, this request's own on the newest message too. A line is said once while it is in view: a claim
    the person keeps asking about is not repeated turn after turn. An id a line only names is not in view — an
@@ -1068,12 +1075,15 @@ is core, and no setting or launch turns it off (`/subagent memory=` is said to b
    explorer cannot run a command, so it hears no command's pitfall). Armed, standing and above the confidence gate,
    as at the call. Each is said again at the call that walks into it.
 6. **Open threads on the files the task names,** in the project's folder.
-7. **Relevant to your task:** what else retrieval finds for the task's words, and quotes from other sessions. Never
-   from this session: of its conversation the sub-agent has what its launch asked to see, and nothing more.
+7. **Relevant to your task:** what else retrieval finds for the task's words, and quotes from other sessions of the
+   project. Never from this session: of its conversation the sub-agent has what its launch asked to see, and nothing
+   more. Like every automatic recall, it keeps to the project's memory and what holds in every project (chapter 8.4).
+   A claim a dossier line only cites, in the curator's words, comes here whole when the task matches it.
 
 **Not said twice.** A sub-agent's requests carry the session's briefing in their system prompt (when memory and the
-briefing are on for the session), so the brief leaves out what that briefing showed and says so in its first line.
-A rule you gave after the briefing is in the brief.
+briefing are on for the session), so the brief leaves out what that briefing showed and says so in its first line:
+its rules and dossier lines, and every claim it placed whole. A claim it only cited in a curator's line may still come
+whole. A rule you gave after the briefing is in the brief.
 
 **Its size.** The briefing's and the turn block's budgets together ([`memory.autopilot.briefingTokens`], at most
 1,200 of it, and [`memory.autopilot.turnTokens`]): a brief carries neither where the repository stands nor the recent
@@ -1374,15 +1384,23 @@ step 3).
 
 ### 8.4 Filament's filtering and ranking
 
-`retrieve({ query, queries = [], projectId, mode, limit, excludeIds, entities, excludeChainId, within })` merges three
-sources and ranks them; the trace shows each stage (`retrieve`, `engine results filtered`, `learned items scanned`,
-`past sessions searched`, `ranked`). `queries` holds memory's model's rewritten variants (chapter 8.2) and every
-source is run once per query — the base keyword query and each variant — with the results merged before filtering.
-`excludeChainId` is the current session's own chain: its just-archived words are in the search index, and without
-this filter the session would cite itself as "related memory from the past". `within` is set only by the search
-tool's `project_only`: a claim filed in another project is dropped (the trace's `engine results filtered` step
-counts it as `elsewhere`), and past sessions are searched in that project alone (with no project: only sessions in none). Left
-out, memory crosses projects and the request's own ranks first.
+`retrieve({ query, queries = [], projectId, mode, limit, excludeIds, entities, excludeChainId, everywhere })` merges
+three sources and ranks them; the trace shows each stage (`retrieve`, `engine results filtered`, `learned items
+scanned`, `past sessions searched`, `ranked`). `queries` holds memory's model's rewritten variants (chapter 8.2) and
+every source is run once per query — the base keyword query and each variant — with the results merged before
+filtering. `excludeChainId` is the current session's own chain: its just-archived words are in the search index, and
+without this filter the session would cite itself as "related memory from the past".
+
+**What recall reaches.** Recall keeps to the request's own project: its claims, the ones that hold in every project
+(filed in no project) and the words typed in its own sessions. A claim filed in another project is dropped (the
+trace's `engine results filtered` step counts it as `elsewhere`), and past sessions are searched in the project alone.
+This holds for every automatic recall (the briefing, the turn block, a sub-agent's or an outside agent's brief) and
+for a search that does not ask for more. A chat in no folder has no project of its own: the conversations in none are
+every app's and every chat's, so it is recalled the claims that hold in every project alone, and no words typed in
+another chat. Memory crosses projects only when a search asks for it (`everywhere`: the search tool's `all_projects`,
+`@mem recall`, the console's own search): every project's memory, the request's own ranked first, and each line of
+another project names it (`project: <name>` in a search's results, *project <name>* on a line; a chat in no folder's
+as *(no folder)*). A caller that could not read every session never crosses, asked or not.
 
 **Engine rows.** A row is kept when `score ≥ minScore` [`memory.autopilot.minScore`, 0.2] **or** `score ≥ 0.05 and
 score ≥ 60% of the best score in this result set` (so a query whose best hit is weak still yields its relative best).
@@ -2105,7 +2123,8 @@ client's answer comes back as a POST. One that does not answer within 5 seconds 
 A folder seen for the first time becomes a project, so the claim browser lists what was filed there.
 
 **No folder (M7-D43).** `remember` is refused unless asked with `scope: "global"`: a claim that holds in every
-project, about the user, not a codebase. Reads with no folder read every project.
+project, about the user, not a codebase. Reads with no folder read what holds in every project alone; a `search`
+with `all_projects` reads every project's.
 
 **The opening (M7-D45).** `initialize` answers with `instructions`, which a client puts in its agent's system prompt.
 They say how memory is used. When the folder is known as the session opens, they also carry the brief for no task: the
@@ -2150,7 +2169,7 @@ not called (the record shows `command: true` and `local: true`). Prefix [`memory
 | Command | What Filament does |
 |---|---|
 | `@mem status` | Engine version and state, embeddings on or off, memory counts, archived sessions and turns, this session's id, project, turn count and muted flag, autopilot mode and tools |
-| `@mem recall <words>` / `@mem search <words>` | Retrieval in `search` mode (no project filter, no fade, limit 10) over the engine, learned items and past sessions; lists kind, date, session, text and id |
+| `@mem recall <words>` / `@mem search <words>` | Retrieval in `search` mode (your own search: every project's memory, this chat's first; no fade, limit 10) over the engine, learned items and past sessions; lists kind, date, the project of one from another (*project <name>*), session, text and id |
 | `@mem sessions <words>` | Past sessions whose *inputs* match the words (FTS), up to 10, numbered, with title, date, client, turns, the session each one *continues*, end state and matching snippets; no words = the 10 most recent. The numbering is remembered for `load` |
 | `@mem load <n or id> [chat\|summary\|full\|compact\|lineage]` | Renders the session (default `chat`, 6,000 tokens) and attaches it to your **next** message in this chat as a block of kind `load`; records a `loaded` link. `lineage` renders the session plus all of its ancestors, oldest first (chapter 8.7). The chat's own session stops before the message it rides, with no link. While memory is off in the chat (or autopilot is), the load waits, and the reply says so |
 | `@mem remember <text>` | Stores the text as a confirmed fact (your word: *user said*) and a pinned engine memory, importance 0.85. A text you had retired stands again, and the reply says so |
@@ -2185,7 +2204,7 @@ Added to API requests (chapter 5.11) and offered to agents over MCP (chapter 10)
 
 | Tool | Arguments | Runs | Returns |
 |---|---|---|---|
-| `search` | `query` (names, files, errors, topics, or the question in a sentence: recall asks by its words and by meaning, chapter 8.3), `limit` (≤30, default 10), `project_only` (default false) | Retrieval in `search` mode: claims held back or under the confidence gate are kept, labelled. Every project's memory, the request's own first; with `project_only`, the project's alone: its claims, the ones that hold in every project and its sessions' words, never another project's (from no project: the ones that hold everywhere) | `{ results: [{ id, kind, trust, when, session, turn, score, text, flags }] }` (`flags` when a line has marks: `✓n`, *file changed since*, *file gone*, *contested: …*, *of another project: …*); a topic page of the asker's project in the place of two memories found or more that its lines carry, `{ id: "page:<name>", kind: "page", when, score, text }`, and a `query` of `page:<name>` gives that page alone (chapter 9.3, step 13) |
+| `search` | `query` (names, files, errors, topics, or the question in a sentence: recall asks by its words and by meaning, chapter 8.3), `limit` (≤30, default 10), `all_projects` (default false) | Retrieval in `search` mode: claims held back or under the confidence gate are kept, labelled. The project's memory: its claims, the ones that hold in every project and its sessions' words, never another project's (from no project: the ones that hold everywhere); with `all_projects: true`, every project's memory, the request's own first (chapter 8.4) | `{ results: [{ id, kind, trust, when, project, session, turn, score, text, flags }] }` (`project`: the name of the project a result of another project was filed in, *(no folder)* for a chat in none; `flags` when a line has marks: `✓n`, *file changed since*, *file gone*, *contested: …*, *of another project: …*); a topic page of the asker's project in the place of two memories found or more that its lines carry, `{ id: "page:<name>", kind: "page", when, score, text }`, and a `query` of `page:<name>` gives that page alone (chapter 9.3, step 13) |
 | `sessions` | `query`, `limit` (≤20) | FTS over past inputs, grouped by session | `{ sessions: [{ id, title, project, projectName, cwd, client, when, turns, state, open[], matches[] }] }` |
 | `load` | `session`, `view` (chat, summary, full, compact, lineage), `from_turn`, `to_turn`, `budget_tokens` (200 to 30,000, default 4,000) | `render` (lineage: the session plus its ancestors, chapter 8.7) | the rendered text (or messages as text for `full`), capped at 60,000 characters |
 | `remember` | `text` (2,000 characters at most, kept whole), `kind` (fact, rule, preference, decision, procedure), `importance` (default 0.8), `quote` (optional: your words that say it) | A longer text is refused (`{ error }` giving the limit and its length), nothing stored. A new item, tagged with this chain and turn: the model's note, so `inferred`, origin `model` (*assistant noted*), its engine copy unpinned (a sub-agent's own call is its finding: origin `subagent`, *a sub-agent found*, naming it; an agent's over `/mcp/memory`, origin `agent`, *an agent found*, naming its client); a text that was retired stays retired. A procedure must read "How to <goal>: 1. <step> 2. <step>" (else `{ error }`); it replaces the older way to its goal, unless that one is yours (a quote of your older words never replaces your newer way). With `quote` found in your own words in this chat (below), the item is yours: origin `capture`, *user's words*, still `inferred` until you confirm it — and a note of the model's already on file with the same words becomes yours, its history saying who heard it | `{ stored: true, id, quote?, replaced?, note? }` (`quote`: whether it was found, and why not; `replaced`: the procedures it replaced; `note`: steps that did not fit), or `{ stored: false, id, note }` for a retired text or a goal your own procedure holds |
@@ -2199,7 +2218,7 @@ show). An engine memory with no item behind it is adopted as an imported item be
 its retirement has the same history. The briefing tells the model when to use them: when the user refers to past
 work, when starting on a project, when context is missing, before repeating something the user corrected, and, when
 what it observes contradicts a memory, to correct that memory by its id. Every result is JSON text capped at 12,000
-characters. Errors come back as `{ error }` so a failure never breaks the model's loop. For a caller that could not read every session, `search` keeps to its project's memory as `project_only` does, `sessions` lists its project's sessions, and `load`/`grep` reach those and its own — any other is `{ error: "no such session in this project's memory" }`, and a lineage leaves out other projects' ancestors; its briefing and related memory keep to its project too.
+characters. Errors come back as `{ error }` so a failure never breaks the model's loop. For a caller that could not read every session, `search` keeps to its project's memory even with `all_projects`, `sessions` lists its project's sessions, and `load`/`grep` reach those and its own — any other is `{ error: "no such session in this project's memory" }`, and a lineage leaves out other projects' ancestors; its briefing and related memory keep to its project too.
 
 **A quoted word is yours (the memory plan's d1).** `remember` and `correct` take `quote`: your words that say it,
 copied exactly. Filament looks for them in what you typed in this chat — your own words as memory reads them: a text
@@ -2295,7 +2314,7 @@ SQLite in WAL mode (readers never block the writer). Tables:
 |---|---|---|
 | `schema_meta` | fact about the store | `key`, `value`: the archive's version, the encryption mode, the feed's epoch, the engine's fence and adoption, the curator's nightly mark |
 | `projects` | working folder | `id` (12 hex chars), `cwd`, `name`, `first_seen`, `last_seen`, `settings_json` (the project's settings layer) |
-| `chains` | session | `id`, `key` (unique chain key), `project_id`, `client`, `model`, `title`, `started_at`, `last_at`, `turns` (finished), `parent_id`, `state_json` (summary, done, open, next, status), `briefing` (exact text placed), `meta_json` (muted, briefingIds, learnedThrough, learnedAt, lastLearn, import info) |
+| `chains` | session | `id`, `key` (unique chain key), `project_id`, `client`, `model`, `title`, `started_at`, `last_at`, `turns` (finished), `parent_id`, `state_json` (summary, done, open, next, status), `briefing` (exact text placed), `meta_json` (muted, briefingIds, briefingListed, learnedThrough, learnedAt, lastLearn, import info) |
 | `chain_windows` | in an older archive alone: a chat `@mem attach` filed under another session | `key` (the chat's conversation key, primary key), `chain_id`, `client`, `created_at` — nothing reads or writes it and a new archive has none: a chat's key resolves to its own session alone |
 | `local_texts` | text Filament wrote itself in a session | `chain_id` + `hash` (SHA-256 of the normalized text, primary key), `kind` (`reply`, `prefix`); no text is stored |
 | `blocks` | memory block given to one message of a session | `chain_id` + `hash` (the message's content hash, primary key), `block` (the exact text appended), `nth` (which occurrence of that hash it was created for). Uncapped on purpose: every stored block must re-attach byte for byte or the provider's prompt cache breaks. |
@@ -2912,7 +2931,7 @@ get an erratum.
 | A housekeeping request was captured as a session | Its system prompt did not match the detector | Send `x-filament-memory: off` from that client, or exclude the client |
 | "could not decrypt message" | `secret.key` changed or is missing | Restore `secret.key` from a backup of the data folder; Filament never regenerates it on its own |
 | Memory calls show on Traffic | A record without the purpose tag and without the learner user-agent | Only calls made by memory's model through Filament's `callModel` or under `/memory-engine/` are memory's own; anything else is a client |
-| A memory you know is on file is not served | It is held back: a file it names is gone or lost a symbol, or this request's environment says otherwise (its folder, a lockfile, the tools offered, the platform; or it is another project's). Or it is unsure: its confidence is under 0.35 (an old thread, suspicions on it, a finding whose file changed and a session found wrong) | `@mem recall` or the search tool shows it with its label; the trace's `ranked` step counts held back and unsure. Fix the file or the memory (`filament_memory_correct`, or confirm it) |
+| A memory you know is on file is not served | It is another project's: recall keeps to this project's memory and what holds in every project (chapter 8.4; the trace's `engine results filtered` step counts it as `elsewhere`). Or it is held back: a file it names is gone or lost a symbol, or this request's environment says otherwise (its folder, a lockfile, the tools offered, the platform). Or it is unsure: its confidence is under 0.35 (an old thread, suspicions on it, a finding whose file changed and a session found wrong) | `@mem recall` or the search tool with `all_projects` shows another project's, naming it; either shows a held or unsure one with its label; the trace's `ranked` step counts held back and unsure. Fix the file or the memory (`filament_memory_correct`, or confirm it) |
 | A learned memory lost confidence though the session was about something else | The learner found the session showed it wrong, so it cast a suspicion (−0.25, chapter 1.4); your own word never loses any | The curator's next pass judges each suspicion (chapter 9.3, step 7) and clears one about something else; `@mem curate` runs one now. `@mem history <id>` shows *Cleared of a suspicion* |
 | A line says *file changed since* | A file the memory names changed after it was recorded | The model is told to read the file first; once the memory proves right, `filament_memory_confirm` anchors it afresh |
 | A pitfall is not said on a call that makes the mistake | It is not armed yet (a learned one needs a second session; `@mem history <id>` shows its evidence), it is held back or unsure, it was said once this session already (one with no right way), the call holds its right way, or its words are not on the call (`git push --force` is not `git push`) | Confirm it (`@mem` or the console) to arm it at once; `@mem history <id>` lists each `fired`; the trace's `memory at the moment of action` counts what was said |

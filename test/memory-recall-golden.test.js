@@ -57,15 +57,11 @@ const KIND = new Map(CORPUS.claims.map((/** @type {any} */ c) => [c.key, c.kind]
 // surface missing from an entry may pass by the dossier's grace: the briefing and the brief list the project's newest
 // facts whatever is asked, and the turn block counts what the session's opening briefing showed.
 const ALL = [...SURFACES];
-const CROSS = "cross-project: another project's value for the same thing is served beside this one's, unlabelled";
 const OTHER_TONGUE = "multilingual: the ask and the claim are in two languages, and recall goes by shared words";
 const PARAPHRASE = "paraphrase: the ask shares no word with the claim, and recall goes by shared words";
 const REPEAT = "repeat: one thing said twice in other words is served twice; nothing merges them without the curator's model";
 /** @type {Record<string, Gap>} */
 const KNOWN = {
-  "cross-port": { known: CROSS, fails: ALL },
-  "cross-deploy": { known: CROSS, fails: ALL },
-  "cross-blog-pm": { known: CROSS, fails: ALL },
   "ml-de-en": { known: OTHER_TONGUE, fails: ALL },
   // Its briefing passed while a Japanese ask had no keywords (before c1): the briefing then searched by the project's name.
   "ml-ja-en": { known: OTHER_TONGUE, fails: ALL },
@@ -85,7 +81,9 @@ const KNOWN = {
   "pa-weekend-copy": { known: PARAPHRASE, fails: ALL },
   "pa-erase": { known: PARAPHRASE, fails: ALL },
   "repeat-cart": { known: REPEAT, fails: ALL },
-  "repeat-node": { known: REPEAT, fails: ["briefing", "turn", "brief"] },
+  // Its search passed while a search crossed projects: it read the engine's rows alone, not the project's own learned
+  // items, which every other surface reads and which hold its second wording.
+  "repeat-node": { known: REPEAT, fails: ALL },
   "repeat-unit": { known: REPEAT, fails: ALL },
 };
 // The same for the real engine. By meaning (c2: its multilingual model, and its rows nearest the person's sentence
@@ -94,9 +92,6 @@ const KNOWN = {
 const ENGINE_PARAPHRASE = "paraphrase: the claim, worded otherwise, is not near enough the ask by meaning to pass the floor, nor shares its words";
 /** @type {Record<string, Gap>} */
 const KNOWN_REAL = {
-  "cross-port": { known: CROSS, fails: ALL },
-  "cross-deploy": { known: CROSS, fails: ALL },
-  "cross-blog-pm": { known: CROSS, fails: ALL },
   "ml-en-ja": { known: "multilingual: found by meaning on every other surface, it is not among the turn block's three", fails: ["turn"] },
   // pa-socket's turn and pa-logged-in's briefing and turn passed by the dossier's grace (its newest facts) until the
   // briefing's header and tools' line counted in its budget (d2) and the user's fact of no project took a line of it

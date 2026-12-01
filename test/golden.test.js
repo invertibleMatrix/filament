@@ -179,6 +179,9 @@ const PORT = /(127\.0\.0\.1|localhost):\d{2,5}/g;
 // Agent session ids are the agent's (random); the conversation key hashes the temp cwd.
 const AGENT_SESSION = /\bsess_[a-z0-9]+/g;
 const CONV_HASH = /\b(conversation) [0-9a-f]{16}\b/g;
+// The User-Agent Filament's own calls go out under names its version (core/headers.js `ownUserAgent`), which each
+// release moves.
+const OWN_AGENT = `filament/${JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version}`;
 
 function buildTokens(env, steps) {
   const tokens = new Map();
@@ -186,6 +189,7 @@ function buildTokens(env, steps) {
     if (s && !tokens.has(s)) tokens.set(s, placeholder);
   };
   add(env.app.url, "<app>");
+  add(OWN_AGENT, "filament/<version>");
   for (const [id, u] of Object.entries(env.urls)) add(u, `<fake:${id}>`);
   add(env.dataDir, "<dataDir>");
   add(env.dataDir.replace(/\\/g, "/"), "<dataDir>");

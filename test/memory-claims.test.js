@@ -644,8 +644,9 @@ test("M2-3: an engine row two claims share stays valid while either stands, and 
     await brain.setItemStatus(a.itemId, "dismissed", { by: "owner" });
     await w.settle();
     assert.ok(!w.ops().some((o) => o.op === "invalidate" && o.args.id === row), "kept: the other claim stands on it");
-    // From a third project only the engine's row can bring it (the archive's pass reads the project's own items).
-    const r = await brain.retrieve({ query: "changelog generated from commit messages", projectId: "pc", mode: "search" });
+    // From a third project, searching every project's, only the engine's row can bring it (the archive's pass reads the
+    // project's own items).
+    const r = await brain.retrieve({ query: "changelog generated from commit messages", projectId: "pc", mode: "search", everywhere: true });
     assert.equal(r.items.find((x) => /changelog/.test(x.text))?.id, `i${b.itemId}`, "served as the claim that stands");
     await brain.setItemStatus(b.itemId, "dismissed", { by: "owner" });
     await w.settle();

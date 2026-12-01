@@ -834,7 +834,8 @@ export class Assistant {
       case "memory_recall": {
         if (!this.memory?.enabled?.()) return { error: "memory is off" };
         try {
-          return { results: await this.memory.scope({ role: "owner" }).search(String(input.query || ""), { limit: 8 }) };
+          // The console's assistant stands in no project: the owner's memory is every project's, each line naming its own.
+          return { results: await this.memory.scope({ role: "owner" }).search(String(input.query || ""), { limit: 8, everywhere: true }) };
         } catch (e) {
           return { error: e.message };
         }

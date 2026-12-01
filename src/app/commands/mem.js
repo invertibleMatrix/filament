@@ -134,13 +134,14 @@ async function answerMemVerb(memory, { sit, prefix, verb, arg, more = "" }) {
       );
     } else if (verb === "recall" || verb === "search") {
       if (!arg) return { text: `Usage: ${prefix} recall <words>` };
-      const items = await me.search(arg, { limit: 10 });
+      // The person's own search reads every project's memory, each line of another project naming it.
+      const items = await me.search(arg, { limit: 10, everywhere: true });
       lines.push(
         `**Memory for “${clip(arg, 60)}”** (${items.length} result${items.length === 1 ? "" : "s"})`,
       );
       for (const it of items)
         lines.push(
-          `- [${it.kind}${it.when ? ` ${it.when}` : ""}${it.chainId ? ` · session ${it.chainId}` : ""}] ${clip(it.text, 240)}  \`${it.id}\``,
+          `- [${it.kind}${it.when ? ` ${it.when}` : ""}${it.project ? ` · project ${it.project}` : ""}${it.chainId ? ` · session ${it.chainId}` : ""}] ${clip(it.text, 240)}  \`${it.id}\``,
         );
       if (!items.length)
         lines.push(

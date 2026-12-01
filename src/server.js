@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { appDataDir, createConfigStore, hostAndPort, isCheckout, selfAddress } from "./services/config/store.js";
 import { removeListening, writeListening } from "./cli/listening.js";
 import { createSelfUpdate } from "./cli/update.js";
-import { contextWindowForModel, findUpstream, aggregateModels } from "./core/routing.js";
+import { contextWindowForModel, findUpstream, aggregateModels, autoWireApi, wireApiKey } from "./core/routing.js";
+import { wireOwnVersion } from "./core/headers.js";
 import { priceCard } from "./core/pricing.js";
 import { DRAIN_MS } from "./core/stop-limits.js";
 import { placeOfName } from "./core/model-caps.js";
@@ -233,6 +234,8 @@ const pathKey = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() 
 // once the server listens. The CLI asks for it; tests never do. `supervisor`: what starts Filament again once it stops
 // ("desktop", the Filament app), or null when nothing does: the harness's Restart says so before it acts (HarnessV4_Settings_Plan HC-66).
 export function createApp({ dataDir, overrides = {}, onShutdown = () => process.exit(0), autoInstall = false, supervisor = null, telemetry: sendsTelemetry = false } = {}) {
+  // The version every call of Filament's own goes out under, said to core once (core/headers.js `ownUserAgent`).
+  wireOwnVersion(VERSION);
   let draining = false; // set by /api/shutdown and stop(): new model requests are refused while in-flight turns finish
   /** Where Filament listens since it started: a host or port saved since waits for a restart (HC-67). @type {{ host: string, port: number } | null} */
   let listening = null;
@@ -1323,7 +1326,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
   });
 
-  // Upstreams (wireApi = auto) whose Responses endpoint served a request their Chat Completions endpoint refused:
+  // Upstreams (wireApi = auto) whose Responses endpoint served a request their Chat Completions endpoint refused, by
+  // id — the server has no Chat Completions —, or by id and model (`wireApiKey`) — the model asked for Responses:
   // remembered until that upstream's address, type or wire API changes (BUG-02 — a corrected URL must get its Chat
   // Completions tried again), or a restart.
   const wireApiDetected = new Map();
@@ -1336,9 +1340,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   let wireShapes = new Map((config.get().upstreams || []).map((/** @type {any} */ u) => [u.id, wireShapeOf(u)]));
   config.onChange((c) => {
     const next = new Map((c.upstreams || []).map((/** @type {any} */ u) => [u.id, wireShapeOf(u)]));
-    for (const id of [...wireApiDetected.keys()]) {
+    for (const key of [...wireApiDetected.keys()]) {
+      const id = key.split("\0")[0];
       if (next.get(id) === wireShapes.get(id)) continue;
-      wireApiDetected.delete(id);
+      wireApiDetected.delete(key);
       log("info", `wire API: ${id}'s address, type or wire API changed — its Chat Completions endpoint will be tried again`);
     }
     for (const key of [...toolsRefused.keys()]) {
@@ -1349,11 +1354,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     }
     wireShapes = next;
   });
-  const wireApiFor = (u) => {
+  /** Its setting; on `auto`, what was detected for it or its model, else its first (core/routing.js `autoWireApi`). */
+  const wireApiFor = (u, model = "") => {
     const s = u?.wireApi || "auto";
-    return s === "responses" || (s === "auto" && wireApiDetected.get(u?.id) === "responses")
+    if (s !== "auto") return s === "responses" ? "responses" : "chat-completions";
+    return wireApiDetected.get(u?.id) === "responses" || (model && wireApiDetected.get(wireApiKey(u?.id, model)) === "responses")
       ? "responses"
-      : "chat-completions";
+      : autoWireApi(u);
   };
 
   // One turn at a time in a harness chat (HarnessV3 Step 3 D12): the lock the sessions service takes around a harness
@@ -2066,7 +2073,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     liveAborts,
     plan: (a) => plan(config.get, wireApiFor, a),
     dryRun: (input, draft) => dryRunWith(config.get, wireApiFor, input, draft || config.get()),
-    wireApiFor,
     wireApiDetected,
     toolsRefused,
     modelsConfig: cfgForModels,

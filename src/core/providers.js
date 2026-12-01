@@ -14,11 +14,15 @@
  *   id: string, name: string, type: "openai-compatible" | "anthropic-compatible" | "openai" | "anthropic",
  *   plans: ProviderPlan[], prefix: string, blurb: string, keyless?: boolean, keyUrl?: string, docsUrl?: string,
  *   fields?: ProviderField[], hints?: Record<string, Record<string, any>>, otherKinds?: string, pickNone?: boolean,
- *   route?: { discoverPrefixes?: string[] }, keyVars?: string[]
+ *   route?: { discoverPrefixes?: string[] }, keyVars?: string[], wireApi?: "responses",
+ *   maxTokensField?: "max_completion_tokens"
  * }} Provider
  *   `keyVars`: the variables the provider's own tools and SDKs read its key from, which a coding agent's key way may name
  *   (GLM Agent's `Z_AI_API_KEY`): the agent's sign-in offers the key Filament keeps for the provider in a pasted one's
  *   place (app/agent-logins.js `heldKeys`).
+ *   `wireApi`: the endpoint an upstream of the provider's own is asked on first under `wireApi = auto` (`autoWireApiAt`);
+ *   none says Chat Completions. `maxTokensField`: the field a request translated to its Chat Completions asks its length
+ *   with under `openaiMaxTokensField = auto` (`autoMaxTokensFieldAt`); none says `max_tokens`.
  */
 
 /** Model ids that are not chat models: embeddings, rerankers, speech, images, moderation. A catalogue entry may say
@@ -162,6 +166,11 @@ export const PROVIDERS = deepFreeze([
     blurb: "GPT models with your own OpenAI API key.",
     keyUrl: "https://platform.openai.com/api-keys", docsUrl: "https://platform.openai.com/docs",
     plans: [{ id: "api", label: "API", baseUrl: "https://api.openai.com", billing: "metered" }],
+    // OpenAI's current models refuse function tools beside `reasoning_effort` on Chat Completions, and `max_tokens`
+    // there; on Responses they take both, and every older model too. Its Chat Completions takes
+    // `max_completion_tokens` for every model.
+    wireApi: "responses",
+    maxTokensField: "max_completion_tokens",
   },
   {
     id: "anthropic", name: "Anthropic", type: "anthropic", prefix: "anthropic",
@@ -258,6 +267,39 @@ const originOf = (url) => /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+/.exec(norm(url))?.[0] 
 export function catalogueOrigin(url) {
   const want = originOf(url);
   return !!want && PROVIDERS.some((provider) => provider.plans.some((plan) => rxOf(originOf(plan.baseUrl)).test(want)));
+}
+
+/**
+ * The catalogue entry an upstream is the provider's own of, or null: that entry's type, sending to one of its plans'
+ * hosts whatever path follows (`https://api.openai.com/v1` is OpenAI's as the bare host is). The same type at another
+ * address (a gateway, a proxy) is none: what the provider takes, it may not.
+ * @param {string} type  the upstream's type
+ * @param {string} baseUrl  where its requests go: its type's own address where it names none (routing.js `upstreamBaseUrl`)
+ */
+function ownEntryAt(type, baseUrl) {
+  const at = originOf(baseUrl);
+  return at ? PROVIDERS.find((provider) => provider.type === type && provider.plans.some((plan) => rxOf(originOf(plan.baseUrl)).test(at))) || null : null;
+}
+
+/**
+ * The OpenAI-style endpoint an upstream on `wireApi = auto` is asked on first: its provider's own (`wireApi`), else
+ * Chat Completions, the endpoint every OpenAI-compatible server offers.
+ * @param {string} type @param {string} baseUrl  as `ownEntryAt`'s
+ * @returns {"responses" | "chat-completions"}
+ */
+export function autoWireApiAt(type, baseUrl) {
+  return ownEntryAt(type, baseUrl)?.wireApi || "chat-completions";
+}
+
+/**
+ * The field a request translated to an upstream's Chat Completions asks its length with under
+ * `openaiMaxTokensField = auto`: its provider's own (`maxTokensField`), else `max_tokens`, which every OpenAI-compatible
+ * server understands.
+ * @param {string} type @param {string} baseUrl  as `ownEntryAt`'s
+ * @returns {"max_tokens" | "max_completion_tokens"}
+ */
+export function autoMaxTokensFieldAt(type, baseUrl) {
+  return ownEntryAt(type, baseUrl)?.maxTokensField || "max_tokens";
 }
 
 /** Whether a listed id is not a chat model (set apart as "Other models"). @param {Provider | null} provider @param {string} id */

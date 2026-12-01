@@ -14,7 +14,7 @@
 // one a while.
 import { SILENT_REPLY_MS, forwardRequest, fetchUpstreamModels, listingRead, namesOfListing, silentWords, whileWords } from "./http.js";
 import { providerFetch } from "./fetch.js";
-import { FILAMENT_MARK } from "../../core/headers.js";
+import { FILAMENT_MARK, ownUserAgent } from "../../core/headers.js";
 
 /**
  * What the destination asks of this Filament's machines (services/machines `modelsWay`): the way to one's models — its
@@ -316,7 +316,7 @@ export function filamentDestination(upstream, { machines, inFlight, silentMs = S
       /** @type {Response} */
       let r;
       try {
-        r = await way.fetch(`${way.url}/v1/models`, { headers: { "anthropic-version": "2023-06-01", "user-agent": "filament/0.1", ...way.headers }, signal });
+        r = await way.fetch(`${way.url}/v1/models`, { headers: { "anthropic-version": "2023-06-01", "user-agent": ownUserAgent(), ...way.headers }, signal });
       } catch (e) {
         throw unanswered(e);
       }

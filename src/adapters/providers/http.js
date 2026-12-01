@@ -4,6 +4,7 @@ import { usageFromAnthropic, usageFromOpenAI, usageFromResponses } from "../../c
 import { createSseDataReader, createSseFold, parseKnown } from "../../core/wire/sse.js";
 import { EFFORT_LEVELS, UPSTREAM_TYPES } from "../../core/schema.js";
 import { upstreamBaseUrl, upstreamVersionedBase, authHeaders, ownModelsUrl } from "../../core/routing.js";
+import { ownUserAgent } from "../../core/headers.js";
 import { providerFetch, redirected, redirectRefusal } from "./fetch.js";
 // Hot path: bytes from the upstream are written to the client as they arrive; only SSE "data:" lines are
 // inspected, and only to pull usage numbers out. No buffering of the full response in streaming mode.
@@ -679,7 +680,7 @@ async function readListing(u) {
     redirect: "manual",
     headers: {
       "anthropic-version": "2023-06-01",
-      "user-agent": "filament/0.1",
+      "user-agent": ownUserAgent(),
       ...Object.fromEntries(Object.entries(u.headers && typeof u.headers === "object" ? u.headers : {}).map(([k, v]) => [k.toLowerCase(), String(v)])),
       ...authHeaders(u, "openai"),
       ...authHeaders(u, "anthropic"),

@@ -1,12 +1,13 @@
 // @ts-check
 // What to do with the upstream's reply before a byte reaches the client: send the same request to /v1/responses
-// when the server has no /v1/chat/completions, send the client's request again without memory's tools when its model
-// takes none, send a call of Filament's own again within the output its provider says the model may write, hand a
-// retryable or unserviceable status to the next candidate, and catch an error hidden inside a 200 stream. A refusal for
-// size is an ordinary client error: it reaches the client whole. A 429 teaches a ceiling only
-// when it is about this account's rate, never when the provider says it is overloaded (HarnessV3-AtHome AH-F5). A
-// provider that says it cannot serve this account — its allowance spent, or the account or its key refused — is held
-// as such for every caller (HarnessV3-TaskGraph-v2 TG2-D54): the pool skips it, and the failover order puts it last.
+// when the server has no /v1/chat/completions or the model asks for it, send the client's request again without
+// memory's tools when its model takes none, send a call of Filament's own again within the output its provider says
+// the model may write, hand a retryable or unserviceable status to the next candidate, and catch an error hidden
+// inside a 200 stream. A refusal for size is an ordinary client error: it reaches the client whole. A 429 teaches a
+// ceiling only when it is about this account's rate, never when the provider says it is overloaded (HarnessV3-AtHome
+// AH-F5). A provider that says it cannot serve this account — its allowance spent, or the account or its key refused —
+// is held as such for every caller (HarnessV3-TaskGraph-v2 TG2-D54): the pool skips it, and the failover order puts it
+// last.
 import { providerMeta } from "../../../core/wire/upstream-headers.js";
 import { gateSseFirstEvent, reattachSseBody } from "../../../adapters/providers/http.js";
 import { isWall, providerCause, wallWords } from "../../../core/provider-cause.js";
@@ -14,6 +15,7 @@ import { networkFailure, saidOf } from "../../../core/failure.js";
 import { ordinal } from "../../../core/slots.js";
 import { retryAfterSeconds } from "../../../core/retry.js";
 import { toolsRefusalKey } from "../../memory-tools.js";
+import { wireApiKey } from "../../../core/routing.js";
 import { lowerOutputTo, outputAsked, statedOutputCeiling } from "../../../core/tokens.js";
 
 /**
@@ -170,14 +172,30 @@ export async function judgeReply(ctx, deps, { candUp, index: i, attempt, unreach
   // is just as often a wrong base URL or path — the GLM incident latched an upstream on a doubled `/v4/v1/` path and
   // kept every later request on /responses until a restart. What is remembered is forgotten when the upstream's
   // address, type or wire API changes (server.js), so a corrected URL gets its Chat Completions tried again.
-  const noChat = () =>
-    p.wireApi === "chat-completions" && (candUp.wireApi || "auto") === "auto" && (ures.status === 404 || ures.status === 405);
-  /** The same request on Responses, its body already read. @returns {Promise<"next" | "done" | null>} null: go on */
-  const toResponses = async () => {
+  const onChatAuto = () => p.wireApi === "chat-completions" && (candUp.wireApi || "auto") === "auto";
+  const noChat = () => onChatAuto() && (ures.status === 404 || ures.status === 405);
+  /**
+   * A 400 on Chat Completions that sends the request to the Responses API by name: OpenAI's "Function tools with
+   * reasoning_effort are not supported for gpt-6-luna in /v1/chat/completions. To use function tools, use /v1/responses
+   * or set reasoning_effort to 'none'", its "only supported in v1/responses and not in v1/chat/completions". Only words
+   * that name the endpoint or the API: a 400 is the request's own fault far more often than the endpoint's, and every
+   * other one reaches the client as it was said. Read before memory's tools are blamed — those words name function
+   * tools and "not supported", which `refusesTools` reads as a model that takes none.
+   * @param {string} text
+   */
+  const asksForResponses = (text) => /\bv1\/responses\b|\bResponses API\b/.test(errorWordsOf(text).said);
+  /**
+   * The same request on Responses, its body already read: `asked`, a model's 400 that named it, else a server's 404 or
+   * 405 that has no Chat Completions. Remembered for the model, or for the server, only where Responses served it.
+   * @param {boolean} asked
+   * @returns {Promise<"next" | "done" | null>} null: go on
+   */
+  const toResponses = async (asked) => {
     fw.cleanup();
     const chatStatus = ures.status;
+    const model = String(p.upstreamModel || ctx.requested.base);
     (rec.priorChanges ||= []).push(
-      `wire API: ${candUp.id} answered HTTP ${chatStatus} on Chat Completions${p.url ? ` (${p.url})` : ""}; the same request was sent to Responses`,
+      `wire API: ${candUp.id} answered HTTP ${chatStatus} on Chat Completions${p.url ? ` (${p.url})` : ""}${asked ? `, naming the Responses API for ${model}` : ""}; the same request was sent to Responses`,
     );
     a = await attempt("responses");
     if (a.error) {
@@ -188,10 +206,14 @@ export async function judgeReply(ctx, deps, { candUp, index: i, attempt, unreach
     if (a.thrown) return unreachable(a.thrown, a.p.upstream) === "return" ? "done" : "next";
     ({ p, fw } = a);
     ures = fw.res;
-    const outcome = ures.ok
-      ? `wire API: ${candUp.id} has no Chat Completions — Responses served the request; Filament remembers that until this upstream's address, type or wire API changes (or a restart). Set wireApi = responses on this upstream to skip the detour`
-      : `wire API: ${candUp.id} answered HTTP ${ures.status} on Responses too — probably a wrong base URL or path rather than a Responses-only server; nothing was remembered, so the next request tries Chat Completions again`;
-    if (ures.ok) wireApiDetected.set(candUp.id, "responses");
+    const outcome = asked
+      ? ures.ok
+        ? `wire API: ${model} at ${candUp.id} takes the request on Responses — Responses served it; Filament sends ${model}'s requests there until this upstream's address, type or wire API changes (or a restart)`
+        : `wire API: ${candUp.id} answered HTTP ${ures.status} on Responses too; nothing was remembered, so ${model}'s next request tries Chat Completions again`
+      : ures.ok
+        ? `wire API: ${candUp.id} has no Chat Completions — Responses served the request; Filament remembers that until this upstream's address, type or wire API changes (or a restart). Set wireApi = responses on this upstream to skip the detour`
+        : `wire API: ${candUp.id} answered HTTP ${ures.status} on Responses too — probably a wrong base URL or path rather than a Responses-only server; nothing was remembered, so the next request tries Chat Completions again`;
+    if (ures.ok) wireApiDetected.set(asked ? wireApiKey(candUp.id, model) : candUp.id, "responses");
     // The retry's record opened with the notes gathered so far; the outcome joins it and rides on to a later candidate.
     rec.priorChanges.push(outcome);
     (rec.changes ||= []).push(outcome);
@@ -209,16 +231,24 @@ export async function judgeReply(ctx, deps, { candUp, index: i, attempt, unreach
     /\b(?:tools?|functions?)(?:[ _-](?:use|calls?|calling|choice))?\b/i.test(text) &&
     /\b(?:supports?|supported|unsupported|(?:un)?available|enabled|disabled|allowed|accepts?|requires?)\b/i.test(text);
   // A refusal's words, read here once. A 404 that refuses tools is the model refusing memory's (OpenRouter's "No
-  // endpoints found that support tool use"), not a server without Chat Completions: it is answered below, as sent.
+  // endpoints found that support tool use"), not a server without Chat Completions: it is answered below, as sent. A
+  // 400 that names the Responses API is the model asking for it (`asksForResponses`), whatever tools it names.
   /** @type {string | null} */
   let said = null;
   if (noChat()) {
     const words = String(await ures.text().catch(() => ""));
     if (ctx.memory?.toolsAdded && refusesTools(words)) said = words;
     else {
-      const end = await toResponses();
+      const end = await toResponses(false);
       if (end) return end;
     }
+  } else if (onChatAuto() && ures.status === 400) {
+    const words = String(await ures.text().catch(() => ""));
+    if (asksForResponses(words)) {
+      const end = await toResponses(true);
+      if (end) return end;
+    } else if (ctx.memory?.toolsAdded) said = words;
+    else preText = words;
   }
   // What memory adds never makes a request fail (HarnessV3-AtHome AH-D1). A request that carried no tools of its own was
   // given memory's — or filament_recall alone (`toolsAddedAre`) — and a model that takes none refuses the whole request
@@ -265,7 +295,7 @@ export async function judgeReply(ctx, deps, { candUp, index: i, attempt, unreach
       // Still no answer on Chat Completions, as the client sent it: now it is the server's, and Responses is asked.
       if (noChat()) {
         await ures.text().catch(() => "");
-        const end = await toResponses();
+        const end = await toResponses(false);
         if (end) return end;
       }
     }

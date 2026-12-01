@@ -4,6 +4,7 @@ import { CURSOR_SDK_OFF, CURSOR_SDK_SWITCH, agentKey, cursorSdkHeld } from "./ca
 import { contextWindowFor, contextWindowWithSource, maxOutputFor, keepsThinkingInPricing, priceCard, billingFor } from "./pricing.js";
 import { mergeRules, parseModelSuffix } from "./shaping.js";
 import { DEFAULT_OUTPUT_TOKENS, fittedMaxTokens } from "./tokens.js";
+import { autoMaxTokensFieldAt, autoWireApiAt } from "./providers.js";
 
 /**
  * Whether an upstream is off: by its own switch, or as Cursor's SDK while Settings › Experimental's switch for it is
@@ -36,6 +37,28 @@ export function upstreamBaseUrl(upstream) {
   const base = (upstream.baseUrl || UPSTREAM_TYPES[upstream.type]?.baseUrl || "").replace(/\/+$/, "");
   return base;
 }
+
+/**
+ * The OpenAI-style endpoint an upstream on `wireApi = auto` is asked on first, at the address its requests go to
+ * (providers.js `autoWireApiAt`): Responses at OpenAI's own API, Chat Completions everywhere else.
+ * @param {any} upstream @returns {"responses" | "chat-completions"}
+ */
+export const autoWireApi = (upstream) => autoWireApiAt(String(upstream?.type || ""), upstream ? upstreamBaseUrl(upstream) : "");
+
+/**
+ * The field a request translated to an upstream's Chat Completions asks its length with under
+ * `openaiMaxTokensField = auto`, at the address its requests go to (providers.js `autoMaxTokensFieldAt`):
+ * `max_completion_tokens` at OpenAI's own API, `max_tokens` everywhere else.
+ * @param {any} upstream @returns {"max_tokens" | "max_completion_tokens"}
+ */
+export const autoMaxTokensField = (upstream) => autoMaxTokensFieldAt(String(upstream?.type || ""), upstream ? upstreamBaseUrl(upstream) : "");
+
+/**
+ * What the wire-API detection remembers one model by (server.js `wireApiDetected`): the upstream and the model name it
+ * was sent. The upstream's id alone stands for every model there.
+ * @param {string} upstreamId @param {string} model
+ */
+export const wireApiKey = (upstreamId, model) => `${upstreamId}\0${model}`;
 
 /**
  * Build the endpoint URL. Accepts bases with or without a trailing /vN and never doubles it; when the base

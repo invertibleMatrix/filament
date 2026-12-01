@@ -17,6 +17,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { agentLaunchEnv } from "../../../core/catalogues.js";
 import { headChars } from "../../../core/text.js";
+import { ownUserAgent } from "../../../core/headers.js";
 import { agentEnv } from "../agent-process.js";
 import { listingRead } from "../../providers/http.js";
 import { claudeSettingsVar } from "./toolset.js";
@@ -119,7 +120,7 @@ export async function keyModels({ key, base }, { deadlineMs = KEY_MODELS_MS, fet
     for (let page = 0; page < PAGES_MOST; page++) {
       const t0 = performance.now();
       const r = await fetchImpl(`${base}/v1/models?limit=${PAGE}${after ? `&after_id=${encodeURIComponent(after)}` : ""}`, {
-        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "user-agent": "filament/0.1" },
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "user-agent": ownUserAgent() },
         // A redirect would carry the key to another address: its answer is read as it is.
         redirect: "manual",
         signal: stop,

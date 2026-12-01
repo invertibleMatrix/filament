@@ -24,7 +24,11 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
   *inferred*, *assistant noted*, *a sub-agent found*. Nothing is filed by matching words.
 - What a sub-agent establishes is read from its report: facts, conventions and procedures, three at most, filed as
   *a sub-agent found*.
-- Claims belong to a workspace: **Everywhere**, or a project.
+- Claims belong to a workspace: **Everywhere**, or a project. Recall (the briefing, the per-message block, a
+  sub-agent's brief) keeps to the chat's project and Everywhere; a chat in no folder gets Everywhere alone. Another
+  project's memory comes only from a search that asks for every project's, each line naming its project.
+- A dossier line gives the curator's words, not a memory's own: a memory it only cites still comes whole when a
+  message asks for it.
 - The **curator** passes over a project once memory learned something there since its last pass, at most every 6
   hours (`memory.curator.everyHours`, the fewest hours between passes), or on `@mem curate`: merges, checks files, retires stale items, writes
   the project's **dossier** and topic **pages** (`page:<name>`), and asks questions (Library › Memory › Questions,
@@ -40,7 +44,7 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
 
 | Tool | What it does |
 | --- | --- |
-| `filament_memory_search` | memory across projects and sessions: facts, rules, procedures, past turns |
+| `filament_memory_search` | this project's memory and Everywhere, past sessions included: facts, rules, procedures, past turns; `all_projects: true` searches every project's, each result of another naming it |
 | `filament_memory_sessions` | past sessions by words the person typed |
 | `filament_memory_load` | a session's record (`chat`, `summary`, `full`, `compact`, `lineage`, `page`) |
 | `filament_memory_grep` | where words were said in a session |

@@ -695,7 +695,10 @@
 //
 // Version 133 (users' reports: a memory past 500 characters was cut where it was stored, saying nothing): memory's
 // remember and correct keep a text whole up to the characters a memory holds (brain.js `MEMORY_CHARS`) and refuse a
-// longer one, giving the limit and its length; each one's text field says how long it may be.
+// longer one, giving the limit and its length; each one's text field says how long it may be. And (users' reports:
+// recall reached across projects; the owner's decision of 12-02) filament_memory_search keeps to the chat's project
+// and what holds in every project; its all_projects argument, in place of project_only, searches every project's,
+// each result from another naming its project.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";

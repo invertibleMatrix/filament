@@ -6,7 +6,7 @@
 // why a refused key was refused, and writes nothing.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { PROVIDERS, OTHER_KINDS, providerById, planOf, providerForBaseUrl, fillBaseUrl, placeholdersOf, isOtherModel } from "../src/core/providers.js";
+import { PROVIDERS, OTHER_KINDS, providerById, planOf, providerForBaseUrl, fillBaseUrl, placeholdersOf, isOtherModel, autoWireApiAt, autoMaxTokensFieldAt } from "../src/core/providers.js";
 import { UPSTREAM_TYPES } from "../src/core/schema.js";
 import { upstreamEndpoint, upstreamVersionedBase } from "../src/core/routing.js";
 import { normalizeConfig, validateConfig } from "../src/services/config/store.js";
@@ -109,6 +109,29 @@ describe("the catalogue", () => {
     for (const id of ["zeta-embed-1", "text-embedding-3-large", "bge-reranker", "tts-1", "whisper-1", "dall-e-3", "omni-moderation-latest", "gpt-image-1"]) assert.ok(isOtherModel(null, id), id);
     for (const id of ["zeta-5", "glm-5", "kimi-k3", "grok-4.7-fast", "deepseek-reasoner"]) assert.ok(!isOtherModel(null, id), id);
     assert.ok(new RegExp(OTHER_KINDS, "i").test("EMBED"));
+  });
+
+  // (fails before: yes — there was no such decision: every address and type was asked on Chat Completions first, issue #3)
+  test("the endpoint wireApi = auto asks first goes by type and host: case and a path do not matter, another scheme or host does", () => {
+    assert.equal(autoWireApiAt("openai", "https://api.openai.com"), "responses");
+    assert.equal(autoWireApiAt("openai", "HTTPS://API.OPENAI.COM/v1/"), "responses");
+    assert.equal(autoWireApiAt("openai", "http://api.openai.com"), "chat-completions");
+    assert.equal(autoWireApiAt("openai", "https://api.openai.com.evil.example/v1"), "chat-completions");
+    assert.equal(autoWireApiAt("openai", "https://gateway.example.com/v1"), "chat-completions");
+    assert.equal(autoWireApiAt("openai-compatible", "https://api.openai.com/v1"), "chat-completions");
+    assert.equal(autoWireApiAt("anthropic", "https://api.anthropic.com"), "chat-completions");
+    assert.equal(autoWireApiAt("openai", ""), "chat-completions");
+  });
+
+  // (fails before: yes — there was no such decision: every server was asked `max_tokens` unless the rules said otherwise)
+  test("the length field openaiMaxTokensField = auto asks with goes by the same type and host", () => {
+    assert.equal(autoMaxTokensFieldAt("openai", "https://api.openai.com"), "max_completion_tokens");
+    assert.equal(autoMaxTokensFieldAt("openai", "HTTPS://API.OPENAI.COM/v1/"), "max_completion_tokens");
+    assert.equal(autoMaxTokensFieldAt("openai", "http://api.openai.com"), "max_tokens");
+    assert.equal(autoMaxTokensFieldAt("openai", "https://gateway.example.com/v1"), "max_tokens");
+    assert.equal(autoMaxTokensFieldAt("openai-compatible", "https://api.openai.com/v1"), "max_tokens");
+    assert.equal(autoMaxTokensFieldAt("openai-compatible", "https://api.deepseek.com"), "max_tokens");
+    assert.equal(autoMaxTokensFieldAt("openai", ""), "max_tokens");
   });
 });
 

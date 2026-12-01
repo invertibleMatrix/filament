@@ -119,7 +119,7 @@
             "authorization": "Bearer secret-o",
             "content-type": "application/json",
             "sec-fetch-mode": "cors",
-            "user-agent": "filament/0.1",
+            "user-agent": "filament/<version>",
             "x-filament-request-id": "<rec:1>"
           },
           "body": {
@@ -325,7 +325,7 @@
           "accept": "text/event-stream, application/json",
           "authorization": "[redacted]",
           "content-type": "application/json",
-          "user-agent": "filament/0.1",
+          "user-agent": "filament/<version>",
           "x-filament-request-id": "<rec:1>"
         },
         "source": "client",

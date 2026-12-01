@@ -9,6 +9,8 @@ import {
   upstreamSupports,
   upstreamEndpoint,
   upstreamBaseUrl,
+  autoWireApi,
+  autoMaxTokensField,
   authHeaders,
   renderUpstreamModel,
   listedParse,
@@ -66,11 +68,23 @@ export function cacheTtlLayer(headers) {
   return v === "5m" || v === "1h" ? { cache: { ttl: v } } : undefined;
 }
 
+/**
+ * The field a request translated to OpenAI's format asks its length with: the one the rules name, else (`auto`, the
+ * default) the one the upstream's provider takes (core/routing.js `autoMaxTokensField`).
+ * @param {any} rules @param {any} upstream @returns {"max_tokens" | "max_completion_tokens"}
+ */
+const maxTokensFieldOf = (rules, upstream) => {
+  const named = rules.translate?.openaiMaxTokensField;
+  return named === "max_tokens" || named === "max_completion_tokens" ? named : autoMaxTokensField(upstream);
+};
+
 // Decide upstream + shaped request for one candidate. Pure enough to reuse for dry-run.
 /**
  * @param {() => any} getConfig  the live config read (cfgX overrides it — a dry-run plans against a draft)
- * @param {(u: any) => string | null} wireApiFor  the wire-API detection map's reader
+ * @param {(u: any, model?: string) => string | null} wireApiFor  the wire-API detection map's reader, for an upstream
+ *   and the model sent there
  * @param {any} plan0  { format, body, inboundHeaders, candidate, route, requested, requestId, cfgX?, wire?, responsesBody? }
+ *   `wire`: the endpoint this attempt goes to, null for the one `wireApiFor` says
  */
 export function plan(
   getConfig,
@@ -114,16 +128,17 @@ export function plan(
         ? // An OpenAI client that sends no max_tokens asks for all the model can write: the most it can, in its window.
           openaiToAnthropicRequest(body, { defaultMaxTokens: callRoom(cfgX, requested.base, estimateBodyTokens(body, "request")) })
         : anthropicToOpenaiRequest(body, {
-            maxTokensField: rules.translate?.openaiMaxTokensField || "max_tokens",
+            maxTokensField: maxTokensFieldOf(rules, upstream),
             includeUsage: rules.params?.openaiIncludeUsage !== false,
           });
     working = translated.body;
   }
   const upstreamModel = upstreamModelOf(cfgX, candidate, route, requested, rules);
-  // OpenAI-style servers: Chat Completions unless this upstream speaks only the Responses API (setting or detection).
+  // OpenAI-style servers: the endpoint this attempt names (the detour), else the one its setting, what was detected of
+  // it or of the model sent there, or its first on `auto` (OpenAI's own API: Responses) says.
   const openaiStyle =
     upstreamFormat === "openai" && (upstream.type === "openai" || upstream.type === "openai-compatible");
-  const wireApi = openaiStyle ? wire || wireApiFor(upstream) : null;
+  const wireApi = openaiStyle ? wire || wireApiFor(upstream, upstreamModel || requested.base) : null;
   // What the model takes at this upstream (its row on the Upstreams page, its provider's listing, the rules, the
   // built-ins): the levels effort is clamped to, whether fast mode exists here and the fields that ask for it.
   const caps = capsAt(cfgX, upstream, upstreamModel || requested.base, rules);
@@ -148,9 +163,13 @@ export function plan(
       shaped.body = chatToResponsesRequest(shaped.body);
       // The Responses shape carries only the fields it maps: fast mode's own fields are set again on it.
       if (shaped.fast && caps.fast.params) applyFastParams(shaped.body, caps.fast.params, "the model's row", []);
-      shaped.changes.push(
-        `wire API: sent to /v1/responses in the OpenAI Responses shape (${upstream.wireApi === "responses" ? "wireApi = responses on this upstream" : "this server answered 404/405 on /v1/chat/completions"}); the reply is converted back`,
-      );
+      const why =
+        upstream.wireApi === "responses"
+          ? "wireApi = responses on this upstream"
+          : autoWireApi(upstream) === "responses"
+            ? "wireApi = auto asks OpenAI's own API on Responses"
+            : "this server turned a request away on /v1/chat/completions";
+      shaped.changes.push(`wire API: sent to /v1/responses in the OpenAI Responses shape (${why}); the reply is converted back`);
     }
   }
   // The request's session, where its provider routes and caches by one (OpenCode Go's `x-opencode-session`, issue #2).
@@ -185,7 +204,7 @@ export function plan(
 // Dry run against the live config or a draft (used by the admin API and the assistant).
 /**
  * @param {() => any} getConfig
- * @param {(u: any) => string | null} wireApiFor
+ * @param {(u: any, model?: string) => string | null} wireApiFor
  * @param {any} input  { body, headers?, format? }
  * @param {any} [cfgX]
  */

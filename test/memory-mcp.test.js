@@ -453,7 +453,7 @@ test("M7-D42: the folder — the call's cwd, else the session's header or query,
     assert.equal((await noRoots.post({ jsonrpc: "2.0", id: 2, method: "tools/list" })).headers["content-type"].startsWith("application/json"), true, "a client that declared no roots is never asked");
   }));
 
-test("M7-D43: with no folder, remember refuses — a claim that holds everywhere goes with scope global; reads read everything", () =>
+test("M7-D43: with no folder, remember refuses — a claim that holds everywhere goes with scope global; reads read what holds everywhere, every project's when a search asks", () =>
   world({}, async (w) => {
     const owner = w.svc.scope({ role: "owner", project: pid });
     const id = (await owner.remember("The evals use the fake engine.", { kind: "fact" })).id;
@@ -466,7 +466,9 @@ test("M7-D43: with no folder, remember refuses — a claim that holds everywhere
     assert.match(refused.content[0].text, /scope "global"/);
     const global = answer(await c.tool("remember", { text: "The user likes short answers.", scope: "global" }));
     assert.equal(w.svc.archive.items.get(Number(global.id.slice(1))).project_id, null, "global");
-    assert.ok(answer(await c.tool("search", { query: "fake engine evals" })).results.some((/** @type {any} */ r) => r.id === id), "a read with no folder reads every project");
+    assert.ok(!answer(await c.tool("search", { query: "fake engine evals" })).results.some((/** @type {any} */ r) => r.id === id), "a read with no folder reads what holds in every project alone");
+    const all = answer(await c.tool("search", { query: "fake engine evals", all_projects: true })).results.find((/** @type {any} */ r) => r.id === id);
+    assert.ok(all?.project, `asked for every project's, it reads them, naming each one's project: ${JSON.stringify(all)}`);
     const placed = client(rig(w), { cwd: CWD });
     await placed.init();
     const everywhere = answer(await placed.tool("remember", { text: "The user writes British English.", scope: "global" }));
@@ -673,7 +675,7 @@ test("M7-D44: the brief and the search, as an outside agent asks them — its he
     assert.deepEqual([fell.isError, fell.content.at(-1).text], [true, "the engine fell over"]);
   }));
 
-test("a search of its project's memory keeps to it — its claims, those that hold everywhere and its sessions' words, never another project's; from no project, what holds everywhere", () =>
+test("a search keeps to its project's memory unless every project's is asked — its claims, those that hold everywhere and its sessions' words, never another project's; from no project, what holds everywhere", () =>
   world({}, async (w) => {
     const elsewhere = projectOf({ cwdHint: "C:\\elsewhere" }).id;
     const mine = (await w.svc.scope({ role: "owner", project: pid }).remember("The heron queue drains every night at two.", { kind: "fact" })).id;
@@ -686,21 +688,21 @@ test("a search of its project's memory keeps to it — its claims, those that ho
     const c = client(rig(w), { cwd: CWD });
     await c.init();
     const ids = async (/** @type {any} */ who, /** @type {any} */ args) => answer(await who.tool("search", { query: "heron queue stuck", limit: 30, ...args })).results.map((/** @type {any} */ r) => r.id);
-    const every = await ids(c, {});
-    assert.ok(every.includes(far) && every.some((/** @type {string} */ id) => id.startsWith("s:") && !id.startsWith(`s:${own}:`)), `every project's, unasked: ${every}`);
+    const every = await ids(c, { all_projects: true });
+    assert.ok(every.includes(far) && every.some((/** @type {string} */ id) => id.startsWith("s:") && !id.startsWith(`s:${own}:`)), `every project's, asked: ${every}`);
     // (fails before: yes — s0c: an inbound key, which every agent here holds, read every project's sessions over loopback)
     const fenced = client(rig(w, { inboundKeys: ["k"], loopbackTrust: "token" }), { cwd: CWD });
     await fenced.init();
-    const theirs = await ids(fenced, {});
-    assert.ok(theirs.length > 0 && !theirs.some((/** @type {string} */ id) => id.startsWith("s:") && !id.startsWith(`s:${own}:`)), `under the owner key, an inbound key's client reads its own project's sessions alone: ${theirs}`);
-    const kept = await ids(c, { project_only: true });
+    const theirs = await ids(fenced, { all_projects: true });
+    assert.ok(theirs.length > 0 && !theirs.some((/** @type {string} */ id) => id.startsWith("s:") && !id.startsWith(`s:${own}:`)), `under the owner key, an inbound key's client reads its own project's sessions alone, asked for every project's too: ${theirs}`);
+    const kept = await ids(c, {});
     assert.ok(kept.includes(mine) && kept.includes(everywhere), `its own claims and those that hold everywhere: ${kept}`);
     assert.ok(!kept.includes(far), "never another project's claim");
     const quoted = kept.filter((/** @type {string} */ id) => id.startsWith("s:"));
     assert.ok(quoted.length > 0 && quoted.every((/** @type {string} */ id) => id.startsWith(`s:${own}:`)), `its own sessions' words, found past nine of another project's: ${quoted}`);
     const nowhere = client(rig(w));
     await nowhere.init();
-    assert.deepEqual(await ids(nowhere, { project_only: true }), [everywhere], "from no project: what holds in every project, and no project's words");
+    assert.deepEqual(await ids(nowhere, {}), [everywhere], "from no project: what holds in every project, and no project's words");
   }));
 
 test("M7-D40: what pitfalls says is logged as shown — the pitfall and the open thread — so their retirement reaches the session; the card is the card, the history the history; an open question is asked", () =>

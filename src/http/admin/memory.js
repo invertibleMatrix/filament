@@ -389,7 +389,7 @@ export function memoryRoutes(a) {
         const b = await r.json();
         if (!b?.query) return sendJson(r.res, 400, { error: "query is required" });
         return sendJson(r.res, 200, {
-          results: await memory.scope({ role: "owner", project: b.project || null }).search(String(b.query), { limit: Number(b.limit) || 10, project: !!b.project }),
+          results: await memory.scope({ role: "owner", project: b.project || null }).search(String(b.query), { limit: Number(b.limit) || 10, everywhere: !b.project }),
         });
       }),
     ],

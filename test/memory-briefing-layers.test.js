@@ -124,7 +124,8 @@ test("a procedure shown whole is not served again, though the curator's line tha
   const out = await w.brief({ briefingTokens: 4500 });
   assert.ok(out.text.includes("- Ship a release on a Thursday, as its procedure says."), out.text);
   assert.ok(block(out.text, "How things are done in this project (its procedures, whole):").some((l) => l.endsWith(RELEASE)), out.text);
-  assert.deepEqual(out.listed, [], "nothing left for recall to serve whole");
+  // The fact the line cites in the curator's words is recall's to serve whole; the procedure shown whole is not.
+  assert.deepEqual(out.listed, [`i${fact.id}`], "the procedure is not left for recall to serve whole");
   assert.ok(!out.text.includes('A "How to" line names a procedure'), "no line to ask its steps of");
 });
 

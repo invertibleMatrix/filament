@@ -255,10 +255,10 @@ export const RULES = group(
         ),
         openaiMaxTokensField: p(
           "enum",
-          "max_tokens",
+          "auto",
           "Field used for the length limit when translating to OpenAI format.",
-          "`max_tokens` is understood by every OpenAI-compatible server; official OpenAI reasoning models prefer `max_completion_tokens`.",
-          { options: ["max_tokens", "max_completion_tokens"] },
+          "`auto`: `max_completion_tokens` for the OpenAI API itself (an `openai` upstream at `https://api.openai.com`), whose Chat Completions takes it for every model while its current models refuse `max_tokens`; `max_tokens` for every other server, which every OpenAI-compatible server understands. `max_tokens` or `max_completion_tokens` sends that field wherever the rule applies.",
+          { options: ["auto", "max_tokens", "max_completion_tokens"] },
         ),
       },
     ),
@@ -981,7 +981,7 @@ export const UPSTREAM = group("An upstream is a place requests are forwarded to.
     "enum",
     "auto",
     "Which OpenAI-style endpoint the server offers (OpenAI API and OpenAI-compatible servers only).",
-    "`auto`: Chat Completions first; when the server answers 404 or 405 there, Filament sends the same request to `/v1/responses` instead and remembers that until it restarts. `chat-completions`: only `/v1/chat/completions`. `responses`: only `/v1/responses` (some OpenAI models, and servers built on the Responses API). Filament keeps working in Chat Completions inside; the request is repacked on the way out and the reply on the way in, so every client format and every rule still applies. Ignored for Anthropic-format servers and coding agents.",
+    "`auto`: the OpenAI API itself (an `openai` upstream at `https://api.openai.com`) is asked on `/v1/responses`, where its current models take function tools beside reasoning effort; every other server on Chat Completions first. When it answers 404 or 405 there, Filament sends the same request to `/v1/responses` and remembers that for the server; when it answers 400 with words that name `/v1/responses` or the Responses API, for that model. Each is remembered only where Responses answered, until the upstream's address, type or wire API changes, or a restart. `chat-completions`: only `/v1/chat/completions`. `responses`: only `/v1/responses` (some OpenAI models, and servers built on the Responses API). Filament keeps working in Chat Completions inside; the request is repacked on the way out and the reply on the way in, so every client format and every rule still applies. Ignored for Anthropic-format servers and coding agents.",
     { options: ["auto", "chat-completions", "responses"] },
   ),
   headers: p("map", {}, "Extra headers for this upstream.", "Merged after the rules' `headers.set`.", {

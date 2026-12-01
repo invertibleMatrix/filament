@@ -24,8 +24,8 @@ import { appDataDir } from "../src/services/config/store.js";
  * The brain a dry run replays through. Each replayed session runs under a key no chain has (`replaying`), so the dry
  * run finds no session there and keeps none: what a live session is to its briefing and its lookups is kept here, by
  * that key — the session replayed, whose own turns are no past session's to recall and whose lineage is its own; that
- * its briefing was placed or tried on three turns (no later turn builds one); and the ids the briefing showed, which no
- * turn's lookup serves again (the chain's `briefingIds`).
+ * its briefing was placed or tried on three turns (no later turn builds one); and the ids the briefing placed whole,
+ * which no turn's lookup serves again (the chain's `briefingIds`).
  */
 class BenchBrain extends MemoryBrain {
   /** @type {Map<string, { chain: any, tries: number, ids: Set<any> | null }>} */

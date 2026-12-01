@@ -1222,11 +1222,18 @@ An upstream is a destination. Nine types:
 | `filament` | Another machine's models, made by the **Models** pill on that machine's card (see [Your other machines](#2-install-start-stop)). | This machine's agents' device there |
 
 **Servers that only speak the Responses API.** Some OpenAI models and some newer servers offer `/v1/responses` but no
-`/v1/chat/completions`. Set the upstream's `wireApi` to `responses`, or leave it on `auto`: Filament tries Chat
-Completions once, and when the server answers 404 or 405 it sends the same request to `/v1/responses` and remembers the
-choice until restart (the request record says so). Inside, Filament keeps working in Chat Completions, so every client
-format, rule and translation applies; the request is repacked on the way out and the reply, JSON or stream, on the way
-in, with usage and reasoning intact.
+`/v1/chat/completions`. Set the upstream's `wireApi` to `responses`, or leave it on `auto`. On `auto`, the OpenAI API
+itself (an `openai` upstream at `https://api.openai.com`) is asked on `/v1/responses` from the first request: its
+current models refuse function tools beside reasoning effort on Chat Completions, and `max_tokens` there. Every other
+server is asked on Chat Completions first. When it answers 404 or 405 there, Filament sends the same request to
+`/v1/responses` and remembers that for the server; when it answers 400 with words that name `/v1/responses` or the
+Responses API, it does the same and remembers it for that model. Each is remembered only where Responses answered, until
+the upstream's address, type or wire API changes, or a restart (the request record says so). Inside, Filament keeps
+working in Chat Completions, so every client format, rule and translation applies; the request is repacked on the way
+out and the reply, JSON or stream, on the way in, with usage and reasoning intact. `wireApi = chat-completions` keeps
+any upstream, OpenAI's own included, on Chat Completions; there a request Filament translates asks OpenAI's own API
+for its length as `max_completion_tokens`, and every other server as `max_tokens`, unless
+`rules.translate.openaiMaxTokensField` names one (`auto` by default).
 
 Fields every HTTP upstream has: `baseUrl`, `apiKey`, `authStyle` (`auto`, `x-api-key`, `bearer`, `both`), extra
 `headers`, `enabled`, model discovery (`discoverModels`, `modelsPath`, `models`, `hiddenModels`), and per-upstream
@@ -2979,7 +2986,9 @@ each step. A request with tools of its own is never sent again: its tools are it
 3. *Retrieves deep*: your own rules, preferences and conventions first in every briefing (up to a quarter of it, the
    rest counted and one search away); six lines of your word that holds in every project at most, the facts about you first; Mnemosyne recall with a keyword-shaped
    query (recency is a tiebreaker, not a filter); learned items of the project; past sessions found by what you typed
-   in them.
+   in them. Recall keeps to the chat's project and what holds in every project (a chat in no folder: what holds in
+   every project alone); another project's memory comes only from a search that asks for every project's (the search
+   tool's `all_projects`, `@mem recall`), each line of another project naming it.
 4. *Checks it against the world as it is*: a memory that names a file is held back once the file is gone, and marked
    *file changed since* when it moved; one whose value the request contradicts (the folder's lockfile says bun, the
    memory says pnpm) is held back as contested, and another project's folder never speaks for this one. Each memory is
@@ -3038,8 +3047,9 @@ each step. A request with tools of its own is never sent again: its tools are it
      own word is never doubted down, only asked about.
    - **Retires:** what went stale is retired, and a finding sessions were shown and none used lapses.
    - **Writes the dossier:** the project's short living document, which every new session opens with after your
-     rules. Each line names the memories it rests on and disappears the moment one of them is retired. The memories
-     replies use rank higher; a fact or decision five sessions' briefings showed and none of their replies used
+     rules. Each line names the memories it rests on and disappears the moment one of them is retired. A line gives the
+     curator's words, not each memory's own, so a memory it only names still comes whole when a message asks for it.
+     The memories replies use rank higher; a fact or decision five sessions' briefings showed and none of their replies used
      leaves it (never your word, a rule, a preference, a convention, a procedure, an open thread or a pitfall), and
      search still finds it.
    - **Sees patterns across sessions:** the same correction given in two sessions or more becomes one question in

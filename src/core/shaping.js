@@ -2,6 +2,7 @@
 // list of human-readable changes. No I/O here so it is easy to unit test and to preview ("dry run").
 import { EFFORT_LEVELS, RULES, defaultsOf } from "./schema.js";
 import { builtinEffortsOf } from "./model-traits.js";
+import { ownUserAgent } from "./headers.js";
 
 const EFFORT_RANK = Object.fromEntries(EFFORT_LEVELS.map((l, i) => [l, i]));
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
@@ -653,7 +654,7 @@ export function shapeHeaders({ rules, inbound, format, upstreamHeaders, auth, re
     h["user-agent"] = "claude-cli/2.1.258 (external, cli)";
     h["x-app"] = "cli";
   } else if (identity === "custom" && rules.headers.userAgent) h["user-agent"] = rules.headers.userAgent;
-  else h["user-agent"] = "filament/0.1";
+  else h["user-agent"] = ownUserAgent();
   if (requestId) h["x-filament-request-id"] = requestId;
   if (session?.name && session.id) h[session.name] = session.id;
   for (const [k, v] of Object.entries(rules.headers.set || {})) h[k.toLowerCase()] = String(v);

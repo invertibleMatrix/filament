@@ -1,36 +1,36 @@
 {
   "fake": {
     "briefing": {
-      "precision": 0.099,
+      "precision": 0.101,
       "recall": 0.84,
-      "mustNot": 3,
+      "mustNot": 0,
       "repeats": 3,
-      "passed": 57,
-      "tokens": 1102
+      "passed": 60,
+      "tokens": 1098
     },
     "turn": {
-      "precision": 0.36,
+      "precision": 0.379,
       "recall": 0.84,
-      "mustNot": 3,
+      "mustNot": 0,
       "repeats": 3,
-      "passed": 57,
-      "tokens": 88
+      "passed": 60,
+      "tokens": 85
     },
     "search": {
-      "precision": 0.272,
+      "precision": 0.273,
       "recall": 0.84,
-      "mustNot": 3,
-      "repeats": 2,
-      "passed": 58,
+      "mustNot": 0,
+      "repeats": 3,
+      "passed": 60,
       "tokens": 133
     },
     "brief": {
-      "precision": 0.046,
+      "precision": 0.047,
       "recall": 0.88,
-      "mustNot": 3,
+      "mustNot": 0,
       "repeats": 3,
-      "passed": 60,
-      "tokens": 1145
+      "passed": 63,
+      "tokens": 1138
     }
   },
   "real": {
@@ -40,36 +40,36 @@
       "model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     },
     "briefing": {
-      "precision": 0.099,
+      "precision": 0.1,
       "recall": 0.947,
-      "mustNot": 3,
+      "mustNot": 0,
       "repeats": 3,
-      "passed": 65,
-      "tokens": 1136
+      "passed": 68,
+      "tokens": 1133
     },
     "turn": {
-      "precision": 0.315,
+      "precision": 0.324,
       "recall": 0.933,
-      "mustNot": 3,
+      "mustNot": 0,
       "repeats": 2,
-      "passed": 65,
-      "tokens": 111
+      "passed": 68,
+      "tokens": 108
     },
     "search": {
-      "precision": 0.196,
+      "precision": 0.191,
       "recall": 0.947,
-      "mustNot": 3,
+      "mustNot": 0,
       "repeats": 3,
-      "passed": 65,
-      "tokens": 206
+      "passed": 68,
+      "tokens": 213
     },
     "brief": {
       "precision": 0.048,
       "recall": 0.973,
-      "mustNot": 3,
+      "mustNot": 0,
       "repeats": 3,
-      "passed": 67,
-      "tokens": 1184
+      "passed": 70,
+      "tokens": 1176
     }
   }
 }

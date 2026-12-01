@@ -301,8 +301,8 @@ test("executeMemoryTool dispatches to the brain and caps output", async () => {
   const brain = { search: async (q, o) => (asked.push(o), [{ id: "m1", kind: "fact", text: `about ${q}`, score: 0.7, chainId: "k1", turnId: 3, when: "2026-09-01" }]), sessions: (q) => [{ id: "k1", title: "t" }], load: (id, o) => ({ text: `session ${id} ${o.view}` }), remember: async (t, o) => ({ id: "m9" }), forget: async (id) => ({ ok: true }) };
   const scope = memoryHandle({ brain }, { role: "model", project: "p" });
   const s = JSON.parse(await executeMemoryTool(scope, "filament_memory_search", { query: "tray", limit: 5 })); assert.equal(s.results[0].session, "k1"); assert.equal(s.results[0].score, 0.7);
-  await executeMemoryTool(scope, "filament_memory_search", { query: "tray", project_only: true, limit: 99 });
-  assert.deepEqual(asked, [{ projectId: null, only: false, limit: 5, at: "p" }, { projectId: "p", only: true, limit: 30, at: "p" }], "every project, or the handle's own alone; at most 30; checked against the handle's folder (M3-4)");
+  await executeMemoryTool(scope, "filament_memory_search", { query: "tray", all_projects: true, limit: 99 });
+  assert.deepEqual(asked, [{ projectId: "p", limit: 5, everywhere: false }, { projectId: "p", limit: 30, everywhere: true }], "the handle's own project, or every project's when asked; at most 30; checked against the handle's folder (M3-4)");
   assert.equal(JSON.parse(await executeMemoryTool(scope, "filament_memory_sessions", { query: "x" })).sessions[0].id, "k1");
   assert.equal(await executeMemoryTool(scope, "filament_memory_load", { session: "k1", view: "summary" }), "session k1 summary");
   assert.equal(JSON.parse(await executeMemoryTool(scope, "filament_memory_remember", { text: "x" })).id, "m9");

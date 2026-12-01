@@ -127,7 +127,7 @@ const GUIDE = [
   "- When memory corrects something it told you in this session, the next answer opens with it.",
 ].join("\n");
 const NO_FOLDER =
-  "This session names no folder: pass your working folder as `cwd`, or memory reads every project and files nothing in one.";
+  "This session names no folder: pass your working folder as `cwd`, or memory reads only what holds in every project (every project's in a search with all_projects) and files nothing in one.";
 
 /** Why memory cannot answer now, or "". @param {any} memory */
 function closedWhy(memory) {
@@ -203,7 +203,7 @@ async function run(scope, name, args) {
       return ok(b.text || `Nothing from memory for this task: ${b.why}.`);
     }
     case "search": {
-      const items = await scope.search(String(args.query || ""), { project: !!args.project_only, limit: Math.min(30, Number(args.limit) || 10) });
+      const items = await scope.search(String(args.query || ""), { everywhere: args.all_projects === true, limit: Math.min(30, Number(args.limit) || 10) });
       const text = searchResults(items);
       // A topic page shows the claims its lines carry (the memory plan's f7): a retired one reaches the session as an erratum.
       scope.shown("search", items.flatMap((/** @type {any} */ it) => (it.kind === "page" ? it.shows || [] : [it.id])), text);

@@ -77,30 +77,28 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
 
     // ---- reads ----
     /**
-     * Memories for a query, every project's. `project: true` keeps to the scope's project: its claims, read from its own
-     * items too, the ones that hold in every project, and what was typed in its sessions. A confined handle's always
-     * keeps to it; with no project, to the claims that hold in every project. A memory the handle's session was shown
-     * that the search answers again counts as a use of that showing (b4): the agent went back for it — in a topic page's
-     * lines too (`covers`, the memory plan's f7).
-     * @param {string} query @param {{ limit?: number, project?: boolean }} [o]
+     * Memories for a query, of the scope's project: its claims, read from its own items too, the ones that hold in every
+     * project, and what was typed in its sessions; with no project, the claims that hold in every project. `everywhere`:
+     * every project's, each of another project naming it, as the one who searches asked; never a confined handle's. A
+     * memory the handle's session was shown that the search answers again counts as a use of that showing (b4): the
+     * agent went back for it — in a topic page's lines too (`covers`, the memory plan's f7).
+     * @param {string} query @param {{ limit?: number, everywhere?: boolean }} [o]
      */
-    search: async (query, { limit = 10, project: only = false } = {}) => {
-      const found = confined
-        ? await brain().search(query, { projectId: own || NO_PROJECT_ID, only: true, limit, at: project })
-        : await brain().search(query, { projectId: only ? project : null, only, limit, at: project });
+    search: async (query, { limit = 10, everywhere = false } = {}) => {
+      const found = await brain().search(query, { projectId: own, limit, everywhere: everywhere && !confined });
       if (here && Array.isArray(found)) brain().creditShown(here, found.flatMap((/** @type {any} */ it) => (it?.kind === "page" ? it.covers || [] : [String(it?.id || "")])).filter(Boolean));
       return found;
     },
     /**
      * What a worker that starts without the session's conversation is handed with its task (HarnessV3-Memory M7-1,
      * M7-D1): the scope's session's errata, the user's rules, the dossier, the procedures, pitfalls and threads for its
-     * task and tools, and what else the task matches, each line with its id; logged as shown on the scope's turn.
-     * `purpose`: subagent or agent; `model`, a sub-agent's: the model its calls go out on. A confined handle's matches
-     * are its project's memory alone.
+     * task and tools, and what else the task matches in its project's memory and what holds in every project, each line
+     * with its id; logged as shown on the scope's turn. `purpose`: subagent or agent; `model`, a sub-agent's: the model
+     * its calls go out on.
      * @param {{ purpose?: string, task?: string, tools?: string[], budget?: number | null, model?: string }} [o]
      */
     brief: async ({ purpose = "agent", task = "", tools = [], budget = null, model = "" } = {}) =>
-      brain().brief({ projectId: project, chainId: chain, turnId: turn, purpose, task, tools, budget, within: confined ? own || NO_PROJECT_ID : undefined, model }),
+      brain().brief({ projectId: project, chainId: chain, turnId: turn, purpose, task, tools, budget, model }),
     /**
      * Past sessions by what was typed in them: a confined handle's, its project's alone; none Memory settings leave out
      * (brain.js `sessions`' `others`). @param {string} query @param {{ limit?: number }} [o]

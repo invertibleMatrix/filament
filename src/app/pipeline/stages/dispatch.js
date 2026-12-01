@@ -57,7 +57,7 @@ function keepAttempt(ctx, { usage, finish }, spent) {
  * @returns {import("../context.js").Stage}
  */
 export const dispatch = (agentTurn) => async (ctx, deps) => {
-  const { config, log, destination, finish, wireApiFor } = deps;
+  const { config, log, destination, finish } = deps;
   const cfg = config();
   const { res, format, body, raw, headers, requested, route, rec, candidates, t0 } = ctx;
   const trail = createFailoverTrail(rec);
@@ -257,7 +257,8 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
     }
     letRunGo();
     const attempt = createAttempt(ctx, deps, { candidate: candidates[i], index: i });
-    const first = await attempt(wireApiFor(candUp));
+    // Its wire API is the planner's to choose: what is remembered of it is the upstream's, or the model's it sends there.
+    const first = await attempt(null);
     const loop = {
       candUp,
       index: i,

@@ -56,7 +56,7 @@
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
             "sec-fetch-mode": "cors",
-            "user-agent": "filament/0.1",
+            "user-agent": "filament/<version>",
             "x-api-key": "secret-a",
             "x-filament-request-id": "<rec:1>"
           },
@@ -264,7 +264,7 @@
           "accept": "text/event-stream, application/json",
           "anthropic-version": "2023-06-01",
           "content-type": "application/json",
-          "user-agent": "filament/0.1",
+          "user-agent": "filament/<version>",
           "x-api-key": "[redacted]",
           "x-filament-request-id": "<rec:1>"
         },

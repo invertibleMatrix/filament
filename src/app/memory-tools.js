@@ -68,7 +68,7 @@ const MOST_CHARS = `${MEMORY_CHARS.toLocaleString("en-US")} characters at most`;
 const SCHEMAS = {
   search: {
     description:
-      "Search the user's long-term memory across all projects and sessions: facts, rules, preferences, decisions, procedures and summaries of past turns. Use it when the user refers to earlier work, when context is missing, or before doing something the user may have corrected before. Not for words said in a session (filament_memory_grep). Returns items with ids, kinds, how each is known (trust), dates and session references; items of kind session or turn are quotes, not checked facts.",
+      "Search the user's long-term memory of this project and what holds in every project, past sessions included: facts, rules, preferences, decisions, procedures and summaries of past turns. Use it when the user refers to earlier work, when context is missing, or before doing something the user may have corrected before. Not for words said in a session (filament_memory_grep). Returns items with ids, kinds, how each is known (trust), dates and session references, and the project of an item from another one; items of kind session or turn are quotes, not checked facts.",
     schema: {
       type: "object",
       properties: {
@@ -77,7 +77,7 @@ const SCHEMAS = {
           description: "What to look for: names, files, errors, topics, or the question in a sentence.",
         },
         limit: { type: "integer", minimum: 1, maximum: 30, description: "Max results (default 10)." },
-        project_only: { type: "boolean", description: "Only this project's memory (default false)." },
+        all_projects: { type: "boolean", description: "Search every project's memory, not only this one's (default false): when the user asks about another project, or for what they did elsewhere." },
       },
       required: ["query"],
     },
@@ -295,7 +295,7 @@ const capMiddle = (s, n) => {
 };
 /**
  * A search's answer, as the models' tool and an agent's over `/mcp/memory` give it: each item with its id, kind, how
- * it is known, its marks, when and where it was said, and its words. @param {any[]} items
+ * it is known, its marks, when and where it was said (the project of one from another), and its words. @param {any[]} items
  */
 export const searchResults = (items) =>
   cap(
@@ -306,6 +306,7 @@ export const searchResults = (items) =>
         trust: it.trust || undefined,
         flags: it.flags?.length ? it.flags : undefined,
         when: it.when || undefined,
+        project: it.project || undefined,
         session: it.chainId || undefined,
         turn: it.turnId || undefined,
         score: Math.round((it.score || 0) * 100) / 100,
@@ -364,7 +365,7 @@ async function memoryCall(scope, name, a, tally) {
   try {
     if (op === "search") {
       const items = await scope.search(String(a.query || ""), {
-        project: !!a.project_only,
+        everywhere: a.all_projects === true,
         limit: Math.min(30, Number(a.limit) || 10),
       });
       return searchResults(items);

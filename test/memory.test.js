@@ -300,11 +300,13 @@ test("the model's memory tools, for a caller that could not read every session, 
   assert.match(await away("filament_memory_load", { session: ownA }, "t-3"), /lantern job runs hourly/, "its own project's session loads");
   const listed = JSON.parse(await away("filament_memory_sessions", { query: "" }, "t-4")).sessions.map((/** @type {any} */ s) => s.id);
   assert.ok(listed.includes(ownA) && !listed.includes(other), JSON.stringify(listed));
-  // What was typed in the other project's session is not found (its own sessions' calls name the words too).
-  assert.doesNotMatch(await away("filament_memory_search", { query: "zebra relay" }, "t-5"), /port 7777/, "another project's words are not found");
-  // On this machine, every session.
+  // What was typed in the other project's session is not found (its own sessions' calls name the words too), asked
+  // for every project's or not.
+  assert.doesNotMatch(await away("filament_memory_search", { query: "zebra relay", all_projects: true }, "t-5"), /port 7777/, "another project's words are not found");
+  // On this machine, every session; a search reaches another project's words when it asks for every project's.
   assert.match(await here("filament_memory_load", { session: other }, "t-6"), /zebra relay listens on port 7777/);
-  assert.match(await here("filament_memory_search", { query: "zebra relay" }, "t-7"), /port 7777/);
+  assert.match(await here("filament_memory_search", { query: "zebra relay", all_projects: true }, "t-7"), /port 7777/);
+  assert.doesNotMatch(await here("filament_memory_search", { query: "zebra relay" }, "t-8"), /port 7777/, "unasked, its own project's alone");
 });
 
 // (fails before: yes — a session's lineage, loaded for a caller that could not read every session, brought in each
@@ -693,13 +695,19 @@ test("/mcp/memory, for a caller that could not read every session, keeps to the 
   assert.deepEqual([said.isError, said.content.at(-1).text], [true, JSON.stringify({ error: "no such session in this project's memory" })], away.text);
   const r = await fetch(`http://127.0.0.1:${port}/mcp/memory`, { method: "POST", headers: H, body: JSON.stringify(load) });
   assert.match(JSON.stringify(await r.json()), /kestrel index rebuilds weekly/, "on this machine it loads");
-  // A brief for a task the other project's words match: none of them, for that caller.
+  // A brief for a task the other project's words match: none of them, for that caller nor on this machine (a brief keeps
+  // to its project's memory).
   const brief = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "brief", arguments: { task: "rebuild the kestrel index", cwd: "C:\\demo" } } };
   const briefed = await fromElsewhere("/mcp/memory", brief);
   assert.equal(briefed.status, 200, briefed.text);
   assert.doesNotMatch(briefed.text, /rebuilds weekly/, briefed.text.slice(0, 400));
   const local = await fetch(`http://127.0.0.1:${port}/mcp/memory`, { method: "POST", headers: H, body: JSON.stringify(brief) });
-  assert.match(JSON.stringify(await local.json()), /rebuilds weekly/, "on this machine it is matched");
+  assert.doesNotMatch(JSON.stringify(await local.json()), /rebuilds weekly/, "on this machine, its project's too");
+  // A search that asks for every project's: on this machine it is found, for that caller it is not.
+  const search = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "search", arguments: { query: "rebuild the kestrel index", all_projects: true, cwd: "C:\\demo" } } };
+  assert.doesNotMatch((await fromElsewhere("/mcp/memory", search)).text, /rebuilds weekly/);
+  const found = await fetch(`http://127.0.0.1:${port}/mcp/memory`, { method: "POST", headers: H, body: JSON.stringify(search) });
+  assert.match(JSON.stringify(await found.json()), /rebuilds weekly/, "on this machine it is found");
 });
 
 test("a coding agent gets Filament's MCP server with the memory tools (not the hands) even with its own tools on", async () => {

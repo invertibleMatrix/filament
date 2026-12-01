@@ -1644,6 +1644,7 @@ export class Archive {
         noLearn: srcMeta.noLearn,
         namedApart: srcMeta.namedApart || firstApart || undefined,
         briefingIds: srcMeta.briefingIds,
+        briefingListed: srcMeta.briefingListed,
         briefingTries: srcMeta.briefingTries,
         learnedThrough: learnedThrough || undefined,
         fork: { from: src.id, atTurn: at, at: t },

@@ -1161,12 +1161,19 @@ export function trustOf(it) {
  * never cut short of its steps (M5-6): half a procedure would be followed as if it were all of it.
  */
 function memoryLine(it, max) {
-  const when = it.when ? ` · ${it.when}` : "";
+  // One of another project's (a search that asked for every project's, `retrieve`'s `everywhere`) names it.
+  const when = `${it.when ? ` · ${it.when}` : ""}${it.project ? ` · project ${it.project}` : ""}`;
   const flags = it.flags?.length ? ` · ${it.flags.join(" · ")}` : "";
   return EVIDENCE_KINDS.has(it.kind)
     ? `- [${it.id}${when}] ${clip(it.text, max)}`
     : `- [${it.id} ${it.kind} · ${it.trust || "inferred"}${when}${flags}] ${clip(it.text, it.kind === "procedure" ? Math.max(max, PROCEDURE_CHARS) : max)}`;
 }
+/**
+ * The project whose memory a chat's recall keeps to: its own, or null for a chat in no folder. Memory keys a project by
+ * its folder, and the conversations in none are every app's and every chat's, none of them its own (HarnessV3-AtHome
+ * AH-D1), so such a chat is recalled what holds in every project alone. @param {string | null | undefined} pid
+ */
+const recallHome = (pid) => (pid && pid !== NO_PROJECT_ID ? pid : null);
 /**
  * How much of a procedure's goal a query names (M5-6): the share of the goal's identifying words (stemmed lightly, so
  * "releases" and "release" are one) the query holds; 0 below half. A procedure is offered for its goal, never for a word
@@ -1589,7 +1596,7 @@ export const dateOf = (ts) => {
  * The keys of a chain's meta a request's memory pass reads (`prepare`): the environment it runs in, whether a loop's
  * tick made it, whether memory is off for it, its goal, and its briefing's tries and the ids the briefing showed.
  */
-const PREPARE_META = Object.freeze(["environment", "internal", "muted", "goal", "goalPinned", "briefingTries", "briefingIds", "briefingSeat"]);
+const PREPARE_META = Object.freeze(["environment", "internal", "muted", "goal", "goalPinned", "briefingTries", "briefingIds", "briefingListed", "briefingSeat"]);
 
 // ---------------------------------------------------------------------------------------------------
 // The brain
@@ -2242,6 +2249,15 @@ export class MemoryBrain {
    */
   titleFor(c) {
     return c?.meta?.namedApart ? null : c?.title || null;
+  }
+  /**
+   * The name a line of another project gives it: its folder's name, else its folder or id; the conversations in no
+   * folder, "(no folder)". @param {string} projectId @returns {string}
+   */
+  projectName(projectId) {
+    if (projectId === NO_PROJECT_ID) return "(no folder)";
+    const p = this.archive.getProject(projectId);
+    return String(p?.name || p?.cwd || projectId);
   }
   /**
    * The folder a chat's turns name, and its project's (`projectOf`): the worktree it was checked out into, else its own
@@ -3216,9 +3232,10 @@ export class MemoryBrain {
           ? "built on this session's first turn; placed byte-identically at the end of the system prompt"
           : "built after the system prompt went out; it rides the message it was built on, placed again with the history",
       });
-      // Its reply is judged against what the briefing showed too (f3), as the first was.
-      if (requestId && meta.briefingIds?.length) {
-        this.#briefingDue.set(requestId, { chainId: chain.id, ids: meta.briefingIds });
+      // Its reply is judged against what the briefing showed too (f3), as the first was: in part or whole.
+      const briefed = [...(meta.briefingIds || []), ...(meta.briefingListed || [])];
+      if (requestId && briefed.length) {
+        this.#briefingDue.set(requestId, { chainId: chain.id, ids: briefed });
         if (this.#briefingDue.size > 200) this.#briefingDue.delete(this.#briefingDue.keys().next().value);
       }
     }
@@ -3262,13 +3279,16 @@ export class MemoryBrain {
         this.#briefingPairs.set(chain.id, b.pairs);
         if (this.#briefingPairs.size > 200) this.#briefingPairs.delete(this.#briefingPairs.keys().next().value);
         this.archive.setBriefing(chain.id, b.text);
-        // What the briefing showed, so recall does not serve it again: a procedure it only listed by goal it did not.
+        // What the briefing placed whole, so recall does not serve it again (`briefingIds`), and what it showed only in
+        // part (`briefingListed`): a claim a dossier line cites in the curator's words, a procedure listed by its goal,
+        // which recall may still serve whole.
         listed = b.listed;
         meta.briefingIds = b.ids.filter((id) => !listed.includes(id));
+        meta.briefingListed = listed.length ? listed : undefined;
         // Merged, not written whole: this request's `meta` was read before the briefing's model calls, and a goal
         // may have landed on the chain meanwhile. The dossier's version is pinned with the briefing that
         // carries it (M4-7): the session reads that one to its end, byte for byte, and errata cover what changes meanwhile.
-        this.archive.mergeMeta(chain.id, { briefingIds: meta.briefingIds, dossier: b.dossier ?? undefined });
+        this.archive.mergeMeta(chain.id, { briefingIds: meta.briefingIds, briefingListed: meta.briefingListed, dossier: b.dossier ?? undefined });
         this.archive.injections.add({
           requestId,
           chainId: chain.id,
@@ -3705,8 +3725,9 @@ export class MemoryBrain {
   // past sessions. Ranked and deduplicated across all queries. excludeChainId keeps the current
   // session out of its own "related memory"; `unquoted` keeps only its words out (a brief's session, M7-D10: what it
   // established serves the worker, what was typed in it is the conversation the session's view setting gives or not).
-  // `within`: a project whose own claims, the ones that hold in every project and its own sessions' words alone are
-  // served — an explicit search of one project's memory; left out, memory crosses projects and its own ranks first.
+  // What is served is `projectId`'s own memory: its claims, the ones that hold in every project and its own sessions'
+  // words (a chat in no folder's: the ones that hold in every project alone, `recallHome`). `everywhere`: memory crosses
+  // projects and its own ranks first, each line of another project naming it: a search that asked for every project's.
   async retrieve({
     query,
     queries = [],
@@ -3721,12 +3742,22 @@ export class MemoryBrain {
     auto = this.cfg().auto,
     check = this.anchorCheck.run(),
     env = null,
-    within = undefined,
+    everywhere = false,
   }) {
     const out = [];
     const seen = new Set();
     const sources = new Set();
     const tr = currentTrace();
+    // The project whose memory alone is served, null for what holds in every project alone; undefined: every project's.
+    const home = everywhere ? undefined : recallHome(projectId);
+    /** @type {Map<string, string>} */
+    const names = new Map();
+    /** Another project's line names it; this chat's own and one that holds in every project need no name. @param {string | null | undefined} pid */
+    const elsewhereOf = (pid) => {
+      if (pid == null || pid === recallHome(projectId)) return {};
+      if (!names.has(pid)) names.set(pid, this.projectName(pid));
+      return { project: names.get(pid) };
+    };
     let topScore = null;
     let excluded = 0,
       duplicates = 0;
@@ -3809,7 +3840,7 @@ export class MemoryBrain {
           const { item: claim, how } = this.claimOfRow(r);
           if (how === "adopted") adopted++;
           if (excludeChainId && claim.chain_id === excludeChainId) continue; // the current session is not "related memory" for itself
-          if (within !== undefined && claim.project_id != null && claim.project_id !== within) {
+          if (home !== undefined && claim.project_id != null && claim.project_id !== home) {
             elsewhere++;
             continue;
           }
@@ -3848,6 +3879,7 @@ export class MemoryBrain {
             claim,
             veracity: r.veracity,
             importance: r.importance,
+            ...elsewhereOf(claim.project_id),
           });
           kept++;
           sources.add("memory");
@@ -3864,7 +3896,7 @@ export class MemoryBrain {
           elsewhere: elsewhere || undefined,
           top: topScore,
           floor: auto.minScore,
-          note: [faded ? "faded = a fact ignored three times running (conservative mode)" : "", offGoal ? "offGoal = a procedure whose goal the task does not name" : "", elsewhere ? "elsewhere = a claim of another project, in a search of one project's memory" : ""].filter(Boolean).join("; ") || undefined,
+          note: [faded ? "faded = a fact ignored three times running (conservative mode)" : "", offGoal ? "offGoal = a procedure whose goal the task does not name" : "", elsewhere ? "elsewhere = a claim of another project: recall keeps to this one's, and a search crosses only when asked to" : ""].filter(Boolean).join("; ") || undefined,
         });
       } catch (e) {
         this.log(
@@ -3882,13 +3914,14 @@ export class MemoryBrain {
           ? "no query words"
           : "the engine is not ready (not installed, starting, or degraded)",
       });
-    // Learned items for this project (confirmed first) that overlap any of the queries.
+    // Learned items for this project (confirmed first) that overlap any of the queries: a chat in no folder's, the ones
+    // that hold in every project.
     try {
       const t = this.now();
       let considered = 0,
         kept = 0;
       const best = (text) => Math.max(0, ...all.map((q) => overlap(q, text)));
-      for (const it of this.archive.items.list({ projectId, limit: 200 })) {
+      for (const it of this.archive.items.list({ projectId: home === undefined ? projectId : home, limit: 200 })) {
         if (isRetired(it.status) || oldAbility(it.kind)) continue;
         considered++;
         // A procedure by its goal (M5-6), outside an explicit search: how much of it the task names.
@@ -3905,6 +3938,7 @@ export class MemoryBrain {
           turnId: it.turn_id,
           trust: trustOf(it),
           claim: it,
+          ...elsewhereOf(it.project_id),
         });
         sources.add("items");
         kept++;
@@ -3924,11 +3958,11 @@ export class MemoryBrain {
         const t = this.now();
         // Excluded in SQL: fetching 8 rows and discarding the ones from this very session meant the busiest chain in
         // the index crowded out the actual results, and paid for a snippet per discarded row.
-        // So is another project's, in a search of one project's memory.
-        const hits = this.archive.searchInputs(q, { limit: 8, notChainId: excludeChainId || unquoted, distinct: true, kinds: QUOTED_KINDS, project: within ?? null, apartToo: false });
+        // So is another project's, unless every project's was asked for.
+        const hits = this.archive.searchInputs(q, { limit: 8, notChainId: excludeChainId || unquoted, distinct: true, kinds: QUOTED_KINDS, project: home ?? null, apartToo: false });
         hits.forEach((h, i) => {
           if (excludeChainId && h.chainId === excludeChainId) return;
-          if (within === null && h.projectId != null) return; // a search of no project's memory: what was typed in none
+          if (home === null && h.projectId != null) return; // no project's memory: what was typed in none
           if (!h.snippet) return;
           if (this.keptToItself(h.chainId, keptAside)) return;
           // A turn whose own claim was retired, or is held back, is not quoted back: "… eu-west-2" from the turn that made
@@ -3943,6 +3977,7 @@ export class MemoryBrain {
             when: dateOf(h.at),
             chainId: h.chainId,
             turnId: h.turnId,
+            ...elsewhereOf(h.projectId),
           });
         });
         if (hits.length) sources.add("sessions");
@@ -4127,15 +4162,18 @@ export class MemoryBrain {
    * (M5-6). What does not fit is counted. A brief's (M7-1) passes `except`, the ids a briefing riding beside it already
    * shows (M7-D9): a line that cites only those, and such a claim since, is left to that briefing; and `pitfalls: false`:
    * a line that rests only on pitfalls, and such a claim since, is left to the brief's own layer, which says the ones of
-   * the worker's hands (M7-D14).
+   * the worker's hands (M7-D14). Each claim `shown` is `whole` where its line is the claim's own words (one that earned
+   * its place since, or a dossier rendered from claims), and not where a curator's line only cites it in the curator's
+   * words, or a procedure is listed by its goal: recall may still serve such a claim whole. Its `text` is the claim's
+   * own, what its use is judged by.
    * @param {any} sit @param {number} room @param {{ except?: Set<string> | null, pitfalls?: boolean }} [o]
-   * @returns {{ text: string, version: number | null, shown: { id: string, text: string, flags: string[], byGoal?: boolean }[], lines: number, hidden: number, more: number }}
+   * @returns {{ text: string, version: number | null, shown: { id: string, text: string, flags: string[], whole: boolean, byGoal?: boolean }[], lines: number, hidden: number, more: number }}
    */
   #dossierBlock(sit, room, { except = null, pitfalls = true } = {}) {
     const pid = sit.project.id;
     if (!pid || pid === NO_PROJECT_ID) return { text: "", version: null, shown: [], placed: [], lines: 0, hidden: 0, more: 0 };
     const d = this.archive.dossiers.latest(pid);
-    /** @type {{ section: string, text: string, flags: string[], line: string, cites: { id: string, text: string, flags: string[], byGoal?: boolean }[] }[]} */
+    /** @type {{ section: string, text: string, flags: string[], line: string, cites: { id: string, text: string, flags: string[], whole: boolean, byGoal?: boolean }[] }[]} */
     const rows = [];
     let hidden = 0;
     let unused = 0;
@@ -4170,7 +4208,7 @@ export class MemoryBrain {
             text: l.text,
             flags,
             line: `- ${l.text} [${l.cites.join(", ")}${flags.length ? ` · ${flags.join(" · ")}` : ""}]`,
-            cites: claims.map((it) => ({ id: itemRef(it.id), text: l.text, flags, ...(it.kind === "procedure" ? { byGoal: true } : {}) })),
+            cites: claims.map((it) => ({ id: itemRef(it.id), text: it.text, flags, whole: false, ...(it.kind === "procedure" ? { byGoal: true } : {}) })),
           });
         }
     const cited = new Set(d ? d.cites : []);
@@ -4184,7 +4222,7 @@ export class MemoryBrain {
         text: byGoal ? procedureHead(r.text) : r.text,
         flags: r.flags,
         line: memoryLine(byGoal ? { ...r, text: procedureHead(r.text) } : r, 200),
-        cites: [{ id: r.id, text: r.text, flags: r.flags, ...(byGoal ? { byGoal } : {}) }],
+        cites: [{ id: r.id, text: r.text, flags: r.flags, whole: !byGoal, ...(byGoal ? { byGoal } : {}) }],
       });
     }
     if (!d) rows.sort((a, b) => DOSSIER_SECTIONS.indexOf(a.section) - DOSSIER_SECTIONS.indexOf(b.section));
@@ -4638,7 +4676,7 @@ export class MemoryBrain {
       tr?.step("the project's procedures, whole", { shown: howTo.shown.length, note: "no task in the first message to match a goal against, so the procedures come whole" });
     }
     // L1 (M4-7): the project's dossier, after the user's rules, in its share (more where recall has none). The claims it
-    // cites are recorded as shown, so errata follow them, and recall does not serve them again.
+    // cites are recorded as shown, so errata follow them, each judged used by its own words.
     const dossier = this.#dossierBlock(sit, roomOf("dossier"), { except: wholeShown.length ? new Set(wholeShown.map((r) => r.id)) : null });
     if (dossier.text) {
       blocks.dossier = dossier.text;
@@ -4650,10 +4688,11 @@ export class MemoryBrain {
       count += dossier.lines;
       sourcesSet.add("dossier");
     }
-    // A procedure the dossier lists by its goal was not shown whole (M5-6): recall may still serve its steps. One shown
-    // whole above is not, though a dossier line citing it beside another claim stays: its steps are told.
-    const wholeIds = new Set(wholeShown.map((r) => r.id));
-    const listed = new Set(dossier.shown.filter((c) => c.byGoal && !wholeIds.has(c.id)).map((c) => c.id));
+    // What the briefing shows only in part, recall may still serve whole: a claim a curator's line cites in its own
+    // words, which are not the claim's, and a procedure the dossier lists by its goal (M5-6). One a block above shows
+    // whole is not, though a dossier line citing it stays: its words are told.
+    const wholeIds = new Set([...rules.shown, ...about.shown, ...wholeShown, ...dossier.shown.filter((c) => c.whole)].map((r) => r.id));
+    const listed = new Set(dossier.shown.filter((c) => !c.whole && !wholeIds.has(c.id)).map((c) => c.id));
     tr?.step("the project's dossier", {
       version: dossier.version ?? (dossier.lines ? "rendered from claims" : undefined),
       lines: dossier.lines,
@@ -4768,8 +4807,6 @@ export class MemoryBrain {
             check: sit.fileCheck,
             env: sit.env,
             excludeIds: new Set(ids.filter((id) => !listed.has(id))),
-            // A caller that reaches its own project's sessions alone is recalled its project's memory alone.
-            within: sit.confined ? project.id : undefined,
           })
         : { items: [], sources: "" },
       reading,
@@ -4863,7 +4900,6 @@ export class MemoryBrain {
         auto,
         check: sit.fileCheck,
         env: sit.env,
-        within: sit.confined ? sit.project.id : undefined,
       });
     let r = await run([]);
     // The rewriter, where it is on (`autopilot.rewrite`, off by default: the agent searches memory itself when it needs
@@ -4918,13 +4954,13 @@ export class MemoryBrain {
    * the session out, or the model its calls go out on (`model`, `subagentLeftOut`), and when nothing applies. What it
    * shows is logged as shown to the session (`brief`) on the scope's turn, so errata follow it and the turn's memory
    * lists it.
-   * @param {{ projectId?: string | null, chainId?: string | null, turnId?: number | null, purpose?: string, task?: string, tools?: string[], budget?: number | null, within?: string, model?: string }} [o]
+   * What the task matches is found in the project's own memory and what holds in every project (`retrieve`).
+   * @param {{ projectId?: string | null, chainId?: string | null, turnId?: number | null, purpose?: string, task?: string, tools?: string[], budget?: number | null, model?: string }} [o]
    *   `tools`: the tools it can run (a pitfall is kept under its tool, `triggerTool`); `budget`: tokens, by default the
-   *   session's briefing — at most `BRIEF_TOKENS` of it — and turn block together; `within`: the project whose memory
-   *   alone what the task matches is found in (a confined caller's, port.js)
+   *   session's briefing — at most `BRIEF_TOKENS` of it — and turn block together
    * @returns {Promise<{ text: string, ids: string[], count: number, tokens: number, layers: Record<string, number>, why?: string }>}
    */
-  async brief({ projectId = null, chainId = null, turnId = null, purpose = "agent", task = "", tools = [], budget = null, within = /** @type {string | undefined} */ (undefined), model = "" } = {}) {
+  async brief({ projectId = null, chainId = null, turnId = null, purpose = "agent", task = "", tools = [], budget = null, model = "" } = {}) {
     const who = /** @type {Record<string, string>} */ (BRIEF_FOR)[purpose];
     if (!who) throw new Error(`memory: a brief is for ${Object.keys(BRIEF_FOR).join(", ")}; got ${purpose}`);
     const { auto, off } = this.cfg();
@@ -4953,10 +4989,13 @@ export class MemoryBrain {
     };
     const layers = { errata: 0, rules: 0, dossier: 0, procedures: 0, pitfalls: 0, threads: 0, related: 0 };
     // The session's briefing rides a sub-agent's requests where the session has one and its settings keep it on, as
-    // prepare places it (M7-D9): what it shows (`briefingIds`: a procedure it only listed by goal is not among them) is
-    // not said twice; what came since is. An outside agent's requests are not the session's: their brief says it all.
+    // prepare places it (M7-D9): what it shows (`riding`) is not said twice, neither a rule nor a dossier line; what it
+    // placed whole (`briefingIds`) is not served again, and what it showed only in part (`briefingListed`: a claim a
+    // dossier line cites in the curator's words, a procedure listed by its goal) may be, whole; what came since is. An
+    // outside agent's requests are not the session's: their brief says it all.
     const keeps = purpose === "subagent" && !!chain?.briefing && this.settingsOf?.(chain.id)?.effective?.memory?.briefing !== false;
-    const riding = keeps ? new Set(meta.briefingIds || []) : null;
+    const ridingWhole = keeps ? new Set(meta.briefingIds || []) : null;
+    const riding = keeps ? new Set([...(meta.briefingIds || []), ...(meta.briefingListed || [])]) : null;
     // What the session was shown and has seen retired since: first, as errata, never as a fact (M7-D2).
     const errata = chain ? this.#retiredSince(chain.id) : [];
     if (errata.length) lines.push(errata.map(erratumLine).join("\n"));
@@ -4967,32 +5006,33 @@ export class MemoryBrain {
     for (const r of rules.shown) add(r.id);
     layers.rules = rules.shown.length;
     if (root) lines.push(`Project: ${sit.project.name} (${root}).`);
+    // The errata and the rules said above are whole.
+    const toldWhole = new Set(ids);
     const dossier = this.#dossierBlock(sit, room * 0.35, { except: riding, pitfalls: false });
     if (dossier.text) lines.push(dossier.text);
     for (const c of dossier.shown) add(c.id);
     layers.dossier = dossier.lines;
-    // A procedure the dossier lists by its goal comes whole when the task names that goal (M5-6); a pitfall a dossier
-    // line cites beside other claims comes whole in the pitfalls layer, where its note is (M7-D15): the line gives the
-    // curator's words, not the claim's.
-    const listed = new Set(dossier.shown.filter((c) => c.byGoal).map((c) => c.id));
-    const cited = new Set(dossier.shown.map((c) => c.id));
+    // What the dossier shows only in part comes whole where the task calls for it: a procedure it lists by its goal when
+    // the task names that goal (M5-6), a pitfall a line cites beside other claims in the pitfalls layer, where its note
+    // is (M7-D15), and any claim a line cites in the curator's words, which are not the claim's, when the task matches it.
+    const partial = new Set(dossier.shown.filter((c) => !c.whole && !toldWhole.has(c.id)).map((c) => c.id));
     const query = queryOf(task, { max: 16 });
     const found = query
-      ? (await this.retrieve({ query, text: task, projectId: pid, mode: "briefing", limit: 12, unquoted: chain?.id ?? null, auto, check, env, excludeIds: new Set([...ids.filter((id) => !listed.has(id)), ...(riding || [])]), within })).items
+      ? (await this.retrieve({ query, text: task, projectId: pid, mode: "briefing", limit: 12, unquoted: chain?.id ?? null, auto, check, env, excludeIds: new Set([...ids.filter((id) => !partial.has(id)), ...(ridingWhole || [])]) })).items
       : [];
     /** @type {any[]} */
     const shown = [...rules.shown, ...dossier.shown];
     let used = lines.join("\n").length;
     /**
-     * One line into a layer, once in the brief (a procedure listed by its goal once more, whole; a claim a dossier line
-     * cited once more, whole, when `again`) and never what the riding briefing shows, when there is room for it — the
-     * layer's first always, when `first`.
-     * @param {string[]} into @param {any} it @param {string} line @param {boolean} [first] @param {boolean} [again]
+     * One line into a layer, once in the brief (a claim the dossier showed only in part once more, whole) and never what
+     * the riding briefing placed whole, when there is room for it — the layer's first always, when `first`.
+     * @param {string[]} into @param {any} it @param {string} line @param {boolean} [first]
      */
-    const place = (into, it, line, first = false, again = false) => {
-      if (riding?.has(it.id) || (ids.includes(it.id) && !again && !listed.delete(it.id)) || ((into.length || !first) && used + line.length > room)) return;
+    const place = (into, it, line, first = false) => {
+      if (ridingWhole?.has(it.id) || (ids.includes(it.id) && !partial.has(it.id)) || ((into.length || !first) && used + line.length > room)) return;
       into.push(line);
       add(it.id);
+      partial.delete(it.id);
       shown.push(it);
       used += line.length;
     };
@@ -5012,7 +5052,7 @@ export class MemoryBrain {
       if (st.hold || confidenceOf(it, { ...rec, changed: st.changed }, now) < CONFIDENCE_GATE) continue;
       const backed = 1 + rec.evidence;
       const r = { kind: it.kind, id: itemRef(it.id), text: it.text, when: dateOf(it.created_at), trust: trustOf(it), flags: [...(backed >= 2 ? [`✓${backed}`] : []), ...st.flags] };
-      place(traps, r, memoryLine(r, 300), false, cited.delete(r.id));
+      place(traps, r, memoryLine(r, 300));
     }
     if (traps.length) lines.push(`Pitfalls of the tools you have (each is said again at the call that walks into it):\n${traps.join("\n")}`);
     layers.pitfalls = traps.length;
@@ -5296,26 +5336,27 @@ export class MemoryBrain {
 
   // Chat commands and tools call these.
   /**
-   * An explicit search: every standing claim that matches, a held one included with its flags (M3-3, M3-4). `at` is the
-   * project of whoever asks, whose folder is the environment the claims are checked against. `only`: `projectId`'s
-   * memory alone — its claims, those that hold in every project, its sessions' words (no project: none's).
-   * @param {string} query @param {{ projectId?: string | null, limit?: number, at?: string | null, only?: boolean }} [o]
+   * An explicit search: every standing claim that matches, a held one included with its flags (M3-3, M3-4), of
+   * `projectId`'s memory: its claims, those that hold in every project, its sessions' words (a chat in no folder's: what
+   * holds in every project alone, `recallHome`). `projectId` is the project of whoever asks, whose folder is the
+   * environment the claims are checked against. `everywhere`: every project's memory, as the asker asked; a line of
+   * another project names it (`project`).
+   * @param {string} query @param {{ projectId?: string | null, limit?: number, everywhere?: boolean }} [o]
    */
-  async search(query, { projectId = null, limit = 10, at = projectId, only = false } = {}) {
+  async search(query, { projectId = null, limit = 10, everywhere = false } = {}) {
     const t0 = this.now();
     try {
-      const cwd = at ? this.archive.getProject?.(at)?.cwd : null;
-      const env = cwd ? requestEnv({ project: at, cwd }) : null;
-      // The topic pages of the asker's project (f7), or of the one project searched: one asked for by its name alone.
-      const pagesIn = only ? projectId : at;
+      const cwd = projectId ? this.archive.getProject?.(projectId)?.cwd : null;
+      const env = cwd ? requestEnv({ project: projectId, cwd }) : null;
+      // The topic pages of the asker's project (f7): one asked for by its name alone.
       const named = /^page:(\S+)$/i.exec(String(query ?? "").trim());
-      const page = named ? this.#namedPage(pagesIn, named[1], env) : null;
+      const page = named ? this.#namedPage(projectId, named[1], env) : null;
       if (page) {
         this.#op("memory search: 1 hit(s)", { sub: "search", ms: this.now() - t0, detail: { hits: 1, pages: 1, queryChars: String(query ?? "").length, mode: "search" } });
         return [page];
       }
-      const r = await this.retrieve({ query: queryOf(query) || query, text: query, projectId, mode: "search", limit, env, within: only ? projectId : undefined });
-      const items = this.#withPages(r.items, pagesIn, env);
+      const r = await this.retrieve({ query: queryOf(query) || query, text: query, projectId, mode: "search", limit, env, everywhere });
+      const items = this.#withPages(r.items, projectId, env);
       const pages = items.filter((it) => it.kind === "page").length;
       this.#op(`memory search: ${items.length} hit(s)`, {
         sub: "search",
@@ -5704,17 +5745,21 @@ export class MemoryBrain {
   /**
    * The standing claims a session was shown (its injections' `i<n>` ids) — up to turn `through` (its id) when given —
    * the most recently shown first, at most `limit`: what a learning pass judges (the memory plan's d4). Threads are the
-   * open threads' (`openThreads`), and an always-allow offer is no claim.
+   * open threads' (`openThreads`), and an always-allow offer is no claim. Only the session's project's and those that
+   * hold in every project: one of another project's, shown by a search that asked for every project's, says what that
+   * project is like, and nothing this session did bears it out or shows it wrong (M3-D26).
    * @param {string} chainId @param {{ through?: number | null, limit?: number }} [o]
    * @returns {{ id: number, kind: string, text: string }[]}
    */
   shownClaims(chainId, { through = null, limit = SHOWN_CLAIMS } = {}) {
     /** @type {{ id: number, kind: string, text: string }[]} */
     const out = [];
+    const own = this.archive.getChain(String(chainId))?.project_id ?? null;
     for (const ref of this.archive.injections.shownIn(String(chainId), 0, through)) {
       const m = /^i(\d+)$/.exec(ref);
       const it = m ? this.archive.items.get(Number(m[1])) : null;
       if (!it || isRetired(it.status) || it.kind === "thread" || it.kind === "permission") continue;
+      if (it.project_id != null && it.project_id !== own) continue;
       out.push({ id: it.id, kind: it.kind, text: it.text });
       if (out.length >= limit) break;
     }
