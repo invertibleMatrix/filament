@@ -3375,8 +3375,9 @@ own with its branch (`⑂ space`) and, where its work is not on main yet, the ma
 with a dozen agents at work, say — the projects are a scroll away. Its **+** adds a project; its filter button groups the chats by
 project or by time, sorts them by when they were updated or created, and has three switches: **Now on top** (off puts
 Now under the projects), **Show archived**, and **Rounds and agents** (lists the transcripts of Filament's own rounds and
-of sub-agents too, each marked). Right-click a chat for Pin, Rename, Archive, Mark
-as unread, Copy path, Copy session ID, Fork, Load into a new chat and Delete. On a wide bar (300px and up, or in a very
+of sub-agents too, each marked). Right-click a chat for Pin, Rename, Archive (a chat whose agent started threads asks
+first whether they go with it: see *Threads*), Mark as unread, Detach from its lead (a thread's), Copy path, Copy
+session ID, Fork, Load into a new chat and Delete. On a wide bar (300px and up, or in a very
 wide window) each chat gets a second line: its branch or folder, and what it does now. A chat whose agent started
 threads is one row, here as under Pinned or by time: its threads' marks — a badge on one that waits for you or
 failed, a ring round one at work — and how many. Its chevron opens it, as → does on its row and ← folds it (it stays open across reloads): each thread a
@@ -5000,7 +5001,9 @@ its come-back, its check-in, a goal's next round each wait for the chat's next t
 starts nothing for what waited: your next message in it carries that, and from then on it is woken as any chat is.
 Writing in an archived chat brings it back too — the chat is in use again —, and that message carries what waited; a
 turn Filament sends never brings one back. A watcher that wakes a chat you archived fails once and is paused by
-Filament, and guidance for an archived chat is refused (Watchers).
+Filament, and guidance for an archived chat is refused (Watchers). An archived thread's own worktree is put away, its
+branch kept, and made again as it comes back; a chat brought back brings back the threads **Archive all** archived with
+it (*Threads*).
 
 An archived project runs nothing by itself. **Archive project**, in the project's menu in the left bar, takes the
 project and its chats out of the tree (*Project archived: its chats stay in the archive, and nothing in it runs by
@@ -7712,6 +7715,26 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   chat rests and threads it started are at work or wait for your answer, the line after its last turn says *Waiting
   for 2 threads. It continues when one of them writes.* It goes as a turn of your chat starts — the one a letter wakes
   it to — and says nothing after you press Stop, which nothing wakes, or in an archived chat or project.
+- **Archiving a chat with threads asks first** — from the left bar's menu or the header's: *Archive Ship remote access
+  v2? Its 3 threads are archived with it. Their branches are kept; thread/owner-gate has 2 commits not on main.*
+  **Archive all 4** archives the chat and every thread under it, threads of threads too; **Only this chat** leaves them
+  as they are. Only the branches with commits not on their base are named, counted as the header counts them. A chat
+  with no threads archives at once, with no dialog.
+- **Brought back, a chat brings back the threads it was archived with.** However the chat comes back — **Unarchive**,
+  or a message of yours in it — every thread **Archive all** took with it comes back too, its folder made again, and
+  the left bar and Settings › Archived chats say so: *Ship remote access v2 and its 2 threads are back*. A thread you
+  archived on its own — before, or after bringing it back — stays archived as its lead comes back.
+- **An archived thread's folder is put away, its branch kept.** However it is archived, the worktree Filament made for
+  it goes — git's record of it with it — and its branch stays with every commit, to merge or to come back to. A
+  worktree with uncommitted changes or untracked files is never put away, nor one that is locked, holds submodules, or
+  that another chat works in: the dialog says so beside it first (*thread/pairing-ui has uncommitted changes: its folder
+  is kept*), and so does the toast after. A thread that works in your chat's own folder has nothing put away. Brought
+  back — **Unarchive**, or a message of yours in it — its folder is made again where it was, on its branch, its
+  project's worktree template copied in, before it opens or takes a turn; where git cannot (the branch was deleted),
+  its turn is refused and says why.
+- **Detach from its lead**, in a thread's menu in the left bar, makes it a chat of its own: the link goes, letters
+  between the two stop, *Thread of …* and the header's chip go, and its lead counts one thread fewer. It keeps its
+  folder and its branch, and works there still.
 - **Every engine.** Filament's own agent, Claude Code and the other ACP agents, Codex and Cursor start threads the same
   way, through Filament's tool. Deleting a thread takes its link with it.
 

@@ -187,6 +187,12 @@ of the person's.
 - **In the lead**, a turn that started threads has a card after it (*Started 3 threads with this chat's permissions:
   Edit*, each by its name and what it runs on); resting while threads it started are at work or ask, its last line
   says *Waiting for 2 threads. It continues when one of them writes.*, gone once a letter wakes it or the person stops it.
+- **Archiving the lead asks** whether its threads go with it: **Archive all** (threads of threads too) or **Only this
+  chat**. An archived thread's own worktree is put away and its branch kept, unless it holds uncommitted or untracked
+  files (said beside it in the dialog), is locked, or another chat works in it; brought back, its folder is made again
+  on its branch before it takes a turn.
+- **Detach from its lead** (the thread's right-click) makes it a chat of its own: letters stop, its *Thread of …* goes.
+  It keeps its folder and branch.
 
 ## Flows
 

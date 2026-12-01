@@ -86,6 +86,7 @@ import { callRoom, findRoute, findUpstream } from "../../core/routing.js";
 import { turnModelName } from "../../core/model-caps.js";
 import { agentKey } from "../../core/catalogues.js";
 import { isAgentUpstream } from "../../core/schema.js";
+import { THREAD_LINK } from "../../core/threads.js";
 import { chooseMemoryModel, memoryEffort, plainModelOf, whyNoModelWords } from "./model-choice.js";
 
 const SIDECAR = fileURLToPath(new URL("../../../sidecar/mnemosyne_sidecar.py", import.meta.url));
@@ -1774,8 +1775,10 @@ export class MemoryService {
     // Every page open on the session hears its document moved — the dashboard's editor, another tab, a `/set` —
     // and reads it afresh (BUG-10 P9: the Agents panel's default line stayed stale until the next turn ended). The
     // server sends it on the events feed, with the new hash. `unarchived`: the write brought the chat back from the
-    // archive, which lets go of what held it at rest (server.js `heldAtStart`).
-    this.onSessionEvent?.(chainId, { type: "settings", ...(r.changes.some((c) => c.path === "display.archived" && c.from && !c.to) ? { unarchived: true } : {}) });
+    // archive, which lets go of what held it at rest (server.js `heldAtStart`), and makes a thread's folder again;
+    // `archived`: it put the chat there, which puts a thread's folder away (app/thread-archive.js).
+    const moved = r.changes.find((c) => c.path === "display.archived" && !c.from !== !c.to);
+    this.onSessionEvent?.(chainId, { type: "settings", ...(moved ? (moved.to ? { archived: true } : { unarchived: true }) : {}) });
     return r;
   }
   /**
@@ -2408,6 +2411,23 @@ export class MemoryService {
       ref: { chainId: r.id },
     });
     return { deleted: "session", id: r.id, turns: r.turns, items: r.items, forgotten, ...(beside.length ? { beside: beside.length } : {}) };
+  }
+  /**
+   * A thread detached from its lead (core/threads.js; the owner's design of 11-30, screen 8: "Detach from its lead,
+   * which makes it a chat of its own"): the link that made it one goes, and with it the letters between the two, its
+   * "Thread of …" and its place in its lead's count. The chat, its turns and its folder stay. Both rows are read again
+   * on every page (`#listMoved`), and the archive's log says so. → the lead it was a thread of; null where it was none.
+   * @param {string} chainId @returns {{ id: string, lead: string } | null}
+   */
+  detachThread(chainId) {
+    if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);
+    const id = String(chainId || "");
+    if (!this.archive.hasChain(id)) throw new Error("no such session");
+    const lead = this.archive.threadsOf(id).from;
+    if (!lead || !this.archive.unlink(id, lead, THREAD_LINK)) return null;
+    this.#listMoved([id, lead]);
+    this.#archiveOp(`session ${id} detached from its lead ${lead}`, { sub: "thread-detach", detail: { chainId: id, lead }, ref: { chainId: id } });
+    return { id, lead };
   }
   async deleteProject(projectId) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);

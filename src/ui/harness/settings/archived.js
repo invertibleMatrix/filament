@@ -7,6 +7,7 @@ import { api, readEvery } from "../lib/api.js";
 import { routeFor } from "../lib/router.js";
 import { button } from "../lib/ui.js";
 import { sessionAge } from "../lib/labels.js";
+import { threadsBackWords } from "../lib/thread-archive.js";
 import { WORDS } from "../lib/words.js";
 
 /** What the page says with nothing archived. */
@@ -43,11 +44,14 @@ export function renderArchived(body, cb = {}, io = {}) {
       return;
     }
     if (!body.isConnected) return;
-    /** One thing brought back: the list reads again and the sidebar lists it. @param {() => Promise<unknown>} write @param {string} words */
+    /**
+     * One thing brought back: the list reads again and the sidebar lists it. `words`: the toast's, or read from the
+     * server's answer. @param {() => Promise<unknown>} write @param {string | ((answer: any) => string)} words
+     */
     const bringBack = async (write, words) => {
       try {
-        await write();
-        cb.onToast?.(words);
+        const answer = await write();
+        cb.onToast?.(typeof words === "function" ? words(answer) : words);
         cb.onSessions?.();
         await draw();
       } catch (e) { say(e); }
@@ -58,7 +62,11 @@ export function renderArchived(body, cb = {}, io = {}) {
         h("div", { class: "settings-row-desc" }, chatMeta(s))),
       h("div", { class: "shrink-0" }, button({
         label: "Unarchive", variant: "outline", size: "sm",
-        onClick: () => bringBack(() => call(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { archived: false } } } }), "chat unarchived — the sidebar lists it again"),
+        // A chat brought back brings back the threads its Archive all archived with it (`threadsBack`), said by name.
+        onClick: () => bringBack(() => call(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { archived: false } } } }), (r) => {
+          const back = threadsBackWords(s.title || s.preview || "untitled", Array.isArray(r?.threadsBack) ? r.threadsBack.length : 0);
+          return back ? `${back} — the sidebar lists them again` : "chat unarchived — the sidebar lists it again";
+        }),
       })));
     const projectRow = (/** @type {any} */ p) => h("div", { class: "settings-row arch-row" },
       h("div", { class: "settings-row-text" },

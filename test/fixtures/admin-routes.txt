@@ -157,6 +157,7 @@ GET /api/runs/images/*
 GET /api/schema
 GET /api/sdk/status
 GET /api/sessions/*
+GET /api/sessions/*/archive
 GET /api/sessions/*/asks
 GET /api/sessions/*/beside
 GET /api/sessions/*/beside/*/lead
@@ -392,6 +393,7 @@ POST /api/sdk/install
 POST /api/sdk/install/stop
 POST /api/sessions
 POST /api/sessions/*/agent-tasks/*/stop
+POST /api/sessions/*/archive
 POST /api/sessions/*/asks/*/answer
 POST /api/sessions/*/autofit
 POST /api/sessions/*/beside
@@ -404,6 +406,7 @@ POST /api/sessions/*/commands/*/stop
 POST /api/sessions/*/compact
 POST /api/sessions/*/compact/stop
 POST /api/sessions/*/compactions/*/undo
+POST /api/sessions/*/detach
 POST /api/sessions/*/flows
 POST /api/sessions/*/flows/*/boxes/*/*
 POST /api/sessions/*/flows/*/decide

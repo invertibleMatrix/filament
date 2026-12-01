@@ -97,6 +97,26 @@ test("Unarchive brings a chat or a project back: it leaves the list, the sidebar
   assert.equal(body.querySelector(".nset-note").textContent, NOTHING_ARCHIVED);
 });
 
+// (fails before: yes — the answer's threads were never read: a chat brought back with the threads its Archive all
+// archived with it said "chat unarchived" alone)
+test("a chat brought back with the threads Archive all archived with it says so, by its name and how many", async () => {
+  const a = archive();
+  /** @type {string[]} */
+  const toasts = [];
+  /** The server's answer to Unarchive names the threads that came back with the chat. @param {string} path @param {any} [o] */
+  const api = async (path, o = {}) => {
+    const r = await a.api(path, o);
+    return o.method === "PATCH" ? { ...r, threadsBack: ["t1", "t2"] } : r;
+  };
+  const body = /** @type {any} */ (doc.document.createElement("div"));
+  doc.document.body.append(body);
+  renderArchived(body, { onToast: (m) => toasts.push(m) }, { api });
+  await settle();
+  body.querySelectorAll(".arch-row")[0].querySelector("button").dispatch("click");
+  await settle();
+  assert.deepEqual(toasts, ["Fix the tray and its 2 threads are back — the sidebar lists them again"]);
+});
+
 // (fails before: yes — the bug hunt of 10-30, the archived list's Low: the page read the newest 200 archived chats alone, so every one past them was on no page)
 test("every archived chat is listed, past the first page of the list", async () => {
   const many = Array.from({ length: 450 }, (_, i) => ({ id: `a${i}`, title: `Chat ${i}`, projectName: "p", cwd: "H:\\p", when: "", archived: true }));

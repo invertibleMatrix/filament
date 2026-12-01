@@ -863,6 +863,23 @@ describe("a thread's own branch", () => {
     assert.deepEqual([broken.made, broken.starts()], [[], 0], "no chat made, its slot given back");
   });
 
+  // (fails before: yes — its worktree was kept only until its start was settled, so archiving the thread had nothing
+  // to say which folder was Filament's to put away)
+  test("its worktree is kept on its chat for as long as the chat is, past its start's settling: what archiving it puts away", async () => {
+    const p = placesOf();
+    const r = rig({ cwd: repo, known: [repo], effective: EDIT, places: p.places, turn: async () => ({ status: 200, body: {} }) });
+    const t = await r.threads.start("s1", { title: "Kept tree", brief: "Work." });
+    await until(() => (r.archive.meta.get(t.id)?.threadStart ? null : true), "its start settled");
+    const kept = r.archive.meta.get(t.id)?.threadTree;
+    assert.deepEqual([kept?.branch, kept?.folder], ["thread/kept-tree", t.folder]);
+    assert.equal(git(kept.main, ["rev-parse", "--show-toplevel"]), git(repo, ["rev-parse", "--show-toplevel"]), "its repository's main folder");
+    assert.equal(git(kept.place, ["rev-parse", "--show-toplevel"]), git(repo, ["rev-parse", "--show-toplevel"]), "the place it was made from");
+    const reads = rig({ cwd: repo, known: [repo], places: p.places, turn: async () => ({ status: 200, body: {} }) });
+    const sharing = await reads.threads.start("s1", { title: "Reader", brief: "Read." });
+    assert.equal(sharing.shares, "reads");
+    assert.equal(reads.archive.meta.get(sharing.id)?.threadTree, undefined, "a thread in its starter's folder keeps none: that folder is not Filament's to put away");
+  });
+
   // (fails before: yes — th-worktree's review: a folder beside the repository outside agentLoop.roots, or a chat in a
   // folder its last commit lacks, refused every writing thread as git's failure; two starts of one title side by side
   // both planned the same free name, and git refused the second; a template that threw left a chat no restart found)

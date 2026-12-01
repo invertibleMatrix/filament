@@ -2851,6 +2851,8 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 @keyframes zc-dialog-in { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: none; } }
 .zc-dialog-title { font-size: var(--text-ui-base); font-weight: 500; margin: 0; }
 .zc-dialog-desc { color: var(--color-foreground-subtle); margin: 0; }
+/* Archiving a chat with threads: a line for each folder that stays, under the dialog's words (archive-chat.js). */
+.archive-kept { display: flex; flex-direction: column; gap: 4px; }
 .zc-dialog-foot { display: flex; flex-direction: column-reverse; gap: 8px; }
 @media (min-width: 640px) { .zc-dialog-foot { flex-direction: row; justify-content: flex-end; } }
 

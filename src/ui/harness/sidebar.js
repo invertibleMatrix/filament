@@ -51,6 +51,8 @@ import { gitMovedFor } from "./lib/git-moved.js";
 import { updateNotice } from "./lib/update-notice.js";
 import { starNotice } from "./lib/star-notice.js";
 import { comboOf } from "./shortcuts.js";
+import { archiveChat } from "./archive-chat.js";
+import { threadsBackWords } from "./lib/thread-archive.js";
 
 const ORG_KEY = "harness.organize";
 const INTERNAL_KEY = "harness.sidebar.internal";
@@ -2116,9 +2118,20 @@ export function createSidebar(host, cb, rail = null) {
     menu([
       { label: s.pinned ? "Unpin" : "Pin", icon: "pin", onClick: () => api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { pinned: !s.pinned } } } }).then(() => load(query)).catch((e) => cb.onToast?.(errOf(e), "err")) },
       { label: "Rename…", icon: "pencil", onClick: () => renameChat(s) },
-      { label: s.archived ? "Unarchive" : "Archive", icon: "archive", onClick: () => api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { archived: !s.archived } } } }).then(() => load(query)).catch((e) => cb.onToast?.(errOf(e), "err")) },
+      // Archive asks first where the chat has threads, whether they go with it (archive-chat.js); Unarchive brings back
+      // the threads its Archive all archived with it, and says so (`threadsBack`).
+      s.archived
+        ? { label: "Unarchive", icon: "archive", onClick: () => api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { archived: false } } } }).then((/** @type {any} */ r) => {
+            const back = threadsBackWords(labelOf(s, chatFor(s)), Array.isArray(r?.threadsBack) ? r.threadsBack.length : 0);
+            if (back) cb.onToast?.(back);
+            load(query);
+          }).catch((e) => cb.onToast?.(errOf(e), "err")) }
+        : { label: "Archive", icon: "archive", onClick: () => void archiveChat({ id: String(s.id), name: labelOf(s, chatFor(s)) }, (text, kind) => cb.onToast?.(text, kind)).then((done) => { if (done) load(query); }) },
       // Unread, it waits under Now's Done until it is opened: the person's own press, so it moves at once.
       { label: "Mark as unread", icon: "circle", onClick: () => api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { unread: true } } } }).then(() => { s.unread = true; state.unreadChains.add(s.id); now.refresh(true); draw(); }).catch((e) => cb.onToast?.(errOf(e), "err")) },
+      // A thread becomes a chat of its own (the owner's design of 11-30, screen 8): letters with its lead stop, its
+      // byline and its lead's count go as the list reads both again.
+      ...(s.threadOf ? [{ label: "Detach from its lead", icon: "unlink", onClick: () => detachThread(s) }] : []),
       { type: "separator" },
       { label: "Copy path", icon: "copy", onClick: () => navigator.clipboard?.writeText(s.cwd || "").catch(() => {}) },
       { label: "Copy session ID", icon: "copy", onClick: () => navigator.clipboard?.writeText(s.id).catch(() => {}) },
@@ -2133,6 +2146,20 @@ export function createSidebar(host, cb, rail = null) {
 
   /** @param {any} e */
   const errOf = (e) => String(/** @type {any} */ (e)?.message || e);
+
+  /**
+   * A thread detached from its lead (POST /sessions/:id/detach): a chat of its own, in its folder still. Both rows are
+   * read again, here and on every page the server tells. @param {any} s
+   */
+  async function detachThread(s) {
+    try {
+      await api(`/sessions/${encodeURIComponent(s.id)}/detach`, { method: "POST" });
+      cb.onToast?.(`${labelOf(s, chatFor(s))} is a chat of its own now`);
+      load(query);
+    } catch (e) {
+      cb.onToast?.(errOf(e), "err");
+    }
+  }
 
   /** @param {any} s */
   async function deleteChat(s) {

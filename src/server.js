@@ -207,6 +207,7 @@ import { allowedFolderSoon } from "./http/admin/folder.js";
 import { fewAtOnce } from "./core/at-once.js";
 import { createTeamsBeside } from "./app/teams-beside.js";
 import { createThreads } from "./app/threads.js";
+import { createThreadArchive } from "./app/thread-archive.js";
 import { createLetters } from "./app/letters.js";
 import { createFlowRunner } from "./app/flow-runner.js";
 import { createFlowStore } from "./services/flow-store.js";
@@ -1563,10 +1564,20 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   memory.onAlert = pushAlert;
   /** The person brought a chat back from the archive: the start's hold on it goes (`heldAtStart`). Set once the hold stands, below; none is before. */
   let unarchived = (/** @type {string} */ _chainId) => {};
+  /**
+   * A thread archived or brought back, however it was (app/thread-archive.js): its folder put away or made again. Made
+   * below, with the threads; none is before.
+   * @type {ReturnType<typeof createThreadArchive> | null}
+   */
+  let threadArchive = null;
   memory.onSessionEvent = (chainId, payload) => {
     if (payload?.type !== "settings") return;
     events.publish("settings", { type: "settings", chainId, hash: resolveChainSettings(memory.archive, config.get(), chainId)?.hash || null });
-    if (payload.unarchived) unarchived(chainId);
+    if (payload.archived) threadArchive?.archived(chainId);
+    if (payload.unarchived) {
+      unarchived(chainId);
+      threadArchive?.unarchived(chainId);
+    }
   };
   // The sessions list moved by no turn nor a chat's settings — a chat deleted, moved or forked, a project's change, an
   // import —: each page's left bar reads again the chats it names, or the whole list where it names none.
@@ -2317,6 +2328,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     letters,
     // Each turn's end, on every engine, to the watchers (the plan of 11-11).
     turnEnded: (chainId, t) => watchEvents?.turnEnded(chainId, t),
+    // A thread's folder archiving put away, made again before a turn of it runs (app/thread-archive.js).
+    threadReady: (chainId) => (threadArchive ? threadArchive.ready(chainId) : Promise.resolve(/** @type {{ ok: true }} */ ({ ok: true }))),
   });
   // A chat another machine's agents work in, in a copy here, holds it while its sub-agents or background commands go on
   // past its turns, its coding agent's own among them: no newer launch takes it from under them (services/copies.js
@@ -3013,6 +3026,30 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     log,
   });
+  // A thread archived with its lead or alone, brought back, or detached (app/thread-archive.js; the owner's design of
+  // 11-30, screen 8, and the owner's answers of 12-02): its own worktree's folder put away and made again, its branch
+  // kept; whoever works in that folder, as a deleted chat's fork asks it (`dropForksOf`), keeps it.
+  threadArchive = createThreadArchive({
+    archive: () => {
+      if (!memory.archive) throw new Error(`no archive: threads need it. ${memory.archiveWhy()}`);
+      return memory.archive;
+    },
+    cwdOf: (id) => {
+      try {
+        return sessions.launchInfo(id)?.cwd || null;
+      } catch {
+        return null;
+      }
+    },
+    setArchived: (id, on) => memory.patchSessionSettings(id, { patch: { display: { archived: on } } }),
+    unlink: (id) => memory.detachThread(id),
+    chatsIn: (folders) => memory.chatsIn(folders),
+    projects: projectFolders,
+    atWork: chatsAtWork,
+    template: (chatId, made) => copies.start(chatId, { from: made.place, to: made.folder, paths: sessions.worktreeTemplate(made.place).copy }),
+    untemplate: (chatId, why) => copies.stop(chatId, why),
+    log,
+  });
   // Teams beside a chat (team_v2_plan §5.3, §5.4): each a chat of its own whose lead starts from the main chat's record;
   // a result reaches the main agent the way a sync does, on the person's word or their switch.
   besides = createTeamsBeside({
@@ -3645,6 +3682,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     secondLook,
     besides,
     letters,
+    threadArchive,
     stillOpen,
     // A worktree removed or put back, Filament's copies cleaned up (http/admin/git.js): what each chat's Still open says
     // of its folder is read anew at the next look, not minutes on (the reviewer's of 11-10).

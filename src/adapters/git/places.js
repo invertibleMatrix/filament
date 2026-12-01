@@ -156,6 +156,16 @@ const ownRecord = (record, file) => {
 };
 
 /**
+ * The branch a worktree Filament made was made from (`makeWorktree`'s record beside git's), which the places compare
+ * its branch with; null where none was kept. Read before the worktree is removed, its record going with it, so
+ * `putBack` can keep it again. @param {string} path  the worktree's top folder
+ */
+export function madeFrom(path) {
+  const from = ownRecord(recordAt(path), FROM_FILE);
+  return typeof from?.branch === "string" && from.branch ? from.branch : null;
+}
+
+/**
  * @typedef {Omit<import("./inspect.js").PlaceInfo, "main"> & { path: string, name: string, main: boolean,
  *   locked: string | null, prunable: string | null, commit: string | null, missing: boolean, submodules: boolean,
  *   age: { commit: number | null, folder: number | null }, mergedInto: string | null, merged: boolean | null }}
@@ -307,16 +317,24 @@ export async function removeWorktree(at, path) {
  * Put a removed worktree back (GW-D37): its branch checked out at its folder again, or, for a detached one, its
  * commit. Without the repository's hooks (GW-D11). git's refusal — the folder taken again, the branch gone or checked
  * out elsewhere — in words, nothing half made (GWC-84). `make`: its branch went with it (Remove worktree and branch,
- * the owner's of 11-09), and is made again at `head`; one of that name made since is git's refusal.
+ * the owner's of 11-09), and is made again at `head`; one of that name made since is git's refusal. `from`: the branch
+ * it was made from (`madeFrom`, read before it was removed), kept beside git's new record of it as `makeWorktree` keeps
+ * it, so the places compare its branch with that one again.
  * @param {string} at  a folder of the repository's (its main folder, or its git folder)
- * @param {{ path: string, branch: string | null, head: string, make?: boolean }} w
+ * @param {{ path: string, branch: string | null, head: string, make?: boolean, from?: string | null }} w
  * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
  */
-export async function putBack(at, { path, branch, head, make = false }) {
+export async function putBack(at, { path, branch, head, make = false, from = null }) {
   if (existsSync(path)) return { ok: false, error: `something is at ${path} again` };
   const where = branch ? (make ? ["-b", branch, path, head] : [path, branch]) : ["--detach", path, head];
   const r = await gitWithoutHooks(["worktree", "add", ...where], { cwd: at, timeoutMs: CHECKOUT_MS });
   if (r.code !== 0) return { ok: false, error: firstLine(r.err || r.out || r.error || `git worktree add exited ${r.code}`) };
+  if (from) {
+    const record = recordAt(path);
+    try {
+      if (record) writeFileSync(join(record, FROM_FILE), JSON.stringify({ branch: from }));
+    } catch {}
+  }
   return { ok: true };
 }
 

@@ -4232,6 +4232,13 @@ export class Archive {
     ).run(src, dst, type, weight, this.now());
     return { src, dst, type, weight };
   }
+  /**
+   * A typed edge taken away (`link` undone): a thread detached from its lead (core/threads.js). → whether there was one.
+   * @param {string} src @param {string} dst @param {string} type @returns {boolean}
+   */
+  unlink(src, dst, type) {
+    return this.#q("DELETE FROM links WHERE src = ? AND dst = ? AND type = ?").run(String(src), String(dst), String(type)).changes > 0;
+  }
   linksFor(id) {
     return this.#q("SELECT * FROM links WHERE src = ? OR dst = ? ORDER BY weight DESC, created_at")
       .all(id, id)

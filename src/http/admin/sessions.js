@@ -169,6 +169,11 @@ export function sessionRoutes(a) {
    * @type {Map<string, Promise<Record<string, number>>>}
    */
   const sizing = new Map();
+  /** A thread archived, brought back or detached (app/thread-archive.js). @returns {ReturnType<typeof import("../../app/thread-archive.js").createThreadArchive>} */
+  const threadArchiveOf = () => {
+    if (!a.threadArchive) throw Object.assign(new Error("threads are not wired in this Filament"), { status: 503 });
+    return a.threadArchive;
+  };
   /** @returns {import("../../app/agent/subagents.js").SubagentRegistry} */
   const subagentsOn = () => {
     if (!subagents) throw Object.assign(new Error("sub-agents are not wired in this Filament"), { status: 503 });
@@ -1524,8 +1529,45 @@ export function sessionRoutes(a) {
       guard(writes(async (r) => {
         const change = changeOf(await r.json());
         if (!change) return sendJson(r.res, 400, { error: "a JSON object is required: { patch?: { <section>: {…} }, unset?: [\"<path>\"] }" });
-        return sendJson(r.res, 200, native().patchSettings(r.params.id, change));
+        // The threads Archive all archived with the chat, which come back with it where this brings it back.
+        const withIt = a.threadArchive?.archivedWith(r.params.id) || [];
+        const done = native().patchSettings(r.params.id, change);
+        // A thread brought back from the archive answers once its folder is made again, so the page opens it, and sends
+        // in it, where it worked (app/thread-archive.js); one archived, once its folder is put away; a chat brought back
+        // with its threads, once they are back too — named in the answer (`threadsBack`), for the page to say so.
+        await a.threadArchive?.settled(r.params.id);
+        const still = new Set(a.threadArchive?.archivedWith(r.params.id) || []);
+        const back = withIt.filter((t) => !still.has(t));
+        return sendJson(r.res, 200, back.length ? { ...done, threadsBack: back } : done);
       })),
+    ],
+    [
+      // What archiving a chat would do (the owner's design of 11-30, screen 8), for the page's dialog: the chat, and each
+      // thread under it not archived yet, threads of threads too — the branch each works on where it is its own, how far
+      // that is ahead of its base, and whether its folder would be put away or kept and why (app/thread-archive.js `plan`).
+      "GET",
+      "/sessions/:id/archive",
+      guard(async (r) => sendJson(r.res, 200, await threadArchiveOf().plan(r.params.id))),
+    ],
+    [
+      // A chat archived, alone or with every thread under it (`threads`: the dialog's Archive all), each thread's own
+      // folder put away and its branch kept where nothing would be lost (app/thread-archive.js `archive`). → the chats
+      // archived, and what became of each folder.
+      "POST",
+      "/sessions/:id/archive",
+      guard(writes(async (r) => {
+        const b = await r.json();
+        if (!b || typeof b !== "object" || ("threads" in b && typeof b.threads !== "boolean"))
+          return sendJson(r.res, 400, { error: "a JSON object is required: { threads?: true | false } — whether the threads under the chat are archived with it" });
+        return sendJson(r.res, 200, await threadArchiveOf().archive(r.params.id, { threads: b.threads === true }));
+      })),
+    ],
+    [
+      // A thread detached from its lead (screen 8: "Detach from its lead, which makes it a chat of its own"): the link
+      // between them goes, letters with it; the chat and its folder stay (app/thread-archive.js `detach`).
+      "POST",
+      "/sessions/:id/detach",
+      guard(writes(async (r) => sendJson(r.res, 200, await threadArchiveOf().detach(r.params.id)))),
     ],
     [
       "PUT",

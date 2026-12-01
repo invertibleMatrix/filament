@@ -499,8 +499,11 @@ export function settingsChangeOfLine(line) {
  *   idleWake?: Pick<import("./idle-wake.js").IdleWaker, "ended" | "began" | "stopped" | "cancel" | "next" | "list"> | null,
  *   letters?: { heard: (chainId: string, typed: unknown) => void } | null,
  *   turnEnded?: ((chainId: string, t: { turn: number | null, failed: boolean, stopped: boolean, since: number | null }) => void) | null,
+ *   threadReady?: ((chainId: string) => Promise<{ ok: true } | { ok: false, error: string }>) | null,
  *   weightsKept?: number,
  *   now?: () => number }} SessionsDeps
+ *   `threadReady` makes a thread's folder again where archiving put it away (app/thread-archive.js `ready`), before a
+ *   turn of it runs: why not, in words, refuses the turn. Absent, a turn runs in its folder as it finds it.
  *   `roomMade` asks a chat's wakes and its goal's round again once the room made for it is no person's message's (the
  *   server's wakers; the owner's of 11-09): none ran while it was made (`roomNow`). `roomHoldMs`: how long a room made
  *   for a message waits for it (ROOM_SEND_MS).
@@ -568,7 +571,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -2836,6 +2839,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (named && !modeAsks(named, findUpstream(cfg, up)?.acp || {}))
         throw refusal(409, `this chat's coding agent runs in the mode its model's name sets (${named}), in which it asks Filament nothing before it acts: a turn held to reading cannot be held here`, { watch: "unheld", mode: named });
     }
+    // A thread's folder that archiving put away is made again on its branch first (app/thread-archive.js `ready`), so
+    // the turn works where the thread worked; where git cannot make it, the turn is refused in its words.
+    const ready = threadReady ? await threadReady(chain.id) : null;
+    if (ready && !ready.ok) throw refusal(409, ready.error, { folder: "away" });
     const cwd = cwdOf(chain);
     // A chat another machine's agents started in a copy here, or the person's own chat in the copy Run on placed for it
     // (or one made from it), holds it while its turn runs (services/copies.js `lease`): one whose copy went to a newer

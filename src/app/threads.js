@@ -541,6 +541,15 @@ export function createThreads(deps) {
         }
         const notify = input.notify === true;
         const content = [briefBlock({ from: starter.id, title: starter.title || "", brief })];
+        // Its worktree, kept on its chat for as long as the chat is (`threadTree`), apart from its start's record, which
+        // goes once the start is settled: what archiving the thread puts away and bringing it back makes again
+        // (app/thread-archive.js). A chat with none shares a folder that is not Filament's to put away.
+        if (tree)
+          try {
+            deps.archive().mergeMeta(chat.id, { threadTree: { main: tree.main, folder: tree.folder, branch: tree.branch, place: tree.place } });
+          } catch (/** @type {any} */ e) {
+            log("warn", `threads: ${chat.id}'s worktree could not be kept on its chat, so archiving it leaves its folder (${e?.message || e})`);
+          }
         // Kept before the brief is posted, the reply owed before its turn can end: a turn that ends within the post's
         // wait, and a restart, find both.
         const treeKept = tree ? { main: tree.main, folder: tree.folder, branch: tree.branch } : null;

@@ -64,6 +64,7 @@ import { api } from "./lib/api.js";
  * @property {any[]} [visuals]  the pictures its helpers drew that no turn launched, as the session keeps them (HarnessV4_Visuals_Plan VS-D48): each by its call's id, title, size, and the helper and exchange that drew it
  * @property {any[]} [made]  the artifacts its agent published, each by its call (HarnessV4_Artifacts_Plan AF-D38)
  * @property {any[]} [helpersMade]  the artifacts its helpers published, by helper and exchange (AFC-100)
+ * @property {any | null} [threads]  the chats linked to it as threads, named, as its transcript was last read (core/threads.js): the header's chip and thread words (app.js `paintThreads`)
  * @property {boolean} following  the transcript's scroll state
  * @property {number} createdAt
  * @property {string} [title]  the session's name as the archive has it

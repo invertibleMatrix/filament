@@ -39,8 +39,8 @@ each conversation: its archive is the transcript, and every request is built fro
   it, the account that turn spent and its fullest window, where it works, who started it, what it does now, and what
   it ended with as memory summed it up. A folded project's head shows the marks of its chats that wait for you, then
   of those at work, three at most, then "+N".
-- A chat's right-click: Pin, Rename, Archive, Mark as unread, Copy path, Copy session ID, Fork, Load into a new chat,
-  Delete.
+- A chat's right-click: Pin, Rename, Archive, Mark as unread, Detach from its lead (a thread's), Copy path, Copy
+  session ID, Fork, Load into a new chat, Delete.
 - **The Library** at the foot: **Agents and teams**, **Skills**, **Memory**, **Plugins & Connectors**, **Artifacts**,
   **Accounts & limits** (a small gauge with the fullest plan window's percent, amber from 80%, red once spent; a red
   dot while any account is spent). Its head folds it as Now's does.
@@ -133,6 +133,12 @@ each conversation: its archive is the transcript, and every request is built fro
   check-in and a goal's next round wait for its next turn. An archived project runs no routine or watcher.
 - **Unarchive**: Settings › **Archived chats**, or the chat's right-click once the left bar's filter has *Show
   archived* on. Writing in an archived chat brings it back too.
+- A chat whose agent started threads asks first: **Archive all** (it and every thread under it) or **Only this chat**.
+  An archived thread's own worktree is put away, its branch kept — never one with uncommitted or untracked files,
+  which the dialog names —, and made again on its branch when the thread comes back.
+- Brought back, however, a chat brings back the threads **Archive all** archived with it, their folders made again,
+  and the page says how many ("Ship remote access v2 and its 2 threads are back"). A thread archived on its own, before
+  or after, stays archived.
 
 ## The composer and its commands
 

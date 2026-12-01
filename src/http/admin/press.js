@@ -395,6 +395,11 @@ export const PRESS_TABLE = [
   ["GET /sessions/:id/visuals/:vid", READS],
   ["GET /sessions/:id/settings", READS],
   ["PATCH /sessions/:id/settings", body((b) => asksLess(changeIn(b)))],
+  ["GET /sessions/:id/archive", READS],
+  // A chat archived with its threads or alone, its threads' folders put away where nothing would be lost: chats' own state.
+  ["POST /sessions/:id/archive", CHAT],
+  // A thread's link to its lead taken away: letters between them stop.
+  ["POST /sessions/:id/detach", NARROWS],
   ["PUT /sessions/:id/window", SETTING],
   ["POST /sessions/:id/rules/forget", body((b) => b?.verdict !== "allow")],
   ["POST /sessions/:id/rules/always", ALWAYS],

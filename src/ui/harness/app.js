@@ -5937,6 +5937,20 @@ onBus((msg) => {
   titleEl.classList.add("is-named");
   setTimeout(() => titleEl.classList.remove("is-named"), NAMED_MS);
 });
+// The chats the list moved (`sessions-moved`: deleted, moved, forked, a thread detached from its lead): the open chat
+// among them reads its linked chats again — the transcript's `threads`, beside one turn — which its header's chip and
+// thread words read before the list, so a detached thread's lead and threads go from them on every page.
+onBus((msg) => {
+  if (msg?.type !== "sessions-moved" || !Array.isArray(msg.chainIds)) return;
+  const chat = chatOf(state.currentId);
+  if (!chat?.chainId || !msg.chainIds.map(String).includes(String(chat.chainId))) return;
+  void api(`/sessions/${encodeURIComponent(String(chat.chainId))}/transcript?work=0&limit=1`)
+    .then((/** @type {any} */ head) => {
+      chat.threads = head?.threads || null;
+      if (chatOf(state.currentId) === chat) paintThreads(chat);
+    })
+    .catch(() => {});
+});
 // A chat's coding agent's own tasks, the whole list at every change (HarnessV4_Tasks U1): the chat's status lists them.
 onBus((msg) => {
   if (msg?.type === "agent-tasks" && msg.chainId) setAgentTasks(String(msg.chainId), msg.tasks);

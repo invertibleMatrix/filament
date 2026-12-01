@@ -22,6 +22,7 @@ import { gitMovedFor } from "./lib/git-moved.js";
 import { machineChip } from "./lib/machine-chip.js";
 import { makerMark } from "./lib/makers.js";
 import { THREAD_TAG } from "./lib/thread-head.js";
+import { archiveChat } from "./archive-chat.js";
 import { gaugeSvg, stateColor } from "./widgets/kit.js";
 
 /** A mouse's single press on the title waits this long for a second one, which renames instead of opening the menu. */
@@ -255,15 +256,10 @@ export function createHeader(cb) {
     }
   }
 
+  /** Archive, asking first where the chat has threads whether they go with it (archive-chat.js). */
   async function archive() {
     if (!chat?.chainId) return;
-    try {
-      await api(`/sessions/${encodeURIComponent(chat.chainId)}/settings`, { method: "PATCH", body: { patch: { display: { archived: true } } } });
-      cb.onToast("Chat archived. The archive keeps it");
-      cb.onArchived();
-    } catch (e) {
-      cb.onToast(String(/** @type {any} */ (e)?.message || e), "err");
-    }
+    if (await archiveChat({ id: String(chat.chainId), name: chatTitleText() }, (text, kind) => cb.onToast(text, kind))) cb.onArchived();
   }
 
   // --- the place chip (proposal_ux M2: one chip for the branch, "now in" and "also") ---
