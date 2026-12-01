@@ -18,6 +18,7 @@ import { keepUnreadable, loadKey, sealConfig, openConfig, secretSlots, stillUnre
 import { BILLINGS } from "../../core/pricing.js";
 import { RETIRED_SEEDS, agentHomeVar, agentKey, agentRoute, agentUpstream } from "../../core/catalogues.js";
 import { withoutUpstreams } from "../../core/routing.js";
+import { dataFileRefusal } from "../../core/data-file.js";
 import { LAN_PORT_MAX, lanPortOf } from "../lan-tls.js";
 import { TAILNET_PORT_MAX, tailnetPortOf } from "../tailscale.js";
 
@@ -356,6 +357,17 @@ export function validateConfig(cfg) {
   (cfg.rules?.params?.stripRules || []).forEach((c, i) =>
     rx(c?.match, `rules.params.stripRules[${i}].match`),
   );
+  // The logs' files: each a file inside the data folder, never a full path or one out of it (core/data-file.js).
+  for (const [setting, name] of /** @type {const} */ ([
+    ["observability.logFile", cfg.observability?.logFile],
+    ["observability.ops.logFile", cfg.observability?.ops?.logFile],
+  ])) {
+    if (name != null && typeof name !== "string") errors.push(`${setting} must be a file's name inside the data folder, or empty for none`);
+    else if (name) {
+      const refused = dataFileRefusal(setting, name);
+      if (refused) errors.push(refused);
+    }
+  }
   // A word that is none of the permission policies is refused here, at every save: the bridges ask for one where
   // someone can be asked and refuse it where nobody can, and only a config.json edited by hand reaches them with it.
   const policies = UPSTREAM.acp.permissions.options;

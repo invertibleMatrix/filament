@@ -11,7 +11,8 @@
 // into a second copy of your chats — which would matter a lot now that it is written to disk and shown in the UI.
 import { statSync, openSync, readSync, closeSync } from "node:fs";
 import { appendFile, stat, mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname } from "node:path";
+import { dataFilePath, dataFileRefusal } from "../core/data-file.js";
 import { EventEmitter } from "node:events";
 import { randomBytes } from "node:crypto";
 // The sink redacts, not just each producer: an upstream that echoes a credential in an error body would otherwise
@@ -68,6 +69,7 @@ export function sanitizeDetail(detail) {
 }
 
 export class OpLog extends EventEmitter {
+  /** @param {{ dataDir?: string, options?: any, log?: ((level: string, message: string) => void) | null }} [o] */
   constructor({ dataDir, options = {}, log = null } = {}) {
     super();
     this.dataDir = dataDir;
@@ -76,11 +78,13 @@ export class OpLog extends EventEmitter {
     this.ops = [];
     this.byId = new Map();
     this.#writes = null;
-    this.#dirReady = false;
     this.#restore();
   }
   #writes;
-  #dirReady;
+  /** The folder the log's file was last made sure of. */
+  #dirMade = "";
+  /** The name of the log's file last refused: said once. */
+  #refused = "";
   #closed = false;
   // The log file's size as this log knows it, and the file it is of: read once with a stat, then kept as it appends and
   // rotates — this log is the file's one writer — so an append costs no stat. Null where it is not known (not read yet,
@@ -190,13 +194,20 @@ export class OpLog extends EventEmitter {
   #persist(op) {
     const file = this.file;
     if (!file || !this.dataDir || this.#closed) return;
+    // A name of no file inside the data folder writes nothing, and says so once (core/data-file.js).
+    const path = dataFilePath(this.dataDir, file);
+    if (!path) {
+      if (this.#refused !== file) this.emit("warn", `ops: ${dataFileRefusal("observability.ops.logFile", file, this.dataDir)}: no operation is written to a log`);
+      this.#refused = file;
+      return;
+    }
     this.#writes = (this.#writes || Promise.resolve())
       .then(async () => {
-        if (!this.#dirReady) {
-          await mkdir(this.dataDir, { recursive: true });
-          this.#dirReady = true;
+        // The file's own folder, which may be one of its own inside the data folder.
+        if (this.#dirMade !== dirname(path)) {
+          await mkdir(dirname(path), { recursive: true });
+          this.#dirMade = dirname(path);
         }
-        const path = join(this.dataDir, file);
         if (this.#sizeOf !== path) {
           this.#sizeOf = path;
           this.#size = null;
@@ -234,11 +245,11 @@ export class OpLog extends EventEmitter {
   // rotated generation's, newest first, until the ring is full — a restart just after a rotation finds the ring's
   // operations in `.1`, and every reader of the log reads this ring.
   #restore() {
-    const file = this.file;
-    if (!file || !this.dataDir) return;
+    const at = this.dataDir ? dataFilePath(this.dataDir, this.file || "") : null;
+    if (!at) return;
     const keep = this.keepLast;
     const found = [];
-    for (const path of logGenerationFiles(join(this.dataDir, file), OP_LOG_GENERATIONS).reverse()) {
+    for (const path of logGenerationFiles(at, OP_LOG_GENERATIONS).reverse()) {
       if (found.length >= keep) break;
       found.push(...newestOps(path, keep - found.length));
     }

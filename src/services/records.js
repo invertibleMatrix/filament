@@ -1,7 +1,8 @@
 // Per-request records: in-memory ring for the UI, JSONL file on disk, cost estimation, live events.
 import { statSync, openSync, readSync, closeSync, existsSync } from "node:fs";
 import { appendFile, stat, rename, mkdir, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname } from "node:path";
+import { dataFilePath, dataFileRefusal } from "../core/data-file.js";
 import { EventEmitter } from "node:events";
 import { randomBytes } from "node:crypto";
 import { DailyUsage, localDay, computeTps, isMemoryRecord } from "./daily-usage.js";
@@ -358,14 +359,14 @@ export class UsageStore extends EventEmitter {
   // newest first, then each rotated generation's, newest first, until the ring is full — a restart just after a
   // rotation finds them in `.1`.
   #restore() {
-    const file = this.options?.logFile;
-    if (!file || !this.dataDir) return;
+    const at = this.dataDir ? dataFilePath(this.dataDir, this.options?.logFile || "") : null;
+    if (!at) return;
     try {
       const keep = this.options?.keepLastRequests || 500;
       /** Each file's records, oldest first; the files oldest first. @type {any[][]} */
       const parts = [];
       let have = 0;
-      for (const path of logGenerationFiles(join(this.dataDir, file)).reverse()) {
+      for (const path of logGenerationFiles(at).reverse()) {
         if (have >= keep) break;
         const { records } = readLastJsonlRecords(path, { keep: keep - have });
         parts.unshift(records);
@@ -391,9 +392,9 @@ export class UsageStore extends EventEmitter {
   /** The request log's reach (`readLogReach`), worked out once and again after a rotation; the appends since only add
    *  their bytes. Null without a log. */
   logReach() {
-    const file = this.options?.logFile;
-    if (!file || !this.dataDir) return null;
-    if (!this.#reach || !this.#reach.since) this.#reach = readLogReach(join(this.dataDir, file));
+    const at = this.dataDir ? dataFilePath(this.dataDir, this.options?.logFile || "") : null;
+    if (!at) return null;
+    if (!this.#reach || !this.#reach.since) this.#reach = readLogReach(at);
     return { ...this.#reach };
   }
   /** @type {{ since: string | null, files: number, bytes: number, maxBytes: number } | null} */
@@ -1032,20 +1033,30 @@ export class UsageStore extends EventEmitter {
   }
 
   // Appends run off the request path (a busy agent must not wait on the disk); flush() lets a shutdown or a test wait.
-  #dirReady = false;
+  /** The folder the log's file was last made sure of. */
+  #dirMade = "";
+  /** The name of the log's file last refused: said once. */
+  #refused = "";
   persist(rec) {
     const file = this.options?.logFile;
-    if (!file) return;
+    if (!file || !this.dataDir) return;
+    // A name of no file inside the data folder writes nothing, and says so once (core/data-file.js).
+    const path = dataFilePath(this.dataDir, file);
+    if (!path) {
+      if (this.#refused !== file) this.emit("warn", `${dataFileRefusal("observability.logFile", file, this.dataDir)}: no request is written to a log`);
+      this.#refused = file;
+      return;
+    }
     const line = JSON.stringify(stripPrivate(rec)) + "\n";
     this.#writes = (this.#writes || Promise.resolve())
       .then(async () => {
         // Once, not per request: mkdir is a syscall and this chain runs for every logged request. Kept inside the chain
-        // (rather than done at construction) so a failure is retried on the next write instead of being swallowed.
-        if (!this.#dirReady) {
-          await mkdir(this.dataDir, { recursive: true });
-          this.#dirReady = true;
+        // (rather than done at construction) so a failure is retried on the next write instead of being swallowed. The
+        // file's own folder, which may be one of its own inside the data folder.
+        if (this.#dirMade !== dirname(path)) {
+          await mkdir(dirname(path), { recursive: true });
+          this.#dirMade = dirname(path);
         }
-        const path = join(this.dataDir, file);
         try {
           // A full log another program holds open stays as it is, its generations with it, and takes this record; the
           // next append tries the rotation again. One that rotated may have let the oldest file go: the reach is read again.

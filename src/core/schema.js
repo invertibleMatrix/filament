@@ -1319,7 +1319,7 @@ export const OBSERVABILITY = group("What is recorded per request.", {
     "string",
     "requests.jsonl",
     "JSONL file (inside the data directory) with one record per request.",
-    "Empty disables file logging.",
+    "A file's name there, or a folder of its own there and the file in it (`logs/requests.jsonl`); a full path, or one out of the data directory, is refused. Empty disables file logging.",
   ),
   storeBodies: p(
     "enum",
@@ -1425,7 +1425,7 @@ export const OBSERVABILITY = group("What is recorded per request.", {
         "string",
         "ops.jsonl",
         "JSONL file (inside the data directory), one operation per line.",
-        "Rotates at 20 MB keeping five generations (`.1` newest … `.5` oldest), and a restart reads back across them, so it does not blank the System tab. Empty disables the file and operations then live only in memory.",
+        "A file's name there, or a folder of its own there and the file in it; a full path, or one out of the data directory, is refused. Rotates at 20 MB keeping five generations (`.1` newest … `.5` oldest), and a restart reads back across them, so it does not blank the System tab. Empty disables the file and operations then live only in memory.",
       ),
     },
   ),
