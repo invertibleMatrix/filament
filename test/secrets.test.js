@@ -10,6 +10,8 @@ import { defaultConfig, saveConfig, loadConfig, redactConfig, mergeSecrets, norm
 import { TEMPLATES, getTemplate, applyTemplate } from "../src/services/config/templates.js";
 import { configuredMcpServers } from "../src/adapters/agents/acp/toolset.js";
 import { upstreamServersOf } from "../src/adapters/agents/chat-servers.js";
+import { agentLaunchEnv } from "../src/core/catalogues.js";
+import { ownDefaults } from "../src/services/session-settings.js";
 import { FAKE_ACP_AGENT, startApp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -132,6 +134,176 @@ test("a config.json written by hand with an agent's MCP server's env as ACP's li
     assert.equal(loaded.server.logLevel, "debug", "the save went through");
     assert.deepEqual(envsOf(loaded), listEnvServers().map((m) => m.env), "each value kept through the save");
     assert.deepEqual(configuredMcpServers(loaded.upstreams.find((/** @type {any} */ u) => u.id === "cur").acp)[0].env, [{ name: "GITHUB_TOKEN", value: "ghp-list-secret-1" }, { name: "LOG_LEVEL", value: "info" }], "the agent is given the real value");
+  } finally {
+    await removeDirs(shim.dataDir);
+  }
+});
+
+/**
+ * Every other place of an environment or of headers, each written as ACP's own list (`[{ name, value }]`), as a
+ * config.json written by hand or a whole Save holds them: an agent's environment, an upstream's headers, the headers
+ * its rules, the global rules and a route's rules set, and your defaults' MCP servers' env and headers.
+ * @param {{ off?: boolean }} [o]  `off`: the upstreams switched off, so nothing is started with them
+ */
+const listPlaces = ({ off = false } = {}) => ({
+  upstreams: [
+    { id: "cur", type: "acp", ...(off ? { enabled: false } : {}), acp: { command: "cursor-agent", env: [{ name: "CURSOR_API_KEY", value: "ck-list-env" }, { name: "LOG_LEVEL", value: "info" }] } },
+    { id: "gw", type: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", ...(off ? { enabled: false } : {}), headers: [{ name: "Authorization", value: "Bearer hd-list-upstream" }, { name: "x-team", value: "blue" }], rules: { headers: { set: [{ name: "x-api-key", value: "rk-list-upstream" }] } } },
+  ],
+  rules: { headers: { set: [{ name: "Authorization", value: "Bearer rk-list-global" }] } },
+  routes: [{ match: "gw/*", upstream: "gw", rules: { headers: { set: [{ name: "x-api-key", value: "rk-list-route" }] } } }],
+  sessions: { defaults: { plugins: { mcp: [
+    { name: "gh", command: "npx", env: [{ name: "GITHUB_TOKEN", value: "ghp-list-defaults" }, { name: "LOG_LEVEL", value: "info" }] },
+    { name: "remote", url: "https://mcp.example/mcp", headers: [{ name: "Authorization", value: "Bearer hd-list-defaults" }] },
+  ] } } },
+});
+const LIST_SECRETS = ["ck-list-env", "hd-list-upstream", "rk-list-upstream", "rk-list-global", "rk-list-route", "ghp-list-defaults", "hd-list-defaults"];
+/** Each list place of a config (`listPlaces`), in its order. @param {any} c */
+const listsOf = (c) => {
+  const up = (/** @type {string} */ id) => c.upstreams.find((/** @type {any} */ u) => u.id === id);
+  const mcp = c.sessions.defaults.plugins.mcp;
+  return [up("cur").acp.env, up("gw").headers, up("gw").rules.headers.set, c.rules.headers.set, c.routes.find((/** @type {any} */ r) => r.match === "gw/*").rules.headers.set, mcp[0].env, mcp[1].headers];
+};
+/** The same places with each credential as the placeholder, what is no credential as written. */
+const LIST_PLACEHELD = [
+  [{ name: "CURSOR_API_KEY", value: "__SECRET__" }, { name: "LOG_LEVEL", value: "info" }],
+  [{ name: "Authorization", value: "__SECRET__" }, { name: "x-team", value: "blue" }],
+  [{ name: "x-api-key", value: "__SECRET__" }],
+  [{ name: "Authorization", value: "__SECRET__" }],
+  [{ name: "x-api-key", value: "__SECRET__" }],
+  [{ name: "GITHUB_TOKEN", value: "__SECRET__" }, { name: "LOG_LEVEL", value: "info" }],
+  [{ name: "Authorization", value: "__SECRET__" }],
+];
+
+// (fails before: yes — secretSlots read an agent's environment, an upstream's headers, every rules' headers and your
+// defaults' MCP servers' env and headers as maps alone, so a list there named no credential: each value stayed plain
+// in config.json and in redactConfig's page and assistant views)
+test("every place of an environment or of headers written as ACP's list is kept as the map is: sealed on disk, masked for the page and the assistant, a placeholder written back keeps each value", () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-sec-lists-"));
+  const cfg = defaultConfig();
+  Object.assign(cfg, listPlaces());
+  saveConfig(dir, cfg);
+  const onDisk = readFileSync(join(dir, "config.json"), "utf8");
+  for (const secret of LIST_SECRETS) assert.ok(!onDisk.includes(secret), `${secret} sealed on disk`);
+  assert.ok(onDisk.includes('"value": "blue"') && onDisk.includes('"value": "info"'), "a value that names no credential stays as written");
+  const loaded = loadConfig(dir).config;
+  const real = listsOf(listPlaces());
+  assert.deepEqual(listsOf(loaded), real);
+  for (const [view, shown] of /** @type {const} */ ([["the page's view", redactConfig(loaded)], ["the assistant's view", redactConfig(loaded, { masked: false })]])) {
+    assert.deepEqual(listsOf(shown), LIST_PLACEHELD, view);
+    for (const secret of LIST_SECRETS) assert.ok(!JSON.stringify(shown).includes(secret), `${secret} not in ${view}`);
+  }
+  assert.deepEqual(listsOf(mergeSecrets(redactConfig(loaded), loaded)), real, "each placeholder back to its own value");
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/**
+ * A credential written as a number in each kind of place — an upstream's key, its headers, an agent's environment, an
+ * agent's MCP server's env as ACP's list, your defaults' MCP servers' env and headers, the admin token, an inbound key —,
+ * each with its text, which no other part of a config holds.
+ */
+const numberPlaces = () => ({
+  upstreams: [
+    { id: "gw", type: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", apiKey: 90817263544536, headers: { "x-api-key": 71625344536271 } },
+    { id: "cur", type: "acp", acp: { command: "cursor-agent", env: { CURSOR_API_KEY: 61524354657687 }, mcpServers: [{ name: "gh", command: "npx", env: [{ name: "GITHUB_TOKEN", value: 51423364758697 }] }] } },
+  ],
+  sessions: { defaults: { plugins: { mcp: [
+    { name: "gh", command: "npx", env: { GITHUB_TOKEN: 41322435465768 } },
+    { name: "remote", url: "https://mcp.example/mcp", headers: { Authorization: 31221324354657 } },
+  ] } } },
+});
+const NUMBER_SECRETS = ["90817263544536", "71625344536271", "61524354657687", "51423364758697", "41322435465768", "31221324354657", "20110213243546", "19001102132435"];
+/** Each number place of a config (`numberPlaces`, the admin token, the last inbound key), in its order. @param {any} c */
+const numbersOf = (c) => {
+  const up = (/** @type {string} */ id) => c.upstreams.find((/** @type {any} */ u) => u.id === id);
+  const mcp = c.sessions.defaults.plugins.mcp;
+  return [up("gw").apiKey, up("gw").headers["x-api-key"], up("cur").acp.env.CURSOR_API_KEY, up("cur").acp.mcpServers[0].env[0].value, mcp[0].env.GITHUB_TOKEN, mcp[1].headers.Authorization, c.server.adminToken, c.server.inboundKeys.at(-1)];
+};
+
+// (fails before: yes — sealing took text alone, so every number stayed plain in config.json; redactConfig showed one in
+// an environment or headers as written, and a key, the admin token or an inbound key it masked came back from a page's
+// save as nothing — mergeSecrets put back text alone)
+test("a credential written as a number is one: sealed on disk as its text, masked for the page and the assistant, a placeholder written back keeps it, and each reader is given its text", () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-sec-numbers-"));
+  const cfg = defaultConfig();
+  Object.assign(cfg, numberPlaces());
+  Object.assign(cfg.server, { adminToken: 20110213243546, inboundKeys: [...cfg.server.inboundKeys, 19001102132435] });
+  saveConfig(dir, cfg);
+  const onDisk = readFileSync(join(dir, "config.json"), "utf8");
+  for (const secret of NUMBER_SECRETS) assert.ok(!onDisk.includes(secret), `${secret} sealed on disk`);
+  const loaded = loadConfig(dir).config;
+  assert.deepEqual(numbersOf(loaded), NUMBER_SECRETS, "each read back as its text");
+  // Masked whether it is held as its text (read back) or as the number (a save's, until the next start).
+  for (const [held, what] of /** @type {const} */ ([[loaded, "read back"], [cfg, "as saved"]])) {
+    for (const masked of [true, false]) {
+      const shown = redactConfig(held, { masked });
+      for (const secret of NUMBER_SECRETS) assert.ok(!JSON.stringify(shown).includes(secret), `${secret} not in ${masked ? "the page's" : "the assistant's"} view, ${what}`);
+      assert.deepEqual(numbersOf(shown), Array(8).fill("__SECRET__"), `${what}, masked: ${masked}`);
+    }
+    assert.deepEqual(numbersOf(mergeSecrets(redactConfig(held), held)), numbersOf(held), `each placeholder back to its own value, ${what}`);
+  }
+  // Its readers, given the text: the agent's process, the agent's MCP server, your defaults' servers — which a number
+  // would keep from every chat (session-settings.js `mcpServerProblem`).
+  const cur = loaded.upstreams.find((/** @type {any} */ u) => u.id === "cur");
+  assert.equal(agentLaunchEnv(cur).CURSOR_API_KEY, "61524354657687");
+  assert.deepEqual(upstreamServersOf(cur.acp)[0].env, { GITHUB_TOKEN: "51423364758697" });
+  assert.deepEqual(ownDefaults(loaded)["plugins.mcp"].map((/** @type {any} */ m) => m.env?.GITHUB_TOKEN ?? m.headers?.Authorization), ["41322435465768", "31221324354657"]);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// (fails before: yes — a config.json written by hand with lists and numbers in credentials' places kept each value in
+// plain after Filament started, the agent's environment's first)
+test("a config.json written by hand with lists and numbers in credentials' places: sealed as Filament starts, in no answer of /api/state nor of a save, kept through a save that sends the placeholders back; a whole Save that writes one stores it sealed", async () => {
+  const shim = await startApp({
+    keep: true,
+    configure: (cfg) => {
+      const lists = listPlaces({ off: true }), numbers = numberPlaces();
+      cfg.upstreams.push(...lists.upstreams);
+      cfg.routes.push(...lists.routes);
+      cfg.rules.headers.set = lists.rules.headers.set;
+      cfg.upstreams.push({ id: "num", type: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", enabled: false, apiKey: 90817263544536, headers: { "x-api-key": 71625344536271 } });
+      cfg.sessions = { ...cfg.sessions, defaults: { ...lists.sessions.defaults, "plugins.mcp": numbers.sessions.defaults.plugins.mcp } };
+    },
+  });
+  const secrets = [...LIST_SECRETS, "90817263544536", "71625344536271", "41322435465768", "31221324354657", "ghp-saved-whole"];
+  /** @param {string} text @param {string} what */
+  const holdsNone = (text, what) => {
+    for (const secret of secrets) assert.ok(!text.includes(secret), `${secret} not in ${what}`);
+  };
+  const disk = () => readFileSync(join(shim.dataDir, "config.json"), "utf8");
+  /** @param {any} st */
+  const put = (st) => shim.api(`/api/config?base=${st.configVersion}&read=${st.configVersion}`, { method: "PUT", body: st.config });
+  try {
+    holdsNone(disk(), "config.json as Filament started");
+    const stateText = await (await shim.api("/api/state")).text();
+    holdsNone(stateText, "/api/state");
+    const st = JSON.parse(stateText);
+    assert.deepEqual(listsOf(st.config), LIST_PLACEHELD);
+    // The page's copy sent back whole, its placeholders with it, and another field changed.
+    st.config.server.logLevel = "debug";
+    const saved = await put(st);
+    const savedText = await saved.text();
+    assert.equal(saved.status, 200, savedText);
+    holdsNone(savedText, "the save's answer");
+    holdsNone(disk(), "config.json after the save");
+    // A whole Save that writes a list of its own into your defaults (no check reads sessions.defaults' shape).
+    const now = JSON.parse(savedText);
+    now.config.sessions.defaults.plugins.mcp[0].env.push({ name: "NPM_TOKEN", value: "ghp-saved-whole" });
+    const whole = await shim.api(`/api/config?base=${now.version}`, { method: "PUT", body: now.config });
+    const wholeText = await whole.text();
+    assert.equal(whole.status, 200, wholeText);
+    holdsNone(wholeText, "the whole Save's answer");
+    holdsNone(disk(), "config.json after the whole Save");
+  } finally {
+    await shim.stop();
+  }
+  try {
+    const loaded = loadConfig(shim.dataDir).config;
+    assert.equal(loaded.server.logLevel, "debug", "the save went through");
+    assert.deepEqual(listsOf(loaded), listsOf(listPlaces()).map((l, i) => (i === 5 ? [...l, { name: "NPM_TOKEN", value: "ghp-saved-whole" }] : l)), "each value kept through the saves");
+    const num = loaded.upstreams.find((/** @type {any} */ u) => u.id === "num");
+    assert.deepEqual([num.apiKey, num.headers["x-api-key"]], ["90817263544536", "71625344536271"]);
+    assert.deepEqual(loaded.sessions.defaults["plugins.mcp"].map((/** @type {any} */ m) => m.env?.GITHUB_TOKEN ?? m.headers?.Authorization), ["41322435465768", "31221324354657"]);
   } finally {
     await removeDirs(shim.dataDir);
   }

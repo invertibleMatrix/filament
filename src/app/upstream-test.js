@@ -6,7 +6,7 @@ import { CURSOR_SDK_OFF, cursorSdkHeld } from "../core/catalogues.js";
 import { upstreamBaseUrl } from "../core/routing.js";
 import { isAgentUpstream } from "../core/schema.js";
 import { normalizeConfig } from "../services/config/store.js";
-import { secretSlots } from "../services/config/secrets.js";
+import { holdsCredential, secretSlots } from "../services/config/secrets.js";
 
 /**
  * The saved upstream a form copy stands for: the one it was read as — the id it was renamed from (`renamedFrom`, an
@@ -30,7 +30,7 @@ function asTested(u, saved) {
   for (const [o, k, where] of secretSlots({ upstreams: [u] }, { idOf: () => "" }))
     if (o[k] === "__SECRET__") {
       const v = kept.get(where);
-      o[k] = typeof v === "string" ? v : "";
+      o[k] = holdsCredential(v) ? v : "";
     }
   return isAgentUpstream(u) ? normalizeConfig({ upstreams: [u] }).upstreams[0] : u;
 }

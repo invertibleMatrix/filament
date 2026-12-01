@@ -40,41 +40,45 @@ export function lspSecretSlots(e) {
   return out;
 }
 /**
- * The credential slots of a coding agent's MCP server's env, which may be a map (`{ NAME: value }`) or ACP's own list
- * (`[{ name, value }]`, as the agent is given it: adapters/agents/chat-servers.js `mapOf`): each value whose variable's
- * name reads as a credential (`SECRET_ENV_RE`), at `<at>.<name>` in either form, so one written in the other keeps its
- * place; a second item by one name in the list `#2`, so two never share a secret.
- * @param {unknown} env @param {string} at @returns {[any, string, string][]}
+ * Whether a credential's place holds one: text, or a number written in its place, which its readers send as its text
+ * (adapters/agents/chat-servers.js `mapOf`, a header's `String`, a process's environment) and `sealConfig` seals so.
+ * @param {unknown} v @returns {v is string | number}
  */
-function envSlots(env, at) {
+export const holdsCredential = (v) => (typeof v === "string" && v !== "") || (typeof v === "number" && Number.isFinite(v));
+/**
+ * The credential slots of an environment's or a headers' place, which may be a map (`{ NAME: value }`) or ACP's own list
+ * (`[{ name, value }]`, its EnvVariable and HttpHeader, as an agent is given them: adapters/agents/chat-servers.js
+ * `mapOf`): each value whose name reads as a credential by `re` (`SECRET_ENV_RE` a variable's, `SECRET_HEADER_RE` a
+ * header's), at `<at>.<name>` in either form, so one written in the other keeps its place; a second item by one name in
+ * the list `#2`, so two never share a secret. Every such place is read in both forms, whichever its readers take: one
+ * written in a form none of them takes reaches nobody, yet holds the person's credential all the same.
+ * @param {unknown} held @param {string} at @param {RegExp} re @returns {[any, string, string][]}
+ */
+function pairSlots(held, at, re) {
   /** @type {[any, string, string][]} */
   const out = [];
-  if (Array.isArray(env)) {
+  if (Array.isArray(held)) {
     /** @type {Map<string, number>} */
     const names = new Map();
-    for (const e of env) {
+    for (const e of held) {
       if (!e || typeof e !== "object" || typeof e.name !== "string") continue;
       const n = (names.get(e.name) || 0) + 1;
       names.set(e.name, n);
-      if (SECRET_ENV_RE.test(e.name)) out.push([e, "value", `${at}.${e.name}${n > 1 ? `#${n}` : ""}`]);
+      if (re.test(e.name)) out.push([e, "value", `${at}.${e.name}${n > 1 ? `#${n}` : ""}`]);
     }
-  } else if (env && typeof env === "object") for (const k of Object.keys(env)) if (SECRET_ENV_RE.test(k)) out.push([env, k, `${at}.${k}`]);
+  } else if (held && typeof held === "object") for (const k of Object.keys(held)) if (re.test(k)) out.push([held, k, `${at}.${k}`]);
   return out;
 }
 /**
  * Each slot's place names its upstream by its id — or by `idOf`: a page's draft names an upstream it renamed by the id
  * it was read under (mergeSecrets) — and its route by its match, a second route with the same match `#2`, so a route
- * added above another, or moved, never takes that one's secrets.
+ * added above another, or moved, never takes that one's secrets. Every place of an environment or of headers is read by
+ * one rule (`pairSlots`), a map or ACP's list alike.
  * @param {any} c @param {{ idOf?: (u: any) => string }} [o]
  */
 export function secretSlots(c, { idOf = (u) => u.id } = {}) {
   const out = [];
-  const headerSlots = (owner, where) => {
-    const set = owner?.rules?.headers?.set;
-    if (set && typeof set === "object")
-      for (const k of Object.keys(set))
-        if (SECRET_HEADER_RE.test(k)) out.push([set, k, `${where}.rules.headers.set.${k}`]);
-  };
+  const headerSlots = (owner, where) => out.push(...pairSlots(owner?.rules?.headers?.set, `${where}.rules.headers.set`, SECRET_HEADER_RE));
   for (const u of c.upstreams || []) {
     const id = idOf(u);
     out.push([u, "apiKey", `upstreams.${id}.apiKey`]);
@@ -83,12 +87,9 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
         [u.qoder, "accessToken", `upstreams.${id}.qoder.accessToken`],
         [u.qoder, "refreshToken", `upstreams.${id}.qoder.refreshToken`],
       );
-    if (u.acp?.env && typeof u.acp.env === "object")
-      for (const k of Object.keys(u.acp.env))
-        if (SECRET_ENV_RE.test(k)) out.push([u.acp.env, k, `upstreams.${id}.acp.env.${k}`]);
-    // The MCP servers a coding agent connects to (`acp.mcpServers`): each one's env (`envSlots`, a map or ACP's list),
-    // by its name — its command where it has none, as the agent's session names it; a second one by the same name `#2`,
-    // so two never share a secret.
+    out.push(...pairSlots(u.acp?.env, `upstreams.${id}.acp.env`, SECRET_ENV_RE));
+    // The MCP servers a coding agent connects to (`acp.mcpServers`): each one's env, by its name — its command where it
+    // has none, as the agent's session names it; a second one by the same name `#2`, so two never share a secret.
     /** @type {Map<string, number>} */
     const names = new Map();
     for (const m of Array.isArray(u.acp?.mcpServers) ? u.acp.mcpServers : []) {
@@ -96,18 +97,14 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
       if (!name) continue;
       const n = (names.get(name) || 0) + 1;
       names.set(name, n);
-      out.push(...envSlots(m.env, `upstreams.${id}.acp.mcpServers.${name}${n > 1 ? `#${n}` : ""}.env`));
+      out.push(...pairSlots(m.env, `upstreams.${id}.acp.mcpServers.${name}${n > 1 ? `#${n}` : ""}.env`, SECRET_ENV_RE));
     }
-    if (u.headers && typeof u.headers === "object")
-      for (const k of Object.keys(u.headers))
-        if (SECRET_HEADER_RE.test(k)) out.push([u.headers, k, `upstreams.${id}.headers.${k}`]);
+    out.push(...pairSlots(u.headers, `upstreams.${id}.headers`, SECRET_HEADER_RE));
     headerSlots(u, `upstreams.${id}`);
   }
   if (c.server) out.push([c.server, "adminToken", "server.adminToken"]);
   if (c.agentLoop?.web && typeof c.agentLoop.web === "object") out.push([c.agentLoop.web, "searchApiKey", "agentLoop.web.searchApiKey"]);
-  if (c.rules?.headers?.set)
-    for (const k of Object.keys(c.rules.headers.set))
-      if (SECRET_HEADER_RE.test(k)) out.push([c.rules.headers.set, k, `rules.headers.set.${k}`]);
+  out.push(...pairSlots(c.rules?.headers?.set, "rules.headers.set", SECRET_HEADER_RE));
   /** @type {Map<string, number>} */
   const matches = new Map();
   for (const r of c.routes || []) {
@@ -129,11 +126,7 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
       const n = (named.get(m.name) || 0) + 1;
       named.set(m.name, n);
       const at = `sessions.defaults.plugins.mcp.${m.name}${n > 1 ? `#${n}` : ""}`;
-      for (const [field, re] of [["env", SECRET_ENV_RE], ["headers", SECRET_HEADER_RE]]) {
-        const map = m[field];
-        if (map && typeof map === "object")
-          for (const k of Object.keys(map)) if (re.test(k)) out.push([map, k, `${at}.${field}.${k}`]);
-      }
+      out.push(...pairSlots(m.env, `${at}.env`, SECRET_ENV_RE), ...pairSlots(m.headers, `${at}.headers`, SECRET_HEADER_RE));
     }
   // Your language servers for all chats likewise (`lsp.servers`): what each one's options and settings hold under a
   // credential's name (`lspSecretSlots`), by its name and its way there.
@@ -186,8 +179,8 @@ export function keysSentTo(cfg) {
     if (!u || typeof u !== "object") continue;
     const to = sentTo(u);
     for (const [held, k, where] of secretSlots({ upstreams: [u] }, { idOf: () => "" })) {
-      const key = held?.[k];
-      if (typeof key !== "string" || !key || where.startsWith("upstreams..acp.")) continue;
+      if (!holdsCredential(held?.[k]) || where.startsWith("upstreams..acp.")) continue;
+      const key = String(held[k]);
       const at = out.get(key) || new Set();
       for (const a of to) at.add(a);
       out.set(key, at);
@@ -244,13 +237,14 @@ export function open(sealed, key) {
   d.setAuthTag(tag);
   return Buffer.concat([d.update(ct), d.final()]).toString("utf8");
 }
-// Returns a copy with every secret field sealed (inbound keys too). Idempotent.
+// Returns a copy with every secret field sealed (inbound keys too), a number written in a secret's place as its text
+// (`holdsCredential`). Idempotent.
 export function sealConfig(cfg, key) {
   const c = structuredClone(cfg);
   for (const [obj, k] of secretSlots(c))
-    if (obj && typeof obj[k] === "string" && obj[k]) obj[k] = seal(obj[k], key);
+    if (obj && holdsCredential(obj[k])) obj[k] = seal(String(obj[k]), key);
   if (Array.isArray(c.server?.inboundKeys))
-    c.server.inboundKeys = c.server.inboundKeys.map((k) => seal(k, key));
+    c.server.inboundKeys = c.server.inboundKeys.map((k) => seal(holdsCredential(k) ? String(k) : k, key));
   return c;
 }
 // A config about to be written, with each sealed value of the one stored on disk that `key` cannot open kept as it is

@@ -14,7 +14,7 @@ import {
   isLeaf,
   isAgentUpstream,
 } from "../../core/schema.js";
-import { keepUnreadable, loadKey, sealConfig, openConfig, secretSlots, stillUnreadable } from "./secrets.js";
+import { holdsCredential, keepUnreadable, loadKey, sealConfig, openConfig, secretSlots, stillUnreadable } from "./secrets.js";
 import { BILLINGS } from "../../core/pricing.js";
 import { RETIRED_SEEDS, agentHomeVar, agentKey, agentRoute, agentUpstream } from "../../core/catalogues.js";
 import { withoutUpstreams } from "../../core/routing.js";
@@ -510,15 +510,15 @@ export function loadConfig(dataDir, { agents = [] } = {}) {
     config.server.inboundKeys = [generateKey()];
     mustSave = true;
   } // and remember it, or every restart would mint a new one
-  // a hand-edited file: any plain-text secret gets sealed right away
+  // a hand-edited file: any plain-text secret (a number in a secret's place too) gets sealed right away
   let plainSecret = false;
   try {
     plainSecret =
       secretSlots(raw).some(
-        ([obj, k]) => typeof obj?.[k] === "string" && obj[k] && !String(obj[k]).startsWith("enc:v1:"),
+        ([obj, k]) => holdsCredential(obj?.[k]) && !String(obj[k]).startsWith("enc:v1:"),
       ) ||
       (Array.isArray(raw?.server?.inboundKeys) &&
-        raw.server.inboundKeys.some((k) => typeof k === "string" && k && !k.startsWith("enc:v1:")));
+        raw.server.inboundKeys.some((k) => holdsCredential(k) && !String(k).startsWith("enc:v1:")));
   } catch {}
   if (mustSave || (encrypt && plainSecret)) saveConfig(dataDir, config);
   return { config, created: false, file, secretProblems: opened.problems, unreadable: opened.unreadable };
@@ -594,7 +594,7 @@ export function redactConfig(cfg, { masked = true, unreadable = [] } = {}) {
     c.server.inboundKeys = c.server.inboundKeys.map(() => "__SECRET__");
   }
   for (const [obj, k, where] of secretSlots(c))
-    if (/\.env\.|\.headers\.|^sessions\.defaults\.lsp\.servers\./.test(where) && typeof obj[k] === "string" && obj[k]) obj[k] = "__SECRET__";
+    if (/\.env\.|\.headers\.|^sessions\.defaults\.lsp\.servers\./.test(where) && holdsCredential(obj[k])) obj[k] = "__SECRET__";
   if (unreadable.length) {
     const lost = new Set(unreadable);
     for (const [obj, k, where] of secretSlots(c)) if (lost.has(where) && (obj[k] == null || obj[k] === "")) obj[k] = "__SECRET__";
@@ -675,7 +675,7 @@ export function mergeSecrets(incoming, existing, { unreadable = [] } = {}) {
       return;
     }
     const v = stored.get(where);
-    obj[k] = typeof v === "string" ? v : "";
+    obj[k] = holdsCredential(v) ? v : "";
   });
   for (const u of out.upstreams || []) {
     delete u.renamedFrom;
@@ -723,7 +723,7 @@ function inboundBack(keys, masks, stored) {
         taken.add(at);
         return have[at];
       })
-      .filter((k) => typeof k === "string" && k)
+      .filter(holdsCredential)
   );
 }
 
