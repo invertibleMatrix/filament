@@ -271,11 +271,12 @@
 /**
  * What Filament keeps whole of the tool answers a reader took only a head of, and the binary parts its program would
  * lose, each conversation's under its key (app/result-store.js, s6 g-results): `put` an answer, its pointer back; `get`
- * it by its pointer; `putFile` a part's bytes, the path back.
+ * it by its pointer; `putFile` a part's bytes, the path back; `filed`, whether a path is one such part of a conversation's.
  * @typedef {{
  *   put: (key: string, text: string) => Promise<string>,
  *   get: (key: string, ref: string) => string | null,
  *   putFile: (key: string, bytes: Uint8Array, ext: string) => Promise<string>,
+ *   filed: (key: string, path: string) => boolean,
  *   sweep: () => Promise<void>,
  *   close: () => void,
  * }} ResultStore

@@ -569,7 +569,9 @@ their chats:
   your home folder, a `cd` up to `AppData`) — a command by its path in any way a shell says one, through a variable
   (`%APPDATA%`, `$HOME`), `..`, `~`, a link or a wildcard, a file tool's, an MCP tool's, a command they send here
   ([A command on another machine](#a-command-on-another-machine)) — is refused in words in every mode, in Filament's
-  loop and wherever a coding agent asks Filament first, and a command that only reads it never runs unasked. Under
+  loop and wherever a coding agent asks Filament first, and a command that only reads it never runs unasked. The one
+  exception is a part of an MCP server's answer that Filament kept as a file for that chat, which its agent was told
+  the path of: their agent may read that one file, by its path, and nothing else there. Under
   *auto*, their reads never land in it and their searches leave its files out. What never reaches Filament is not
   judged: Codex's sandbox and Cursor's own tools read the data folder too, as far as your account can.
   Its words are read, not run: a program of theirs that makes the name itself, which **Without asking** lets run

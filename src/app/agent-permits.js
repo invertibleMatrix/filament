@@ -980,7 +980,8 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   browserTeam?: import("./browser/registry.js").TeamOf | null,
  *   look?: { start: (about: import("../core/second-look.js").LookAbout) => import("../core/second-look.js").LookRef, stop: (look: import("../core/second-look.js").LookRef) => void } | null,
  *   acts?: ReadonlySet<string> | null, agentsDevice?: boolean, grantsHold?: (() => boolean) | null,
- *   alwaysRun?: (() => import("./agent/chat-always.js").Kept[]) | null, readsAs?: (() => import("./agent/prompt.js").PermissionMode) | null }} o
+ *   alwaysRun?: (() => import("./agent/chat-always.js").Kept[]) | null, readsAs?: (() => import("./agent/prompt.js").PermissionMode) | null,
+ *   ownFiled?: ((path: string) => boolean) | null }} o
  *   `rules`: the session's (`rulesFrom`); `modeNow`: the mode in force at each request (`sessionMode`); `learned`: the
  *   project's learned permissions, or null; `confine`: the worktree a worker's changes stay in — null for the
  *   session's own agent, and for a worker that shares the folder; `folder`: the developer's folder that worktree
@@ -1004,10 +1005,18 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   (chat-always.js `keptNow`) — handed to the chat's own seat alone: none for a sub-agent, a worker held to its
  *   worktree or another machine's agents' chat, whose asks have their own roads; `readsAs`: the mode a run its launch
  *   holds to reading reads under, asked at each request (agent/turn.js `sessionMode`) — the gate's `held`, for a
- *   command that only reads past the working folder
+ *   command that only reads past the working folder; `ownFiled`: whether a path is a part of a server's answer Filament
+ *   kept as a file for this chat's conversation (app/result-store.js `filed`, t-results-remote), which another machine's
+ *   agents' chat reads with the read hand alone of Filament's data folder, as the words that named it said
  * @returns {Permits}
  */
-export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, held = null, onHeld = null, reads = [], browserAllowed = null, browserTeam = null, look = null, acts = null, agentsDevice = false, grantsHold = null, alwaysRun = null, readsAs = null }) {
+export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, held = null, onHeld = null, reads = [], browserAllowed = null, browserTeam = null, look = null, acts = null, agentsDevice = false, grantsHold = null, alwaysRun = null, readsAs = null, ownFiled = null }) {
+  /**
+   * A read of exactly a part kept as a file for this chat's conversation (`ownFiled`): the one place in Filament's data
+   * folder another machine's agents' chat reads — a file named by its bytes' hash, never a folder, a search or a command.
+   * @param {LoopCall} c @param {string} root
+   */
+  const filedRead = (c, root) => !!ownFiled && c.name === "read" && typeof c.input?.path === "string" && !!c.input.path && ownFiled(resolve(root, c.input.path));
   /**
    * What a request would do outside the worker's worktree (`strayOf`): its first call's that strays. Null where nothing
    * confines it or it all stays inside.
@@ -1149,10 +1158,12 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       const out = stray(calls, root, reads);
       if (out) return strayed(out, mode, notes);
       // Nor does it touch Filament's data folder, in any mode (s0d): its owner key makes a reader this computer's owner.
-      if (agentsDevice && calls.some((c) => filamentFolderNamed(c, root))) return { verdict: "refuse", mode, notes, how: `refused: ${FILAMENT_FOLDER_WORDS}`, why: `Filament, as ${FILAMENT_FOLDER_WORDS}` };
+      // A part of an answer kept as a file for the chat's conversation, read as the words that named it said, is the one
+      // place there it reads (`filedRead`).
+      if (agentsDevice && calls.some((c) => !filedRead(c, root) && filamentFolderNamed(c, root))) return { verdict: "refuse", mode, notes, how: `refused: ${FILAMENT_FOLDER_WORDS}`, why: `Filament, as ${FILAMENT_FOLDER_WORDS}` };
       // Another machine's agents' chat without Full control reads where its folder lets it, but under Auto, which runs
       // their work as the person's own once their device may run without asking (`readPast`).
-      const past = agentsDevice && mode !== "auto" ? calls.map((c) => readPast(c, root)).find(Boolean) : "";
+      const past = agentsDevice && mode !== "auto" ? calls.map((c) => (filedRead(c, root) ? "" : readPast(c, root))).find(Boolean) : "";
       if (past) return { verdict: "refuse", mode, notes, how: `refused: ${past}`, why: `Filament, as ${past}` };
       // A Space's button or an app's tool runs in the project's folder, never the worktree its command reads as inside
       // (found by the review of 11-05): a worker held to its worktree presses none, as the loop's own fence refuses it.
@@ -1266,8 +1277,8 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       // The person's yes does not move a worker's change out of its worktree either.
       const out = stray(calls, root, reads);
       if (out) return strayed(out, mode, notes);
-      // Nor another machine's agents' call into Filament's data folder (s0d).
-      if (agentsDevice && calls.some((c) => filamentFolderNamed(c, root))) return { verdict: "refuse", mode, notes, how: `refused: ${FILAMENT_FOLDER_WORDS}`, why: `Filament, as ${FILAMENT_FOLDER_WORDS}` };
+      // Nor another machine's agents' call into Filament's data folder (s0d), but a read of a part kept for its chat.
+      if (agentsDevice && calls.some((c) => !filedRead(c, root) && filamentFolderNamed(c, root))) return { verdict: "refuse", mode, notes, how: `refused: ${FILAMENT_FOLDER_WORDS}`, why: `Filament, as ${FILAMENT_FOLDER_WORDS}` };
       // A worker's lead's yes (HarnessV3-TaskGraph-v2 TG2-D41) is judged as the person's is, in its own name — and
       // refused in the loop's words for a yes the rules or the mode overrule now (loop.js `answered`).
       const who = by === "lead" ? "its lead" : "the person";

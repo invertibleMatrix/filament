@@ -9,7 +9,7 @@
 // untouched past their idle time go, then the oldest past the whole share.
 import { existsSync, readFileSync, utimesSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { shortHash } from "../core/hash.js";
 import { pointerOf } from "../core/result-fit.js";
 
@@ -21,6 +21,8 @@ export const RESULTS_TOTAL_BYTES = 1024 * 1024 * 1024;
 export const RESULTS_IDLE_MS = 30 * 86_400_000;
 /** How often the store is swept while Filament runs. */
 const SWEEP_EVERY_MS = 6 * 3_600_000;
+/** A kept part's name (`putFile`): its bytes' hash and its extension. A whole answer's, `<pointer>.txt`, is none. */
+const FILED = /^[0-9a-f]{12}\.[a-z0-9]{1,8}$/i;
 
 /** @typedef {import("../core/ports.js").ResultStore} ResultStore */
 
@@ -158,6 +160,12 @@ export function createResultStore({ dir, perKey = RESULTS_PER_KEY_BYTES, total =
     putFile(key, bytes, ext) {
       const safe = String(ext || "bin").replace(/[^a-z0-9]/gi, "").slice(0, 8) || "bin";
       return keep(key, `${shortHash(Buffer.from(bytes).toString("base64"), 12)}.${safe}`, bytes);
+    },
+    /** Whether `path` is a part `putFile` kept for `key`: in that conversation's own folder, under a kept part's name. */
+    filed(key, path) {
+      const at = resolve(String(path || ""));
+      const same = (/** @type {string} */ a, /** @type {string} */ b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+      return FILED.test(basename(at)) && same(dirname(at), resolve(folderOf(key))) && existsSync(at);
     },
     sweep,
     close() {
